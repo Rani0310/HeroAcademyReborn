@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Dev server for the Hero Academy remake.
+
+`python3 -m http.server` serves the *entire* repo - the reverse-engineering
+notes in re/, the whole extracted app bundle in Payload/, all of it - to
+anyone who requests it, and by default listens on every network interface,
+not just this machine. This script instead only serves exactly what the
+remake needs: its own source under remake/, and the specific data files it
+fetches out of Payload/itactics.app/ - and only to localhost.
+
+Usage: python3 serve.py [port]  (default port 8420)
+"""
+
+import http.server
+import re
+import sys
+from pathlib import Path
+
+PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8420
+REPO_ROOT = Path(__file__).resolve().parent
+
+# Exactly what remake/src/config.js and remake/index.html reference out
+# of Payload/itactics.app/ - keep this in sync with those if either changes.
+ALLOWED_DATA_FILES = {
+    "Payload/itactics.app/database.xml",
+    "Payload/itactics.app/civs.xml",
+    "Payload/itactics.app/settings.xml",
+    "Payload/itactics.app/HeroAcademyLogo.png",
+    "Payload/itactics.app/RobotLogo.png",
+    "Payload/itactics.app/MainMenuScreen_TF2.png",
+    "Payload/itactics.app/MainMenuSky1.jpg",
+    "Payload/itactics.app/Button-178-MainMenuFancy-hd.png",
+    "Payload/itactics.app/Button-178-MainMenu-hd.png",
+    "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+}
+ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
+
+
+def is_allowed(url_path: str) -> bool:
+    path = url_path.split("?", 1)[0].lstrip("/")
+    if path in ("", "index.html"):
+        return True
+    if path.startswith("remake/"):
+        return True
+    if path in ALLOWED_DATA_FILES or ALLOWED_DATA_PATTERN.match(path):
+        return True
+    return False
+
+
+class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
+
+    def send_head(self):
+        if not is_allowed(self.path):
+            self.send_error(404, "Not found")
+            return None
+        return super().send_head()
+
+    def log_message(self, format, *args):
+        # Quieter than the default, which logs every request with a
+        # full timestamp/user-agent preamble.
+        print(f"{self.address_string()} - {format % args}")
+
+
+if __name__ == "__main__":
+    server = http.server.HTTPServer(("127.0.0.1", PORT), AllowlistHandler)
+    print(f"Serving remake/ (and only the data files it needs from Payload/) at http://127.0.0.1:{PORT}/")
+    print("Bound to localhost only - not reachable from other devices on the network.")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")

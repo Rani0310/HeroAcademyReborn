@@ -12,16 +12,20 @@ No build step - plain HTML/JS/Canvas, ES modules, one dependency: a
 static file server (needed because it `fetch()`s XML data files, which
 doesn't work over `file://`).
 
-The server has to be started from the **repo root** (not from `remake/`),
-because the game fetches data files straight out of `Payload/itactics.app/`
-- see "Where the data comes from" below.
-
 ```
 cd HeroAcademy          # repo root
-python3 -m http.server 8420
+python3 serve.py
 ```
 
-Then open http://localhost:8420/remake/ in a browser.
+Then open http://localhost:8420/ in a browser (it redirects to `/remake/`).
+
+Use `serve.py`, not plain `python3 -m http.server` - the latter serves
+the *entire* repo (including `re/`'s notes and everything else under
+`Payload/itactics.app/`) to anyone who requests it, and binds to every
+network interface by default, not just this machine. `serve.py` is a
+small stdlib-only wrapper that only serves `remake/`'s own files plus
+the exact data files `config.js` fetches (see "Where the data comes
+from" below), and only accepts connections from localhost.
 
 ## Where the data comes from
 
@@ -31,6 +35,17 @@ no symlink. `Payload/itactics.app/` is the original extracted app
 bundle; this project treats it as a read-only assets/resources folder
 rather than duplicating anything out of it. One canonical file, no risk
 of the game and the source data drifting out of sync.
+
+## Screens
+
+- `index.html` - home screen, recreated from the original's actual art
+  assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
+  button graphics, etc. - all fetched straight from `Payload/itactics.app/`,
+  same no-duplication approach as the data files). Only "Challenges" is
+  wired to anything; "Play!"/"Customize"/"Training" show a "not built
+  yet" toast.
+- `challenge.html` - the actual playable board (what used to be at
+  `index.html`).
 
 ## Code layout
 

@@ -2,119 +2,166 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Hero Academy Remake — Prototype</title>
+<title>Hero Academy Remake</title>
 <style>
+  @font-face {
+    font-family: "Blambot Heavy";
+    src: url("../Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf") format("truetype");
+  }
+
   html, body {
     margin: 0;
-    padding: 0;
-    background: #1b1f27;
-    color: #e8e8ea;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
   }
-  #app {
+
+  #home {
+    position: relative;
+    height: 100%;
+    background-image: url("../Payload/itactics.app/MainMenuSky1.jpg");
+    background-size: cover;
+    background-position: center bottom;
+  }
+
+  #cast {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 62%;
+    max-width: 720px;
+  }
+
+  #logo {
+    position: absolute;
+    top: 4%;
+    right: 4%;
+    width: 30%;
+    max-width: 340px;
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+  }
+
+  #menu {
+    position: absolute;
+    top: 40%;
+    right: 4%;
+    width: 30%;
+    max-width: 340px;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    padding: 16px;
-    gap: 12px;
+    gap: 14px;
   }
-  #hud {
-    display: flex;
-    gap: 24px;
-    font-size: 15px;
-  }
-  #hud span { font-weight: 600; }
-  #board {
-    border: 2px solid #3a3f4b;
-    background: #262b36;
+
+  .menu-button {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 356 / 86;
+    background-color: transparent;
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    border: none;
+    outline: none;
     cursor: pointer;
+    padding: 0;
+    -webkit-appearance: none;
+    appearance: none;
   }
-  #log {
-    width: 720px;
-    max-width: 90vw;
-    height: 90px;
-    overflow-y: auto;
-    background: #14171d;
-    border: 1px solid #3a3f4b;
-    border-radius: 6px;
-    padding: 8px 10px;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: #9aa1ad;
+
+  .menu-button.active {
+    background-image: url("../Payload/itactics.app/Button-178-MainMenuFancy-hd.png");
   }
-  #dialog-overlay {
-    position: fixed;
+
+  .menu-button.inactive {
+    background-image: url("../Payload/itactics.app/Button-178-MainMenu-hd.png");
+    cursor: default;
+  }
+
+  .menu-button span {
+    position: absolute;
     inset: 0;
-    background: rgba(0,0,0,0.55);
-    display: none;
+    display: flex;
     align-items: center;
     justify-content: center;
+    font-family: "Blambot Heavy", sans-serif;
+    font-size: clamp(14px, 2.4vw, 24px);
+    letter-spacing: 0.03em;
+    color: #fbe9b0;
+    text-shadow: 0 2px 0 #3a1d05, 0 -1px 0 #3a1d05, 2px 0 0 #3a1d05, -2px 0 0 #3a1d05, 0 3px 4px rgba(0, 0, 0, 0.5);
   }
-  #dialog-overlay.visible { display: flex; }
-  #dialog-box {
-    background: #262b36;
-    border: 1px solid #4a5163;
-    border-radius: 10px;
-    padding: 24px 28px;
-    max-width: 420px;
-    text-align: center;
+
+  .menu-button.inactive span {
+    color: #e4e9ee;
+    text-shadow: 0 2px 0 #33454f, 0 3px 4px rgba(0, 0, 0, 0.4);
   }
-  #dialog-text {
-    font-size: 16px;
-    margin-bottom: 16px;
-    line-height: 1.4;
+
+  .menu-button.inactive:hover::after,
+  .menu-button.active:hover::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.12);
   }
-  #dialog-box button {
-    background: #4a6cf7;
-    color: white;
-    border: none;
-    padding: 8px 20px;
-    border-radius: 6px;
-    font-size: 14px;
-    cursor: pointer;
-  }
-  #dialog-box button:hover { background: #5c7bff; }
-  #controls {
+
+  #footer {
+    position: absolute;
+    left: 3%;
+    bottom: 3%;
     display: flex;
+    align-items: center;
     gap: 10px;
   }
-  #controls button {
-    background: #333a48;
-    color: #e8e8ea;
-    border: 1px solid #4a5163;
-    padding: 6px 14px;
+
+  #footer img {
+    height: 28px;
+  }
+
+  #footer span {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff6e6;
+    letter-spacing: 0.08em;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  }
+
+  #toast {
+    position: absolute;
+    left: 50%;
+    bottom: 8%;
+    transform: translateX(-50%);
+    background: rgba(20, 20, 25, 0.85);
+    color: #eee;
+    padding: 8px 16px;
     border-radius: 6px;
     font-size: 13px;
-    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
   }
-  #controls button:hover { background: #3d4556; }
-  #controls button:disabled { opacity: 0.4; cursor: default; }
+
+  #toast.visible { opacity: 1; }
 </style>
 </head>
 <body>
-<div id="app">
-  <h2 style="margin:4px 0;">Hero Academy — Challenge Prototype</h2>
-  <div id="hud">
-    <span id="hud-ap">AP: -</span>
-    <span id="hud-ko">KOs: -</span>
-    <span id="hud-status"></span>
+<div id="home">
+  <img id="cast" src="../Payload/itactics.app/MainMenuScreen_TF2.png" alt="">
+  <img id="logo" src="../Payload/itactics.app/HeroAcademyLogo.png" alt="Hero Academy">
+
+  <nav id="menu">
+    <button class="menu-button inactive" data-action="play"><span>Play!</span></button>
+    <button class="menu-button active" data-action="challenges"><span>Challenges</span></button>
+    <button class="menu-button inactive" data-action="customize"><span>Customize</span></button>
+    <button class="menu-button inactive" data-action="training"><span>Training</span></button>
+  </nav>
+
+  <div id="footer">
+    <img src="../Payload/itactics.app/RobotLogo.png" alt="Robot Entertainment">
+    <span>entertainment</span>
   </div>
-  <canvas id="board" width="720" height="400"></canvas>
-  <div id="controls">
-    <button id="btn-undo">Undo last move</button>
-    <button id="btn-reset">Reset puzzle</button>
-  </div>
-  <div id="log"></div>
+
+  <div id="toast"></div>
 </div>
 
-<div id="dialog-overlay">
-  <div id="dialog-box">
-    <div id="dialog-text"></div>
-    <button id="dialog-ok">OK</button>
-  </div>
-</div>
-
-<script type="module" src="src/main.js"></script>
+<script type="module" src="src/home.js"></script>
 </body>
 </html>
