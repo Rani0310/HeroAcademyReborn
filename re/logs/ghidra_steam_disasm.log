@@ -1,0 +1,71 @@
+2026-08-21 14:49:56 INFO  (LoggingInitialization) Using log config file: jar:file:~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-08-21 14:49:56 INFO  (LoggingInitialization) Using log file: re/ghidra_steam_disasm.log  
+2026-08-21 14:49:56 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-08-21 14:49:56 INFO  (Preferences) Loading user preferences: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/preferences  
+2026-08-21 14:49:56 INFO  (ClassSearcher) Searching for classes...  
+2026-08-21 14:49:57 INFO  (ClassSearcher) Class search complete (810 ms)  
+2026-08-21 14:49:57 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-08-21 14:49:57 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-08-21 14:49:57 INFO  (SecureRandomFactory) Random Number Generator initialization complete: NativePRNGNonBlocking  
+2026-08-21 14:49:57 INFO  (DefaultTrustManagerFactory) Trust manager disabled, cacerts have not been set  
+2026-08-21 14:49:57 INFO  (AnalyzeHeadless) Headless startup complete (1476 ms)  
+2026-08-21 14:49:57 INFO  (ClassSearcher) Class searcher loaded 59 extension points (20 false positives)  
+2026-08-21 14:49:57 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/PIC/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SystemEmulation/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/JVM/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SwiftDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/VersionTracking/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/8051/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PDB/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FileFormats/ghidra_scripts
+    ~/Documents/git/HeroAcademy/re/scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BytePatterns/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/DATA/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/GnuDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PyGhidra/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BSim/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts  
+2026-08-21 14:49:57 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-08-21 14:49:57 INFO  (HeadlessAnalyzer) Opening existing project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:49:57 INFO  (HeadlessProject) Opening project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:49:58 INFO  (HeadlessAnalyzer) REPORT: Processing project file: /HeroAcademy.exe  
+2026-08-21 14:49:58 INFO  (HeadlessAnalyzer) REPORT: Execute script: RawDisasm.java   
+2026-08-21 14:49:59 INFO  (HeadlessAnalyzer) SCRIPT: ~/Documents/git/HeroAcademy/re/scripts/RawDisasm.java  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java> === 004775c0  FUN_004775c0  body=[[004775c0, 004775e3]] ===  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775c0  PUSHFD  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775c1  ROL dword ptr [ESI + EBX*0x1],0x75  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775c5  AND AL,byte ptr [EDI + 0x5e9b9219]  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775cb  MOV DH,0x85  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775cd  SUB EAX,0x46dddd51  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775d2  DEC EAX  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775d3  RCL byte ptr [ECX + -0x25],0xd8  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775d7  MOV EBX,0x36644870  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775dc  XCHG EAX,EDX  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775dd  RCR byte ptr [EDX],0x1  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775df  INC EDI  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775e0  MOV CH,0x55  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775e2  XCHG EAX,ESI  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   004775e3  INT1  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java> === 00477c90  FUN_00477c90  body=[[00477c90, 00477c90]] ===  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java> === 0045c810  FUN_0045c810  body=[[0045c810, 0045c819]] ===  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   0045c810  PUSHFD  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   0045c811  ADC ESI,EBX  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   0045c813  CMP ESI,dword ptr [EAX + 0xa1b05fdf]  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   0045c819  RETF  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java> === 00482b20  FUN_00482b20  body=[[00482b10, 00482b33]] ===  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   00482b20  MOV ESI,0xbd257a7f  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   00482b25  JLE 0x00482b10  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   00482b27  TEST AL,0x1c  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   00482b29  MOV BH,byte ptr [EDX + 0x6c5d141]  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   00482b2f  OR EBX,EDX  
+2026-08-21 14:49:59 INFO  (GhidraScript) RawDisasm.java>   00482b31  RET 0xef5a  
+2026-08-21 14:49:59 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for processed file: /HeroAcademy.exe  

@@ -1,6 +1,8 @@
 .DS_Store
 
-# Ghidra project database - large, regeneratable from re/scripts/
+# Ghidra project databases - large, regeneratable from re/scripts/
 re/ghidra_project/
+re/ghidra_project_steam/
+re/ghidra_project_steam_unpacked/
 *.rep/
 *.gpr

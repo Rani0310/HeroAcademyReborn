@@ -1,0 +1,131 @@
+2026-08-21 14:44:30 INFO  (LoggingInitialization) Using log config file: jar:file:~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-08-21 14:44:30 INFO  (LoggingInitialization) Using log file: re/ghidra_steam_decompile.log  
+2026-08-21 14:44:30 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-08-21 14:44:30 INFO  (Preferences) Loading user preferences: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/preferences  
+2026-08-21 14:44:30 INFO  (ClassSearcher) Searching for classes...  
+2026-08-21 14:44:31 INFO  (ClassSearcher) Class search complete (814 ms)  
+2026-08-21 14:44:31 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-08-21 14:44:31 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-08-21 14:44:31 INFO  (SecureRandomFactory) Random Number Generator initialization complete: NativePRNGNonBlocking  
+2026-08-21 14:44:31 INFO  (DefaultTrustManagerFactory) Trust manager disabled, cacerts have not been set  
+2026-08-21 14:44:31 INFO  (AnalyzeHeadless) Headless startup complete (1471 ms)  
+2026-08-21 14:44:31 INFO  (ClassSearcher) Class searcher loaded 59 extension points (20 false positives)  
+2026-08-21 14:44:31 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/PIC/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SystemEmulation/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/JVM/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SwiftDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/VersionTracking/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/8051/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PDB/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FileFormats/ghidra_scripts
+    ~/Documents/git/HeroAcademy/re/scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BytePatterns/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/DATA/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/GnuDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PyGhidra/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BSim/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts  
+2026-08-21 14:44:31 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-08-21 14:44:31 INFO  (HeadlessAnalyzer) Opening existing project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:44:31 INFO  (HeadlessProject) Opening project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:44:32 INFO  (HeadlessAnalyzer) REPORT: Processing project file: /HeroAcademy.exe  
+2026-08-21 14:44:32 INFO  (HeadlessAnalyzer) REPORT: Execute script: SteamRankDecompile.java   
+2026-08-21 14:44:33 INFO  (HeadlessAnalyzer) SCRIPT: ~/Documents/git/HeroAcademy/re/scripts/SteamRankDecompile.java  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00477c90, pcode error at 788cad4a: Could not follow disassembly flow into non-existing memory at 788cad4a  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004e1460, pcode error at 004e14a2: Unable to resolve constructor at 004e14a2  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 0043d420, pcode error at 0043d420: Unable to resolve constructor at 0043d420  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004546b0, pcode error at 569495c3: Could not follow disassembly flow into non-existing memory at 569495c3  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004547d0, pcode error at 0717704f: Could not follow disassembly flow into non-existing memory at 0717704f  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004547d0, pcode error at 0045483f: Unable to resolve constructor at 0045483f  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004547d0, pcode error at 00454766: Unable to resolve constructor at 00454766  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004547d0, pcode error at 00454736: Unable to resolve constructor at 00454736  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004547d0, pcode error at 004548b0: Unable to resolve constructor at 004548b0  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004547d0, pcode error at 00454905: Unable to resolve constructor at 00454905  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 0043d4a0, pcode error at 0043d515: Unable to resolve constructor at 0043d515  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 0043d4b0, pcode error at 0043d515: Unable to resolve constructor at 0043d515  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004524c0, pcode error at 004524d4: Unable to resolve constructor at 004524d4  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004524c0, pcode error at 004525d1: Unable to resolve constructor at 004525d1  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004524c0, pcode error at 1897357d: Could not follow disassembly flow into non-existing memory at 1897357d  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00452690, pcode error at 004526c0: Unable to resolve constructor at 004526c0  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00452690, pcode error at d25dcdb1: Could not follow disassembly flow into non-existing memory at d25dcdb1  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004526d0, pcode error at 004526df: Unable to resolve constructor at 004526df  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00452880, pcode error at 004528a3: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004529e0, pcode error at e1a0205d: Could not follow disassembly flow into non-existing memory at e1a0205d  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004529e0, pcode error at 0045293c: Unable to resolve constructor at 0045293c  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00452b90, pcode error at 00452b90: Unable to resolve constructor at 00452b90  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 004518f0, pcode error at 004518f9: Unable to resolve constructor at 004518f9  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00453270, pcode error at 004532b4: Unable to resolve constructor at 004532b4  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00453270, pcode error at 4dfd8fa5: Could not follow disassembly flow into non-existing memory at 4dfd8fa5  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00453270, pcode error at 0045336d: Unable to resolve constructor at 0045336d  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00453270, pcode error at 004533f0: Unable to resolve constructor at 004533f0  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00453270, pcode error at 46731fad: Could not follow disassembly flow into non-existing memory at 46731fad  
+2026-08-21 14:44:33 WARN  (DecompileCallback) Decompiling 00453270, pcode error at 0045349b: Unable to resolve constructor at 0045349b  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004532e0, pcode error at 0045336d: Unable to resolve constructor at 0045336d  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004532e0, pcode error at 004533f0: Unable to resolve constructor at 004533f0  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004532e0, pcode error at 46731fad: Could not follow disassembly flow into non-existing memory at 46731fad  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004532e0, pcode error at 0045349b: Unable to resolve constructor at 0045349b  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00451900, pcode error at 00451938: Unable to resolve constructor at 00451938  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00451900, pcode error at 0045199b: Unable to resolve constructor at 0045199b  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00453320, pcode error at 0045336d: Unable to resolve constructor at 0045336d  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00453320, pcode error at 004533f0: Unable to resolve constructor at 004533f0  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00453320, pcode error at 46731fad: Could not follow disassembly flow into non-existing memory at 46731fad  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00453320, pcode error at 0045349b: Unable to resolve constructor at 0045349b  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00453500, pcode error at 00453505: Unable to resolve constructor at 00453505  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00452db0, pcode error at 6b968e3c: Could not follow disassembly flow into non-existing memory at 6b968e3c  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00452ef0, pcode error at 00452f07: Unable to resolve constructor at 00452f07  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00478810, pcode error at 00478968: Unable to resolve constructor at 00478968  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00454150, pcode error at 00454219: Unable to resolve constructor at 00454219  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00454150, pcode error at 0045426f: Unable to resolve constructor at 0045426f  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00454150, pcode error at 040b2ab9: Could not follow disassembly flow into non-existing memory at 040b2ab9  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004541b0, pcode error at 004541c5: Unable to resolve constructor at 004541c5  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004516a0, pcode error at 00451721: Unable to resolve constructor at 00451721  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004516a0, pcode error at 00451661: Unable to resolve constructor at 00451661  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00451690, pcode error at 00451721: Unable to resolve constructor at 00451721  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00451690, pcode error at 00451661: Unable to resolve constructor at 00451661  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443790, pcode error at 0044381e: Unable to resolve constructor at 0044381e  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443790, pcode error at 00443818: Unable to resolve constructor at 00443818  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443ae0, pcode error at 5499bcaa: Could not follow disassembly flow into non-existing memory at 5499bcaa  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443ae0, pcode error at 00443ac6: Unable to resolve constructor at 00443ac6  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443c00, pcode error at 32e426c4: Could not follow disassembly flow into non-existing memory at 32e426c4  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443c60, pcode error at 00443c64: Unable to resolve constructor at 00443c64  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd4fc, pcode error at c8dacba3: Could not follow disassembly flow into non-existing memory at c8dacba3  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd4fc, pcode error at 004dd5e2: Unable to resolve constructor at 004dd5e2  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd4fc, pcode error at 004dd4f1: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd4fc, pcode error at bcc6f8ef: Could not follow disassembly flow into non-existing memory at bcc6f8ef  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd502, pcode error at c8dacba3: Could not follow disassembly flow into non-existing memory at c8dacba3  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd502, pcode error at 004dd5e2: Unable to resolve constructor at 004dd5e2  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd502, pcode error at 004dd4f1: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd502, pcode error at bcc6f8ef: Could not follow disassembly flow into non-existing memory at bcc6f8ef  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd508, pcode error at c8dacba3: Could not follow disassembly flow into non-existing memory at c8dacba3  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd508, pcode error at 004dd5e2: Unable to resolve constructor at 004dd5e2  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd508, pcode error at 004dd4f1: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd508, pcode error at bcc6f8ef: Could not follow disassembly flow into non-existing memory at bcc6f8ef  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd50e, pcode error at c8dacba3: Could not follow disassembly flow into non-existing memory at c8dacba3  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd50e, pcode error at 004dd5e2: Unable to resolve constructor at 004dd5e2  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd50e, pcode error at 004dd4f1: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd50e, pcode error at bcc6f8ef: Could not follow disassembly flow into non-existing memory at bcc6f8ef  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd514, pcode error at c8dacba3: Could not follow disassembly flow into non-existing memory at c8dacba3  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd514, pcode error at 004dd5e2: Unable to resolve constructor at 004dd5e2  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd514, pcode error at 004dd4f1: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd514, pcode error at bcc6f8ef: Could not follow disassembly flow into non-existing memory at bcc6f8ef  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd51a, pcode error at c8dacba3: Could not follow disassembly flow into non-existing memory at c8dacba3  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd51a, pcode error at 004dd5e2: Unable to resolve constructor at 004dd5e2  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd51a, pcode error at 004dd4f1: Failed to resolve varnode <Sreg>, index=7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd51a, pcode error at bcc6f8ef: Could not follow disassembly flow into non-existing memory at bcc6f8ef  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443210, pcode error at 00443217: Unable to resolve constructor at 00443217  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 00443210, pcode error at 8e6eef5b: Could not follow disassembly flow into non-existing memory at 8e6eef5b  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd3a6, pcode error at 004dd3d7: Unable to resolve constructor at 004dd3d7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd340, pcode error at 004dd3d7: Unable to resolve constructor at 004dd3d7  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd340, pcode error at 93ab40c1: Could not follow disassembly flow into non-existing memory at 93ab40c1  
+2026-08-21 14:44:34 WARN  (DecompileCallback) Decompiling 004dd3ac, pcode error at 004dd3d7: Unable to resolve constructor at 004dd3d7  
+2026-08-21 14:44:34 INFO  (GhidraScript) SteamRankDecompile.java> Wrote ~/Documents/git/HeroAcademy/re/findings/steam_decompiled.c and steam_function_ranking.txt, 61 functions  
+2026-08-21 14:44:34 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for processed file: /HeroAcademy.exe  

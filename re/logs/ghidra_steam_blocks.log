@@ -1,0 +1,67 @@
+2026-08-21 14:49:16 INFO  (LoggingInitialization) Using log config file: jar:file:~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-08-21 14:49:16 INFO  (LoggingInitialization) Using log file: re/ghidra_steam_blocks.log  
+2026-08-21 14:49:16 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-08-21 14:49:16 INFO  (Preferences) Loading user preferences: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/preferences  
+2026-08-21 14:49:16 INFO  (ClassSearcher) Searching for classes...  
+2026-08-21 14:49:17 INFO  (ClassSearcher) Class search complete (813 ms)  
+2026-08-21 14:49:17 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-08-21 14:49:17 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-08-21 14:49:17 INFO  (SecureRandomFactory) Random Number Generator initialization complete: NativePRNGNonBlocking  
+2026-08-21 14:49:17 INFO  (DefaultTrustManagerFactory) Trust manager disabled, cacerts have not been set  
+2026-08-21 14:49:17 INFO  (AnalyzeHeadless) Headless startup complete (1642 ms)  
+2026-08-21 14:49:17 INFO  (ClassSearcher) Class searcher loaded 59 extension points (20 false positives)  
+2026-08-21 14:49:17 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/PIC/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SystemEmulation/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/JVM/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SwiftDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/VersionTracking/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/8051/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PDB/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FileFormats/ghidra_scripts
+    ~/Documents/git/HeroAcademy/re/scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BytePatterns/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/DATA/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/GnuDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PyGhidra/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BSim/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts  
+2026-08-21 14:49:17 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-08-21 14:49:17 INFO  (HeadlessAnalyzer) Opening existing project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:49:17 INFO  (HeadlessProject) Opening project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:49:18 INFO  (HeadlessAnalyzer) REPORT: Processing project file: /HeroAcademy.exe  
+2026-08-21 14:49:19 INFO  (HeadlessAnalyzer) REPORT: Execute script: CheckBlocks.java   
+2026-08-21 14:49:19 INFO  (HeadlessAnalyzer) SCRIPT: ~/Documents/git/HeroAcademy/re/scripts/CheckBlocks.java  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> Headers	00400000-004003ff	exec=false  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .text	00401000-0050dbff	exec=true  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .rdata	0050e000-0058e9ff	exec=false  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .data	0058f000-005a344f	exec=false  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .tls	005a4000-005a41ff	exec=false  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .rsrc	005a5000-008237ff	exec=false  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .reloc	00824000-0084b1ff	exec=false  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> .bind	0084c000-008d5fff	exec=true  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> === was a function already defined at 004775c0 before I forced one? ===  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> function containing 004775c0: 004775c0 FUN_004775c0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> === raw bytes around 005211d0 (the vtable[-1] slot found for GameBoard) ===  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211c8	004518b0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211cc	00476cd0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211d0	00536ad8  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211d4	004775c0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211d8	00477c90  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211dc	004e1460  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211e0	0043d420  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211e4	004546b0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211e8	004547d0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211ec	0043d4a0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211f0	0043d4b0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211f4	0043d4f0  
+2026-08-21 14:49:19 INFO  (GhidraScript) CheckBlocks.java> 005211f8	0045c810  
+2026-08-21 14:49:19 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for processed file: /HeroAcademy.exe  

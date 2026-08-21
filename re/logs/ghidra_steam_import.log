@@ -1,0 +1,256 @@
+2026-08-21 14:38:04 INFO  (LoggingInitialization) Using log config file: jar:file:~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-08-21 14:38:04 INFO  (LoggingInitialization) Using log file: re/ghidra_steam_import.log  
+2026-08-21 14:38:04 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-08-21 14:38:04 INFO  (Preferences) Loading user preferences: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/preferences  
+2026-08-21 14:38:04 INFO  (ClassSearcher) Searching for classes...  
+2026-08-21 14:38:05 INFO  (ClassSearcher) Class search complete (817 ms)  
+2026-08-21 14:38:05 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-08-21 14:38:05 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-08-21 14:38:05 INFO  (SecureRandomFactory) Random Number Generator initialization complete: NativePRNGNonBlocking  
+2026-08-21 14:38:05 INFO  (DefaultTrustManagerFactory) Trust manager disabled, cacerts have not been set  
+2026-08-21 14:38:05 INFO  (AnalyzeHeadless) Headless startup complete (1722 ms)  
+2026-08-21 14:38:05 INFO  (ClassSearcher) Class searcher loaded 59 extension points (20 false positives)  
+2026-08-21 14:38:05 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/PIC/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SystemEmulation/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/JVM/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SwiftDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/VersionTracking/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/8051/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PDB/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FileFormats/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BytePatterns/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/DATA/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/GnuDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PyGhidra/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BSim/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts  
+2026-08-21 14:38:05 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-08-21 14:38:05 INFO  (HeadlessAnalyzer) Creating project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:38:05 INFO  (DefaultProject) Creating project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:38:05 INFO  (HeadlessAnalyzer) REPORT: Processing input files:   
+2026-08-21 14:38:05 INFO  (HeadlessAnalyzer)      project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam/HeroAcademySteam  
+2026-08-21 14:38:05 INFO  (HeadlessAnalyzer) IMPORTING: file://~/Documents/git/HeroAcademy/HeroAcademySteam/HeroAcademy.exe  
+2026-08-21 14:38:06 INFO  (ProgramLoader) Using Loader: Portable Executable (PE)  
+2026-08-21 14:38:06 INFO  (ProgramLoader) Using Language/Compiler: x86:LE:32:default:windows  
+2026-08-21 14:38:06 INFO  (ProgramLoader) Using Library Search Path: [., /System/Library/dyld/dyld_shared_cache_arm64e, /System/Library/dyld/dyld_shared_cache_x86_64, /System/Library/dyld/dyld_shared_cache_x86_64h, /System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e, /System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64, /System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64h, ~/Library/Java/Extensions, /Library/Java/Extensions, /Network/Library/Java/Extensions, /System/Library/Java/Extensions, /usr/lib/java]  
+2026-08-21 14:38:06 INFO  (TLSDirectory) TLS callbacks at 5186b4  
+2026-08-21 14:38:11 INFO  (TLSDirectory) TLS callbacks at 10f57b8c  
+2026-08-21 14:38:14 INFO  (TLSDirectory) TLS callbacks at 6b2d3004  
+2026-08-21 14:38:14 INFO  (TLSDirectory) TLS callbacks at 61e9c004  
+2026-08-21 14:38:14 WARN  (ExportDataDirectory) Invalid or missing function at 61e840f0  
+2026-08-21 14:38:15 WARN  (ExportDataDirectory) Invalid or missing function at 101e5e98  
+2026-08-21 14:38:15 INFO  (TLSDirectory) TLS callbacks at 10069214  
+2026-08-21 14:38:15 INFO  (FileSystemInstanceManager) Removing 2 unused filesystems from cache  
+2026-08-21 14:38:15 DEBUG (FileSystemInstanceManager) Closing unused filesystem [file:///System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64?MD5=73d32e59b99f7d6fb0d9b13715f7aaec]  
+2026-08-21 14:38:15 DEBUG (FileSystemInstanceManager) Closing unused filesystem [file:///System/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e?MD5=8e07af2b1a3491a9d27bc41fd3ba7ab5]  
+2026-08-21 14:38:17 INFO  (ProgramLoader) Additional info:
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/HeroAcademy.exe?MD5=773b49a5b9d1878330aa2ff079d5fd28...
+[HeroAcademy.exe]: failed to create TerminatedCString at 00823580: Failed to resolve data length for TerminatedCString
+------------------------------------------------
+
+Searching 4 paths for library ADVAPI32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library GDI32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library KERNEL32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library LIBCEF.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/LIBCEF.DLL?MD5=2a63e5e81905e19ef547362b95085f71...
+[LIBCEF.DLL]: failed to create IMAGE_BASE_RELOCATION at 112c4000: Conflicting data exists at address 112c3d14 to 112c4000
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/libcef.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library LIBCOCOS2D.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/LIBCOCOS2D.DLL?MD5=f0587711f32d0379aa578c5b01c2e95b...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/libcocos2d.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library LIBCOCOSDENSHION.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/LIBCOCOSDENSHION.DLL?MD5=1cb3e1e2eeb068e367180b97c73e39ad...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/libcocosdenshion.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library LIBCURL.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/LIBCURL.DLL?MD5=6e67c099c7a102d9cee1549b5e5cf12d...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/libcurl.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library LIBEAY32.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/LIBEAY32.DLL?MD5=4ae14969c971cddac51a7ab8623962c9...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/libeay32.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library LIBGLES_CM.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/LIBGLES_CM.DLL?MD5=cd3086fc143ac5bec89bfd947d7beb22...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/libgles_cm.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library MSIMG32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library MSVCP100.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library MSVCR100.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library OLE32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library OPENGL32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library PSAPI.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library SHELL32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library STEAM_API.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/STEAM_API.DLL?MD5=10638f7ac4e18ddbfa533eb6f307ae9e...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/steam_api.exports
+Library not saved to project.
+------------------------------------------------
+
+Searching 4 paths for library USER32.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library VERSION.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library WINMM.DLL...
+Library not found.
+------------------------------------------------
+
+Searching 4 paths for library ZLIB1.DLL...
+Loading file://~/Documents/git/HeroAcademy/HeroAcademySteam/ZLIB1.DLL?MD5=72e87ad407bb28f5b471c3396296b377...
+Created exports file: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/symbols/win32/zlib1.exports
+Library not saved to project.
+------------------------------------------------
+
+Applying cached symbols from STEAM_API.DLL
+Applying cached symbols from LIBEAY32.DLL
+Applying cached symbols from LIBCURL.DLL
+Applying cached symbols from LIBCOCOS2D.DLL
+Applying cached symbols from LIBGLES_CM.DLL
+Applying cached symbols from LIBCOCOSDENSHION.DLL
+Applying cached symbols from ZLIB1.DLL
+Applying cached symbols from LIBCEF.DLL
+Linking the External Programs of 'HeroAcademy.exe' to imported libraries...
+  [PSAPI.DLL] -> not found in project
+  [MSIMG32.DLL] -> not found in project
+  [OPENGL32.DLL] -> not found in project
+  [STEAM_API.DLL] -> not found in project
+  [LIBEAY32.DLL] -> not found in project
+  [LIBCURL.DLL] -> not found in project
+  [LIBCOCOS2D.DLL] -> not found in project
+  [LIBGLES_CM.DLL] -> not found in project
+  [LIBCOCOSDENSHION.DLL] -> not found in project
+  [ZLIB1.DLL] -> not found in project
+  [WINMM.DLL] -> not found in project
+  [VERSION.DLL] -> not found in project
+  [LIBCEF.DLL] -> not found in project
+  [KERNEL32.DLL] -> not found in project
+  [USER32.DLL] -> not found in project
+  [GDI32.DLL] -> not found in project
+  [ADVAPI32.DLL] -> not found in project
+  [SHELL32.DLL] -> not found in project
+  [OLE32.DLL] -> not found in project
+  [MSVCR100.DLL] -> not found in project
+  [MSVCP100.DLL] -> not found in project
+------------------------------------------------
+
+  
+2026-08-21 14:38:17 INFO  (HeadlessAnalyzer) IMPORTING: Loaded 0 additional files  
+2026-08-21 14:38:17 INFO  (HeadlessAnalyzer) ANALYZING all memory and code: file://~/Documents/git/HeroAcademy/HeroAcademySteam/HeroAcademy.exe  
+2026-08-21 14:38:17 WARN  (NoReturnFunctionAnalyzer) Ignoring leading '_' chars on no-return name '___raise_securityfailure' specified in file: ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/data/PEFunctionsThatDoNotReturn  
+2026-08-21 14:38:17 WARN  (NoReturnFunctionAnalyzer) Ignoring leading '_' chars on no-return name '___report_rangecheckfailure' specified in file: ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/data/PEFunctionsThatDoNotReturn  
+2026-08-21 14:38:17 DEBUG (SymbolServerService) SymbolServerService: querying Program's Import Location - ~/Documents/git/HeroAcademy/HeroAcademySteam for HeroAcademy.pdb, f1214bd0-a730-436e-a92d-ccbe6ed8441c, 1, 0, ???  
+2026-08-21 14:38:17 DEBUG (SymbolServerService) SymbolServerService: got 0 results from Program's Import Location - ~/Documents/git/HeroAcademy/HeroAcademySteam  
+2026-08-21 14:38:17 DEBUG (SymbolServerService) SymbolServerService: found 0 matches  
+2026-08-21 14:38:17 INFO  (PdbUniversalAnalyzer) Skipping PDB processing: failed to locate PDB file in configured locations  
+2026-08-21 14:38:17 INFO  (PdbUniversalAnalyzer) Use a script to set the PDB file location. I.e.,
+    PdbAnalyzer.setPdbFileOption(currentProgram, new File("/path/to/pdb/file.pdb")); or
+    PdbUniversalAnalyzer.setPdbFileOption(currentProgram, new File("/path/to/pdb/file.pdb"));
+Or set the symbol server search configuration using:    PdbPlugin.saveSymbolServerServiceConfig(...);
+ This must be done using a pre-script (prior to analysis).  
+2026-08-21 14:38:21 INFO  (PackedDatabaseCache) Packed database cache: /var/tmp/user-ghidra/packed-db-cache  
+2026-08-21 14:38:21 DEBUG (PackedDatabaseCache) Caching packed database: ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/data/typeinfo/win32/windows_vs12_32.gdt  
+2026-08-21 14:38:21 DEBUG (PackedDatabase) Unpacking database ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/data/typeinfo/win32/windows_vs12_32.gdt -> /var/tmp/user-ghidra/packed-db-cache/pdb5ADAD5A4/db.1.gbf  
+2026-08-21 14:38:22 DEBUG (PackedDatabaseCache) Cache update completed: ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/data/typeinfo/win32/windows_vs12_32.gdt  
+2026-08-21 14:38:22 INFO  (ApplyDataArchiveAnalyzer) Applied data type archive: windows_vs12_32  
+2026-08-21 14:38:22 DEBUG (CreateThunkFunctionCmd) Created new external location for address d09aea49: <EXTERNAL>::EXT_FUN_d09aea49  
+2026-08-21 14:38:22 DEBUG (CreateThunkFunctionCmd) Created new external location for address 5a8beffa: <EXTERNAL>::EXT_FUN_5a8beffa  
+2026-08-21 14:38:23 WARN  (DecompileCallback) Decompiling 0046c5b0, pcode error at 0046c5db: Unable to resolve constructor at 0046c5db  
+2026-08-21 14:38:23 WARN  (DecompileCallback) Decompiling 0046c5b0, pcode error at 2a102aaf: Could not follow disassembly flow into non-existing memory at 2a102aaf  
+2026-08-21 14:38:28 DEBUG (NewFunctionStackAnalysisCmd) Failed to create variable (instruction at 004ed963, stack-offset=-1, size=4): Data type does not fit within stack frame constraints (stack offset=-1, size=4  
+2026-08-21 14:38:28 INFO  (AutoAnalysisManager) -----------------------------------------------------
+    ASCII Strings                              0.391 secs
+    Apply Data Archives                        0.491 secs
+    Call Convention ID                         0.003 secs
+    Call-Fixup Installer                       0.005 secs
+    Create Address Tables                      0.200 secs
+    Create Address Tables - One Time           0.622 secs
+    Create Function                            0.005 secs
+    Data Reference                             0.390 secs
+    Decompiler Switch Analysis                 5.125 secs
+    Demangler Microsoft                        0.495 secs
+    Disassemble                                0.001 secs
+    Disassemble Entry Points                   0.178 secs
+    Disassemble Entry Points - One Time        0.008 secs
+    Embedded Media                             0.048 secs
+    External Entry References                  0.001 secs
+    Function ID                                0.109 secs
+    Function Start Pre Search                  0.011 secs
+    Function Start Search                      0.072 secs
+    Function Start Search After Code           0.013 secs
+    Function Start Search After Data           0.049 secs
+    Non-Returning Functions - Discovered       0.015 secs
+    Non-Returning Functions - Known            0.004 secs
+    PDB Universal                              0.007 secs
+    Reference                                  0.258 secs
+    Scalar Operand References                  0.065 secs
+    Shared Return Calls                        0.067 secs
+    Stack                                      0.168 secs
+    Subroutine References                      0.066 secs
+    WindowsResourceReference                   1.665 secs
+    X86 Function Callee Purge                  0.007 secs
+    x86 Constant Reference Analyzer            0.300 secs
+-----------------------------------------------------
+     Total Time   10 secs
+-----------------------------------------------------
+  
+2026-08-21 14:38:28 INFO  (HeadlessAnalyzer) REPORT: Analysis succeeded for file: file://~/Documents/git/HeroAcademy/HeroAcademySteam/HeroAcademy.exe  
+2026-08-21 14:38:28 INFO  (LocalFileSystem) /HeroAcademy.exe: file created (user)  
+2026-08-21 14:38:28 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for: /HeroAcademy.exe (HeroAcademySteam:/HeroAcademy.exe)  
+2026-08-21 14:38:28 INFO  (HeadlessAnalyzer) REPORT: Import succeeded  

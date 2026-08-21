@@ -180,6 +180,156 @@ mapped classes — the real payload), `re/findings/decompiled_helpers.c`
   write — move-range, in-range-no-LOS, and in-range-with-LOS are visually
   and semantically distinct, not one boolean.
 
+## Steam build (`HeroAcademySteam/`, x86 Windows PE)
+
+A second target: `HeroAcademySteam/HeroAcademy.exe`, found via internet
+archive and committed by the user. Same cross-platform C++ core as the iOS
+build (`database.xml`/`settings.xml`/`civs.xml`/every `Puzzles/*.xml` are
+**byte-identical** between the two — confirmed via `diff`), but x86 decompiles
+far more cleanly than ARM Thumb, and this build ships `libcocos2d.dll`,
+CEF (an embedded `html/` menu UI in plain JS — checked, no game logic there,
+menu chrome only), and, critically, a **plain-text** `Localizable.strings`
+(`itactics/en.lproj/`) — the iOS copy of this exact file is a compiled binary
+plist we couldn't read; this one isn't. Full extracted copy:
+`re/findings/Localizable_en.strings.txt` (1623 entries). Real challenge
+dialog text is now in `remake/src/strings.js` instead of guessed placeholders.
+
+### It's SteamStub-DRM-wrapped — unpack before analyzing
+
+`HeroAcademy.exe` as distributed is wrapped in Valve's SteamStub DRM: the
+real code is encrypted on disk and only decrypted in memory at runtime.
+Static disassembly of the wrapped exe produces syntactically-valid but
+semantically-nonsensical x86 (`INT1`, `RETF`, huge random immediates,
+even at the program's own entry point) — Ghidra's full auto-analysis only
+found 328 functions in a 5MB binary, which is implausibly low. Tell-tale
+signs, if this comes up again: an executable section named `.bind` (not a
+standard MSVC output section), and garbage disassembly *at the entry point
+specifically* (developer-applied protection is never applied there; a whole-
+file wrapper always is).
+
+**Fix**: [Steamless](https://github.com/atom0s/Steamless) (open-source,
+actively maintained, the standard tool for this). It's .NET Framework 4.5.2,
+not modern cross-platform `dotnet` — run the CLI build under Mono:
+
+```
+brew install mono
+# download+unzip a Steamless release, then, since Steamless.API.dll and the
+# Variant*.dll plugins ship in Plugins/ but the CLI's default assembly
+# resolution doesn't look there:
+cp Plugins/*.dll .
+mono Steamless.CLI.exe /path/to/HeroAcademy.exe
+```
+
+Auto-detected as **SteamStub Variant 2.1**, unpacked cleanly in one shot,
+confirmed `.bind` section removed. Output is 4.47MB (down from 5.03MB —
+the wrapper wrapper/loader code and embedded `SteamDRMP.dll` payload are
+gone). Verified independently after unpacking, not just trusted from
+Steamless's own success message: entry point disassembles to a normal MSVC
+prologue (GS stack-cookie setup, SEH frame registration) and full
+auto-analysis now finds **3,916** functions (vs. 328 before) — same order
+of magnitude as expected for a binary this size. The persisted unpacked
+copy is `re/HeroAcademy.unpacked.exe`; project is
+`re/ghidra_project_steam_unpacked/` (gitignored, regenerate via a plain
+`-import` of that exe if lost — original packed-binary project,
+`re/ghidra_project_steam/`, is kept too but not useful for decompilation).
+
+### MSVC RTTI recovery (the x86 analog of the ARM technique above)
+
+Ghidra's official `RecoverClassesFromRTTIScript.java` doesn't work here
+either, but for a different and more mundane reason than the ARM case: its
+internal `CreateTypeDescriptorBackgroundCmd` throws `"TypeDescriptor data
+type model is only valid for Visual Studio windows PE"` on every single
+candidate — on a binary Ghidra itself identifies as `compilerSpecID=windows`,
+`executableFormat=Portable Executable (PE)`. Reproduces identically on both
+the packed and unpacked exe, so it's an independent Ghidra bug/limitation,
+not a packing artifact. Didn't debug further since the manual approach
+(below) already works.
+
+The error log is actually useful, though: it names every `TypeDescriptor`
+address it tried and failed to format (682 of them,
+`re/scripts/ReadTypeDescriptors.java` extracts the list from the log
+directly). MSVC 32-bit RTTI layout, walked manually exactly like the ARM
+Itanium case:
+
+1. `TypeDescriptor` = `pVFTable(4) + spare(4) + mangledName` (NUL-terminated
+   `.?AV<Name>@@`-style string right after the 8-byte header — a *different*
+   mangling scheme than Itanium's length-prefix one, see
+   `re/scripts/ReadTypeDescriptors.java` + the standalone Python demangler
+   used to clean these up, `demangle_msvc.py` — reimplemented rather than
+   fighting Ghidra's `MicrosoftDemangler` API, which threw on every one of
+   the 680 successfully-read names for unclear reasons). Recovered
+   **674 unique class names** this way — `re/findings/steam_classnames_unique.txt`
+   (raw mangled + address: `steam_classnames.txt`; demangled + address:
+   `steam_classnames_demangled.txt`).
+2. Unlike Itanium (vtable slot points *directly* to the typeinfo object),
+   MSVC has one more hop: vtable[-1] points to an `RTTICompleteObjectLocator`
+   (`signature, offset, cdOffset, pTypeDescriptor, pClassDescriptor` — all
+   4-byte fields), whose `pTypeDescriptor` (locator+12) points to the
+   `TypeDescriptor`. Both hops are absolute VAs on 32-bit (not RVAs — that's
+   more of an x64 thing), so the same raw-4-byte-scan (`findPointersTo`)
+   technique from the ARM work applies unchanged, just with different
+   offsets. `re/scripts/MsvcVtableWalk.java`: TypeDescriptor address →
+   (scan for pointer, −12) → locator address → (scan for pointer, +4) →
+   real vtable start. No thumb-bit masking needed (plain x86 addresses).
+   Results: `re/findings/steam_vtables.txt`.
+
+This recovered **all our previously-known engine classes** plus new ones
+not seen on the ARM side: `Graveyard`, `TileChest`, `TileRack` are
+confirmed `EntityGrid` subclasses (siblings of `GameBoard`) via the
+`boost::serialization` `void_caster_primitive<X, EntityGrid>` casting
+templates that got pulled in as a side effect of demangling. Also confirms
+the multiplayer wire format: `ServerTurn` and `ServerGameCommand` are
+serialized via `boost::archive::binary_oarchive` — this is almost certainly
+what actually goes over the AMQP connection to `HA_TurnProcessor`
+(see `TurnProcessor.cfg` above).
+
+### What decompiling the recovered vtables found
+
+`re/scripts/SteamRankDecompile.java` (rank-by-size + decompile-all, same
+pattern as the ARM `RankAndDecompile.java`) against `GameBoard`, `Entity`,
+`CandidateAction`, `ActionResultInfo`'s vtables → `re/findings/steam_decompiled.c`
++ `steam_function_ranking.txt`. Same **virtual = presentation, non-virtual =
+rules** pattern as the ARM binary holds here too (confirmed independently on
+a completely different compiler/architecture, which makes it a real
+architectural fact about the codebase, not a decompilation artifact):
+`CandidateAction` and `ActionResultInfo` are still destructor-only in their
+vtables even on this build, and `GameBoard`/`Entity`'s largest *virtual*
+methods are cocos2d-x animation/selection-feedback code (`CCScaleTo`,
+`CCEaseOut`, touch-to-scene coordinate conversion), not combat math.
+
+Two genuine new rules-engine findings, both non-virtual helpers reached via
+a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
+
+- **AOE splash targeting** (`FUN_00453320`): iterates a bounding box from
+  `center − radius` to `bound + radius`, gates each tile on
+  `abs(dx) + abs(dy) <= radius` *unless* a boolean parameter is set (in
+  which case every tile in the box qualifies, no distance check) — this is
+  almost certainly the `AOEUsesGridDistance` flag from `database.xml`
+  (`voidmonk` has `AOEUsesGridDistance="true"`) made concrete: grid
+  (Manhattan) falloff vs. a full square blast. Passing tiles get pushed
+  into a `std::vector` via the callback's result.
+- **Line-of-sight path collection** (`FUN_00453500`): walks from one point
+  to another (whichever is greater lexicographically becomes the end,
+  suggesting order-independence), same per-tile callback + vector collection
+  pattern. This is the same algorithm `rules.js`'s `hasLineOfSight()`
+  approximates by other means (a supercover line walk) — not yet
+  cross-checked in detail against this real version; worth doing if AOE or
+  ranged-attack LOS edge cases ever look wrong in the remake.
+
+### Damage formula: still not found, but not for lack of a better tool now
+
+Tried the same "search function names for damage/attack/combat/etc."
+approach that doesn't apply well to ARM (x86 has real demangled names for
+templates) — only 2 hits, both `KnockOutFadeInfo` boost-serialization
+boilerplate, nothing named like a damage calculator. `ActionResultInfo`
+(the class whose *name* most strongly suggests it holds a resolved combat
+outcome) is still destructor-only here, same as ARM. The likely real
+location is a non-virtual method reached from wherever a candidate action
+actually gets submitted/confirmed — not yet located on either binary. See
+open question #1 below; the Steam binary doesn't close this out by itself,
+but it's a much better environment to keep digging in (real decompiler
+output, real library type names, real strings) whenever that continues.
+
 ## Open questions / next steps
 
 1. **Damage formula not yet found.** Everything decompiled so far is about

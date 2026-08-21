@@ -101,6 +101,12 @@ jsconfig.json` (needs Node; not required just to run the app).
   `puzzle-engine.js`. Adding another challenge XML mostly means
   extending the tag vocabulary it handles, not rewriting it.
 - Undo (snapshot-based, not a move-reversal stack).
+- Completion tracking (`progress.js`, localStorage-backed): beating
+  `challenge000` marks it complete, and the Challenges menu shows the real
+  checked/unchecked marker (`PuzzleMarker-checked-hd.png` /
+  `-unchecked-hd.png`) accordingly. The 6 "Meet the X" rows always show
+  unchecked - there's no per-civ series to complete yet, so that's the
+  honest state, not a placeholder standing in for real progress.
 
 ## What's a placeholder, not reverse-engineered
 
