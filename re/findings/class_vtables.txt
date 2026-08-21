@@ -1,0 +1,388 @@
+CLASS GameBoard  nameStringAt=[00720ef8]
+  typeinfo@ 0074e9bc  (from nameString 00720ef8)
+    vtable typeinfo-slot@ 0074c128  vtableStart=0074c12c
+    vtable typeinfo-slot@ 0074e894  vtableStart=0074e898
+      [0] 0074e898 -> 000f3b0c (thumb)  FUN_000f3b0c
+      [1] 0074e89c -> 000f3b28 (thumb)  FUN_000f3b28
+      [2] 0074e8a0 -> 000f43f4 (thumb)  FUN_000f43f4
+      [3] 0074e8a4 -> 00045420 (thumb)  FUN_00045420
+      [4] 0074e8a8 -> 000eef0c (thumb)  FUN_000eef0c
+      [5] 0074e8ac -> 0004542c (thumb)  FUN_0004542c
+      [6] 0074e8b0 -> 000ef068 (thumb)  FUN_000ef068
+      [7] 0074e8b4 -> 000454c4 (thumb)  FUN_000454c4
+      [8] 0074e8b8 -> 000454e4 (thumb)  FUN_000454e4
+      [9] 0074e8bc -> 00045534 (thumb)  FUN_00045534
+      [10] 0074e8c0 -> 00045584 (thumb)  FUN_00045584
+      [11] 0074e8c4 -> 00045590 (thumb)  FUN_00045590
+      [12] 0074e8c8 -> 000ec990 (thumb)  FUN_000ec990
+      [13] 0074e8cc -> 000ecc80 (thumb)  FUN_000ecc80
+      [14] 0074e8d0 -> 000eccf4 (thumb)  FUN_000eccf4
+      [15] 0074e8d4 -> 000ecef0 (thumb)  FUN_000ecef0
+      [16] 0074e8d8 -> 000ed10c (thumb)  FUN_000ed10c
+      [17] 0074e8dc -> 000ed16c (thumb)  FUN_000ed16c
+      [18] 0074e8e0 -> 000ed344 (thumb)  FUN_000ed344
+      [19] 0074e8e4 -> 000eb800 (thumb)  FUN_000eb800
+      [20] 0074e8e8 -> 000edc94 (thumb)  FUN_000edc94
+      [21] 0074e8ec -> 000edce0 (thumb)  FUN_000edce0
+      [22] 0074e8f0 -> 000edd2c (thumb)  FUN_000edd2c
+      [23] 0074e8f4 -> 000edd78 (thumb)  FUN_000edd78
+      [24] 0074e8f8 -> 000edda4 (thumb)  FUN_000edda4
+      [25] 0074e8fc -> 000ede18 (thumb)  FUN_000ede18
+      [26] 0074e900 -> 000eb814 (thumb)  FUN_000eb814
+      [27] 0074e904 -> 000ede80 (thumb)  FUN_000ede80
+      [28] 0074e908 -> 000edf90 (thumb)  FUN_000edf90
+      [29] 0074e90c -> 000ed5ac (thumb)  FUN_000ed5ac
+      [30] 0074e910 -> 000ed5d4 (thumb)  FUN_000ed5d4
+      [31] 0074e914 -> 000ed67c (thumb)  FUN_000ed67c
+      [32] 0074e918 -> 000ed720 (thumb)  FUN_000ed720
+      [33] 0074e91c -> 000ed7cc (thumb)  FUN_000ed7cc
+      [34] 0074e920 -> 000ed858 (thumb)  FUN_000ed858
+      [35] 0074e924 -> 000ed920 (thumb)  FUN_000ed920
+      [36] 0074e928 -> 000f5434 (thumb)  FUN_000f5434
+      [37] 0074e92c -> 000eda60 (thumb)  FUN_000eda60
+      [38] 0074e930 -> 000edadc (thumb)  FUN_000edadc
+      [39] 0074e934 -> 000ee918 (thumb)  FUN_000ee918
+      [40] 0074e938 -> 000ee9c4 (thumb)  FUN_000ee9c4
+      [41] 0074e93c -> 000eeaec (thumb)  FUN_000eeaec
+      [42] 0074e940 -> 000eec10 (thumb)  FUN_000eec10
+      [43] 0074e944 -> 000eec70 (thumb)  FUN_000eec70
+      [44] 0074e948 -> 000f434c (thumb)  FUN_000f434c
+      [45] 0074e94c -> 000f43d8 (thumb)  FUN_000f43d8
+      [46] 0074e950 -> 000f4394 (thumb)  FUN_000f4394
+      [47] 0074e954 -> 000f44cc (thumb)  FUN_000f44cc
+      [48] 0074e958 -> 000f52f0 (thumb)  FUN_000f52f0
+      [49] 0074e95c -> 000eedd0 (thumb)  FUN_000eedd0
+      [50] 0074e960 -> 000eee00 (thumb)  FUN_000eee00
+      [51] 0074e964 -> 000eb820 (thumb)  FUN_000eb820
+      [52] 0074e968 -> 000ee4a8 (thumb)  FUN_000ee4a8
+      [53] 0074e96c -> 000ee190 (thumb)  FUN_000ee190
+      [54] 0074e970 -> 000f5540 (thumb)  FUN_000f5540
+      [55] 0074e974 -> 000f5650 (thumb)  FUN_000f5650
+      [56] 0074e978 -> 000f56dc (thumb)  FUN_000f56dc
+      [57] 0074e97c -> 000f5a1c (thumb)  FUN_000f5a1c
+      [58] 0074e980 -> 000f5d40 (thumb)  FUN_000f5d40
+      [59] 0074e984 -> 000f607c (thumb)  FUN_000f607c
+CLASS Entity  nameStringAt=[00720fb4]
+  typeinfo@ 0074ed20  (from nameString 00720fb4)
+    vtable typeinfo-slot@ 0074c11c  vtableStart=0074c120
+    vtable typeinfo-slot@ 0074ec54  vtableStart=0074ec58
+      [0] 0074ec58 -> 0020e5c4 (thumb)  FUN_0020e5c4
+      [1] 0074ec5c -> 001082d0 (thumb)  FUN_001082d0
+      [2] 0074ec60 -> 00108334 (thumb)  FUN_00108334
+      [3] 0074ec64 -> 0020e934 (thumb)  FUN_0020e934
+      [4] 0074ec68 -> 000452f8 (thumb)  FUN_000452f8
+      [5] 0074ec6c -> 00108d04 (thumb)  FUN_00108d04
+      [6] 0074ec70 -> 00108ff8 (thumb)  FUN_00108ff8
+      [7] 0074ec74 -> 00109120 (thumb)  FUN_00109120
+      [8] 0074ec78 -> 0010948c (thumb)  FUN_0010948c
+      [9] 0074ec7c -> 0010893c (thumb)  FUN_0010893c
+      [10] 0074ec80 -> 00108a40 (thumb)  FUN_00108a40
+      [11] 0074ec84 -> 00108ad0 (thumb)  FUN_00108ad0
+    vtable typeinfo-slot@ 0074ec8c  vtableStart=0074ec90
+      [0] 0074ec90 -> 001082ec (thumb)  FUN_001082ec
+      [1] 0074ec94 -> 001083fc (thumb)  FUN_001083fc
+      [2] 0074ec98 -> 00108fd0 (thumb)  FUN_00108fd0
+      [3] 0074ec9c -> 001090fc (thumb)  FUN_001090fc
+      [4] 0074eca0 -> 00109468 (thumb)  FUN_00109468
+      [5] 0074eca4 -> 00109604 (thumb)  FUN_00109604
+      [6] 0074eca8 -> 00045598 (thumb)  FUN_00045598
+      [7] 0074ecac -> 000455a4 (thumb)  FUN_000455a4
+      [8] 0074ecb0 -> 000455b0 (thumb)  FUN_000455b0
+      [9] 0074ecb4 -> 000455bc (thumb)  FUN_000455bc
+      [10] 0074ecb8 -> 000455c8 (thumb)  FUN_000455c8
+    vtable typeinfo-slot@ 0074ecc0  vtableStart=0074ecc4
+      [0] 0074ecc4 -> 00108310 (thumb)  FUN_00108310
+      [1] 0074ecc8 -> 00108418 (thumb)  FUN_00108418
+      [2] 0074eccc -> 00108a24 (thumb)  FUN_00108a24
+      [3] 0074ecd0 -> 00045420 (thumb)  FUN_00045420
+      [4] 0074ecd4 -> 00043cf8 (thumb)  FUN_00043cf8
+      [5] 0074ecd8 -> 0004542c (thumb)  FUN_0004542c
+      [6] 0074ecdc -> 00043d88 (thumb)  FUN_00043d88
+      [7] 0074ece0 -> 000454c4 (thumb)  FUN_000454c4
+      [8] 0074ece4 -> 000454e4 (thumb)  FUN_000454e4
+      [9] 0074ece8 -> 00045534 (thumb)  FUN_00045534
+      [10] 0074ecec -> 00108ab0 (thumb)  FUN_00108ab0
+      [11] 0074ecf0 -> 00108b14 (thumb)  FUN_00108b14
+CLASS EntityGrid  nameStringAt=[00720e98]
+  typeinfo@ 0074e68c  (from nameString 00720e98)
+    vtable typeinfo-slot@ 0074c114  vtableStart=0074c118
+    vtable typeinfo-slot@ 0074e564  vtableStart=0074e568
+    vtable typeinfo-slot@ 0074e5a4  vtableStart=0074e5a8
+      [0] 0074e5a8 -> 000ec8ac (thumb)  FUN_000ec8ac
+      [1] 0074e5ac -> 000ec8c8 (thumb)  FUN_000ec8c8
+      [2] 0074e5b0 -> 000eee34 (thumb)  FUN_000eee34
+      [3] 0074e5b4 -> 00045420 (thumb)  FUN_00045420
+      [4] 0074e5b8 -> 000eef0c (thumb)  FUN_000eef0c
+      [5] 0074e5bc -> 0004542c (thumb)  FUN_0004542c
+      [6] 0074e5c0 -> 000ef068 (thumb)  FUN_000ef068
+      [7] 0074e5c4 -> 000454c4 (thumb)  FUN_000454c4
+      [8] 0074e5c8 -> 000454e4 (thumb)  FUN_000454e4
+      [9] 0074e5cc -> 00045534 (thumb)  FUN_00045534
+      [10] 0074e5d0 -> 00045584 (thumb)  FUN_00045584
+      [11] 0074e5d4 -> 00045590 (thumb)  FUN_00045590
+      [12] 0074e5d8 -> 000ec990 (thumb)  FUN_000ec990
+      [13] 0074e5dc -> 000ecc80 (thumb)  FUN_000ecc80
+      [14] 0074e5e0 -> 000eccf4 (thumb)  FUN_000eccf4
+      [15] 0074e5e4 -> 000ecef0 (thumb)  FUN_000ecef0
+      [16] 0074e5e8 -> 000ed10c (thumb)  FUN_000ed10c
+      [17] 0074e5ec -> 000ed16c (thumb)  FUN_000ed16c
+      [18] 0074e5f0 -> 000ed344 (thumb)  FUN_000ed344
+      [19] 0074e5f4 -> 000eb800 (thumb)  FUN_000eb800
+      [20] 0074e5f8 -> 000edc94 (thumb)  FUN_000edc94
+      [21] 0074e5fc -> 000edce0 (thumb)  FUN_000edce0
+      [22] 0074e600 -> 000edd2c (thumb)  FUN_000edd2c
+      [23] 0074e604 -> 000edd78 (thumb)  FUN_000edd78
+      [24] 0074e608 -> 000edda4 (thumb)  FUN_000edda4
+      [25] 0074e60c -> 000ede18 (thumb)  FUN_000ede18
+      [26] 0074e610 -> 000eb814 (thumb)  FUN_000eb814
+      [27] 0074e614 -> 000ede80 (thumb)  FUN_000ede80
+      [28] 0074e618 -> 000edf90 (thumb)  FUN_000edf90
+      [29] 0074e61c -> 000ed5ac (thumb)  FUN_000ed5ac
+      [30] 0074e620 -> 000ed5d4 (thumb)  FUN_000ed5d4
+      [31] 0074e624 -> 000ed67c (thumb)  FUN_000ed67c
+      [32] 0074e628 -> 000ed720 (thumb)  FUN_000ed720
+      [33] 0074e62c -> 000ed7cc (thumb)  FUN_000ed7cc
+      [34] 0074e630 -> 000ed858 (thumb)  FUN_000ed858
+      [35] 0074e634 -> 000ed920 (thumb)  FUN_000ed920
+      [36] 0074e638 -> 000ed99c (thumb)  FUN_000ed99c
+      [37] 0074e63c -> 000eda60 (thumb)  FUN_000eda60
+      [38] 0074e640 -> 000edadc (thumb)  FUN_000edadc
+      [39] 0074e644 -> 000ee918 (thumb)  FUN_000ee918
+      [40] 0074e648 -> 000ee9c4 (thumb)  FUN_000ee9c4
+      [41] 0074e64c -> 000eeaec (thumb)  FUN_000eeaec
+      [42] 0074e650 -> 000eec10 (thumb)  FUN_000eec10
+      [43] 0074e654 -> 000eec70 (thumb)  FUN_000eec70
+      [44] 0074e658 -> 000eeca4 (thumb)  FUN_000eeca4
+      [45] 0074e65c -> 000eecb0 (thumb)  FUN_000eecb0
+      [46] 0074e660 -> 000eedac (thumb)  FUN_000eedac
+      [47] 0074e664 -> 000eedb8 (thumb)  FUN_000eedb8
+      [48] 0074e668 -> 000eedc4 (thumb)  FUN_000eedc4
+      [49] 0074e66c -> 000eedd0 (thumb)  FUN_000eedd0
+      [50] 0074e670 -> 000eee00 (thumb)  FUN_000eee00
+      [51] 0074e674 -> 000eb820 (thumb)  FUN_000eb820
+      [52] 0074e678 -> 000ee4a8 (thumb)  FUN_000ee4a8
+      [53] 0074e67c -> 000ee190 (thumb)  FUN_000ee190
+    vtable typeinfo-slot@ 0074e9c4  vtableStart=0074e9c8
+    vtable typeinfo-slot@ 0074eec8  vtableStart=0074eecc
+    vtable typeinfo-slot@ 0074f508  vtableStart=0074f50c
+CLASS CandidateAction  nameStringAt=[007210e0]
+  typeinfo@ 0074efac  (from nameString 007210e0)
+    vtable typeinfo-slot@ 0074c118  vtableStart=0074c11c
+    vtable typeinfo-slot@ 0074ef94  vtableStart=0074ef98
+      [0] 0074ef98 -> 0020e5c4 (thumb)  FUN_0020e5c4
+      [1] 0074ef9c -> 0013ea58 (thumb)  FUN_0013ea58
+      [2] 0074efa0 -> 0013ea74 (thumb)  FUN_0013ea74
+      [3] 0074efa4 -> 0020e934 (thumb)  FUN_0020e934
+      [4] 0074efa8 -> 000452f8 (thumb)  FUN_000452f8
+CLASS ActionResultInfo  nameStringAt=[0071d300]
+  typeinfo@ 007d8db8  (from nameString 0071d300)
+    vtable typeinfo-slot@ 007d8dac  vtableStart=007d8db0
+      [0] 007d8db0 -> 0007e1c0 (thumb)  FUN_0007e1c0
+      [1] 007d8db4 -> 0007e1dc (thumb)  FUN_0007e1dc
+CLASS ActionLinkEntities  nameStringAt=[00724100]
+  typeinfo@ 00753710  (from nameString 00724100)
+    vtable typeinfo-slot@ 007536e4  vtableStart=007536e8
+      [0] 007536e8 -> 00316160 (thumb)  FUN_00316160
+      [1] 007536ec -> 00315fe4 (thumb)  FUN_00315fe4
+      [2] 007536f0 -> 00316000 (thumb)  FUN_00316000
+      [3] 007536f4 -> 0020e934 (thumb)  FUN_0020e934
+      [4] 007536f8 -> 003167ac (thumb)  FUN_003167ac
+      [5] 007536fc -> 00316308 (thumb)  FUN_00316308
+      [6] 00753700 -> 001f0500 (thumb)  FUN_001f0500
+      [7] 00753704 -> 001e9c64 (thumb)  FUN_001e9c64
+      [8] 00753708 -> 0031631c (thumb)  FUN_0031631c
+      [9] 0075370c -> 001f0544 (thumb)  FUN_001f0544
+CLASS RNG  nameStringAt=[0071df0c]
+CLASS Database  nameStringAt=[007206c8]
+  typeinfo@ 0074e180  (from nameString 007206c8)
+    vtable typeinfo-slot@ 0074e174  vtableStart=0074e178
+      [0] 0074e178 -> 000b17b4 (thumb)  FUN_000b17b4
+      [1] 0074e17c -> 000b1b18 (thumb)  FUN_000b1b18
+CLASS BuffEffect  nameStringAt=[00720800]
+  typeinfo@ 0074e1f8  (from nameString 00720800)
+    vtable typeinfo-slot@ 0074e18c  vtableStart=0074e190
+      [0] 0074e190 -> 000b55d0 (thumb)  FUN_000b55d0
+      [1] 0074e194 -> 000b55ec (thumb)  FUN_000b55ec
+CLASS AuraEffect  nameStringAt=[00720f8c]
+  typeinfo@ 0074ecf4  (from nameString 00720f8c)
+    vtable typeinfo-slot@ 0074ebe4  vtableStart=0074ebe8
+      [0] 0074ebe8 -> 000fc804 (thumb)  FUN_000fc804
+      [1] 0074ebec -> 000fc820 (thumb)  FUN_000fc820
+CLASS DeployZone  nameStringAt=[007212d0]
+  typeinfo@ 0074fcf4  (from nameString 007212d0)
+    vtable typeinfo-slot@ 0074fcd8  vtableStart=0074fcdc
+      [0] 0074fcdc -> 00197b64 (thumb)  FUN_00197b64
+      [1] 0074fce0 -> 00197b80 (thumb)  FUN_00197b80
+CLASS DeployInfo  nameStringAt=[00721520]
+  typeinfo@ 00750118  (from nameString 00721520)
+    vtable typeinfo-slot@ 0075010c  vtableStart=00750110
+      [0] 00750110 -> 001d8608 (thumb)  FUN_001d8608
+      [1] 00750114 -> 001d8624 (thumb)  FUN_001d8624
+CLASS ProtoEntity  nameStringAt=[00720874]
+  typeinfo@ 0074e228  (from nameString 00720874)
+    vtable typeinfo-slot@ 0074e1ec  vtableStart=0074e1f0
+      [0] 0074e1f0 -> 000ba37c (thumb)  FUN_000ba37c
+      [1] 0074e1f4 -> 000ba398 (thumb)  FUN_000ba398
+CLASS ProtoGameBoard  nameStringAt=[007212e0]
+  typeinfo@ 0074fcfc  (from nameString 007212e0)
+    vtable typeinfo-slot@ 0074fce8  vtableStart=0074fcec
+      [0] 0074fcec -> 001985c8 (thumb)  FUN_001985c8
+      [1] 0074fcf0 -> 001985e4 (thumb)  FUN_001985e4
+CLASS ProtoAttackInfo  nameStringAt=[00720840]
+  typeinfo@ 0074e218  (from nameString 00720840)
+    vtable typeinfo-slot@ 0074e1cc  vtableStart=0074e1d0
+      [0] 0074e1d0 -> 000b81c0 (thumb)  FUN_000b81c0
+      [1] 0074e1d4 -> 000b81dc (thumb)  FUN_000b81dc
+CLASS PuzzleDialogManager  nameStringAt=[007248a0]
+  typeinfo@ 00754238  (from nameString 007248a0)
+    vtable typeinfo-slot@ 00754064  vtableStart=00754068
+      [0] 00754068 -> 0020e5c4 (thumb)  FUN_0020e5c4
+      [1] 0075406c -> 0032f7f4 (thumb)  FUN_0032f7f4
+      [2] 00754070 -> 0032f834 (thumb)  FUN_0032f834
+      [3] 00754074 -> 0020e934 (thumb)  FUN_0020e934
+      [4] 00754078 -> 000452f8 (thumb)  FUN_000452f8
+      [5] 0075407c -> 001fcc3c (thumb)  FUN_001fcc3c
+      [6] 00754080 -> 001fcc58 (thumb)  FUN_001fcc58
+      [7] 00754084 -> 001fcc8c (thumb)  FUN_001fcc8c
+      [8] 00754088 -> 001fcccc (thumb)  FUN_001fcccc
+      [9] 0075408c -> 001fccdc (thumb)  FUN_001fccdc
+      [10] 00754090 -> 001fcd68 (thumb)  FUN_001fcd68
+      [11] 00754094 -> 001fcd78 (thumb)  FUN_001fcd78
+      [12] 00754098 -> 001fcda8 (thumb)  FUN_001fcda8
+      [13] 0075409c -> 001fcdb8 (thumb)  FUN_001fcdb8
+      [14] 007540a0 -> 000e2e14 (thumb)  FUN_000e2e14
+      [15] 007540a4 -> 000e2e28 (thumb)  FUN_000e2e28
+      [16] 007540a8 -> 000e2e3c (thumb)  FUN_000e2e3c
+      [17] 007540ac -> 000e2e4c (thumb)  FUN_000e2e4c
+      [18] 007540b0 -> 001fcde8 (thumb)  FUN_001fcde8
+      [19] 007540b4 -> 001fcdf4 (thumb)  FUN_001fcdf4
+      [20] 007540b8 -> 001fcf54 (thumb)  FUN_001fcf54
+      [21] 007540bc -> 001fcebc (thumb)  FUN_001fcebc
+      [22] 007540c0 -> 001fca68 (thumb)  FUN_001fca68
+      [23] 007540c4 -> 001fca78 (thumb)  FUN_001fca78
+      [24] 007540c8 -> 001fcaa8 (thumb)  FUN_001fcaa8
+      [25] 007540cc -> 001fcab8 (thumb)  FUN_001fcab8
+      [26] 007540d0 -> 001fcf60 (thumb)  FUN_001fcf60
+      [27] 007540d4 -> 001fcf6c (thumb)  FUN_001fcf6c
+      [28] 007540d8 -> 001fd058 (thumb)  FUN_001fd058
+      [29] 007540dc -> 001fd064 (thumb)  FUN_001fd064
+      [30] 007540e0 -> 001fd0a8 (thumb)  FUN_001fd0a8
+      [31] 007540e4 -> 001fd0bc (thumb)  FUN_001fd0bc
+      [32] 007540e8 -> 001fd0dc (thumb)  FUN_001fd0dc
+      [33] 007540ec -> 001fd0e8 (thumb)  FUN_001fd0e8
+      [34] 007540f0 -> 001fd160 (thumb)  FUN_001fd160
+      [35] 007540f4 -> 001fd16c (thumb)  FUN_001fd16c
+      [36] 007540f8 -> 001fd178 (thumb)  FUN_001fd178
+      [37] 007540fc -> 001fd380 (thumb)  FUN_001fd380
+      [38] 00754100 -> 001fd27c (thumb)  FUN_001fd27c
+      [39] 00754104 -> 001fd38c (thumb)  FUN_001fd38c
+      [40] 00754108 -> 001fd3a0 (thumb)  FUN_001fd3a0
+      [41] 0075410c -> 001fd3ac (thumb)  FUN_001fd3ac
+      [42] 00754110 -> 001fd3bc (thumb)  FUN_001fd3bc
+      [43] 00754114 -> 001fd3d0 (thumb)  FUN_001fd3d0
+      [44] 00754118 -> 001fd400 (thumb)  FUN_001fd400
+      [45] 0075411c -> 001fd40c (thumb)  FUN_001fd40c
+      [46] 00754120 -> 001fd41c (thumb)  FUN_001fd41c
+      [47] 00754124 -> 001fd42c (thumb)  FUN_001fd42c
+      [48] 00754128 -> 00330490 (thumb)  FUN_00330490
+      [49] 0075412c -> 0021c878 (thumb)  FUN_0021c878
+      [50] 00754130 -> 003304cc (thumb)  FUN_003304cc
+      [51] 00754134 -> 001fe348 (thumb)  FUN_001fe348
+      [52] 00754138 -> 001fe370 (thumb)  FUN_001fe370
+      [53] 0075413c -> 001fe398 (thumb)  FUN_001fe398
+      [54] 00754140 -> 001fe3d4 (thumb)  FUN_001fe3d4
+      [55] 00754144 -> 001fe410 (thumb)  FUN_001fe410
+      [56] 00754148 -> 001fe44c (thumb)  FUN_001fe44c
+      [57] 0075414c -> 001fe2e4 (thumb)  FUN_001fe2e4
+      [58] 00754150 -> 001fe308 (thumb)  FUN_001fe308
+      [59] 00754154 -> 001fdbe4 (thumb)  FUN_001fdbe4
+    vtable typeinfo-slot@ 007541c0  vtableStart=007541c4
+      [0] 007541c4 -> 0032f810 (thumb)  FUN_0032f810
+      [1] 007541c8 -> 0032f8fc (thumb)  FUN_0032f8fc
+      [2] 007541cc -> 00330584 (thumb)  FUN_00330584
+      [3] 007541d0 -> 003305b8 (thumb)  FUN_003305b8
+      [4] 007541d4 -> 00330a18 (thumb)  FUN_00330a18
+      [5] 007541d8 -> 0021ca1c (thumb)  FUN_0021ca1c
+      [6] 007541dc -> 0021ca74 (thumb)  FUN_0021ca74
+      [7] 007541e0 -> 0021cacc (thumb)  FUN_0021cacc
+      [8] 007541e4 -> 0021cb24 (thumb)  FUN_0021cb24
+      [9] 007541e8 -> 0021cb7c (thumb)  FUN_0021cb7c
+      [10] 007541ec -> 000455c8 (thumb)  FUN_000455c8
+    vtable typeinfo-slot@ 007541f4  vtableStart=007541f8
+      [0] 007541f8 -> 000e2eb8 (thumb)  FUN_000e2eb8
+    vtable typeinfo-slot@ 00754200  vtableStart=00754204
+      [0] 00754204 -> 001736b0 (thumb)  FUN_001736b0
+      [1] 00754208 -> 001736b8 (thumb)  FUN_001736b8
+CLASS AllyAbilityInfo  nameStringAt=[007207e0]
+  typeinfo@ 007db040  (from nameString 007207e0)
+    vtable typeinfo-slot@ 007db034  vtableStart=007db038
+      [0] 007db038 -> 000bfe58 (thumb)  FUN_000bfe58
+      [1] 007db03c -> 000bfe74 (thumb)  FUN_000bfe74
+CLASS Game  nameStringAt=[0072066c]
+  typeinfo@ 0074e130  (from nameString 0072066c)
+    vtable typeinfo-slot@ 0074e054  vtableStart=0074e058
+      [0] 0074e058 -> 0020e5c4 (thumb)  FUN_0020e5c4
+      [1] 0074e05c -> 0003a088 (thumb)  FUN_0003a088
+      [2] 0074e060 -> 0003a0ec (thumb)  FUN_0003a0ec
+      [3] 0074e064 -> 0020e934 (thumb)  FUN_0020e934
+      [4] 0074e068 -> 000452f8 (thumb)  FUN_000452f8
+      [5] 0074e06c -> 0003c228 (thumb)  FUN_0003c228
+      [6] 0074e070 -> 0003ac38 (thumb)  FUN_0003ac38
+      [7] 0074e074 -> 0003b340 (thumb)  FUN_0003b340
+      [8] 0074e078 -> 0003b440 (thumb)  FUN_0003b440
+      [9] 0074e07c -> 0003bc40 (thumb)  FUN_0003bc40
+      [10] 0074e080 -> 0003bde0 (thumb)  FUN_0003bde0
+      [11] 0074e084 -> 0003be90 (thumb)  FUN_0003be90
+      [12] 0074e088 -> 0003bf3c (thumb)  FUN_0003bf3c
+      [13] 0074e08c -> 0003bf98 (thumb)  FUN_0003bf98
+      [14] 0074e090 -> 0003ceb8 (thumb)  FUN_0003ceb8
+      [15] 0074e094 -> 0003d40c (thumb)  FUN_0003d40c
+      [16] 0074e098 -> 0003d6c4 (thumb)  FUN_0003d6c4
+      [17] 0074e09c -> 0003d8f8 (thumb)  FUN_0003d8f8
+      [18] 0074e0a0 -> 0003d94c (thumb)  FUN_0003d94c
+      [19] 0074e0a4 -> 0004530c (thumb)  FUN_0004530c
+      [20] 0074e0a8 -> 00045320 (thumb)  FUN_00045320
+      [21] 0074e0ac -> 00045334 (thumb)  FUN_00045334
+      [22] 0074e0b0 -> 000413f8 (thumb)  FUN_000413f8
+      [23] 0074e0b4 -> 00041750 (thumb)  FUN_00041750
+    vtable typeinfo-slot@ 0074e0bc  vtableStart=0074e0c0
+      [0] 0074e0c0 -> 0003a0a4 (thumb)  FUN_0003a0a4
+      [1] 0074e0c4 -> 0003a1b4 (thumb)  FUN_0003a1b4
+      [2] 0074e0c8 -> 00045348 (thumb)  FUN_00045348
+      [3] 0074e0cc -> 00045420 (thumb)  FUN_00045420
+      [4] 0074e0d0 -> 00043cf8 (thumb)  FUN_00043cf8
+      [5] 0074e0d4 -> 0004542c (thumb)  FUN_0004542c
+      [6] 0074e0d8 -> 00043d88 (thumb)  FUN_00043d88
+      [7] 0074e0dc -> 000454c4 (thumb)  FUN_000454c4
+      [8] 0074e0e0 -> 000454e4 (thumb)  FUN_000454e4
+      [9] 0074e0e4 -> 00045534 (thumb)  FUN_00045534
+      [10] 0074e0e8 -> 00045584 (thumb)  FUN_00045584
+      [11] 0074e0ec -> 00045590 (thumb)  FUN_00045590
+    vtable typeinfo-slot@ 0074e0f4  vtableStart=0074e0f8
+      [0] 0074e0f8 -> 0003a0c8 (thumb)  FUN_0003a0c8
+      [1] 0074e0fc -> 0003a1d0 (thumb)  FUN_0003a1d0
+      [2] 0074e100 -> 0003bc18 (thumb)  FUN_0003bc18
+      [3] 0074e104 -> 0003bdbc (thumb)  FUN_0003bdbc
+      [4] 0074e108 -> 0003be6c (thumb)  FUN_0003be6c
+      [5] 0074e10c -> 0003bf18 (thumb)  FUN_0003bf18
+      [6] 0074e110 -> 00045598 (thumb)  FUN_00045598
+      [7] 0074e114 -> 000455a4 (thumb)  FUN_000455a4
+      [8] 0074e118 -> 000455b0 (thumb)  FUN_000455b0
+      [9] 0074e11c -> 000455bc (thumb)  FUN_000455bc
+      [10] 0074e120 -> 000455c8 (thumb)  FUN_000455c8
+CLASS Player  nameStringAt=[007210c0]
+  typeinfo@ 0074ef78  (from nameString 007210c0)
+    vtable typeinfo-slot@ 0074c120  vtableStart=0074c124
+    vtable typeinfo-slot@ 0074ef44  vtableStart=0074ef48
+      [0] 0074ef48 -> 00136914 (thumb)  FUN_00136914
+      [1] 0074ef4c -> 00136930 (thumb)  FUN_00136930
+      [2] 0074ef50 -> 00045348 (thumb)  FUN_00045348
+      [3] 0074ef54 -> 00045420 (thumb)  FUN_00045420
+      [4] 0074ef58 -> 00136f10 (thumb)  FUN_00136f10
+      [5] 0074ef5c -> 0004542c (thumb)  FUN_0004542c
+      [6] 0074ef60 -> 001370d0 (thumb)  FUN_001370d0
+      [7] 0074ef64 -> 000454c4 (thumb)  FUN_000454c4
+      [8] 0074ef68 -> 000454e4 (thumb)  FUN_000454e4
+      [9] 0074ef6c -> 00045534 (thumb)  FUN_00045534
+      [10] 0074ef70 -> 00045584 (thumb)  FUN_00045584
+      [11] 0074ef74 -> 00045590 (thumb)  FUN_00045590

@@ -1,1 +1,6 @@
 .DS_Store
+
+# Ghidra project database - large, regeneratable from re/scripts/
+re/ghidra_project/
+*.rep/
+*.gpr
