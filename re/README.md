@@ -493,6 +493,43 @@ would be a real design fact worth keeping in mind for the remake, not
 just a gap in the RE. Still not 100%-confirmed without a dynamic trace,
 but no longer just an artifact of unread code.
 
+**One more static check worth recording**: decompiled the actual parse
+helper (`FUN_0041d130`, called for every numeric tag —
+`re/scripts/DecompileParseHelper.java` → `re/findings/steam_parse_helpers.c`)
+instead of continuing to infer its behavior from callers. It's a thin
+wrapper over the C runtime `strtol(text, NULL, 10)`, storing the raw
+parsed integer directly — **no scaling, no divide-by-100**. So `Defense`
+of `20` in `database.xml` is stored as the literal integer `20`, and the
+`FILD` seen converting `Power` to float earlier is the general pattern
+for *every* numeric stat, not special-cased — meaning `(int)Defense` in
+the mitigation formula really is operating on the raw `20`, not a
+fraction. Real `Defense`/`Resist` values across the whole roster are only
+ever `{0, 10, 20, 30}` (confirmed straight from `database.xml`) — every
+non-zero value saturates `min(1.0, (int)stat × 2.0)` identically, which
+would make `10` vs. `20` vs. `30` mechanically indistinguishable under
+the reading above. That's suspicious enough (why would the data model
+three tiers that collapse to one?) that it's a specific, concrete thing
+to check on a dynamic trace: watch the actual float in `ST0`/`XMM0` right
+after the call to `FUN_0044d5d0` for real hits against defense-`10`,
+`-20`, and `-30` targets, and see whether they genuinely come out equal.
+
+**Ready-made real-data test matrix** for whoever runs the dynamic trace
+(all values straight from `database.xml`, chosen so `Power` is held
+constant at `200` and only `Defense` varies, isolating exactly the
+open question above):
+
+| Unit | Power | Defense | Resist | HP | DamageType |
+|---|---|---|---|---|---|
+| `sh-sword` / `chieftain` / `engineer` / `ninja` | 200 | 0 | 0 | varies | physical |
+| `paladin` | 200 | 10 | 10 | 900 | physical |
+| `knight` / `warrior` | 200 | 20 | 0 | 1000 / 800 | physical |
+| `voidmonk` | 200 | 20 | 20 | 800 | physical |
+| `spider` | 200 | 30 | 0 | 1200 | physical |
+
+All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
+these attacks another just needs adjacent placement in a real
+match/skirmish — no need to hand-craft a custom scenario.
+
 ## Open questions / next steps
 
 1. **Damage formula: pipeline fully mapped on the Steam binary, exact
@@ -502,13 +539,11 @@ but no longer just an artifact of unread code.
    dead end described below (kept as history/context, since the "virtual
    = presentation, non-virtual = rules" pattern and the "search for
    damage-sounding names" dead end it describes both cross-validated
-   cleanly on the Steam binary too). The concrete remaining step, if this
-   gets picked up again, is dynamic: put a breakpoint on `FUN_00448a70` in
-   the Steam binary (x64dbg/x32dbg attached to `HeroAcademy.exe`, a real
-   skirmish with known unit stats) and read the actual float registers/FPU
-   stack at the call, rather than continuing to read x87-heavy decompiler
-   output statically — that's the one technique this session didn't try,
-   since everything up to now (both binaries) has been static-only.
+   cleanly on the Steam binary too). **Next step is dynamic, not static —
+   see `re/WINDOWS_DYNAMIC_TRACE.md`** for the full breakpoint/address
+   plan (confirmed ASLR is off, image base `0x00400000`, so every address
+   found so far applies directly in a live debugger) and a ready-made
+   real-unit test matrix to trace through x32dbg on Windows.
 
    Everything decompiled on the ARM side was about
    legality/targeting, not resolution. A string search for
