@@ -1,0 +1,48 @@
+<anim name='SandvichSpeed01'>
+   <node name='BoneSandvichEffect_2'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSandvichEffect_3'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSandvichEffect_4'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.375' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.416667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSandvichEffectBlur_1'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSandvichEffectBlur_2'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.375' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.416667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSandvichEffectBlur_3'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.375' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.416667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSandvichEffect_1'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='51.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>

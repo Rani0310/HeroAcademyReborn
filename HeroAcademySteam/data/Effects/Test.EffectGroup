@@ -1,0 +1,4 @@
+<EffectGroup>
+   <Particle Filename="Civ/Human/Archer/FX-Blood.plist" OffsetX="0" OffsetY="0"/>
+   <Particle Filename="Civ/Human/Archer/FX-DamageBloodGround.plist"/>
+</EffectGroup>

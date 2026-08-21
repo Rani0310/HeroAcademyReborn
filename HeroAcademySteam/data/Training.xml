@@ -1,0 +1,48 @@
+<HelpScreenDescriptor>
+
+   <Page>
+      <Background>HelpScreen-1-hd.jpg</Background>
+      <TextRect x='138' y='48' width='128' height='20'>Training_1_Text_1</TextRect>
+      <TextRect x='30' y='167' width='129' height='20'>Training_1_Text_2</TextRect>
+      <TextRect x='241' y='158' width='150' height='36'>Training_1_Text_3</TextRect>
+   </Page>
+
+   <Page>
+      <Background>HelpScreen-2-hd.jpg</Background>
+      <TextRect x='43' y='134' width='99' height='22'>Training_2_Text_1</TextRect>
+      <TextRect x='128' y='31' width='89' height='41'>Training_2_Text_2</TextRect>
+      <TextRect x='289' y='54' width='101' height='39'>Training_2_Text_3</TextRect>
+      <TextRect x='4' y='189' width='121' height='22' textR='255' textG='255' textB='255' textA='255'>Training_2_Text_4</TextRect>
+      <TextRect x='300' y='189' width='92' height='22' textR='255' textG='255' textB='255' textA='255'>Training_2_Text_5</TextRect>
+   </Page>
+
+   <Page>
+      <Background>HelpScreen-3-hd.jpg</Background>
+      <TextRect x='13' y='166' width='152' height='39'>Training_3_Text_1</TextRect>
+      <TextRect x='160' y='115' width='106' height='41'>Training_3_Text_2</TextRect>
+      <TextRect x='292' y='96' width='103' height='38'>Training_3_Text_3</TextRect>
+   </Page>
+
+   <Page>
+      <Background>HelpScreen-4-hd.jpg</Background>
+      <TextRect x='244' y='32' width='152' height='38'>Training_4_Text_1</TextRect>
+      <TextRect x='5' y='208' width='152' height='37'>Training_4_Text_2</TextRect>
+      <TextRect x='240' y='208' width='152' height='37'>Training_4_Text_3</TextRect>
+   </Page>
+
+   <Page>
+      <Background>HelpScreen-5-hd.jpg</Background>
+      <TextRect x='5' y='96' width='157' height='37'>Training_5_Text_1</TextRect>
+      <TextRect x='165' y='163' width='170' height='38'>Training_5_Text_2</TextRect>
+   </Page>
+
+   <Page>
+      <Background>HelpScreen-6-hd.jpg</Background>
+      <TextRect x='7' y='76' width='112' height='40'>Training_6_Text_1</TextRect>
+      <TextRect x='101' y='42' width='76' height='22'>Training_6_Text_2</TextRect>
+      <TextRect x='204' y='40' width='100' height='22'>Training_6_Text_3</TextRect>
+      <TextRect x='328' y='75' width='56' height='21'>Training_6_Text_4</TextRect>
+      <TextRect x='5' y='184' width='152' height='22'>Training_6_Text_5</TextRect>
+   </Page>
+
+</HelpScreenDescriptor>

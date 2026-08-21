@@ -1,0 +1,240 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments> 
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='2.947'/> 
+      <Attachment name='DE-VoidMonk_LShoulder01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_LShoulder01.png' rotation='0.0' translationX='10.5' translationY='-4.852'/>
+      <Attachment name='DE-VoidMonk_LArm01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_LArm01.png' rotation='0.0' translationX='7.928' translationY='-11.762'/>
+      <Attachment name='DE-VoidMonk_RLeg01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_RLeg01.png' rotation='0.0' translationX='-3.646' translationY='-7.005'/>
+      <Attachment name='DE-VoidMonk_LLeg01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_LLeg01.png' rotation='0.0' translationX='-1.387' translationY='-9.203'/>
+      <Attachment name='DE-VoidMonk_TorsoBottom01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_TorsoBottom01.png' rotation='0.0' translationX='0.246' translationY='1.6'/>
+      <Attachment name='DE-VoidMonk_TorsoTop01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_TorsoTop01.png' rotation='0.0' translationX='-2.516' translationY='12.142'/>
+      <Attachment name='DE-VoidMonk_Bandana01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_Bandana01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_RShoulder01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_RShoulder01.png' rotation='0.0' translationX='-6.364' translationY='-10.979'/>
+      <Attachment name='DE-VoidMonk_RArm01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_RArm01.png' rotation='0.0' translationX='7.363' translationY='-11.926'/>
+      <!-- Upgrades -->
+      <Attachment name='DE-VoidMonk_LShoulderUpgrade01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_LShoulderUpgrade01.png' rotation='0.0' translationX='10.5' translationY='-4.852'/>
+      <Attachment name='DE-VoidMonk_TorsoBottomUpgrade01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_TorsoBottomUpgrade01.png' rotation='0.0' translationX='0.246' translationY='1.6'/>
+      <Attachment name='DE-VoidMonk_TorsoTopUpgrade01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_TorsoTopUpgrade01.png' rotation='0.0' translationX='-2.516' translationY='12.142'/>
+      <Attachment name='DE-VoidMonk_HelmUpgrade01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HelmUpgrade01.png' rotation='0.0' translationX='3.15' translationY='21.457'/>
+      <Attachment name='DE-VoidMonk_RShoulderUpgrade01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_RShoulderUpgrade01.png' rotation='0.0' translationX='-7.706' translationY='-2.474'/>     
+      <Attachment name='DE-VoidMonk_FistGlowUpgrade01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_FistGlowUpgrade01.png' rotation='0.0' translationX='2.684' translationY='-1.439'/>
+      <!-- Eyes -->
+      <Attachment name='DE-VoidMonk_EyesBase01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesBase01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesAttack01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesAttack01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesDead01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesDead01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesInjured01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesInjured01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesSad01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesSad01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesSquint01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesSquint01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesSurprised01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesSurprised01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_EyesWink01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_EyesWink01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <!-- Head -->
+      <Attachment name='DE-VoidMonk_HeadBase01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadBase01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_HeadAngry01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadAngry01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_HeadGrimace01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadGrimace01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_HeadInjured01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadInjured01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_HeadSmile01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadSmile01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_HeadWince01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadWince01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+      <Attachment name='DE-VoidMonk_HeadYell01' textureName='Civ/DarkElf/VoidMonk/Textures/DE-VoidMonk_HeadYell01.png' rotation='0.0' translationX='4.828' translationY='17.534'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' />
+   <Part type='LShoulder' bone='BoneLArm' defaultAttachment='DE-VoidMonk_LShoulder01'>
+      <Replacement category="armor" attachment="DE-VoidMonk_LShoulderUpgrade01"/>
+   </Part>
+   <Part type='LArm' bone='BoneLForearm' defaultAttachment='DE-VoidMonk_LArm01' />
+   <Part type='MainHand' bone='BoneMainHand' defaultAttachment=''>
+      <Replacement category="weapon" attachment="DE-VoidMonk_FistGlowUpgrade01"/>
+   </Part>
+   <Part type='LLeg' bone='BoneLLeg' defaultAttachment='DE-VoidMonk_LLeg01' />
+   <Part type='RLeg' bone='BoneRLeg' defaultAttachment='DE-VoidMonk_RLeg01' />
+   <Part type='TorsoBot' bone='BoneRobeBot' defaultAttachment='DE-VoidMonk_TorsoBottom01'>
+     <Replacement category="armor" attachment="DE-VoidMonk_TorsoBottomUpgrade01"/>
+   </Part>
+   <Part type='TorsoTop' bone='BoneRobeTop' defaultAttachment='DE-VoidMonk_TorsoTop01'>
+     <Replacement category="armor" attachment="DE-VoidMonk_TorsoTopUpgrade01"/>
+   </Part>
+   <Part type='Head' bone='BoneHead' defaultAttachment='DE-VoidMonk_HeadBase01'/>
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='DE-VoidMonk_EyesBase01'/>
+   <Part type='Bandana' bone='BoneHead' defaultAttachment='DE-VoidMonk_Bandana01'/>
+   <Part type='Helm' bone='BoneHead' defaultAttachment=''>
+     <Replacement category="trinket" attachment="DE-VoidMonk_HelmUpgrade01"/>
+   </Part>
+   <Part type='RShoulder' bone='BoneRArm' defaultAttachment='DE-VoidMonk_RShoulder01'>
+      <Replacement category="armor" attachment="DE-VoidMonk_RShoulderUpgrade01"/>
+   </Part>
+   <Part type='RArm' bone='BoneRForearm' defaultAttachment='DE-VoidMonk_RArm01'/>
+   <Part type='OffHand' bone='BoneOffHand' defaultAttachment=''>
+      <Replacement category="weapon" attachment="DE-VoidMonk_FistGlowUpgrade01"/>
+   </Part>
+   
+    <!-- Anims -->
+    <Anim type='PickedUp' name='Civ/DarkElf/VoidMonk/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/DarkElf/VoidMonk/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='Sleep' name='Civ/DarkElf/VoidMonk/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Select' name='Civ/DarkElf/VoidMonk/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='Idle' name='Civ/DarkElf/VoidMonk/Idle01'/>
+   <Anim type='IdleActive' name='Civ/DarkElf/VoidMonk/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadGrimace01"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/DarkElf/VoidMonk/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/DarkElf/VoidMonk/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesInjured01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadInjured01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/DarkElf/VoidMonk/Bored01'/>
+   <Anim type='Taunt' name='Civ/DarkElf/VoidMonk/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_VoidMonk_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="1.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesWink01"/>
+      <Tag Time="1.1" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesBase01"/>
+      <Tag Time="1.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/DarkElf/VoidMonk/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_VoidMonk_2.mp3"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadYell01"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/DarkElf/VoidMonk/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_VoidMonk_3.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+      <Tag Time="1.5" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSurprised01"/>
+      <Tag Time="1.5" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadYell01"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/DarkElf/VoidMonk/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/DarkElf/VoidMonk/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/DarkElf/VoidMonk/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/DarkElf/VoidMonk/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/DarkElf/VoidMonk/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/DarkElf/VoidMonk/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesAttack01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadAngry01"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/DarkElf/VoidMonk/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/DarkElf/VoidMonk/Attention01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/DarkElf/VoidMonk/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='UpgradeScroll' name='Civ/DarkElf/VoidMonk/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadGrimace01"/>
+   </Anim>
+   <Anim type='UpgradeTrinket' name='Civ/DarkElf/VoidMonk/UpgradeTrinket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='UpgradeWeapon' name='Civ/DarkElf/VoidMonk/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadSmile01"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/DarkElf/VoidMonk/Atk01'>
+      <Tag Time="0.76" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DE-VoidMonk_Attack_Punch.mp3"/> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesAttack01"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadYell01"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/DarkElf/VoidMonk/AtkBig01'>
+      <Tag Time="1.5" Type="Attack"/>
+      <Tag Time="1.7" Type="Attack"/>
+      <Tag Time="1.9" Type="Attack"/>
+      <Tag Time="2.1" Type="Attack"/>
+      <Tag Time="2.3" Type="Attack"/>
+      <Tag Time="2.5" Type="Attack"/>
+      <Tag Time="2.7" Type="Attack"/>
+      <Tag Time="2.9" Type="Attack"/>
+      <Tag Time="3.1" Type="Attack"/>
+      <Tag Time="3.4" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DE-VoidMonk_AttackBig.mp3"/> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadWince01"/>
+      <Tag Time="1.4" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesAttack01"/>
+      <Tag Time="1.4" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadYell01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/DarkElf/VoidMonk/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/DarkElf/VoidMonk/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='DamagedUpgrade' name='Civ/DarkElf/VoidMonk/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadGrimace01"/>
+   </Anim>  
+   <Anim type='DamagedMagic' name='Civ/DarkElf/VoidMonk/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='DamagedMagicBig' name='Civ/DarkElf/VoidMonk/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadYell01"/>
+   </Anim>    
+   <Anim type='KnockedOut' name='Civ/DarkElf/VoidMonk/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.31" Type="PlaySound" Filename="sound/DE-VoidMonk_Death.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadInjured01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/DarkElf/VoidMonk/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-VoidMonk_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadInjured01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/DarkElf/VoidMonk/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/DarkElf/VoidMonk/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-VoidMonk_HeadAngry01"/>
+   </Anim>
+   
+</puppet>

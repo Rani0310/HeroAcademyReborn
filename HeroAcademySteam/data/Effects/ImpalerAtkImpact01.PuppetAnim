@@ -1,0 +1,28 @@
+<anim name='ImpalerAtkImpact01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='180.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='Bone3'>
+      <frame time='0.0' rotation='178.329' translationX='0.0' translationY='7.527' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='180.0' translationX='0.0' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='180.0' translationX='0.0' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.375' rotation='180.0' translationX='0.0' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.416667' rotation='180.0' translationX='0.0' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='Bone1'>
+      <frame time='0.0' rotation='180.0' translationX='184.321' translationY='-16.563' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='180.0' translationX='-12.552' translationY='-0.093' scaleX='0.454' scaleY='2.317' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='180.0' translationX='55.644' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='180.0' translationX='55.644' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='Bone2'>
+      <frame time='0.0' rotation='180.0' translationX='57.029' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='180.0' translationX='57.029' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='180.0' translationX='57.029' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='180.0' translationX='57.029' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.375' rotation='180.0' translationX='57.029' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.416667' rotation='180.0' translationX='57.029' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.458333' rotation='180.0' translationX='130.671' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='180.0' translationX='204.312' translationY='-0.093' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>

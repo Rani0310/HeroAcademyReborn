@@ -1,0 +1,20 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='VictoryFX_Text01' textureName='Effects/Textures/VictoryFX_Text01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Text' bone='BoneText' defaultAttachment='VictoryFX_Text01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/Victory01'/>
+   <Anim type='Idle' name='Effects/VictoryIdle01'/>
+   
+</puppet>

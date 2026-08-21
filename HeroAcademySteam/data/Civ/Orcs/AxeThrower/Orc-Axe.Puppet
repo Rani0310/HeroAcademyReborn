@@ -1,0 +1,30 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='axe' textureName='Civ/Orcs/AxeThrower/Textures/ORC-AxeThrower_Axe.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='axeUpgrade' textureName='Civ/Orcs/AxeThrower/Textures/ORC-AxeThrower_AxeUpgrade.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='axe' bone='BoneRoot' defaultAttachment='axe'>
+      <Replacement category="weapon" attachment="axeUpgrade"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Effects/Projectile01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_AxeThrower_Axe_Thrown.mp3"/>
+   </Anim>   
+   <Anim type='IdleFull' name='Effects/Projectile01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_AxeThrower_Axe_Thrown.mp3"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Effects/Projectile01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_AxeThrower_Axe_Thrown.mp3"/>
+   </Anim>
+   
+</puppet>

@@ -1,0 +1,335 @@
+<anim name='UpgradeWeapon01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShadow'>
+      <frame time='0.0' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.333333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.375' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.976' scaleY='0.976'/>
+      <frame time='0.416667' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.915' scaleY='0.915'/>
+      <frame time='0.458333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.837' scaleY='0.837'/>
+      <frame time='0.5' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.758' scaleY='0.758'/>
+      <frame time='0.541667' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.698' scaleY='0.698'/>
+      <frame time='0.583333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.674' scaleY='0.674'/>
+      <frame time='0.625' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.675' scaleY='0.675'/>
+      <frame time='0.666667' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.678' scaleY='0.678'/>
+      <frame time='0.708333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.684' scaleY='0.684'/>
+      <frame time='0.75' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.692' scaleY='0.692'/>
+      <frame time='0.791667' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.702' scaleY='0.702'/>
+      <frame time='0.833333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.715' scaleY='0.715'/>
+      <frame time='0.875' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.73' scaleY='0.73'/>
+      <frame time='0.916667' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.748' scaleY='0.748'/>
+      <frame time='0.958333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.769' scaleY='0.769'/>
+      <frame time='1.0' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.793' scaleY='0.793'/>
+      <frame time='1.04167' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.858' scaleY='0.858'/>
+      <frame time='1.08333' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='0.952' scaleY='0.952'/>
+      <frame time='1.125' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneCoG'>
+      <frame time='0.0' rotation='0.0' translationX='-3.796' translationY='24.104' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='0.0' translationX='-3.796' translationY='24.104' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='0.0' translationX='-3.796' translationY='24.454' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='0.0' translationX='-3.796' translationY='25.404' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='0.0' translationX='-3.796' translationY='26.805' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='0.0' translationX='-3.796' translationY='28.506' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='0.0' translationX='-3.796' translationY='30.357' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='0.0' translationX='-3.796' translationY='32.208' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='0.0' translationX='-3.796' translationY='33.909' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='0.0' translationX='-3.796' translationY='35.309' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='0.0' translationX='-3.796' translationY='36.26' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='0.0' translationX='-3.796' translationY='36.61' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='0.0' translationX='-3.796' translationY='36.428' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='0.0' translationX='-3.796' translationY='35.917' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='0.0' translationX='-3.796' translationY='35.133' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='0.0' translationX='-3.796' translationY='34.131' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='0.0' translationX='-3.796' translationY='32.964' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='0.0' translationX='-3.796' translationY='31.688' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='0.0' translationX='-3.796' translationY='30.357' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='0.0' translationX='-3.796' translationY='29.026' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='0.0' translationX='-3.796' translationY='27.75' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='0.0' translationX='-3.796' translationY='26.583' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='0.0' translationX='-3.796' translationY='25.581' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='0.0' translationX='-3.796' translationY='24.797' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='0.0' translationX='-3.796' translationY='24.286' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-3.796' translationY='24.104' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneRobeTop'>
+      <frame time='0.0' rotation='0.0' translationX='-3.881' translationY='26.369' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='1.481' translationX='-4.096' translationY='25.393' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='4.233' translationX='-4.496' translationY='23.581' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='5.714' translationX='-4.711' translationY='22.605' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='5.714' translationX='-4.711' translationY='22.605' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='4.983' translationX='-4.192' translationY='24.167' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='3.376' translationX='-3.051' translationY='27.786' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='1.769' translationX='-1.91' translationY='31.854' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='1.039' translationX='-1.392' translationY='34.768' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='1.039' translationX='-1.392' translationY='36.619' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='1.039' translationX='-1.392' translationY='38.47' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='1.039' translationX='-1.392' translationY='40.17' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='1.039' translationX='-1.392' translationY='41.571' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='1.039' translationX='-1.392' translationY='42.521' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='1.039' translationX='-1.392' translationY='42.872' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='1.039' translationX='-1.392' translationY='42.689' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='1.039' translationX='-1.392' translationY='42.179' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='1.039' translationX='-1.392' translationY='41.395' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='1.039' translationX='-1.392' translationY='40.392' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='1.039' translationX='-1.392' translationY='39.226' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='1.039' translationX='-1.392' translationY='37.949' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='1.735' translationX='-1.797' translationY='36.516' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='3.268' translationX='-2.663' translationY='34.602' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='4.8' translationX='-4.099' translationY='29.819' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='5.497' translationX='-5.075' translationY='25.625' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='4.638' translationX='-4.889' translationY='25.126' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='2.748' translationX='-4.478' translationY='25.45' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='0.859' translationX='-4.068' translationY='26.048' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-3.881' translationY='26.369' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneRArm'>
+      <frame time='0.0' rotation='0.0' translationX='-26.299' translationY='56.734' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-27.217' translationX='-21.555' translationY='55.625' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-77.764' translationX='-12.815' translationY='52.941' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-104.981' translationX='-8.165' translationY='51.162' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='-104.981' translationX='-8.165' translationY='51.162' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-83.296' translationX='-10.358' translationY='53.477' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-35.219' translationX='-15.25' translationY='58.524' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='13.784' translationX='-20.222' translationY='63.703' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='38.246' translationX='-22.505' translationY='67.016' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='41.722' translationX='-22.505' translationY='68.867' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='44.755' translationX='-22.505' translationY='70.718' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='47.364' translationX='-22.505' translationY='72.419' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='49.567' translationX='-22.505' translationY='73.82' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='51.381' translationX='-22.505' translationY='74.77' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='52.826' translationX='-22.505' translationY='75.12' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='53.917' translationX='-22.505' translationY='74.938' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='54.675' translationX='-22.505' translationY='74.428' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='55.116' translationX='-22.505' translationY='73.644' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='55.26' translationX='-22.505' translationY='72.641' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='52.3' translationX='-22.665' translationY='71.464' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='45.247' translationX='-23.018' translationY='70.13' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='37.535' translationX='-23.386' translationY='68.817' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='32.042' translationX='-23.555' translationY='67.208' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='27.678' translationX='-23.914' translationY='61.983' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='21.991' translationX='-24.117' translationY='56.545' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='14.958' translationX='-24.172' translationY='54.997' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='7.799' translationX='-24.912' translationY='55.236' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='2.237' translationX='-25.834' translationY='56.185' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-26.299' translationY='56.734' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneRForearm'>
+      <frame time='0.0' rotation='0.0' translationX='-39.58' translationY='31.048' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-19.5' translationX='-21.57' translationY='26.35' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-55.715' translationX='10.349' translationY='33.97' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-75.215' translationX='21.472' translationY='44.857' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='-75.215' translationX='21.472' translationY='44.857' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-60.349' translationX='14.554' translationY='36.469' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-27.274' translationX='-12.022' translationY='28.818' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='6.727' translationX='-40.878' translationY='42.482' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='24.37' translationX='-50.109' translationY='56.61' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='28.322' translationX='-50.689' translationY='60.154' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='32.648' translationX='-51.11' translationY='63.508' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='37.163' translationX='-51.409' translationY='66.518' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='41.679' translationX='-51.614' translationY='69.034' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='46.012' translationX='-51.751' translationY='70.909' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='49.974' translationX='-51.839' translationY='71.997' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='53.379' translationX='-51.894' translationY='72.375' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='56.042' translationX='-51.925' translationY='72.253' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='57.777' translationX='-51.941' translationY='71.696' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='58.396' translationX='-51.946' translationY='70.767' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='55.349' translationX='-51.945' translationY='68.021' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='48.058' translationX='-51.572' translationY='62.99' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='39.995' translationX='-50.579' translationY='57.739' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='34.074' translationX='-49.368' translationY='53.388' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='29.246' translationX='-48.373' translationY='46.048' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='23.095' translationX='-46.633' translationY='38.098' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='15.636' translationX='-44.018' translationY='33.808' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='8.125' translationX='-41.751' translationY='31.661' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='2.325' translationX='-40.162' translationY='31.051' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-39.58' translationY='31.048' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneOffHand'>
+      <frame time='0.0' rotation='0.0' translationX='-26.227' translationY='15.739' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-34.409' translationX='-3.873' translationY='16.376' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-98.312' translationX='30.52' translationY='36.379' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-132.721' translationX='39.682' translationY='53.861' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='-132.721' translationX='39.682' translationY='53.861' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-109.677' translationX='34.465' translationY='40.5' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-58.179' translationX='6.863' translationY='21.329' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='-4.679' translationX='-29.41' translationY='25.713' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='24.37' translationX='-44.263' translationY='37.155' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='32.284' translationX='-46.197' translationY='40.341' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='39.926' translationX='-48.126' translationY='43.413' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='47.163' translationX='-50.016' translationY='46.251' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='53.864' translationX='-51.822' translationY='48.72' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='59.897' translationX='-53.492' translationY='50.669' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='65.129' translationX='-54.975' translationY='51.926' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='69.429' translationX='-56.216' translationY='52.525' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='72.663' translationX='-57.165' translationY='52.625' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='74.701' translationX='-57.772' translationY='52.236' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='75.409' translationX='-57.987' translationY='51.371' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='71.886' translationX='-56.947' translationY='48.332' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='63.301' translationX='-54.034' translationY='42.825' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='53.333' translationX='-50.189' translationY='37.428' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='45.099' translationX='-46.885' translationY='33.225' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='37.753' translationX='-44.202' translationY='26.166' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='29.084' translationX='-40.355' translationY='18.778' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='19.311' translationX='-35.285' translationY='15.466' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='9.894' translationX='-30.696' translationY='14.618' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='2.801' translationX='-27.441' translationY='15.212' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-26.227' translationY='15.739' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLArm'>
+      <frame time='0.0' rotation='0.0' translationX='9.172' translationY='46.214' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='13.188' translationX='-0.696' translationY='46.869' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='37.681' translationX='-18.743' translationY='49.439' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='50.87' translationX='-28.273' translationY='51.543' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='50.87' translationX='-28.273' translationY='51.543' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-7.529' translationX='-11.369' translationY='51.23' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-66.804' translationX='9.151' translationY='52.898' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='-67.745' translationX='13.585' translationY='55.535' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='-67.81' translationX='14.456' translationY='57.431' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='-68.425' translationX='14.439' translationY='59.615' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='-69.777' translationX='14.402' translationY='62.198' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='-71.129' translationX='14.364' translationY='64.632' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='-71.743' translationX='14.347' translationY='66.365' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='-71.498' translationX='14.382' translationY='67.196' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='-70.884' translationX='14.473' translationY='67.246' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='-70.086' translationX='14.599' translationY='66.674' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='-69.289' translationX='14.741' translationY='65.773' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='-68.675' translationX='14.878' translationY='64.689' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='-68.429' translationX='14.989' translationY='63.565' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='-69.898' translationX='15.079' translationY='62.415' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='-73.128' translationX='15.158' translationY='61.178' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='-75.662' translationX='15.091' translationY='59.581' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='-75.598' translationX='14.858' translationY='57.225' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='-68.259' translationX='12.935' translationY='50.677' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='-54.275' translationX='10.166' translationY='43.906' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='-40.565' translationX='8.995' translationY='42.342' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='-24.893' translationX='9.007' translationY='43.511' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='-7.939' translationX='9.118' translationY='45.292' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='9.172' translationY='46.214' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLForearm'>
+      <frame time='0.0' rotation='0.0' translationX='14.597' translationY='27.574' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-6.258' translationX='0.971' translationY='27.435' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-17.88' translationX='-24.243' translationY='30.491' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-24.139' translationX='-37.477' translationY='33.921' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='-24.139' translationX='-37.477' translationY='33.921' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-54.735' translationX='-1.249' translationY='34.138' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-84.982' translationX='28.968' translationY='52.683' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='-83.807' translationX='33.339' translationY='55.378' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='-82.318' translationX='34.133' translationY='56.969' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='-81.783' translationX='34.039' translationY='59.008' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='-82.231' translationX='33.938' translationY='61.697' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='-82.767' translationX='33.849' translationY='64.261' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='-82.495' translationX='33.79' translationY='65.931' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='-81.135' translationX='33.791' translationY='66.494' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='-79.02' translationX='33.861' translationY='66.268' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='-76.114' translationX='33.972' translationY='65.426' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='-72.658' translationX='34.094' translationY='64.256' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='-69.093' translationX='34.214' translationY='62.964' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='-65.858' translationX='34.317' translationY='61.757' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='-64.555' translationX='34.447' translationY='61.104' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='-65.489' translationX='34.57' translationY='60.961' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='-66.458' translationX='34.493' translationY='60.221' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='-65.815' translationX='34.261' translationY='57.844' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='-64.428' translationX='32.258' translationY='48.812' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='-61.498' translationX='28.466' translationY='37.427' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='-53.739' translationX='25.237' translationY='31.71' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='-34.652' translationX='21.773' translationY='28.888' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='-11.355' translationX='17.066' translationY='27.581' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='14.597' translationY='27.574' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneMainHand'>
+      <frame time='0.0' rotation='0.0' translationX='23.275' translationY='16.409' scaleX='0.016' scaleY='0.016' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-6.258' translationX='10.814' translationY='17.282' scaleX='0.016' scaleY='0.016' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-17.881' translationX='-12.556' translationY='22.529' scaleX='0.016' scaleY='0.016' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-24.139' translationX='-24.991' translationY='27.281' scaleX='0.016' scaleY='0.016' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='-24.139' translationX='-24.991' translationY='27.281' scaleX='0.016' scaleY='0.016' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-54.735' translationX='20.235' translationY='35.754' scaleX='0.414' scaleY='0.414' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='12.829' translationX='52.818' translationY='69.43' scaleX='0.86' scaleY='0.86' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='14.867' translationX='57.962' translationY='71.554' scaleX='0.951' scaleY='0.951' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='17.167' translationX='59.51' translationY='72.379' scaleX='1.03' scaleY='1.03' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='18.414' translationX='59.815' translationY='74.046' scaleX='1.099' scaleY='1.099' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='18.533' translationX='59.772' translationY='76.813' scaleX='1.159' scaleY='1.159' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='18.371' translationX='59.643' translationY='79.531' scaleX='1.21' scaleY='1.21' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='18.778' translationX='59.689' translationY='81.044' scaleX='1.252' scaleY='1.252' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='19.686' translationX='60.074' translationY='81.274' scaleX='1.286' scaleY='1.286' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='20.548' translationX='60.749' translationY='80.786' scaleX='1.313' scaleY='1.313' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='21.546' translationX='61.642' translationY='79.506' scaleX='1.333' scaleY='1.333' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='22.592' translationX='62.579' translationY='77.617' scaleX='1.346' scaleY='1.346' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='23.394' translationX='63.32' translationY='75.358' scaleX='1.354' scaleY='1.354' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='23.662' translationX='63.606' translationY='73.015' scaleX='1.357' scaleY='1.357' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='22.065' translationX='62.88' translationY='71.978' scaleX='1.344' scaleY='1.344' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='17.781' translationX='61.059' translationY='72.364' scaleX='1.306' scaleY='1.306' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='11.98' translationX='58.644' translationY='71.744' scaleX='1.248' scaleY='1.248' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='5.274' translationX='56.283' translationY='68.277' scaleX='1.172' scaleY='1.172' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='-4.822' translationX='51.336' translationY='56.446' scaleX='1.105' scaleY='1.105' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='-16.797' translationX='44.187' translationY='41.184' scaleX='1.062' scaleY='1.062' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='-24.909' translationX='39.373' translationY='32.103' scaleX='1.032' scaleY='1.032' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='-20.2' translationX='35.261' translationY='24.637' scaleX='1.014' scaleY='1.014' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='-7.332' translationX='27.772' translationY='18.342' scaleX='1.003' scaleY='1.003' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='23.275' translationY='16.409' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneHead'>
+      <frame time='0.0' rotation='0.0' translationX='-1.006' translationY='55.778' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='1.927' translationX='0.496' translationY='54.156' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='5.505' translationX='3.199' translationY='50.962' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='7.432' translationX='4.604' translationY='49.146' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='7.432' translationX='4.604' translationY='49.146' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='6.331' translationX='4.237' translationY='51.018' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='4.353' translationX='4.07' translationY='55.039' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='2.802' translationX='4.444' translationY='59.296' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='2.228' translationX='4.612' translationY='62.288' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='2.464' translationX='4.612' translationY='64.139' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='2.759' translationX='4.612' translationY='65.99' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='3.095' translationX='4.612' translationY='67.691' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='3.45' translationX='4.612' translationY='69.092' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='3.806' translationX='4.612' translationY='70.042' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='4.141' translationX='4.612' translationY='70.392' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='4.437' translationX='4.612' translationY='70.21' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='4.673' translationX='4.612' translationY='69.699' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='4.829' translationX='4.612' translationY='68.916' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='4.885' translationX='4.612' translationY='67.913' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='3.807' translationX='4.254' translationY='66.981' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='1.436' translationX='3.45' translationY='66.221' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='-0.238' translationX='2.544' translationY='65.253' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='0.217' translationX='1.961' translationY='63.469' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='2.337' translationX='1.152' translationY='58.416' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='4.205' translationX='0.444' translationY='53.886' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='4.213' translationX='0.184' translationY='53.32' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='2.619' translationX='-0.301' translationY='54.027' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='0.841' translationX='-0.781' translationY='55.178' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-1.006' translationY='55.778' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneRobeBot'>
+      <frame time='0.0' rotation='0.0' translationX='-3.796' translationY='21.228' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-0.162' translationX='-3.796' translationY='21.228' scaleX='1.072' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-0.462' translationX='-3.796' translationY='21.228' scaleX='1.205' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-0.624' translationX='-3.796' translationY='21.228' scaleX='1.276' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.25' rotation='-0.624' translationX='-3.796' translationY='21.228' scaleX='1.276' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.291667' rotation='-0.536' translationX='-2.679' translationY='23.18' scaleX='1.182' scaleY='1.106' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-0.091' translationX='-1.563' translationY='25.732' scaleX='1.088' scaleY='1.211' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.375' rotation='6.635' translationX='-1.563' translationY='27.133' scaleX='1.092' scaleY='1.195' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.416667' rotation='18.378' translationX='-1.563' translationY='28.834' scaleX='1.101' scaleY='1.155' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.458333' rotation='24.629' translationX='-1.563' translationY='30.685' scaleX='1.115' scaleY='1.102' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='19.956' translationX='-1.563' translationY='32.535' scaleX='1.134' scaleY='1.05' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.541667' rotation='11.279' translationX='-1.563' translationY='34.236' scaleX='1.155' scaleY='1.009' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.583333' rotation='6.607' translationX='-1.563' translationY='35.637' scaleX='1.177' scaleY='0.993' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.625' rotation='10.853' translationX='-1.583' translationY='36.546' scaleX='1.207' scaleY='0.994' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.666667' rotation='18.737' translationX='-1.635' translationY='36.791' scaleX='1.247' scaleY='0.995' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.708333' rotation='22.983' translationX='-1.702' translationY='36.473' scaleX='1.289' scaleY='0.997' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.75' rotation='18.16' translationX='-1.769' translationY='35.826' scaleX='1.327' scaleY='0.998' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.791667' rotation='9.203' translationX='-1.82' translationY='34.938' scaleX='1.355' scaleY='1.0' alpha='255' tintRed='198' tintGreen='180' tintBlue='55'/>
+      <frame time='0.833333' rotation='4.38' translationX='-1.841' translationY='33.893' scaleX='1.366' scaleY='1.0' alpha='255' tintRed='99' tintGreen='90' tintBlue='28'/>
+      <frame time='0.875' rotation='8.578' translationX='-1.262' translationY='33.544' scaleX='1.31' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.916667' rotation='16.374' translationX='-0.187' translationY='33.787' scaleX='1.206' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.958333' rotation='20.572' translationX='0.392' translationY='33.274' scaleX='1.15' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.0' rotation='15.123' translationX='-0.694' translationY='30.441' scaleX='1.171' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.04167' rotation='5.003' translationX='-2.71' translationY='26.376' scaleX='1.21' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.08333' rotation='-0.446' translationX='-3.796' translationY='23.708' scaleX='1.231' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.125' rotation='-0.376' translationX='-3.796' translationY='22.705' scaleX='1.195' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.16667' rotation='-0.223' translationX='-3.796' translationY='21.921' scaleX='1.116' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.20833' rotation='-0.07' translationX='-3.796' translationY='21.411' scaleX='1.036' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='1.25' rotation='0.0' translationX='-3.796' translationY='21.228' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>

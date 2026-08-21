@@ -1,0 +1,21 @@
+<anim name='MeleeSlashBigMultiHit01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='Bone1'>
+      <frame time='0.0' rotation='95.318' translationX='-23.895' translationY='83.365' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='95.318' translationX='-23.895' translationY='83.365' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='95.318' translationX='-23.895' translationY='83.365' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='Bone3'>
+      <frame time='0.0' rotation='140.0' translationX='175.988' translationY='98.36' scaleX='1.283' scaleY='0.499' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='Bone2'>
+      <frame time='0.0' rotation='-35.722' translationX='-43.467' translationY='-7.479' scaleX='0.876' scaleY='0.876' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0416667' rotation='-35.722' translationX='-43.467' translationY='-7.479' scaleX='0.876' scaleY='0.876' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0833333' rotation='-35.722' translationX='-43.467' translationY='-7.479' scaleX='0.876' scaleY='0.876' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.125' rotation='-35.722' translationX='-43.467' translationY='-7.479' scaleX='0.876' scaleY='0.876' alpha='189' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='-35.722' translationX='-43.467' translationY='-7.479' scaleX='0.876' scaleY='0.876' alpha='66' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.208333' rotation='-35.722' translationX='-43.467' translationY='-7.479' scaleX='0.876' scaleY='0.876' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>

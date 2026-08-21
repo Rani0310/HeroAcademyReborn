@@ -1,0 +1,21 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-5</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Jarate' textureName='Jarate.png' rotation='0.0' translationX='0.0' translationY='7.905'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Jarate' bone='BoneGear' defaultAttachment='Jarate'/>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+   
+</puppet>

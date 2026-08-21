@@ -1,0 +1,29 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>30</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='AP_Plus' textureName='Civ/TF2/Effects/Textures/AP_Plus.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2CorpseStomp_Blam01' textureName='Civ/TF2/TF2CorpseStomp_Blam01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2CorpseStomp_Dust01' textureName='Civ/TF2/TF2CorpseStomp_Dust01.png' rotation='0.0' translationX='0.0' translationY='27.448'/>
+      <Attachment name='TF2CorpseStomp_Dust02' textureName='Civ/TF2/TF2CorpseStomp_Dust02.png' rotation='0.0' translationX='0.0' translationY='17.972'/>
+      <Attachment name='TF2CorpseStomp_Shockwave01' textureName='Civ/TF2/TF2CorpseStomp_Shockwave01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Dust4' bone='BoneDust4' defaultAttachment='TF2CorpseStomp_Dust02'/>
+   <Part type='Dust3' bone='BoneDust3' defaultAttachment='TF2CorpseStomp_Dust01'/>
+   <Part type='Dust2' bone='BoneDust2' defaultAttachment='TF2CorpseStomp_Dust02'/>
+   <Part type='Dust1' bone='BoneDust1' defaultAttachment='TF2CorpseStomp_Dust01'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='TF2CorpseStomp_Shockwave01'/>
+   <Part type='Blam' bone='BoneBlam' defaultAttachment='TF2CorpseStomp_Blam01'/>
+   <Part type='AP_Plus' bone='BoneArcMain' defaultAttachment='AP_Plus'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Civ/TF2/Effects/CorpseStompAP01'/>
+   
+</puppet>

@@ -1,0 +1,66 @@
+<anim name='Whirlwind02'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_01'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.1' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.133333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_02'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.1' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.133333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.233333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.266667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.366667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.4' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.533333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_03'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.233333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.266667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.366667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.4' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='170' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.433333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='85' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.466667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_Swirls01'>
+      <frame time='0.0' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0333333' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='0.717' scaleY='0.717' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.0666667' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='0.933' scaleY='0.933' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.1' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.133333' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='170' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='85' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.2' rotation='30.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_Swirls02'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.1' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.133333' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='0.717' scaleY='0.717' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.2' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='0.933' scaleY='0.933' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.233333' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.266667' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='191' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.3' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='128' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='64' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.366667' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_Swirls03'>
+      <frame time='0.0' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.233333' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.266667' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='0.5' scaleY='0.5' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.3' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='0.717' scaleY='0.717' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.333333' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='0.933' scaleY='0.933' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.366667' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.4' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='191' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.433333' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='128' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.466667' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='64' tintRed='0' tintGreen='0' tintBlue='0'/>
+      <frame time='0.5' rotation='-15.0' translationX='0.0' translationY='69.0' scaleX='1.15' scaleY='1.15' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneWhirlwind_Swirls04'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='69.0' scaleX='0.0' scaleY='0.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>

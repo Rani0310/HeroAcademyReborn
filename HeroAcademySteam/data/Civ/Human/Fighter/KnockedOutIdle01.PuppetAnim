@@ -1,0 +1,38 @@
+<anim name='KnockedOutIdle01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BonePelvis'>
+      <frame time='0.0' rotation='-91.717' translationX='34.256' translationY='20.731' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneTorso'>
+      <frame time='0.0' rotation='-91.717' translationX='29.837' translationY='20.42' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneHead'>
+      <frame time='0.0' rotation='-118.925' translationX='1.05' translationY='18.129' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneHelm'>
+      <frame time='0.0' rotation='-171.431' translationX='-55.234' translationY='-0.713' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneRArm'>
+      <frame time='0.0' rotation='-104.359' translationX='1.5' translationY='0.783' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneOffHand'>
+      <frame time='0.0' rotation='-104.359' translationX='53.134' translationY='-7.135' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneLArm'>
+      <frame time='0.0' rotation='-86.421' translationX='3.503' translationY='34.171' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneMainHand'>
+      <frame time='0.0' rotation='85.365' translationX='41.112' translationY='41.289' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneLLeg'>
+      <frame time='0.0' rotation='-42.929' translationX='34.006' translationY='28.359' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneRLeg'>
+      <frame time='0.0' rotation='-82.845' translationX='36.756' translationY='13.357' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShadow'>
+      <frame time='0.0' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+   </node>
+</anim>

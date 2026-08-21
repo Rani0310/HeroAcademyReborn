@@ -1,0 +1,25 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-35</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='MonkFX_Shockwave02' textureName='Effects/Textures/MonkFX_Shockwave02.png' rotation='0.0' translationX='-22.128' translationY='0.0'/>
+      <Attachment name='MonkFX_Bolt02' textureName='Effects/Textures/MonkFX_Bolt02.png' rotation='0.0' translationX='-43.578' translationY='0.0'/>
+      <Attachment name='MonkFX_Bolt01' textureName='Effects/Textures/MonkFX_Bolt01.png' rotation='0.0' translationX='-43.578' translationY='0.0'/>
+      <Attachment name='MonkFX_ShockwaveBurst01' textureName='Effects/Textures/MonkFX_ShockwaveBurst01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='ShockwaveBurst' bone='BoneShockwaveBurst' defaultAttachment='MonkFX_ShockwaveBurst01'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='MonkFX_Shockwave02'/>
+   <Part type='Bolt2' bone='BoneBolt2' defaultAttachment='MonkFX_Bolt02'/>
+   <Part type='Bolt1' bone='BoneBolt1' defaultAttachment='MonkFX_Bolt01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/MonkFX01'/>
+   
+</puppet>

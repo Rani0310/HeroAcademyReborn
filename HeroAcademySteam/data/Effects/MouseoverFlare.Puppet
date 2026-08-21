@@ -1,0 +1,18 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='MouseoverFlare_Glow' textureName='Effects/Textures/MouseoverFlare_Glow.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='MouseoverFlare_Rays' textureName='Effects/Textures/MouseoverFlare_Rays.png' rotation='0.0' translationX='-3.688' translationY='-7.859'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='MouseoverFlare_Glow' bone='BoneMouseoverFlare_Glow' defaultAttachment='MouseoverFlare_Glow'/>
+   	<Part type='MouseoverFlare_Rays' bone='BoneMouseoverFlare_Rays' defaultAttachment='MouseoverFlare_Rays'/>
+
+   <!-- ANIMATIONS -->
+   <!--Anim type='Play' name='Effects/MouseoverFlare'/-->
+   <Anim type='Idle' name='Effects/MouseoverFlareIdle'/>
+   <Anim type='Death' name='Effects/MouseoverFlareDeath'/>
+
+</puppet>

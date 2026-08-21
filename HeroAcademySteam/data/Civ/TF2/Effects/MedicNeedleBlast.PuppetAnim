@@ -1,0 +1,25 @@
+<anim name='MedicNeedleBlast'>
+   <node name='BoneNeedleBlast'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.526' scaleY='1.491' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.0416667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.0833333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.44' scaleY='1.293' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.125' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.432' scaleY='1.748' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.25' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.485' scaleY='1.241' alpha='128' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.291667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.333333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.456' scaleY='1.597' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.375' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.416667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.414' scaleY='1.594' alpha='128' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.458333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.5' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.58' scaleY='1.558' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.541667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.583333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.62' scaleY='1.413' alpha='128' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.625' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.666667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.271' scaleY='1.637' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.708333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='255' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.75' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.734' scaleY='1.475' alpha='128' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.791667' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.503' scaleY='1.503' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+      <frame time='0.833333' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.488' scaleY='1.545' alpha='0' tintRed='229' tintGreen='130' tintBlue='78'/>
+   </node>
+</anim>

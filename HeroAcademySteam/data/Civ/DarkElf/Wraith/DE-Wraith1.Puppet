@@ -1,0 +1,235 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-45</CornerOffsetX>
+   <CornerOffsetY>-12</CornerOffsetY>
+   <ScaleX>0.85</ScaleX>
+   <ScaleY>0.85</ScaleY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='DE-Wraith_LWeapon01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_LWeapon01.png' rotation='0.0' translationX='11.617' translationY='-11.646'/>
+      <Attachment name='DE-Wraith_ChestGem01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_ChestGem01.png' rotation='0.0' translationX='7.436' translationY='-5.854'/>
+      <Attachment name='DE-Wraith_RWeapon01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_RWeapon01.png' rotation='0.0' translationX='-0.798' translationY='-13.561'/>
+      <!-- Upgrades -->
+      <Attachment name='DE-Wraith_LWeaponUpgrade01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_LWeaponUpgrade01.png' rotation='0.0' translationX='11.617' translationY='-11.646'/>
+      <Attachment name='DE-Wraith_HelmUpgrade01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_HelmUpgrade01.png' rotation='0.0' translationX='8.904' translationY='15.592'/>
+      <Attachment name='DE-Wraith_RShoulderGem01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_RShoulderGem01.png' rotation='0.0' translationX='-16.1' translationY='3.659'/>
+      <Attachment name='DE-Wraith_RWeaponUpgrade01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_RWeaponUpgrade01.png' rotation='0.0' translationX='-1.112' translationY='-13.141'/>
+      <!-- Glow -->
+      <Attachment name='DE-Wraith_1Glow01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_1Glow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>   
+      <Attachment name='DE-Wraith_1Glow02' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_1Glow02.png' rotation='0.0' translationX='0.0' translationY='0.0'/> 
+      <!-- Version1 -->
+      <Attachment name='DE-Wraith_LArm01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_LArm01.png' rotation='0.0' translationX='4.275' translationY='-12.537'/>
+      <Attachment name='DE-Wraith_LForearm01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_LForearm01.png' rotation='0.0' translationX='5.304' translationY='-11.745'/>
+      <Attachment name='DE-Wraith_Torso01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_Torso01.png' rotation='0.0' translationX='4.644' translationY='4.335'/>
+      <Attachment name='DE-Wraith_RArm01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_RArm01.png' rotation='0.0' translationX='-9.808' translationY='-12.218'/>
+      <Attachment name='DE-Wraith_RShoulder01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_RShoulder01.png' rotation='0.0' translationX='-16.1' translationY='3.659'/>
+      <Attachment name='DE-Wraith_RForearm01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_RForearm01.png' rotation='0.0' translationX='10.114' translationY='-12.474'/>  
+      <!-- Eyes -->
+      <Attachment name='DE-Wraith_EyesBase01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesBase01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesAngry01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesAngry01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesBigAngry01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesBigAngry01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesDead01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesDead01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesInjured01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesInjured01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesSad01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesSad01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesSquint01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesSquint01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesSurprised01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesSurprised01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <Attachment name='DE-Wraith_EyesWink01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_EyesWink01.png' rotation='0.0' translationX='6.832' translationY='-11.585'/>
+      <!-- Head -->
+      <Attachment name='DE-Wraith_HeadBase01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_HeadBase01.png' rotation='0.0' translationX='8.04' translationY='-12.314'/>
+      <Attachment name='DE-Wraith_HeadInjured01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_HeadInjured01.png' rotation='0.0' translationX='8.04' translationY='-12.314'/>
+      <Attachment name='DE-Wraith_HeadMouthClosed01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_HeadMouthClosed01.png' rotation='0.0' translationX='8.04' translationY='-12.314'/>
+      <Attachment name='DE-Wraith_HeadMouthOpen01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_HeadMouthOpen01.png' rotation='0.0' translationX='8.04' translationY='-12.314'/>
+      <Attachment name='DE-Wraith_HeadSad01' textureName='Civ/DarkElf/Wraith/Textures/DE-Wraith_HeadSad01.png' rotation='0.0' translationX='8.04' translationY='-12.314'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' /> 
+   <Part type='LArm' bone='BoneLArm' defaultAttachment='DE-Wraith_LArm01' />
+   <Part type='LForearm' bone='BoneLForearm' defaultAttachment='DE-Wraith_LForearm01' />
+   <Part type='LWeapon' bone='BoneLGauntlet' defaultAttachment='DE-Wraith_LWeapon01'>
+      <Replacement category="weapon" attachment="DE-Wraith_LWeaponUpgrade01"/>
+   </Part>
+   <Part type='Glow1' bone='BoneGlow1' defaultAttachment='DE-Wraith_1Glow01' />
+   <Part type='Glow2' bone='BoneGlow2' defaultAttachment='DE-Wraith_1Glow02' />
+   <Part type='Torso' bone='BoneRobeTop' defaultAttachment='DE-Wraith_Torso01' />
+   <Part type='ChestGem' bone='BoneRobeTop' defaultAttachment='' >
+      <Replacement category="armor" attachment="DE-Wraith_ChestGem01"/>
+   </Part>
+   <Part type='Head' bone='BoneHead' defaultAttachment='DE-Wraith_HeadBase01' />
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='DE-Wraith_EyesBase01' />
+   <Part type='Helm' bone='BoneHead' defaultAttachment=''>
+      <Replacement category="trinket" attachment="DE-Wraith_HelmUpgrade01"/>
+   </Part>
+   <Part type='RArm' bone='BoneRArm' defaultAttachment='DE-Wraith_RArm01' />
+   <Part type='RShoulder' bone='BoneRShoulderPad' defaultAttachment='DE-Wraith_RShoulder01'>
+      <Replacement category="armor" attachment="DE-Wraith_RShoulderGem01"/>
+   </Part>
+   <Part type='RForearm' bone='BoneRForearm' defaultAttachment='DE-Wraith_RForearm01' />
+   <Part type='RWeapon' bone='BoneRGauntlet' defaultAttachment='DE-Wraith_RWeapon01'>
+      <Replacement category="weapon" attachment="DE-Wraith_RWeaponUpgrade01"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/DarkElf/Wraith/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadSad01"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/DarkElf/Wraith/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='Birth' name='Civ/DarkElf/Wraith/Birth01'>
+      <Tag Time="0.1" Type="PlaySound" Filename="sound/DE-Wraith_Birth.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='Sleep' name='Civ/DarkElf/Wraith/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+   </Anim>
+   <Anim type='Select' name='Civ/DarkElf/Wraith/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='Idle' name='Civ/DarkElf/Wraith/Idle01'/>
+   <Anim type='IdleActive' name='Civ/DarkElf/Wraith/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/DarkElf/Wraith/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/DarkElf/Wraith/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/DarkElf/Wraith/Idle01'/>
+   <Anim type='Taunt' name='Civ/DarkElf/Wraith/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_Wraith_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/DarkElf/Wraith/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_Wraith_2.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='Taunt3' name='Civ/DarkElf/Wraith/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_Wraith_2.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadSad01"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/DarkElf/Wraith/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/DarkElf/Wraith/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/DarkElf/Wraith/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/DarkElf/Wraith/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/DarkElf/Wraith/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/DarkElf/Wraith/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/DarkElf/Wraith/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/DarkElf/Wraith/Idle01'/>
+   <Anim type='Consume' name='Civ/DarkElf/Wraith/Consume01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DE-Wraith_Consume.mp3"/>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-WraithConsume01"/>
+      <Tag Time="0.7" Type="Attack"/>
+   </Anim>
+   <Anim type='Ability' name='Civ/DarkElf/Wraith/Ability01'/>
+   <Anim type='UpgradeArmor' name='Civ/DarkElf/Wraith/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/DarkElf/Wraith/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthClosed01"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/DarkElf/Wraith/UpgradeTrinket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/DarkElf/Wraith/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/DarkElf/Wraith/Atk01'>
+      <Tag Time="0.6" Type="PlaySound" Filename="sound/Civ_DarkElf_Attack_Spell_1.mp3"/>  
+      <Tag Time="0.79" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   <Anim type='AttackBig' name='Civ/DarkElf/Wraith/AtkBig01'>
+      <Tag Time="1.3" Type="Attack"/>
+      <Tag Time="1.7" Type="Attack"/>
+      <Tag Time="2.0" Type="Attack"/>
+      <Tag Time="2.3" Type="Attack"/>
+      <Tag Time="2.7" Type="Attack"/>
+      <Tag Time="2.9" Type="Attack"/>
+      <Tag Time="3.1" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DE-Wraith_BigAttack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/DarkElf/Wraith/Move01'/>
+   <Anim type='Damaged' name='Civ/DarkElf/Wraith/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Damage_Opponent_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+   </Anim>		 
+   <Anim type='DamagedUpgrade' name='Civ/DarkElf/Wraith/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Damage_Opponent_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/DarkElf/Wraith/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Damage_Opponent_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/DarkElf/Wraith/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Damage_Opponent_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+   </Anim>		 
+   <Anim type='KnockedOut' name='Civ/DarkElf/Wraith/KO01'>
+      <Tag Time="0.1" Type="PlaySound" Filename="sound/Civ_Death_Archer_Element.mp3"/>
+      <Tag Time="0.1" Type="PlaySound" Filename="sound/Civ_Death_CoreElement.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesDead01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/DarkElf/Wraith/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/DarkElf/Wraith/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/DarkElf/Wraith/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesDead01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="DE-Wraith_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadInjured01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="DE-Wraith_HeadMouthOpen01"/>
+   </Anim>   
+   
+</puppet>

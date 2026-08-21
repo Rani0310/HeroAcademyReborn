@@ -1,0 +1,53 @@
+<puppet>
+
+   <CornerOffsetX>150</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Pyro_ChargeUp_Ball' textureName='Civ/TF2/Effects/Textures/Pyro_ChargeUp_Ball.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='PyroFlame' textureName='Civ/TF2/Effects/Textures/PyroFlame.png' rotation='0.0' translationX='-20.056' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Pyro_ChargeUp_Ball000' bone='BonePyro_ChargeUp_Ball' defaultAttachment='Pyro_ChargeUp_Ball'/>
+   	<Part type='Pyro_ChargeUp_Ball001' bone='BonePyro_ChargeUp_Ball001' defaultAttachment='Pyro_ChargeUp_Ball'/>
+   	<Part type='Pyro_ChargeUp_Ball002' bone='BonePyro_ChargeUp_Ball002' defaultAttachment='Pyro_ChargeUp_Ball'/>
+   	<Part type='Pyro_ChargeUp_Ball003' bone='BonePyro_ChargeUp_Ball003' defaultAttachment='Pyro_ChargeUp_Ball'/>
+   	<Part type='Pyro_ChargeUp_Ball004' bone='BonePyro_ChargeUp_Ball004' defaultAttachment='Pyro_ChargeUp_Ball'/>
+   	<Part type='Pyro_ChargeUp_Ball005' bone='BonePyro_ChargeUp_Ball005' defaultAttachment='Pyro_ChargeUp_Ball'/>
+   	<Part type='PyroFlame000' bone='BonePyroFlame' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame001' bone='BonePyroFlame001' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame002' bone='BonePyroFlame002' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame003' bone='BonePyroFlame003' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame004' bone='BonePyroFlame004' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame005' bone='BonePyroFlame005' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame006' bone='BonePyroFlame006' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame007' bone='BonePyroFlame007' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame008' bone='BonePyroFlame008' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame009' bone='BonePyroFlame009' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame010' bone='BonePyroFlame010' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame011' bone='BonePyroFlame011' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame012' bone='BonePyroFlame012' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame013' bone='BonePyroFlame013' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame014' bone='BonePyroFlame014' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame015' bone='BonePyroFlame015' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame016' bone='BonePyroFlame016' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame017' bone='BonePyroFlame017' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame018' bone='BonePyroFlame018' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame019' bone='BonePyroFlame019' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame020' bone='BonePyroFlame020' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame021' bone='BonePyroFlame021' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame022' bone='BonePyroFlame022' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame023' bone='BonePyroFlame023' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame024' bone='BonePyroFlame024' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame025' bone='BonePyroFlame025' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame026' bone='BonePyroFlame026' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame027' bone='BonePyroFlame027' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame028' bone='BonePyroFlame028' defaultAttachment='PyroFlame'/>
+   	<Part type='PyroFlame029' bone='BonePyroFlame029' defaultAttachment='PyroFlame'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/PyroImpact'/>
+
+</puppet>

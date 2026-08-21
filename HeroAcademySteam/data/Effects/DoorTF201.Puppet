@@ -1,0 +1,37 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-47</CornerOffsetX>
+   <CornerOffsetY>49</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='DoorTF2_Closed01' textureName='Effects/Textures/DoorTF2_Closed01.png' rotation='0.0' translationX='-39.895' translationY='-12.605'/>
+      <Attachment name='DoorTF2_Open01' textureName='Effects/Textures/DoorTF2_Open01.png' rotation='0.0' translationX='-39.895' translationY='-12.605'/>
+      <Attachment name='DoorTF2_Open02' textureName='Effects/Textures/DoorTF2_Open02.png' rotation='0.0' translationX='-39.895' translationY='-12.605'/>
+      <Attachment name='DoorTF2_Banner01' textureName='Effects/Textures/DoorTF2_Banner01.png' rotation='0.0' translationX='-56.016' translationY='-84.523'/>
+      <Attachment name='DoorTF2_Open03' textureName='Effects/Textures/DoorTF2_Open03.png' rotation='0.0' translationX='-39.895' translationY='-12.605'/> <Attachment name='Door_Open02_Dust' textureName='Effects/Textures/Door_Open02_Dust.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Door_Boot01' textureName='Effects/Textures/Door_Boot01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Door_Sparkles01' textureName='Effects/Textures/Door_Sparkles01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='DoorTF2_Closed01' bone='BoneClosed' defaultAttachment='DoorTF2_Closed01'/>
+    <Part type='Dust' bone='BoneDust' defaultAttachment='Door_Open02_Dust'/>
+   	<Part type='DoorTF2_Open01' bone='BoneOpen1' defaultAttachment='DoorTF2_Open01'/>
+   	<Part type='DoorTF2_Open02' bone='BoneOpen2' defaultAttachment='DoorTF2_Open02'/>
+   	<Part type='DoorTF2_Open03' bone='BoneOpen3' defaultAttachment='DoorTF2_Open03'/>
+    <Part type='Sparkles' bone='BoneSparkles' defaultAttachment='Door_Sparkles01'/>
+    <Part type='Boot' bone='BoneBoot' defaultAttachment='Door_Boot01'/>
+   	<Part type='DoorTF2_Banner01' bone='BoneBanner' defaultAttachment='DoorTF2_Banner01'/>
+
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/DoorTF201'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/UI_Door_KickOpenClose.mp3"/>
+   </Anim>
+   <Anim type='Idle' name='Effects/DoorIdleClosed01'/>
+   <Anim type='Ability' name='Effects/DoorIdleTileSwap01'/>
+   
+</puppet>

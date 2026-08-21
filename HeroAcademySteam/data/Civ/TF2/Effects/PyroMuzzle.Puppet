@@ -1,0 +1,16 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Pyro_ChargeUp_Spark1' textureName='Civ/TF2/Effects/Textures/Pyro_ChargeUp_Spark1.png' rotation='0.0' translationX='0.0' translationY='15.0'/>
+      <Attachment name='Pyro_ChargeUp_Spark2' textureName='Civ/TF2/Effects/Textures/Pyro_ChargeUp_Spark2.png' rotation='0.0' translationX='0.0' translationY='10.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Pyro_ChargeUp_Spark1' bone='BonePyro_ChargeUp_Spark1' defaultAttachment='Pyro_ChargeUp_Spark1'/>
+   	<Part type='Pyro_ChargeUp_Spark2' bone='BonePyro_ChargeUp_Spark2' defaultAttachment='Pyro_ChargeUp_Spark2'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Idle' name='Civ/TF2/Effects/PyroMuzzle'/>
+
+</puppet>

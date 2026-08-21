@@ -1,0 +1,174 @@
+<puppet>
+
+   <SizeX>140</SizeX>
+   <SizeY>140</SizeY>
+   <CornerOffsetX>-70</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Chn-Poisoner_Shoulder002' textureName='Civ/JiangHu/Shadow/Textures/Chn-Poisoner_LShoulder01.png' rotation='0.0' translationX='-6.889' translationY='1.912'/>
+      <Attachment name='Chn-Shadow_LForearm01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_LForearm01.png' rotation='0.0' translationX='5.482' translationY='-9.145'/>
+      <Attachment name='Chn-Shadow_LArm01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_LArm01.png' rotation='0.0' translationX='-2.481' translationY='-9.302'/>
+      <Attachment name='Chn-Shadow_RForearm01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_RForearm01.png' rotation='4.852' translationX='8.06' translationY='-9.567'/>
+      <Attachment name='Chn-Poisoner_Shoulder01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Poisoner_RShoulder01.png' rotation='0.0' translationX='1.24' translationY='-3.181'/>
+      <Attachment name='Chn-Shadow_RArm01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_RArm01.png' rotation='0.0' translationX='-9.242' translationY='-9.948'/>
+      <Attachment name='Chn-Shadow_HatAccessory01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HatAccessory01.png' rotation='-0.111' translationX='-17.243' translationY='-6.081'/>
+      <Attachment name='Chn-Shadow_Spell01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_Spell01.png' rotation='0.0' translationX='0.218' translationY='-7.124'/>
+      <Attachment name='Chn-Shadow_Hat01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_Hat01.png' rotation='0.0' translationX='3.254' translationY='11.401'/>
+      <Attachment name='Chn-Shadow_HeadBase01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HeadBase01.png' rotation='-0.281' translationX='0.314' translationY='7.362'/>
+      <Attachment name='Chn-Shadow_EyesFrown01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_EyesFrown01.png' rotation='0.0' translationX='7.646' translationY='6.396'/>
+      <Attachment name='Chn-Shadow_EyesInjured01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_EyesInjured01.png' rotation='0.0' translationX='7.646' translationY='6.396'/>
+      <Attachment name='Chn-Shadow_EyesBasic01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_EyesBasic01.png' rotation='0.0' translationX='7.646' translationY='6.396'/>
+      <Attachment name='Chn-Shadow_EyesDead01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_EyesDead01.png' rotation='0.0' translationX='7.646' translationY='6.396'/>
+      <Attachment name='Chn-Shadow_TorsoTop01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_TorsoTop01.png' rotation='0.0' translationX='-2.879' translationY='27.913'/>
+      <Attachment name='Chn-Shadow_Necklace01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_Necklace01.png' rotation='0.0' translationX='-2.286' translationY='-8.702'/>
+      <Attachment name='Chn-Shadow_TorsoBottom01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_TorsoBottom01.png' rotation='0.0' translationX='-2.855' translationY='5.829'/>
+      <Attachment name='Chn-Shadow_shadow' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_shadow.png' rotation='0.0' translationX='1.684' translationY='10.53'/>
+      <Attachment name='Chn-Shadow_HigherLForearm01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HigherLForearm01.png' rotation='0.0' translationX='5.482' translationY='-9.145'/>
+      <Attachment name='Chn-Shadow_HigherRForearm01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HigherRForearm01.png' rotation='4.852' translationX='8.06' translationY='-9.567'/>
+      <Attachment name='Chn-Shadow_HigherHat01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HigherHat01.png' rotation='0.0' translationX='3.254' translationY='11.401'/>
+      <Attachment name='Chn-Shadow_HigherTorsoTop01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HigherTorsoTop01.png' rotation='0.0' translationX='-2.879' translationY='27.913'/>
+      <Attachment name='Chn-Shadow_HigherTorsoBottom01' textureName='Civ/JiangHu/Shadow/Textures/Chn-Shadow_HigherTorsoBottom01.png' rotation='0.0' translationX='-2.855' translationY='5.829'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='shadow' bone='BoneShadow' defaultAttachment='Chn-Shadow_shadow'/>
+   	<Part type='LArm' bone='BoneLArm01' defaultAttachment='Chn-Shadow_LArm01'/>
+   	<Part type='LHand' bone='BoneLForearm01' defaultAttachment='Chn-Shadow_LForearm01'>
+           <Replacement category="armor" attachment="Chn-Shadow_HigherLForearm01"/>
+        </Part>
+   	<Part type='LShoulder' bone='BoneShoulder002' defaultAttachment='Chn-Poisoner_Shoulder002'/>
+   	<Part type='HatAccessory' bone='BoneHatAccessory01' defaultAttachment='Chn-Shadow_HatAccessory01'/>
+  	<Part type='TorsoBottom' bone='BoneRobeBot' defaultAttachment='Chn-Shadow_TorsoBottom01'>
+           <Replacement category="trinket" attachment="Chn-Shadow_HigherTorsoBottom01"/>
+        </Part>
+   	<Part type='TorsoTop' bone='BoneTorsoTop01' defaultAttachment='Chn-Shadow_TorsoTop01'>
+           <Replacement category="trinket" attachment="Chn-Shadow_HigherTorsoTop01"/>
+        </Part>
+   	<Part type='Necklace' bone='BoneNecklace01' defaultAttachment='Chn-Shadow_Necklace01'/>
+   	<Part type='Head' bone='BoneHeadBase01' defaultAttachment='Chn-Shadow_HeadBase01'/>
+   	<Part type='Eyes' bone='BoneHeadBase01' defaultAttachment='Chn-Shadow_EyesBasic01'/>
+   	<Part type='Hat' bone='BoneHat01' defaultAttachment='Chn-Shadow_Hat01'>
+           <Replacement category="trinket" attachment="Chn-Shadow_HigherHat01"/>
+        </Part>
+   	<Part type='Spell' bone='BoneSpell01' defaultAttachment='Chn-Shadow_Spell01'/>
+   	<Part type='RArm' bone='BoneRArm01' defaultAttachment='Chn-Shadow_RArm01'/>
+   	<Part type='RHand' bone='BoneRForearm01' defaultAttachment='Chn-Shadow_RForearm01'>
+           <Replacement category="armor" attachment="Chn-Shadow_HigherRForearm01"/>
+        </Part>
+   	<Part type='RShoulder' bone='BoneShoulder01' defaultAttachment='Chn-Poisoner_Shoulder01'/>
+
+   <!-- ANIMATIONS -->
+
+   <Anim type='Idle' name='Civ/JiangHu/Shadow/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/JiangHu/Shadow/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='IdleActive' name='Civ/JiangHu/Shadow/IdleSelected01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/JiangHu/Shadow/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/JiangHu/Shadow/IdleDeath01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesDead01"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/JiangHu/Shadow/Atk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Ghost_Attack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/JiangHu/Shadow/Atk01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/JiangHu/Shadow/Move01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/JiangHu/Shadow/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/JiangHu/Shadow/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+      <Tag Time="0.9" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/JiangHu/Shadow/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/JiangHu/Shadow/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/JiangHu/Shadow/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/JiangHu/Shadow/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/JiangHu/Shadow/UpgradeTriket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/JiangHu/Shadow/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim> 
+   <Anim type='Damaged' name='Civ/JiangHu/Shadow/Hit01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/JiangHu/Shadow/HitMagic01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/JiangHu/Shadow/HitMagicBig01'>      
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='DamagedUpgrade' name='Civ/JiangHu/Shadow/HitUpgrade01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>
+   <Anim type='Taunt' name='Civ/JiangHu/Shadow/Taunt01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/JiangHu/Shadow/Taunt02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/JiangHu/Shadow/Taunt03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/JiangHu/Shadow/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/JiangHu/Shadow/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/JiangHu/Shadow/Cheer02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/JiangHu/Shadow/Death01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesDead01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/JiangHu/Shadow/Bored01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>
+   </Anim>
+   <Anim type='Play2' name='Civ/JiangHu/Shadow/Attention01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='Select' name='Civ/JiangHu/Shadow/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='PickedUp' name='Civ/JiangHu/Shadow/Drag01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesInjured01"/>         
+   </Anim>
+   <Anim type='Revived' name='Civ/JiangHu/Shadow/Revived01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim> 
+   <Anim type='Sleep' name='Civ/JiangHu/Shadow/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesBasic01"/>
+   </Anim>
+   <Anim type='Play' name='Civ/JiangHu/Shadow/Morph01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Shadow_EyesFrown01"/>
+   </Anim>  
+     
+</puppet>

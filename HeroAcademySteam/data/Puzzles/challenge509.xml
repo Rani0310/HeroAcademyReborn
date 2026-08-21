@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- team include(s), max of 2 per puzzle -->
+  <includeTeam>tf2a</includeTeam>
+  <includeTeam>orcs</includeTeam>
+   <!-- board spec -->
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="1.0">GameBoard03.pvr</Art>
+      <deployZone>
+      </deployZone>
+	  <premiumTiles>
+      <premiumTile type="teleporter" x="0" y="0"/>
+      <premiumTile type="teleporter" x="0" y="2"/>
+      <premiumTile type="teleporter" x="0" y="4"/>
+      <premiumTile type="teleporter" x="3" y="0"/>
+      <premiumTile type="teleporter" x="4" y="4"/>
+      <premiumTile type="teleporter" x="6" y="2"/>
+      <premiumTile type="teleporter" x="7" y="0"/>
+      <premiumTile type="teleporter" x="8" y="4"/>
+   	</premiumTiles>
+     <preplace name="tf2a-soldier" x="0" y="2" player="0"/>
+     <preplace name="axethrower" x="1" y="3" player="1" healthFraction="0.375"/>
+     <preplace name="shaman" x="2" y="0" player="1" healthFraction="0.3"/>
+     <preplace name="witch" x="3" y="2" player="1" healthFraction="0.375"/>
+     <preplace name="chieftain" x="8" y="2" player="1" healthFraction="0.3"/>
+   </board>
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+     <tile name="typhoon">1</tile>
+   </tileAllocation>   
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>      
+         <hideUI name="SettingsButton"/>
+        <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_TeamKill</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+         <hideAllDialogs/>
+         <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+        <onKO count="4">
+          <sendTag tagName="Winning"/>
+          <victory/>
+        </onKO>
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+                <hideAllDialogs/>
+                <showDialog name="fail" vAlign="Top" background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>
+                <showArrow uiElement="ResetButton" orientation="Down"/>
+            </onAPRemaining>
+            <onUndo>
+               <hideAllDialogs/>
+               <hideArrow/>
+            </onUndo>
+          </untilTag> 
+      </section>
+   </script>
+</puzzle>

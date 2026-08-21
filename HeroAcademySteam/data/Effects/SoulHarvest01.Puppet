@@ -1,0 +1,35 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <!--ScaleX>2.0</ScaleX>
+   <ScaleY>2.0</ScaleY-->
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='SoulHarvest_Explosion01' textureName='Effects/Textures/SoulHarvest_Explosion01.png' rotation='0.0' translationX='5.277' translationY='42.14'/>
+      <Attachment name='SoulHarvest_Explosion02' textureName='Effects/Textures/SoulHarvest_Explosion02.png' rotation='0.0' translationX='5.277' translationY='42.14'/>
+      <Attachment name='SoulHarvest_Explosion03' textureName='Effects/Textures/SoulHarvest_Explosion03.png' rotation='0.0' translationX='5.277' translationY='42.14'/>
+      <Attachment name='SoulHarvest_Explosion04' textureName='Effects/Textures/SoulHarvest_Explosion04.png' rotation='0.0' translationX='5.277' translationY='42.14'/>
+      <Attachment name='SoulHarvest_Tendrils01' textureName='Effects/Textures/SoulHarvest_Tendrils01.png' rotation='0.0' translationX='6.603' translationY='30.182'/>
+      <Attachment name='SoulHarvest_Shockwave01' textureName='Effects/Textures/SoulHarvest_Shockwave01.png' rotation='0.0' translationX='4.41' translationY='24.114'/>
+      <Attachment name='SoulHarvest_Tendrils02' textureName='Effects/Textures/SoulHarvest_Tendrils02.png' rotation='0.0' translationX='0.0' translationY='37.474'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Tendrils2' bone='BoneTendrils' defaultAttachment='SoulHarvest_Tendrils02'/>
+   <Part type='Torso' bone='BoneExplosion' defaultAttachment='SoulHarvest_Explosion01'/>
+   <Part type='Tendrils1' bone='BoneTendrils' defaultAttachment='SoulHarvest_Tendrils01'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='SoulHarvest_Shockwave01'/>
+   <Part type='Shockwave2' bone='BoneShockwave2' defaultAttachment='SoulHarvest_Shockwave01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/SoulHarvest01'>
+      <Tag Time="0.96" Type="OverrideAttachment" Part="Torso" Attachment="SoulHarvest_Explosion02"/>
+      <Tag Time="1.25" Type="OverrideAttachment" Part="Torso" Attachment="SoulHarvest_Explosion03"/>
+      <Tag Time="1.4" Type="OverrideAttachment" Part="Torso" Attachment="SoulHarvest_Explosion04"/>
+   </Anim>
+   
+</puppet>

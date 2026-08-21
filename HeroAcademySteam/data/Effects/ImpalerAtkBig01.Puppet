@@ -1,0 +1,19 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-40</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='ImpalerFX_Javelin01' textureName='Effects/Textures/ImpalerFX_Javelin01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Javelin01' bone='Bone2' defaultAttachment='ImpalerFX_Javelin01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/ImpalerAtkBig01'/>
+   
+</puppet>

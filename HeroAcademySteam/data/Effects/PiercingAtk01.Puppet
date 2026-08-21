@@ -1,0 +1,26 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-10</CornerOffsetX>
+   <CornerOffsetY>20</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <!--Attachment name='PiercingAttack01' textureName='Effects/Textures/PiercingAttack01.png' rotation='0.0' translationX='0.0' translationY='42.0'/-->
+      <Attachment name='PiercingAttack02' textureName='Effects/Textures/PiercingAttack02.png' rotation='0.0' translationX='0.0' translationY='25.673'/>
+      <Attachment name='PiercingAttack03' textureName='Effects/Textures/PiercingAttack03.png' rotation='0.0' translationX='0.0' translationY='13.293'/>
+      <Attachment name='PiercingAttack04' textureName='Effects/Textures/PiercingAttack04.png' rotation='0.0' translationX='0.0' translationY='29.777'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <!--Part type='PiercingAttack1' bone='Bone1' defaultAttachment='PiercingAttack01'/-->
+   <Part type='Torso' bone='Bone2-4' defaultAttachment='PiercingAttack02'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/PiercingAtkBig01'>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Torso" Attachment="PiercingAttack04"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Torso" Attachment="PiercingAttack03"/>
+   </Anim>
+   
+</puppet>

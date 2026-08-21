@@ -1,0 +1,32 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>10</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='ResistPremiumTile_BottomSplash03' textureName='Effects/Textures/ResistPremiumTile_BottomSplash03.png' rotation='0.0' translationX='-0.075' translationY='23.157'/>
+      <Attachment name='ResistPremiumTile_BottomSplash02' textureName='Effects/Textures/ResistPremiumTile_BottomSplash02.png' rotation='0.0' translationX='-0.075' translationY='23.157'/>
+      <Attachment name='ResistPremiumTile_BottomSplash01' textureName='Effects/Textures/ResistPremiumTile_BottomSplash01.png' rotation='0.0' translationX='-0.075' translationY='23.157'/>
+      <Attachment name='ResistPremiumTile_ResistIcon' textureName='Effects/Textures/ResistPremiumTile_ResistIcon.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='ResistPremiumTile_Aura01' textureName='Effects/Textures/ResistPremiumTile_Aura01.png' rotation='0.0' translationX='0.0' translationY='36.182'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='ResistPremiumTile_Aura01' bone='BoneAura' defaultAttachment='ResistPremiumTile_Aura01'/>
+   <Part type='ResistPremiumTile_ResistIcon' bone='BoneArcMain' defaultAttachment='ResistPremiumTile_ResistIcon'/>
+   <Part type='ResistPremiumTile_BottomSplash03' bone='BoneSplashBot3' defaultAttachment='ResistPremiumTile_BottomSplash03'/>
+   <Part type='ResistPremiumTile_BottomSplash02' bone='BoneSplashBot2' defaultAttachment='ResistPremiumTile_BottomSplash02'/>
+   <Part type='ResistPremiumTile_BottomSplash01' bone='BoneSplashBot1' defaultAttachment='ResistPremiumTile_BottomSplash01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/PremiumTile01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Tile_Resist_Magic.mp3"/>
+   </Anim>
+   <Anim type='Idle' name='Effects/PremiumTileIdle01'/>
+   <Anim type='Ability' name='Effects/PremiumTileActivate01'/>
+   <Anim type='Death' name='Effects/PremiumTileFade01'/>
+   
+</puppet>

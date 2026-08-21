@@ -1,0 +1,20 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='MedicBeamFX2' textureName='Civ/TF2/Effects/Textures/MedicBeamFX2.png' rotation='0.0' translationX='13.799' translationY='6.012'/>
+      <Attachment name='MedicBeamFX3' textureName='Civ/TF2/Effects/Textures/MedicBeamFX3.png' rotation='0.0' translationX='13.799' translationY='6.012'/>
+      <Attachment name='MedicBeamFX4' textureName='Civ/TF2/Effects/Textures/MedicBeamFX4.png' rotation='0.0' translationX='13.799' translationY='6.012'/>
+      <Attachment name='MedicBeamFX1' textureName='Civ/TF2/Effects/Textures/MedicBeamFX1.png' rotation='0.0' translationX='13.799' translationY='6.012'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='MedicBeamFX2' bone='BoneMedicBeamFX2' defaultAttachment='MedicBeamFX2'/>
+   	<Part type='MedicBeamFX3' bone='BoneMedicBeamFX3' defaultAttachment='MedicBeamFX3'/>
+   	<Part type='MedicBeamFX4' bone='BoneMedicBeamFX4' defaultAttachment='MedicBeamFX4'/>
+   	<Part type='MedicBeamFX1' bone='BoneMedicBeamFX1' defaultAttachment='MedicBeamFX1'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/MedicHeal'/>
+
+</puppet>

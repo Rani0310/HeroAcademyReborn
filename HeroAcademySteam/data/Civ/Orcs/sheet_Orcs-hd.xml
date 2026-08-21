@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with TexturePacker http://texturepacker.com-->
+<!-- $TexturePacker:SmartUpdate:2f1b22537008324edc93535a1c795d06$ -->
+<!--Format:
+n  => name of the sprite
+x  => sprite x pos in texture
+y  => sprite y pos in texture
+w  => sprite width (may be trimmed)
+h  => sprite height (may be trimmed)
+oX => sprite's x-corner offset (only available if trimmed)
+oY => sprite's y-corner offset (only available if trimmed)
+oW => sprite's original width (only available if trimmed)
+oH => sprite's original height (only available if trimmed)
+r => 'y' only set if sprite is rotated
+-->
+<TextureAtlas imagePath="Civ/Orcs/sheet_Orcs-hd.png" width="512" height="512">
+    <sprite n="Civ/Orcs/Orc_AxeThrower_Blue.png" x="2" y="234" w="110" h="82"/>
+    <sprite n="Civ/Orcs/Orc_AxeThrower_Red.png" x="2" y="322" w="110" h="82"/>
+    <sprite n="Civ/Orcs/Orc_Chieftain_Blue.png" x="136" y="2" w="132" h="122"/>
+    <sprite n="Civ/Orcs/Orc_Chieftain_Red.png" x="2" y="2" w="132" h="122"/>
+    <sprite n="Civ/Orcs/Orc_Shaman_Blue.png" x="270" y="110" w="130" h="106"/>
+    <sprite n="Civ/Orcs/Orc_Shaman_Red.png" x="270" y="2" w="130" h="106"/>
+    <sprite n="Civ/Orcs/Orc_Warrior_Blue.png" x="126" y="126" w="122" h="106"/>
+    <sprite n="Civ/Orcs/Orc_Warrior_Red.png" x="2" y="126" w="122" h="106"/>
+    <sprite n="Civ/Orcs/Orc_Witch_Blue.png" x="374" y="218" w="122" h="102"/>
+    <sprite n="Civ/Orcs/Orc_Witch_Red.png" x="250" y="218" w="122" h="102"/>
+</TextureAtlas>

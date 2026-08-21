@@ -1,0 +1,24 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='grenade' textureName='Projectile_Bomb01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='grenadeUpgrade' textureName='Projectile_Bomb02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='DW_Potion' bone='BoneRoot' defaultAttachment='grenade'>
+      <Replacement category="weapon" attachment="grenadeUpgrade"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Effects/Projectile01'/>
+   <Anim type='IdleFull' name='Effects/Projectile01'/>
+   <Anim type='IdleWeak' name='Effects/Projectile01'/>
+   
+</puppet>

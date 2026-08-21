@@ -1,0 +1,35 @@
+<puppet>
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='WhiteSlash_007' textureName='Effects/Textures/WhiteSlash_02.png' rotation='0.0' translationX='21.213' translationY='29.445'/>
+      <Attachment name='WhiteSlash_008' textureName='Effects/Textures/WhiteSlash_03.png' rotation='0.0' translationX='24.795' translationY='31.369'/>
+      <Attachment name='WhiteSlash_06' textureName='Effects/Textures/WhiteSlash_06.png' rotation='0.0' translationX='11.078' translationY='17.276'/>
+      <Attachment name='WhiteSlash_05' textureName='Effects/Textures/WhiteSlash_05.png' rotation='0.0' translationX='25.376' translationY='28.542'/>
+      <Attachment name='WhiteSlash_01' textureName='Effects/Textures/WhiteSlash_01.png' rotation='0.0' translationX='30.814' translationY='32.956'/>
+      <Attachment name='WhiteSlash_02' textureName='Effects/Textures/WhiteSlash_02.png' rotation='0.0' translationX='22.481' translationY='30.57'/>
+      <Attachment name='WhiteSlash_03' textureName='Effects/Textures/WhiteSlash_03.png' rotation='0.0' translationX='26.003' translationY='33.23'/>
+      <Attachment name='WhiteSlash_009' textureName='Effects/Textures/WhiteSlash_01.png' rotation='0.0' translationX='31.165' translationY='35.456'/>
+      <Attachment name='Whirlwind_Aura' textureName='Civ/Orcs/Effects/Textures/Whirlwind_Aura.png' rotation='0.0' translationX='0.0' translationY='-0.772'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='WhiteSlash_007' bone='BonePulse01' defaultAttachment='WhiteSlash_007'/>
+   <Part type='WhiteSlash_008' bone='BonePulse02' defaultAttachment='WhiteSlash_008'/>
+   <Part type='WhiteSlash_06' bone='BonePulse03' defaultAttachment='WhiteSlash_06'/>
+   <Part type='WhiteSlash_05' bone='BonePulse04' defaultAttachment='WhiteSlash_05'/>
+   <Part type='WhiteSlash_01' bone='BonePulse05' defaultAttachment='WhiteSlash_01'/>
+   <Part type='WhiteSlash_02' bone='BonePulse06' defaultAttachment='WhiteSlash_02'/>
+   <Part type='WhiteSlash_03' bone='BonePulse07' defaultAttachment='WhiteSlash_03'/>
+   <Part type='WhiteSlash_009' bone='BonePulse08' defaultAttachment='WhiteSlash_009'/>
+   <Part type='Whirlwind_Aura' bone='BoneAura' defaultAttachment='Whirlwind_Aura'/>
+   
+   <!-- Anim -->
+   <Anim type='Play' name='Civ/Orcs/Effects/WhirlwindAbilityBig01'>
+   </Anim>
+
+</puppet>

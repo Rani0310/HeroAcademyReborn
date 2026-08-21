@@ -1,0 +1,53 @@
+<anim name='IdleDeath01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShadow'>
+      <frame time='0.0' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneCoG'>
+      <frame time='0.0' rotation='-80.118' translationX='-0.103' translationY='5.509' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneRobeTop'>
+      <frame time='0.0' rotation='-93.519' translationX='-19.661' translationY='14.296' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneLArm01'>
+      <frame time='0.0' rotation='-58.173' translationX='-52.09' translationY='25.953' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShoulder002'>
+      <frame time='0.0' rotation='-70.884' translationX='-52.12' translationY='27.73' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneLForearm01'>
+      <frame time='0.0' rotation='-34.484' translationX='-34.972' translationY='15.646' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneRArm01'>
+      <frame time='0.0' rotation='-127.285' translationX='-52.048' translationY='-5.425' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneRForearm01'>
+      <frame time='0.0' rotation='-57.901' translationX='-26.15' translationY='-5.166' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShoulder01'>
+      <frame time='0.0' rotation='-101.571' translationX='-53.162' translationY='-6.965' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneHeadBase01'>
+      <frame time='0.0' rotation='-90.747' translationX='-63.858' translationY='15.544' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneHat01'>
+      <frame time='0.0' rotation='-94.166' translationX='-86.645' translationY='15.242' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneHatAccessory01'>
+      <frame time='0.0' rotation='-107.469' translationX='-101.58' translationY='5.93' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneSpell01'>
+      <frame time='0.0' rotation='-68.115' translationX='-86.307' translationY='28.511' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneTorsoTop01'>
+      <frame time='0.0' rotation='-93.519' translationX='-21.367' translationY='14.139' scaleX='1.0' scaleY='0.67'/>
+   </node>
+   <node name='BoneNecklace01'>
+      <frame time='0.0' rotation='-96.721' translationX='-51.973' translationY='13.286' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneRobeBot'>
+      <frame time='0.0' rotation='-98.67' translationX='-11.529' translationY='14.869' scaleX='1.0' scaleY='1.0'/>
+   </node>
+</anim>

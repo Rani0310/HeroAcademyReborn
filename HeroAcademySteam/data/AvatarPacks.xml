@@ -1,0 +1,389 @@
+<AvatarPacks>
+   <AvatarPack>
+      <displayName>Council Basic Pack</displayName>
+      <description>Two basic avatars for the Council team.</description>
+      <longDescription>These two avatars are yours free with the Council team!</longDescription>
+      <icon>UI/Avatars/Knight_v0.jpg</icon>
+      
+      <avatar>Knight_v0.jpg</avatar>
+      <avatar>Cleric_v0.jpg</avatar>
+
+      <inventoryID>HA_AVATAR_COUNCIL_FREE</inventoryID>
+      <AlwaysUnlocked/>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Council Sampler Pack</displayName>
+      <description>Five avatars, one for each unit on the Council team.</description>
+      <longDescription>Represent the noble Council team with these five avatars - Knight, Cleric, Archer, Wizard, and Ninja!</longDescription>
+      <icon>UI/Avatars/Wizard_v1.jpg</icon>
+      
+      <avatar>Archer_v1.jpg</avatar>
+      <avatar>Wizard_v1.jpg</avatar>
+      <avatar>Ninja_v1.jpg</avatar>
+      <avatar>Cleric_v1.jpg</avatar>
+      <avatar>Knight_v1.jpg</avatar>
+      
+      <SKU>HA_AVATARS_COUNCIL_SAMPLER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_COUNCIL_SAMPLER</SKU_Dev>
+      <inventoryID>AVATARS_COUNCIL_SAMPLER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Council Super Pack</displayName>
+      <description>A variety pack of ten Council avatars.</description>
+      <longDescription>Show your support for the Council with this batch of ten avatars!</longDescription>
+      <icon>UI/Avatars/Archer_v2.jpg</icon>
+
+      <avatar>Knight_v3.jpg</avatar>
+      <avatar>Knight_v4.jpg</avatar>
+      
+      <avatar>Cleric_v3.jpg</avatar>
+      <avatar>Cleric_v4.jpg</avatar>
+      
+      <avatar>Archer_v2.jpg</avatar>
+      <avatar>Archer_v3.jpg</avatar>
+      <avatar>Archer_v4.jpg</avatar>
+      
+      <avatar>Wizard_v2.jpg</avatar>
+      <avatar>Wizard_v3.jpg</avatar>
+      <avatar>Wizard_v4.jpg</avatar>
+      
+      <SKU>HA_AVATARS_COUNCIL_SUPER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_COUNCIL_SUPER</SKU_Dev>
+      <inventoryID>AVATARS_COUNCIL_SUPER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Council Elite Pack</displayName>
+      <description>Special Elite Ninja avatar.</description>
+      <longDescription>The ultimate way to represent the Council! Strike fear into your opponents when they see the Elite Ninja avatar!</longDescription>
+      <icon>UI/Avatars/Ninja_v2.jpg</icon>
+
+      <avatar>Ninja_v2.jpg</avatar>
+      
+      <SKU>HA_AVATARS_COUNCIL_ELITE</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_COUNCIL_ELITE</SKU_Dev>
+      <inventoryID>AVATARS_COUNCIL_ELITE</inventoryID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Dark Elf Basic Pack</displayName>
+      <description>Two basic avatars for the Dark Elf team.</description>
+      <longDescription>These two avatars are yours free with the Dark Elf team!</longDescription>
+      <icon>UI/Avatars/Priestess_v0.jpg</icon>
+
+      <avatar>Priestess_v0.jpg</avatar>
+      <avatar>Necro_v0.jpg</avatar>
+
+      <inventoryID>HA_AVATAR_DE_FREE</inventoryID>
+      <AvailableWithCivID>1</AvailableWithCivID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Dark Elf Sampler Pack</displayName>
+      <description>Five avatars, one for each unit on the Dark Elf team.</description>
+      <longDescription>Represent the mysterious Dark Elf team with these five avatars - Void Monk, Impaler, Priestess, Necromancer, and Wraith!</longDescription>
+      <icon>UI/Avatars/Necro_v1.jpg</icon>
+
+      <avatar>Priestess_v1.jpg</avatar>
+      <avatar>VoidMonk_v1.jpg</avatar>
+      <avatar>Impaler_v1.jpg</avatar>
+      <avatar>Necro_v1.jpg</avatar>
+      <avatar>Wraith_v1.jpg</avatar>      
+      
+      <SKU>HA_AVATARS_DE_SAMPLER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_DE_SAMPLER</SKU_Dev>
+      <inventoryID>AVATARS_DE_SAMPLER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Dark Elf Super Pack</displayName>
+      <description>A variety pack of ten Dark Elf avatars.</description>
+      <longDescription>Embrace the darkness with this collection of ten Dark Elf avatars!</longDescription>
+      <icon>UI/Avatars/VoidMonk_v2.jpg</icon>
+
+      <avatar>VoidMonk_v2.jpg</avatar>
+      <avatar>VoidMonk_v4.jpg</avatar>
+      
+      <avatar>Impaler_v2.jpg</avatar>
+      <avatar>Impaler_v3.jpg</avatar>
+      <avatar>Impaler_v4.jpg</avatar>
+      
+      <avatar>Priestess_v2.jpg</avatar>
+      <avatar>Priestess_v4.jpg</avatar>
+      
+      <avatar>Necro_v3.jpg</avatar>
+      <avatar>Necro_v4.jpg</avatar>
+      
+      <avatar>Phantom_v2.jpg</avatar>
+      
+      <SKU>HA_AVATARS_DE_SUPER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_DE_SUPER</SKU_Dev>
+      <inventoryID>AVATARS_DE_SUPER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Dark Elf Elite Pack</displayName>
+      <description>Special Elite Wraith avatar.</description>
+      <longDescription>Embrace your inner Dark Elf! Your opponents will tremble when they see the Elite Wraith avatar!</longDescription>
+      <icon>UI/Avatars/Wraith_v2.jpg</icon>
+
+      <avatar>Wraith_v2.jpg</avatar>
+      
+      <SKU>HA_AVATARS_DE_ELITE</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_DE_ELITE</SKU_Dev>
+      <inventoryID>AVATARS_DE_ELITE</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Dwarf Basic Pack</displayName>
+      <description>Two basic avatars for the Dwarf team.</description>
+      <longDescription>These two avatars are yours free with the Dwarf team!</longDescription>
+      <icon>UI/Avatars/Gunner_v0.jpg</icon>
+
+      <avatar>Gunner_v0.jpg</avatar>
+      <avatar>Paladin_v0.jpg</avatar>
+
+      <inventoryID>HA_AVATAR_DW_FREE</inventoryID>
+      <AvailableWithCivID>2</AvailableWithCivID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Dwarf Sampler Pack</displayName>
+      <description>Five avatars, one for each unit on the Dwarf team.</description>
+      <longDescription>Represent the mysterious Dark Elf team with these five avatars - Void Monk, Impaler, Priestess, Necromancer, and Wraith!</longDescription>
+      <icon>UI/Avatars/Engineer_v1.jpg</icon>
+
+      <avatar>Grenadier_v1.jpg</avatar>
+      <avatar>Engineer_v1.jpg</avatar>
+      <avatar>Gunner_v1.jpg</avatar>
+      <avatar>Paladin_v1.jpg</avatar>
+      <avatar>Annihilator_v1.jpg</avatar>      
+      
+      <SKU>HA_AVATARS_DW_SAMPLER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_DW_SAMPLER</SKU_Dev>
+      <inventoryID>AVATARS_DW_SAMPLER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Dwarf Super Pack</displayName>
+      <description>A variety pack of ten Dwarf avatars.</description>
+      <longDescription>Embrace the darkness with this collection of ten Dark Elf avatars!</longDescription>
+      <icon>UI/Avatars/Grenadier_v2.jpg</icon>
+
+      <avatar>Gunner_v2.jpg</avatar>
+      <avatar>Gunner_v3.jpg</avatar>
+  
+      <avatar>Engineer_v2.jpg</avatar>
+      <avatar>Engineer_v3.jpg</avatar>  
+      <avatar>Engineer_v4.jpg</avatar>   
+                
+      <avatar>Paladin_v2.jpg</avatar>
+      <avatar>Paladin_v3.jpg</avatar>      
+         
+      <avatar>Grenadier_v2.jpg</avatar>
+      <avatar>Grenadier_v3.jpg</avatar>
+      <avatar>Grenadier_v4.jpg</avatar>
+      
+      <SKU>HA_AVATARS_DW_SUPER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_DW_SUPER</SKU_Dev>
+      <inventoryID>AVATARS_DW_SUPER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Dwarf Elite Pack</displayName>
+      <description>Dwarf Elite Annihilator avatar.</description>
+      <longDescription>Embrace your inner Dark Elf! Your opponents will tremble when they see the Elite Wraith avatar!</longDescription>
+      <icon>UI/Avatars/Annihilator_v5.jpg</icon>
+
+      <avatar>Annihilator_v5.jpg</avatar>
+      
+      <SKU>HA_AVATARS_DW_ELITE</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_DW_ELITE</SKU_Dev>
+      <inventoryID>AVATARS_DW_ELITE</inventoryID>
+   </AvatarPack>   
+   
+   <AvatarPack>
+      <displayName>Tribe Basic Pack</displayName>
+      <description>Two basic avatars for the Tribe team.</description>
+      <longDescription>These two avatars are yours free with the Tribe team!</longDescription>
+      <icon>UI/Avatars/Witch_v0.jpg</icon>
+
+      <avatar>Warrior_v0.jpg</avatar>
+      <avatar>Witch_v0.jpg</avatar>
+
+      <inventoryID>HA_AVATAR_TR_FREE</inventoryID>
+      <AvailableWithCivID>3</AvailableWithCivID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Tribe Sampler Pack</displayName>
+      <description>Five avatars, one for each unit on the Tribe team.</description>
+      <longDescription>Raise the Tribe's banner with these five avatars - Warrior, Axe Thrower, Witch, Shaman, and Chieftain!</longDescription>
+      <icon>UI/Avatars/AxeThrower_v1.jpg</icon>
+
+      <avatar>Warrior_v1.jpg</avatar>
+      <avatar>AxeThrower_v1.jpg</avatar>
+      <avatar>Witch_v1.jpg</avatar>
+      <avatar>Shaman_v1.jpg</avatar>
+      <avatar>Chieftain_v1.jpg</avatar>      
+      
+      <SKU>HA_AVATARS_TR_SAMPLER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_TR_SAMPLER</SKU_Dev>
+      <inventoryID>AVATARS_TR_SAMPLER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Tribe Super Pack</displayName>
+      <description>A variety pack of ten Tribe avatars.</description>
+      <longDescription>Be one with the Tribe with this awesome collection of ten avatars!</longDescription>
+      <icon>UI/Avatars/Shaman_v2.jpg</icon>
+
+      <avatar>Warrior_v2.jpg</avatar>
+      <avatar>Warrior_v3.jpg</avatar>
+  
+      <avatar>AxeThrower_v2.jpg</avatar>
+      <avatar>AxeThrower_v3.jpg</avatar>  
+      <avatar>AxeThrower_v4.jpg</avatar>   
+                
+      <avatar>Witch_v2.jpg</avatar>
+      <avatar>Witch_v3.jpg</avatar>      
+         
+      <avatar>Shaman_v2.jpg</avatar>
+      <avatar>Shaman_v3.jpg</avatar>
+      <avatar>Shaman_v4.jpg</avatar>
+      
+      <SKU>HA_AVATARS_TR_SUPER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_TR_SUPER</SKU_Dev>
+      <inventoryID>AVATARS_TR_SUPER</inventoryID>
+   </AvatarPack>
+
+   <AvatarPack>
+      <displayName>Tribe Elite Pack</displayName>
+      <description>Tribe Elite Chieftain avatar.</description>
+      <longDescription>Rule the battlefield with this mighty Elite Chieftain avatar!</longDescription>
+      <icon>UI/Avatars/Chieftain_v5.jpg</icon>
+
+      <avatar>Chieftain_v5.jpg</avatar>
+      
+      <SKU>HA_AVATARS_TR_ELITE</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_TR_ELITE</SKU_Dev>
+      <inventoryID>AVATARS_TR_ELITE</inventoryID>
+   </AvatarPack>   
+
+   <AvatarPack>
+      <displayName>TF2 Basic Pack</displayName>
+      <description>Nine basic Team Fortress avatars.</description>
+      <longDescription>A collection of nine Team Fortress avatars.</longDescription>
+      <icon>UI/Avatars/Heavy_v0.jpg</icon>
+      
+      <avatar>Heavy_v0.jpg</avatar>
+      <avatar>Scout_v0.jpg</avatar>
+      <avatar>Medic_v0.jpg</avatar>
+      <avatar>Pyro_v0.jpg</avatar>
+      <avatar>Sniper_v0.jpg</avatar>
+      <avatar>Soldier_v0.jpg</avatar>
+      <avatar>Spy_v0.jpg</avatar>
+      <avatar>Demo_v0.jpg</avatar>
+      <avatar>Engie_v0.jpg</avatar>
+      
+      <SKU>HA_AVATARS_TF2_BASIC</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_TF2_BASIC</SKU_Dev>
+      <inventoryID>AVATARS_TF2_BASIC</inventoryID>
+      <HideUntilOwned/>
+      <AvailableWithCivID>4</AvailableWithCivID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>TF2 Vanity Pack</displayName>
+      <description>Nine awesome Team Fortress avatars.</description>
+      <longDescription>An awesome pack of nine Team Fortress avatars.</longDescription>
+      <icon>UI/Avatars/Heavy_v1.jpg</icon>
+      
+      <avatar>Heavy_v1.jpg</avatar>
+      <avatar>Scout_v1.jpg</avatar>
+      <avatar>Medic_v1.jpg</avatar>
+      <avatar>Pyro_v1.jpg</avatar>
+      <avatar>Sniper_v1.jpg</avatar>
+      <avatar>Soldier_v1.jpg</avatar>
+      <avatar>Spy_v1.jpg</avatar>
+      <avatar>Demo_v1.jpg</avatar>
+      <avatar>Engie_v1.jpg</avatar>
+      
+      <SKU>HA_AVATARS_TF2_VANITY</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_TF2_VANITY</SKU_Dev>
+      <inventoryID>AVATARS_TF2_VANITY</inventoryID>
+      <HideUntilOwned/>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Shaolin Basic Pack</displayName>
+      <description>Two basic avatars for the Shaolin team.</description>
+      <longDescription>These two avatars are yours free with the Shaolin team!</longDescription>
+      <icon>UI/Avatars/Poisoner_v0.jpg</icon>
+      
+      <avatar>Poisoner_v0.jpg</avatar>
+      <avatar>Monk_v0.jpg</avatar>
+      
+      <inventoryID>HA_AVATAR_SH_FREE</inventoryID>
+      <AvailableWithCivID>5</AvailableWithCivID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Shaolin Sampler Pack</displayName>
+      <description>Five avatars, one for each unit on the Shaolin team.</description>
+      <longDescription>Represent the mysterious Shaolin team with these five avatars - Monk, Sword Girl, Poisoner, Taoist, and Shadow!</longDescription>
+      <icon>UI/Avatars/Taoist_v1.jpg</icon>
+      
+      <avatar>Monk_v1.jpg</avatar>
+      <avatar>Sword_v1.jpg</avatar>
+      <avatar>Poisoner_v1.jpg</avatar>
+      <avatar>Taoist_v1.jpg</avatar>
+      <avatar>Shadow_v1.jpg</avatar>      
+      
+      <SKU>HA_AVATARS_SH_SAMPLER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_SH_SAMPLER</SKU_Dev>
+      <inventoryID>AVATARS_SH_SAMPLER</inventoryID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Shaolin Super Pack</displayName>
+      <description>A variety pack of ten Shaolin avatars.</description>
+      <longDescription>Embrace the darkness with this collection of ten Shaolin avatars!</longDescription>
+      <icon>UI/Avatars/Poisoner_v3.jpg</icon>
+      
+      <avatar>Monk_v2.jpg</avatar>
+      <avatar>Monk_v3.jpg</avatar>
+      
+      <avatar>Sword_v2.jpg</avatar>
+      <avatar>Sword_v3.jpg</avatar>
+      <avatar>Sword_v4.jpg</avatar>
+      
+      <avatar>Poisoner_v2.jpg</avatar>
+      <avatar>Poisoner_v3.jpg</avatar>
+      
+      <avatar>Taoist_v2.jpg</avatar>
+      <avatar>Taoist_v3.jpg</avatar>
+      <avatar>Taoist_v4.jpg</avatar>
+      
+      <SKU>HA_AVATARS_SH_SUPER</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_SH_SUPER</SKU_Dev>
+      <inventoryID>AVATARS_SH_SUPER</inventoryID>
+   </AvatarPack>
+   
+   <AvatarPack>
+      <displayName>Shaolin Elite Pack</displayName>
+      <description>Special Elite Wraith avatar.</description>
+      <longDescription>Embrace your inner Shaolin! Your opponents will tremble when they see the Elite Shadow avatar!</longDescription>
+      <icon>UI/Avatars/Shadow_v5.jpg</icon>
+      
+      <avatar>Shadow_v5.jpg</avatar>
+      
+      <SKU>HA_AVATARS_SH_ELITE</SKU>
+      <SKU_Dev>HADEV_02_AVATARS_SH_ELITE</SKU_Dev>
+      <inventoryID>AVATARS_SH_ELITE</inventoryID>
+   </AvatarPack>
+   
+   
+</AvatarPacks>

@@ -1,0 +1,34 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Shell' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell006' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell002' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell003' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell004' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell005' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell008' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell007' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell009' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell001' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Shell010' textureName='Civ/TF2/Effects/Textures/Shell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Shell' bone='BoneShell' defaultAttachment='Shell'/>
+   	<Part type='Shell006' bone='BoneShell006' defaultAttachment='Shell006'/>
+   	<Part type='Shell002' bone='BoneShell002' defaultAttachment='Shell002'/>
+   	<Part type='Shell003' bone='BoneShell003' defaultAttachment='Shell003'/>
+   	<Part type='Shell004' bone='BoneShell004' defaultAttachment='Shell004'/>
+   	<Part type='Shell005' bone='BoneShell005' defaultAttachment='Shell005'/>
+   	<Part type='Shell008' bone='BoneShell008' defaultAttachment='Shell008'/>
+   	<Part type='Shell007' bone='BoneShell007' defaultAttachment='Shell007'/>
+   	<Part type='Shell009' bone='BoneShell009' defaultAttachment='Shell009'/>
+   	<Part type='Shell001' bone='BoneShell001' defaultAttachment='Shell001'/>
+   	<Part type='Shell010' bone='BoneShell010' defaultAttachment='Shell010'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/HeavyShells'/>
+
+</puppet>

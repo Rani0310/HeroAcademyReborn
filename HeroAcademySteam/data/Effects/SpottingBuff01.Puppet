@@ -1,0 +1,22 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>-5</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='SpottingFX01' textureName='AttackReticle.png' rotation='0.0' translationX='0.0' translationY='82.276'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Torso' bone='BoneMain' defaultAttachment='SpottingFX01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/SpottingIdle01'>
+   </Anim>
+   <Anim type='Idle' name='Effects/SpottingIdle01'>
+   </Anim>
+   
+</puppet>

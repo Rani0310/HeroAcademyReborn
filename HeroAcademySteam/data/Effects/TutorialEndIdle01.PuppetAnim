@@ -1,0 +1,17 @@
+<anim name='TutorialEndIdle01'>
+   <node name='BoneTutorialEnd_DarkBG'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneTutorialEnd_Screenshot1'>
+      <frame time='0.0' rotation='0.0' translationX='269.857' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneTutorialEnd_Screenshot2'>
+      <frame time='0.0' rotation='0.0' translationX='-21.413' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneText'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='219.376' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneTutorialEnd_Screenshot3'>
+      <frame time='0.0' rotation='0.0' translationX='-297.048' translationY='-20.713' scaleX='1.0' scaleY='1.0'/>
+   </node>
+</anim>

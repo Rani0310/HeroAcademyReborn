@@ -1,0 +1,17 @@
+<anim name='Ongoing01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneAll'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.0416667' rotation='5.702' translationX='-4.469' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.0833333' rotation='11.403' translationX='-14.423' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.125' rotation='-3.574' translationX='-24.678' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.166667' rotation='-19.507' translationX='-30.052' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.208333' rotation='-20.954' translationX='-30.932' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.25' rotation='-21.643' translationX='-31.302' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShadow'>
+      <frame time='0.0' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+   </node>
+</anim>

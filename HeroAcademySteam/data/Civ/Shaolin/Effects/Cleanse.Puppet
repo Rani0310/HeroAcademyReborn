@@ -1,0 +1,25 @@
+<puppet>
+	
+	 <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>45</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='TaoistCleanse01' textureName='Civ/Shaolin/Effects/Textures/TaoistCleanse01.png' rotation='0.0' translationX='-7.535' translationY='-5.78'/>
+      <Attachment name='TaoistCleanse03' textureName='Civ/Shaolin/Effects/Textures/TaoistCleanse03.png' rotation='0.0' translationX='-8.648' translationY='-2.465'/>
+      <Attachment name='TaoistCleanse04' textureName='Civ/Shaolin/Effects/Textures/TaoistCleanse04.png' rotation='0.0' translationX='-8.648' translationY='-8.566'/>
+      <Attachment name='TaoistCleanse02' textureName='Civ/Shaolin/Effects/Textures/TaoistCleanse02.png' rotation='0.0' translationX='-10.204' translationY='-4.863'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='TaoistCleanse01' bone='BoneTaoistCleanse01' defaultAttachment='TaoistCleanse01'/>
+   	<Part type='TaoistCleanse03' bone='BoneTaoistCleanse03' defaultAttachment='TaoistCleanse03'/>
+   	<Part type='TaoistCleanse04' bone='BoneTaoistCleanse04' defaultAttachment='TaoistCleanse04'/>
+   	<Part type='TaoistCleanse02' bone='BoneTaoistCleanse02' defaultAttachment='TaoistCleanse02'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Shaolin/Effects/Cleanse'/>
+
+</puppet>

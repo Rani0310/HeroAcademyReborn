@@ -1,0 +1,235 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-48</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='TF2-Engie_RLeg' textureName='Civ/TF2/Engie/Textures/TF2-Engie_RLeg.png' rotation='0.0' translationX='-1.002' translationY='-10.761'/>
+      <Attachment name='TF2-Engie_LLeg' textureName='Civ/TF2/Engie/Textures/TF2-Engie_LLeg.png' rotation='0.0' translationX='1.807' translationY='-7.299'/>
+      <Attachment name='TF2-Engie_TorsoTop' textureName='Civ/TF2/Engie/Textures/TF2-Engie_TorsoTop.png' rotation='0.0' translationX='-1.911' translationY='13.67'/>
+      <Attachment name='TF2-Engie_LShoulder' textureName='Civ/TF2/Engie/Textures/TF2-Engie_LShoulder.png' rotation='0.0' translationX='1.273' translationY='-8.016'/>
+      <Attachment name='TF2-Engie_LArm' textureName='Civ/TF2/Engie/Textures/TF2-Engie_LArm.png' rotation='0.0' translationX='6.668' translationY='-6.579'/>
+      <Attachment name='TF2-Engie_LArmBack' textureName='Civ/TF2/Engie/Textures/TF2-Engie_LArmBack.png' rotation='0.0' translationX='6.668' translationY='-6.579'/>
+      <Attachment name='TF2-Engie_Wrench' textureName='Civ/TF2/Engie/Textures/TF2-Engie_Wrench.png' rotation='0.0' translationX='7.451' translationY='8.423'/>
+      <Attachment name='TF2-Engie_WrenchUpgrade' textureName='Civ/TF2/Engie/Textures/TF2-Engie_WrenchUpgrade.png' rotation='0.0' translationX='7.868' translationY='10.436'/>
+      <Attachment name='TF2-Engie_RShoulder' textureName='Civ/TF2/Engie/Textures/TF2-Engie_RShoulder.png' rotation='0.0' translationX='-5.078' translationY='-8.641'/>
+      <Attachment name='TF2-Engie_FrontierJustice' textureName='Civ/TF2/Engie/Textures/TF2-Engie_FrontierJustice.png' rotation='0.0' translationX='22.246' translationY='3.279'/>
+      <Attachment name='TF2-Engie_Shotgun' textureName='Civ/TF2/Engie/Textures/TF2-Engie_Shotgun.png' rotation='0.0' translationX='20.979' translationY='0.395'/>
+      <Attachment name='TF2-Engie_ShotgunShell01' textureName='Civ/TF2/Engie/Textures/TF2-Engie_ShotgunShell01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2-Engie_RArm' textureName='Civ/TF2/Engie/Textures/TF2-Engie_RArm.png' rotation='0.0' translationX='6.414' translationY='-9.164'/>
+      <Attachment name='Shadow01' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='6.165'/>
+      <!-- Hats -->
+      <Attachment name='TF2-Engie_Helm' textureName='Civ/TF2/Engie/Textures/TF2-Engie_Helm.png' rotation='0.0' translationX='4.489' translationY='32.61'/>
+      <Attachment name='TF2-Engie_CowboyHat' textureName='Civ/TF2/Engie/Textures/TF2-Engie_CowboyHat.png' rotation='0.0' translationX='3.675' translationY='35.132'/>
+      <!-- Eyes -->      
+      <Attachment name='TF2-Engie_EyesAngry' textureName='Civ/TF2/Engie/Textures/TF2-Engie_EyesAngry.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_EyesDead' textureName='Civ/TF2/Engie/Textures/TF2-Engie_EyesDead.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_EyesHurt' textureName='Civ/TF2/Engie/Textures/TF2-Engie_EyesHurt.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_EyesNormal' textureName='Civ/TF2/Engie/Textures/TF2-Engie_EyesNormal.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_EyesSad' textureName='Civ/TF2/Engie/Textures/TF2-Engie_EyesSad.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_EyesSquint' textureName='Civ/TF2/Engie/Textures/TF2-Engie_EyesSquint.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <!-- Head -->
+      <Attachment name='TF2-Engie_HeadAngry' textureName='Civ/TF2/Engie/Textures/TF2-Engie_HeadAngry.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_HeadHappy' textureName='Civ/TF2/Engie/Textures/TF2-Engie_HeadHappy.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_HeadHurt' textureName='Civ/TF2/Engie/Textures/TF2-Engie_HeadHurt.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_HeadNormal' textureName='Civ/TF2/Engie/Textures/TF2-Engie_HeadNormal.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+      <Attachment name='TF2-Engie_HeadSad' textureName='Civ/TF2/Engie/Textures/TF2-Engie_HeadSad.png' rotation='0.0' translationX='5.471' translationY='19.006'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Shadow01' bone='BoneShadow' defaultAttachment='Shadow01'/>
+   	<Part type='TF2-Engie_LLeg' bone='BoneLLeg' defaultAttachment='TF2-Engie_LLeg'/>
+   	<Part type='TF2-Engie_RLeg' bone='BoneRLeg' defaultAttachment='TF2-Engie_RLeg'/>
+   	<Part type='TF2-Engie_LShoulder' bone='BoneLArm' defaultAttachment='TF2-Engie_LShoulder'/>
+   	<Part type='TF2-Engie_LArmBack' bone='BoneLForearm' defaultAttachment='TF2-Engie_LArmBack'/>
+   	<Part type='TF2-Engie_Wrench' bone='BoneMainHand' defaultAttachment='TF2-Engie_Wrench'>
+   	   <Replacement category="weapon" attachment="TF2-Engie_WrenchUpgrade"/>
+   	</Part>
+   	<Part type='TF2-Engie_LArm' bone='BoneLForearm' defaultAttachment='TF2-Engie_LArm'/>
+   	<Part type='TF2-Engie_TorsoTop' bone='BoneRobeTop' defaultAttachment='TF2-Engie_TorsoTop'/>
+   	<Part type='Head' bone='BoneHead' defaultAttachment='TF2-Engie_HeadNormal'/>
+   	<Part type='Eyes' bone='BoneHead' defaultAttachment='TF2-Engie_EyesNormal'/>
+   	<Part type='TF2-Engie_Helm' bone='BoneHead' defaultAttachment='TF2-Engie_Helm'>
+   	   <Replacement category="tf2vanity" attachment="TF2-Engie_CowboyHat"/>
+   	</Part>
+   	<Part type='TF2-Engie_RShoulder' bone='BoneRArm' defaultAttachment='TF2-Engie_RShoulder'/>
+   	<Part type='TF2-Engie_Shotgun' bone='BoneShotgun1' defaultAttachment='TF2-Engie_Shotgun'>
+   	   <Replacement category="weapon" attachment="TF2-Engie_FrontierJustice"/>
+   	</Part>
+   	<Part type='TF2-Engie_RArm' bone='BoneRForearm' defaultAttachment='TF2-Engie_RArm'/>
+   	<Part type='TF2-Engie_ShotgunShell01' bone='BoneShotgunShell' defaultAttachment='TF2-Engie_ShotgunShell01'/>
+
+   <!-- Anims -->
+   <Anim type='PickedUp' name='Civ/TF2/Engie/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/TF2/Engie/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='Sleep' name='Civ/TF2/Engie/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+   </Anim>
+   <Anim type='Select' name='Civ/TF2/Engie/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='Idle' name='Civ/TF2/Engie/Idle01'/>
+   <Anim type='IdleActive' name='Civ/TF2/Engie/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/TF2/Engie/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/TF2/Engie/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHurt"/>
+   </Anim>
+   <Anim type='Taunt' name='Civ/TF2/Engie/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_LongStab.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/TF2/Engie/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_PelvicThrust.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/TF2/Engie/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.15" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_Shadowbox.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/TF2/Engie/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/TF2/Engie/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/TF2/Engie/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/TF2/Engie/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/TF2/Engie/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/TF2/Engie/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/TF2/Engie/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Ability' name='Civ/TF2/Engie/Ability01'>
+      <Tag Time="0.95" Type="Attack"/>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Civ/TF2/Dispenser/FX-Dispenser01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_Engineer_Build.mp3"/>
+   </Anim>
+    <Anim type='UpgradeScroll' name='Civ/TF2/Engie/UpgradeScroll01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_Ubercharge.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='UpgradeWeapon' name='Civ/TF2/Engie/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/TF2/Engie/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='UpgradeTrinket' name='Civ/TF2/Engie/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+   </Anim>
+   <Anim type='AttackMelee' name='Civ/TF2/Engie/AtkMelee01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_Engineer_Attack_melee.mp3"/>
+      <Tag Time="0.375" Type="Attack"/>
+      <Tag Time="0.375" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.375" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='AttackBigMelee' name='Civ/TF2/Engie/AtkMeleeBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_Engineer_Attack_Main.mp3"/>
+      <Tag Time="0.58" Type="Attack"/>
+      <Tag Time="0.583" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.166" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+      <Tag Time="0.583" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/TF2/Engie/Atk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_Engineer_Attack_Main.mp3"/>
+      <Tag Time="0.25" Type="Attack"/>
+      <Tag Time="0.1" Type="SpawnEffectGroup" Bone="BoneLaunchpoint" Filename="Civ/TF2/Effects/FX-EngieMuzzle01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.05" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/TF2/Engie/AtkBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Engineer_BigAttack.mp3"/>
+      <Tag Time="0.625" Type="Attack"/>
+      <Tag Time="0.475" Type="SpawnEffectGroup" Bone="BoneLaunchpoint" Filename="Civ/TF2/Effects/FX-EngieMuzzle01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>
+   <Anim type='Move' name='Civ/TF2/Engie/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesAngry"/>
+   </Anim>    
+   <Anim type='Damaged' name='Civ/TF2/Engie/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>	 
+   <Anim type='DamagedUpgrade' name='Civ/TF2/Engie/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>	
+   <Anim type='DamagedMagic' name='Civ/TF2/Engie/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>	
+   <Anim type='DamagedMagicBig' name='Civ/TF2/Engie/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadAngry"/>
+   </Anim>	 
+   <Anim type='KnockedOut' name='Civ/TF2/Engie/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHurt"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesDead"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/TF2/Engie/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHurt"/>
+   </Anim>
+   <Anim type='Death' name='Civ/TF2/Engie/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/TF2/Engie/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+   	  <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesSquint"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Engie_EyesNormal"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHurt"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadHappy"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="TF2-Engie_HeadNormal"/>
+   </Anim>   
+   
+</puppet>

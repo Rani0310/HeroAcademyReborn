@@ -1,0 +1,34 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='DefeatedFX_DefeatedTextProgrammatic' rotation='0.0' translationX='0.0' translationY='0.0'>
+         <text>
+            <!--font name="BlambotFXProHeavyLowerCapsBB" size="75"/-->
+            <font type="config" name="defeatEffectFont" size="defeatEffectFontSize"/>
+            <key type="localized">DEFEATED_EFFECT_MESSAGE</key>
+            <fillColor r="255" g="255" b="255" a="255"/> 
+            <fillGradient>
+               <entry r="200" g="200" b="200" a="255" pos="0.1"/> 
+               <entry r="255" g="255" b="255" a="255" pos="0.5"/> 
+               <entry r="200" g="200" b="200" a="255" pos="0.9"/> 
+            </fillGradient>
+            <outline r="167" g="30" b="30" a="255" width="2"/>
+            <dropShadow offsetX="1.5" offsetY=".15" alpha="1" brightness="0" blur="6"/>
+         </text>
+      </Attachment>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Text' bone='BoneText' defaultAttachment='DefeatedFX_DefeatedTextProgrammatic'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/Defeated01'/>
+   <Anim type='Idle' name='Effects/DefeatedIdle01'/>
+   
+</puppet>

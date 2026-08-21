@@ -1,0 +1,45 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-55</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   !-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='BambooBlocker_Shadow' textureName='Civ/Shaolin/BambooBlocker/Textures/BambooBlocker_Shadow.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='BambooBlocker_Leaf' textureName='Civ/Shaolin/BambooBlocker/Textures/BambooBlocker_Leaf.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='BambooBlocker' textureName='Civ/Shaolin/BambooBlocker/Textures/BambooBlocker.png' rotation='0.0' translationX='0.0' translationY='37.187'/>
+      <Attachment name='BambooBlocker_Cut' textureName='Civ/Shaolin/BambooBlocker/Textures/BambooBlocker_Cut.png' rotation='0.0' translationX='0.0' translationY='37.187'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='BambooBlocker_Shadow' bone='BoneShadow' defaultAttachment='BambooBlocker_Shadow'/>
+   	<Part type='BambooBlocker' bone='BoneBambooBlocker' defaultAttachment='BambooBlocker'>
+      <Replacement category="HealthMiddle" attachment="BambooBlocker"/>
+      <Replacement category="HealthWeak" attachment="BambooBlocker_Cut"/>
+   </Part>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf1' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf2' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf3' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf4' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf5' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf6' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf7' defaultAttachment='BambooBlocker_Leaf'/>
+   	<Part type='BambooBlocker_Leaf' bone='BoneLeaf8' defaultAttachment='BambooBlocker_Leaf'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='PickedUp' name='Civ/Shaolin/BambooBlocker/Idle'/>
+   <Anim type='Deploy' name='Civ/Shaolin/BambooBlocker/Play'/>
+   <Anim type='Sleep' name='Civ/Shaolin/BambooBlocker/Idle'/>
+   <Anim type='Select' name='Civ/Shaolin/BambooBlocker/Idle'/>
+   <Anim type='Idle' name='Civ/Shaolin/BambooBlocker/Idle'/>
+   <Anim type='IdleFull' name='Civ/Shaolin/BambooBlocker/Idle'/>
+   <Anim type='IdleWeak' name='Civ/Shaolin/BambooBlocker/Idle'/>
+   <Anim type='Damaged' name='Civ/Shaolin/BambooBlocker/Damaged'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>
+   <Anim type='KnockedOut' name='Civ/Shaolin/BambooBlocker/Death'/>
+   <Anim type='KnockedOutIdle' name='Civ/Shaolin/BambooBlocker/DeathIdle'/>
+
+</puppet>

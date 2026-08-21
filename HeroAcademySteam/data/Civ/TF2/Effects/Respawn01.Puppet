@@ -1,0 +1,47 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>30</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='RespawnFX_Sparks' textureName='Civ/TF2/Effects/Textures/RespawnFX_Sparks.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='RespawnFX_RecycleSymbol' textureName='Civ/TF2/Effects/Textures/RespawnFX_RecycleSymbol.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='RespawnFX_GroundBurst1' textureName='Civ/TF2/Effects/Textures/RespawnFX_GroundBurst1.png' rotation='0.0' translationX='0.0' translationY='21.288'/>
+      <Attachment name='RespawnFX_GroundBurst3' textureName='Civ/TF2/Effects/Textures/RespawnFX_GroundBurst3.png' rotation='0.0' translationX='0.0' translationY='21.288'/>
+      <Attachment name='RespawnFX_GroundBurst2' textureName='Civ/TF2/Effects/Textures/RespawnFX_GroundBurst2.png' rotation='0.0' translationX='0.0' translationY='21.288'/>
+      <Attachment name='RespawnFX_YellowGlow' textureName='Civ/TF2/Effects/Textures/RespawnFX_YellowGlow.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='RespawnFX_YellowGlow' bone='BoneRespawnFX_YellowGlow' defaultAttachment='RespawnFX_YellowGlow'/>
+   <Part type='RespawnFX_Sparks' bone='BoneRespawnFX_Sparks' defaultAttachment='RespawnFX_Sparks'/>
+   <Part type='RespawnFX_RecycleSymbol' bone='BoneRespawnFX_RecycleSymbol' defaultAttachment='RespawnFX_RecycleSymbol'/>
+   <Part type='Torso' bone='BoneBottomSplash' defaultAttachment='RespawnFX_GroundBurst1'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Civ/TF2/Effects/Respawn01'>
+      <Tag Time="0.05" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+      <Tag Time="0.1" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst3"/>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst1"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst3"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst1"/>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst3"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst1"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst3"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst1"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst3"/>
+      <Tag Time="0.75" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst1"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+      <Tag Time="0.85" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst3"/>
+      <Tag Time="0.9" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst1"/>
+      <Tag Time="0.95" Type="OverrideAttachment" Part="Torso" Attachment="RespawnFX_GroundBurst2"/>
+   </Anim>
+   
+</puppet>

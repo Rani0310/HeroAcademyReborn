@@ -1,0 +1,241 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-40/</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='-6.964' translationY='0.0'/>
+      <Attachment name='ORC-Shaman_TorsoBottom' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_TorsoBottom.png' rotation='0.0' translationX='-6.73' translationY='1.642'/>
+      <Attachment name='ORC-Shaman_TorsoTop' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_TorsoTop.png' rotation='0.0' translationX='-3.917' translationY='22.891'/>
+      <Attachment name='ORC-Shaman_LShoulder' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_LShoulder.png' rotation='0.0' translationX='5.591' translationY='-9.192'/>
+      <Attachment name='ORC-Shaman_LArm' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_LArm.png' rotation='0.0' translationX='8.658' translationY='-6.992'/>
+      <Attachment name='ORC-Shaman_RShoulder' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_RShoulder.png' rotation='0.0' translationX='-10.268' translationY='6.628'/>
+      <Attachment name='ORC-Shaman_RArm' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_RArm.png' rotation='0.0' translationX='-2.95' translationY='-5.257'/>
+      <!-- Expressions -->
+      <Attachment name='ORC-Shaman_EyesHappy' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesHappy.png' rotation='0.0' translationX='9.476' translationY='11.434'/>
+      <Attachment name='ORC-Shaman_EyesNormal' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesNormal.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_EyesAngry' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesAngry.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_EyesSad' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesSad.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_EyesHurt' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesHurt.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_EyesDead' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesDead.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_EyesSquint' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesSquint.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_HeadHappy' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_HeadHappy.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_HeadNormal' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_HeadNormal.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_HeadAngry' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_HeadAngry.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_HeadSad' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_HeadSad.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_HeadHurt' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_HeadHurt.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      
+      <Attachment name='ORC-Shaman_HeadEnrage' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_HeadEnrage.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      <Attachment name='ORC-Shaman_EyesEnrage' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_EyesEnrage.png' rotation='0.0' translationX='9.476' translationY='8.466'/>
+      
+      <!-- Spike Armor -->
+      <Attachment name='ORC-Shaman_TorsoBottomSpike' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_TorsoBottomSpike.png' rotation='0.0' translationX='-6.73' translationY='1.642'/>
+      <Attachment name='ORC-Shaman_TorsoTopSpike' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_TorsoTopSpike.png' rotation='0.0' translationX='-3.917' translationY='22.891'/>
+      <Attachment name='ORC-Shaman_RShoulderSpike' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_RShoulderSpike.png' rotation='0.0' translationX='-10.268' translationY='6.628'/>
+      <Attachment name='ORC-Shaman_RArmSpike' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_RArmSpike.png' rotation='0.0' translationX='-2.95' translationY='-5.257'/>
+      <!-- Staff -->
+      <Attachment name='ORC-Shaman_Staff' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_Staff.png' rotation='-27.236' translationX='5.051' translationY='9.335'/>
+      <Attachment name='ORC-Shaman_StaffUpgrade' textureName='Civ/Orcs/Shaman/Textures/ORC-Shaman_StaffUpgrade.png' rotation='-27.236' translationX='6.602' translationY='19.313'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' />
+   <Part type='Staff' bone='BoneMainHand' defaultAttachment='ORC-Shaman_Staff'>
+      <Replacement category="weapon" attachment="ORC-Shaman_StaffUpgrade"/>
+   </Part>
+   <Part type='LShoulder' bone='BoneLArm' defaultAttachment='ORC-Shaman_LShoulder' />
+   <Part type='LArm' bone='BoneLForearm' defaultAttachment='ORC-Shaman_LArm'/>
+   
+   <Part type='TorsoBot' bone='BoneRobeBot' defaultAttachment='ORC-Shaman_TorsoBottom'>
+     <Replacement category="spikearmor" attachment="ORC-Shaman_TorsoBottomSpike"/>
+   </Part>
+   <Part type='TorsoTop' bone='BoneRobeTop' defaultAttachment='ORC-Shaman_TorsoTop'>
+     <Replacement category="spikearmor" attachment="ORC-Shaman_TorsoTopSpike"/>
+   </Part>
+   
+   <Part type='Head' bone='BoneHead' defaultAttachment='ORC-Shaman_HeadNormal'>
+   </Part>
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='ORC-Shaman_EyesNormal'>
+   </Part>
+   
+   <Part type='RShoulder' bone='BoneRArm' defaultAttachment='ORC-Shaman_RShoulder'>
+      <Replacement category="spikearmor" attachment="ORC-Shaman_RShoulderSpike"/>
+   </Part>
+   <Part type='RArm' bone='BoneRForearm' defaultAttachment='ORC-Shaman_RArm'>
+      <Replacement category="spikearmor" attachment="ORC-Shaman_RArmSpike"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/Orcs/Shaman/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/Orcs/Shaman/Deploy01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_Shaman_Deploy.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='Sleep' name='Civ/Orcs/Shaman/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+   </Anim>   
+   <Anim type='Select' name='Civ/Orcs/Shaman/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='GainBloodRage' name='Civ/Orcs/Shaman/GainBloodRage01'>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Civ/Orcs/Effects/FX-GainBloodRage"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="ORC_Rage"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesEnrage"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadEnrage"/>
+   </Anim>
+   <Anim type='Idle' name='Civ/Orcs/Shaman/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Orcs/Shaman/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='IdleFull' name='Civ/Orcs/Shaman/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHappy"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHappy"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Orcs/Shaman/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/Orcs/Shaman/Bored01'/>
+   <Anim type='Taunt' name='Civ/Orcs/Shaman/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_Human_Cleric_1_Wand.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/Orcs/Shaman/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Cleric_2_Dance.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='Taunt3' name='Civ/Orcs/Shaman/Taunt03'>
+      <Tag Time="0.3" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Priestess_3Hops.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/Orcs/Shaman/Cheer03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHappy"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHappy"/>
+   </Anim>  
+   <Anim type='TauntReaction' name='Civ/Orcs/Shaman/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Orcs/Shaman/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Orcs/Shaman/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Orcs/Shaman/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Orcs/Shaman/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Orcs/Shaman/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadSad"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/Orcs/Shaman/Attention01'/>
+   <Anim type='Empower' name='Civ/Orcs/Shaman/Empower01'/>
+   <Anim type='Ability' name='Civ/Orcs/Shaman/Ability01'>
+      <Tag Time="0.75" Type="Attack"/>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-Heal01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+      <Tag Time="0.9" Type="PlaySound" Filename="sound/Game_Heal.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_Shaman_Heal.mp3"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/Orcs/Shaman/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/Orcs/Shaman/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/Orcs/Shaman/Empower01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim> 
+   <Anim type='UpgradeWeapon' name='Civ/Orcs/Shaman/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/Orcs/Shaman/Atk01'>
+      <Tag Time="0.79" Type="Attack"/> 
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-ShamanAtk01"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/ORC_Shaman_Attack_ShortRange.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/Orcs/Shaman/AtkBig01'>
+      <Tag Time="1.87" Type="Attack"/>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-ShamanAtkBig01"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/ORC_Shaman_Big_Attack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesSquint"/>
+      <Tag Time="0.66" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadAngry"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Orcs/Shaman/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Orcs/Shaman/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="ORC_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>
+   <Anim type='DamagedUpgrade' name='Civ/Orcs/Shaman/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="ORC_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>
+   <Anim type='DamagedMagic' name='Civ/Orcs/Shaman/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="ORC_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>
+   <Anim type='DamagedMagicBig' name='Civ/Orcs/Shaman/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="ORC_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>
+   <Anim type='KnockedOut' name='Civ/Orcs/Shaman/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="ORC_Damage"/>
+      <Tag Time="0.25" Type="PlaySound" Filename="sound/ORC_Shaman_KO.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>   
+   <Anim type='KnockedOutIdle' name='Civ/Orcs/Shaman/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+   </Anim>   
+   <Anim type='Death' name='Civ/Orcs/Shaman/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Orcs/Shaman/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHurt"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="ORC-Shaman_EyesHappy"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="ORC-Shaman_HeadHappy"/>
+   </Anim>   
+   
+</puppet>

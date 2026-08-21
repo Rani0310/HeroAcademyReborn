@@ -1,0 +1,19 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='ShotgunFX_MuzzleFlash' textureName='Civ/TF2/Effects/Textures/ShotgunFX_MuzzleFlash.png' rotation='0.0' translationX='17.074' translationY='-0.485'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='ShotgunFX_MuzzleFlash' bone='Bone1' defaultAttachment='ShotgunFX_MuzzleFlash'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/EngieMuzzle01'/>
+   
+</puppet>

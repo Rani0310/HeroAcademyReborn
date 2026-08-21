@@ -1,0 +1,31 @@
+<puppet>
+   
+   <CornerOffsetX>-48</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='TF2-Medic_DoveRight2' textureName='Civ/TF2/Medic/Textures/TF2-Medic_DoveRight2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2-Medic_DoveLeft2' textureName='Civ/TF2/Medic/Textures/TF2-Medic_DoveLeft2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2-Medic_DoveRight1' textureName='Civ/TF2/Medic/Textures/TF2-Medic_DoveRight1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2-Medic_DoveLeft1' textureName='Civ/TF2/Medic/Textures/TF2-Medic_DoveLeft1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='DoveR2' bone='BoneR6' defaultAttachment='TF2-Medic_DoveRight2'/>
+   	<Part type='DoveR1' bone='BoneR5' defaultAttachment='TF2-Medic_DoveRight1'/>
+   	<Part type='DoveR2' bone='BoneR4' defaultAttachment='TF2-Medic_DoveRight2'/>
+   	<Part type='DoveR1' bone='BoneR3' defaultAttachment='TF2-Medic_DoveRight1'/>
+   	<Part type='DoveR2' bone='BoneR2' defaultAttachment='TF2-Medic_DoveRight2'/>
+   	<Part type='DoveR1' bone='BoneR1' defaultAttachment='TF2-Medic_DoveRight1'/>
+   	<Part type='DoveL2' bone='BoneL6' defaultAttachment='TF2-Medic_DoveLeft2'/>
+   	<Part type='DoveL1' bone='BoneL5' defaultAttachment='TF2-Medic_DoveLeft1'/>
+   	<Part type='DoveL2' bone='BoneL4' defaultAttachment='TF2-Medic_DoveLeft2'/>
+   	<Part type='DoveL1' bone='BoneL3' defaultAttachment='TF2-Medic_DoveLeft1'/>
+   	<Part type='DoveL2' bone='BoneL2' defaultAttachment='TF2-Medic_DoveLeft2'/>
+   	<Part type='DoveL1' bone='BoneL1' defaultAttachment='TF2-Medic_DoveLeft1'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Medic/Doves01'/>
+
+</puppet>

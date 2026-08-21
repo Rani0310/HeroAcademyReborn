@@ -1,0 +1,56 @@
+<anim name='KOIdle01'>
+   <node name='BoneBarbedCrystal_Base'>
+      <frame time='0.0' rotation='0.0' translationX='3.474' translationY='4.0' scaleX='0.795' scaleY='1.0'/>
+   </node>
+   <node name='BoneBarbedCrystal_LTentacle1'>
+      <frame time='0.0' rotation='-55.793' translationX='31.605' translationY='-3.316' scaleX='1.0' scaleY='0.795'/>
+   </node>
+   <node name='BoneBarbedCrystal_LTentacle2'>
+      <frame time='0.0' rotation='-55.004' translationX='14.017' translationY='10.385' scaleX='1.0' scaleY='0.795'/>
+   </node>
+   <node name='BoneBarbedCrystal_TopVine2'>
+      <frame time='0.0' rotation='-77.445' translationX='16.919' translationY='-0.514' scaleX='1.0' scaleY='0.795'/>
+   </node>
+   <node name='BoneBarbedCrystal_TopVine1'>
+      <frame time='0.0' rotation='56.191' translationX='-11.701' translationY='-0.457' scaleX='1.0' scaleY='0.795'/>
+   </node>
+   <node name='BoneBarbedCrystal_RTentacle1'>
+      <frame time='0.0' rotation='68.166' translationX='-18.13' translationY='-15.167' scaleX='1.0' scaleY='0.795'/>
+   </node>
+   <node name='BoneBarbedCrystal_RTentacle2'>
+      <frame time='0.0' rotation='67.319' translationX='-10.681' translationY='0.542' scaleX='1.0' scaleY='0.795'/>
+   </node>
+   <node name='BoneCrystal-Lg01'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak06'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak05'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak04'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak03'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak02'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak01'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneCrystal-LgBreak07'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='41.614' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSparkle1'>
+      <frame time='0.0' rotation='0.0' translationX='58.524' translationY='11.582' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSparkle2'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='32.0' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneHum-Fi_Shadow01'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='-32.849' scaleX='1.764' scaleY='1.764'/>
+   </node>
+</anim>

@@ -1,0 +1,30 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>30</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='WraithSpawn_FloorAura01' textureName='Effects/Textures/WraithSpawn_FloorAura01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WraithSpawn_Shockwave01' textureName='Effects/Textures/WraithSpawn_Shockwave01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WraithSpawn_Sparks01' textureName='Effects/Textures/WraithSpawn_Sparks01.png' rotation='0.0' translationX='0.0' translationY='37.746'/>
+      <Attachment name='WraithSpawn_Explosion01' textureName='Effects/Textures/WraithSpawn_Explosion01.png' rotation='0.0' translationX='0.0' translationY='42.363'/>
+      <Attachment name='WraithSpawn_Explosion02' textureName='Effects/Textures/WraithSpawn_Explosion02.png' rotation='0.0' translationX='0.0' translationY='42.363'/>
+      <Attachment name='WraithSpawn_Explosion03' textureName='Effects/Textures/WraithSpawn_Explosion03.png' rotation='0.0' translationX='0.0' translationY='42.363'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Aura' bone='BoneAura' defaultAttachment='WraithSpawn_FloorAura01'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='WraithSpawn_Shockwave01'/>
+   <Part type='Sparks' bone='BoneSparks' defaultAttachment='WraithSpawn_Sparks01'/>
+   <Part type='Torso' bone='BoneExplosion' defaultAttachment='WraithSpawn_Explosion01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/WraithSpawn01'>
+      <Tag Time="0.81" Type="OverrideAttachment" Part="Torso" Attachment="WraithSpawn_Explosion02"/>
+      <Tag Time="0.87" Type="OverrideAttachment" Part="Torso" Attachment="WraithSpawn_Explosion03"/>
+   </Anim>
+   
+</puppet>

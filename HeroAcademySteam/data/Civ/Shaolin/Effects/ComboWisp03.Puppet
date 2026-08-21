@@ -1,0 +1,23 @@
+<puppet>
+	
+	 <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Combo_Wisp' textureName='Civ/Shaolin/Effects/Combo_Wisp.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Combo_Wisp' bone='BoneCombo_Wisp' defaultAttachment='Combo_Wisp'/>
+   	<Part type='Combo_Wisp2' bone='BoneCombo_Wisp02' defaultAttachment='Combo_Wisp'/>
+   	<Part type='Combo_Wisp3' bone='BoneCombo_Wisp03' defaultAttachment='Combo_Wisp'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Shaolin/Effects/ComboWisp03'/>
+   <Anim type='Idle' name='Civ/Shaolin/Effects/ComboWispIdle03'/>
+   <Anim type='death' name='Civ/Shaolin/Effects/ComboWispDeath03'/>
+
+</puppet>

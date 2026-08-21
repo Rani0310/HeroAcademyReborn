@@ -1,0 +1,25 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>20</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='SoulLeechFX_FloorShockwave' textureName='Effects/Textures/SoulLeechFX_FloorShockwave.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Heal_Ring01' textureName='Effects/Textures/Heal_Ring01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Heal_RingCrosses01' textureName='Effects/Textures/Heal_RingCrosses01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='HealingCross' textureName='HealingCross.png' rotation='0.0' translationX='-1.378' translationY='2.007'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='HealRing' bone='BoneRing' defaultAttachment='Heal_Ring01'/>
+   <Part type='HealRingCrosses' bone='BoneRingCrosses' defaultAttachment='Heal_RingCrosses01'/>
+   <Part type='Cross' bone='BoneCross' defaultAttachment='HealingCross'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='SoulLeechFX_FloorShockwave'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/SoulLeech01'/>
+   
+</puppet>

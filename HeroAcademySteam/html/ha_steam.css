@@ -1,0 +1,108 @@
+.gameTextSmall
+{
+   font-family: "Blambot FXPro Tight BB" ;
+    font-size:14px;
+   color: black;
+}
+
+.gameTextName
+{
+   font-family: "Blambot FXPro Heavy Lower Caps";
+   font-size:20px;
+   color:white;
+   text-shadow: 2px 2px black;
+   text-align:center;
+   width:164;
+   height:21;
+}
+
+.chatDisplay1 p
+{
+   font-family: "Blambot FXPro Tight BB";
+   font-size:20px;
+   text-align:left;
+   background-color:#b7bbc6;
+   color: #000000;
+   margin:5 2 5 2;
+   padding:5 2 5 2;
+}
+
+.chatDisplay2 p
+{
+   font-family: "Blambot FXPro Tight BB" ;
+   font-size:20px;
+   text-align:right;
+   background-color:#c1c6d0;
+   color: #000000;
+   margin:5 2 5 2;
+   padding:5 2 5 2;
+}
+
+.chatEnter input
+{
+   font-family: "Blambot FXPro Tight BB" ;
+   font-size:25px;
+   font-weight:bold;
+   background-color:#b7bbc6;
+   color: #000000;
+   border: none;
+   outline: none;
+   z-index:2;
+   padding:10 5 10 5;
+}
+
+.playerText p
+{
+   font-family: "Blambot FXPro Tight BB" ;
+   font-size:16px;
+   font-weight: bold;
+   color: #848484;
+   text-align: center;
+}
+
+.login input
+{
+   font-family: "Blambot FXPro Tight BB" ;
+   font-size:25px;
+   font-weight:bold;
+   background-color:#b7bbc6;
+   color: #000000;
+   border: solid;
+   outline: none;
+   z-index:2;
+   padding:10px 5px;
+}
+
+input.button
+{
+	  font-family: "Blambot FXPro  Lower Caps Heavy" ;
+    font-size:25px;
+    font-weight:bold;
+    text-align: center;
+    border: 0px;
+	  margin: 0;
+    background: url('../data/ui/rematchbutton-hd.png') no-repeat center;
+    padding: 2px 8px;
+}
+
+input.button:hover
+{
+	  font-family: "Blambot FXPro Heavy Lower Caps" ;
+    font-size:25px;
+    font-weight:bold;
+    text-align: center;
+    border: 0px;
+    margin: 0;
+	  background: url('../data/ui/rematchbutton_pressed-hd.png') no-repeat center;
+    padding: 2px 8px;
+}
+
+a.account:link
+{
+	  font-family: "Blambot FXPro Tight BB" ;
+    font-size:25px;
+    color: #000000;  
+    border: 0px;
+	  margin: 0;
+    padding: 2px 2px;
+}

@@ -1,0 +1,23 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='SmallMeleeSwoosh02' textureName='Effects/Textures/SmallMeleeSwoosh02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SmallMeleeSwoosh01' textureName='Effects/Textures/SmallMeleeSwoosh01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SmallMeleeSwoosh03' textureName='Effects/Textures/SmallMeleeSwoosh03.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Slash3' bone='Bone3' defaultAttachment='SmallMeleeSwoosh03'/>
+   <Part type='Slash2' bone='Bone2' defaultAttachment='SmallMeleeSwoosh02'/>
+   <Part type='Slash1' bone='Bone1' defaultAttachment='SmallMeleeSwoosh01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/MeleeSlash01'/>
+   
+</puppet>

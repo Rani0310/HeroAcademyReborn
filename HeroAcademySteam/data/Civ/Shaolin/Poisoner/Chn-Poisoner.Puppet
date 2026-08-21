@@ -1,0 +1,246 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Chn-Poisoner_LLeg' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_LLeg.png' rotation='0.0' translationX='0.604' translationY='-7.819'/>
+      <Attachment name='Chn-Poisoner_RLeg' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_RLeg.png' rotation='0.0' translationX='0.486' translationY='-7.29'/>
+      <Attachment name='Chn-Poisoner_LShoulder' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_LShoulder.png' rotation='0.0' translationX='2.617' translationY='-4.079'/>
+      <Attachment name='Chn-Poisoner_LArm' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_LArm.png' rotation='0.0' translationX='4.859' translationY='-5.438'/>
+      <Attachment name='Chn-Poisoner_TorsoBottom' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_TorsoBottom.png' rotation='0.0' translationX='-0.896' translationY='-4.58'/>
+      <Attachment name='Chn-Poisoner_TorsoTop' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_TorsoTop.png' rotation='0.0' translationX='-1.071' translationY='8.787'/>
+      <Attachment name='Chn-Poisoner_Ponytail' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_Ponytail.png' rotation='0.0' translationX='-10.832' translationY='-4.762'/>
+      <Attachment name='Chn-Poisoner_Veil' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_Veil.png' rotation='0.0' translationX='4.049' translationY='13.858'/>
+      <Attachment name='Chn-Poisoner_Knife' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_Knife.png' rotation='0.0' translationX='-2.979' translationY='-4.781'/>
+      <Attachment name='Chn-Poisoner_RShoulder' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_RShoulder.png' rotation='0.0' translationX='-5.781' translationY='-6.223'/>
+      <Attachment name='Chn-Poisoner_RArm' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_RArm.png' rotation='0.0' translationX='3.287' translationY='-4.251'/>
+      <!-- Upgrades -->
+      <Attachment name='Chn-Poisoner_LShoulderUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_LShoulderUpgrade.png' rotation='0.0' translationX='2.617' translationY='-4.079'/>
+      <Attachment name='Chn-Poisoner_LArmUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_LArmUpgrade.png' rotation='0.0' translationX='4.859' translationY='-5.438'/>
+      <Attachment name='Chn-Poisoner_TorsoBottomUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_TorsoBottomUpgrade.png' rotation='0.0' translationX='-0.896' translationY='-4.58'/>
+      <Attachment name='Chn-Poisoner_TorsoTopUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_TorsoTopUpgrade.png' rotation='0.0' translationX='-1.071' translationY='8.787'/>
+      <Attachment name='Chn-Poisoner_VeilUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_VeilUpgrade.png' rotation='0.0' translationX='4.049' translationY='13.858'/>
+      <Attachment name='Chn-Poisoner_HairbandUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HairbandUpgrade.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_KnifeUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_KnifeUpgrade.png' rotation='0.0' translationX='-5.874' translationY='-0.565'/>
+      <Attachment name='Chn-Poisoner_RShoulderUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_RShoulderUpgrade.png' rotation='0.0' translationX='-5.781' translationY='-6.223'/>
+      <Attachment name='Chn-Poisoner_RArmUpgrade' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_RArmUpgrade.png' rotation='0.0' translationX='3.287' translationY='-4.251'/>
+      <!-- Eyes -->
+      <Attachment name='Chn-Poisoner_EyesNormal' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_EyesNormal.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_EyesAngry' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_EyesAngry.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_EyesClosed' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_EyesClosed.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_EyesDead' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_EyesDead.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_EyesSad' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_EyesSad.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <!-- Head -->
+      <Attachment name='Chn-Poisoner_HeadNormal' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadNormal.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_HeadAngry' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadAngry.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_HeadHappy' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadHappy.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_HeadHurt' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadHurt.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_HeadSad' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadSad.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_HeadTaunt' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadTaunt.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+      <Attachment name='Chn-Poisoner_HeadWince' textureName='Civ/Shaolin/Poisoner/Textures/Chn-Poisoner_HeadWince.png' rotation='0.0' translationX='4.334' translationY='16.159'/>
+   </Attachments>
+   
+   <!-- Parts -->
+    <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' />  
+   	<Part type='Chn-Poisoner_LLeg' bone='BoneLLeg' defaultAttachment='Chn-Poisoner_LLeg'/>
+   	<Part type='Chn-Poisoner_RLeg' bone='BoneRLeg' defaultAttachment='Chn-Poisoner_RLeg'/>
+   	<Part type='Chn-Poisoner_KnifeL' bone='BoneMainHand' defaultAttachment='Chn-Poisoner_Knife'>
+      <Replacement category="weapon" attachment="Chn-Poisoner_KnifeUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_LShoulder' bone='BoneLArm' defaultAttachment='Chn-Poisoner_LShoulder'>
+      <Replacement category="armor" attachment="Chn-Poisoner_LShoulderUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_LArmUpgrade' bone='BoneLForearm' defaultAttachment='Chn-Poisoner_LArm'>
+      <Replacement category="armor" attachment="Chn-Poisoner_LArmUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_TorsoBottom' bone='BoneRobeBot' defaultAttachment='Chn-Poisoner_TorsoBottom'>
+      <Replacement category="armor" attachment="Chn-Poisoner_TorsoBottomUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_TorsoTop' bone='BoneRobeTop' defaultAttachment='Chn-Poisoner_TorsoTop'>
+      <Replacement category="armor" attachment="Chn-Poisoner_TorsoTopUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_Ponytail' bone='BoneHair' defaultAttachment='Chn-Poisoner_Ponytail'/>
+   	<Part type='Head' bone='BoneHead' defaultAttachment='Chn-Poisoner_HeadNormal'/>
+   	<Part type='Eyes' bone='BoneHead' defaultAttachment='Chn-Poisoner_EyesNormal'/>
+   	<Part type='Chn-Poisoner_HairbandUpgrade' bone='BoneHead' defaultAttachment=''>
+      <Replacement category="trinket" attachment="Chn-Poisoner_HairbandUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_Veil' bone='BoneHead' defaultAttachment='Chn-Poisoner_Veil'>
+      <Replacement category="trinket" attachment="Chn-Poisoner_VeilUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_KnifeR' bone='BoneOffHand' defaultAttachment='Chn-Poisoner_Knife'>
+      <Replacement category="weapon" attachment="Chn-Poisoner_KnifeUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_RShoulder' bone='BoneRArm' defaultAttachment='Chn-Poisoner_RShoulder'>
+      <Replacement category="armor" attachment="Chn-Poisoner_RShoulderUpgrade"/>
+    </Part>
+   	<Part type='Chn-Poisoner_RArm' bone='BoneRForearm' defaultAttachment='Chn-Poisoner_RArm'>
+      <Replacement category="armor" attachment="Chn-Poisoner_RArmUpgrade"/>
+    </Part>
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/Shaolin/Poisoner/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/Shaolin/Poisoner/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>   
+   <Anim type='Sleep' name='Civ/Shaolin/Poisoner/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+   </Anim>
+   <Anim type='Select' name='Civ/Shaolin/Poisoner/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>   
+   <Anim type='Idle' name='Civ/Shaolin/Poisoner/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Shaolin/Poisoner/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/Shaolin/Poisoner/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Shaolin/Poisoner/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>
+   <Anim type='Taunt' name='Civ/Shaolin/Poisoner/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_Impaler_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadTaunt"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/Shaolin/Poisoner/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_Impaler_2.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesNormal"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadNormal"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>   
+   <Anim type='Taunt3' name='Civ/Shaolin/Poisoner/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_Impaler_3.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/Shaolin/Poisoner/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/Shaolin/Poisoner/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Shaolin/Poisoner/Defeated01'>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Shaolin/Poisoner/Defeated02'>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Shaolin/Poisoner/Defeated03'>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Shaolin/Poisoner/Defeated04'>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadWince"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Shaolin/Poisoner/Defeated05'>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadSad"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/Shaolin/Poisoner/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/Shaolin/Poisoner/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadWince"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/Shaolin/Poisoner/UpgradeTrinket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/Shaolin/Poisoner/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/Shaolin/Poisoner/Atk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Poisoner_Attack_ranged.mp3"/>  
+      <Tag Time="0.67" Type="Attack"/>
+      <Tag Time="1.0" Type="Ability"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadWince"/>
+      <Tag Time="1.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadAngry"/>
+   </Anim>   
+   <Anim type='AttackBig' name='Civ/Shaolin/Poisoner/AtkBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Poisoner_CloseAttack.mp3"/>
+      <Tag Time="0.67" Type="Attack"/>
+      <Tag Time="1.0" Type="Ability"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadWince"/>
+      <Tag Time="1.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadAngry"/>
+   </Anim>
+   <Anim type='AttackMelee' name='Civ/Shaolin/Poisoner/AtkMelee01'>
+      <Tag Time="0.41" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DE-Impaler_Melee_Attack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadWince"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadAngry"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Shaolin/Poisoner/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_mvmt_steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Shaolin/Poisoner/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHurt"/>
+   </Anim>		 
+   <Anim type='DamagedUpgrade' name='Civ/Shaolin/Poisoner/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadWince"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/Shaolin/Poisoner/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHurt"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/Shaolin/Poisoner/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHurt"/>
+   </Anim>		 
+   <Anim type='KnockedOut' name='Civ/Shaolin/Poisoner/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.27" Type="PlaySound" Filename="SHL_Death.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHurt"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesDead"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Shaolin/Poisoner/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHurt"/>
+   </Anim>
+   <Anim type='Death' name='Civ/Shaolin/Poisoner/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Dissapear.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Shaolin/Poisoner/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesDead"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesSad"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Poisoner_EyesNormal"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHurt"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadHappy"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="Chn-Poisoner_HeadNormal"/>
+   </Anim>   
+   
+</puppet>

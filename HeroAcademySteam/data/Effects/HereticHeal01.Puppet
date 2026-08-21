@@ -1,0 +1,25 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>-5</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='PriestessAttack_Glint' textureName='Effects/Textures/PriestessAttack_Glint.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Glint' bone='BoneGlint' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint2' bone='BoneGlint2' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint3' bone='BoneGlint3' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint4' bone='BoneGlint4' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint5' bone='BoneGlint5' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint6' bone='BoneGlint6' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint7' bone='BoneGlint7' defaultAttachment='PriestessAttack_Glint'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/HereticHeal01'/>
+   
+</puppet>
