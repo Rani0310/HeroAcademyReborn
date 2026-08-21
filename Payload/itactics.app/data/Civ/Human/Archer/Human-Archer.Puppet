@@ -1,0 +1,284 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Hum-Archer_Arrow2' textureName='Civ/Human/Archer/Textures/Hum-Archer_Arrow2.png' rotation='0.0' translationX='17.325' translationY='0.114'/>
+      <Attachment name='Hum-Archer_Arrow3' textureName='Civ/Human/Archer/Textures/Hum-Archer_Arrow3.png' rotation='0.0' translationX='17.325' translationY='0.114'/>
+      <Attachment name='Hum-Fi_Sword00' textureName='Civ/Human/Fighter/Textures/Hum-Fi_Sword00.png' rotation='-90.0' translationX='18.705' translationY='-0.406'/>
+      <Attachment name='Hum-Archer_RForearm' textureName='Civ/Human/Archer/Textures/Hum-Archer_RForearm.png' rotation='0.0' translationX='3.535' translationY='-6.743'/>
+      <Attachment name='Hum-Archer_Shoulder' textureName='Civ/Human/Archer/Textures/Hum-Archer_Shoulder.png' rotation='0.0' translationX='-4.061' translationY='-6.665'/>
+      <Attachment name='Hum-Archer_Shoulder02' textureName='Civ/Human/Archer/Textures/Hum-Archer_Shoulder02.png' rotation='0.0' translationX='-4.061' translationY='-6.665'/>
+      <Attachment name='Hum-Archer_Bow' textureName='Civ/Human/Archer/Textures/Hum-Archer_Bow.png' rotation='15.0' translationX='-1.152' translationY='8.039'/>
+      <Attachment name='Hum-Archer_Bow2' textureName='Civ/Human/Archer/Textures/Hum-Archer_Bow2.png' rotation='15.0' translationX='-1.152' translationY='8.039'/>
+      <Attachment name='Hum-Archer_Feather' textureName='Civ/Human/Archer/Textures/Hum-Archer_Feather.png' rotation='0.0' translationX='-12.704' translationY='-0.412'/>
+      <Attachment name='Hum-Archer_Hat' textureName='Civ/Human/Archer/Textures/Hum-Archer_Hat.png' rotation='0.0' translationX='2.447' translationY='-3.969'/>
+      <Attachment name='Hum-Archer_Headband' textureName='Civ/Human/Archer/Textures/Hum-Archer_Headband.png' rotation='0.0' translationX='6.289' translationY='21.589'/>
+      <Attachment name='Hum-Archer_Arrow' textureName='Civ/Human/Archer/Textures/Hum-Archer_Arrow.png' rotation='0.0' translationX='-17.344' translationY='21.196'/>
+      <Attachment name='Hum-Archer_Quiver' textureName='Civ/Human/Archer/Textures/Hum-Archer_Quiver.png' rotation='0.0' translationX='-1.855' translationY='4.384'/>
+      <Attachment name='Hum-Archer_TorsoTop' textureName='Civ/Human/Archer/Textures/Hum-Archer_TorsoTop.png' rotation='0.0' translationX='1.267' translationY='15.948'/>
+      <Attachment name='Hum-Archer_TorsoTop02' textureName='Civ/Human/Archer/Textures/Hum-Archer_TorsoTop02.png' rotation='0.0' translationX='1.267' translationY='15.948'/>
+      <Attachment name='Hum-Archer_RLeg' textureName='Civ/Human/Archer/Textures/Hum-Archer_RLeg.png' rotation='0.0' translationX='-3.689' translationY='-10.574'/>
+      <Attachment name='Hum-Archer_LLeg' textureName='Civ/Human/Archer/Textures/Hum-Archer_LLeg.png' rotation='0.0' translationX='3.058' translationY='-8.348'/>
+      <Attachment name='Hum-Archer_TorsoBottom' textureName='Civ/Human/Archer/Textures/Hum-Archer_TorsoBottom.png' rotation='0.0' translationX='-3.725' translationY='-1.19'/>
+      <Attachment name='Hum-Archer_TorsoBottom02' textureName='Civ/Human/Archer/Textures/Hum-Archer_TorsoBottom02.png' rotation='0.0' translationX='-3.725' translationY='-1.19'/>
+      <Attachment name='Hum-Archer_LForearm' textureName='Civ/Human/Archer/Textures/Hum-Archer_LForearm.png' rotation='0.0' translationX='2.639' translationY='-5.844'/>
+      <Attachment name='Hum-Archer_LForearm02' textureName='Civ/Human/Archer/Textures/Hum-Archer_LForearm02.png' rotation='0.0' translationX='2.639' translationY='-5.844'/>
+      <Attachment name='Hum-Archer_LShoulder' textureName='Civ/Human/Archer/Textures/Hum-Archer_LShoulder.png' rotation='0.0' translationX='4.67' translationY='-3.207'/>
+      <Attachment name='Hum-Archer_LArm' textureName='Civ/Human/Archer/Textures/Hum-Archer_LArm.png' rotation='0.0' translationX='0.669' translationY='-11.844'/>
+      <!--
+      <Attachment name='Hum-Archer_BowstringTop' textureName='Civ/Human/Archer/Textures/Hum-Archer_Bowstring.png' rotation='0.0' translationX='-15.415' translationY='0.026'/>
+      <Attachment name='Hum-Archer_BowstringTopTip' textureName='Civ/Human/Archer/Textures/Hum-Archer_Bowstring.png' rotation='0.0' translationX='15.141' translationY='0.09'/>
+      <Attachment name='Hum-Archer_BowstringBot' textureName='Civ/Human/Archer/Textures/Hum-Archer_Bowstring.png' rotation='150.165' translationX='13.359' translationY='7.691'/>
+      <Attachment name='Hum-Archer_BowstringBotTip' textureName='Civ/Human/Archer/Textures/Hum-Archer_Bowstring.png' rotation='150.165' translationX='-13.179' translationY='-7.454'/>
+      -->
+      <!-- Eyes -->
+      <Attachment name='Hum-Archer_EyesStandard01' textureName='Civ/Human/Archer/Textures/Hum-Archer_EyesStandard01.png' rotation='0.0' translationX='12.864' translationY='9.711'/>
+      <Attachment name='Hum-Archer_EyesAngry01' textureName='Civ/Human/Archer/Textures/Hum-Archer_EyesAngry01.png' rotation='0.0' translationX='12.819' translationY='10.985'/>
+      <Attachment name='Hum-Archer_EyesBig01' textureName='Civ/Human/Archer/Textures/Hum-Archer_EyesBig01.png' rotation='0.0' translationX='12.039' translationY='11.223'/>
+      <Attachment name='Hum-Archer_EyesDead01' textureName='Civ/Human/Archer/Textures/Hum-Archer_EyesDead01.png' rotation='0.0' translationX='12.864' translationY='9.404'/>
+      <Attachment name='Hum-Archer_EyesSquint01' textureName='Civ/Human/Archer/Textures/Hum-Archer_EyesSquint01.png' rotation='0.0' translationX='11.997' translationY='10.232'/>
+      <!-- Head -->
+      <Attachment name='Hum-Archer_HeadBase01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadBase01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadAngry01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadAngry01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadFrown01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadFrown01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadGrimace01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadGrimace01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadInjured01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadInjured01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadSmile01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadSmile01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadTaunt01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadTaunt01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+      <Attachment name='Hum-Archer_HeadWince01' textureName='Civ/Human/Archer/Textures/Hum-Archer_HeadWince01.png' rotation='0.0' translationX='5.109' translationY='10.237'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' />   
+   <Part type='LArm' bone='BoneLArm' defaultAttachment='Hum-Archer_LArm' />
+   <Part type='LShoulder' bone='BoneLArm' defaultAttachment='Hum-Archer_LShoulder' />
+   <Part type='LForearm' bone='BoneLForearm' defaultAttachment='Hum-Archer_LForearm'>
+      <Replacement category="armor" attachment="Hum-Archer_LForearm02"/>
+   </Part>
+   <!--
+   <Part type='BowstringBot' bone='BoneBowstringBot' defaultAttachment='Hum-Archer_BowstringBot' />
+   <Part type='BowstringBotTip' bone='BoneBowstringBotTip' defaultAttachment='Hum-Archer_BowstringBotTip' />
+   <Part type='BowstringTop' bone='BoneBowstringTop' defaultAttachment='Hum-Archer_BowstringTop' />
+   <Part type='BowstringTopTip' bone='BoneBowstringTopTip' defaultAttachment='Hum-Archer_BowstringTopTip' />
+   -->
+   <Part type='Bow' bone='BoneMainHand' defaultAttachment='Hum-Archer_Bow'>
+      <Replacement category="weapon" attachment="Hum-Archer_Bow2"/>
+   </Part>
+   <Part type='QuiverArrows' bone='BoneQuiverArrows' defaultAttachment='Hum-Archer_Arrow' />
+   <Part type='Quiver' bone='BoneQuiver' defaultAttachment='Hum-Archer_Quiver' />
+   <Part type='LLeg' bone='BoneLLeg' defaultAttachment='Hum-Archer_LLeg' />
+   <Part type='RLeg' bone='BoneRLeg' defaultAttachment='Hum-Archer_RLeg' />
+   <Part type='TorsoBottom' bone='BoneRobeBot' defaultAttachment='Hum-Archer_TorsoBottom'>
+      <Replacement category="armor" attachment="Hum-Archer_TorsoBottom02"/>
+   </Part>
+   <Part type='TorsoTop' bone='BoneRobeTop' defaultAttachment='Hum-Archer_TorsoTop'>
+      <Replacement category="armor" attachment="Hum-Archer_TorsoTop02"/>
+   </Part>
+   <Part type='Head' bone='BoneHead' defaultAttachment='Hum-Archer_HeadBase01' />
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='Hum-Archer_EyesStandard01' />
+   <Part type='Headband' bone='BoneHead' defaultAttachment='Hum-Archer_Headband' />
+   <Part type='Hat' bone='BoneHat' defaultAttachment=''>
+      <Replacement category="trinket" attachment="Hum-Archer_Hat"/>
+   </Part>
+   <Part type='Feather' bone='BoneFeather' defaultAttachment=''>
+      <Replacement category="trinket" attachment="Hum-Archer_Feather"/>
+   </Part>
+   <Part type='Shoulder' bone='BoneRArm' defaultAttachment='Hum-Archer_Shoulder'>
+      <Replacement category="armor" attachment="Hum-Archer_Shoulder02"/>
+   </Part>
+   <Part type='Sword' bone='BoneSword' defaultAttachment='Hum-Fi_Sword00' />
+   <Part type='RForearm' bone='BoneRForearm' defaultAttachment='Hum-Archer_RForearm' />
+   <Part type='Arrow' bone='BoneOffHand' defaultAttachment='Hum-Archer_Arrow2'>
+      <Replacement category="weapon" attachment="Hum-Archer_Arrow3"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/Human/Archer/Drag01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadFrown01"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/Human/Archer/Place01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Sleep' name='Civ/Human/Archer/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+   </Anim>
+   <Anim type='Select' name='Civ/Human/Archer/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Idle' name='Civ/Human/Archer/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Human/Archer/IdleSelected01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/Human/Archer/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Human/Archer/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadFrown01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/Human/Archer/Bored01'/>
+   <Anim type='Taunt' name='Civ/Human/Archer/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/Taunt_Human_Archer_Stomp.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadTaunt01"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/Human/Archer/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Archer_Laugh.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesStandard01"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadBase01"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Taunt3' name='Civ/Human/Archer/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Archer_Fistpound.mp3"/>	
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadWince01"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/Human/Archer/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/Human/Archer/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesBig01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadWince01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Human/Archer/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadFrown01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Human/Archer/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadFrown01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Human/Archer/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadGrimace01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Human/Archer/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadAngry01"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Human/Archer/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadGrimace01"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/Human/Archer/Attention01'/>
+   <Anim type='Empower' name='Civ/Human/Archer/Empower01'/>
+   <Anim type='Ability' name='Civ/Human/Archer/Empower01'/>
+   <Anim type='UpgradeArmor' name='Civ/Human/Archer/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/Human/Archer/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadAngry01"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/Human/Archer/Empower01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/Human/Archer/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/Human/Archer/Atk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Civ_Archer_Attack_Arrow.mp3"/>  
+      <Tag Time="0.5" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadAngry01"/>
+   </Anim>   
+   <Anim type='AttackBig' name='Civ/Human/Archer/AtkBig01'>
+      <Tag Time="0.95" Type="Attack"/>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-ArcherCharge01"/>
+      <Tag Time="0.45" Type="PlaySound" Filename="sound/Civ_Human_Archer_BigAttack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadAngry01"/>
+   </Anim>
+   <Anim type='AttackMelee' name='Civ/Human/Archer/AtkMelee01'>
+      <Tag Time="0.53" Type="Attack"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Civ_Human_Archer_Attack_CloseRange.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadAngry01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Human/Archer/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Human/Archer/Hit01'>
+      <!--
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/Test" Bone="BoneHead"/>
+      -->
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadInjured01"/>
+   </Anim>		 
+   <Anim type='DamagedUpgrade' name='Civ/Human/Archer/HitUpgrade01'>
+      <!--
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/Test" Bone="BoneHead"/>
+      -->
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadGrimace01"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/Human/Archer/HitMagic01'>
+      <!--
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/Test" Bone="BoneHead"/>
+      -->
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadInjured01"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/Human/Archer/HitMagicBig01'>
+      <!--
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/Test" Bone="BoneHead"/>
+      -->
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadInjured01"/>
+   </Anim>		 
+   <Anim type='KnockedOut' name='Civ/Human/Archer/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.27" Type="PlaySound" Filename="sound/Civ_Death_Archer_Element.mp3"/>
+      <!--Tag Time="0.4" Type="PlaySound" Filename="sound/Civ_Death_CoreElement.mp3"/-->
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadInjured01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesDead01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Human/Archer/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadInjured01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/Human/Archer/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Human/Archer/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesDead01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesBig01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Archer_EyesStandard01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadInjured01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadSmile01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="Hum-Archer_HeadBase01"/>
+   </Anim>   
+   
+</puppet>

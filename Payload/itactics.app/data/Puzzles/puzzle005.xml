@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- team include(s), max of 2 per puzzle -->
+   <includeTeam>humans</includeTeam>
+   <includeTeam>darkelves</includeTeam>
+   <!-- board spec -->
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">DwarfGameBoard.pvr</Art>
+      <deployZone>
+         <tile x="0" y="2"/>
+      </deployZone>
+      <premiumTiles/>
+      <preplace name="archer" x="1" y="2" player ="0"/>
+      <preplace name="impaler" x="3" y="2" player ="1" healthFraction="0.15"/>
+      <preplace name="voidmonk" x="6" y="1" player="1" healthFraction="0.75"/>
+      <preplace name="necromancer" x="7" y="2" player="1" healthFraction="0.75"/>
+      <preplace name="priestess" x="8" y="0" player="1" healthFraction="0.75"/>
+   </board>
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+      <tile name="inferno">2</tile>
+   </tileAllocation>   
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>     
+         <hideUI name="TileChest"/>
+         <hideUI name="SettingsButton"/>         
+         <showDialog name="welcome" tapToClose="true" closeTag="KOTime" showTapIcon="true">Tutorial_5_01</showDialog>
+         <setSection name="KOTime"/>
+      </onStart>
+      <section name="KOTime">
+         <onNamedTag tagName="KOTime">
+            <hideAllDialogs/>
+            <showDialog name="NowKO" vAlign="Top" background="TutorialBubble02.png">Tutorial_5_02</showDialog>
+         </onNamedTag>
+         <onKO>
+            <hideAllDialogs/>
+            <showDialog name="KOComplete" tapToClose="true" closeTag="JustKidding" showTapIcon="true">Tutorial_5_03</showDialog>
+         </onKO>
+         <onNamedTag tagName="JustKidding">
+            <showDialog name="JustKidding" tapToClose="true" closeTag="StompingTime" showTapIcon="true">Tutorial_5_04</showDialog>
+         </onNamedTag>
+         <onNamedTag tagName="StompingTime">
+            <hideAllDialogs/>
+            <showDialog name="NowStomp" vAlign="Top" background="TutorialBubble02.png">Tutorial_5_05</showDialog>
+         </onNamedTag>
+         <onStomp>
+            <hideAllDialogs/>
+            <showDialog name="StompComplete" tapToClose="true" closeTag="BurningTime" showTapIcon="true">Tutorial_5_06</showDialog>
+            <setSection name="BurningTime"/>
+         </onStomp>
+         <onSpell>
+            <setSection name="none"/>
+            <sendTag tagName="prematureSpellFail"/>
+         </onSpell>
+         <onAPRemaining count="0">
+            <setSection name="none"/>
+            <sendTag tagName="apFail"/>
+         </onAPRemaining>
+      </section>
+      <section name="BurningTime">
+         <onNamedTag tagName="BurningTime">
+            <showDialog name="AboutBurning" tapToClose="true" closeTag="NowBurn" showTapIcon="true">Tutorial_5_07</showDialog>         
+         </onNamedTag>
+         <onNamedTag tagName="NowBurn">
+            <showDialog name="NowBurn1" vAlign="Top" background="TutorialBubble02.png">Tutorial_5_08</showDialog>
+			<showArrow grid="GameBoard" slotX="7" slotY="1" orientation="Up"/>               
+         </onNamedTag>
+         <onSpell>
+            <showDialog name="NowBurn2" vAlign="Top" background="TutorialBubble02.png">Tutorial_5_09</showDialog>
+            <setSection name="BurningTime2"/>
+			<showArrow grid="GameBoard" slotX="7" slotY="1" orientation="Up"/>                           
+         </onSpell>
+         <onAPRemaining count="0">
+            <setSection name="none"/>
+            <sendTag tagName="apFail"/>
+         </onAPRemaining>
+      </section>
+      <section name="BurningTime2">
+         <onSpell>
+         	<hideArrow/>
+            <hideAllDialogs/>
+            <showDialog name="YouAreWinner" tapToClose="true" closeTag="Win" showTapIcon="true">Tutorial_5_10</showDialog>
+         </onSpell>
+         <onNamedTag tagName="Win">
+            <victory/>
+         </onNamedTag>
+         <onAPRemaining count="0">
+            <setSection name="none"/>
+            <sendTag tagName="apFail"/>
+         </onAPRemaining>
+      </section>
+      <onNamedTag tagName="prematureSpellFail">
+         <hideAllDialogs/>
+         <showDialog name="SpellFail" tapToClose="true" closeTag="Fail" showTapIcon="true">Tutorial_5_11</showDialog>
+      </onNamedTag>
+      <onNamedTag tagName="apFail">
+         <hideAllDialogs/>
+         <showDialog name="APFail" tapToClose="true" closeTag="Fail" showTapIcon="true">Tutorial_Error_NoAP</showDialog>
+      </onNamedTag>
+      <onNamedTag tagName="Fail">
+         <reset/>
+      </onNamedTag>
+   </script>
+</puzzle>

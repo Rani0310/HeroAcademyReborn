@@ -1,0 +1,279 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='-0.053'/>
+      <Attachment name='Hum-Ninja_RForearm' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_RForearm.png' rotation='0.0' translationX='2.89' translationY='-6.672'/>
+      <Attachment name='Hum-Ninja_Shoulder' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Shoulder.png' rotation='0.0' translationX='-3.048' translationY='-3.465'/>
+      <Attachment name='Hum-Ninja_Shoulder02' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Shoulder02.png' rotation='0.0' translationX='-3.048' translationY='-3.465'/>
+      <Attachment name='Hum-Ninja_Sword' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Sword.png' rotation='-15.0' translationX='15.947' translationY='17.718'/>
+      <Attachment name='Hum-Ninja_Sword2' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Sword.png' rotation='-35.0' translationX='23.259' translationY='12.47'/>
+      <Attachment name='Hum-Ninja_LForearm' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_LForearm.png' rotation='0.0' translationX='6.368' translationY='-7.872'/>
+      <Attachment name='Hum-Ninja_LShoulder' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_LShoulder.png' rotation='0.0' translationX='-1.359' translationY='4.063'/>
+      <Attachment name='Hum-Ninja_LArm' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_LArm.png' rotation='0.0' translationX='0.049' translationY='-11.92'/>      
+      <Attachment name='Hum-Ninja_Sheath' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Sheath.png' rotation='0.0' translationX='-3.043' translationY='6.744'/>
+      <Attachment name='Hum-Ninja_TorsoTop' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_TorsoTop.png' rotation='0.0' translationX='-4.704' translationY='18.492'/>
+      <Attachment name='Hum-Ninja_TorsoTop02' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_TorsoTop02.png' rotation='0.0' translationX='-4.704' translationY='18.492'/>
+      <Attachment name='Hum-Ninja_RLeg' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_RLeg.png' rotation='0.0' translationX='-2.279' translationY='-6.206'/>
+      <Attachment name='Hum-Ninja_LLeg' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_LLeg.png' rotation='0.0' translationX='2.527' translationY='-5.903'/>
+      <Attachment name='Hum-Ninja_TorsoBottom' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_TorsoBottom.png' rotation='0.0' translationX='-3.75' translationY='-1.397'/>
+      <Attachment name='Hum-Ninja_Shuriken1' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Shuriken1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Hum-Ninja_Shuriken2' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Shuriken2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>      
+      <!--
+      <Attachment name='Hum-Ninja_Mask' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Mask.png' rotation='0.0' translationX='7.645' translationY='13.273'/>
+      -->
+      <Attachment name='Hum-Ninja_Hat' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_Hat.png' rotation='0.0' translationX='-3.261' translationY='-5.63'/>
+      <!-- Eyes -->
+      <Attachment name='Hum-Ninja_EyesBase01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesBase01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesAngry01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesAngry01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesBig01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesBig01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesDead01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesDead01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesHappy01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesHappy01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesSad01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesSad01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesSquint01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesSquint01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>
+      <Attachment name='Hum-Ninja_EyesWorried01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_EyesWorried01.png' rotation='0.0' translationX='15.914' translationY='10.112'/>      
+      <!-- Head -->
+      <Attachment name='Hum-Ninja_HeadBase01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadBase01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+      <Attachment name='Hum-Ninja_HeadGrimace01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadGrimace01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+      <Attachment name='Hum-Ninja_HeadInjured01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadInjured01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+      <Attachment name='Hum-Ninja_HeadSad01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadSad01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+      <Attachment name='Hum-Ninja_HeadShout01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadShout01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+      <Attachment name='Hum-Ninja_HeadSmile01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadSmile01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+      <Attachment name='Hum-Ninja_HeadTaunt01' textureName='Civ/Human/Ninja/Textures/Hum-Ninja_HeadTaunt01.png' rotation='0.0' translationX='7.645' translationY='10.156'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' />
+   <Part type='SwordBack' bone='BoneSwordBack' defaultAttachment='Hum-Ninja_Sheath'>
+      <Replacement category="weapon" attachment=""/>
+   </Part>
+   <Part type='Sword' bone='BoneMainHand' defaultAttachment='Hum-Ninja_Sword' />
+   <Part type='LArm' bone='BoneLArm' defaultAttachment='Hum-Ninja_LArm' />
+   <Part type='LForearm' bone='BoneLArm' defaultAttachment='Hum-Ninja_LShoulder' />
+   <Part type='LForearm' bone='BoneLForearm' defaultAttachment='Hum-Ninja_LForearm' />
+   <Part type='LLeg' bone='BoneLLeg' defaultAttachment='Hum-Ninja_LLeg' />
+   <Part type='RLeg' bone='BoneRLeg' defaultAttachment='Hum-Ninja_RLeg' />
+   <Part type='TorsoTop' bone='BoneRobeTop' defaultAttachment='Hum-Ninja_TorsoTop'>
+      <Replacement category="armor" attachment="Hum-Ninja_TorsoTop02"/>
+   </Part>
+   <Part type='TorsoBot' bone='BoneRobeBot' defaultAttachment='Hum-Ninja_TorsoBottom' />
+   <Part type='Head' bone='BoneHead' defaultAttachment='Hum-Ninja_HeadBase01' />
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='Hum-Ninja_EyesBase01' />
+   <Part type='Hat' bone='BoneHat' defaultAttachment=''>
+      <Replacement category="trinket" attachment="Hum-Ninja_Hat"/>
+   </Part>
+   <!--
+   <Part type='Mask' bone='BoneHead' defaultAttachment=''>
+      <Replacement category="trinket" attachment="Hum-Ninja_Mask"/>
+   </Part>
+   -->
+   <Part type='RArm' bone='BoneRArm' defaultAttachment='Hum-Ninja_Shoulder'>
+      <Replacement category="armor" attachment="Hum-Ninja_Shoulder02"/>
+   </Part>
+   <Part type='Sword2' bone='BoneOffHand' defaultAttachment=''>
+      <Replacement category="weapon" attachment="Hum-Ninja_Sword2"/>
+   </Part>
+   <Part type='RForearm' bone='BoneRForearm' defaultAttachment='Hum-Ninja_RForearm' />
+   <Part type='Shuriken1' bone='BoneShuriken1' defaultAttachment='Hum-Ninja_Shuriken1' />
+   <Part type='Shuriken2' bone='BoneShuriken2' defaultAttachment='Hum-Ninja_Shuriken2' />
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/Human/Ninja/Drag01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/Human/Ninja/Place01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesHappy01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Sleep' name='Civ/Human/Ninja/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+   </Anim>   
+   <Anim type='Select' name='Civ/Human/Ninja/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesHappy01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Idle' name='Civ/Human/Ninja/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Human/Ninja/IdleSelected01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='IdleFull' name='Civ/Human/Ninja/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesHappy01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+   </Anim>   
+   <Anim type='IdleWeak' name='Civ/Human/Ninja/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadInjured01"/>
+   </Anim>   
+   <Anim type='Bored' name='Civ/Human/Ninja/Bored01'/>
+   <Anim type='Taunt' name='Civ/Human/Ninja/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Ninja_Tongue.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/Human/Ninja/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Ninja_Tongue.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadTaunt01"/>
+   </Anim>   
+   <Anim type='Taunt3' name='Civ/Human/Ninja/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Ninja_3_Jumps.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesHappy01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/Human/Ninja/Empower01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesHappy01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+   </Anim>  
+   <Anim type='TauntReaction' name='Civ/Human/Ninja/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Human/Ninja/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Human/Ninja/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Human/Ninja/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Human/Ninja/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Human/Ninja/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/Human/Ninja/Attention01'/>
+   <Anim type='Empower' name='Civ/Human/Ninja/Empower01'/>
+   <Anim type='Ability' name='Civ/Human/Ninja/Empower01'>
+      <Tag Time="0.4" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/Human/Ninja/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/Human/Ninja/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadShout01"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/Human/Ninja/Empower01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/Human/Ninja/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/Human/Ninja/Atk01'>
+      <Tag Time="0.70" Type="Attack"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Civ_Human_Ninja_Attack_CloseRange.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadShout01"/>
+   </Anim>
+   <Anim type='AttackDouble' name='Civ/Human/Ninja/AtkDouble01'>
+      <Tag Time="0.61" Type="Attack"/>
+   </Anim>
+   <Anim type='AttackUpgrade' name='Civ/Human/Ninja/AtkUpgrade01'>
+      <Tag Time="0.70" Type="Attack"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Civ_Human_Ninja_Attack_CloseRange.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadShout01"/>
+   </Anim>
+   <Anim type='AttackThrow' name='Civ/Human/Ninja/AtkThrow01'>
+      <Tag Time="0.56" Type="Attack"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Civ_Ninja_ThrowingStar_Attack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='AttackBig' name='Civ/Human/Ninja/AtkBig01'>
+      <Tag Time="0.66" Type="Attack"/>
+      <Tag Time="0.22" Type="PlaySound" Filename="sound/Civ_Human_Ninja_Attack_CloseRange.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesAngry01"/>
+      <Tag Time="0.66" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+      <Tag Time="0.66" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Human/Ninja/Walk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Human/Ninja/Hit01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/--> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadInjured01"/>
+   </Anim>
+   <Anim type='DamagedUpgrade' name='Civ/Human/Ninja/HitUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/--> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>
+   <Anim type='DamagedMagic' name='Civ/Human/Ninja/HitMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/--> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesBig01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadGrimace01"/>
+   </Anim>
+   <Anim type='DamagedMagicBig' name='Civ/Human/Ninja/HitMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/--> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadShout01"/>
+   </Anim>
+   <Anim type='KnockedOut' name='Civ/Human/Ninja/Death01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.25" Type="PlaySound" Filename="sound/Civ_Death_Ninja_Element.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->  
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadInjured01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Human/Ninja/KOIdle01'>  
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadInjured01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/Human/Ninja/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Human/Ninja/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesSad01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesBig01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Ninja_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSad01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadSmile01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="Hum-Ninja_HeadBase01"/>
+   </Anim>
+   
+</puppet>

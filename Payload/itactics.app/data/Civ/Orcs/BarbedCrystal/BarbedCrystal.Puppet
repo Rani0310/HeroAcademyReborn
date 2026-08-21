@@ -1,0 +1,160 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>-20</CornerOffsetY>
+   <ScaleX>0.8</ScaleX>
+   <ScaleY>0.8</ScaleY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Hum-Fi_Shadow01' textureName='Shadow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      
+      <!--VINES-->
+      <Attachment name='BarbedCrystal_Base' textureName='BarbedCrystal_Base.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='BarbedCrystal_LTentacle1' textureName='BarbedCrystal_LTentacle1.png' rotation='0.0' translationX='-1.47' translationY='19.939'/>
+      <Attachment name='BarbedCrystal_LTentacle2' textureName='BarbedCrystal_LTentacle2.png' rotation='0.0' translationX='9.477' translationY='-0.117'/>
+      <Attachment name='BarbedCrystal_RTentacle1' textureName='BarbedCrystal_RTentacle1.png' rotation='0.0' translationX='-12.326' translationY='4.052'/>
+      <Attachment name='BarbedCrystal_RTentacle2' textureName='BarbedCrystal_RTentacle2.png' rotation='0.0' translationX='-1.39' translationY='14.876'/>
+      <Attachment name='BarbedCrystal_TopVine1' textureName='BarbedCrystal_TopVine1.png' rotation='0.0' translationX='-5.096' translationY='29.097'/>
+      <Attachment name='BarbedCrystal_TopVine2' textureName='BarbedCrystal_TopVine2.png' rotation='0.0' translationX='5.546' translationY='29.26'/>
+      
+      <!--GRAY VINES-->
+      <Attachment name='BarbedCrystal_BaseGray' textureName='BarbedCrystal_BaseGray.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='BarbedCrystal_LTentacleGray1' textureName='BarbedCrystal_LTentacleGray1.png' rotation='0.0' translationX='-1.537' translationY='18.31'/>
+      <Attachment name='BarbedCrystal_LTentacleGray2' textureName='BarbedCrystal_LTentacleGray2.png' rotation='0.0' translationX='8.259' translationY='-3.02'/>
+      <Attachment name='BarbedCrystal_RTentacleGray1' textureName='BarbedCrystal_RTentacleGray1.png' rotation='0.0' translationX='-7.995' translationY='7.268'/>
+      <Attachment name='BarbedCrystal_RTentacleGray2' textureName='BarbedCrystal_RTentacleGray2.png' rotation='0.0' translationX='-1.39' translationY='13.972'/>
+      <Attachment name='BarbedCrystal_TopVineGray1' textureName='BarbedCrystal_TopVineGray1.png' rotation='0.0' translationX='-5.096' translationY='29.097'/>
+      <Attachment name='BarbedCrystal_TopVineGray2' textureName='BarbedCrystal_TopVineGray2.png' rotation='0.0' translationX='5.546' translationY='29.26'/>
+
+      <!--THORNS-->
+      <Attachment name='BarbedCrystal_BaseThorns' textureName='BarbedCrystal_BaseThorns.png' rotation='0.0' translationX='9.141' translationY='5.633'/>
+      <Attachment name='BarbedCrystal_LTentacle1Thorns' textureName='BarbedCrystal_LTentacle1Thorns.png' rotation='0.0' translationX='-3.193' translationY='19.565'/>
+      <Attachment name='BarbedCrystal_LTentacle2Thorns' textureName='BarbedCrystal_LTentacle2Thorns.png' rotation='0.0' translationX='8.903' translationY='7.421'/>
+      <Attachment name='BarbedCrystal_RTentacle1Thorns' textureName='BarbedCrystal_RTentacle1Thorns.png' rotation='0.0' translationX='-17.091' translationY='2.562'/>
+      <Attachment name='BarbedCrystal_RTentacle2Thorns' textureName='BarbedCrystal_RTentacle2Thorns.png' rotation='0.0' translationX='-0.119' translationY='18.733'/>
+      
+      <!--CRYSTAL-->
+      <Attachment name='Crystal-LgBreak01' textureName='Crystal-LgBreak01.png' rotation='0.0' translationX='19.651' translationY='-1.0'/>
+      <Attachment name='Crystal-LgBreak02' textureName='Crystal-LgBreak02.png' rotation='0.0' translationX='-1.267' translationY='-1.0'/>
+      <Attachment name='Crystal-LgBreak03' textureName='Crystal-LgBreak03.png' rotation='0.0' translationX='-27.972' translationY='-1.0'/>
+      <Attachment name='Crystal-LgBreak04' textureName='Crystal-LgBreak04.png' rotation='0.0' translationX='-14.619' translationY='-1.0'/>
+      <Attachment name='Crystal-LgBreak05' textureName='Crystal-LgBreak05.png' rotation='0.0' translationX='1.7' translationY='-1.0'/>
+      <Attachment name='Crystal-LgBreak06' textureName='Crystal-LgBreak06.png' rotation='0.0' translationX='19.8' translationY='-1.0'/>
+      <Attachment name='Crystal-LgBreak07' textureName='Crystal-LgBreak07.png' rotation='0.0' translationX='-16.845' translationY='-1.0'/>
+      <Attachment name='Crystal-Lg01' textureName='Crystal-Lg01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Crystal-LgDmg02' textureName='Crystal-LgDmg02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CrystalSparkle_01' textureName='Effects/Textures/CrystalSparkle_01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CrystalSparkle_02' textureName='Effects/Textures/CrystalSparkle_02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+    <Part type='Hum-FiShadow01' bone='BoneHum-Fi_Shadow01' defaultAttachment='Hum-Fi_Shadow01'/>
+    
+   	<Part type='01' bone='BoneBarbedCrystal_Base' defaultAttachment='BarbedCrystal_BaseGray'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_Base"/>
+   	</Part>
+   	<Part type='02' bone='BoneBarbedCrystal_Base' defaultAttachment=''>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_BaseThorns"/>
+   	</Part>
+
+   <Part type='Torso' bone='BoneCrystal-Lg01' defaultAttachment='Crystal-Lg01'>
+      <Replacement category="HealthMiddle" attachment="Crystal-LgDmg02"/>
+      <Replacement category="HealthWeak" attachment=""/>
+   </Part>
+   <Part type='Shadow' bone='BoneCrystal-LgBreak01' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak01"/>
+   </Part>
+   <Part type='MainHand' bone='BoneCrystal-LgBreak02' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak02"/>
+   </Part>
+   <Part type='LArm' bone='BoneCrystal-LgBreak03' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak03"/>
+   </Part>
+   <Part type='LLeg' bone='BoneCrystal-LgBreak04' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak04"/>
+   </Part>
+   <Part type='RArm' bone='BoneCrystal-LgBreak05' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak05"/>
+   </Part>
+   <Part type='OffHand' bone='BoneCrystal-LgBreak06' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak06"/>
+   </Part>
+   <Part type='RLeg' bone='BoneCrystal-LgBreak07' defaultAttachment=''>
+      <Replacement category="HealthWeak" attachment="Crystal-LgBreak07"/>
+   </Part>
+
+   	<Part type='03' bone='BoneBarbedCrystal_LTentacle1' defaultAttachment='BarbedCrystal_LTentacleGray1'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_LTentacle1"/>
+   	</Part>
+   	<Part type='04' bone='BoneBarbedCrystal_LTentacle1' defaultAttachment=''>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_LTentacle1Thorns"/>
+   	</Part>
+   	<Part type='05' bone='BoneBarbedCrystal_LTentacle2' defaultAttachment='BarbedCrystal_LTentacleGray2'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_LTentacle2"/>
+   	</Part>
+   	<Part type='06' bone='BoneBarbedCrystal_LTentacle2' defaultAttachment=''>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_LTentacle2Thorns"/>
+   	</Part>
+   	<Part type='07' bone='BoneBarbedCrystal_RTentacle1' defaultAttachment='BarbedCrystal_RTentacleGray1'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_RTentacle1"/>
+   	</Part>
+   	<Part type='08' bone='BoneBarbedCrystal_RTentacle1' defaultAttachment=''>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_RTentacle1Thorns"/>
+   	</Part>
+   	<Part type='09' bone='BoneBarbedCrystal_RTentacle2' defaultAttachment='BarbedCrystal_RTentacleGray2'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_RTentacle2"/>
+   	</Part>
+   	<Part type='10' bone='BoneBarbedCrystal_RTentacle2' defaultAttachment=''>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_RTentacle2Thorns"/>
+   	</Part>
+   	<Part type='11' bone='BoneBarbedCrystal_TopVine1' defaultAttachment='BarbedCrystal_TopVineGray1'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_TopVine1"/>
+   	</Part>
+   	<Part type='12' bone='BoneBarbedCrystal_TopVine2' defaultAttachment='BarbedCrystal_TopVineGray2'>
+   	   <Replacement category="Charge" attachment="BarbedCrystal_TopVine2"/>
+   	</Part>
+   
+   <Part type='Sparkle1' bone='BoneSparkle1' defaultAttachment='CrystalSparkle_01'>
+      <Replacement category="HealthMiddle" attachment=""/>
+      <Replacement category="HealthWeak" attachment=""/>
+   </Part>
+   <Part type='Sparkle2' bone='BoneSparkle2' defaultAttachment='CrystalSparkle_02'>
+      <Replacement category="HealthMiddle" attachment=""/>
+      <Replacement category="HealthWeak" attachment=""/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Civ/Orcs/BarbedCrystal/Idle01'/>
+   <Anim type='IdleFull' name='Civ/Orcs/BarbedCrystal/IdleFull01'/>
+   <Anim type='IdleWeak' name='Civ/Orcs/BarbedCrystal/IdleWeak01'/>
+   <Anim type='Damaged' name='Civ/Orcs/BarbedCrystal/Damaged01'>      
+      <Tag Time="0.0" Type="PlaySound" Filename="Damage_Crystal"/>
+   </Anim>	 
+   <Anim type='KnockedOut' name='Civ/Orcs/BarbedCrystal/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Destroy_Crystal"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Orcs/BarbedCrystal/KOIdle01'/>
+   <Anim type='Attack' name='Civ/Orcs/BarbedCrystal/Atk01'>
+      <Tag Time="0.3" Type="Attack"/>
+      <Tag Time="0.4" Type="Attack"/>
+      <Tag Time="0.6" Type="Attack"/>
+      <Tag Time="0.7" Type="Attack"/>
+      <!--ADD THORNS DURRING ATTACK ANIM-->
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_BarbedCrystal_Attack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="01" Attachment="BarbedCrystal_Base"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="03" Attachment="BarbedCrystal_LTentacle1"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="05" Attachment="BarbedCrystal_LTentacle2"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="07" Attachment="BarbedCrystal_RTentacle1"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="09" Attachment="BarbedCrystal_RTentacle2"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="11" Attachment="BarbedCrystal_TopVine1"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="12" Attachment="BarbedCrystal_TopVine2"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="02" Attachment="BarbedCrystal_BaseThorns"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="04" Attachment="BarbedCrystal_LTentacle1Thorns"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="06" Attachment="BarbedCrystal_LTentacle2Thorns"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="08" Attachment="BarbedCrystal_RTentacle1Thorns"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="10" Attachment="BarbedCrystal_RTentacle2Thorns"/>
+   </Anim>   
+</puppet>

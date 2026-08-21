@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<category name="Challenges">
+   <category name="Meet the Council" icon="Textures/easyPuzzleIcon.png">
+      <puzzle filename="challenge086"/>
+      <puzzle filename="challenge081"/>
+      <puzzle filename="challenge080"/>
+      <puzzle filename="challenge084"/>
+      <puzzle filename="challenge085"/>
+      <puzzle filename="challenge083"/>
+      <puzzle filename="challenge082"/>
+   </category>
+   <category name="Meet the Dark Elves" icon="Textures/intermediatePuzzleIcon.png">
+      <puzzle filename="challenge006"/>
+      <puzzle filename="challenge005"/>
+      <puzzle filename="challenge001"/>
+      <puzzle filename="challenge003"/>
+      <puzzle filename="challenge000"/>
+      <puzzle filename="challenge002"/>
+      <puzzle filename="challenge004"/>
+   </category>
+   <category name="Meet the Dwarves" icon="Textures/hardPuzzleIcon.png">
+      <puzzle filename="challenge023"/>
+      <puzzle filename="challenge021"/>
+      <puzzle filename="challenge020"/>
+      <puzzle filename="challenge022"/>
+      <puzzle filename="challenge024"/>
+      <puzzle filename="challenge026"/>
+      <puzzle filename="challenge025"/>
+   </category>
+   <category name="Meet the Tribe" icon="Textures/teamPuzzleIcon.png">
+      <puzzle filename="challenge043"/>
+      <puzzle filename="challenge046"/>
+      <puzzle filename="challenge045"/>
+      <puzzle filename="challenge042"/>
+      <puzzle filename="challenge040"/>
+      <puzzle filename="challenge041"/>
+      <puzzle filename="challenge044"/>
+   </category>
+   <category name="Meet Team Fortress" icon="Textures/teamPuzzleIcon.png">   
+      <puzzle filename="challenge100"/>   
+      <puzzle filename="challenge108"/>      
+      <puzzle filename="challenge102"/>                   
+      <puzzle filename="challenge104"/>             
+      <puzzle filename="challenge105"/>    
+      <puzzle filename="challenge106"/>               
+      <puzzle filename="challenge103"/>         
+   </category>   
+   <category name="Meet the Shaolin" icon="Textures/teamPuzzleIcon.png">
+      <puzzle filename="challenge120"/>
+      <puzzle filename="challenge121"/>
+      <puzzle filename="challenge125"/>
+      <puzzle filename="challenge122"/>      
+      <puzzle filename="challenge124"/>
+      <puzzle filename="challenge126"/>
+      <puzzle filename="challenge123"/>      
+   </category>
+   <category name="Super Challenge Pack" icon="Textures/teamPuzzleIcon.png" localizationKey="SuperChallengePack1"
+      SKU="HA_CHALLENGEPACK_1" SKU_Dev="HADEV_02_CHALLENGEPACK_1" inventoryID="CHALLENGEPACK_1"
+      >
+      <puzzle filename="challenge524"/>
+      <puzzle filename="challenge512"/>
+      <puzzle filename="challenge506"/>
+      <puzzle filename="challenge500"/>                
+      <puzzle filename="challenge502"/>
+      <puzzle filename="challenge503"/>               
+      <puzzle filename="challenge523"/>            
+      <puzzle filename="challenge510"/>      
+      <puzzle filename="challenge519"/>      
+      <puzzle filename="challenge514"/>      
+      <puzzle filename="challenge507"/>            
+      <puzzle filename="challenge511"/>
+      <puzzle filename="challenge529"/>       
+      <puzzle filename="challenge516"/>      
+      <puzzle filename="challenge521"/>  
+      <puzzle filename="challenge528"/>            
+      <puzzle filename="challenge520"/>   
+      <puzzle filename="challenge504"/>
+      <puzzle filename="challenge515"/>      
+      <puzzle filename="challenge517"/>
+      <puzzle filename="challenge522"/>      
+      <puzzle filename="challenge508"/>
+      <puzzle filename="challenge509"/>        
+      <puzzle filename="challenge518"/>
+      <puzzle filename="challenge526"/>            
+      <puzzle filename="challenge505"/>
+      <puzzle filename="challenge501"/>      
+      <puzzle filename="challenge525"/>      
+      <puzzle filename="challenge513"/>
+      <puzzle filename="challenge527"/>                          
+   </category>   
+</category>

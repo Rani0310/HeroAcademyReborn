@@ -1,0 +1,7 @@
+<anim name='Idle'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255'/>
+      <frame time='1.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255'/>
+      <frame time='2.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255'/>
+   </node>
+</anim>

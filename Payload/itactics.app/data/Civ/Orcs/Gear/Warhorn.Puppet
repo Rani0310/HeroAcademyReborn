@@ -1,0 +1,21 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-5</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Warhorn' textureName='Civ/Orcs/Warhorn.png' rotation='0.0' translationX='0.0' translationY='13.415'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Orc-Warhorn' bone='BoneGear' defaultAttachment='Warhorn'/>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+   
+</puppet>

@@ -1,0 +1,19 @@
+<puppet>
+   
+   <CornerOffsetX>-35</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Heavy_EquipHearts2' textureName='Civ/TF2/Effects/Textures/Heavy_EquipHearts2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Heavy_EquipHearts1' textureName='Civ/TF2/Effects/Textures/Heavy_EquipHearts1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Heavy_EquipHearts2' bone='BoneHeavy_EquipHearts2' defaultAttachment='Heavy_EquipHearts2'/>
+   	<Part type='Heavy_EquipHearts1' bone='BoneHeavy_EquipHearts1' defaultAttachment='Heavy_EquipHearts1'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/HeavyHearts01'/>
+
+</puppet>

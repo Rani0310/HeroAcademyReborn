@@ -1,0 +1,261 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Hum-Wiz_RForearm01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RForearm01.png' rotation='0.0' translationX='5.686' translationY='-7.849'/>
+      <Attachment name='Hum-Wiz_RForearm02' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RForearm02.png' rotation='0.0' translationX='5.686' translationY='-7.849'/>
+      <Attachment name='Hum-Wiz_Shoulder02' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_Shoulder02.png' rotation='0.0' translationX='-7.177' translationY='-6.822'/>
+      <Attachment name='Hum-Wiz_Shoulder03' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_Shoulder03.png' rotation='0.0' translationX='-8.199' translationY='-6.822'/>
+      <Attachment name='Hum-Wiz_Staff01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_Staff01.png' rotation='-40.754' translationX='4.917' translationY='6.209'/>
+      <Attachment name='Hum-Wiz_Staff02' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_Staff02.png' rotation='-40.754' translationX='4.917' translationY='6.209'/>
+      <Attachment name='Hum-Wiz_LForearm01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_LForearm01.png' rotation='0.0' translationX='5.979' translationY='-9.092'/>
+      <Attachment name='Hum-Wiz_LArm01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_LArm01.png' rotation='0.0' translationX='4.162' translationY='-10.538'/>
+      <Attachment name='Hum-Wiz_HatTop03' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HatTop03.png' rotation='0.0' translationX='-5.986' translationY='-4.358'/>
+      <Attachment name='Hum-Wiz_Hat03' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_Hat03.png' rotation='0.0' translationX='2.889' translationY='4.03'/>
+      <Attachment name='Hum-Wiz_CapeOutEnd01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_CapeOutEnd01.png' rotation='0.0' translationX='-14.079' translationY='2.049'/>
+      <Attachment name='Hum-Wiz_CapeOutStart01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_CapeOutStart01.png' rotation='0.0' translationX='-14.113' translationY='0.307'/>
+      <Attachment name='Hum-Wiz_CapeDownEnd01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_CapeDownEnd01.png' rotation='0.0' translationX='0.771' translationY='-10.7'/>
+      <Attachment name='Hum-Wiz_CapeDownStart01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_CapeDownStart01.png' rotation='0.0' translationX='-3.516' translationY='-14.753'/>
+      <Attachment name='Hum-Wiz_RobeTop02' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RobeTop02.png' rotation='0.0' translationX='-5.327' translationY='15.669'/>
+      <Attachment name='Hum-Wiz_RobeTop03' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RobeTop03.png' rotation='0.0' translationX='-5.327' translationY='15.669'/>
+      <Attachment name='Hum-Wiz_RLeg01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RLeg01.png' rotation='0.0' translationX='-1.38' translationY='-7.9'/>
+      <Attachment name='Hum-Wiz_LLeg01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_LLeg01.png' rotation='0.0' translationX='0.355' translationY='-7.9'/>
+      <Attachment name='Hum-Wiz_RobeBottom01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RobeBottom01.png' rotation='0.0' translationX='-5.327' translationY='0.031'/>
+      <Attachment name='Hum-Wiz_RobeBottom02' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_RobeBottom02.png' rotation='0.0' translationX='-5.327' translationY='0.031'/>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='-0.134' translationY='0.053'/>
+      <!-- Eyes -->
+      <Attachment name='Hum-Wiz_EyesBase01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesBase01.png' rotation='0.0' translationX='13.326' translationY='7.498'/>
+      <Attachment name='Hum-Wiz_EyesAngry01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesAngry01.png' rotation='0.0' translationX='13.712' translationY='8.417'/>
+      <Attachment name='Hum-Wiz_EyesBrowsDown01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesBrowsDown01.png' rotation='0.0' translationX='13.326' translationY='6.208'/>
+      <Attachment name='Hum-Wiz_EyesDead01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesDead01.png' rotation='0.0' translationX='14.261' translationY='8.43'/>
+      <Attachment name='Hum-Wiz_EyesSquint01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesSquint01.png' rotation='0.0' translationX='13.326' translationY='10.028'/>
+      <Attachment name='Hum-Wiz_EyesSurprised01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesSurprised01.png' rotation='0.0' translationX='13.326' translationY='9.265'/>
+      <Attachment name='Hum-Wiz_EyesWorried01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_EyesWorried01.png' rotation='0.0' translationX='13.326' translationY='7.498'/>
+      <!-- Head -->
+      <Attachment name='Hum-Wiz_HeadBase01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadBase01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadGrimace01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadGrimace01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadInjured01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadInjured01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadSad01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadSad01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadSmile01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadSmile01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadTaunt01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_Headtaunt01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadWince01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadWince01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+      <Attachment name='Hum-Wiz_HeadYell01' textureName='Civ/Human/Wizard/Textures/Hum-Wiz_HeadYell01.png' rotation='0.0' translationX='0.0' translationY='-2.983'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' />
+   <Part type='CapeDownEnd' bone='BoneCapeDownEnd' defaultAttachment='Hum-Wiz_CapeDownEnd01' />
+   <Part type='CapeDownStart' bone='BoneCapeDownStart' defaultAttachment='Hum-Wiz_CapeDownStart01'/>
+   <Part type='CapeOutEnd' bone='BoneCapeOutEnd' defaultAttachment='Hum-Wiz_CapeOutEnd01' />
+   <Part type='CapeOutStart' bone='BoneCapeOutStart' defaultAttachment='Hum-Wiz_CapeOutStart01' />
+   <Part type='Staff' bone='BoneMainHand' defaultAttachment='Hum-Wiz_Staff01'>
+      <Replacement category="weapon" attachment="Hum-Wiz_Staff02"/>
+   </Part>
+   <Part type='LArm' bone='BoneLArm' defaultAttachment='Hum-Wiz_LArm01' />
+   <Part type='LForearm' bone='BoneLForearm' defaultAttachment='Hum-Wiz_LForearm01' />
+   <Part type='LLeg' bone='BoneLLeg' defaultAttachment='Hum-Wiz_LLeg01' />
+   <Part type='RLeg' bone='BoneRLeg' defaultAttachment='Hum-Wiz_RLeg01' />
+   <Part type='RobeBot' bone='BoneRobeBot' defaultAttachment='Hum-Wiz_RobeBottom01'>
+     <Replacement category="armor" attachment="Hum-Wiz_RobeBottom02"/>
+   </Part>
+   <Part type='RobeTop' bone='BoneRobeTop' defaultAttachment='Hum-Wiz_RobeTop02'>
+     <Replacement category="armor" attachment="Hum-Wiz_RobeTop03"/>
+   </Part>
+   <Part type='Head' bone='BoneHead' defaultAttachment='Hum-Wiz_HeadBase01' />
+   <Part type='Eyes' bone='BoneHead' defaultAttachment='Hum-Wiz_EyesBase01' />
+   <Part type='HatTop' bone='BoneHatTop' defaultAttachment=''>
+     <Replacement category="trinket" attachment="Hum-Wiz_HatTop03"/>
+   </Part>
+   <Part type='Hat' bone='BoneHat' defaultAttachment=''>
+     <Replacement category="trinket" attachment="Hum-Wiz_Hat03"/>
+   </Part>
+   <Part type='RArm' bone='BoneRArm' defaultAttachment='Hum-Wiz_Shoulder02'>
+      <Replacement category="armor" attachment="Hum-Wiz_Shoulder03"/>
+   </Part>
+   <Part type='RForearm' bone='BoneRForearm' defaultAttachment='Hum-Wiz_RForearm01'>
+      <Replacement category="armor" attachment="Hum-Wiz_RForearm02"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/Human/Wizard/Drag01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadWince01"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/Human/Wizard/Place01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='Sleep' name='Civ/Human/Wizard/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBrowsDown01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSad01"/>
+   </Anim>
+   <Anim type='Select' name='Civ/Human/Wizard/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='Idle' name='Civ/Human/Wizard/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Human/Wizard/IdleSelected01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/Human/Wizard/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Human/Wizard/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBrowsDown01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadInjured01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/Human/Wizard/Bored01'/>
+   <Anim type='Taunt' name='Civ/Human/Wizard/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/Taunt_Human_Wizard_ArmsDance.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadTaunt01"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/Human/Wizard/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Wizard_2_Float.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSurprised01"/>
+      <Tag Time="0.85" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+      <Tag Time="0.85" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadTaunt01"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/Human/Wizard/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Wizard_3_Headbang.mp3"/>
+      <Tag Time="0.16" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.24" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBase01"/>
+      <Tag Time="0.34" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.44" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBase01"/>
+      <Tag Time="0.53" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.61" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBase01"/>
+      <Tag Time="0.71" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.16" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadTaunt01"/>
+      <Tag Time="0.24" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadBase01"/>
+      <Tag Time="0.34" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadTaunt01"/>
+      <Tag Time="0.44" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadBase01"/>
+      <Tag Time="0.53" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadTaunt01"/>
+      <Tag Time="0.61" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadBase01"/>
+      <Tag Time="0.71" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadTaunt01"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/Human/Wizard/Cheer02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/Human/Wizard/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadWince01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Human/Wizard/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Human/Wizard/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Human/Wizard/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Human/Wizard/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Human/Wizard/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesWorried01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSad01"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/Human/Wizard/Attention01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='Empower' name='Civ/Human/Wizard/Empower01'/>
+   <Anim type='Ability' name='Civ/Human/Wizard/Empower01'/>
+   <Anim type='UpgradeArmor' name='Civ/Human/Wizard/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBrowsDown01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='UpgradeScroll' name='Civ/Human/Wizard/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+   </Anim>
+   <Anim type='UpgradeTrinket' name='Civ/Human/Wizard/Empower01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBrowsDown01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='UpgradeWeapon' name='Civ/Human/Wizard/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesBrowsDown01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/Human/Wizard/Atk01'>
+      <Tag Time="0.75" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesAngry01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadYell01"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Civ_Wizard_Attack.mp3"/> 
+    
+   </Anim>
+   <Anim type='AttackBig' name='Civ/Human/Wizard/AtkBig01'>
+      <Tag Time="0.75" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesAngry01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadYell01"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Civ_Human_Wizard_BigAttack.mp3"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Human/Wizard/Walk01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Human/Wizard/Hit01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='DamagedUpgrade' name='Civ/Human/Wizard/HitUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSquint01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+   </Anim>  
+   <Anim type='DamagedMagic' name='Civ/Human/Wizard/HitMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadGrimace01"/>
+   </Anim>   
+   <Anim type='DamagedMagicBig' name='Civ/Human/Wizard/HitMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/-->
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesSurprised01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadYell01"/>
+   </Anim>    
+   <Anim type='KnockedOut' name='Civ/Human/Wizard/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.25" Type="PlaySound" Filename="sound/Civ_Death_Wizard_Element.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <!--Tag Time="0.0" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-Blood.plist" Bone="BoneHead"/>
+      <Tag Time="0.1" Type="SpawnParticle" Filename="Civ/Human/Archer/FX-DamageBloodGround.plist" Bone="BoneHead"/--> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadInjured01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Human/Wizard/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Hum-Wiz_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadInjured01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/Human/Wizard/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Human/Wizard/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Hum-Wiz_HeadSmile01"/>
+   </Anim>
+   
+</puppet>

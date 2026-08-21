@@ -1,0 +1,22 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Combo_SlashKO' textureName='Civ/Shaolin/Effects/Textures/Combo_SlashKO.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Combo_KO' textureName='Civ/Shaolin/Effects/Textures/Combo_KO.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Combo_SlashKO' bone='BoneCombo_SlashKO' defaultAttachment='Combo_SlashKO'/>
+   	<Part type='Combo_KOFade' bone='BoneCombo_KOFade' defaultAttachment='Combo_KO'/>
+   	<Part type='Combo_KO' bone='BoneCombo_KO' defaultAttachment='Combo_KO'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Shaolin/Effects/ComboKO'/>
+
+</puppet>

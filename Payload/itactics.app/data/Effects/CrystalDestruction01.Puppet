@@ -1,0 +1,46 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>25</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='CrystalDestruction_ExplosionRays01' textureName='Effects/Textures/CrystalDestruction_ExplosionRays01.png' rotation='0.0' translationX='-0.733' translationY='114.826'/>
+      <Attachment name='CrystalDestruction_ExplosionRays02' textureName='Effects/Textures/CrystalDestruction_ExplosionRays02.png' rotation='0.0' translationX='3.46' translationY='65.376'/>
+      <Attachment name='CrystalDestruction_BgGlow01' textureName='Effects/Textures/CrystalDestruction_BgGlow01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CrystalDestruction_BgGlow02' textureName='Effects/Textures/CrystalDestruction_BgGlow02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CrystalDestruction_CrystalRay01' textureName='Effects/Textures/CrystalDestruction_CrystalRay01.png' rotation='0.0' translationX='17.295' translationY='88.932'/>
+      <Attachment name='CrystalDestruction_CrystalRay02' textureName='Effects/Textures/CrystalDestruction_CrystalRay02.png' rotation='0.0' translationX='70.494' translationY='51.478'/>
+      <Attachment name='CrystalDestruction_CrystalRay03' textureName='Effects/Textures/CrystalDestruction_CrystalRay03.png' rotation='0.0' translationX='-55.21' translationY='-30.701'/>
+      <Attachment name='CrystalDestruction_CrystalRay04' textureName='Effects/Textures/CrystalDestruction_CrystalRay04.png' rotation='0.0' translationX='-38.91' translationY='-48.469'/>
+      <Attachment name='CrystalDestruction_CrystalRay05' textureName='Effects/Textures/CrystalDestruction_CrystalRay05.png' rotation='0.0' translationX='-34.143' translationY='67.504'/>
+      <Attachment name='CrystalDestruction_Shockwave01' textureName='Effects/Textures/CrystalDestruction_Shockwave01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CrystalDestruction_Shockwave02' textureName='Effects/Textures/CrystalDestruction_Shockwave02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CrystalDestruction_Spray01' textureName='Effects/Textures/CrystalDestruction_Spray01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Ray1' bone='BoneRay1' defaultAttachment='CrystalDestruction_CrystalRay01'/>
+   <Part type='Ray11' bone='BoneRay11' defaultAttachment='CrystalDestruction_CrystalRay01'/>
+   <Part type='Ray2' bone='BoneRay2' defaultAttachment='CrystalDestruction_CrystalRay02'/>
+   <Part type='Ray21' bone='BoneRay21' defaultAttachment='CrystalDestruction_CrystalRay02'/>
+   <Part type='Ray3' bone='BoneRay3' defaultAttachment='CrystalDestruction_CrystalRay03'/>
+   <Part type='Ray31' bone='BoneRay31' defaultAttachment='CrystalDestruction_CrystalRay03'/>
+   <Part type='Ray4' bone='BoneRay4' defaultAttachment='CrystalDestruction_CrystalRay04'/>
+   <Part type='Ray41' bone='BoneRay41' defaultAttachment='CrystalDestruction_CrystalRay04'/>
+   <Part type='Ray5' bone='BoneRay5' defaultAttachment='CrystalDestruction_CrystalRay05'/>
+   <Part type='Ray51' bone='BoneRay51' defaultAttachment='CrystalDestruction_CrystalRay05'/>
+   <Part type='Glow1' bone='BoneGlow1' defaultAttachment='CrystalDestruction_BgGlow01'/>
+   <Part type='Glow2' bone='BoneGlow2' defaultAttachment='CrystalDestruction_BgGlow02'/>
+   <Part type='Explosion1' bone='BoneExplosion1' defaultAttachment='CrystalDestruction_ExplosionRays01'/>
+   <Part type='Explosion2' bone='BoneExplosion2' defaultAttachment='CrystalDestruction_ExplosionRays02'/>
+   <Part type='Shockwave1' bone='BoneShockwave1' defaultAttachment='CrystalDestruction_Shockwave01'/>
+   <Part type='Shockwave2' bone='BoneShockwave2' defaultAttachment='CrystalDestruction_Shockwave02'/>
+   <Part type='Spray' bone='BoneSpray' defaultAttachment='CrystalDestruction_Spray01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/CrystalDestruction01'/>
+   
+</puppet>

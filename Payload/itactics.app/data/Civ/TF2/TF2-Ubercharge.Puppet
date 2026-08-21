@@ -1,0 +1,21 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-30</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Ubercharge' textureName='Civ/TF2/Ubercharge.png' rotation='0.0' translationX='0.0' translationY='7.905'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Ubercharge' bone='BoneGear' defaultAttachment='Ubercharge'/>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+   
+</puppet>

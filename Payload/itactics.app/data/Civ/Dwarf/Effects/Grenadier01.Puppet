@@ -1,0 +1,39 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+   <ScaleX>0.8</ScaleX>
+   <ScaleY>0.8</ScaleY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+	 	  <Attachment name='Grenadier_Explosion_Shockwave' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion_Shockwave.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Grenadier_Explosion02' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion02.png' rotation='0.0' translationX='-0.75' translationY='17.457'/>
+      <Attachment name='Grenadier_Explosion03' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion03.png' rotation='0.0' translationX='-0.75' translationY='22.957'/>
+      <Attachment name='Grenadier_Explosion01' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion01.png' rotation='0.0' translationX='-2.0' translationY='16.457'/>
+      <Attachment name='Grenadier_Explosion07' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion07.png' rotation='0.0' translationX='-2.5' translationY='31.957'/>
+      <Attachment name='Grenadier_Explosion08' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion08.png' rotation='0.0' translationX='-2.25' translationY='33.207'/>
+      <Attachment name='Grenadier_Explosion04' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion04.png' rotation='0.0' translationX='-1.0' translationY='25.957'/>
+      <Attachment name='Grenadier_Explosion06' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion06.png' rotation='0.0' translationX='-0.25' translationY='28.457'/>
+      <Attachment name='Grenadier_Explosion05' textureName='Civ/Dwarf/Effects/Textures/Grenadier_Explosion05.png' rotation='0.0' translationX='0.25' translationY='28.207'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='Grenadier_Explosion_Shockwave'/>
+   <Part type='1' bone='Bone1' defaultAttachment='Grenadier_Explosion01'/>
+   <Part type='2' bone='Bone2' defaultAttachment='Grenadier_Explosion02'/>
+   <Part type='3' bone='Bone3' defaultAttachment='Grenadier_Explosion03'/>
+   <Part type='4' bone='Bone4' defaultAttachment='Grenadier_Explosion04'/>
+   <Part type='5' bone='Bone5' defaultAttachment='Grenadier_Explosion05'/>
+   <Part type='6' bone='Bone6' defaultAttachment='Grenadier_Explosion06'/>
+   <Part type='7' bone='Bone7' defaultAttachment='Grenadier_Explosion07'/>
+   <Part type='8' bone='Bone8' defaultAttachment='Grenadier_Explosion08'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Civ/Dwarf/Effects/Annihilator01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Bazooka_Explosion.mp3"/> 
+   </Anim>
+   
+</puppet>

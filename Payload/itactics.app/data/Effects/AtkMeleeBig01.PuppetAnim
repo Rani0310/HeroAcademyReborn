@@ -1,0 +1,45 @@
+<anim name='AtkMeleeBig01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='2.0' scaleY='2.0'/>
+   </node>
+   <node name='BoneAtkMeleeBig01'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.0416667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.0833333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+   </node>
+   <node name='BoneAtkMeleeBig02'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.0416667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.0833333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.125' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+   </node>
+   <node name='BoneAtkMeleeBig03'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.125' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.166667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.25' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+   </node>
+   <node name='BoneAtkMeleeBig04'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.208333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.25' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.291667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.333333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+   </node>
+   <node name='BoneAtkMeleeBig05'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.291667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.333333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.375' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.416667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+   </node>
+   <node name='BoneAtkMeleeBig06'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.375' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.416667' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.458333' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.5' rotation='0.0' translationX='0.0' translationY='100.0' scaleX='0.0' scaleY='0.0'/>
+   </node>
+</anim>

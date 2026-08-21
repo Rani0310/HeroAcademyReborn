@@ -1,0 +1,17 @@
+<puppet>
+
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>55</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='SpikeArmor_01' textureName='Civ/Orcs/Effects/Textures/SpikeArmor_01.png' rotation='0.0' translationX='24.052' translationY='24.859'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='SpikeArmor_01' bone='BoneSpikeArmor_01' defaultAttachment='SpikeArmor_01'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Orcs/Effects/SpikeDamage01'/>
+
+</puppet>

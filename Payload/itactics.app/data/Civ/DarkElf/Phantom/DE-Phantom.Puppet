@@ -1,0 +1,142 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-47</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='2.947'/>
+      <Attachment name='DE-Phantom_LShoulder01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_LShoulder01.png' rotation='0.0' translationX='0.138' translationY='-7.571'/>
+      <Attachment name='DE-Phantom_LArm01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_LArm01.png' rotation='0.0' translationX='4.059' translationY='-6.017'/>
+      <Attachment name='DE-Phantom_TorsoTop01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_TorsoTop01.png' rotation='0.0' translationX='-1.957' translationY='8.656'/>
+      <Attachment name='DE-Phantom_TorsoBottom01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_TorsoBottom01.png' rotation='0.0' translationX='-0.957' translationY='-2.913'/>
+      <Attachment name='DE-Phantom_ChestRibs01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_ChestRibs01.png' rotation='0.0' translationX='-1.473' translationY='1.648'/>
+      <Attachment name='DE-Phantom_RShoulder01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_RShoulder01.png' rotation='0.0' translationX='-6.019' translationY='-7.381'/>
+      <Attachment name='DE-Phantom_RArm01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_RArm01.png' rotation='0.0' translationX='6.225' translationY='-5.256'/>
+      <!-- Head -->
+      <Attachment name='DE-Phantom_HeadBase01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_HeadBase01.png' rotation='0.0' translationX='5.9' translationY='4.105'/>
+      <Attachment name='DE-Phantom_HeadAngry01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_HeadAngry01.png' rotation='0.0' translationX='5.9' translationY='4.105'/>
+      <Attachment name='DE-Phantom_HeadInjured01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_HeadInjured01.png' rotation='0.0' translationX='5.9' translationY='4.105'/>
+      <Attachment name='DE-Phantom_HeadSad01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_HeadSad01.png' rotation='0.0' translationX='5.9' translationY='4.105'/>
+      <Attachment name='DE-Phantom_HeadSquint01' textureName='Civ/DarkElf/Phantom/Textures/DE-Phantom_HeadSquint01.png' rotation='0.0' translationX='5.9' translationY='4.105'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow'/> 
+   <Part type='LShoulder' bone='BoneLArm' defaultAttachment='DE-Phantom_LShoulder01'/>
+   <Part type='LArm' bone='BoneLForearm' defaultAttachment='DE-Phantom_LArm01'/>
+   <Part type='TorsoTop' bone='BoneRobeTop' defaultAttachment='DE-Phantom_TorsoTop01'/>
+   <Part type='TorsoBot' bone='BoneRobeBot' defaultAttachment='DE-Phantom_TorsoBottom01'/>
+   <Part type='Ribs' bone='BoneRibs' defaultAttachment='DE-Phantom_ChestRibs01'/>
+   <Part type='Head' bone='BoneHead' defaultAttachment='DE-Phantom_HeadBase01'/>
+   <Part type='RShoulder' bone='BoneRArm' defaultAttachment='DE-Phantom_RShoulder01'/>
+   <Part type='RArm' bone='BoneRForearm' defaultAttachment='DE-Phantom_RArm01'/>
+
+   <!-- Anim -->
+   <Anim type='Deploy' name='Civ/DarkElf/Phantom/Birth01'/>
+   <Anim type='Idle' name='Civ/DarkElf/Phantom/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+   </Anim>   
+   <Anim type='IdleActive' name='Civ/DarkElf/Phantom/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadAngry01"/>
+   </Anim>   
+   <Anim type='IdleFull' name='Civ/DarkElf/Phantom/Idle01'/>
+   <Anim type='IdleWeak' name='Civ/DarkElf/Phantom/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadInjured01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/DarkElf/Phantom/Idle01'/>
+   <Anim type='Taunt' name='Civ/DarkElf/Phantom/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_Phantom_1.mp3"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadBase01"/>
+      <Tag Time="1.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="1.45" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadBase01"/>
+      <Tag Time="1.56" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="2.25" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadBase01"/>
+      <Tag Time="2.45" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/DarkElf/Phantom/Taunt02'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_Phantom_2.mp3"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/DarkElf/Phantom/Taunt03'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_Phantom_3.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="1.25" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadBase01"/>
+      <Tag Time="1.45" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadAngry01"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/DarkElf/Phantom/Cheer01'/>
+   <Anim type='Attack' name='Civ/DarkElf/Phantom/Atk01'>
+      <Tag Time="0.6" Type="PlaySound" Filename="sound/Civ_DarkElf_Attack_Spell_1.mp3"/>  
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadAngry01"/>
+      <Tag Time="0.79" Type="Attack"/>
+   </Anim>   
+   <Anim type='TauntReaction' name='Civ/DarkElf/Phantom/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/DarkElf/Phantom/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/DarkElf/Phantom/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/DarkElf/Phantom/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/DarkElf/Phantom/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadAngry01"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/DarkElf/Phantom/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/DarkElf/Phantom/AtkBig01'>
+       <Tag Time="0.2" Type="PlaySound" Filename="sound/DE-Necro_AttackBig.mp3"/>
+       <Tag Time="0.5" Type="Attack"/>
+       <Tag Time="0.7" Type="Attack"/>
+       <Tag Time="1.1" Type="Attack"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.75" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+      <Tag Time="1.1" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="1.5" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadBase01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/DarkElf/Phantom/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Flying.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/DarkElf/Phantom/Damaged01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSad01"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>		 
+   <Anim type='DamagedUpgrade' name='Civ/DarkElf/Phantom/Damaged01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/DarkElf/Phantom/Damaged01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/DarkElf/Phantom/Damaged01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadSquint01"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+   </Anim>		 
+   <Anim type='KnockedOut' name='Civ/DarkElf/Phantom/KO01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadInjured01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/DarkElf/Phantom/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/DE-Phantom_Death.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="DE-Phantom_HeadInjured01"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/DarkElf/Phantom/Birth01'>
+      <Tag Time="0.0" Type="SpawnEffectGroup" Filename="Effects/FX-PhantomSpawn01"/>
+   </Anim>
+   
+</puppet>

@@ -1,0 +1,21 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-5</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Ale' textureName='Civ/Dwarf/Ale.png' rotation='0.0' translationX='-3.298' translationY='3.705'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Ale' bone='BoneGear' defaultAttachment='Ale'/>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+   
+</puppet>

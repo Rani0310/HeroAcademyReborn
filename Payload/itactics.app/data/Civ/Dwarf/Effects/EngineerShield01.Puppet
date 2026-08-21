@@ -1,0 +1,37 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>-10</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='EngineerShield' textureName='Civ/Dwarf/Effects/Textures/EngineerShield.png' rotation='0.0' translationX='0.0' translationY='56.0'/>
+      <Attachment name='EngineerShield_Shard1' textureName='Civ/Dwarf/Effects/Textures/EngineerShield_Shard1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='EngineerShield_Shard2' textureName='Civ/Dwarf/Effects/Textures/EngineerShield_Shard2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='EngineerShield_Shard3' textureName='Civ/Dwarf/Effects/Textures/EngineerShield_Shard3.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Shard1' bone='BoneShard1' defaultAttachment='EngineerShield_Shard1'/>
+   <Part type='Shard2' bone='BoneShard2' defaultAttachment='EngineerShield_Shard2'/>
+   <Part type='Shard3' bone='BoneShard3' defaultAttachment='EngineerShield_Shard3'/>
+   <Part type='Shard4' bone='BoneShard4' defaultAttachment='EngineerShield_Shard1'/>
+   <Part type='Shard5' bone='BoneShard5' defaultAttachment='EngineerShield_Shard2'/>
+   <Part type='Shard6' bone='BoneShard6' defaultAttachment='EngineerShield_Shard3'/>
+   <Part type='Shard7' bone='BoneShard7' defaultAttachment='EngineerShield_Shard1'/>
+   <Part type='Shard8' bone='BoneShard8' defaultAttachment='EngineerShield_Shard2'/>
+   <Part type='Shard9' bone='BoneShard9' defaultAttachment='EngineerShield_Shard3'/>
+   <Part type='Shield' bone='BoneShield' defaultAttachment='EngineerShield'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Civ/Dwarf/Effects/EngineerShield01'/>
+   <Anim type='Idle' name='Civ/Dwarf/Effects/EngineerShieldIdle01'/>
+   <Anim type='Select' name='Civ/Dwarf/Effects/EngineerShieldSelect01'/>
+   <Anim type='KnockedOut' name='Civ/Dwarf/Effects/EngineerShieldFade01'/>
+   <Anim type='Death' name='Civ/Dwarf/Effects/EngineerShieldDeath01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/DWF_Engineer_Shield_Shatter.mp3"/>
+   </Anim>
+   
+</puppet>

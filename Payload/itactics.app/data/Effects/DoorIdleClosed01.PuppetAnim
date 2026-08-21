@@ -1,0 +1,29 @@
+<anim name='DoorIdleClosed01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneBoot'>
+      <frame time='0.0' rotation='0.0' translationX='-19.523' translationY='82.066' scaleX='0.75' scaleY='0.75' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneClosed'>
+      <frame time='0.0' rotation='0.0' translationX='-19.523' translationY='82.066' scaleX='0.75' scaleY='0.75' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneOpen1'>
+      <frame time='0.0' rotation='0.0' translationX='-19.523' translationY='82.066' scaleX='0.75' scaleY='0.75' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneOpen2'>
+      <frame time='0.0' rotation='0.0' translationX='-19.523' translationY='82.066' scaleX='0.75' scaleY='0.75' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneDust'>
+      <frame time='0.0' rotation='0.0' translationX='-19.854' translationY='74.072' scaleX='0.584' scaleY='0.596' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneSparkles'>
+      <frame time='0.0' rotation='0.0' translationX='-34.245' translationY='78.122' scaleX='0.538' scaleY='0.486' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneBanner'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='105.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneOpen3'>
+      <frame time='0.0' rotation='0.0' translationX='-19.523' translationY='82.066' scaleX='0.75' scaleY='0.75' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>

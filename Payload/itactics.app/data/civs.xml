@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<civs>
+   <civ name="humans" ID="0">
+      <iconName>UI/HUM-RaceIcon-hd.png</iconName>
+      <spriteSheet>Civ/Human/sheet_Human</spriteSheet>
+      <actionsPerTurn>5</actionsPerTurn>
+
+      <tileAllocation>
+         <tile name="knight">3</tile>
+         <tile name="archer">3</tile>
+         <tile name="wizard">3</tile>
+         <tile name="cleric">3</tile>
+         <tile name="ninja">1</tile>
+         <tile name="inferno">2</tile>
+         <tile name="weapon">3</tile>
+         <tile name="armor">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="potion">2</tile>
+         <tile name="scroll">2</tile>
+      </tileAllocation>
+      
+      <backgroundR>201</backgroundR>
+      <backgroundG>170</backgroundG>
+      <backgroundB>40</backgroundB>
+      <backgroundImage>UI/Hum-RaceSplashScreen.jpg</backgroundImage>
+      <largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/HUM-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/HUM-Symbol.png</playerCardEmblemImage>
+      <teamDetailImage>UI/TeamsPage_Council.png</teamDetailImage>
+      <teamBonusIcon>UI/HUM-Innate-hd.png</teamBonusIcon>
+      <PlayerCardOpenSound>sound/UI_PlayerCard_Humans.mp3</PlayerCardOpenSound>
+      <SKU>HA_TEAMS_COUNCIL</SKU>
+      <SKU_Dev>HADEV_02_TEAMS_COUNCIL</SKU_Dev>
+      <InventoryID>TEAMS_COUNCIL</InventoryID>
+      <AlwaysUnlocked/>
+   </civ>
+   <civ name="darkelves" ID="1">
+      <iconName>UI/DE-RaceIcon-hd.png</iconName>
+      <spriteSheet>Civ/DarkElf/sheet_DarkElf</spriteSheet>
+      <actionsPerTurn>5</actionsPerTurn>
+      
+      <tileAllocation>
+         <tile name="voidmonk">3</tile>
+         <tile name="impaler">3</tile>
+         <tile name="necromancer">3</tile>
+         <tile name="priestess">3</tile>
+         <tile name="wraith">1</tile>
+         <tile name="arealeech">2</tile>
+         <tile name="weapon">3</tile>
+         <tile name="runicThreading">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="manaVial">2</tile>
+         <tile name="scroll">2</tile>
+      </tileAllocation>
+      
+      <backgroundR>165</backgroundR>
+      <backgroundG>128</backgroundG>
+      <backgroundB>213</backgroundB>
+      <backgroundImage>UI/DE-RaceSplashScreen-hd.jpg</backgroundImage>
+      <largeEmblemImage>UI/DE-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/DE-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/DE-Symbol.png</playerCardEmblemImage>
+      <teamDetailImage>UI/TeamsPage_DarkElf.png</teamDetailImage>
+      <teamBonusIcon>UI/DE- Innate-hd.png</teamBonusIcon>
+      <PlayerCardOpenSound>sound/UI_PlayerCard_DarkElves.mp3</PlayerCardOpenSound>
+      <SKU>HA_TEAMS_DARKELVES</SKU>
+      <SKU_Dev>HADEV_02_TEAMS_DARKELVES</SKU_Dev>
+      <InventoryID>TEAMS_DARKELVES</InventoryID>
+   </civ>
+   <civ name="dwarves" ID="2">
+      <iconName>UI/DW-RaceIcon-hd.png</iconName>
+      <spriteSheet>Civ/Dwarf/sheet_Dwarf</spriteSheet>
+      <actionsPerTurn>5</actionsPerTurn>
+
+      <tileAllocation>
+         <tile name="paladin">3</tile>
+         <tile name="gunner">3</tile>
+         <tile name="grenadier">3</tile>
+         <tile name="engineer">3</tile>
+         <tile name="bazooka">1</tile>
+         <tile name="shatter">2</tile>
+         <tile name="weapon">3</tile>
+         <tile name="armor">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="beer">2</tile>
+         <tile name="scroll">2</tile>
+      </tileAllocation>
+      
+      <backgroundR>164</backgroundR>
+      <backgroundG>189</backgroundG>
+      <backgroundB>209</backgroundB>
+      <backgroundImage>UI/DW-RaceSplashScreen-hd.jpg</backgroundImage>
+      <largeEmblemImage>UI/DW-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/DW-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/DW-Symbol.png</playerCardEmblemImage>
+      <teamDetailImage>UI/TeamsPage_Dwarf.png</teamDetailImage>
+      <teamBonusIcon>UI/Dwf-RaceStats_Engineering-hd.png</teamBonusIcon>
+      <PlayerCardOpenSound>sound/UI_PlayerCard_Dwarves.mp3</PlayerCardOpenSound>
+      <SKU>HA_TEAMS_DWARVES</SKU>
+      <SKU_Dev>HADEV_02_TEAMS_DWARVES</SKU_Dev>
+      <InventoryID>TEAMS_DWARVES</InventoryID>
+   </civ>
+   <civ name="orcs" ID="3">
+      <iconName>UI/OR-RaceIcon-hd.png</iconName>
+      <spriteSheet>Civ/Orcs/sheet_Orcs</spriteSheet>
+      <actionsPerTurn>5</actionsPerTurn>
+      
+      <tileAllocation>
+         <tile name="warrior">3</tile>
+         <tile name="axethrower">3</tile>
+         <tile name="witch">3</tile>
+         <tile name="shaman">3</tile>
+         <tile name="chieftain">2</tile>
+         <tile name="typhoon">3</tile>
+         <tile name="weapon">3</tile>
+         <tile name="spikePlate">4</tile>
+         <tile name="meat">4</tile>
+      </tileAllocation>
+
+      <backgroundR>193</backgroundR>
+      <backgroundG>36</backgroundG>
+      <backgroundB>36</backgroundB>
+      <backgroundImage>UI/OR-RaceSplashScreen-hd.jpg</backgroundImage>
+      <largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/OR-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/OR-Symbol.png</playerCardEmblemImage>
+      <teamDetailImage>UI/TeamsPage_Tribe.png</teamDetailImage>
+      <teamBonusIcon>UI/OR- Innate-hd.png</teamBonusIcon>
+      <PlayerCardOpenSound>sound/UI_PlayerCard_Orc.mp3</PlayerCardOpenSound>
+      <SKU>HA_TEAMS_ORCS</SKU>
+      <SKU_Dev>HADEV_02_TEAMS_ORCS</SKU_Dev>
+      <InventoryID>TEAMS_ORCS</InventoryID>
+   </civ>
+   <civ name="tf2a" ID="4">
+      <iconName>UI/TF2-RaceIcon-hd.png</iconName>
+      <spriteSheet>Civ/TF2/sheet_TF2</spriteSheet>
+      <actionsPerTurn>5</actionsPerTurn>
+      
+      <tileAllocation>
+         <tile name="tf2a-scout">2</tile>
+         <tile name="tf2a-soldier">2</tile>
+         <tile name="tf2a-pyro">2</tile>
+         <tile name="tf2a-demoman">2</tile>
+         <tile name="tf2a-heavy">2</tile>
+         <tile name="tf2a-engineer">2</tile>
+         <tile name="tf2a-medic">2</tile>
+         <tile name="tf2a-sniper">2</tile>
+         <tile name="tf2a-spy">2</tile>
+         <tile name="tf2-jarate">2</tile>
+         <tile name="tf2-sandwich">2</tile>
+         <tile name="tf2-RespawnToken">2</tile>
+      </tileAllocation>
+      
+      <backgroundR>202</backgroundR>
+      <backgroundG>127</backgroundG>
+      <backgroundB>20</backgroundB>
+      <backgroundImage>UI/TF2-RaceSplashScreen-hd.jpg</backgroundImage>
+      <largeEmblemImage>UI/TF2a-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/TF2a-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/TF2a-Symbol.png</playerCardEmblemImage>
+      <teamDetailImage>UI/TeamsPage_TF2.png</teamDetailImage>
+      <teamBonusIcon>UI/TF2-RaceStats_APBonus-hd.png</teamBonusIcon>
+      <PlayerCardOpenSound>sound/UI_PlayerCard_DarkElves.mp3</PlayerCardOpenSound>
+      <SKU>HA_TEAMS_TF2A</SKU>
+      <SKU_Dev>HADEV_02_TEAMS_TF2A</SKU_Dev>
+      <InventoryID>TEAMS_TF2A</InventoryID>
+      <HideUntilOwned/>
+   </civ>
+   
+   <civ name="shaolin" ID="5">
+      <iconName>UI/Shaolin-RaceIcon-hd.png</iconName>
+      <spriteSheet>Civ/Shaolin/sheet_Shaolin</spriteSheet>
+      <actionsPerTurn>5</actionsPerTurn>
+      
+      <tileAllocation>
+         <tile name="sh-monk">3</tile>
+         <tile name="sh-sword">3</tile>
+         <tile name="sh-poisoner">3</tile>
+         <tile name="sh-taoist">3</tile>
+         <tile name="sh-shadow">1</tile>
+         <tile name="weapon">3</tile>
+         <tile name="armor">3</tile>
+         <tile name="resistHelm">3</tile>
+         <tile name="comboPotion">2</tile>
+         <tile name="bamboo">2</tile>
+         <tile name="dragon">2</tile>
+      </tileAllocation>
+      
+      <backgroundR>165</backgroundR>
+      <backgroundG>128</backgroundG>
+      <backgroundB>213</backgroundB>
+      <backgroundImage>UI/SH-RaceSplashScreen-hd.jpg</backgroundImage>
+      <largeEmblemImage>UI/SH-Emblem-hd.png</largeEmblemImage>
+      <emblemImage>UI/SH-Symbol-hd.png</emblemImage>
+      <playerCardEmblemImage>UI/SH-Symbol.png</playerCardEmblemImage>
+      <teamDetailImage>UI/TeamsPage_Shaolin.png</teamDetailImage>
+      <teamBonusIcon>UI/SH-RaceStats_Combo-hd.png</teamBonusIcon>
+      <PlayerCardOpenSound>sound/UI_PlayerCard_DarkElves.mp3</PlayerCardOpenSound>
+      <SKU>HA_TEAMS_SHAOLIN</SKU>
+      <SKU_Dev>HADEV_02_TEAMS_SHAOLIN</SKU_Dev>
+      <InventoryID>TEAMS_SHAOLIN</InventoryID>
+   </civ>
+</civs>

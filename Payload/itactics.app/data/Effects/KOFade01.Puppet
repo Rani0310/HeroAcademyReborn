@@ -1,0 +1,24 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Knockout_Star01' textureName='Effects/Textures/Knockout_Star01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Knockout_Halo01' textureName='Effects/Textures/Knockout_Halo01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Halo' bone='BoneMain' defaultAttachment='Knockout_Halo01'/>
+   <Part type='Star4' bone='BoneStar4' defaultAttachment='Knockout_Star01'/>
+   <Part type='Star3' bone='BoneStar3' defaultAttachment='Knockout_Star01'/>
+   <Part type='Star2' bone='BoneStar2' defaultAttachment='Knockout_Star01'/>
+   <Part type='Star1' bone='BoneStar1' defaultAttachment='Knockout_Star01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/KOFade01'/>
+   
+</puppet>

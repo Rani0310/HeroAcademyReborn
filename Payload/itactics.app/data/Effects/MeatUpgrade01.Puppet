@@ -1,0 +1,42 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>-13</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+	 	  <Attachment name='Meat_Backspash03' textureName='Civ/Orcs/Effects/Textures/Meat_03.png' rotation='0.0' translationX='0.0' translationY='82.276'/>
+      <Attachment name='Meat_Backspash02' textureName='Civ/Orcs/Effects/Textures/Meat_02.png' rotation='0.0' translationX='0.0' translationY='82.276'/>
+      <Attachment name='Meat_Backspash01' textureName='Civ/Orcs/Effects/Textures/Meat_01.png' rotation='0.0' translationX='0.0' translationY='82.276'/>
+      <Attachment name='Meat_Shockwave01' textureName='Civ/Orcs/Effects/Textures/OrcCorpseStomp_Shockwave01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Torso' bone='BoneMain' defaultAttachment='Meat_Backspash01'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='Meat_Shockwave01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/MeatUpgrade01'>
+      <Tag Time="0.11" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash02"/>
+      <Tag Time="0.22" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash03"/>
+      <Tag Time="0.33" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash01"/>
+      <Tag Time="0.44" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash02"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash03"/>
+      <Tag Time="0.66" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash01"/>
+      <Tag Time="0.77" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash02"/>
+      <Tag Time="0.88" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash03"/>
+   </Anim>
+   <Anim type='Idle' name='Effects/MeatUpgradeIdle01'>
+      <Tag Time="0.11" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash02"/>
+      <Tag Time="0.22" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash03"/>
+      <Tag Time="0.33" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash01"/>
+      <Tag Time="0.44" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash02"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash03"/>
+      <Tag Time="0.66" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash01"/>
+      <Tag Time="0.77" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash02"/>
+      <Tag Time="0.88" Type="OverrideAttachment" Part="Torso" Attachment="Meat_Backspash03"/>
+   </Anim>
+   
+</puppet>

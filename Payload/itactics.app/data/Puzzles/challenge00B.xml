@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- board spec -->
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="1.0">GameBoard03.pvr</Art>
+      <deployZone>
+         <tile x="0" y="2"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="6" y="3"/>
+      </premiumTiles>
+      <preplace name="knight" x="1" y="1" player ="0"/>
+      <preplace name="knight" x="3" y="0" player ="0"/>
+      <preplace name="knight" x="2" y="2" player ="0"/>
+      <preplace name="knight" x="4" y="1" player ="0"/>
+      <preplace name="cleric" x="6" y="3" player ="0"/>
+      <preplace name="knight" x="2" y="1" player ="1" healthFraction="0.9"/>
+   </board>
+   
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+   </tileAllocation>
+   <script>
+      <onStart>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_TeamKill</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+      	 <hideDialog name="welcome"/>
+      	 <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+         <onKO count="1">
+         	<sendTag tagName="Winning"/>
+         	<showDialog name="congrats" tapToClose="true" closeTag="OK2" showTapIcon="true">Challenge_Victory</showDialog>
+            <setSection name="YouWon"/>
+         </onKO> 
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+                <hideAllDialogs/>
+                <showDialog name="fail" tapToClose="true" closeTag="defeat" showTapIcon="true">Challenge_Defeat_NoAP</showDialog>
+            </onAPRemaining>
+            <onNamedTag tagName="defeat">
+                <defeat/>
+            </onNamedTag>
+          </untilTag> 
+      </section>
+      <section name="YouWon">
+          <onNamedTag tagName="OK2">
+              <victory/>
+          </onNamedTag>         
+      </section>           
+   </script>
+</puzzle>

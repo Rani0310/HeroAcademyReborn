@@ -1,0 +1,27 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='SandvichEffect_2' textureName='Civ/TF2/Effects/Textures/SandvichEffect_2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SandvichEffect_3' textureName='Civ/TF2/Effects/Textures/SandvichEffect_3.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SandvichEffect_4' textureName='Civ/TF2/Effects/Textures/SandvichEffect_4.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SandvichEffectBlur_1' textureName='Civ/TF2/Effects/Textures/SandvichEffectBlur_1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SandvichEffectBlur_2' textureName='Civ/TF2/Effects/Textures/SandvichEffectBlur_2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SandvichEffectBlur_3' textureName='Civ/TF2/Effects/Textures/SandvichEffectBlur_3.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='SandvichEffect_1' textureName='Civ/TF2/Effects/Textures/SandvichEffect_1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='SandvichEffectBlur_1' bone='BoneSandvichEffectBlur_1' defaultAttachment='SandvichEffectBlur_1'/>
+   	<Part type='SandvichEffectBlur_2' bone='BoneSandvichEffectBlur_2' defaultAttachment='SandvichEffectBlur_2'/>
+   	<Part type='SandvichEffectBlur_3' bone='BoneSandvichEffectBlur_3' defaultAttachment='SandvichEffectBlur_3'/>
+   	<Part type='SandvichEffect_1' bone='BoneSandvichEffect_1' defaultAttachment='SandvichEffect_1'/>
+   	<Part type='SandvichEffect_2' bone='BoneSandvichEffect_2' defaultAttachment='SandvichEffect_2'/>
+   	<Part type='SandvichEffect_3' bone='BoneSandvichEffect_3' defaultAttachment='SandvichEffect_3'/>
+   	<Part type='SandvichEffect_4' bone='BoneSandvichEffect_4' defaultAttachment='SandvichEffect_4'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/SandvichSpeed01'/>
+   <Anim type='Idle' name='Civ/TF2/Effects/SandvichSpeed01'/>
+
+</puppet>

@@ -1,0 +1,24 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>150</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='CorpseStomp_Blam01' textureName='Effects/Textures/CorpseStomp_Blam01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CorpseStomp_Shockwave01' textureName='Effects/Textures/CorpseStomp_Shockwave01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='AnnihilatorBackBlastSmoke' textureName='Civ/TF2/Effects/Textures/SoldierBackBlastSmoke.png' rotation='-180.0' translationX='3.851' translationY='-9.183'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Smoke1' bone='Bone1' defaultAttachment='AnnihilatorBackBlastSmoke'/>
+   <Part type='Smoke2' bone='Bone2' defaultAttachment='AnnihilatorBackBlastSmoke'/>
+   <Part type='Shockwave' bone='BoneShockwave' defaultAttachment='CorpseStomp_Shockwave01'/>
+   <Part type='Blam' bone='BoneBlam' defaultAttachment='CorpseStomp_Blam01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Civ/Dwarf/Effects/AnnihilatorBackBlast01'/>
+   
+</puppet>

@@ -1,0 +1,27 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='PriestessAttack_Impact03' textureName='Effects/Textures/PriestessAttack_Impact03.png' rotation='0.0' translationX='-4.782' translationY='41.127'/>
+      <Attachment name='PriestessAttack_Impact02' textureName='Effects/Textures/PriestessAttack_Impact02.png' rotation='0.0' translationX='0.965' translationY='22.737'/>
+      <Attachment name='PriestessAttack_Impact01' textureName='Effects/Textures/PriestessAttack_Impact01.png' rotation='0.0' translationX='0.0' translationY='11.709'/>
+      <Attachment name='PriestessAttack_Glint' textureName='Effects/Textures/PriestessAttack_Glint.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Torso' bone='BoneImpact' defaultAttachment='PriestessAttack_Impact01'/>
+   <Part type='Glint' bone='BoneGlint' defaultAttachment='PriestessAttack_Glint'/>
+   <Part type='Glint2' bone='BoneGlint2' defaultAttachment='PriestessAttack_Glint'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/ImpactClericAtk01'>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Torso" Attachment="PriestessAttack_Impact03"/>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Torso" Attachment="PriestessAttack_Impact02"/>
+   </Anim>   
+   
+</puppet>

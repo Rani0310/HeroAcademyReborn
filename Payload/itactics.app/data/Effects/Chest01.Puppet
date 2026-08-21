@@ -1,0 +1,65 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='ChestFX_BgGlow01' textureName='Effects/Textures/ChestFX_BgGlow01.png' rotation='0.0' translationX='4.07' translationY='1.093'/>
+      <Attachment name='ChestFX_Burst01' textureName='Effects/Textures/ChestFX_Burst01.png' rotation='0.0' translationX='26.874' translationY='54.196'/>
+      <Attachment name='ChestFX_Swirl01' textureName='Effects/Textures/ChestFX_Swirl01.png' rotation='0.0' translationX='17.539' translationY='39.564'/>
+      <Attachment name='ChestFX_Swirl02' textureName='Effects/Textures/ChestFX_Swirl02.png' rotation='-20.0' translationX='12.219' translationY='30.565'/>
+      <Attachment name='ChestFX_Swirl03' textureName='Effects/Textures/ChestFX_Swirl03.png' rotation='0.0' translationX='-19.397' translationY='35.177'/>
+      <Attachment name='ChestFX_Swirl04' textureName='Effects/Textures/ChestFX_Swirl04.png' rotation='25.0' translationX='-10.692' translationY='24.016'/>
+      <Attachment name='ChestFX_Swirl01' textureName='Effects/Textures/ChestFX_Swirl01.png' rotation='0.0' translationX='17.539' translationY='39.564'/>
+      <Attachment name='ChestFX_Glints01' textureName='Effects/Textures/ChestFX_Glints01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='ChestFX_Glints02' textureName='Effects/Textures/ChestFX_Glints02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='ChestFX_Glints03' textureName='Effects/Textures/ChestFX_Glints03.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='ChestFX_Glints04' textureName='Effects/Textures/ChestFX_Glints04.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Chest01' textureName='Chest01.png' rotation='0.0' translationX='0.426' translationY='25.615'/>
+      <Attachment name='ChestOpen01' textureName='ChestOpen01.png' rotation='0.0' translationX='0.426' translationY='25.615'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Glow' bone='BoneGlow' defaultAttachment='ChestFX_BgGlow01'/>
+   <Part type='ChestClosed' bone='BoneChestClosed' defaultAttachment='Chest01'/>
+   <Part type='ChestOpen' bone='BoneChestOpen' defaultAttachment='ChestOpen01'/>
+   <Part type='Burst' bone='BoneBurst' defaultAttachment='ChestFX_Burst01'/>
+   <Part type='Torso' bone='BoneSwirl' defaultAttachment='ChestFX_Swirl04'/>
+   <Part type='Glint' bone='BoneGlint' defaultAttachment='ChestFX_Glints01'/>
+   <Part type='Glint2' bone='BoneGlint2' defaultAttachment='ChestFX_Glints02'/>
+   <Part type='Glint3' bone='BoneGlint3' defaultAttachment='ChestFX_Glints03'/>
+   <Part type='Glint4' bone='BoneGlint4' defaultAttachment='ChestFX_Glints04'/>
+   <Part type='Glint5' bone='BoneGlint5' defaultAttachment='ChestFX_Glints01'/>
+   <Part type='Glint6' bone='BoneGlint6' defaultAttachment='ChestFX_Glints02'/>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Effects/ChestIdleClosed01'/>
+   <Anim type='Open' name='Effects/ChestOpen01'>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+      <Tag Time="0.47" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl02"/>
+      <Tag Time="0.52" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl01"/>
+      <Tag Time="0.64" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl04"/>
+      <Tag Time="0.76" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+      <Tag Time="0.88" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl02"/>
+   </Anim>
+   <Anim type='IdleOpen' name='Effects/ChestIdleOpen01'>
+      <Tag Time="0.18" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+      <Tag Time="0.31" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl02"/>
+      <Tag Time="0.43" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl01"/>
+      <Tag Time="0.56" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl04"/>
+      <Tag Time="0.68" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+      <Tag Time="0.81" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl02"/>
+      <Tag Time="0.93" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+   <Anim type='Close' name='Effects/ChestClose01'>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+      <Tag Time="0.47" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl02"/>
+      <Tag Time="0.52" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl01"/>
+      <Tag Time="0.64" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl04"/>
+      <Tag Time="0.76" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl03"/>
+      <Tag Time="0.88" Type="OverrideAttachment" Part="Torso" Attachment="ChestFX_Swirl02"/>
+   </Anim>
+   
+</puppet>

@@ -1,0 +1,19 @@
+<anim name='WitchAbility01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='67.96' translationY='115.136' scaleX='0.0' scaleY='0.0'/>
+      <frame time='0.0416667' rotation='-11.804' translationX='64.996' translationY='117.753' scaleX='0.063' scaleY='0.063'/>
+      <frame time='0.0833333' rotation='-22.213' translationX='55.371' translationY='126.246' scaleX='0.125' scaleY='0.125'/>
+      <frame time='0.125' rotation='-32.202' translationX='45.094' translationY='132.838' scaleX='0.188' scaleY='0.188'/>
+      <frame time='0.166667' rotation='-34.499' translationX='42.663' translationY='133.833' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.208333' rotation='-36.084' translationX='40.999' translationY='134.394' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.25' rotation='-41.098' translationX='35.524' translationY='136.748' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.291667' rotation='-45.109' translationX='31.057' translationY='138.355' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.333333' rotation='-37.095' translationX='37.358' translationY='138.419' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.375' rotation='-28.907' translationX='43.665' translationY='137.633' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.416667' rotation='-45.109' translationX='31.057' translationY='138.355' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.458333' rotation='-33.498' translationX='56.63' translationY='52.789' scaleX='0.291' scaleY='0.472'/>
+      <frame time='0.5' rotation='-33.498' translationX='55.444' translationY='51.518' scaleX='0.434' scaleY='0.577'/>
+      <frame time='0.541667' rotation='-33.498' translationX='53.71' translationY='49.66' scaleX='0.25' scaleY='0.25'/>
+      <frame time='0.583333' rotation='0.0' translationX='52.759' translationY='48.827' scaleX='0.0' scaleY='0.0'/>
+   </node>
+</anim>

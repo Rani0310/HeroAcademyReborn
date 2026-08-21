@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<gameboards>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="1.0">GameBoard03.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="2" y="3"/>
+         <premiumTile type="Power" x="6" y="1"/>
+         <premiumTile type="Defense" x="1" y="2"/>
+         <premiumTile type="Defense" x="7" y="2"/>
+         <premiumTile type="VictoryDamageAdd" x="4" y="2"/>
+      </premiumTiles>
+      <preplace name="MediumCrystal" x="2" y="0" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="2" y="4" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="6" y="0" player ="1" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="6" y="4" player ="1" victoryHealthPool="true"/>
+   </board>
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard02.pvr</Art>
+      <deployZone>
+         <tile x="0" y="0"/>
+         <tile x="0" y="4"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="2" y="2"/>
+         <premiumTile type="Power" x="6" y="2"/>
+         <premiumTile type="Defense" x="4" y="4"/>
+         <premiumTile type="VictoryDamageAdd" x="4" y="0"/>
+      </premiumTiles>
+      <preplace name="MediumCrystal" x="1" y="1" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="2" y="3" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="7" y="1" player ="1" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="6" y="3" player ="1" victoryHealthPool="true"/>
+   </board>
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard.pvr</Art>
+      <deployZone>
+         <tile x="0" y="0"/>
+         <tile x="0" y="4"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="2" y="3"/>
+         <premiumTile type="Power" x="6" y="1"/>
+         <premiumTile type="Defense" x="3" y="0"/>
+         <premiumTile type="Defense" x="5" y="4"/>
+         <premiumTile type="VictoryDamageAdd" x="4" y="0"/>
+         <premiumTile type="VictoryDamageAdd" x="4" y="4"/>
+      </premiumTiles>
+      <preplace name="Crystal" x="1" y="2" player ="0" victoryHealthPool="true"/>
+      <preplace name="Crystal" x="7" y="2" player ="1" victoryHealthPool="true"/>
+   </board>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">DwarfGameBoard.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="4" y="2"/>
+<!--         <premiumTile type="Speed" x="3" y="0"/>
+         <premiumTile type="Speed" x="5" y="4"/>-->
+         <premiumTile type="VictoryDamageAdd" x="2" y="1"/>
+         <premiumTile type="VictoryDamageAdd" x="6" y="3"/>
+<!--         <premiumTile type="VictoryDamageSubtract" x="3" y="0"/>
+         <premiumTile type="VictoryDamageSubtract" x="5" y="4"/>-->
+         <premiumTile type="Teleporter" x="2" y="0"/>
+         <premiumTile type="Teleporter" x="6" y="4"/>
+      </premiumTiles>
+      <preplace name="MediumCrystal" x="0" y="2" player ="0" victoryHealthPool="true"/>
+      <preplace name="Crystal" x="3" y="4" player ="0" victoryHealthPool="true"/>
+      <preplace name="Crystal" x="5" y="0" player ="1" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="8" y="2" player ="1" victoryHealthPool="true"/>
+   </board>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">OrcGameBoard.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="1" y="2"/>
+         <premiumTile type="Power" x="7" y="2"/>
+         <premiumTile type="Resist" x="3" y="0"/>
+         <premiumTile type="Resist" x="5" y="4"/>
+         <premiumTile type="VictoryDamageAdd" x="3" y="4"/>
+         <premiumTile type="VictoryDamageAdd" x="5" y="0"/>
+      </premiumTiles>
+      <preplace name="SpikyMediumCrystal" x="1" y="0" player ="0" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="1" y="4" player ="0" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="2" y="2" player ="0" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="7" y="0" player ="1" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="7" y="4" player ="1" victoryHealthPool="true"/>
+      <preplace name="SpikyMediumCrystal" x="6" y="2" player ="1" victoryHealthPool="true"/>
+   </board>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Power" x="1" y="1"/>
+         <premiumTile type="Power" x="7" y="3"/>
+         <premiumTile type="SendTrain" x="1" y="3" linkTarget="3"/>
+         <premiumTile type="SendTrain" x="7" y="1" linkTarget="5"/>
+         <premiumTile type="VictoryDamageAdd" x="4" y="2"/>
+      </premiumTiles>
+      <preplace name="MediumCrystal" x="1" y="0" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="1" y="4" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="7" y="4" player ="1" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="7" y="0" player ="1" victoryHealthPool="true"/>
+   </board>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <deployZone>
+         <tile x="0" y="0"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="Speed" x="4" y="0"/>
+         <premiumTile type="Power" x="4" y="3"/>
+         <premiumTile type="VictoryDamageAdd" x="2" y="2"/>
+         <premiumTile type="VictoryDamageAdd" x="6" y="2"/>
+      </premiumTiles>
+      <preplace name="MediumCrystal" x="0" y="1" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="2" y="4" player ="0" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="6" y="4" player ="1" victoryHealthPool="true"/>
+      <preplace name="MediumCrystal" x="8" y="1" player ="1" victoryHealthPool="true"/>
+   </board>
+</gameboards>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- team include(s), max of 2 per puzzle -->
+  <includeTeam>shaolin</includeTeam>
+  <includeTeam>orcs</includeTeam>
+   <!-- board spec -->
+   <board>
+	<Art gridOffsetX="-3.0" gridOffsetY="0.0">OrcGameBoard.pvr</Art>
+    <deployZone>
+    </deployZone>
+	<premiumTiles>
+      	<premiumTile type="Power" x="1" y="2"/>
+      	<premiumTile type="Power" x="4" y="0"/>		 
+	</premiumTiles>
+   	<preplace name="sh-shadow" x="0" y="2" player ="0"/>
+   	<preplace name="sh-poisoner" x="3" y="4" player ="0"/>     	
+   	<preplace name="sh-sword" x="2" y="0" player ="0"/>   	
+   	<preplace name="chieftain" x="4" y="4" player ="1" healthFraction="0.0"/>      	   	
+   	<preplace name="shaman" x="4" y="1" player ="1" healthFraction="0.25"/>      	   	   	
+   	<preplace name="warrior" x="3" y="2" player ="1" healthFraction="0.445"/>      	
+   	<preplace name="axethrower" x="6" y="1" player ="1" healthFraction="0.56"/>      	   	
+   	<preplace name="witch" x="6" y="2" player ="1" healthFraction="0.75"/>      	
+   </board>
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+     <tile name="dragon">1</tile>
+   </tileAllocation>   
+   <script>
+      <onStart>
+         <hideUI name="SubmitButton"/>      
+         <hideUI name="SettingsButton"/>
+        <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Challenge_Goal_TeamKill</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+         <hideAllDialogs/>
+         <setSection name="GoWin"/>
+      </onNamedTag>
+      <section name="GoWin">
+        <onKO count="4">
+          <sendTag tagName="Winning"/>
+          <victory/>
+        </onKO>
+         <untilTag tagName="Winning">
+            <onAPRemaining count="0">
+                <hideAllDialogs/>
+                <showDialog name="fail" vAlign="Top" background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>
+                <showArrow uiElement="ResetButton" orientation="Down"/>
+            </onAPRemaining>
+            <onUndo>
+               <hideAllDialogs/>
+               <hideArrow/>
+            </onUndo>
+          </untilTag> 
+      </section>
+   </script>
+</puzzle>

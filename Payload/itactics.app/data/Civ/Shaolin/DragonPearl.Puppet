@@ -1,0 +1,21 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-5</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='DragonPearl' textureName='Civ/Shaolin/DragonPearl.png' rotation='0.0' translationX='0.0' translationY='15.359'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='DragonPearl' bone='BoneGear' defaultAttachment='DragonPearl'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+
+</puppet>

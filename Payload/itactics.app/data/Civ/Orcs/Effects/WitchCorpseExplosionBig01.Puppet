@@ -1,0 +1,49 @@
+<puppet>
+
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='CorpseBigExplosion_01' textureName='Civ/Orcs/Effects/Textures/CorpseBigExplosion_01.png' rotation='0.0' translationX='-4.74' translationY='-0.184'/>
+      <Attachment name='CorpseBigExplosion_02' textureName='Civ/Orcs/Effects/Textures/CorpseBigExplosion_02.png' rotation='0.0' translationX='-1.059' translationY='16.305'/>
+      <Attachment name='CorpseBigExplosion_03' textureName='Civ/Orcs/Effects/Textures/CorpseBigExplosion_03.png' rotation='0.0' translationX='-1.095' translationY='37.166'/>
+      <Attachment name='CorpseBigExplosion_04' textureName='Civ/Orcs/Effects/Textures/CorpseBigExplosion_04.png' rotation='0.0' translationX='-2.26' translationY='58.527'/>
+      <Attachment name='CorpseBigExplosion_05' textureName='Civ/Orcs/Effects/Textures/CorpseBigExplosion_05.png' rotation='0.0' translationX='0.067' translationY='59.841'/>
+      <Attachment name='CorpseBigExplosion_06' textureName='Civ/Orcs/Effects/Textures/CorpseBigExplosion_06.png' rotation='0.0' translationX='1.13' translationY='63.641'/>
+      <Attachment name='CorpseExplosion_Bone03' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_Bone03.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CorpseExplosion_Bone01' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_Bone01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CorpseExplosion_Bone02' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_Bone02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CorpseExplosion_Bone04' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_Bone01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CorpseExplosion_01' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_01.png' rotation='0.0' translationX='0.332' translationY='-64.445'/>
+      <Attachment name='CorpseExplosion_02' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_02.png' rotation='0.0' translationX='-5.875' translationY='-43.72'/>
+      <Attachment name='CorpseExplosion_03' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_03.png' rotation='0.0' translationX='-10.89' translationY='-25.619'/>
+      <Attachment name='CorpseExplosion_04' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_04.png' rotation='0.0' translationX='-7.173' translationY='-15.058'/>
+      <Attachment name='CorpseExplosion_05' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_05.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='CorpseExplosion_06' textureName='Civ/Orcs/Effects/Textures/CorpseExplosion_06.png' rotation='0.0' translationX='0.0' translationY='-71.928'/>
+      <Attachment name='OrcCorpseStomp_Shockwave01' textureName='Civ/Orcs/Effects/Textures/OrcCorpseStomp_Shockwave01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='CorpseBigExplosion_01' bone='BoneAnnihilator_Explosion_07' defaultAttachment='CorpseBigExplosion_01'/>
+   	<Part type='CorpseBigExplosion_02' bone='BoneAnnihilator_Explosion_08' defaultAttachment='CorpseBigExplosion_02'/>
+   	<Part type='CorpseBigExplosion_03' bone='BoneAnnihilator_Explosion_09' defaultAttachment='CorpseBigExplosion_03'/>
+   	<Part type='CorpseBigExplosion_04' bone='BoneAnnihilator_Explosion_10' defaultAttachment='CorpseBigExplosion_04'/>
+   	<Part type='CorpseBigExplosion_05' bone='BoneAnnihilator_Explosion_11' defaultAttachment='CorpseBigExplosion_05'/>
+   	<Part type='CorpseBigExplosion_06' bone='BoneAnnihilator_Explosion_12' defaultAttachment='CorpseBigExplosion_06'/>
+   	<Part type='OrcCorpseStomp_Shockwave01' bone='BoneOrcCorpseStomp_Shockwave01' defaultAttachment='OrcCorpseStomp_Shockwave01'/>
+   	<Part type='CorpseExplosion_06' bone='BoneCorpseExplosion_06' defaultAttachment='CorpseExplosion_06'/>
+   	<Part type='CorpseExplosion_05' bone='BoneCorpseExplosion_05' defaultAttachment='CorpseExplosion_05'/>
+   	<Part type='CorpseExplosion_04' bone='BoneCorpseExplosion_04' defaultAttachment='CorpseExplosion_04'/>
+   	<Part type='CorpseExplosion_03' bone='BoneCorpseExplosion_03' defaultAttachment='CorpseExplosion_03'/>
+   	<Part type='CorpseExplosion_02' bone='BoneCorpseExplosion_02' defaultAttachment='CorpseExplosion_02'/>
+   	<Part type='CorpseExplosion_01' bone='BoneCorpseExplosion_01' defaultAttachment='CorpseExplosion_01'/>
+   	<Part type='CorpseExplosion_Bone01' bone='BoneCorpseExplosion_Bone01' defaultAttachment='CorpseExplosion_Bone01'/>
+   	<Part type='CorpseExplosion_Bone02' bone='BoneCorpseExplosion_Bone02' defaultAttachment='CorpseExplosion_Bone02'/>
+   	<Part type='CorpseExplosion_Bone03' bone='BoneCorpseExplosion_Bone03' defaultAttachment='CorpseExplosion_Bone03'/>
+   	<Part type='CorpseExplosion_Bone04' bone='BoneCorpseExplosion_Bone04' defaultAttachment='CorpseExplosion_Bone04'/>
+   	
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Orcs/Effects/WitchCorpseExplosionBig01'/>
+
+</puppet>

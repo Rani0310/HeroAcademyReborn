@@ -1,0 +1,21 @@
+<puppet>
+
+   <SizeX>30</SizeX>
+   <SizeY>40</SizeY>
+   <CornerOffsetX>-5</CornerOffsetX>
+   <CornerOffsetY>-40</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='DE_SoulHarvest' textureName='DE_SoulHarvest.png' rotation='0.0' translationX='0.021' translationY='3.729'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='DE_SoulHarvest' bone='BoneGear' defaultAttachment='DE_SoulHarvest'/>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Gear/Gear01'/>
+   <Anim type='IdleFull' name='Gear/Gear01'/>
+   <Anim type='IdleWeak' name='Gear/Gear01'/>
+   
+</puppet>

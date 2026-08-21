@@ -1,0 +1,64 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-50</CornerOffsetX>
+   <CornerOffsetY>-50</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='CrystalBase1' textureName='Civ/Human/Crystal/Textures/Crystal_Blue01.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Blue01.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase2' textureName='Civ/Human/Crystal/Textures/Crystal_Blue02.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Blue02.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase3' textureName='Civ/Human/Crystal/Textures/Crystal_Blue03.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Blue03.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase4' textureName='Civ/Human/Crystal/Textures/Crystal_Blue04.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Blue04.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase1Red' textureName='Civ/Human/Crystal/Textures/Crystal_Red01.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Red01.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase2Red' textureName='Civ/Human/Crystal/Textures/Crystal_Red02.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Red02.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase3Red' textureName='Civ/Human/Crystal/Textures/Crystal_Red03.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Red03.png' rotation='0.0' translationX='0.0' translationY='0'/>
+      <Attachment name='CrystalBase4Red' textureName='Civ/Human/Crystal/Textures/Crystal_Red04.png' clickMaskName='Civ/Human/Crystal/Textures/Crystal_Red04.png' rotation='0.0' translationX='0.0' translationY='0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Torso' bone='BoneRoot' defaultAttachment='CrystalBase1'>
+      <Replacement category="Player2" attachment="CrystalBase2Red"/>
+   </Part>
+
+   <!-- Anim -->
+   <Anim type='Idle' name='Civ/Human/Crystal/Idle'>
+		<Tag Time="0.0" Type="OverrideAttachment" Part="Torso" Attachment="CrystalBase2">
+         <Replacement category="Player2" attachment="CrystalBase2Red"/>
+      </Tag>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/Human/Crystal/Idle'>
+		<Tag Time="0.0" Type="OverrideAttachment" Part="Torso" Attachment="CrystalBase1">
+         <Replacement category="Player2" attachment="CrystalBase1Red"/>
+      </Tag>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Human/Crystal/Idle'>
+		<Tag Time="0.0" Type="OverrideAttachment" Part="Torso" Attachment="CrystalBase3">
+         <Replacement category="Player2" attachment="CrystalBase3Red"/>
+      </Tag>
+   </Anim>
+   <Anim type='KnockedOut' name='Civ/Human/Crystal/Idle'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Destroy_Crystal"/>
+		<Tag Time="0.0" Type="OverrideAttachment" Part="Torso" Attachment="CrystalBase4">
+         <Replacement category="Player2" attachment="CrystalBase4Red"/>
+      </Tag>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Human/Crystal/Idle'>
+		<Tag Time="0.0" Type="OverrideAttachment" Part="Torso" Attachment="CrystalBase4">
+         <Replacement category="Player2" attachment="CrystalBase4Red"/>
+      </Tag>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Human/Fighter/Hit01'>      
+      <Tag Time="0.0" Type="PlaySound" Filename="Damage_Crystal"/>
+   </Anim>	 
+   <Anim type='DamagedUpgrade' name='Civ/Human/Fighter/HitUpgrade01'>      
+      <Tag Time="0.0" Type="PlaySound" Filename="Damage_Crystal"/>
+   </Anim>	
+   <Anim type='DamagedMagic' name='Civ/Human/Fighter/HitMagic01'>      
+      <Tag Time="0.0" Type="PlaySound" Filename="Damage_Crystal"/>
+   </Anim>	
+   <Anim type='DamagedMagicBig' name='Civ/Human/Fighter/HitMagicBig01'>      
+      <Tag Time="0.0" Type="PlaySound" Filename="Damage_Crystal"/>
+   </Anim>	 
+</puppet>

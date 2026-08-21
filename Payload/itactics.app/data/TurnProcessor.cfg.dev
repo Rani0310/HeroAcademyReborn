@@ -1,0 +1,4 @@
+Hostname="i-dev-rabbitmq01"
+Port=5672
+ExchangeName="HA_TurnProcessor"
+QueueName="HA_TurnProcessor"

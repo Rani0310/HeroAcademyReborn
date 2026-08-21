@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- team include(s), max of 2 per puzzle -->
+   <includeTeam>humans</includeTeam>
+   <includeTeam>orcs</includeTeam>
+   <!-- board spec -->
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard02.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <preplace name="knight" x="5" y="1" player ="0"/>
+      <preplace name="wizard" x="3" y="0" player ="0"/>
+      <preplace name="shaman" x="5" y="0" player ="1"/>
+   </board>
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="armor">1</tile>
+   </tileAllocation>   
+   <script>
+      <onStart>
+         <hideUI name="TileChest"/>
+         <hideUI name="SettingsButton"/>      
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Tutorial_6_01</showDialog>
+         <setSection name="WizardTime"/>
+      </onStart>
+      <section name="WizardTime">
+         <onNamedTag tagName="OK1">
+         <hideDialog name="welcome"/>
+            <showDialog name="attackwithwizard" vAlign="Top" background="TutorialBubble02.png">Tutorial_6_02</showDialog>
+         </onNamedTag>
+         <onUnitAttacked protoName="wizard">
+            <hideDialog name="attackwithwizard"/>
+            <showDialog name="wizardattack" tapToClose="true" closeTag="OK2" showTapIcon="true">Tutorial_6_03</showDialog>
+            <setSection name="KnightTime"/>
+         </onUnitAttacked>
+         <onUnitAttacked protoName="knight">
+            <hideAllDialogs/>         
+            <showDialog name="badselectknight" tapToClose="true" closeTag="badknight" showTapIcon="true">Tutorial_6_04</showDialog>
+         </onUnitAttacked>
+         <onNamedTag tagName="badknight">
+            <reset/>
+         </onNamedTag>
+      </section>
+      <section name="KnightTime">
+         <onNamedTag tagName="OK2">
+            <hideDialog name="wizardattack"/>
+            <showDialog name="attackwithknight" vAlign="Top" background="TutorialBubble02.png">Tutorial_6_05</showDialog>
+         </onNamedTag>
+         <onUnitAttacked protoName="knight">
+            <hideDialog name="attackwithknight"/>
+            <showDialog name="knightattack" tapToClose="true" closeTag="OK3" showTapIcon="true">Tutorial_6_06</showDialog>
+         <setSection name="GoWin"/>
+         </onUnitAttacked>                  
+      </section>
+      <section name="GoWin">
+         <onNamedTag tagName="OK3">
+            <hideDialog name="knightattack"/>
+            <showDialog name="playitout" vAlign="Top" background="TutorialBubble02.png">Tutorial_6_07</showDialog>
+            <sendTag tagName="Winning"/>  
+         </onNamedTag>
+         <onAPRemaining count="0">
+            <hideDialog name="playitout"/>
+            <showDialog name="congrats" tapToClose="true" closeTag="OK4" showTapIcon="true">Tutorial_6_08</showDialog>         
+         </onAPRemaining>
+         <onNamedTag tagName="OK4">
+            <victory/>
+         </onNamedTag>         
+      </section>
+      <untilTag tagName="Winning">
+         <onAPRemaining count="0">
+            <hideAllDialogs/>
+            <showDialog name="fail" tapToClose="true" closeTag="reset" showTapIcon="true">Tutorial_Error_NoAP</showDialog>
+         </onAPRemaining>
+         <onUndo>
+            <reset/>
+         </onUndo>
+         <onNamedTag tagName="reset">
+            <reset/>
+         </onNamedTag>
+      </untilTag>
+   </script>
+</puzzle>

@@ -1,0 +1,232 @@
+<puppet>
+
+   <SizeX>140</SizeX>
+   <SizeY>140</SizeY>
+   <CornerOffsetX>-70</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='2.947'/>
+      <Attachment name='Chn-Monk_LLeg' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_LLeg.png' rotation='0.0' translationX='-0.296' translationY='-5.262'/>
+      <Attachment name='Chn-Monk_RLeg' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_RLeg.png' rotation='0.0' translationX='0.077' translationY='-4.484'/>
+      <Attachment name='Chn-Monk_LShoulder' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_LShoulder.png' rotation='0.0' translationX='-0.249' translationY='-4.232'/>
+      <Attachment name='Chn-Monk_LArm' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_LArm.png' rotation='0.0' translationX='7.883' translationY='-6.632'/>
+      <Attachment name='Chn-Monk_TorsoTop' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_TorsoTop.png' rotation='0.0' translationX='-1.882' translationY='10.344'/>
+      <Attachment name='Chn-Monk_TorsoBottom' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_TorsoBottom.png' rotation='0.0' translationX='-1.536' translationY='-1.494'/>
+      <Attachment name='Chn-Monk_Necklace' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_Necklace.png' rotation='0.0' translationX='-0.63' translationY='26.267'/>
+      <Attachment name='Chn-Monk_RShoulder' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_RShoulder.png' rotation='0.0' translationX='-4.709' translationY='-4.374'/>
+      <Attachment name='Chn-Monk_Staff' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_Staff.png' rotation='0.0' translationX='31.176' translationY='6.149'/>
+      <Attachment name='Chn-Monk_RArm' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_RArm.png' rotation='0.0' translationX='3.279' translationY='-8.095'/>
+      <!-- Eyes -->
+      <Attachment name='Chn-Monk_EyesNormal' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesNormal.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_EyesAngry' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesAngry.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_EyesClosed' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesClosed.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_EyesDead' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesDead.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_EyesHappy' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesHappy.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_EyesHurt' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesHurt.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_EyesSad' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_EyesSad.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <!-- Heads -->   
+      <Attachment name='Chn-Monk_HeadNormal' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadNormal.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_HeadAngry' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadAngry.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_HeadDead' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadDead.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_HeadHappy' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadHappy.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_HeadHurt' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadHurt.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_HeadTaunt' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadTaunt.png' rotation='0.0' translationX='8.862' translationY='12.101'/>
+      <Attachment name='Chn-Monk_HeadWince' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_HeadWince.png' rotation='0.0' translationX='8.862' translationY='12.101'/>      
+      <!-- Upgrades -->
+      <Attachment name='Chn-Monk_LArmUpgrade' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_LArmUpgrade.png' rotation='0.0' translationX='7.883' translationY='-6.632'/>
+      <Attachment name='Chn-Monk_TorsoTopUpgrade' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_TorsoTopUpgrade.png' rotation='0.0' translationX='-1.882' translationY='10.344'/>
+      <Attachment name='Chn-Monk_TorsoBottomUpgrade' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_TorsoBottomUpgrade.png' rotation='0.0' translationX='-1.536' translationY='-1.494'/>
+      <Attachment name='Chn-Monk_Helm' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_Helm.png' rotation='0.0' translationX='8.823' translationY='35.24'/>
+      <Attachment name='Chn-Monk_StaffUpgrade' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_StaffUpgrade.png' rotation='0.0' translationX='31.176' translationY='6.149'/>
+      <Attachment name='Chn-Monk_RShoulderUpgrade' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_RShoulderUpgrade.png' rotation='0.0' translationX='-4.709' translationY='-4.374'/>
+      <Attachment name='Chn-Monk_RArmUpgrade' textureName='Civ/Shaolin/Monk/Textures/Chn-Monk_RArmUpgrade.png' rotation='0.0' translationX='1.607' translationY='-8.095'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow'/>
+   	<Part type='Chn-Monk_LLeg' bone='BoneLLeg' defaultAttachment='Chn-Monk_LLeg'/>
+   	<Part type='Chn-Monk_RLeg' bone='BoneRLeg' defaultAttachment='Chn-Monk_RLeg'/>
+   	<Part type='Chn-Monk_LShoulder' bone='BoneLArm' defaultAttachment='Chn-Monk_LShoulder'/>
+   	<Part type='Chn-Monk_LArm' bone='BoneLForearm' defaultAttachment='Chn-Monk_LArm'>
+      <Replacement category="armor" attachment="Chn-Monk_LArmUpgrade"/>
+    </Part>
+   	<Part type='Chn-Monk_TorsoTop' bone='BoneRobeTop' defaultAttachment='Chn-Monk_TorsoTop'>
+      <Replacement category="armor" attachment="Chn-Monk_TorsoTopUpgrade"/>
+    </Part>
+   	<Part type='Chn-Monk_TorsoBottom' bone='BoneRobeBot' defaultAttachment='Chn-Monk_TorsoBottom'>
+      <Replacement category="armor" attachment="Chn-Monk_TorsoBottomUpgrade"/>
+    </Part>
+   	<Part type='Chn-Monk_Necklace' bone='BoneRobeTop' defaultAttachment='Chn-Monk_Necklace'/>
+   	<Part type='Head' bone='BoneHead' defaultAttachment='Chn-Monk_HeadNormal'/>
+   	<Part type='Eyes' bone='BoneHead' defaultAttachment='Chn-Monk_EyesNormal'/>
+   	<Part type='Chn-Monk_Helm' bone='BoneHead' defaultAttachment=''>
+      <Replacement category="trinket" attachment="Chn-Monk_Helm"/>
+    </Part>
+   	<Part type='Chn-Monk_RShoulder' bone='BoneRArm' defaultAttachment='Chn-Monk_RShoulder'>
+      <Replacement category="armor" attachment="Chn-Monk_RShoulderUpgrade"/>
+    </Part>
+   	<Part type='Chn-Monk_Staff' bone='BoneOffHand' defaultAttachment='Chn-Monk_Staff'>
+      <Replacement category="weapon" attachment="Chn-Monk_StaffUpgrade"/>
+    </Part>
+   	<Part type='Chn-Monk_RArm' bone='BoneRForearm' defaultAttachment='Chn-Monk_RArm'>
+      <Replacement category="armor" attachment="Chn-Monk_RArmUpgrade"/>
+    </Part>
+      <!-- Heads -->
+   	
+   <!-- ANIMATIONS -->
+  <Anim type='PickedUp' name='Civ/Shaolin/Monk/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/Shaolin/Monk/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='Sleep' name='Civ/Shaolin/Monk/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Select' name='Civ/Shaolin/Monk/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='Idle' name='Civ/Shaolin/Monk/Idle01'/>
+   <Anim type='IdleActive' name='Civ/Shaolin/Monk/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/Shaolin/Monk/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/Shaolin/Monk/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHurt"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/Shaolin/Monk/Idle01'/>
+   <Anim type='Taunt' name='Civ/Shaolin/Monk/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_DE_VoidMonk_1.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="1.1" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesNormal"/>
+      <Tag Time="1.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/Shaolin/Monk/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_VoidMonk_2.mp3"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/Shaolin/Monk/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Taunt_DE_VoidMonk_3.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+      <Tag Time="1.5" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="1.5" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadTaunt"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/Shaolin/Monk/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/Shaolin/Monk/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/Shaolin/Monk/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/Shaolin/Monk/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/Shaolin/Monk/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/Shaolin/Monk/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/Shaolin/Monk/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+   </Anim>
+   <Anim type='Attention' name='Civ/Shaolin/Monk/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/Shaolin/Monk/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='UpgradeScroll' name='Civ/Shaolin/Monk/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   <Anim type='UpgradeTrinket' name='Civ/Shaolin/Monk/UpgradeTrinket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='UpgradeWeapon' name='Civ/Shaolin/Monk/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadHappy"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/Shaolin/Monk/Atk01'>
+      <Tag Time="0.76" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Monk_StandardAttack.mp3"/> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesAngry"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/Shaolin/Monk/AtkBig01'>
+      <Tag Time="0.67" Type="Attack"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_monk_attack_big.mp3"/> 
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadWince"/>
+      <Tag Time="1.4" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesAngry"/>
+      <Tag Time="1.4" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   <Anim type='Move' name='Civ/Shaolin/Monk/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_mvmt_steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/Shaolin/Monk/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>   
+   <Anim type='DamagedUpgrade' name='Civ/Shaolin/Monk/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesClosed"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>  
+   <Anim type='DamagedMagic' name='Civ/Shaolin/Monk/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>   
+   <Anim type='DamagedMagicBig' name='Civ/Shaolin/Monk/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>    
+   <Anim type='KnockedOut' name='Civ/Shaolin/Monk/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Shl_Damage"/>
+      <Tag Time="0.31" Type="PlaySound" Filename="SHL_Death"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadDead"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/Shaolin/Monk/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadDead"/>
+   </Anim>
+   <Anim type='Death' name='Civ/Shaolin/Monk/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Dissapear.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Monk_EyesDead"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadDead"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/Shaolin/Monk/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Monk_HeadAngry"/>
+   </Anim>
+   
+</puppet>

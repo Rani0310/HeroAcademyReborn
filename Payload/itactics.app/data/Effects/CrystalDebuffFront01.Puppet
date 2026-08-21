@@ -1,0 +1,58 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+	 	<!-- Version1 -->
+      <Attachment name='CrystalDebuff1_PurpleAuraGlow01' textureName='Effects/Textures/CrystalDebuff1_PurpleAuraGlow01.png' rotation='0.0' translationX='-0.485' translationY='37.559'/>
+   <!-- Version2 -->
+      <Attachment name='CrystalDebuff2_PurpleAuraGlow01' textureName='Effects/Textures/CrystalDebuff2_PurpleAuraGlow01.png' rotation='0.0' translationX='-0.485' translationY='37.559'/>
+      <Attachment name='CrystalDebuff2_FrontSparks01' textureName='Effects/Textures/CrystalDebuff2_FrontSparks01.png' rotation='0.0' translationX='-2.209' translationY='76.962'/>
+      <Attachment name='CrystalDebuff2_FrontSparks02' textureName='Effects/Textures/CrystalDebuff2_FrontSparks02.png' rotation='0.0' translationX='0.265' translationY='95.544'/>
+      <Attachment name='CrystalDebuff2_FrontSparks03' textureName='Effects/Textures/CrystalDebuff2_FrontSparks03.png' rotation='0.0' translationX='0.265' translationY='129.098'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Aura1' bone='BoneAura1' defaultAttachment='CrystalDebuff1_PurpleAuraGlow01'/>
+   <Part type='Aura2' bone='BoneAura2' defaultAttachment='CrystalDebuff2_PurpleAuraGlow01'/>
+   <Part type='Eyes' bone='BoneSparks' defaultAttachment='CrystalDebuff2_FrontSparks01'/>
+
+   <!-- AnimVersion1 -->
+   <Anim type='Play' name='Effects/CrystalDebuffPlay01'/>
+   <Anim type='Idle' name='Effects/CrystalDebuffIdle01'/>
+   <Anim type='Death' name='Effects/CrystalDebuffDeath01'/>
+   
+   <!-- AnimVersion2 -->
+   <Anim type='Play2' name='Effects/CrystalDebuffPlay02'>
+      <Tag Time="0.12" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.20" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+      <Tag Time="0.29" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks01"/>
+      <Tag Time="0.37" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.48" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+   </Anim>
+   <Anim type='Idle2' name='Effects/CrystalDebuffIdle02'>
+      <Tag Time="0.12" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.20" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+      <Tag Time="0.29" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks01"/>
+      <Tag Time="0.37" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.48" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+      <Tag Time="0.56" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks01"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.73" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+      <Tag Time="0.82" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks01"/>
+      <Tag Time="0.90" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.99" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+   </Anim>
+   <Anim type='Death2' name='Effects/CrystalDebuffDeath02'>
+      <Tag Time="0.12" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.20" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+      <Tag Time="0.29" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks01"/>
+      <Tag Time="0.37" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks02"/>
+      <Tag Time="0.48" Type="OverrideAttachment" Part="Eyes" Attachment="CrystalDebuff2_FrontSparks03"/>
+   </Anim>
+   
+</puppet>

@@ -1,0 +1,20 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>     
+      <Attachment name='Minigun_MuzzleFlash4' textureName='Civ/TF2/Effects/Textures/Minigun_MuzzleFlash4.png' rotation='0.0' translationX='18.919' translationY='2.02'/>
+      <Attachment name='Minigun_MuzzleFlash3' textureName='Civ/TF2/Effects/Textures/Minigun_MuzzleFlash3.png' rotation='0.0' translationX='24.419' translationY='0.52'/>
+      <Attachment name='Minigun_MuzzleFlash2' textureName='Civ/TF2/Effects/Textures/Minigun_MuzzleFlash2.png' rotation='0.0' translationX='18.419' translationY='2.52'/>
+      <Attachment name='Minigun_MuzzleFlash1' textureName='Civ/TF2/Effects/Textures/Minigun_MuzzleFlash1.png' rotation='0.0' translationX='19.419' translationY='2.02'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Minigun_MuzzleFlash4' bone='BoneMinigun_MuzzleFlash4' defaultAttachment='Minigun_MuzzleFlash4'/>
+   	<Part type='Minigun_MuzzleFlash3' bone='BoneMinigun_MuzzleFlash3' defaultAttachment='Minigun_MuzzleFlash3'/>
+   	<Part type='Minigun_MuzzleFlash2' bone='BoneMinigun_MuzzleFlash2' defaultAttachment='Minigun_MuzzleFlash2'/>
+   	<Part type='Minigun_MuzzleFlash1' bone='BoneMinigun_MuzzleFlash1' defaultAttachment='Minigun_MuzzleFlash1'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/TF2/Effects/HeavyAtk'/>
+
+</puppet>

@@ -1,0 +1,51 @@
+<puppet>
+   
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Shadow' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='2.947'/>
+      <Attachment name='Dragon_HeadTop' textureName='Civ/Shaolin/Dragon/Textures/Dragon_HeadTop.png' rotation='0.0' translationX='13.875' translationY='-31.037'/>
+      <Attachment name='Dragon_HeadBottom' textureName='Civ/Shaolin/Dragon/Textures/Dragon_HeadBottom.png' rotation='0.0' translationX='33.41' translationY='-1.593'/>
+      <Attachment name='Dragon_Body1' textureName='Civ/Shaolin/Dragon/Textures/Dragon_Body1.png' rotation='0.0' translationX='-60.355' translationY='-33.506'/>
+      <Attachment name='Dragon_ArmBack' textureName='Civ/Shaolin/Dragon/Textures/Dragon_ArmBack.png' rotation='0.0' translationX='30.27' translationY='-22.965'/>
+      <Attachment name='Dragon_ArmFront' textureName='Civ/Shaolin/Dragon/Textures/Dragon_ArmFront.png' rotation='0.0' translationX='6.567' translationY='-40.05'/>
+      <Attachment name='Dragon_Body2' textureName='Civ/Shaolin/Dragon/Textures/Dragon_Body2.png' rotation='0.0' translationX='-74.323' translationY='35.4'/>
+      <Attachment name='Dragon_Body3' textureName='Civ/Shaolin/Dragon/Textures/Dragon_Body3.png' rotation='0.0' translationX='-48.955' translationY='-16.815'/>
+      <Attachment name='Dragon_LegBack' textureName='Civ/Shaolin/Dragon/Textures/Dragon_LegBack.png' rotation='0.0' translationX='12.178' translationY='-30.135'/>
+      <Attachment name='Dragon_LegFront' textureName='Civ/Shaolin/Dragon/Textures/Dragon_LegFront.png' rotation='0.0' translationX='-43.3' translationY='-29.295'/>
+      <Attachment name='Dragon_Tail' textureName='Civ/Shaolin/Dragon/Textures/Dragon_Tail.png' rotation='0.0' translationX='-52.521' translationY='37.276'/>
+   </Attachments>
+
+   <!-- PARTS -->
+    <Part type='Shadow' bone='BoneShadow' defaultAttachment='Shadow' /> 
+   	<Part type='Dragon_LegBack' bone='BoneDragon_LegBack' defaultAttachment='Dragon_LegBack'/>
+   	<Part type='Dragon_Tail' bone='BoneDragon_Tail' defaultAttachment='Dragon_Tail'/>
+   	<Part type='Dragon_ArmBack' bone='BoneDragon_ArmBack' defaultAttachment='Dragon_ArmBack'/>
+   	<Part type='Dragon_Body3' bone='BoneDragon_Body3' defaultAttachment='Dragon_Body3'/>
+   	<Part type='Dragon_Body2' bone='BoneDragon_Body2' defaultAttachment='Dragon_Body2'/>
+   	<Part type='Dragon_Body1' bone='BoneDragon_Body1' defaultAttachment='Dragon_Body1'/>
+   	<Part type='Dragon_LegFront' bone='BoneDragon_LegFront' defaultAttachment='Dragon_LegFront'/>
+   	<Part type='Dragon_ArmFront' bone='BoneDragon_ArmFront' defaultAttachment='Dragon_ArmFront'/>
+   	<Part type='Dragon_HeadBottom' bone='BoneDragon_HeadBottom' defaultAttachment='Dragon_HeadBottom'/>
+   	<Part type='Dragon_HeadTop' bone='BoneDragon_HeadTop' defaultAttachment='Dragon_HeadTop'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Shaolin/Dragon/Atk01'>
+      <Tag Time="0.15" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.25" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.35" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.45" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.55" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.65" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.75" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreathShort"/>
+      <Tag Time="0.85" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreath"/>
+      <Tag Time="0.95" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreath"/>
+      <Tag Time="1.05" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreath"/>
+      <Tag Time="1.15" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreath"/>
+      <Tag Time="1.25" Type="SpawnEffectGroup" Bone="BoneFlameBreath" Filename="Civ/Shaolin/Effects/FX-DragonFlameBreath"/>
+      <Tag Time="1.40" Type="Attack"/>
+   </Anim>
+
+</puppet>

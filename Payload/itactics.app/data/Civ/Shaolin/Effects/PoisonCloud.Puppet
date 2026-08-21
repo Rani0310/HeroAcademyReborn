@@ -1,0 +1,36 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>-10</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Poison_HelmBroken1' textureName='Civ/Shaolin/Effects/Textures/Poison_HelmBroken1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Poison_HelmBroken2' textureName='Civ/Shaolin/Effects/Textures/Poison_HelmBroken2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Poison_PurpleGlow' textureName='Civ/Shaolin/Effects/Textures/Poison_PurpleGlow.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Poison_ShieldBroken1' textureName='Civ/Shaolin/Effects/Textures/Poison_ShieldBroken1.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Poison_Arrow' textureName='Civ/Shaolin/Effects/Textures/Poison_Arrow.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Poison_ShieldBroken2' textureName='Civ/Shaolin/Effects/Textures/Poison_ShieldBroken2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='PoisonFX_Cloud' textureName='Civ/Shaolin/Effects/Textures/PoisonFX_Cloud.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='PoisonFX_Cloud' bone='BoneJarateFX_Cloud' defaultAttachment='PoisonFX_Cloud'/>
+   	<Part type='PoisonFX_Cloud001' bone='BoneJarateFX_Cloud001' defaultAttachment='PoisonFX_Cloud'/>
+   	<Part type='PoisonFX_Cloud002' bone='BoneJarateFX_Cloud002' defaultAttachment='PoisonFX_Cloud'/>
+   	<Part type='PoisonFX_Cloud003' bone='BoneJarateFX_Cloud003' defaultAttachment='PoisonFX_Cloud'/>
+   	<Part type='Poison_PurpleGlow' bone='BoneJarate_PurpleGlow' defaultAttachment='Poison_PurpleGlow'/>
+   	<Part type='Poison_ShieldBroken1' bone='BoneJarate_ShieldBroken1' defaultAttachment='Poison_ShieldBroken1'/>
+   	<Part type='Poison_ShieldBroken2' bone='BoneJarate_ShieldBroken2' defaultAttachment='Poison_ShieldBroken2'/>
+   	<Part type='Poison_HelmBroken1' bone='BoneJarate_HelmBroken1' defaultAttachment='Poison_HelmBroken1'/>
+   	<Part type='Poison_HelmBroken2' bone='BoneJarate_HelmBroken2' defaultAttachment='Poison_HelmBroken2'/>
+   	<Part type='Poison_Arrow' bone='BoneJarate_Arrow' defaultAttachment='Poison_Arrow'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Shaolin/Effects/PoisonCloudActivate'/>
+   <Anim type='Idle' name='Civ/Shaolin/Effects/PoisonCloud'/>
+   <Anim type='Death' name='Civ/Shaolin/Effects/PoisonCloudDeath'/>
+
+</puppet>

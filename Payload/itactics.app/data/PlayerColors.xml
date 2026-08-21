@@ -1,0 +1,23 @@
+<PlayerColors>
+
+   <home>
+      <color name="Blue" red="45" green="130" blue="200"/>
+      <color name="Purple" red="140" green="0" blue="150"/>
+      <color name="Magenta" red="250" green="70" blue="255"/>
+      <color name="Cyan" red="0" green="225" blue="200"/>
+      <color name="Black" red="70" green="70" blue="70"/>
+   </home>
+   
+   <away>
+      <color name="Red" red="234" green="50" blue="50"/>
+      <color name="Green" red="60" green="150" blue="0"/>
+      <color name="Yellow" red="251" green="255" blue="34"/>
+      <color name="Orange" red="255" green="133" blue="0"/>
+      <color name="White" red="225" green="225" blue="225"/>
+   </away>
+   
+   <SKU>HA_UNIFORM_COLORS</SKU>
+   <SKU_Dev>HADEV_UNIFORM_COLORS</SKU_Dev>
+   <InventoryID>UNIFORM_COLORS</InventoryID>
+   
+</PlayerColors>

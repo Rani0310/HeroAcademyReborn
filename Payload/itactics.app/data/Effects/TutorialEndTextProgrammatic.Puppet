@@ -1,0 +1,29 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='TutorialEnd_TextProgrammatic' rotation='0.0' translationX='0.0' translationY='0.0'>
+         <text>
+            <!--font name="BlambotFXProHeavyLowerCapsBB" size="75"/-->
+            <font type="config" name="victoryEffectFont" size="24"/>
+            <key type="localized">Tutorial_8_04</key>
+            <fillColor r="255" g="255" b="255" a="255"/> 
+            <outline r="0" g="0" b="0" a="255" width="0.5" type="config"/>
+            <dropShadow offsetX="1.5" offsetY="1.5" alpha="1" brightness="0" blur="6"/>
+         </text>
+      </Attachment>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='TutorialEnd_EngText' bone='BoneText' defaultAttachment='TutorialEnd_TextProgrammatic'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/TutorialEnd01'/>
+   <Anim type='Idle' name='Effects/TutorialEndIdle01'/>
+   
+</puppet>

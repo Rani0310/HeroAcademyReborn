@@ -1,0 +1,166 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-48</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <Attachments>
+      <Attachment name='Shadow01' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='6.165'/>
+      <Attachment name='TF2-Pyro_TorsoBottom' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_TorsoBottom.png' rotation='0.0' translationX='-3.541' translationY='8.993'/>
+      <Attachment name='TF2-Pyro_LLeg' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_LLeg.png' rotation='0.0' translationX='4.496' translationY='-9.179'/>
+      <Attachment name='TF2-Pyro_RLeg' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_RLeg.png' rotation='0.0' translationX='-2.66' translationY='-11.495'/>
+      <Attachment name='TF2-Pyro_Backpack' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_Backpack.png' rotation='0.0' translationX='-15.566' translationY='30.56'/>
+      <Attachment name='TF2-Pyro_TorsoTop' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_TorsoTop.png' rotation='0.0' translationX='1.024' translationY='13.99'/>
+      <Attachment name='TF2-Pyro_Head' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_Head.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <Attachment name='TF2-Pyro_LShoulder' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_LShoulder.png' rotation='0.0' translationX='5.677' translationY='-12.132'/>
+      <Attachment name='TF2-Pyro_LArm' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_LArm.png' rotation='0.0' translationX='0.163' translationY='-0.039'/>
+      <Attachment name='TF2-Pyro_RShoulder' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_RShoulder.png' rotation='0.0' translationX='-4.647' translationY='-8.235'/>
+      <Attachment name='TF2-Pyro_RArm' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_RArm.png' rotation='0.0' translationX='9.366' translationY='-5.141'/>
+      <Attachment name='TF2-Pyro_Flamethrower' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_Flamethrower.png' rotation='0.0' translationX='32.281' translationY='8.818'/>
+      <Attachment name='TF2-Pyro_BackBurner' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_BackBurner.png' rotation='0.0' translationX='25.615' translationY='14.532'/>
+      <!-- Heads -->
+      <Attachment name='TF2-Pyro_HeadNormal' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_HeadNormal.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <Attachment name='TF2-Pyro_HeadAngry' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_HeadAngry.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <Attachment name='TF2-Pyro_HeadDead' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_HeadDead.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <Attachment name='TF2-Pyro_HeadHurt' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_HeadHurt.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <Attachment name='TF2-Pyro_HeadSad' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_HeadSad.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <Attachment name='TF2-Pyro_HeadSquint' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_HeadSquint.png' rotation='0.0' translationX='8.171' translationY='13.191'/>
+      <!-- FX -->
+      <Attachment name='TF2-Pyro_MuzzleFX' puppetName='Civ/TF2/Effects/PyroMuzzle' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <!-- Vanity -->
+      <Attachment name='TF2-Pyro_Beanie' textureName='Civ/TF2/Pyro/Textures/TF2-Pyro_Beanie.png' rotation='0.0' translationX='3.863' translationY='36.36'/>      
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Shadow01' bone='BoneShadow' defaultAttachment='Shadow01'/>
+   	<Part type='TF2-Pyro_Backpack' bone='BoneRobeTop' defaultAttachment='TF2-Pyro_Backpack'/>
+   	<Part type='TF2-Pyro_LLeg' bone='BoneLLeg' defaultAttachment='TF2-Pyro_LLeg'/>
+   	<Part type='TF2-Pyro_RLeg' bone='BoneRLeg' defaultAttachment='TF2-Pyro_RLeg'/>
+   	<Part type='TF2-Pyro_LShoulder' bone='BoneLArm' defaultAttachment='TF2-Pyro_LShoulder'/>
+   	<Part type='TF2-Pyro_TorsoBottom' bone='BoneRobeBot' defaultAttachment='TF2-Pyro_TorsoBottom'/>
+   	<Part type='TF2-Pyro_TorsoTop' bone='BoneRobeTop' defaultAttachment='TF2-Pyro_TorsoTop'/>
+   	<Part type='Head' bone='BoneHead' defaultAttachment='TF2-Pyro_HeadNormal'/>
+   	<Part type='Hat' bone='BoneHead' defaultAttachment=''>
+   	   <Replacement category="tf2vanity" attachment="TF2-Pyro_Beanie"/>
+   	</Part>
+   	<Part type='TF2-Pyro_RShoulder' bone='BoneRArm' defaultAttachment='TF2-Pyro_RShoulder'/>
+   	<Part type='TF2-Pyro_Flamethrower' bone='BoneOffHand' defaultAttachment='TF2-Pyro_Flamethrower'>
+   	   <Replacement category="weapon" attachment="TF2-Pyro_BackBurner"/>
+   	</Part>
+   	<Part type='01' bone='BoneFlameFX' defaultAttachment='TF2-Pyro_MuzzleFX'/>
+   	<Part type='TF2-Pyro_RArm' bone='BoneRForearm' defaultAttachment='TF2-Pyro_RArm'/>
+   	<Part type='TF2-Pyro_LArm' bone='BoneLForearm' defaultAttachment='TF2-Pyro_LArm'/>
+
+   <!-- Anims -->
+   <Anim type='PickedUp' name='Civ/TF2/Pyro/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSad"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/TF2/Pyro/Deploy01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_Warrior_Deploy.mp3"/>
+   </Anim>
+   <Anim type='Sleep' name='Civ/TF2/Pyro/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSquint"/>
+   </Anim>
+   <Anim type='Select' name='Civ/TF2/Pyro/Select01'>
+   </Anim>
+   <Anim type='Idle' name='Civ/TF2/Pyro/Idle01'/>
+   <Anim type='IdleActive' name='Civ/TF2/Pyro/IdleActive01'>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/TF2/Pyro/Idle01'>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/TF2/Pyro/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSad"/>
+   </Anim>
+   <Anim type='Taunt' name='Civ/TF2/Pyro/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_LongStab.mp3"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/TF2/Pyro/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_PelvicThrust.mp3"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/TF2/Pyro/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.15" Type="PlaySound" Filename="sound/Taunt_Human_Fighter_Shadowbox.mp3"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/TF2/Pyro/Cheer01'>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/TF2/Pyro/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSquint"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/TF2/Pyro/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/TF2/Pyro/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/TF2/Pyro/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/TF2/Pyro/Defeated04'>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/TF2/Pyro/Defeated05'>
+   </Anim>
+   <Anim type='UpgradeScroll' name='Civ/TF2/Pyro/UpgradeScroll01'>
+   <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_Ubercharge.mp3"/>
+   </Anim>
+   <Anim type='UpgradeWeapon' name='Civ/TF2/Pyro/UpgradeWeapon01'>
+   <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_WeaponUpgrade.mp3"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/TF2/Pyro/UpgradeWeapon01'>
+   <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_WeaponUpgrade.mp3"/>
+   </Anim>
+   <Anim type='UpgradeTrinket' name='Civ/TF2/Pyro/UpgradeWeapon01'>
+   <Tag Time="0.0" Type="PlaySound" Filename="sound/TF2_WeaponUpgrade.mp3"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/TF2/Pyro/Atk01'>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/TF2_Pyro_MainAttack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSquint"/>
+      <Tag Time="0.5" Type="Attack"/>
+   </Anim>
+   <Anim type='AttackBig' name='Civ/TF2/Pyro/AtkBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/ORC_Warrior_Special.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSquint"/>
+      <Tag Time="2.3" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadAngry"/>
+      <Tag Time="0.58" Type="Attack"/>
+   </Anim>
+   <Anim type='Move' name='Civ/TF2/Pyro/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>    
+   <Anim type='Damaged' name='Civ/TF2/Pyro/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadHurt"/>
+   </Anim>	 
+   <Anim type='DamagedUpgrade' name='Civ/TF2/Pyro/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadHurt"/>
+   </Anim>	
+   <Anim type='DamagedMagic' name='Civ/TF2/Pyro/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadHurt"/>
+   </Anim>	
+   <Anim type='DamagedMagicBig' name='Civ/TF2/Pyro/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadHurt"/>
+   </Anim>	 
+   <Anim type='KnockedOut' name='Civ/TF2/Pyro/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="TF2_Damage"/>
+      <Tag Time="0.25" Type="PlaySound" Filename="sound/ORC_Warrior_KO.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadDead"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/TF2/Pyro/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadDead"/>
+   </Anim>
+   <Anim type='Death' name='Civ/TF2/Pyro/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadDead"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/TF2/Pyro/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+   	  <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Pyro_HeadSquint"/>
+   </Anim>   
+   
+</puppet>

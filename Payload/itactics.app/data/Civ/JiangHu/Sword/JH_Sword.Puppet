@@ -1,0 +1,259 @@
+<puppet>
+
+   <SizeX>140</SizeX>
+   <SizeY>140</SizeY>
+   <CornerOffsetX>-70</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+    <Attachments>
+      <Attachment name='Chn-Sword_HigherLHand' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherLHand.png' rotation='0.0' translationX='5.24' translationY='-3.239'/>
+      <Attachment name='Chn-Sword_LHand01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_LHand01.png' rotation='0.0' translationX='5.24' translationY='-3.239'/>
+      <Attachment name='Chn-Sword_LArm01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_LArm01.png' rotation='0.0' translationX='-2.349' translationY='-6.146'/>
+      <Attachment name='Chn-Sword_HigherLArm01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherLArm01.png' rotation='0.0' translationX='-2.349' translationY='-6.146'/>
+      <Attachment name='Chn-Sword_RHand01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_RHand01.png' rotation='0.0' translationX='5.998' translationY='-4.331'/>
+      <Attachment name='Chn-Sword_HigherRHand01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherRHand01.png' rotation='0.0' translationX='5.998' translationY='-4.331'/>
+      <Attachment name='Chn-Sword_RArm01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_RArm01.png' rotation='0.0' translationX='2.221' translationY='-2.693'/>
+      <Attachment name='Chn-Sword_HigherRArm01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherRArm01.png' rotation='0.0' translationX='2.221' translationY='-2.693'/>
+      <Attachment name='Chn-Sword_helmet' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_helmet.png' rotation='0.0' translationX='-2.667' translationY='30.224'/>
+      <Attachment name='Chn-Sword_HeadAngry01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadInjuerd01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_EyesBase01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesBase01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_HeadBeaten01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadBeaten01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_HeadInjuerd01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadInjuerd01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_HeadShout01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadShout01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_HeadSmile01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadSmile01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_HeadTaunt01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadTaunt01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_HeadWince01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HeadWince01.png' rotation='0.0' translationX='-1.428' translationY='26.556'/>
+      <Attachment name='Chn-Sword_EyesAngry01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesAngry01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesClose01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesClose01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesDead01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesDead01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesFrown01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesFrown01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesInjured01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesInjured01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesSmile01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesSmile01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesTauntBeaten01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesTauntBeaten01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_EyesWince01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_EyesWince01.png' rotation='0.0' translationX='7.898' translationY='16.876'/>
+      <Attachment name='Chn-Sword_body01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_body01.png' rotation='0.0' translationX='4.319' translationY='14.615'/>
+      <Attachment name='Chn-Sword_Higherbody01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_Higherbody01.png' rotation='0.0' translationX='4.319' translationY='14.615'/>
+      <Attachment name='Chn-Sword_Weapon01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_Weapon01.png' rotation='-43.753' translationX='12.508' translationY='12.369'/>
+      <Attachment name='Chn-Sword_HigherWeapon01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherWeapon01.png' rotation='-43.753' translationX='12.508' translationY='12.369'/>
+      <Attachment name='Chn-Sword_LLeg01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_LLeg01.png' rotation='0.0' translationX='1.503' translationY='-1.251'/>
+      <Attachment name='Chn-Sword_Shadow01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_Shadow01.png' rotation='0.0' translationX='0.134' translationY='-0.053'/>
+      <Attachment name='Chn-Sword_RLeg01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_RLeg01.png' rotation='0.0' translationX='4.259' translationY='-0.2'/>
+      <Attachment name='Chn-Sword_DSkirt01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_DSkirt01.png' rotation='0.0' translationX='-1.447' translationY='5.086'/>
+      <Attachment name='Chn-Sword_MSkirt01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_MSkirt01.png' rotation='0.0' translationX='-0.086' translationY='3.872'/>
+      <Attachment name='Chn-Sword_HigherDSkirt01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherDSkirt01.png' rotation='0.0' translationX='-1.447' translationY='5.086'/>
+      <Attachment name='Chn-Sword_HigherMSkirt01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_HigherMSkirt01.png' rotation='0.0' translationX='-0.086' translationY='3.872'/>
+      <Attachment name='Chn-Sword_belt01' textureName='Civ/JiangHu/Sword/Textures/Chn-Sword_belt01.png' rotation='0.0' translationX='2.006' translationY='7.49'/>
+   </Attachments>
+
+   <!-- PARTS -->
+ 	<Part type='Shadow' bone='BoneShadow' defaultAttachment='Chn-Sword_Shadow01'/>
+   	<Part type='LLeg' bone='BoneRLeg' defaultAttachment='Chn-Sword_RLeg01'/>
+   	<Part type='RLeg' bone='BoneRLeg' defaultAttachment='Chn-Sword_LLeg01'/>
+   	<Part type='LArm' bone='BoneLArm' defaultAttachment='Chn-Sword_RArm01'>
+           <Replacement category="armor" attachment="Chn-Sword_HigherRArm01"/> 
+        </Part>
+   	<Part type='LHand' bone='BoneLForearm' defaultAttachment='Chn-Sword_RHand01'>
+           <Replacement category="armor" attachment="Chn-Sword_HigherRHand01"/> 
+        </Part>
+   	<Part type='Sword' bone='BoneMainHand' defaultAttachment='Chn-Sword_Weapon01'>
+           <Replacement category="Weapoon" attachment="Chn-Sword_HigherWeapon01"/> 
+        </Part>
+   	<Part type='DSkirt' bone='BoneRobeBot' defaultAttachment='Chn-Sword_DSkirt01'>
+           <Replacement category="trinket" attachment="Chn-Sword_HigherDSkirt01"/> 
+        </Part>
+   	<Part type='MSkirt' bone='BoneRobeBot' defaultAttachment='Chn-Sword_MSkirt01'>
+           <Replacement category="trinket" attachment="Chn-Sword_HigherMSkirt01"/> 
+        </Part>
+   	<Part type='Body' bone='BoneRobeTop' defaultAttachment='Chn-Sword_body01'>
+           <Replacement category="trinket" attachment="Chn-Sword_Higherbody01"/> 
+        </Part>   	
+   	<Part type='Belt' bone='BoneRobeBot' defaultAttachment=''>
+           <Replacement category="trinket" attachment="Chn-Sword_belt01"/> 
+        </Part>
+   	<Part type='Head' bone='BoneHead' defaultAttachment='Chn-Sword_HeadBeaten01'/>   	
+   	<Part type='Eyes' bone='BoneHead' defaultAttachment='Chn-Sword_EyesBase01'/>
+   	<Part type='Helm' bone='BoneHead' defaultAttachment=''>
+           <Replacement category="trinket" attachment="Chn-Sword_helmet"/> 
+        </Part>
+   	<Part type='RArm' bone='BoneRArm' defaultAttachment='Chn-Sword_LArm01'>
+           <Replacement category="armor" attachment="Chn-Sword_HigherLArm01"/> 
+        </Part>
+   	<Part type='RHand' bone='BoneRForearm' defaultAttachment='Chn-Sword_LHand01'>
+           <Replacement category="armor" attachment="Chn-Sword_HigherLHand"/> 
+        </Part>
+
+
+   <!-- ANIMATIONS -->
+
+   <Anim type='Idle' name='Civ/JiangHu/Sword/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/JiangHu/Sword/Idle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='IdleActive' name='Civ/JiangHu/Sword/IdleActive01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadAngry01"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/JiangHu/Sword/IdleWeak01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesInjured01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/JiangHu/Sword/IdleDeath01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesDead01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadBeaten01"/>
+   </Anim>
+   <Anim type='AttackMelee' name='Civ/JiangHu/Sword/AtkMelee01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_SwordGirl_Attack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_HeadAngry01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadAngry01"/>
+   </Anim>
+   <Anim type='AttackBigMelee' name='Civ/JiangHu/Sword/AtkMeleeBig01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_HeadAngry01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadAngry01"/>
+   </Anim>
+   <Anim type='Attack' name='Civ/JiangHu/Sword/Atkrange01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_HeadAngry01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadAngry01"/>
+   </Anim>   
+   <Anim type='AttackBig' name='Civ/JiangHu/Sword/AtkrangeBig01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_HeadAngry01"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadAngry01"/>
+   </Anim>
+   <Anim type='Move' name='Civ/JiangHu/Sword/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/JiangHu_mvmt_steps.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/JiangHu/Sword/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/JiangHu/Sword/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/JiangHu/Sword/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/JiangHu/Sword/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>
+   <Anim type='UpgradeArmor' name='Civ/JiangHu/Sword/UpgradeArmor01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadShout01"/>
+   </Anim>   
+   <Anim type='UpgradeScroll' name='Civ/JiangHu/Sword/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadShout01"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/JiangHu/Sword/UpgradeTrinket01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/JiangHu/Sword/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim> 
+   <Anim type='Damaged' name='Civ/JiangHu/Sword/Hit01'>      
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesInjured01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/JiangHu/Sword/HitMagic01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesInjured01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/JiangHu/Sword/HitMagicBig01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesInjured01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadInjuerd01"/>
+   </Anim>
+   <Anim type='DamagedUpgrade' name='Civ/JiangHu/Sword/HitUpgrade01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesAngry01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='Taunt' name='Civ/JiangHu/Sword/Taunt01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesTauntBeaten01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadTaunt01"/>
+   </Anim>
+   <Anim type='Taunt2' name='Civ/JiangHu/Sword/Taunt02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesTauntBeaten01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadTaunt01"/>
+   </Anim>
+   <Anim type='Taunt3' name='Civ/JiangHu/Sword/Taunt03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesTauntBeaten01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadTaunt01"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/JiangHu/Sword/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.29" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadBeaten01"/>
+      <Tag Time="0.29" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadWince01"/>
+   </Anim>
+   <Anim type='Cheer' name='Civ/JiangHu/Sword/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>   
+   <Anim type='Play2' name='Civ/JiangHu/Sword/Cheer02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='Death' name='Civ/JiangHu/Sword/Death01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadWince01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesDead01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadBeaten01"/>
+   </Anim>
+   <Anim type='Bored' name='Civ/JiangHu/Sword/Bored01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadWince01"/>
+   </Anim>
+   <Anim type='Deploy' name='Civ/JiangHu/Sword/Attention01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadShout01"/>
+   </Anim>
+   <Anim type='Select' name='Civ/JiangHu/Sword/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='PickedUp' name='Civ/JiangHu/Sword/Drag01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesWince01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadWince01"/>         
+   </Anim>
+   <Anim type='Revived' name='Civ/JiangHu/Sword/Revived01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesDead01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesAngry01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesBase01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadBeaten01"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadShout01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadBeaten01"/>
+   </Anim> 
+   <Anim type='Sleep' name='Civ/JiangHu/Sword/Zzz01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesClose01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadBeaten01"/>
+   </Anim>
+   <Anim type='Play' name='Civ/JiangHu/Sword/UpAtk01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadShout01"/>
+   </Anim> 
+   <Anim type='Ability' name='Civ/JiangHu/Sword/BeAtk01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='Ability2' name='Civ/JiangHu/Sword/BePoi01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='AbilityBig' name='Civ/JiangHu/Sword/BeDef01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim>
+   <Anim type='GainBloodRage' name='Civ/JiangHu/Sword/BeHot01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="Chn-Sword_EyesSmile01"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="Chn-Sword_HeadSmile01"/>
+   </Anim> 
+   
+</puppet>

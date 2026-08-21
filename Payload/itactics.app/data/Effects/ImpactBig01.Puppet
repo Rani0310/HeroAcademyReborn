@@ -1,0 +1,47 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='BloodSlash_01' textureName='Effects/Textures/BloodSlash_01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Crescent01' textureName='Effects/Textures/Crescent01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='Crescent02' textureName='Effects/Textures/Crescent02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='OrangeBlam01' textureName='Effects/Textures/OrangeBlam01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='OrangeBlam02' textureName='Effects/Textures/OrangeBlam02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='OrangeSlash01' textureName='Effects/Textures/OrangeSlash01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='OrangeSlash02' textureName='Effects/Textures/OrangeSlash02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='OrangeSlash03' textureName='Effects/Textures/OrangeSlash03.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='OrangeSlash04' textureName='Effects/Textures/OrangeSlash04.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WhiteSlash_01' textureName='Effects/Textures/WhiteSlash_01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WhiteSlash_02' textureName='Effects/Textures/WhiteSlash_02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WhiteSlash_05' textureName='Effects/Textures/WhiteSlash_05.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WhiteSlash_06' textureName='Effects/Textures/WhiteSlash_06.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WhiteStar_01' textureName='Effects/Textures/WhiteStar_01.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='WhiteStar_02' textureName='Effects/Textures/WhiteStar_02.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='OrangeSlash04' bone='BoneOrangeSlash04' defaultAttachment='OrangeSlash04'/>
+   <Part type='OrangeSlash03' bone='BoneOrangeSlash03' defaultAttachment='OrangeSlash03'/>
+   <Part type='OrangeSlash02' bone='BoneOrangeSlash02' defaultAttachment='OrangeSlash02'/>
+   <Part type='OrangeSlash01' bone='BoneOrangeSlash01' defaultAttachment='OrangeSlash01'/>
+   <Part type='WhiteStar_02' bone='BoneWhiteStar02' defaultAttachment='WhiteStar_02'/>
+   <Part type='WhiteStar_01' bone='BoneWhiteStar01' defaultAttachment='WhiteStar_01'/>
+   <Part type='WhiteSlash_06' bone='BoneWhiteSlash06' defaultAttachment='WhiteSlash_06'/>
+   <Part type='WhiteSlash_05' bone='BoneWhiteSlash05' defaultAttachment='WhiteSlash_05'/>
+   <Part type='WhiteSlash_02' bone='BoneWhiteSlash02' defaultAttachment='WhiteSlash_02'/>
+   <Part type='WhiteSlash_01' bone='BoneWhiteSlash01' defaultAttachment='WhiteSlash_01'/>
+   <Part type='Crescent02' bone='BoneCrescent02' defaultAttachment='Crescent02'/>
+   <Part type='Crescent01' bone='BoneCrescent01' defaultAttachment='Crescent01'/>
+   <Part type='OrangeBlam02' bone='BoneOrangeBlam02' defaultAttachment='OrangeBlam02'/>
+   <Part type='OrangeBlam01' bone='BoneOrangeBlam01' defaultAttachment='OrangeBlam01'/>
+   <Part type='BloodSlash_01' bone='BoneBloodSlash01' defaultAttachment='BloodSlash_01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/ImpactBig01'/>
+   
+</puppet>

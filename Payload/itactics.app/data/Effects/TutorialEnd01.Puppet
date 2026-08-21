@@ -1,0 +1,25 @@
+<puppet>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='TutorialEnd_Screenshot1' textureName='UI/TutorialEnd_Screenshot1.png' rotation='0.0' translationX='0.0' translationY='-20.713'/>
+      <Attachment name='TutorialEnd_Screenshot2' textureName='UI/TutorialEnd_Screenshot2.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TutorialEnd_Screenshot3' textureName='UI/TutorialEnd_Screenshot3.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <!--<Attachment name='TutorialEnd_EngText' textureName='UI/TutorialEnd_EngText.png' rotation='0.0' translationX='0.0' translationY='0.0'/>-->
+      <Attachment name='TutorialEnd_DarkBG' textureName='UI/TutorialEnd_DarkBG.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <!--<Attachment name='TutorialEnd_TextShadow' textureName='UI/TutorialEnd_TextShadow.png' rotation='0.0' translationX='0.0' translationY='0.0'/>-->
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='TutorialEnd_DarkBG' bone='BoneTutorialEnd_DarkBG' defaultAttachment='TutorialEnd_DarkBG'/>
+   	<!--<Part type='TutorialEnd_TextShadow' bone='BoneText' defaultAttachment='TutorialEnd_TextShadow'/>-->
+   	<Part type='TutorialEnd_Screenshot1' bone='BoneTutorialEnd_Screenshot1' defaultAttachment='TutorialEnd_Screenshot1'/>
+   	<Part type='TutorialEnd_Screenshot3' bone='BoneTutorialEnd_Screenshot3' defaultAttachment='TutorialEnd_Screenshot3'/>
+   	<Part type='TutorialEnd_Screenshot2' bone='BoneTutorialEnd_Screenshot2' defaultAttachment='TutorialEnd_Screenshot2'/>
+   	<!--<Part type='TutorialEnd_EngText' bone='BoneText' defaultAttachment='TutorialEnd_EngText'/>-->
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Effects/TutorialEnd01'/>
+   <Anim type='Idle' name='Effects/TutorialEndIdle01'/>
+
+</puppet>

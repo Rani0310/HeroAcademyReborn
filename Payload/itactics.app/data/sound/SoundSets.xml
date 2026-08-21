@@ -1,0 +1,124 @@
+<SoundSets>
+   
+  <!-- DAMAGE -->
+   
+  <SoundSet name="Game_Damage_Opponent" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Damage_Opponent_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    <Sound filename="sound/Game_Damage_Opponent_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    <Sound filename="sound/Game_Damage_Opponent_3.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    <Sound filename="sound/Game_Damage_Opponent_4.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+  </SoundSet>
+   
+   <SoundSet name="DWF_Damage" minTimeBetweenPlays="0.05">
+      <Sound filename="sound/DWF_Damaged_01.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/DWF_Damaged_02.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/DWF_Damaged_03.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/DWF_Damaged_04.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+   </SoundSet>
+   
+   <SoundSet name="ORC_Damage" minTimeBetweenPlays="0.05">
+      <Sound filename="sound/ORC_Damaged_01.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/ORC_Damaged_02.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/ORC_Damaged_03.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/ORC_Damaged_04.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+   </SoundSet>
+    
+    <SoundSet name="Shl_Damage" minTimeBetweenPlays="0.05">
+        <Sound filename="sound/JiangHu_Damage_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/JiangHu_Damage_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/JiangHu_Damage_3.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    </SoundSet> 
+ 
+    <SoundSet name="TF2_Damage" minTimeBetweenPlays="0.05">
+        <Sound filename="sound/TF2_Damage_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/TF2_Damage_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/TF2_Damage_3.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/TF2_Damage_4.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    </SoundSet>  
+    
+    <!-- JiangHu Death --> 
+    
+    <SoundSet name="SHL_Death" minTimeBetweenPlays="0.05">
+        <Sound filename="sound/JiangHu_Death_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/JiangHu_Death_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/JiangHu_Death_3.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    </SoundSet>  
+
+  <!-- ORC RAGE --> 
+
+   <SoundSet name="ORC_Rage" minTimeBetweenPlays="0.05">
+      <Sound filename="sound/ORC_Rage_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/ORC_Rage_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/ORC_Rage_3.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      <Sound filename="sound/ORC_Rage_4.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+   </SoundSet>
+    
+    <!-- Pulverize --> 
+    
+    <SoundSet name="Orc_Pulverize" minTimeBetweenPlays="0.05">
+        <Sound filename="sound/Game_Pulverize_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/Game_Pulverize_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/Game_Pulverize_3.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    </SoundSet>    
+
+
+  <!-- TEST -->
+   
+  <SoundSet name="Test2" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Select_Character.mp3" weight="5" pitchMin="1" pitchMax="1" volumeMin="1.0" volumeMax="1.0"/>
+    <Sound filename="sound/Game_Select_Character.mp3" weight="5" pitchMin="1" pitchMax="1" volumeMin="0.1" volumeMax="0.1"/>
+  </SoundSet>
+
+  <SoundSet name="Test3" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Select_Character.mp3" volume="1" pitch="5"/>
+  </SoundSet>
+    
+  <!-- UI -->  
+    
+  <SoundSet name="Game_Tile_Land_InRack" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Tile_Land_InRack.mp3" volume="1" pitchMin="0.7" pitchMax="1"/>  
+    <Sound filename="sound/Game_Tile_Land_InRack_2.mp3" volume="1" pitchMin="0.7" pitchMax="1"/>
+    <Sound filename="sound/Game_Tile_Land_InRack_3.mp3" volume="1" pitchMin="0.7" pitchMax="1"/>
+  </SoundSet>
+    
+  <SoundSet name="Game_Tile_Throw_To_Rack" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Tile_Throw_To_Rack.mp3" volume="1" pitchMin="0.7" pitchMax="1"/>  
+    <Sound filename="sound/Game_Tile_Throw_To_Rack_2.mp3" volume="1" pitchMin="0.7" pitchMax="1"/>
+    <Sound filename="sound/Game_Tile_Throw_To_Rack_3.mp3" volume="1" pitchMin="0.7" pitchMax="1"/>
+  </SoundSet> 
+  
+  <!-- Crystal -->
+  
+  <SoundSet name="Damage_Crystal" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Crystal_Damage_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    <Sound filename="sound/Game_Crystal_Damage_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+  </SoundSet> 
+    
+  <SoundSet name="Destroy_Crystal" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/Game_Crystal_Destroy.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+  </SoundSet>   
+    
+   <!-- Barbed Crystal -->
+    
+    <SoundSet name="Barbed_Crystal" minTimeBetweenPlays="0.05">
+        <Sound filename="sound/Crystal_Barbed_Damage_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+        <Sound filename="sound/Crystal_Barbed_Damage_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    </SoundSet> 
+    
+  
+  <!-- UI Can't Place Swish -->
+  
+  <SoundSet name="UI_Game_CannotPlace_Swish" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/UI_Game_CantPlace_SwishBack_1.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+    <Sound filename="sound/UI_Game_CantPlace_SwishBack_2.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+  </SoundSet>
+   
+  <!-- Taunts -->
+   
+   <SoundSet name="Mx_Stinger_Taunt_Random" minTimeBetweenPlays="5.0">
+      <Sound filename="sound/Mx_Sting_Taunt1.mp3" weight="2" pitchMin="1.0" pitchMax="1.0" volumeMin="1.0" volumeMax="1.0"/>
+      <Sound filename="sound/Mx_Sting_Taunt2.mp3" weight="2" pitchMin="1.0" pitchMax="1.0" volumeMin="1.0" volumeMax="1.0"/>
+      <Sound filename="sound/Mx_Sting_Taunt3.mp3" weight="2" pitchMin="1.0" pitchMax="1.0" volumeMin="1.0" volumeMax="1.0"/>
+   </SoundSet>
+   
+</SoundSets>

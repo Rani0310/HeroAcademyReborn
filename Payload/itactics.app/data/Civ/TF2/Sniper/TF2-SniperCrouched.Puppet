@@ -1,0 +1,220 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>-48</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Shadow01' textureName='Shadow01.png' rotation='0.0' translationX='0.134' translationY='6.165'/>
+      <Attachment name='TF2-Sniper_LFoot' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_LFoot.png' rotation='0.0' translationX='-2.03' translationY='-6.845'/>
+      <Attachment name='TF2-Sniper_LLeg' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_LLeg.png' rotation='0.0' translationX='-0.229' translationY='-0.397'/>
+      <Attachment name='TF2-Sniper_RFoot' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_RFoot.png' rotation='0.0' translationX='-3.18' translationY='-7.119'/>
+      <Attachment name='TF2-Sniper_RLeg' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_RLeg.png' rotation='0.0' translationX='-0.163' translationY='-3.156'/>
+      <Attachment name='TF2-Sniper_TorsoBottom' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_TorsoBottom.png' rotation='0.0' translationX='-0.515' translationY='3.54'/>
+      <Attachment name='TF2-Sniper_TorsoTop' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_TorsoTop.png' rotation='0.0' translationX='-5.515' translationY='12.54'/>
+      <Attachment name='TF2-Sniper_Collar' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_Collar.png' rotation='0.0' translationX='-9.515' translationY='30.54'/>
+      <Attachment name='TF2-Sniper_HeadNormal' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_HeadNormal.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_EyesNormal' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_EyesNormal.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_Hat' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_Hat.png' rotation='0.0' translationX='1.168' translationY='5.382'/>
+      <Attachment name='TF2-Sniper_LShoulder' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_LShoulder.png' rotation='0.0' translationX='5.803' translationY='-8.747'/>
+      <Attachment name='TF2-Sniper_LArm' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_LArm.png' rotation='0.0' translationX='11.629' translationY='-0.187'/>
+      <Attachment name='TF2-Sniper_RShoulder' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_RShoulder.png' rotation='0.0' translationX='4.493' translationY='-9.43'/>
+      <Attachment name='TF2-Sniper_RArm' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_RArm.png' rotation='0.0' translationX='23.427' translationY='0.352'/>
+      <Attachment name='TF2-Sniper_SniperRifle' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_SniperRifle.png' rotation='0.0' translationX='7.756' translationY='6.74'/>
+      <Attachment name='TF2-Sniper_Machina' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_Machina.png' rotation='0.0' translationX='7.756' translationY='6.74'/>
+      <Attachment name='Sniper_BulletShell' textureName='Civ/TF2/Effects/Textures/Sniper_BulletShell.png' rotation='0.0' translationX='0.0' translationY='0.0'/>
+      <Attachment name='TF2-Sniper_Machete' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_Machete.png' rotation='0.0' translationX='3.818' translationY='14.871'/>s
+      <!-- Eyes -->
+      <Attachment name='TF2-Sniper_EyesSad' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_EyesSad.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_EyesHurt' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_EyesHurt.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_EyesHappy' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_EyesHappy.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_EyesDead' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_EyesDead.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_EyesAngry' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_EyesAngry.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <!-- Head -->
+      <Attachment name='TF2-Sniper_HeadSad' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_HeadSad.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_HeadHurt' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_HeadHurt.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_HeadHappy' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_HeadHappy.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <Attachment name='TF2-Sniper_HeadAngry' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_HeadAngry.png' rotation='0.0' translationX='6.256' translationY='12.877'/>
+      <!-- Vanity -->
+      <Attachment name='TF2-Sniper_Headband' textureName='Civ/TF2/Sniper/Textures/TF2-Sniper_Headband.png' rotation='0.0' translationX='6.393' translationY='31.605'/>
+   </Attachments>
+
+   <!-- PARTS -->
+    <Part type='Shadow01' bone='BoneShadow' defaultAttachment='Shadow01'/>
+   	<Part type='TF2-Sniper_LFoot' bone='BoneLKnee' defaultAttachment='TF2-Sniper_LFoot'/>
+   	<Part type='TF2-Sniper_LLeg' bone='BoneLLeg' defaultAttachment='TF2-Sniper_LLeg'/>
+   	<Part type='TF2-Sniper_RFoot' bone='BoneRKnee' defaultAttachment='TF2-Sniper_RFoot'/>
+   	<Part type='TF2-Sniper_RLeg' bone='BoneRLeg' defaultAttachment='TF2-Sniper_RLeg'/>
+   	<Part type='TF2-Sniper_Machete' bone='BoneMachete' defaultAttachment='TF2-Sniper_Machete'/>
+   	<Part type='TF2-Sniper_LArm' bone='BoneLForearm' defaultAttachment='TF2-Sniper_LArm'/>
+   	<Part type='TF2-Sniper_LShoulder' bone='BoneLArm' defaultAttachment='TF2-Sniper_LShoulder'/>
+   	<Part type='TF2-Sniper_TorsoBottom' bone='BoneRobeTop' defaultAttachment='TF2-Sniper_TorsoBottom'/>
+   	<Part type='TF2-Sniper_TorsoTop' bone='BoneRobeTop' defaultAttachment='TF2-Sniper_TorsoTop'/>
+   	<Part type='Head' bone='BoneHead' defaultAttachment='TF2-Sniper_HeadNormal'/>
+   	<Part type='Eyes' bone='BoneHead' defaultAttachment='TF2-Sniper_EyesNormal'/>
+   	<Part type='Hat' bone='BoneHat' defaultAttachment='TF2-Sniper_Hat'>
+   	   <Replacement category="tf2vanity" attachment=""/>
+   	</Part>
+   	<Part type='Hat2' bone='BoneHead' defaultAttachment=''>
+   	   <Replacement category="tf2vanity" attachment="TF2-Sniper_Headband"/>
+   	</Part>
+   	<Part type='TF2-Sniper_Collar' bone='BoneRobeTop' defaultAttachment='TF2-Sniper_Collar'/>
+   	<Part type='TF2-Sniper_SniperRifle' bone='BoneOffHand' defaultAttachment='TF2-Sniper_SniperRifle'>
+   	   <Replacement category="weapon" attachment="TF2-Sniper_Machina"/>
+   	</Part>
+   	<Part type='TF2-Sniper_RArm' bone='BoneRForearm' defaultAttachment='TF2-Sniper_RArm'/>
+   	<Part type='TF2-Sniper_RShoulder' bone='BoneRArm' defaultAttachment='TF2-Sniper_RShoulder'/>
+   	<Part type='Sniper_BulletShell' bone='BoneBulletShell' defaultAttachment='Sniper_BulletShell'/>
+
+   <!-- Anim -->
+   <Anim type='PickedUp' name='Civ/TF2/Sniper/PickedUp01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadSad"/>
+   </Anim>   
+   <Anim type='Deploy' name='Civ/TF2/Sniper/Deploy01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='Sleep' name='Civ/TF2/Sniper/Zzz01'>
+   </Anim>
+   <Anim type='Select' name='Civ/TF2/Sniper/Select01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='Idle' name='Civ/TF2/Sniper/IdleKneeling01'/>
+   <Anim type='IdleActive' name='Civ/TF2/Sniper/IdleKneeling01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+   </Anim>
+   <Anim type='IdleFull' name='Civ/TF2/Sniper/IdleKneeling01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>
+   <Anim type='IdleWeak' name='Civ/TF2/Sniper/IdleKneeling01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadSad"/>
+   </Anim>
+   <Anim type='Idle2' name='Civ/TF2/Sniper/Idle01'/>
+   <Anim type='Taunt' name='Civ/TF2/Sniper/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/Taunt_Human_Archer_Stomp.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesHappy"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='Taunt2' name='Civ/TF2/Sniper/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/Taunt_Human_Archer_Stomp.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesHappy"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='Taunt3' name='Civ/TF2/Sniper/Taunt01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Mx_Stinger_Taunt_Random"/>
+      <Tag Time="0.3" Type="PlaySound" Filename="sound/Taunt_Human_Archer_Stomp.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesHappy"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='Cheer' name='Civ/TF2/Sniper/Cheer01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>
+   <Anim type='TauntReaction' name='Civ/TF2/Sniper/TauntReaction01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated' name='Civ/TF2/Sniper/Defeated01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated2' name='Civ/TF2/Sniper/Defeated02'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadSad"/>
+   </Anim>
+   <Anim type='Defeated3' name='Civ/TF2/Sniper/Defeated03'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated4' name='Civ/TF2/Sniper/Defeated04'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>
+   <Anim type='Defeated5' name='Civ/TF2/Sniper/Defeated05'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>
+   <Anim type='Ability' name='Civ/TF2/Sniper/Ability01'/>
+   <Anim type='Ability2' name='Civ/TF2/Sniper/AbilityKneeling01'/>
+   <Anim type='UpgradeScroll' name='Civ/TF2/Sniper/UpgradeScroll01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>   
+   <Anim type='UpgradeWeapon' name='Civ/TF2/Sniper/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='UpgradeArmor' name='Civ/TF2/Sniper/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='UpgradeTrinket' name='Civ/TF2/Sniper/UpgradeWeapon01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+   </Anim>   
+   <Anim type='Attack' name='Civ/TF2/Sniper/AtkKneeling01'>
+      <Tag Time="0.35" Type="PlaySound" Filename="sound/TF2_Sniper_Fire_BigAttack.mp3"/>
+      <Tag Time="0.25" Type="Attack"/>
+      <Tag Time="0.2" Type="SpawnEffectGroup" Bone="BoneLaunchpoint" Filename="Civ/TF2/Effects/FX-SniperMuzzle"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>   
+   <Anim type='AttackMelee' name='Civ/TF2/Sniper/AtkMelee01'>
+      <Tag Time="0.2" Type="PlaySound" Filename="sound/Civ_Human_Archer_Attack_CloseRange.mp3"/> 
+      <Tag Time="0.58" Type="Attack"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>   
+   <Anim type='AttackBig' name='Civ/TF2/Sniper/AtkKneeling01'>
+      <Tag Time="0.25" Type="Attack"/>
+      <Tag Time="0.2" Type="SpawnEffectGroup" Bone="BoneLaunchpoint" Filename="Civ/TF2/Effects/FX-SniperMuzzleBig"/>
+      <Tag Time="0.35" Type="PlaySound" Filename="sound/TF2_Sniper_Fire_BigAttack.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>
+   <Anim type='Move' name='Civ/TF2/Sniper/Move01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Character_Movement_Steps.mp3"/>
+   </Anim>
+   <Anim type='Damaged' name='Civ/TF2/Sniper/Damaged01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHurt"/>
+   </Anim>		 
+   <Anim type='DamagedUpgrade' name='Civ/TF2/Sniper/DamagedUpgrade01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesAngry"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadAngry"/>
+   </Anim>		
+   <Anim type='DamagedMagic' name='Civ/TF2/Sniper/DamagedMagic01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHurt"/>
+   </Anim>			
+   <Anim type='DamagedMagicBig' name='Civ/TF2/Sniper/DamagedMagicBig01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHurt"/>
+   </Anim>		 
+   <Anim type='KnockedOut' name='Civ/TF2/Sniper/KO01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="Game_Damage_Opponent"/>
+      <Tag Time="0.27" Type="PlaySound" Filename="sound/Civ_Death_Archer_Element.mp3"/>
+      <Tag Time="0.4" Type="PlaySound" Filename="sound/Civ_Death_CoreElement.mp3"/>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Slow_Mo_Punch.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesSad"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHurt"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesHurt"/>
+   </Anim>
+   <Anim type='KnockedOutIdle' name='Civ/TF2/Sniper/KOIdle01'>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesHurt"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHurt"/>
+   </Anim>
+   <Anim type='Death' name='Civ/TF2/Sniper/KOIdle01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/KO_Player_Vanish.mp3"/>
+   </Anim>
+   <Anim type='Revived' name='Civ/TF2/Sniper/Revived01'>
+      <Tag Time="0.0" Type="PlaySound" Filename="sound/Game_Revive.mp3"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesHurt"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesSad"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Sniper_EyesNormal"/>
+      <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHurt"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadHappy"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="TF2-Sniper_HeadNormal"/>
+   </Anim>   
+   
+</puppet>

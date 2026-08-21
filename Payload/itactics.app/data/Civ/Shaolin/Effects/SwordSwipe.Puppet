@@ -1,0 +1,20 @@
+<puppet>
+	
+	 <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+    <!-- ATTACHMENTS -->
+   <Attachments>
+      <Attachment name='Swordwoman_Swipe' textureName='Civ/Shaolin/Effects/Textures/Swordwoman_Swipe.png' rotation='0.0' translationX='-21.04' translationY='7.306'/>
+   </Attachments>
+
+   <!-- PARTS -->
+   	<Part type='Swordwoman_Swipe' bone='BoneSwordwoman_Swipe' defaultAttachment='Swordwoman_Swipe'/>
+   	<Part type='Swordwoman_Swipe2' bone='Bone2' defaultAttachment='Swordwoman_Swipe'/>
+
+   <!-- ANIMATIONS -->
+   <Anim type='Play' name='Civ/Shaolin/Effects/SwordSwipe'/>
+
+</puppet>

@@ -1,0 +1,87 @@
+<puppet>
+
+   <SizeX>100</SizeX>
+   <SizeY>120</SizeY>
+   <CornerOffsetX>0</CornerOffsetX>
+   <CornerOffsetY>0</CornerOffsetY>
+
+   <!-- ATTACHMENTS -->
+	 <Attachments>
+      <Attachment name='Revive_Arc03' textureName='Effects/Textures/Revive_Arc03.png' rotation='0.0' translationX='-0.075' translationY='-15.762'/>
+      <Attachment name='Revive_Arc02' textureName='Effects/Textures/Revive_Arc02.png' rotation='0.0' translationX='-0.075' translationY='-15.764'/>
+      <Attachment name='Revive_Arc01' textureName='Effects/Textures/Revive_Arc01.png' rotation='0.0' translationX='-0.075' translationY='-15.764'/>
+      <Attachment name='Revive_Backsplash03' textureName='Effects/Textures/Revive_Backsplash03.png' rotation='0.0' translationX='-0.075' translationY='64.933'/>
+      <Attachment name='Revive_Backsplash02' textureName='Effects/Textures/Revive_Backsplash02.png' rotation='0.0' translationX='-0.075' translationY='64.933'/>
+      <Attachment name='Revive_Backsplash01' textureName='Effects/Textures/Revive_Backsplash01.png' rotation='0.0' translationX='-0.075' translationY='64.933'/>
+   </Attachments>
+   
+   <!-- Parts -->
+   <Part type='Torso' bone='BoneBackSplash' defaultAttachment='Revive_Backsplash01'/>
+   <Part type='Head' bone='BoneArc2' defaultAttachment='Revive_Arc01'/>
+   <Part type='Eyes' bone='BoneArc1' defaultAttachment='Revive_Arc01'/>
+
+   <!-- Anim -->
+   <Anim type='Play' name='Effects/Revive01'>
+   	  <!-- Arc1 -->
+      <Tag Time="0.05" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+      <Tag Time="0.1" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc03"/>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc01"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc03"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc01"/>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc03"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc01"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc03"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc01"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc03"/>
+      <Tag Time="0.75" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+      <Tag Time="0.85" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc03"/>
+      <Tag Time="0.9" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc01"/>
+      <Tag Time="0.95" Type="OverrideAttachment" Part="Eyes" Attachment="Revive_Arc02"/>
+   	  <!-- Arc2 -->
+      <Tag Time="0.05" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <Tag Time="0.1" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc03"/>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc01"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc03"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc01"/>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc03"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc01"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc03"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc01"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc03"/>
+      <Tag Time="0.75" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <Tag Time="0.85" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc03"/>
+      <Tag Time="0.9" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc01"/>
+      <Tag Time="0.95" Type="OverrideAttachment" Part="Head" Attachment="Revive_Arc02"/>
+      <!-- Backsplash -->
+      <Tag Time="0.05" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+      <Tag Time="0.1" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash03"/>
+      <Tag Time="0.15" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash01"/>
+      <Tag Time="0.2" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+      <Tag Time="0.25" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash03"/>
+      <Tag Time="0.3" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash01"/>
+      <Tag Time="0.35" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+      <Tag Time="0.4" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash03"/>
+      <Tag Time="0.45" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash01"/>
+      <Tag Time="0.5" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+      <Tag Time="0.55" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash03"/>
+      <Tag Time="0.6" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash01"/>
+      <Tag Time="0.65" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+      <Tag Time="0.7" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash03"/>
+      <Tag Time="0.75" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash01"/>
+      <Tag Time="0.8" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+      <Tag Time="0.85" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash03"/>
+      <Tag Time="0.9" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash01"/>
+      <Tag Time="0.95" Type="OverrideAttachment" Part="Torso" Attachment="Revive_Backsplash02"/>
+   </Anim>   
+   
+</puppet>

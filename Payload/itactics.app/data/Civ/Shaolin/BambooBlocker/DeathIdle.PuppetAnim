@@ -1,0 +1,32 @@
+<anim name='DeathIdle'>
+   <node name='BoneBambooBlocker'>
+      <frame time='0.0' rotation='-85.684' translationX='0.0' translationY='16.59' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf1'>
+      <frame time='0.0' rotation='-85.333' translationX='39.095' translationY='104.503' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf2'>
+      <frame time='0.0' rotation='-41.873' translationX='15.69' translationY='102.345' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf4'>
+      <frame time='0.0' rotation='10.414' translationX='-50.501' translationY='98.504' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf3'>
+      <frame time='0.0' rotation='-20.677' translationX='-25.726' translationY='116.754' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf5'>
+      <frame time='0.0' rotation='-120.721' translationX='46.246' translationY='100.486' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf6'>
+      <frame time='0.0' rotation='47.406' translationX='19.84' translationY='106.253' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf8'>
+      <frame time='0.0' rotation='0.0' translationX='-46.206' translationY='103.544' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneLeaf7'>
+      <frame time='0.0' rotation='33.262' translationX='-2.758' translationY='129.446' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+   <node name='BoneShadow'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
+   </node>
+</anim>
