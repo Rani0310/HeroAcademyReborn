@@ -93,3 +93,57 @@
     vtableStart=0051d87c
       [0] 0051d87c -> 00429e40  FUN_00429e40
 
+=== Database  typeDescriptor@00592db8 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00531168, 00531188]
+  locator@0053115c  pointers to it (candidate vtable[-1] slots): [0051e984]
+    vtableStart=0051e988
+      [0] 0051e988 -> 0043a350  FUN_0043a350
+
+=== BuffEffect  typeDescriptor@0059b684 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00537570, 00537590]
+  locator@00537564  pointers to it (candidate vtable[-1] slots): [00523c78]
+    vtableStart=00523c7c
+      [0] 00523c7c -> 0048c220  FUN_0048c220
+
+=== AuraEffect  typeDescriptor@00592ef4 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00531414, 00531434]
+  locator@00531408  pointers to it (candidate vtable[-1] slots): [0051f444]
+    vtableStart=0051f448
+      [0] 0051f448 -> 0043d850  FUN_0043d850
+
+=== DeployZone  typeDescriptor@0059b6d8 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00537648, 00537668]
+  locator@0053763c  pointers to it (candidate vtable[-1] slots): [00523d14]
+    vtableStart=00523d18
+      [0] 00523d18 -> 00491000  FUN_00491000
+
+=== DeployInfo  typeDescriptor@00592dd0 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [005311b0, 005311d0]
+  locator@005311a4  pointers to it (candidate vtable[-1] slots): [0051ea54]
+    vtableStart=0051ea58
+      [0] 0051ea58 -> 0043c070  FUN_0043c070
+
+=== ProtoEntity  typeDescriptor@0059b5d0 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [005373c0, 005373e0]
+  locator@005373b4  pointers to it (candidate vtable[-1] slots): [00523ca8]
+    vtableStart=00523cac
+      [0] 00523cac -> 0048ecd0  FUN_0048ecd0
+
+=== ProtoGameBoard  typeDescriptor@0059b6b8 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00537600, 00537620]
+  locator@005375f4  pointers to it (candidate vtable[-1] slots): [00523d1c]
+    vtableStart=00523d20
+      [0] 00523d20 -> 004913f0  FUN_004913f0
+
+=== ProtoAttackInfo  typeDescriptor@0059b60c ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00537450, 00537470]
+  locator@00537444  pointers to it (candidate vtable[-1] slots): [00523c98]
+    vtableStart=00523c9c
+      [0] 00523c9c -> 0048dcf0  FUN_0048dcf0
+
+=== AllyAbilityInfo  typeDescriptor@0059b664 ===
+  pointers to typeDescriptor (candidate locator.pTypeDescriptor fields): [00537528, 00537548]
+  locator@0053751c  pointers to it (candidate vtable[-1] slots): [00523c80]
+    vtableStart=00523c84
+      [0] 00523c84 -> 0048c1d0  FUN_0048c1d0
+

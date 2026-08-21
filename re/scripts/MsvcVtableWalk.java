@@ -59,6 +59,15 @@ public class MsvcVtableWalk extends GhidraScript {
         targets.put("Entity", "00592f10");
         targets.put("CandidateAction", "00592cec");
         targets.put("ActionResultInfo", "00592ccc");
+        targets.put("Database", "00592db8");
+        targets.put("BuffEffect", "0059b684");
+        targets.put("AuraEffect", "00592ef4");
+        targets.put("DeployZone", "0059b6d8");
+        targets.put("DeployInfo", "00592dd0");
+        targets.put("ProtoEntity", "0059b5d0");
+        targets.put("ProtoGameBoard", "0059b6b8");
+        targets.put("ProtoAttackInfo", "0059b60c");
+        targets.put("AllyAbilityInfo", "0059b664");
 
         for (Map.Entry<String, String> e : targets.entrySet()) {
             Address typeDescAddr = toAddr(Long.parseLong(e.getValue(), 16));

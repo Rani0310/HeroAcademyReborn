@@ -1,0 +1,27 @@
+=== "Power" @0051ce08 ===
+  0048a84f	0048a840	FUN_0048a840	size=136
+  00426f77	00426f70	FUN_00426f70	size=597
+  0048a74b	0048a730	FUN_0048a730	size=265
+  0048c58a	0048c250	FUN_0048c250	size=1879
+  0048f679	0048f220	FUN_0048f220	size=6461
+=== "Defense" @0051ce31 ===
+=== "Resist" @0051cef5 ===
+=== "Hitpoints" @00522eb4 ===
+  0048c54c	0048c250	FUN_0048c250	size=1879
+  0048f610	0048f220	FUN_0048f220	size=6461
+=== "MoveRange" @00522f48 ===
+  0048c71d	0048c250	FUN_0048c250	size=1879
+  0048f69c	0048f220	FUN_0048f220	size=6461
+=== "DamageType" @0052367c ===
+  0048f879	0048f220	FUN_0048f220	size=6461
+=== "BigAttackMultiplierThreshold" @00523844 ===
+  0049002a	0048f220	FUN_0048f220	size=6461
+=== "ActionCost" @005253bb ===
+=== "MinRange" @00523600 ===
+  0048f6bf	0048f220	FUN_0048f220	size=6461
+=== "MaxRange" @0052360c ===
+  0048f6e2	0048f220	FUN_0048f220	size=6461
+=== "AOERadius" @00523618 ===
+  0048f705	0048f220	FUN_0048f220	size=6461
+=== "RangeModifier" @005231a0 ===
+  0048d22a	0048d060	FUN_0048d060	size=529

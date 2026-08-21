@@ -316,23 +316,201 @@ a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
   cross-checked in detail against this real version; worth doing if AOE or
   ranged-attack LOS edge cases ever look wrong in the remake.
 
-### Damage formula: still not found, but not for lack of a better tool now
+### Damage formula: struct layout and mitigation pipeline fully mapped; exact arithmetic still not conclusively pinned down
 
-Tried the same "search function names for damage/attack/combat/etc."
-approach that doesn't apply well to ARM (x86 has real demangled names for
-templates) — only 2 hits, both `KnockOutFadeInfo` boost-serialization
-boilerplate, nothing named like a damage calculator. `ActionResultInfo`
-(the class whose *name* most strongly suggests it holds a resolved combat
-outcome) is still destructor-only here, same as ARM. The likely real
-location is a non-virtual method reached from wherever a candidate action
-actually gets submitted/confirmed — not yet located on either binary. See
-open question #1 below; the Steam binary doesn't close this out by itself,
-but it's a much better environment to keep digging in (real decompiler
-output, real library type names, real strings) whenever that continues.
+The "search function names" approach was a dead end (2 hits, both
+boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`
+are destructor-only in their vtables on both binaries — consistent with
+the **virtual = presentation, non-virtual = rules** pattern. What broke
+this open was going a different route entirely: finding real *call sites*
+of the non-virtual constructors (see "small classes" technique below),
+then, critically, using the fact that `database.xml`'s stat tag names
+(`Power`, `Defense`, `Resist`, `Hitpoints`, ...) exist as literal ASCII
+strings in `.rdata` — cross-referencing those strings pinpoints the exact
+struct-loading code, which pins down the *exact byte offset* of every
+stat on the runtime entity-type record. From there, searching the whole
+`.text` section for any function that touches two or more of those known
+offsets turns "find the formula" into a mechanical grep instead of a
+guessing game.
+
+**Small-classes technique (the key that unlocked this):** rather than
+searching for references to a class's *vtable pointer* (which only ever
+finds the constructor/destructor themselves, since only they write it),
+search for callers of the constructor *function address*. Constructors
+are never virtual, so every real construction site is a direct `CALL`
+instruction elsewhere in the binary — and the code right after that call
+is almost always what populates the object with real data.
+`re/scripts/FindCtorCallSites.java` does this for `CandidateAction`'s and
+`ActionResultInfo`'s constructors; `re/scripts/DecompileCtorCallers.java`
+decompiles the hits. One of `CandidateAction`'s five call sites and all
+of `ActionResultInfo`'s non-serialization call sites led, within one more
+hop, to the actual resolution code.
+
+**EntityTypeInfo struct layout** (confirmed via
+`re/scripts/DumpFunctionWithStrings.java` walking `FUN_0048f220`, the
+~6.4KB `database.xml` per-unit-type loader — a linear `if (tag ==
+"Name") store-at-offset` chain, one branch per XML tag, so the offset
+next to each tag name is unambiguous):
+
+| Offset | Field | Offset | Field |
+|---|---|---|---|
+| `0x134` | Hitpoints | `0x154` | RoleBonus |
+| `0x138` | Defense | `0x158` | TeamBonus |
+| `0x13c` | Resist | `0x15c` | PremiumBonus |
+| `0x140` | Power | `0x160` | DamageType (0=physical, 1=magic; string-compared against `"physical"`/`"Magic"` at load time) |
+| `0x144` | MoveRange | `0x170` | HealRangeMultiplier |
+| `0x148` | MinRange | `0x17c` | MaxCharge |
+| `0x14c` | MaxRange | `0x180` | DeployCost |
+| `0x150` | AOERadius | `0x194` | BigAttackMultiplierThreshold |
+
+Real value ranges pulled straight from `database.xml` (not the binary):
+Power ∈ {0,100,200,250,300,350,400,600}, Defense ∈ {0,10,20,30},
+Resist ∈ {0,10,20}, Hitpoints ∈ {100..9000} — all stored as whole-number
+floats, no fractional values anywhere in the actual data.
+
+**Combat-resolution pipeline** (`re/findings/steam_damage_candidates.c`,
+`steam_formula.c`, `steam_mitigation.c`, `steam_final_pieces.txt`), traced
+from `FUN_0042bb40` (the per-target resolver called out of
+`CandidateAction`'s execution switch — reached from `FUN_00435780`, one of
+the confirmed `CandidateAction` constructor call sites):
+
+1. For each target entity in the action's affected-tile list (gathered via
+   the same AOE-callback mechanism as `FUN_00453320`), `FUN_0042bb40`
+   reads the target's `DamageType` (offset `0x160`) and calls
+   `FUN_00448a70`, a `__thiscall` dispatcher.
+2. `FUN_00448a70` branches on `DamageType`: **0 (physical) →
+   `FUN_0044d5d0`; 1 (magic) → `FUN_0044d7c0`.** Both are structurally
+   identical, one reading `Defense` (`0x138`) and the other `Resist`
+   (`0x13c`) — a genuinely separate mitigation stat per damage type,
+   confirming the `DamageType`/`Resist` split is load-bearing, not
+   cosmetic.
+3. Each mitigation function starts from the raw stat value, lets an
+   active buff/effect on the target *override* it outright (checked via
+   the same generic effect-list walk seen everywhere else — effect
+   subtype 1 or 2 forces a fixed baseline), then returns
+   `min(1.0, (int)statValue * 2.0)` — a hard-coded `2.0` global constant
+   (`_DAT_0052c1a8`), confirmed by direct memory read.
+4. Back in `FUN_00448a70`, before any of that result is used: two named
+   buffs are checked as absolute negation gates — **`"shield"`** and
+   **`"tf2-UberchargeInvincibility"`** (literal ASCII strings in the
+   binary, looked up by name exactly like the ARM-side findings) — either
+   one zeroes the result outright. A further loop over the target's
+   active effects can add flat bonuses, redirect/reflect the result to
+   another entity (a recursive `FUN_00448a70` call), or fully cancel it,
+   before anything is applied.
+5. The final integer gets applied via `FUN_004490e0`, confirmed to be a
+   generic "add signed delta to a stat, clamped to `[0, max]`" pool
+   mutator (reads current value at instance offset `0x38`, clamps against
+   a `FUN_0044dbf0(entity, 0)` max-value getter, commits via
+   `FUN_00449180`) — used for **both damage (negative delta) and healing
+   (positive delta)**, which also explains the "same team → different
+   code path" branch spotted earlier in `FUN_0042bb40`: ally-targeting
+   actions are healing, routed through the exact same
+   mitigation-then-apply pipeline as attacks.
+
+**Where `Power` actually goes — resolved by dropping to raw disassembly**
+(`re/scripts/DisasmPowerRegion.java` → `re/findings/steam_power_region_disasm.txt`,
+addresses `0x0042c4f4`–`0x0042c64e` inside `FUN_0042bb40`; the decompiled-C
+view of this same span was genuinely misleading — Ghidra's x87-stack
+reconstruction shows `Power` being read into an *integer* local right
+before an unrelated-looking call, which turns out to be an artifact of
+`FILD` (load-integer-as-float) not being obvious in the decompiler's
+output). The real sequence, straight from the instructions:
+
+1. `FUN_0044e760(attacker, targetPos)` computes a base float `F`
+   (position/context-dependent — likely the AOE-falloff or animation
+   value, not yet fully traced).
+2. **The "big attack" mechanic is real and lives exactly here**: if a
+   context value from `FUN_0044d9b0(target)` exceeds the global threshold
+   at `0x51f764`, `F` gets multiplied by `FUN_0044d9b0(target)` again —
+   this is almost certainly what `BigAttackMultiplierThreshold`
+   (`0x194`) ultimately gates, even though this specific comparison reads
+   a global rather than the per-unit-type field directly (the per-type
+   value likely flows into the global earlier in setup, not yet traced).
+3. `Power` is loaded via `FILD [attackerType + 0x140]` (int→float) and
+   **multiplied directly by `F`**: `EBX = (int)(Power × F)`. This is
+   unambiguous — `FMUL float ptr [EBP-0x50]` right after the `FILD`.
+4. If attacker and target share a team (healing, not attacking), `EBX`
+   gets clamped against `(target's current HP) − 100`, floored at 0 —
+   an overheal cap.
+5. `FUN_00448a70` is then called with **`ECX` (this) = target/defender**,
+   **`param_2 = EBX` (the `Power × F` value from step 3)**, **`param_3` =
+   the *attacker's* `DamageType`**, **`param_4`** = a second, separately
+   computed `otherValue × F`.
+6. Inside `FUN_00448a70`, `param_2 < 1` is checked as a **precondition
+   gate** (no effect at all if `Power × F` rounds to 0), but then, on
+   both the physical and magic branches, **`param_2` is unconditionally
+   overwritten** by the `Defense`/`Resist`-derived mitigation factor from
+   step-3-of-the-earlier-list (`min(1.0, (int)stat × 2.0)`) before
+   `param_4` is added and the shield/invincibility/effect-loop gates run.
+
+So `Power × F` genuinely does gate *whether* the effect can apply at all,
+but does **not** appear to flow numerically into the magnitude that ends
+up applied to HP via `FUN_004490e0` — that magnitude comes from the
+mitigation factor plus flat bonuses instead. Two explanations remain
+open, and static analysis alone can't distinguish them with confidence:
+(a) `FUN_00448a70`/`FUN_004490e0` is a **secondary status-effect
+resolver** (shield/invincibility/reflect are exactly what it spends most
+of its body on) riding along on the same target-iteration loop as the
+*real* HP-damage application, which happens somewhere else in
+`FUN_0042bb40`'s ~950 lines not yet fully read; or (b) this really is the
+whole story and Hero Academy's actual per-hit mitigation is closer to a
+binary block/no-block per damage type than a smooth Power-minus-Defense
+curve, with most of the visible "damage variance" between unit matchups
+coming from `Power` only via the gate in step 6 and from the `F`
+multiplier (falloff/big-attack) rather than a subtraction against
+`Defense`. Settling this needs either (i) reading the remaining ~700
+unread lines of `FUN_0042bb40` for a second, more direct HP-mutating call
+site, or (ii) a dynamic trace (breakpoint on `FUN_0042bb40`/`FUN_00448a70`
+in a real running match, real unit stats, watch actual register/FPU
+values) — genuinely the first point in this whole investigation where
+static reading has hit diminishing returns rather than just needing one
+more xref hop. See open question #1.
+
+**Update on (i):** read the rest of `FUN_0042bb40` (`re/scripts/CountCallers.java`
+confirms it's only one of 6 total callers of `FUN_004490e0` binary-wide).
+It does call `FUN_004490e0` a second time, directly (not through
+`FUN_00448a70`), around source line 541 of
+`re/findings/steam_damage_candidates.c` — but that call site is gated on
+`TransferToAllies` (offset `0x168`, confirmed via the same tag-xref
+technique) being nonzero on the attacker, and distributes a value to the
+attacker's *own team* (a "hits landed → team-wide bonus" proc), scaled by
+how many targets were hit in the main loop, not by `Power` directly. So
+this isn't a second primary-damage path — it's a separate side-effect
+system layered on top, and it actually reinforces explanation (b): the
+per-target loop through `FUN_00448a70` really does appear to be the
+*only* place a target's HP changes as a direct result of an attack, and
+the amount is mitigation-derived (coarse, buff-overridable) rather than a
+smooth function of `Power`. `Power` (and the falloff/big-attack `F`
+multiplier) look like they mainly function as a **threshold gate** —
+whether the hit registers at all — rather than a magnitude that scales
+into the HP delta. That's consistent with the puzzle DSL and remake state
+already tracking `koCount` as a first-class concept (see `model.js`)
+rather than only HP totals: this game's combat resolution may genuinely
+be closer to "did this hit land" (binary-ish, per damage type, gated by
+Power/falloff/buffs) than to a subtractive damage-number model, which
+would be a real design fact worth keeping in mind for the remake, not
+just a gap in the RE. Still not 100%-confirmed without a dynamic trace,
+but no longer just an artifact of unread code.
 
 ## Open questions / next steps
 
-1. **Damage formula not yet found.** Everything decompiled so far is about
+1. **Damage formula: pipeline fully mapped on the Steam binary, exact
+   Power arithmetic still not pinned down.** See "Damage formula: struct
+   layout and mitigation pipeline fully mapped" under the Steam build
+   section above for the current state — this superseded the ARM-side
+   dead end described below (kept as history/context, since the "virtual
+   = presentation, non-virtual = rules" pattern and the "search for
+   damage-sounding names" dead end it describes both cross-validated
+   cleanly on the Steam binary too). The concrete remaining step, if this
+   gets picked up again, is dynamic: put a breakpoint on `FUN_00448a70` in
+   the Steam binary (x64dbg/x32dbg attached to `HeroAcademy.exe`, a real
+   skirmish with known unit stats) and read the actual float registers/FPU
+   stack at the call, rather than continuing to read x87-heavy decompiler
+   output statically — that's the one technique this session didn't try,
+   since everything up to now (both binaries) has been static-only.
+
+   Everything decompiled on the ARM side was about
    legality/targeting, not resolution. A string search for
    `Hitpoints`/`Defense`/`Power`/`Damage`/`Combo`/`crit` found the
    literals (they're XML tag names) but almost no code references them —
@@ -390,11 +568,16 @@ output, real library type names, real strings) whenever that continues.
    `getReferencesTo()` (now proven reliable), read the spawn call site,
    and look for what gets called on the new instance immediately after
    construction. That's the concrete next step.
-2. Small "destructor-only" classes (`ActionResultInfo`, `CandidateAction`,
-   etc.) need their non-virtual methods found by a different technique —
-   likely locating their constructors via `operator new(sizeof(class))`
-   call-site patterns (this is what the official Ghidra RTTI script
-   attempts internally) and walking forward/backward from there.
+2. ~~Small "destructor-only" classes need their non-virtual methods found
+   by a different technique.~~ **Done, on the Steam binary**: search for
+   callers of the constructor *function address* directly (not references
+   to the vtable pointer, which only ever finds the ctor/dtor themselves)
+   — see `re/scripts/FindCtorCallSites.java` and "Small-classes technique"
+   under the Steam build section above. This is what led to the whole
+   damage-pipeline trace. Not yet redone on the ARM binary specifically,
+   but the technique should transfer directly (same logic: constructors
+   are never virtual, so `getReferencesTo()` on the ctor's own entry point
+   finds real call sites instead of just the ctor/dtor pair).
 3. Only 18 of ~119 known C++ class names have been vtable-mapped so far.
    `MapClassVtables.java`'s `targets` array can just be extended and
    rerun — it's fast (~15s) now that the technique is validated.
