@@ -38,15 +38,15 @@
       #cast-wrap {
         position: relative;
         display: inline-block;
-        max-height: 100%;
+        height: 100%;
         overflow: hidden; /* clips clouds to the cast image's exact bounds */
         z-index: 0; /* the missing piece — creates a local stacking context */
         isolation: isolate;
       }
       #cast {
-        position: center;
-
-        max-height: 100%;
+        display: block;
+        height: 100%;
+        width: auto;
       }
 
       #clouds {
@@ -199,27 +199,28 @@
             <img src="../Payload/itactics.app/MainMenuSky2.jpg" alt="" />
           </div>
         </div>
-      </div>
-      <img
-        id="logo"
-        src="../Payload/itactics.app/HeroAcademyLogo.png"
-        alt="Hero Academy"
-      />
 
-      <nav id="menu">
-        <button class="menu-button inactive" data-action="play">
-          <span>Play!</span>
-        </button>
-        <button class="menu-button active" data-action="challenges">
-          <span>Challenges</span>
-        </button>
-        <button class="menu-button inactive" data-action="customize">
-          <span>Customize</span>
-        </button>
-        <button class="menu-button inactive" data-action="training">
-          <span>Training</span>
-        </button>
-      </nav>
+        <img
+          id="logo"
+          src="../Payload/itactics.app/HeroAcademyLogo.png"
+          alt="Hero Academy"
+        />
+
+        <nav id="menu">
+          <button class="menu-button inactive" data-action="play">
+            <span>Play!</span>
+          </button>
+          <button class="menu-button active" data-action="challenges">
+            <span>Challenges</span>
+          </button>
+          <button class="menu-button inactive" data-action="customize">
+            <span>Customize</span>
+          </button>
+          <button class="menu-button inactive" data-action="training">
+            <span>Training</span>
+          </button>
+        </nav>
+      </div>
 
       <div id="toast"></div>
     </div>
