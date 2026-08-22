@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Hero Academy Remake</title>
+    <title>Hero Academy</title>
     <style>
       @font-face {
         font-family: "Blambot Heavy";
@@ -18,18 +18,25 @@
         font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       }
 
-      #home {
+      /* #home {
         position: relative;
         height: 100%;
         background-image: url("../Payload/itactics.app/MainMenuSky1.jpg");
         background-size: cover;
         background-position: center bottom;
-      }
+      } */
 
+      #home {
+        position: relative;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: rgb(70, 69, 63);
+      }
       #cast {
-        position: absolute;
-        left: 0;
-        bottom: 0;
+        position: center;
+
         max-height: 100%;
       }
 
@@ -111,27 +118,6 @@
         background: rgba(255, 255, 255, 0.12);
       }
 
-      #footer {
-        position: absolute;
-        left: 3%;
-        bottom: 3%;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-
-      #footer img {
-        height: 28px;
-      }
-
-      #footer span {
-        font-size: 13px;
-        font-weight: 600;
-        color: #fff6e6;
-        letter-spacing: 0.08em;
-        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-      }
-
       #toast {
         position: absolute;
         left: 50%;
@@ -182,14 +168,6 @@
           <span>Training</span>
         </button>
       </nav>
-
-      <div id="footer">
-        <img
-          src="../Payload/itactics.app/RobotLogo.png"
-          alt="Robot Entertainment"
-        />
-        <span>entertainment</span>
-      </div>
 
       <div id="toast"></div>
     </div>

@@ -26,7 +26,6 @@ ALLOWED_DATA_FILES = {
     "Payload/itactics.app/civs.xml",
     "Payload/itactics.app/settings.xml",
     "Payload/itactics.app/HeroAcademyLogo.png",
-    "Payload/itactics.app/RobotLogo.png",
     "Payload/itactics.app/MainMenuScreen.png",
     "Payload/itactics.app/MainMenuScreen_DarkElf.png",
     "Payload/itactics.app/MainMenuScreen_Dwarves.png",
