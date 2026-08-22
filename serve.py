@@ -45,6 +45,7 @@ ALLOWED_DATA_FILES = {
     "Payload/itactics.app/Button-178-MainMenu-hd.png",
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
     "Payload/itactics.app/data/sound/Mx_Title_Theme_v4.mp3",
+    "Payload/itactics.app/data/sound/UI_Front_End_Select.mp3"
 }
 ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
 

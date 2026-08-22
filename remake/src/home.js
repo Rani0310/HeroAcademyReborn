@@ -2,6 +2,7 @@
 // The home screen. Only "Challenges" leads anywhere real right now - see
 // remake/README.md for what's actually implemented.
 import { mustGetElement } from "./dom-ui.js";
+import { navigateWithTransition } from "./page-transition.js";
 
 const ASSET_ROOT = "../Payload/itactics.app";
 
@@ -43,14 +44,34 @@ menuMusic.play().catch(() => {
 });
 
 const ACTIONS = /** @type {const} */ ({
-  challenges: () => {
-    window.location.href = "challenges.html";
-  },
   play: () =>
     showToast("Play (live matches) isn't built yet - try Challenges!"),
   customize: () => showToast("Customize isn't built yet."),
   training: () => showToast("Training isn't built yet."),
 });
+
+/**
+ * Navigating unloads the page immediately, which cuts off the click sound
+ * mid-playback - so wait for it to actually finish before leaving. `playing`
+ * resolves once playback has started (not once it's done), so once that
+ * settles we know either an "ended" event is coming or it never will be:
+ * if `playing` rejects instead (autoplay blocked, decode error, etc.) there's
+ * no sound to wait on, so navigate right away rather than hang around
+ * forever.
+ * @param {string} url
+ * @param {Promise<void>} playing
+ */
+function navigateTo(url, playing) {
+  playing.then(
+    () =>
+      selectSound.addEventListener(
+        "ended",
+        () => navigateWithTransition(url),
+        { once: true },
+      ),
+    () => navigateWithTransition(url),
+  );
+}
 
 let toastTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (
   undefined
@@ -65,9 +86,26 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
 }
 
+const selectSound = new Audio(
+  `${ASSET_ROOT}/data/sound/UI_Front_End_Select.mp3`,
+);
+
+function playSelectSound() {
+  selectSound.currentTime = 0;
+  return selectSound.play();
+}
+
 for (const button of document.querySelectorAll("[data-action]")) {
   const action = button.getAttribute("data-action");
-  const handler =
-    action && ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)];
-  if (handler) button.addEventListener("click", handler);
+  button.addEventListener("click", () => {
+    const playing = playSelectSound();
+    if (action === "challenges") {
+      navigateTo("challenges.html", playing);
+      return;
+    }
+    playing.catch(() => {});
+    const handler =
+      action && ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)];
+    if (handler) handler();
+  });
 }
