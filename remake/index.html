@@ -34,10 +34,48 @@
         justify-content: center;
         background-color: rgb(70, 69, 63);
       }
+
+      #cast-wrap {
+        position: relative;
+        display: inline-block;
+        max-height: 100%;
+        overflow: hidden; /* clips clouds to the cast image's exact bounds */
+        z-index: 0; /* the missing piece — creates a local stacking context */
+      }
       #cast {
         position: center;
 
         max-height: 100%;
+      }
+
+      #clouds {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: -1; /* sits behind #cast within #cast-wrap */
+      }
+
+      .cloud-track {
+        display: flex;
+        width: max-content;
+        animation: scroll-clouds 10s linear infinite;
+      }
+
+      .cloud-track img {
+        display: block;
+        flex-shrink: 0;
+      }
+
+      @keyframes scroll-clouds {
+        from {
+          transform: translateX(0);
+        }
+        to {
+          transform: translateX(-50%);
+        }
       }
 
       #logo {
@@ -147,7 +185,17 @@
     ></audio>
 
     <div id="home">
-      <img id="cast" alt="" />
+      <div id="cast-wrap">
+        <img id="cast" alt="" />
+        <div id="clouds">
+          <div class="cloud-track">
+            <img src="../Payload/itactics.app/MainMenuSky1.jpg" alt="" />
+            <img src="../Payload/itactics.app/MainMenuSky2.jpg" alt="" />
+            <img src="../Payload/itactics.app/MainMenuSky1.jpg" alt="" />
+            <img src="../Payload/itactics.app/MainMenuSky2.jpg" alt="" />
+          </div>
+        </div>
+      </div>
       <img
         id="logo"
         src="../Payload/itactics.app/HeroAcademyLogo.png"

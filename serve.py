@@ -33,6 +33,7 @@ ALLOWED_DATA_FILES = {
     "Payload/itactics.app/MainMenuScreen_Shaolin.png",
     "Payload/itactics.app/MainMenuScreen_TF2.png",
     "Payload/itactics.app/MainMenuSky1.jpg",
+    "Payload/itactics.app/MainMenuSky2.jpg",
     "Payload/itactics.app/UIBackground-hd.jpg",
     "Payload/itactics.app/HeaderBar-hd.png",
     "Payload/itactics.app/UI_BackButton-hd.png",
