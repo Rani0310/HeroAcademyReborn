@@ -14,7 +14,7 @@ async function main() {
     loadPuzzle(PATHS.puzzle(ACTIVE_PUZZLE)),
   ]);
 
-  const game = new GameController(canvas, settings, database, puzzle, ui);
+  const game = new GameController(canvas, settings, database, puzzle, ui, ACTIVE_PUZZLE);
 
   canvas.addEventListener("click", (event) => {
     const rect = canvas.getBoundingClientRect();

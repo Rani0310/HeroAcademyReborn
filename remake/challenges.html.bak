@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hero Academy Remake — Challenges</title>
+<style>
+  @font-face {
+    font-family: "Blambot Heavy";
+    src: url("../Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf") format("truetype");
+  }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+  }
+
+  body {
+    background-image: url("../Payload/itactics.app/UIBackground-hd.jpg");
+    background-size: cover;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  #topbar {
+    position: relative;
+    height: 80px;
+    display: flex;
+    align-items: center;
+  }
+
+  #topbar .header-bar {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    z-index: 0;
+  }
+
+  #topbar-title {
+    position: relative;
+    z-index: 0;
+    flex: 1;
+    text-align: center;
+    font-family: "Blambot Heavy", sans-serif;
+    font-size: 40px;
+    margin-top: -20px;
+    letter-spacing: 0.03em;
+    color:rgba(51, 51, 51);
+  }
+
+  .icon-button {
+    position: relative;
+    z-index: 1;
+    width: 44px;
+    height: 44px;
+    margin-left: 10px;
+    border: none;
+    padding: 0;
+    background: transparent;
+    background-size: contain;
+    background-repeat: no-repeat;
+    cursor: pointer;
+  }
+
+  #btn-back { background-image: url("../Payload/itactics.app/UI_BackButton-hd.png"); }
+  #btn-help { background-image: url("../Payload/itactics.app/UI_HelpButton-hd.png"); }
+  .icon-button:active { filter: brightness(0.85); }
+
+  #list {
+    max-width: 720px;
+    margin: 18px auto;
+    padding: 0 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    background-color: transparent;
+    background-image: url("../Payload/itactics.app/PuzzleBar-hd.png");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    border: none;
+    outline: none;
+    cursor: pointer;
+    text-align: left;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .icon-wrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+  }
+
+  .icon-wrap .icon {
+    display: block;
+    height: 100%;
+    width: 100%;
+    object-fit: contain;
+  }
+
+  .marker {
+    position: absolute;
+    right: 8px;
+    bottom: 0px;
+  }
+
+ span {
+    font-family: "Blambot Heavy", sans-serif;
+    font-size: 19px;
+    letter-spacing: 0.02em;
+    color: #e4e9ee;
+    text-shadow: 0 2px 0 #33454f, 0 3px 4px rgba(0, 0, 0, 0.4);
+  }
+
+/*.row.featured {
+ #   background-image: url("../Payload/itactics.app/Button-178-MainMenuFancy-hd.png");
+#}
+
+  #.row.featured span {
+   # color: #fbe9b0;
+    text-shadow: 0 2px 0 #3a1d05, 0 -1px 0 #3a1d05, 2px 0 0 #3a1d05, -2px 0 0 #3a1d05, 0 3px 4px rgba(0, 0, 0, 0.5);
+  }*/
+
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 6%;
+    transform: translateX(-50%);
+    background: rgba(20, 20, 25, 0.85);
+    color: #eee;
+    padding: 8px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+  }
+
+  #toast.visible { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="topbar">
+  <img class="header-bar" src="../Payload/itactics.app/HeaderBar-hd.png" alt="">
+  <button id="btn-back" class="icon-button" aria-label="Back"></button>
+  <div id="topbar-title">Challenges</div>
+  <button id="btn-help" class="icon-button" aria-label="Help"></button>
+</div>
+
+<div id="list">
+  <button class="row" data-civ="humans">
+  <!--  <span>
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Meet the Council</span>-->
+  </button>
+ <!-- <button class="row" data-civ="darkelves">
+    <span class="icon-wrap">
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Meet the Dark Elves</span>
+  </button>
+  <button class="row" data-civ="dwarves">
+    <span class="icon-wrap">
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Meet the Dwarves</span>
+  </button>
+  <button class="row" data-civ="orcs">
+    <span class="icon-wrap">
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Meet the Tribe</span>
+  </button>
+  <button class="row" data-civ="tf2a">
+    <span class="icon-wrap">
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Meet Team Fortress 2</span>
+  </button>
+  <button class="row" data-civ="shaolin">
+    <span class="icon-wrap">
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Meet the Shaolin</span>
+  </button>
+  <button id="row-collection" class="row featured" data-challenge-id="challenge000">
+    <span class="icon-wrap">
+      <img class="marker" data-marker alt="">
+    </span>
+    <span>Challenge Collection</span>
+  </button>-->
+</div>
+
+<div id="toast"></div>
+
+<script type="module" src="src/challenges.js"></script>
+</body>
+</html>

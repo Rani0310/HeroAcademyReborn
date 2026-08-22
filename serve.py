@@ -34,9 +34,17 @@ ALLOWED_DATA_FILES = {
     "Payload/itactics.app/MainMenuScreen_Shaolin.png",
     "Payload/itactics.app/MainMenuScreen_TF2.png",
     "Payload/itactics.app/MainMenuSky1.jpg",
+    "Payload/itactics.app/UIBackground-hd.jpg",
+    "Payload/itactics.app/HeaderBar-hd.png",
+    "Payload/itactics.app/UI_BackButton-hd.png",
+    "Payload/itactics.app/UI_HelpButton-hd.png",
+    "Payload/itactics.app/PuzzleBar-hd.png",
+    "Payload/itactics.app/PuzzleMarker-checked-hd.png",
+    "Payload/itactics.app/PuzzleMarker-unchecked-hd.png",
     "Payload/itactics.app/Button-178-MainMenuFancy-hd.png",
     "Payload/itactics.app/Button-178-MainMenu-hd.png",
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+    "Payload/itactics.app/data/sound/Mx_Title_Theme_v4.mp3",
 }
 ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
 

@@ -4,6 +4,7 @@ import { computeMoveRange, computeAttackTargets, resolveDamage } from "./rules.j
 import { Renderer } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
+import { markCompleted } from "./progress.js";
 
 /** @typedef {import('./types.js').UnitStats} UnitStats */
 /** @typedef {import('./types.js').GameSettings} GameSettings */
@@ -25,11 +26,13 @@ export class GameController {
    * @param {Map<string, UnitStats>} database
    * @param {PuzzleData} puzzle
    * @param {DomUI} ui
+   * @param {string} challengeId used to remember completion - see progress.js
    */
-  constructor(canvas, settings, database, puzzle, ui) {
+  constructor(canvas, settings, database, puzzle, ui, challengeId) {
     this.state = new GameState(new Board(settings.boardWidth, settings.boardHeight), settings);
     this.renderer = new Renderer(canvas, this.state);
     this.ui = ui;
+    this.challengeId = challengeId;
     this.engine = new PuzzleEngine(this.state, puzzle, ui);
 
     for (const placement of puzzle.preplace) {
@@ -157,6 +160,7 @@ export class GameController {
   }
 
   #refresh() {
+    if (this.state.gameOver === "victory") markCompleted(this.challengeId);
     this.ui.syncHud(this.state, this.canUndo());
     this.renderer.draw();
   }

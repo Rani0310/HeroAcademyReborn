@@ -18,21 +18,43 @@ const TEAM_BACKGROUNDS = [
 ];
 
 function pickRandomTeamBackground() {
-  const file = TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
+  const file =
+    TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
   const cast = /** @type {HTMLImageElement} */ (mustGetElement("cast"));
   cast.src = `${ASSET_ROOT}/${file}`;
 }
 
 pickRandomTeamBackground();
 
+// Autoplay-with-sound is blocked until a user gesture in most browsers, so
+// fall back to starting on the first click/keypress if the initial attempt
+// is rejected.
+const menuMusic = /** @type {HTMLAudioElement} */ (
+  mustGetElement("menu-music")
+);
+menuMusic.play().catch(() => {
+  const startOnGesture = () => {
+    menuMusic.play();
+    document.removeEventListener("pointerdown", startOnGesture);
+    document.removeEventListener("keydown", startOnGesture);
+  };
+  document.addEventListener("pointerdown", startOnGesture, { once: true });
+  document.addEventListener("keydown", startOnGesture, { once: true });
+});
+
 const ACTIONS = /** @type {const} */ ({
-  challenges: () => { window.location.href = "challenge.html"; },
-  play: () => showToast("Play (live matches) isn't built yet - try Challenges!"),
+  challenges: () => {
+    window.location.href = "challenges.html";
+  },
+  play: () =>
+    showToast("Play (live matches) isn't built yet - try Challenges!"),
   customize: () => showToast("Customize isn't built yet."),
   training: () => showToast("Training isn't built yet."),
 });
 
-let toastTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
+let toastTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (
+  undefined
+);
 
 /** @param {string} message */
 function showToast(message) {
@@ -45,6 +67,7 @@ function showToast(message) {
 
 for (const button of document.querySelectorAll("[data-action]")) {
   const action = button.getAttribute("data-action");
-  const handler = action && ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)];
+  const handler =
+    action && ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)];
   if (handler) button.addEventListener("click", handler);
 }
