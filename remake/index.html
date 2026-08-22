@@ -41,6 +41,7 @@
         max-height: 100%;
         overflow: hidden; /* clips clouds to the cast image's exact bounds */
         z-index: 0; /* the missing piece — creates a local stacking context */
+        isolation: isolate;
       }
       #cast {
         position: center;
@@ -61,7 +62,10 @@
       .cloud-track {
         display: flex;
         width: max-content;
-        animation: scroll-clouds 10s linear infinite;
+        animation: scroll-clouds 120s linear infinite;
+        will-change: transform;
+        transform: translateZ(0);
+        backface-visibility: hidden;
       }
 
       .cloud-track img {
