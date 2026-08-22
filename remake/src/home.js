@@ -2,7 +2,6 @@
 // The home screen. Only "Challenges" leads anywhere real right now - see
 // remake/README.md for what's actually implemented.
 import { mustGetElement } from "./dom-ui.js";
-import { navigateWithTransition } from "./page-transition.js";
 
 const ASSET_ROOT = "../Payload/itactics.app";
 
@@ -64,12 +63,10 @@ const ACTIONS = /** @type {const} */ ({
 function navigateTo(url, playing) {
   playing.then(
     () =>
-      selectSound.addEventListener(
-        "ended",
-        () => navigateWithTransition(url),
-        { once: true },
-      ),
-    () => navigateWithTransition(url),
+      selectSound.addEventListener("ended", () => (window.location.href = url), {
+        once: true,
+      }),
+    () => (window.location.href = url),
   );
 }
 
