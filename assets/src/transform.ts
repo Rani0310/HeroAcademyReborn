@@ -6,8 +6,8 @@ import type { Attachment, Key } from "./types.js";
 // these are the confirmed answers, not assumptions, so unlike the viewer
 // they're fixed here rather than configurable:
 //   - source data is +Y-up, canvas is +Y-down -> Y is negated throughout
-//   - rotation is authored counter-clockwise, canvas rotation is clockwise
-//     -> both bone and attachment rotation are negated
+//   - bone/root rotation is used as authored (negateRotation=false) - only
+//     the attachment's own rotation is negated (negateAttRot=true)
 //   - the attachment's offset is expressed in the bone's own rotated local
 //     frame, not unrotated puppet space (offsetAfterRot=true)
 //   - the sprite's pivot is its center, not its top-left corner
@@ -42,12 +42,12 @@ export function attachmentTransformOps(
 
   if (rootKey) {
     ops.push({ op: "translate", x: rootKey.tx, y: -rootKey.ty });
-    ops.push({ op: "rotate", radians: degToRad(-rootKey.rot) });
+    ops.push({ op: "rotate", radians: degToRad(rootKey.rot) });
     ops.push({ op: "scale", sx: rootKey.sx, sy: rootKey.sy });
   }
 
   ops.push({ op: "translate", x: key.tx, y: -key.ty });
-  ops.push({ op: "rotate", radians: degToRad(-key.rot) });
+  ops.push({ op: "rotate", radians: degToRad(key.rot) });
   ops.push({ op: "scale", sx: key.sx, sy: key.sy });
   ops.push({ op: "translate", x: attachment.tx, y: -attachment.ty });
   ops.push({ op: "rotate", radians: degToRad(-attachment.rotation) });
