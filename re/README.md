@@ -530,6 +530,79 @@ All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
 these attacks another just needs adjacent placement in a real
 match/skirmish — no need to hand-craft a custom scenario.
 
+### Board tile→screen positioning: formula shape confirmed, exact constants not yet pinned down
+
+Started from the remake's own known gap (`render.ts` cover-fits each
+puzzle's `<board><Art>` image instead of actually aligning the grid to
+it — see the main `README.md`'s "What's a placeholder" section). Same
+"search for the literal XML attribute name string" technique the damage
+formula work used, applied to `"gridOffsetX"`/`"gridOffsetY"` on the
+Steam binary (`re/scripts/GridOffsetInvestigate.java`,
+`GridOffsetInvestigate2.java`).
+
+**Confirmed:**
+
+- `FUN_004914c0` is `ProtoGameBoard`'s XML-load method (branches on `"Art"`
+  / `"premiumTiles"` / `"preplace"`, matching `Payload/itactics.app/Puzzles/*.xml`'s
+  actual `<board>` structure exactly). `gridOffsetX`/`gridOffsetY` are each
+  parsed via plain `strtod` (no scaling), combined into one `CCPoint`, and
+  stored as a single field directly on the `ProtoGameBoard` instance:
+  **offset `0x38` = x, `0x3c` = y**. Called from two sites —
+  `FUN_004a91a0` (loads `Payload/itactics.app/gameboards.xml`'s standalone
+  `<board>` list) and `FUN_00491a90` (a puzzle file's own `<board>`,
+  stored on the parent proto-puzzle object at its own offset `0x40`) —
+  both just store the parsed `ProtoGameBoard*`, no math happens at parse
+  time.
+- The live `GameBoard`'s tile→world-position method is `FUN_00452880`
+  (x86 Steam; vtable slot `[14]` per `re/findings/steam_vtables.txt`).
+  Decompiled shape (`param_3`/`param_3[1]` = tile x/y, bounds-checked
+  against `param_1[10]`/`param_1[0xb]` = board width/height):
+  ```
+  worldX = boardPos.x + tileSize.x * tileX
+  worldY = boardPos.y + tileSize.y * tileY - rowCorrection(tileY)
+  ```
+  where `boardPos` comes from `FUN_0043d4b0` (a plain `getPosition()`
+  delegating to an internal presentation object, vtable slot `0xc`),
+  `tileSize` comes from `FUN_00454840` (likewise delegates out, vtable
+  slot `0x14` — **not a compile-time constant, and not a cocos2d `.tmx`
+  tile map**: no `.tmx` file or `CCTMX*` string exists anywhere in either
+  binary, so tile pixel size is set programmatically per-board, not data
+  file-driven), and `rowCorrection(tileY)` is a genuine, unexpected find:
+  `FUN_00454040` sums `Σ(i=0..tileY-1) (i + k) * rowStep` (a triangular/
+  quadratic term, not a flat per-row offset) — i.e. **row spacing is
+  non-uniform and grows with depth**, a real pseudo-perspective effect,
+  not a rendering bug or a remake-side placeholder to fix. This lines up
+  with what the real board art actually looks like (the floor in
+  `GameBoard03.png` visibly converges toward a horizon rather than tiling
+  as flat squares) — a genuine architectural fact about how the original
+  renders boards, confirmed independently of the remake's own screenshots.
+- The x-multiplier constant read alongside this (`_DAT_0052c130`) is
+  `0.0` on the Steam binary, i.e. **no half-tile/center-anchor offset on
+  x** in this formula — simpler than initially guessed.
+
+**Not yet closed:**
+
+- `gridOffsetX`/`gridOffsetY` (`ProtoGameBoard` offset `0x38`/`0x3c`) are
+  parsed and stored, but the hop from there to `boardPos` (what
+  `FUN_0043d4b0` actually returns) isn't traced yet — i.e. confirmed
+  *that* gridOffset is real parsed data flowing into the proto object,
+  not yet confirmed *how* it becomes the live `GameBoard`'s on-screen
+  position. Next step: find where a `ProtoGameBoard*` (from
+  `ProtoPuzzle`/`ProtoGame` offset `0x40`, or `gameboards.xml`'s own list)
+  gets consumed by whatever constructs/positions the live `GameBoard` —
+  look for a non-virtual `GameBoard::initWithProto`-shaped method taking
+  a `ProtoGameBoard*`, not just callers of the parse function itself
+  (which only shows storage, not consumption).
+- `tileSize` (`FUN_00454840`) and `rowStep`/`k` (`_DAT_0052c1d8`,
+  read by `FUN_00454040` — value not yet dumped) are the two remaining
+  unknowns needed to actually compute real pixel positions; `tileSize`
+  specifically delegates through an object this hasn't been traced back
+  to yet, so it may genuinely vary per board rather than being one global
+  constant.
+- Not yet cross-checked against the ARM (iOS) binary at all — this
+  investigation only ran on the Steam x86 build so far, same as the
+  early damage-formula work before it moved to Steam.
+
 ## Open questions / next steps
 
 1. **Damage formula: pipeline fully mapped on the Steam binary, exact
@@ -620,6 +693,16 @@ match/skirmish — no need to hand-craft a custom scenario.
    challenge file) is in the conversation history that produced this repo
    state but not yet saved to a file here — worth extracting properly:
    `grep -ohE "<[A-Za-z][A-Za-z0-9]*" Payload/itactics.app/Puzzles/*.xml`.
+5. **Board tile→screen positioning** (see "Board tile→screen positioning"
+   under the Steam build section above): formula shape and the
+   `ProtoGameBoard.gridOffset` storage location are confirmed; still open
+   is (a) where `gridOffsetX`/`gridOffsetY` flow from `ProtoGameBoard` into
+   the live `GameBoard`'s actual on-screen position, and (b) the real
+   `tileSize`/row-spacing constant values. Concrete next step: find
+   callers of whatever consumes a `ProtoGameBoard*` at construction time
+   (not just `FUN_004914c0`'s own callers, which only show where it gets
+   parsed and stored) — likely a `GameBoard::initWithProto`-shaped
+   non-virtual method.
 
 ## Licensing note
 
