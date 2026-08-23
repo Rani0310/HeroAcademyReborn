@@ -22,6 +22,30 @@ function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
 
+/** Straight-line distance between two tiles, in tiles - see MOVE_SECONDS_PER_TILE. */
+function tileDistance(from: GridPos, to: GridPos): number {
+  return Math.hypot(to.x - from.x, to.y - from.y);
+}
+
+/**
+ * How long a Move takes to cross one tile of straight-line distance, in
+ * seconds - independent of Move01.PuppetAnim's own authored length
+ * (~2.67s). That clip has no root-motion translation in it (see
+ * README.md) - it's a walk-*in-place* loop, meant to be sampled for as
+ * long as the actual travel takes, not played once at a fixed length. So
+ * the walk-cycle itself still plays at its normal, unaltered pace
+ * (looping via modulo for however long that takes - see #currentAnim);
+ * this constant only controls travel pacing, i.e. how long the player
+ * waits between actions - scaled by distance (tileDistance()) so a
+ * 1-tile hop and a 4-tile move feel like the same walking speed rather
+ * than both taking the same flat time. Distance is straight-line between
+ * the start/end tile, matching how the walk is already drawn (a direct
+ * interpolation, not the actual BFS move-range path, which can bend
+ * around obstacles - computing that path isn't tracked anywhere today).
+ * Picked visually, not reverse-engineered - tune to taste.
+ */
+const MOVE_SECONDS_PER_TILE = 0.6;
+
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
@@ -157,18 +181,26 @@ export class GameController {
    * and (mid-Move only) where to actually draw it. Idle loops forever on
    * its own duration (not a shared clock, so units don't all "breathe" in
    * lockstep); anything else is a one-shot that gets retired back to Idle
-   * once it's played through.
+   * once it's played through - except Move, which is "one-shot" in terms
+   * of the *travel* (distance x MOVE_SECONDS_PER_TILE) but loops its
+   * walk-cycle clip for however long that travel takes, same as Idle does.
    */
   #currentAnim(unit: Unit, puppet: AnimatedPuppet, nowMs: number): { name: AnimName; localT: number; pos: GridPos | null } {
     const anim = this.#animState.get(unit.id);
     if (anim) {
       const elapsed = (nowMs - anim.startMs) / 1000;
-      const duration = clipDuration(puppet, anim.name);
-      if (duration > 0 && elapsed < duration) {
-        const pos = anim.from && anim.to ? lerpPos(anim.from, anim.to, elapsed / duration) : null;
-        return { name: anim.name, localT: elapsed, pos };
+      const isMove = anim.name === "Move" && anim.from && anim.to;
+      const activeDuration = isMove
+        ? tileDistance(anim.from as GridPos, anim.to as GridPos) * MOVE_SECONDS_PER_TILE
+        : clipDuration(puppet, anim.name);
+
+      if (activeDuration > 0 && elapsed < activeDuration) {
+        const pos = isMove ? lerpPos(anim.from as GridPos, anim.to as GridPos, elapsed / activeDuration) : null;
+        const clipLen = clipDuration(puppet, anim.name);
+        const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
+        return { name: anim.name, localT, pos };
       }
-      this.#animState.delete(unit.id); // one-shot finished - fall through to idle
+      this.#animState.delete(unit.id); // finished - fall through to idle
     }
 
     const idleDuration = clipDuration(puppet, "Idle");

@@ -142,7 +142,11 @@ fits together, start there and follow the imports outward.
   `BoneRoot` track carries no translation (checked directly against
   `Move01.PuppetAnim`) - it's an in-place walk cycle, so the actual tile-
   to-tile motion is `game-controller.ts`'s own position interpolation
-  (`#currentAnim`), layered on top of the instant rules-side move.
+  (`#currentAnim`), layered on top of the instant rules-side move, timed
+  by distance (straight-line tiles moved) x `MOVE_SECONDS_PER_TILE` -
+  independent of the walk-cycle clip's own pace, which always plays at
+  normal speed (looped via modulo) regardless of how long the travel
+  takes.
 
 ## What's a placeholder, not reverse-engineered
 
