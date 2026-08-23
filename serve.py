@@ -50,6 +50,13 @@ ALLOWED_DATA_FILES = {
 }
 ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
 
+# Puppet character art: Civ/<civ>/<unit>/(Textures/)?<file>.{Puppet,PuppetAnim,png,jpg} -
+# scoped to exactly that shape (no arbitrary depth/extension) so this stays
+# an allowlist for the one asset kind it's meant for, not all of Civ/.
+ALLOWED_PUPPET_PATTERN = re.compile(
+    r"^Payload/itactics\.app/Civ/[\w-]+/[\w-]+/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+)
+
 
 ALLOWED_TOP_LEVEL_FILES = {
     "index.html",
@@ -68,7 +75,11 @@ def is_allowed(url_path: str) -> bool:
         return True
     if path.startswith("rules/dist/"):
         return True
+    if path.startswith("assets/dist/"):
+        return True
     if path in ALLOWED_DATA_FILES or ALLOWED_DATA_PATTERN.match(path):
+        return True
+    if ALLOWED_PUPPET_PATTERN.match(path):
         return True
     return False
 

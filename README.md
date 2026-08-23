@@ -7,15 +7,16 @@ script. See `re/README.md` for the reverse-engineering this is built on.
 
 ## Run it
 
-TypeScript across two npm workspaces (`rules/`, `client/`), compiled with
-`tsc` - no bundler; the browser resolves `@heroacademy/rules` via a native
-import map in `challenge.html`, everything else is plain relative ES
-module imports.
+TypeScript across three npm workspaces (`rules/`, `assets/`, `client/`),
+compiled with `tsc` - no bundler; the browser resolves `@heroacademy/rules`
+and `@heroacademy/assets` via a native import map in `challenge.html`,
+everything else is plain relative ES module imports.
 
 ```
 cd HeroAcademy          # repo root
 npm install
 npm run build -w rules
+npm run build -w assets
 npm run build -w client
 python3 serve.py
 ```
@@ -65,8 +66,21 @@ client, a future AI, and a future server. Never imports from `client/`.
 | `queries.ts` | Movement range, attack range/LOS, damage - pure functions, no DOM          |
 | `moves.ts`   | Atomic `Move` type + `generateMoves`/`applyMove` for a symmetric 2-player turn (reserved for an eventual `ai/`/`server/` - the puzzle client below doesn't use it, see its own doc comment for why) |
 
+`assets/` - the `.Puppet`/`.PuppetAnim` character-art format, ported from
+`puppetLogic/PuppetFormat.java` and `PuppetViewerV3.java`. Pure data +
+math, no DOM dependency beyond the `Element`/`Document` *types* it parses
+(fetching and `DOMParser` stay in `client/`, same "one canonical XML
+reader" rule `xml-utils.ts` already follows).
+
+| File          | Owns                                                                     |
+| ------------- | ------------------------------------------------------------------------- |
+| `types.ts`    | `Puppet`/`Part`/`Attachment`/`AnimRef`/`Clip`/`Key`                     |
+| `parse.ts`    | XML `Element` -> `Puppet`/`Clip`                                        |
+| `sample.ts`   | `sampleClip()` - keyframe interpolation for one bone at time `t`        |
+| `transform.ts`| `attachmentTransformOps()` - the draw transform for one attachment, with the conventions `PuppetViewerV3.java` confirmed empirically (Y-flip, rotation sign, offset-after-rotate, etc.) baked in as fixed behavior, not toggles |
+
 `client/` - rendering, DOM, and the puzzle-script DSL. Imports `rules/`
-for everything combat-related.
+for everything combat-related and `assets/` for unit art.
 
 | File                 | Owns                                                                |
 | -------------------- | -------------------------------------------------------------------- |
@@ -74,10 +88,11 @@ for everything combat-related.
 | `types.ts`            | Puzzle-content types (script DSL, preplace, civ info)                |
 | `xml-utils.ts`       | Generic XML-reading helpers                                         |
 | `data-loader.ts`     | Turns the XML files into plain JS objects                           |
+| `puppet-loader.ts`   | Fetches/parses a unit's `.Puppet`+Idle `.PuppetAnim`, samples t=0, resolves textures into a drawable `PuppetPose` |
 | `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                    |
 | `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it |
 | `dom-ui.ts`          | The only file that touches `document.getElementById` etc.           |
-| `game-controller.ts` | Composes `rules/`'s `GameState` with UI-only state (selection, undo history); the only place that _changes_ game state |
+| `game-controller.ts` | Composes `rules/`'s `GameState` with UI-only state (selection, undo history, loaded puppet poses); the only place that _changes_ game state |
 | `main.ts`            | Bootstraps: load data, build the controller, wire up DOM events     |
 
 `main.ts` is deliberately short - if you want to see how the whole app
@@ -110,6 +125,9 @@ fits together, start there and follow the imports outward.
   `-unchecked-hd.png`) accordingly. The 6 "Meet the X" rows always show
   unchecked - there's no per-civ series to complete yet, so that's the
   honest state, not a placeholder standing in for real progress.
+- Real unit art: each on-board unit's actual `.Puppet` sprites, composited
+  per-part with the real bone transforms, sampled from its `Idle` clip -
+  see "What's a placeholder" below for exactly what this doesn't cover yet.
 
 ## What's a placeholder, not reverse-engineered
 
@@ -121,9 +139,22 @@ fits together, start there and follow the imports outward.
   in a compiled binary `Localizable.strings` we couldn't read as text,
   so challenge dialog copy is placeholder text keyed by the same string
   keys the XML references.
-- **Art**: units are colored circles with a 2-letter label + HP bar,
-  not the original sprites/animations (`.Puppet`/`.PuppetAnim` XML -
-  plain text, not reversed, just not wired up to rendering yet).
+- **Art**: real per-unit `.Puppet` sprites, but a static `Idle` pose only
+  - no animation playback (no `requestAnimationFrame` loop; every clip is
+    sampled at t=0), no Select/Move/Attack/Defeated clip switching, and no
+    upgrade-tier gear swapping (`<Replacement>`/`<OverrideAttachment>` are
+    parsed but unused - every part just shows its `defaultAttachment`). A
+    unit type whose puppet/texture fails to load falls back to the old
+    colored-circle placeholder rather than a broken image (see
+    `render.ts`'s `#drawPlaceholder`).
+  - Bare-filename texture paths (e.g. `Shadow01.png`, used by every unit's
+    `Shadow` part) aren't resolved - the original engine apparently
+    searches the whole asset tree for these; this project's loader only
+    tries the asset-root-relative path as authored, so shadows are
+    currently just skipped (logged, not crashed) rather than guessed at.
+  - `PUPPET_UNITS_PER_TILE` in `render.ts` (puppet-units-to-pixels scale)
+    was picked visually, not reverse-engineered - the original's real
+    scale factor isn't known.
 
 ## Only challenge000 is wired up
 
@@ -150,5 +181,8 @@ means wrapping this in Tauri or Capacitor, not a rewrite.
 2. Deploy mechanic (placing tiles from a hand) - not implemented at all
    yet, only pre-placed units and move/attack.
 3. Wire in more puzzle DSL tags as more challenges get tried.
-4. Real unit art (parse `.Puppet` XML, even just static poses to start).
+4. Animation playback: a render loop sampling clips over time instead of
+   just `Idle` at t=0, and wiring Select/Move/Attack/Defeated clips to the
+   matching `game-controller.ts` actions (the data's already there - see
+   `assets/`'s `sampleClip()`, which already takes a time parameter).
 5. Find the real damage formula (see `re/README.md`) and swap it in.

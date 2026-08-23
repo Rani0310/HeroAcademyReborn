@@ -17,6 +17,21 @@ export function children(el: Element, tag: string): Element[] {
   return Array.from(el.querySelectorAll(`:scope > ${tag}`));
 }
 
+/**
+ * `el`'s own direct text, ignoring any child elements' text - unlike
+ * `.textContent`, which recurses into descendants. Needed for elements
+ * like database.xml's `<Puppet>`, which some entities (e.g. wraith) nest
+ * per-upgrade-tier `<Upgrade>` children inside; `.textContent` there
+ * concatenates the upgrade paths onto the base one.
+ */
+export function ownText(el: Element): string {
+  let text = "";
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
+  }
+  return text.trim();
+}
+
 /** Text of a direct child element, or `fallback` if it's missing. */
 export function childText(el: Element, tag: string, fallback: string | null = null): string | null {
   const child = el.querySelector(`:scope > ${tag}`);

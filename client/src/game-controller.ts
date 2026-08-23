@@ -6,6 +6,8 @@ import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
 import type { PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
+import { loadIdlePose } from "./puppet-loader.js";
+import type { PuppetPose } from "./puppet-loader.js";
 
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
@@ -35,11 +37,15 @@ export class GameController {
   attackTargets: Unit[] = [];
   /** full GameState snapshots for undo */
   history: GameState[] = [];
+  /** Idle pose per unit type name, populated asynchronously by start(). */
+  poses: Map<string, PuppetPose> = new Map();
+  #puppetPaths: Map<string, string>;
 
   constructor(
     canvas: HTMLCanvasElement,
     settings: GameSettings,
     database: Map<string, UnitStats>,
+    puppetPaths: Map<string, string>,
     puzzle: PuzzleData,
     ui: DomUI,
     /** used to remember completion - see progress.ts */
@@ -58,6 +64,7 @@ export class GameController {
     this.ui = ui;
     this.challengeId = challengeId;
     this.engine = new PuzzleEngine(this.game, puzzle, ui);
+    this.#puppetPaths = puppetPaths;
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -69,10 +76,31 @@ export class GameController {
     }
   }
 
-  /** Runs the puzzle's opening script and does the first render. Call once, after construction. */
-  start(): void {
+  /**
+   * Runs the puzzle's opening script and does the first render. Call once,
+   * after construction. Loads each on-board unit type's Idle puppet pose
+   * first (network fetches) - a type whose art fails to load just renders
+   * with the placeholder circle (see render.ts), it doesn't block the rest.
+   */
+  async start(): Promise<void> {
+    await this.#loadPoses();
     this.engine.start();
     this.#refresh();
+  }
+
+  async #loadPoses(): Promise<void> {
+    const typeNames = new Set(this.game.units.map((u) => u.typeName));
+    await Promise.all(
+      Array.from(typeNames).map(async (typeName) => {
+        const puppetPath = this.#puppetPaths.get(typeName);
+        if (!puppetPath) return;
+        try {
+          this.poses.set(typeName, await loadIdlePose(puppetPath));
+        } catch (error) {
+          console.warn(`Failed to load puppet art for "${typeName}":`, error);
+        }
+      }),
+    );
   }
 
   /**
@@ -180,6 +208,7 @@ export class GameController {
       moveRange: this.moveRange,
       attackTargets: this.attackTargets,
       selectedUnit: this.selectedUnit,
+      poses: this.poses,
     });
   }
 }

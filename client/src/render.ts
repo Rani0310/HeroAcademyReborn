@@ -1,4 +1,5 @@
 import type { Board, GridPos, Unit } from "@heroacademy/rules";
+import type { PuppetPose } from "./puppet-loader.js";
 
 const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
 const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
@@ -8,6 +9,11 @@ const MOVE_HIGHLIGHT_COLOR = "rgba(120, 170, 255, 0.35)";
 const ATTACK_HIGHLIGHT_COLOR = "rgba(255, 90, 90, 0.35)";
 const GRID_LINE_COLOR = "#3a3f4b";
 const SELECTED_OUTLINE_COLOR = "#ffd75e";
+// Puppet coordinate units -> canvas pixels. Puppets are ~100-130 units
+// tall (Puppet.sizeY); this picks a divisor that fits that height inside
+// a tile. Chosen visually, not reverse-engineered - tune if art over/
+// undersizes the tile once real puppets are on screen.
+const PUPPET_UNITS_PER_TILE = 150;
 
 /** Everything the renderer needs to draw one frame, owned by GameController. */
 export interface RenderState {
@@ -16,6 +22,8 @@ export interface RenderState {
   moveRange: Set<string>;
   attackTargets: Unit[];
   selectedUnit: Unit | null;
+  /** Idle pose per unit type name, e.g. "voidmonk" - see puppet-loader.ts. Falls back to a placeholder circle when a type has no entry. */
+  poses: Map<string, PuppetPose>;
 }
 
 /** Draws the board, units, and selection/targeting highlights onto a canvas. */
@@ -54,7 +62,7 @@ export class Renderer {
     this.#drawGridLines();
     this.#drawSelectionOutline(state);
     for (const unit of state.units) {
-      if (!unit.knockedOut) this.#drawUnit(unit);
+      if (!unit.knockedOut) this.#drawUnit(unit, state.poses.get(unit.typeName));
     }
   }
 
@@ -112,12 +120,42 @@ export class Renderer {
     ctx.strokeRect(px + 1.5, py + 1.5, this.tileSize - 3, this.tileSize - 3);
   }
 
-  #drawUnit(unit: Unit): void {
-    const { ctx } = this;
-    const ts = this.tileSize;
+  #drawUnit(unit: Unit, pose: PuppetPose | undefined): void {
     const { x: px, y: py } = this.tileTopLeft(unit.x, unit.y);
-    const centerX = px + ts / 2;
-    const centerY = py + ts / 2 - 6;
+    const ts = this.tileSize;
+
+    if (pose && pose.length > 0) {
+      this.#drawPuppet(pose, px + ts / 2, py + ts * 0.92);
+    } else {
+      this.#drawPlaceholder(unit, px, py, ts);
+    }
+    this.#drawHealthBar(unit, px, py, ts);
+  }
+
+  /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. */
+  #drawPuppet(pose: PuppetPose, anchorX: number, anchorY: number): void {
+    const { ctx } = this;
+    const scale = this.tileSize / PUPPET_UNITS_PER_TILE;
+
+    for (const part of pose) {
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.scale(scale, scale);
+      for (const op of part.ops) {
+        if (op.op === "translate") ctx.translate(op.x, op.y);
+        else if (op.op === "rotate") ctx.rotate(op.radians);
+        else ctx.scale(op.sx, op.sy);
+      }
+      ctx.drawImage(part.image, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  /** Fallback for a unit type with no puppet loaded yet (or a fetch failure) - a colored circle with a 2-letter label, same as before puppet art existed. */
+  #drawPlaceholder(unit: Unit, tileX: number, tileY: number, ts: number): void {
+    const { ctx } = this;
+    const centerX = tileX + ts / 2;
+    const centerY = tileY + ts / 2 - 6;
     const radius = ts * 0.32;
 
     ctx.beginPath();
@@ -133,8 +171,6 @@ export class Renderer {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), centerX, centerY + 1);
-
-    this.#drawHealthBar(unit, px, py, ts);
   }
 
   #drawHealthBar(unit: Unit, tileX: number, tileY: number, tileSize: number): void {

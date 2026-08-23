@@ -1,6 +1,6 @@
 import type { UnitStats, GameSettings } from "@heroacademy/rules";
 import {
-  fetchXML, children, childText, childInt, childFloat, hasChild,
+  fetchXML, children, childText, childInt, childFloat, hasChild, ownText,
   attrInt, attrFloat, attrsOf, requiredAttr, requiredChild,
 } from "./xml-utils.js";
 import type { CivInfo, PuzzleData, PuzzleScript, ScriptNode } from "./types.js";
@@ -52,6 +52,29 @@ export async function loadCivs(url: string): Promise<Map<string, CivInfo>> {
       id: attrInt(civEl, "ID", 0),
       actionsPerTurn: childInt(civEl, "actionsPerTurn", 5),
     });
+  }
+  return byName;
+}
+
+/**
+ * Loads database.xml a second time for just the `<Puppet>` path each
+ * entity references - kept separate from loadDatabase() rather than
+ * added onto UnitStats, since UnitStats is a @heroacademy/rules type
+ * shared with a future ai/server that has no reason to care about art.
+ */
+export async function loadPuppetPaths(url: string): Promise<Map<string, string>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, string>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const name = requiredAttr(entityEl, "name");
+    const puppetEl = entityEl.querySelector(":scope > Puppet");
+    if (!puppetEl) continue;
+    // ownText(), not childText()/.textContent: some entities (e.g.
+    // wraith) nest per-upgrade-tier <Upgrade> paths inside <Puppet>, and
+    // .textContent would concatenate those onto the base path.
+    const puppetPath = ownText(puppetEl);
+    if (puppetPath) byName.set(name, puppetPath);
   }
   return byName;
 }
