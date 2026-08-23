@@ -3,9 +3,10 @@ import {
   parseClip,
   sampleClip,
   findAnim,
+  resolveTag,
   attachmentTransformOps,
 } from "@heroacademy/assets";
-import type { Attachment, Clip, TransformOp } from "@heroacademy/assets";
+import type { Attachment, Clip, Tag, TransformOp } from "@heroacademy/assets";
 import { fetchXML } from "./xml-utils.js";
 
 // Character art comes from the Steam build's extraction, not
@@ -16,15 +17,26 @@ import { fetchXML } from "./xml-utils.js";
 const ASSET_ROOT = "HeroAcademySteam/data";
 
 const IDENTITY_KEY = { time: 0, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 };
+// No upgrade-tier gear system is tracked yet (see README.md), so
+// OverrideAttachment tags are always resolved with no active categories -
+// equivalent to just using each tag's own .attachment, but going through
+// resolveTag() keeps this in step with how Part.defaultAttachment
+// resolution (resolvePart(), unused here since there's no gear to swap)
+// already works.
+const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
 
 /**
  * The subset of a puppet's animation-type vocabulary this project wires
  * to gameplay actions (see game-controller.ts). Confirmed present, with
  * these exact type strings, on every unit checked (voidmonk, Fighter) -
- * the full vocabulary is bigger (Deploy, Taunt, Defeated2..5, KnockedOut,
+ * the full vocabulary is bigger (Deploy, Taunt, Defeated/Defeated2..5,
  * Death, upgrade reactions, ...), this is just what's used so far.
+ * KnockedOut's clip (e.g. Death01) is the only one of these with real
+ * BoneRoot translation in it - it's a fall, not an in-place reaction, and
+ * that motion comes through automatically via poseAt()'s existing
+ * rootKey handling, no special-casing needed.
  */
-export type AnimName = "Idle" | "Select" | "Move" | "Attack" | "Damaged";
+export type AnimName = "Idle" | "Select" | "Move" | "Attack" | "Damaged" | "KnockedOut" | "KnockedOutIdle";
 
 export interface PuppetPart {
   image: HTMLImageElement;
@@ -34,23 +46,34 @@ export interface PuppetPart {
 /** One frame's worth of drawable parts, in draw order. */
 export type PuppetPose = PuppetPart[];
 
-interface LoadedPart {
-  bone: string;
+interface LoadedAttachment {
   attachment: Attachment;
   image: HTMLImageElement;
 }
 
+/** A puppet part as this loader tracks it - which bone drives it, and its default look (before any per-frame OverrideAttachment swap - see poseAt()). */
+interface AnimatedPart {
+  /** e.g. "Eyes", "Head" - what an OverrideAttachment tag's `Part` attribute targets. */
+  type: string;
+  bone: string;
+  defaultAttachmentName: string;
+}
+
 /**
- * A unit's puppet with its loaded clips and every part's texture
- * preloaded once - sampling a pose from this (poseAt()) is cheap and
- * side-effect free, so it's meant to be called every animation frame,
- * not just once. Not every AnimName is guaranteed present (a unit could
- * lack one) - poseAt() falls back to Idle when the requested clip is
- * missing.
+ * A unit's puppet with its loaded clips and every attachment image it
+ * could ever need preloaded once - sampling a pose from this (poseAt())
+ * is cheap and side-effect free, so it's meant to be called every
+ * animation frame, not just once. Not every AnimName is guaranteed
+ * present (a unit could lack one) - poseAt() falls back to Idle when the
+ * requested clip is missing.
  */
 export interface AnimatedPuppet {
-  parts: LoadedPart[];
+  parts: AnimatedPart[];
+  /** Every attachment this puppet can show, keyed by attachment name - a part's default plus every name any loaded clip's OverrideAttachment tags can swap it to (e.g. a wince/grimace face during Damaged - see poseAt()). */
+  images: Map<string, LoadedAttachment>;
   clips: Partial<Record<AnimName, Clip>>;
+  /** OverrideAttachment tags for each loaded clip, pre-filtered from the full tag list - see poseAt(). */
+  overrideTags: Partial<Record<AnimName, Tag[]>>;
   /**
    * Seconds into the Attack clip where the hit actually connects, from
    * that clip's own `<Tag Type="Attack" Time="...">` (a real reverse-
@@ -100,13 +123,18 @@ async function loadClipByName(clipName: string): Promise<Clip> {
 }
 
 /**
- * Loads a unit's puppet and the clips for every AnimName it has,
- * preloading every default-attachment part's texture once. Attachments
- * whose texture doesn't resolve are skipped with a console warning
- * rather than guessed at - same "don't paper over the unknown" approach
- * the rest of this project takes with placeholders (see README.md
- * "What's a placeholder, not reverse-engineered"). Idle is required
- * (every unit has one); the others are loaded if present, skipped if not.
+ * Loads a unit's puppet and the clips for every AnimName it has, then
+ * preloads every attachment image any of them could ever show - not just
+ * each part's default, but every OverrideAttachment tag's target too
+ * (ported from PuppetViewerV3.java's activeOverrides()/paintComponent():
+ * the original swaps a part's texture mid-clip for things like a wince or
+ * grimace face during Damaged/KnockedOut, which a puppet built only from
+ * default attachments can't show). Attachments whose texture doesn't
+ * resolve are skipped with a console warning rather than guessed at -
+ * same "don't paper over the unknown" approach the rest of this project
+ * takes with placeholders (see README.md "What's a placeholder, not
+ * reverse-engineered"). Idle is required (every unit has one); the
+ * others are loaded if present, skipped if not.
  */
 export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPuppet> {
   const puppetDoc = await fetchXML(`${ASSET_ROOT}/${puppetPath}.Puppet`);
@@ -115,12 +143,21 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
   const idleAnim = findAnim(puppet, "Idle");
   if (!idleAnim) throw new Error(`${puppetPath}: no Idle animation`);
 
-  const animNames: AnimName[] = ["Idle", "Select", "Move", "Attack", "Damaged"];
+  const animNames: AnimName[] = ["Idle", "Select", "Move", "Attack", "Damaged", "KnockedOut", "KnockedOutIdle"];
   const clips: Partial<Record<AnimName, Clip>> = {};
+  const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   let attackImpactTime: number | undefined;
+  const neededAttachmentNames = new Set(puppet.parts.map((p) => p.defaultAttachment));
+
   for (const name of animNames) {
     const anim = findAnim(puppet, name);
     if (!anim) continue;
+
+    const tags = anim.tags.filter((t) => t.type === "OverrideAttachment");
+    if (tags.length > 0) {
+      overrideTags[name] = tags;
+      for (const tag of tags) neededAttachmentNames.add(resolveTag(tag, NO_ACTIVE_CATEGORIES));
+    }
     if (name === "Attack") {
       attackImpactTime = anim.tags.find((t) => t.type === "Attack")?.time;
     }
@@ -131,21 +168,42 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
     }
   }
 
-  const parts: LoadedPart[] = [];
-  for (const part of puppet.parts) {
-    const attachment = puppet.attachments.get(part.defaultAttachment);
+  const images = new Map<string, LoadedAttachment>();
+  for (const attachmentName of neededAttachmentNames) {
+    const attachment = puppet.attachments.get(attachmentName);
     if (!attachment || !attachment.texturePath) continue;
 
     const image = await loadTexture(attachment.texturePath);
     if (!image) {
-      console.warn(
-        `${puppetPath}: texture not found for ${part.type} (${attachment.texturePath})`,
-      );
+      console.warn(`${puppetPath}: texture not found for attachment "${attachmentName}" (${attachment.texturePath})`);
       continue;
     }
-    parts.push({ bone: part.bone, attachment, image });
+    images.set(attachmentName, { attachment, image });
   }
-  return { parts, clips, attackImpactTime };
+
+  const parts: AnimatedPart[] = puppet.parts
+    .filter((p) => images.has(p.defaultAttachment))
+    .map((p) => ({ type: p.type, bone: p.bone, defaultAttachmentName: p.defaultAttachment }));
+
+  return { parts, images, clips, overrideTags, attackImpactTime };
+}
+
+/**
+ * Which attachment each part (keyed by Part.type, e.g. "Eyes") should
+ * show at time `t`, per `tags`' OverrideAttachment entries whose Time has
+ * already passed - ported from PuppetViewerV3.java's activeOverrides().
+ * `tags` is already time-sorted (see assets/parse.ts), so later matches
+ * simply overwrite earlier ones as this walks forward, same as the
+ * original's map-overwrite approach.
+ */
+function activeOverrides(tags: Tag[] | undefined, t: number): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!tags) return out;
+  for (const tag of tags) {
+    if (tag.time > t + 1e-6) continue;
+    out.set(tag.part, resolveTag(tag, NO_ACTIVE_CATEGORIES));
+  }
+  return out;
 }
 
 /**
@@ -154,21 +212,29 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
  * once per animation frame. Falls back to Idle if `animName`'s clip
  * wasn't loaded for this puppet. Parts with ~0 scale this frame (the
  * format's convention for hiding a part) are left out, same as a one-off
- * static sample would do.
+ * static sample would do. Each part's attachment - and so its texture -
+ * can differ per frame if `animName`'s clip overrides it (see
+ * activeOverrides()); falls back to the part's own default if the
+ * override target didn't load for some reason.
  */
 export function poseAt(puppet: AnimatedPuppet, animName: AnimName, t: number): PuppetPose {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
 
   const rootKey = sampleClip(clip, "BoneRoot", t, false);
+  const overrides = activeOverrides(puppet.overrideTags[animName], t);
 
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
     const key = sampleClip(clip, part.bone, t, false) ?? IDENTITY_KEY;
     if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue;
 
-    const ops = attachmentTransformOps(key, rootKey, part.attachment, part.image.naturalWidth, part.image.naturalHeight);
-    pose.push({ image: part.image, ops });
+    const attachmentName = overrides.get(part.type) ?? part.defaultAttachmentName;
+    const loaded = puppet.images.get(attachmentName) ?? puppet.images.get(part.defaultAttachmentName);
+    if (!loaded) continue;
+
+    const ops = attachmentTransformOps(key, rootKey, loaded.attachment, loaded.image.naturalWidth, loaded.image.naturalHeight);
+    pose.push({ image: loaded.image, ops });
   }
   return pose;
 }

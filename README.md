@@ -136,17 +136,30 @@ fits together, start there and follow the imports outward.
   per-part with the real bone transforms. Looping `Idle` plays continuously
   (`main.ts`'s `requestAnimationFrame` loop calls `GameController.render()`
   every frame; each unit's clip loops on its own duration, not a shared
-  clock), and selecting/moving/attacking/getting hit play the real
-  `Select`/`Move`/`Attack`/`Damaged` clips - see "What's a placeholder"
-  below for exactly what this doesn't cover yet. `Move` needed a real fix, not just wiring: its
-  `BoneRoot` track carries no translation (checked directly against
-  `Move01.PuppetAnim`) - it's an in-place walk cycle, so the actual tile-
-  to-tile motion is `game-controller.ts`'s own position interpolation
-  (`#currentAnim`), layered on top of the instant rules-side move, timed
-  by distance (straight-line tiles moved) x `MOVE_SECONDS_PER_TILE` -
-  independent of the walk-cycle clip's own pace, which always plays at
-  normal speed (looped via modulo) regardless of how long the travel
-  takes.
+  clock), and selecting/moving/attacking/getting hit/getting knocked out
+  play the real `Select`/`Move`/`Attack`/`Damaged`/`KnockedOut` clips -
+  see "What's a placeholder" below for exactly what this doesn't cover
+  yet. `Move` needed a real fix, not just wiring: its `BoneRoot` track
+  carries no translation (checked directly against `Move01.PuppetAnim`) -
+  it's an in-place walk cycle, so the actual tile-to-tile motion is
+  `game-controller.ts`'s own position interpolation (`#currentAnim`),
+  layered on top of the instant rules-side move, timed by distance
+  (straight-line tiles moved) x `MOVE_SECONDS_PER_TILE` - independent of
+  the walk-cycle clip's own pace, which always plays at normal speed
+  (looped via modulo) regardless of how long the travel takes.
+  `Damaged`/`KnockedOut` are both delayed to the attacker's real impact
+  frame (`<Tag Type="Attack" Time="...">` inside its own Attack clip, not
+  a guess), so the defender doesn't react before the hit visually lands.
+  A knocked-out unit stays on screen through its `KnockedOut` fall (which
+  does have real `BoneRoot` translation, unlike the others - the puppet
+  actually slides/settles as it goes down, sampled the same way as any
+  other clip) and then a permanent looping `KnockedOutIdle`, instead of
+  vanishing - it's still excluded from targeting/occupancy at the rules
+  layer (that was never the issue), just not hidden visually anymore.
+  Killing a unit also slows the whole game's animation to half speed for
+  the rest of that beat (every on-board unit, not just the one dying -
+  see `GameController`'s `#animMs` virtual clock and `KO_TIME_SCALE`),
+  matching the original's actual behavior.
 
 ## What's a placeholder, not reverse-engineered
 
@@ -159,23 +172,30 @@ fits together, start there and follow the imports outward.
   so challenge dialog copy is placeholder text keyed by the same string
   keys the XML references.
 - **Art**: real per-unit `.Puppet` sprites, with `Idle`/`Select`/`Move`/
-  `Attack`/`Damaged` wired to their matching actions - `Defeated` isn't (a
-  knocked-out unit just stops being drawn, same as before puppet art
-  existed - see render.ts's units-filter; playing a defeat clip first
-  would mean not hiding the unit until it finishes, a bigger change than
-  the other five). No upgrade-tier gear swapping either
-  (`<Replacement>`/`<OverrideAttachment>` are parsed but unused - every
-  part just shows its `defaultAttachment`). A unit type whose puppet/
-  texture fails to load falls back to the old colored-circle placeholder
-  rather than a broken image (see `render.ts`'s `#drawPlaceholder`).
+  `Attack`/`Damaged`/`KnockedOut`/`KnockedOutIdle` wired to their matching
+  actions/states. The full `Defeated`/`Defeated2..5` vocabulary (distinct
+  from `KnockedOut` - both exist in the data) isn't used - only one
+  knockout reaction plays, not a set of variants. No upgrade-tier gear
+  swapping either (`<Replacement>`/`<OverrideAttachment>` are parsed but
+  unused - every part just shows its `defaultAttachment`). A unit type
+  whose puppet/texture fails to load falls back to the old colored-circle
+  placeholder rather than a broken image (see `render.ts`'s
+  `#drawPlaceholder`).
+  - Face swaps mid-clip (e.g. a wince/grimace during Damaged, a dead-eyed
+    look during KnockedOut) are wired: `puppet-loader.ts` preloads every
+    attachment an `OverrideAttachment` tag can swap a part to, not just
+    each part's default, and resolves the active one per frame
+    (`activeOverrides()`, ported from `PuppetViewerV3.java`'s
+    `activeOverrides()`/`paintComponent()`). This was a real gap the first
+    pass at animation missed entirely - only bone transforms were wired,
+    so the body posed but the face never changed. Fixed and confirmed
+    visually (Fighter's calm idle face vs. its clearly different
+    furrowed-brow grimace during Damaged).
   - `Damaged01.PuppetAnim`'s frames also carry `tintRed`/`tintGreen`/
     `tintBlue`/`alpha` attributes (a red hit-flash effect) that neither
     `PuppetFormat.java` nor its TypeScript port (`assets/src/types.ts`'s
-    `Key`) parse - only the pose (position/rotation/scale) is wired up so
-    far, not the color flash. Worth calling out: for at least one unit
-    (the human Fighter), the pose alone reads as a fairly subtle brace,
-    not a dramatic flinch - the tint flash is likely doing more of the
-    "you got hit" work in the original than the pose does by itself.
+    `Key`) parse - only pose and attachment (position/rotation/scale/
+    which texture) are wired up so far, not the color flash.
   - `Damaged` is correctly delayed to the attacker's actual impact frame
     (`<Tag Type="Attack" Time="...">` inside its Attack clip - a real
     reverse-engineered cue, 0.76s for voidmonk's 1.08s clip, 0.6s for the
@@ -217,9 +237,8 @@ means wrapping this in Tauri or Capacitor, not a rewrite.
 2. Deploy mechanic (placing tiles from a hand) - not implemented at all
    yet, only pre-placed units and move/attack.
 3. Wire in more puzzle DSL tags as more challenges get tried.
-4. `Defeated` animation on KO: right now a knocked-out unit just vanishes
-   (see `render.ts`'s units-filter) - playing its defeat clip first means
-   not hiding it until the clip finishes, which needs its own timer
-   independent of `#animState`'s "revert to Idle when done" logic (a
-   defeated unit shouldn't revert to Idle).
+4. The `tintRed`/`tintGreen`/`tintBlue`/`alpha` hit-flash data on
+   `Damaged`/`KnockedOut` frames (see "What's a placeholder") - parsing
+   and applying it would make getting hit read more clearly than the pose
+   alone does for at least some units.
 5. Find the real damage formula (see `re/README.md`) and swap it in.

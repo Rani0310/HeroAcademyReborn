@@ -47,6 +47,18 @@ function tileDistance(from: GridPos, to: GridPos): number {
 const MOVE_SECONDS_PER_TILE = 0.6;
 
 /**
+ * How much the whole game's animation clock slows to right after a
+ * knockout - 1 is normal speed, 0.5 is half. This matches the original's
+ * actual behavior (per direct observation, not something the asset files
+ * themselves encode - it's an engine-level effect, not per-clip data).
+ * "The whole game", not just the dying unit: every on-board unit samples
+ * its animation off the same clock (see render()'s #animMs), so a still-
+ * walking unit's Move and every other unit's Idle sway slow down right
+ * along with the kill, then speed back up together once it's over.
+ */
+const KO_TIME_SCALE = 0.5;
+
+/**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
  * named method here, so main.ts only has to wire DOM events to these -
@@ -79,6 +91,11 @@ export class GameController {
   #puppetPaths: Map<string, string>;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
+  /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
+  #animMs = 0;
+  #lastRealMs: number | null = null;
+  /** In #animMs units - null when not currently in a post-knockout slow-motion window. */
+  #slowMotionEndsAtMs: number | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -146,22 +163,33 @@ export class GameController {
 
   /**
    * Redraws with freshly-sampled animation poses. Mostly read-only, but
-   * also retires one-shot animations (Select/Move/Attack) once their clip
-   * has finished playing, reverting that unit to its looping Idle - this
-   * is the one place that happens, so it has to run every frame
-   * regardless of game-state changes. `nowMs` is a DOMHighResTimeStamp
-   * (e.g. from requestAnimationFrame or performance.now()).
+   * also retires one-shot animations (Select/Move/Attack/...) once their
+   * clip has finished playing, reverting that unit to its looping rest
+   * pose - this is the one place that happens, so it has to run every
+   * frame regardless of game-state changes. `nowMs` is a
+   * DOMHighResTimeStamp (e.g. from requestAnimationFrame or
+   * performance.now()) - real time; this advances the internal virtual
+   * #animMs clock by that much real time scaled by whatever speed is
+   * currently in effect (see KO_TIME_SCALE), and every unit's animation
+   * is sampled against #animMs, not `nowMs` directly.
    */
   render(nowMs: number): void {
+    const realDeltaMs = this.#lastRealMs === null ? 0 : nowMs - this.#lastRealMs;
+    this.#lastRealMs = nowMs;
+    const timeScale = this.#slowMotionEndsAtMs !== null && this.#animMs < this.#slowMotionEndsAtMs ? KO_TIME_SCALE : 1;
+    this.#animMs += realDeltaMs * timeScale;
+    if (this.#slowMotionEndsAtMs !== null && this.#animMs >= this.#slowMotionEndsAtMs) {
+      this.#slowMotionEndsAtMs = null;
+    }
+
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
 
     for (const unit of this.game.units) {
-      if (unit.knockedOut) continue;
       const puppet = this.#animatedPuppets.get(unit.typeName);
       if (!puppet) continue;
 
-      const anim = this.#currentAnim(unit, puppet, nowMs);
+      const anim = this.#currentAnim(unit, puppet, this.#animMs);
       poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
       if (anim.pos) visualPositions.set(unit.id, anim.pos);
     }
@@ -178,20 +206,19 @@ export class GameController {
 
   /**
    * What `unit` should look like right now: which clip, how far into it,
-   * and (mid-Move only) where to actually draw it. Idle loops forever on
-   * its own duration (not a shared clock, so units don't all "breathe" in
-   * lockstep); anything else is a one-shot that gets retired back to Idle
-   * once it's played through - except Move, which is "one-shot" in terms
-   * of the *travel* (distance x MOVE_SECONDS_PER_TILE) but loops its
-   * walk-cycle clip for however long that travel takes, same as Idle does.
+   * and (mid-Move only) where to actually draw it. `animMs` is the
+   * virtual clock (see render()), not real time. The rest pose it settles
+   * into once nothing else is playing is Idle for a live unit, or
+   * KnockedOutIdle for a dead one, forever after (see below) - everything
+   * else is a one-shot that gets retired back to that rest pose once
+   * played through, except Move, which is "one-shot" in terms of the
+   * *travel* (distance x MOVE_SECONDS_PER_TILE) but loops its walk-cycle
+   * clip for however long that travel takes, same as any rest pose does.
    */
-  #currentAnim(unit: Unit, puppet: AnimatedPuppet, nowMs: number): { name: AnimName; localT: number; pos: GridPos | null } {
+  #currentAnim(unit: Unit, puppet: AnimatedPuppet, animMs: number): { name: AnimName; localT: number; pos: GridPos | null } {
     const anim = this.#animState.get(unit.id);
     if (anim) {
-      const elapsed = (nowMs - anim.startMs) / 1000;
-      // Scheduled to start later (e.g. Damaged waiting on the attacker's
-      // impact frame, see #attack) - not finished, just not begun yet, so
-      // don't delete it; show Idle in the meantime and re-check next frame.
+      const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
         const isMove = anim.name === "Move" && anim.from && anim.to;
         const activeDuration = isMove
@@ -204,18 +231,29 @@ export class GameController {
           const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
           return { name: anim.name, localT, pos };
         }
-        this.#animState.delete(unit.id); // finished - fall through to idle
+        this.#animState.delete(unit.id); // finished - fall through to rest pose below
+      } else {
+        // Scheduled to start later (e.g. Damaged/KnockedOut waiting on the
+        // attacker's impact frame, see #attack) - not finished, just not
+        // begun yet. unit.knockedOut is already true by now even for a
+        // pending KnockedOut (that flag is instant rules-state, see
+        // #attack) - show plain Idle regardless, since nothing has
+        // visually landed yet.
+        const idleDuration = clipDuration(puppet, "Idle");
+        const localT = idleDuration > 0 ? (animMs / 1000) % idleDuration : 0;
+        return { name: "Idle", localT, pos: null };
       }
     }
 
-    const idleDuration = clipDuration(puppet, "Idle");
-    const localT = idleDuration > 0 ? (nowMs / 1000) % idleDuration : 0;
-    return { name: "Idle", localT, pos: null };
+    const restName: AnimName = unit.knockedOut ? "KnockedOutIdle" : "Idle";
+    const restDuration = clipDuration(puppet, restName);
+    const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
+    return { name: restName, localT, pos: null };
   }
 
-  /** @param delaySeconds how far in the future this should actually start (e.g. Damaged waiting on the attacker's impact frame) - 0 starts immediately. */
+  /** @param delaySeconds how far in the future this should actually start (e.g. Damaged/KnockedOut waiting on the attacker's impact frame) - 0 starts immediately. */
   #playAnim(unit: Unit, name: AnimName, walk?: { from: GridPos; to: GridPos }, delaySeconds = 0): void {
-    this.#animState.set(unit.id, { name, startMs: performance.now() + delaySeconds * 1000, from: walk?.from, to: walk?.to });
+    this.#animState.set(unit.id, { name, startMs: this.#animMs + delaySeconds * 1000, from: walk?.from, to: walk?.to });
   }
 
   /**
@@ -324,20 +362,35 @@ export class GameController {
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
     this.ui.log(`${attacker.typeName} attacks ${defender.typeName} for ${damage} (placeholder formula). AP: ${this.game.ap}`);
 
+    // Both branches delay their reaction to the attacker's actual impact
+    // frame (its Attack clip's own <Tag Type="Attack"> time, not a guess
+    // - see puppet-loader.ts's attackImpactTime), so the defender doesn't
+    // react before the hit visually lands.
+    const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
+    const impactDelay = attackerPuppet?.attackImpactTime ?? 0;
+
     if (defender.hp <= 0 && !defender.knockedOut) {
       defender.knockedOut = true;
       this.game.koCount++;
       this.ui.log(`${defender.typeName} is knocked out! (${this.game.koCount} KOs)`);
+
+      // Unlike Damaged, a KO'd unit stays on screen and plays through: the
+      // one-shot fall (KnockedOut, e.g. Death01 - the only clip wired so
+      // far with real BoneRoot translation in it, which poseAt() already
+      // honors with no extra work needed) settling into a permanent
+      // looping KnockedOutIdle (see #currentAnim's rest-pose fallback and
+      // render()'s removed knockedOut skip).
+      this.#playAnim(defender, "KnockedOut", undefined, impactDelay);
+
+      const defenderPuppet = this.#animatedPuppets.get(defender.typeName);
+      const koDuration = defenderPuppet ? clipDuration(defenderPuppet, "KnockedOut") : 0;
+      if (koDuration > 0) {
+        // Slow-motion covers the rest of the attack's approach to impact
+        // plus the whole fall - see KO_TIME_SCALE.
+        this.#slowMotionEndsAtMs = this.#animMs + (impactDelay + koDuration) * 1000;
+      }
     } else {
-      // Only when it survives: a KO'd unit is hidden immediately (see
-      // render.ts's units filter), so there's nothing left to see react -
-      // playing a real Defeated clip first is its own, bigger change
-      // (see README.md's "Natural next steps"). Delayed to the attacker's
-      // actual impact frame (its Attack clip's own <Tag Type="Attack">
-      // time, not a guess - see puppet-loader.ts's attackImpactTime) so
-      // the defender doesn't flinch before the hit lands.
-      const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
-      this.#playAnim(defender, "Damaged", undefined, attackerPuppet?.attackImpactTime ?? 0);
+      this.#playAnim(defender, "Damaged", undefined, impactDelay);
     }
     this.#deselect();
     this.engine.checkSectionTriggers();

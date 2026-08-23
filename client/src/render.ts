@@ -63,8 +63,13 @@ export class Renderer {
     this.#drawHighlights(state);
     this.#drawGridLines();
     this.#drawSelectionOutline(state);
+    // A knocked-out unit stays on screen (playing KnockedOut, then a
+    // permanent looping KnockedOutIdle - see game-controller.ts's
+    // #currentAnim) rather than vanishing - it's excluded from targeting/
+    // occupancy at the rules layer already (unitAt()/enemyUnitsOf()), so
+    // there's no gameplay reason to also hide it here.
     for (const unit of state.units) {
-      if (!unit.knockedOut) this.#drawUnit(unit, state.poses.get(unit.id), this.#visualPos(state, unit));
+      this.#drawUnit(unit, state.poses.get(unit.id), this.#visualPos(state, unit));
     }
   }
 
