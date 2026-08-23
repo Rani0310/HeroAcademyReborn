@@ -3,7 +3,7 @@
 // remake/README.md for what's actually implemented.
 import { mustGetElement } from "./dom-ui.js";
 
-const ASSET_ROOT = "../Payload/itactics.app";
+const ASSET_ROOT = "Payload/itactics.app";
 
 // One background art variant per civ - see re/README.md for where the
 // civ roster comes from. There's no JiangHu variant in the extracted
@@ -63,9 +63,13 @@ const ACTIONS = /** @type {const} */ ({
 function navigateTo(url, playing) {
   playing.then(
     () =>
-      selectSound.addEventListener("ended", () => (window.location.href = url), {
-        once: true,
-      }),
+      selectSound.addEventListener(
+        "ended",
+        () => (window.location.href = url),
+        {
+          once: true,
+        },
+      ),
     () => (window.location.href = url),
   );
 }

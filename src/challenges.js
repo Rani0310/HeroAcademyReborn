@@ -6,7 +6,7 @@
 import { mustGetElement } from "./dom-ui.js";
 import { isCompleted } from "./progress.js";
 
-const ASSET_ROOT = "../Payload/itactics.app";
+const ASSET_ROOT = "Payload/itactics.app";
 const MARKER = {
   checked: `${ASSET_ROOT}/PuzzleMarker-checked-hd.png`,
   unchecked: `${ASSET_ROOT}/PuzzleMarker-unchecked-hd.png`,

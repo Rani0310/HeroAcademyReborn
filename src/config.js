@@ -3,7 +3,7 @@
 // Data files are never copied - they're fetched directly from the
 // original extracted app bundle, which we treat as a read-only assets
 // folder for this project.
-const ASSET_ROOT = "../Payload/itactics.app";
+const ASSET_ROOT = "Payload/itactics.app";
 
 export const PATHS = {
   database: `${ASSET_ROOT}/database.xml`,

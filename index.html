@@ -1,11 +1,230 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=remake/">
-<title>Hero Academy Remake</title>
-</head>
-<body>
-<p>Redirecting to <a href="remake/">the remake</a>&hellip;</p>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <title>Hero Academy</title>
+    <style>
+      @font-face {
+        font-family: "Blambot Heavy";
+        src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
+          format("truetype");
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+
+      /* #home {
+        position: relative;
+        height: 100%;
+        background-image: url("Payload/itactics.app/MainMenuSky1.jpg");
+        background-size: cover;
+        background-position: center bottom;
+      } */
+
+      #home {
+        position: relative;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: rgb(70, 69, 63);
+      }
+
+      #cast-wrap {
+        position: relative;
+        display: inline-block;
+        height: 100%;
+        overflow: hidden; /* clips clouds to the cast image's exact bounds */
+        z-index: 0; /* the missing piece — creates a local stacking context */
+        isolation: isolate;
+      }
+      #cast {
+        display: block;
+        height: 100%;
+        width: auto;
+      }
+
+      #clouds {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: -1; /* sits behind #cast within #cast-wrap */
+      }
+
+      .cloud-track {
+        display: flex;
+        width: max-content;
+        animation: scroll-clouds 120s linear infinite;
+        will-change: transform;
+        transform: translateZ(0);
+        backface-visibility: hidden;
+      }
+
+      .cloud-track img {
+        display: block;
+        flex-shrink: 0;
+      }
+
+      @keyframes scroll-clouds {
+        from {
+          transform: translateX(0);
+        }
+        to {
+          transform: translateX(-50%);
+        }
+      }
+
+      #logo {
+        position: absolute;
+        top: 4%;
+        right: 4%;
+        width: 30%;
+        max-width: 340px;
+        filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+      }
+
+      #menu {
+        position: absolute;
+        top: 40%;
+        right: 4%;
+        width: 30%;
+        max-width: 340px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .menu-button {
+        position: relative;
+        display: block;
+        width: 100%;
+        aspect-ratio: 356 / 86;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        border: none;
+        outline: none;
+        cursor: pointer;
+        padding: 0;
+        -webkit-appearance: none;
+        appearance: none;
+      }
+
+      .menu-button.active {
+        background-image: url("Payload/itactics.app/Button-178-MainMenuFancy-hd.png");
+      }
+
+      .menu-button.inactive {
+        background-image: url("Payload/itactics.app/Button-178-MainMenu-hd.png");
+        cursor: default;
+      }
+
+      .menu-button span {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: clamp(14px, 2.4vw, 24px);
+        letter-spacing: 0.03em;
+        color: #fbe9b0;
+        text-shadow:
+          0 2px 0 #3a1d05,
+          0 -1px 0 #3a1d05,
+          2px 0 0 #3a1d05,
+          -2px 0 0 #3a1d05,
+          0 3px 4px rgba(0, 0, 0, 0.5);
+      }
+
+      .menu-button.inactive span {
+        color: #e4e9ee;
+        text-shadow:
+          0 2px 0 #33454f,
+          0 3px 4px rgba(0, 0, 0, 0.4);
+      }
+
+      .menu-button.inactive:hover::after,
+      .menu-button.active:hover::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      #toast {
+        position: absolute;
+        left: 50%;
+        bottom: 8%;
+        transform: translateX(-50%);
+        background: rgba(20, 20, 25, 0.85);
+        color: #eee;
+        padding: 8px 16px;
+        border-radius: 6px;
+        font-size: 13px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+      }
+
+      #toast.visible {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <audio
+      id="menu-music"
+      src="Payload/itactics.app/data/sound/Mx_Title_Theme_v4.mp3"
+      loop
+      preload="auto"
+    ></audio>
+
+    <div id="home">
+      <div id="cast-wrap">
+        <img id="cast" alt="" />
+        <div id="clouds">
+          <div class="cloud-track">
+            <img src="Payload/itactics.app/MainMenuSky1.jpg" alt="" />
+            <img src="Payload/itactics.app/MainMenuSky2.jpg" alt="" />
+            <img src="Payload/itactics.app/MainMenuSky1.jpg" alt="" />
+            <img src="Payload/itactics.app/MainMenuSky2.jpg" alt="" />
+          </div>
+        </div>
+
+        <img
+          id="logo"
+          src="Payload/itactics.app/HeroAcademyLogo.png"
+          alt="Hero Academy"
+        />
+
+        <nav id="menu">
+          <button class="menu-button inactive" data-action="play">
+            <span>Play!</span>
+          </button>
+          <button class="menu-button active" data-action="challenges">
+            <span>Challenges</span>
+          </button>
+          <button class="menu-button inactive" data-action="customize">
+            <span>Customize</span>
+          </button>
+          <button class="menu-button inactive" data-action="training">
+            <span>Training</span>
+          </button>
+        </nav>
+      </div>
+
+      <div id="toast"></div>
+    </div>
+
+    <script type="module" src="src/home.js"></script>
+  </body>
 </html>

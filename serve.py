@@ -5,8 +5,9 @@
 notes in re/, the whole extracted app bundle in Payload/, all of it - to
 anyone who requests it, and by default listens on every network interface,
 not just this machine. This script instead only serves exactly what the
-remake needs: its own source under remake/, and the specific data files it
-fetches out of Payload/itactics.app/ - and only to localhost.
+remake needs: its own source at the repo root (index.html, challenge*.html,
+src/), and the specific data files it fetches out of Payload/itactics.app/ -
+and only to localhost.
 
 Usage: python3 serve.py [port]  (default port 8420)
 """
@@ -19,7 +20,7 @@ from pathlib import Path
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8420
 REPO_ROOT = Path(__file__).resolve().parent
 
-# Exactly what remake/src/config.js and remake/index.html reference out
+# Exactly what src/config.js and index.html reference out
 # of Payload/itactics.app/ - keep this in sync with those if either changes.
 ALLOWED_DATA_FILES = {
     "Payload/itactics.app/database.xml",
@@ -50,11 +51,19 @@ ALLOWED_DATA_FILES = {
 ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
 
 
+ALLOWED_TOP_LEVEL_FILES = {
+    "index.html",
+    "challenge.html",
+    "challenges.html",
+    "jsconfig.json",
+}
+
+
 def is_allowed(url_path: str) -> bool:
     path = url_path.split("?", 1)[0].lstrip("/")
-    if path in ("", "index.html"):
+    if path in ("", *ALLOWED_TOP_LEVEL_FILES):
         return True
-    if path.startswith("remake/"):
+    if path.startswith("src/"):
         return True
     if path in ALLOWED_DATA_FILES or ALLOWED_DATA_PATTERN.match(path):
         return True
@@ -79,7 +88,7 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     server = http.server.HTTPServer(("127.0.0.1", PORT), AllowlistHandler)
-    print(f"Serving remake/ (and only the data files it needs from Payload/) at http://127.0.0.1:{PORT}/")
+    print(f"Serving the app (and only the data files it needs from Payload/) at http://127.0.0.1:{PORT}/")
     print("Bound to localhost only - not reachable from other devices on the network.")
     try:
         server.serve_forever()
