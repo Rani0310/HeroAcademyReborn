@@ -1,28 +1,19 @@
-// @ts-check
+import type { UnitStats, GameSettings } from "@heroacademy/rules";
 import {
   fetchXML, children, childText, childInt, childFloat, hasChild,
   attrInt, attrFloat, attrsOf, requiredAttr, requiredChild,
 } from "./xml-utils.js";
-
-/** @typedef {import('./types.js').UnitStats} UnitStats */
-/** @typedef {import('./types.js').CivInfo} CivInfo */
-/** @typedef {import('./types.js').GameSettings} GameSettings */
-/** @typedef {import('./types.js').PuzzleData} PuzzleData */
-/** @typedef {import('./types.js').PuzzleScript} PuzzleScript */
-/** @typedef {import('./types.js').ScriptNode} ScriptNode */
+import type { CivInfo, PuzzleData, PuzzleScript, ScriptNode } from "./types.js";
 
 /**
  * Loads database.xml: every unit/item type's base stats, keyed by name
  * (e.g. "knight", "wraith"). Field meanings are documented in
  * re/README.md ("Combat/targeting system") - this loader just reads
  * them, it doesn't interpret them.
- * @param {string} url
- * @returns {Promise<Map<string, UnitStats>>}
  */
-export async function loadDatabase(url) {
+export async function loadDatabase(url: string): Promise<Map<string, UnitStats>> {
   const doc = await fetchXML(url);
-  /** @type {Map<string, UnitStats>} */
-  const byName = new Map();
+  const byName = new Map<string, UnitStats>();
 
   for (const entityEl of children(doc.documentElement, "entity")) {
     const name = requiredAttr(entityEl, "name");
@@ -49,15 +40,10 @@ export async function loadDatabase(url) {
   return byName;
 }
 
-/**
- * Loads civs.xml: per-faction info, keyed by name (e.g. "humans").
- * @param {string} url
- * @returns {Promise<Map<string, CivInfo>>}
- */
-export async function loadCivs(url) {
+/** Loads civs.xml: per-faction info, keyed by name (e.g. "humans"). */
+export async function loadCivs(url: string): Promise<Map<string, CivInfo>> {
   const doc = await fetchXML(url);
-  /** @type {Map<string, CivInfo>} */
-  const byName = new Map();
+  const byName = new Map<string, CivInfo>();
 
   for (const civEl of children(doc.documentElement, "civ")) {
     const name = requiredAttr(civEl, "name");
@@ -70,19 +56,14 @@ export async function loadCivs(url) {
   return byName;
 }
 
-/**
- * Loads settings.xml: board size, AP economy, action costs.
- * @param {string} url
- * @returns {Promise<GameSettings>}
- */
-export async function loadSettings(url) {
+/** Loads settings.xml: board size, AP economy, action costs. */
+export async function loadSettings(url: string): Promise<GameSettings> {
   const doc = await fetchXML(url);
   const root = doc.documentElement;
 
-  /** @type {Object<string, number>} */
-  const actionCosts = {};
+  const actionCosts: Record<string, number> = {};
   for (const costEl of children(root, "defaultActionCost")) {
-    actionCosts[requiredAttr(costEl, "type")] = parseInt(costEl.textContent.trim(), 10);
+    actionCosts[requiredAttr(costEl, "type")] = parseInt((costEl.textContent ?? "").trim(), 10);
   }
 
   return {
@@ -97,12 +78,10 @@ export async function loadSettings(url) {
 /**
  * Loads a challenge/puzzle XML file: the board setup (preplaced units,
  * premium tiles) and the trigger/result script. The DSL vocabulary and
- * how it maps onto the original C++ Puzzle*Trigger/Puzzle*Result
- * classes is documented in re/README.md.
- * @param {string} url
- * @returns {Promise<PuzzleData>}
+ * how it maps onto the original C++ Puzzle*Trigger/Puzzle*Result classes
+ * is documented in re/README.md.
  */
-export async function loadPuzzle(url) {
+export async function loadPuzzle(url: string): Promise<PuzzleData> {
   const doc = await fetchXML(url);
   const root = doc.documentElement;
   const boardEl = requiredChild(root, "board");
@@ -123,7 +102,7 @@ export async function loadPuzzle(url) {
   }));
 
   return {
-    includeTeams: children(root, "includeTeam").map((el) => el.textContent.trim()),
+    includeTeams: children(root, "includeTeam").map((el) => (el.textContent ?? "").trim()),
     preplace,
     premiumTiles,
     script: parseScript(requiredChild(root, "script")),
@@ -133,13 +112,10 @@ export async function loadPuzzle(url) {
 /**
  * A "script" has one `onStart` body, zero or more `onNamedTag` handlers,
  * and zero or more named `<section>` blocks that get activated later via
- * a `setSection` result (see puzzle-engine.js).
- * @param {Element} scriptEl
- * @returns {PuzzleScript}
+ * a `setSection` result (see puzzle-engine.ts).
  */
-function parseScript(scriptEl) {
-  /** @type {PuzzleScript} */
-  const script = { onStart: [] };
+function parseScript(scriptEl: Element): PuzzleScript {
+  const script: PuzzleScript = { onStart: [] };
 
   for (const el of Array.from(scriptEl.children)) {
     if (el.tagName === "onStart") {
@@ -160,14 +136,12 @@ function parseScript(scriptEl) {
  * elements (onKO, onAPRemaining, onUndo, untilTag, ...) get their own
  * children recursively parsed into `.body`; plain result elements
  * (showDialog, sendTag, victory, ...) are leaves.
- * @param {Element} parentEl
- * @returns {ScriptNode[]}
  */
-function parseNodeList(parentEl) {
+function parseNodeList(parentEl: Element): ScriptNode[] {
   return Array.from(parentEl.children).map((el) => ({
     tag: el.tagName,
     attrs: attrsOf(el),
-    text: el.textContent.trim(),
+    text: (el.textContent ?? "").trim(),
     // Recurse for anything that has element children of its own (triggers);
     // leaf result nodes like <sendTag/> or <victory/> just get an empty body.
     body: el.children.length > 0 ? parseNodeList(el) : [],

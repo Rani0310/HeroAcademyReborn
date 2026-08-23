@@ -3,33 +3,37 @@
 A working vertical slice: loads a real challenge XML file, renders the
 board, and lets you select/move/attack dark elf units against the
 preplaced human targets, tracking AP and KOs per the puzzle's win/loss
-script. See `../re/README.md` for the reverse-engineering this is built
-on.
+script. See `re/README.md` for the reverse-engineering this is built on.
 
 ## Run it
 
-No build step - plain HTML/JS/Canvas, ES modules, one dependency: a
-static file server (needed because it `fetch()`s XML data files, which
-doesn't work over `file://`).
+TypeScript across two npm workspaces (`rules/`, `client/`), compiled with
+`tsc` - no bundler; the browser resolves `@heroacademy/rules` via a native
+import map in `challenge.html`, everything else is plain relative ES
+module imports.
 
 ```
 cd HeroAcademy          # repo root
+npm install
+npm run build -w rules
+npm run build -w client
 python3 serve.py
 ```
 
-Then open http://localhost:8420/ in a browser (it redirects to `/remake/`).
+Then open http://localhost:8420/ in a browser.
 
 Use `serve.py`, not plain `python3 -m http.server` - the latter serves
-the *entire* repo (including `re/`'s notes and everything else under
+the _entire_ repo (including `re/`'s notes and everything else under
 `Payload/itactics.app/`) to anyone who requests it, and binds to every
 network interface by default, not just this machine. `serve.py` is a
-small stdlib-only wrapper that only serves `remake/`'s own files plus
-the exact data files `config.js` fetches (see "Where the data comes
-from" below), and only accepts connections from localhost.
+small stdlib-only wrapper that only serves the compiled output
+(`client/dist/`, `rules/dist/`) plus the exact data files `config.ts`
+fetches (see "Where the data comes from" below), and only accepts
+connections from localhost.
 
 ## Where the data comes from
 
-`src/config.js` points straight at `Payload/itactics.app/` for
+`client/src/config.ts` points straight at `Payload/itactics.app/` for
 `database.xml`, `settings.xml`, and puzzle files - there's no copy and
 no symlink. `Payload/itactics.app/` is the original extracted app
 bundle; this project treats it as a read-only assets/resources folder
@@ -49,36 +53,35 @@ of the game and the source data drifting out of sync.
 
 ## Code layout
 
-Every file has one job:
+Two npm workspaces:
 
-| File | Owns |
-|---|---|
-| `config.js` | Every path/constant, in one place |
-| `types.js` | Shared JSDoc type definitions (no runtime code) |
-| `xml-utils.js` | Generic XML-reading helpers |
-| `data-loader.js` | Turns the XML files into plain JS objects |
-| `model.js` | `Unit`/`Board`/`GameState` - what the game *is* |
-| `rules.js` | Movement range, attack range/LOS, damage - pure functions, no DOM |
-| `puzzle-engine.js` | Interprets the challenge's trigger/result script |
-| `render.js` | Draws `GameState` onto a `<canvas>` - reads state, never changes it |
-| `dom-ui.js` | The only file that touches `document.getElementById` etc. |
-| `game-controller.js` | Ties the above together; the only place that *changes* game state |
-| `main.js` | Bootstraps: load data, build the controller, wire up DOM events |
+`rules/` - the pure combat/turn engine, meant to be shared by the
+client, a future AI, and a future server. Never imports from `client/`.
 
-`main.js` is deliberately short - if you want to see how the whole app
+| File         | Owns                                                                        |
+| ------------ | ---------------------------------------------------------------------------- |
+| `types.ts`   | `UnitStats`/`GameSettings`/`GridPos`                                       |
+| `state.ts`   | `Board`/`Unit`/`GameState` (plain data) + `createUnit`/`cloneState`/etc.    |
+| `queries.ts` | Movement range, attack range/LOS, damage - pure functions, no DOM          |
+| `moves.ts`   | Atomic `Move` type + `generateMoves`/`applyMove` for a symmetric 2-player turn (reserved for an eventual `ai/`/`server/` - the puzzle client below doesn't use it, see its own doc comment for why) |
+
+`client/` - rendering, DOM, and the puzzle-script DSL. Imports `rules/`
+for everything combat-related.
+
+| File                 | Owns                                                                |
+| -------------------- | -------------------------------------------------------------------- |
+| `config.ts`          | Every path/constant, in one place                                   |
+| `types.ts`            | Puzzle-content types (script DSL, preplace, civ info)                |
+| `xml-utils.ts`       | Generic XML-reading helpers                                         |
+| `data-loader.ts`     | Turns the XML files into plain JS objects                           |
+| `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                    |
+| `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it |
+| `dom-ui.ts`          | The only file that touches `document.getElementById` etc.           |
+| `game-controller.ts` | Composes `rules/`'s `GameState` with UI-only state (selection, undo history); the only place that _changes_ game state |
+| `main.ts`            | Bootstraps: load data, build the controller, wire up DOM events     |
+
+`main.ts` is deliberately short - if you want to see how the whole app
 fits together, start there and follow the imports outward.
-
-### Type checking without a build step
-
-Every file starts with `// @ts-check`, and there's a `jsconfig.json` in
-this folder. Open `remake/` in VSCode and it type-checks the JavaScript
-live - wrong argument types, typos in property names, and null-safety
-mistakes show up as red squiggles as you type, the same way they would
-in a `.ts` file, but with zero compile step: what you save is what
-runs. This isn't enforced automatically on save/commit (there's no CI
-here) - it's editor-time help, not a gate. If you want the same check
-from a terminal: `npm install --no-save typescript && npx tsc -p
-jsconfig.json` (needs Node; not required just to run the app).
 
 ## What works
 

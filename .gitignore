@@ -1,4 +1,6 @@
 .DS_Store
+node_modules/
+dist/
 
 # Ghidra project databases - large, regeneratable from re/scripts/
 re/ghidra_project/

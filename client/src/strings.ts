@@ -1,4 +1,3 @@
-// @ts-check
 // Real localized strings, recovered from the Steam build's
 // itactics/en.lproj/Localizable.strings - the iOS build's copy of this
 // file is a compiled binary plist, unreadable as text, but the Windows
@@ -6,13 +5,11 @@
 // re/findings/Localizable_en.strings.txt (1623 entries) if more are
 // needed later - these are just the ones currently used.
 
-/** @type {Object<string, string>} */
-const STRINGS = {
+const STRINGS: Record<string, string> = {
   Challenge_Goal_TeamKill: "Knock out all the enemy heroes to win!",
   Challenge_Defeat_NoAP: "You've run out of action points! Try again!",
 };
 
-/** @param {string} key @returns {string} */
-export function lookupString(key) {
+export function lookupString(key: string): string {
   return STRINGS[key] ?? `[${key}]`;
 }

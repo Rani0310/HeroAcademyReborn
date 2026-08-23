@@ -1,4 +1,3 @@
-// @ts-check
 // The Challenges menu: one row per civ (currently just a "coming soon"
 // toast - there's no per-civ intro pack wired up yet, only the single
 // challenge under "Challenge Collection") plus the entry into the
@@ -18,7 +17,7 @@ const MARKER = {
 //
 // Marker: each civ row is meant to check off once every challenge in that
 // civ's puzzle series is beaten (mirrors how "Challenge Collection" checks
-// off challenge000) - see progress.js. There's no per-civ series wired up
+// off challenge000) - see progress.ts. There's no per-civ series wired up
 // yet, only challenge000, so every civ row honestly has nothing completed
 // yet and shows unchecked; this isn't a placeholder value, it's the same
 // real isCompleted() check these rows will use once a series exists for
@@ -51,10 +50,9 @@ mustGetElement("btn-help").addEventListener("click", () => {
   showToast("Pick “Challenge Collection” to play the one challenge that's implemented so far.");
 });
 
-let toastTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** @param {string} message */
-function showToast(message) {
+function showToast(message: string) {
   const toast = mustGetElement("toast");
   toast.textContent = message;
   toast.classList.add("visible");

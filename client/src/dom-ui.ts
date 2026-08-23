@@ -1,22 +1,28 @@
-// @ts-check
-
-/** @typedef {import('./puzzle-engine.js').PuzzleUI} PuzzleUI */
-/** @typedef {import('./model.js').GameState} GameState */
+import type { GameState } from "@heroacademy/rules";
+import type { PuzzleUI } from "./puzzle-engine.js";
 
 /**
  * An element this page must have for the app to work at all (defined in
  * index.html). Throws instead of leaving `null`s scattered everywhere a
  * DOM lookup could theoretically fail.
- * @param {string} id @returns {HTMLElement}
  */
-export function mustGetElement(id) {
+export function mustGetElement(id: string): HTMLElement {
   const el = document.getElementById(id);
   if (el === null) throw new Error(`index.html is missing #${id}`);
   return el;
 }
 
-/** The DOM-backed implementation of {@link PuzzleUI}, plus HUD syncing main.js needs. */
-export class DomUI {
+/** The DOM-backed implementation of {@link PuzzleUI}, plus HUD syncing main.ts needs. */
+export class DomUI implements PuzzleUI {
+  hudAp: HTMLElement;
+  hudKo: HTMLElement;
+  hudStatus: HTMLElement;
+  logEl: HTMLElement;
+  overlay: HTMLElement;
+  dialogText: HTMLElement;
+  dialogOkButton: HTMLButtonElement;
+  undoButton: HTMLButtonElement;
+
   constructor() {
     this.hudAp = mustGetElement("hud-ap");
     this.hudKo = mustGetElement("hud-ko");
@@ -24,12 +30,11 @@ export class DomUI {
     this.logEl = mustGetElement("log");
     this.overlay = mustGetElement("dialog-overlay");
     this.dialogText = mustGetElement("dialog-text");
-    this.dialogOkButton = /** @type {HTMLButtonElement} */ (mustGetElement("dialog-ok"));
-    this.undoButton = /** @type {HTMLButtonElement} */ (mustGetElement("btn-undo"));
+    this.dialogOkButton = mustGetElement("dialog-ok") as HTMLButtonElement;
+    this.undoButton = mustGetElement("btn-undo") as HTMLButtonElement;
   }
 
-  /** @param {string} text @param {() => void} onClose */
-  showDialog(text, onClose) {
+  showDialog(text: string, onClose: () => void): void {
     this.dialogText.textContent = text;
     this.overlay.classList.add("visible");
     this.dialogOkButton.onclick = () => {
@@ -38,30 +43,27 @@ export class DomUI {
     };
   }
 
-  hideDialogs() {
+  hideDialogs(): void {
     this.overlay.classList.remove("visible");
   }
 
-  /** @param {string} message */
-  log(message) {
+  log(message: string): void {
     const line = document.createElement("div");
     line.textContent = message;
     this.logEl.appendChild(line);
     this.logEl.scrollTop = this.logEl.scrollHeight;
   }
 
-  /** @param {Object<string, string>} attrs */
-  showArrow(attrs) {
+  showArrow(attrs: Record<string, string>): void {
     this.log(`(hint: check ${attrs.uiElement ?? "the board"})`);
   }
 
-  hideArrow() {}
+  hideArrow(): void {}
 
-  /** @param {GameState} state @param {boolean} canUndo */
-  syncHud(state, canUndo) {
-    this.hudAp.textContent = `AP: ${state.ap}`;
-    this.hudKo.textContent = `KOs: ${state.koCount}`;
-    this.hudStatus.textContent = state.gameOver ? state.gameOver.toUpperCase() : "";
+  syncHud(game: GameState, canUndo: boolean): void {
+    this.hudAp.textContent = `AP: ${game.ap}`;
+    this.hudKo.textContent = `KOs: ${game.koCount}`;
+    this.hudStatus.textContent = game.gameOver ? game.gameOver.toUpperCase() : "";
     this.undoButton.disabled = !canUndo;
   }
 }

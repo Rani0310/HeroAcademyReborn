@@ -1,6 +1,5 @@
-// @ts-check
 // The home screen. Only "Challenges" leads anywhere real right now - see
-// remake/README.md for what's actually implemented.
+// README.md for what's actually implemented.
 import { mustGetElement } from "./dom-ui.js";
 
 const ASSET_ROOT = "Payload/itactics.app";
@@ -18,9 +17,8 @@ const TEAM_BACKGROUNDS = [
 ];
 
 function pickRandomTeamBackground() {
-  const file =
-    TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
-  const cast = /** @type {HTMLImageElement} */ (mustGetElement("cast"));
+  const file = TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
+  const cast = mustGetElement("cast") as HTMLImageElement;
   cast.src = `${ASSET_ROOT}/${file}`;
 }
 
@@ -29,9 +27,7 @@ pickRandomTeamBackground();
 // Autoplay-with-sound is blocked until a user gesture in most browsers, so
 // fall back to starting on the first click/keypress if the initial attempt
 // is rejected.
-const menuMusic = /** @type {HTMLAudioElement} */ (
-  mustGetElement("menu-music")
-);
+const menuMusic = mustGetElement("menu-music") as HTMLAudioElement;
 menuMusic.play().catch(() => {
   const startOnGesture = () => {
     menuMusic.play();
@@ -42,12 +38,11 @@ menuMusic.play().catch(() => {
   document.addEventListener("keydown", startOnGesture, { once: true });
 });
 
-const ACTIONS = /** @type {const} */ ({
-  play: () =>
-    showToast("Play (live matches) isn't built yet - try Challenges!"),
+const ACTIONS = {
+  play: () => showToast("Play (live matches) isn't built yet - try Challenges!"),
   customize: () => showToast("Customize isn't built yet."),
   training: () => showToast("Training isn't built yet."),
-});
+} as const;
 
 /**
  * Navigating unloads the page immediately, which cuts off the click sound
@@ -57,29 +52,17 @@ const ACTIONS = /** @type {const} */ ({
  * if `playing` rejects instead (autoplay blocked, decode error, etc.) there's
  * no sound to wait on, so navigate right away rather than hang around
  * forever.
- * @param {string} url
- * @param {Promise<void>} playing
  */
-function navigateTo(url, playing) {
+function navigateTo(url: string, playing: Promise<void>) {
   playing.then(
-    () =>
-      selectSound.addEventListener(
-        "ended",
-        () => (window.location.href = url),
-        {
-          once: true,
-        },
-      ),
+    () => selectSound.addEventListener("ended", () => (window.location.href = url), { once: true }),
     () => (window.location.href = url),
   );
 }
 
-let toastTimer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (
-  undefined
-);
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** @param {string} message */
-function showToast(message) {
+function showToast(message: string) {
   const toast = mustGetElement("toast");
   toast.textContent = message;
   toast.classList.add("visible");
@@ -87,9 +70,7 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
 }
 
-const selectSound = new Audio(
-  `${ASSET_ROOT}/data/sound/UI_Front_End_Select.mp3`,
-);
+const selectSound = new Audio(`${ASSET_ROOT}/data/sound/UI_Front_End_Select.mp3`);
 
 function playSelectSound() {
   selectSound.currentTime = 0;
@@ -105,8 +86,7 @@ for (const button of document.querySelectorAll("[data-action]")) {
       return;
     }
     playing.catch(() => {});
-    const handler =
-      action && ACTIONS[/** @type {keyof typeof ACTIONS} */ (action)];
+    const handler = action && ACTIONS[action as keyof typeof ACTIONS];
     if (handler) handler();
   });
 }

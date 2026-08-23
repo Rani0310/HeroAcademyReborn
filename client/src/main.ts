@@ -1,4 +1,3 @@
-// @ts-check
 import { loadDatabase, loadSettings, loadPuzzle } from "./data-loader.js";
 import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
@@ -6,7 +5,7 @@ import { PATHS, ACTIVE_PUZZLE } from "./config.js";
 
 async function main() {
   const ui = new DomUI();
-  const canvas = /** @type {HTMLCanvasElement} */ (mustGetElement("board"));
+  const canvas = mustGetElement("board") as HTMLCanvasElement;
 
   const [database, settings, puzzle] = await Promise.all([
     loadDatabase(PATHS.database),

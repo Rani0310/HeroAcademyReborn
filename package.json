@@ -1,0 +1,8 @@
+{
+  "name": "hero-academy",
+  "private": true,
+  "workspaces": [
+    "rules",
+    "client"
+  ]
+}

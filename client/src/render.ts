@@ -1,8 +1,4 @@
-// @ts-check
-
-/** @typedef {import('./model.js').GameState} GameState */
-/** @typedef {import('./model.js').Unit} Unit */
-/** @typedef {import('./types.js').GridPos} GridPos */
+import type { Board, GridPos, Unit } from "@heroacademy/rules";
 
 const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
 const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
@@ -13,46 +9,59 @@ const ATTACK_HIGHLIGHT_COLOR = "rgba(255, 90, 90, 0.35)";
 const GRID_LINE_COLOR = "#3a3f4b";
 const SELECTED_OUTLINE_COLOR = "#ffd75e";
 
+/** Everything the renderer needs to draw one frame, owned by GameController. */
+export interface RenderState {
+  units: Unit[];
+  /** "x,y" keys the selected unit can move to */
+  moveRange: Set<string>;
+  attackTargets: Unit[];
+  selectedUnit: Unit | null;
+}
+
 /** Draws the board, units, and selection/targeting highlights onto a canvas. */
 export class Renderer {
-  /** @param {HTMLCanvasElement} canvas @param {GameState} state */
-  constructor(canvas, state) {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  board: Board;
+  tileSize: number;
+
+  constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
     if (ctx === null) throw new Error("2D canvas context unavailable");
 
     this.canvas = canvas;
     this.ctx = ctx;
-    this.state = state;
-    this.tileSize = canvas.width / state.board.width;
+    this.board = board;
+    this.tileSize = canvas.width / board.width;
   }
 
-  /** @param {number} x @param {number} y @returns {GridPos} top-left pixel of tile (x,y) */
-  tileTopLeft(x, y) {
+  /** @returns top-left pixel of tile (x,y) */
+  tileTopLeft(x: number, y: number): GridPos {
     return { x: x * this.tileSize, y: y * this.tileSize };
   }
 
-  /** @param {number} pixelX @param {number} pixelY @returns {GridPos} which tile a canvas-relative pixel falls in */
-  pixelToTile(pixelX, pixelY) {
+  /** @returns which tile a canvas-relative pixel falls in */
+  pixelToTile(pixelX: number, pixelY: number): GridPos {
     return { x: Math.floor(pixelX / this.tileSize), y: Math.floor(pixelY / this.tileSize) };
   }
 
-  draw() {
-    const { ctx, state, canvas } = this;
+  draw(state: RenderState): void {
+    const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     this.#drawTiles();
-    this.#drawHighlights();
+    this.#drawHighlights(state);
     this.#drawGridLines();
-    this.#drawSelectionOutline();
+    this.#drawSelectionOutline(state);
     for (const unit of state.units) {
       if (!unit.knockedOut) this.#drawUnit(unit);
     }
   }
 
-  #drawTiles() {
-    const { ctx, state } = this;
-    for (let y = 0; y < state.board.height; y++) {
-      for (let x = 0; x < state.board.width; x++) {
+  #drawTiles(): void {
+    const { ctx, board } = this;
+    for (let y = 0; y < board.height; y++) {
+      for (let x = 0; x < board.width; x++) {
         const { x: px, y: py } = this.tileTopLeft(x, y);
         ctx.fillStyle = (x + y) % 2 === 0 ? TILE_COLOR_A : TILE_COLOR_B;
         ctx.fillRect(px, py, this.tileSize, this.tileSize);
@@ -60,8 +69,8 @@ export class Renderer {
     }
   }
 
-  #drawHighlights() {
-    const { ctx, state } = this;
+  #drawHighlights(state: RenderState): void {
+    const { ctx } = this;
     for (const key of state.moveRange) {
       const [x, y] = key.split(",").map(Number);
       const { x: px, y: py } = this.tileTopLeft(x, y);
@@ -75,17 +84,17 @@ export class Renderer {
     }
   }
 
-  #drawGridLines() {
-    const { ctx, state, canvas } = this;
+  #drawGridLines(): void {
+    const { ctx, board, canvas } = this;
     ctx.strokeStyle = GRID_LINE_COLOR;
     ctx.lineWidth = 1;
-    for (let x = 0; x <= state.board.width; x++) {
+    for (let x = 0; x <= board.width; x++) {
       ctx.beginPath();
       ctx.moveTo(x * this.tileSize, 0);
       ctx.lineTo(x * this.tileSize, canvas.height);
       ctx.stroke();
     }
-    for (let y = 0; y <= state.board.height; y++) {
+    for (let y = 0; y <= board.height; y++) {
       ctx.beginPath();
       ctx.moveTo(0, y * this.tileSize);
       ctx.lineTo(canvas.width, y * this.tileSize);
@@ -93,8 +102,8 @@ export class Renderer {
     }
   }
 
-  #drawSelectionOutline() {
-    const { selectedUnit } = this.state;
+  #drawSelectionOutline(state: RenderState): void {
+    const { selectedUnit } = state;
     if (!selectedUnit) return;
     const { ctx } = this;
     const { x: px, y: py } = this.tileTopLeft(selectedUnit.x, selectedUnit.y);
@@ -103,8 +112,7 @@ export class Renderer {
     ctx.strokeRect(px + 1.5, py + 1.5, this.tileSize - 3, this.tileSize - 3);
   }
 
-  /** @param {Unit} unit */
-  #drawUnit(unit) {
+  #drawUnit(unit: Unit): void {
     const { ctx } = this;
     const ts = this.tileSize;
     const { x: px, y: py } = this.tileTopLeft(unit.x, unit.y);
@@ -129,8 +137,7 @@ export class Renderer {
     this.#drawHealthBar(unit, px, py, ts);
   }
 
-  /** @param {Unit} unit @param {number} tileX @param {number} tileY @param {number} tileSize */
-  #drawHealthBar(unit, tileX, tileY, tileSize) {
+  #drawHealthBar(unit: Unit, tileX: number, tileY: number, tileSize: number): void {
     const { ctx } = this;
     const barWidth = tileSize * 0.7;
     const barHeight = 5;

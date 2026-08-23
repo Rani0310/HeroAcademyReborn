@@ -1,21 +1,19 @@
-// @ts-check
+import type { GameState } from "@heroacademy/rules";
 import { lookupString } from "./strings.js";
-
-/** @typedef {import('./types.js').PuzzleData} PuzzleData */
-/** @typedef {import('./types.js').ScriptNode} ScriptNode */
-/** @typedef {import('./model.js').GameState} GameState */
+import type { PuzzleData, ScriptNode } from "./types.js";
 
 /**
  * What the puzzle engine needs from the page to show its results -
- * dialogs, hints, log lines. main.js provides the real DOM-backed
+ * dialogs, hints, log lines. dom-ui.ts provides the real DOM-backed
  * version; anything implementing these five methods works.
- * @typedef {Object} PuzzleUI
- * @property {(text: string, onClose: () => void) => void} showDialog
- * @property {() => void} hideDialogs
- * @property {(message: string) => void} log
- * @property {(attrs: Object<string, string>) => void} [showArrow]
- * @property {() => void} [hideArrow]
  */
+export interface PuzzleUI {
+  showDialog(text: string, onClose: () => void): void;
+  hideDialogs(): void;
+  log(message: string): void;
+  showArrow?(attrs: Record<string, string>): void;
+  hideArrow?(): void;
+}
 
 /**
  * Interprets the Puzzle*Trigger / Puzzle*Result DSL found in the
@@ -26,34 +24,35 @@ import { lookupString } from "./strings.js";
  * case here rather than rewriting this file.
  */
 export class PuzzleEngine {
-  /**
-   * @param {GameState} state
-   * @param {PuzzleData} puzzleData
-   * @param {PuzzleUI} ui
-   */
-  constructor(state, puzzleData, ui) {
-    this.state = state;
+  game: GameState;
+  data: PuzzleData;
+  ui: PuzzleUI;
+  /** tags sent so far via <sendTag>, e.g. "Winning" */
+  sentTags = new Set<string>();
+  /** dedupe key for one-shot triggers (onKO, onAPRemaining) so they don't refire every check */
+  oneShotTriggersFired = new Set<string>();
+  /** name of the currently active `<section>` - only this engine reads/writes it */
+  activeSection: string | null = null;
+
+  constructor(game: GameState, puzzleData: PuzzleData, ui: PuzzleUI) {
+    this.game = game;
     this.data = puzzleData;
     this.ui = ui;
-    /** @type {Set<string>} tags sent so far via <sendTag>, e.g. "Winning" */
-    this.sentTags = new Set();
-    /** @type {Set<string>} dedupe key for one-shot triggers (onKO, onAPRemaining) so they don't refire every check */
-    this.oneShotTriggersFired = new Set();
   }
 
   /** Runs the puzzle's `<onStart>` body. Call this once, right after construction. */
-  start() {
+  start(): void {
     this.runNodes(this.data.script.onStart);
   }
 
   /**
    * Re-evaluates the active section's conditions. Call this after
    * anything that could satisfy one: a move, an attack, or an undo.
-   * @param {boolean} justUndid true if this check is happening right after an undo
+   * @param justUndid true if this check is happening right after an undo
    */
-  checkSectionTriggers(justUndid = false) {
-    if (this.state.gameOver) return;
-    const sectionName = this.state.activeSection;
+  checkSectionTriggers(justUndid = false): void {
+    if (this.game.gameOver) return;
+    const sectionName = this.activeSection;
     if (!sectionName) return;
     const nodes = this.data.script.sections?.[sectionName];
     if (!nodes) return;
@@ -63,27 +62,23 @@ export class PuzzleEngine {
     }
   }
 
-  /** @param {string} tagName */
-  sendTag(tagName) {
+  sendTag(tagName: string): void {
     this.sentTags.add(tagName);
     for (const handler of this.data.script.namedTagHandlers ?? []) {
       if (handler.tagName === tagName) this.runNodes(handler.body);
     }
   }
 
-  /** @param {string} name */
-  enterSection(name) {
-    this.state.activeSection = name;
+  enterSection(name: string): void {
+    this.activeSection = name;
     this.checkSectionTriggers();
   }
 
-  /** @param {ScriptNode[]} nodes */
-  runNodes(nodes) {
+  runNodes(nodes: ScriptNode[]): void {
     for (const node of nodes) this.runNode(node);
   }
 
-  /** @param {ScriptNode} node */
-  runNode(node) {
+  runNode(node: ScriptNode): void {
     switch (node.tag) {
       case "hideUI":
         break; // no named UI chrome (SubmitButton etc.) to hide in this prototype
@@ -103,11 +98,11 @@ export class PuzzleEngine {
         this.sendTag(node.attrs.tagName);
         break;
       case "victory":
-        this.state.gameOver = "victory";
+        this.game.gameOver = "victory";
         this.ui.log("Victory!");
         break;
       case "defeat":
-        this.state.gameOver = "defeat";
+        this.game.gameOver = "defeat";
         this.ui.log("Defeat.");
         break;
       case "showArrow":
@@ -121,14 +116,9 @@ export class PuzzleEngine {
     }
   }
 
-  /**
-   * @param {string} sectionName
-   * @param {ScriptNode} node
-   * @param {boolean} justUndid
-   */
-  #evaluateSectionNode(sectionName, node, justUndid) {
+  #evaluateSectionNode(sectionName: string, node: ScriptNode, justUndid: boolean): void {
     if (node.tag === "onKO") {
-      this.#runOnce(`${sectionName}:onKO`, this.state.koCount >= Number(node.attrs.count), node.body);
+      this.#runOnce(`${sectionName}:onKO`, this.game.koCount >= Number(node.attrs.count), node.body);
     } else if (node.tag === "untilTag") {
       if (this.sentTags.has(node.attrs.tagName)) return; // condition retired
       for (const child of node.body) {
@@ -137,28 +127,17 @@ export class PuzzleEngine {
     }
   }
 
-  /**
-   * @param {string} sectionName
-   * @param {string} untilTagName
-   * @param {ScriptNode} node
-   * @param {boolean} justUndid
-   */
-  #evaluateUntilTagChild(sectionName, untilTagName, node, justUndid) {
+  #evaluateUntilTagChild(sectionName: string, untilTagName: string, node: ScriptNode, justUndid: boolean): void {
     if (node.tag === "onAPRemaining") {
       const key = `${sectionName}:${untilTagName}:onAPRemaining`;
-      this.#runOnce(key, this.state.ap <= Number(node.attrs.count), node.body);
+      this.#runOnce(key, this.game.ap <= Number(node.attrs.count), node.body);
     } else if (node.tag === "onUndo" && justUndid) {
       this.runNodes(node.body);
     }
   }
 
-  /**
-   * Runs `body` at most once per unique `key`, the first time `condition` is true.
-   * @param {string} key
-   * @param {boolean} condition
-   * @param {ScriptNode[]} body
-   */
-  #runOnce(key, condition, body) {
+  /** Runs `body` at most once per unique `key`, the first time `condition` is true. */
+  #runOnce(key: string, condition: boolean, body: ScriptNode[]): void {
     if (condition && !this.oneShotTriggersFired.has(key)) {
       this.oneShotTriggersFired.add(key);
       this.runNodes(body);
