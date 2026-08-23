@@ -50,11 +50,15 @@ ALLOWED_DATA_FILES = {
 }
 ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
 
-# Puppet character art: Civ/<civ>/<unit>/(Textures/)?<file>.{Puppet,PuppetAnim,png,jpg} -
-# scoped to exactly that shape (no arbitrary depth/extension) so this stays
-# an allowlist for the one asset kind it's meant for, not all of Civ/.
+# Puppet character art: HeroAcademySteam/data/Civ/<civ>/<unit>/(Textures/)?
+# <file>.{Puppet,PuppetAnim,png,jpg} - scoped to exactly that shape (no
+# arbitrary depth/extension) so this stays an allowlist for the one asset
+# kind it's meant for, not all of HeroAcademySteam/. This is the Steam
+# extraction, not Payload/itactics.app/ (the iOS one everything else comes
+# from) - it's the only one of the two with -hd texture variants; the
+# .Puppet/.PuppetAnim files themselves are identical between the two.
 ALLOWED_PUPPET_PATTERN = re.compile(
-    r"^Payload/itactics\.app/Civ/[\w-]+/[\w-]+/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+    r"^HeroAcademySteam/data/Civ/[\w-]+/[\w-]+/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
 

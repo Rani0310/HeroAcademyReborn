@@ -41,6 +41,13 @@ bundle; this project treats it as a read-only assets/resources folder
 rather than duplicating anything out of it. One canonical file, no risk
 of the game and the source data drifting out of sync.
 
+Unit *art* is the one exception: `client/src/puppet-loader.ts` points at
+`HeroAcademySteam/data/` instead, the Steam build's extraction - it's the
+only one of the two bundles with `-hd` texture variants (`Payload/`'s iOS
+extraction only ships SD). The `.Puppet`/`.PuppetAnim` files themselves
+are byte-identical between the two builds (checked directly), so this
+only affects which texture set gets loaded, not the animation data.
+
 ## Screens
 
 - `index.html` - home screen, recreated from the original's actual art

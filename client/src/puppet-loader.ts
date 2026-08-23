@@ -1,8 +1,19 @@
-import { parsePuppet, parseClip, sampleClip, findAnim, attachmentTransformOps } from "@heroacademy/assets";
+import {
+  parsePuppet,
+  parseClip,
+  sampleClip,
+  findAnim,
+  attachmentTransformOps,
+} from "@heroacademy/assets";
 import type { TransformOp } from "@heroacademy/assets";
 import { fetchXML } from "./xml-utils.js";
 
-const ASSET_ROOT = "Payload/itactics.app";
+// Character art comes from the Steam build's extraction, not
+// Payload/itactics.app (the iOS one config.ts's ASSET_ROOT points at for
+// everything else) - the iOS bundle only ships SD puppet textures, no
+// -hd variants. The .Puppet/.PuppetAnim files themselves are byte-identical
+// between the two builds (checked directly), so this only affects textures.
+const ASSET_ROOT = "HeroAcademySteam/data";
 
 export interface PuppetPart {
   image: HTMLImageElement;
@@ -19,6 +30,29 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
     img.onerror = () => resolve(null);
     img.src = url;
   });
+}
+
+/** Foo.png -> Foo-hd.png (every sprite in the Steam build ships as both). */
+function hdVariant(relPath: string): string {
+  if (relPath.toLowerCase().includes("-hd.")) return relPath;
+  const dot = relPath.lastIndexOf(".");
+  return dot < 0
+    ? `${relPath}-hd`
+    : `${relPath.slice(0, dot)}-hd${relPath.slice(dot)}`;
+}
+
+/**
+ * Prefers the -hd texture, falling back to the base version if that
+ * specific one is missing - ported from PuppetViewerV3.java's texture()/
+ * locate(): it applies no compensation for HD being higher-resolution
+ * than SD, and neither does this. The viewer's only size knob (spriteScale)
+ * is one flat multiplier applied the same way regardless of which set
+ * loaded - here that's render.ts's PUPPET_UNITS_PER_TILE.
+ */
+function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
+  return loadImage(`${ASSET_ROOT}/${hdVariant(relPath)}`).then(
+    (hd) => hd ?? loadImage(`${ASSET_ROOT}/${relPath}`),
+  );
 }
 
 /**
@@ -47,12 +81,21 @@ export async function loadIdlePose(puppetPath: string): Promise<PuppetPose> {
     const attachment = puppet.attachments.get(part.defaultAttachment);
     if (!attachment || !attachment.texturePath) continue;
 
-    const key = sampleClip(clip, part.bone, 0, false) ?? { time: 0, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 };
+    const key = sampleClip(clip, part.bone, 0, false) ?? {
+      time: 0,
+      rot: 0,
+      tx: 0,
+      ty: 0,
+      sx: 1,
+      sy: 1,
+    };
     if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue; // scale 0 hides this part
 
-    const image = await loadImage(`${ASSET_ROOT}/${attachment.texturePath}`);
+    const image = await loadTexture(attachment.texturePath);
     if (!image) {
-      console.warn(`${puppetPath}: texture not found for ${part.type} (${attachment.texturePath})`);
+      console.warn(
+        `${puppetPath}: texture not found for ${part.type} (${attachment.texturePath})`,
+      );
       continue;
     }
 
