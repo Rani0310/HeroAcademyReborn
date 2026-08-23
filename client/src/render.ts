@@ -14,6 +14,12 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // a tile. Chosen visually, not reverse-engineered - tune if art over/
 // undersizes the tile once real puppets are on screen.
 const PUPPET_UNITS_PER_TILE = 150;
+// Puppet-space (+Y-up) height above a unit's own draw anchor the KO
+// stars-ring effect is drawn at. settings.xml's own
+// <Aura type="KnockedOut"><OffsetY>15</OffsetY> sits the ring right at
+// head height (see KO01.PuppetAnim's BoneMain); nudged up further from
+// there so it clears the head instead of overlapping it.
+const KO_AURA_OFFSET_Y = 30;
 
 /** Everything the renderer needs to draw one frame, owned by GameController. */
 export interface RenderState {
@@ -28,6 +34,8 @@ export interface RenderState {
   visualPositions: Map<number, GridPos>;
   /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
   facings: Map<number, 1 | -1>;
+  /** Current knocked-out stars-ring effect pose per on-board unit id - see settings.xml's <Aura type="KnockedOut">. Absent for a unit that isn't knocked out. */
+  auraPoses: Map<number, PuppetPose>;
 }
 
 /** Draws the board, units, and selection/targeting highlights onto a canvas. */
@@ -74,6 +82,7 @@ export class Renderer {
       this.#drawUnit(
         unit,
         state.poses.get(unit.id),
+        state.auraPoses.get(unit.id),
         this.#visualPos(state, unit),
         state.facings.get(unit.id) ?? 1,
       );
@@ -143,16 +152,28 @@ export class Renderer {
   #drawUnit(
     unit: Unit,
     pose: PuppetPose | undefined,
+    auraPose: PuppetPose | undefined,
     pos: GridPos,
     facing: 1 | -1,
   ): void {
     const { x: px, y: py } = this.tileTopLeft(pos.x, pos.y);
     const ts = this.tileSize;
+    const anchorX = px + ts / 2;
+    const anchorY = py + ts * 0.92;
 
     if (pose && pose.length > 0) {
-      this.#drawPuppet(pose, px + ts / 2, py + ts * 0.92, facing);
+      this.#drawPuppet(pose, anchorX, anchorY, facing);
     } else {
       this.#drawPlaceholder(unit, px, py, ts);
+    }
+    if (auraPose && auraPose.length > 0) {
+      const scale = ts / PUPPET_UNITS_PER_TILE;
+      this.#drawPuppet(
+        auraPose,
+        anchorX,
+        anchorY - KO_AURA_OFFSET_Y * scale,
+        facing,
+      );
     }
     this.#drawHealthBar(unit, px, py, ts);
   }

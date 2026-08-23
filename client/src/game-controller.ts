@@ -75,6 +75,18 @@ const MOVE_SECONDS_PER_TILE = 0.6;
 const KO_TIME_SCALE = 0.5;
 
 /**
+ * The ring-of-stars-circling-the-head effect a knocked-out unit shows,
+ * per settings.xml's `<Aura type="KnockedOut"><Effect>Effects/KO01</Effect>`.
+ * Not a per-unit-type puppet (see #puppetPaths/#animatedPuppets) - every
+ * knocked-out unit on the board shares this one loaded puppet, same as the
+ * original's Aura system reuses one effect across whichever units carry
+ * the status. Its own "Idle" clip is the four independently-orbiting
+ * BoneStar1..4 bones plus a BoneMain halo - loadAnimatedPuppet()/poseAt()
+ * handle it like any other puppet, no special-casing needed.
+ */
+const KO_AURA_PUPPET_PATH = "Effects/KO01";
+
+/**
  * A unit's "true" rest facing: the human player's team always faces
  * right, the opponent's always faces left - fixed by player, not
  * position (a puzzle's own preplace data can put the human player's
@@ -119,12 +131,15 @@ export class GameController {
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
+  /** Shared knocked-out stars-ring effect puppet - see KO_AURA_PUPPET_PATH. */
+  #koAuraPuppet: AnimatedPuppet | null = null;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
   #animMs = 0;
   #lastRealMs: number | null = null;
-  /** In #animMs units - null when not currently in a post-knockout slow-motion window. */
+  /** In #animMs units - both null when not currently in a post-knockout slow-motion window. */
+  #slowMotionStartsAtMs: number | null = null;
   #slowMotionEndsAtMs: number | null = null;
 
   constructor(
@@ -187,8 +202,8 @@ export class GameController {
 
   async #loadPuppets(): Promise<void> {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
-    await Promise.all(
-      Array.from(typeNames).map(async (typeName) => {
+    await Promise.all([
+      ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
         if (!puppetPath) return;
         try {
@@ -200,7 +215,14 @@ export class GameController {
           console.warn(`Failed to load puppet art for "${typeName}":`, error);
         }
       }),
-    );
+      (async () => {
+        try {
+          this.#koAuraPuppet = await loadAnimatedPuppet(KO_AURA_PUPPET_PATH);
+        } catch (error) {
+          console.warn("Failed to load KO aura puppet art:", error);
+        }
+      })(),
+    ]);
   }
 
   /**
@@ -220,7 +242,9 @@ export class GameController {
       this.#lastRealMs === null ? 0 : nowMs - this.#lastRealMs;
     this.#lastRealMs = nowMs;
     const timeScale =
+      this.#slowMotionStartsAtMs !== null &&
       this.#slowMotionEndsAtMs !== null &&
+      this.#animMs >= this.#slowMotionStartsAtMs &&
       this.#animMs < this.#slowMotionEndsAtMs
         ? KO_TIME_SCALE
         : 1;
@@ -229,25 +253,45 @@ export class GameController {
       this.#slowMotionEndsAtMs !== null &&
       this.#animMs >= this.#slowMotionEndsAtMs
     ) {
+      this.#slowMotionStartsAtMs = null;
       this.#slowMotionEndsAtMs = null;
     }
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
     const facings = new Map<number, 1 | -1>();
+    const auraPoses = new Map<number, PuppetPose>();
+    const auraDuration = this.#koAuraPuppet
+      ? clipDuration(this.#koAuraPuppet, "Idle")
+      : 0;
 
     for (const unit of this.game.units) {
       const puppet = this.#animatedPuppets.get(unit.typeName);
+      let animName: AnimName | undefined;
       if (puppet) {
         // Runs first so a just-finished one-shot's #animState entry is
         // already cleared below before #currentFacing() reads it - that's
         // what makes facing snap back to teamFacing() the instant a Move/
         // Attack ends, rather than sticking on its last direction.
         const anim = this.#currentAnim(unit, puppet, this.#animMs);
+        animName = anim.name;
         poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
       }
       facings.set(unit.id, this.#currentFacing(unit));
+      // Gated on animName, not the raw unit.knockedOut rules flag: that
+      // flag flips instantly on hit resolution, but #currentAnim holds a
+      // pending KnockedOut at plain Idle until the attacker's impact frame
+      // (see its "scheduled to start later" branch above) - the aura
+      // should land with that same hit, not before it.
+      if (
+        (animName === "KnockedOut" || animName === "KnockedOutIdle") &&
+        this.#koAuraPuppet &&
+        auraDuration > 0
+      ) {
+        const localT = (this.#animMs / 1000) % auraDuration;
+        auraPoses.set(unit.id, poseAt(this.#koAuraPuppet, "Idle", localT));
+      }
     }
 
     this.renderer.draw({
@@ -258,6 +302,7 @@ export class GameController {
       poses,
       visualPositions,
       facings,
+      auraPoses,
     });
   }
 
@@ -534,10 +579,11 @@ export class GameController {
         ? clipDuration(defenderPuppet, "KnockedOut")
         : 0;
       if (koDuration > 0) {
-        // Slow-motion covers the rest of the attack's approach to impact
-        // plus the whole fall - see KO_TIME_SCALE.
-        this.#slowMotionEndsAtMs =
-          this.#animMs + (impactDelay + koDuration) * 1000;
+        // Slow-motion covers just the fall itself, starting at the same
+        // impact frame the KnockedOut animation above is scheduled for -
+        // not the attack's approach beforehand - see KO_TIME_SCALE.
+        this.#slowMotionStartsAtMs = this.#animMs + impactDelay * 1000;
+        this.#slowMotionEndsAtMs = this.#slowMotionStartsAtMs + koDuration * 1000;
       }
     } else {
       this.#playAnim(defender, "Damaged", undefined, impactDelay);

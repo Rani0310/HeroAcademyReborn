@@ -61,6 +61,14 @@ ALLOWED_PUPPET_PATTERN = re.compile(
     r"^HeroAcademySteam/data/Civ/[\w-]+/[\w-]+/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
+# Same shape as ALLOWED_PUPPET_PATTERN, but for standalone effect puppets
+# (e.g. Effects/KO01.Puppet, the knocked-out stars-ring overlay) instead of
+# a per-civ/per-unit folder - these live one level up, directly under
+# Effects/ or Effects/Textures/.
+ALLOWED_EFFECT_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/Effects/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+)
+
 # Some attachment textures (e.g. Shadow01.png, shared prop art like
 # Sword.png/Potion.png/BarbedCrystal_*.png) are referenced by Puppet files
 # with no subdirectory at all - they live flat in data/, one level above
@@ -94,7 +102,11 @@ def is_allowed(url_path: str) -> bool:
         return True
     if path in ALLOWED_DATA_FILES or ALLOWED_DATA_PATTERN.match(path):
         return True
-    if ALLOWED_PUPPET_PATTERN.match(path) or ALLOWED_SHARED_TEXTURE_PATTERN.match(path):
+    if (
+        ALLOWED_PUPPET_PATTERN.match(path)
+        or ALLOWED_EFFECT_PATTERN.match(path)
+        or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
+    ):
         return True
     return False
 
