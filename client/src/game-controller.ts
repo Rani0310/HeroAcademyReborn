@@ -312,7 +312,17 @@ export class GameController {
             MOVE_SECONDS_PER_TILE
           : clipDuration(puppet, anim.name);
 
-        if (activeDuration > 0 && elapsed < activeDuration) {
+        // IdleActive is dropped the instant the unit is deselected, even
+        // mid-playthrough, rather than waiting out its first cycle like a
+        // normal one-shot - deselecting should snap back to Idle right away.
+        const isStaleIdleActive =
+          anim.name === "IdleActive" && unit !== this.selectedUnit;
+
+        if (
+          !isStaleIdleActive &&
+          activeDuration > 0 &&
+          elapsed < activeDuration
+        ) {
           const pos = isMove
             ? lerpPos(
                 anim.from as GridPos,
@@ -328,9 +338,7 @@ export class GameController {
         // Select clip itself for as long as this unit remains selected,
         // rather than falling through to Idle after one play-through -
         // mirrors how KnockedOut settles into KnockedOutIdle, just reusing
-        // its own clip as the loop. Once deselected, this condition goes
-        // false and the next frame falls through below like any other
-        // one-shot.
+        // its own clip as the loop.
         if (
           anim.name === "IdleActive" &&
           unit === this.selectedUnit &&
