@@ -118,6 +118,8 @@ export interface RenderState {
   auraPoses: Map<number, PuppetPose>;
   /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
   boardImage: HTMLImageElement | null;
+  /** The real move-range tile glow (MovementGrid.png, see game-controller.ts), or null if it failed to load - falls back to a flat blue rect either way. */
+  moveHighlightImage: HTMLImageElement | null;
 }
 
 /**
@@ -263,6 +265,28 @@ export class Renderer {
     }
   }
 
+  /**
+   * Draws `img` warped to fill `quad`, via an affine transform mapping the
+   * image's own (0,0)/(w,0)/(0,h) corners to the quad's tl/tr/bl - exact
+   * for a parallelogram, and a close approximation for our mild
+   * perspective trapezoids (br is wherever that affine map puts it,
+   * slightly off the quad's real br for a strongly-skewed tile, but the
+   * board's own perspective is subtle enough this isn't visible). Needed
+   * because canvas 2D has no built-in quad/perspective image draw -
+   * splitting into two properly-perspective-correct triangles would be
+   * more accurate but isn't worth the complexity for a soft glow overlay.
+   */
+  #drawImageInQuad(img: HTMLImageElement, quad: Quad): void {
+    const { ctx } = this;
+    const { tl, tr, bl } = quad;
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    ctx.save();
+    ctx.setTransform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+    ctx.drawImage(img, 0, 0);
+    ctx.restore();
+  }
+
   #fillQuad(quad: Quad): void {
     const { ctx } = this;
     ctx.beginPath();
@@ -287,10 +311,15 @@ export class Renderer {
 
   #drawHighlights(state: RenderState): void {
     const { ctx } = this;
-    ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
+    const glow = state.moveHighlightImage;
     for (const key of state.moveRange) {
       const [x, y] = key.split(",").map(Number) as [number, number];
-      this.#fillQuad(this.#tileQuad(x, y));
+      const quad = this.#tileQuad(x, y);
+      if (glow) this.#drawImageInQuad(glow, quad);
+      else {
+        ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
+        this.#fillQuad(quad);
+      }
     }
     ctx.fillStyle = ATTACK_HIGHLIGHT_COLOR;
     for (const target of state.attackTargets) {

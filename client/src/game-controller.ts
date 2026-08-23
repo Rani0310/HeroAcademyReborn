@@ -137,6 +137,8 @@ export class GameController {
   #boardArtFile: string | null;
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
   #boardImage: HTMLImageElement | null = null;
+  /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
+  #moveHighlightImage: HTMLImageElement | null = null;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
@@ -200,9 +202,19 @@ export class GameController {
    * requestAnimationFrame loop, which calls render() every frame.
    */
   async start(): Promise<void> {
-    await Promise.all([this.#loadPuppets(), this.#loadBoardArt()]);
+    await Promise.all([this.#loadPuppets(), this.#loadBoardArt(), this.#loadMoveHighlight()]);
     this.engine.start();
     this.#refresh();
+  }
+
+  /** Loads the real move-range highlight glow - see #moveHighlightImage. */
+  async #loadMoveHighlight(): Promise<void> {
+    try {
+      this.#moveHighlightImage = await loadTexture("MovementGrid.png");
+      if (!this.#moveHighlightImage) console.warn('Move-highlight art not found: "MovementGrid"');
+    } catch (error) {
+      console.warn("Failed to load move-highlight art:", error);
+    }
   }
 
   async #loadPuppets(): Promise<void> {
@@ -322,6 +334,7 @@ export class GameController {
       facings,
       auraPoses,
       boardImage: this.#boardImage,
+      moveHighlightImage: this.#moveHighlightImage,
     });
   }
 
