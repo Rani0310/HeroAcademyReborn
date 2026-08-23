@@ -3,7 +3,7 @@ import {
   fetchXML, children, childText, childInt, childFloat, hasChild, ownText,
   attrInt, attrFloat, attrsOf, requiredAttr, requiredChild,
 } from "./xml-utils.js";
-import type { CivInfo, PuzzleData, PuzzleScript, ScriptNode } from "./types.js";
+import type { BoardArt, CivInfo, PuzzleData, PuzzleScript, ScriptNode } from "./types.js";
 
 /**
  * Loads database.xml: every unit/item type's base stats, keyed by name
@@ -108,6 +108,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
   const doc = await fetchXML(url);
   const root = doc.documentElement;
   const boardEl = requiredChild(root, "board");
+  const boardArt = parseBoardArt(boardEl);
 
   const preplace = children(boardEl, "preplace").map((el) => ({
     name: requiredAttr(el, "name"),
@@ -126,9 +127,23 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
 
   return {
     includeTeams: children(root, "includeTeam").map((el) => (el.textContent ?? "").trim()),
+    boardArt,
     preplace,
     premiumTiles,
     script: parseScript(requiredChild(root, "script")),
+  };
+}
+
+/** Reads `<board><Art gridOffsetX="..." gridOffsetY="...">GameBoard03.pvr</Art></board>` - null if a board has none (e.g. relies on a shared gameboards.xml entry not modeled here). */
+function parseBoardArt(boardEl: Element): BoardArt | null {
+  const artEl = boardEl.querySelector(":scope > Art");
+  if (!artEl) return null;
+  const path = (artEl.textContent ?? "").trim();
+  const dot = path.lastIndexOf(".");
+  return {
+    file: dot < 0 ? path : path.slice(0, dot),
+    gridOffsetX: attrFloat(artEl, "gridOffsetX", 0),
+    gridOffsetY: attrFloat(artEl, "gridOffsetY", 0),
   };
 }
 

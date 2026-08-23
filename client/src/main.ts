@@ -1,20 +1,21 @@
 import { loadDatabase, loadPuppetPaths, loadSettings, loadPuzzle } from "./data-loader.js";
 import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
-import { PATHS, ACTIVE_PUZZLE } from "./config.js";
+import { PATHS, activePuzzleId } from "./config.js";
 
 async function main() {
   const ui = new DomUI();
   const canvas = mustGetElement("board") as HTMLCanvasElement;
+  const challengeId = activePuzzleId();
 
   const [database, puppetPaths, settings, puzzle] = await Promise.all([
     loadDatabase(PATHS.database),
     loadPuppetPaths(PATHS.database),
     loadSettings(PATHS.settings),
-    loadPuzzle(PATHS.puzzle(ACTIVE_PUZZLE)),
+    loadPuzzle(PATHS.puzzle(challengeId)),
   ]);
 
-  const game = new GameController(canvas, settings, database, puppetPaths, puzzle, ui, ACTIVE_PUZZLE);
+  const game = new GameController(canvas, settings, database, puppetPaths, puzzle, ui, challengeId);
 
   canvas.addEventListener("click", (event) => {
     const rect = canvas.getBoundingClientRect();
@@ -26,7 +27,7 @@ async function main() {
   mustGetElement("btn-reset").addEventListener("click", () => location.reload());
 
   await game.start();
-  ui.log(`Challenge loaded: ${ACTIVE_PUZZLE}. Select a unit to begin.`);
+  ui.log(`Challenge loaded: ${challengeId}. Select a unit to begin.`);
 
   // Idle animation plays continuously regardless of player input, so it
   // needs its own loop - state-driven redraws (move/attack/undo) still

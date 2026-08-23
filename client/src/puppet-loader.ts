@@ -119,7 +119,7 @@ function hdVariant(relPath: string): string {
  * is one flat multiplier applied the same way regardless of which set
  * loaded - here that's render.ts's PUPPET_UNITS_PER_TILE.
  */
-function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
+export function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
   return loadImage(`${ASSET_ROOT}/${hdVariant(relPath)}`).then(
     (hd) => hd ?? loadImage(`${ASSET_ROOT}/${relPath}`),
   );

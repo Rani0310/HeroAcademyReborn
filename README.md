@@ -57,7 +57,15 @@ only affects which texture set gets loaded, not the animation data.
   wired to anything; "Play!"/"Customize"/"Training" show a "not built
   yet" toast.
 - `challenge.html` - the actual playable board (what used to be at
-  `index.html`).
+  `index.html`). Which puzzle it loads is `?id=` in the URL (e.g.
+  `challenge.html?id=challenge042`), defaulting to `challenge000` for a
+  bare link - see `config.ts`'s `activePuzzleId()`.
+- `challenge-list.html` - a plain (unstyled) list linking to every puzzle
+  XML file that actually exists, for browsing/testing puzzles beyond
+  challenge000. Fetches `/api/challenges`, a small JSON endpoint
+  `serve.py` adds on top of static file serving specifically for this
+  page - it lists `Payload/itactics.app/Puzzles/*.xml` at request time, so
+  it never needs hand-updating as more challenge files get added.
 
 ## Code layout
 
@@ -108,8 +116,16 @@ fits together, start there and follow the imports outward.
 ## What works
 
 - Loads and parses the real `database.xml`, `settings.xml`, and a
-  puzzle file (`config.js`'s `ACTIVE_PUZZLE`, currently `challenge000`)
-  - nothing about unit stats or the puzzle setup is hardcoded.
+  puzzle file (`config.js`'s `activePuzzleId()` - `challenge.html?id=...`,
+  defaulting to `challenge000`) - nothing about unit stats or the puzzle
+  setup is hardcoded.
+- Draws the puzzle's real board-art image (its `<board><Art>` tag,
+  resolved the same way puppet textures are - see `puppet-loader.ts`'s
+  `ASSET_ROOT`/`loadTexture`) behind the grid, cover-fit to the canvas.
+  The art's `gridOffsetX`/`gridOffsetY` aren't applied - see render.ts's
+  `#drawBoardImage` and "What's a placeholder" below. Falls back to a
+  flat checkerboard if a puzzle has no `<Art>` tag or its image fails to
+  load.
 - 9x5 board (from `settings.xml`), units placed exactly per the
   challenge's `<preplace>` list, including `healthFraction`.
 - Click a dark elf unit (player 0) to select it: shows its move range
@@ -163,6 +179,16 @@ fits together, start there and follow the imports outward.
 
 ## What's a placeholder, not reverse-engineered
 
+- **Board art positioning** (`render.ts`'s `#drawBoardImage`): the image
+  is cover-fit to the canvas - centered, scaled up so it fills the frame
+  with no letterboxing. The `<Art>` tag's own `gridOffsetX`/`gridOffsetY`
+  (tile units) aren't applied: they position the grid within the art
+  using the original engine's own pixel-per-tile scale for that
+  specific image, which isn't recovered. That the art's own pixel
+  dimensions don't divide evenly into the board's tile count (e.g.
+  GameBoard03 is 1024x768 for a 9x5 grid - not square tiles either way)
+  confirms there's real background beyond the playable grid, sized by
+  that unknown constant, not just guessable from board size alone.
 - **`resolveDamage()` in `rules.js`**: `max(1, Power - Defense)`. The
   original's real formula was not recovered (`re/README.md` open
   question #1) - this is a simple stand-in so challenges are playable
@@ -228,16 +254,19 @@ fits together, start there and follow the imports outward.
     rule (only a generic `setFlipX` symbol turned up, with no captured
     caller), so this is a rule designed to fit, not ported.
 
-## Only challenge000 is wired up
+## Every puzzle loads; only challenge000's script is fully wired up
 
-The puzzle DSL interpreter only handles the subset of tags
-challenge000 uses (`onStart`, `onNamedTag`, `onKO`, `untilTag` /
+Any puzzle XML file is playable via `challenge.html?id=<name>` (browse
+them all at `challenge-list.html`) - board, preplaced units, and art all
+load generically, nothing challenge000-specific. What isn't generic yet
+is the puzzle DSL interpreter: it only handles the subset of tags
+challenge000's script uses (`onStart`, `onNamedTag`, `onKO`, `untilTag` /
 `onAPRemaining` / `onUndo`, `hideUI`, `hideAllDialogs`, `showDialog`,
 `setSection`, `sendTag`, `victory`, `defeat`, `showArrow`, `hideArrow`).
-The full DSL vocabulary is 33 tags (documented in `re/README.md`) -
-other puzzles will hit unhandled ones (logged, not crashed) until
-`puzzle-engine.js` grows to cover them. Switching puzzles is
-`ACTIVE_PUZZLE` in `config.js`.
+The full DSL vocabulary is 33 tags (documented in `re/README.md`) - other
+puzzles' scripts will hit unhandled ones (logged, not crashed) until
+`puzzle-engine.js` grows to cover them, so a puzzle's board may load fine
+while its actual win/loss goal doesn't do anything yet.
 
 ## Long-term shape
 

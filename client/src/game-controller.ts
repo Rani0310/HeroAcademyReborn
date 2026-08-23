@@ -20,7 +20,7 @@ import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
 import type { PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
-import { loadAnimatedPuppet, poseAt, clipDuration } from "./puppet-loader.js";
+import { loadAnimatedPuppet, poseAt, clipDuration, loadTexture } from "./puppet-loader.js";
 import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
@@ -133,6 +133,10 @@ export class GameController {
   #puppetPaths: Map<string, string>;
   /** Shared knocked-out stars-ring effect puppet - see KO_AURA_PUPPET_PATH. */
   #koAuraPuppet: AnimatedPuppet | null = null;
+  /** This puzzle's `<board><Art>` file (see types.ts's BoardArt), if it has one - read once in the constructor, loaded asynchronously by start(). */
+  #boardArtFile: string | null;
+  /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
+  #boardImage: HTMLImageElement | null = null;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
@@ -166,6 +170,7 @@ export class GameController {
     this.challengeId = challengeId;
     this.engine = new PuzzleEngine(this.game, puzzle, ui);
     this.#puppetPaths = puppetPaths;
+    this.#boardArtFile = puzzle.boardArt?.file ?? null;
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -195,7 +200,7 @@ export class GameController {
    * requestAnimationFrame loop, which calls render() every frame.
    */
   async start(): Promise<void> {
-    await this.#loadPuppets();
+    await Promise.all([this.#loadPuppets(), this.#loadBoardArt()]);
     this.engine.start();
     this.#refresh();
   }
@@ -223,6 +228,19 @@ export class GameController {
         }
       })(),
     ]);
+  }
+
+  /** Loads this puzzle's board-art image (see #boardArtFile), if it has one - falls back to render.ts's flat checkerboard if not, or if the image fails to load (logged, not crashed, same as a missing puppet). */
+  async #loadBoardArt(): Promise<void> {
+    if (!this.#boardArtFile) return;
+    try {
+      this.#boardImage = await loadTexture(`${this.#boardArtFile}.png`);
+      if (!this.#boardImage) {
+        console.warn(`Board art not found: "${this.#boardArtFile}"`);
+      }
+    } catch (error) {
+      console.warn(`Failed to load board art "${this.#boardArtFile}":`, error);
+    }
   }
 
   /**
@@ -303,6 +321,7 @@ export class GameController {
       visualPositions,
       facings,
       auraPoses,
+      boardImage: this.#boardImage,
     });
   }
 

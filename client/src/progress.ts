@@ -1,7 +1,7 @@
 // Tracks which challenges the player has actually beaten, in localStorage
 // (per-browser, not synced anywhere - fine for a local prototype with no
 // accounts yet). Keyed by challenge id, e.g. "challenge000" (matches
-// config.ts's ACTIVE_PUZZLE / the puzzle XML's filename).
+// config.ts's activePuzzleId() / the puzzle XML's filename).
 
 const STORAGE_PREFIX = "heroacademy:completed:";
 

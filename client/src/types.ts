@@ -47,9 +47,18 @@ export interface PuzzleScript {
   sections?: Record<string, ScriptNode[]>;
 }
 
+/** A puzzle's `<board><Art>` tag: which board background to draw. `gridOffsetX`/`gridOffsetY` (tile units) aren't applied yet - see render.ts's `#drawBoardImage`. */
+export interface BoardArt {
+  /** base filename with no extension, e.g. "GameBoard03" (the XML's own value is a `.pvr` path - not fetchable in a browser, see puppet-loader.ts's ASSET_ROOT for the `.png` conversion this resolves to instead) */
+  file: string;
+  gridOffsetX: number;
+  gridOffsetY: number;
+}
+
 /** A fully parsed puzzle/challenge XML file. */
 export interface PuzzleData {
   includeTeams: string[];
+  boardArt: BoardArt | null;
   preplace: PreplacedUnit[];
   premiumTiles: { type: string; x: number; y: number }[];
   script: PuzzleScript;

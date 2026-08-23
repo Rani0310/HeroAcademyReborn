@@ -6,13 +6,15 @@ notes in re/, the whole extracted app bundle in Payload/, all of it - to
 anyone who requests it, and by default listens on every network interface,
 not just this machine. This script instead only serves exactly what the
 remake needs: its own source at the repo root (index.html, challenge*.html,
-client/dist/, rules/dist/), and the specific data files it fetches out of
-Payload/itactics.app/ - and only to localhost.
+client/dist/, rules/dist/), the specific data files it fetches out of
+Payload/itactics.app/, and one dynamic endpoint (/api/challenges, a JSON
+list of puzzle ids for challenge-list.html) - and only to localhost.
 
 Usage: python3 serve.py [port]  (default port 8420)
 """
 
 import http.server
+import json
 import re
 import sys
 from pathlib import Path
@@ -85,7 +87,12 @@ ALLOWED_TOP_LEVEL_FILES = {
     "index.html",
     "challenge.html",
     "challenges.html",
+    "challenge-list.html",
 }
+
+# Puzzle XML files actually present, one dir up from ALLOWED_DATA_PATTERN's
+# own "Payload/itactics.app/Puzzles/" root.
+PUZZLES_DIR = REPO_ROOT / "Payload/itactics.app/Puzzles"
 
 
 def is_allowed(url_path: str) -> bool:
@@ -114,6 +121,33 @@ def is_allowed(url_path: str) -> bool:
 class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
+
+    def do_GET(self):
+        # Not a file - a live directory listing of the puzzle XML files that
+        # actually exist, for challenge-list.html to link to. Exposes
+        # nothing ALLOWED_DATA_PATTERN doesn't already let anyone fetch by
+        # name; this just saves hand-maintaining that list as challenges
+        # get added.
+        if self.path.split("?", 1)[0] == "/api/challenges":
+            self._serve_challenge_list()
+            return
+        super().do_GET()
+
+    # Catalog files, not puzzles - listed alongside the puzzle/challenge
+    # XML files in Puzzles/, not part of the playable set.
+    NON_PUZZLE_FILES = {"challengesCategories", "tutorialsCategories"}
+
+    def _serve_challenge_list(self):
+        ids = sorted(
+            p.stem for p in PUZZLES_DIR.glob("*.xml")
+            if p.stem not in self.NON_PUZZLE_FILES
+        )
+        body = json.dumps(ids).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def send_head(self):
         if not is_allowed(self.path):

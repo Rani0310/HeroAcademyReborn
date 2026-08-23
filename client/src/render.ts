@@ -36,6 +36,8 @@ export interface RenderState {
   facings: Map<number, 1 | -1>;
   /** Current knocked-out stars-ring effect pose per on-board unit id - see settings.xml's <Aura type="KnockedOut">. Absent for a unit that isn't knocked out. */
   auraPoses: Map<number, PuppetPose>;
+  /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard (#drawTiles) either way. */
+  boardImage: HTMLImageElement | null;
 }
 
 /** Draws the board, units, and selection/targeting highlights onto a canvas. */
@@ -69,7 +71,8 @@ export class Renderer {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    this.#drawTiles();
+    if (state.boardImage) this.#drawBoardImage(state.boardImage);
+    else this.#drawTiles();
     this.#drawHighlights(state);
     this.#drawGridLines();
     this.#drawSelectionOutline(state);
@@ -92,6 +95,36 @@ export class Renderer {
   /** A unit's draw position - its own x/y, unless a mid-animation override (e.g. walking) is in effect. */
   #visualPos(state: RenderState, unit: Unit): GridPos {
     return state.visualPositions.get(unit.id) ?? { x: unit.x, y: unit.y };
+  }
+
+  /**
+   * Cover-fits the puzzle's real board art behind the grid, in place of
+   * the flat checkerboard. The XML's own `gridOffsetX`/`gridOffsetY` (see
+   * types.ts's BoardArt) aren't applied - they position the grid within
+   * the art using the original engine's own pixel-per-tile scale for that
+   * art, which isn't reverse-engineered (the art image's pixel dimensions
+   * don't divide evenly into the board's tile count, e.g. GameBoard03 is
+   * 1024x768 for a 9x5 grid, so tiles aren't square in art-pixel space -
+   * there's extra background beyond the playable grid, sized by an
+   * unknown constant). Same "picked visually, not reverse-engineered"
+   * category as PUPPET_UNITS_PER_TILE above - this just centers and
+   * scales the whole image to fill the canvas instead.
+   */
+  #drawBoardImage(img: HTMLImageElement): void {
+    const { ctx, canvas } = this;
+    const scale = Math.max(
+      canvas.width / img.naturalWidth,
+      canvas.height / img.naturalHeight,
+    );
+    const drawWidth = img.naturalWidth * scale;
+    const drawHeight = img.naturalHeight * scale;
+    ctx.drawImage(
+      img,
+      (canvas.width - drawWidth) / 2,
+      (canvas.height - drawHeight) / 2,
+      drawWidth,
+      drawHeight,
+    );
   }
 
   #drawTiles(): void {
