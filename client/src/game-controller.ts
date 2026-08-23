@@ -1,5 +1,19 @@
-import type { GameState, GameSettings, GridPos, Unit, UnitStats } from "@heroacademy/rules";
-import { createUnit, unitAt, inBounds, cloneState, computeMoveRange, computeAttackTargets, resolveDamage } from "@heroacademy/rules";
+import type {
+  GameState,
+  GameSettings,
+  GridPos,
+  Unit,
+  UnitStats,
+} from "@heroacademy/rules";
+import {
+  createUnit,
+  unitAt,
+  inBounds,
+  cloneState,
+  computeMoveRange,
+  computeAttackTargets,
+  resolveDamage,
+} from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
@@ -128,7 +142,16 @@ export class GameController {
         ui.log(`(warning: no database entry for "${placement.name}")`);
         continue;
       }
-      this.game.units.push(createUnit(placement.name, stats, placement.player, placement.x, placement.y, placement.healthFraction));
+      this.game.units.push(
+        createUnit(
+          placement.name,
+          stats,
+          placement.player,
+          placement.x,
+          placement.y,
+          placement.healthFraction,
+        ),
+      );
     }
   }
 
@@ -153,7 +176,10 @@ export class GameController {
         const puppetPath = this.#puppetPaths.get(typeName);
         if (!puppetPath) return;
         try {
-          this.#animatedPuppets.set(typeName, await loadAnimatedPuppet(puppetPath));
+          this.#animatedPuppets.set(
+            typeName,
+            await loadAnimatedPuppet(puppetPath),
+          );
         } catch (error) {
           console.warn(`Failed to load puppet art for "${typeName}":`, error);
         }
@@ -174,11 +200,19 @@ export class GameController {
    * is sampled against #animMs, not `nowMs` directly.
    */
   render(nowMs: number): void {
-    const realDeltaMs = this.#lastRealMs === null ? 0 : nowMs - this.#lastRealMs;
+    const realDeltaMs =
+      this.#lastRealMs === null ? 0 : nowMs - this.#lastRealMs;
     this.#lastRealMs = nowMs;
-    const timeScale = this.#slowMotionEndsAtMs !== null && this.#animMs < this.#slowMotionEndsAtMs ? KO_TIME_SCALE : 1;
+    const timeScale =
+      this.#slowMotionEndsAtMs !== null &&
+      this.#animMs < this.#slowMotionEndsAtMs
+        ? KO_TIME_SCALE
+        : 1;
     this.#animMs += realDeltaMs * timeScale;
-    if (this.#slowMotionEndsAtMs !== null && this.#animMs >= this.#slowMotionEndsAtMs) {
+    if (
+      this.#slowMotionEndsAtMs !== null &&
+      this.#animMs >= this.#slowMotionEndsAtMs
+    ) {
       this.#slowMotionEndsAtMs = null;
     }
 
@@ -215,21 +249,50 @@ export class GameController {
    * *travel* (distance x MOVE_SECONDS_PER_TILE) but loops its walk-cycle
    * clip for however long that travel takes, same as any rest pose does.
    */
-  #currentAnim(unit: Unit, puppet: AnimatedPuppet, animMs: number): { name: AnimName; localT: number; pos: GridPos | null } {
+  #currentAnim(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    animMs: number,
+  ): { name: AnimName; localT: number; pos: GridPos | null } {
     const anim = this.#animState.get(unit.id);
     if (anim) {
       const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
         const isMove = anim.name === "Move" && anim.from && anim.to;
         const activeDuration = isMove
-          ? tileDistance(anim.from as GridPos, anim.to as GridPos) * MOVE_SECONDS_PER_TILE
+          ? tileDistance(anim.from as GridPos, anim.to as GridPos) *
+            MOVE_SECONDS_PER_TILE
           : clipDuration(puppet, anim.name);
 
         if (activeDuration > 0 && elapsed < activeDuration) {
-          const pos = isMove ? lerpPos(anim.from as GridPos, anim.to as GridPos, elapsed / activeDuration) : null;
+          const pos = isMove
+            ? lerpPos(
+                anim.from as GridPos,
+                anim.to as GridPos,
+                elapsed / activeDuration,
+              )
+            : null;
           const clipLen = clipDuration(puppet, anim.name);
           const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
           return { name: anim.name, localT, pos };
+        }
+        // Select has no dedicated "selected" rest clip, so keep looping the
+        // Select clip itself for as long as this unit remains selected,
+        // rather than falling through to Idle after one play-through -
+        // mirrors how KnockedOut settles into KnockedOutIdle, just reusing
+        // its own clip as the loop. Once deselected, this condition goes
+        // false and the next frame falls through below like any other
+        // one-shot.
+        if (
+          anim.name === "IdleActive" &&
+          unit === this.selectedUnit &&
+          activeDuration > 0
+        ) {
+          return {
+            name: anim.name,
+            localT: elapsed % activeDuration,
+            pos: null,
+          };
         }
         this.#animState.delete(unit.id); // finished - fall through to rest pose below
       } else {
@@ -252,8 +315,18 @@ export class GameController {
   }
 
   /** @param delaySeconds how far in the future this should actually start (e.g. Damaged/KnockedOut waiting on the attacker's impact frame) - 0 starts immediately. */
-  #playAnim(unit: Unit, name: AnimName, walk?: { from: GridPos; to: GridPos }, delaySeconds = 0): void {
-    this.#animState.set(unit.id, { name, startMs: this.#animMs + delaySeconds * 1000, from: walk?.from, to: walk?.to });
+  #playAnim(
+    unit: Unit,
+    name: AnimName,
+    walk?: { from: GridPos; to: GridPos },
+    delaySeconds = 0,
+  ): void {
+    this.#animState.set(unit.id, {
+      name,
+      startMs: this.#animMs + delaySeconds * 1000,
+      from: walk?.from,
+      to: walk?.to,
+    });
   }
 
   /**
@@ -314,7 +387,7 @@ export class GameController {
   /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the Select clip. */
   #select(unit: Unit): void {
     this.#setSelection(unit);
-    this.#playAnim(unit, "Select");
+    this.#playAnim(unit, "IdleActive");
   }
 
   #setSelection(unit: Unit): void {
@@ -360,7 +433,9 @@ export class GameController {
     const damage = resolveDamage(attacker, defender);
     defender.hp = Math.max(0, defender.hp - damage);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
-    this.ui.log(`${attacker.typeName} attacks ${defender.typeName} for ${damage} (placeholder formula). AP: ${this.game.ap}`);
+    this.ui.log(
+      `${attacker.typeName} attacks ${defender.typeName} for ${damage} (placeholder formula). AP: ${this.game.ap}`,
+    );
 
     // Both branches delay their reaction to the attacker's actual impact
     // frame (its Attack clip's own <Tag Type="Attack"> time, not a guess
@@ -372,7 +447,9 @@ export class GameController {
     if (defender.hp <= 0 && !defender.knockedOut) {
       defender.knockedOut = true;
       this.game.koCount++;
-      this.ui.log(`${defender.typeName} is knocked out! (${this.game.koCount} KOs)`);
+      this.ui.log(
+        `${defender.typeName} is knocked out! (${this.game.koCount} KOs)`,
+      );
 
       // Unlike Damaged, a KO'd unit stays on screen and plays through: the
       // one-shot fall (KnockedOut, e.g. Death01 - the only clip wired so
@@ -383,11 +460,14 @@ export class GameController {
       this.#playAnim(defender, "KnockedOut", undefined, impactDelay);
 
       const defenderPuppet = this.#animatedPuppets.get(defender.typeName);
-      const koDuration = defenderPuppet ? clipDuration(defenderPuppet, "KnockedOut") : 0;
+      const koDuration = defenderPuppet
+        ? clipDuration(defenderPuppet, "KnockedOut")
+        : 0;
       if (koDuration > 0) {
         // Slow-motion covers the rest of the attack's approach to impact
         // plus the whole fall - see KO_TIME_SCALE.
-        this.#slowMotionEndsAtMs = this.#animMs + (impactDelay + koDuration) * 1000;
+        this.#slowMotionEndsAtMs =
+          this.#animMs + (impactDelay + koDuration) * 1000;
       }
     } else {
       this.#playAnim(defender, "Damaged", undefined, impactDelay);

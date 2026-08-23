@@ -36,7 +36,15 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * that motion comes through automatically via poseAt()'s existing
  * rootKey handling, no special-casing needed.
  */
-export type AnimName = "Idle" | "Select" | "Move" | "Attack" | "Damaged" | "KnockedOut" | "KnockedOutIdle";
+export type AnimName =
+  | "Idle"
+  | "Select"
+  | "Move"
+  | "Attack"
+  | "Damaged"
+  | "KnockedOut"
+  | "KnockedOutIdle"
+  | "IdleActive";
 
 export interface PuppetPart {
   image: HTMLImageElement;
@@ -136,18 +144,31 @@ async function loadClipByName(clipName: string): Promise<Clip> {
  * reverse-engineered"). Idle is required (every unit has one); the
  * others are loaded if present, skipped if not.
  */
-export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPuppet> {
+export async function loadAnimatedPuppet(
+  puppetPath: string,
+): Promise<AnimatedPuppet> {
   const puppetDoc = await fetchXML(`${ASSET_ROOT}/${puppetPath}.Puppet`);
   const puppet = parsePuppet(puppetDoc.documentElement);
 
   const idleAnim = findAnim(puppet, "Idle");
   if (!idleAnim) throw new Error(`${puppetPath}: no Idle animation`);
 
-  const animNames: AnimName[] = ["Idle", "Select", "Move", "Attack", "Damaged", "KnockedOut", "KnockedOutIdle"];
+  const animNames: AnimName[] = [
+    "Idle",
+    "Select",
+    "Move",
+    "Attack",
+    "Damaged",
+    "KnockedOut",
+    "KnockedOutIdle",
+    "IdleActive",
+  ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   let attackImpactTime: number | undefined;
-  const neededAttachmentNames = new Set(puppet.parts.map((p) => p.defaultAttachment));
+  const neededAttachmentNames = new Set(
+    puppet.parts.map((p) => p.defaultAttachment),
+  );
 
   for (const name of animNames) {
     const anim = findAnim(puppet, name);
@@ -156,7 +177,8 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
     const tags = anim.tags.filter((t) => t.type === "OverrideAttachment");
     if (tags.length > 0) {
       overrideTags[name] = tags;
-      for (const tag of tags) neededAttachmentNames.add(resolveTag(tag, NO_ACTIVE_CATEGORIES));
+      for (const tag of tags)
+        neededAttachmentNames.add(resolveTag(tag, NO_ACTIVE_CATEGORIES));
     }
     if (name === "Attack") {
       attackImpactTime = anim.tags.find((t) => t.type === "Attack")?.time;
@@ -164,7 +186,10 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
     try {
       clips[name] = await loadClipByName(anim.name);
     } catch (error) {
-      console.warn(`${puppetPath}: failed to load ${name} clip (${anim.name}):`, error);
+      console.warn(
+        `${puppetPath}: failed to load ${name} clip (${anim.name}):`,
+        error,
+      );
     }
   }
 
@@ -175,7 +200,9 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
 
     const image = await loadTexture(attachment.texturePath);
     if (!image) {
-      console.warn(`${puppetPath}: texture not found for attachment "${attachmentName}" (${attachment.texturePath})`);
+      console.warn(
+        `${puppetPath}: texture not found for attachment "${attachmentName}" (${attachment.texturePath})`,
+      );
       continue;
     }
     images.set(attachmentName, { attachment, image });
@@ -183,7 +210,11 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
 
   const parts: AnimatedPart[] = puppet.parts
     .filter((p) => images.has(p.defaultAttachment))
-    .map((p) => ({ type: p.type, bone: p.bone, defaultAttachmentName: p.defaultAttachment }));
+    .map((p) => ({
+      type: p.type,
+      bone: p.bone,
+      defaultAttachmentName: p.defaultAttachment,
+    }));
 
   return { parts, images, clips, overrideTags, attackImpactTime };
 }
@@ -196,7 +227,10 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
  * simply overwrite earlier ones as this walks forward, same as the
  * original's map-overwrite approach.
  */
-function activeOverrides(tags: Tag[] | undefined, t: number): Map<string, string> {
+function activeOverrides(
+  tags: Tag[] | undefined,
+  t: number,
+): Map<string, string> {
   const out = new Map<string, string>();
   if (!tags) return out;
   for (const tag of tags) {
@@ -217,7 +251,11 @@ function activeOverrides(tags: Tag[] | undefined, t: number): Map<string, string
  * activeOverrides()); falls back to the part's own default if the
  * override target didn't load for some reason.
  */
-export function poseAt(puppet: AnimatedPuppet, animName: AnimName, t: number): PuppetPose {
+export function poseAt(
+  puppet: AnimatedPuppet,
+  animName: AnimName,
+  t: number,
+): PuppetPose {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
 
@@ -229,17 +267,29 @@ export function poseAt(puppet: AnimatedPuppet, animName: AnimName, t: number): P
     const key = sampleClip(clip, part.bone, t, false) ?? IDENTITY_KEY;
     if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue;
 
-    const attachmentName = overrides.get(part.type) ?? part.defaultAttachmentName;
-    const loaded = puppet.images.get(attachmentName) ?? puppet.images.get(part.defaultAttachmentName);
+    const attachmentName =
+      overrides.get(part.type) ?? part.defaultAttachmentName;
+    const loaded =
+      puppet.images.get(attachmentName) ??
+      puppet.images.get(part.defaultAttachmentName);
     if (!loaded) continue;
 
-    const ops = attachmentTransformOps(key, rootKey, loaded.attachment, loaded.image.naturalWidth, loaded.image.naturalHeight);
+    const ops = attachmentTransformOps(
+      key,
+      rootKey,
+      loaded.attachment,
+      loaded.image.naturalWidth,
+      loaded.image.naturalHeight,
+    );
     pose.push({ image: loaded.image, ops });
   }
   return pose;
 }
 
 /** `puppet.clips[animName]`'s duration in seconds, or 0 if that clip wasn't loaded. */
-export function clipDuration(puppet: AnimatedPuppet, animName: AnimName): number {
+export function clipDuration(
+  puppet: AnimatedPuppet,
+  animName: AnimName,
+): number {
   return puppet.clips[animName]?.duration ?? 0;
 }
