@@ -61,6 +61,17 @@ ALLOWED_PUPPET_PATTERN = re.compile(
     r"^HeroAcademySteam/data/Civ/[\w-]+/[\w-]+/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
+# Some attachment textures (e.g. Shadow01.png, shared prop art like
+# Sword.png/Potion.png/BarbedCrystal_*.png) are referenced by Puppet files
+# with no subdirectory at all - they live flat in data/, one level above
+# the per-civ/per-unit folders ALLOWED_PUPPET_PATTERN covers. Same shape
+# restriction (no nested paths, no arbitrary extensions) so this doesn't
+# turn into a way to reach the rest of HeroAcademySteam/data/'s files
+# (icons, UI/, sound/, etc).
+ALLOWED_SHARED_TEXTURE_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+)
+
 
 ALLOWED_TOP_LEVEL_FILES = {
     "index.html",
@@ -83,7 +94,7 @@ def is_allowed(url_path: str) -> bool:
         return True
     if path in ALLOWED_DATA_FILES or ALLOWED_DATA_PATTERN.match(path):
         return True
-    if ALLOWED_PUPPET_PATTERN.match(path):
+    if ALLOWED_PUPPET_PATTERN.match(path) or ALLOWED_SHARED_TEXTURE_PATTERN.match(path):
         return True
     return False
 
