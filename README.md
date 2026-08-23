@@ -136,9 +136,9 @@ fits together, start there and follow the imports outward.
   per-part with the real bone transforms. Looping `Idle` plays continuously
   (`main.ts`'s `requestAnimationFrame` loop calls `GameController.render()`
   every frame; each unit's clip loops on its own duration, not a shared
-  clock), and selecting/moving/attacking play the real `Select`/`Move`/
-  `Attack` clips - see "What's a placeholder" below for exactly what this
-  doesn't cover yet. `Move` needed a real fix, not just wiring: its
+  clock), and selecting/moving/attacking/getting hit play the real
+  `Select`/`Move`/`Attack`/`Damaged` clips - see "What's a placeholder"
+  below for exactly what this doesn't cover yet. `Move` needed a real fix, not just wiring: its
   `BoneRoot` track carries no translation (checked directly against
   `Move01.PuppetAnim`) - it's an in-place walk cycle, so the actual tile-
   to-tile motion is `game-controller.ts`'s own position interpolation
@@ -159,15 +159,30 @@ fits together, start there and follow the imports outward.
   so challenge dialog copy is placeholder text keyed by the same string
   keys the XML references.
 - **Art**: real per-unit `.Puppet` sprites, with `Idle`/`Select`/`Move`/
-  `Attack` wired to their matching actions - `Defeated` isn't (a
+  `Attack`/`Damaged` wired to their matching actions - `Defeated` isn't (a
   knocked-out unit just stops being drawn, same as before puppet art
   existed - see render.ts's units-filter; playing a defeat clip first
   would mean not hiding the unit until it finishes, a bigger change than
-  the other four). No upgrade-tier gear swapping either
+  the other five). No upgrade-tier gear swapping either
   (`<Replacement>`/`<OverrideAttachment>` are parsed but unused - every
   part just shows its `defaultAttachment`). A unit type whose puppet/
   texture fails to load falls back to the old colored-circle placeholder
   rather than a broken image (see `render.ts`'s `#drawPlaceholder`).
+  - `Damaged01.PuppetAnim`'s frames also carry `tintRed`/`tintGreen`/
+    `tintBlue`/`alpha` attributes (a red hit-flash effect) that neither
+    `PuppetFormat.java` nor its TypeScript port (`assets/src/types.ts`'s
+    `Key`) parse - only the pose (position/rotation/scale) is wired up so
+    far, not the color flash. Worth calling out: for at least one unit
+    (the human Fighter), the pose alone reads as a fairly subtle brace,
+    not a dramatic flinch - the tint flash is likely doing more of the
+    "you got hit" work in the original than the pose does by itself.
+  - `Damaged` is correctly delayed to the attacker's actual impact frame
+    (`<Tag Type="Attack" Time="...">` inside its Attack clip - a real
+    reverse-engineered cue, 0.76s for voidmonk's 1.08s clip, 0.6s for the
+    Fighter's - see `puppet-loader.ts`'s `attackImpactTime`), not fired
+    the instant the attack starts. `#currentAnim` needed to distinguish
+    "scheduled to start later" from "finished" for this - a delayed
+    animation isn't retired to Idle just because it hasn't begun yet.
   - Bare-filename texture paths (e.g. `Shadow01.png`, used by every unit's
     `Shadow` part) aren't resolved - the original engine apparently
     searches the whole asset tree for these; this project's loader only

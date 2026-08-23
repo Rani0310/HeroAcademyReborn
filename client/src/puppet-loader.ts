@@ -24,7 +24,7 @@ const IDENTITY_KEY = { time: 0, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 };
  * the full vocabulary is bigger (Deploy, Taunt, Defeated2..5, KnockedOut,
  * Death, upgrade reactions, ...), this is just what's used so far.
  */
-export type AnimName = "Idle" | "Select" | "Move" | "Attack";
+export type AnimName = "Idle" | "Select" | "Move" | "Attack" | "Damaged";
 
 export interface PuppetPart {
   image: HTMLImageElement;
@@ -51,6 +51,15 @@ interface LoadedPart {
 export interface AnimatedPuppet {
   parts: LoadedPart[];
   clips: Partial<Record<AnimName, Clip>>;
+  /**
+   * Seconds into the Attack clip where the hit actually connects, from
+   * that clip's own `<Tag Type="Attack" Time="...">` (a real reverse-
+   * engineered cue, not a guess - confirmed present on every unit
+   * checked so far, at a different time per unit: 0.76s for voidmonk's
+   * 1.08s clip, 0.6s for the human Fighter's). undefined if the Attack
+   * clip has no such tag.
+   */
+  attackImpactTime: number | undefined;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -106,11 +115,15 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
   const idleAnim = findAnim(puppet, "Idle");
   if (!idleAnim) throw new Error(`${puppetPath}: no Idle animation`);
 
-  const animNames: AnimName[] = ["Idle", "Select", "Move", "Attack"];
+  const animNames: AnimName[] = ["Idle", "Select", "Move", "Attack", "Damaged"];
   const clips: Partial<Record<AnimName, Clip>> = {};
+  let attackImpactTime: number | undefined;
   for (const name of animNames) {
     const anim = findAnim(puppet, name);
     if (!anim) continue;
+    if (name === "Attack") {
+      attackImpactTime = anim.tags.find((t) => t.type === "Attack")?.time;
+    }
     try {
       clips[name] = await loadClipByName(anim.name);
     } catch (error) {
@@ -132,7 +145,7 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
     }
     parts.push({ bone: part.bone, attachment, image });
   }
-  return { parts, clips };
+  return { parts, clips, attackImpactTime };
 }
 
 /**

@@ -189,18 +189,23 @@ export class GameController {
     const anim = this.#animState.get(unit.id);
     if (anim) {
       const elapsed = (nowMs - anim.startMs) / 1000;
-      const isMove = anim.name === "Move" && anim.from && anim.to;
-      const activeDuration = isMove
-        ? tileDistance(anim.from as GridPos, anim.to as GridPos) * MOVE_SECONDS_PER_TILE
-        : clipDuration(puppet, anim.name);
+      // Scheduled to start later (e.g. Damaged waiting on the attacker's
+      // impact frame, see #attack) - not finished, just not begun yet, so
+      // don't delete it; show Idle in the meantime and re-check next frame.
+      if (elapsed >= 0) {
+        const isMove = anim.name === "Move" && anim.from && anim.to;
+        const activeDuration = isMove
+          ? tileDistance(anim.from as GridPos, anim.to as GridPos) * MOVE_SECONDS_PER_TILE
+          : clipDuration(puppet, anim.name);
 
-      if (activeDuration > 0 && elapsed < activeDuration) {
-        const pos = isMove ? lerpPos(anim.from as GridPos, anim.to as GridPos, elapsed / activeDuration) : null;
-        const clipLen = clipDuration(puppet, anim.name);
-        const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
-        return { name: anim.name, localT, pos };
+        if (activeDuration > 0 && elapsed < activeDuration) {
+          const pos = isMove ? lerpPos(anim.from as GridPos, anim.to as GridPos, elapsed / activeDuration) : null;
+          const clipLen = clipDuration(puppet, anim.name);
+          const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
+          return { name: anim.name, localT, pos };
+        }
+        this.#animState.delete(unit.id); // finished - fall through to idle
       }
-      this.#animState.delete(unit.id); // finished - fall through to idle
     }
 
     const idleDuration = clipDuration(puppet, "Idle");
@@ -208,8 +213,9 @@ export class GameController {
     return { name: "Idle", localT, pos: null };
   }
 
-  #playAnim(unit: Unit, name: AnimName, walk?: { from: GridPos; to: GridPos }): void {
-    this.#animState.set(unit.id, { name, startMs: performance.now(), from: walk?.from, to: walk?.to });
+  /** @param delaySeconds how far in the future this should actually start (e.g. Damaged waiting on the attacker's impact frame) - 0 starts immediately. */
+  #playAnim(unit: Unit, name: AnimName, walk?: { from: GridPos; to: GridPos }, delaySeconds = 0): void {
+    this.#animState.set(unit.id, { name, startMs: performance.now() + delaySeconds * 1000, from: walk?.from, to: walk?.to });
   }
 
   /**
@@ -322,6 +328,16 @@ export class GameController {
       defender.knockedOut = true;
       this.game.koCount++;
       this.ui.log(`${defender.typeName} is knocked out! (${this.game.koCount} KOs)`);
+    } else {
+      // Only when it survives: a KO'd unit is hidden immediately (see
+      // render.ts's units filter), so there's nothing left to see react -
+      // playing a real Defeated clip first is its own, bigger change
+      // (see README.md's "Natural next steps"). Delayed to the attacker's
+      // actual impact frame (its Attack clip's own <Tag Type="Attack">
+      // time, not a guess - see puppet-loader.ts's attackImpactTime) so
+      // the defender doesn't flinch before the hit lands.
+      const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
+      this.#playAnim(defender, "Damaged", undefined, attackerPuppet?.attackImpactTime ?? 0);
     }
     this.#deselect();
     this.engine.checkSectionTriggers();
