@@ -530,7 +530,7 @@ All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
 these attacks another just needs adjacent placement in a real
 match/skirmish — no need to hand-craft a custom scenario.
 
-### Board tile→screen positioning: formula shape confirmed, exact constants not yet pinned down
+### Board tile→screen positioning: formula shape + row-perspective constants confirmed, tileSize/boardPos not yet pinned down (superseded practically by direct art measurement)
 
 Started from the remake's own known gap (`render.ts` cover-fits each
 puzzle's `<board><Art>` image instead of actually aligning the grid to
@@ -576,9 +576,19 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
   `GameBoard03.png` visibly converges toward a horizon rather than tiling
   as flat squares) — a genuine architectural fact about how the original
   renders boards, confirmed independently of the remake's own screenshots.
-- The x-multiplier constant read alongside this (`_DAT_0052c130`) is
-  `0.0` on the Steam binary, i.e. **no half-tile/center-anchor offset on
-  x** in this formula — simpler than initially guessed.
+- **Correction to the constant above**: `_DAT_0052c130` is actually an
+  8-byte MSVC `double` (`0.5`), not the 4-byte `float` (`0.0`) it first
+  looked like — the decompiled `(float)_DAT_0052c130` cast was the tell in
+  hindsight (a plain literal like `0.5` in C++ source defaults to
+  `double`, then gets cast down at the use site). Re-reading it as a
+  double gives the real value: **`0.5`, a genuine half-tile center-anchor
+  offset on *both* x and y** (`re/scripts/DumpDouble.java`). Same fix
+  applied to `rowCorrection`'s `k` term (also `0.5`) and its `rowStep`
+  multiplier `_DAT_0052c1d8` (`2.8`) — with real numbers, `rowCorrection`
+  collapses to a clean closed form: `Σ(i=0..n-1)(i+0.5) = n²/2` exactly,
+  so `rowCorrection(tileY) = 2.8 × tileY²/2 = 1.4 × tileY²`. Lesson for
+  next time: any `(float)_DAT_xxx` cast in decompiled MSVC output is a
+  signal to check the 8-byte reading before trusting the 4-byte one.
 
 **Not yet closed:**
 
@@ -593,12 +603,36 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
   look for a non-virtual `GameBoard::initWithProto`-shaped method taking
   a `ProtoGameBoard*`, not just callers of the parse function itself
   (which only shows storage, not consumption).
-- `tileSize` (`FUN_00454840`) and `rowStep`/`k` (`_DAT_0052c1d8`,
-  read by `FUN_00454040` — value not yet dumped) are the two remaining
-  unknowns needed to actually compute real pixel positions; `tileSize`
-  specifically delegates through an object this hasn't been traced back
-  to yet, so it may genuinely vary per board rather than being one global
-  constant.
+- `tileSize` (`FUN_00454840`) still delegates through an object this
+  hasn't been traced back to (its vtable slot `0x14`) — `rowStep`/`k` are
+  now dumped (see the correction above), but `tileSize` itself may
+  genuinely vary per board rather than being one global constant, and
+  `boardPos` (`FUN_0043d4b0`) is in the same boat.
+- Followed the puzzle-load call chain one layer deeper
+  (`re/scripts/GridOffsetInvestigate4.java`, `DecompileOne2.java`):
+  `FUN_00491a90` (the puzzle `<board>` branch) is called from exactly one
+  site, `FUN_004aa620` — confirmed to be the direct analog of this
+  remake's own `loadPuzzle()`: it literally builds the string
+  `"Puzzles/" + <name>`, fetches and parses that XML, and constructs the
+  `ProtoPuzzle`. Its own single caller is `FUN_004aa290`. This confirms
+  the parse/storage chain end-to-end but still hasn't reached the
+  different code path (triggered when a puzzle actually *starts*, not
+  when it's loaded) that would read `ProtoGameBoard`'s stored
+  `gridOffset` and build a live, positioned `GameBoard` from it — that's
+  deeper in screen-transition/game-state-machine code, structurally
+  different from the parsing/math code this whole investigation has been
+  in so far.
+- **Superseded for the remake's practical purposes**: rather than keep
+  chasing `tileSize`/`boardPos` through unfamiliar state-machine code,
+  `client/src/render.ts`'s `BOARD_CALIBRATION` sidesteps the question
+  entirely by measuring the real board-art PNGs' own drawn tile-grid
+  boundaries directly (pixel edge-tracing + visual confirmation - see the
+  main `README.md`'s "Board grid calibration"), and confirmed the same
+  quadrilateral fits every board-art file. That's measured from the art,
+  not reverse-engineered from the engine, so it doesn't close this
+  investigation - the engine's own exact `gridOffset`→`boardPos` hop is
+  still an open question if it's ever worth resurrecting (e.g. if a board
+  art file surfaces that doesn't match the shared calibration).
 - Not yet cross-checked against the ARM (iOS) binary at all — this
   investigation only ran on the Steam x86 build so far, same as the
   early damage-formula work before it moved to Steam.
@@ -694,15 +728,22 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    state but not yet saved to a file here — worth extracting properly:
    `grep -ohE "<[A-Za-z][A-Za-z0-9]*" Payload/itactics.app/Puzzles/*.xml`.
 5. **Board tile→screen positioning** (see "Board tile→screen positioning"
-   under the Steam build section above): formula shape and the
-   `ProtoGameBoard.gridOffset` storage location are confirmed; still open
-   is (a) where `gridOffsetX`/`gridOffsetY` flow from `ProtoGameBoard` into
-   the live `GameBoard`'s actual on-screen position, and (b) the real
-   `tileSize`/row-spacing constant values. Concrete next step: find
-   callers of whatever consumes a `ProtoGameBoard*` at construction time
-   (not just `FUN_004914c0`'s own callers, which only show where it gets
-   parsed and stored) — likely a `GameBoard::initWithProto`-shaped
-   non-virtual method.
+   under the Steam build section above): formula shape, the row-perspective
+   constants (`1.4 × tileY²`, half-tile center anchor), and the
+   `ProtoGameBoard.gridOffset` storage location are all confirmed; still
+   open is (a) where `gridOffsetX`/`gridOffsetY` flow from `ProtoGameBoard`
+   into the live `GameBoard`'s actual on-screen position, and (b) the real
+   `tileSize` value (delegates through an untraced object, vtable slot
+   `0x14`). The puzzle-load call chain is traced one more layer deeper now
+   (`FUN_00491a90` → `FUN_004aa620`, confirmed as this remake's own
+   `loadPuzzle()` equivalent) but hasn't yet crossed into the
+   screen-transition/game-state code where a puzzle's board actually gets
+   built and positioned - that's a structurally different area than the
+   parsing/math code this has stayed in so far. Low priority now: the
+   remake's own `render.ts` sidesteps this by measuring the real board-art
+   PNGs' drawn grid directly instead (`BOARD_CALIBRATION`) - only worth
+   resuming if a board art file ever turns up that doesn't fit the shared
+   calibration.
 
 ## Licensing note
 

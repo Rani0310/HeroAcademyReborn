@@ -18,8 +18,18 @@ async function main() {
   const game = new GameController(canvas, settings, database, puppetPaths, puzzle, ui, challengeId);
 
   canvas.addEventListener("click", (event) => {
+    // The canvas is CSS-scaled to fit the window (see challenge.html's
+    // #board-wrap) while its drawing-buffer resolution stays fixed at its
+    // width/height attributes - a click's CSS pixel position has to be
+    // rescaled into that fixed buffer space, not used as-is, whenever the
+    // two differ (i.e. whenever the canvas isn't shown at its native size).
     const rect = canvas.getBoundingClientRect();
-    const tile = game.renderer.pixelToTile(event.clientX - rect.left, event.clientY - rect.top);
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const tile = game.renderer.pixelToTile(
+      (event.clientX - rect.left) * scaleX,
+      (event.clientY - rect.top) * scaleY,
+    );
     game.handleTileClick(tile.x, tile.y);
   });
 

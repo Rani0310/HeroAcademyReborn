@@ -121,11 +121,29 @@ fits together, start there and follow the imports outward.
   setup is hardcoded.
 - Draws the puzzle's real board-art image (its `<board><Art>` tag,
   resolved the same way puppet textures are - see `puppet-loader.ts`'s
-  `ASSET_ROOT`/`loadTexture`) behind the grid, cover-fit to the canvas.
-  The art's `gridOffsetX`/`gridOffsetY` aren't applied - see render.ts's
-  `#drawBoardImage` and "What's a placeholder" below. Falls back to a
-  flat checkerboard if a puzzle has no `<Art>` tag or its image fails to
-  load.
+  `ASSET_ROOT`/`loadTexture`) filling the whole canvas exactly - every
+  board-art PNG is 1024x768, and the canvas is kept at that same 4:3
+  aspect ratio (see "Full-board responsive layout" below), so this is
+  always an exact fit, never cropped or stretched. Falls back to a flat
+  checkerboard if a puzzle has no `<Art>` tag or its image fails to load.
+  The interactive grid drawn on top of it isn't a plain uniform grid
+  either: every tile quad, highlight, and unit position goes through
+  `render.ts`'s `#gridToCanvas`, which bilinearly interpolates a real
+  measured quadrilateral (`BOARD_CALIBRATION`) instead of dividing the
+  canvas evenly - so tiles actually land on the art's own drawn floor
+  squares, trapezoid perspective and all, rather than floating over it in
+  an unrelated flat grid. See "What's a placeholder" below for exactly
+  what's measured vs. still approximate here.
+- **Full-board responsive layout**: `challenge.html`'s canvas is sized and
+  CSS-constrained (`#board-wrap`, `max-width`/`max-height: 100%`) to
+  always show the *entire* board image at whatever size fits the window -
+  never cropped by being too tall, never bottom-clipped by being too wide.
+  Since every board-art file shares the same 1024x768 (4:3) aspect ratio,
+  a plain CSS max-width/max-height letterbox (no JS resize logic needed)
+  keeps the canvas's actual drawing-buffer resolution fixed while its
+  on-screen size flexes with the window; `main.ts`'s click handler
+  rescales `event.clientX/Y` by `canvas.width / boundingClientRect.width`
+  (and the y equivalent) to stay accurate whenever those two sizes differ.
 - 9x5 board (from `settings.xml`), units placed exactly per the
   challenge's `<preplace>` list, including `healthFraction`.
 - Click a dark elf unit (player 0) to select it: shows its move range
@@ -179,16 +197,30 @@ fits together, start there and follow the imports outward.
 
 ## What's a placeholder, not reverse-engineered
 
-- **Board art positioning** (`render.ts`'s `#drawBoardImage`): the image
-  is cover-fit to the canvas - centered, scaled up so it fills the frame
-  with no letterboxing. The `<Art>` tag's own `gridOffsetX`/`gridOffsetY`
-  (tile units) aren't applied: they position the grid within the art
-  using the original engine's own pixel-per-tile scale for that
-  specific image, which isn't recovered. That the art's own pixel
-  dimensions don't divide evenly into the board's tile count (e.g.
-  GameBoard03 is 1024x768 for a 9x5 grid - not square tiles either way)
-  confirms there's real background beyond the playable grid, sized by
-  that unknown constant, not just guessable from board size alone.
+- **Board grid calibration** (`render.ts`'s `BOARD_CALIBRATION`): the
+  quadrilateral tile positions land on isn't derived from the original
+  engine's own formula - `re/README.md`'s "Board tile→screen positioning"
+  traced that formula's real *shape* (a confirmed quadratic row-spacing
+  perspective term plus a half-tile center anchor) but hit a wall on its
+  exact pixel constants (the last hop from the puzzle XML's
+  `gridOffsetX`/`gridOffsetY` to a live on-screen position needs tracing
+  through the original's screen-transition/state-machine code, not just
+  its XML-parsing/math code - see that section's "Not yet closed" list).
+  Rather than keep guessing at that engine-internal math, this instead
+  *measures the art itself*: every board-art PNG already draws its own
+  visible tile-grid boundary, so a Python/Pillow pass
+  (pixel-brightness edge-tracing, cross-checked by eye against annotated
+  coordinate-grid crops of the source images) found the real drawn
+  quadrilateral's 4 corners directly, in `GameBoard03-hd.png`. Overlaying
+  that exact quadrilateral on `GameBoard-hd.png`, `OrcGameBoard-hd.png`,
+  `DwarfGameBoard-hd.png`, `GameBoard_Shaolin-hd.png`, and
+  `GameBoard_TF2-hd.png` confirmed all of them share the same one
+  (same fixed camera/perspective template, only the floor texture
+  changes), so `BOARD_CALIBRATION` covers every board with no per-file
+  lookup needed. This is measured, not reverse-engineered from the
+  engine - it reproduces what the real art looks like, not necessarily
+  the original's exact internal math, though the two should be very
+  close since both are constrained by the same drawn image.
 - **`resolveDamage()` in `rules.js`**: `max(1, Power - Defense)`. The
   original's real formula was not recovered (`re/README.md` open
   question #1) - this is a simple stand-in so challenges are playable

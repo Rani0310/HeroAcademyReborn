@@ -9,9 +9,11 @@ const MOVE_HIGHLIGHT_COLOR = "rgba(120, 170, 255, 0.35)";
 const ATTACK_HIGHLIGHT_COLOR = "rgba(255, 90, 90, 0.35)";
 const GRID_LINE_COLOR = "#3a3f4b";
 const SELECTED_OUTLINE_COLOR = "#ffd75e";
-// Puppet coordinate units -> canvas pixels. Puppets are ~100-130 units
-// tall (Puppet.sizeY); this picks a divisor that fits that height inside
-// a tile. Chosen visually, not reverse-engineered - tune if art over/
+// Puppet coordinate units -> canvas pixels, at a tile whose on-screen size
+// is exactly PUPPET_UNITS_PER_TILE (i.e. scale 1:1) - #localTileSize()
+// rescales per tile from there. Puppets are ~100-130 units tall
+// (Puppet.sizeY); this picks a divisor that fits that height inside a
+// tile. Chosen visually, not reverse-engineered - tune if art over/
 // undersizes the tile once real puppets are on screen.
 const PUPPET_UNITS_PER_TILE = 150;
 // Puppet-space (+Y-up) height above a unit's own draw anchor the KO
@@ -20,6 +22,84 @@ const PUPPET_UNITS_PER_TILE = 150;
 // head height (see KO01.PuppetAnim's BoneMain); nudged up further from
 // there so it clears the head instead of overlapping it.
 const KO_AURA_OFFSET_Y = 30;
+
+/**
+ * A board-art image's playable-grid quadrilateral, as a fraction of the
+ * image's own width/height (0,0 = image top-left, 1,1 = image bottom-
+ * right). Lets #gridToCanvas place any tile (x,y) with a bilinear
+ * interpolation across these 4 corners, so the interactive grid actually
+ * matches a perspective board image's drawn floor instead of a flat
+ * uniform grid stretched over it.
+ */
+interface BoardCalibration {
+  topLeft: GridPos;
+  topRight: GridPos;
+  bottomLeft: GridPos;
+  bottomRight: GridPos;
+}
+
+/**
+ * Measured directly off the real board-art PNGs (not reverse-engineered
+ * from the engine - re/README.md's "Board tile→screen positioning" traced
+ * the original's own formula shape but not its exact pixel constants, so
+ * this instead measures where each image's own drawn tile-grid boundary
+ * actually falls: for GameBoard03-hd.png, 1024x768, the outer floor edge
+ * sits at pixel corners (86,150) top-left / (902,150) top-right /
+ * (50,588) bottom-left / (977,588) bottom-right - converted here to
+ * fractions of the image size). Checked by overlaying this same
+ * quadrilateral on GameBoard-hd.png, OrcGameBoard-hd.png,
+ * DwarfGameBoard-hd.png, GameBoard_Shaolin-hd.png, and GameBoard_TF2-hd.png
+ * too (all also 1024x768) - every one lines up with that image's own
+ * drawn grid to within a few pixels, confirming every board uses the same
+ * fixed camera/perspective template with only the floor texture swapped.
+ * One calibration therefore covers every board art file.
+ */
+const BOARD_CALIBRATION: BoardCalibration = {
+  topLeft: { x: 86 / 1024, y: 150 / 768 },
+  topRight: { x: 902 / 1024, y: 150 / 768 },
+  bottomLeft: { x: 50 / 1024, y: 588 / 768 },
+  bottomRight: { x: 977 / 1024, y: 588 / 768 },
+};
+
+/** Identity quad spanning the whole canvas - used when there's no real board-art image to calibrate against, giving the old flat uniform grid. */
+const FLAT_CALIBRATION: BoardCalibration = {
+  topLeft: { x: 0, y: 0 },
+  topRight: { x: 1, y: 0 },
+  bottomLeft: { x: 0, y: 1 },
+  bottomRight: { x: 1, y: 1 },
+};
+
+interface Quad {
+  tl: GridPos;
+  tr: GridPos;
+  bl: GridPos;
+  br: GridPos;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function dist(a: GridPos, b: GridPos): number {
+  return Math.hypot(b.x - a.x, b.y - a.y);
+}
+
+/** Even-odd-free point-in-convex-quad test: true iff every edge's cross product has the same sign (point is on the same side of all 4 edges). */
+function pointInQuad(px: number, py: number, quad: Quad): boolean {
+  const pts = [quad.tl, quad.tr, quad.br, quad.bl];
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % 4]!;
+    const cross = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+    if (cross !== 0) {
+      const s = Math.sign(cross);
+      if (sign === 0) sign = s;
+      else if (s !== sign) return false;
+    }
+  }
+  return true;
+}
 
 /** Everything the renderer needs to draw one frame, owned by GameController. */
 export interface RenderState {
@@ -36,16 +116,24 @@ export interface RenderState {
   facings: Map<number, 1 | -1>;
   /** Current knocked-out stars-ring effect pose per on-board unit id - see settings.xml's <Aura type="KnockedOut">. Absent for a unit that isn't knocked out. */
   auraPoses: Map<number, PuppetPose>;
-  /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard (#drawTiles) either way. */
+  /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
   boardImage: HTMLImageElement | null;
 }
 
-/** Draws the board, units, and selection/targeting highlights onto a canvas. */
+/**
+ * Draws the board, units, and selection/targeting highlights onto a
+ * canvas. The canvas is expected to keep the same 4:3 aspect ratio as the
+ * board-art images themselves (every one of them is 1024x768 - see
+ * challenge.html/dom-ui.ts) so the whole image always fits with no
+ * cropping and BOARD_CALIBRATION's fractions map directly onto canvas
+ * pixels with no separate letterboxing math needed.
+ */
 export class Renderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   board: Board;
-  tileSize: number;
+  /** Which calibration the most recent draw() used - set there, read by pixelToTile() for click handling between frames. */
+  #calibration: BoardCalibration = FLAT_CALIBRATION;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -54,27 +142,84 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = ctx;
     this.board = board;
-    this.tileSize = canvas.width / board.width;
   }
 
-  /** @returns top-left pixel of tile (x,y) */
-  tileTopLeft(x: number, y: number): GridPos {
-    return { x: x * this.tileSize, y: y * this.tileSize };
+  /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). Bilinearly interpolates the active calibration's 4 corners - see BoardCalibration. */
+  #gridToCanvas(gx: number, gy: number): GridPos {
+    const { canvas, board } = this;
+    const cal = this.#calibration;
+    const u = gx / board.width;
+    const v = gy / board.height;
+    const topX = lerp(cal.topLeft.x, cal.topRight.x, u);
+    const topY = lerp(cal.topLeft.y, cal.topRight.y, u);
+    const botX = lerp(cal.bottomLeft.x, cal.bottomRight.x, u);
+    const botY = lerp(cal.bottomLeft.y, cal.bottomRight.y, u);
+    return {
+      x: lerp(topX, botX, v) * canvas.width,
+      y: lerp(topY, botY, v) * canvas.height,
+    };
   }
 
-  /** @returns which tile a canvas-relative pixel falls in */
+  /** The 4 canvas-pixel corners of tile (x,y) (integer tile indices). */
+  #tileQuad(x: number, y: number): Quad {
+    return {
+      tl: this.#gridToCanvas(x, y),
+      tr: this.#gridToCanvas(x + 1, y),
+      br: this.#gridToCanvas(x + 1, y + 1),
+      bl: this.#gridToCanvas(x, y + 1),
+    };
+  }
+
+  /** Average side length of tile (x,y)'s quad - a local "tile size in pixels" for scaling puppets/placeholders/health bars, since a perspective board has no single global tile size (near tiles are bigger on screen than far ones). `x`/`y` are clamped into bounds so a unit fractionally past the board edge mid-animation still gets a sane scale. */
+  #localTileSize(x: number, y: number): number {
+    const tx = Math.max(0, Math.min(this.board.width - 1, Math.floor(x)));
+    const ty = Math.max(0, Math.min(this.board.height - 1, Math.floor(y)));
+    const quad = this.#tileQuad(tx, ty);
+    return (
+      (dist(quad.tl, quad.tr) + dist(quad.bl, quad.br) + dist(quad.tl, quad.bl) + dist(quad.tr, quad.br)) / 4
+    );
+  }
+
+  /**
+   * @returns which tile a canvas-relative pixel falls in, by testing each
+   * tile's real quad (cheap - boards are at most a few dozen tiles).
+   * Falls back to the nearest tile center for a click outside every quad
+   * (e.g. just off the board's own edge), so this always returns some
+   * in-bounds tile the same way the old uniform-grid version did.
+   */
   pixelToTile(pixelX: number, pixelY: number): GridPos {
-    return { x: Math.floor(pixelX / this.tileSize), y: Math.floor(pixelY / this.tileSize) };
+    for (let y = 0; y < this.board.height; y++) {
+      for (let x = 0; x < this.board.width; x++) {
+        if (pointInQuad(pixelX, pixelY, this.#tileQuad(x, y))) return { x, y };
+      }
+    }
+    let best: GridPos = { x: 0, y: 0 };
+    let bestDistSq = Infinity;
+    for (let y = 0; y < this.board.height; y++) {
+      for (let x = 0; x < this.board.width; x++) {
+        const c = this.#gridToCanvas(x + 0.5, y + 0.5);
+        const d = (c.x - pixelX) ** 2 + (c.y - pixelY) ** 2;
+        if (d < bestDistSq) {
+          bestDistSq = d;
+          best = { x, y };
+        }
+      }
+    }
+    return best;
   }
 
   draw(state: RenderState): void {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    this.#calibration = state.boardImage ? BOARD_CALIBRATION : FLAT_CALIBRATION;
 
-    if (state.boardImage) this.#drawBoardImage(state.boardImage);
-    else this.#drawTiles();
+    if (state.boardImage) {
+      this.#drawBoardImage(state.boardImage);
+    } else {
+      this.#drawTiles();
+      this.#drawGridLines();
+    }
     this.#drawHighlights(state);
-    this.#drawGridLines();
     this.#drawSelectionOutline(state);
     // A knocked-out unit stays on screen (playing KnockedOut, then a
     // permanent looping KnockedOutIdle - see game-controller.ts's
@@ -98,88 +243,81 @@ export class Renderer {
   }
 
   /**
-   * Cover-fits the puzzle's real board art behind the grid, in place of
-   * the flat checkerboard. The XML's own `gridOffsetX`/`gridOffsetY` (see
-   * types.ts's BoardArt) aren't applied - they position the grid within
-   * the art using the original engine's own pixel-per-tile scale for that
-   * art, which isn't reverse-engineered (the art image's pixel dimensions
-   * don't divide evenly into the board's tile count, e.g. GameBoard03 is
-   * 1024x768 for a 9x5 grid, so tiles aren't square in art-pixel space -
-   * there's extra background beyond the playable grid, sized by an
-   * unknown constant). Same "picked visually, not reverse-engineered"
-   * category as PUPPET_UNITS_PER_TILE above - this just centers and
-   * scales the whole image to fill the canvas instead.
+   * Draws the puzzle's real board art filling the whole canvas exactly -
+   * no cover-fit/letterboxing math needed because every board-art image is
+   * 1024x768 (4:3) and the canvas is kept at that same aspect ratio (see
+   * dom-ui.ts), so this is always an exact fit, never cropped.
    */
   #drawBoardImage(img: HTMLImageElement): void {
-    const { ctx, canvas } = this;
-    const scale = Math.max(
-      canvas.width / img.naturalWidth,
-      canvas.height / img.naturalHeight,
-    );
-    const drawWidth = img.naturalWidth * scale;
-    const drawHeight = img.naturalHeight * scale;
-    ctx.drawImage(
-      img,
-      (canvas.width - drawWidth) / 2,
-      (canvas.height - drawHeight) / 2,
-      drawWidth,
-      drawHeight,
-    );
+    this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
   }
 
   #drawTiles(): void {
     const { ctx, board } = this;
     for (let y = 0; y < board.height; y++) {
       for (let x = 0; x < board.width; x++) {
-        const { x: px, y: py } = this.tileTopLeft(x, y);
+        const quad = this.#tileQuad(x, y);
         ctx.fillStyle = (x + y) % 2 === 0 ? TILE_COLOR_A : TILE_COLOR_B;
-        ctx.fillRect(px, py, this.tileSize, this.tileSize);
+        this.#fillQuad(quad);
       }
     }
   }
 
+  #fillQuad(quad: Quad): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(quad.tl.x, quad.tl.y);
+    ctx.lineTo(quad.tr.x, quad.tr.y);
+    ctx.lineTo(quad.br.x, quad.br.y);
+    ctx.lineTo(quad.bl.x, quad.bl.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  #strokeQuad(quad: Quad): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(quad.tl.x, quad.tl.y);
+    ctx.lineTo(quad.tr.x, quad.tr.y);
+    ctx.lineTo(quad.br.x, quad.br.y);
+    ctx.lineTo(quad.bl.x, quad.bl.y);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
   #drawHighlights(state: RenderState): void {
     const { ctx } = this;
+    ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
     for (const key of state.moveRange) {
-      const [x, y] = key.split(",").map(Number);
-      const { x: px, y: py } = this.tileTopLeft(x, y);
-      ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
-      ctx.fillRect(px, py, this.tileSize, this.tileSize);
+      const [x, y] = key.split(",").map(Number) as [number, number];
+      this.#fillQuad(this.#tileQuad(x, y));
     }
+    ctx.fillStyle = ATTACK_HIGHLIGHT_COLOR;
     for (const target of state.attackTargets) {
-      const { x: px, y: py } = this.tileTopLeft(target.x, target.y);
-      ctx.fillStyle = ATTACK_HIGHLIGHT_COLOR;
-      ctx.fillRect(px, py, this.tileSize, this.tileSize);
+      this.#fillQuad(this.#tileQuad(target.x, target.y));
     }
   }
 
+  /** Flat-checkerboard-only grid lines - skipped when real board art is shown (the art already draws its own tile boundaries; overlaying an independent grid on top would just be visual noise, and this project's own calibration isn't pixel-perfect enough to double as a precise debug overlay anyway). */
   #drawGridLines(): void {
-    const { ctx, board, canvas } = this;
+    const { ctx, board } = this;
     ctx.strokeStyle = GRID_LINE_COLOR;
     ctx.lineWidth = 1;
-    for (let x = 0; x <= board.width; x++) {
-      ctx.beginPath();
-      ctx.moveTo(x * this.tileSize, 0);
-      ctx.lineTo(x * this.tileSize, canvas.height);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= board.height; y++) {
-      ctx.beginPath();
-      ctx.moveTo(0, y * this.tileSize);
-      ctx.lineTo(canvas.width, y * this.tileSize);
-      ctx.stroke();
+    for (let y = 0; y < board.height; y++) {
+      for (let x = 0; x < board.width; x++) {
+        this.#strokeQuad(this.#tileQuad(x, y));
+      }
     }
   }
 
   #drawSelectionOutline(state: RenderState): void {
     const { selectedUnit } = state;
     if (!selectedUnit) return;
-    const { ctx } = this;
     const pos = this.#visualPos(state, selectedUnit);
-    const { x: px, y: py } = this.tileTopLeft(pos.x, pos.y);
+    const { ctx } = this;
     ctx.strokeStyle = SELECTED_OUTLINE_COLOR;
     ctx.lineWidth = 3;
-    ctx.strokeRect(px + 1.5, py + 1.5, this.tileSize - 3, this.tileSize - 3);
+    this.#strokeQuad(this.#tileQuad(Math.round(pos.x), Math.round(pos.y)));
   }
 
   #drawUnit(
@@ -189,37 +327,30 @@ export class Renderer {
     pos: GridPos,
     facing: 1 | -1,
   ): void {
-    const { x: px, y: py } = this.tileTopLeft(pos.x, pos.y);
-    const ts = this.tileSize;
-    const anchorX = px + ts / 2;
-    const anchorY = py + ts * 0.92;
+    const ts = this.#localTileSize(pos.x, pos.y);
+    // Feet anchor: horizontally centered on the tile, vertically near its
+    // near/bottom edge (0.92 of the way down) - same relative placement
+    // the old uniform-grid version used, just expressed in continuous
+    // grid coordinates so it still works mid-move and inside a
+    // perspective-warped tile.
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.92);
 
     if (pose && pose.length > 0) {
-      this.#drawPuppet(pose, anchorX, anchorY, facing);
+      this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
     } else {
-      this.#drawPlaceholder(unit, px, py, ts);
+      this.#drawPlaceholder(unit, anchor.x, anchor.y, ts);
     }
     if (auraPose && auraPose.length > 0) {
       const scale = ts / PUPPET_UNITS_PER_TILE;
-      this.#drawPuppet(
-        auraPose,
-        anchorX,
-        anchorY - KO_AURA_OFFSET_Y * scale,
-        facing,
-      );
+      this.#drawPuppet(auraPose, anchor.x, anchor.y - KO_AURA_OFFSET_Y * scale, facing, ts);
     }
-    this.#drawHealthBar(unit, px, py, ts);
+    this.#drawHealthBar(unit, anchor.x, anchor.y, ts);
   }
 
-  /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. */
-  #drawPuppet(
-    pose: PuppetPose,
-    anchorX: number,
-    anchorY: number,
-    facing: 1 | -1,
-  ): void {
+  /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
+  #drawPuppet(pose: PuppetPose, anchorX: number, anchorY: number, facing: 1 | -1, ts: number): void {
     const { ctx } = this;
-    const scale = this.tileSize / PUPPET_UNITS_PER_TILE;
+    const scale = ts / PUPPET_UNITS_PER_TILE;
 
     for (const part of pose) {
       ctx.save();
@@ -235,15 +366,14 @@ export class Renderer {
     }
   }
 
-  /** Fallback for a unit type with no puppet loaded yet (or a fetch failure) - a colored circle with a 2-letter label, same as before puppet art existed. */
-  #drawPlaceholder(unit: Unit, tileX: number, tileY: number, ts: number): void {
+  /** Fallback for a unit type with no puppet loaded yet (or a fetch failure) - a colored circle with a 2-letter label, same as before puppet art existed. `anchorX`/`anchorY` is the unit's feet point (see #drawUnit) and `ts` its local tile size - both already account for the board's perspective. */
+  #drawPlaceholder(unit: Unit, anchorX: number, anchorY: number, ts: number): void {
     const { ctx } = this;
-    const centerX = tileX + ts / 2;
-    const centerY = tileY + ts / 2 - 6;
+    const centerY = anchorY - ts * 0.42;
     const radius = ts * 0.32;
 
     ctx.beginPath();
-    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.arc(anchorX, centerY, radius, 0, Math.PI * 2);
     ctx.fillStyle = PLAYER_FILL_COLOR[unit.player] ?? "#888";
     ctx.fill();
     ctx.lineWidth = 2;
@@ -254,15 +384,15 @@ export class Renderer {
     ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), centerX, centerY + 1);
+    ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), anchorX, centerY + 1);
   }
 
-  #drawHealthBar(unit: Unit, tileX: number, tileY: number, tileSize: number): void {
+  #drawHealthBar(unit: Unit, anchorX: number, anchorY: number, ts: number): void {
     const { ctx } = this;
-    const barWidth = tileSize * 0.7;
+    const barWidth = ts * 0.7;
     const barHeight = 5;
-    const barX = tileX + (tileSize - barWidth) / 2;
-    const barY = tileY + tileSize - 12;
+    const barX = anchorX - barWidth / 2;
+    const barY = anchorY - ts * 0.08;
 
     ctx.fillStyle = "#12151a";
     ctx.fillRect(barX, barY, barWidth, barHeight);

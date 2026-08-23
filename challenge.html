@@ -11,11 +11,14 @@
     color: #e8e8ea;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     height: 100%;
+    overflow: hidden;
   }
   #app {
     display: flex;
     flex-direction: column;
     align-items: center;
+    height: 100%;
+    box-sizing: border-box;
     padding: 16px;
     gap: 12px;
   }
@@ -23,16 +26,34 @@
     display: flex;
     gap: 24px;
     font-size: 15px;
+    flex: none;
   }
   #hud span { font-weight: 600; }
+  /* Takes whatever vertical space is left after the header/hud/controls/log
+     - #board itself is sized by JS (dom-ui.ts's fitBoardCanvas) to the
+     largest 4:3 box that fits here, so the real board-art image (every
+     file is 1024x768) is always shown whole: never cropped by being too
+     tall for the window, never bottom-clipped by being too wide. */
+  #board-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
   #board {
     border: 2px solid #3a3f4b;
     background: #262b36;
     cursor: pointer;
+    max-width: 100%;
+    max-height: 100%;
   }
   #log {
-    width: 720px;
-    max-width: 90vw;
+    flex: none;
+    width: 100%;
+    max-width: 960px;
+    box-sizing: border-box;
     height: 90px;
     overflow-y: auto;
     background: #14171d;
@@ -77,6 +98,7 @@
   #dialog-box button:hover { background: #5c7bff; }
   #controls {
     display: flex;
+    flex: none;
     gap: 10px;
   }
   #controls button {
@@ -100,7 +122,9 @@
     <span id="hud-ko">KOs: -</span>
     <span id="hud-status"></span>
   </div>
-  <canvas id="board" width="720" height="400"></canvas>
+  <div id="board-wrap">
+    <canvas id="board" width="960" height="720"></canvas>
+  </div>
   <div id="controls">
     <button id="btn-undo">Undo last move</button>
     <button id="btn-reset">Reset puzzle</button>

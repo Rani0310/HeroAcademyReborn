@@ -32,5 +32,3 @@ export function activePuzzleId(): string {
 // the dark elf side as player 0 - see re/README.md for the DSL this
 // comes from).
 export const HUMAN_PLAYER = 0;
-
-export const BOARD_PIXEL_WIDTH = 720;
