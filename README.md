@@ -128,12 +128,20 @@ fits together, start there and follow the imports outward.
   checkerboard if a puzzle has no `<Art>` tag or its image fails to load.
   The interactive grid drawn on top of it isn't a plain uniform grid
   either: every tile quad, highlight, and unit position goes through
-  `render.ts`'s `#gridToCanvas`, which bilinearly interpolates a real
-  measured quadrilateral (`BOARD_CALIBRATION`) instead of dividing the
-  canvas evenly - so tiles actually land on the art's own drawn floor
-  squares, trapezoid perspective and all, rather than floating over it in
-  an unrelated flat grid. See "What's a placeholder" below for exactly
-  what's measured vs. still approximate here.
+  `render.ts`'s `#gridToCanvas`, which runs a real measured quadrilateral
+  (`BOARD_CALIBRATION`) through a projective transform (`computeHomography`/
+  `applyHomography` - the standard "unit square to quad" mapping from Paul
+  Heckbert's texture-mapping thesis) instead of dividing the canvas evenly
+  - so tiles actually land on the art's own drawn floor squares, trapezoid
+  perspective and all, rather than floating over it in an unrelated flat
+  grid. This has to be a true projective map, not plain bilinear
+  interpolation across the 4 corners: bilinear gets the quad's own outer
+  edges right but not its interior, since a real perspective grid
+  foreshortens non-linearly toward the horizon while bilinear spaces
+  interior points evenly - confirmed visually (overlaying the calibrated
+  grid on the source PNGs) once this was switched from the initial
+  bilinear attempt to a real homography. See "What's a placeholder" below
+  for exactly what's measured vs. still approximate here.
 - **Full-board responsive layout**: `challenge.html`'s canvas is sized and
   CSS-constrained (`#board-wrap`, `max-width`/`max-height: 100%`) to
   always show the *entire* board image at whatever size fits the window -

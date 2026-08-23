@@ -43,22 +43,41 @@ interface BoardCalibration {
  * from the engine - re/README.md's "Board tile→screen positioning" traced
  * the original's own formula shape but not its exact pixel constants, so
  * this instead measures where each image's own drawn tile-grid boundary
- * actually falls: for GameBoard03-hd.png, 1024x768, the outer floor edge
- * sits at pixel corners (86,150) top-left / (902,150) top-right /
- * (50,588) bottom-left / (977,588) bottom-right - converted here to
- * fractions of the image size). Checked by overlaying this same
- * quadrilateral on GameBoard-hd.png, OrcGameBoard-hd.png,
- * DwarfGameBoard-hd.png, GameBoard_Shaolin-hd.png, and GameBoard_TF2-hd.png
- * too (all also 1024x768) - every one lines up with that image's own
- * drawn grid to within a few pixels, confirming every board uses the same
- * fixed camera/perspective template with only the floor texture swapped.
- * One calibration therefore covers every board art file.
+ * actually falls), for GameBoard03-hd.png, 1024x768: outer floor edge at
+ * pixel corners (86,150) top-left / (934,150) top-right / (50,588)
+ * bottom-left / (975,588) bottom-right - converted here to fractions of
+ * the image size.
+ *
+ * These corners came from a statistical measurement, not eyeballing a
+ * crop: the cracked-stone texture has enough incidental light/dark lines
+ * that a human (and a naive per-pixel brightness scan) reliably mistakes
+ * a crack for the true tile seam - repeatedly, in this exact file's
+ * history, including an initial top-right corner (902) that was off by
+ * 32px this same way. What actually works: for a fixed horizontal band of
+ * y-rows, compute each column's local left/right brightness derivative at
+ * every row in the band, and only keep an x position where a large
+ * majority of *independent* rows agree on both the sign and rough
+ * location of a step - a real seam produces the same step at (almost)
+ * every row since it's one continuous edge, while a crack's path is
+ * irregular enough that it essentially never lines up at the same x
+ * across many unrelated rows. Run at three horizontal bands (near the top
+ * row, the middle, and the bottom row), this cleanly recovers all 8
+ * internal column boundaries plus both outer edges at each band, and the
+ * per-band edge positions extrapolate to consistent, sensible corners
+ * (comparable left/right perspective spread, unlike the old numbers).
+ *
+ * Checked by overlaying this same corrected quadrilateral on
+ * GameBoard-hd.png, OrcGameBoard-hd.png, GameBoard_Shaolin-hd.png, and
+ * GameBoard_TF2-hd.png (all also 1024x768) - every one lines up with that
+ * image's own drawn grid essentially exactly, confirming every board uses
+ * the same fixed camera/perspective template with only the floor texture
+ * swapped. One calibration therefore covers every board art file.
  */
 const BOARD_CALIBRATION: BoardCalibration = {
   topLeft: { x: 86 / 1024, y: 150 / 768 },
-  topRight: { x: 902 / 1024, y: 150 / 768 },
+  topRight: { x: 934 / 1024, y: 150 / 768 },
   bottomLeft: { x: 50 / 1024, y: 588 / 768 },
-  bottomRight: { x: 977 / 1024, y: 588 / 768 },
+  bottomRight: { x: 975 / 1024, y: 588 / 768 },
 };
 
 /** Identity quad spanning the whole canvas - used when there's no real board-art image to calibrate against, giving the old flat uniform grid. */
@@ -76,8 +95,70 @@ interface Quad {
   br: GridPos;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
+/**
+ * A projective transform mapping the unit square (u,v ∈ [0,1]) onto an
+ * arbitrary quadrilateral - the "square-to-quad" mapping from Paul
+ * Heckbert's 1989 thesis on texture mapping (the standard closed-form
+ * algorithm for this, not derived from scratch here). Plain bilinear
+ * interpolation across the 4 corners (what this project used at first)
+ * gets the quad's own outer edges right but not its interior: a real
+ * camera's perspective foreshortens non-linearly toward the horizon
+ * (that's what the `a13`/`a23` perspective-divide terms below capture),
+ * while bilinear spaces interior points evenly in (u,v) regardless - so
+ * a bilinear grid's outer trapezoid matches a photographed/rendered
+ * perspective grid but its internal grid lines drift out of alignment,
+ * which is exactly what motivated this fix.
+ */
+interface Homography {
+  a11: number;
+  a21: number;
+  a31: number;
+  a12: number;
+  a22: number;
+  a32: number;
+  a13: number;
+  a23: number;
+}
+
+/** `tl`/`tr`/`br`/`bl` are the quad's 4 corners in output (canvas-pixel) space, wound the same way `Quad` always is here. */
+function computeHomography(tl: GridPos, tr: GridPos, br: GridPos, bl: GridPos): Homography {
+  const dx1 = tr.x - br.x;
+  const dx2 = bl.x - br.x;
+  const dx3 = tl.x - tr.x + br.x - bl.x;
+  const dy1 = tr.y - br.y;
+  const dy2 = bl.y - br.y;
+  const dy3 = tl.y - tr.y + br.y - bl.y;
+
+  // dx3 == dy3 == 0 means the quad is actually a parallelogram (e.g. the
+  // flat-fallback identity rect) - no perspective divide needed, plain
+  // affine. Otherwise solve for the two perspective coefficients from the
+  // remaining corner (the standard Heckbert derivation).
+  let a13 = 0;
+  let a23 = 0;
+  if (dx3 !== 0 || dy3 !== 0) {
+    const denom = dx1 * dy2 - dx2 * dy1;
+    a13 = (dx3 * dy2 - dx2 * dy3) / denom;
+    a23 = (dx1 * dy3 - dx3 * dy1) / denom;
+  }
+
+  return {
+    a11: tr.x - tl.x + a13 * tr.x,
+    a21: bl.x - tl.x + a23 * bl.x,
+    a31: tl.x,
+    a12: tr.y - tl.y + a13 * tr.y,
+    a22: bl.y - tl.y + a23 * bl.y,
+    a32: tl.y,
+    a13,
+    a23,
+  };
+}
+
+function applyHomography(h: Homography, u: number, v: number): GridPos {
+  const denom = h.a13 * u + h.a23 * v + 1;
+  return {
+    x: (h.a11 * u + h.a21 * v + h.a31) / denom,
+    y: (h.a12 * u + h.a22 * v + h.a32) / denom,
+  };
 }
 
 function dist(a: GridPos, b: GridPos): number {
@@ -134,8 +215,8 @@ export class Renderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   board: Board;
-  /** Which calibration the most recent draw() used - set there, read by pixelToTile() for click handling between frames. */
-  #calibration: BoardCalibration = FLAT_CALIBRATION;
+  /** The active calibration's corners, projected through to a canvas-pixel homography - see #setCalibration(). Recomputed whenever the calibration changes (boardImage present or not), not per-tile - the whole board uses one projective transform, same as a real camera would. */
+  #homography: Homography;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -144,22 +225,24 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = ctx;
     this.board = board;
+    this.#homography = this.#toHomography(FLAT_CALIBRATION);
   }
 
-  /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). Bilinearly interpolates the active calibration's 4 corners - see BoardCalibration. */
+  /** Converts a calibration's fractional corners to a canvas-pixel homography - see computeHomography(). */
+  #toHomography(cal: BoardCalibration): Homography {
+    const { canvas } = this;
+    const toPx = (p: GridPos): GridPos => ({ x: p.x * canvas.width, y: p.y * canvas.height });
+    return computeHomography(toPx(cal.topLeft), toPx(cal.topRight), toPx(cal.bottomRight), toPx(cal.bottomLeft));
+  }
+
+  /** Switches which calibration #gridToCanvas uses - called once per draw() (see there), not per-tile. */
+  #setCalibration(cal: BoardCalibration): void {
+    this.#homography = this.#toHomography(cal);
+  }
+
+  /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). Projects through the active homography - see #setCalibration/BoardCalibration. */
   #gridToCanvas(gx: number, gy: number): GridPos {
-    const { canvas, board } = this;
-    const cal = this.#calibration;
-    const u = gx / board.width;
-    const v = gy / board.height;
-    const topX = lerp(cal.topLeft.x, cal.topRight.x, u);
-    const topY = lerp(cal.topLeft.y, cal.topRight.y, u);
-    const botX = lerp(cal.bottomLeft.x, cal.bottomRight.x, u);
-    const botY = lerp(cal.bottomLeft.y, cal.bottomRight.y, u);
-    return {
-      x: lerp(topX, botX, v) * canvas.width,
-      y: lerp(topY, botY, v) * canvas.height,
-    };
+    return applyHomography(this.#homography, gx / this.board.width, gy / this.board.height);
   }
 
   /** The 4 canvas-pixel corners of tile (x,y) (integer tile indices). */
@@ -213,7 +296,7 @@ export class Renderer {
   draw(state: RenderState): void {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    this.#calibration = state.boardImage ? BOARD_CALIBRATION : FLAT_CALIBRATION;
+    this.#setCalibration(state.boardImage ? BOARD_CALIBRATION : FLAT_CALIBRATION);
 
     if (state.boardImage) {
       this.#drawBoardImage(state.boardImage);
