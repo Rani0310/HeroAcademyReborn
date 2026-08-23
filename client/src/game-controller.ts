@@ -1,4 +1,4 @@
-import type { GameState, GameSettings, Unit, UnitStats } from "@heroacademy/rules";
+import type { GameState, GameSettings, GridPos, Unit, UnitStats } from "@heroacademy/rules";
 import { createUnit, unitAt, inBounds, cloneState, computeMoveRange, computeAttackTargets, resolveDamage } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
@@ -6,8 +6,21 @@ import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
 import type { PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
-import { loadAnimatedPuppet, poseAt } from "./puppet-loader.js";
-import type { AnimatedPuppet, PuppetPose } from "./puppet-loader.js";
+import { loadAnimatedPuppet, poseAt, clipDuration } from "./puppet-loader.js";
+import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
+
+/** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
+interface UnitAnim {
+  name: AnimName;
+  startMs: number;
+  from?: GridPos;
+  to?: GridPos;
+}
+
+function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
+  const t = Math.min(1, Math.max(0, f));
+  return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+}
 
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
@@ -37,9 +50,11 @@ export class GameController {
   attackTargets: Unit[] = [];
   /** full GameState snapshots for undo */
   history: GameState[] = [];
-  /** Puppet + Idle clip per unit type name, populated asynchronously by start(). */
+  /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
+  /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
+  #animState: Map<number, UnitAnim> = new Map();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -106,27 +121,63 @@ export class GameController {
   }
 
   /**
-   * Redraws with freshly-sampled animation poses - doesn't touch game
-   * state, safe to call every animation frame. `nowMs` is a
-   * DOMHighResTimeStamp (e.g. from requestAnimationFrame or
-   * performance.now()); each unit type's clip loops independently on its
-   * own duration, not synced to a shared clock, so units don't all
-   * "breathe" in lockstep.
+   * Redraws with freshly-sampled animation poses. Mostly read-only, but
+   * also retires one-shot animations (Select/Move/Attack) once their clip
+   * has finished playing, reverting that unit to its looping Idle - this
+   * is the one place that happens, so it has to run every frame
+   * regardless of game-state changes. `nowMs` is a DOMHighResTimeStamp
+   * (e.g. from requestAnimationFrame or performance.now()).
    */
   render(nowMs: number): void {
-    const t = nowMs / 1000;
-    const poses = new Map<string, PuppetPose>();
-    for (const [typeName, puppet] of this.#animatedPuppets) {
-      const localT = puppet.clip.duration > 0 ? t % puppet.clip.duration : 0;
-      poses.set(typeName, poseAt(puppet, localT));
+    const poses = new Map<number, PuppetPose>();
+    const visualPositions = new Map<number, GridPos>();
+
+    for (const unit of this.game.units) {
+      if (unit.knockedOut) continue;
+      const puppet = this.#animatedPuppets.get(unit.typeName);
+      if (!puppet) continue;
+
+      const anim = this.#currentAnim(unit, puppet, nowMs);
+      poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
+      if (anim.pos) visualPositions.set(unit.id, anim.pos);
     }
+
     this.renderer.draw({
       units: this.game.units,
       moveRange: this.moveRange,
       attackTargets: this.attackTargets,
       selectedUnit: this.selectedUnit,
       poses,
+      visualPositions,
     });
+  }
+
+  /**
+   * What `unit` should look like right now: which clip, how far into it,
+   * and (mid-Move only) where to actually draw it. Idle loops forever on
+   * its own duration (not a shared clock, so units don't all "breathe" in
+   * lockstep); anything else is a one-shot that gets retired back to Idle
+   * once it's played through.
+   */
+  #currentAnim(unit: Unit, puppet: AnimatedPuppet, nowMs: number): { name: AnimName; localT: number; pos: GridPos | null } {
+    const anim = this.#animState.get(unit.id);
+    if (anim) {
+      const elapsed = (nowMs - anim.startMs) / 1000;
+      const duration = clipDuration(puppet, anim.name);
+      if (duration > 0 && elapsed < duration) {
+        const pos = anim.from && anim.to ? lerpPos(anim.from, anim.to, elapsed / duration) : null;
+        return { name: anim.name, localT: elapsed, pos };
+      }
+      this.#animState.delete(unit.id); // one-shot finished - fall through to idle
+    }
+
+    const idleDuration = clipDuration(puppet, "Idle");
+    const localT = idleDuration > 0 ? (nowMs / 1000) % idleDuration : 0;
+    return { name: "Idle", localT, pos: null };
+  }
+
+  #playAnim(unit: Unit, name: AnimName, walk?: { from: GridPos; to: GridPos }): void {
+    this.#animState.set(unit.id, { name, startMs: performance.now(), from: walk?.from, to: walk?.to });
   }
 
   /**
@@ -170,6 +221,10 @@ export class GameController {
     this.game.koCount = snapshot.koCount;
     this.game.gameOver = snapshot.gameOver;
     this.game.activePlayer = snapshot.activePlayer;
+    // Whatever was mid-animation no longer matches the restored state's
+    // positions/HP - simplest safe thing is to drop it and let every unit
+    // settle back into Idle, rather than interpolate from a now-wrong "from".
+    this.#animState.clear();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
     this.#refresh();
@@ -180,7 +235,13 @@ export class GameController {
     return this.history.length > 0;
   }
 
+  /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the Select clip. */
   #select(unit: Unit): void {
+    this.#setSelection(unit);
+    this.#playAnim(unit, "Select");
+  }
+
+  #setSelection(unit: Unit): void {
     this.selectedUnit = unit;
     this.moveRange = computeMoveRange(this.game, unit);
     this.attackTargets = computeAttackTargets(this.game, unit);
@@ -194,20 +255,32 @@ export class GameController {
 
   #move(unit: Unit, x: number, y: number): void {
     this.#pushHistory();
+    const from = { x: unit.x, y: unit.y };
     unit.x = x;
     unit.y = y;
+    // The Move clip itself doesn't move the puppet - BoneRoot has no
+    // translation in it, it's an in-place walk cycle (checked directly
+    // against Move01.PuppetAnim). This is what actually walks the sprite
+    // across tiles: render.ts's #currentAnim interpolates draw position
+    // between `from` and the unit's now-updated x/y over the clip's
+    // duration, purely a visual overlay on top of the instant rules-side
+    // move above.
+    this.#playAnim(unit, "Move", { from, to: { x, y } });
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
     // Re-select at the new position so the player can immediately follow
     // up with an attack - matches the original's AP-pool design, where
     // moving and attacking are independent 1-AP actions, not a single
-    // per-unit turn (see re/README.md).
-    this.#select(unit);
+    // per-unit turn (see re/README.md). Uses #setSelection, not #select -
+    // #select would immediately overwrite the Move animation just started
+    // above with a Select one.
+    this.#setSelection(unit);
     this.engine.checkSectionTriggers();
   }
 
   #attack(attacker: Unit, defender: Unit): void {
     this.#pushHistory();
+    this.#playAnim(attacker, "Attack");
     const damage = resolveDamage(attacker, defender);
     defender.hp = Math.max(0, defender.hp - damage);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;

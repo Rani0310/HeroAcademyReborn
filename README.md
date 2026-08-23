@@ -133,11 +133,16 @@ fits together, start there and follow the imports outward.
   unchecked - there's no per-civ series to complete yet, so that's the
   honest state, not a placeholder standing in for real progress.
 - Real unit art: each on-board unit's actual `.Puppet` sprites, composited
-  per-part with the real bone transforms, playing its looping `Idle`
-  animation continuously (`main.ts`'s `requestAnimationFrame` loop calls
-  `GameController.render()` every frame; each unit type's clip loops on
-  its own duration, not a shared clock) - see "What's a placeholder" below
-  for exactly what this doesn't cover yet.
+  per-part with the real bone transforms. Looping `Idle` plays continuously
+  (`main.ts`'s `requestAnimationFrame` loop calls `GameController.render()`
+  every frame; each unit's clip loops on its own duration, not a shared
+  clock), and selecting/moving/attacking play the real `Select`/`Move`/
+  `Attack` clips - see "What's a placeholder" below for exactly what this
+  doesn't cover yet. `Move` needed a real fix, not just wiring: its
+  `BoneRoot` track carries no translation (checked directly against
+  `Move01.PuppetAnim`) - it's an in-place walk cycle, so the actual tile-
+  to-tile motion is `game-controller.ts`'s own position interpolation
+  (`#currentAnim`), layered on top of the instant rules-side move.
 
 ## What's a placeholder, not reverse-engineered
 
@@ -149,9 +154,12 @@ fits together, start there and follow the imports outward.
   in a compiled binary `Localizable.strings` we couldn't read as text,
   so challenge dialog copy is placeholder text keyed by the same string
   keys the XML references.
-- **Art**: real per-unit `.Puppet` sprites, looping `Idle` only - no
-  Select/Move/Attack/Defeated clip switching yet (the data's there, see
-  "Natural next steps"), and no upgrade-tier gear swapping
+- **Art**: real per-unit `.Puppet` sprites, with `Idle`/`Select`/`Move`/
+  `Attack` wired to their matching actions - `Defeated` isn't (a
+  knocked-out unit just stops being drawn, same as before puppet art
+  existed - see render.ts's units-filter; playing a defeat clip first
+  would mean not hiding the unit until it finishes, a bigger change than
+  the other four). No upgrade-tier gear swapping either
   (`<Replacement>`/`<OverrideAttachment>` are parsed but unused - every
   part just shows its `defaultAttachment`). A unit type whose puppet/
   texture fails to load falls back to the old colored-circle placeholder
@@ -190,9 +198,9 @@ means wrapping this in Tauri or Capacitor, not a rewrite.
 2. Deploy mechanic (placing tiles from a hand) - not implemented at all
    yet, only pre-placed units and move/attack.
 3. Wire in more puzzle DSL tags as more challenges get tried.
-4. Action animations: looping `Idle` plays continuously now (see
-   `puppet-loader.ts`'s `poseAt()`/`AnimatedPuppet` and `main.ts`'s render
-   loop), but Select/Move/Attack/Defeated clips aren't wired to their
-   matching `game-controller.ts` actions yet - a moved unit still just
-   teleports mid-Idle-loop rather than playing its `Move` clip.
+4. `Defeated` animation on KO: right now a knocked-out unit just vanishes
+   (see `render.ts`'s units-filter) - playing its defeat clip first means
+   not hiding it until the clip finishes, which needs its own timer
+   independent of `#animState`'s "revert to Idle when done" logic (a
+   defeated unit shouldn't revert to Idle).
 5. Find the real damage formula (see `re/README.md`) and swap it in.

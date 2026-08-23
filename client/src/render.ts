@@ -22,8 +22,10 @@ export interface RenderState {
   moveRange: Set<string>;
   attackTargets: Unit[];
   selectedUnit: Unit | null;
-  /** Idle pose per unit type name, e.g. "voidmonk" - see puppet-loader.ts. Falls back to a placeholder circle when a type has no entry. */
-  poses: Map<string, PuppetPose>;
+  /** Current animation pose per on-board unit id - see puppet-loader.ts. Falls back to a placeholder circle when a unit has no entry. */
+  poses: Map<number, PuppetPose>;
+  /** Where to actually draw each unit id (board-tile coordinates, can be fractional mid-move) - falls back to the unit's own x/y when absent. */
+  visualPositions: Map<number, GridPos>;
 }
 
 /** Draws the board, units, and selection/targeting highlights onto a canvas. */
@@ -62,8 +64,13 @@ export class Renderer {
     this.#drawGridLines();
     this.#drawSelectionOutline(state);
     for (const unit of state.units) {
-      if (!unit.knockedOut) this.#drawUnit(unit, state.poses.get(unit.typeName));
+      if (!unit.knockedOut) this.#drawUnit(unit, state.poses.get(unit.id), this.#visualPos(state, unit));
     }
+  }
+
+  /** A unit's draw position - its own x/y, unless a mid-animation override (e.g. walking) is in effect. */
+  #visualPos(state: RenderState, unit: Unit): GridPos {
+    return state.visualPositions.get(unit.id) ?? { x: unit.x, y: unit.y };
   }
 
   #drawTiles(): void {
@@ -114,14 +121,15 @@ export class Renderer {
     const { selectedUnit } = state;
     if (!selectedUnit) return;
     const { ctx } = this;
-    const { x: px, y: py } = this.tileTopLeft(selectedUnit.x, selectedUnit.y);
+    const pos = this.#visualPos(state, selectedUnit);
+    const { x: px, y: py } = this.tileTopLeft(pos.x, pos.y);
     ctx.strokeStyle = SELECTED_OUTLINE_COLOR;
     ctx.lineWidth = 3;
     ctx.strokeRect(px + 1.5, py + 1.5, this.tileSize - 3, this.tileSize - 3);
   }
 
-  #drawUnit(unit: Unit, pose: PuppetPose | undefined): void {
-    const { x: px, y: py } = this.tileTopLeft(unit.x, unit.y);
+  #drawUnit(unit: Unit, pose: PuppetPose | undefined, pos: GridPos): void {
+    const { x: px, y: py } = this.tileTopLeft(pos.x, pos.y);
     const ts = this.tileSize;
 
     if (pose && pose.length > 0) {

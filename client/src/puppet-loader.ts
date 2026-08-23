@@ -17,6 +17,15 @@ const ASSET_ROOT = "HeroAcademySteam/data";
 
 const IDENTITY_KEY = { time: 0, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 };
 
+/**
+ * The subset of a puppet's animation-type vocabulary this project wires
+ * to gameplay actions (see game-controller.ts). Confirmed present, with
+ * these exact type strings, on every unit checked (voidmonk, Fighter) -
+ * the full vocabulary is bigger (Deploy, Taunt, Defeated2..5, KnockedOut,
+ * Death, upgrade reactions, ...), this is just what's used so far.
+ */
+export type AnimName = "Idle" | "Select" | "Move" | "Attack";
+
 export interface PuppetPart {
   image: HTMLImageElement;
   ops: TransformOp[];
@@ -32,13 +41,16 @@ interface LoadedPart {
 }
 
 /**
- * A unit's puppet with its Idle clip and every part's texture preloaded
- * once - sampling a pose from this (poseAt()) is cheap and side-effect
- * free, so it's meant to be called every animation frame, not just once.
+ * A unit's puppet with its loaded clips and every part's texture
+ * preloaded once - sampling a pose from this (poseAt()) is cheap and
+ * side-effect free, so it's meant to be called every animation frame,
+ * not just once. Not every AnimName is guaranteed present (a unit could
+ * lack one) - poseAt() falls back to Idle when the requested clip is
+ * missing.
  */
 export interface AnimatedPuppet {
   parts: LoadedPart[];
-  clip: Clip;
+  clips: Partial<Record<AnimName, Clip>>;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -73,14 +85,19 @@ function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
   );
 }
 
+async function loadClipByName(clipName: string): Promise<Clip> {
+  const clipDoc = await fetchXML(`${ASSET_ROOT}/${clipName}.PuppetAnim`);
+  return parseClip(clipDoc.documentElement);
+}
+
 /**
- * Loads a unit's puppet and its Idle clip, preloading every default-
- * attachment part's texture once. Attachments whose texture doesn't
- * resolve are skipped with a console warning rather than guessed at -
- * same "don't paper over the unknown" approach the rest of this project
- * takes with placeholders (see README.md "What's a placeholder, not
- * reverse-engineered"). Only Idle is loaded for now - see README.md's
- * "Natural next steps" for wiring Select/Move/Attack/Defeated in later.
+ * Loads a unit's puppet and the clips for every AnimName it has,
+ * preloading every default-attachment part's texture once. Attachments
+ * whose texture doesn't resolve are skipped with a console warning
+ * rather than guessed at - same "don't paper over the unknown" approach
+ * the rest of this project takes with placeholders (see README.md
+ * "What's a placeholder, not reverse-engineered"). Idle is required
+ * (every unit has one); the others are loaded if present, skipped if not.
  */
 export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPuppet> {
   const puppetDoc = await fetchXML(`${ASSET_ROOT}/${puppetPath}.Puppet`);
@@ -89,8 +106,17 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
   const idleAnim = findAnim(puppet, "Idle");
   if (!idleAnim) throw new Error(`${puppetPath}: no Idle animation`);
 
-  const clipDoc = await fetchXML(`${ASSET_ROOT}/${idleAnim.name}.PuppetAnim`);
-  const clip = parseClip(clipDoc.documentElement);
+  const animNames: AnimName[] = ["Idle", "Select", "Move", "Attack"];
+  const clips: Partial<Record<AnimName, Clip>> = {};
+  for (const name of animNames) {
+    const anim = findAnim(puppet, name);
+    if (!anim) continue;
+    try {
+      clips[name] = await loadClipByName(anim.name);
+    } catch (error) {
+      console.warn(`${puppetPath}: failed to load ${name} clip (${anim.name}):`, error);
+    }
+  }
 
   const parts: LoadedPart[] = [];
   for (const part of puppet.parts) {
@@ -106,25 +132,35 @@ export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPu
     }
     parts.push({ bone: part.bone, attachment, image });
   }
-  return { parts, clip };
+  return { parts, clips };
 }
 
 /**
- * Samples every part's bone at time `t` (seconds) and returns a ready-
- * to-draw pose - cheap, pure, safe to call once per animation frame.
- * Parts with ~0 scale this frame (the format's convention for hiding a
- * part) are left out, same as a one-off static sample would do.
+ * Samples every part's bone at time `t` (seconds) within the given
+ * animation and returns a ready-to-draw pose - cheap, pure, safe to call
+ * once per animation frame. Falls back to Idle if `animName`'s clip
+ * wasn't loaded for this puppet. Parts with ~0 scale this frame (the
+ * format's convention for hiding a part) are left out, same as a one-off
+ * static sample would do.
  */
-export function poseAt(puppet: AnimatedPuppet, t: number): PuppetPose {
-  const rootKey = sampleClip(puppet.clip, "BoneRoot", t, false);
+export function poseAt(puppet: AnimatedPuppet, animName: AnimName, t: number): PuppetPose {
+  const clip = puppet.clips[animName] ?? puppet.clips.Idle;
+  if (!clip) return [];
+
+  const rootKey = sampleClip(clip, "BoneRoot", t, false);
 
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
-    const key = sampleClip(puppet.clip, part.bone, t, false) ?? IDENTITY_KEY;
+    const key = sampleClip(clip, part.bone, t, false) ?? IDENTITY_KEY;
     if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue;
 
     const ops = attachmentTransformOps(key, rootKey, part.attachment, part.image.naturalWidth, part.image.naturalHeight);
     pose.push({ image: part.image, ops });
   }
   return pose;
+}
+
+/** `puppet.clips[animName]`'s duration in seconds, or 0 if that clip wasn't loaded. */
+export function clipDuration(puppet: AnimatedPuppet, animName: AnimName): number {
+  return puppet.clips[animName]?.duration ?? 0;
 }
