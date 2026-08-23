@@ -6,8 +6,8 @@ import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
 import type { PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
-import { loadIdlePose } from "./puppet-loader.js";
-import type { PuppetPose } from "./puppet-loader.js";
+import { loadAnimatedPuppet, poseAt } from "./puppet-loader.js";
+import type { AnimatedPuppet, PuppetPose } from "./puppet-loader.js";
 
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
@@ -37,8 +37,8 @@ export class GameController {
   attackTargets: Unit[] = [];
   /** full GameState snapshots for undo */
   history: GameState[] = [];
-  /** Idle pose per unit type name, populated asynchronously by start(). */
-  poses: Map<string, PuppetPose> = new Map();
+  /** Puppet + Idle clip per unit type name, populated asynchronously by start(). */
+  #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
 
   constructor(
@@ -78,29 +78,55 @@ export class GameController {
 
   /**
    * Runs the puzzle's opening script and does the first render. Call once,
-   * after construction. Loads each on-board unit type's Idle puppet pose
+   * after construction. Loads each on-board unit type's puppet + Idle clip
    * first (network fetches) - a type whose art fails to load just renders
    * with the placeholder circle (see render.ts), it doesn't block the rest.
+   * Doesn't start the animation loop itself - see main.ts's
+   * requestAnimationFrame loop, which calls render() every frame.
    */
   async start(): Promise<void> {
-    await this.#loadPoses();
+    await this.#loadPuppets();
     this.engine.start();
     this.#refresh();
   }
 
-  async #loadPoses(): Promise<void> {
+  async #loadPuppets(): Promise<void> {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
     await Promise.all(
       Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
         if (!puppetPath) return;
         try {
-          this.poses.set(typeName, await loadIdlePose(puppetPath));
+          this.#animatedPuppets.set(typeName, await loadAnimatedPuppet(puppetPath));
         } catch (error) {
           console.warn(`Failed to load puppet art for "${typeName}":`, error);
         }
       }),
     );
+  }
+
+  /**
+   * Redraws with freshly-sampled animation poses - doesn't touch game
+   * state, safe to call every animation frame. `nowMs` is a
+   * DOMHighResTimeStamp (e.g. from requestAnimationFrame or
+   * performance.now()); each unit type's clip loops independently on its
+   * own duration, not synced to a shared clock, so units don't all
+   * "breathe" in lockstep.
+   */
+  render(nowMs: number): void {
+    const t = nowMs / 1000;
+    const poses = new Map<string, PuppetPose>();
+    for (const [typeName, puppet] of this.#animatedPuppets) {
+      const localT = puppet.clip.duration > 0 ? t % puppet.clip.duration : 0;
+      poses.set(typeName, poseAt(puppet, localT));
+    }
+    this.renderer.draw({
+      units: this.game.units,
+      moveRange: this.moveRange,
+      attackTargets: this.attackTargets,
+      selectedUnit: this.selectedUnit,
+      poses,
+    });
   }
 
   /**
@@ -203,12 +229,8 @@ export class GameController {
   #refresh(): void {
     if (this.game.gameOver === "victory") markCompleted(this.challengeId);
     this.ui.syncHud(this.game, this.canUndo());
-    this.renderer.draw({
-      units: this.game.units,
-      moveRange: this.moveRange,
-      attackTargets: this.attackTargets,
-      selectedUnit: this.selectedUnit,
-      poses: this.poses,
-    });
+    // Redraw immediately rather than waiting for the next animation frame,
+    // so state changes (move/attack/undo) feel instant.
+    this.render(performance.now());
   }
 }

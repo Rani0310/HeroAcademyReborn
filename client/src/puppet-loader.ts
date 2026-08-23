@@ -5,7 +5,7 @@ import {
   findAnim,
   attachmentTransformOps,
 } from "@heroacademy/assets";
-import type { TransformOp } from "@heroacademy/assets";
+import type { Attachment, Clip, TransformOp } from "@heroacademy/assets";
 import { fetchXML } from "./xml-utils.js";
 
 // Character art comes from the Steam build's extraction, not
@@ -15,13 +15,31 @@ import { fetchXML } from "./xml-utils.js";
 // between the two builds (checked directly), so this only affects textures.
 const ASSET_ROOT = "HeroAcademySteam/data";
 
+const IDENTITY_KEY = { time: 0, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 };
+
 export interface PuppetPart {
   image: HTMLImageElement;
   ops: TransformOp[];
 }
 
-/** A unit's Idle pose, ready to draw: one part per visible attachment, in draw order. */
+/** One frame's worth of drawable parts, in draw order. */
 export type PuppetPose = PuppetPart[];
+
+interface LoadedPart {
+  bone: string;
+  attachment: Attachment;
+  image: HTMLImageElement;
+}
+
+/**
+ * A unit's puppet with its Idle clip and every part's texture preloaded
+ * once - sampling a pose from this (poseAt()) is cheap and side-effect
+ * free, so it's meant to be called every animation frame, not just once.
+ */
+export interface AnimatedPuppet {
+  parts: LoadedPart[];
+  clip: Clip;
+}
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -56,16 +74,15 @@ function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
 }
 
 /**
- * Loads a unit's Idle animation as a single static pose (t=0, no
- * playback) - see puppet-loader's caller for why: this is deliberately
- * the minimal slice of the format needed to draw one frame, not the
- * animation player. Attachments whose texture doesn't resolve are
- * skipped with a console warning rather than guessed at - same "don't
- * paper over the unknown" approach the rest of this project takes with
- * placeholders (see README.md "What's a placeholder, not
- * reverse-engineered").
+ * Loads a unit's puppet and its Idle clip, preloading every default-
+ * attachment part's texture once. Attachments whose texture doesn't
+ * resolve are skipped with a console warning rather than guessed at -
+ * same "don't paper over the unknown" approach the rest of this project
+ * takes with placeholders (see README.md "What's a placeholder, not
+ * reverse-engineered"). Only Idle is loaded for now - see README.md's
+ * "Natural next steps" for wiring Select/Move/Attack/Defeated in later.
  */
-export async function loadIdlePose(puppetPath: string): Promise<PuppetPose> {
+export async function loadAnimatedPuppet(puppetPath: string): Promise<AnimatedPuppet> {
   const puppetDoc = await fetchXML(`${ASSET_ROOT}/${puppetPath}.Puppet`);
   const puppet = parsePuppet(puppetDoc.documentElement);
 
@@ -74,22 +91,11 @@ export async function loadIdlePose(puppetPath: string): Promise<PuppetPose> {
 
   const clipDoc = await fetchXML(`${ASSET_ROOT}/${idleAnim.name}.PuppetAnim`);
   const clip = parseClip(clipDoc.documentElement);
-  const rootKey = sampleClip(clip, "BoneRoot", 0, false);
 
-  const pose: PuppetPose = [];
+  const parts: LoadedPart[] = [];
   for (const part of puppet.parts) {
     const attachment = puppet.attachments.get(part.defaultAttachment);
     if (!attachment || !attachment.texturePath) continue;
-
-    const key = sampleClip(clip, part.bone, 0, false) ?? {
-      time: 0,
-      rot: 0,
-      tx: 0,
-      ty: 0,
-      sx: 1,
-      sy: 1,
-    };
-    if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue; // scale 0 hides this part
 
     const image = await loadTexture(attachment.texturePath);
     if (!image) {
@@ -98,9 +104,27 @@ export async function loadIdlePose(puppetPath: string): Promise<PuppetPose> {
       );
       continue;
     }
+    parts.push({ bone: part.bone, attachment, image });
+  }
+  return { parts, clip };
+}
 
-    const ops = attachmentTransformOps(key, rootKey, attachment, image.naturalWidth, image.naturalHeight);
-    pose.push({ image, ops });
+/**
+ * Samples every part's bone at time `t` (seconds) and returns a ready-
+ * to-draw pose - cheap, pure, safe to call once per animation frame.
+ * Parts with ~0 scale this frame (the format's convention for hiding a
+ * part) are left out, same as a one-off static sample would do.
+ */
+export function poseAt(puppet: AnimatedPuppet, t: number): PuppetPose {
+  const rootKey = sampleClip(puppet.clip, "BoneRoot", t, false);
+
+  const pose: PuppetPose = [];
+  for (const part of puppet.parts) {
+    const key = sampleClip(puppet.clip, part.bone, t, false) ?? IDENTITY_KEY;
+    if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue;
+
+    const ops = attachmentTransformOps(key, rootKey, part.attachment, part.image.naturalWidth, part.image.naturalHeight);
+    pose.push({ image: part.image, ops });
   }
   return pose;
 }

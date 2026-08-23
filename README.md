@@ -133,8 +133,11 @@ fits together, start there and follow the imports outward.
   unchecked - there's no per-civ series to complete yet, so that's the
   honest state, not a placeholder standing in for real progress.
 - Real unit art: each on-board unit's actual `.Puppet` sprites, composited
-  per-part with the real bone transforms, sampled from its `Idle` clip -
-  see "What's a placeholder" below for exactly what this doesn't cover yet.
+  per-part with the real bone transforms, playing its looping `Idle`
+  animation continuously (`main.ts`'s `requestAnimationFrame` loop calls
+  `GameController.render()` every frame; each unit type's clip loops on
+  its own duration, not a shared clock) - see "What's a placeholder" below
+  for exactly what this doesn't cover yet.
 
 ## What's a placeholder, not reverse-engineered
 
@@ -146,14 +149,13 @@ fits together, start there and follow the imports outward.
   in a compiled binary `Localizable.strings` we couldn't read as text,
   so challenge dialog copy is placeholder text keyed by the same string
   keys the XML references.
-- **Art**: real per-unit `.Puppet` sprites, but a static `Idle` pose only
-  - no animation playback (no `requestAnimationFrame` loop; every clip is
-    sampled at t=0), no Select/Move/Attack/Defeated clip switching, and no
-    upgrade-tier gear swapping (`<Replacement>`/`<OverrideAttachment>` are
-    parsed but unused - every part just shows its `defaultAttachment`). A
-    unit type whose puppet/texture fails to load falls back to the old
-    colored-circle placeholder rather than a broken image (see
-    `render.ts`'s `#drawPlaceholder`).
+- **Art**: real per-unit `.Puppet` sprites, looping `Idle` only - no
+  Select/Move/Attack/Defeated clip switching yet (the data's there, see
+  "Natural next steps"), and no upgrade-tier gear swapping
+  (`<Replacement>`/`<OverrideAttachment>` are parsed but unused - every
+  part just shows its `defaultAttachment`). A unit type whose puppet/
+  texture fails to load falls back to the old colored-circle placeholder
+  rather than a broken image (see `render.ts`'s `#drawPlaceholder`).
   - Bare-filename texture paths (e.g. `Shadow01.png`, used by every unit's
     `Shadow` part) aren't resolved - the original engine apparently
     searches the whole asset tree for these; this project's loader only
@@ -188,8 +190,9 @@ means wrapping this in Tauri or Capacitor, not a rewrite.
 2. Deploy mechanic (placing tiles from a hand) - not implemented at all
    yet, only pre-placed units and move/attack.
 3. Wire in more puzzle DSL tags as more challenges get tried.
-4. Animation playback: a render loop sampling clips over time instead of
-   just `Idle` at t=0, and wiring Select/Move/Attack/Defeated clips to the
-   matching `game-controller.ts` actions (the data's already there - see
-   `assets/`'s `sampleClip()`, which already takes a time parameter).
+4. Action animations: looping `Idle` plays continuously now (see
+   `puppet-loader.ts`'s `poseAt()`/`AnimatedPuppet` and `main.ts`'s render
+   loop), but Select/Move/Attack/Defeated clips aren't wired to their
+   matching `game-controller.ts` actions yet - a moved unit still just
+   teleports mid-Idle-loop rather than playing its `Move` clip.
 5. Find the real damage formula (see `re/README.md`) and swap it in.

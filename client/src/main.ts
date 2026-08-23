@@ -27,6 +27,15 @@ async function main() {
 
   await game.start();
   ui.log(`Challenge loaded: ${ACTIVE_PUZZLE}. Select a unit to begin.`);
+
+  // Idle animation plays continuously regardless of player input, so it
+  // needs its own loop - state-driven redraws (move/attack/undo) still
+  // happen immediately via GameController's own render() call, this just
+  // keeps things animating in between.
+  requestAnimationFrame(function loop(now) {
+    game.render(now);
+    requestAnimationFrame(loop);
+  });
 }
 
 main().catch((error) => {
