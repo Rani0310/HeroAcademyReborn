@@ -29,6 +29,8 @@ interface UnitAnim {
   startMs: number;
   from?: GridPos;
   to?: GridPos;
+  /** Attack only - the defender's x, so #currentFacing() can turn the attacker toward it. */
+  facingTargetX?: number;
 }
 
 function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
@@ -71,6 +73,20 @@ const MOVE_SECONDS_PER_TILE = 0.6;
  * along with the kill, then speed back up together once it's over.
  */
 const KO_TIME_SCALE = 0.5;
+
+/**
+ * A unit's "true" rest facing: the human player's team always faces
+ * right, the opponent's always faces left - fixed by player, not
+ * position (a puzzle's own preplace data can put the human player's
+ * units on both sides of the board at once, e.g. challenge000's player-0
+ * units flank the player-1 cluster from x=3 and x=8, so this can't be
+ * "whichever side of the board you're on"). Not reverse-engineered (see
+ * README.md's "What's a placeholder") - no RE artifact documents the
+ * original's actual facing rule.
+ */
+function teamFacing(player: number): 1 | -1 {
+  return player === HUMAN_PLAYER ? 1 : -1;
+}
 
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
@@ -218,14 +234,20 @@ export class GameController {
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
+    const facings = new Map<number, 1 | -1>();
 
     for (const unit of this.game.units) {
       const puppet = this.#animatedPuppets.get(unit.typeName);
-      if (!puppet) continue;
-
-      const anim = this.#currentAnim(unit, puppet, this.#animMs);
-      poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
-      if (anim.pos) visualPositions.set(unit.id, anim.pos);
+      if (puppet) {
+        // Runs first so a just-finished one-shot's #animState entry is
+        // already cleared below before #currentFacing() reads it - that's
+        // what makes facing snap back to teamFacing() the instant a Move/
+        // Attack ends, rather than sticking on its last direction.
+        const anim = this.#currentAnim(unit, puppet, this.#animMs);
+        poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
+        if (anim.pos) visualPositions.set(unit.id, anim.pos);
+      }
+      facings.set(unit.id, this.#currentFacing(unit));
     }
 
     this.renderer.draw({
@@ -235,7 +257,33 @@ export class GameController {
       selectedUnit: this.selectedUnit,
       poses,
       visualPositions,
+      facings,
     });
+  }
+
+  /**
+   * Which way `unit` should currently face: mid-Move, the direction it's
+   * walking; mid-Attack, the direction of its target - both purely
+   * transient, snapping back to the unit's fixed teamFacing() the instant
+   * that one-shot finishes (see render()'s call order above). Idle,
+   * Select, Damaged, KnockedOut... all just use teamFacing() - none of
+   * them carry a direction of their own. A purely vertical move/attack
+   * (same x) also falls back to teamFacing() - the art has no distinct
+   * up/down pose, only left/right.
+   */
+  #currentFacing(unit: Unit): 1 | -1 {
+    const anim = this.#animState.get(unit.id);
+    if (anim?.name === "Move" && anim.from && anim.to && anim.to.x !== anim.from.x) {
+      return anim.to.x > anim.from.x ? 1 : -1;
+    }
+    if (
+      anim?.name === "Attack" &&
+      anim.facingTargetX !== undefined &&
+      anim.facingTargetX !== unit.x
+    ) {
+      return anim.facingTargetX > unit.x ? 1 : -1;
+    }
+    return teamFacing(unit.player);
   }
 
   /**
@@ -314,18 +362,25 @@ export class GameController {
     return { name: restName, localT, pos: null };
   }
 
-  /** @param delaySeconds how far in the future this should actually start (e.g. Damaged/KnockedOut waiting on the attacker's impact frame) - 0 starts immediately. */
+  /**
+   * @param delaySeconds how far in the future this should actually start
+   *   (e.g. Damaged/KnockedOut waiting on the attacker's impact frame) - 0
+   *   starts immediately.
+   * @param facingTargetX Attack only - see UnitAnim.facingTargetX.
+   */
   #playAnim(
     unit: Unit,
     name: AnimName,
     walk?: { from: GridPos; to: GridPos },
     delaySeconds = 0,
+    facingTargetX?: number,
   ): void {
     this.#animState.set(unit.id, {
       name,
       startMs: this.#animMs + delaySeconds * 1000,
       from: walk?.from,
       to: walk?.to,
+      facingTargetX,
     });
   }
 
@@ -373,6 +428,9 @@ export class GameController {
     // Whatever was mid-animation no longer matches the restored state's
     // positions/HP - simplest safe thing is to drop it and let every unit
     // settle back into Idle, rather than interpolate from a now-wrong "from".
+    // Facing needs no separate handling here - #currentFacing() derives it
+    // from #animState, so clearing that alone already reverts every unit
+    // to its fixed teamFacing().
     this.#animState.clear();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
@@ -413,7 +471,9 @@ export class GameController {
     // across tiles: render.ts's #currentAnim interpolates draw position
     // between `from` and the unit's now-updated x/y over the clip's
     // duration, purely a visual overlay on top of the instant rules-side
-    // move above.
+    // move above. #currentFacing() reads this same from/to to turn the
+    // unit toward the direction it's walking, for as long as this Move is
+    // active.
     this.#playAnim(unit, "Move", { from, to: { x, y } });
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
@@ -429,7 +489,9 @@ export class GameController {
 
   #attack(attacker: Unit, defender: Unit): void {
     this.#pushHistory();
-    this.#playAnim(attacker, "Attack");
+    // #currentFacing() reads facingTargetX to turn the attacker toward the
+    // defender for as long as this Attack is active.
+    this.#playAnim(attacker, "Attack", undefined, 0, defender.x);
     const damage = resolveDamage(attacker, defender);
     defender.hp = Math.max(0, defender.hp - damage);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;

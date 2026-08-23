@@ -26,6 +26,8 @@ export interface RenderState {
   poses: Map<number, PuppetPose>;
   /** Where to actually draw each unit id (board-tile coordinates, can be fractional mid-move) - falls back to the unit's own x/y when absent. */
   visualPositions: Map<number, GridPos>;
+  /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
+  facings: Map<number, 1 | -1>;
 }
 
 /** Draws the board, units, and selection/targeting highlights onto a canvas. */
@@ -69,7 +71,12 @@ export class Renderer {
     // occupancy at the rules layer already (unitAt()/enemyUnitsOf()), so
     // there's no gameplay reason to also hide it here.
     for (const unit of state.units) {
-      this.#drawUnit(unit, state.poses.get(unit.id), this.#visualPos(state, unit));
+      this.#drawUnit(
+        unit,
+        state.poses.get(unit.id),
+        this.#visualPos(state, unit),
+        state.facings.get(unit.id) ?? 1,
+      );
     }
   }
 
@@ -133,27 +140,37 @@ export class Renderer {
     ctx.strokeRect(px + 1.5, py + 1.5, this.tileSize - 3, this.tileSize - 3);
   }
 
-  #drawUnit(unit: Unit, pose: PuppetPose | undefined, pos: GridPos): void {
+  #drawUnit(
+    unit: Unit,
+    pose: PuppetPose | undefined,
+    pos: GridPos,
+    facing: 1 | -1,
+  ): void {
     const { x: px, y: py } = this.tileTopLeft(pos.x, pos.y);
     const ts = this.tileSize;
 
     if (pose && pose.length > 0) {
-      this.#drawPuppet(pose, px + ts / 2, py + ts * 0.92);
+      this.#drawPuppet(pose, px + ts / 2, py + ts * 0.92, facing);
     } else {
       this.#drawPlaceholder(unit, px, py, ts);
     }
     this.#drawHealthBar(unit, px, py, ts);
   }
 
-  /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. */
-  #drawPuppet(pose: PuppetPose, anchorX: number, anchorY: number): void {
+  /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. */
+  #drawPuppet(
+    pose: PuppetPose,
+    anchorX: number,
+    anchorY: number,
+    facing: 1 | -1,
+  ): void {
     const { ctx } = this;
     const scale = this.tileSize / PUPPET_UNITS_PER_TILE;
 
     for (const part of pose) {
       ctx.save();
       ctx.translate(anchorX, anchorY);
-      ctx.scale(scale, scale);
+      ctx.scale(facing * scale, scale);
       for (const op of part.ops) {
         if (op.op === "translate") ctx.translate(op.x, op.y);
         else if (op.op === "rotate") ctx.rotate(op.radians);

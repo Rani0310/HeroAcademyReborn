@@ -211,6 +211,22 @@ fits together, start there and follow the imports outward.
   - `PUPPET_UNITS_PER_TILE` in `render.ts` (puppet-units-to-pixels scale)
     was picked visually, not reverse-engineered - the original's real
     scale factor isn't known.
+  - **Facing**: units mirror left/right (`render.ts`'s `#drawPuppet`,
+    driven by `game-controller.ts`'s `#currentFacing()`). Each unit's
+    "true" rest facing (`teamFacing()`) is fixed by player - the human
+    player's team always faces right, the opponent's always faces left,
+    regardless of board position (challenge000's player-0 units flank the
+    enemy cluster from both x=3 and x=8, so this can't be "whichever side
+    of the board you're on"). Mid-Move/Attack, a unit turns to face the
+    direction it's actually walking/attacking, snapping back to
+    `teamFacing()` the instant that one-shot ends - facing isn't
+    persisted state, `#currentFacing()` derives it fresh from
+    `#animState` every frame, so undo needs no special handling for it
+    either. A purely vertical move/attack (no x change) just falls back
+    to `teamFacing()` - the art has no distinct up/down pose. Not
+    reverse-engineered - no RE artifact documents the original's facing
+    rule (only a generic `setFlipX` symbol turned up, with no captured
+    caller), so this is a rule designed to fit, not ported.
 
 ## Only challenge000 is wired up
 
