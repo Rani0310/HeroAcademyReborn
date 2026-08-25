@@ -495,8 +495,9 @@ export class GameController {
    * What `unit` should look like right now: which clip, how far into it,
    * and (mid-Move only) where to actually draw it. `animMs` is the
    * virtual clock (see render()), not real time. The rest pose it settles
-   * into once nothing else is playing is Idle for a live unit, or
-   * KnockedOutIdle for a dead one, forever after (see below) - everything
+   * into once nothing else is playing is IdleFull for a live unit at full
+   * hp, plain Idle for a live unit that's taken damage, or KnockedOutIdle
+   * for a dead one, forever after (see below) - everything
    * else is a one-shot that gets retired back to that rest pose once
    * played through, except Move, which is "one-shot" in terms of the
    * *travel* (distance x MOVE_SECONDS_PER_TILE) but loops its walk-cycle
@@ -569,7 +570,11 @@ export class GameController {
       }
     }
 
-    const restName: AnimName = unit.knockedOut ? "KnockedOutIdle" : "Idle";
+    const restName: AnimName = unit.knockedOut
+      ? "KnockedOutIdle"
+      : unit.hp >= unit.maxHp
+        ? "IdleFull"
+        : "Idle";
     const restDuration = clipDuration(puppet, restName);
     const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
     return { name: restName, localT, pos: null };
