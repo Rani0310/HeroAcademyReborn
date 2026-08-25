@@ -12,6 +12,8 @@ import {
   cloneState,
   computeMoveRange,
   computeAttackTargets,
+  manhattanDistance,
+  enemyUnitsOf,
   resolveDamage,
 } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
@@ -116,6 +118,27 @@ function teamFacing(player: number): 1 | -1 {
 }
 
 /**
+ * Every enemy within `unit`'s min/max attack range that computeAttackTargets
+ * didn't already return as a valid target - i.e. blocked by line of sight.
+ * Allies are never included (no friendly fire, so an ally in range isn't
+ * "blocked", it's just not a valid attack in the first place - no icon at
+ * all). Shown with the "no" icon instead of the attack reticle - see
+ * render.ts's #drawBlockedTargetIcon.
+ */
+function computeBlockedTargets(
+  game: GameState,
+  unit: Unit,
+  attackTargets: Unit[],
+): Unit[] {
+  const attackableIds = new Set(attackTargets.map((u) => u.id));
+  return enemyUnitsOf(game, unit.player).filter((enemy) => {
+    if (attackableIds.has(enemy.id)) return false;
+    const distance = manhattanDistance(unit, enemy);
+    return distance >= unit.stats.minRange && distance <= unit.stats.maxRange;
+  });
+}
+
+/**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
  * named method here, so main.ts only has to wire DOM events to these -
@@ -141,6 +164,8 @@ export class GameController {
   /** "x,y" keys the selected unit can move to */
   moveRange: Set<string> = new Set();
   attackTargets: Unit[] = [];
+  /** Units in range but not attackable - see computeBlockedTargets(). */
+  blockedTargets: Unit[] = [];
   /** full GameState snapshots for undo */
   history: GameState[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
@@ -154,6 +179,10 @@ export class GameController {
   #boardImage: HTMLImageElement | null = null;
   /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
   #moveHighlightImage: HTMLImageElement | null = null;
+  /** The real attack-target reticle (AttackReticle.png/-hd.png) - see #loadAttackTargetRing(). render.ts falls back to a plain stroked circle if this is still null (load failed). */
+  #attackTargetRingImage: HTMLImageElement | null = null;
+  /** The real "no" icon shown over an in-range-but-not-attackable unit (NO_Symbol.png/-hd.png). render.ts falls back to a plain stroked circle+slash if this is still null (load failed). */
+  #blockedTargetImage: HTMLImageElement | null = null;
   /** The real health-bar art (UI/Health-*.png) - see #loadHealthBarArt(). Any entry can be null (load failed); render.ts falls back to flat colored rects for whichever piece is missing. */
   #healthBarImages: HealthBarImages = {
     background: null,
@@ -232,6 +261,7 @@ export class GameController {
       this.#loadBoardArt(),
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
+      this.#loadAttackTargetRing(),
     ]);
     this.engine.start();
     this.#refresh();
@@ -246,6 +276,20 @@ export class GameController {
     } catch (error) {
       console.warn("Failed to load move-highlight art:", error);
     }
+  }
+
+  /** Loads the real attack-target reticle and blocked-target "no" icon - see #attackTargetRingImage/#blockedTargetImage. */
+  async #loadAttackTargetRing(): Promise<void> {
+    const [ring, blocked] = await Promise.all([
+      loadTexture("AttackReticle.png"),
+      loadTexture("NO_Symbol.png"),
+    ]);
+    this.#attackTargetRingImage = ring;
+    this.#blockedTargetImage = blocked;
+    if (!ring)
+      console.warn('Attack-target reticle art not found: "AttackReticle"');
+    if (!blocked)
+      console.warn('Blocked-target icon art not found: "NO_Symbol"');
   }
 
   /** Loads the real health-bar art - see #healthBarImages. Each of the 4 pieces loads independently; a missing one just falls back to a flat rect in render.ts rather than blocking the others. */
@@ -399,6 +443,7 @@ export class GameController {
       units: this.game.units,
       moveRange: this.moveRange,
       attackTargets: this.attackTargets,
+      blockedTargets: this.blockedTargets,
       selectedUnit: this.selectedUnit,
       poses,
       visualPositions,
@@ -410,6 +455,9 @@ export class GameController {
       displayHp,
       effectHp,
       healthBarImages: this.#healthBarImages,
+      attackTargetRingImage: this.#attackTargetRingImage,
+      blockedTargetImage: this.#blockedTargetImage,
+      animMs: this.#animMs,
     });
   }
 
@@ -618,12 +666,18 @@ export class GameController {
     this.selectedUnit = unit;
     this.moveRange = computeMoveRange(this.game, unit);
     this.attackTargets = computeAttackTargets(this.game, unit);
+    this.blockedTargets = computeBlockedTargets(
+      this.game,
+      unit,
+      this.attackTargets,
+    );
   }
 
   #deselect(): void {
     this.selectedUnit = null;
     this.moveRange = new Set();
     this.attackTargets = [];
+    this.blockedTargets = [];
   }
 
   #move(unit: Unit, x: number, y: number): void {

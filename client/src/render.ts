@@ -6,7 +6,6 @@ const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
 const TILE_COLOR_A = "#2b303c";
 const TILE_COLOR_B = "#262b36";
 const MOVE_HIGHLIGHT_COLOR = "rgba(120, 170, 255, 0.35)";
-const ATTACK_HIGHLIGHT_COLOR = "rgba(255, 90, 90, 0.35)";
 const GRID_LINE_COLOR = "#3a3f4b";
 const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // Puppet coordinate units -> canvas pixels, at a tile whose on-screen size
@@ -31,6 +30,30 @@ const HEALTH_BAR_ASPECT = 154 / 18;
 // above the head, not the feet. Picked visually against a reference
 // screenshot, not reverse-engineered - tune to taste.
 const HEALTH_BAR_HEIGHT_ABOVE_FEET = 1.15;
+// Diameter of the attack-target reticle (AttackReticle.png) and the
+// blocked-target "no" icon (NO_Symbol.png) relative to the local tile
+// size. Neither has size/animation data anywhere in the data files (both
+// are flat root-level UI textures, not a .Puppet/.PuppetAnim pair -
+// re/README.md's cocos2d-x note on GameScene/ConfirmLayer suggests this
+// kind of chrome is drawn by engine code directly, not the data-driven
+// Puppet/Aura system everything else here goes through), so this and the
+// spin speed below are built to look right, not reverse-engineered.
+const ATTACK_TARGET_RING_SCALE = 1.5;
+// How fast the attack reticle spins, in radians/second, and which way -
+// negative is counter-clockwise, matched against the real game rather than
+// guessed; picked visually otherwise, see ATTACK_TARGET_RING_SCALE.
+const ATTACK_TARGET_RING_SPIN_SPEED = -0.6;
+const BLOCKED_TARGET_ICON_SCALE = 0.85;
+// How far above a target's own feet anchor (#drawUnit's `anchor`) both
+// icons above are centered, as a multiple of `ts` - so the ring/icon sits
+// centered on the unit's body instead of down at its feet. Picked
+// visually, see ATTACK_TARGET_RING_SCALE.
+const TARGET_ICON_HEIGHT_ABOVE_FEET = 0.55;
+// The blocked-target "no" icon pulses (grows/shrinks) at a steady rate
+// instead of sitting static - amplitude is a fraction of BLOCKED_TARGET_ICON_SCALE's
+// base size, speed in radians/second. Picked visually, see ATTACK_TARGET_RING_SCALE.
+const BLOCKED_TARGET_PULSE_AMPLITUDE = 0.12;
+const BLOCKED_TARGET_PULSE_SPEED = 3;
 
 /**
  * A board-art image's playable-grid quadrilateral, as a fraction of the
@@ -252,6 +275,8 @@ export interface RenderState {
   /** "x,y" keys the selected unit can move to */
   moveRange: Set<string>;
   attackTargets: Unit[];
+  /** Units within the selected unit's min/max attack range but not a valid target (an ally, or an enemy blocked by line of sight) - see game-controller.ts's computeBlockedTargets(). Drawn with the "no" icon instead of the attack reticle. */
+  blockedTargets: Unit[];
   selectedUnit: Unit | null;
   /** Current animation pose per on-board unit id - see puppet-loader.ts. Falls back to a placeholder circle when a unit has no entry. */
   poses: Map<number, PuppetPose>;
@@ -273,6 +298,12 @@ export interface RenderState {
   effectHp: Map<number, number>;
   /** See HealthBarImages - loaded once by game-controller.ts's #loadHealthBarArt(), not per-unit state. */
   healthBarImages: HealthBarImages;
+  /** The real attack-target reticle (AttackReticle.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle. */
+  attackTargetRingImage: HTMLImageElement | null;
+  /** The real blocked-target "no" icon (NO_Symbol.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle+slash. */
+  blockedTargetImage: HTMLImageElement | null;
+  /** The controller's virtual animation clock (ms) - see game-controller.ts's render()/#animMs. Only consumed here to spin the attack-target reticle (#drawAttackTargetRing); everything else already gets pre-sampled per-frame state instead of raw time. */
+  animMs: number;
 }
 
 /**
@@ -445,6 +476,17 @@ export class Renderer {
         state.healthBarImages,
       );
     }
+    this.#drawTargetIcons(state);
+  }
+
+  /** The attack reticle/blocked "no" icon, drawn after every unit so they sit on top of unit art instead of behind it (unlike the move-range glow, which stays a ground-plane highlight under everything - see #drawHighlights). */
+  #drawTargetIcons(state: RenderState): void {
+    for (const target of state.attackTargets) {
+      this.#drawAttackTargetRing(state, target);
+    }
+    for (const target of state.blockedTargets) {
+      this.#drawBlockedTargetIcon(state, target);
+    }
   }
 
   /** A unit's draw position - its own x/y, unless a mid-animation override (e.g. walking) is in effect. */
@@ -539,6 +581,7 @@ export class Renderer {
     ctx.stroke();
   }
 
+  /** Ground-plane highlights only (the move-range glow) - drawn before units, same as the tiles themselves. Target icons are their own pass (#drawTargetIcons), drawn after every unit so they sit on top instead of behind. */
   #drawHighlights(state: RenderState): void {
     const { ctx } = this;
     const glow = state.moveHighlightImage;
@@ -551,9 +594,69 @@ export class Renderer {
         this.#fillQuad(quad);
       }
     }
-    ctx.fillStyle = ATTACK_HIGHLIGHT_COLOR;
-    for (const target of state.attackTargets) {
-      this.#fillQuad(this.#tileQuad(target.x, target.y));
+  }
+
+  /** A slowly-spinning attack reticle (AttackReticle.png) centered on `target`'s body (see TARGET_ICON_HEIGHT_ABOVE_FEET), so it reads as encircling the unit standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. */
+  #drawAttackTargetRing(state: RenderState, target: Unit): void {
+    const pos = this.#visualPos(state, target);
+    const ts = this.#localTileSize(pos.x, pos.y);
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.85);
+    const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
+    const size = ts * ATTACK_TARGET_RING_SCALE;
+    const { ctx } = this;
+
+    ctx.save();
+    ctx.translate(anchor.x, centerY);
+    ctx.rotate((state.animMs / 1000) * ATTACK_TARGET_RING_SPIN_SPEED);
+    if (state.attackTargetRingImage) {
+      ctx.drawImage(
+        state.attackTargetRingImage,
+        -size / 2,
+        -size / 2,
+        size,
+        size,
+      );
+    } else {
+      ctx.strokeStyle = "#ff3b3b";
+      ctx.lineWidth = Math.max(2, ts * 0.03);
+      ctx.beginPath();
+      ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** The "no" icon (NO_Symbol.png) over an enemy that's in range but blocked (by line of sight) - pulses steadily instead of the attack reticle's spin, matching the reference art. */
+  #drawBlockedTargetIcon(state: RenderState, target: Unit): void {
+    const pos = this.#visualPos(state, target);
+    const ts = this.#localTileSize(pos.x, pos.y);
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.85);
+    const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
+    const pulse =
+      1 +
+      BLOCKED_TARGET_PULSE_AMPLITUDE *
+        Math.sin((state.animMs / 1000) * BLOCKED_TARGET_PULSE_SPEED);
+    const size = ts * BLOCKED_TARGET_ICON_SCALE * pulse;
+    const { ctx } = this;
+
+    if (state.blockedTargetImage) {
+      ctx.drawImage(
+        state.blockedTargetImage,
+        anchor.x - size / 2,
+        centerY - size / 2,
+        size,
+        size,
+      );
+    } else {
+      ctx.save();
+      ctx.strokeStyle = "#e2493d";
+      ctx.lineWidth = Math.max(2, ts * 0.04);
+      ctx.beginPath();
+      ctx.arc(anchor.x, centerY, size / 2, 0, Math.PI * 2);
+      ctx.moveTo(anchor.x - size / 2, centerY + size / 2);
+      ctx.lineTo(anchor.x + size / 2, centerY - size / 2);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -687,7 +790,17 @@ export class Renderer {
   ): void {
     const f = Math.max(0, Math.min(1, fraction));
     if (f <= 0) return;
-    this.ctx.drawImage(img, 0, 0, img.naturalWidth * f, img.naturalHeight, x, y, w * f, h);
+    this.ctx.drawImage(
+      img,
+      0,
+      0,
+      img.naturalWidth * f,
+      img.naturalHeight,
+      x,
+      y,
+      w * f,
+      h,
+    );
   }
 
   #drawHealthBar(
@@ -722,7 +835,14 @@ export class Renderer {
     // fully covered by the fill drawn after it and never actually visible.
     if (effectFraction > healthFraction) {
       if (images.effect) {
-        this.#drawBarFraction(images.effect, barX, barY, barWidth, barHeight, effectFraction);
+        this.#drawBarFraction(
+          images.effect,
+          barX,
+          barY,
+          barWidth,
+          barHeight,
+          effectFraction,
+        );
       } else {
         ctx.fillStyle = "#e8d24a";
         ctx.fillRect(barX, barY, barWidth * effectFraction, barHeight);
@@ -735,7 +855,14 @@ export class Renderer {
     const lowHealth = healthFraction <= 0.25;
     const fillImage = lowHealth ? images.lowWarning : images.main;
     if (fillImage) {
-      this.#drawBarFraction(fillImage, barX, barY, barWidth, barHeight, healthFraction);
+      this.#drawBarFraction(
+        fillImage,
+        barX,
+        barY,
+        barWidth,
+        barHeight,
+        healthFraction,
+      );
     } else {
       ctx.fillStyle = lowHealth
         ? "#e2493d"
