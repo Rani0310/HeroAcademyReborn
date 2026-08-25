@@ -15,6 +15,7 @@ import {
   resolveDamage,
 } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
+import type { HealthBarImages } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
@@ -153,6 +154,13 @@ export class GameController {
   #boardImage: HTMLImageElement | null = null;
   /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
   #moveHighlightImage: HTMLImageElement | null = null;
+  /** The real health-bar art (UI/Health-*.png) - see #loadHealthBarArt(). Any entry can be null (load failed); render.ts falls back to flat colored rects for whichever piece is missing. */
+  #healthBarImages: HealthBarImages = {
+    background: null,
+    main: null,
+    effect: null,
+    lowWarning: null,
+  };
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
@@ -223,6 +231,7 @@ export class GameController {
       this.#loadPuppets(),
       this.#loadBoardArt(),
       this.#loadMoveHighlight(),
+      this.#loadHealthBarArt(),
     ]);
     this.engine.start();
     this.#refresh();
@@ -236,6 +245,20 @@ export class GameController {
         console.warn('Move-highlight art not found: "MovementGrid"');
     } catch (error) {
       console.warn("Failed to load move-highlight art:", error);
+    }
+  }
+
+  /** Loads the real health-bar art - see #healthBarImages. Each of the 4 pieces loads independently; a missing one just falls back to a flat rect in render.ts rather than blocking the others. */
+  async #loadHealthBarArt(): Promise<void> {
+    const [background, main, effect, lowWarning] = await Promise.all([
+      loadTexture("UI/Health-Background.png"),
+      loadTexture("UI/Health-MainBar.png"),
+      loadTexture("UI/Health-EffectBar.png"),
+      loadTexture("UI/Health-LowWarning.png"),
+    ]);
+    this.#healthBarImages = { background, main, effect, lowWarning };
+    for (const [name, img] of Object.entries(this.#healthBarImages)) {
+      if (!img) console.warn(`Health-bar art not found: "${name}"`);
     }
   }
 
@@ -315,6 +338,7 @@ export class GameController {
     const auraPoses = new Map<number, PuppetPose>();
     const reactingUnitIds = new Set<number>();
     const displayHp = new Map<number, number>();
+    const effectHp = new Map<number, number>();
     const auraDuration = this.#koAuraPuppet
       ? clipDuration(this.#koAuraPuppet, "Idle")
       : 0;
@@ -351,6 +375,7 @@ export class GameController {
           // same as the Damaged/KnockedOut reaction itself.
           const t = elapsed / HEALTH_BAR_DRAIN_SECONDS;
           displayHp.set(unit.id, hpAnim.from + (hpAnim.to - hpAnim.from) * t);
+          effectHp.set(unit.id, hpAnim.from);
           reactingUnitIds.add(unit.id);
         }
       }
@@ -383,6 +408,8 @@ export class GameController {
       moveHighlightImage: this.#moveHighlightImage,
       reactingUnitIds,
       displayHp,
+      effectHp,
+      healthBarImages: this.#healthBarImages,
     });
   }
 

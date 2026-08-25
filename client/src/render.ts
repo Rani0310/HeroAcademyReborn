@@ -22,6 +22,15 @@ const PUPPET_UNITS_PER_TILE = 100;
 // head height (see KO01.PuppetAnim's BoneMain); nudged up further from
 // there so it clears the head instead of overlapping it.
 const KO_AURA_OFFSET_Y = 30;
+// Health bar's aspect ratio - matches the real Health-*.png art (154x18 hd/
+// 77x9 sd, same ratio either way) so the bar scales as one unit with `ts`
+// instead of a fixed pixel height that'd look right at only one distance.
+const HEALTH_BAR_ASPECT = 154 / 18;
+// How far above a unit's own feet anchor (#drawUnit's `anchor`, see there)
+// its health bar sits, as a multiple of `ts` - the real game floats it
+// above the head, not the feet. Picked visually against a reference
+// screenshot, not reverse-engineered - tune to taste.
+const HEALTH_BAR_HEIGHT_ABOVE_FEET = 1.15;
 
 /**
  * A board-art image's playable-grid quadrilateral, as a fraction of the
@@ -221,6 +230,23 @@ function pointInQuad(px: number, py: number, quad: Quad): boolean {
 }
 
 /** Everything the renderer needs to draw one frame, owned by GameController. */
+/**
+ * The real health-bar art (`UI/Health-*.png`, see game-controller.ts's
+ * #loadHealthBarArt()): a dark background strip, a green fill (`main`), a
+ * yellow "just lost" trail (`effect` - drawn behind `main` at a hit's
+ * pre-damage width so it shows through the gap while `main` drains down to
+ * the post-damage width, see #drawHealthBar), and a red low-health swap for
+ * `main` once the fraction gets low. Any entry can be null (that asset
+ * failed to load) - #drawHealthBar falls back to a flat colored rect for
+ * whichever piece is missing.
+ */
+export interface HealthBarImages {
+  background: HTMLImageElement | null;
+  main: HTMLImageElement | null;
+  effect: HTMLImageElement | null;
+  lowWarning: HTMLImageElement | null;
+}
+
 export interface RenderState {
   units: Unit[];
   /** "x,y" keys the selected unit can move to */
@@ -241,8 +267,12 @@ export interface RenderState {
   moveHighlightImage: HTMLImageElement | null;
   /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
   reactingUnitIds: Set<number>;
-  /** Unit id -> hp to actually draw the health bar at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
+  /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
+  /** Unit id -> the drain's pre-damage hp, i.e. where the yellow trail behind displayHp's shrinking green fill should sit - see HealthBarImages.effect. Falls back to the same value as displayHp (trail hidden under the fill) when absent. */
+  effectHp: Map<number, number>;
+  /** See HealthBarImages - loaded once by game-controller.ts's #loadHealthBarArt(), not per-unit state. */
+  healthBarImages: HealthBarImages;
 }
 
 /**
@@ -402,6 +432,7 @@ export class Renderer {
     // occupancy at the rules layer already (unitAt()/enemyUnitsOf()), so
     // there's no gameplay reason to also hide it here.
     for (const unit of state.units) {
+      const hp = state.displayHp.get(unit.id) ?? unit.hp;
       this.#drawUnit(
         unit,
         state.poses.get(unit.id),
@@ -409,7 +440,9 @@ export class Renderer {
         this.#visualPos(state, unit),
         state.facings.get(unit.id) ?? 1,
         state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
-        state.displayHp.get(unit.id) ?? unit.hp,
+        hp,
+        state.effectHp.get(unit.id) ?? hp,
+        state.healthBarImages,
       );
     }
   }
@@ -554,6 +587,8 @@ export class Renderer {
     facing: 1 | -1,
     showHealthBar: boolean,
     hp: number,
+    effectHp: number,
+    healthBarImages: HealthBarImages,
   ): void {
     const ts = this.#localTileSize(pos.x, pos.y);
     // Feet anchor: horizontally centered on the tile, vertically near its
@@ -578,7 +613,16 @@ export class Renderer {
         ts,
       );
     }
-    if (showHealthBar) this.#drawHealthBar(unit, anchor.x, anchor.y, ts, hp);
+    if (showHealthBar)
+      this.#drawHealthBar(
+        unit,
+        anchor.x,
+        anchor.y,
+        ts,
+        hp,
+        effectHp,
+        healthBarImages,
+      );
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
@@ -632,29 +676,73 @@ export class Renderer {
     ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), anchorX, centerY + 1);
   }
 
+  /** Draws `img` clipped to its own left `fraction` (both source-sampled and destination-sized by that same fraction, so a gradient/highlight in the art keeps its proportions instead of a partial sample getting stretched back out to full width) - the shared draw used for both the main fill and the effect trail below. */
+  #drawBarFraction(
+    img: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fraction: number,
+  ): void {
+    const f = Math.max(0, Math.min(1, fraction));
+    if (f <= 0) return;
+    this.ctx.drawImage(img, 0, 0, img.naturalWidth * f, img.naturalHeight, x, y, w * f, h);
+  }
+
   #drawHealthBar(
     unit: Unit,
     anchorX: number,
     anchorY: number,
     ts: number,
     hp: number,
+    effectHp: number,
+    images: HealthBarImages,
   ): void {
     const { ctx } = this;
     const barWidth = ts * 0.7;
-    const barHeight = 5;
+    const barHeight = barWidth / HEALTH_BAR_ASPECT;
     const barX = anchorX - barWidth / 2;
-    const barY = anchorY - ts * 0.08;
-
-    ctx.fillStyle = "#12151a";
-    ctx.fillRect(barX, barY, barWidth, barHeight);
+    const barY = anchorY - ts * HEALTH_BAR_HEIGHT_ABOVE_FEET;
 
     const healthFraction = Math.max(0, hp / unit.maxHp);
-    ctx.fillStyle =
-      healthFraction > 0.5
-        ? "#5cd65c"
-        : healthFraction > 0.25
-          ? "#e0c23c"
-          : "#e2493d";
-    ctx.fillRect(barX, barY, barWidth * healthFraction, barHeight);
+    const effectFraction = Math.max(0, effectHp / unit.maxHp);
+
+    if (images.background) {
+      ctx.drawImage(images.background, barX, barY, barWidth, barHeight);
+    } else {
+      ctx.fillStyle = "#12151a";
+      ctx.fillRect(barX, barY, barWidth, barHeight);
+    }
+
+    // The yellow "just lost" trail sits behind the main fill at the drain's
+    // pre-damage width, so it shows through the gap while the fill itself
+    // drains down to the post-damage width - see RenderState.effectHp.
+    // effectFraction equals healthFraction outside a drain, so this is
+    // fully covered by the fill drawn after it and never actually visible.
+    if (effectFraction > healthFraction) {
+      if (images.effect) {
+        this.#drawBarFraction(images.effect, barX, barY, barWidth, barHeight, effectFraction);
+      } else {
+        ctx.fillStyle = "#e8d24a";
+        ctx.fillRect(barX, barY, barWidth * effectFraction, barHeight);
+      }
+    }
+
+    // The real art only has one low-health warning tone (a swap, not a
+    // 3-tier gradient like the old placeholder colors), so mid-health still
+    // reads as green until it crosses into that same low band.
+    const lowHealth = healthFraction <= 0.25;
+    const fillImage = lowHealth ? images.lowWarning : images.main;
+    if (fillImage) {
+      this.#drawBarFraction(fillImage, barX, barY, barWidth, barHeight, healthFraction);
+    } else {
+      ctx.fillStyle = lowHealth
+        ? "#e2493d"
+        : healthFraction > 0.5
+          ? "#5cd65c"
+          : "#e0c23c";
+      ctx.fillRect(barX, barY, barWidth * healthFraction, barHeight);
+    }
   }
 }

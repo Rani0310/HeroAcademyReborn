@@ -82,6 +82,13 @@ ALLOWED_SHARED_TEXTURE_PATTERN = re.compile(
     r"^HeroAcademySteam/data/[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
+# The real health-bar art (background/fill/drain-trail/low-health strips) -
+# scoped to exactly those 4 file stems under UI/, not all of UI/'s icons and
+# other chrome.
+ALLOWED_HEALTH_BAR_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/UI/Health-(Background|MainBar|EffectBar|LowWarning)(-hd)?\.png$"
+)
+
 
 ALLOWED_TOP_LEVEL_FILES = {
     "index.html",
@@ -113,6 +120,7 @@ def is_allowed(url_path: str) -> bool:
         ALLOWED_PUPPET_PATTERN.match(path)
         or ALLOWED_EFFECT_PATTERN.match(path)
         or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
+        or ALLOWED_HEALTH_BAR_PATTERN.match(path)
     ):
         return True
     return False
