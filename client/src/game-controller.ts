@@ -20,7 +20,12 @@ import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
 import type { PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
-import { loadAnimatedPuppet, poseAt, clipDuration, loadTexture } from "./puppet-loader.js";
+import {
+  loadAnimatedPuppet,
+  poseAt,
+  clipDuration,
+  loadTexture,
+} from "./puppet-loader.js";
 import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
@@ -60,7 +65,7 @@ function tileDistance(from: GridPos, to: GridPos): number {
  * around obstacles - computing that path isn't tracked anywhere today).
  * Picked visually, not reverse-engineered - tune to taste.
  */
-const MOVE_SECONDS_PER_TILE = 0.6;
+const MOVE_SECONDS_PER_TILE = 0.3;
 
 /**
  * How much the whole game's animation clock slows to right after a
@@ -73,6 +78,15 @@ const MOVE_SECONDS_PER_TILE = 0.6;
  * along with the kill, then speed back up together once it's over.
  */
 const KO_TIME_SCALE = 0.5;
+
+/**
+ * How long a hit's health bar visibly takes to drain from its pre-damage
+ * value down to the post-damage one, once that drain starts (at the
+ * attacker's impact frame - same moment the defender's Damaged/KnockedOut
+ * reaction begins, see #attack()/#healthBarAnims). Picked visually, not
+ * reverse-engineered.
+ */
+const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 
 /**
  * The ring-of-stars-circling-the-head effect a knocked-out unit shows,
@@ -141,6 +155,9 @@ export class GameController {
   #moveHighlightImage: HTMLImageElement | null = null;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
+  /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
+  #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
+    new Map();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
   #animMs = 0;
   #lastRealMs: number | null = null;
@@ -202,7 +219,11 @@ export class GameController {
    * requestAnimationFrame loop, which calls render() every frame.
    */
   async start(): Promise<void> {
-    await Promise.all([this.#loadPuppets(), this.#loadBoardArt(), this.#loadMoveHighlight()]);
+    await Promise.all([
+      this.#loadPuppets(),
+      this.#loadBoardArt(),
+      this.#loadMoveHighlight(),
+    ]);
     this.engine.start();
     this.#refresh();
   }
@@ -211,7 +232,8 @@ export class GameController {
   async #loadMoveHighlight(): Promise<void> {
     try {
       this.#moveHighlightImage = await loadTexture("MovementGrid.png");
-      if (!this.#moveHighlightImage) console.warn('Move-highlight art not found: "MovementGrid"');
+      if (!this.#moveHighlightImage)
+        console.warn('Move-highlight art not found: "MovementGrid"');
     } catch (error) {
       console.warn("Failed to load move-highlight art:", error);
     }
@@ -291,6 +313,8 @@ export class GameController {
     const visualPositions = new Map<number, GridPos>();
     const facings = new Map<number, 1 | -1>();
     const auraPoses = new Map<number, PuppetPose>();
+    const reactingUnitIds = new Set<number>();
+    const displayHp = new Map<number, number>();
     const auraDuration = this.#koAuraPuppet
       ? clipDuration(this.#koAuraPuppet, "Idle")
       : 0;
@@ -307,6 +331,28 @@ export class GameController {
         animName = anim.name;
         poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
+        if (animName === "Damaged" || animName === "KnockedOut") {
+          reactingUnitIds.add(unit.id);
+        }
+      }
+      // Samples this unit's in-flight health bar drain (see #attack()'s
+      // #healthBarAnims.set), if it has one. Also keeps the bar visible for
+      // the drain's own duration regardless of animName above - a Damaged
+      // clip shorter than HEALTH_BAR_DRAIN_SECONDS would otherwise hide the
+      // bar mid-drain.
+      const hpAnim = this.#healthBarAnims.get(unit.id);
+      if (hpAnim) {
+        const elapsed = (this.#animMs - hpAnim.startMs) / 1000;
+        if (elapsed >= HEALTH_BAR_DRAIN_SECONDS) {
+          this.#healthBarAnims.delete(unit.id);
+        } else if (elapsed >= 0) {
+          // Before this (elapsed < 0), the hit hasn't visually landed yet
+          // (attacker's still mid-windup) - stay hidden until impact,
+          // same as the Damaged/KnockedOut reaction itself.
+          const t = elapsed / HEALTH_BAR_DRAIN_SECONDS;
+          displayHp.set(unit.id, hpAnim.from + (hpAnim.to - hpAnim.from) * t);
+          reactingUnitIds.add(unit.id);
+        }
       }
       facings.set(unit.id, this.#currentFacing(unit));
       // Gated on animName, not the raw unit.knockedOut rules flag: that
@@ -335,6 +381,8 @@ export class GameController {
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
+      reactingUnitIds,
+      displayHp,
     });
   }
 
@@ -350,7 +398,12 @@ export class GameController {
    */
   #currentFacing(unit: Unit): 1 | -1 {
     const anim = this.#animState.get(unit.id);
-    if (anim?.name === "Move" && anim.from && anim.to && anim.to.x !== anim.from.x) {
+    if (
+      anim?.name === "Move" &&
+      anim.from &&
+      anim.to &&
+      anim.to.x !== anim.from.x
+    ) {
       return anim.to.x > anim.from.x ? 1 : -1;
     }
     if (
@@ -517,6 +570,7 @@ export class GameController {
     // from #animState, so clearing that alone already reverts every unit
     // to its fixed teamFacing().
     this.#animState.clear();
+    this.#healthBarAnims.clear();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
     this.#refresh();
@@ -578,6 +632,7 @@ export class GameController {
     // defender for as long as this Attack is active.
     this.#playAnim(attacker, "Attack", undefined, 0, defender.x);
     const damage = resolveDamage(attacker, defender);
+    const previousHp = defender.hp;
     defender.hp = Math.max(0, defender.hp - damage);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
     this.ui.log(
@@ -590,6 +645,16 @@ export class GameController {
     // react before the hit visually lands.
     const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
     const impactDelay = attackerPuppet?.attackImpactTime ?? 0;
+    // defender.hp above is already the post-damage value (rules state
+    // changes are instant) - this schedules the health bar's own visible
+    // drain from the pre-damage value, starting at that same impact frame,
+    // so the drop reads as a reaction to the hit rather than a bar that's
+    // already low the instant it appears (see render()'s displayHp).
+    this.#healthBarAnims.set(defender.id, {
+      from: previousHp,
+      to: defender.hp,
+      startMs: this.#animMs + impactDelay * 1000,
+    });
 
     if (defender.hp <= 0 && !defender.knockedOut) {
       defender.knockedOut = true;
@@ -615,7 +680,8 @@ export class GameController {
         // impact frame the KnockedOut animation above is scheduled for -
         // not the attack's approach beforehand - see KO_TIME_SCALE.
         this.#slowMotionStartsAtMs = this.#animMs + impactDelay * 1000;
-        this.#slowMotionEndsAtMs = this.#slowMotionStartsAtMs + koDuration * 1000;
+        this.#slowMotionEndsAtMs =
+          this.#slowMotionStartsAtMs + koDuration * 1000;
       }
     } else {
       this.#playAnim(defender, "Damaged", undefined, impactDelay);

@@ -239,6 +239,10 @@ export interface RenderState {
   boardImage: HTMLImageElement | null;
   /** The real move-range tile glow (MovementGrid.png, see game-controller.ts), or null if it failed to load - falls back to a flat blue rect either way. */
   moveHighlightImage: HTMLImageElement | null;
+  /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
+  reactingUnitIds: Set<number>;
+  /** Unit id -> hp to actually draw the health bar at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
+  displayHp: Map<number, number>;
 }
 
 /**
@@ -404,7 +408,8 @@ export class Renderer {
         state.auraPoses.get(unit.id),
         this.#visualPos(state, unit),
         state.facings.get(unit.id) ?? 1,
-        unit.id === state.selectedUnit?.id,
+        state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
+        state.displayHp.get(unit.id) ?? unit.hp,
       );
     }
   }
@@ -547,7 +552,8 @@ export class Renderer {
     auraPose: PuppetPose | undefined,
     pos: GridPos,
     facing: 1 | -1,
-    isSelected: boolean,
+    showHealthBar: boolean,
+    hp: number,
   ): void {
     const ts = this.#localTileSize(pos.x, pos.y);
     // Feet anchor: horizontally centered on the tile, vertically near its
@@ -572,7 +578,7 @@ export class Renderer {
         ts,
       );
     }
-    if (isSelected) this.#drawHealthBar(unit, anchor.x, anchor.y, ts);
+    if (showHealthBar) this.#drawHealthBar(unit, anchor.x, anchor.y, ts, hp);
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
@@ -631,6 +637,7 @@ export class Renderer {
     anchorX: number,
     anchorY: number,
     ts: number,
+    hp: number,
   ): void {
     const { ctx } = this;
     const barWidth = ts * 0.7;
@@ -641,7 +648,7 @@ export class Renderer {
     ctx.fillStyle = "#12151a";
     ctx.fillRect(barX, barY, barWidth, barHeight);
 
-    const healthFraction = Math.max(0, unit.hp / unit.maxHp);
+    const healthFraction = Math.max(0, hp / unit.maxHp);
     ctx.fillStyle =
       healthFraction > 0.5
         ? "#5cd65c"
