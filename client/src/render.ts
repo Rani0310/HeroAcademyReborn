@@ -80,6 +80,39 @@ const BOARD_CALIBRATION: BoardCalibration = {
   bottomRight: { x: 975 / 1024, y: 588 / 768 },
 };
 
+/**
+ * Measured y pixel (1024x768) of each of the settings.xml boardHeight=5
+ * board's 6 horizontal row seams (row 0's top edge through row 4's bottom
+ * edge), i.e. BOARD_CALIBRATION's own homography's implied row positions
+ * one #gridToCanvas actually draws to. Found the same way as
+ * BOARD_CALIBRATION's own corners (per-row-band brightness-derivative
+ * consistency scan - see that comment), independently on both
+ * GameBoard03-hd.png ([146, 222, 305, 398, 491, 590]) and
+ * OrcGameBoard-hd.png ([148, 225, 305, 394, 488, 590]) - the two
+ * measurements agree to within ~4px (texture noise), confirming every
+ * board shares these same row positions (as BOARD_CALIBRATION's own
+ * comment already found for the outer corners), so values below are
+ * their average.
+ *
+ * These do NOT sit at even 1/5 steps between BOARD_CALIBRATION's top (150)
+ * and bottom (588) y - e.g. row 2's seam measures ~305, not the ~316 a
+ * uniform projective divide predicts - a ~11px bow that highlight/
+ * selection quads drawn from the homography's own y alone visibly missed,
+ * overshooting into the row below. This matches a real finding from
+ * decompiling the original engine (re/README.md's "Board tile→screen
+ * positioning"): row placement is `boardPos.y + tileSize.y*tileY -
+ * rowCorrection(tileY)`, where `rowCorrection` is a summed quadratic term,
+ * not a flat per-row offset or a plain perspective divide - i.e. this
+ * bow is a genuine feature of the original camera, not a measurement
+ * artifact. x is left alone (BOARD_CALIBRATION's homography still owns
+ * it): the decompiled formula's rowCorrection subtracts only from
+ * worldY, never worldX, and #gridToCanvas's own homography already
+ * produces one x per row that's independent of which corner it's read
+ * from (see BOARD_CALIBRATION's own quad being column-symmetric) so
+ * there's no equivalent column-bow to correct for.
+ */
+const BOARD_ROW_SEAM_Y = [147, 224, 305, 396, 490, 590].map((y) => y / 768);
+
 /** Identity quad spanning the whole canvas - used when there's no real board-art image to calibrate against, giving the old flat uniform grid. */
 const FLAT_CALIBRATION: BoardCalibration = {
   topLeft: { x: 0, y: 0 },
@@ -217,6 +250,8 @@ export class Renderer {
   board: Board;
   /** The active calibration's corners, projected through to a canvas-pixel homography - see #setCalibration(). Recomputed whenever the calibration changes (boardImage present or not), not per-tile - the whole board uses one projective transform, same as a real camera would. */
   #homography: Homography;
+  /** Whether #homography is BOARD_CALIBRATION (vs FLAT_CALIBRATION) - set by #setCalibration(), read by #gridToCanvas to decide whether BOARD_ROW_SEAM_Y's row correction applies (a real board image's art has it baked in; the flat fallback grid is uniform and shouldn't be bent to match it). */
+  #usingBoardCalibration = false;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -238,11 +273,39 @@ export class Renderer {
   /** Switches which calibration #gridToCanvas uses - called once per draw() (see there), not per-tile. */
   #setCalibration(cal: BoardCalibration): void {
     this.#homography = this.#toHomography(cal);
+    this.#usingBoardCalibration = cal === BOARD_CALIBRATION;
   }
 
-  /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). Projects through the active homography - see #setCalibration/BoardCalibration. */
+  /**
+   * BOARD_ROW_SEAM_Y's measured row-seam y (canvas fraction) for continuous
+   * board-row coordinate `gy` (0..board.height), by linear interpolation
+   * between its two nearest measured rows - see that constant's comment
+   * for why this replaces the homography's own (visibly wrong) y here.
+   * Only meaningful when board.height matches what BOARD_ROW_SEAM_Y was
+   * measured for (settings.xml's fixed boardHeight=5, i.e. its own
+   * `BOARD_ROW_SEAM_Y.length - 1` rows) - returns null otherwise so the
+   * caller can fall back to the homography's own y untouched rather than
+   * silently interpolating over the wrong number of rows.
+   */
+  #rowSeamY(gy: number): number | null {
+    const rows = BOARD_ROW_SEAM_Y.length - 1;
+    if (this.board.height !== rows) return null;
+    const clamped = Math.max(0, Math.min(rows, gy));
+    const i = Math.min(rows - 1, Math.floor(clamped));
+    const frac = clamped - i;
+    const y0 = BOARD_ROW_SEAM_Y[i]!;
+    const y1 = BOARD_ROW_SEAM_Y[i + 1]!;
+    return y0 + (y1 - y0) * frac;
+  }
+
+  /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). x projects through the active homography (see #setCalibration/BoardCalibration); y does too unless a real board image's measured row seams (#rowSeamY/BOARD_ROW_SEAM_Y) override it. */
   #gridToCanvas(gx: number, gy: number): GridPos {
-    return applyHomography(this.#homography, gx / this.board.width, gy / this.board.height);
+    const pos = applyHomography(this.#homography, gx / this.board.width, gy / this.board.height);
+    if (this.#usingBoardCalibration) {
+      const rowY = this.#rowSeamY(gy);
+      if (rowY !== null) pos.y = rowY * this.canvas.height;
+    }
+    return pos;
   }
 
   /** The 4 canvas-pixel corners of tile (x,y) (integer tile indices). */
@@ -353,11 +416,13 @@ export class Renderer {
    * image's own (0,0)/(w,0)/(0,h) corners to the quad's tl/tr/bl - exact
    * for a parallelogram, and a close approximation for our mild
    * perspective trapezoids (br is wherever that affine map puts it,
-   * slightly off the quad's real br for a strongly-skewed tile, but the
-   * board's own perspective is subtle enough this isn't visible). Needed
+   * slightly off the quad's real br for a strongly-skewed tile). Needed
    * because canvas 2D has no built-in quad/perspective image draw -
    * splitting into two properly-perspective-correct triangles would be
    * more accurate but isn't worth the complexity for a soft glow overlay.
+   * Clipped to the quad's real 4 corners first so that approximation error
+   * can only shrink the glow inward, never bleed it past the tile's actual
+   * boundary onto a neighboring tile.
    */
   #drawImageInQuad(img: HTMLImageElement, quad: Quad): void {
     const { ctx } = this;
@@ -365,9 +430,22 @@ export class Renderer {
     const iw = img.naturalWidth;
     const ih = img.naturalHeight;
     ctx.save();
+    this.#clipToQuad(quad);
     ctx.setTransform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
     ctx.drawImage(img, 0, 0);
     ctx.restore();
+  }
+
+  /** Restricts subsequent drawing to `quad`'s real 4 corners - see #drawImageInQuad. Caller must ctx.save()/restore() around this. */
+  #clipToQuad(quad: Quad): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(quad.tl.x, quad.tl.y);
+    ctx.lineTo(quad.tr.x, quad.tr.y);
+    ctx.lineTo(quad.br.x, quad.br.y);
+    ctx.lineTo(quad.bl.x, quad.bl.y);
+    ctx.closePath();
+    ctx.clip();
   }
 
   #fillQuad(quad: Quad): void {
