@@ -744,6 +744,46 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    PNGs' drawn grid directly instead (`BOARD_CALIBRATION`) - only worth
    resuming if a board art file ever turns up that doesn't fit the shared
    calibration.
+6. **IdleWeak/IdleFull hp threshold: AnimType enum confirmed, the actual
+   hp-fraction compare not found; static analysis hit a wall.** The
+   remake wires a unit's rest pose to `IdleFull` at full hp / `Idle`
+   otherwise (`client/src/game-controller.ts`'s `#currentAnim`), but has
+   no threshold for `IdleWeak` yet. `re/scripts/FindIdleAnimXrefs.java`
+   found `FUN_00404120` (`re/findings/steam_idle_anim_decompiled.c`), the
+   AnimName string→enum table every `.Puppet`'s `Anim type='...'` resolves
+   through: `Idle=0, IdleWeak=1, IdleActive=2, IdleFull=3, ...,
+   Damaged=0xf, ..., KnockedOut=0x13, KnockedOutIdle=0x14, Death=0x15`
+   (full table in that file). `FUN_00449220(animType, flag)` is the
+   runtime "set current AnimType" sink - confirmed via
+   `FUN_0042d720` (the ~15KB per-entity per-frame presentation-update
+   function), which calls it with a dynamically-computed reaction type
+   (`0xf`/`0x10`/`0x13`/`0x14`/`0x15`) gated on a "just got hit"/KO check,
+   *not* an hp-fraction compare - so that block only picks between
+   Damaged-family and KnockedOut reactions, never `IdleWeak`/`IdleFull`.
+   `re/scripts/FindAnimTypeSetters.java` found all 14 functions calling
+   `FUN_00449220` binary-wide (`steam_animtype_setter_callers*.txt/.c`) -
+   read every one; all are one-shot reaction/effect/queue playback (buff
+   procs, taunt-award popups, combat-log replay, upgrade-effect spawns),
+   none hp-gated. `re/scripts/DecompileEntityVirtuals.java` also
+   decompiled every `Entity` vtable slot (`steam_entity_virtuals_decompiled.c`)
+   - only one (`FUN_00443c60`) touches `FUN_00449220`, and it's a
+   knocked-out-flag check (`Idle` vs `KnockedOutIdle`), not
+   `IdleWeak`/`IdleFull`. Also checked: none of `FUN_0044dbf0`'s (the
+   `entity, 0` max-hp getter used by the confirmed HP-bar-fill code, see
+   "Damage formula" instance offset `0x38`) 30 direct callers compute an
+   hp-fraction outside health-bar-width contexts either. Conclusion: the
+   hp% gate for `IdleWeak`/`IdleFull` either lives in code not reached by
+   any of these xref chains (e.g. a raw field-store the entity's
+   presentation tick reads back, rather than a fresh call through
+   `FUN_00449220` every time hp changes), or - can't be ruled out without
+   a dynamic trace - isn't actually wired up as a live hp-driven mechanic
+   in this build at all. **Next step is dynamic, not static**, same
+   conclusion as the damage-formula investigation: breakpoint
+   `FUN_00449220` (or watch instance offset `0x38`/current-AnimType field
+   writes) in a live match via x32dbg, drop a unit's hp with real hits,
+   and see exactly when/whether the visible idle pose actually changes -
+   see `re/WINDOWS_DYNAMIC_TRACE.md` for the breakpoint-setup pattern
+   (same image base, same "no ASLR" setup) to adapt.
 
 ## Licensing note
 

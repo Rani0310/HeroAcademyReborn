@@ -39,6 +39,7 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
 export type AnimName =
   | "Idle"
   | "IdleFull"
+  | "IdleWeak"
   | "Select"
   | "Move"
   | "Attack"
@@ -157,6 +158,7 @@ export async function loadAnimatedPuppet(
   const animNames: AnimName[] = [
     "Idle",
     "IdleFull",
+    "IdleWeak",
     "Select",
     "Move",
     "Attack",

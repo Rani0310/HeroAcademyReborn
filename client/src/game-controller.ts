@@ -92,6 +92,21 @@ const KO_TIME_SCALE = 0.5;
 const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 
 /**
+ * hp/maxHp at or below which a live unit's rest pose switches from plain
+ * `Idle` to `IdleWeak` (see #currentAnim's restName). The real threshold is
+ * compiled into the original engine, not data-driven - `re/README.md`'s
+ * open question #6 confirmed the `IdleWeak`/`IdleFull` AnimType enum values
+ * and traced every static path that could plausibly hp-gate them (the
+ * per-entity per-frame presentation tick, every direct caller of the
+ * "set current AnimType" sink, every `Entity` virtual method) with no hit -
+ * pinning down the exact number needs a dynamic trace, not more static
+ * reading. `0.5` is an unconfirmed placeholder (same status as
+ * resolveDamage() in rules/src/queries.ts) - swap it out if the real value
+ * is ever found.
+ */
+const IDLE_WEAK_HP_FRACTION = 0.5;
+
+/**
  * The ring-of-stars-circling-the-head effect a knocked-out unit shows,
  * per settings.xml's `<Aura type="KnockedOut"><Effect>Effects/KO01</Effect>`.
  * Not a per-unit-type puppet (see #puppetPaths/#animatedPuppets) - every
@@ -496,8 +511,8 @@ export class GameController {
    * and (mid-Move only) where to actually draw it. `animMs` is the
    * virtual clock (see render()), not real time. The rest pose it settles
    * into once nothing else is playing is IdleFull for a live unit at full
-   * hp, plain Idle for a live unit that's taken damage, or KnockedOutIdle
-   * for a dead one, forever after (see below) - everything
+   * hp, IdleWeak at or below IDLE_WEAK_HP_FRACTION, plain Idle in between,
+   * or KnockedOutIdle for a dead one, forever after (see below) - everything
    * else is a one-shot that gets retired back to that rest pose once
    * played through, except Move, which is "one-shot" in terms of the
    * *travel* (distance x MOVE_SECONDS_PER_TILE) but loops its walk-cycle
@@ -574,7 +589,9 @@ export class GameController {
       ? "KnockedOutIdle"
       : unit.hp >= unit.maxHp
         ? "IdleFull"
-        : "Idle";
+        : unit.hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
+          ? "IdleWeak"
+          : "Idle";
     const restDuration = clipDuration(puppet, restName);
     const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
     return { name: restName, localT, pos: null };
