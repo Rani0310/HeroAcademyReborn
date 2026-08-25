@@ -15,7 +15,7 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // (Puppet.sizeY); this picks a divisor that fits that height inside a
 // tile. Chosen visually, not reverse-engineered - tune if art over/
 // undersizes the tile once real puppets are on screen.
-const PUPPET_UNITS_PER_TILE = 150;
+const PUPPET_UNITS_PER_TILE = 100;
 // Puppet-space (+Y-up) height above a unit's own draw anchor the KO
 // stars-ring effect is drawn at. settings.xml's own
 // <Aura type="KnockedOut"><OffsetY>15</OffsetY> sits the ring right at
@@ -154,7 +154,12 @@ interface Homography {
 }
 
 /** `tl`/`tr`/`br`/`bl` are the quad's 4 corners in output (canvas-pixel) space, wound the same way `Quad` always is here. */
-function computeHomography(tl: GridPos, tr: GridPos, br: GridPos, bl: GridPos): Homography {
+function computeHomography(
+  tl: GridPos,
+  tr: GridPos,
+  br: GridPos,
+  bl: GridPos,
+): Homography {
   const dx1 = tr.x - br.x;
   const dx2 = bl.x - br.x;
   const dx3 = tl.x - tr.x + br.x - bl.x;
@@ -266,8 +271,16 @@ export class Renderer {
   /** Converts a calibration's fractional corners to a canvas-pixel homography - see computeHomography(). */
   #toHomography(cal: BoardCalibration): Homography {
     const { canvas } = this;
-    const toPx = (p: GridPos): GridPos => ({ x: p.x * canvas.width, y: p.y * canvas.height });
-    return computeHomography(toPx(cal.topLeft), toPx(cal.topRight), toPx(cal.bottomRight), toPx(cal.bottomLeft));
+    const toPx = (p: GridPos): GridPos => ({
+      x: p.x * canvas.width,
+      y: p.y * canvas.height,
+    });
+    return computeHomography(
+      toPx(cal.topLeft),
+      toPx(cal.topRight),
+      toPx(cal.bottomRight),
+      toPx(cal.bottomLeft),
+    );
   }
 
   /** Switches which calibration #gridToCanvas uses - called once per draw() (see there), not per-tile. */
@@ -300,7 +313,11 @@ export class Renderer {
 
   /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). x projects through the active homography (see #setCalibration/BoardCalibration); y does too unless a real board image's measured row seams (#rowSeamY/BOARD_ROW_SEAM_Y) override it. */
   #gridToCanvas(gx: number, gy: number): GridPos {
-    const pos = applyHomography(this.#homography, gx / this.board.width, gy / this.board.height);
+    const pos = applyHomography(
+      this.#homography,
+      gx / this.board.width,
+      gy / this.board.height,
+    );
     if (this.#usingBoardCalibration) {
       const rowY = this.#rowSeamY(gy);
       if (rowY !== null) pos.y = rowY * this.canvas.height;
@@ -324,7 +341,11 @@ export class Renderer {
     const ty = Math.max(0, Math.min(this.board.height - 1, Math.floor(y)));
     const quad = this.#tileQuad(tx, ty);
     return (
-      (dist(quad.tl, quad.tr) + dist(quad.bl, quad.br) + dist(quad.tl, quad.bl) + dist(quad.tr, quad.br)) / 4
+      (dist(quad.tl, quad.tr) +
+        dist(quad.bl, quad.br) +
+        dist(quad.tl, quad.bl) +
+        dist(quad.tr, quad.br)) /
+      4
     );
   }
 
@@ -359,7 +380,9 @@ export class Renderer {
   draw(state: RenderState): void {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    this.#setCalibration(state.boardImage ? BOARD_CALIBRATION : FLAT_CALIBRATION);
+    this.#setCalibration(
+      state.boardImage ? BOARD_CALIBRATION : FLAT_CALIBRATION,
+    );
 
     if (state.boardImage) {
       this.#drawBoardImage(state.boardImage);
@@ -381,6 +404,7 @@ export class Renderer {
         state.auraPoses.get(unit.id),
         this.#visualPos(state, unit),
         state.facings.get(unit.id) ?? 1,
+        unit.id === state.selectedUnit?.id,
       );
     }
   }
@@ -431,7 +455,14 @@ export class Renderer {
     const ih = img.naturalHeight;
     ctx.save();
     this.#clipToQuad(quad);
-    ctx.setTransform((tr.x - tl.x) / iw, (tr.y - tl.y) / iw, (bl.x - tl.x) / ih, (bl.y - tl.y) / ih, tl.x, tl.y);
+    ctx.setTransform(
+      (tr.x - tl.x) / iw,
+      (tr.y - tl.y) / iw,
+      (bl.x - tl.x) / ih,
+      (bl.y - tl.y) / ih,
+      tl.x,
+      tl.y,
+    );
     ctx.drawImage(img, 0, 0);
     ctx.restore();
   }
@@ -516,14 +547,15 @@ export class Renderer {
     auraPose: PuppetPose | undefined,
     pos: GridPos,
     facing: 1 | -1,
+    isSelected: boolean,
   ): void {
     const ts = this.#localTileSize(pos.x, pos.y);
     // Feet anchor: horizontally centered on the tile, vertically near its
-    // near/bottom edge (0.92 of the way down) - same relative placement
-    // the old uniform-grid version used, just expressed in continuous
-    // grid coordinates so it still works mid-move and inside a
-    // perspective-warped tile.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.92);
+    // near/bottom edge (0.85 of the way down) - nudged up from the old
+    // uniform-grid version's 0.92 so units sit higher on the tile instead
+    // of crowding its front edge; expressed in continuous grid coordinates
+    // so it still works mid-move and inside a perspective-warped tile.
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.85);
 
     if (pose && pose.length > 0) {
       this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
@@ -532,13 +564,25 @@ export class Renderer {
     }
     if (auraPose && auraPose.length > 0) {
       const scale = ts / PUPPET_UNITS_PER_TILE;
-      this.#drawPuppet(auraPose, anchor.x, anchor.y - KO_AURA_OFFSET_Y * scale, facing, ts);
+      this.#drawPuppet(
+        auraPose,
+        anchor.x,
+        anchor.y - KO_AURA_OFFSET_Y * scale,
+        facing,
+        ts,
+      );
     }
-    this.#drawHealthBar(unit, anchor.x, anchor.y, ts);
+    if (isSelected) this.#drawHealthBar(unit, anchor.x, anchor.y, ts);
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
-  #drawPuppet(pose: PuppetPose, anchorX: number, anchorY: number, facing: 1 | -1, ts: number): void {
+  #drawPuppet(
+    pose: PuppetPose,
+    anchorX: number,
+    anchorY: number,
+    facing: 1 | -1,
+    ts: number,
+  ): void {
     const { ctx } = this;
     const scale = ts / PUPPET_UNITS_PER_TILE;
 
@@ -557,7 +601,12 @@ export class Renderer {
   }
 
   /** Fallback for a unit type with no puppet loaded yet (or a fetch failure) - a colored circle with a 2-letter label, same as before puppet art existed. `anchorX`/`anchorY` is the unit's feet point (see #drawUnit) and `ts` its local tile size - both already account for the board's perspective. */
-  #drawPlaceholder(unit: Unit, anchorX: number, anchorY: number, ts: number): void {
+  #drawPlaceholder(
+    unit: Unit,
+    anchorX: number,
+    anchorY: number,
+    ts: number,
+  ): void {
     const { ctx } = this;
     const centerY = anchorY - ts * 0.42;
     const radius = ts * 0.32;
@@ -577,7 +626,12 @@ export class Renderer {
     ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), anchorX, centerY + 1);
   }
 
-  #drawHealthBar(unit: Unit, anchorX: number, anchorY: number, ts: number): void {
+  #drawHealthBar(
+    unit: Unit,
+    anchorX: number,
+    anchorY: number,
+    ts: number,
+  ): void {
     const { ctx } = this;
     const barWidth = ts * 0.7;
     const barHeight = 5;
@@ -588,7 +642,12 @@ export class Renderer {
     ctx.fillRect(barX, barY, barWidth, barHeight);
 
     const healthFraction = Math.max(0, unit.hp / unit.maxHp);
-    ctx.fillStyle = healthFraction > 0.5 ? "#5cd65c" : healthFraction > 0.25 ? "#e0c23c" : "#e2493d";
+    ctx.fillStyle =
+      healthFraction > 0.5
+        ? "#5cd65c"
+        : healthFraction > 0.25
+          ? "#e0c23c"
+          : "#e2493d";
     ctx.fillRect(barX, barY, barWidth * healthFraction, barHeight);
   }
 }
