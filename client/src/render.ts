@@ -477,13 +477,24 @@ export class Renderer {
     // #currentAnim) rather than vanishing - it's excluded from targeting/
     // occupancy at the rules layer already (unitAt()/enemyUnitsOf()), so
     // there's no gameplay reason to also hide it here.
-    for (const unit of state.units) {
+    //
+    // Painter's algorithm, back-to-front: y=0 is the row nearest the
+    // camera (see #gridToCanvas's own comment), so it needs to draw last
+    // (on top) to correctly occlude farther-back units instead of being
+    // hidden behind them - and so its health bar isn't blocked by a unit
+    // that's actually behind it. Sorted by visual (mid-move-aware) y, not
+    // raw unit.y, so a walking unit's draw order updates smoothly as it
+    // crosses rows instead of jumping the instant its logical row changes.
+    const unitsBackToFront = state.units
+      .map((unit) => ({ unit, pos: this.#visualPos(state, unit) }))
+      .sort((a, b) => b.pos.y - a.pos.y);
+    for (const { unit, pos } of unitsBackToFront) {
       const hp = state.displayHp.get(unit.id) ?? unit.hp;
       this.#drawUnit(
         unit,
         state.poses.get(unit.id),
         state.auraPoses.get(unit.id),
-        this.#visualPos(state, unit),
+        pos,
         state.facings.get(unit.id) ?? 1,
         state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
         hp,
