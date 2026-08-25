@@ -376,15 +376,30 @@ export class Renderer {
     return y0 + (y1 - y0) * frac;
   }
 
-  /** Canvas pixel for grid position (gx,gy), where gx/gy are continuous board-tile coordinates (0,0 = top-left tile's own top-left corner; board.width,board.height = bottom-right tile's bottom-right corner). x projects through the active homography (see #setCalibration/BoardCalibration); y does too unless a real board image's measured row seams (#rowSeamY/BOARD_ROW_SEAM_Y) override it. */
+  /**
+   * Canvas pixel for grid position (gx,gy), where gx/gy are continuous
+   * board-tile coordinates (0,0 = top-left tile's own top-left corner;
+   * board.width,board.height = bottom-right tile's bottom-right corner).
+   * x projects through the active homography (see #setCalibration/
+   * BoardCalibration); y does too unless a real board image's measured
+   * row seams (#rowSeamY/BOARD_ROW_SEAM_Y) override it.
+   *
+   * gy is flipped (row 0 -> the bottom edge, row board.height -> the top)
+   * before either projection: puzzle XML's preplace/deployZone y counts
+   * rows from the bottom of the board (row 0 nearest the camera), the
+   * opposite of this renderer's own top-down convention - confirmed
+   * against real puzzles, which otherwise render every unit's row
+   * mirrored top-to-bottom.
+   */
   #gridToCanvas(gx: number, gy: number): GridPos {
+    const flippedGy = this.board.height - gy;
     const pos = applyHomography(
       this.#homography,
       gx / this.board.width,
-      gy / this.board.height,
+      flippedGy / this.board.height,
     );
     if (this.#usingBoardCalibration) {
-      const rowY = this.#rowSeamY(gy);
+      const rowY = this.#rowSeamY(flippedGy);
       if (rowY !== null) pos.y = rowY * this.canvas.height;
     }
     return pos;
@@ -600,7 +615,8 @@ export class Renderer {
   #drawAttackTargetRing(state: RenderState, target: Unit): void {
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.85);
+    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
     const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
     const size = ts * ATTACK_TARGET_RING_SCALE;
     const { ctx } = this;
@@ -630,7 +646,8 @@ export class Renderer {
   #drawBlockedTargetIcon(state: RenderState, target: Unit): void {
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.85);
+    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
     const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
     const pulse =
       1 +
@@ -699,7 +716,11 @@ export class Renderer {
     // uniform-grid version's 0.92 so units sit higher on the tile instead
     // of crowding its front edge; expressed in continuous grid coordinates
     // so it still works mid-move and inside a perspective-warped tile.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + 0.85);
+    // Passed as 1-0.85 (not 0.85) because #gridToCanvas mirrors its gy
+    // argument (see that method's own comment) - mirroring a point 0.85
+    // of the way through a row lands it 0.15 of the way through the
+    // (correctly row-swapped) tile that now renders there, not 0.85.
+    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
 
     if (pose && pose.length > 0) {
       this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
