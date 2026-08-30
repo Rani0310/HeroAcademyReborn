@@ -48,11 +48,24 @@ export interface BuffSpec {
 }
 
 /**
+ * Chain-lightning parameters from `<AttackInfo chainRadius=".." chainJumps=".."
+ * chainFalloff="..">` (wizard). After the primary hit, the bolt jumps to
+ * the nearest not-yet-struck enemy within `radius` of the last unit it
+ * struck, `jumps` more times, each hit dealing `falloff` times the
+ * previous one's. Reuses `aoeUsesGridDistance` for the radius metric.
+ */
+export interface ChainSpec {
+  radius: number;
+  jumps: number;
+  falloff: number;
+}
+
+/**
  * The ability-carrying half of an `<entity>`'s `<AttackInfo>` block in
  * database.xml. Every unit has one of these; a plain melee attacker's is
  * all zeros/false. Only the mechanics wired into the combat pipeline so far are
  * modeled here - `re/README.md` has the full attribute vocabulary still
- * to be ported (chain*, AOE*, BackstabMultiplier, execute, ...).
+ * to be ported (AOE split/chain-heal, BackstabMultiplier, execute, ...).
  */
 export interface AttackSpec {
   /**
@@ -105,6 +118,12 @@ export interface AttackSpec {
    * needs no buff registry at runtime. Usually empty.
    */
   attachOnHit: BuffSpec[];
+  /**
+   * Chain-lightning behaviour (wizard), or null for the vast majority of
+   * units that don't chain. Mutually exclusive with AoE in practice - a
+   * unit has `aoeRadius > 0` or `chain`, not both.
+   */
+  chain: ChainSpec | null;
 }
 
 /** One `<entity>` block from database.xml - a unit type's base stats. */

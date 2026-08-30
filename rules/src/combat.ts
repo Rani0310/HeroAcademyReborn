@@ -1,4 +1,4 @@
-import type { GridPos, BuffSpec } from "./types.js";
+import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt } from "./state.js";
 import { mitigate } from "./queries.js";
@@ -137,32 +137,117 @@ function resolveShove(
   return pos;
 }
 
-/**
- * Every live unit the blast touches: just `target` for a single-target
- * hit (aoeRadius 0), or everything within `aoeRadius` of the impact tile
- * for an AoE one. The blast is a full square by default - diagonals
- * included, so radius 1 is the whole 3x3 around the impact - and a
- * Manhattan diamond (`|dx|+|dy| <= r`) only when `aoeUsesGridDistance` is
- * set (voidmonk). See re/README.md's FUN_00453320. The attacker is never
- * included; allies only with `aoeFriendlyFire`. `target` is always first,
- * so `hits[0]` is the unit directly hit.
- */
-function blastTargets(state: GameState, attacker: Unit, target: Unit): Unit[] {
-  const radius = attacker.stats.aoeRadius;
-  if (radius <= 0) return [target];
+/** A unit this attack lands on, and its share of the base damage (1 = full). */
+interface TargetShare {
+  unit: Unit;
+  damageFactor: number;
+}
 
+/** `a` within `radius` of `b`, by full-square distance or Manhattan diamond. */
+function withinRadius(
+  a: Unit,
+  b: Unit,
+  radius: number,
+  useGridDistance: boolean,
+): boolean {
+  const dx = Math.abs(a.x - b.x);
+  const dy = Math.abs(a.y - b.y);
+  return useGridDistance ? dx + dy <= radius : Math.max(dx, dy) <= radius;
+}
+
+/**
+ * The AoE-splash neighbours of `target` (not `target` itself): every live
+ * unit within `aoeRadius`, a full square by default - diagonals included,
+ * so radius 1 is the whole 3x3 - or a Manhattan diamond when
+ * `aoeUsesGridDistance` is set (voidmonk). See re/README.md's
+ * FUN_00453320. The attacker is never included; allies only with
+ * `aoeFriendlyFire`.
+ */
+function blastNeighbours(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): Unit[] {
   const spec = attacker.stats.attack;
-  const others = state.units.filter((u) => {
+  return state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
     if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
-    const dx = Math.abs(u.x - target.x);
-    const dy = Math.abs(u.y - target.y);
-    return spec.aoeUsesGridDistance
-      ? dx + dy <= radius
-      : Math.max(dx, dy) <= radius;
+    return withinRadius(
+      u,
+      target,
+      attacker.stats.aoeRadius,
+      spec.aoeUsesGridDistance,
+    );
   });
-  return [target, ...others];
+}
+
+/**
+ * The chain-lightning arc after the primary hit: from `target`, jump to
+ * the nearest not-yet-struck enemy within `chain.radius`, up to
+ * `chain.jumps` times, each hit at `chain.falloff` times the previous
+ * one's factor. Chains only to enemies (chainHealOnly isn't modelled).
+ * Line of sight isn't checked - the bolt arcs unit to unit.
+ */
+function chainArc(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+  chain: ChainSpec,
+): TargetShare[] {
+  const out: TargetShare[] = [];
+  const struck = new Set<number>([attacker.id, target.id]);
+  const useGrid = attacker.stats.attack.aoeUsesGridDistance;
+  let from = target;
+  let factor = 1;
+
+  for (let jump = 0; jump < chain.jumps; jump++) {
+    let best: Unit | null = null;
+    let bestDist = Infinity;
+    for (const u of state.units) {
+      if (u.knockedOut || struck.has(u.id)) continue;
+      if (u.player === attacker.player) continue;
+      if (!withinRadius(u, from, chain.radius, useGrid)) continue;
+      const dist = Math.abs(u.x - from.x) + Math.abs(u.y - from.y);
+      if (
+        dist < bestDist ||
+        (dist === bestDist && best !== null && u.id < best.id)
+      ) {
+        best = u;
+        bestDist = dist;
+      }
+    }
+    if (best === null) break;
+    factor *= chain.falloff;
+    out.push({ unit: best, damageFactor: factor });
+    struck.add(best.id);
+    from = best;
+  }
+  return out;
+}
+
+/**
+ * Everyone this attack lands on, `target` first (so `hits[0]` is the unit
+ * directly hit) at full damage, then either its AoE-splash neighbours
+ * (each at `aoeDamageConservation`) or its chain arc (compounding
+ * `chainFalloff`). A unit has one or the other, never both.
+ */
+function attackTargets(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): TargetShare[] {
+  const spec = attacker.stats.attack;
+  const shares: TargetShare[] = [{ unit: target, damageFactor: 1 }];
+
+  if (attacker.stats.aoeRadius > 0) {
+    for (const u of blastNeighbours(state, attacker, target)) {
+      shares.push({ unit: u, damageFactor: spec.aoeDamageConservation });
+    }
+  } else if (spec.chain) {
+    shares.push(...chainArc(state, attacker, target, spec.chain));
+  }
+  return shares;
 }
 
 /**
@@ -202,12 +287,9 @@ export function resolveAttack(
 
   const power = effectiveStat(attacker, "power");
 
-  for (const unit of blastTargets(state, attacker, target)) {
-    const isPrimary = unit.id === target.id;
+  for (const { unit, damageFactor } of attackTargets(state, attacker, target)) {
     const raw = mitigate(power, unit, attacker.stats.damageType);
-    let damage = isPrimary
-      ? raw
-      : Math.max(0, Math.round(raw * spec.aoeDamageConservation));
+    let damage = Math.max(0, Math.round(raw * damageFactor));
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
     // no damage, no knockback, no on-hit debuff.

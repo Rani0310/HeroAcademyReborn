@@ -26,7 +26,8 @@ const DB = `<database>
     <CanHeal/><CanRevive/><DiesOnKnockOut/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
-                AOEDamageConservation="0.25">
+                AOEDamageConservation="0.25"
+                chainRadius="2" chainJumps="3" chainFalloff="0.6">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
     </AttackInfo>
@@ -34,6 +35,10 @@ const DB = `<database>
 
   <entity name="bare">
     <Puppet>   </Puppet>
+  </entity>
+
+  <entity name="chainonly">
+    <AttackInfo chainJumps="2"/>
   </entity>
 
   <entity name="poison">
@@ -116,6 +121,14 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
+    chain: { radius: 2, jumps: 3, falloff: 0.6 },
+  });
+
+  // chainJumps set, radius/falloff absent -> their fallbacks
+  deepEqual(db.get("chainonly")!.attack.chain, {
+    radius: 1,
+    jumps: 2,
+    falloff: 1,
   });
 
   const bare = db.get("bare")!;
@@ -132,6 +145,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
     attachOnHit: [],
+    chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
   });
 });
 

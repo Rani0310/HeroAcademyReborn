@@ -4,7 +4,12 @@
 // index.ts) - it just happens to live under src/ so tsc compiles it
 // alongside the *.test.ts files.
 
-import type { UnitStats, AttackSpec, GameSettings, BuffSpec } from "../types.js";
+import type {
+  UnitStats,
+  AttackSpec,
+  GameSettings,
+  BuffSpec,
+} from "../types.js";
 import type { Board, GameState, Unit } from "../state.js";
 import { createUnit } from "../state.js";
 
@@ -54,6 +59,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
       attachOnHit: [],
+      chain: null,
       ...attackOver,
     },
   };

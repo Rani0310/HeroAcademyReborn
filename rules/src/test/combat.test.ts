@@ -600,3 +600,122 @@ test("buff: cloneState gives each unit its own buff list", () => {
   equal(state.units[0].buffs.length, 1, "original list is untouched");
   equal(clone.units[0].buffs.length, 0);
 });
+
+// --- chain lightning -----------------------------------------------------
+
+const chainAttack = (over = {}) =>
+  unitStats({
+    power: 300,
+    damageType: "Magic",
+    attack: { chain: { radius: 1, jumps: 2, falloff: 0.75 }, ...over },
+  });
+
+test("chain: bolt jumps to nearby enemies, damage falling off per hop", () => {
+  const wiz = createUnit("wiz", chainAttack(), 0, 0, 2);
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2); // primary
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 5, 2); // 1 from a
+  const c = createUnit("c", unitStats({ hitpoints: 2000 }), 1, 5, 3); // 1 from b
+  const far = createUnit("far", unitStats({ hitpoints: 2000 }), 1, 8, 0); // out of reach
+  const state = gameState([wiz, a, b, c, far]);
+
+  const result = resolveAttack(state, wiz.id, a.id);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [a.id, 300],
+      [b.id, 225], // 300 * 0.75
+      [c.id, 169], // 300 * 0.75^2 = 168.75 -> 169
+    ],
+  );
+  ok(!result.hits.some((h) => h.unitId === far.id));
+});
+
+test("chain: never strikes the same unit twice and stops when nothing is in range", () => {
+  const wiz = createUnit("wiz", chainAttack(), 0, 0, 2);
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const state = gameState([wiz, a, b]); // only one possible jump
+
+  const result = resolveAttack(state, wiz.id, a.id);
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [a.id, b.id],
+  );
+});
+
+test("chain: only arcs to enemies, never the caster's allies", () => {
+  const wiz = createUnit("wiz", chainAttack(), 0, 0, 2);
+  const enemy = createUnit("e", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const ally = createUnit("ally", unitStats({ hitpoints: 2000 }), 0, 5, 2);
+  const state = gameState([wiz, enemy, ally]);
+
+  const result = resolveAttack(state, wiz.id, enemy.id);
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [enemy.id],
+  );
+});
+
+test("chain: aoeUsesGridDistance switches the jump radius to a diamond", () => {
+  const wiz = createUnit(
+    "wiz",
+    chainAttack({ aoeUsesGridDistance: true }),
+    0,
+    0,
+    2,
+  );
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const diag = createUnit("d", unitStats({ hitpoints: 2000 }), 1, 5, 3); // |dx|+|dy| = 2 from a
+  const state = gameState([wiz, a, diag]);
+
+  const result = resolveAttack(state, wiz.id, a.id);
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [a.id],
+  );
+});
+
+test("chain: ties on jump distance are broken by lowest unit id, deterministically", () => {
+  const wiz = createUnit(
+    "wiz",
+    chainAttack({ chain: { radius: 1, jumps: 1, falloff: 0.75 } }),
+    0,
+    0,
+    2,
+  );
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const lowId = createUnit("low", unitStats({ hitpoints: 2000 }), 1, 4, 3);
+  const highId = createUnit("high", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  // highId comes first in the array (becomes `best`), then lowId ties its
+  // distance and wins on id.
+  const state = gameState([wiz, a, highId, lowId]);
+
+  const result = resolveAttack(state, wiz.id, a.id);
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [a.id, lowId.id],
+  );
+});
+
+test("chain: a jump hit still carries knockback and on-hit buffs", () => {
+  const wiz = createUnit(
+    "wiz",
+    chainAttack({
+      chain: { radius: 1, jumps: 1, falloff: 0.75 },
+      knockback: 1,
+    }),
+    0,
+    0,
+    2,
+  );
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const state = gameState([wiz, a, b]);
+
+  const result = resolveAttack(state, wiz.id, a.id);
+  // b is shoved away from the caster (linear knockback origin = attacker)
+  deepEqual(result.hits.find((h) => h.unitId === b.id)?.knockbackTo, {
+    x: 6,
+    y: 2,
+  });
+});

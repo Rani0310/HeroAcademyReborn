@@ -1,6 +1,7 @@
 import type {
   UnitStats,
   AttackSpec,
+  ChainSpec,
   GameSettings,
   BuffSpec,
   BuffEffect,
@@ -151,8 +152,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
  * block. A missing block (or missing attribute) means the unit has none
  * of these - a plain melee attacker. Only the attributes the rules
  * engine's combat pipeline consumes so far are pulled out; the many
- * others (chain*, BackstabMultiplier, ...) stay in the XML until they're
- * wired up.
+ * others (chainSplitCount, chainHealOnly, BackstabMultiplier, ...) stay
+ * in the XML until they're wired up.
  */
 function parseAttackSpec(
   entityEl: Element,
@@ -161,10 +162,19 @@ function parseAttackSpec(
   const el = entityEl.querySelector(":scope > AttackInfo");
   const flag = (name: string) => el?.getAttribute(name) === "true";
   const attachOnHit: BuffSpec[] = [];
+  let chain: ChainSpec | null = null;
   if (el) {
     for (const protoEl of children(el, "AttachProto")) {
       const spec = buffs.get(text(protoEl));
       if (spec) attachOnHit.push(spec);
+    }
+    const jumps = attrInt(el, "chainJumps", 0);
+    if (jumps > 0) {
+      chain = {
+        radius: attrInt(el, "chainRadius", 1),
+        jumps,
+        falloff: attrFloat(el, "chainFalloff", 1),
+      };
     }
   }
   return {
@@ -175,6 +185,7 @@ function parseAttackSpec(
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     attachOnHit,
+    chain,
   };
 }
 

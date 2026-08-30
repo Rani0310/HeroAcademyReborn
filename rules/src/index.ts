@@ -1,6 +1,7 @@
 export type {
   UnitStats,
   AttackSpec,
+  ChainSpec,
   GameSettings,
   GridPos,
   StatKey,
