@@ -84,6 +84,10 @@ export interface AttackResult {
  * outward from the explosion". Direction is diagonal when `unit` isn't
  * row/column aligned with `origin`; exact ranged/arcing knockback pathing
  * (arcingKnockback in the data) is a later refinement.
+ *
+ * Callers only ever pass a non-zero `distance` (they gate on
+ * `spec.knockback !== 0`); a zero would fall through the loop untouched
+ * and return the unit's own tile anyway.
  */
 function resolveShove(
   state: GameState,
@@ -91,8 +95,6 @@ function resolveShove(
   unit: Unit,
   distance: number,
 ): GridPos {
-  if (distance === 0) return { x: unit.x, y: unit.y };
-
   const sign = distance > 0 ? 1 : -1;
   const step = {
     x: Math.sign(unit.x - origin.x) * sign,

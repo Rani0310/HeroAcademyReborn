@@ -365,3 +365,44 @@ test("resolveAttack: does not mutate the input state", () => {
   resolveAttack(state, attacker.id, target.id);
   equal(JSON.stringify(state), snapshot);
 });
+
+test("applyAttackResult: heals the attacker for leech", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { leechPct: 0.5 } }),
+    0,
+    2,
+    2,
+  );
+  attacker.hp = 400;
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  const state = gameState([attacker, target]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  ok(result.leechHeal > 0);
+  applyAttackResult(state, result);
+  equal(findUnit(state, attacker.id).hp, 400 + result.leechHeal);
+});
+
+test("applyAttackResult: skips hits and leech for units gone from the state", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { knockback: 1, leechPct: 0.5 } }),
+    0,
+    2,
+    2,
+  );
+  attacker.hp = 400;
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+
+  // Apply the plan against a state that no longer holds either combatant:
+  // every hit's `find` misses, and so does the leech lookup.
+  const empty = gameState([]);
+  applyAttackResult(empty, result);
+  equal(empty.koCount, 0);
+});

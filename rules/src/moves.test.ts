@@ -1,8 +1,8 @@
 import { test } from "node:test";
-import { equal, ok, deepEqual } from "node:assert/strict";
+import { equal, ok, deepEqual, throws } from "node:assert/strict";
 
 import { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";
-import { createUnit, unitStats, gameState } from "./fixtures.js";
+import { createUnit, unitStats, gameState, gameSettings } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
   const state = gameState([createUnit("u", unitStats(), 0, 0, 0)]);
@@ -28,6 +28,13 @@ test("generateMoves: nothing but endTurn once AP is spent", () => {
   deepEqual(generateMoves(state), [{ kind: "endTurn" }]);
 });
 
+test("generateMoves: nothing but endTurn once the game is over", () => {
+  const state = gameState([createUnit("u", unitStats(), 0, 0, 0)], {
+    gameOver: "victory",
+  });
+  deepEqual(generateMoves(state), [{ kind: "endTurn" }]);
+});
+
 test("applyMove: a move repositions the unit and spends 1 AP", () => {
   const unit = createUnit("u", unitStats({ moveRange: 2 }), 0, 1, 1);
   const state = gameState([unit], { ap: 5 });
@@ -45,6 +52,33 @@ test("applyMove: does not mutate the input state", () => {
 
   applyMove(state, { kind: "move", unitId: unit.id, x: 2, y: 1 });
   equal(JSON.stringify(state), snapshot);
+});
+
+test("applyMove: throws when a move names an unknown unit", () => {
+  const state = gameState([createUnit("u", unitStats(), 0, 0, 0)], { ap: 5 });
+  throws(() => applyMove(state, { kind: "move", unitId: 9999, x: 1, y: 0 }));
+});
+
+test("applyMove: action cost falls back to 1 when settings omit it", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 1, 1);
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 2, 1);
+  const state = gameState([attacker, target], {
+    settings: gameSettings({ actionCosts: {} }),
+    ap: 5,
+  });
+
+  equal(
+    applyMove(state, { kind: "move", unitId: attacker.id, x: 1, y: 0 }).ap,
+    4,
+  );
+  equal(
+    applyMove(state, {
+      kind: "attack",
+      unitId: attacker.id,
+      targetId: target.id,
+    }).ap,
+    4,
+  );
 });
 
 test("applyMove: an attack damages the target and spends 1 AP", () => {
