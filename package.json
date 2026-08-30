@@ -6,6 +6,9 @@
     "assets",
     "client"
   ],
+  "scripts": {
+    "test": "npm test --workspaces --if-present"
+  },
   "devDependencies": {
     "prettier": "^3.9.6"
   }

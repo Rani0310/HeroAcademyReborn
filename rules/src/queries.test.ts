@@ -1,0 +1,76 @@
+import { test } from "node:test";
+import { equal, ok } from "node:assert/strict";
+
+import {
+  manhattanDistance,
+  computeMoveRange,
+  hasLineOfSight,
+  computeAttackTargets,
+} from "./queries.js";
+import { createUnit, unitStats, gameState } from "./fixtures.js";
+
+test("manhattanDistance", () => {
+  equal(manhattanDistance({ x: 1, y: 1 }, { x: 4, y: 3 }), 5);
+  equal(manhattanDistance({ x: 2, y: 2 }, { x: 2, y: 2 }), 0);
+});
+
+test("computeMoveRange: BFS out to moveRange, staying on the board", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const state = gameState([unit]);
+  const reach = computeMoveRange(state, unit);
+
+  // From a corner with range 1: only the two in-bounds orthogonal tiles.
+  ok(reach.has("1,0"));
+  ok(reach.has("0,1"));
+  ok(!reach.has("0,0")); // its own tile isn't a destination
+  ok(!reach.has("-1,0")); // off board
+  equal(reach.size, 2);
+});
+
+test("computeMoveRange: can pass through an occupied tile but not stop on it", () => {
+  const mover = createUnit("m", unitStats({ moveRange: 2 }), 0, 2, 2);
+  const blocker = createUnit("b", unitStats(), 1, 3, 2);
+  const state = gameState([mover, blocker]);
+  const reach = computeMoveRange(state, mover);
+
+  ok(!reach.has("3,2"), "cannot stop on the blocker's tile");
+  ok(reach.has("4,2"), "but can pass through it to the tile beyond");
+});
+
+test("hasLineOfSight: clear vs blocked by an intervening unit", () => {
+  const blocker = createUnit("b", unitStats(), 1, 3, 2);
+  const state = gameState([blocker]);
+
+  ok(hasLineOfSight(state, { x: 1, y: 2 }, { x: 5, y: 2 }) === false);
+  ok(hasLineOfSight(state, { x: 1, y: 0 }, { x: 5, y: 0 }) === true);
+});
+
+test("computeAttackTargets: enemies within min..max range and in sight", () => {
+  const shooter = createUnit(
+    "s",
+    unitStats({ minRange: 2, maxRange: 3 }),
+    0,
+    0,
+    0,
+  );
+  const tooClose = createUnit("close", unitStats(), 1, 1, 0); // dist 1 < minRange
+  const tooFar = createUnit("far", unitStats(), 1, 0, 4); // dist 4 > maxRange
+  const inRange = createUnit("mid", unitStats(), 1, 0, 3); // dist 3, clear column
+  const ally = createUnit("ally", unitStats(), 0, 3, 0); // friendly, ignored
+  const state = gameState([shooter, tooClose, tooFar, inRange, ally]);
+
+  const ids = computeAttackTargets(state, shooter).map((t) => t.id);
+  equal(ids.length, 1);
+  equal(ids[0], inRange.id);
+});
+
+test("computeAttackTargets: a unit blocking line of sight is not attackable", () => {
+  const shooter = createUnit("s", unitStats({ maxRange: 4 }), 0, 0, 0);
+  const wall = createUnit("wall", unitStats(), 1, 2, 0);
+  const behind = createUnit("behind", unitStats(), 1, 4, 0);
+  const state = gameState([shooter, wall, behind]);
+
+  const ids = computeAttackTargets(state, shooter).map((t) => t.id);
+  ok(ids.includes(wall.id));
+  ok(!ids.includes(behind.id));
+});

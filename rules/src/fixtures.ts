@@ -1,0 +1,81 @@
+// Test fixtures: compact builders for UnitStats / GameSettings / GameState
+// with sensible defaults, so a test only spells out the fields it cares
+// about. Not part of the package's public API (not re-exported from
+// index.ts) - it just happens to live under src/ so tsc compiles it
+// alongside the *.test.ts files.
+
+import type { UnitStats, AttackSpec, GameSettings } from "./types.js";
+import type { Board, GameState, Unit } from "./state.js";
+import { createUnit } from "./state.js";
+
+export { createUnit };
+
+/** Like `Partial<UnitStats>`, but `attack` can be a partial too. */
+type UnitStatsOverrides = Partial<Omit<UnitStats, "attack">> & {
+  attack?: Partial<AttackSpec>;
+};
+
+export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
+  const { attack: attackOver, ...rest } = over;
+  return {
+    name: "test",
+    type: "unit",
+    cls: "",
+    hitpoints: 1000,
+    defense: 0,
+    resist: 0,
+    power: 300,
+    moveRange: 2,
+    minRange: 1,
+    maxRange: 1,
+    aoeRadius: 0,
+    roleBonus: 1,
+    damageType: "physical",
+    actionCost: 1,
+    canHeal: false,
+    canRevive: false,
+    diesOnKnockOut: false,
+    ...rest,
+    attack: {
+      knockback: 0,
+      leechPct: 0,
+      radialKnockback: false,
+      aoeDamageConservation: 0,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      ...attackOver,
+    },
+  };
+}
+
+export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
+  return {
+    boardWidth: 9,
+    boardHeight: 5,
+    actionPointsPerTurn: 5,
+    actionCosts: { Move: 1, Attack: 1 },
+    knockoutDeathThreshold: 1,
+    ...over,
+  };
+}
+
+export function gameState(
+  units: Unit[],
+  over: Partial<GameState> = {},
+): GameState {
+  const settings = over.settings ?? gameSettings();
+  const board: Board = over.board ?? {
+    width: settings.boardWidth,
+    height: settings.boardHeight,
+  };
+  return {
+    board,
+    settings,
+    units,
+    activePlayer: 0,
+    ap: settings.actionPointsPerTurn,
+    koCount: 0,
+    gameOver: null,
+    ...over,
+  };
+}
