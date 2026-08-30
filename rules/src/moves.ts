@@ -1,6 +1,8 @@
 import type { GameState } from "./state.js";
 import { cloneState } from "./state.js";
-import { computeMoveRange, computeAttackTargets, resolveDamage } from "./queries.js";
+import { computeMoveRange, computeAttackTargets } from "./queries.js";
+import type { GameEvent } from "./combat.js";
+import { resolveAttack, applyAttackResult } from "./combat.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -43,10 +45,25 @@ export function generateMoves(state: GameState): Move[] {
  * Applies one atomic move and returns a new state - never mutates
  * `state`, so callers (search included) can hold onto earlier states
  * freely. Ends the turn (switches activePlayer, resets ap) once ap
- * reaches 0 or the player chooses `endTurn`.
+ * reaches 0 or the player chooses `endTurn`. Use `applyMoveVerbose` when
+ * you also need the event list (e.g. to drive animations).
  */
 export function applyMove(state: GameState, move: Move): GameState {
+  return applyMoveVerbose(state, move).state;
+}
+
+/**
+ * `applyMove` plus the flat list of what happened (damage, knockback,
+ * leech, KOs). `events` is empty for `move`/`endTurn`. The client's
+ * animation layer and the puzzle engine's triggers consume this instead
+ * of diffing states; AI search can ignore it and call `applyMove`.
+ */
+export function applyMoveVerbose(
+  state: GameState,
+  move: Move,
+): { state: GameState; events: GameEvent[] } {
   const next = cloneState(state);
+  let events: GameEvent[] = [];
 
   if (move.kind === "move") {
     const unit = next.units.find((u) => u.id === move.unitId);
@@ -55,17 +72,10 @@ export function applyMove(state: GameState, move: Move): GameState {
     unit.y = move.y;
     next.ap -= next.settings.actionCosts.Move ?? 1;
   } else if (move.kind === "attack") {
-    const attacker = next.units.find((u) => u.id === move.unitId);
-    const defender = next.units.find((u) => u.id === move.targetId);
-    if (!attacker) throw new Error(`applyMove: no unit with id ${move.unitId}`);
-    if (!defender) throw new Error(`applyMove: no unit with id ${move.targetId}`);
-    const damage = resolveDamage(attacker, defender);
-    defender.hp = Math.max(0, defender.hp - damage);
+    const result = resolveAttack(next, move.unitId, move.targetId);
+    applyAttackResult(next, result);
+    events = result.events;
     next.ap -= next.settings.actionCosts.Attack ?? 1;
-    if (defender.hp <= 0 && !defender.knockedOut) {
-      defender.knockedOut = true;
-      next.koCount++;
-    }
   } else {
     next.ap = 0;
   }
@@ -75,5 +85,5 @@ export function applyMove(state: GameState, move: Move): GameState {
     next.ap = next.settings.actionPointsPerTurn;
   }
 
-  return next;
+  return { state: next, events };
 }

@@ -1,9 +1,25 @@
-import type { UnitStats, GameSettings } from "@heroacademy/rules";
+import type { UnitStats, AttackSpec, GameSettings } from "@heroacademy/rules";
 import {
-  fetchXML, children, childText, childInt, childFloat, hasChild, ownText,
-  attrInt, attrFloat, attrsOf, requiredAttr, requiredChild,
+  fetchXML,
+  children,
+  childText,
+  childInt,
+  childFloat,
+  hasChild,
+  ownText,
+  attrInt,
+  attrFloat,
+  attrsOf,
+  requiredAttr,
+  requiredChild,
 } from "./xml-utils.js";
-import type { BoardArt, CivInfo, PuzzleData, PuzzleScript, ScriptNode } from "./types.js";
+import type {
+  BoardArt,
+  CivInfo,
+  PuzzleData,
+  PuzzleScript,
+  ScriptNode,
+} from "./types.js";
 
 /**
  * Loads database.xml: every unit/item type's base stats, keyed by name
@@ -11,7 +27,9 @@ import type { BoardArt, CivInfo, PuzzleData, PuzzleScript, ScriptNode } from "./
  * re/README.md ("Combat/targeting system") - this loader just reads
  * them, it doesn't interpret them.
  */
-export async function loadDatabase(url: string): Promise<Map<string, UnitStats>> {
+export async function loadDatabase(
+  url: string,
+): Promise<Map<string, UnitStats>> {
   const doc = await fetchXML(url);
   const byName = new Map<string, UnitStats>();
 
@@ -31,6 +49,7 @@ export async function loadDatabase(url: string): Promise<Map<string, UnitStats>>
       aoeRadius: childInt(entityEl, "AOERadius", 0),
       roleBonus: childFloat(entityEl, "RoleBonus", 1.0),
       damageType: childText(entityEl, "DamageType") ?? "physical",
+      attack: parseAttackSpec(entityEl),
       actionCost: childInt(entityEl, "ActionCost", 1),
       canHeal: hasChild(entityEl, "CanHeal"),
       canRevive: hasChild(entityEl, "CanRevive"),
@@ -38,6 +57,22 @@ export async function loadDatabase(url: string): Promise<Map<string, UnitStats>>
     });
   }
   return byName;
+}
+
+/**
+ * Reads the ability-carrying attributes of an entity's `<AttackInfo>`
+ * block. A missing block (or missing attribute) means the unit has none
+ * of these - a plain melee attacker. Only the attributes the rules
+ * engine's combat pipeline consumes so far are pulled out; the many
+ * others (chain*, AOE*, BackstabMultiplier, ...) stay in the XML until
+ * they're wired up.
+ */
+function parseAttackSpec(entityEl: Element): AttackSpec {
+  const el = entityEl.querySelector(":scope > AttackInfo");
+  return {
+    knockback: el ? attrInt(el, "knockback", 0) : 0,
+    leechPct: el ? attrFloat(el, "leechPercentage", 0) : 0,
+  };
 }
 
 /** Loads civs.xml: per-faction info, keyed by name (e.g. "humans"). */
@@ -62,7 +97,9 @@ export async function loadCivs(url: string): Promise<Map<string, CivInfo>> {
  * added onto UnitStats, since UnitStats is a @heroacademy/rules type
  * shared with a future ai/server that has no reason to care about art.
  */
-export async function loadPuppetPaths(url: string): Promise<Map<string, string>> {
+export async function loadPuppetPaths(
+  url: string,
+): Promise<Map<string, string>> {
   const doc = await fetchXML(url);
   const byName = new Map<string, string>();
 
@@ -86,7 +123,10 @@ export async function loadSettings(url: string): Promise<GameSettings> {
 
   const actionCosts: Record<string, number> = {};
   for (const costEl of children(root, "defaultActionCost")) {
-    actionCosts[requiredAttr(costEl, "type")] = parseInt((costEl.textContent ?? "").trim(), 10);
+    actionCosts[requiredAttr(costEl, "type")] = parseInt(
+      (costEl.textContent ?? "").trim(),
+      10,
+    );
   }
 
   return {
@@ -118,7 +158,8 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     healthFraction: attrFloat(el, "healthFraction", 1.0),
   }));
 
-  const premiumTilesEl = boardEl.querySelector(":scope > premiumTiles") ?? boardEl;
+  const premiumTilesEl =
+    boardEl.querySelector(":scope > premiumTiles") ?? boardEl;
   const premiumTiles = children(premiumTilesEl, "premiumTile").map((el) => ({
     type: requiredAttr(el, "type"),
     x: attrInt(el, "x"),
@@ -126,7 +167,9 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
   }));
 
   return {
-    includeTeams: children(root, "includeTeam").map((el) => (el.textContent ?? "").trim()),
+    includeTeams: children(root, "includeTeam").map((el) =>
+      (el.textContent ?? "").trim(),
+    ),
     boardArt,
     preplace,
     premiumTiles,
@@ -160,7 +203,10 @@ function parseScript(scriptEl: Element): PuzzleScript {
       script.onStart = parseNodeList(el);
     } else if (el.tagName === "onNamedTag") {
       script.namedTagHandlers ??= [];
-      script.namedTagHandlers.push({ tagName: requiredAttr(el, "tagName"), body: parseNodeList(el) });
+      script.namedTagHandlers.push({
+        tagName: requiredAttr(el, "tagName"),
+        body: parseNodeList(el),
+      });
     } else if (el.tagName === "section") {
       script.sections ??= {};
       script.sections[requiredAttr(el, "name")] = parseNodeList(el);

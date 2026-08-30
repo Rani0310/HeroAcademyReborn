@@ -14,7 +14,8 @@ import {
   computeAttackTargets,
   manhattanDistance,
   enemyUnitsOf,
-  resolveDamage,
+  resolveAttack,
+  applyAttackResult,
 } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import type { HealthBarImages } from "./render.js";
@@ -528,6 +529,11 @@ export class GameController {
       const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
         const isMove = anim.name === "Move" && anim.from && anim.to;
+        // A knockback rides its Damaged flinch clip but also carries a
+        // from/to, so the sprite slides to the tile applyAttackResult
+        // already put it on (see #attack). Travel spans the clip, not
+        // MOVE_SECONDS_PER_TILE - it's a shove, not a walk.
+        const isShove = anim.name === "Damaged" && !!anim.from && !!anim.to;
         const activeDuration = isMove
           ? tileDistance(anim.from as GridPos, anim.to as GridPos) *
             MOVE_SECONDS_PER_TILE
@@ -544,13 +550,14 @@ export class GameController {
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
-          const pos = isMove
-            ? lerpPos(
-                anim.from as GridPos,
-                anim.to as GridPos,
-                elapsed / activeDuration,
-              )
-            : null;
+          const pos =
+            isMove || isShove
+              ? lerpPos(
+                  anim.from as GridPos,
+                  anim.to as GridPos,
+                  elapsed / activeDuration,
+                )
+              : null;
           const clipLen = clipDuration(puppet, anim.name);
           const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
           return { name: anim.name, localT, pos };
@@ -734,34 +741,71 @@ export class GameController {
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active.
     this.#playAnim(attacker, "Attack", undefined, 0, defender.x);
-    const damage = resolveDamage(attacker, defender);
-    const previousHp = defender.hp;
-    defender.hp = Math.max(0, defender.hp - damage);
+
+    // resolveAttack works out the whole exchange (damage, knockback,
+    // leech, KOs) against the current state without touching it;
+    // applyAttackResult then commits it. The returned event list is what
+    // drives the reactions below - see rules/src/combat.ts.
+    const result = resolveAttack(this.game, attacker.id, defender.id);
+    applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
+
+    let leechAmount = 0;
+    for (const ev of result.events) {
+      if (ev.type === "heal") leechAmount = ev.amount;
+    }
+    const primaryDamage = result.hits[0]?.damage ?? 0;
     this.ui.log(
-      `${attacker.typeName} attacks ${defender.typeName} for ${damage} (placeholder formula). AP: ${this.game.ap}`,
+      `${attacker.typeName} attacks ${defender.typeName} for ${primaryDamage}` +
+        (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
+        ` (placeholder formula). AP: ${this.game.ap}`,
     );
 
-    // Both branches delay their reaction to the attacker's actual impact
-    // frame (its Attack clip's own <Tag Type="Attack"> time, not a guess
-    // - see puppet-loader.ts's attackImpactTime), so the defender doesn't
-    // react before the hit visually lands.
+    // Every reaction waits on the attacker's actual impact frame (its
+    // Attack clip's own <Tag Type="Attack"> time, not a guess - see
+    // puppet-loader.ts's attackImpactTime), so nothing moves before the
+    // hit visually lands.
     const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
     const impactDelay = attackerPuppet?.attackImpactTime ?? 0;
-    // defender.hp above is already the post-damage value (rules state
-    // changes are instant) - this schedules the health bar's own visible
-    // drain from the pre-damage value, starting at that same impact frame,
-    // so the drop reads as a reaction to the hit rather than a bar that's
-    // already low the instant it appears (see render()'s displayHp).
-    this.#healthBarAnims.set(defender.id, {
-      from: previousHp,
-      to: defender.hp,
-      startMs: this.#animMs + impactDelay * 1000,
-    });
+    const impactMs = this.#animMs + impactDelay * 1000;
 
-    if (defender.hp <= 0 && !defender.knockedOut) {
-      defender.knockedOut = true;
-      this.game.koCount++;
+    // Schedule each bar's visible drain (or leech refill) from its
+    // pre-change value, starting at the impact frame, so it reads as a
+    // reaction to the hit rather than a bar that's already changed the
+    // instant it appears (see render()'s displayHp). result state is
+    // already the post-change value.
+    for (const ev of result.events) {
+      if (ev.type === "damage" || ev.type === "heal") {
+        this.#healthBarAnims.set(ev.unitId, {
+          from: ev.hpBefore,
+          to: ev.hpAfter,
+          startMs: impactMs,
+        });
+      }
+    }
+
+    const shovedIds = new Set<number>();
+    for (const ev of result.events) {
+      if (ev.type !== "knockback") continue;
+      shovedIds.add(ev.unitId);
+      const shoved = this.game.units.find((u) => u.id === ev.unitId);
+      if (!shoved) continue;
+      // applyAttackResult already moved `shoved` to ev.to; this slides the
+      // sprite there from ev.from over its flinch (see #currentAnim's
+      // isShove branch).
+      this.#playAnim(
+        shoved,
+        "Damaged",
+        { from: ev.from, to: ev.to },
+        impactDelay,
+      );
+      this.ui.log(`${shoved.typeName} is knocked to (${ev.to.x},${ev.to.y}).`);
+    }
+
+    const koed = result.events.some(
+      (e) => e.type === "ko" && e.unitId === defender.id,
+    );
+    if (koed) {
       this.ui.log(
         `${defender.typeName} is knocked out! (${this.game.koCount} KOs)`,
       );
@@ -782,13 +826,16 @@ export class GameController {
         // Slow-motion covers just the fall itself, starting at the same
         // impact frame the KnockedOut animation above is scheduled for -
         // not the attack's approach beforehand - see KO_TIME_SCALE.
-        this.#slowMotionStartsAtMs = this.#animMs + impactDelay * 1000;
+        this.#slowMotionStartsAtMs = impactMs;
         this.#slowMotionEndsAtMs =
           this.#slowMotionStartsAtMs + koDuration * 1000;
       }
-    } else {
+    } else if (!shovedIds.has(defender.id)) {
+      // Plain in-place flinch - unless it was already played as a
+      // knockback slide just above.
       this.#playAnim(defender, "Damaged", undefined, impactDelay);
     }
+
     this.#deselect();
     this.engine.checkSectionTriggers();
   }
