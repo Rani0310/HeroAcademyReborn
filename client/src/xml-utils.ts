@@ -6,7 +6,9 @@
 export async function fetchXML(url: string): Promise<Document> {
   const response = await fetch(url);
   if (!response.ok) {
-    throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
+    throw new Error(
+      `Failed to fetch ${url}: ${response.status} ${response.statusText}`,
+    );
   }
   const text = await response.text();
   return new DOMParser().parseFromString(text, "application/xml");
@@ -27,15 +29,21 @@ export function children(el: Element, tag: string): Element[] {
 export function ownText(el: Element): string {
   let text = "";
   for (const node of Array.from(el.childNodes)) {
-    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? "";
+    // A text node's textContent is always a string, never null.
+    if (node.nodeType === Node.TEXT_NODE) text += node.textContent;
   }
   return text.trim();
 }
 
 /** Text of a direct child element, or `fallback` if it's missing. */
-export function childText(el: Element, tag: string, fallback: string | null = null): string | null {
+export function childText(
+  el: Element,
+  tag: string,
+  fallback: string | null = null,
+): string | null {
   const child = el.querySelector(`:scope > ${tag}`);
-  return child ? (child.textContent ?? "").trim() : fallback;
+  // An element's textContent is always a string, never null.
+  return child ? child.textContent!.trim() : fallback;
 }
 
 export function childInt(el: Element, tag: string, fallback = 0): number {
@@ -65,7 +73,9 @@ export function attrFloat(el: Element, name: string, fallback = 0): number {
 
 /** All of an element's attributes as a plain object, e.g. `<a x="1" y="2"/>` -> `{x: "1", y: "2"}`. */
 export function attrsOf(el: Element): Record<string, string> {
-  return Object.fromEntries(Array.from(el.attributes).map((a) => [a.name, a.value]));
+  return Object.fromEntries(
+    Array.from(el.attributes).map((a) => [a.name, a.value]),
+  );
 }
 
 /**
@@ -75,7 +85,8 @@ export function attrsOf(el: Element): Record<string, string> {
  */
 export function requiredAttr(el: Element, name: string): string {
   const value = el.getAttribute(name);
-  if (value === null) throw new Error(`<${el.tagName}> is missing required attribute "${name}"`);
+  if (value === null)
+    throw new Error(`<${el.tagName}> is missing required attribute "${name}"`);
   return value;
 }
 
@@ -86,6 +97,7 @@ export function requiredAttr(el: Element, name: string): string {
  */
 export function requiredChild(el: Element, tag: string): Element {
   const child = el.querySelector(`:scope > ${tag}`);
-  if (child === null) throw new Error(`<${el.tagName}> is missing required child <${tag}>`);
+  if (child === null)
+    throw new Error(`<${el.tagName}> is missing required child <${tag}>`);
   return child;
 }
