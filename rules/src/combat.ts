@@ -1,7 +1,8 @@
-import type { GridPos } from "./types.js";
+import type { GridPos, BuffSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt } from "./state.js";
 import { mitigate } from "./queries.js";
+import { effectiveStat, barrierCharges } from "./buffs.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
 // concrete list of what happens (damage per target, knockbacks, leech,
@@ -12,11 +13,12 @@ import { mitigate } from "./queries.js";
 // reactions) - see game-controller.ts's #attack().
 //
 // Single-target and AoE (stats.aoeRadius) hits are modeled, with linear
-// or radial knockback and attacker leech. Chain jumps (wizard) would add
-// more entries to `hits` the same way AoE does; the rest of the pipeline
-// doesn't change when they do. Still TODO from <AttackInfo>: on-hit
-// debuffs (AttachProto), conditional damage bonuses, the real damage
-// arithmetic (see mitigate() in queries.ts).
+// or radial knockback, attacker leech, buff-aware stats (effectiveStat),
+// barrier absorption, and on-hit buff attach/consume (AttachProto,
+// ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
+// same way AoE does; the rest of the pipeline doesn't change when they
+// do. Still TODO from <AttackInfo>: conditional damage bonuses, the real
+// damage arithmetic (see mitigate() in queries.ts).
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -41,7 +43,11 @@ export type GameEvent =
       source: "leech";
     }
   | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
-  | { type: "ko"; unitId: number };
+  | { type: "ko"; unitId: number }
+  /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
+  | { type: "blocked"; unitId: number }
+  | { type: "buffAttached"; unitId: number; buffName: string }
+  | { type: "buffConsumed"; unitId: number; buffName: string };
 
 /** What one attacked unit takes from a single attack. */
 export interface Hit {
@@ -53,12 +59,28 @@ export interface Hit {
   knockedOut: boolean;
   /** Final tile if the hit shoved the unit; absent if it stayed put. */
   knockbackTo?: GridPos;
+  /** True if a barrier buff ate the hit (damage forced to 0). */
+  blockedByBarrier: boolean;
+}
+
+/** A buff to staple onto `unitId` when the result is applied. */
+export interface BuffAttachment {
+  unitId: number;
+  spec: BuffSpec;
+  sourceUnitId: number;
+}
+
+/** A buff to drop from `unitId` (by name, first match) when applied. */
+export interface BuffRemoval {
+  unitId: number;
+  buffName: string;
 }
 
 /**
  * The full plan for one attack: every unit it hits, how much the attacker
- * heals back, and the flat event list built from both. Pure data - call
- * `applyAttackResult` to write it into a state.
+ * heals back, the buffs to attach/remove, and the flat event list built
+ * from all of it. Pure data - call `applyAttackResult` to write it into a
+ * state.
  */
 export interface AttackResult {
   attackerId: number;
@@ -67,6 +89,8 @@ export interface AttackResult {
   leechHeal: number;
   attackerHpBefore: number;
   attackerHpAfter: number;
+  attached: BuffAttachment[];
+  consumed: BuffRemoval[];
   events: GameEvent[];
 }
 
@@ -159,7 +183,10 @@ export function resolveAttack(
 
   const spec = attacker.stats.attack;
   const events: GameEvent[] = [];
+  const attached: BuffAttachment[] = [];
+  const consumed: BuffRemoval[] = [];
   const impact: GridPos = { x: target.x, y: target.y };
+  const isPhysical = attacker.stats.damageType.toLowerCase() !== "magic";
 
   // A radial blast pushes everything away from the impact tile; an
   // ordinary knockback pushes away from the attacker.
@@ -173,18 +200,50 @@ export function resolveAttack(
   const hits: Hit[] = [];
   let totalDamage = 0;
 
+  const power = effectiveStat(attacker, "power");
+
   for (const unit of blastTargets(state, attacker, target)) {
     const isPrimary = unit.id === target.id;
-    const raw = mitigate(attacker.stats.power, unit, attacker.stats.damageType);
-    const damage = isPrimary
+    const raw = mitigate(power, unit, attacker.stats.damageType);
+    let damage = isPrimary
       ? raw
       : Math.max(0, Math.round(raw * spec.aoeDamageConservation));
+
+    // A barrier buff (shield) eats the whole hit and is spent doing it -
+    // no damage, no knockback, no on-hit debuff.
+    let blockedByBarrier = false;
+    if (damage > 0 && barrierCharges(unit) > 0) {
+      const barrier = unit.buffs.find(
+        (b) =>
+          b.spec.consume === "triggered" &&
+          b.spec.effects.some((e) => e.kind === "barrier"),
+      );
+      if (barrier) {
+        damage = 0;
+        blockedByBarrier = true;
+        consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
+        events.push({ type: "blocked", unitId: unit.id });
+        events.push({
+          type: "buffConsumed",
+          unitId: unit.id,
+          buffName: barrier.spec.name,
+        });
+      }
+    }
+
     const hpBefore = unit.hp;
     const hpAfter = Math.max(0, hpBefore - damage);
     const knockedOut = hpAfter <= 0 && !unit.knockedOut;
     totalDamage += damage;
 
-    const hit: Hit = { unitId: unit.id, damage, hpBefore, hpAfter, knockedOut };
+    const hit: Hit = {
+      unitId: unit.id,
+      damage,
+      hpBefore,
+      hpAfter,
+      knockedOut,
+      blockedByBarrier,
+    };
 
     if (damage > 0) {
       events.push({
@@ -194,14 +253,42 @@ export function resolveAttack(
         hpBefore,
         hpAfter,
       });
+
+      // Taking damage burns the target's on-damage buffs
+      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
+      for (const buff of unit.buffs) {
+        const c = buff.spec.consume;
+        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
+          consumed.push({ unitId: unit.id, buffName: buff.spec.name });
+          events.push({
+            type: "buffConsumed",
+            unitId: unit.id,
+            buffName: buff.spec.name,
+          });
+        }
+      }
+      // ...and staples on whatever this attack carries (priestess ->
+      // weaken, bazooka -> physicalWeaknessDebuff).
+      for (const buffSpec of spec.attachOnHit) {
+        attached.push({
+          unitId: unit.id,
+          spec: buffSpec,
+          sourceUnitId: attacker.id,
+        });
+        events.push({
+          type: "buffAttached",
+          unitId: unit.id,
+          buffName: buffSpec.name,
+        });
+      }
     }
 
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
-    // clip over the same from/to). Units already knocked out before this
-    // attack never reach here - blastTargets/computeAttackTargets exclude
-    // them.
-    if (spec.knockback !== 0) {
+    // clip over the same from/to). A barrier that ate the hit also stops
+    // the shove. Units already knocked out before this attack never reach
+    // here - blastTargets/computeAttackTargets exclude them.
+    if (spec.knockback !== 0 && !blockedByBarrier) {
       const to = resolveShove(state, shoveOrigin, unit, spec.knockback);
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
@@ -218,6 +305,20 @@ export function resolveAttack(
 
     if (knockedOut) events.push({ type: "ko", unitId: unit.id });
     hits.push(hit);
+  }
+
+  // The attacker's own "spend on your next attack" buffs (weaken it's
+  // carrying, scroll, meat) fired for this hit's damage above and now
+  // wear off.
+  for (const buff of attacker.buffs) {
+    if (buff.spec.consume === "onPowerAction") {
+      consumed.push({ unitId: attacker.id, buffName: buff.spec.name });
+      events.push({
+        type: "buffConsumed",
+        unitId: attacker.id,
+        buffName: buff.spec.name,
+      });
+    }
   }
 
   const attackerHpBefore = attacker.hp;
@@ -244,15 +345,19 @@ export function resolveAttack(
     leechHeal,
     attackerHpBefore,
     attackerHpAfter,
+    attached,
+    consumed,
     events,
   };
 }
 
 /**
  * Writes an AttackResult into `state` (mutating it): applies HP changes,
- * moves knocked-back units, flips `knockedOut` and bumps `koCount`, and
- * heals the attacker for leech. Meant to run on a state the caller
- * already owns/cloned.
+ * moves knocked-back units, flips `knockedOut` and bumps `koCount`, heals
+ * the attacker for leech, then removes spent buffs and staples on new
+ * ones. Consume runs before attach, so a debuff this same hit applies
+ * isn't immediately swept away by the hit's own on-damage consume. Meant
+ * to run on a state the caller already owns/cloned.
  */
 export function applyAttackResult(
   state: GameState,
@@ -275,5 +380,16 @@ export function applyAttackResult(
   if (result.leechHeal > 0) {
     const attacker = state.units.find((u) => u.id === result.attackerId);
     if (attacker) attacker.hp = result.attackerHpAfter;
+  }
+
+  for (const { unitId, buffName } of result.consumed) {
+    const unit = state.units.find((u) => u.id === unitId);
+    if (!unit) continue;
+    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
+    if (i !== -1) unit.buffs.splice(i, 1);
+  }
+  for (const { unitId, spec, sourceUnitId } of result.attached) {
+    const unit = state.units.find((u) => u.id === unitId);
+    if (unit) unit.buffs.push({ spec, sourceUnitId });
   }
 }

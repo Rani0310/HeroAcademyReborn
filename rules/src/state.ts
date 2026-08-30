@@ -1,4 +1,4 @@
-import type { UnitStats, GameSettings } from "./types.js";
+import type { UnitStats, GameSettings, BuffSpec } from "./types.js";
 
 export interface Board {
   width: number;
@@ -9,7 +9,14 @@ export function inBounds(board: Board, x: number, y: number): boolean {
   return x >= 0 && x < board.width && y >= 0 && y < board.height;
 }
 
-/** A unit type's stats plus this instance's state (HP, position). */
+/** One buff currently riding on a unit: which buff, and who put it there. */
+export interface ActiveBuff {
+  spec: BuffSpec;
+  /** id of the unit that applied it (its caster) - for "one per caster" rules and cleanup on the caster's death. */
+  sourceUnitId: number;
+}
+
+/** A unit type's stats plus this instance's state (HP, position, buffs). */
 export interface Unit {
   id: number;
   typeName: string;
@@ -20,6 +27,7 @@ export interface Unit {
   maxHp: number;
   hp: number;
   knockedOut: boolean;
+  buffs: ActiveBuff[];
 }
 
 /**
@@ -64,11 +72,14 @@ export function createUnit(
     maxHp: stats.hitpoints,
     hp: Math.max(1, Math.round(stats.hitpoints * healthFraction)),
     knockedOut: false,
+    buffs: [],
   };
 }
 
 export function unitAt(state: GameState, x: number, y: number): Unit | null {
-  return state.units.find((u) => !u.knockedOut && u.x === x && u.y === y) ?? null;
+  return (
+    state.units.find((u) => !u.knockedOut && u.x === x && u.y === y) ?? null
+  );
 }
 
 export function enemyUnitsOf(state: GameState, player: number): Unit[] {
@@ -84,7 +95,10 @@ export function cloneState(state: GameState): GameState {
   return {
     board: state.board,
     settings: state.settings,
-    units: state.units.map((u) => ({ ...u })),
+    // The buffs array is copied (attack resolution adds/removes entries),
+    // but each ActiveBuff and its `spec` are shared - specs are immutable
+    // reference data.
+    units: state.units.map((u) => ({ ...u, buffs: u.buffs.slice() })),
     activePlayer: state.activePlayer,
     ap: state.ap,
     koCount: state.koCount,

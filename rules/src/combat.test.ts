@@ -3,8 +3,10 @@ import { equal, deepEqual, ok, throws } from "node:assert/strict";
 
 import { resolveAttack, applyAttackResult } from "./combat.js";
 import { mitigate, resolveDamage } from "./queries.js";
-import { createUnit, unitStats, gameState } from "./fixtures.js";
+import { cloneState } from "./state.js";
+import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
 import type { GameEvent } from "./combat.js";
+import type { BuffSpec } from "./types.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -405,4 +407,196 @@ test("applyAttackResult: skips hits and leech for units gone from the state", ()
   const empty = gameState([]);
   applyAttackResult(empty, result);
   equal(empty.koCount, 0);
+});
+
+// --- buffs -----------------------------------------------------------------
+
+const weakenBuff = (): BuffSpec =>
+  buffSpec({
+    name: "weakenBuff",
+    aura: "Weaken",
+    consume: "onPowerAction",
+    effects: [
+      { kind: "modifyStat", stat: "power", mode: "multiply", value: 0.5 },
+    ],
+  });
+
+const physicalWeakness = (): BuffSpec =>
+  buffSpec({
+    name: "physicalWeaknessDebuff",
+    aura: "ArmorDebuff",
+    consume: "onDamagedPhysical",
+    effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: -50 }],
+  });
+
+const shield = (): BuffSpec =>
+  buffSpec({
+    name: "shield",
+    aura: "Shields",
+    consume: "triggered",
+    effects: [{ kind: "barrier", value: 1 }],
+  });
+
+test("buff: weaken on the attacker halves its damage, then is spent by the attack", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 2, 2);
+  attacker.buffs = [{ spec: weakenBuff(), sourceUnitId: 999 }];
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  const state = gameState([attacker, target]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 150);
+  ok(
+    result.consumed.some(
+      (c) => c.unitId === attacker.id && c.buffName === "weakenBuff",
+    ),
+  );
+
+  applyAttackResult(state, result);
+  deepEqual(findUnit(state, attacker.id).buffs, []);
+});
+
+test("buff: attachOnHit staples a debuff onto every damaged target", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { attachOnHit: [physicalWeakness()] } }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit(
+    "t",
+    unitStats({ hitpoints: 800, defense: 20 }),
+    1,
+    3,
+    2,
+  );
+  const state = gameState([attacker, target]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  ok(
+    result.events.some(
+      (e) =>
+        e.type === "buffAttached" &&
+        e.unitId === target.id &&
+        e.buffName === "physicalWeaknessDebuff",
+    ),
+  );
+
+  applyAttackResult(state, result);
+  deepEqual(
+    findUnit(state, target.id).buffs.map((b) => b.spec.name),
+    ["physicalWeaknessDebuff"],
+  );
+});
+
+test("buff: physicalWeaknessDebuff raises physical damage taken, then a physical hit consumes it", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 2, 2);
+  const target = createUnit(
+    "t",
+    unitStats({ hitpoints: 2000, defense: 50 }),
+    1,
+    3,
+    2,
+  );
+  target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
+  const state = gameState([attacker, target]);
+
+  // defense 50 - 50 = 0 mitigation -> full 300 (vs 250 without the debuff)
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 300);
+  ok(
+    result.consumed.some(
+      (c) => c.unitId === target.id && c.buffName === "physicalWeaknessDebuff",
+    ),
+  );
+
+  applyAttackResult(state, result);
+  deepEqual(findUnit(state, target.id).buffs, []);
+});
+
+test("buff: an onDamagedPhysical debuff survives a magic hit", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, damageType: "Magic" }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
+  const state = gameState([attacker, target]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  ok(!result.consumed.some((c) => c.buffName === "physicalWeaknessDebuff"));
+});
+
+test("buff: a barrier absorbs the hit whole and is consumed, no damage or knockback", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { knockback: 1 } }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  target.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const state = gameState([attacker, target]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0);
+  equal(result.hits[0].blockedByBarrier, true);
+  equal(result.hits[0].knockbackTo, undefined);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["blocked", "buffConsumed"],
+  );
+
+  applyAttackResult(state, result);
+  equal(findUnit(state, target.id).hp, 800);
+  deepEqual(findUnit(state, target.id).buffs, []);
+});
+
+test("buff: a blocked hit neither attaches its debuff nor burns the target's other buffs", () => {
+  const otherDebuff = buffSpec({
+    name: "poisonerDebuff",
+    consume: "onDamaged",
+  });
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { attachOnHit: [weakenBuff()] } }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  target.buffs = [
+    { spec: shield(), sourceUnitId: 999 },
+    { spec: otherDebuff, sourceUnitId: 999 },
+  ];
+  const state = gameState([attacker, target]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.attached.length, 0);
+  deepEqual(
+    result.consumed.map((c) => c.buffName),
+    ["shield"],
+  );
+
+  applyAttackResult(state, result);
+  deepEqual(
+    findUnit(state, target.id).buffs.map((b) => b.spec.name),
+    ["poisonerDebuff"],
+  );
+});
+
+test("buff: cloneState gives each unit its own buff list", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
+  const state = gameState([target]);
+
+  const clone = cloneState(state);
+  clone.units[0].buffs.pop(); // mutate the clone's list
+
+  equal(state.units[0].buffs.length, 1, "original list is untouched");
+  equal(clone.units[0].buffs.length, 0);
 });

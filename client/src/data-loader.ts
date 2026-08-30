@@ -1,4 +1,12 @@
-import type { UnitStats, AttackSpec, GameSettings } from "@heroacademy/rules";
+import type {
+  UnitStats,
+  AttackSpec,
+  GameSettings,
+  BuffSpec,
+  BuffEffect,
+  BuffConsume,
+  StatKey,
+} from "@heroacademy/rules";
 import {
   fetchXML,
   children,
@@ -29,6 +37,7 @@ import type {
  */
 export async function loadDatabase(
   url: string,
+  buffs: Map<string, BuffSpec>,
 ): Promise<Map<string, UnitStats>> {
   const doc = await fetchXML(url);
   const byName = new Map<string, UnitStats>();
@@ -49,7 +58,7 @@ export async function loadDatabase(
       aoeRadius: childInt(entityEl, "AOERadius", 0),
       roleBonus: childFloat(entityEl, "RoleBonus", 1.0),
       damageType: childText(entityEl, "DamageType") ?? "physical",
-      attack: parseAttackSpec(entityEl),
+      attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),
       canHeal: hasChild(entityEl, "CanHeal"),
       canRevive: hasChild(entityEl, "CanRevive"),
@@ -60,16 +69,102 @@ export async function loadDatabase(
 }
 
 /**
+ * Loads the `<Type>buff</Type>` entities from database.xml into a
+ * name->spec map, ready for `loadDatabase` to resolve `<AttachProto>`
+ * references against. `<BuffInfo><Effect>` types the rules engine can't
+ * model yet (heal, redirect, physicalEvasion, Combo, ...) and stat
+ * targets other than Power/Defense/Resist are dropped; the buff is still
+ * kept for whatever effects remain.
+ */
+export async function loadBuffs(url: string): Promise<Map<string, BuffSpec>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, BuffSpec>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    if (childText(entityEl, "Type") !== "buff") continue;
+    const name = requiredAttr(entityEl, "name");
+    const info = entityEl.querySelector(":scope > BuffInfo");
+    byName.set(name, {
+      name,
+      aura: info ? (childText(info, "Aura") ?? "") : "",
+      effects: info ? parseBuffEffects(info) : [],
+      consume: parseConsume(info && childText(info, "ConsumeType")),
+    });
+  }
+  return byName;
+}
+
+const STAT_BY_TARGET: Record<string, StatKey> = {
+  Power: "power",
+  Defense: "defense",
+  Resist: "resist",
+};
+
+function parseBuffEffects(infoEl: Element): BuffEffect[] {
+  const out: BuffEffect[] = [];
+  for (const el of children(infoEl, "Effect")) {
+    const type = el.getAttribute("type");
+    if (type === "barrier") {
+      out.push({
+        kind: "barrier",
+        value: parseFloat(el.textContent ?? "0") || 0,
+      });
+      continue;
+    }
+    if (type === "modifyStat") {
+      const stat = STAT_BY_TARGET[el.getAttribute("target") ?? ""];
+      const rel = el.getAttribute("relativity");
+      const mode =
+        rel === "absolute" ? "add" : rel === "multiply" ? "multiply" : null;
+      if (stat && mode) {
+        out.push({
+          kind: "modifyStat",
+          stat,
+          mode,
+          value: parseFloat(el.textContent ?? "0") || 0,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function parseConsume(raw: string | null | undefined): BuffConsume {
+  switch (raw) {
+    case "Triggered":
+      return "triggered";
+    case "PowerUsingAction":
+      return "onPowerAction";
+    case "Damaged":
+      return "onDamaged";
+    case "DamagedPhysical":
+      return "onDamagedPhysical";
+    default:
+      return "never";
+  }
+}
+
+/**
  * Reads the ability-carrying attributes of an entity's `<AttackInfo>`
  * block. A missing block (or missing attribute) means the unit has none
  * of these - a plain melee attacker. Only the attributes the rules
  * engine's combat pipeline consumes so far are pulled out; the many
- * others (chain*, BackstabMultiplier, AttachProto, ...) stay in the XML
- * until they're wired up.
+ * others (chain*, BackstabMultiplier, ...) stay in the XML until they're
+ * wired up.
  */
-function parseAttackSpec(entityEl: Element): AttackSpec {
+function parseAttackSpec(
+  entityEl: Element,
+  buffs: Map<string, BuffSpec>,
+): AttackSpec {
   const el = entityEl.querySelector(":scope > AttackInfo");
   const flag = (name: string) => el?.getAttribute(name) === "true";
+  const attachOnHit: BuffSpec[] = [];
+  if (el) {
+    for (const protoEl of children(el, "AttachProto")) {
+      const spec = buffs.get((protoEl.textContent ?? "").trim());
+      if (spec) attachOnHit.push(spec);
+    }
+  }
   return {
     knockback: el ? attrInt(el, "knockback", 0) : 0,
     leechPct: el ? attrFloat(el, "leechPercentage", 0) : 0,
@@ -77,6 +172,7 @@ function parseAttackSpec(entityEl: Element): AttackSpec {
     aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 0) : 0,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
+    attachOnHit,
   };
 }
 

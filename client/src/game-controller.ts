@@ -763,11 +763,25 @@ export class GameController {
       if (ev.type === "heal") leechAmount = ev.amount;
     }
     const primaryDamage = result.hits[0]?.damage ?? 0;
+    const blocked = result.hits[0]?.blockedByBarrier;
     this.ui.log(
-      `${attacker.typeName} attacks ${defender.typeName} for ${primaryDamage}` +
+      `${attacker.typeName} attacks ${defender.typeName} ` +
+        (blocked ? `- blocked!` : `for ${primaryDamage}`) +
         (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
         ` (placeholder formula). AP: ${this.game.ap}`,
     );
+    // Buff attach/consume have no dedicated animation yet - just narrate.
+    for (const ev of result.events) {
+      const u =
+        ev.type === "buffAttached" || ev.type === "buffConsumed"
+          ? this.game.units.find((x) => x.id === ev.unitId)
+          : null;
+      if (ev.type === "buffAttached" && u) {
+        this.ui.log(`${u.typeName} gains ${ev.buffName}.`);
+      } else if (ev.type === "buffConsumed" && u) {
+        this.ui.log(`${u.typeName}'s ${ev.buffName} wears off.`);
+      }
+    }
 
     // Every reaction waits on the attacker's actual impact frame (its
     // Attack clip's own <Tag Type="Attack"> time, not a guess - see

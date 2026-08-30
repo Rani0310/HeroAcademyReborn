@@ -1,4 +1,10 @@
-import { loadDatabase, loadPuppetPaths, loadSettings, loadPuzzle } from "./data-loader.js";
+import {
+  loadBuffs,
+  loadDatabase,
+  loadPuppetPaths,
+  loadSettings,
+  loadPuzzle,
+} from "./data-loader.js";
 import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
@@ -8,14 +14,25 @@ async function main() {
   const canvas = mustGetElement("board") as HTMLCanvasElement;
   const challengeId = activePuzzleId();
 
+  // database.xml carries both the unit stats and the buff definitions the
+  // stats' <AttachProto> references point at, so buffs load first.
+  const buffs = await loadBuffs(PATHS.database);
   const [database, puppetPaths, settings, puzzle] = await Promise.all([
-    loadDatabase(PATHS.database),
+    loadDatabase(PATHS.database, buffs),
     loadPuppetPaths(PATHS.database),
     loadSettings(PATHS.settings),
     loadPuzzle(PATHS.puzzle(challengeId)),
   ]);
 
-  const game = new GameController(canvas, settings, database, puppetPaths, puzzle, ui, challengeId);
+  const game = new GameController(
+    canvas,
+    settings,
+    database,
+    puppetPaths,
+    puzzle,
+    ui,
+    challengeId,
+  );
 
   canvas.addEventListener("click", (event) => {
     // The canvas is CSS-scaled to fit the window (see challenge.html's
@@ -34,7 +51,9 @@ async function main() {
   });
 
   ui.undoButton.addEventListener("click", () => game.undo());
-  mustGetElement("btn-reset").addEventListener("click", () => location.reload());
+  mustGetElement("btn-reset").addEventListener("click", () =>
+    location.reload(),
+  );
 
   await game.start();
   ui.log(`Challenge loaded: ${challengeId}. Select a unit to begin.`);

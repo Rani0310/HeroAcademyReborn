@@ -1,6 +1,7 @@
 import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, enemyUnitsOf } from "./state.js";
+import { effectiveStat } from "./buffs.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
 // see ../../src/rules.js and re/README.md ("Combat/targeting system") for
@@ -101,7 +102,9 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
  * but not how `power` folds in numerically (x87 decompiler noise; needs a
  * dynamic trace). This subtracts the mitigation stat flat and clamps to
  * 1; swap the arithmetic when the real formula turns up. The
- * damageType->stat dispatch, at least, is real.
+ * damageType->stat dispatch, at least, is real. Both the incoming `power`
+ * and the defender's mitigation stat are post-buff values (see
+ * effectiveStat) - beer raises defense, physicalWeaknessDebuff lowers it.
  */
 export function mitigate(
   rawPower: number,
@@ -110,12 +113,16 @@ export function mitigate(
 ): number {
   const mitigation =
     damageType.toLowerCase() === "magic"
-      ? defender.stats.resist
-      : defender.stats.defense;
+      ? effectiveStat(defender, "resist")
+      : effectiveStat(defender, "defense");
   return Math.max(1, Math.round(rawPower - mitigation));
 }
 
 /** Base attack damage of `attacker` against `defender`, no on-hit effects. */
 export function resolveDamage(attacker: Unit, defender: Unit): number {
-  return mitigate(attacker.stats.power, defender, attacker.stats.damageType);
+  return mitigate(
+    effectiveStat(attacker, "power"),
+    defender,
+    attacker.stats.damageType,
+  );
 }

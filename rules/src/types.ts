@@ -3,6 +3,50 @@
 // puzzle-script types (ScriptNode, PuzzleData, etc.) stay in src/ since
 // they're puzzle-content concerns, not core rules.
 
+/** The base stats a buff can bend. Kept to the three combat stats for now. */
+export type StatKey = "power" | "defense" | "resist";
+
+/**
+ * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
+ * effects sum onto the base, then all `multiply` effects compound); a
+ * `barrier` absorbs the next hit outright. Buff `<Effect>` types the
+ * engine can't model yet (redirect, physicalEvasion, Combo, ...) are
+ * dropped at load time, so this union stays small.
+ */
+export type BuffEffect =
+  | {
+      kind: "modifyStat";
+      stat: StatKey;
+      mode: "add" | "multiply";
+      value: number;
+    }
+  | { kind: "barrier"; value: number };
+
+/**
+ * When a buff wears off, from `<ConsumeType>`:
+ * - `triggered` - when it absorbs a hit (barrier / shield)
+ * - `onPowerAction` - after the wearer makes an attack (weaken, scroll)
+ * - `onDamaged` / `onDamagedPhysical` - when the wearer next takes
+ *   (physical) damage (poisoner, physicalWeaknessDebuff)
+ * - `never` - stays until removed some other way (or the ConsumeType
+ *   isn't one the engine handles yet)
+ */
+export type BuffConsume =
+  "triggered" | "onPowerAction" | "onDamaged" | "onDamagedPhysical" | "never";
+
+/**
+ * A `<Type>buff</Type>` entity from database.xml, reduced to its
+ * `<BuffInfo>`. Immutable reference data - instances on a unit are
+ * `ActiveBuff` (see state.ts), which just points at one of these.
+ */
+export interface BuffSpec {
+  name: string;
+  /** The `<Aura>` tag - identity/visual grouping, e.g. "Weaken", "Shields". */
+  aura: string;
+  effects: BuffEffect[];
+  consume: BuffConsume;
+}
+
 /**
  * The ability-carrying half of an `<entity>`'s `<AttackInfo>` block in
  * database.xml. Every unit has one of these; a plain melee attacker's is
@@ -53,6 +97,14 @@ export interface AttackSpec {
    * enemies only.
    */
   aoeFriendlyFire: boolean;
+  /**
+   * Buffs stapled onto every unit this attack damages, from
+   * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
+   * (priestess applies weaken, bazooka applies physicalWeaknessDebuff).
+   * Resolved from names to real specs at load time, so the combat engine
+   * needs no buff registry at runtime. Usually empty.
+   */
+  attachOnHit: BuffSpec[];
 }
 
 /** One `<entity>` block from database.xml - a unit type's base stats. */

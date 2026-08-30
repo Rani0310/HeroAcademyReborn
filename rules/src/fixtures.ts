@@ -4,11 +4,21 @@
 // index.ts) - it just happens to live under src/ so tsc compiles it
 // alongside the *.test.ts files.
 
-import type { UnitStats, AttackSpec, GameSettings } from "./types.js";
+import type { UnitStats, AttackSpec, GameSettings, BuffSpec } from "./types.js";
 import type { Board, GameState, Unit } from "./state.js";
 import { createUnit } from "./state.js";
 
 export { createUnit };
+
+export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
+  return {
+    name: "testBuff",
+    aura: "",
+    effects: [],
+    consume: "never",
+    ...over,
+  };
+}
 
 /** Like `Partial<UnitStats>`, but `attack` can be a partial too. */
 type UnitStatsOverrides = Partial<Omit<UnitStats, "attack">> & {
@@ -43,6 +53,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
+      attachOnHit: [],
       ...attackOver,
     },
   };
