@@ -10,7 +10,7 @@ import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 
-async function main() {
+export async function main() {
   const ui = new DomUI();
   const canvas = mustGetElement("board") as HTMLCanvasElement;
   const challengeId = activePuzzleId();

@@ -1,0 +1,212 @@
+import { test } from "node:test";
+import { equal, deepEqual } from "node:assert/strict";
+
+import { parsePuppet, parseClip } from "./parse.js";
+import { xmlRoot } from "./test-helpers.js";
+
+// --- parsePuppet -------------------------------------------------------
+
+test("parsePuppet: size/offset fall back to defaults when the elements are absent", () => {
+  const p = parsePuppet(xmlRoot("<Puppet/>"));
+  equal(p.sizeX, 100);
+  equal(p.sizeY, 120);
+  equal(p.cornerOffsetX, -50);
+  equal(p.cornerOffsetY, 0);
+  equal(p.attachments.size, 0);
+  deepEqual(p.parts, []);
+  deepEqual(p.anims, []);
+});
+
+test("parsePuppet: reads size/offset from child elements", () => {
+  const p = parsePuppet(
+    xmlRoot(
+      "<Puppet><SizeX>64</SizeX><SizeY>96</SizeY><CornerOffsetX>-32</CornerOffsetX><CornerOffsetY>8</CornerOffsetY></Puppet>",
+    ),
+  );
+  deepEqual(
+    [p.sizeX, p.sizeY, p.cornerOffsetX, p.cornerOffsetY],
+    [64, 96, -32, 8],
+  );
+});
+
+test("parsePuppet: childNumber skips a non-numeric element and uses the next numeric one", () => {
+  const p = parsePuppet(
+    xmlRoot("<Puppet><SizeX>oops</SizeX><SizeX>77</SizeX></Puppet>"),
+  );
+  equal(p.sizeX, 77);
+});
+
+test("parsePuppet: childNumber falls back when every candidate is non-numeric", () => {
+  const p = parsePuppet(xmlRoot("<Puppet><SizeY>nope</SizeY></Puppet>"));
+  equal(p.sizeY, 120);
+});
+
+test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Attachment name="head" textureName="Head.png" rotation="90" translationX="3" translationY="-4"/>
+      <Attachment name="bare"/>
+      <Attachment name="blank" rotation="" translationX="x"/>
+    </Puppet>`),
+  );
+  deepEqual(p.attachments.get("head"), {
+    name: "head",
+    texturePath: "Head.png",
+    rotation: 90,
+    tx: 3,
+    ty: -4,
+  });
+  // missing attrs -> "" / 0
+  deepEqual(p.attachments.get("bare"), {
+    name: "bare",
+    texturePath: "",
+    rotation: 0,
+    tx: 0,
+    ty: 0,
+  });
+  // empty string attr and NaN attr both -> fallback 0
+  const blank = p.attachments.get("blank")!;
+  equal(blank.rotation, 0);
+  equal(blank.tx, 0);
+});
+
+test("parsePuppet: attachments are found at any depth, parts only as direct children", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Part type="Torso" bone="BoneTop" defaultAttachment="robe">
+        <Replacement category="armor" attachment="plate"/>
+        <Attachment name="nested" textureName="N.png"/>
+      </Part>
+      <Wrapper><Part type="Nope" bone="x" defaultAttachment="y"/></Wrapper>
+    </Puppet>`),
+  );
+  equal(p.attachments.has("nested"), true); // getElementsByTagName reaches it
+  equal(p.parts.length, 1); // the <Wrapper>'d Part is not a direct child
+  deepEqual(p.parts[0].replacements, [
+    { category: "armor", attachment: "plate" },
+  ]);
+});
+
+test("parsePuppet: parts keep document order (== draw order)", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Part type="A" bone="a" defaultAttachment=""/>
+      <Part type="B" bone="b" defaultAttachment=""/>
+      <Part type="C" bone="c" defaultAttachment=""/>
+    </Puppet>`),
+  );
+  deepEqual(
+    p.parts.map((x) => x.type),
+    ["A", "B", "C"],
+  );
+});
+
+test("parsePuppet: anim tags parse and sort by time; Time falls back to 0", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Anim type="Attack" name="Civ/Dwarf/Attack01">
+        <Tag Time="5" Type="PlaySound" Filename="hit.wav"/>
+        <Tag Type="Attack" Part="MainHand" Attachment="axe" Bone="BoneHand">
+          <Replacement category="weapon" attachment="mace"/>
+        </Tag>
+      </Anim>
+    </Puppet>`),
+  );
+  equal(p.anims.length, 1);
+  const [anim] = p.anims;
+  equal(anim.type, "Attack");
+  equal(anim.name, "Civ/Dwarf/Attack01");
+  deepEqual(
+    anim.tags.map((t) => t.time),
+    [0, 5],
+  ); // sorted, missing Time -> 0
+  deepEqual(anim.tags[0].replacements, [
+    { category: "weapon", attachment: "mace" },
+  ]);
+  equal(anim.tags[1].filename, "hit.wav");
+});
+
+test("parsePuppet: Anim without type/name yields empty strings", () => {
+  const p = parsePuppet(xmlRoot("<Puppet><Anim/></Puppet>"));
+  deepEqual([p.anims[0].type, p.anims[0].name], ["", ""]);
+});
+
+test("parsePuppet: every optional string attribute falls back to empty string when omitted", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Attachment/>
+      <Part>
+        <Replacement/>
+      </Part>
+      <Anim><Tag/></Anim>
+    </Puppet>`),
+  );
+  // <Attachment> with no name -> stored under ""
+  deepEqual(p.attachments.get("")!.texturePath, "");
+  // <Part> with no type/bone/defaultAttachment
+  deepEqual(
+    [p.parts[0].type, p.parts[0].bone, p.parts[0].defaultAttachment],
+    ["", "", ""],
+  );
+  // <Replacement> with no category/attachment
+  deepEqual(p.parts[0].replacements[0], { category: "", attachment: "" });
+  // <Tag> with no Type/Part/Attachment/Bone/Filename
+  const tag = p.anims[0].tags[0];
+  deepEqual(
+    [tag.type, tag.part, tag.attachment, tag.bone, tag.filename],
+    ["", "", "", "", ""],
+  );
+});
+
+// --- parseClip --------------------------------------------------------
+
+test("parseClip: name from attribute, or empty string when absent", () => {
+  equal(parseClip(xmlRoot('<clip name="Idle01"/>')).name, "Idle01");
+  equal(parseClip(xmlRoot("<clip/>")).name, "");
+});
+
+test("parseClip: frame attributes parse with fallbacks (scale defaults to 1)", () => {
+  const clip = parseClip(
+    xmlRoot(`<clip name="c">
+      <node name="BoneRoot">
+        <frame time="0" rotation="10" translationX="1" translationY="2" scaleX="0.5" scaleY="0.25"/>
+        <frame time="0.5"/>
+      </node>
+    </clip>`),
+  );
+  const keys = clip.tracks.get("BoneRoot")!;
+  deepEqual(keys[0], { time: 0, rot: 10, tx: 1, ty: 2, sx: 0.5, sy: 0.25 });
+  deepEqual(keys[1], { time: 0.5, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 });
+});
+
+test("parseClip: keys sort by time and duration is the max last-key time across tracks", () => {
+  const clip = parseClip(
+    xmlRoot(`<clip>
+      <node name="A"><frame time="9"/><frame time="1"/><frame time="4"/></node>
+      <node name="B"><frame time="0"/><frame time="12"/></node>
+    </clip>`),
+  );
+  deepEqual(
+    clip.tracks.get("A")!.map((k) => k.time),
+    [1, 4, 9],
+  );
+  equal(clip.duration, 12);
+});
+
+test("parseClip: a node with no frames is not added as a track", () => {
+  const clip = parseClip(
+    xmlRoot(
+      '<clip><node name="Empty"/><node name="Real"><frame time="2"/></node></clip>',
+    ),
+  );
+  equal(clip.tracks.has("Empty"), false);
+  equal(clip.tracks.has("Real"), true);
+  equal(clip.duration, 2);
+});
+
+test("parseClip: a node without a name key is stored under the empty string", () => {
+  const clip = parseClip(
+    xmlRoot('<clip><node><frame time="1"/></node></clip>'),
+  );
+  equal(clip.tracks.has(""), true);
+});

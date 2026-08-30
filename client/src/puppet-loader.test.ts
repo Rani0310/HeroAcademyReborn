@@ -1,0 +1,238 @@
+import type { Clip, Tag } from "@heroacademy/assets";
+import { test, afterEach, mock } from "node:test";
+import { equal, deepEqual, ok, rejects } from "node:assert/strict";
+
+import {
+  loadTexture,
+  loadAnimatedPuppet,
+  poseAt,
+  clipDuration,
+  type AnimatedPuppet,
+} from "./puppet-loader.js";
+import { mockFetch, mockImages } from "./test-utils.js";
+
+let restoreFetch: (() => void) | undefined;
+let restoreImg: (() => void) | undefined;
+afterEach(() => {
+  restoreFetch?.();
+  restoreImg?.();
+  restoreFetch = restoreImg = undefined;
+  mock.restoreAll();
+});
+
+// --- poseAt / clipDuration / activeOverrides (hand-built puppet) ----------
+
+const k = (o: Partial<Record<string, number>> = {}) => ({
+  time: 0,
+  rot: 0,
+  tx: 0,
+  ty: 0,
+  sx: 1,
+  sy: 1,
+  ...o,
+});
+
+function clip(
+  tracks: Record<string, ReturnType<typeof k>[]>,
+  duration = 1,
+): Clip {
+  return { name: "c", tracks: new Map(Object.entries(tracks)), duration };
+}
+
+const image = (w = 10, h = 20) =>
+  ({ naturalWidth: w, naturalHeight: h }) as HTMLImageElement;
+const att = () => ({
+  name: "a",
+  texturePath: "a.png",
+  rotation: 0,
+  tx: 0,
+  ty: 0,
+});
+const overrideTag = (part: string, attachment: string, time: number): Tag => ({
+  time,
+  type: "OverrideAttachment",
+  part,
+  attachment,
+  bone: "",
+  filename: "",
+  replacements: [],
+});
+
+function puppet(): AnimatedPuppet {
+  return {
+    parts: [
+      { type: "Head", bone: "BoneHead", defaultAttachmentName: "face" },
+      { type: "Body", bone: "BoneBody", defaultAttachmentName: "torso" },
+      { type: "Hidden", bone: "BoneHidden", defaultAttachmentName: "face" },
+      { type: "Ghost", bone: "BoneGhost", defaultAttachmentName: "nope" },
+    ],
+    images: new Map([
+      ["face", { attachment: att(), image: image() }],
+      ["torso", { attachment: att(), image: image() }],
+      ["wince", { attachment: att(), image: image() }],
+    ]),
+    clips: {
+      Idle: clip(
+        {
+          BoneRoot: [k()],
+          BoneHead: [k()],
+          BoneBody: [k()],
+          BoneHidden: [k({ sx: 0 })], // ~0 scale -> hidden part
+        },
+        2,
+      ),
+      Attack: clip({ BoneHead: [k()] }, 1.08),
+    },
+    overrideTags: {
+      Attack: [
+        overrideTag("Head", "wince", 0.2),
+        overrideTag("Body", "grimace", 0),
+      ],
+    },
+    attackImpactTime: 0.6,
+  };
+}
+
+test("poseAt: Idle pose drops hidden parts and parts whose attachment never loaded", () => {
+  const p = puppet();
+  const pose = poseAt(p, "Idle", 0);
+  equal(pose.length, 2); // Head + Body; Hidden (sx~0) and Ghost (no image) excluded
+  ok(pose[0].ops.length > 0);
+  equal(pose[0].image, p.images.get("face")!.image);
+  equal(pose[1].image, p.images.get("torso")!.image);
+});
+
+test("poseAt: falls back to the Idle clip when the requested clip is missing", () => {
+  const p = puppet();
+  const pose = poseAt(p, "Move", 0); // no Move clip -> uses Idle
+  equal(pose.length, 2);
+});
+
+test("poseAt: returns an empty pose when neither the clip nor Idle exists", () => {
+  const p = puppet();
+  p.clips = {};
+  deepEqual(poseAt(p, "Attack", 0), []);
+});
+
+test("poseAt: an OverrideAttachment tag applies once its time has passed, not before", () => {
+  const p = puppet();
+
+  // t = 0.1: Head override (t=0.2) not yet active -> default "face"
+  const early = poseAt(p, "Attack", 0.1);
+  equal(
+    early.find((_, i) => i === 0) && early[0].image,
+    p.images.get("face")!.image,
+  );
+
+  // t = 0.5: Head override active -> "wince"; Body override -> "grimace" is not
+  // loaded, so it falls back to the default "torso"
+  const late = poseAt(p, "Attack", 0.5);
+  equal(late[0].image, p.images.get("wince")!.image);
+  // Body only has a BoneBody track in Idle, not Attack -> identity key, still drawn
+  ok(late.some((part) => part.image === p.images.get("torso")!.image));
+});
+
+test("poseAt: a bone with no track in the clip uses the identity key (part still drawn)", () => {
+  const p = puppet();
+  // Body has no BoneBody track in the Attack clip
+  const pose = poseAt(p, "Attack", 0);
+  ok(pose.some((part) => part.image === p.images.get("torso")!.image));
+});
+
+test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
+  const p = puppet();
+  equal(clipDuration(p, "Idle"), 2);
+  equal(clipDuration(p, "Move"), 0);
+});
+
+// --- loadTexture --------------------------------------------------------
+
+test("loadTexture: prefers -hd, falls back to the base texture, else null", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 }, // dot >= 0 -> insert -hd
+    "HeroAcademySteam/data/sdonly.png": { w: 4, h: 4 }, // -hd missing -> base
+    "HeroAcademySteam/data/plain-hd": { w: 1, h: 1 }, // dot < 0 -> append -hd
+    "HeroAcademySteam/data/ready-hd.png": { w: 9, h: 9 }, // already has -hd.
+  });
+  equal((await loadTexture("hero.png"))?.naturalWidth, 2);
+  equal((await loadTexture("sdonly.png"))?.naturalWidth, 4);
+  equal((await loadTexture("plain"))?.naturalWidth, 1);
+  equal((await loadTexture("ready-hd.png"))?.naturalWidth, 9);
+  equal(await loadTexture("missing.png"), null);
+});
+
+// --- loadAnimatedPuppet -----------------------------------------------
+
+const PUPPET_XML = `<Puppet>
+  <Attachment name="face" textureName="face.png"/>
+  <Attachment name="wince" textureName="wince.png"/>
+  <Attachment name="empty" textureName=""/>
+  <Attachment name="brokentex" textureName="broken.png"/>
+  <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
+  <Part type="Body" bone="BoneBody" defaultAttachment="brokentex"/>
+  <Part type="Acc" bone="BoneAcc" defaultAttachment="empty"/>
+  <Part type="Missing" bone="BoneMissing" defaultAttachment="ghost"/>
+  <Anim type="Idle" name="a/Idle"/>
+  <Anim type="Attack" name="a/Attack">
+    <Tag Type="Attack" Time="0.6"/>
+    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince"/>
+  </Anim>
+  <Anim type="Move" name="a/Move"/>
+</Puppet>`;
+
+const CLIP_XML =
+  '<clip name="c"><node name="BoneRoot"><frame time="0" scaleX="1" scaleY="1"/></node></clip>';
+
+test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on failures", async () => {
+  mock.method(console, "warn", () => {});
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
+    // broken.png resolves to nothing (neither -hd nor base) -> warn + skip
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/u.Puppet": PUPPET_XML,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Move.PuppetAnim": { status: 404 }, // clip load fails -> caught
+  });
+
+  const p = await loadAnimatedPuppet("u");
+
+  equal(p.parts.length, 1); // only Head; Body/Acc/Missing attachments never loaded
+  equal(p.parts[0].type, "Head");
+  equal(p.attackImpactTime, 0.6);
+  equal(p.overrideTags.Attack?.length, 1);
+  ok(p.clips.Idle && p.clips.Attack);
+  ok(!p.clips.Move); // the 404 was swallowed
+  ok(p.images.has("face") && p.images.has("wince"));
+  ok(!p.images.has("brokentex"));
+});
+
+test("loadAnimatedPuppet: rejects when the puppet has no Idle animation", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/x.Puppet":
+      '<Puppet><Anim type="Move" name="a/Move"/></Puppet>',
+  });
+  await rejects(() => loadAnimatedPuppet("x"), /no Idle animation/);
+});
+
+test("loadAnimatedPuppet: attackImpactTime is undefined when the Attack clip has no Attack tag", async () => {
+  mock.method(console, "warn", () => {});
+  restoreImg = mockImages({ "HeroAcademySteam/data/f-hd.png": { w: 1, h: 1 } });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/y.Puppet": `<Puppet>
+      <Attachment name="f" textureName="f.png"/>
+      <Part type="Head" bone="BoneHead" defaultAttachment="f"/>
+      <Anim type="Idle" name="a/Idle"/>
+      <Anim type="Attack" name="a/Attack">
+        <Tag Type="OverrideAttachment" Time="0" Part="Head" Attachment="f"/>
+      </Anim>
+    </Puppet>`,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("y");
+  equal(p.attackImpactTime, undefined);
+});

@@ -10,6 +10,7 @@ import type {
 import {
   fetchXML,
   children,
+  text,
   childText,
   childInt,
   childFloat,
@@ -108,7 +109,7 @@ function parseBuffEffects(infoEl: Element): BuffEffect[] {
     if (type === "barrier") {
       out.push({
         kind: "barrier",
-        value: parseFloat(el.textContent ?? "0") || 0,
+        value: parseFloat(text(el)) || 0,
       });
       continue;
     }
@@ -122,7 +123,7 @@ function parseBuffEffects(infoEl: Element): BuffEffect[] {
           kind: "modifyStat",
           stat,
           mode,
-          value: parseFloat(el.textContent ?? "0") || 0,
+          value: parseFloat(text(el)) || 0,
         });
       }
     }
@@ -162,7 +163,7 @@ function parseAttackSpec(
   const attachOnHit: BuffSpec[] = [];
   if (el) {
     for (const protoEl of children(el, "AttachProto")) {
-      const spec = buffs.get((protoEl.textContent ?? "").trim());
+      const spec = buffs.get(text(protoEl));
       if (spec) attachOnHit.push(spec);
     }
   }
@@ -246,10 +247,7 @@ export async function loadSettings(url: string): Promise<GameSettings> {
 
   const actionCosts: Record<string, number> = {};
   for (const costEl of children(root, "defaultActionCost")) {
-    actionCosts[requiredAttr(costEl, "type")] = parseInt(
-      (costEl.textContent ?? "").trim(),
-      10,
-    );
+    actionCosts[requiredAttr(costEl, "type")] = parseInt(text(costEl), 10);
   }
 
   return {
@@ -290,9 +288,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
   }));
 
   return {
-    includeTeams: children(root, "includeTeam").map((el) =>
-      (el.textContent ?? "").trim(),
-    ),
+    includeTeams: children(root, "includeTeam").map((el) => text(el)),
     boardArt,
     preplace,
     premiumTiles,
@@ -304,7 +300,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
 function parseBoardArt(boardEl: Element): BoardArt | null {
   const artEl = boardEl.querySelector(":scope > Art");
   if (!artEl) return null;
-  const path = (artEl.textContent ?? "").trim();
+  const path = text(artEl);
   const dot = path.lastIndexOf(".");
   return {
     file: dot < 0 ? path : path.slice(0, dot),
@@ -348,7 +344,7 @@ function parseNodeList(parentEl: Element): ScriptNode[] {
   return Array.from(parentEl.children).map((el) => ({
     tag: el.tagName,
     attrs: attrsOf(el),
-    text: (el.textContent ?? "").trim(),
+    text: text(el),
     // Recurse for anything that has element children of its own (triggers);
     // leaf result nodes like <sendTag/> or <victory/> just get an empty body.
     body: el.children.length > 0 ? parseNodeList(el) : [],

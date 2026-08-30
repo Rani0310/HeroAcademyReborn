@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import { equal, deepEqual } from "node:assert/strict";
+
+import { sampleClip, hasTrack } from "./sample.js";
+import type { Clip, Key } from "./types.js";
+
+function key(time: number, rot = 0): Key {
+  return { time, rot, tx: rot, ty: 0, sx: 1, sy: 1 };
+}
+
+function clip(tracks: Record<string, Key[]>): Clip {
+  return { name: "c", tracks: new Map(Object.entries(tracks)), duration: 0 };
+}
+
+test("hasTrack: whether the clip has a track for the bone", () => {
+  const c = clip({ BoneRoot: [key(0)] });
+  equal(hasTrack(c, "BoneRoot"), true);
+  equal(hasTrack(c, "BoneHead"), false);
+});
+
+test("sampleClip: null when the bone has no track", () => {
+  equal(sampleClip(clip({}), "BoneRoot", 0, false), null);
+});
+
+test("sampleClip: null when the track exists but is empty", () => {
+  equal(sampleClip(clip({ BoneRoot: [] }), "BoneRoot", 0, false), null);
+});
+
+test("sampleClip: a single-key track returns that key at any time", () => {
+  const only = key(3, 42);
+  equal(sampleClip(clip({ B: [only] }), "B", 999, false), only);
+});
+
+test("sampleClip: clamps to the first key before the track starts", () => {
+  const first = key(2, 10);
+  equal(sampleClip(clip({ B: [first, key(8, 20)] }), "B", 0, false), first);
+});
+
+test("sampleClip: clamps to the last key after the track ends", () => {
+  const last = key(8, 20);
+  equal(sampleClip(clip({ B: [key(2, 10), last] }), "B", 100, false), last);
+});
+
+test("sampleClip: interpolates linearly between the bracketing keys", () => {
+  const got = sampleClip(
+    clip({ B: [key(0, 0), key(10, 100)] }),
+    "B",
+    2.5,
+    false,
+  )!;
+  equal(got.time, 2.5);
+  equal(got.rot, 25);
+  equal(got.tx, 25); // tx tracks rot in the helper
+});
+
+test("sampleClip: stepped mode returns the earlier key without interpolating", () => {
+  const a = key(0, 0);
+  equal(sampleClip(clip({ B: [a, key(10, 100)] }), "B", 7, true), a);
+});
+
+test("sampleClip: with 3+ keys the search advances to the correct segment", () => {
+  const keys = [key(0, 0), key(10, 100), key(20, 200), key(30, 300)];
+  const got = sampleClip(clip({ B: keys }), "B", 25, false)!;
+  equal(got.rot, 250); // halfway between key(20) and key(30)
+});
+
+test("sampleClip: the search stops at the second-to-last key (i < length - 2)", () => {
+  const keys = [key(0, 0), key(10, 100), key(20, 200)];
+  const got = sampleClip(clip({ B: keys }), "B", 15, false)!;
+  equal(got.rot, 150); // bracket is key(10)..key(20), not past it
+});
+
+test("sampleClip: the search stops early when the next key is past t", () => {
+  const keys = [key(0, 0), key(10, 100), key(20, 200)];
+  const got = sampleClip(clip({ B: keys }), "B", 5, false)!;
+  equal(got.rot, 50); // bracket is key(0)..key(10)
+});

@@ -9,11 +9,19 @@
 // doesn't throw or print "Not implemented" noise. Tests that need to assert
 // against them use the helpers in test-utils.ts.
 
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
+
+// Forward console.* from the page, but swallow jsdomError events - the
+// client code deliberately assigns window.location.href (navigation) and
+// touches other jsdom-unimplemented corners; those would otherwise spam
+// stderr with "Not implemented" on every run.
+const virtualConsole = new VirtualConsole();
+virtualConsole.forwardTo(console, { jsdomErrors: "none" });
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "https://localhost/",
   pretendToBeVisual: true,
+  virtualConsole,
 });
 
 const { window } = dom;
@@ -38,9 +46,10 @@ defineGlobal("window", window);
 defineGlobal("document", window.document);
 defineGlobal("navigator", window.navigator);
 
-// Browser APIs Node 26 also defines, but as a stub or a throwing getter
-// (localStorage without --localstorage-file, an incompatible Navigator,
-// no-op rAF): take jsdom's version for these regardless.
+// Browser APIs Node 26 also defines, but as a stub or an incompatible
+// implementation (localStorage without --localstorage-file, a different
+// Navigator, no-op rAF, and crucially an `Event` class jsdom's
+// dispatchEvent rejects): take jsdom's version for these regardless.
 const FORCE_FROM_WINDOW = [
   "localStorage",
   "sessionStorage",
@@ -50,6 +59,12 @@ const FORCE_FROM_WINDOW = [
   "location",
   "history",
   "matchMedia",
+  "Event",
+  "CustomEvent",
+  "MouseEvent",
+  "KeyboardEvent",
+  "PointerEvent",
+  "EventTarget",
 ];
 for (const key of FORCE_FROM_WINDOW) {
   if (key in win) defineGlobal(key, win[key]);

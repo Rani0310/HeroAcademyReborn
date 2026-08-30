@@ -1,0 +1,297 @@
+import { test, afterEach } from "node:test";
+import { equal, deepEqual, ok } from "node:assert/strict";
+
+import {
+  loadDatabase,
+  loadBuffs,
+  loadAuras,
+  loadCivs,
+  loadPuppetPaths,
+  loadSettings,
+  loadPuzzle,
+} from "./data-loader.js";
+import { mockFetch } from "./test-utils.js";
+
+let restore: (() => void) | undefined;
+afterEach(() => restore?.());
+
+// --- database.xml: units + buffs ------------------------------------------
+
+const DB = `<database>
+  <entity name="knight">
+    <Type>unit</Type><Class>melee</Class>
+    <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
+    <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
+    <RoleBonus>1.5</RoleBonus><DamageType>magical</DamageType><ActionCost>2</ActionCost>
+    <CanHeal/><CanRevive/><DiesOnKnockOut/>
+    <Puppet>Civ/Human/Knight/Knight</Puppet>
+    <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
+                AOEDamageConservation="0.25">
+      <AttachProto>poison</AttachProto>
+      <AttachProto>ghostbuff</AttachProto>
+    </AttackInfo>
+  </entity>
+
+  <entity name="bare">
+    <Puppet>   </Puppet>
+  </entity>
+
+  <entity name="poison">
+    <Type>buff</Type>
+    <BuffInfo>
+      <Aura>Weaken</Aura>
+      <ConsumeType>Triggered</ConsumeType>
+      <Effect type="barrier">3</Effect>
+      <Effect type="barrier">0</Effect>
+      <Effect type="modifyStat" target="Power" relativity="absolute">-50</Effect>
+      <Effect type="modifyStat" target="Defense" relativity="multiply">0.5</Effect>
+      <Effect type="modifyStat" target="Resist" relativity="absolute">5</Effect>
+      <Effect type="modifyStat" target="Power" relativity="multiply">not-a-number</Effect>
+      <Effect type="modifyStat" target="Speed" relativity="absolute">1</Effect>
+      <Effect type="modifyStat" target="Power" relativity="sideways">1</Effect>
+      <Effect type="modifyStat" relativity="absolute">1</Effect>
+      <Effect type="mystery">x</Effect>
+    </BuffInfo>
+  </entity>
+
+  <entity name="plainbuff"><Type>buff</Type></entity>
+  <entity name="buffNoConsume"><Type>buff</Type><BuffInfo><Aura>Shields</Aura></BuffInfo></entity>
+  <entity name="b_pua"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType></BuffInfo></entity>
+  <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
+  <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
+</database>`;
+
+test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallbacks", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const buffs = await loadBuffs("db.xml");
+
+  ok(!buffs.has("knight")); // non-buff skipped
+  deepEqual(buffs.get("poison"), {
+    name: "poison",
+    aura: "Weaken",
+    consume: "triggered",
+    effects: [
+      { kind: "barrier", value: 3 },
+      { kind: "barrier", value: 0 },
+      { kind: "modifyStat", stat: "power", mode: "add", value: -50 },
+      { kind: "modifyStat", stat: "defense", mode: "multiply", value: 0.5 },
+      { kind: "modifyStat", stat: "resist", mode: "add", value: 5 },
+      // non-numeric text -> parseFloat NaN -> the `|| 0` fallback
+      { kind: "modifyStat", stat: "power", mode: "multiply", value: 0 },
+    ],
+  });
+  // BuffInfo missing entirely
+  deepEqual(buffs.get("plainbuff"), {
+    name: "plainbuff",
+    aura: "",
+    effects: [],
+    consume: "never",
+  });
+  // BuffInfo present, no ConsumeType
+  equal(buffs.get("buffNoConsume")!.consume, "never");
+  // every ConsumeType mapping
+  equal(buffs.get("b_pua")!.consume, "onPowerAction");
+  equal(buffs.get("b_dmg")!.consume, "onDamaged");
+  equal(buffs.get("b_dmgp")!.consume, "onDamagedPhysical");
+});
+
+test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const buffs = await loadBuffs("db.xml");
+  const db = await loadDatabase("db.xml", buffs);
+
+  const knight = db.get("knight")!;
+  equal(knight.type, "unit");
+  equal(knight.cls, "melee");
+  equal(knight.hitpoints, 240);
+  equal(knight.minRange, 2);
+  equal(knight.damageType, "magical");
+  equal(knight.actionCost, 2);
+  equal(knight.canHeal, true);
+  deepEqual(knight.attack, {
+    knockback: 1,
+    leechPct: 0.5,
+    radialKnockback: true,
+    aoeDamageConservation: 0.25,
+    aoeUsesGridDistance: false, // attribute absent -> flag() false branch
+    aoeFriendlyFire: false,
+    attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
+  });
+
+  const bare = db.get("bare")!;
+  equal(bare.type, "unit"); // <Type> missing -> fallback
+  equal(bare.cls, ""); // <Class> missing -> fallback
+  equal(bare.damageType, "physical"); // <DamageType> missing -> fallback
+  equal(bare.minRange, 1); // childInt fallback
+  equal(bare.canHeal, false);
+  deepEqual(bare.attack, {
+    knockback: 0,
+    leechPct: 0,
+    radialKnockback: false,
+    aoeDamageConservation: 0,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: false,
+    attachOnHit: [],
+  });
+});
+
+// --- settings.xml -------------------------------------------------------
+
+test("loadSettings: reads board + AP economy and the action-cost table", async () => {
+  restore = mockFetch({
+    "s.xml": `<settings>
+      <boardWidth>11</boardWidth><boardHeight>7</boardHeight>
+      <actionPointsPerTurn>6</actionPointsPerTurn>
+      <knockoutDeathThreshold>2</knockoutDeathThreshold>
+      <defaultActionCost type="move">1</defaultActionCost>
+      <defaultActionCost type="spawn">3</defaultActionCost>
+    </settings>`,
+  });
+  deepEqual(await loadSettings("s.xml"), {
+    boardWidth: 11,
+    boardHeight: 7,
+    actionPointsPerTurn: 6,
+    actionCosts: { move: 1, spawn: 3 },
+    knockoutDeathThreshold: 2,
+  });
+});
+
+test("loadSettings: falls back to defaults when the file is bare", async () => {
+  restore = mockFetch({ "s.xml": "<settings/>" });
+  deepEqual(await loadSettings("s.xml"), {
+    boardWidth: 9,
+    boardHeight: 5,
+    actionPointsPerTurn: 5,
+    actionCosts: {},
+    knockoutDeathThreshold: 1,
+  });
+});
+
+// --- settings.xml <Aura> table ---------------------------------------------
+
+test("loadAuras: keyed by type, skips typeless rows, fills missing fields", async () => {
+  restore = mockFetch({
+    "s.xml": `<settings>
+      <Aura type="Weaken"><Effect>Effects/Weaken01</Effect><ZOrder>-1</ZOrder><OffsetY>12</OffsetY></Aura>
+      <Aura type="Shields"/>
+      <Aura/>
+    </settings>`,
+  });
+  const auras = await loadAuras("s.xml");
+  equal(auras.size, 2);
+  deepEqual(auras.get("Weaken"), {
+    effect: "Effects/Weaken01",
+    zOrder: -1,
+    offsetY: 12,
+  });
+  deepEqual(auras.get("Shields"), { effect: "", zOrder: 0, offsetY: 0 });
+});
+
+// --- civs.xml --------------------------------------------------------------
+
+test("loadCivs: per-faction info with an actionsPerTurn fallback", async () => {
+  restore = mockFetch({
+    "c.xml": `<civs>
+      <civ name="humans" ID="0"><actionsPerTurn>5</actionsPerTurn></civ>
+      <civ name="orcs" ID="1"/>
+    </civs>`,
+  });
+  const civs = await loadCivs("c.xml");
+  deepEqual(civs.get("humans"), { name: "humans", id: 0, actionsPerTurn: 5 });
+  deepEqual(civs.get("orcs"), { name: "orcs", id: 1, actionsPerTurn: 5 });
+});
+
+// --- database.xml <Puppet> paths -----------------------------------------
+
+test("loadPuppetPaths: only entities with non-empty <Puppet> own-text", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const paths = await loadPuppetPaths("db.xml");
+  equal(paths.get("knight"), "Civ/Human/Knight/Knight");
+  ok(!paths.has("bare")); // <Puppet> is whitespace-only
+  ok(!paths.has("poison")); // no <Puppet> at all
+});
+
+// --- puzzle / challenge XML --------------------------------------------
+
+test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script", async () => {
+  restore = mockFetch({
+    "p.xml": `<puzzle>
+      <includeTeam>humans</includeTeam>
+      <includeTeam>orcs</includeTeam>
+      <board>
+        <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
+        <preplace name="knight" x="4" y="0" player="1"/>
+        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2"/>
+        <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
+      </board>
+      <script>
+        <onStart><showDialog closeTag="OK1">Challenge_Goal</showDialog></onStart>
+        <onNamedTag tagName="OK1"><hideAllDialogs/></onNamedTag>
+        <onNamedTag tagName="OK2"><victory/></onNamedTag>
+        <section name="GoWin"><onKO protoName="Crystal"><victory/></onKO></section>
+        <section name="GoLose"><defeat/></section>
+        <ignoredElement/>
+      </script>
+    </puzzle>`,
+  });
+
+  const p = await loadPuzzle("p.xml");
+  deepEqual(p.includeTeams, ["humans", "orcs"]);
+  deepEqual(p.boardArt, {
+    file: "GameBoard02",
+    gridOffsetX: -2,
+    gridOffsetY: 1.5,
+  });
+  deepEqual(p.preplace, [
+    { name: "knight", x: 4, y: 0, player: 1, healthFraction: 1 },
+    { name: "witch", x: 3, y: 2, player: 0, healthFraction: 0.2 },
+  ]);
+  deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);
+
+  // parseScript / parseNodeList
+  deepEqual(p.script.onStart, [
+    {
+      tag: "showDialog",
+      attrs: { closeTag: "OK1" },
+      text: "Challenge_Goal",
+      body: [],
+    },
+  ]);
+  equal(p.script.namedTagHandlers?.length, 2);
+  deepEqual(p.script.sections?.GoWin, [
+    {
+      tag: "onKO",
+      attrs: { protoName: "Crystal" },
+      text: "",
+      body: [{ tag: "victory", attrs: {}, text: "", body: [] }],
+    },
+  ]);
+  ok(p.script.sections?.GoLose);
+});
+
+test("loadPuzzle: no <Art>, no <premiumTiles> wrapper, extension-less art path", async () => {
+  restore = mockFetch({
+    "p.xml": `<puzzle>
+      <board>
+        <Art>plainname</Art>
+        <preplace name="knight" x="1" y="1" player="0"/>
+        <premiumTile type="Def" x="0" y="0"/>
+      </board>
+      <script><onStart/></script>
+    </puzzle>`,
+  });
+  const p = await loadPuzzle("p.xml");
+  deepEqual(p.boardArt, { file: "plainname", gridOffsetX: 0, gridOffsetY: 0 });
+  deepEqual(p.includeTeams, []);
+  // premiumTile read directly off <board> when there's no <premiumTiles> wrapper
+  deepEqual(p.premiumTiles, [{ type: "Def", x: 0, y: 0 }]);
+  deepEqual(p.script, { onStart: [] });
+});
+
+test("loadPuzzle: a board with no <Art> at all yields null boardArt", async () => {
+  restore = mockFetch({
+    "p.xml": `<puzzle><board><preplace name="k" x="0" y="0" player="0"/></board><script/></puzzle>`,
+  });
+  const p = await loadPuzzle("p.xml");
+  equal(p.boardArt, null);
+});

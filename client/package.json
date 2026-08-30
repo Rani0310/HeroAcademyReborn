@@ -7,8 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "watch": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && node --test --import ./dist/test-setup.js \"dist/**/*.test.js\"",
-    "test:coverage": "tsc -p tsconfig.json && node --test --experimental-test-coverage --import ./dist/test-setup.js --test-coverage-include=\"dist/**\" --test-coverage-exclude=\"**/*.test.js\" --test-coverage-exclude=\"**/test-setup.js\" --test-coverage-exclude=\"**/test-utils.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"dist/**/*.test.js\""
+    "test": "tsc -p tsconfig.json && node --test --experimental-test-module-mocks --import ./dist/test-setup.js \"dist/**/*.test.js\"",
+    "test:coverage": "tsc -p tsconfig.json && node --test --experimental-test-coverage --experimental-test-module-mocks --import ./dist/test-setup.js --test-coverage-include=\"dist/**\" --test-coverage-exclude=\"**/*.test.js\" --test-coverage-exclude=\"**/test-setup.js\" --test-coverage-exclude=\"**/test-utils.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"dist/**/*.test.js\""
   },
   "dependencies": {
     "@heroacademy/assets": "*",

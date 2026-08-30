@@ -4,6 +4,7 @@ import { equal, deepEqual, ok, throws, rejects } from "node:assert/strict";
 import {
   fetchXML,
   children,
+  text,
   ownText,
   childText,
   childInt,
@@ -57,6 +58,11 @@ test("children: only direct children of the given tag, not nested ones", () => {
 
 test("ownText: element's own direct text, trimmed, excluding child elements", () => {
   equal(ownText(requiredChild(root(), "Puppet")), "base/path");
+});
+
+test("text: an element's trimmed textContent (descendants included)", () => {
+  equal(text(requiredChild(root(), "stat")), "7");
+  equal(text(requiredChild(root(), "ratio")), "0.25");
 });
 
 test("childText: trimmed text of a direct child, else the fallback", () => {

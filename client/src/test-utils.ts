@@ -54,9 +54,67 @@ export function xmlDoc(xml: string): Document {
   return new DOMParser().parseFromString(xml, "application/xml");
 }
 
+/**
+ * Replaces `globalThis.Image` so `new Image()` + `img.src = url` resolves
+ * synchronously-ish: `loadable` urls fire `onload` (with the given natural
+ * size), everything else fires `onerror`. jsdom does not fetch image
+ * resources, so the real Image never fires either callback in tests.
+ * Returns a restore function.
+ */
+export function mockImages(
+  loadable:
+    | Record<string, { w: number; h: number }>
+    | ((url: string) => { w: number; h: number } | undefined),
+): () => void {
+  class FakeImage {
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    naturalWidth = 0;
+    naturalHeight = 0;
+    #src = "";
+    get src() {
+      return this.#src;
+    }
+    set src(url: string) {
+      this.#src = url;
+      const hit =
+        typeof loadable === "function" ? loadable(url) : loadable[url];
+      queueMicrotask(() => {
+        if (hit) {
+          this.naturalWidth = hit.w;
+          this.naturalHeight = hit.h;
+          this.onload?.();
+        } else {
+          this.onerror?.();
+        }
+      });
+    }
+  }
+  const prev = Object.getOwnPropertyDescriptor(globalThis, "Image");
+  Object.defineProperty(globalThis, "Image", {
+    configurable: true,
+    writable: true,
+    value: FakeImage as unknown as typeof Image,
+  });
+  return () => {
+    if (prev) Object.defineProperty(globalThis, "Image", prev);
+    else delete (globalThis as { Image?: unknown }).Image;
+  };
+}
+
 /** Resets document.body to `html` (default empty) between tests. */
 export function setBody(html = ""): void {
   document.body.innerHTML = html;
+}
+
+/**
+ * Sets `location.search` without navigating (jsdom won't follow navigation).
+ * Pass "" to clear it. Restores automatically? No - call setSearch("") in an
+ * afterEach if a later test depends on a clean URL.
+ */
+export function setSearch(query: string): void {
+  const q = query && !query.startsWith("?") ? `?${query}` : query;
+  window.history.replaceState(null, "", `${location.pathname}${q}`);
 }
 
 /** Clears localStorage; safe to call even if a prior test stubbed it. */

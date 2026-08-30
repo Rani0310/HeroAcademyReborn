@@ -43,6 +43,12 @@ declare module "node:test" {
     module(specifier: string, options?: MockModuleOptions): ModuleMock;
     reset(): void;
     restoreAll(): void;
+    timers: {
+      enable(options?: { apis?: string[]; now?: number }): void;
+      reset(): void;
+      tick(ms: number): void;
+      runAll(): void;
+    };
   };
 }
 
@@ -81,9 +87,20 @@ declare module "node:assert/strict" {
   export function match(value: string, regexp: RegExp, message?: string): void;
 }
 
+// Node global used by tests to yield a real event-loop turn while
+// mock.timers fakes setTimeout.
+declare function setImmediate(callback: (...args: unknown[]) => void): unknown;
+
 declare module "jsdom" {
   export class JSDOM {
     constructor(html?: string, options?: Record<string, unknown>);
     window: Window & typeof globalThis & { close(): void };
+  }
+  export class VirtualConsole {
+    on(event: string, handler: (...args: unknown[]) => void): this;
+    forwardTo(
+      console: Console,
+      options?: { jsdomErrors?: "none" | string[] },
+    ): this;
   }
 }

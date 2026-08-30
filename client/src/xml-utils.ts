@@ -20,6 +20,16 @@ export function children(el: Element, tag: string): Element[] {
 }
 
 /**
+ * An element's trimmed text content. Unlike {@link childText} this takes the
+ * element itself, for when you already hold it. An element's `textContent`
+ * is always a string (never `null`, which only happens for the document
+ * node), so this never has to fall back.
+ */
+export function text(el: Element): string {
+  return el.textContent!.trim();
+}
+
+/**
  * `el`'s own direct text, ignoring any child elements' text - unlike
  * `.textContent`, which recurses into descendants. Needed for elements
  * like database.xml's `<Puppet>`, which some entities (e.g. wraith) nest

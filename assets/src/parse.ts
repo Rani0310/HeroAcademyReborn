@@ -1,4 +1,13 @@
-import type { Attachment, AnimRef, Clip, Key, Part, Puppet, Replacement, Tag } from "./types.js";
+import type {
+  Attachment,
+  AnimRef,
+  Clip,
+  Key,
+  Part,
+  Puppet,
+  Replacement,
+  Tag,
+} from "./types.js";
 
 // Ported from PuppetFormat.java's loadPuppet/loadClip. Takes an
 // already-parsed XML root element rather than fetching+parsing itself -
@@ -26,7 +35,8 @@ function attr(el: Element, name: string, fallback: number): number {
 
 function childNumber(root: Element, tag: string, fallback: number): number {
   for (const el of childElements(root, tag)) {
-    const n = parseFloat((el.textContent ?? "").trim());
+    // An element's textContent is always a string, never null.
+    const n = parseFloat(el.textContent!.trim());
     if (!Number.isNaN(n)) return n;
   }
   return fallback;
