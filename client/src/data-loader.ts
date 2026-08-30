@@ -22,6 +22,7 @@ import {
   requiredChild,
 } from "./xml-utils.js";
 import type {
+  AuraInfo,
   BoardArt,
   CivInfo,
   PuzzleData,
@@ -174,6 +175,27 @@ function parseAttackSpec(
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     attachOnHit,
   };
+}
+
+/**
+ * Loads settings.xml's `<Aura>` table: the animated effect puppet shown
+ * on a unit carrying each status, keyed by aura type ("Weaken",
+ * "Shields", "KnockedOut", ...). Maps 1:1 to a `BuffSpec.aura`.
+ */
+export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
+  const doc = await fetchXML(url);
+  const byType = new Map<string, AuraInfo>();
+
+  for (const el of children(doc.documentElement, "Aura")) {
+    const type = el.getAttribute("type");
+    if (!type) continue;
+    byType.set(type, {
+      effect: childText(el, "Effect") ?? "",
+      zOrder: childInt(el, "ZOrder", 0),
+      offsetY: childInt(el, "OffsetY", 0),
+    });
+  }
+  return byType;
 }
 
 /** Loads civs.xml: per-faction info, keyed by name (e.g. "humans"). */

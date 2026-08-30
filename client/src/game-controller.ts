@@ -18,11 +18,11 @@ import {
   applyAttackResult,
 } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
-import type { HealthBarImages } from "./render.js";
+import type { HealthBarImages, AuraDraw } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
-import type { PuzzleData } from "./types.js";
+import type { AuraInfo, PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
 import {
   loadAnimatedPuppet,
@@ -108,16 +108,16 @@ const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 const IDLE_WEAK_HP_FRACTION = 0.5;
 
 /**
- * The ring-of-stars-circling-the-head effect a knocked-out unit shows,
- * per settings.xml's `<Aura type="KnockedOut"><Effect>Effects/KO01</Effect>`.
- * Not a per-unit-type puppet (see #puppetPaths/#animatedPuppets) - every
- * knocked-out unit on the board shares this one loaded puppet, same as the
- * original's Aura system reuses one effect across whichever units carry
- * the status. Its own "Idle" clip is the four independently-orbiting
- * BoneStar1..4 bones plus a BoneMain halo - loadAnimatedPuppet()/poseAt()
- * handle it like any other puppet, no special-casing needed.
+ * The status a knocked-out unit carries. Rendered through the same
+ * data-driven Aura path as buff visuals (settings.xml's
+ * `<Aura type="KnockedOut"><Effect>Effects/KO01</Effect>`, loaded into
+ * #auraPuppets) - it's just the one aura that comes from a rules flag
+ * (`unit.knockedOut`) instead of an entry in `unit.buffs`. Its "Idle"
+ * clip is the four independently-orbiting BoneStar1..4 bones plus a
+ * BoneMain halo; loadAnimatedPuppet()/poseAt() handle it like any other
+ * puppet, no special-casing needed.
  */
-const KO_AURA_PUPPET_PATH = "Effects/KO01";
+const KO_AURA = "KnockedOut";
 
 /**
  * A unit's "true" rest facing: the human player's team always faces
@@ -187,8 +187,10 @@ export class GameController {
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
-  /** Shared knocked-out stars-ring effect puppet - see KO_AURA_PUPPET_PATH. */
-  #koAuraPuppet: AnimatedPuppet | null = null;
+  /** settings.xml's `<Aura>` table (effect puppet + z-order + offset per status). */
+  #auras: Map<string, AuraInfo>;
+  /** Loaded aura effect puppet per aura type ("KnockedOut", "Weaken", ...) - shared across every unit carrying that status, populated by start(). */
+  #auraPuppets: Map<string, AnimatedPuppet> = new Map();
   /** This puzzle's `<board><Art>` file (see types.ts's BoardArt), if it has one - read once in the constructor, loaded asynchronously by start(). */
   #boardArtFile: string | null;
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
@@ -227,6 +229,7 @@ export class GameController {
     ui: DomUI,
     /** used to remember completion - see progress.ts */
     challengeId: string,
+    auras: Map<string, AuraInfo>,
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -242,6 +245,7 @@ export class GameController {
     this.challengeId = challengeId;
     this.engine = new PuzzleEngine(this.game, puzzle, ui);
     this.#puppetPaths = puppetPaths;
+    this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
 
     for (const placement of puzzle.preplace) {
@@ -322,6 +326,22 @@ export class GameController {
     }
   }
 
+  /**
+   * Aura types any unit in this puzzle could end up showing: "KnockedOut"
+   * (from the rules flag), plus every buff any present unit type can
+   * inflict via its attack (`attachOnHit`) or already carries. Only these
+   * get their effect puppet loaded.
+   */
+  #auraNamesInUse(): Set<string> {
+    const names = new Set<string>([KO_AURA]);
+    for (const unit of this.game.units) {
+      for (const buff of unit.stats.attack.attachOnHit) names.add(buff.aura);
+      for (const active of unit.buffs) names.add(active.spec.aura);
+    }
+    names.delete("");
+    return names;
+  }
+
   async #loadPuppets(): Promise<void> {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
     await Promise.all([
@@ -337,13 +357,15 @@ export class GameController {
           console.warn(`Failed to load puppet art for "${typeName}":`, error);
         }
       }),
-      (async () => {
+      ...Array.from(this.#auraNamesInUse()).map(async (auraName) => {
+        const effect = this.#auras.get(auraName)?.effect;
+        if (!effect) return;
         try {
-          this.#koAuraPuppet = await loadAnimatedPuppet(KO_AURA_PUPPET_PATH);
+          this.#auraPuppets.set(auraName, await loadAnimatedPuppet(effect));
         } catch (error) {
-          console.warn("Failed to load KO aura puppet art:", error);
+          console.warn(`Failed to load "${auraName}" aura puppet art:`, error);
         }
-      })(),
+      }),
     ]);
   }
 
@@ -395,13 +417,10 @@ export class GameController {
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
     const facings = new Map<number, 1 | -1>();
-    const auraPoses = new Map<number, PuppetPose>();
+    const auraPoses = new Map<number, AuraDraw[]>();
     const reactingUnitIds = new Set<number>();
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
-    const auraDuration = this.#koAuraPuppet
-      ? clipDuration(this.#koAuraPuppet, "Idle")
-      : 0;
 
     for (const unit of this.game.units) {
       const puppet = this.#animatedPuppets.get(unit.typeName);
@@ -440,19 +459,34 @@ export class GameController {
         }
       }
       facings.set(unit.id, this.#currentFacing(unit));
-      // Gated on animName, not the raw unit.knockedOut rules flag: that
-      // flag flips instantly on hit resolution, but #currentAnim holds a
-      // pending KnockedOut at plain Idle until the attacker's impact frame
-      // (see its "scheduled to start later" branch above) - the aura
-      // should land with that same hit, not before it.
-      if (
-        (animName === "KnockedOut" || animName === "KnockedOutIdle") &&
-        this.#koAuraPuppet &&
-        auraDuration > 0
-      ) {
-        const localT = (this.#animMs / 1000) % auraDuration;
-        auraPoses.set(unit.id, poseAt(this.#koAuraPuppet, "Idle", localT));
+
+      // Every status this unit is showing right now: one per buff aura it
+      // carries, plus "KnockedOut" once its fall animation is actually
+      // playing. KO is gated on animName, not the raw unit.knockedOut
+      // rules flag - that flag flips instantly on hit resolution, but
+      // #currentAnim holds a pending KnockedOut at plain Idle until the
+      // attacker's impact frame, and the ring should land with that hit.
+      const auraNames = new Set<string>();
+      for (const buff of unit.buffs) {
+        if (buff.spec.aura) auraNames.add(buff.spec.aura);
       }
+      if (animName === "KnockedOut" || animName === "KnockedOutIdle") {
+        auraNames.add(KO_AURA);
+      }
+      const draws: AuraDraw[] = [];
+      for (const name of auraNames) {
+        const puppet = this.#auraPuppets.get(name);
+        const info = this.#auras.get(name);
+        if (!puppet || !info) continue;
+        const dur = clipDuration(puppet, "Idle");
+        const localT = dur > 0 ? (this.#animMs / 1000) % dur : 0;
+        draws.push({
+          pose: poseAt(puppet, "Idle", localT),
+          zOrder: info.zOrder,
+          offsetY: info.offsetY,
+        });
+      }
+      if (draws.length > 0) auraPoses.set(unit.id, draws);
     }
 
     this.renderer.draw({

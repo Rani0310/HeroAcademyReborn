@@ -1,4 +1,5 @@
 import {
+  loadAuras,
   loadBuffs,
   loadDatabase,
   loadPuppetPaths,
@@ -17,10 +18,11 @@ async function main() {
   // database.xml carries both the unit stats and the buff definitions the
   // stats' <AttachProto> references point at, so buffs load first.
   const buffs = await loadBuffs(PATHS.database);
-  const [database, puppetPaths, settings, puzzle] = await Promise.all([
+  const [database, puppetPaths, settings, auras, puzzle] = await Promise.all([
     loadDatabase(PATHS.database, buffs),
     loadPuppetPaths(PATHS.database),
     loadSettings(PATHS.settings),
+    loadAuras(PATHS.settings),
     loadPuzzle(PATHS.puzzle(challengeId)),
   ]);
 
@@ -32,6 +34,7 @@ async function main() {
     puzzle,
     ui,
     challengeId,
+    auras,
   );
 
   canvas.addEventListener("click", (event) => {

@@ -15,12 +15,11 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // tile. Chosen visually, not reverse-engineered - tune if art over/
 // undersizes the tile once real puppets are on screen.
 const PUPPET_UNITS_PER_TILE = 100;
-// Puppet-space (+Y-up) height above a unit's own draw anchor the KO
-// stars-ring effect is drawn at. settings.xml's own
-// <Aura type="KnockedOut"><OffsetY>15</OffsetY> sits the ring right at
-// head height (see KO01.PuppetAnim's BoneMain); nudged up further from
-// there so it clears the head instead of overlapping it.
-const KO_AURA_OFFSET_Y = 30;
+// Extra puppet-space (+Y-up) lift applied to every aura effect on top of
+// its own settings.xml <OffsetY>, so head-height ones (KnockedOut's ring
+// at 15) clear the head instead of overlapping it. One shared nudge
+// rather than a per-aura fudge - tune if an effect sits wrong.
+const AURA_EXTRA_LIFT = 15;
 // Health bar's aspect ratio - matches the real Health-*.png art (154x18 hd/
 // 77x9 sd, same ratio either way) so the bar scales as one unit with `ts`
 // instead of a fixed pixel height that'd look right at only one distance.
@@ -270,6 +269,19 @@ export interface HealthBarImages {
   lowWarning: HTMLImageElement | null;
 }
 
+/**
+ * One aura effect to draw on a unit this frame - its sampled pose plus
+ * where it goes: `offsetY` in puppet space (+Y up) from the unit's
+ * anchor, `zOrder` deciding whether it's painted behind the unit sprite
+ * (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
+ * game-controller.ts.
+ */
+export interface AuraDraw {
+  pose: PuppetPose;
+  zOrder: number;
+  offsetY: number;
+}
+
 export interface RenderState {
   units: Unit[];
   /** "x,y" keys the selected unit can move to */
@@ -284,8 +296,8 @@ export interface RenderState {
   visualPositions: Map<number, GridPos>;
   /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
   facings: Map<number, 1 | -1>;
-  /** Current knocked-out stars-ring effect pose per on-board unit id - see settings.xml's <Aura type="KnockedOut">. Absent for a unit that isn't knocked out. */
-  auraPoses: Map<number, PuppetPose>;
+  /** Aura effects to draw on each on-board unit id this frame (buff auras + the knocked-out ring), back-to-front within the unit - see AuraDraw and game-controller.ts's render(). Absent / empty for a unit with no active status. */
+  auraPoses: Map<number, AuraDraw[]>;
   /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
   boardImage: HTMLImageElement | null;
   /** The real move-range tile glow (MovementGrid.png, see game-controller.ts), or null if it failed to load - falls back to a flat blue rect either way. */
@@ -493,7 +505,7 @@ export class Renderer {
       this.#drawUnit(
         unit,
         state.poses.get(unit.id),
-        state.auraPoses.get(unit.id),
+        state.auraPoses.get(unit.id) ?? [],
         pos,
         state.facings.get(unit.id) ?? 1,
         state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
@@ -713,7 +725,7 @@ export class Renderer {
   #drawUnit(
     unit: Unit,
     pose: PuppetPose | undefined,
-    auraPose: PuppetPose | undefined,
+    auraDraws: AuraDraw[],
     pos: GridPos,
     facing: 1 | -1,
     showHealthBar: boolean,
@@ -733,21 +745,31 @@ export class Renderer {
     // (correctly row-swapped) tile that now renders there, not 0.85.
     const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
 
+    const scale = ts / PUPPET_UNITS_PER_TILE;
+    const drawAura = (aura: AuraDraw) => {
+      if (aura.pose.length === 0) return;
+      this.#drawPuppet(
+        aura.pose,
+        anchor.x,
+        anchor.y - (aura.offsetY + AURA_EXTRA_LIFT) * scale,
+        facing,
+        ts,
+      );
+    };
+    // Painter's order within the unit: negative-zOrder auras behind the
+    // sprite, then the sprite, then the rest on top - each group by
+    // ascending zOrder.
+    const byZ = [...auraDraws].sort((a, b) => a.zOrder - b.zOrder);
+    for (const aura of byZ) if (aura.zOrder < 0) drawAura(aura);
+
     if (pose && pose.length > 0) {
       this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
     } else {
       this.#drawPlaceholder(unit, anchor.x, anchor.y, ts);
     }
-    if (auraPose && auraPose.length > 0) {
-      const scale = ts / PUPPET_UNITS_PER_TILE;
-      this.#drawPuppet(
-        auraPose,
-        anchor.x,
-        anchor.y - KO_AURA_OFFSET_Y * scale,
-        facing,
-        ts,
-      );
-    }
+
+    for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);
+
     if (showHealthBar)
       this.#drawHealthBar(
         unit,

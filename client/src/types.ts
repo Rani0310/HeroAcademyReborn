@@ -8,6 +8,21 @@ export interface CivInfo {
   actionsPerTurn: number;
 }
 
+/**
+ * One `<Aura type="...">` row from settings.xml: the animated effect
+ * puppet shown on a unit that carries a matching status (a buff's
+ * `<Aura>` name, or "KnockedOut"). Same puppet format as unit art - see
+ * puppet-loader.ts.
+ */
+export interface AuraInfo {
+  /** effect puppet path, e.g. "Effects/Weaken01" (no extension). */
+  effect: string;
+  /** draw order vs the unit sprite: < 0 behind it, >= 0 in front. */
+  zOrder: number;
+  /** vertical offset from the unit's anchor, puppet-space (+Y up). */
+  offsetY: number;
+}
+
 /** One `<preplace>` entry from a puzzle XML file: a unit placed on the board before the player does anything. */
 export interface PreplacedUnit {
   /** unit type, looked up in the UnitStats database */
