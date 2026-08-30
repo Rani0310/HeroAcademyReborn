@@ -2,8 +2,8 @@ import type { GameState } from "@heroacademy/rules";
 import { test } from "node:test";
 import { equal, deepEqual, ok } from "node:assert/strict";
 
-import { PuzzleEngine, type PuzzleUI } from "./puzzle-engine.js";
-import type { PuzzleData, PuzzleScript, ScriptNode } from "./types.js";
+import { PuzzleEngine, type PuzzleUI } from "../puzzle-engine.js";
+import type { PuzzleData, PuzzleScript, ScriptNode } from "../types.js";
 
 function n(
   tag: string,

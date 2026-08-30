@@ -6,7 +6,7 @@ import {
   computeMoveRange,
   hasLineOfSight,
   computeAttackTargets,
-} from "./queries.js";
+} from "../queries.js";
 import { createUnit, unitStats, gameState } from "./fixtures.js";
 
 test("manhattanDistance", () => {

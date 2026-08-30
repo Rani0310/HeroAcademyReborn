@@ -15,7 +15,7 @@ import {
   attrsOf,
   requiredAttr,
   requiredChild,
-} from "./xml-utils.js";
+} from "../xml-utils.js";
 import { mockFetch, xmlDoc } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;

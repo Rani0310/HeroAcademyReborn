@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import { equal, deepEqual, ok, throws } from "node:assert/strict";
 
-import { resolveAttack, applyAttackResult } from "./combat.js";
-import { mitigate, resolveDamage } from "./queries.js";
-import { cloneState } from "./state.js";
+import { resolveAttack, applyAttackResult } from "../combat.js";
+import { mitigate, resolveDamage } from "../queries.js";
+import { cloneState } from "../state.js";
 import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
-import type { GameEvent } from "./combat.js";
-import type { BuffSpec } from "./types.js";
+import type { GameEvent } from "../combat.js";
+import type { BuffSpec } from "../types.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>

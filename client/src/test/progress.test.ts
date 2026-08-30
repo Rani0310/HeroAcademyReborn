@@ -1,7 +1,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import { equal } from "node:assert/strict";
 
-import { isCompleted, markCompleted } from "./progress.js";
+import { isCompleted, markCompleted } from "../progress.js";
 import { breakStorage, clearStorage } from "./test-utils.js";
 
 beforeEach(clearStorage);

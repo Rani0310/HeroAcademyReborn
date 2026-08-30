@@ -52,7 +52,7 @@ test("home.ts: menu background, autoplay fallback, toast actions, navigation", a
 
   mock.timers.enable({ apis: ["setTimeout"] });
 
-  await import("./home.js");
+  await import("../home.js");
   await flush(); // let the rejected autoplay .catch run
 
   // pickRandomTeamBackground() set the first background

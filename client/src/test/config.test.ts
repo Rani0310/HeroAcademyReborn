@@ -6,7 +6,7 @@ import {
   DEFAULT_PUZZLE,
   HUMAN_PLAYER,
   activePuzzleId,
-} from "./config.js";
+} from "../config.js";
 import { setSearch } from "./test-utils.js";
 
 afterEach(() => setSearch(""));

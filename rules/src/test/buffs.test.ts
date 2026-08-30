@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { effectiveStat, barrierCharges, consumeBuffs } from "./buffs.js";
+import { effectiveStat, barrierCharges, consumeBuffs } from "../buffs.js";
 import { createUnit, unitStats, buffSpec } from "./fixtures.js";
-import type { BuffSpec } from "./types.js";
+import type { BuffSpec } from "../types.js";
 
 const withBuffs = (
   stats: Partial<Parameters<typeof unitStats>[0]>,

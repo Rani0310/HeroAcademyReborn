@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import * as api from "./index.js";
-import "./types.js"; // type-only module; imported so coverage accounts for it
+import * as api from "../index.js";
+import "../types.js"; // type-only module; imported so coverage accounts for it
 
 test("index: re-exports the rules engine's public functions", () => {
   const names = [

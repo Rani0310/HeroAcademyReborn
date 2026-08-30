@@ -2,7 +2,7 @@ import type { GameState } from "@heroacademy/rules";
 import { test, beforeEach } from "node:test";
 import { equal, ok, throws } from "node:assert/strict";
 
-import { DomUI, mustGetElement } from "./dom-ui.js";
+import { DomUI, mustGetElement } from "../dom-ui.js";
 import { setBody } from "./test-utils.js";
 
 const LAYOUT = `

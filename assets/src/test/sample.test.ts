@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { sampleClip, hasTrack } from "./sample.js";
-import type { Clip, Key } from "./types.js";
+import { sampleClip, hasTrack } from "../sample.js";
+import type { Clip, Key } from "../types.js";
 
 function key(time: number, rot = 0): Key {
   return { time, rot, tx: rot, ty: 0, sx: 1, sy: 1 };

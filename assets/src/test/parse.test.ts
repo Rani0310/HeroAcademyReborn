@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { parsePuppet, parseClip } from "./parse.js";
+import { parsePuppet, parseClip } from "../parse.js";
 import { xmlRoot } from "./test-helpers.js";
 
 // --- parsePuppet -------------------------------------------------------

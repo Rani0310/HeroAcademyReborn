@@ -9,7 +9,7 @@ import {
   loadPuppetPaths,
   loadSettings,
   loadPuzzle,
-} from "./data-loader.js";
+} from "../data-loader.js";
 import { mockFetch } from "./test-utils.js";
 
 let restore: (() => void) | undefined;

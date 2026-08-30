@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { attachmentTransformOps } from "./transform.js";
-import type { Attachment, Key } from "./types.js";
+import { attachmentTransformOps } from "../transform.js";
+import type { Attachment, Key } from "../types.js";
 
 const key = (over: Partial<Key> = {}): Key => ({
   time: 0,

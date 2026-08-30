@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import { lookupString } from "./strings.js";
-import "./types.js"; // type-only module; imported so coverage accounts for it
+import { lookupString } from "../strings.js";
+import "../types.js"; // type-only module; imported so coverage accounts for it
 
 test("lookupString: returns the localized text for a known key", () => {
   equal(

@@ -115,6 +115,20 @@ for everything combat-related and `assets/` for unit art.
 `main.ts` is deliberately short - if you want to see how the whole app
 fits together, start there and follow the imports outward.
 
+## Tests
+
+Each workspace keeps its tests under `src/test/` - one `*.test.ts` per
+module, plus shared fixtures/helpers (`test-utils.ts`, `test-helpers.ts`,
+`fixtures.ts`) and the ambient shims. They compile to `dist/test/` and run
+on `node --test` (no test framework dependency). `client/` tests run
+against a jsdom environment set up by `src/test/test-setup.ts`.
+
+- `npm test` - run every workspace's suite.
+- `npm run test:coverage` - same, with `--experimental-test-coverage` and a
+  hard 100% line/branch/function threshold; any uncovered line fails the
+  run and is printed. CI (`.github/workflows/ci.yml`) runs this on every
+  push and PR.
+
 ## What works
 
 - Loads and parses the real `database.xml`, `settings.xml`, and a

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import * as api from "./index.js";
+import * as api from "../index.js";
 
 test("index: re-exports the public surface of the package", () => {
   const names = [

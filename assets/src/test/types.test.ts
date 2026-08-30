@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import { resolvePart, resolveTag, findAnim } from "./types.js";
-import type { AnimRef, Part, Puppet, Tag } from "./types.js";
+import { resolvePart, resolveTag, findAnim } from "../types.js";
+import type { AnimRef, Part, Puppet, Tag } from "../types.js";
 
 function part(replacements: Part["replacements"], def = "base"): Part {
   return {

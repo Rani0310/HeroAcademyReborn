@@ -8,7 +8,7 @@ import {
   poseAt,
   clipDuration,
   type AnimatedPuppet,
-} from "./puppet-loader.js";
+} from "../puppet-loader.js";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;

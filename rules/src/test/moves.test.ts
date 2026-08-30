@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { equal, ok, deepEqual, throws } from "node:assert/strict";
 
-import { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";
+import { generateMoves, applyMove, applyMoveVerbose } from "../moves.js";
 import { createUnit, unitStats, gameState, gameSettings } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {

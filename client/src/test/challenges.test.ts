@@ -2,7 +2,7 @@ import { test, before, afterEach, mock } from "node:test";
 import { equal, ok } from "node:assert/strict";
 
 import { setBody, clearStorage } from "./test-utils.js";
-import { markCompleted } from "./progress.js";
+import { markCompleted } from "../progress.js";
 
 const CHECKED = "Payload/itactics.app/PuzzleMarker-checked-hd.png";
 const UNCHECKED = "Payload/itactics.app/PuzzleMarker-unchecked-hd.png";
@@ -23,7 +23,7 @@ before(async () => {
   // DOM has to exist before the import.
   setBody(FULL_DOM);
   markCompleted("challenge000");
-  ({ initChallengesMenu } = await import("./challenges.js"));
+  ({ initChallengesMenu } = await import("../challenges.js"));
 });
 
 afterEach(() => {
