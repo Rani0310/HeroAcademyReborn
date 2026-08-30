@@ -64,14 +64,19 @@ export async function loadDatabase(
  * block. A missing block (or missing attribute) means the unit has none
  * of these - a plain melee attacker. Only the attributes the rules
  * engine's combat pipeline consumes so far are pulled out; the many
- * others (chain*, AOE*, BackstabMultiplier, ...) stay in the XML until
- * they're wired up.
+ * others (chain*, BackstabMultiplier, AttachProto, ...) stay in the XML
+ * until they're wired up.
  */
 function parseAttackSpec(entityEl: Element): AttackSpec {
   const el = entityEl.querySelector(":scope > AttackInfo");
+  const flag = (name: string) => el?.getAttribute(name) === "true";
   return {
     knockback: el ? attrInt(el, "knockback", 0) : 0,
     leechPct: el ? attrFloat(el, "leechPercentage", 0) : 0,
+    radialKnockback: flag("radialKnockback"),
+    aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 0) : 0,
+    aoeUsesGridDistance: flag("AOEUsesGridDistance"),
+    aoeFriendlyFire: flag("AOEFriendlyFire"),
   };
 }
 

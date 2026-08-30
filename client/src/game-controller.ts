@@ -529,11 +529,15 @@ export class GameController {
       const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
         const isMove = anim.name === "Move" && anim.from && anim.to;
-        // A knockback rides its Damaged flinch clip but also carries a
-        // from/to, so the sprite slides to the tile applyAttackResult
-        // already put it on (see #attack). Travel spans the clip, not
-        // MOVE_SECONDS_PER_TILE - it's a shove, not a walk.
-        const isShove = anim.name === "Damaged" && !!anim.from && !!anim.to;
+        // A knockback rides its Damaged flinch (or KnockedOut fall, if the
+        // hit was lethal) but also carries a from/to, so the sprite slides
+        // to the tile applyAttackResult already put it on (see #attack).
+        // Travel spans the clip, not MOVE_SECONDS_PER_TILE - it's a shove,
+        // not a walk.
+        const isShove =
+          (anim.name === "Damaged" || anim.name === "KnockedOut") &&
+          !!anim.from &&
+          !!anim.to;
         const activeDuration = isMove
           ? tileDistance(anim.from as GridPos, anim.to as GridPos) *
             MOVE_SECONDS_PER_TILE
@@ -788,56 +792,65 @@ export class GameController {
       }
     }
 
-    const shovedIds = new Set<number>();
+    // Where each knocked-back unit slid from/to, keyed by id.
+    // applyAttackResult already moved them in rules state; these drive the
+    // visual catch-up (see #currentAnim's isShove branch). A killed unit
+    // can be in here too - it rides the slide over its KnockedOut fall.
+    const slideByUnit = new Map<number, { from: GridPos; to: GridPos }>();
     for (const ev of result.events) {
       if (ev.type !== "knockback") continue;
-      shovedIds.add(ev.unitId);
-      const shoved = this.game.units.find((u) => u.id === ev.unitId);
-      if (!shoved) continue;
-      // applyAttackResult already moved `shoved` to ev.to; this slides the
-      // sprite there from ev.from over its flinch (see #currentAnim's
-      // isShove branch).
-      this.#playAnim(
-        shoved,
-        "Damaged",
-        { from: ev.from, to: ev.to },
-        impactDelay,
-      );
-      this.ui.log(`${shoved.typeName} is knocked to (${ev.to.x},${ev.to.y}).`);
+      slideByUnit.set(ev.unitId, { from: ev.from, to: ev.to });
+      const u = this.game.units.find((x) => x.id === ev.unitId);
+      if (u) {
+        this.ui.log(`${u.typeName} is knocked to (${ev.to.x},${ev.to.y}).`);
+      }
     }
-
-    const koed = result.events.some(
-      (e) => e.type === "ko" && e.unitId === defender.id,
+    const koIds = new Set(
+      result.events.flatMap((e) => (e.type === "ko" ? [e.unitId] : [])),
     );
-    if (koed) {
+
+    // KO'd units play the one-shot fall (KnockedOut, e.g. Death01 - the
+    // only clip wired so far with real BoneRoot translation in it, which
+    // poseAt() honors) settling into a permanent looping KnockedOutIdle
+    // (see #currentAnim's rest-pose fallback and render()'s removed
+    // knockedOut skip). If the hit also knocked them back, they slide to
+    // the new tile as they fall.
+    for (const id of koIds) {
+      const dead = this.game.units.find((u) => u.id === id);
+      if (!dead) continue;
       this.ui.log(
-        `${defender.typeName} is knocked out! (${this.game.koCount} KOs)`,
+        `${dead.typeName} is knocked out! (${this.game.koCount} KOs)`,
       );
+      this.#playAnim(dead, "KnockedOut", slideByUnit.get(id), impactDelay);
 
-      // Unlike Damaged, a KO'd unit stays on screen and plays through: the
-      // one-shot fall (KnockedOut, e.g. Death01 - the only clip wired so
-      // far with real BoneRoot translation in it, which poseAt() already
-      // honors with no extra work needed) settling into a permanent
-      // looping KnockedOutIdle (see #currentAnim's rest-pose fallback and
-      // render()'s removed knockedOut skip).
-      this.#playAnim(defender, "KnockedOut", undefined, impactDelay);
-
-      const defenderPuppet = this.#animatedPuppets.get(defender.typeName);
-      const koDuration = defenderPuppet
-        ? clipDuration(defenderPuppet, "KnockedOut")
+      const deadPuppet = this.#animatedPuppets.get(dead.typeName);
+      const koDuration = deadPuppet
+        ? clipDuration(deadPuppet, "KnockedOut")
         : 0;
-      if (koDuration > 0) {
-        // Slow-motion covers just the fall itself, starting at the same
-        // impact frame the KnockedOut animation above is scheduled for -
-        // not the attack's approach beforehand - see KO_TIME_SCALE.
+      // First KO of the blast opens the slow-motion window; a second one
+      // in the same hit rides it rather than restarting it. Covers just
+      // the fall, from the same impact frame the KnockedOut anim starts -
+      // not the attack's approach beforehand - see KO_TIME_SCALE.
+      if (koDuration > 0 && this.#slowMotionEndsAtMs === null) {
         this.#slowMotionStartsAtMs = impactMs;
         this.#slowMotionEndsAtMs =
           this.#slowMotionStartsAtMs + koDuration * 1000;
       }
-    } else if (!shovedIds.has(defender.id)) {
-      // Plain in-place flinch - unless it was already played as a
-      // knockback slide just above.
-      this.#playAnim(defender, "Damaged", undefined, impactDelay);
+    }
+
+    // Surviving units that were knocked back slide over their flinch.
+    for (const [id, slide] of slideByUnit) {
+      if (koIds.has(id)) continue;
+      const shoved = this.game.units.find((u) => u.id === id);
+      if (shoved) this.#playAnim(shoved, "Damaged", slide, impactDelay);
+    }
+
+    // Everything else the blast damaged flinches in place.
+    for (const ev of result.events) {
+      if (ev.type !== "damage") continue;
+      if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
+      const hurt = this.game.units.find((u) => u.id === ev.unitId);
+      if (hurt) this.#playAnim(hurt, "Damaged", undefined, impactDelay);
     }
 
     this.#deselect();
