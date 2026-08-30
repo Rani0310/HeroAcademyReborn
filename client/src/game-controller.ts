@@ -585,10 +585,14 @@ export class GameController {
         // begun yet. unit.knockedOut is already true by now even for a
         // pending KnockedOut (that flag is instant rules-state, see
         // #attack) - show plain Idle regardless, since nothing has
-        // visually landed yet.
+        // visually landed yet. But a pending knockback slide carries a
+        // `from`: pin the sprite there until it starts, otherwise pos:null
+        // would draw it at the destination tile applyAttackResult already
+        // moved it to in rules state, and the slide would then snap back
+        // to `from` before playing.
         const idleDuration = clipDuration(puppet, "Idle");
         const localT = idleDuration > 0 ? (animMs / 1000) % idleDuration : 0;
-        return { name: "Idle", localT, pos: null };
+        return { name: "Idle", localT, pos: anim.from ?? null };
       }
     }
 
