@@ -14,9 +14,10 @@
   h1 { font-size: 20px; }
   #count { color: #666; font-size: 13px; margin-bottom: 16px; }
   ul { list-style: none; padding: 0; columns: 3; column-gap: 24px; }
-  li { break-inside: avoid; margin-bottom: 4px; }
-  a { text-decoration: none; color: #2952cc; font-family: monospace; font-size: 14px; }
+  li { break-inside: avoid; margin-bottom: 6px; }
+  a { text-decoration: none; color: #2952cc; font-size: 14px; }
   a:hover { text-decoration: underline; }
+  a .id { display: block; color: #999; font-family: monospace; font-size: 11px; }
   #error { color: #a33; }
 </style>
 </head>
@@ -32,14 +33,20 @@
   try {
     const response = await fetch("/api/challenges");
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-    const ids = await response.json();
+    const challenges = await response.json();
 
-    count.textContent = `${ids.length} challenge${ids.length === 1 ? "" : "s"}`;
-    for (const id of ids) {
+    count.textContent = `${challenges.length} challenge${challenges.length === 1 ? "" : "s"}`;
+    for (const { id, name } of challenges) {
       const li = document.createElement("li");
       const a = document.createElement("a");
       a.href = `challenge.html?id=${encodeURIComponent(id)}`;
-      a.textContent = id;
+      a.textContent = name || id;
+      if (name) {
+        const idTag = document.createElement("span");
+        idTag.className = "id";
+        idTag.textContent = id;
+        a.appendChild(idTag);
+      }
       li.appendChild(a);
       list.appendChild(li);
     }

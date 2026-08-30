@@ -41,7 +41,7 @@ bundle; this project treats it as a read-only assets/resources folder
 rather than duplicating anything out of it. One canonical file, no risk
 of the game and the source data drifting out of sync.
 
-Unit *art* is the one exception: `client/src/puppet-loader.ts` points at
+Unit _art_ is the one exception: `client/src/puppet-loader.ts` points at
 `HeroAcademySteam/data/` instead, the Steam build's extraction - it's the
 only one of the two bundles with `-hd` texture variants (`Payload/`'s iOS
 extraction only ships SD). The `.Puppet`/`.PuppetAnim` files themselves
@@ -61,11 +61,13 @@ only affects which texture set gets loaded, not the animation data.
   `challenge.html?id=challenge042`), defaulting to `challenge000` for a
   bare link - see `config.ts`'s `activePuzzleId()`.
 - `challenge-list.html` - a plain (unstyled) list linking to every puzzle
-  XML file that actually exists, for browsing/testing puzzles beyond
-  challenge000. Fetches `/api/challenges`, a small JSON endpoint
-  `serve.py` adds on top of static file serving specifically for this
-  page - it lists `Payload/itactics.app/Puzzles/*.xml` at request time, so
-  it never needs hand-updating as more challenge files get added.
+  XML file that actually exists, by its display name ("Clear a Path"), for
+  browsing/testing puzzles beyond challenge000. Fetches `/api/challenges`,
+  a small JSON endpoint `serve.py` adds on top of static file serving
+  specifically for this page - it lists `Payload/itactics.app/Puzzles/
+*.xml` at request time (pairing each with its `Puzzle_<id>_DisplayName`
+  from the recovered `Localizable.strings` dump), so it never needs
+  hand-updating as more challenge files get added.
 
 ## Code layout
 
@@ -74,41 +76,41 @@ Two npm workspaces:
 `rules/` - the pure combat/turn engine, meant to be shared by the
 client, a future AI, and a future server. Never imports from `client/`.
 
-| File         | Owns                                                                        |
-| ------------ | ---------------------------------------------------------------------------- |
-| `types.ts`   | `UnitStats`/`GameSettings`/`GridPos`                                       |
-| `state.ts`   | `Board`/`Unit`/`GameState` (plain data) + `createUnit`/`cloneState`/etc.    |
-| `queries.ts` | Movement range, attack range/LOS, damage - pure functions, no DOM          |
+| File         | Owns                                                                                                                                                                                                |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types.ts`   | `UnitStats`/`GameSettings`/`GridPos`                                                                                                                                                                |
+| `state.ts`   | `Board`/`Unit`/`GameState` (plain data) + `createUnit`/`cloneState`/etc.                                                                                                                            |
+| `queries.ts` | Movement range, attack range/LOS, damage - pure functions, no DOM                                                                                                                                   |
 | `moves.ts`   | Atomic `Move` type + `generateMoves`/`applyMove` for a symmetric 2-player turn (reserved for an eventual `ai/`/`server/` - the puzzle client below doesn't use it, see its own doc comment for why) |
 
 `assets/` - the `.Puppet`/`.PuppetAnim` character-art format, ported from
 `puppetLogic/PuppetFormat.java` and `PuppetViewerV3.java`. Pure data +
-math, no DOM dependency beyond the `Element`/`Document` *types* it parses
+math, no DOM dependency beyond the `Element`/`Document` _types_ it parses
 (fetching and `DOMParser` stay in `client/`, same "one canonical XML
 reader" rule `xml-utils.ts` already follows).
 
-| File          | Owns                                                                     |
-| ------------- | ------------------------------------------------------------------------- |
-| `types.ts`    | `Puppet`/`Part`/`Attachment`/`AnimRef`/`Clip`/`Key`                     |
-| `parse.ts`    | XML `Element` -> `Puppet`/`Clip`                                        |
-| `sample.ts`   | `sampleClip()` - keyframe interpolation for one bone at time `t`        |
-| `transform.ts`| `attachmentTransformOps()` - the draw transform for one attachment, with the conventions `PuppetViewerV3.java` confirmed empirically (Y-flip, rotation sign, offset-after-rotate, etc.) baked in as fixed behavior, not toggles |
+| File           | Owns                                                                                                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `types.ts`     | `Puppet`/`Part`/`Attachment`/`AnimRef`/`Clip`/`Key`                                                                                                                                                                             |
+| `parse.ts`     | XML `Element` -> `Puppet`/`Clip`                                                                                                                                                                                                |
+| `sample.ts`    | `sampleClip()` - keyframe interpolation for one bone at time `t`                                                                                                                                                                |
+| `transform.ts` | `attachmentTransformOps()` - the draw transform for one attachment, with the conventions `PuppetViewerV3.java` confirmed empirically (Y-flip, rotation sign, offset-after-rotate, etc.) baked in as fixed behavior, not toggles |
 
 `client/` - rendering, DOM, and the puzzle-script DSL. Imports `rules/`
 for everything combat-related and `assets/` for unit art.
 
-| File                 | Owns                                                                |
-| -------------------- | -------------------------------------------------------------------- |
-| `config.ts`          | Every path/constant, in one place                                   |
-| `types.ts`            | Puzzle-content types (script DSL, preplace, civ info)                |
-| `xml-utils.ts`       | Generic XML-reading helpers                                         |
-| `data-loader.ts`     | Turns the XML files into plain JS objects                           |
-| `puppet-loader.ts`   | Fetches/parses a unit's `.Puppet`+Idle `.PuppetAnim`, samples t=0, resolves textures into a drawable `PuppetPose` |
-| `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                    |
-| `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it |
-| `dom-ui.ts`          | The only file that touches `document.getElementById` etc.           |
+| File                 | Owns                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config.ts`          | Every path/constant, in one place                                                                                                           |
+| `types.ts`           | Puzzle-content types (script DSL, preplace, civ info)                                                                                       |
+| `xml-utils.ts`       | Generic XML-reading helpers                                                                                                                 |
+| `data-loader.ts`     | Turns the XML files into plain JS objects                                                                                                   |
+| `puppet-loader.ts`   | Fetches/parses a unit's `.Puppet`+Idle `.PuppetAnim`, samples t=0, resolves textures into a drawable `PuppetPose`                           |
+| `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                                                                                            |
+| `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it                                                                     |
+| `dom-ui.ts`          | The only file that touches `document.getElementById` etc.                                                                                   |
 | `game-controller.ts` | Composes `rules/`'s `GameState` with UI-only state (selection, undo history, loaded puppet poses); the only place that _changes_ game state |
-| `main.ts`            | Bootstraps: load data, build the controller, wire up DOM events     |
+| `main.ts`            | Bootstraps: load data, build the controller, wire up DOM events                                                                             |
 
 `main.ts` is deliberately short - if you want to see how the whole app
 fits together, start there and follow the imports outward.
@@ -133,18 +135,18 @@ fits together, start there and follow the imports outward.
   `applyHomography` - the standard "unit square to quad" mapping from Paul
   Heckbert's texture-mapping thesis) instead of dividing the canvas evenly
   - so tiles actually land on the art's own drawn floor squares, trapezoid
-  perspective and all, rather than floating over it in an unrelated flat
-  grid. This has to be a true projective map, not plain bilinear
-  interpolation across the 4 corners: bilinear gets the quad's own outer
-  edges right but not its interior, since a real perspective grid
-  foreshortens non-linearly toward the horizon while bilinear spaces
-  interior points evenly - confirmed visually (overlaying the calibrated
-  grid on the source PNGs) once this was switched from the initial
-  bilinear attempt to a real homography. See "What's a placeholder" below
-  for exactly what's measured vs. still approximate here.
+    perspective and all, rather than floating over it in an unrelated flat
+    grid. This has to be a true projective map, not plain bilinear
+    interpolation across the 4 corners: bilinear gets the quad's own outer
+    edges right but not its interior, since a real perspective grid
+    foreshortens non-linearly toward the horizon while bilinear spaces
+    interior points evenly - confirmed visually (overlaying the calibrated
+    grid on the source PNGs) once this was switched from the initial
+    bilinear attempt to a real homography. See "What's a placeholder" below
+    for exactly what's measured vs. still approximate here.
 - **Full-board responsive layout**: `challenge.html`'s canvas is sized and
   CSS-constrained (`#board-wrap`, `max-width`/`max-height: 100%`) to
-  always show the *entire* board image at whatever size fits the window -
+  always show the _entire_ board image at whatever size fits the window -
   never cropped by being too tall, never bottom-clipped by being too wide.
   Since every board-art file shares the same 1024x768 (4:3) aspect ratio,
   a plain CSS max-width/max-height letterbox (no JS resize logic needed)
@@ -208,14 +210,14 @@ fits together, start there and follow the imports outward.
 - **Board grid calibration** (`render.ts`'s `BOARD_CALIBRATION`): the
   quadrilateral tile positions land on isn't derived from the original
   engine's own formula - `re/README.md`'s "Board tile→screen positioning"
-  traced that formula's real *shape* (a confirmed quadratic row-spacing
+  traced that formula's real _shape_ (a confirmed quadratic row-spacing
   perspective term plus a half-tile center anchor) but hit a wall on its
   exact pixel constants (the last hop from the puzzle XML's
   `gridOffsetX`/`gridOffsetY` to a live on-screen position needs tracing
   through the original's screen-transition/state-machine code, not just
   its XML-parsing/math code - see that section's "Not yet closed" list).
   Rather than keep guessing at that engine-internal math, this instead
-  *measures the art itself*: every board-art PNG already draws its own
+  _measures the art itself_: every board-art PNG already draws its own
   visible tile-grid boundary, so a Python/Pillow pass
   (pixel-brightness edge-tracing, cross-checked by eye against annotated
   coordinate-grid crops of the source images) found the real drawn

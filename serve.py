@@ -8,7 +8,8 @@ not just this machine. This script instead only serves exactly what the
 remake needs: its own source at the repo root (index.html, challenge*.html,
 client/dist/, rules/dist/), the specific data files it fetches out of
 Payload/itactics.app/, and one dynamic endpoint (/api/challenges, a JSON
-list of puzzle ids for challenge-list.html) - and only to localhost.
+list of {id, name} puzzle entries for challenge-list.html) - and only to
+localhost.
 
 Usage: python3 serve.py [port]  (default port 8420)
 """
@@ -101,6 +102,22 @@ ALLOWED_TOP_LEVEL_FILES = {
 # own "Payload/itactics.app/Puzzles/" root.
 PUZZLES_DIR = REPO_ROOT / "Payload/itactics.app/Puzzles"
 
+# Human-readable puzzle titles ("Puzzle_challenge042_DisplayName" = "Clear a
+# Path";) live in the recovered Localizable.strings dump - see strings.ts.
+# challenge-list.html shows these instead of bare filenames.
+DISPLAY_NAMES_FILE = REPO_ROOT / "re/findings/Localizable_en.strings.txt"
+DISPLAY_NAME_PATTERN = re.compile(
+    r'"Puzzle_(?P<id>\w+)_DisplayName"\s*=\s*"(?P<name>[^"]*)"'
+)
+
+
+def puzzle_display_names() -> dict:
+    try:
+        text = DISPLAY_NAMES_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    return {m["id"]: m["name"] for m in DISPLAY_NAME_PATTERN.finditer(text)}
+
 
 def is_allowed(url_path: str) -> bool:
     path = url_path.split("?", 1)[0].lstrip("/")
@@ -150,7 +167,9 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
             p.stem for p in PUZZLES_DIR.glob("*.xml")
             if p.stem not in self.NON_PUZZLE_FILES
         )
-        body = json.dumps(ids).encode("utf-8")
+        names = puzzle_display_names()
+        challenges = [{"id": id, "name": names.get(id)} for id in ids]
+        body = json.dumps(challenges).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
