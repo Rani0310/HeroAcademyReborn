@@ -195,6 +195,8 @@ export class GameController {
   #boardArtFile: string | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - render.ts draws the first few onto the dock. Their puppets load alongside the board units' in #loadPuppets(). */
   #hand: string[];
+  /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock. */
+  #database: Map<string, UnitStats>;
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
   #boardImage: HTMLImageElement | null = null;
   /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
@@ -252,6 +254,7 @@ export class GameController {
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     this.#hand = puzzle.hand;
+    this.#database = database;
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -536,6 +539,9 @@ export class GameController {
       moveHighlightImage: this.#moveHighlightImage,
       tileRackImage: this.#tileRackImage,
       hand: this.#hand,
+      handIsUnit: this.#hand.map(
+        (name) => (this.#database.get(name)?.type ?? "unit") === "unit",
+      ),
       handPoses,
       reactingUnitIds,
       displayHp,

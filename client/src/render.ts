@@ -68,6 +68,12 @@ const HAND_TILE_SIZE_FRACTION = 0.9;
 // the dock art's height up from the dock's bottom edge, so the tiles read
 // as standing on the base of the dock. Picked visually, see HAND_TILE_SIZE_FRACTION.
 const HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION = 0.12;
+// Gear/buff tile art (Sword, Scroll, ...) is authored to hover at a unit's
+// hand height, so anchored at the feet line like a character it sinks off
+// the bottom of the dock. This lifts a non-unit tile's anchor by this
+// multiple of its local tile size so the item sits on the dock instead.
+// Picked visually, see HAND_TILE_SIZE_FRACTION.
+const HAND_NON_UNIT_LIFT_FRACTION = 0.6;
 
 /**
  * A board-art image's playable-grid quadrilateral, as a fraction of the
@@ -321,7 +327,9 @@ export interface RenderState {
   tileRackImage: HTMLImageElement | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - only the first TILE_RACK_SLOT_COUNT are drawn, one per dock slot. */
   hand: string[];
-  /** Idle puppet pose for each drawn hand slot, keyed by slot index (0-based, matching `hand`) - see game-controller.ts's render(). A slot with no entry (puppet still loading / failed) just draws nothing. */
+  /** Whether each `hand` entry is a `<Type>unit` (vs. gear/buff), index-aligned - gear/buff puppet art is authored to float at a unit's hand height, not stand on its feet, so the dock anchors those higher (see render.ts's #drawHandTiles). */
+  handIsUnit: boolean[];
+  /** Full-health-idle puppet pose for each drawn hand slot, keyed by slot index (0-based, matching `hand`) - see game-controller.ts's render(). A slot with no entry (puppet still loading / failed) just draws nothing. */
   handPoses: Map<number, PuppetPose>;
   /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
   reactingUnitIds: Set<number>;
@@ -603,13 +611,15 @@ export class Renderer {
   }
 
   /**
-   * Lays the hand's puppets (Idle pose) into the dock's slots left to
-   * right - the dock spans TILE_RACK_SLOT_COUNT even slots across `w`, and
-   * only that many hand entries are shown. Each puppet is drawn feet-down
-   * on the front ledge (HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION) at a
-   * local tile size of HAND_TILE_SIZE_FRACTION slot-widths, facing right
-   * like the human player's board units. A slot whose puppet hasn't loaded
-   * draws nothing (see RenderState.handPoses).
+   * Lays the hand's puppets (full-health idle pose) into the dock's slots
+   * left to right - the dock spans TILE_RACK_SLOT_COUNT even slots across
+   * `w`, and only that many hand entries are shown. Unit puppets are drawn
+   * feet-down on the front ledge (HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION)
+   * at a local tile size of HAND_TILE_SIZE_FRACTION slot-widths, facing
+   * right like the human player's board units; gear/buff tiles are lifted
+   * (HAND_NON_UNIT_LIFT_FRACTION) since their art hovers rather than
+   * stands. A slot whose puppet hasn't loaded draws nothing (see
+   * RenderState.handPoses).
    */
   #drawHandTiles(
     state: RenderState,
@@ -625,7 +635,9 @@ export class Renderer {
     for (let i = 0; i < shown; i++) {
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
-      this.#drawPuppet(pose, x + slotWidth * (i + 0.5), feetY, 1, ts);
+      const isUnit = state.handIsUnit[i] ?? true;
+      const anchorY = isUnit ? feetY : feetY - ts * HAND_NON_UNIT_LIFT_FRACTION;
+      this.#drawPuppet(pose, x + slotWidth * (i + 0.5), anchorY, 1, ts);
     }
   }
 
