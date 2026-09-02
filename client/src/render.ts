@@ -302,6 +302,8 @@ export interface RenderState {
   boardImage: HTMLImageElement | null;
   /** The real move-range tile glow (MovementGrid.png, see game-controller.ts), or null if it failed to load - falls back to a flat blue rect either way. */
   moveHighlightImage: HTMLImageElement | null;
+  /** The tile-rack parapet art (TileRack.png, see game-controller.ts) - the crenellated stone wall + front ledge drawn across the bottom foreground, matching the real game's screen. Null if it failed to load, in which case nothing is drawn there (it's pure scenery, no fallback shape). */
+  tileRackImage: HTMLImageElement | null;
   /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
   reactingUnitIds: Set<number>;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
@@ -484,6 +486,10 @@ export class Renderer {
     }
     this.#drawHighlights(state);
     this.#drawSelectionOutline(state);
+    // Drawn after the ground-plane highlights but before any unit, so the
+    // player's units stand in front of the parapet (as in the real game's
+    // screen) while it still sits over the board's foreground apron.
+    if (state.tileRackImage) this.#drawTileRack(state.tileRackImage);
     // A knocked-out unit stays on screen (playing KnockedOut, then a
     // permanent looping KnockedOutIdle - see game-controller.ts's
     // #currentAnim) rather than vanishing - it's excluded from targeting/
@@ -540,6 +546,26 @@ export class Renderer {
    */
   #drawBoardImage(img: HTMLImageElement): void {
     this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  /**
+   * Draws the tile-rack parapet (TileRack.png) at its native pixel size,
+   * horizontally centered, with its bottom row of pixels flush against the
+   * board's own bottom row (y = canvas.height - h, no fudge). Not
+   * resampled: the board art shares this same pixel scale and the whole
+   * canvas is CSS-fit to the window (see challenge.html), so drawing 1:1
+   * here keeps the rack's stonework at the same on-screen density as the
+   * board's, letting the browser handle all the window scaling. The art's
+   * ~609px width is the settings.xml <tileRackWidth>6</tileRackWidth> tiles
+   * it's meant to span.
+   */
+  #drawTileRack(img: HTMLImageElement): void {
+    const { ctx, canvas } = this;
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const x = (canvas.width - w) / 2;
+    const y = canvas.height - h;
+    ctx.drawImage(img, x, y, w, h);
   }
 
   #drawTiles(): void {

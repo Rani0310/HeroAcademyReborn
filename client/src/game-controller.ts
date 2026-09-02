@@ -197,6 +197,8 @@ export class GameController {
   #boardImage: HTMLImageElement | null = null;
   /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
   #moveHighlightImage: HTMLImageElement | null = null;
+  /** The tile-rack parapet art (TileRack.png/-hd.png) drawn across the bottom foreground - same asset for every puzzle. Loaded by start(); render.ts simply omits it if this is still null (load failed). */
+  #tileRackImage: HTMLImageElement | null = null;
   /** The real attack-target reticle (AttackReticle.png/-hd.png) - see #loadAttackTargetRing(). render.ts falls back to a plain stroked circle if this is still null (load failed). */
   #attackTargetRingImage: HTMLImageElement | null = null;
   /** The real "no" icon shown over an in-range-but-not-attackable unit (NO_Symbol.png/-hd.png). render.ts falls back to a plain stroked circle+slash if this is still null (load failed). */
@@ -282,6 +284,7 @@ export class GameController {
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
       this.#loadAttackTargetRing(),
+      this.#loadTileRack(),
     ]);
     this.engine.start();
     this.#refresh();
@@ -295,6 +298,17 @@ export class GameController {
         console.warn('Move-highlight art not found: "MovementGrid"');
     } catch (error) {
       console.warn("Failed to load move-highlight art:", error);
+    }
+  }
+
+  /** Loads the tile-rack parapet art - see #tileRackImage. */
+  async #loadTileRack(): Promise<void> {
+    try {
+      this.#tileRackImage = await loadTexture("TileRack.png");
+      if (!this.#tileRackImage)
+        console.warn('Tile-rack art not found: "TileRack"');
+    } catch (error) {
+      console.warn("Failed to load tile-rack art:", error);
     }
   }
 
@@ -501,6 +515,7 @@ export class GameController {
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
+      tileRackImage: this.#tileRackImage,
       reactingUnitIds,
       displayHp,
       effectHp,
