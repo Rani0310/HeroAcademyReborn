@@ -134,6 +134,27 @@ function teamFacing(player: number): 1 | -1 {
 }
 
 /**
+ * The shipped puzzles only ever list the human player's (player 0) deploy
+ * tiles. The board is left/right symmetric, so the opponent's deploy zone
+ * is the human's reflected across the vertical centre line - derive it
+ * here so it's visible even though there's no AI to play on it. Skipped
+ * entirely if the puzzle already spells out any non-human deploy tile
+ * (then its own data is authoritative), and a reflected tile that lands on
+ * one the puzzle already lists is dropped rather than duplicated.
+ */
+function withMirroredOpponentZone(
+  zone: { x: number; y: number; player: number }[],
+  boardWidth: number,
+): { x: number; y: number; player: number }[] {
+  if (zone.some((t) => t.player !== HUMAN_PLAYER)) return zone;
+  const opponent = 1 - HUMAN_PLAYER;
+  const mirrored = zone
+    .map((t) => ({ x: boardWidth - 1 - t.x, y: t.y, player: opponent }))
+    .filter((m) => !zone.some((t) => t.x === m.x && t.y === m.y));
+  return [...zone, ...mirrored];
+}
+
+/**
  * Every enemy within `unit`'s min/max attack range that computeAttackTargets
  * didn't already return as a valid target - i.e. blocked by line of sight.
  * Allies are never included (no friendly fire, so an ally in range isn't
@@ -182,8 +203,10 @@ export class GameController {
   attackTargets: Unit[] = [];
   /** Units in range but not attackable - see computeBlockedTargets(). */
   blockedTargets: Unit[] = [];
-  /** full GameState snapshots for undo */
-  history: GameState[] = [];
+  /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
+  deployTargets: Set<string> = new Set();
+  /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
+  history: { state: GameState; hand: string[] }[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
@@ -195,8 +218,20 @@ export class GameController {
   #boardArtFile: string | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - render.ts draws the first few onto the dock. Their puppets load alongside the board units' in #loadPuppets(). */
   #hand: string[];
-  /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock. */
+  /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock, and so #deploy() can build the unit. */
   #database: Map<string, UnitStats>;
+  /** This puzzle's deploy-zone tiles (see PuzzleData.deployZone) - `player` 0 is the human's, `player` 1 the opponent's (drawn only). */
+  #deployZone: { x: number; y: number; player: number }[];
+  /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
+  #premiumTiles: { type: string; x: number; y: number }[];
+  /** premium-tile type (lowercased) -> overlay texture filename, from settings.xml. #loadPremiumTileArt() turns the ones this puzzle uses into loaded images. */
+  #premiumTileOverlayPaths: Map<string, string>;
+  /** Loaded overlay image per premium-tile type (lowercased) this puzzle uses - populated by start(); render.ts skips a type whose art is missing. */
+  #premiumTileImages: Map<string, HTMLImageElement> = new Map();
+  /** Dock slot the player has readied for deployment, or null. A board-unit selection and a readied hand tile are mutually exclusive. */
+  #selectedHandIndex: number | null = null;
+  /** The deploy-zone chevron marker (DeployZone01.png/-hd.png) - one asset for every puzzle. render.ts skips the marker if this is still null (load failed). */
+  #deployZoneImage: HTMLImageElement | null = null;
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
   #boardImage: HTMLImageElement | null = null;
   /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
@@ -236,6 +271,8 @@ export class GameController {
     /** used to remember completion - see progress.ts */
     challengeId: string,
     auras: Map<string, AuraInfo>,
+    /** premium-tile type (lowercased) -> board-overlay texture, from settings.xml - see data-loader.ts's loadPremiumTileOverlays(). */
+    premiumTileOverlays: Map<string, string>,
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -255,6 +292,12 @@ export class GameController {
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     this.#hand = puzzle.hand;
     this.#database = database;
+    this.#deployZone = withMirroredOpponentZone(
+      puzzle.deployZone,
+      settings.boardWidth,
+    );
+    this.#premiumTiles = puzzle.premiumTiles;
+    this.#premiumTileOverlayPaths = premiumTileOverlays;
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -291,6 +334,8 @@ export class GameController {
       this.#loadHealthBarArt(),
       this.#loadAttackTargetRing(),
       this.#loadTileRack(),
+      this.#loadDeployZoneIcon(),
+      this.#loadPremiumTileArt(),
     ]);
     this.engine.start();
     this.#refresh();
@@ -316,6 +361,43 @@ export class GameController {
     } catch (error) {
       console.warn("Failed to load tile-rack art:", error);
     }
+  }
+
+  /** Loads the deploy-zone chevron marker - see #deployZoneImage. */
+  async #loadDeployZoneIcon(): Promise<void> {
+    try {
+      this.#deployZoneImage = await loadTexture("DeployZone01.png");
+      if (!this.#deployZoneImage)
+        console.warn('Deploy-zone art not found: "DeployZone01"');
+    } catch (error) {
+      console.warn("Failed to load deploy-zone art:", error);
+    }
+  }
+
+  /**
+   * Loads the board overlay texture for every distinct premium-tile type
+   * this puzzle places - see #premiumTileImages. Each loads independently;
+   * an unknown type or a failed fetch just means that tile shows no
+   * overlay, it doesn't block the others.
+   */
+  async #loadPremiumTileArt(): Promise<void> {
+    const types = new Set(this.#premiumTiles.map((t) => t.type.toLowerCase()));
+    await Promise.all(
+      Array.from(types).map(async (type) => {
+        const path = this.#premiumTileOverlayPaths.get(type);
+        if (!path) {
+          console.warn(`No premium-tile overlay for type "${type}"`);
+          return;
+        }
+        try {
+          const img = await loadTexture(path);
+          if (img) this.#premiumTileImages.set(type, img);
+          else console.warn(`Premium-tile art not found: "${path}"`);
+        } catch (error) {
+          console.warn(`Failed to load premium-tile art "${path}":`, error);
+        }
+      }),
+    );
   }
 
   /** Loads the real attack-target reticle and blocked-target "no" icon - see #attackTargetRingImage/#blockedTargetImage. */
@@ -537,6 +619,12 @@ export class GameController {
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
+      premiumTiles: this.#premiumTiles,
+      premiumTileImages: this.#premiumTileImages,
+      deployZone: this.#deployZone,
+      deployZoneImage: this.#deployZoneImage,
+      deployTargets: this.deployTargets,
+      selectedHandIndex: this.#selectedHandIndex,
       tileRackImage: this.#tileRackImage,
       hand: this.#hand,
       handIsUnit: this.#hand.map(
@@ -711,12 +799,24 @@ export class GameController {
   }
 
   /**
-   * Handles a click on board tile (x, y): select a unit, move the
-   * selected unit there, attack an enemy there, or deselect - whichever
-   * applies.
+   * Handles a click on board tile (x, y): deploy a readied hand tile,
+   * select a unit, move the selected unit there, attack an enemy there, or
+   * deselect - whichever applies.
    */
   handleTileClick(x: number, y: number): void {
     if (this.game.gameOver || !inBounds(this.game.board, x, y)) return;
+
+    // A readied hand tile takes priority: a click on a valid deploy tile
+    // places it; any other click just cancels the readied state and falls
+    // through to normal board handling.
+    if (this.#selectedHandIndex !== null) {
+      if (this.deployTargets.has(`${x},${y}`)) {
+        this.#deploy(this.#selectedHandIndex, x, y);
+        this.#refresh();
+        return;
+      }
+      this.#clearHandSelection();
+    }
 
     const clickedUnit = unitAt(this.game, x, y);
     const selected = this.selectedUnit;
@@ -738,7 +838,7 @@ export class GameController {
     this.#refresh();
   }
 
-  /** Reverts to the state before the last move/attack, if there is one. */
+  /** Reverts to the state before the last move/attack/deploy, if there is one. */
   undo(): void {
     const snapshot = this.history.pop();
     if (!snapshot) return;
@@ -746,11 +846,14 @@ export class GameController {
     // `this.game` - PuzzleEngine was constructed with a reference to this
     // exact object, and swapping it out from under that reference would
     // leave the engine reading stale state.
-    this.game.units = snapshot.units;
-    this.game.ap = snapshot.ap;
-    this.game.koCount = snapshot.koCount;
-    this.game.gameOver = snapshot.gameOver;
-    this.game.activePlayer = snapshot.activePlayer;
+    this.game.units = snapshot.state.units;
+    this.game.ap = snapshot.state.ap;
+    this.game.koCount = snapshot.state.koCount;
+    this.game.gameOver = snapshot.state.gameOver;
+    this.game.activePlayer = snapshot.state.activePlayer;
+    // Hand lives on this controller, not in GameState - restore it from the
+    // same snapshot so an undone deploy puts the tile back on the dock.
+    this.#hand = snapshot.hand;
     // Whatever was mid-animation no longer matches the restored state's
     // positions/HP - simplest safe thing is to drop it and let every unit
     // settle back into Idle, rather than interpolate from a now-wrong "from".
@@ -759,6 +862,7 @@ export class GameController {
     // to its fixed teamFacing().
     this.#animState.clear();
     this.#healthBarAnims.clear();
+    this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
     this.#refresh();
@@ -771,8 +875,74 @@ export class GameController {
 
   /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the Select clip. */
   #select(unit: Unit): void {
+    this.#clearHandSelection();
     this.#setSelection(unit);
     this.#playAnim(unit, "IdleActive");
+  }
+
+  /**
+   * Handles a click on dock slot `index`: ready that hand tile for
+   * deployment, or un-ready it if it's the one already readied. A no-op
+   * once the puzzle is over or if the slot is empty.
+   */
+  handleHandClick(index: number): void {
+    if (this.game.gameOver) return;
+    if (index < 0 || index >= this.#hand.length) return;
+    if (this.#selectedHandIndex === index) {
+      this.#clearHandSelection();
+    } else {
+      this.#readyHandTile(index);
+    }
+    this.#refresh();
+  }
+
+  /** Readies dock slot `index` and lights up every empty deploy-zone tile as a target. Clears any board-unit selection - the two are mutually exclusive. */
+  #readyHandTile(index: number): void {
+    this.#deselect();
+    this.#selectedHandIndex = index;
+    this.deployTargets = new Set(
+      this.#deployZone
+        .filter(
+          ({ x, y, player }) =>
+            player === HUMAN_PLAYER &&
+            inBounds(this.game.board, x, y) &&
+            !unitAt(this.game, x, y),
+        )
+        .map(({ x, y }) => `${x},${y}`),
+    );
+  }
+
+  #clearHandSelection(): void {
+    this.#selectedHandIndex = null;
+    this.deployTargets = new Set();
+  }
+
+  /** Places hand tile `handIndex` on board tile (x, y) for the human player: removes it from the dock, spends the Deploy AP cost, and records an undo point. Caller guarantees (x,y) is a currently-valid deploy target. */
+  #deploy(handIndex: number, x: number, y: number): void {
+    const typeName = this.#hand[handIndex];
+    if (typeName === undefined) return;
+    const stats = this.#database.get(typeName);
+    if (!stats) {
+      this.ui.log(`(warning: no database entry for "${typeName}")`);
+      this.#clearHandSelection();
+      return;
+    }
+    const cost = this.game.settings.actionCosts.Deploy ?? 1;
+    if (this.game.ap < cost) {
+      this.ui.log(`Not enough AP to deploy ${typeName}.`);
+      this.#clearHandSelection();
+      return;
+    }
+
+    this.#pushHistory();
+    this.#hand = this.#hand.filter((_, i) => i !== handIndex);
+    const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+    this.game.units.push(unit);
+    this.game.ap -= cost;
+    this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
+    this.#clearHandSelection();
+    this.#deselect();
+    this.engine.checkSectionTriggers();
   }
 
   #setSelection(unit: Unit): void {
@@ -948,7 +1118,7 @@ export class GameController {
   }
 
   #pushHistory(): void {
-    this.history.push(cloneState(this.game));
+    this.history.push({ state: cloneState(this.game), hand: [...this.#hand] });
   }
 
   #refresh(): void {

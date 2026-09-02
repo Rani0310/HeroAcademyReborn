@@ -74,6 +74,15 @@ const HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION = 0.12;
 // multiple of its local tile size so the item sits on the dock instead.
 // Picked visually, see HAND_TILE_SIZE_FRACTION.
 const HAND_NON_UNIT_LIFT_FRACTION = 0.6;
+// The deploy-zone chevron marker (DeployZone01.png) is drawn centered in
+// its tile at this fraction of the local tile size, keeping the art's own
+// aspect ratio - a bit under 1 so it reads as a marker sitting on the
+// tile, not a fill of it. Picked visually, not reverse-engineered.
+const DEPLOY_ZONE_ICON_SCALE = 0.85;
+// Same idea for a premium/special square's overlay art (PremiumTile_*.png
+// from settings.xml) - these fill more of the tile than the deploy chevron
+// does, so a touch larger. Picked visually.
+const PREMIUM_TILE_ICON_SCALE = 0.92;
 
 /**
  * A board-art image's playable-grid quadrilateral, as a fraction of the
@@ -323,6 +332,18 @@ export interface RenderState {
   boardImage: HTMLImageElement | null;
   /** The real move-range tile glow (MovementGrid.png, see game-controller.ts), or null if it failed to load - falls back to a flat blue rect either way. */
   moveHighlightImage: HTMLImageElement | null;
+  /** This puzzle's premium/special squares (see PuzzleData.premiumTiles) - each gets its type's overlay art drawn on its tile, under units. */
+  premiumTiles: { type: string; x: number; y: number }[];
+  /** Loaded overlay image per premium-tile type, keyed by the type lowercased (see game-controller.ts's #loadPremiumTileArt) - a type with no entry draws no overlay. */
+  premiumTileImages: Map<string, HTMLImageElement>;
+  /** Board tiles a player can deploy a hand tile onto (see PuzzleData.deployZone) - the DeployZone01 chevron marks each currently-empty one; `player` 1's are mirrored to face the opposite way. */
+  deployZone: { x: number; y: number; player: number }[];
+  /** The deploy-zone chevron marker art (DeployZone01.png, see game-controller.ts), or null if it failed to load - the marker is then simply skipped (no fallback shape). */
+  deployZoneImage: HTMLImageElement | null;
+  /** "x,y" keys of the deploy tiles that are valid to place on right now (a hand tile is readied and the tile is empty) - drawn with the move-range glow, same as moveRange. Empty when no hand tile is selected. */
+  deployTargets: Set<string>;
+  /** Dock slot index the player has readied for deployment, or null - its slot is outlined in #drawHandTiles. */
+  selectedHandIndex: number | null;
   /** The tile-rack parapet art (TileRack.png, see game-controller.ts) - the crenellated stone wall + front ledge drawn across the bottom foreground, matching the real game's screen. Null if it failed to load, in which case nothing is drawn there (it's pure scenery, no fallback shape) and the hand below is skipped too (no dock to place it on). */
   tileRackImage: HTMLImageElement | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - only the first TILE_RACK_SLOT_COUNT are drawn, one per dock slot. */
@@ -363,6 +384,14 @@ export class Renderer {
   #homography: Homography;
   /** Whether #homography is BOARD_CALIBRATION (vs FLAT_CALIBRATION) - set by #setCalibration(), read by #gridToCanvas to decide whether BOARD_ROW_SEAM_Y's row correction applies (a real board image's art has it baked in; the flat fallback grid is uniform and shouldn't be bent to match it). */
   #usingBoardCalibration = false;
+  /** The dock's on-screen rect + how many slots are actually filled, cached by #drawTileRack each frame so pixelToHandSlot() can hit-test dock clicks. Null when there's no dock (art not loaded). */
+  #dockLayout: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    filledSlots: number;
+  } | null = null;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -511,7 +540,12 @@ export class Renderer {
       this.#drawTiles();
       this.#drawGridLines();
     }
+    // Premium-square overlays are part of the board's own decoration - a
+    // unit stands on top of one - so they go down first, under the
+    // highlights and everything else.
+    this.#drawPremiumTiles(state);
     this.#drawHighlights(state);
+    this.#drawDeployZone(state);
     this.#drawSelectionOutline(state);
     // Drawn after the ground-plane highlights but before any unit, so the
     // player's units stand in front of the parapet (as in the real game's
@@ -578,14 +612,48 @@ export class Renderer {
 
   /**
    * Draws the tile-rack parapet (TileRack.png) plus the hand tiles resting
-   * in its slots. No-op if the art hasn't loaded (see RenderState.tileRackImage).
+   * in its slots, and caches the dock rect for pixelToHandSlot(). Clears
+   * that cache (no hittable dock) if the art hasn't loaded.
    */
   #drawTileRack(state: RenderState): void {
     const img = state.tileRackImage;
-    if (!img) return;
+    if (!img) {
+      this.#dockLayout = null;
+      return;
+    }
     const { x, y, w, h } = this.#tileRackRect(img);
     this.ctx.drawImage(img, x, y, w, h);
+    this.#dockLayout = {
+      x,
+      y,
+      w,
+      h,
+      filledSlots: Math.min(state.hand.length, TILE_RACK_SLOT_COUNT),
+    };
     this.#drawHandTiles(state, x, y, w, h);
+  }
+
+  /**
+   * Which dock slot a canvas-pixel (same space as pixelToTile's args) is
+   * over, or null if it's not over a filled slot - so main.ts can route a
+   * dock click to the hand instead of the board. Uses the rect #drawTileRack
+   * cached on the last frame.
+   */
+  pixelToHandSlot(pixelX: number, pixelY: number): number | null {
+    const dock = this.#dockLayout;
+    if (!dock) return null;
+    if (
+      pixelX < dock.x ||
+      pixelX > dock.x + dock.w ||
+      pixelY < dock.y ||
+      pixelY > dock.y + dock.h
+    ) {
+      return null;
+    }
+    const slot = Math.floor(
+      (pixelX - dock.x) / (dock.w / TILE_RACK_SLOT_COUNT),
+    );
+    return slot >= 0 && slot < dock.filledSlots ? slot : null;
   }
 
   /**
@@ -628,11 +696,17 @@ export class Renderer {
     w: number,
     h: number,
   ): void {
+    const { ctx } = this;
     const slotWidth = w / TILE_RACK_SLOT_COUNT;
     const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
     const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
     const shown = Math.min(state.hand.length, TILE_RACK_SLOT_COUNT);
     for (let i = 0; i < shown; i++) {
+      if (state.selectedHandIndex === i) {
+        ctx.strokeStyle = SELECTED_OUTLINE_COLOR;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + slotWidth * i + 2, y + 2, slotWidth - 4, h - 4);
+      }
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
       const isUnit = state.handIsUnit[i] ?? true;
@@ -730,6 +804,101 @@ export class Renderer {
         ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
         this.#fillQuad(quad);
       }
+    }
+  }
+
+  /** Board-tile keys ("x,y") a live unit is currently standing on - for markers that hide under a unit (premium squares, deploy chevrons). */
+  #occupiedTileKeys(state: RenderState): Set<string> {
+    return new Set(
+      state.units
+        .filter((u) => !u.knockedOut)
+        .map((u) => {
+          const p = this.#visualPos(state, u);
+          return `${Math.round(p.x)},${Math.round(p.y)}`;
+        }),
+    );
+  }
+
+  /**
+   * The premium/special-square overlays (PremiumTile_*.png, one per type
+   * from settings.xml): each puzzle premium tile's art centered on its
+   * board tile, hidden while a unit stands on it. Ground-plane, drawn under
+   * the highlights. No-op for a puzzle with none / a type whose art didn't
+   * load. The 2x2 stub texture some unused types ship (SendTrain) is
+   * skipped rather than drawn as a speck.
+   */
+  #drawPremiumTiles(state: RenderState): void {
+    if (state.premiumTiles.length === 0) return;
+    const occupied = this.#occupiedTileKeys(state);
+    for (const { type, x, y } of state.premiumTiles) {
+      if (occupied.has(`${x},${y}`)) continue;
+      const img = state.premiumTileImages.get(type.toLowerCase());
+      if (!img || img.naturalWidth <= 2) continue;
+      this.#drawCenteredInQuad(
+        img,
+        this.#tileQuad(x, y),
+        PREMIUM_TILE_ICON_SCALE,
+      );
+    }
+  }
+
+  /**
+   * The deploy-zone markers: the DeployZone01 chevron on every deploy tile
+   * that's currently empty, plus the move-range glow under the ones that
+   * are valid to place on right now (state.deployTargets - set only while a
+   * hand tile is readied). A `player` 1 tile's chevron is mirrored to face
+   * the opposite way, reading as the far side's zone. Ground-plane, drawn
+   * with the highlights and before any unit. No-op for a puzzle with no
+   * deploy zone.
+   */
+  #drawDeployZone(state: RenderState): void {
+    if (state.deployZone.length === 0) return;
+    const occupied = this.#occupiedTileKeys(state);
+    const glow = state.moveHighlightImage;
+    for (const { x, y, player } of state.deployZone) {
+      const key = `${x},${y}`;
+      if (occupied.has(key)) continue;
+      const quad = this.#tileQuad(x, y);
+      if (glow && state.deployTargets.has(key)) {
+        this.#drawImageInQuad(glow, quad);
+      }
+      if (state.deployZoneImage) {
+        this.#drawCenteredInQuad(
+          state.deployZoneImage,
+          quad,
+          DEPLOY_ZONE_ICON_SCALE,
+          player !== 0,
+        );
+      }
+    }
+  }
+
+  /** Draws `img` centered in `quad` at `scale` of the quad's mean edge length, keeping the image's aspect ratio - for tile markers that shouldn't fill the whole tile the way #drawImageInQuad does. `mirror` flips it horizontally about the tile center. */
+  #drawCenteredInQuad(
+    img: HTMLImageElement,
+    quad: Quad,
+    scale: number,
+    mirror = false,
+  ): void {
+    const cx = (quad.tl.x + quad.tr.x + quad.br.x + quad.bl.x) / 4;
+    const cy = (quad.tl.y + quad.tr.y + quad.br.y + quad.bl.y) / 4;
+    const tile =
+      (dist(quad.tl, quad.tr) +
+        dist(quad.bl, quad.br) +
+        dist(quad.tl, quad.bl) +
+        dist(quad.tr, quad.br)) /
+      4;
+    const w = tile * scale;
+    const h = w * (img.naturalHeight / img.naturalWidth);
+    const { ctx } = this;
+    if (mirror) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
     }
   }
 

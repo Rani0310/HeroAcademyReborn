@@ -85,5 +85,15 @@ export interface PuzzleData {
    * render.ts.
    */
   hand: string[];
+  /**
+   * Board tiles a player may deploy a hand tile onto, from the puzzle's
+   * `<deployZone><tile x="" y="" player=""/></deployZone>` block. `player`
+   * defaults to 0 (the human side - every shipped puzzle only defines that
+   * one); a `player="1"` tile is the opponent's deploy square, drawn but
+   * not playable here. Empty when the puzzle has no deploy zone. render.ts
+   * marks each empty one with the DeployZone01 chevron; game-controller.ts
+   * lets a readied hand tile be placed on a human one.
+   */
+  deployZone: { x: number; y: number; player: number }[];
   script: PuzzleScript;
 }

@@ -6,6 +6,7 @@ import {
   loadBuffs,
   loadAuras,
   loadCivs,
+  loadPremiumTileOverlays,
   loadPuppetPaths,
   loadSettings,
   loadPuzzle,
@@ -201,6 +202,21 @@ test("loadAuras: keyed by type, skips typeless rows, fills missing fields", asyn
   deepEqual(auras.get("Shields"), { effect: "", zOrder: 0, offsetY: 0 });
 });
 
+test("loadPremiumTileOverlays: type lowercased -> gridSlotOverlay, skips incomplete rows", async () => {
+  restore = mockFetch({
+    "s.xml": `<settings>
+      <premiumTile type="Power"><amount>100</amount><gridSlotOverlay>PremiumTile_Sword.png</gridSlotOverlay></premiumTile>
+      <premiumTile type="Resist"><gridSlotOverlay>PremiumTile_Resist.png</gridSlotOverlay></premiumTile>
+      <premiumTile type="NoOverlay"><amount>1</amount></premiumTile>
+      <premiumTile><gridSlotOverlay>PremiumTile_Orphan.png</gridSlotOverlay></premiumTile>
+    </settings>`,
+  });
+  const overlays = await loadPremiumTileOverlays("s.xml");
+  equal(overlays.size, 2);
+  equal(overlays.get("power"), "PremiumTile_Sword.png");
+  equal(overlays.get("resist"), "PremiumTile_Resist.png");
+});
+
 // --- civs.xml --------------------------------------------------------------
 
 test("loadCivs: per-faction info with an actionsPerTurn fallback", async () => {
@@ -237,6 +253,11 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
         <preplace name="knight" x="4" y="0" player="1"/>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
+        <deployZone>
+          <tile x="3" y="1"/>
+          <tile x="3" y="3"/>
+          <tile x="6" y="2" player="1"/>
+        </deployZone>
       </board>
       <tileAllocation randomize="false">
         <tile name="scroll">1</tile>
@@ -269,6 +290,12 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
   // parseHand: <tile> rows flattened in order, count > 1 expanded, missing
   // count treated as 1
   deepEqual(p.hand, ["scroll", "meat", "meat", "weapon"]);
+  // deployZone: <tile x= y= player=/> rows in order, player defaulting to 0
+  deepEqual(p.deployZone, [
+    { x: 3, y: 1, player: 0 },
+    { x: 3, y: 3, player: 0 },
+    { x: 6, y: 2, player: 1 },
+  ]);
 
   // parseScript / parseNodeList
   deepEqual(p.script.onStart, [
@@ -309,6 +336,8 @@ test("loadPuzzle: no <Art>, no <premiumTiles> wrapper, extension-less art path",
   deepEqual(p.premiumTiles, [{ type: "Def", x: 0, y: 0 }]);
   // no <tileAllocation> block -> empty hand
   deepEqual(p.hand, []);
+  // no <deployZone> block -> empty deploy zone
+  deepEqual(p.deployZone, []);
   deepEqual(p.script, { onStart: [] });
 });
 

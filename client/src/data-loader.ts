@@ -210,6 +210,30 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
   return byType;
 }
 
+/**
+ * Loads settings.xml's `<premiumTile type="...">` table: the board-overlay
+ * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") for each
+ * special-square type, keyed by the type lowercased ("power", "defense",
+ * "resist", "speed", "victorydamageadd", "victorydamagesubtract",
+ * "teleporter", "crystalspikes", "sendtrain"). Lowercased because the
+ * puzzle XMLs are inconsistent about case ("Power" vs "power",
+ * "VictoryDamageAdd" vs "victorydamageadd"). Only the overlay is read -
+ * the gameplay effect (`<amount>`, sounds, tooltip art) isn't modeled yet.
+ */
+export async function loadPremiumTileOverlays(
+  url: string,
+): Promise<Map<string, string>> {
+  const doc = await fetchXML(url);
+  const byType = new Map<string, string>();
+
+  for (const el of children(doc.documentElement, "premiumTile")) {
+    const type = el.getAttribute("type");
+    const overlay = childText(el, "gridSlotOverlay");
+    if (type && overlay) byType.set(type.toLowerCase(), overlay);
+  }
+  return byType;
+}
+
 /** Loads civs.xml: per-faction info, keyed by name (e.g. "humans"). */
 export async function loadCivs(url: string): Promise<Map<string, CivInfo>> {
   const doc = await fetchXML(url);
@@ -298,12 +322,22 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     y: attrInt(el, "y"),
   }));
 
+  const deployZoneEl = boardEl.querySelector(":scope > deployZone");
+  const deployZone = deployZoneEl
+    ? children(deployZoneEl, "tile").map((el) => ({
+        x: attrInt(el, "x"),
+        y: attrInt(el, "y"),
+        player: attrInt(el, "player", 0),
+      }))
+    : [];
+
   return {
     includeTeams: children(root, "includeTeam").map((el) => text(el)),
     boardArt,
     preplace,
     premiumTiles,
     hand: parseHand(root),
+    deployZone,
     script: parseScript(requiredChild(root, "script")),
   };
 }

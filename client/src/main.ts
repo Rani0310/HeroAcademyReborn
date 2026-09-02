@@ -2,6 +2,7 @@ import {
   loadAuras,
   loadBuffs,
   loadDatabase,
+  loadPremiumTileOverlays,
   loadPuppetPaths,
   loadSettings,
   loadPuzzle,
@@ -18,13 +19,15 @@ export async function main() {
   // database.xml carries both the unit stats and the buff definitions the
   // stats' <AttachProto> references point at, so buffs load first.
   const buffs = await loadBuffs(PATHS.database);
-  const [database, puppetPaths, settings, auras, puzzle] = await Promise.all([
-    loadDatabase(PATHS.database, buffs),
-    loadPuppetPaths(PATHS.database),
-    loadSettings(PATHS.settings),
-    loadAuras(PATHS.settings),
-    loadPuzzle(PATHS.puzzle(challengeId)),
-  ]);
+  const [database, puppetPaths, settings, auras, premiumTileOverlays, puzzle] =
+    await Promise.all([
+      loadDatabase(PATHS.database, buffs),
+      loadPuppetPaths(PATHS.database),
+      loadSettings(PATHS.settings),
+      loadAuras(PATHS.settings),
+      loadPremiumTileOverlays(PATHS.settings),
+      loadPuzzle(PATHS.puzzle(challengeId)),
+    ]);
 
   const game = new GameController(
     canvas,
@@ -35,6 +38,7 @@ export async function main() {
     ui,
     challengeId,
     auras,
+    premiumTileOverlays,
   );
 
   canvas.addEventListener("click", (event) => {
@@ -46,10 +50,17 @@ export async function main() {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
-    const tile = game.renderer.pixelToTile(
-      (event.clientX - rect.left) * scaleX,
-      (event.clientY - rect.top) * scaleY,
-    );
+    const px = (event.clientX - rect.left) * scaleX;
+    const py = (event.clientY - rect.top) * scaleY;
+    // A click on a filled dock slot goes to the hand; anything else is a
+    // board click. Check the dock first - pixelToTile snaps out-of-board
+    // clicks to the nearest tile, so it would otherwise swallow dock clicks.
+    const handSlot = game.renderer.pixelToHandSlot(px, py);
+    if (handSlot !== null) {
+      game.handleHandClick(handSlot);
+      return;
+    }
+    const tile = game.renderer.pixelToTile(px, py);
     game.handleTileClick(tile.x, tile.y);
   });
 

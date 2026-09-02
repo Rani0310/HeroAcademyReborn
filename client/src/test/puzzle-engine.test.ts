@@ -59,6 +59,7 @@ function engine(
     preplace: [],
     premiumTiles: [],
     hand: [],
+    deployZone: [],
     script: { onStart: [], ...script },
   } as PuzzleData;
   const state = {
