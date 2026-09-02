@@ -72,6 +72,7 @@ export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
     actionPointsPerTurn: 5,
     actionCosts: { Move: 1, Attack: 1 },
     knockoutDeathThreshold: 1,
+    premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     ...over,
   };
 }
@@ -88,6 +89,7 @@ export function gameState(
   return {
     board,
     settings,
+    premiumTiles: [],
     units,
     activePlayer: 0,
     ap: settings.actionPointsPerTurn,

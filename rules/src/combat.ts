@@ -285,10 +285,10 @@ export function resolveAttack(
   const hits: Hit[] = [];
   let totalDamage = 0;
 
-  const power = effectiveStat(attacker, "power");
+  const power = effectiveStat(state, attacker, "power");
 
   for (const { unit, damageFactor } of attackTargets(state, attacker, target)) {
-    const raw = mitigate(power, unit, attacker.stats.damageType);
+    const raw = mitigate(state, power, unit, attacker.stats.damageType);
     let damage = Math.max(0, Math.round(raw * damageFactor));
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -

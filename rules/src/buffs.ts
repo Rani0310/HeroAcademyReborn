@@ -1,5 +1,5 @@
 import type { StatKey, BuffConsume } from "./types.js";
-import type { Unit, ActiveBuff } from "./state.js";
+import type { Unit, ActiveBuff, GameState } from "./state.js";
 
 // Buff maths. A unit's stats are never read raw off `unit.stats` once
 // buffs exist - combat goes through effectiveStat() so weaken, beer,
@@ -8,12 +8,40 @@ import type { Unit, ActiveBuff } from "./state.js";
 // a later slice; when they land they get summed in here too.
 
 /**
- * `unit`'s value for `stat` with its buffs applied: base, then every
- * `add` modifier summed on, then every `multiply` modifier compounded.
- * Rounded, and floored at 0 so a stack of debuffs can't make it negative.
+ * The premium/special square `unit` is standing on that boosts `stat`, if
+ * any - matched by the tile's type lowercased against the stat name
+ * ("power"/"defense"/"resist"). Speed premium tiles boost move range, not
+ * a StatKey - see queries.ts's effectiveMoveRange().
  */
-export function effectiveStat(unit: Unit, stat: StatKey): number {
+function premiumStatTileAmount(
+  state: GameState,
+  unit: Unit,
+  stat: StatKey,
+): number {
+  const tile = state.premiumTiles.find(
+    (t) => t.x === unit.x && t.y === unit.y && t.type.toLowerCase() === stat,
+  );
+  return tile ? (state.settings.premiumTileAmounts[stat] ?? 0) : 0;
+}
+
+/**
+ * `unit`'s value for `stat` with its buffs and any premium square it
+ * stands on applied: base (+ a Power square's flat `<amount>`), then every
+ * `add` buff summed on, then every `multiply` buff compounded, then a
+ * Defense/Resist square's `+<amount>%`. Rounded, floored at 0 so a stack
+ * of debuffs can't make it negative. The premium-square rules (Power flat,
+ * Defense/Resist percentage) match the original's own tooltips - see
+ * re/findings/Localizable_en.strings.txt "PremiumTile_*_TooltipDescription".
+ */
+export function effectiveStat(
+  state: GameState,
+  unit: Unit,
+  stat: StatKey,
+): number {
   let value = unit.stats[stat];
+
+  const premium = premiumStatTileAmount(state, unit, stat);
+  if (premium !== 0 && stat === "power") value += premium;
 
   for (const { spec } of unit.buffs) {
     for (const effect of spec.effects) {
@@ -37,6 +65,8 @@ export function effectiveStat(unit: Unit, stat: StatKey): number {
       }
     }
   }
+
+  if (premium !== 0 && stat !== "power") value *= 1 + premium / 100;
 
   return Math.max(0, Math.round(value));
 }

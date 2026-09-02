@@ -155,6 +155,17 @@ export interface GameSettings {
   /** Keyed by action type, e.g. actionCosts.Move, actionCosts.Attack. */
   actionCosts: Record<string, number>;
   knockoutDeathThreshold: number;
+  /**
+   * Premium/special-square bonus magnitudes from settings.xml's
+   * `<premiumTile type="..."><amount>`, keyed by the type lowercased
+   * ("power" 100, "defense" 20, "resist" 20, "speed" 2, ...). How each is
+   * applied is fixed by the original's tooltips (see buffs.ts /
+   * queries.ts): Power is a flat add, Defense/Resist are +amount%, Speed
+   * is +amount move range. Types with no gameplay hook here
+   * (victorydamageadd/subtract, teleporter, crystalspikes, sendtrain) are
+   * still listed but unused.
+   */
+  premiumTileAmounts: Record<string, number>;
 }
 
 /** A grid coordinate - used for board tiles and as a lightweight (x,y) pair elsewhere. */

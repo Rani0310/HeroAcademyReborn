@@ -2,8 +2,9 @@ import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
 import { effectiveStat, barrierCharges, consumeBuffs } from "../buffs.js";
-import { createUnit, unitStats, buffSpec } from "./fixtures.js";
-import type { BuffSpec } from "../types.js";
+import { createUnit, unitStats, buffSpec, gameState } from "./fixtures.js";
+import type { BuffSpec, StatKey } from "../types.js";
+import type { Unit } from "../state.js";
 
 const withBuffs = (
   stats: Partial<Parameters<typeof unitStats>[0]>,
@@ -14,9 +15,13 @@ const withBuffs = (
   return unit;
 };
 
+/** effectiveStat against a bare board with no premium squares. */
+const eff = (unit: Unit, stat: StatKey) =>
+  effectiveStat(gameState([unit]), unit, stat);
+
 test("effectiveStat: no buffs returns the base stat", () => {
   const unit = withBuffs({ power: 250 }, []);
-  equal(effectiveStat(unit, "power"), 250);
+  equal(eff(unit, "power"), 250);
 });
 
 test("effectiveStat: add modifiers sum, then multiply modifiers compound", () => {
@@ -38,7 +43,7 @@ test("effectiveStat: add modifiers sum, then multiply modifiers compound", () =>
     }),
   ]);
   // (20 + 50 + 30) * 0.5 = 50
-  equal(effectiveStat(unit, "defense"), 50);
+  equal(eff(unit, "defense"), 50);
 });
 
 test("effectiveStat: weaken halves power", () => {
@@ -50,7 +55,7 @@ test("effectiveStat: weaken halves power", () => {
       ],
     }),
   ]);
-  equal(effectiveStat(unit, "power"), 150);
+  equal(eff(unit, "power"), 150);
 });
 
 test("effectiveStat: a stack of debuffs can't push a stat below 0", () => {
@@ -61,7 +66,7 @@ test("effectiveStat: a stack of debuffs can't push a stat below 0", () => {
       ],
     }),
   ]);
-  equal(effectiveStat(unit, "defense"), 0);
+  equal(eff(unit, "defense"), 0);
 });
 
 test("effectiveStat: only effects for the requested stat apply", () => {
@@ -70,8 +75,52 @@ test("effectiveStat: only effects for the requested stat apply", () => {
       effects: [{ kind: "modifyStat", stat: "resist", mode: "add", value: 40 }],
     }),
   ]);
-  equal(effectiveStat(unit, "power"), 200);
-  equal(effectiveStat(unit, "resist"), 50);
+  equal(eff(unit, "power"), 200);
+  equal(eff(unit, "resist"), 50);
+});
+
+test("effectiveStat: a Power premium square adds its flat <amount> to base power", () => {
+  const unit = withBuffs({ power: 200 }, []);
+  const state = gameState([unit], {
+    premiumTiles: [{ type: "Power", x: 0, y: 0 }],
+  });
+  equal(effectiveStat(state, unit, "power"), 300); // 200 + 100
+});
+
+test("effectiveStat: a Defense/Resist premium square adds +<amount>%, after buff multipliers", () => {
+  const unit = withBuffs({ defense: 100, resist: 50 }, [
+    buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "defense", mode: "multiply", value: 0.5 },
+      ],
+    }),
+  ]);
+  const state = gameState([unit], {
+    premiumTiles: [
+      { type: "Defense", x: 0, y: 0 },
+      { type: "Resist", x: 0, y: 0 },
+    ],
+  });
+  equal(effectiveStat(state, unit, "defense"), 60); // (100 * 0.5) * 1.2
+  equal(effectiveStat(state, unit, "resist"), 60); // 50 * 1.2
+});
+
+test("effectiveStat: a premium square only helps a unit actually standing on it, and only its own stat", () => {
+  const unit = createUnit(
+    "u",
+    unitStats({ power: 200, defense: 100 }),
+    0,
+    3,
+    4,
+  );
+  const state = gameState([unit], {
+    premiumTiles: [
+      { type: "Power", x: 1, y: 4 }, // wrong tile
+      { type: "Defense", x: 3, y: 4 }, // right tile, wrong stat for power
+    ],
+  });
+  equal(effectiveStat(state, unit, "power"), 200);
+  equal(effectiveStat(state, unit, "defense"), 120); // 100 * 1.2
 });
 
 test("barrierCharges: sums barrier effect values, 0 when none", () => {

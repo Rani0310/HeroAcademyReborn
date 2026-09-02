@@ -20,13 +20,14 @@ test("mitigate: physical damage subtracts defense, magic subtracts resist", () =
     0,
     0,
   );
-  equal(mitigate(300, target, "physical"), 280);
-  equal(mitigate(300, target, "Magic"), 295);
+  const state = gameState([target]);
+  equal(mitigate(state, 300, target, "physical"), 280);
+  equal(mitigate(state, 300, target, "Magic"), 295);
 });
 
 test("mitigate: never drops below 1", () => {
   const target = createUnit("t", unitStats({ defense: 999 }), 1, 0, 0);
-  equal(mitigate(10, target, "physical"), 1);
+  equal(mitigate(gameState([target]), 10, target, "physical"), 1);
 });
 
 test("resolveDamage: uses the attacker's own damage type", () => {
@@ -44,7 +45,25 @@ test("resolveDamage: uses the attacker's own damage type", () => {
     1,
     0,
   );
-  equal(resolveDamage(attacker, target), 190);
+  equal(resolveDamage(gameState([attacker, target]), attacker, target), 190);
+});
+
+test("resolveDamage: attacker on a Power square hits harder, defender on a Resist square mitigates more", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 200, damageType: "Magic" }),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("t", unitStats({ resist: 10 }), 1, 1, 0);
+  const state = gameState([attacker, target], {
+    premiumTiles: [
+      { type: "Power", x: 0, y: 0 }, // under the attacker: 200 -> 300
+      { type: "Resist", x: 1, y: 0 }, // under the target: 10 -> 12
+    ],
+  });
+  equal(resolveDamage(state, attacker, target), 288); // 300 - 12
 });
 
 test("single hit: one damage event, hp reduced, no knockback when knockback is 0", () => {

@@ -160,6 +160,8 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
       <knockoutDeathThreshold>2</knockoutDeathThreshold>
       <defaultActionCost type="move">1</defaultActionCost>
       <defaultActionCost type="spawn">3</defaultActionCost>
+      <premiumTile type="Power"><amount>100</amount></premiumTile>
+      <premiumTile type="Speed"><amount>2</amount></premiumTile>
     </settings>`,
   });
   deepEqual(await loadSettings("s.xml"), {
@@ -168,6 +170,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
     actionPointsPerTurn: 6,
     actionCosts: { move: 1, spawn: 3 },
     knockoutDeathThreshold: 2,
+    premiumTileAmounts: { power: 100, speed: 2 },
   });
 });
 
@@ -179,6 +182,7 @@ test("loadSettings: falls back to defaults when the file is bare", async () => {
     actionPointsPerTurn: 5,
     actionCosts: {},
     knockoutDeathThreshold: 1,
+    premiumTileAmounts: {},
   });
 });
 

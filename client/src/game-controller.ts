@@ -277,6 +277,7 @@ export class GameController {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
       settings,
+      premiumTiles: puzzle.premiumTiles,
       units: [],
       activePlayer: HUMAN_PLAYER,
       ap: settings.actionPointsPerTurn,

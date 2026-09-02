@@ -5,6 +5,18 @@ export interface Board {
   height: number;
 }
 
+/**
+ * One premium/special square on the board, from a puzzle's
+ * `<premiumTiles><premiumTile type="Power" x="2" y="2"/>`. `type` is the
+ * raw XML value (case varies between puzzles - compare lowercased). The
+ * bonus magnitude comes from `GameSettings.premiumTileAmounts`, not here.
+ */
+export interface PremiumTile {
+  type: string;
+  x: number;
+  y: number;
+}
+
 export function inBounds(board: Board, x: number, y: number): boolean {
   return x >= 0 && x < board.width && y >= 0 && y < board.height;
 }
@@ -40,6 +52,8 @@ export interface Unit {
 export interface GameState {
   board: Board;
   settings: GameSettings;
+  /** The board's premium/special squares for this match (see PremiumTile). Empty for a puzzle with none. Immutable once set - board layout, not per-turn state. */
+  premiumTiles: PremiumTile[];
   units: Unit[];
   activePlayer: number;
   /** AP remaining for activePlayer this turn. */
@@ -95,6 +109,8 @@ export function cloneState(state: GameState): GameState {
   return {
     board: state.board,
     settings: state.settings,
+    // Shared refs: board layout, never mutated after setup.
+    premiumTiles: state.premiumTiles,
     // The buffs array is copied (attack resolution adds/removes entries),
     // but each ActiveBuff and its `spec` are shared - specs are immutable
     // reference data.

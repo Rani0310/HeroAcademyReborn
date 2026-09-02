@@ -285,12 +285,22 @@ export async function loadSettings(url: string): Promise<GameSettings> {
     actionCosts[requiredAttr(costEl, "type")] = parseInt(text(costEl), 10);
   }
 
+  // Premium/special-square bonus magnitudes (<premiumTile type><amount>),
+  // keyed by the type lowercased - see GameSettings.premiumTileAmounts.
+  const premiumTileAmounts: Record<string, number> = {};
+  for (const el of children(root, "premiumTile")) {
+    const type = el.getAttribute("type");
+    if (type)
+      premiumTileAmounts[type.toLowerCase()] = childInt(el, "amount", 0);
+  }
+
   return {
     boardWidth: childInt(root, "boardWidth", 9),
     boardHeight: childInt(root, "boardHeight", 5),
     actionPointsPerTurn: childInt(root, "actionPointsPerTurn", 5),
     actionCosts,
     knockoutDeathThreshold: childInt(root, "knockoutDeathThreshold", 1),
+    premiumTileAmounts,
   };
 }
 

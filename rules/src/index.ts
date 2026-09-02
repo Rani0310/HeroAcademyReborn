@@ -9,7 +9,13 @@ export type {
   BuffConsume,
   BuffSpec,
 } from "./types.js";
-export type { Board, Unit, ActiveBuff, GameState } from "./state.js";
+export type {
+  Board,
+  PremiumTile,
+  Unit,
+  ActiveBuff,
+  GameState,
+} from "./state.js";
 export {
   inBounds,
   createUnit,
@@ -21,6 +27,7 @@ export { effectiveStat, barrierCharges, consumeBuffs } from "./buffs.js";
 export {
   manhattanDistance,
   computeMoveRange,
+  effectiveMoveRange,
   hasLineOfSight,
   computeAttackTargets,
   mitigate,

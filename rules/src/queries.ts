@@ -12,6 +12,23 @@ export function manhattanDistance(a: GridPos, b: GridPos): number {
 }
 
 /**
+ * `unit`'s move range this turn: its base MoveRange plus `<amount>` (2) if
+ * it's standing on a Speed premium square - "Increases the movement range
+ * of any unit standing on this square by 2" (the original's own tooltip,
+ * re/findings/Localizable_en.strings.txt). Speed isn't a combat StatKey so
+ * it lives here rather than in effectiveStat().
+ */
+export function effectiveMoveRange(state: GameState, unit: Unit): number {
+  const onSpeedTile = state.premiumTiles.some(
+    (t) => t.x === unit.x && t.y === unit.y && t.type.toLowerCase() === "speed",
+  );
+  const bonus = onSpeedTile
+    ? (state.settings.premiumTileAmounts.speed ?? 0)
+    : 0;
+  return unit.stats.moveRange + bonus;
+}
+
+/**
  * Every tile `unit` could move to this turn: a breadth-first search
  * outward from its position, up to its MoveRange in steps. Occupied
  * tiles can be passed through (they don't block traversal) but can't
@@ -20,6 +37,7 @@ export function manhattanDistance(a: GridPos, b: GridPos): number {
  */
 export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
   const { board } = state;
+  const range = effectiveMoveRange(state, unit);
   const stepsToReach = new Map<string, number>([[`${unit.x},${unit.y}`, 0]]);
   const reachable = new Set<string>();
   const queue: GridPos[] = [{ x: unit.x, y: unit.y }];
@@ -27,7 +45,7 @@ export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
   while (queue.length > 0) {
     const current = queue.shift() as GridPos;
     const steps = stepsToReach.get(`${current.x},${current.y}`) as number;
-    if (steps >= unit.stats.moveRange) continue;
+    if (steps >= range) continue;
 
     for (const [dx, dy] of [
       [1, 0],
@@ -103,25 +121,32 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
  * dynamic trace). This subtracts the mitigation stat flat and clamps to
  * 1; swap the arithmetic when the real formula turns up. The
  * damageType->stat dispatch, at least, is real. Both the incoming `power`
- * and the defender's mitigation stat are post-buff values (see
- * effectiveStat) - beer raises defense, physicalWeaknessDebuff lowers it.
+ * and the defender's mitigation stat are post-buff, post-premium-square
+ * values (see effectiveStat) - beer raises defense, physicalWeaknessDebuff
+ * lowers it, a Defense/Resist square adds +20%.
  */
 export function mitigate(
+  state: GameState,
   rawPower: number,
   defender: Unit,
   damageType: string,
 ): number {
   const mitigation =
     damageType.toLowerCase() === "magic"
-      ? effectiveStat(defender, "resist")
-      : effectiveStat(defender, "defense");
+      ? effectiveStat(state, defender, "resist")
+      : effectiveStat(state, defender, "defense");
   return Math.max(1, Math.round(rawPower - mitigation));
 }
 
 /** Base attack damage of `attacker` against `defender`, no on-hit effects. */
-export function resolveDamage(attacker: Unit, defender: Unit): number {
+export function resolveDamage(
+  state: GameState,
+  attacker: Unit,
+  defender: Unit,
+): number {
   return mitigate(
-    effectiveStat(attacker, "power"),
+    state,
+    effectiveStat(state, attacker, "power"),
     defender,
     attacker.stats.damageType,
   );
