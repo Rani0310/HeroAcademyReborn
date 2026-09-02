@@ -822,16 +822,15 @@ export class Renderer {
   /**
    * The premium/special-square overlays (PremiumTile_*.png, one per type
    * from settings.xml): each puzzle premium tile's art centered on its
-   * board tile, hidden while a unit stands on it. Ground-plane, drawn under
-   * the highlights. No-op for a puzzle with none / a type whose art didn't
-   * load. The 2x2 stub texture some unused types ship (SendTrain) is
-   * skipped rather than drawn as a speck.
+   * board tile. Drawn as part of the board's own decoration - under the
+   * highlights and units - and NOT hidden when a unit stands on it: the
+   * square stays a permanent part of the board, the unit just occludes its
+   * middle. No-op for a puzzle with none / a type whose art didn't load.
+   * The 2x2 stub texture some unused types ship (SendTrain) is skipped
+   * rather than drawn as a speck.
    */
   #drawPremiumTiles(state: RenderState): void {
-    if (state.premiumTiles.length === 0) return;
-    const occupied = this.#occupiedTileKeys(state);
     for (const { type, x, y } of state.premiumTiles) {
-      if (occupied.has(`${x},${y}`)) continue;
       const img = state.premiumTileImages.get(type.toLowerCase());
       if (!img || img.naturalWidth <= 2) continue;
       this.#drawCenteredInQuad(
