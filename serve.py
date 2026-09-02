@@ -199,7 +199,11 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = http.server.HTTPServer(("127.0.0.1", PORT), AllowlistHandler)
+    # ThreadingHTTPServer, not HTTPServer: the browser opens several
+    # connections at once for all the puzzle art/data, and a single-threaded
+    # server makes them queue up one behind another. Handling them on
+    # separate threads lets the assets download in parallel.
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), AllowlistHandler)
     print(f"Serving the app (and only the data files it needs from Payload/) at http://127.0.0.1:{PORT}/")
     print("Bound to localhost only - not reachable from other devices on the network.")
     try:
