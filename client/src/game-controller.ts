@@ -509,15 +509,17 @@ export class GameController {
       if (draws.length > 0) auraPoses.set(unit.id, draws);
     }
 
-    // Each dock/hand tile shows its type's Idle puppet, looping on the same
+    // Each dock/hand tile shows its type's full-health rest pose (IdleFull -
+    // a tile is always an untouched, full-hp unit), looping on the same
     // virtual clock as everything else - see render.ts's #drawHandTiles.
+    // poseAt falls back to plain Idle for a puppet with no IdleFull clip.
     const handPoses = new Map<number, PuppetPose>();
     this.#hand.forEach((typeName, i) => {
       const puppet = this.#animatedPuppets.get(typeName);
       if (!puppet) return;
-      const dur = clipDuration(puppet, "Idle");
+      const dur = clipDuration(puppet, "IdleFull");
       const localT = dur > 0 ? (this.#animMs / 1000) % dur : 0;
-      handPoses.set(i, poseAt(puppet, "Idle", localT));
+      handPoses.set(i, poseAt(puppet, "IdleFull", localT));
     });
 
     this.renderer.draw({
