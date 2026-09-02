@@ -5,7 +5,7 @@ import { sampleClip, hasTrack } from "../sample.js";
 import type { Clip, Key } from "../types.js";
 
 function key(time: number, rot = 0): Key {
-  return { time, rot, tx: rot, ty: 0, sx: 1, sy: 1 };
+  return { time, rot, tx: rot, ty: 0, sx: 1, sy: 1, alpha: 256 };
 }
 
 function clip(tracks: Record<string, Key[]>): Clip {

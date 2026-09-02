@@ -175,8 +175,24 @@ test("parseClip: frame attributes parse with fallbacks (scale defaults to 1)", (
     </clip>`),
   );
   const keys = clip.tracks.get("BoneRoot")!;
-  deepEqual(keys[0], { time: 0, rot: 10, tx: 1, ty: 2, sx: 0.5, sy: 0.25 });
-  deepEqual(keys[1], { time: 0.5, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 });
+  deepEqual(keys[0], {
+    time: 0,
+    rot: 10,
+    tx: 1,
+    ty: 2,
+    sx: 0.5,
+    sy: 0.25,
+    alpha: 256,
+  });
+  deepEqual(keys[1], {
+    time: 0.5,
+    rot: 0,
+    tx: 0,
+    ty: 0,
+    sx: 1,
+    sy: 1,
+    alpha: 256,
+  });
 });
 
 test("parseClip: keys sort by time and duration is the max last-key time across tracks", () => {

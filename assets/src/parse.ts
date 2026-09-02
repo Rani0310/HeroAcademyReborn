@@ -120,6 +120,7 @@ export function parseClip(root: Element): Clip {
       ty: attr(f, "translationY", 0),
       sx: attr(f, "scaleX", 1),
       sy: attr(f, "scaleY", 1),
+      alpha: attr(f, "alpha", 256),
     }));
     keys.sort((a, b) => a.time - b.time);
 

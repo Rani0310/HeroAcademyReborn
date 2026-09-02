@@ -11,6 +11,7 @@ const key = (over: Partial<Key> = {}): Key => ({
   ty: 0,
   sx: 1,
   sy: 1,
+  alpha: 256,
   ...over,
 });
 

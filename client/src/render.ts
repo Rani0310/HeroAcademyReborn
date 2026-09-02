@@ -1062,6 +1062,7 @@ export class Renderer {
 
     for (const part of pose) {
       ctx.save();
+      if (part.alpha < 1) ctx.globalAlpha = part.alpha;
       ctx.translate(anchorX, anchorY);
       ctx.scale(facing * scale, scale);
       for (const op of part.ops) {

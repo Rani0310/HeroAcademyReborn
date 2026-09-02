@@ -29,7 +29,10 @@ export interface Part {
 }
 
 /** Attachment to show for `part` given the set of active upgrade categories. */
-export function resolvePart(part: Part, activeCategories: ReadonlySet<string>): string {
+export function resolvePart(
+  part: Part,
+  activeCategories: ReadonlySet<string>,
+): string {
   for (const r of part.replacements) {
     if (activeCategories.has(r.category)) return r.attachment;
   }
@@ -47,7 +50,10 @@ export interface Tag {
   replacements: Replacement[];
 }
 
-export function resolveTag(tag: Tag, activeCategories: ReadonlySet<string>): string {
+export function resolveTag(
+  tag: Tag,
+  activeCategories: ReadonlySet<string>,
+): string {
   for (const r of tag.replacements) {
     if (activeCategories.has(r.category)) return r.attachment;
   }
@@ -85,6 +91,14 @@ export interface Key {
   ty: number;
   sx: number;
   sy: number;
+  /**
+   * Per-bone opacity, as authored: 0..256 (256 = fully opaque, the
+   * default when the `alpha` attribute is absent). Effects like the
+   * premium-square ring use alpha-0 keyframes to hide parts and an
+   * alpha ramp to pulse the ring - see client/render.ts's #drawPuppet.
+   * `tintRed/Green/Blue` in the same frames aren't modeled.
+   */
+  alpha: number;
 }
 
 export interface Clip {

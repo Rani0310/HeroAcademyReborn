@@ -120,6 +120,33 @@ const IDLE_WEAK_HP_FRACTION = 0.5;
 const KO_AURA = "KnockedOut";
 
 /**
+ * The `<Aura type="PremiumSquare...">` name for the coloured ring a unit
+ * shows while standing on each kind of premium square (settings.xml's own
+ * aura table, ZOrder 1000 - drawn over the sprite's feet). Keyed by the
+ * puzzle-XML tile type lowercased. Types with no entry (teleporter,
+ * sendtrain, victorydamagesubtract) just show no ring.
+ */
+const PREMIUM_SQUARE_AURA: Record<string, string> = {
+  power: "PremiumSquarePower",
+  defense: "PremiumSquareDefense",
+  resist: "PremiumSquareResist",
+  speed: "PremiumSquareSpeed",
+  victorydamageadd: "PremiumSquareVictoryDamageAdd",
+  crystalspikes: "PremiumSquareCrystalSpikes",
+};
+
+/**
+ * Vertical offset (puppet units, +Y up) for the premium-square ring,
+ * used instead of settings.xml's own `<OffsetY>0`: the ring art already
+ * floats ~36 units up from its bone and render.ts adds a shared
+ * AURA_EXTRA_LIFT (15) on top, which together park it around the unit's
+ * waist. This negative value drops it back down to hug the feet/ground
+ * where the ring belongs. Picked visually, not reverse-engineered - tune
+ * to taste.
+ */
+const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
+
+/**
  * A unit's "true" rest facing: the human player's team always faces
  * right, the opponent's always faces left - fixed by player, not
  * position (a puzzle's own preplace data can put the human player's
@@ -254,6 +281,16 @@ export class GameController {
   /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
   #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
     new Map();
+  /**
+   * Per on-board unit id: the premium-square tile key ("x,y", or null for
+   * "confirmed not on one") its premium ring has settled onto - only
+   * updated once the unit has actually stopped moving there, so the
+   * entrance clip fires on landing, not at move-start. Absent = never
+   * observed yet (a preplaced unit gets no entrance replay).
+   */
+  #premiumAuraTileKey: Map<number, string | null> = new Map();
+  /** Per on-board unit id: #animMs when its premium ring's one-shot "Play" entrance began - deleted once that clip has run out and it falls to the Idle loop. */
+  #premiumAuraPlayStartMs: Map<number, number> = new Map();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
   #animMs = 0;
   #lastRealMs: number | null = null;
@@ -431,12 +468,17 @@ export class GameController {
 
   /**
    * Aura types any unit in this puzzle could end up showing: "KnockedOut"
-   * (from the rules flag), plus every buff any present unit type can
+   * (from the rules flag), the "PremiumSquare..." ring for each kind of
+   * premium square on the board, plus every buff any present unit type can
    * inflict via its attack (`attachOnHit`) or already carries. Only these
    * get their effect puppet loaded.
    */
   #auraNamesInUse(): Set<string> {
     const names = new Set<string>([KO_AURA]);
+    for (const tile of this.game.premiumTiles) {
+      const aura = PREMIUM_SQUARE_AURA[tile.type.toLowerCase()];
+      if (aura) names.add(aura);
+    }
     for (const unit of this.game.units) {
       for (const buff of unit.stats.attack.attachOnHit) names.add(buff.aura);
       for (const active of unit.buffs) names.add(active.spec.aura);
@@ -579,17 +621,73 @@ export class GameController {
       if (animName === "KnockedOut" || animName === "KnockedOutIdle") {
         auraNames.add(KO_AURA);
       }
+      // The coloured ring for a premium square the unit is standing on. Its
+      // tile key is committed only once the unit has *stopped* moving there
+      // (still mid-Move -> leave last frame's value be, so the ring stays
+      // hidden until the walk finishes), and the instant it commits a new
+      // square the ring's one-shot "Play" entrance is armed (see
+      // #premiumAuraPlayStartMs / the draw loop below). The ring is drawn
+      // only for the committed square, so it pops in *with* that entrance
+      // on landing rather than trailing the sprite across the board. A KO'd
+      // unit drops it.
+      const midMove = this.#animState.get(unit.id)?.name === "Move";
+      const onTile = unit.knockedOut
+        ? undefined
+        : this.game.premiumTiles.find((t) => t.x === unit.x && t.y === unit.y);
+      const premiumKey =
+        onTile && PREMIUM_SQUARE_AURA[onTile.type.toLowerCase()]
+          ? `${unit.x},${unit.y}`
+          : null;
+      if (!midMove && this.#premiumAuraTileKey.get(unit.id) !== premiumKey) {
+        const firstObservation = !this.#premiumAuraTileKey.has(unit.id);
+        this.#premiumAuraTileKey.set(unit.id, premiumKey);
+        if (premiumKey !== null && !firstObservation) {
+          this.#premiumAuraPlayStartMs.set(unit.id, this.#animMs);
+        } else {
+          this.#premiumAuraPlayStartMs.delete(unit.id);
+        }
+      }
+      const committedPremiumKey = this.#premiumAuraTileKey.get(unit.id) ?? null;
+      const premiumAura =
+        committedPremiumKey === premiumKey && onTile
+          ? PREMIUM_SQUARE_AURA[onTile.type.toLowerCase()]
+          : undefined;
+      if (premiumAura) auraNames.add(premiumAura);
+
       const draws: AuraDraw[] = [];
       for (const name of auraNames) {
         const puppet = this.#auraPuppets.get(name);
         const info = this.#auras.get(name);
         if (!puppet || !info) continue;
-        const dur = clipDuration(puppet, "Idle");
-        const localT = dur > 0 ? (this.#animMs / 1000) % dur : 0;
+        // A premium-square ring plays its one-shot "Play" entrance for that
+        // clip's own length once armed, then falls to the looping Idle;
+        // every other aura just loops Idle.
+        const playStart =
+          name === premiumAura
+            ? this.#premiumAuraPlayStartMs.get(unit.id)
+            : undefined;
+        let clip: AnimName = "Idle";
+        let localT: number;
+        if (playStart !== undefined) {
+          const playDur = clipDuration(puppet, "Play");
+          const elapsed = (this.#animMs - playStart) / 1000;
+          if (playDur > 0 && elapsed < playDur) {
+            clip = "Play";
+            localT = elapsed;
+          } else {
+            this.#premiumAuraPlayStartMs.delete(unit.id);
+            const idleDur = clipDuration(puppet, "Idle");
+            localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
+          }
+        } else {
+          const idleDur = clipDuration(puppet, "Idle");
+          localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
+        }
         draws.push({
-          pose: poseAt(puppet, "Idle", localT),
+          pose: poseAt(puppet, clip, localT),
           zOrder: info.zOrder,
-          offsetY: info.offsetY,
+          offsetY:
+            name === premiumAura ? PREMIUM_SQUARE_AURA_OFFSET_Y : info.offsetY,
         });
       }
       if (draws.length > 0) auraPoses.set(unit.id, draws);
@@ -863,6 +961,11 @@ export class GameController {
     // to its fixed teamFacing().
     this.#animState.clear();
     this.#healthBarAnims.clear();
+    // Drop the premium-ring tracking too so it re-syncs to the restored
+    // positions next frame without replaying an entrance for a unit undo
+    // just moved on/off a square.
+    this.#premiumAuraTileKey.clear();
+    this.#premiumAuraPlayStartMs.clear();
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);

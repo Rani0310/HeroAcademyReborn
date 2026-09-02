@@ -29,6 +29,7 @@ const k = (o: Partial<Record<string, number>> = {}) => ({
   ty: 0,
   sx: 1,
   sy: 1,
+  alpha: 256,
   ...o,
 });
 

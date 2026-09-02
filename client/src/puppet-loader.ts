@@ -16,7 +16,15 @@ import { fetchXML } from "./xml-utils.js";
 // between the two builds (checked directly), so this only affects textures.
 const ASSET_ROOT = "HeroAcademySteam/data";
 
-const IDENTITY_KEY = { time: 0, rot: 0, tx: 0, ty: 0, sx: 1, sy: 1 };
+const IDENTITY_KEY = {
+  time: 0,
+  rot: 0,
+  tx: 0,
+  ty: 0,
+  sx: 1,
+  sy: 1,
+  alpha: 256,
+};
 // No upgrade-tier gear system is tracked yet (see README.md), so
 // OverrideAttachment tags are always resolved with no active categories -
 // equivalent to just using each tag's own .attachment, but going through
@@ -35,6 +43,12 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * BoneRoot translation in it - it's a fall, not an in-place reaction, and
  * that motion comes through automatically via poseAt()'s existing
  * rootKey handling, no special-casing needed.
+ *
+ * "Play" is the one-shot entrance clip an effect puppet plays before it
+ * settles into its Idle loop - used for the premium-square ring, which
+ * fires it the instant a unit lands on the square (see game-controller.ts).
+ * Unit puppets have no "Play" clip; loadAnimatedPuppet() just skips it for
+ * them.
  */
 export type AnimName =
   | "Idle"
@@ -46,11 +60,14 @@ export type AnimName =
   | "Damaged"
   | "KnockedOut"
   | "KnockedOutIdle"
-  | "IdleActive";
+  | "IdleActive"
+  | "Play";
 
 export interface PuppetPart {
   image: HTMLImageElement;
   ops: TransformOp[];
+  /** 0..1 opacity for this part this frame (bone `alpha` / 256, times any BoneRoot alpha). 1 for the common no-alpha-keyframe case. */
+  alpha: number;
 }
 
 /** One frame's worth of drawable parts, in draw order. */
@@ -166,6 +183,7 @@ export async function loadAnimatedPuppet(
     "KnockedOut",
     "KnockedOutIdle",
     "IdleActive",
+    "Play",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
@@ -266,10 +284,18 @@ export function poseAt(
   const rootKey = sampleClip(clip, "BoneRoot", t, false);
   const overrides = activeOverrides(puppet.overrideTags[animName], t);
 
+  const rootAlpha = (rootKey?.alpha ?? 256) / 256;
+
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
     const key = sampleClip(clip, part.bone, t, false) ?? IDENTITY_KEY;
     if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue;
+
+    // An alpha-0 keyframe is the format's other way of hiding a part (the
+    // premium-square ring's Idle clip parks its icon/splashes at alpha 0
+    // and only pulses the ring) - skip it like a ~0-scale part.
+    const alpha = (key.alpha / 256) * rootAlpha;
+    if (alpha < 4e-3) continue;
 
     const attachmentName =
       overrides.get(part.type) ?? part.defaultAttachmentName;
@@ -285,7 +311,7 @@ export function poseAt(
       loaded.image.naturalWidth,
       loaded.image.naturalHeight,
     );
-    pose.push({ image: loaded.image, ops });
+    pose.push({ image: loaded.image, ops, alpha });
   }
   return pose;
 }

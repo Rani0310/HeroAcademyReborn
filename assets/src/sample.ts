@@ -39,6 +39,7 @@ export function sampleClip(
     ty: lerp(a.ty, b.ty, f),
     sx: lerp(a.sx, b.sx, f),
     sy: lerp(a.sy, b.sy, f),
+    alpha: lerp(a.alpha, b.alpha, f),
   };
 }
 
