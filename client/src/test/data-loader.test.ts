@@ -238,6 +238,11 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
       </board>
+      <tileAllocation randomize="false">
+        <tile name="scroll">1</tile>
+        <tile name="meat">2</tile>
+        <tile name="weapon"></tile>
+      </tileAllocation>
       <script>
         <onStart><showDialog closeTag="OK1">Challenge_Goal</showDialog></onStart>
         <onNamedTag tagName="OK1"><hideAllDialogs/></onNamedTag>
@@ -261,6 +266,9 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
     { name: "witch", x: 3, y: 2, player: 0, healthFraction: 0.2 },
   ]);
   deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);
+  // parseHand: <tile> rows flattened in order, count > 1 expanded, missing
+  // count treated as 1
+  deepEqual(p.hand, ["scroll", "meat", "meat", "weapon"]);
 
   // parseScript / parseNodeList
   deepEqual(p.script.onStart, [
@@ -299,6 +307,8 @@ test("loadPuzzle: no <Art>, no <premiumTiles> wrapper, extension-less art path",
   deepEqual(p.includeTeams, []);
   // premiumTile read directly off <board> when there's no <premiumTiles> wrapper
   deepEqual(p.premiumTiles, [{ type: "Def", x: 0, y: 0 }]);
+  // no <tileAllocation> block -> empty hand
+  deepEqual(p.hand, []);
   deepEqual(p.script, { onStart: [] });
 });
 

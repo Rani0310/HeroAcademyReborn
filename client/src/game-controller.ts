@@ -193,6 +193,8 @@ export class GameController {
   #auraPuppets: Map<string, AnimatedPuppet> = new Map();
   /** This puzzle's `<board><Art>` file (see types.ts's BoardArt), if it has one - read once in the constructor, loaded asynchronously by start(). */
   #boardArtFile: string | null;
+  /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - render.ts draws the first few onto the dock. Their puppets load alongside the board units' in #loadPuppets(). */
+  #hand: string[];
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
   #boardImage: HTMLImageElement | null = null;
   /** The real move-range tile-highlight glow (MovementGrid.png/-hd.png) - same asset for every puzzle, not puzzle-specific like #boardImage. Loaded by start(); render.ts falls back to a flat blue rect if this is still null (load failed). */
@@ -249,6 +251,7 @@ export class GameController {
     this.#puppetPaths = puppetPaths;
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
+    this.#hand = puzzle.hand;
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -358,6 +361,9 @@ export class GameController {
 
   async #loadPuppets(): Promise<void> {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
+    // Hand tiles render with the same puppet art as an on-board unit would
+    // (units, gear, and buffs all have a <Puppet> with an Idle clip).
+    for (const typeName of this.#hand) typeNames.add(typeName);
     await Promise.all([
       ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
@@ -503,6 +509,17 @@ export class GameController {
       if (draws.length > 0) auraPoses.set(unit.id, draws);
     }
 
+    // Each dock/hand tile shows its type's Idle puppet, looping on the same
+    // virtual clock as everything else - see render.ts's #drawHandTiles.
+    const handPoses = new Map<number, PuppetPose>();
+    this.#hand.forEach((typeName, i) => {
+      const puppet = this.#animatedPuppets.get(typeName);
+      if (!puppet) return;
+      const dur = clipDuration(puppet, "Idle");
+      const localT = dur > 0 ? (this.#animMs / 1000) % dur : 0;
+      handPoses.set(i, poseAt(puppet, "Idle", localT));
+    });
+
     this.renderer.draw({
       units: this.game.units,
       moveRange: this.moveRange,
@@ -516,6 +533,8 @@ export class GameController {
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
       tileRackImage: this.#tileRackImage,
+      hand: this.#hand,
+      handPoses,
       reactingUnitIds,
       displayHp,
       effectHp,

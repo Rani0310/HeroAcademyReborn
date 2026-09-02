@@ -72,6 +72,15 @@ ALLOWED_EFFECT_PATTERN = re.compile(
     r"^HeroAcademySteam/data/Effects/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
+# Same shape again, for the gear/buff tile puppets (e.g. Gear/Sword.Puppet,
+# Gear/Scroll.Puppet, Gear/Gear01.PuppetAnim) a puzzle's <tileAllocation>
+# hand can reference - these sit under Gear/ or Gear/Textures/. Their
+# attachment textures live flat in data/ and are already covered by
+# ALLOWED_SHARED_TEXTURE_PATTERN.
+ALLOWED_GEAR_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/Gear/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+)
+
 # Some attachment textures (e.g. Shadow01.png, shared prop art like
 # Sword.png/Potion.png/BarbedCrystal_*.png) are referenced by Puppet files
 # with no subdirectory at all - they live flat in data/, one level above
@@ -136,6 +145,7 @@ def is_allowed(url_path: str) -> bool:
     if (
         ALLOWED_PUPPET_PATTERN.match(path)
         or ALLOWED_EFFECT_PATTERN.match(path)
+        or ALLOWED_GEAR_PATTERN.match(path)
         or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
         or ALLOWED_HEALTH_BAR_PATTERN.match(path)
     ):

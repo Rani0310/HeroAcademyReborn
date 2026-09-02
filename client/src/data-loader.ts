@@ -303,8 +303,26 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     boardArt,
     preplace,
     premiumTiles,
+    hand: parseHand(root),
     script: parseScript(requiredChild(root, "script")),
   };
+}
+
+/**
+ * Reads `<tileAllocation>`'s `<tile name="...">N</tile>` rows into a flat,
+ * ordered list of tile-type names - N > 1 (or missing/invalid, treated as
+ * 1) is expanded to that many entries. Empty / absent block -> `[]`. The
+ * `randomize` attribute isn't modeled: every shipped puzzle sets it
+ * "false" and lists tiles explicitly.
+ */
+function parseHand(root: Element): string[] {
+  const el = root.querySelector(":scope > tileAllocation");
+  if (!el) return [];
+  return children(el, "tile").flatMap((tileEl) => {
+    const name = requiredAttr(tileEl, "name");
+    const count = Math.max(1, parseInt(text(tileEl), 10) || 1);
+    return Array<string>(count).fill(name);
+  });
 }
 
 /** Reads `<board><Art gridOffsetX="..." gridOffsetY="...">GameBoard03.pvr</Art></board>` - null if a board has none (e.g. relies on a shared gameboards.xml entry not modeled here). */

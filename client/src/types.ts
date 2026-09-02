@@ -76,5 +76,14 @@ export interface PuzzleData {
   boardArt: BoardArt | null;
   preplace: PreplacedUnit[];
   premiumTiles: { type: string; x: number; y: number }[];
+  /**
+   * The human player's starting dock/hand: one entry per tile the player
+   * can deploy, in order, from the puzzle's `<tileAllocation>` block (a
+   * `<tile name="knight">2</tile>` count > 1 is expanded to that many
+   * entries). Each name is a database.xml type - unit, gear, or buff. The
+   * dock only shows the first `<tileRackWidth>` (6) of them - see
+   * render.ts.
+   */
+  hand: string[];
   script: PuzzleScript;
 }

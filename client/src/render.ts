@@ -54,6 +54,21 @@ const TARGET_ICON_HEIGHT_ABOVE_FEET = 0.55;
 const BLOCKED_TARGET_PULSE_AMPLITUDE = 0.12;
 const BLOCKED_TARGET_PULSE_SPEED = 3;
 
+// How many tiles the dock (TileRack.png) holds - settings.xml's
+// <tileRackWidth>. The hand's first this-many entries get a slot; the art
+// is one continuous strip, so slots are just its width divided evenly.
+const TILE_RACK_SLOT_COUNT = 6;
+// A hand tile's puppet is drawn at a local tile size of this fraction of
+// one dock slot's width (dock width / TILE_RACK_SLOT_COUNT) - a bit under 1
+// so the tiles sit comfortably within the dock rather than towering over
+// the parapet. Picked visually against the reference screenshot, not
+// reverse-engineered.
+const HAND_TILE_SIZE_FRACTION = 0.9;
+// Where a hand tile's puppet stands: its feet anchor sits this fraction of
+// the dock art's height up from the dock's bottom edge, so the tiles read
+// as standing on the base of the dock. Picked visually, see HAND_TILE_SIZE_FRACTION.
+const HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION = 0.12;
+
 /**
  * A board-art image's playable-grid quadrilateral, as a fraction of the
  * image's own width/height (0,0 = image top-left, 1,1 = image bottom-
@@ -302,8 +317,12 @@ export interface RenderState {
   boardImage: HTMLImageElement | null;
   /** The real move-range tile glow (MovementGrid.png, see game-controller.ts), or null if it failed to load - falls back to a flat blue rect either way. */
   moveHighlightImage: HTMLImageElement | null;
-  /** The tile-rack parapet art (TileRack.png, see game-controller.ts) - the crenellated stone wall + front ledge drawn across the bottom foreground, matching the real game's screen. Null if it failed to load, in which case nothing is drawn there (it's pure scenery, no fallback shape). */
+  /** The tile-rack parapet art (TileRack.png, see game-controller.ts) - the crenellated stone wall + front ledge drawn across the bottom foreground, matching the real game's screen. Null if it failed to load, in which case nothing is drawn there (it's pure scenery, no fallback shape) and the hand below is skipped too (no dock to place it on). */
   tileRackImage: HTMLImageElement | null;
+  /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - only the first TILE_RACK_SLOT_COUNT are drawn, one per dock slot. */
+  hand: string[];
+  /** Idle puppet pose for each drawn hand slot, keyed by slot index (0-based, matching `hand`) - see game-controller.ts's render(). A slot with no entry (puppet still loading / failed) just draws nothing. */
+  handPoses: Map<number, PuppetPose>;
   /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
   reactingUnitIds: Set<number>;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
@@ -488,8 +507,9 @@ export class Renderer {
     this.#drawSelectionOutline(state);
     // Drawn after the ground-plane highlights but before any unit, so the
     // player's units stand in front of the parapet (as in the real game's
-    // screen) while it still sits over the board's foreground apron.
-    if (state.tileRackImage) this.#drawTileRack(state.tileRackImage);
+    // screen) while it still sits over the board's foreground apron. The
+    // hand tiles resting in the dock's slots come with it.
+    this.#drawTileRack(state);
     // A knocked-out unit stays on screen (playing KnockedOut, then a
     // permanent looping KnockedOutIdle - see game-controller.ts's
     // #currentAnim) rather than vanishing - it's excluded from targeting/
@@ -549,23 +569,64 @@ export class Renderer {
   }
 
   /**
-   * Draws the tile-rack parapet (TileRack.png) at its native pixel size,
+   * Draws the tile-rack parapet (TileRack.png) plus the hand tiles resting
+   * in its slots. No-op if the art hasn't loaded (see RenderState.tileRackImage).
+   */
+  #drawTileRack(state: RenderState): void {
+    const img = state.tileRackImage;
+    if (!img) return;
+    const { x, y, w, h } = this.#tileRackRect(img);
+    this.ctx.drawImage(img, x, y, w, h);
+    this.#drawHandTiles(state, x, y, w, h);
+  }
+
+  /**
+   * The dock's canvas-pixel rect: the art at its native pixel size,
    * horizontally centered, with its bottom row of pixels flush against the
    * board's own bottom row (y = canvas.height - h, no fudge). Not
    * resampled: the board art shares this same pixel scale and the whole
    * canvas is CSS-fit to the window (see challenge.html), so drawing 1:1
-   * here keeps the rack's stonework at the same on-screen density as the
+   * keeps the dock's stonework at the same on-screen density as the
    * board's, letting the browser handle all the window scaling. The art's
    * ~609px width is the settings.xml <tileRackWidth>6</tileRackWidth> tiles
    * it's meant to span.
    */
-  #drawTileRack(img: HTMLImageElement): void {
-    const { ctx, canvas } = this;
+  #tileRackRect(img: HTMLImageElement): {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } {
     const w = img.naturalWidth;
     const h = img.naturalHeight;
-    const x = (canvas.width - w) / 2;
-    const y = canvas.height - h;
-    ctx.drawImage(img, x, y, w, h);
+    return { x: (this.canvas.width - w) / 2, y: this.canvas.height - h, w, h };
+  }
+
+  /**
+   * Lays the hand's puppets (Idle pose) into the dock's slots left to
+   * right - the dock spans TILE_RACK_SLOT_COUNT even slots across `w`, and
+   * only that many hand entries are shown. Each puppet is drawn feet-down
+   * on the front ledge (HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION) at a
+   * local tile size of HAND_TILE_SIZE_FRACTION slot-widths, facing right
+   * like the human player's board units. A slot whose puppet hasn't loaded
+   * draws nothing (see RenderState.handPoses).
+   */
+  #drawHandTiles(
+    state: RenderState,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const slotWidth = w / TILE_RACK_SLOT_COUNT;
+    const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
+    const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    const shown = Math.min(state.hand.length, TILE_RACK_SLOT_COUNT);
+    for (let i = 0; i < shown; i++) {
+      const pose = state.handPoses.get(i);
+      if (!pose || pose.length === 0) continue;
+      this.#drawPuppet(pose, x + slotWidth * (i + 0.5), feetY, 1, ts);
+    }
   }
 
   #drawTiles(): void {

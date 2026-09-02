@@ -58,6 +58,7 @@ function engine(
     boardArt: null,
     preplace: [],
     premiumTiles: [],
+    hand: [],
     script: { onStart: [], ...script },
   } as PuzzleData;
   const state = {
