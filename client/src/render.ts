@@ -350,6 +350,8 @@ export interface RenderState {
   handIsUnit: boolean[];
   /** Full-health-idle puppet pose for each drawn hand slot, keyed by slot index (0-based, matching `hand`) - see game-controller.ts's render(). A slot with no entry (puppet still loading / failed) just draws nothing. */
   handPoses: Map<number, PuppetPose>;
+  /** The dock tile the player is currently dragging toward the board (see game-controller.ts's #handDrag): its sampled "PickedUp" pose and the canvas-pixel point (the pointer) to draw its feet at. Drawn last, on top of every other layer. Null when nothing is being dragged; its dock slot is then omitted from `handPoses`. */
+  handDrag: { pose: PuppetPose; x: number; y: number } | null;
   /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
   reactingUnitIds: Set<number>;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
@@ -581,6 +583,22 @@ export class Renderer {
       );
     }
     this.#drawTargetIcons(state);
+    this.#drawHandDrag(state);
+  }
+
+  /**
+   * The dock tile the player is dragging toward the board - drawn at the
+   * pointer, above every other layer so it never disappears behind a unit
+   * or the parapet. Scaled to the local tile size under the pointer so it
+   * grows into board-unit size as it nears the board (and stays dock-ish
+   * out over the rack), and faced right like the player's board units.
+   */
+  #drawHandDrag(state: RenderState): void {
+    const drag = state.handDrag;
+    if (!drag || drag.pose.length === 0) return;
+    const tile = this.pixelToTile(drag.x, drag.y);
+    const ts = this.#localTileSize(tile.x, tile.y);
+    this.#drawPuppet(drag.pose, drag.x, drag.y, 1, ts);
   }
 
   /** The attack reticle/blocked "no" icon, drawn after every unit so they sit on top of unit art instead of behind it (unlike the move-range glow, which stays a ground-plane highlight under everything - see #drawHighlights). */

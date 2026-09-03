@@ -50,6 +50,9 @@
         cursor: pointer;
         max-width: 100%;
         max-height: 100%;
+        /* Pointer drags on the dock/board are handled in JS - stop touch
+           devices from scrolling the page mid-drag instead. */
+        touch-action: none;
       }
       #log {
         flex: none;

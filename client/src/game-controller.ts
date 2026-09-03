@@ -259,6 +259,22 @@ export class GameController {
   #selectedHandIndex: number | null = null;
   /** #animMs when the currently-readied dock slot was selected - times its one-shot "Select" flourish before it settles into a looping Select pose (see render()'s handPoses). Null whenever #selectedHandIndex is. */
   #handSelectStartMs: number | null = null;
+  /**
+   * An in-progress drag of a dock tile toward the board (pointer-driven,
+   * see main.ts). While set, that hand slot is drawn at the pointer
+   * (`x`/`y`, canvas-buffer pixels) playing its looping "PickedUp" clip
+   * instead of sitting in its dock slot, and dropping it on a lit deploy
+   * tile deploys it. `wasReadied` records whether the slot was already the
+   * readied one before the press, so a no-move tap can still toggle it off.
+   * Null whenever no drag is active.
+   */
+  #handDrag: {
+    handIndex: number;
+    x: number;
+    y: number;
+    startMs: number;
+    wasReadied: boolean;
+  } | null = null;
   /** The deploy-zone chevron marker (DeployZone01.png/-hd.png) - one asset for every puzzle. render.ts skips the marker if this is still null (load failed). */
   #deployZoneImage: HTMLImageElement | null = null;
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
@@ -701,9 +717,12 @@ export class GameController {
     // The one readied slot instead plays its "Select" clip from the moment
     // it was picked, looping it for as long as it stays readied (Select has
     // no dedicated held pose - same as a board unit's IdleActive). poseAt
-    // falls back to plain Idle for a puppet missing the requested clip.
+    // falls back to plain Idle for a puppet missing the requested clip. A
+    // slot being dragged toward the board is skipped here entirely - it's
+    // drawn at the pointer instead (see `handDrag` below).
     const handPoses = new Map<number, PuppetPose>();
     this.#hand.forEach((typeName, i) => {
+      if (this.#handDrag?.handIndex === i) return;
       const puppet = this.#animatedPuppets.get(typeName);
       if (!puppet) return;
       const selected =
@@ -716,6 +735,29 @@ export class GameController {
       const localT = dur > 0 ? elapsed % dur : 0;
       handPoses.set(i, poseAt(puppet, clip, localT));
     });
+
+    // The dock tile the player is currently dragging toward the board: its
+    // "PickedUp" loop, sampled from the drag's start, plus where to draw it
+    // (the pointer). Looped like Select - PickedUp has no dedicated held
+    // pose either. poseAt falls back to plain Idle if the puppet lacks it.
+    let handDrag: { pose: PuppetPose; x: number; y: number } | null = null;
+    if (this.#handDrag) {
+      const typeName = this.#hand[this.#handDrag.handIndex];
+      const puppet =
+        typeName === undefined
+          ? undefined
+          : this.#animatedPuppets.get(typeName);
+      if (puppet) {
+        const dur = clipDuration(puppet, "PickedUp");
+        const elapsed = (this.#animMs - this.#handDrag.startMs) / 1000;
+        const localT = dur > 0 ? elapsed % dur : 0;
+        handDrag = {
+          pose: poseAt(puppet, "PickedUp", localT),
+          x: this.#handDrag.x,
+          y: this.#handDrag.y,
+        };
+      }
+    }
 
     this.renderer.draw({
       units: this.game.units,
@@ -740,6 +782,7 @@ export class GameController {
         (name) => (this.#database.get(name)?.type ?? "unit") === "unit",
       ),
       handPoses,
+      handDrag,
       reactingUnitIds,
       displayHp,
       effectHp,
@@ -1010,6 +1053,66 @@ export class GameController {
     this.#refresh();
   }
 
+  /**
+   * Starts dragging dock slot `index` toward the board (see main.ts's
+   * pointer handling): readies the tile so the deploy targets light up,
+   * and lifts it out of its slot to follow the pointer at (`px`, `py`)
+   * (canvas-buffer pixels) playing its "PickedUp" loop. No-op once the
+   * puzzle is over or the slot is empty.
+   */
+  beginHandDrag(index: number, px: number, py: number): void {
+    if (this.game.gameOver) return;
+    if (index < 0 || index >= this.#hand.length) return;
+    const wasReadied = this.#selectedHandIndex === index;
+    this.#readyHandTile(index);
+    this.#handDrag = {
+      handIndex: index,
+      x: px,
+      y: py,
+      startMs: this.#animMs,
+      wasReadied,
+    };
+    this.#refresh();
+  }
+
+  /** Moves the in-progress hand drag to pointer (`px`, `py`). No-op if nothing is being dragged. */
+  updateHandDrag(px: number, py: number): void {
+    if (!this.#handDrag) return;
+    this.#handDrag.x = px;
+    this.#handDrag.y = py;
+    this.#refresh();
+  }
+
+  /**
+   * Ends the in-progress hand drag at pointer (`px`, `py`). If the pointer
+   * `moved` past the click threshold, this is a real drop: deploy onto the
+   * tile under the pointer when it's a lit deploy target, otherwise return
+   * the tile to the rack deselected. A no-move release is a plain tap -
+   * it keeps the freshly-readied tile selected, or toggles it back off if
+   * it was already readied before the press. No-op if nothing is being
+   * dragged.
+   */
+  endHandDrag(px: number, py: number, moved: boolean): void {
+    const drag = this.#handDrag;
+    if (!drag) return;
+    this.#handDrag = null;
+    if (moved) {
+      const onDock = this.renderer.pixelToHandSlot(px, py) !== null;
+      if (!onDock) {
+        const tile = this.renderer.pixelToTile(px, py);
+        if (this.deployTargets.has(`${tile.x},${tile.y}`)) {
+          this.#deploy(drag.handIndex, tile.x, tile.y);
+          this.#refresh();
+          return;
+        }
+      }
+      this.#clearHandSelection();
+    } else if (drag.wasReadied) {
+      this.#clearHandSelection();
+    }
+    this.#refresh();
+  }
+
   /** Readies dock slot `index` and lights up every empty deploy-zone tile as a target. Clears any board-unit selection - the two are mutually exclusive. */
   #readyHandTile(index: number): void {
     this.#deselect();
@@ -1030,6 +1133,7 @@ export class GameController {
   #clearHandSelection(): void {
     this.#selectedHandIndex = null;
     this.#handSelectStartMs = null;
+    this.#handDrag = null;
     this.deployTargets = new Set();
   }
 

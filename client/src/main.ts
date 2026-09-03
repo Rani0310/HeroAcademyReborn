@@ -41,28 +41,74 @@ export async function main() {
     premiumTileOverlays,
   );
 
-  canvas.addEventListener("click", (event) => {
-    // The canvas is CSS-scaled to fit the window (see challenge.html's
-    // #board-wrap) while its drawing-buffer resolution stays fixed at its
-    // width/height attributes - a click's CSS pixel position has to be
-    // rescaled into that fixed buffer space, not used as-is, whenever the
-    // two differ (i.e. whenever the canvas isn't shown at its native size).
+  // The canvas is CSS-scaled to fit the window (see challenge.html's
+  // #board-wrap) while its drawing-buffer resolution stays fixed at its
+  // width/height attributes - a pointer's CSS pixel position has to be
+  // rescaled into that fixed buffer space, not used as-is, whenever the
+  // two differ (i.e. whenever the canvas isn't shown at its native size).
+  const toCanvasPixels = (event: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const px = (event.clientX - rect.left) * scaleX;
-    const py = (event.clientY - rect.top) * scaleY;
-    // A click on a filled dock slot goes to the hand; anything else is a
-    // board click. Check the dock first - pixelToTile snaps out-of-board
-    // clicks to the nearest tile, so it would otherwise swallow dock clicks.
-    const handSlot = game.renderer.pixelToHandSlot(px, py);
+    return {
+      x: ((event.clientX - rect.left) * canvas.width) / rect.width,
+      y: ((event.clientY - rect.top) * canvas.height) / rect.height,
+    };
+  };
+
+  // Pointer travel (canvas-buffer pixels) past which a press-drag counts as
+  // a drag rather than a click - below it, a press+release is a plain tap.
+  const DRAG_THRESHOLD_PX = 6;
+
+  // The press currently in progress: where it started, which dock slot (if
+  // any) it began on, and whether it has moved far enough to be a drag.
+  let press: {
+    x: number;
+    y: number;
+    handSlot: number | null;
+    moved: boolean;
+  } | null = null;
+
+  canvas.addEventListener("pointerdown", (event) => {
+    const { x, y } = toCanvasPixels(event);
+    // Check the dock first - pixelToTile snaps out-of-board points to the
+    // nearest tile, so it would otherwise swallow dock presses.
+    const handSlot = game.renderer.pixelToHandSlot(x, y);
+    press = { x, y, handSlot, moved: false };
     if (handSlot !== null) {
-      game.handleHandClick(handSlot);
-      return;
+      canvas.setPointerCapture(event.pointerId);
+      game.beginHandDrag(handSlot, x, y);
     }
-    const tile = game.renderer.pixelToTile(px, py);
-    game.handleTileClick(tile.x, tile.y);
   });
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (!press) return;
+    const { x, y } = toCanvasPixels(event);
+    if (
+      !press.moved &&
+      Math.hypot(x - press.x, y - press.y) > DRAG_THRESHOLD_PX
+    ) {
+      press.moved = true;
+    }
+    if (press.moved && press.handSlot !== null) game.updateHandDrag(x, y);
+  });
+
+  const endPress = (event: PointerEvent) => {
+    if (!press) return;
+    const { x, y } = toCanvasPixels(event);
+    const { handSlot, moved } = press;
+    press = null;
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    if (handSlot !== null) {
+      game.endHandDrag(x, y, moved);
+    } else if (!moved) {
+      const tile = game.renderer.pixelToTile(x, y);
+      game.handleTileClick(tile.x, tile.y);
+    }
+  };
+
+  canvas.addEventListener("pointerup", endPress);
+  canvas.addEventListener("pointercancel", endPress);
 
   ui.undoButton.addEventListener("click", () => game.undo());
   mustGetElement("btn-reset").addEventListener("click", () =>

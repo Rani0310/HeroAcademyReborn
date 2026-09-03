@@ -44,6 +44,10 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * that motion comes through automatically via poseAt()'s existing
  * rootKey handling, no special-casing needed.
  *
+ * "PickedUp" is the loop a unit plays while the player is dragging its
+ * dock tile toward the board (see game-controller.ts's hand-drag state) -
+ * a real per-unit clip (e.g. PickedUp01.PuppetAnim), distinct from Select.
+ *
  * "Play" is the one-shot entrance clip an effect puppet plays before it
  * settles into its Idle loop - used for the premium-square ring, which
  * fires it the instant a unit lands on the square (see game-controller.ts).
@@ -55,6 +59,7 @@ export type AnimName =
   | "IdleFull"
   | "IdleWeak"
   | "Select"
+  | "PickedUp"
   | "Move"
   | "Attack"
   | "Damaged"
@@ -177,6 +182,7 @@ export async function loadAnimatedPuppet(
     "IdleFull",
     "IdleWeak",
     "Select",
+    "PickedUp",
     "Move",
     "Attack",
     "Damaged",
