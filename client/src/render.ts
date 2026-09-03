@@ -342,8 +342,6 @@ export interface RenderState {
   deployZoneImage: HTMLImageElement | null;
   /** "x,y" keys of the deploy tiles that are valid to place on right now (a hand tile is readied and the tile is empty) - drawn with the move-range glow, same as moveRange. Empty when no hand tile is selected. */
   deployTargets: Set<string>;
-  /** Dock slot index the player has readied for deployment, or null - its slot is outlined in #drawHandTiles. */
-  selectedHandIndex: number | null;
   /** The tile-rack parapet art (TileRack.png, see game-controller.ts) - the crenellated stone wall + front ledge drawn across the bottom foreground, matching the real game's screen. Null if it failed to load, in which case nothing is drawn there (it's pure scenery, no fallback shape) and the hand below is skipped too (no dock to place it on). */
   tileRackImage: HTMLImageElement | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - only the first TILE_RACK_SLOT_COUNT are drawn, one per dock slot. */
@@ -702,11 +700,6 @@ export class Renderer {
     const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
     const shown = Math.min(state.hand.length, TILE_RACK_SLOT_COUNT);
     for (let i = 0; i < shown; i++) {
-      if (state.selectedHandIndex === i) {
-        ctx.strokeStyle = SELECTED_OUTLINE_COLOR;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x + slotWidth * i + 2, y + 2, slotWidth - 4, h - 4);
-      }
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
       const isUnit = state.handIsUnit[i] ?? true;

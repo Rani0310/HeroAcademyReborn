@@ -257,6 +257,8 @@ export class GameController {
   #premiumTileImages: Map<string, HTMLImageElement> = new Map();
   /** Dock slot the player has readied for deployment, or null. A board-unit selection and a readied hand tile are mutually exclusive. */
   #selectedHandIndex: number | null = null;
+  /** #animMs when the currently-readied dock slot was selected - times its one-shot "Select" flourish before it settles into a looping Select pose (see render()'s handPoses). Null whenever #selectedHandIndex is. */
+  #handSelectStartMs: number | null = null;
   /** The deploy-zone chevron marker (DeployZone01.png/-hd.png) - one asset for every puzzle. render.ts skips the marker if this is still null (load failed). */
   #deployZoneImage: HTMLImageElement | null = null;
   /** Loaded by start() - see #loadBoardArt(). Null until loaded, or forever if the puzzle has no board art / it fails to load (render.ts falls back to the flat checkerboard either way). */
@@ -696,14 +698,23 @@ export class GameController {
     // Each dock/hand tile shows its type's full-health rest pose (IdleFull -
     // a tile is always an untouched, full-hp unit), looping on the same
     // virtual clock as everything else - see render.ts's #drawHandTiles.
-    // poseAt falls back to plain Idle for a puppet with no IdleFull clip.
+    // The one readied slot instead plays its "Select" clip from the moment
+    // it was picked, looping it for as long as it stays readied (Select has
+    // no dedicated held pose - same as a board unit's IdleActive). poseAt
+    // falls back to plain Idle for a puppet missing the requested clip.
     const handPoses = new Map<number, PuppetPose>();
     this.#hand.forEach((typeName, i) => {
       const puppet = this.#animatedPuppets.get(typeName);
       if (!puppet) return;
-      const dur = clipDuration(puppet, "IdleFull");
-      const localT = dur > 0 ? (this.#animMs / 1000) % dur : 0;
-      handPoses.set(i, poseAt(puppet, "IdleFull", localT));
+      const selected =
+        i === this.#selectedHandIndex && this.#handSelectStartMs !== null;
+      const clip: AnimName = selected ? "Select" : "IdleFull";
+      const elapsed = selected
+        ? (this.#animMs - (this.#handSelectStartMs as number)) / 1000
+        : this.#animMs / 1000;
+      const dur = clipDuration(puppet, clip);
+      const localT = dur > 0 ? elapsed % dur : 0;
+      handPoses.set(i, poseAt(puppet, clip, localT));
     });
 
     this.renderer.draw({
@@ -723,7 +734,6 @@ export class GameController {
       deployZone: this.#deployZone,
       deployZoneImage: this.#deployZoneImage,
       deployTargets: this.deployTargets,
-      selectedHandIndex: this.#selectedHandIndex,
       tileRackImage: this.#tileRackImage,
       hand: this.#hand,
       handIsUnit: this.#hand.map(
@@ -1004,6 +1014,7 @@ export class GameController {
   #readyHandTile(index: number): void {
     this.#deselect();
     this.#selectedHandIndex = index;
+    this.#handSelectStartMs = this.#animMs;
     this.deployTargets = new Set(
       this.#deployZone
         .filter(
@@ -1018,6 +1029,7 @@ export class GameController {
 
   #clearHandSelection(): void {
     this.#selectedHandIndex = null;
+    this.#handSelectStartMs = null;
     this.deployTargets = new Set();
   }
 
