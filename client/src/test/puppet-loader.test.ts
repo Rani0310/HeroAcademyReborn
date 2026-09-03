@@ -65,6 +65,11 @@ function puppet(): AnimatedPuppet {
       { type: "Head", bone: "BoneHead", defaultAttachmentName: "face" },
       { type: "Body", bone: "BoneBody", defaultAttachmentName: "torso" },
       { type: "Hidden", bone: "BoneHidden", defaultAttachmentName: "face" },
+      {
+        type: "HiddenAlpha",
+        bone: "BoneHiddenAlpha",
+        defaultAttachmentName: "face",
+      },
       { type: "Ghost", bone: "BoneGhost", defaultAttachmentName: "nope" },
     ],
     images: new Map([
@@ -79,6 +84,7 @@ function puppet(): AnimatedPuppet {
           BoneHead: [k()],
           BoneBody: [k()],
           BoneHidden: [k({ sx: 0 })], // ~0 scale -> hidden part
+          BoneHiddenAlpha: [k({ alpha: 0 })], // ~0 alpha -> also hidden
         },
         2,
       ),
@@ -97,7 +103,7 @@ function puppet(): AnimatedPuppet {
 test("poseAt: Idle pose drops hidden parts and parts whose attachment never loaded", () => {
   const p = puppet();
   const pose = poseAt(p, "Idle", 0);
-  equal(pose.length, 2); // Head + Body; Hidden (sx~0) and Ghost (no image) excluded
+  equal(pose.length, 2); // Head + Body; Hidden (sx~0), HiddenAlpha (alpha~0) and Ghost (no image) excluded
   ok(pose[0].ops.length > 0);
   equal(pose[0].image, p.images.get("face")!.image);
   equal(pose[1].image, p.images.get("torso")!.image);

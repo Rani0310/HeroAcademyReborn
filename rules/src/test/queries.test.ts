@@ -3,15 +3,76 @@ import { equal, ok } from "node:assert/strict";
 
 import {
   manhattanDistance,
+  effectiveMoveRange,
   computeMoveRange,
   hasLineOfSight,
   computeAttackTargets,
 } from "../queries.js";
-import { createUnit, unitStats, gameState } from "./fixtures.js";
+import { createUnit, unitStats, gameState, gameSettings } from "./fixtures.js";
 
 test("manhattanDistance", () => {
   equal(manhattanDistance({ x: 1, y: 1 }, { x: 4, y: 3 }), 5);
   equal(manhattanDistance({ x: 2, y: 2 }, { x: 2, y: 2 }), 0);
+});
+
+test("effectiveMoveRange: a Speed premium square under the unit adds its bonus", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 3 }), 0, 2, 2);
+
+  // Standing on the Speed tile: base 3 + premiumTileAmounts.speed (2).
+  equal(
+    effectiveMoveRange(
+      gameState([unit], {
+        premiumTiles: [
+          { type: "Power", x: 5, y: 5 }, // a non-matching tile is skipped
+          { type: "Speed", x: 2, y: 2 },
+        ],
+      }),
+      unit,
+    ),
+    5,
+  );
+
+  // A Speed tile elsewhere (same column, different row) is not "under" the unit.
+  equal(
+    effectiveMoveRange(
+      gameState([unit], { premiumTiles: [{ type: "Speed", x: 2, y: 3 }] }),
+      unit,
+    ),
+    3,
+  );
+
+  // Right tile, wrong type - no bonus.
+  equal(
+    effectiveMoveRange(
+      gameState([unit], { premiumTiles: [{ type: "Defense", x: 2, y: 2 }] }),
+      unit,
+    ),
+    3,
+  );
+
+  // On a Speed tile but the ruleset defines no `speed` amount -> falls back to 0.
+  equal(
+    effectiveMoveRange(
+      gameState([unit], {
+        settings: gameSettings({ premiumTileAmounts: {} }),
+        premiumTiles: [{ type: "Speed", x: 2, y: 2 }],
+      }),
+      unit,
+    ),
+    3,
+  );
+});
+
+test("computeMoveRange: a Speed square extends the BFS by its bonus", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: [{ type: "Speed", x: 0, y: 0 }] }),
+    unit,
+  );
+
+  // Range 1 + 2 = 3: the far orthogonal tile is now reachable.
+  ok(reach.has("3,0"));
+  ok(reach.has("0,3"));
 });
 
 test("computeMoveRange: BFS out to moveRange, staying on the board", () => {
