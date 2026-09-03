@@ -8,6 +8,7 @@ export const PATHS = {
   database: `${ASSET_ROOT}/database.xml`,
   civs: `${ASSET_ROOT}/civs.xml`,
   settings: `${ASSET_ROOT}/settings.xml`,
+  gameboards: `${ASSET_ROOT}/gameboards.xml`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
 };
 

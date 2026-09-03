@@ -29,6 +29,7 @@ ALLOWED_DATA_FILES = {
     "Payload/itactics.app/database.xml",
     "Payload/itactics.app/civs.xml",
     "Payload/itactics.app/settings.xml",
+    "Payload/itactics.app/gameboards.xml",
     "Payload/itactics.app/HeroAcademyLogo.png",
     "Payload/itactics.app/MainMenuScreen.png",
     "Payload/itactics.app/MainMenuScreen_DarkElf.png",
@@ -105,6 +106,7 @@ ALLOWED_TOP_LEVEL_FILES = {
     "challenge.html",
     "challenges.html",
     "challenge-list.html",
+    "play.html",
 }
 
 # Puzzle XML files actually present, one dir up from ALLOWED_DATA_PATTERN's

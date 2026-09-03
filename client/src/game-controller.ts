@@ -31,6 +31,24 @@ import {
   loadTexture,
 } from "./puppet-loader.js";
 import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
+import { chooseTurn, DEFAULT_AI } from "./ai.js";
+import type { Rng } from "./rng.js";
+
+/**
+ * Turns the controller into a two-player game against the heuristic AI
+ * (main-play.ts). Absent (the puzzle path) leaves the old behaviour: no
+ * opponent acts, running out of AP just fires the puzzle's hint.
+ */
+export interface VersusConfig {
+  rng: Rng;
+  /** The player index the AI controls (the human is always HUMAN_PLAYER). */
+  aiPlayer: number;
+}
+
+/** Real time between the AI's individual actions, so the player can follow them. */
+const AI_MOVE_GAP_MS = 650;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -297,6 +315,10 @@ export class GameController {
   /** In #animMs units - both null when not currently in a post-knockout slow-motion window. */
   #slowMotionStartsAtMs: number | null = null;
   #slowMotionEndsAtMs: number | null = null;
+  /** Set for a human-vs-AI game (main-play.ts); null for the puzzle path. */
+  #versus: VersusConfig | null;
+  /** True while the AI is taking its turn - blocks human input until it's done. */
+  #aiThinking = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -310,7 +332,10 @@ export class GameController {
     auras: Map<string, AuraInfo>,
     /** premium-tile type (lowercased) -> board-overlay texture, from settings.xml - see data-loader.ts's loadPremiumTileOverlays(). */
     premiumTileOverlays: Map<string, string>,
+    /** Present for a human-vs-AI game (main-play.ts); omit for the puzzle path. */
+    versus: VersusConfig | null = null,
   ) {
+    this.#versus = versus;
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
       settings,
@@ -904,6 +929,12 @@ export class GameController {
    */
   handleTileClick(x: number, y: number): void {
     if (this.game.gameOver || !inBounds(this.game.board, x, y)) return;
+    // Not your board while the AI is moving, and never the AI's units.
+    if (
+      this.#versus &&
+      (this.#aiThinking || this.game.activePlayer !== HUMAN_PLAYER)
+    )
+      return;
 
     // A readied hand tile takes priority: a click on a valid deploy tile
     // places it; any other click just cancels the readied state and falls
@@ -935,10 +966,103 @@ export class GameController {
       this.#deselect();
     }
     this.#refresh();
+
+    // Versus mode: spending your last AP hands the turn straight to the AI.
+    if (
+      this.#versus &&
+      !this.game.gameOver &&
+      this.game.activePlayer === HUMAN_PLAYER &&
+      this.game.ap <= 0
+    ) {
+      void this.endTurn();
+    }
+  }
+
+  /**
+   * Ends the human turn: hands play to the AI, lets it take its whole
+   * turn (one visible action at a time), then hands play back. No-op
+   * outside versus mode, when the game's over, or when it isn't the
+   * human's turn.
+   */
+  async endTurn(): Promise<void> {
+    if (!this.#versus || this.game.gameOver || this.#aiThinking) return;
+    if (this.game.activePlayer !== HUMAN_PLAYER) return;
+
+    this.#deselect();
+    this.#clearHandSelection();
+    this.history = []; // undo doesn't cross a turn boundary
+    this.game.activePlayer = this.#versus.aiPlayer;
+    this.game.ap = this.game.settings.actionPointsPerTurn;
+    this.#aiThinking = true;
+    this.ui.log("— Opponent's turn —");
+    this.#refresh();
+
+    try {
+      await this.#runOpponentTurn();
+    } finally {
+      this.#aiThinking = false;
+    }
+
+    this.history = []; // the AI's moves aren't the human's to undo
+    if (!this.game.gameOver) {
+      this.game.activePlayer = HUMAN_PLAYER;
+      this.game.ap = this.game.settings.actionPointsPerTurn;
+      this.ui.log("— Your turn —");
+    }
+    this.#refresh();
+  }
+
+  /** Plays out the AI player's turn from chooseTurn(), one action per AI_MOVE_GAP_MS so it's watchable. */
+  async #runOpponentTurn(): Promise<void> {
+    const versus = this.#versus;
+    if (!versus) return;
+    const plan = chooseTurn(this.game, versus.rng, DEFAULT_AI);
+    for (const mv of plan) {
+      if (this.game.gameOver) break;
+      if (this.game.activePlayer !== versus.aiPlayer) break;
+      if (mv.kind === "move") {
+        const u = this.game.units.find((x) => x.id === mv.unitId);
+        if (u && !u.knockedOut) this.#move(u, mv.x, mv.y);
+      } else if (mv.kind === "attack") {
+        const attacker = this.game.units.find((x) => x.id === mv.unitId);
+        const target = this.game.units.find((x) => x.id === mv.targetId);
+        if (attacker && target && !attacker.knockedOut && !target.knockedOut)
+          this.#attack(attacker, target);
+      }
+      this.#deselect(); // #move re-selects the mover - clear the AI's highlight
+      this.#checkVersusWin();
+      this.#refresh();
+      await sleep(AI_MOVE_GAP_MS);
+    }
+  }
+
+  /**
+   * Versus win condition: a side is out when it has no standing victory
+   * unit (crystal) left. Not the original's exact rule (which also counts
+   * a wiped-out roster with an empty hand) but the closest fit without a
+   * hand/deploy system.
+   */
+  #checkVersusWin(): void {
+    if (!this.#versus || this.game.gameOver) return;
+    const crystalsStanding = (player: number) =>
+      this.game.units.some(
+        (u) =>
+          !u.knockedOut &&
+          u.player === player &&
+          u.stats.cls.startsWith("VictoryUnit"),
+      );
+    if (!crystalsStanding(this.#versus.aiPlayer)) {
+      this.game.gameOver = "victory";
+      this.ui.log("Every enemy crystal is down — VICTORY!");
+    } else if (!crystalsStanding(HUMAN_PLAYER)) {
+      this.game.gameOver = "defeat";
+      this.ui.log("Your last crystal is down — DEFEAT.");
+    }
   }
 
   /** Reverts to the state before the last move/attack/deploy, if there is one. */
   undo(): void {
+    if (this.#versus && this.#aiThinking) return;
     const snapshot = this.history.pop();
     if (!snapshot) return;
     // Mutate the existing `game` object in place rather than reassigning
@@ -1226,6 +1350,7 @@ export class GameController {
   }
 
   #refresh(): void {
+    this.#checkVersusWin();
     if (this.game.gameOver === "victory") markCompleted(this.challengeId);
     this.ui.syncHud(this.game, this.canUndo());
     // Redraw immediately rather than waiting for the next animation frame,
