@@ -53,6 +53,14 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * fires it the instant a unit lands on the square (see game-controller.ts).
  * Unit puppets have no "Play" clip; loadAnimatedPuppet() just skips it for
  * them.
+ *
+ * "UpgradeWeapon"/"UpgradeArmor"/"UpgradeTrinket"/"UpgradeScroll"/"Ability"/
+ * "DamagedUpgrade"/"GainBloodRage"/"Taunt" are the one-shot reactions a unit
+ * plays when a dock gear/buff tile equips onto it - database.xml's own
+ * `<EquipAnim>` value (every one that appears there) names which of these
+ * plays (see game-controller.ts's deploy handling). Not every unit has
+ * every one (or any); missing ones fall back to Idle like every other
+ * optional clip here.
  */
 export type AnimName =
   | "Idle"
@@ -66,7 +74,15 @@ export type AnimName =
   | "KnockedOut"
   | "KnockedOutIdle"
   | "IdleActive"
-  | "Play";
+  | "Play"
+  | "UpgradeWeapon"
+  | "UpgradeArmor"
+  | "UpgradeTrinket"
+  | "UpgradeScroll"
+  | "Ability"
+  | "DamagedUpgrade"
+  | "GainBloodRage"
+  | "Taunt";
 
 export interface PuppetPart {
   image: HTMLImageElement;
@@ -165,8 +181,12 @@ async function loadClipByName(clipName: string): Promise<Clip> {
  * resolve are skipped with a console warning rather than guessed at -
  * same "don't paper over the unknown" approach the rest of this project
  * takes with placeholders (see README.md "What's a placeholder, not
- * reverse-engineered"). Idle is required (every unit has one); the
- * others are loaded if present, skipped if not.
+ * reverse-engineered"). Every unit has an Idle; a pure one-shot effect
+ * puppet (a dock power's `<DeployEffect>` cast via loadEffect() - see
+ * game-controller.ts's #spawnCastEffect) can have only a "Play" clip and
+ * nothing else, so either one anchors the puppet - poseAt() already falls
+ * back cleanly to whichever of the two a given AnimName request doesn't
+ * find. The rest are loaded if present, skipped if not.
  */
 export async function loadAnimatedPuppet(
   puppetPath: string,
@@ -174,8 +194,9 @@ export async function loadAnimatedPuppet(
   const puppetDoc = await fetchXML(`${ASSET_ROOT}/${puppetPath}.Puppet`);
   const puppet = parsePuppet(puppetDoc.documentElement);
 
-  const idleAnim = findAnim(puppet, "Idle");
-  if (!idleAnim) throw new Error(`${puppetPath}: no Idle animation`);
+  if (!findAnim(puppet, "Idle") && !findAnim(puppet, "Play")) {
+    throw new Error(`${puppetPath}: no Idle or Play animation`);
+  }
 
   const animNames: AnimName[] = [
     "Idle",
@@ -190,6 +211,14 @@ export async function loadAnimatedPuppet(
     "KnockedOutIdle",
     "IdleActive",
     "Play",
+    "UpgradeWeapon",
+    "UpgradeArmor",
+    "UpgradeTrinket",
+    "UpgradeScroll",
+    "Ability",
+    "DamagedUpgrade",
+    "GainBloodRage",
+    "Taunt",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
@@ -245,6 +274,31 @@ export async function loadAnimatedPuppet(
     }));
 
   return { parts, images, clips, overrideTags, attackImpactTime };
+}
+
+/**
+ * Loads a standalone effect puppet by the path database.xml's
+ * `<DeployEffect>` (or settings.xml's `<Aura><Effect>`) names, e.g.
+ * "Effects/FX-Inferno" - most of these are actually a thin `.EffectGroup`
+ * wrapper (`<EffectGroup><Puppet Filename="Effects/Inferno01"/></EffectGroup>`)
+ * pointing at the real `.Puppet`, not a `.Puppet` file at that exact path
+ * itself; this follows that indirection when it's there, and falls back to
+ * treating `path` as a direct `.Puppet` path (as every aura effect already
+ * is) when there's no `.EffectGroup` for it.
+ */
+export async function loadEffect(path: string): Promise<AnimatedPuppet> {
+  let real = path;
+  try {
+    const doc = await fetchXML(`${ASSET_ROOT}/${path}.EffectGroup`);
+    const filename = doc.documentElement
+      .querySelector(":scope > Puppet")
+      ?.getAttribute("Filename");
+    if (filename) real = filename;
+  } catch {
+    // No .EffectGroup at this path (404, or an unrelated fetch failure) -
+    // `path` itself is the .Puppet path then, same as an aura effect.
+  }
+  return loadAnimatedPuppet(real);
 }
 
 /**

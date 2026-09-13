@@ -23,7 +23,12 @@ export {
   enemyUnitsOf,
   cloneState,
 } from "./state.js";
-export { effectiveStat, barrierCharges, consumeBuffs } from "./buffs.js";
+export {
+  effectiveStat,
+  barrierCharges,
+  consumeBuffs,
+  attachBuff,
+} from "./buffs.js";
 export {
   manhattanDistance,
   computeMoveRange,
@@ -39,7 +44,14 @@ export type {
   BuffAttachment,
   BuffRemoval,
   AttackResult,
+  AreaCastSpec,
+  AreaCastResult,
 } from "./combat.js";
-export { resolveAttack, applyAttackResult } from "./combat.js";
+export {
+  resolveAttack,
+  applyAttackResult,
+  resolveAreaCast,
+  applyAreaCastResult,
+} from "./combat.js";
 export type { Move } from "./moves.js";
 export { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";

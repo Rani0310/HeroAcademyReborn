@@ -2,7 +2,7 @@ import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt } from "./state.js";
 import { mitigate } from "./queries.js";
-import { effectiveStat, barrierCharges } from "./buffs.js";
+import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
 // concrete list of what happens (damage per target, knockbacks, leech,
@@ -95,6 +95,29 @@ export interface AttackResult {
 }
 
 /**
+ * A dock "power" tile's (inferno, typhoon, ...) area-of-effect stats - the
+ * bits of an `<entity Type="power">` that matter once it's dropped on a bare
+ * board tile with no attacking unit involved. `damageType`/`aoeRadius` play
+ * the same role `UnitStats.damageType`/`aoeRadius` do for a normal attack.
+ */
+export interface AreaCastSpec {
+  power: number;
+  damageType: string;
+  aoeRadius: number;
+  aoeUsesGridDistance: boolean;
+  knockback: number;
+  attachOnHit: BuffSpec[];
+}
+
+/** The plan for one area cast - same shape as the attacker-less parts of `AttackResult`. */
+export interface AreaCastResult {
+  hits: Hit[];
+  attached: BuffAttachment[];
+  consumed: BuffRemoval[];
+  events: GameEvent[];
+}
+
+/**
  * Where `unit` ends up after being shoved `distance` tiles relative to
  * `origin`: `+distance` moves it directly away from `origin`, `-distance`
  * pulls it toward `origin`. A unit sitting on `origin` has no direction
@@ -143,10 +166,14 @@ interface TargetShare {
   damageFactor: number;
 }
 
-/** `a` within `radius` of `b`, by full-square distance or Manhattan diamond. */
-function withinRadius(
-  a: Unit,
-  b: Unit,
+/**
+ * `a` within `radius` of `b`, by full-square distance or Manhattan diamond.
+ * Takes plain grid points (a `Unit` already satisfies `GridPos`) so it also
+ * serves area casts centered on a bare tile with no attacking unit.
+ */
+export function withinRadius(
+  a: GridPos,
+  b: GridPos,
   radius: number,
   useGridDistance: boolean,
 ): boolean {
@@ -250,45 +277,56 @@ function attackTargets(
   return shares;
 }
 
-/**
- * Works out everything one attack does, without mutating `state`. Throws
- * if either unit id is unknown - callers pass ids straight from a Move, so
- * a miss is a bug, not a game condition.
- */
-export function resolveAttack(
-  state: GameState,
-  attackerId: number,
-  targetId: number,
-): AttackResult {
-  const attacker = state.units.find((u) => u.id === attackerId);
-  const target = state.units.find((u) => u.id === targetId);
-  if (!attacker)
-    throw new Error(`resolveAttack: no unit with id ${attackerId}`);
-  if (!target) throw new Error(`resolveAttack: no unit with id ${targetId}`);
+/** What `resolveHits` needs to resolve one blast's worth of targets, independent of who (or what) caused it. */
+interface HitResolutionParams {
+  power: number;
+  damageType: string;
+  knockback: number;
+  /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
+  shoveOrigin: GridPos;
+  attachOnHit: BuffSpec[];
+  /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
+  attachSourceId?: number;
+}
 
-  const spec = attacker.stats.attack;
+/**
+ * The shared core of both `resolveAttack` and `resolveAreaCast`: mitigate
+ * damage, absorb it with a barrier if the target has one, apply knockback,
+ * flag KOs, staple on-hit buffs, and build the matching `GameEvent`s - for
+ * every entry in `targets`. Doesn't know or care whether these came from an
+ * attacking unit's AoE/chain or a bare-tile area cast.
+ */
+function resolveHits(
+  state: GameState,
+  targets: TargetShare[],
+  params: HitResolutionParams,
+): {
+  hits: Hit[];
+  events: GameEvent[];
+  attached: BuffAttachment[];
+  consumed: BuffRemoval[];
+  totalDamage: number;
+} {
+  const {
+    power,
+    damageType,
+    knockback,
+    shoveOrigin,
+    attachOnHit,
+    attachSourceId,
+  } = params;
+  const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
   const attached: BuffAttachment[] = [];
   const consumed: BuffRemoval[] = [];
-  const impact: GridPos = { x: target.x, y: target.y };
-  const isPhysical = attacker.stats.damageType.toLowerCase() !== "magic";
-
-  // A radial blast pushes everything away from the impact tile; an
-  // ordinary knockback pushes away from the attacker.
-  const shoveOrigin: GridPos = spec.radialKnockback
-    ? impact
-    : { x: attacker.x, y: attacker.y };
   // Tiles a shove has already sent someone to this blast, so two units
   // don't get stacked onto the same one in a corner case.
   const shoveClaimed = new Set<string>();
-
   const hits: Hit[] = [];
   let totalDamage = 0;
 
-  const power = effectiveStat(state, attacker, "power");
-
-  for (const { unit, damageFactor } of attackTargets(state, attacker, target)) {
-    const raw = mitigate(state, power, unit, attacker.stats.damageType);
+  for (const { unit, damageFactor } of targets) {
+    const raw = mitigate(state, power, unit, damageType);
     let damage = Math.max(0, Math.round(raw * damageFactor));
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
@@ -349,13 +387,13 @@ export function resolveAttack(
           });
         }
       }
-      // ...and staples on whatever this attack carries (priestess ->
+      // ...and staples on whatever this hit carries (priestess ->
       // weaken, bazooka -> physicalWeaknessDebuff).
-      for (const buffSpec of spec.attachOnHit) {
+      for (const buffSpec of attachOnHit) {
         attached.push({
           unitId: unit.id,
           spec: buffSpec,
-          sourceUnitId: attacker.id,
+          sourceUnitId: attachSourceId ?? unit.id,
         });
         events.push({
           type: "buffAttached",
@@ -369,9 +407,9 @@ export function resolveAttack(
     // slides to the new tile as it falls (the client rides the KnockedOut
     // clip over the same from/to). A barrier that ate the hit also stops
     // the shove. Units already knocked out before this attack never reach
-    // here - blastTargets/computeAttackTargets exclude them.
-    if (spec.knockback !== 0 && !blockedByBarrier) {
-      const to = resolveShove(state, shoveOrigin, unit, spec.knockback);
+    // here - attackTargets/resolveAreaCast exclude them.
+    if (knockback !== 0 && !blockedByBarrier) {
+      const to = resolveShove(state, shoveOrigin, unit, knockback);
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
         shoveClaimed.add(key);
@@ -388,6 +426,49 @@ export function resolveAttack(
     if (knockedOut) events.push({ type: "ko", unitId: unit.id });
     hits.push(hit);
   }
+
+  return { hits, events, attached, consumed, totalDamage };
+}
+
+/**
+ * Works out everything one attack does, without mutating `state`. Throws
+ * if either unit id is unknown - callers pass ids straight from a Move, so
+ * a miss is a bug, not a game condition.
+ */
+export function resolveAttack(
+  state: GameState,
+  attackerId: number,
+  targetId: number,
+): AttackResult {
+  const attacker = state.units.find((u) => u.id === attackerId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!attacker)
+    throw new Error(`resolveAttack: no unit with id ${attackerId}`);
+  if (!target) throw new Error(`resolveAttack: no unit with id ${targetId}`);
+
+  const spec = attacker.stats.attack;
+  const impact: GridPos = { x: target.x, y: target.y };
+
+  // A radial blast pushes everything away from the impact tile; an
+  // ordinary knockback pushes away from the attacker.
+  const shoveOrigin: GridPos = spec.radialKnockback
+    ? impact
+    : { x: attacker.x, y: attacker.y };
+
+  const power = effectiveStat(state, attacker, "power");
+
+  const { hits, events, attached, consumed, totalDamage } = resolveHits(
+    state,
+    attackTargets(state, attacker, target),
+    {
+      power,
+      damageType: attacker.stats.damageType,
+      knockback: spec.knockback,
+      shoveOrigin,
+      attachOnHit: spec.attachOnHit,
+      attachSourceId: attacker.id,
+    },
+  );
 
   // The attacker's own "spend on your next attack" buffs (weaken it's
   // carrying, scroll, meat) fired for this hit's damage above and now
@@ -434,16 +515,46 @@ export function resolveAttack(
 }
 
 /**
- * Writes an AttackResult into `state` (mutating it): applies HP changes,
- * moves knocked-back units, flips `knockedOut` and bumps `koCount`, heals
- * the attacker for leech, then removes spent buffs and staples on new
- * ones. Consume runs before attach, so a debuff this same hit applies
- * isn't immediately swept away by the hit's own on-damage consume. Meant
- * to run on a state the caller already owns/cloned.
+ * Works out an AoE spell dropped straight onto a board tile with no
+ * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
+ * unit within `cast.aoeRadius` of `impact` takes the same full hit (unlike
+ * an attacking unit's AoE, there's no single "primary" target getting more
+ * than its splash neighbours - that's how these spells actually read).
  */
-export function applyAttackResult(
+export function resolveAreaCast(
   state: GameState,
-  result: AttackResult,
+  impact: GridPos,
+  cast: AreaCastSpec,
+): AreaCastResult {
+  const targets: TargetShare[] = state.units
+    .filter(
+      (u) =>
+        !u.knockedOut &&
+        withinRadius(u, impact, cast.aoeRadius, cast.aoeUsesGridDistance),
+    )
+    .map((unit) => ({ unit, damageFactor: 1 }));
+
+  const { hits, events, attached, consumed } = resolveHits(state, targets, {
+    power: cast.power,
+    damageType: cast.damageType,
+    knockback: cast.knockback,
+    shoveOrigin: impact,
+    attachOnHit: cast.attachOnHit,
+  });
+
+  return { hits, attached, consumed, events };
+}
+
+/**
+ * The part of applying a result that's common to a unit attack and a bare-
+ * tile area cast: HP changes, knockback moves, KO flips (+ `koCount`), spent
+ * buffs removed, new ones staples on. Consume runs before attach, so a
+ * debuff this same hit applies isn't immediately swept away by the hit's
+ * own on-damage consume.
+ */
+function applyHits(
+  state: GameState,
+  result: Pick<AttackResult, "hits" | "attached" | "consumed">,
 ): void {
   for (const hit of result.hits) {
     const unit = state.units.find((u) => u.id === hit.unitId);
@@ -459,11 +570,6 @@ export function applyAttackResult(
     }
   }
 
-  if (result.leechHeal > 0) {
-    const attacker = state.units.find((u) => u.id === result.attackerId);
-    if (attacker) attacker.hp = result.attackerHpAfter;
-  }
-
   for (const { unitId, buffName } of result.consumed) {
     const unit = state.units.find((u) => u.id === unitId);
     if (!unit) continue;
@@ -472,6 +578,30 @@ export function applyAttackResult(
   }
   for (const { unitId, spec, sourceUnitId } of result.attached) {
     const unit = state.units.find((u) => u.id === unitId);
-    if (unit) unit.buffs.push({ spec, sourceUnitId });
+    if (unit) attachBuff(unit, spec, sourceUnitId);
   }
+}
+
+/**
+ * Writes an AttackResult into `state` (mutating it): everything `applyHits`
+ * does, plus healing the attacker for leech. Meant to run on a state the
+ * caller already owns/cloned.
+ */
+export function applyAttackResult(
+  state: GameState,
+  result: AttackResult,
+): void {
+  applyHits(state, result);
+  if (result.leechHeal > 0) {
+    const attacker = state.units.find((u) => u.id === result.attackerId);
+    if (attacker) attacker.hp = result.attackerHpAfter;
+  }
+}
+
+/** Writes an `AreaCastResult` into `state` (mutating it) - see `applyHits`. */
+export function applyAreaCastResult(
+  state: GameState,
+  result: AreaCastResult,
+): void {
+  applyHits(state, result);
 }

@@ -2,10 +2,39 @@
 // Combat types (UnitStats, GameSettings, GridPos) live in @heroacademy/rules
 // now - this file only has types with no equivalent there.
 
+import type { BuffSpec, AttackSpec } from "@heroacademy/rules";
+
 export interface CivInfo {
   name: string;
   id: number;
   actionsPerTurn: number;
+}
+
+/**
+ * A dock/hand tile that isn't a plain unit - a `<Type>gear</Type>`,
+ * `<Type>buff</Type>`, or `<Type>power</Type>` database.xml entity - reduced
+ * to what deploying it actually does. `deployTarget` mirrors its
+ * `<DeployInfo>` tag: `"unit"` must be dropped on an existing unit matching
+ * `deployRelation` (equips `buff`, if present, onto it); `"gameBoard"` can be
+ * dropped anywhere and explodes as an area spell using `power`/`aoeRadius`/
+ * `damageType`/`attack`; `"deployZone"` (the default - most gear has no
+ * `<DeployInfo>` of its own to override it) behaves like a plain unit tile.
+ * Art-only fields (`equipAnim`, `deployEffect`) live here rather than on
+ * `@heroacademy/rules`' `UnitStats`, same reasoning as `loadPuppetPaths`.
+ */
+export interface PowerupInfo {
+  deployTarget: "deployZone" | "gameBoard" | "unit";
+  deployRelation: "ally" | "enemy" | null;
+  /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
+  buff: BuffSpec | null;
+  power: number;
+  aoeRadius: number;
+  damageType: string;
+  attack: AttackSpec;
+  /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */
+  equipAnim: string | null;
+  /** `<DeployEffect>` - the puppet path for a one-shot VFX at the impact tile, or null. */
+  deployEffect: string | null;
 }
 
 /**

@@ -5,6 +5,7 @@ import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 import {
   loadTexture,
   loadAnimatedPuppet,
+  loadEffect,
   poseAt,
   clipDuration,
   type AnimatedPuppet,
@@ -216,13 +217,52 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   ok(!p.images.has("brokentex"));
 });
 
-test("loadAnimatedPuppet: rejects when the puppet has no Idle animation", async () => {
+test("loadAnimatedPuppet: rejects when the puppet has neither an Idle nor a Play animation", async () => {
   restoreImg = mockImages({});
   restoreFetch = mockFetch({
     "HeroAcademySteam/data/x.Puppet":
       '<Puppet><Anim type="Move" name="a/Move"/></Puppet>',
   });
-  await rejects(() => loadAnimatedPuppet("x"), /no Idle animation/);
+  await rejects(() => loadAnimatedPuppet("x"), /no Idle or Play animation/);
+});
+
+test("loadAnimatedPuppet: a Play-only puppet (no Idle at all) loads fine - a pure one-shot effect", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/playonly.Puppet":
+      '<Puppet><Anim type="Play" name="a/Play"/></Puppet>',
+    "HeroAcademySteam/data/a/Play.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("playonly");
+  ok(p.clips.Play);
+  ok(!p.clips.Idle);
+});
+
+// --- loadEffect ----------------------------------------------------------
+
+test("loadEffect: follows an .EffectGroup wrapper's <Puppet Filename> to the real puppet", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/Effects/FX-Inferno.EffectGroup":
+      '<EffectGroup><Puppet Filename="Effects/Inferno01"/></EffectGroup>',
+    "HeroAcademySteam/data/Effects/Inferno01.Puppet":
+      '<Puppet><Anim type="Play" name="a/Play"/></Puppet>',
+    "HeroAcademySteam/data/a/Play.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadEffect("Effects/FX-Inferno");
+  ok(p.clips.Play);
+});
+
+test("loadEffect: no .EffectGroup at that path - treats it as a direct .Puppet path instead", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/Effects/KO01.EffectGroup": { status: 404 },
+    "HeroAcademySteam/data/Effects/KO01.Puppet":
+      '<Puppet><Anim type="Idle" name="a/Idle"/></Puppet>',
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadEffect("Effects/KO01");
+  ok(p.clips.Idle);
 });
 
 test("loadAnimatedPuppet: attackImpactTime is undefined when the Attack clip has no Attack tag", async () => {

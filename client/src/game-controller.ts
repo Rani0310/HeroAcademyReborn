@@ -16,16 +16,21 @@ import {
   enemyUnitsOf,
   resolveAttack,
   applyAttackResult,
+  resolveAreaCast,
+  applyAreaCastResult,
+  attachBuff,
 } from "@heroacademy/rules";
+import type { GameEvent } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
-import type { HealthBarImages, AuraDraw } from "./render.js";
+import type { HealthBarImages, AuraDraw, CastEffectDraw } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
-import type { AuraInfo, PuzzleData } from "./types.js";
+import type { AuraInfo, PowerupInfo, PuzzleData } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
 import {
   loadAnimatedPuppet,
+  loadEffect,
   poseAt,
   clipDuration,
   loadTexture,
@@ -93,6 +98,14 @@ const KO_TIME_SCALE = 0.5;
 const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 
 /**
+ * How long a power's `<DeployEffect>` VFX stays on screen when its puppet
+ * has no "Play" one-shot clip of its own to time it by (an effect built
+ * from a plain looping Idle, or one that failed to load a Play clip) - see
+ * render()'s #castEffects sampling. Picked visually, not reverse-engineered.
+ */
+const CAST_EFFECT_FALLBACK_SECONDS = 1;
+
+/**
  * hp/maxHp at or below which a live unit's rest pose switches from plain
  * `Idle` to `IdleWeak` (see #currentAnim's restName). The real threshold is
  * compiled into the original engine, not data-driven - `re/README.md`'s
@@ -158,6 +171,22 @@ const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
  */
 function teamFacing(player: number): 1 | -1 {
   return player === HUMAN_PLAYER ? 1 : -1;
+}
+
+/** Every real `<EquipAnim>` value database.xml uses (see puppet-loader.ts's AnimName) - narrows a powerup's `equipAnim: string | null` before it's played, rather than trusting the XML's string blindly. */
+const EQUIP_ANIM_NAMES = new Set<string>([
+  "UpgradeWeapon",
+  "UpgradeArmor",
+  "UpgradeTrinket",
+  "UpgradeScroll",
+  "Ability",
+  "DamagedUpgrade",
+  "GainBloodRage",
+  "Taunt",
+]);
+
+function isEquipAnimName(name: string): name is AnimName {
+  return EQUIP_ANIM_NAMES.has(name);
 }
 
 /**
@@ -247,6 +276,17 @@ export class GameController {
   #hand: string[];
   /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock, and so #deploy() can build the unit. */
   #database: Map<string, UnitStats>;
+  /** database.xml `<Type>gear/buff/power</Type>` entities by name - what deploying a non-unit dock tile actually does (see PowerupInfo). Absent from this map = a plain unit, deployed the old way. */
+  #powerups: Map<string, PowerupInfo>;
+  /** Loaded effect puppet per distinct `<DeployEffect>` path a power in this puzzle's hand can spawn - populated lazily by #deploy() the first time each one is actually cast. */
+  #castEffectPuppets: Map<string, AnimatedPuppet> = new Map();
+  /** In-flight one-shot VFX puppets with no owning unit (a power's `<DeployEffect>` at its impact tile) - advanced/pruned each render(), see #castEffects() and render.ts's CastEffectDraw. */
+  #castEffects: {
+    puppet: AnimatedPuppet;
+    x: number;
+    y: number;
+    startMs: number;
+  }[] = [];
   /** This puzzle's deploy-zone tiles (see PuzzleData.deployZone) - `player` 0 is the human's, `player` 1 the opponent's (drawn only). */
   #deployZone: { x: number; y: number; player: number }[];
   /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
@@ -328,6 +368,8 @@ export class GameController {
     auras: Map<string, AuraInfo>,
     /** premium-tile type (lowercased) -> board-overlay texture, from settings.xml - see data-loader.ts's loadPremiumTileOverlays(). */
     premiumTileOverlays: Map<string, string>,
+    /** database.xml gear/buff/power entities by name, from data-loader.ts's loadPowerups(). */
+    powerups: Map<string, PowerupInfo>,
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -348,6 +390,7 @@ export class GameController {
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     this.#hand = puzzle.hand;
     this.#database = database;
+    this.#powerups = powerups;
     this.#deployZone = withMirroredOpponentZone(
       puzzle.deployZone,
       settings.boardWidth,
@@ -500,6 +543,13 @@ export class GameController {
     for (const unit of this.game.units) {
       for (const buff of unit.stats.attack.attachOnHit) names.add(buff.aura);
       for (const active of unit.buffs) names.add(active.spec.aura);
+    }
+    // A gear/buff dock tile's aura won't show up in either loop above until
+    // it's actually equipped onto someone - preload it now so it's ready the
+    // instant #deploy() attaches it.
+    for (const typeName of this.#hand) {
+      const aura = this.#powerups.get(typeName)?.buff?.aura;
+      if (aura) names.add(aura);
     }
     names.delete("");
     return names;
@@ -759,6 +809,29 @@ export class GameController {
       }
     }
 
+    // Every in-flight power VFX (no owning unit - see #spawnCastEffect),
+    // pose-sampled at its own "Play" one-shot (falling back to a flat
+    // CAST_EFFECT_FALLBACK_SECONDS lifetime for a puppet with no Play clip,
+    // e.g. one built from a plain looping Idle), and pruned once that's run
+    // out.
+    const castEffects: CastEffectDraw[] = [];
+    this.#castEffects = this.#castEffects.filter((effect) => {
+      const elapsed = (this.#animMs - effect.startMs) / 1000;
+      const playDur = clipDuration(effect.puppet, "Play");
+      const lifetime = playDur > 0 ? playDur : CAST_EFFECT_FALLBACK_SECONDS;
+      if (elapsed >= lifetime) return false;
+      const clip: AnimName = playDur > 0 ? "Play" : "Idle";
+      const idleDur = clipDuration(effect.puppet, "Idle");
+      const localT =
+        clip === "Play" ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
+      castEffects.push({
+        pose: poseAt(effect.puppet, clip, localT),
+        x: effect.x,
+        y: effect.y,
+      });
+      return true;
+    });
+
     this.renderer.draw({
       units: this.game.units,
       moveRange: this.moveRange,
@@ -790,6 +863,7 @@ export class GameController {
       attackTargetRingImage: this.#attackTargetRingImage,
       blockedTargetImage: this.#blockedTargetImage,
       animMs: this.#animMs,
+      castEffects,
     });
   }
 
@@ -1113,12 +1187,53 @@ export class GameController {
     this.#refresh();
   }
 
-  /** Readies dock slot `index` and lights up every empty deploy-zone tile as a target. Clears any board-unit selection - the two are mutually exclusive. */
+  /** Readies dock slot `index` and lights up every tile it can currently be deployed onto - see #deployTargetsFor(). Clears any board-unit selection - the two are mutually exclusive. */
   #readyHandTile(index: number): void {
     this.#deselect();
     this.#selectedHandIndex = index;
     this.#handSelectStartMs = this.#animMs;
-    this.deployTargets = new Set(
+    this.deployTargets = this.#deployTargetsFor(this.#hand[index]);
+  }
+
+  /**
+   * Every "x,y" tile `typeName` can be dropped on right now, per its
+   * `<DeployInfo>` (see PowerupInfo, and data-loader.ts's parseDeployInfo):
+   * a plain unit (or a powerup with no override) only lights up empty
+   * deploy-zone tiles, same as before `<DeployInfo>` was read at all; a
+   * "power" (inferno, typhoon, ...) lights up the whole board - it explodes
+   * wherever it lands, occupied or not; gear/a buff lights up every
+   * non-KO'd unit's tile on the side its `relation` names (equipping is a
+   * drop onto a unit, not an empty square).
+   */
+  #deployTargetsFor(typeName: string | undefined): Set<string> {
+    const info =
+      typeName === undefined ? undefined : this.#powerups.get(typeName);
+
+    if (info?.deployTarget === "gameBoard") {
+      const targets = new Set<string>();
+      for (let x = 0; x < this.game.board.width; x++) {
+        for (let y = 0; y < this.game.board.height; y++) {
+          targets.add(`${x},${y}`);
+        }
+      }
+      return targets;
+    }
+
+    if (info?.deployTarget === "unit") {
+      return new Set(
+        this.game.units
+          .filter(
+            (u) =>
+              !u.knockedOut &&
+              (info.deployRelation === "enemy"
+                ? u.player !== HUMAN_PLAYER
+                : u.player === HUMAN_PLAYER),
+          )
+          .map((u) => `${u.x},${u.y}`),
+      );
+    }
+
+    return new Set(
       this.#deployZone
         .filter(
           ({ x, y, player }) =>
@@ -1137,16 +1252,19 @@ export class GameController {
     this.deployTargets = new Set();
   }
 
-  /** Places hand tile `handIndex` on board tile (x, y) for the human player: removes it from the dock, spends the Deploy AP cost, and records an undo point. Caller guarantees (x,y) is a currently-valid deploy target. */
+  /**
+   * Places hand tile `handIndex` on board tile (x, y) for the human player -
+   * spends the Deploy AP cost and records an undo point, then, per the
+   * item's `<DeployInfo>` (see PowerupInfo): deploys a plain unit tile onto
+   * the (empty) tile as before; equips a gear/buff tile onto the unit
+   * standing there (#equip); or explodes a "power" tile as an area cast
+   * centered there (#castPower). Caller guarantees (x,y) is a currently-
+   * valid deploy target for this item - see #deployTargetsFor().
+   */
   #deploy(handIndex: number, x: number, y: number): void {
     const typeName = this.#hand[handIndex];
     if (typeName === undefined) return;
-    const stats = this.#database.get(typeName);
-    if (!stats) {
-      this.ui.log(`(warning: no database entry for "${typeName}")`);
-      this.#clearHandSelection();
-      return;
-    }
+
     const cost = this.game.settings.actionCosts.Deploy ?? 1;
     if (this.game.ap < cost) {
       this.ui.log(`Not enough AP to deploy ${typeName}.`);
@@ -1154,15 +1272,121 @@ export class GameController {
       return;
     }
 
-    this.#pushHistory();
-    this.#hand = this.#hand.filter((_, i) => i !== handIndex);
-    const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
-    this.game.units.push(unit);
-    this.game.ap -= cost;
-    this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
+    const info = this.#powerups.get(typeName);
+    if (info?.deployTarget === "unit") {
+      const target = unitAt(this.game, x, y);
+      if (!target) {
+        this.#clearHandSelection();
+        return;
+      }
+      this.#consumeHandSlot(handIndex, cost);
+      this.#equip(info, typeName, target);
+    } else if (info?.deployTarget === "gameBoard") {
+      this.#consumeHandSlot(handIndex, cost);
+      this.#castPower(info, typeName, x, y);
+    } else {
+      const stats = this.#database.get(typeName);
+      if (!stats) {
+        this.ui.log(`(warning: no database entry for "${typeName}")`);
+        this.#clearHandSelection();
+        return;
+      }
+      this.#consumeHandSlot(handIndex, cost);
+      const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+      this.game.units.push(unit);
+      this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
+    }
+
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers();
+  }
+
+  /** Snapshots for undo, removes hand slot `handIndex`, and spends `cost` AP - the bookkeeping every #deploy() branch shares regardless of what the item actually does. */
+  #consumeHandSlot(handIndex: number, cost: number): void {
+    this.#pushHistory();
+    this.#hand = this.#hand.filter((_, i) => i !== handIndex);
+    this.game.ap -= cost;
+  }
+
+  /**
+   * Equips gear/buff `typeName` onto `target`: staples its `BuffSpec` on
+   * (self-sourced - a dock item has no attacking-unit "caster" to credit,
+   * see rules' `attachBuff`) and, if its puppet has the clip, plays the
+   * `<EquipAnim>` reaction named in `info.equipAnim`. The buff's own aura
+   * (if it has one) shows automatically from here on - render()'s per-unit
+   * aura drawing already reads every buff in `unit.buffs`, and
+   * #auraNamesInUse() preloads every hand item's aura puppet up front.
+   */
+  #equip(info: PowerupInfo, typeName: string, target: Unit): void {
+    if (info.buff) attachBuff(target, info.buff, target.id);
+    if (info.equipAnim && isEquipAnimName(info.equipAnim)) {
+      this.#playAnim(target, info.equipAnim);
+    }
+    this.ui.log(`${target.typeName} equips ${typeName}. AP: ${this.game.ap}`);
+  }
+
+  /**
+   * Explodes power `typeName` at board tile (x, y): resolves + applies the
+   * area cast (rules' resolveAreaCast/applyAreaCastResult), narrates it,
+   * drives the exact same per-unit reactions #attack() does (#playEventReactions
+   * - health bar drains, knockback slides, KO falls), and spawns the
+   * power's `<DeployEffect>` puppet at the impact tile, if it has one.
+   * Unlike an attack, there's no attacker windup to wait on - the blast
+   * lands the instant it's cast.
+   */
+  #castPower(info: PowerupInfo, typeName: string, x: number, y: number): void {
+    const result = resolveAreaCast(
+      this.game,
+      { x, y },
+      {
+        power: info.power,
+        damageType: info.damageType,
+        aoeRadius: info.aoeRadius,
+        aoeUsesGridDistance: info.attack.aoeUsesGridDistance,
+        knockback: info.attack.knockback,
+        attachOnHit: info.attack.attachOnHit,
+      },
+    );
+    applyAreaCastResult(this.game, result);
+
+    const totalDamage = result.hits.reduce((sum, h) => sum + h.damage, 0);
+    this.ui.log(
+      `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
+        `(placeholder formula). AP: ${this.game.ap}`,
+    );
+    this.#playEventReactions(result.events, this.#animMs, 0);
+    void this.#spawnCastEffect(info.deployEffect, x, y);
+  }
+
+  /**
+   * Loads (and caches, keyed by path) `deployEffectPath`'s puppet the first
+   * time any power needs it, then adds a one-shot VFX entry at board tile
+   * (x, y) for render() to sample and pass to render.ts - see #castEffects.
+   * No-op if the power has no `<DeployEffect>` or the puppet fails to load
+   * (logged, not crashed, same as every other optional art load here).
+   */
+  async #spawnCastEffect(
+    deployEffectPath: string | null,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    if (!deployEffectPath) return;
+    let puppet = this.#castEffectPuppets.get(deployEffectPath);
+    if (!puppet) {
+      try {
+        puppet = await loadEffect(deployEffectPath);
+      } catch (error) {
+        console.warn(
+          `Failed to load cast-effect puppet "${deployEffectPath}":`,
+          error,
+        );
+        return;
+      }
+      this.#castEffectPuppets.set(deployEffectPath, puppet);
+    }
+    this.#castEffects.push({ puppet, x, y, startMs: this.#animMs });
+    this.#refresh();
   }
 
   #setSelection(unit: Unit): void {
@@ -1236,8 +1460,37 @@ export class GameController {
         (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
         ` (placeholder formula). AP: ${this.game.ap}`,
     );
+    // Every reaction waits on the attacker's actual impact frame (its
+    // Attack clip's own <Tag Type="Attack"> time, not a guess - see
+    // puppet-loader.ts's attackImpactTime), so nothing moves before the
+    // hit visually lands.
+    const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
+    const impactDelay = attackerPuppet?.attackImpactTime ?? 0;
+    const impactMs = this.#animMs + impactDelay * 1000;
+    this.#playEventReactions(result.events, impactMs, impactDelay);
+
+    this.#deselect();
+    this.engine.checkSectionTriggers();
+  }
+
+  /**
+   * Drives every unit-level visual/log reaction to a resolved hit list -
+   * buff attach/consume narration, health-bar drains, knockback slides, KO
+   * falls (+ the post-KO slow-motion window), and Damaged flinches -
+   * starting at `impactMs`. Shared by #attack() (an attacker's hit, real or
+   * AoE/chain) and #castPower() (a bare-tile area cast with no attacking
+   * unit) - once a `GameEvent[]` exists, every downstream reaction is
+   * identical regardless of what produced it. `impactDelay` is only used to
+   * offset a KO's own knockback slide start (0 for a cast - it lands the
+   * instant it's cast, no windup to wait on).
+   */
+  #playEventReactions(
+    events: GameEvent[],
+    impactMs: number,
+    impactDelay: number,
+  ): void {
     // Buff attach/consume have no dedicated animation yet - just narrate.
-    for (const ev of result.events) {
+    for (const ev of events) {
       const u =
         ev.type === "buffAttached" || ev.type === "buffConsumed"
           ? this.game.units.find((x) => x.id === ev.unitId)
@@ -1249,20 +1502,12 @@ export class GameController {
       }
     }
 
-    // Every reaction waits on the attacker's actual impact frame (its
-    // Attack clip's own <Tag Type="Attack"> time, not a guess - see
-    // puppet-loader.ts's attackImpactTime), so nothing moves before the
-    // hit visually lands.
-    const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
-    const impactDelay = attackerPuppet?.attackImpactTime ?? 0;
-    const impactMs = this.#animMs + impactDelay * 1000;
-
     // Schedule each bar's visible drain (or leech refill) from its
     // pre-change value, starting at the impact frame, so it reads as a
     // reaction to the hit rather than a bar that's already changed the
     // instant it appears (see render()'s displayHp). result state is
     // already the post-change value.
-    for (const ev of result.events) {
+    for (const ev of events) {
       if (ev.type === "damage" || ev.type === "heal") {
         this.#healthBarAnims.set(ev.unitId, {
           from: ev.hpBefore,
@@ -1273,11 +1518,12 @@ export class GameController {
     }
 
     // Where each knocked-back unit slid from/to, keyed by id.
-    // applyAttackResult already moved them in rules state; these drive the
-    // visual catch-up (see #currentAnim's isShove branch). A killed unit
-    // can be in here too - it rides the slide over its KnockedOut fall.
+    // applyAttackResult/applyAreaCastResult already moved them in rules
+    // state; these drive the visual catch-up (see #currentAnim's isShove
+    // branch). A killed unit can be in here too - it rides the slide over
+    // its KnockedOut fall.
     const slideByUnit = new Map<number, { from: GridPos; to: GridPos }>();
-    for (const ev of result.events) {
+    for (const ev of events) {
       if (ev.type !== "knockback") continue;
       slideByUnit.set(ev.unitId, { from: ev.from, to: ev.to });
       const u = this.game.units.find((x) => x.id === ev.unitId);
@@ -1286,7 +1532,7 @@ export class GameController {
       }
     }
     const koIds = new Set(
-      result.events.flatMap((e) => (e.type === "ko" ? [e.unitId] : [])),
+      events.flatMap((e) => (e.type === "ko" ? [e.unitId] : [])),
     );
 
     // KO'd units play the one-shot fall (KnockedOut, e.g. Death01 - the
@@ -1326,15 +1572,12 @@ export class GameController {
     }
 
     // Everything else the blast damaged flinches in place.
-    for (const ev of result.events) {
+    for (const ev of events) {
       if (ev.type !== "damage") continue;
       if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
       const hurt = this.game.units.find((u) => u.id === ev.unitId);
       if (hurt) this.#playAnim(hurt, "Damaged", undefined, impactDelay);
     }
-
-    this.#deselect();
-    this.engine.checkSectionTriggers();
   }
 
   #pushHistory(): void {

@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import { equal, deepEqual, ok, throws } from "node:assert/strict";
 
-import { resolveAttack, applyAttackResult } from "../combat.js";
+import {
+  resolveAttack,
+  applyAttackResult,
+  resolveAreaCast,
+  applyAreaCastResult,
+} from "../combat.js";
 import { mitigate, resolveDamage } from "../queries.js";
 import { cloneState } from "../state.js";
 import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
@@ -618,6 +623,150 @@ test("buff: cloneState gives each unit its own buff list", () => {
 
   equal(state.units[0].buffs.length, 1, "original list is untouched");
   equal(clone.units[0].buffs.length, 0);
+});
+
+// --- area casts (dock "power" tiles: inferno, typhoon, ...) -----------------
+
+test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
+  const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const neighbour = createUnit("n", unitStats({ hitpoints: 800 }), 0, 5, 2);
+  const state = gameState([center, neighbour]);
+
+  const result = resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 300,
+      damageType: "Magic",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+
+  equal(result.hits.length, 2);
+  ok(result.hits.every((h) => h.damage === 300));
+});
+
+test("resolveAreaCast: a unit outside the radius is untouched", () => {
+  const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const far = createUnit("f", unitStats({ hitpoints: 800 }), 0, 8, 2);
+  const state = gameState([center, far]);
+
+  const result = resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 300,
+      damageType: "physical",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [center.id],
+  );
+});
+
+test("resolveAreaCast: knockback shoves every hit unit away from the impact tile", () => {
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 5, 2);
+  const state = gameState([unit]);
+
+  const result = resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 100,
+      damageType: "physical",
+      aoeRadius: 2,
+      aoeUsesGridDistance: false,
+      knockback: 2,
+      attachOnHit: [],
+    },
+  );
+
+  equal(result.hits[0].knockbackTo?.x, 7);
+  equal(result.hits[0].knockbackTo?.y, 2);
+});
+
+test("resolveAreaCast: a barrier absorbs the hit whole, no damage or knockback", () => {
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 5, 2);
+  unit.buffs = [{ spec: shield(), sourceUnitId: unit.id }];
+  const state = gameState([unit]);
+
+  const result = resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 300,
+      damageType: "physical",
+      aoeRadius: 2,
+      aoeUsesGridDistance: false,
+      knockback: 2,
+      attachOnHit: [],
+    },
+  );
+
+  equal(result.hits[0].damage, 0);
+  equal(result.hits[0].blockedByBarrier, true);
+  equal(result.hits[0].knockbackTo, undefined);
+});
+
+test("resolveAreaCast: does not mutate the input state", () => {
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 5, 2);
+  const state = gameState([unit]);
+  const snapshot = JSON.stringify(state);
+
+  resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 300,
+      damageType: "physical",
+      aoeRadius: 2,
+      aoeUsesGridDistance: false,
+      knockback: 1,
+      attachOnHit: [],
+    },
+  );
+  equal(JSON.stringify(state), snapshot);
+});
+
+test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnHit buffs into the state", () => {
+  const unit = createUnit("u", unitStats({ hitpoints: 100 }), 1, 5, 2);
+  const state = gameState([unit]);
+  const debuff = physicalWeakness();
+
+  const result = resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 300,
+      damageType: "physical",
+      aoeRadius: 2,
+      aoeUsesGridDistance: false,
+      knockback: 1,
+      attachOnHit: [debuff],
+    },
+  );
+
+  applyAreaCastResult(state, result);
+  const after = findUnit(state, unit.id);
+  equal(after.hp, 0);
+  equal(after.knockedOut, true);
+  equal(state.koCount, 1);
+  equal(after.x, 6);
+  deepEqual(
+    after.buffs.map((b) => b.spec.name),
+    [debuff.name],
+  );
+  // A dock item has no attacking unit to credit - the hit unit is its own source.
+  equal(after.buffs[0].sourceUnitId, unit.id);
 });
 
 // --- chain lightning -----------------------------------------------------

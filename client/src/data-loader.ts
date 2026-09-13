@@ -27,6 +27,7 @@ import type {
   AuraInfo,
   BoardArt,
   CivInfo,
+  PowerupInfo,
   PuzzleData,
   PuzzleScript,
   ScriptNode,
@@ -86,15 +87,20 @@ export async function loadBuffs(url: string): Promise<Map<string, BuffSpec>> {
   for (const entityEl of children(doc.documentElement, "entity")) {
     if (childText(entityEl, "Type") !== "buff") continue;
     const name = requiredAttr(entityEl, "name");
-    const info = entityEl.querySelector(":scope > BuffInfo");
-    byName.set(name, {
-      name,
-      aura: info ? (childText(info, "Aura") ?? "") : "",
-      effects: info ? parseBuffEffects(info) : [],
-      consume: parseConsume(info && childText(info, "ConsumeType")),
-    });
+    byName.set(name, parseBuffSpec(entityEl, name));
   }
   return byName;
+}
+
+/** The `<BuffInfo>` half of a `buff`/`gear` entity - shared by `loadBuffs` (buff-only, for `<AttachProto>` resolution) and `loadPowerups` (buff + gear, for dock equip items). */
+function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
+  const info = entityEl.querySelector(":scope > BuffInfo");
+  return {
+    name,
+    aura: info ? (childText(info, "Aura") ?? "") : "",
+    effects: info ? parseBuffEffects(info) : [],
+    consume: parseConsume(info && childText(info, "ConsumeType")),
+  };
 }
 
 const STAT_BY_TARGET: Record<string, StatKey> = {
@@ -187,6 +193,64 @@ function parseAttackSpec(
     attachOnHit,
     chain,
   };
+}
+
+/**
+ * An entity's `<DeployInfo>` tag - what dropping this dock tile onto the
+ * board requires. Missing (plain units, and the handful of gear pieces with
+ * no tag of their own) defaults to `"deployZone"`, matching the behavior
+ * every hand tile already had before `<DeployInfo>` was read at all.
+ */
+function parseDeployInfo(
+  entityEl: Element,
+): Pick<PowerupInfo, "deployTarget" | "deployRelation"> {
+  const el = entityEl.querySelector(":scope > DeployInfo");
+  if (!el) return { deployTarget: "deployZone", deployRelation: null };
+
+  const kind = text(el);
+  const deployTarget: PowerupInfo["deployTarget"] =
+    kind === "GameBoard"
+      ? "gameBoard"
+      : kind === "Unit"
+        ? "unit"
+        : "deployZone";
+  const relation = el.getAttribute("relation");
+  const deployRelation: PowerupInfo["deployRelation"] =
+    relation === "ally" || relation === "enemy" ? relation : null;
+  return { deployTarget, deployRelation };
+}
+
+/**
+ * Loads the `<Type>gear</Type>`/`<Type>buff</Type>`/`<Type>power</Type>`
+ * entities from database.xml into a name->`PowerupInfo` map - every dock
+ * tile that isn't a plain unit, reduced to what deploying it actually does
+ * (see `PowerupInfo`). `buffs` (from `loadBuffs`) resolves a power's own
+ * `<AttachProto>` references, same as `loadDatabase`'s use of it.
+ */
+export async function loadPowerups(
+  url: string,
+  buffs: Map<string, BuffSpec>,
+): Promise<Map<string, PowerupInfo>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, PowerupInfo>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const type = childText(entityEl, "Type");
+    if (type !== "gear" && type !== "buff" && type !== "power") continue;
+    const name = requiredAttr(entityEl, "name");
+
+    byName.set(name, {
+      ...parseDeployInfo(entityEl),
+      buff: type === "power" ? null : parseBuffSpec(entityEl, name),
+      power: childInt(entityEl, "Power", 0),
+      aoeRadius: childInt(entityEl, "AOERadius", 0),
+      damageType: childText(entityEl, "DamageType") ?? "physical",
+      attack: parseAttackSpec(entityEl, buffs),
+      equipAnim: childText(entityEl, "EquipAnim"),
+      deployEffect: childText(entityEl, "DeployEffect"),
+    });
+  }
+  return byName;
 }
 
 /**

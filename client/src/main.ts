@@ -2,6 +2,7 @@ import {
   loadAuras,
   loadBuffs,
   loadDatabase,
+  loadPowerups,
   loadPremiumTileOverlays,
   loadPuppetPaths,
   loadSettings,
@@ -19,15 +20,23 @@ export async function main() {
   // database.xml carries both the unit stats and the buff definitions the
   // stats' <AttachProto> references point at, so buffs load first.
   const buffs = await loadBuffs(PATHS.database);
-  const [database, puppetPaths, settings, auras, premiumTileOverlays, puzzle] =
-    await Promise.all([
-      loadDatabase(PATHS.database, buffs),
-      loadPuppetPaths(PATHS.database),
-      loadSettings(PATHS.settings),
-      loadAuras(PATHS.settings),
-      loadPremiumTileOverlays(PATHS.settings),
-      loadPuzzle(PATHS.puzzle(challengeId)),
-    ]);
+  const [
+    database,
+    powerups,
+    puppetPaths,
+    settings,
+    auras,
+    premiumTileOverlays,
+    puzzle,
+  ] = await Promise.all([
+    loadDatabase(PATHS.database, buffs),
+    loadPowerups(PATHS.database, buffs),
+    loadPuppetPaths(PATHS.database),
+    loadSettings(PATHS.settings),
+    loadAuras(PATHS.settings),
+    loadPremiumTileOverlays(PATHS.settings),
+    loadPuzzle(PATHS.puzzle(challengeId)),
+  ]);
 
   const game = new GameController(
     canvas,
@@ -39,6 +48,7 @@ export async function main() {
     challengeId,
     auras,
     premiumTileOverlays,
+    powerups,
   );
 
   // The canvas is CSS-scaled to fit the window (see challenge.html's

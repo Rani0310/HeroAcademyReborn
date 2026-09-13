@@ -312,6 +312,13 @@ export interface AuraDraw {
   offsetY: number;
 }
 
+/** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
+export interface CastEffectDraw {
+  pose: PuppetPose;
+  x: number;
+  y: number;
+}
+
 export interface RenderState {
   units: Unit[];
   /** "x,y" keys the selected unit can move to */
@@ -366,6 +373,8 @@ export interface RenderState {
   blockedTargetImage: HTMLImageElement | null;
   /** The controller's virtual animation clock (ms) - see game-controller.ts's render()/#animMs. Only consumed here to spin the attack-target reticle (#drawAttackTargetRing); everything else already gets pre-sampled per-frame state instead of raw time. */
   animMs: number;
+  /** One-shot VFX puppets with no owning unit, already pose-sampled for this frame - a "power" dock item's `<DeployEffect>` exploding at its impact tile (see game-controller.ts's #castEffects). Empty when none are in flight. */
+  castEffects: CastEffectDraw[];
 }
 
 /**
@@ -583,7 +592,20 @@ export class Renderer {
       );
     }
     this.#drawTargetIcons(state);
+    this.#drawCastEffects(state);
     this.#drawHandDrag(state);
+  }
+
+  /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
+  #drawCastEffects(state: RenderState): void {
+    for (const effect of state.castEffects) {
+      if (effect.pose.length === 0) continue;
+      const ts = this.#localTileSize(effect.x, effect.y);
+      // Same feet-anchor convention as #drawUnit (see its own comment for
+      // why this is 1-0.85, not 0.85).
+      const anchor = this.#gridToCanvas(effect.x + 0.5, effect.y + (1 - 0.85));
+      this.#drawPuppet(effect.pose, anchor.x, anchor.y, 1, ts);
+    }
   }
 
   /**

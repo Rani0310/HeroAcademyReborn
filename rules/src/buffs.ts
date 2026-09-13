@@ -1,4 +1,4 @@
-import type { StatKey, BuffConsume } from "./types.js";
+import type { StatKey, BuffConsume, BuffSpec } from "./types.js";
 import type { Unit, ActiveBuff, GameState } from "./state.js";
 
 // Buff maths. A unit's stats are never read raw off `unit.stats` once
@@ -69,6 +69,19 @@ export function effectiveStat(
   if (premium !== 0 && stat !== "power") value *= 1 + premium / 100;
 
   return Math.max(0, Math.round(value));
+}
+
+/**
+ * Staples `spec` onto `unit` (mutating `unit.buffs`), crediting `sourceUnitId`
+ * as whoever applied it - an attacker for an on-hit `AttachProto`, or the
+ * unit itself for a dock item equipped directly with no caster involved.
+ */
+export function attachBuff(
+  unit: Unit,
+  spec: BuffSpec,
+  sourceUnitId: number,
+): void {
+  unit.buffs.push({ spec, sourceUnitId });
 }
 
 /** Total hits `unit`'s barrier buffs can absorb right now (0 = none). */

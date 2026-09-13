@@ -4,6 +4,7 @@ import { equal, deepEqual, ok } from "node:assert/strict";
 import {
   loadDatabase,
   loadBuffs,
+  loadPowerups,
   loadAuras,
   loadCivs,
   loadPremiumTileOverlays,
@@ -65,6 +66,31 @@ const DB = `<database>
   <entity name="b_pua"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType></BuffInfo></entity>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
+
+  <entity name="weapon">
+    <Type>gear</Type>
+    <DeployInfo relation="ally">Unit</DeployInfo>
+    <EquipAnim>UpgradeWeapon</EquipAnim>
+    <BuffInfo>
+      <Effect type="modifyStat" target="Power" relativity="multiply">1.5</Effect>
+    </BuffInfo>
+  </entity>
+
+  <entity name="inferno">
+    <Type>power</Type>
+    <Power>350</Power><AOERadius>1</AOERadius><DamageType>Magic</DamageType>
+    <DeployInfo>GameBoard</DeployInfo>
+    <DeployEffect>Effects/FX-Inferno</DeployEffect>
+    <AttackInfo knockback="2"><AttachProto>poison</AttachProto></AttackInfo>
+  </entity>
+
+  <entity name="shatter">
+    <Type>power</Type>
+    <DeployInfo relation="enemy">Unit</DeployInfo>
+  </entity>
+
+  <entity name="bareGear"><Type>gear</Type></entity>
+  <entity name="scroll"><Type>gear</Type><DeployInfo>DeployZone</DeployInfo></entity>
 </database>`;
 
 test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallbacks", async () => {
@@ -148,6 +174,59 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
   });
+});
+
+test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, units skipped", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const buffs = await loadBuffs("db.xml");
+  const powerups = await loadPowerups("db.xml", buffs);
+
+  ok(!powerups.has("knight")); // plain unit skipped
+
+  const weapon = powerups.get("weapon")!;
+  equal(weapon.deployTarget, "unit");
+  equal(weapon.deployRelation, "ally");
+  equal(weapon.equipAnim, "UpgradeWeapon");
+  equal(weapon.deployEffect, null);
+  equal(weapon.power, 0);
+  deepEqual(weapon.buff?.effects, [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ]);
+
+  const inferno = powerups.get("inferno")!;
+  equal(inferno.deployTarget, "gameBoard");
+  equal(inferno.deployRelation, null);
+  equal(inferno.power, 350);
+  equal(inferno.aoeRadius, 1);
+  equal(inferno.damageType, "Magic");
+  equal(inferno.deployEffect, "Effects/FX-Inferno");
+  equal(inferno.buff, null); // a "power" has no BuffInfo of its own
+  deepEqual(inferno.attack.attachOnHit, [buffs.get("poison")]);
+  equal(inferno.attack.knockback, 2);
+
+  const shatter = powerups.get("shatter")!;
+  equal(shatter.deployTarget, "unit");
+  equal(shatter.deployRelation, "enemy");
+
+  // <Type>buff</Type> entities are powerups too, not just gear/power.
+  ok(powerups.has("poison"));
+
+  // No <DeployInfo> at all -> defaults matching a plain unit tile's own
+  // (deploy-zone-only) behavior, same as before <DeployInfo> was read.
+  const bareGear = powerups.get("bareGear")!;
+  equal(bareGear.deployTarget, "deployZone");
+  equal(bareGear.deployRelation, null);
+  equal(bareGear.equipAnim, null);
+  deepEqual(bareGear.buff, {
+    name: "bareGear",
+    aura: "",
+    effects: [],
+    consume: "never",
+  });
+
+  // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
+  // shipped gear does) reads the same as omitting the tag entirely.
+  equal(powerups.get("scroll")!.deployTarget, "deployZone");
 });
 
 // --- settings.xml -------------------------------------------------------

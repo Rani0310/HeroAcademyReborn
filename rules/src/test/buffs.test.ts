@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { effectiveStat, barrierCharges, consumeBuffs } from "../buffs.js";
+import {
+  effectiveStat,
+  barrierCharges,
+  consumeBuffs,
+  attachBuff,
+} from "../buffs.js";
 import { createUnit, unitStats, buffSpec, gameState } from "./fixtures.js";
 import type { BuffSpec, StatKey } from "../types.js";
 import type { Unit } from "../state.js";
@@ -158,4 +163,11 @@ test("consumeBuffs: no match is a no-op, keeps the same array", () => {
   const removed = consumeBuffs(unit, "onDamaged");
   deepEqual(removed, []);
   equal(unit.buffs, before);
+});
+
+test("attachBuff: pushes the spec onto the unit's buffs with its source", () => {
+  const unit = withBuffs({}, []);
+  const spec = buffSpec({ name: "weaponBuff" });
+  attachBuff(unit, spec, unit.id);
+  deepEqual(unit.buffs, [{ spec, sourceUnitId: unit.id }]);
 });
