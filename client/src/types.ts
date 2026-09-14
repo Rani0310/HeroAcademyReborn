@@ -33,6 +33,18 @@ export interface PowerupInfo {
   attack: AttackSpec;
   /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */
   equipAnim: string | null;
+  /**
+   * `<EquipCategory>` (e.g. "weapon"/"armor"/"trinket"/"spikearmor"/
+   * "blastarmor") - gear/buff only, null for a "power". Matches a
+   * `<Replacement category="...">` in the *target unit's own* .Puppet file
+   * (see puppet-loader.ts's `AnimatedPart.replacements`/`resolvePart`) -
+   * once equipped, this is what makes the unit's sprite actually show the
+   * sword/shield/helmet, not just the invisible stat buff. Not every unit
+   * has a replacement for every category (or any) - a category with no
+   * match on a given puppet just leaves it looking as before, same as
+   * missing puppet art elsewhere in this project.
+   */
+  equipCategory: string | null;
   /** `<DeployEffect>` - the puppet path for a one-shot VFX at the impact tile, or null. */
   deployEffect: string | null;
 }

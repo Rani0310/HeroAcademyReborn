@@ -4,9 +4,16 @@ import {
   sampleClip,
   findAnim,
   resolveTag,
+  resolvePart,
   attachmentTransformOps,
 } from "@heroacademy/assets";
-import type { Attachment, Clip, Tag, TransformOp } from "@heroacademy/assets";
+import type {
+  Attachment,
+  Clip,
+  Replacement,
+  Tag,
+  TransformOp,
+} from "@heroacademy/assets";
 import { fetchXML } from "./xml-utils.js";
 
 // Character art comes from the Steam build's extraction, not
@@ -25,12 +32,11 @@ const IDENTITY_KEY = {
   sy: 1,
   alpha: 256,
 };
-// No upgrade-tier gear system is tracked yet (see README.md), so
-// OverrideAttachment tags are always resolved with no active categories -
-// equivalent to just using each tag's own .attachment, but going through
-// resolveTag() keeps this in step with how Part.defaultAttachment
-// resolution (resolvePart(), unused here since there's no gear to swap)
-// already works.
+// OverrideAttachment tags are always resolved with no active categories at
+// load time (this just preloads every attachment a tag could ever swap
+// to - see loadAnimatedPuppet - it doesn't know yet which unit or gear
+// will use this puppet); poseAt()'s default for callers that don't carry
+// any equip state either (dock/hand tiles, auras, cast effects).
 const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
 
 /**
@@ -99,12 +105,22 @@ interface LoadedAttachment {
   image: HTMLImageElement;
 }
 
-/** A puppet part as this loader tracks it - which bone drives it, and its default look (before any per-frame OverrideAttachment swap - see poseAt()). */
+/**
+ * A puppet part as this loader tracks it - which bone drives it, and its
+ * default look plus every gear-equip swap it can take (before any per-frame
+ * OverrideAttachment tag override, which always wins over both - see
+ * poseAt()). `replacements` mirrors database.xml gear's `<EquipCategory>`
+ * (e.g. "weapon"/"armor"/"trinket" - see PowerupInfo.equipCategory): a part
+ * with no replacements just always shows `defaultAttachment`, same as
+ * before gear-swapping existed. Ported from PuppetViewerV3.java's
+ * Part.resolve()/`activeCategories` checkboxes.
+ */
 interface AnimatedPart {
   /** e.g. "Eyes", "Head" - what an OverrideAttachment tag's `Part` attribute targets. */
   type: string;
   bone: string;
-  defaultAttachmentName: string;
+  defaultAttachment: string;
+  replacements: Replacement[];
 }
 
 /**
@@ -223,8 +239,15 @@ export async function loadAnimatedPuppet(
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   let attackImpactTime: number | undefined;
+  // Every part's default look, plus every gear-equip swap it could ever
+  // take (a part's own `<Replacement category="..." attachment="...">`) -
+  // preloaded up front the same way an OverrideAttachment tag's target
+  // already is, so equipping gear later never has to fetch anything new.
   const neededAttachmentNames = new Set(
-    puppet.parts.map((p) => p.defaultAttachment),
+    puppet.parts.flatMap((p) => [
+      p.defaultAttachment,
+      ...p.replacements.map((r) => r.attachment),
+    ]),
   );
 
   for (const name of animNames) {
@@ -266,11 +289,19 @@ export async function loadAnimatedPuppet(
   }
 
   const parts: AnimatedPart[] = puppet.parts
-    .filter((p) => images.has(p.defaultAttachment))
+    // Kept if its default look loaded, OR (an equip-only part like the
+    // archer's Hat/Feather, whose defaultAttachment is "" - invisible until
+    // a trinket equips) at least one of its gear swaps did.
+    .filter(
+      (p) =>
+        images.has(p.defaultAttachment) ||
+        p.replacements.some((r) => images.has(r.attachment)),
+    )
     .map((p) => ({
       type: p.type,
       bone: p.bone,
-      defaultAttachmentName: p.defaultAttachment,
+      defaultAttachment: p.defaultAttachment,
+      replacements: p.replacements,
     }));
 
   return { parts, images, clips, overrideTags, attackImpactTime };
@@ -337,6 +368,8 @@ export function poseAt(
   puppet: AnimatedPuppet,
   animName: AnimName,
   t: number,
+  /** Which `<EquipCategory>` names (weapon/armor/trinket/...) the unit currently has equipped - see game-controller.ts's #equipCategories(). Defaults to none (dock tiles, auras, cast effects - nothing that can carry gear). */
+  activeCategories: ReadonlySet<string> = NO_ACTIVE_CATEGORIES,
 ): PuppetPose {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
@@ -357,11 +390,14 @@ export function poseAt(
     const alpha = (key.alpha / 256) * rootAlpha;
     if (alpha < 4e-3) continue;
 
+    // An animation-tag override (a wince/grimace face) always wins; failing
+    // that, an equipped gear category can swap the part's look; failing
+    // that, its plain default.
     const attachmentName =
-      overrides.get(part.type) ?? part.defaultAttachmentName;
+      overrides.get(part.type) ?? resolvePart(part, activeCategories);
     const loaded =
       puppet.images.get(attachmentName) ??
-      puppet.images.get(part.defaultAttachmentName);
+      puppet.images.get(part.defaultAttachment);
     if (!loaded) continue;
 
     const ops = attachmentTransformOps(

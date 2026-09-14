@@ -555,6 +555,25 @@ export class GameController {
     return names;
   }
 
+  /**
+   * Which `<EquipCategory>` names `unit` currently has equipped, derived
+   * from its buffs (an `ActiveBuff.spec.name` is the dock item's own
+   * typeName, so this looks each one back up in `#powerups` for the
+   * category it carries - a plain combat debuff/buff with no gear behind
+   * it, or one whose `#powerups` entry has no `<EquipCategory>`, just adds
+   * nothing). Passed into `poseAt()` so equipped gear actually shows on the
+   * sprite (sword/shield/helmet swap - see puppet-loader.ts's
+   * `resolvePart`), not just its invisible stat buff.
+   */
+  #equipCategories(unit: Unit): Set<string> {
+    const categories = new Set<string>();
+    for (const buff of unit.buffs) {
+      const category = this.#powerups.get(buff.spec.name)?.equipCategory;
+      if (category) categories.add(category);
+    }
+    return categories;
+  }
+
   async #loadPuppets(): Promise<void> {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
     // Hand tiles render with the same puppet art as an on-board unit would
@@ -648,7 +667,10 @@ export class GameController {
         // Attack ends, rather than sticking on its last direction.
         const anim = this.#currentAnim(unit, puppet, this.#animMs);
         animName = anim.name;
-        poses.set(unit.id, poseAt(puppet, anim.name, anim.localT));
+        poses.set(
+          unit.id,
+          poseAt(puppet, anim.name, anim.localT, this.#equipCategories(unit)),
+        );
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
         if (animName === "Damaged" || animName === "KnockedOut") {
           reactingUnitIds.add(unit.id);

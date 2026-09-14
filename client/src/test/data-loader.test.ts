@@ -71,6 +71,7 @@ const DB = `<database>
     <Type>gear</Type>
     <DeployInfo relation="ally">Unit</DeployInfo>
     <EquipAnim>UpgradeWeapon</EquipAnim>
+    <EquipCategory>weapon</EquipCategory>
     <BuffInfo>
       <Effect type="modifyStat" target="Power" relativity="multiply">1.5</Effect>
     </BuffInfo>
@@ -187,6 +188,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(weapon.deployTarget, "unit");
   equal(weapon.deployRelation, "ally");
   equal(weapon.equipAnim, "UpgradeWeapon");
+  equal(weapon.equipCategory, "weapon");
   equal(weapon.deployEffect, null);
   equal(weapon.power, 0);
   deepEqual(weapon.buff?.effects, [
@@ -217,6 +219,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(bareGear.deployTarget, "deployZone");
   equal(bareGear.deployRelation, null);
   equal(bareGear.equipAnim, null);
+  equal(bareGear.equipCategory, null);
   deepEqual(bareGear.buff, {
     name: "bareGear",
     aura: "",

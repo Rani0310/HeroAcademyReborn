@@ -247,6 +247,7 @@ export async function loadPowerups(
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       equipAnim: childText(entityEl, "EquipAnim"),
+      equipCategory: childText(entityEl, "EquipCategory"),
       deployEffect: childText(entityEl, "DeployEffect"),
     });
   }

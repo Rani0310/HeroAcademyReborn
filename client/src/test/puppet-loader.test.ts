@@ -63,20 +63,51 @@ const overrideTag = (part: string, attachment: string, time: number): Tag => ({
 function puppet(): AnimatedPuppet {
   return {
     parts: [
-      { type: "Head", bone: "BoneHead", defaultAttachmentName: "face" },
-      { type: "Body", bone: "BoneBody", defaultAttachmentName: "torso" },
-      { type: "Hidden", bone: "BoneHidden", defaultAttachmentName: "face" },
+      {
+        type: "Head",
+        bone: "BoneHead",
+        defaultAttachment: "face",
+        replacements: [],
+      },
+      {
+        type: "Body",
+        bone: "BoneBody",
+        defaultAttachment: "torso",
+        replacements: [{ category: "armor", attachment: "armoredTorso" }],
+      },
+      {
+        type: "Hidden",
+        bone: "BoneHidden",
+        defaultAttachment: "face",
+        replacements: [],
+      },
       {
         type: "HiddenAlpha",
         bone: "BoneHiddenAlpha",
-        defaultAttachmentName: "face",
+        defaultAttachment: "face",
+        replacements: [],
       },
-      { type: "Ghost", bone: "BoneGhost", defaultAttachmentName: "nope" },
+      {
+        type: "Ghost",
+        bone: "BoneGhost",
+        defaultAttachment: "nope",
+        replacements: [],
+      },
+      // Equip-only, like the archer's Hat/Feather: invisible (no default
+      // attachment loaded) until its category is active.
+      {
+        type: "Hat",
+        bone: "BoneHat",
+        defaultAttachment: "",
+        replacements: [{ category: "trinket", attachment: "helmet" }],
+      },
     ],
     images: new Map([
       ["face", { attachment: att(), image: image() }],
       ["torso", { attachment: att(), image: image() }],
       ["wince", { attachment: att(), image: image() }],
+      ["armoredTorso", { attachment: att(), image: image() }],
+      ["helmet", { attachment: att(), image: image() }],
     ]),
     clips: {
       Idle: clip(
@@ -147,6 +178,42 @@ test("poseAt: a bone with no track in the clip uses the identity key (part still
   ok(pose.some((part) => part.image === p.images.get("torso")!.image));
 });
 
+test("poseAt: no active categories (the default) behaves exactly as before gear-swapping existed", () => {
+  const p = puppet();
+  const pose = poseAt(p, "Idle", 0);
+  // Head (default "face") + Body (default "torso") - Hat stays invisible,
+  // same 2-part result as the very first test in this file.
+  equal(pose.length, 2);
+  ok(pose.some((part) => part.image === p.images.get("torso")!.image));
+});
+
+test("poseAt: an active equip category swaps a part's attachment - and can reveal a part with no default look at all", () => {
+  const p = puppet();
+  const pose = poseAt(p, "Idle", 0, new Set(["armor"]));
+  // Body swaps torso -> armoredTorso...
+  ok(pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
+  ok(!pose.some((part) => part.image === p.images.get("torso")!.image));
+  // ...an inactive category (trinket) leaves the Hat part invisible.
+  equal(pose.length, 2);
+});
+
+test("poseAt: an equipped trinket category makes an otherwise-invisible part (empty defaultAttachment) appear", () => {
+  const p = puppet();
+  const pose = poseAt(p, "Idle", 0, new Set(["trinket"]));
+  equal(pose.length, 3); // Head + Body (unaffected, no armor) + Hat
+  ok(pose.some((part) => part.image === p.images.get("helmet")!.image));
+});
+
+test("poseAt: an OverrideAttachment tag beats an active equip category", () => {
+  const p = puppet();
+  // Body's Attack override ("grimace") isn't loaded, so it falls back to
+  // resolvePart - armor active would normally swap it to armoredTorso, but
+  // this proves the override is even *checked* first (still ends up at the
+  // default only because "grimace" itself has no image).
+  const pose = poseAt(p, "Attack", 0, new Set(["armor"]));
+  ok(!pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
+});
+
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   const p = puppet();
   equal(clipDuration(p, "Idle"), 2);
@@ -176,10 +243,14 @@ const PUPPET_XML = `<Puppet>
   <Attachment name="wince" textureName="wince.png"/>
   <Attachment name="empty" textureName=""/>
   <Attachment name="brokentex" textureName="broken.png"/>
+  <Attachment name="helmet" textureName="helmet.png"/>
   <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
   <Part type="Body" bone="BoneBody" defaultAttachment="brokentex"/>
   <Part type="Acc" bone="BoneAcc" defaultAttachment="empty"/>
   <Part type="Missing" bone="BoneMissing" defaultAttachment="ghost"/>
+  <Part type="Hat" bone="BoneHat" defaultAttachment="">
+    <Replacement category="trinket" attachment="helmet"/>
+  </Part>
   <Anim type="Idle" name="a/Idle"/>
   <Anim type="Attack" name="a/Attack">
     <Tag Type="Attack" Time="0.6"/>
@@ -196,6 +267,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   restoreImg = mockImages({
     "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/helmet-hd.png": { w: 8, h: 8 },
     // broken.png resolves to nothing (neither -hd nor base) -> warn + skip
   });
   restoreFetch = mockFetch({
@@ -207,13 +279,19 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
 
   const p = await loadAnimatedPuppet("u");
 
-  equal(p.parts.length, 1); // only Head; Body/Acc/Missing attachments never loaded
+  // Head (its own default loaded) + Hat (default is "" - never loads - but
+  // its trinket Replacement's "helmet" texture did, so it's still kept,
+  // invisible until that category is active - see poseAt()). Body/Acc/
+  // Missing are dropped: neither their default nor any replacement loaded.
+  equal(p.parts.length, 2);
   equal(p.parts[0].type, "Head");
+  const hat = p.parts.find((part) => part.type === "Hat")!;
+  deepEqual(hat.replacements, [{ category: "trinket", attachment: "helmet" }]);
   equal(p.attackImpactTime, 0.6);
   equal(p.overrideTags.Attack?.length, 1);
   ok(p.clips.Idle && p.clips.Attack);
   ok(!p.clips.Move); // the 404 was swallowed
-  ok(p.images.has("face") && p.images.has("wince"));
+  ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
   ok(!p.images.has("brokentex"));
 });
 
