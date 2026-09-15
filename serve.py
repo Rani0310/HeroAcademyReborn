@@ -60,8 +60,13 @@ ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$"
 # extraction, not Payload/itactics.app/ (the iOS one everything else comes
 # from) - it's the only one of the two with -hd texture variants; the
 # .Puppet/.PuppetAnim files themselves are identical between the two.
+# The middle <unit> folder is optional: some standalone "power"/"buff"
+# puppets with no dedicated unit folder of their own sit directly under
+# Civ/<civ>/ instead (e.g. Civ/Shaolin/DragonPearl.Puppet, Civ/TF2/
+# TF2-Jarate.Puppet - found via the sandbox.html gear/powerup test rig,
+# every civ's own "power" tile).
 ALLOWED_PUPPET_PATTERN = re.compile(
-    r"^HeroAcademySteam/data/Civ/[\w-]+/[\w-]+/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+    r"^HeroAcademySteam/data/Civ/[\w-]+/(?:[\w-]+/)?(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
 # Same shape as ALLOWED_PUPPET_PATTERN, but for standalone effect puppets
@@ -108,6 +113,7 @@ ALLOWED_TOP_LEVEL_FILES = {
     "challenge.html",
     "challenges.html",
     "challenge-list.html",
+    "sandbox.html",
 }
 
 # Puzzle XML files actually present, one dir up from ALLOWED_DATA_PATTERN's
@@ -179,6 +185,9 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
         ids = sorted(
             p.stem for p in PUZZLES_DIR.glob("*.xml")
             if p.stem not in self.NON_PUZZLE_FILES
+            # sandbox-*.xml (see sandbox.html) are gear/powerup test rigs,
+            # not real puzzles - keep them off the real puzzle browser.
+            and not p.stem.startswith("sandbox-")
         )
         names = puzzle_display_names()
         challenges = [{"id": id, "name": names.get(id)} for id in ids]

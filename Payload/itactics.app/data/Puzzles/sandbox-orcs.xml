@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every orcs unit type is already preplaced (player 0) so you can equip
+     gear straight onto it; the dock carries the generic weapon (sword)
+     plus this team's own armor-equivalent (spikePlate), its consumable
+     buff (meat), and its power spell (typhoon). One dummy enemy (player 1)
+     is on the board too. -->
+<puzzle>
+   <includeTeam>orcs</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">OrcGameBoard.pvr</Art>
+      <preplace name="warrior" x="0" y="2" player="0"/>
+      <preplace name="axethrower" x="2" y="2" player="0"/>
+      <preplace name="witch" x="4" y="2" player="0"/>
+      <preplace name="shaman" x="6" y="2" player="0"/>
+      <preplace name="chieftain" x="8" y="2" player="0"/>
+      <preplace name="knight" x="8" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="spikePlate">1</tile>
+      <tile name="meat">1</tile>
+      <tile name="typhoon">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

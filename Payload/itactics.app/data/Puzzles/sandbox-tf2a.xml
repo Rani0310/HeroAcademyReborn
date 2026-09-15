@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every tf2a unit type is already preplaced (player 0) so you can equip
+     gear straight onto it. This civ's real deck has no weapon/armor/trinket
+     gear of its own, so the dock carries the generic equip trio anyway
+     (worth seeing whether these units even have a matching Replacement
+     category - a "no visible change" result here is informative, not a
+     bug) plus its own two consumable buffs and its revive power. -->
+<puzzle>
+   <includeTeam>tf2a</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
+      <preplace name="tf2a-scout" x="0" y="1" player="0"/>
+      <preplace name="tf2a-soldier" x="2" y="1" player="0"/>
+      <preplace name="tf2a-pyro" x="4" y="1" player="0"/>
+      <preplace name="tf2a-demoman" x="6" y="1" player="0"/>
+      <preplace name="tf2a-heavy" x="8" y="1" player="0"/>
+      <preplace name="tf2a-engineer" x="0" y="3" player="0"/>
+      <preplace name="tf2a-medic" x="2" y="3" player="0"/>
+      <preplace name="tf2a-sniper" x="4" y="3" player="0"/>
+      <preplace name="tf2a-spy" x="6" y="3" player="0"/>
+      <preplace name="warrior" x="8" y="3" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="armor">1</tile>
+      <tile name="resistHelm">1</tile>
+      <tile name="tf2-jarate">1</tile>
+      <tile name="tf2-sandwich">1</tile>
+      <tile name="tf2-RespawnToken">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

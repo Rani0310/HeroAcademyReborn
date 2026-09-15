@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every shaolin unit type is already preplaced (player 0) so you can
+     equip gear straight onto it; the dock carries the generic equip trio
+     (weapon/armor/resistHelm - sword/shield/helmet) plus this team's own
+     power spell. One dummy enemy (player 1) is on the board too. -->
+<puzzle>
+   <includeTeam>shaolin</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="sh-monk" x="0" y="2" player="0"/>
+      <preplace name="sh-sword" x="2" y="2" player="0"/>
+      <preplace name="sh-poisoner" x="4" y="2" player="0"/>
+      <preplace name="sh-taoist" x="6" y="2" player="0"/>
+      <preplace name="sh-shadow" x="8" y="2" player="0"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="armor">1</tile>
+      <tile name="resistHelm">1</tile>
+      <tile name="dragon">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>
