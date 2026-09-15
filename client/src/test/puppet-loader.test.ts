@@ -8,6 +8,7 @@ import {
   loadEffect,
   poseAt,
   clipDuration,
+  crossedSoundTags,
   type AnimatedPuppet,
 } from "../puppet-loader.js";
 import { mockFetch, mockImages } from "./test-utils.js";
@@ -57,6 +58,15 @@ const overrideTag = (part: string, attachment: string, time: number): Tag => ({
   attachment,
   bone: "",
   filename: "",
+  replacements: [],
+});
+const soundTag = (filename: string, time: number): Tag => ({
+  time,
+  type: "PlaySound",
+  part: "",
+  attachment: "",
+  bone: "",
+  filename,
   replacements: [],
 });
 
@@ -128,6 +138,7 @@ function puppet(): AnimatedPuppet {
         overrideTag("Body", "grimace", 0),
       ],
     },
+    soundTags: {},
     attackImpactTime: 0.6,
   };
 }
@@ -220,6 +231,42 @@ test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   equal(clipDuration(p, "Move"), 0);
 });
 
+// --- crossedSoundTags ----------------------------------------------------
+
+test("crossedSoundTags: no tags -> nothing crossed", () => {
+  deepEqual(crossedSoundTags(undefined, 0, 1), []);
+});
+
+test("crossedSoundTags: fires a tag once toT reaches it, not before", () => {
+  const tags = [soundTag("sound/whoosh.mp3", 0.6)];
+  deepEqual(crossedSoundTags(tags, 0, 0.5), []);
+  deepEqual(crossedSoundTags(tags, 0.5, 0.6), ["sound/whoosh.mp3"]);
+  // Already fired last frame (fromT is now past it) - doesn't fire again.
+  deepEqual(crossedSoundTags(tags, 0.6, 0.8), []);
+});
+
+test("crossedSoundTags: undefined fromT (a just-started instance) still fires a Time=0 tag on the first frame", () => {
+  const tags = [soundTag("sound/step.mp3", 0)];
+  deepEqual(crossedSoundTags(tags, undefined, 0), ["sound/step.mp3"]);
+});
+
+test("crossedSoundTags: a looped clip fires a tag once per lap, including right after the wrap", () => {
+  // Move's walk cycle re-samples via modulo - see #currentAnim. Simulates
+  // three consecutive frames straddling one wrap of a ~1.08s clip.
+  const tags = [
+    soundTag("sound/step-a.mp3", 0.05),
+    soundTag("sound/step-b.mp3", 1.0),
+  ];
+  // Still within the first lap: crosses step-b (1.0), not step-a (already
+  // passed on an earlier frame, out of this window).
+  deepEqual(crossedSoundTags(tags, 0.9, 1.06), ["sound/step-b.mp3"]);
+  // Wraps (1.06 -> 0.08): only step-a is newly reached; step-b already
+  // fired last frame and isn't re-triggered.
+  deepEqual(crossedSoundTags(tags, 1.06, 0.08), ["sound/step-a.mp3"]);
+  // Next frame, no wrap: neither tag is between 0.08 and 0.2.
+  deepEqual(crossedSoundTags(tags, 0.08, 0.2), []);
+});
+
 // --- loadTexture --------------------------------------------------------
 
 test("loadTexture: prefers -hd, falls back to the base texture, else null", async () => {
@@ -255,6 +302,8 @@ const PUPPET_XML = `<Puppet>
   <Anim type="Attack" name="a/Attack">
     <Tag Type="Attack" Time="0.6"/>
     <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince"/>
+    <Tag Type="PlaySound" Time="0.6" Filename="sound/Attack.mp3"/>
+    <Tag Type="PlaySound" Time="0.7" Filename="Mx_Stinger_Random"/>
   </Anim>
   <Anim type="Move" name="a/Move"/>
 </Puppet>`;
@@ -288,6 +337,18 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   const hat = p.parts.find((part) => part.type === "Hat")!;
   deepEqual(hat.replacements, [{ category: "trinket", attachment: "helmet" }]);
   equal(p.attackImpactTime, 0.6);
+  // Real "sound/" cue kept; the mixer-stinger placeholder name is dropped.
+  deepEqual(p.soundTags.Attack, [
+    {
+      time: 0.6,
+      type: "PlaySound",
+      part: "",
+      attachment: "",
+      bone: "",
+      filename: "sound/Attack.mp3",
+      replacements: [],
+    },
+  ]);
   equal(p.overrideTags.Attack?.length, 1);
   ok(p.clips.Idle && p.clips.Attack);
   ok(!p.clips.Move); // the 404 was swallowed

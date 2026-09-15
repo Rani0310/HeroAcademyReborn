@@ -40,18 +40,16 @@ ALLOWED_DATA_FILES = {
 
 # What client/src/config.ts, home.ts, challenges.ts, and challenges.html
 # read out of HeroAcademySteam/data/ that isn't already covered by the
-# puppet/effect/gear/shared-texture patterns below: the core game data
-# (database/civs/settings), the 2 UI sounds, and the home/challenge-select
-# screen chrome under UI/ (logo, menu buttons, splash art, PuzzleBar/
-# HeaderBar/PuzzleMarker/UIBackground/back+help icons) - all flat-under-
-# data/ or one-level-under-UI/ files, but not all .Puppet/.png/.jpg-at-data-
-# root, so the generic patterns below don't reach them.
+# puppet/effect/gear/shared-texture/sound patterns below: the core game data
+# (database/civs/settings) and the home/challenge-select screen chrome under
+# UI/ (logo, menu buttons, splash art, PuzzleBar/HeaderBar/PuzzleMarker/
+# UIBackground/back+help icons) - all flat-under-data/ or one-level-under-UI/
+# files, but not all .Puppet/.png/.jpg-at-data-root, so the generic patterns
+# below don't reach them.
 ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/database.xml",
     "HeroAcademySteam/data/civs.xml",
     "HeroAcademySteam/data/settings.xml",
-    "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3",
-    "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3",
     "HeroAcademySteam/data/UI/HeroAcademyLogo.png",
     "HeroAcademySteam/data/UI/MainMenuScreen.png",
     "HeroAcademySteam/data/UI/MainMenuScreen_DarkElf.png",
@@ -129,6 +127,13 @@ ALLOWED_HEALTH_BAR_PATTERN = re.compile(
     r"^HeroAcademySteam/data/UI/Health-(Background|MainBar|EffectBar|LowWarning)(-hd)?\.png$"
 )
 
+# Every sound effect (attack/move/damage/KO cues, menu music/select, etc.) -
+# puppet-loader.ts's <Tag Type="PlaySound" Filename="sound/..."> and home.ts's
+# SOUND_ROOT both point here. Flat under data/sound/, .mp3 only - the same
+# directory also holds a handful of .m4a/.caf variants and a SoundSets.xml
+# catalog that nothing in the client reads, so this doesn't open those up.
+ALLOWED_SOUND_PATTERN = re.compile(r"^HeroAcademySteam/data/sound/[\w.-]+\.mp3$")
+
 
 ALLOWED_TOP_LEVEL_FILES = {
     "index.html",
@@ -181,6 +186,7 @@ def is_allowed(url_path: str) -> bool:
         or ALLOWED_GEAR_PATTERN.match(path)
         or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
         or ALLOWED_HEALTH_BAR_PATTERN.match(path)
+        or ALLOWED_SOUND_PATTERN.match(path)
     ):
         return True
     return False

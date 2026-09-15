@@ -34,8 +34,10 @@ import {
   poseAt,
   clipDuration,
   loadTexture,
+  crossedSoundTags,
 } from "./puppet-loader.js";
 import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
+import { playSound } from "./sound.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -349,6 +351,11 @@ export class GameController {
   #premiumAuraTileKey: Map<number, string | null> = new Map();
   /** Per on-board unit id: #animMs when its premium ring's one-shot "Play" entrance began - deleted once that clip has run out and it falls to the Idle loop. */
   #premiumAuraPlayStartMs: Map<number, number> = new Map();
+  /** Per on-board unit id: which anim instance's PlaySound tags #triggerSounds has already fired up to, and how far into it - see #triggerSounds. */
+  #soundState: Map<
+    number,
+    { animName: AnimName; startMs: number; lastT: number }
+  > = new Map();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
   #animMs = 0;
   #lastRealMs: number | null = null;
@@ -671,6 +678,7 @@ export class GameController {
           unit.id,
           poseAt(puppet, anim.name, anim.localT, this.#equipCategories(unit)),
         );
+        this.#triggerSounds(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
         if (animName === "Damaged" || animName === "KnockedOut") {
           reactingUnitIds.add(unit.id);
@@ -1025,6 +1033,43 @@ export class GameController {
   }
 
   /**
+   * Plays this unit's clip <Tag Type="PlaySound"> cues (attack whoosh,
+   * footstep, damage grunt, KO thud...) as its sampled play time crosses
+   * each tag's Time - the audio counterpart of poseAt()'s activeOverrides(),
+   * see crossedSoundTags(). Only fires while `anim` is a genuine one-shot/
+   * travel instance tracked in #animState (Move, Attack, Damaged,
+   * KnockedOut, Taunt, equip reactions, ...) - a rest loop (Idle/IdleFull/
+   * IdleWeak/KnockedOutIdle) has no #animState entry and no PlaySound tags
+   * in the data either, so it's skipped rather than tracked. `anim` is
+   * #currentAnim's result for this unit this frame, already computed by the
+   * caller.
+   */
+  #triggerSounds(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    anim: { name: AnimName; localT: number },
+  ): void {
+    const tags = puppet.soundTags[anim.name];
+    if (!tags) return;
+    const startMs = this.#animState.get(unit.id)?.startMs;
+    if (startMs === undefined) return;
+
+    const prev = this.#soundState.get(unit.id);
+    const fromT =
+      prev && prev.animName === anim.name && prev.startMs === startMs
+        ? prev.lastT
+        : undefined;
+    for (const filename of crossedSoundTags(tags, fromT, anim.localT)) {
+      playSound(filename);
+    }
+    this.#soundState.set(unit.id, {
+      animName: anim.name,
+      startMs,
+      lastT: anim.localT,
+    });
+  }
+
+  /**
    * @param delaySeconds how far in the future this should actually start
    *   (e.g. Damaged/KnockedOut waiting on the attacker's impact frame) - 0
    *   starts immediately.
@@ -1110,6 +1155,7 @@ export class GameController {
     // to its fixed teamFacing().
     this.#animState.clear();
     this.#healthBarAnims.clear();
+    this.#soundState.clear();
     // Drop the premium-ring tracking too so it re-syncs to the restored
     // positions next frame without replaying an entrance for a unit undo
     // just moved on/off a square.

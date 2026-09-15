@@ -139,6 +139,14 @@ export interface AnimatedPuppet {
   /** OverrideAttachment tags for each loaded clip, pre-filtered from the full tag list - see poseAt(). */
   overrideTags: Partial<Record<AnimName, Tag[]>>;
   /**
+   * PlaySound tags for each loaded clip, pre-filtered from the full tag
+   * list - see crossedSoundTags() and game-controller.ts's #triggerSounds.
+   * Tags whose Filename isn't a real "sound/*" asset path (e.g. a mixer
+   * stinger cue name like "Mx_Stinger_Taunt_Random") are dropped here, same
+   * "don't guess at the unknown" approach as a missing texture.
+   */
+  soundTags: Partial<Record<AnimName, Tag[]>>;
+  /**
    * Seconds into the Attack clip where the hit actually connects, from
    * that clip's own `<Tag Type="Attack" Time="...">` (a real reverse-
    * engineered cue, not a guess - confirmed present on every unit
@@ -238,6 +246,7 @@ export async function loadAnimatedPuppet(
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
+  const soundTags: Partial<Record<AnimName, Tag[]>> = {};
   let attackImpactTime: number | undefined;
   // Every part's default look, plus every gear-equip swap it could ever
   // take (a part's own `<Replacement category="..." attachment="...">`) -
@@ -260,6 +269,10 @@ export async function loadAnimatedPuppet(
       for (const tag of tags)
         neededAttachmentNames.add(resolveTag(tag, NO_ACTIVE_CATEGORIES));
     }
+    const sounds = anim.tags.filter(
+      (t) => t.type === "PlaySound" && t.filename.startsWith("sound/"),
+    );
+    if (sounds.length > 0) soundTags[name] = sounds;
     if (name === "Attack") {
       attackImpactTime = anim.tags.find((t) => t.type === "Attack")?.time;
     }
@@ -304,7 +317,7 @@ export async function loadAnimatedPuppet(
       replacements: p.replacements,
     }));
 
-  return { parts, images, clips, overrideTags, attackImpactTime };
+  return { parts, images, clips, overrideTags, soundTags, attackImpactTime };
 }
 
 /**
@@ -349,6 +362,36 @@ function activeOverrides(
   for (const tag of tags) {
     if (tag.time > t + 1e-6) continue;
     out.set(tag.part, resolveTag(tag, NO_ACTIVE_CATEGORIES));
+  }
+  return out;
+}
+
+/**
+ * Which PlaySound tags' cues fall strictly after `fromT` and up to (and
+ * including) `toT` - the sounds a unit's clip crossed since it was last
+ * sampled, so game-controller.ts's #triggerSounds can play each one exactly
+ * once. `fromT` is undefined for a just-started anim instance (nothing
+ * played yet this instance), treated as -Infinity so even a Time="0" tag
+ * still fires on the very first sampled frame. If `toT < fromT` the clip
+ * looped since last frame (Move's walk cycle re-samples via modulo for
+ * however long the travel takes - see #currentAnim) - tags are then
+ * considered crossed if they fall after `fromT` (the tail of the previous
+ * lap) or at/before `toT` (the start of the new one).
+ */
+export function crossedSoundTags(
+  tags: Tag[] | undefined,
+  fromT: number | undefined,
+  toT: number,
+): string[] {
+  if (!tags) return [];
+  const from = fromT ?? -Infinity;
+  const looped = toT < from;
+  const out: string[] = [];
+  for (const tag of tags) {
+    const crossed = looped
+      ? tag.time > from || tag.time <= toT
+      : tag.time > from && tag.time <= toT;
+    if (crossed) out.push(tag.filename);
   }
   return out;
 }
