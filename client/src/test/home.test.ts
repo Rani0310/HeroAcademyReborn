@@ -57,7 +57,7 @@ test("home.ts: menu background, autoplay fallback, toast actions, navigation", a
 
   // pickRandomTeamBackground() set the first background
   const cast = document.getElementById("cast") as HTMLImageElement;
-  ok(cast.src.endsWith("Payload/itactics.app/MainMenuScreen.png"));
+  ok(cast.src.endsWith("HeroAcademySteam/data/UI/MainMenuScreen.png"));
 
   // Autoplay was rejected -> a gesture listener was registered; firing it retries play()
   playMode = "resolve";

@@ -1,8 +1,14 @@
 // Central place for every path/constant the rest of the app needs.
 // Data files are never copied - they're fetched directly from the
 // original extracted app bundle, which we treat as a read-only assets
-// folder for this project.
-const ASSET_ROOT = "Payload/itactics.app";
+// folder for this project. This is the Steam extraction (same root
+// puppet-loader.ts already uses for all character/board art) - it's
+// byte-identical to the iOS one for database.xml/civs.xml/settings.xml/
+// every puzzle, so there's no reason to keep two copies of the game data;
+// only the iOS-exclusive home/challenge-select screen chrome (Steam never
+// shipped equivalent art for those two screens) still comes from
+// Payload/itactics.app - see home.ts/challenges.ts/index.html.
+const ASSET_ROOT = "HeroAcademySteam/data";
 
 export const PATHS = {
   database: `${ASSET_ROOT}/database.xml`,

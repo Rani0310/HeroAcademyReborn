@@ -7,9 +7,13 @@ anyone who requests it, and by default listens on every network interface,
 not just this machine. This script instead only serves exactly what the
 remake needs: its own source at the repo root (index.html, challenge*.html,
 client/dist/, rules/dist/), the specific data files it fetches out of
-Payload/itactics.app/, and one dynamic endpoint (/api/challenges, a JSON
-list of {id, name} puzzle entries for challenge-list.html) - and only to
-localhost.
+Payload/itactics.app/ (the iOS-only home/challenge-select screen chrome -
+Steam never shipped equivalent art for those two screens) and
+HeroAcademySteam/data/ (game data - database/settings/civs/puzzles/sound -
+and all character/board art; Steam is the canonical source for anything
+that exists on both sides, see re/README.md), and one dynamic endpoint
+(/api/challenges, a JSON list of {id, name} puzzle entries for
+challenge-list.html) - and only to localhost.
 
 Usage: python3 serve.py [port]  (default port 8420)
 """
@@ -23,35 +27,53 @@ from pathlib import Path
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8420
 REPO_ROOT = Path(__file__).resolve().parent
 
-# Exactly what client/src/config.ts and index.html reference out
-# of Payload/itactics.app/ - keep this in sync with those if either changes.
+# What index.html still references out of Payload/itactics.app/ - keep this
+# in sync with that if it changes. This is down to just the menu font now:
+# every other bit of iOS-exclusive home/challenge-select chrome turned out
+# to exist byte-identically on the Steam side too (just one level deeper,
+# under UI/ - see ALLOWED_STEAM_DATA_FILES below), so it moved there with
+# the rest of the game data. BlambotFXProHeavyLowerCapsBB.ttf is the one
+# file with no Steam copy anywhere in the extraction.
 ALLOWED_DATA_FILES = {
-    "Payload/itactics.app/database.xml",
-    "Payload/itactics.app/civs.xml",
-    "Payload/itactics.app/settings.xml",
-    "Payload/itactics.app/HeroAcademyLogo.png",
-    "Payload/itactics.app/MainMenuScreen.png",
-    "Payload/itactics.app/MainMenuScreen_DarkElf.png",
-    "Payload/itactics.app/MainMenuScreen_Dwarves.png",
-    "Payload/itactics.app/MainMenuScreen_Orcs.png",
-    "Payload/itactics.app/MainMenuScreen_Shaolin.png",
-    "Payload/itactics.app/MainMenuScreen_TF2.png",
-    "Payload/itactics.app/MainMenuSky1.jpg",
-    "Payload/itactics.app/MainMenuSky2.jpg",
-    "Payload/itactics.app/UIBackground-hd.jpg",
-    "Payload/itactics.app/HeaderBar-hd.png",
-    "Payload/itactics.app/UI_BackButton-hd.png",
-    "Payload/itactics.app/UI_HelpButton-hd.png",
-    "Payload/itactics.app/PuzzleBar-hd.png",
-    "Payload/itactics.app/PuzzleMarker-checked-hd.png",
-    "Payload/itactics.app/PuzzleMarker-unchecked-hd.png",
-    "Payload/itactics.app/Button-178-MainMenuFancy-hd.png",
-    "Payload/itactics.app/Button-178-MainMenu-hd.png",
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
-    "Payload/itactics.app/data/sound/Mx_Title_Theme_v4.mp3",
-    "Payload/itactics.app/data/sound/UI_Front_End_Select.mp3"
 }
-ALLOWED_DATA_PATTERN = re.compile(r"^Payload/itactics\.app/Puzzles/[\w-]+\.xml$")
+
+# What client/src/config.ts, home.ts, challenges.ts, and challenges.html
+# read out of HeroAcademySteam/data/ that isn't already covered by the
+# puppet/effect/gear/shared-texture patterns below: the core game data
+# (database/civs/settings), the 2 UI sounds, and the home/challenge-select
+# screen chrome under UI/ (logo, menu buttons, splash art, PuzzleBar/
+# HeaderBar/PuzzleMarker/UIBackground/back+help icons) - all flat-under-
+# data/ or one-level-under-UI/ files, but not all .Puppet/.png/.jpg-at-data-
+# root, so the generic patterns below don't reach them.
+ALLOWED_STEAM_DATA_FILES = {
+    "HeroAcademySteam/data/database.xml",
+    "HeroAcademySteam/data/civs.xml",
+    "HeroAcademySteam/data/settings.xml",
+    "HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3",
+    "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3",
+    "HeroAcademySteam/data/UI/HeroAcademyLogo.png",
+    "HeroAcademySteam/data/UI/MainMenuScreen.png",
+    "HeroAcademySteam/data/UI/MainMenuScreen_DarkElf.png",
+    "HeroAcademySteam/data/UI/MainMenuScreen_Dwarves.png",
+    "HeroAcademySteam/data/UI/MainMenuScreen_Orcs.png",
+    "HeroAcademySteam/data/UI/MainMenuScreen_Shaolin.png",
+    "HeroAcademySteam/data/UI/MainMenuScreen_TF2.png",
+    "HeroAcademySteam/data/UI/MainMenuSky1.jpg",
+    "HeroAcademySteam/data/UI/MainMenuSky2.jpg",
+    "HeroAcademySteam/data/UI/UIBackground-hd.jpg",
+    "HeroAcademySteam/data/UI/HeaderBar-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleBar-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleMarker-unchecked-hd.png",
+    "HeroAcademySteam/data/UI/Button-178-MainMenuFancy-hd.png",
+    "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
+    "HeroAcademySteam/data/UI_BackButton-hd.png",
+    "HeroAcademySteam/data/UI_HelpButton-hd.png",
+}
+ALLOWED_STEAM_PUZZLE_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/Puzzles/[\w-]+\.xml$"
+)
 
 # Puppet character art: HeroAcademySteam/data/Civ/<civ>/<unit>/(Textures/)?
 # <file>.{Puppet,PuppetAnim,png,jpg} - scoped to exactly that shape (no
@@ -116,9 +138,9 @@ ALLOWED_TOP_LEVEL_FILES = {
     "sandbox.html",
 }
 
-# Puzzle XML files actually present, one dir up from ALLOWED_DATA_PATTERN's
-# own "Payload/itactics.app/Puzzles/" root.
-PUZZLES_DIR = REPO_ROOT / "Payload/itactics.app/Puzzles"
+# Puzzle XML files actually present, one dir up from
+# ALLOWED_STEAM_PUZZLE_PATTERN's own "HeroAcademySteam/data/Puzzles/" root.
+PUZZLES_DIR = REPO_ROOT / "HeroAcademySteam/data/Puzzles"
 
 # Human-readable puzzle titles ("Puzzle_challenge042_DisplayName" = "Clear a
 # Path";) live in the recovered Localizable.strings dump - see strings.ts.
@@ -149,7 +171,9 @@ def is_allowed(url_path: str) -> bool:
         return True
     if path.startswith("assets/dist/"):
         return True
-    if path in ALLOWED_DATA_FILES or ALLOWED_DATA_PATTERN.match(path):
+    if path in ALLOWED_DATA_FILES or path in ALLOWED_STEAM_DATA_FILES:
+        return True
+    if ALLOWED_STEAM_PUZZLE_PATTERN.match(path):
         return True
     if (
         ALLOWED_PUPPET_PATTERN.match(path)
@@ -169,9 +193,9 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         # Not a file - a live directory listing of the puzzle XML files that
         # actually exist, for challenge-list.html to link to. Exposes
-        # nothing ALLOWED_DATA_PATTERN doesn't already let anyone fetch by
-        # name; this just saves hand-maintaining that list as challenges
-        # get added.
+        # nothing ALLOWED_STEAM_PUZZLE_PATTERN doesn't already let anyone
+        # fetch by name; this just saves hand-maintaining that list as
+        # challenges get added.
         if self.path.split("?", 1)[0] == "/api/challenges":
             self._serve_challenge_list()
             return
@@ -216,7 +240,7 @@ if __name__ == "__main__":
     # server makes them queue up one behind another. Handling them on
     # separate threads lets the assets download in parallel.
     server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), AllowlistHandler)
-    print(f"Serving the app (and only the data files it needs from Payload/) at http://127.0.0.1:{PORT}/")
+    print(f"Serving the app (and only the data files it needs) at http://127.0.0.1:{PORT}/")
     print("Bound to localhost only - not reachable from other devices on the network.")
     try:
         server.serve_forever()

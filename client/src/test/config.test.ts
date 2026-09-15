@@ -12,12 +12,12 @@ import { setSearch } from "./test-utils.js";
 afterEach(() => setSearch(""));
 
 test("PATHS: data files resolve under the extracted app bundle root", () => {
-  equal(PATHS.database, "Payload/itactics.app/database.xml");
-  equal(PATHS.civs, "Payload/itactics.app/civs.xml");
-  equal(PATHS.settings, "Payload/itactics.app/settings.xml");
+  equal(PATHS.database, "HeroAcademySteam/data/database.xml");
+  equal(PATHS.civs, "HeroAcademySteam/data/civs.xml");
+  equal(PATHS.settings, "HeroAcademySteam/data/settings.xml");
   equal(
     PATHS.puzzle("challenge042"),
-    "Payload/itactics.app/Puzzles/challenge042.xml",
+    "HeroAcademySteam/data/Puzzles/challenge042.xml",
   );
 });
 

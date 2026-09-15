@@ -4,8 +4,8 @@ import { equal, ok } from "node:assert/strict";
 import { setBody, clearStorage } from "./test-utils.js";
 import { markCompleted } from "../progress.js";
 
-const CHECKED = "Payload/itactics.app/PuzzleMarker-checked-hd.png";
-const UNCHECKED = "Payload/itactics.app/PuzzleMarker-unchecked-hd.png";
+const CHECKED = "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png";
+const UNCHECKED = "HeroAcademySteam/data/UI/PuzzleMarker-unchecked-hd.png";
 
 const FULL_DOM = `
   <div id="toast"></div>

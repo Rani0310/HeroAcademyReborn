@@ -5,7 +5,8 @@
 import { mustGetElement } from "./dom-ui.js";
 import { isCompleted } from "./progress.js";
 
-const ASSET_ROOT = "Payload/itactics.app";
+// Byte-identical to the iOS copy, just one level deeper - see config.ts.
+const ASSET_ROOT = "HeroAcademySteam/data/UI";
 const MARKER = {
   checked: `${ASSET_ROOT}/PuzzleMarker-checked-hd.png`,
   unchecked: `${ASSET_ROOT}/PuzzleMarker-unchecked-hd.png`,

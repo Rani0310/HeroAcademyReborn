@@ -2,7 +2,14 @@
 // README.md for what's actually implemented.
 import { mustGetElement } from "./dom-ui.js";
 
-const ASSET_ROOT = "Payload/itactics.app";
+// Home-screen chrome (splash art here, logo/menu buttons/clouds in
+// index.html) is byte-identical between the iOS and Steam extractions
+// (just living one level deeper, under UI/, on the Steam side) - Steam is
+// canonical for anything that exists on both, same as client/src/config.ts.
+// Only BlambotFXProHeavyLowerCapsBB.ttf (index.html's menu font) has no
+// Steam copy at all and stays on Payload/itactics.app.
+const ASSET_ROOT = "HeroAcademySteam/data/UI";
+const SOUND_ROOT = "HeroAcademySteam/data/sound";
 
 // One background art variant per civ - see re/README.md for where the
 // civ roster comes from. There's no JiangHu variant in the extracted
@@ -17,7 +24,8 @@ const TEAM_BACKGROUNDS = [
 ];
 
 function pickRandomTeamBackground() {
-  const file = TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
+  const file =
+    TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
   const cast = mustGetElement("cast") as HTMLImageElement;
   cast.src = `${ASSET_ROOT}/${file}`;
 }
@@ -39,7 +47,8 @@ menuMusic.play().catch(() => {
 });
 
 const ACTIONS = {
-  play: () => showToast("Play (live matches) isn't built yet - try Challenges!"),
+  play: () =>
+    showToast("Play (live matches) isn't built yet - try Challenges!"),
   customize: () => showToast("Customize isn't built yet."),
   training: () => showToast("Training isn't built yet."),
 } as const;
@@ -55,7 +64,12 @@ const ACTIONS = {
  */
 function navigateTo(url: string, playing: Promise<void>) {
   playing.then(
-    () => selectSound.addEventListener("ended", () => (window.location.href = url), { once: true }),
+    () =>
+      selectSound.addEventListener(
+        "ended",
+        () => (window.location.href = url),
+        { once: true },
+      ),
     () => (window.location.href = url),
   );
 }
@@ -70,7 +84,7 @@ function showToast(message: string) {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
 }
 
-const selectSound = new Audio(`${ASSET_ROOT}/data/sound/UI_Front_End_Select.mp3`);
+const selectSound = new Audio(`${SOUND_ROOT}/UI_Front_End_Select.mp3`);
 
 function playSelectSound() {
   selectSound.currentTime = 0;
