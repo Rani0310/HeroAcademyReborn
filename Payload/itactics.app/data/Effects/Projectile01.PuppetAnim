@@ -1,5 +1,0 @@
-<anim name='Projectile01'>
-   <node name='BoneRoot'>
-      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='2.0' scaleY='2.0'/>
-   </node>
-</anim>

@@ -1,8 +1,0 @@
-<anim name='TrainSwitchIdle01'>
-   <node name='BoneTF2_TrainSwitchBase'>
-      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0' alpha='255' tintRed='0' tintGreen='0' tintBlue='0'/>
-   </node>
-   <node name='BoneTF2_TrainSwitch'>
-      <frame time='0.0' rotation='0.0' translationX='-1.216' translationY='94.173' scaleX='1.0' scaleY='1.0' alpha='0' tintRed='0' tintGreen='0' tintBlue='0'/>
-   </node>
-</anim>
