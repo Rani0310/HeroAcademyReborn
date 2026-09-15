@@ -1,7 +1,7 @@
 import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt } from "./state.js";
-import { mitigate } from "./queries.js";
+import { mitigate, manhattanDistance } from "./queries.js";
 import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
@@ -455,7 +455,16 @@ export function resolveAttack(
     ? impact
     : { x: attacker.x, y: attacker.y };
 
-  const power = effectiveStat(state, attacker, "power");
+  // A hit landing at melee range (adjacent - the only distance a pure
+  // melee unit ever attacks from) or beyond it can carry its own damage
+  // multiplier - see AttackSpec.meleeDamageMultiplier/rangedDamageMultiplier.
+  // Mirrors game-controller.ts's own melee/ranged check for which anim to
+  // play, computed independently there since the client picks that before
+  // calling this (the attack's animation starts before the hit resolves).
+  const isMelee = manhattanDistance(attacker, target) === 1;
+  const power =
+    effectiveStat(state, attacker, "power") *
+    (isMelee ? spec.meleeDamageMultiplier : spec.rangedDamageMultiplier);
 
   const { hits, events, attached, consumed, totalDamage } = resolveHits(
     state,

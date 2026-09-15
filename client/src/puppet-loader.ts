@@ -67,6 +67,15 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * plays (see game-controller.ts's deploy handling). Not every unit has
  * every one (or any); missing ones fall back to Idle like every other
  * optional clip here.
+ *
+ * "AttackMelee"/"AttackThrow" are the two alternate attack clips a dual-
+ * range unit's `<AttackInfo meleeAnim="...">`/`rangedAnim="..."` can name
+ * instead of plain "Attack" - see game-controller.ts's #attack() picking
+ * between them by the attacker/defender's actual distance. Every value
+ * either attribute uses across database.xml today (archer, ninja, grenadier,
+ * impaler, gunner, the TF2 civ, ...) is one of these two or literal
+ * "Attack" itself; a melee-only unit (no override at all) never loads
+ * either.
  */
 export type AnimName =
   | "Idle"
@@ -76,6 +85,8 @@ export type AnimName =
   | "PickedUp"
   | "Move"
   | "Attack"
+  | "AttackMelee"
+  | "AttackThrow"
   | "Damaged"
   | "KnockedOut"
   | "KnockedOutIdle"
@@ -147,14 +158,19 @@ export interface AnimatedPuppet {
    */
   soundTags: Partial<Record<AnimName, Tag[]>>;
   /**
-   * Seconds into the Attack clip where the hit actually connects, from
-   * that clip's own `<Tag Type="Attack" Time="...">` (a real reverse-
-   * engineered cue, not a guess - confirmed present on every unit
-   * checked so far, at a different time per unit: 0.76s for voidmonk's
-   * 1.08s clip, 0.6s for the human Fighter's). undefined if the Attack
-   * clip has no such tag.
+   * Seconds into each attack clip (Attack/AttackMelee/AttackThrow) where the
+   * hit actually connects, from that clip's own `<Tag Type="Attack"
+   * Time="...">` (a real reverse-engineered cue, not a guess - confirmed
+   * present on every unit checked so far, at a different time per clip:
+   * 0.76s for voidmonk's 1.08s Attack, 0.6s for the human Fighter's, 0.53s
+   * for the archer's AttackMelee vs. 0.5s for its plain Attack). Keyed per
+   * clip - not just one flat number - because game-controller.ts's #attack()
+   * picks whichever of the three actually plays for a given hit (see
+   * AttackSpec.meleeAnim/rangedAnim) and needs that specific clip's own
+   * impact timing, not always "Attack"'s. Absent for a clip with no such
+   * tag, or one that wasn't loaded at all.
    */
-  attackImpactTime: number | undefined;
+  attackImpactTimes: Partial<Record<AnimName, number>>;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -230,6 +246,8 @@ export async function loadAnimatedPuppet(
     "PickedUp",
     "Move",
     "Attack",
+    "AttackMelee",
+    "AttackThrow",
     "Damaged",
     "KnockedOut",
     "KnockedOutIdle",
@@ -247,7 +265,7 @@ export async function loadAnimatedPuppet(
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   const soundTags: Partial<Record<AnimName, Tag[]>> = {};
-  let attackImpactTime: number | undefined;
+  const attackImpactTimes: Partial<Record<AnimName, number>> = {};
   // Every part's default look, plus every gear-equip swap it could ever
   // take (a part's own `<Replacement category="..." attachment="...">`) -
   // preloaded up front the same way an OverrideAttachment tag's target
@@ -273,9 +291,8 @@ export async function loadAnimatedPuppet(
       (t) => t.type === "PlaySound" && t.filename.startsWith("sound/"),
     );
     if (sounds.length > 0) soundTags[name] = sounds;
-    if (name === "Attack") {
-      attackImpactTime = anim.tags.find((t) => t.type === "Attack")?.time;
-    }
+    const impactTag = anim.tags.find((t) => t.type === "Attack");
+    if (impactTag) attackImpactTimes[name] = impactTag.time;
     try {
       clips[name] = await loadClipByName(anim.name);
     } catch (error) {
@@ -317,7 +334,14 @@ export async function loadAnimatedPuppet(
       replacements: p.replacements,
     }));
 
-  return { parts, images, clips, overrideTags, soundTags, attackImpactTime };
+  return {
+    parts,
+    images,
+    clips,
+    overrideTags,
+    soundTags,
+    attackImpactTimes,
+  };
 }
 
 /**

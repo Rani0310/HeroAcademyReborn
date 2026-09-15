@@ -60,6 +60,10 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeFriendlyFire: false,
       attachOnHit: [],
       chain: null,
+      meleeDamageMultiplier: 1,
+      rangedDamageMultiplier: 1,
+      meleeAnim: undefined,
+      rangedAnim: undefined,
       ...attackOver,
     },
   };

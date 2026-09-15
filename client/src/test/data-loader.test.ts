@@ -29,7 +29,9 @@ const DB = `<database>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
                 AOEDamageConservation="0.25"
-                chainRadius="2" chainJumps="3" chainFalloff="0.6">
+                chainRadius="2" chainJumps="3" chainFalloff="0.6"
+                meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
+                meleeAnim="AttackMelee" rangedAnim="AttackThrow">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
     </AttackInfo>
@@ -150,6 +152,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeFriendlyFire: false,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6 },
+    meleeDamageMultiplier: 0.5,
+    rangedDamageMultiplier: 0.75,
+    meleeAnim: "AttackMelee",
+    rangedAnim: "AttackThrow",
   });
 
   // chainJumps set, radius/falloff absent -> their fallbacks
@@ -174,6 +180,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeFriendlyFire: false,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
+    meleeDamageMultiplier: 1,
+    rangedDamageMultiplier: 1,
+    meleeAnim: undefined,
+    rangedAnim: undefined,
   });
 });
 

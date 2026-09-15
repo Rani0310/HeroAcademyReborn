@@ -192,6 +192,10 @@ function parseAttackSpec(
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     attachOnHit,
     chain,
+    meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,
+    rangedDamageMultiplier: el ? attrFloat(el, "rangedDamageMultiplier", 1) : 1,
+    meleeAnim: el?.getAttribute("meleeAnim") ?? undefined,
+    rangedAnim: el?.getAttribute("rangedAnim") ?? undefined,
   };
 }
 

@@ -84,6 +84,65 @@ test("single hit: one damage event, hp reduced, no knockback when knockback is 0
   equal(result.hits[0].knockbackTo, undefined);
 });
 
+test("resolveAttack: meleeDamageMultiplier scales power when the target is adjacent", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { meleeDamageMultiplier: 0.5 } }),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 1, 0); // distance 1 - melee
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  equal(result.hits[0].damage, 150); // 300 * 0.5
+});
+
+test("resolveAttack: rangedDamageMultiplier scales power when the target is beyond melee range", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { rangedDamageMultiplier: 0.5 } }),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 800 }), 1, 2, 0); // distance 2 - ranged
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  equal(result.hits[0].damage, 150); // 300 * 0.5
+});
+
+test("resolveAttack: rangedDamageMultiplier doesn't apply to an adjacent hit, and vice versa", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      attack: { meleeDamageMultiplier: 2, rangedDamageMultiplier: 0.5 },
+    }),
+    0,
+    0,
+    0,
+  );
+  const adjacent = createUnit("t1", unitStats({ hitpoints: 800 }), 1, 1, 0);
+  equal(
+    resolveAttack(gameState([attacker, adjacent]), attacker.id, adjacent.id)
+      .hits[0].damage,
+    600, // 300 * 2 (melee), not the ranged multiplier
+  );
+  const distant = createUnit("t2", unitStats({ hitpoints: 800 }), 1, 2, 0);
+  equal(
+    resolveAttack(gameState([attacker, distant]), attacker.id, distant.id)
+      .hits[0].damage,
+    150, // 300 * 0.5 (ranged), not the melee multiplier
+  );
+});
+
 test("applyAttackResult: writes hp, knockback, KO count into the state", () => {
   const attacker = createUnit(
     "a",

@@ -191,6 +191,17 @@ function isEquipAnimName(name: string): name is AnimName {
   return EQUIP_ANIM_NAMES.has(name);
 }
 
+/** Every real `<AttackInfo meleeAnim="...">`/`rangedAnim="..."` value database.xml uses (see puppet-loader.ts's AnimName) - narrows `AttackSpec.meleeAnim`/`rangedAnim: string | undefined` before it's played, rather than trusting the XML's string blindly. */
+const ATTACK_ANIM_NAMES = new Set<string>([
+  "Attack",
+  "AttackMelee",
+  "AttackThrow",
+]);
+
+function isAttackAnimName(name: string): name is AnimName {
+  return ATTACK_ANIM_NAMES.has(name);
+}
+
 /**
  * The shipped puzzles only ever list the human player's (player 0) deploy
  * tiles. The board is left/right symmetric, so the opponent's deploy zone
@@ -1504,9 +1515,24 @@ export class GameController {
 
   #attack(attacker: Unit, defender: Unit): void {
     this.#pushHistory();
+    // A hit landing at melee range (adjacent) can play a distinct clip from
+    // one landing farther out - database.xml's <AttackInfo meleeAnim="..."/
+    // rangedAnim="...">, e.g. the archer's close-range flourish vs. its bow
+    // shot. Computed here, before resolveAttack, rather than read off its
+    // result: the animation has to start immediately, and resolveAttack
+    // applies the exact same melee/ranged split independently (see its own
+    // manhattanDistance check) to scale damage, so the two stay in sync
+    // without one needing the other's answer.
+    const spec = attacker.stats.attack;
+    const isMelee = manhattanDistance(attacker, defender) === 1;
+    const rawAnimName =
+      (isMelee ? spec.meleeAnim : spec.rangedAnim) ?? "Attack";
+    const animName: AnimName = isAttackAnimName(rawAnimName)
+      ? rawAnimName
+      : "Attack";
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active.
-    this.#playAnim(attacker, "Attack", undefined, 0, defender.x);
+    this.#playAnim(attacker, animName, undefined, 0, defender.x);
 
     // resolveAttack works out the whole exchange (damage, knockback,
     // leech, KOs) against the current state without touching it;
@@ -1529,11 +1555,11 @@ export class GameController {
         ` (placeholder formula). AP: ${this.game.ap}`,
     );
     // Every reaction waits on the attacker's actual impact frame (its
-    // Attack clip's own <Tag Type="Attack"> time, not a guess - see
-    // puppet-loader.ts's attackImpactTime), so nothing moves before the
+    // played clip's own <Tag Type="Attack"> time, not a guess - see
+    // puppet-loader.ts's attackImpactTimes), so nothing moves before the
     // hit visually lands.
     const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
-    const impactDelay = attackerPuppet?.attackImpactTime ?? 0;
+    const impactDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
     const impactMs = this.#animMs + impactDelay * 1000;
     this.#playEventReactions(result.events, impactMs, impactDelay);
 

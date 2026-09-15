@@ -124,6 +124,42 @@ export interface AttackSpec {
    * unit has `aoeRadius > 0` or `chain`, not both.
    */
   chain: ChainSpec | null;
+  /**
+   * Damage multiplier applied when this attack lands at melee range
+   * (adjacent, Manhattan distance 1) rather than farther out, from
+   * `<AttackInfo meleeDamageMultiplier="0.5">` (archer - a bow user forced
+   * into melee hits softer) or `="2.0"` (ninja - a blade user's stab hits
+   * harder up close than its ranged throw). 1 (no change) for a unit with
+   * no such attribute, including every melee-only unit (minRange ==
+   * maxRange == 1, so it's always "at melee range" anyway, at its one
+   * normal strength).
+   */
+  meleeDamageMultiplier: number;
+  /**
+   * The mirror of `meleeDamageMultiplier` for a hit that lands beyond
+   * melee range, from `<AttackInfo rangedDamageMultiplier="0.66667">`
+   * (gunner's shotgun hits softer at range than up close). 1 for a unit
+   * with no such attribute.
+   */
+  rangedDamageMultiplier: number;
+  /**
+   * Which AnimName (see puppet-loader.ts) the client should play instead of
+   * plain "Attack" when this hit lands at melee range, from
+   * `<AttackInfo meleeAnim="AttackMelee">` - most dual-range units' close-
+   * range flourish, carrying its own PlaySound cue. undefined for a unit
+   * with no override (every melee-only unit, plus a few dual-range ones
+   * that explicitly reuse "Attack" for melee - see rangedAnim).
+   */
+  meleeAnim: string | undefined;
+  /**
+   * The mirror of `meleeAnim` for a hit that lands beyond melee range, from
+   * `<AttackInfo rangedAnim="AttackThrow">` (ninja's throwing-star clip,
+   * played instead of its default melee "Attack" stab). undefined for a
+   * unit with no override - which includes every dual-range unit that only
+   * swaps anims for the melee case (archer, grenadier, ...); "Attack"
+   * doubles as their ranged clip too.
+   */
+  rangedAnim: string | undefined;
 }
 
 /** One `<entity>` block from database.xml - a unit type's base stats. */
