@@ -209,8 +209,8 @@
       <Tag Time="0.91" Type="Attack"/>
    </Anim>
    <Anim type='Ability' name='Civ/TF2/Medic/Ability01'>
-      <Tag Time="0.166" Type="SpawnEffectGroup" Bone="BoneLaunchpoint"Filename="Civ/TF2/Effects/FX-MedicHeal"/>
-      <Tag Time="0.54" Type="SpawnEffectGroup" Bone="BoneLaunchpoint"Filename="Civ/TF2/Effects/FX-MedicHeal"/>
+      <Tag Time="0.166" Type="SpawnEffectGroup" Bone="BoneLaunchpoint" Filename="Civ/TF2/Effects/FX-MedicHeal"/>
+      <Tag Time="0.54" Type="SpawnEffectGroup" Bone="BoneLaunchpoint" Filename="Civ/TF2/Effects/FX-MedicHeal"/>
       <Tag Time="0.2" Type="PlaySound" Filename="sound/TF2_Medic_Heal.mp3"/>
       <Tag Time="0.0" Type="OverrideAttachment" Part="Eyes" Attachment="TF2-Medic_EyesSad"/>
       <Tag Time="0.0" Type="OverrideAttachment" Part="Head" Attachment="TF2-Medic_HeadHappy"/>
