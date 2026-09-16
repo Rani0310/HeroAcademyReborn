@@ -3,10 +3,11 @@ import {
   loadBuffs,
   loadDatabase,
   loadPowerups,
-  loadPremiumTileOverlays,
+  loadPremiumTileInfo,
   loadPuppetPaths,
   loadSettings,
   loadPuzzle,
+  loadUnitSounds,
 } from "./data-loader.js";
 import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
@@ -23,18 +24,20 @@ export async function main() {
   const [
     database,
     powerups,
+    unitSounds,
     puppetPaths,
     settings,
     auras,
-    premiumTileOverlays,
+    premiumTileInfo,
     puzzle,
   ] = await Promise.all([
     loadDatabase(PATHS.database, buffs),
     loadPowerups(PATHS.database, buffs),
+    loadUnitSounds(PATHS.database),
     loadPuppetPaths(PATHS.database),
     loadSettings(PATHS.settings),
     loadAuras(PATHS.settings),
-    loadPremiumTileOverlays(PATHS.settings),
+    loadPremiumTileInfo(PATHS.settings),
     loadPuzzle(PATHS.puzzle(challengeId)),
   ]);
 
@@ -47,8 +50,9 @@ export async function main() {
     ui,
     challengeId,
     auras,
-    premiumTileOverlays,
+    premiumTileInfo,
     powerups,
+    unitSounds,
   );
 
   // The canvas is CSS-scaled to fit the window (see challenge.html's

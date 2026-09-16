@@ -28,9 +28,11 @@ import type {
   BoardArt,
   CivInfo,
   PowerupInfo,
+  PremiumTileInfo,
   PuzzleData,
   PuzzleScript,
   ScriptNode,
+  UnitSounds,
 } from "./types.js";
 
 /**
@@ -67,6 +69,33 @@ export async function loadDatabase(
       canHeal: hasChild(entityEl, "CanHeal"),
       canRevive: hasChild(entityEl, "CanRevive"),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
+    });
+  }
+  return byName;
+}
+
+/**
+ * Loads every `<Type>unit</Type>` entity's `<SelectSound>`/`<PickUpSound>`/
+ * `<DeploySound>` from database.xml, keyed by name - see `UnitSounds`. Kept
+ * separate from `loadDatabase` (which reads everything else into
+ * `UnitStats`) for the same "art stays out of rules" reasoning as
+ * `loadPuppetPaths`. Missing `<Type>` defaults to "unit", same fallback
+ * `loadDatabase` uses, so this covers exactly the entities that ever
+ * actually become a `createUnit()` call in game-controller.ts's #deploy().
+ */
+export async function loadUnitSounds(
+  url: string,
+): Promise<Map<string, UnitSounds>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, UnitSounds>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    if ((childText(entityEl, "Type") ?? "unit") !== "unit") continue;
+    const name = requiredAttr(entityEl, "name");
+    byName.set(name, {
+      selectSound: childText(entityEl, "SelectSound"),
+      pickUpSound: childText(entityEl, "PickUpSound"),
+      deploySound: childText(entityEl, "DeploySound"),
     });
   }
   return byName;
@@ -254,6 +283,8 @@ export async function loadPowerups(
       equipCategory: childText(entityEl, "EquipCategory"),
       deployEffect: childText(entityEl, "DeployEffect"),
       deploySound: childText(entityEl, "DeploySound"),
+      selectSound: childText(entityEl, "SelectSound"),
+      pickUpSound: childText(entityEl, "PickUpSound"),
     });
   }
   return byName;
@@ -282,24 +313,29 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
 
 /**
  * Loads settings.xml's `<premiumTile type="...">` table: the board-overlay
- * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") for each
- * special-square type, keyed by the type lowercased ("power", "defense",
- * "resist", "speed", "victorydamageadd", "victorydamagesubtract",
- * "teleporter", "crystalspikes", "sendtrain"). Lowercased because the
- * puzzle XMLs are inconsistent about case ("Power" vs "power",
- * "VictoryDamageAdd" vs "victorydamageadd"). Only the overlay is read -
- * the gameplay effect (`<amount>`, sounds, tooltip art) isn't modeled yet.
+ * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") and landing
+ * cue (`<activationSound>`) for each special-square type, keyed by the type
+ * lowercased ("power", "defense", "resist", "speed", "victorydamageadd",
+ * "victorydamagesubtract", "teleporter", "crystalspikes", "sendtrain").
+ * Lowercased because the puzzle XMLs are inconsistent about case ("Power"
+ * vs "power", "VictoryDamageAdd" vs "victorydamageadd"). `<amount>`/tooltip
+ * art still aren't modeled.
  */
-export async function loadPremiumTileOverlays(
+export async function loadPremiumTileInfo(
   url: string,
-): Promise<Map<string, string>> {
+): Promise<Map<string, PremiumTileInfo>> {
   const doc = await fetchXML(url);
-  const byType = new Map<string, string>();
+  const byType = new Map<string, PremiumTileInfo>();
 
   for (const el of children(doc.documentElement, "premiumTile")) {
     const type = el.getAttribute("type");
     const overlay = childText(el, "gridSlotOverlay");
-    if (type && overlay) byType.set(type.toLowerCase(), overlay);
+    if (type && overlay) {
+      byType.set(type.toLowerCase(), {
+        overlay,
+        activationSound: childText(el, "activationSound"),
+      });
+    }
   }
   return byType;
 }

@@ -51,19 +51,56 @@ export interface PowerupInfo {
    * `<DeploySound>` - the sound effect ("sound/..." asset path, same
    * convention as a Puppet clip's `<Tag Type="PlaySound" Filename="...">")
    * this item's own tile plays the instant it's placed - a gear/buff's
-   * "equip" clink/thud, or (for a power dropped on open board) a cast
-   * whoosh. Every gear entity across every civ defines one; it's what
-   * actually makes weapon/armor/trinket/scroll equips make noise for
-   * non-TF2 units, which mostly have no `PlaySound` tag of their own
-   * inside their Puppet's UpgradeWeapon/UpgradeArmor/UpgradeTrinket/
-   * UpgradeScroll clips (TF2's puppets happen to carry one directly, which
-   * is why those equips already sounded right before this field was read
-   * at all - see game-controller.ts's #equip()). null only if the entity
-   * has no `<DeploySound>` of its own (none seen so far, but not read yet
-   * for a plain unit's own dock tile - a separate `<DeploySound>` for
-   * placing the unit itself, still unwired).
+   * "equip" clink/thud (see game-controller.ts's #equip()), or a power's
+   * cast/explosion whoosh (see #castPower()). Every gear/buff/power entity
+   * across every civ defines one. null only if the entity has none of its
+   * own (none seen so far).
    */
   deploySound: string | null;
+  /** `<SelectSound>` - unused today: this dock item's own select cue would need a distinct "tap without lifting" gesture, which this project's press-drag input model doesn't have (every dock press immediately begins a potential drag - see game-controller.ts's beginHandDrag()). Kept for parity with `deploySound`/`pickUpSound`, same nullability. */
+  selectSound: string | null;
+  /**
+   * `<PickUpSound>` - the sound effect this dock item's tile plays the
+   * instant it's lifted to start dragging (see game-controller.ts's
+   * beginHandDrag(), which already plays this same moment's "PickedUp"
+   * animation clip - this is its audio counterpart).
+   */
+  pickUpSound: string | null;
+}
+
+/**
+ * A plain unit's own `<SelectSound>`/`<PickUpSound>`/`<DeploySound>` -
+ * database.xml has these on every entity, but `loadPowerups` only reads
+ * gear/buff/power ones into `PowerupInfo` (a plain unit isn't one). Kept as
+ * its own client-side lookup rather than added to `@heroacademy/rules`'
+ * `UnitStats`, same "art stays out of rules" reasoning as `loadPuppetPaths`
+ * - the headless sim (sim/) builds `UnitStats` directly with no client
+ * involvement, so it should never need to know these exist.
+ */
+export interface UnitSounds {
+  /** `<SelectSound>` - played when the player selects this unit on the board (see game-controller.ts's #select(), which already plays its "Select" animation clip the same moment). */
+  selectSound: string | null;
+  /** `<PickUpSound>` - played the instant this unit's dock tile is lifted to start dragging (see game-controller.ts's beginHandDrag()). */
+  pickUpSound: string | null;
+  /** `<DeploySound>` - played the instant this unit is placed on the board (a plain deploy, not a gear equip - see game-controller.ts's #deploy()). */
+  deploySound: string | null;
+}
+
+/**
+ * One `<premiumTile type="...">` row from settings.xml, keyed by type
+ * lowercased (see loadPremiumTileInfo) - the board-overlay art and the cue
+ * a unit's landing on that square plays.
+ */
+export interface PremiumTileInfo {
+  /** `<gridSlotOverlay>` - the board-overlay texture path for this special-square type. */
+  overlay: string;
+  /**
+   * `<activationSound>` - played once when a unit newly commits to standing
+   * on a square of this type (mirrors the premium-square ring's own
+   * one-shot "Play" entrance timing - see game-controller.ts's render(),
+   * `#premiumSoundTileKey`). Not every premium type defines one.
+   */
+  activationSound: string | null;
 }
 
 /**

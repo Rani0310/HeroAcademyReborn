@@ -26,7 +26,13 @@ import type { HealthBarImages, AuraDraw, CastEffectDraw } from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
-import type { AuraInfo, PowerupInfo, PuzzleData } from "./types.js";
+import type {
+  AuraInfo,
+  PowerupInfo,
+  PremiumTileInfo,
+  PuzzleData,
+  UnitSounds,
+} from "./types.js";
 import type { DomUI } from "./dom-ui.js";
 import {
   loadAnimatedPuppet,
@@ -291,6 +297,8 @@ export class GameController {
   #database: Map<string, UnitStats>;
   /** database.xml `<Type>gear/buff/power</Type>` entities by name - what deploying a non-unit dock tile actually does (see PowerupInfo). Absent from this map = a plain unit, deployed the old way. */
   #powerups: Map<string, PowerupInfo>;
+  /** A plain unit's own `<SelectSound>`/`<PickUpSound>`/`<DeploySound>` by type name - see UnitSounds. A gear/buff/power's equivalents live on its `#powerups` entry instead. */
+  #unitSounds: Map<string, UnitSounds>;
   /** Loaded effect puppet per distinct `<DeployEffect>` path a power in this puzzle's hand can spawn - populated lazily by #deploy() the first time each one is actually cast. */
   #castEffectPuppets: Map<string, AnimatedPuppet> = new Map();
   /** In-flight one-shot VFX puppets with no owning unit (a power's `<DeployEffect>` at its impact tile) - advanced/pruned each render(), see #castEffects() and render.ts's CastEffectDraw. */
@@ -304,8 +312,8 @@ export class GameController {
   #deployZone: { x: number; y: number; player: number }[];
   /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
   #premiumTiles: { type: string; x: number; y: number }[];
-  /** premium-tile type (lowercased) -> overlay texture filename, from settings.xml. #loadPremiumTileArt() turns the ones this puzzle uses into loaded images. */
-  #premiumTileOverlayPaths: Map<string, string>;
+  /** premium-tile type (lowercased) -> overlay texture filename + landing sound, from settings.xml. #loadPremiumTileArt() turns the ones this puzzle uses into loaded images. */
+  #premiumTileInfo: Map<string, PremiumTileInfo>;
   /** Loaded overlay image per premium-tile type (lowercased) this puzzle uses - populated by start(); render.ts skips a type whose art is missing. */
   #premiumTileImages: Map<string, HTMLImageElement> = new Map();
   /** Dock slot the player has readied for deployment, or null. A board-unit selection and a readied hand tile are mutually exclusive. */
@@ -362,6 +370,15 @@ export class GameController {
   #premiumAuraTileKey: Map<number, string | null> = new Map();
   /** Per on-board unit id: #animMs when its premium ring's one-shot "Play" entrance began - deleted once that clip has run out and it falls to the Idle loop. */
   #premiumAuraPlayStartMs: Map<number, number> = new Map();
+  /**
+   * Per on-board unit id: the premium-square tile key its `<activationSound>`
+   * has already fired for - tracked independently of `#premiumAuraTileKey`
+   * because not every premium type has a visual ring (`PREMIUM_SQUARE_AURA`
+   * covers a subset), but every type can still define a landing sound. Same
+   * "no replay for a preplaced unit, no replay while still mid-move" rules
+   * as the ring.
+   */
+  #premiumSoundTileKey: Map<number, string | null> = new Map();
   /** Per on-board unit id: which anim instance's PlaySound tags #triggerSounds has already fired up to, and how far into it - see #triggerSounds. */
   #soundState: Map<
     number,
@@ -384,10 +401,12 @@ export class GameController {
     /** used to remember completion - see progress.ts */
     challengeId: string,
     auras: Map<string, AuraInfo>,
-    /** premium-tile type (lowercased) -> board-overlay texture, from settings.xml - see data-loader.ts's loadPremiumTileOverlays(). */
-    premiumTileOverlays: Map<string, string>,
+    /** premium-tile type (lowercased) -> board-overlay texture + landing sound, from settings.xml - see data-loader.ts's loadPremiumTileInfo(). */
+    premiumTileInfo: Map<string, PremiumTileInfo>,
     /** database.xml gear/buff/power entities by name, from data-loader.ts's loadPowerups(). */
     powerups: Map<string, PowerupInfo>,
+    /** database.xml plain units' own select/pickup/deploy sounds by type name, from data-loader.ts's loadUnitSounds(). */
+    unitSounds: Map<string, UnitSounds>,
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -409,12 +428,13 @@ export class GameController {
     this.#hand = puzzle.hand;
     this.#database = database;
     this.#powerups = powerups;
+    this.#unitSounds = unitSounds;
     this.#deployZone = withMirroredOpponentZone(
       puzzle.deployZone,
       settings.boardWidth,
     );
     this.#premiumTiles = puzzle.premiumTiles;
-    this.#premiumTileOverlayPaths = premiumTileOverlays;
+    this.#premiumTileInfo = premiumTileInfo;
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -501,7 +521,7 @@ export class GameController {
     const types = new Set(this.#premiumTiles.map((t) => t.type.toLowerCase()));
     await Promise.all(
       Array.from(types).map(async (type) => {
-        const path = this.#premiumTileOverlayPaths.get(type);
+        const path = this.#premiumTileInfo.get(type)?.overlay;
         if (!path) {
           console.warn(`No premium-tile overlay for type "${type}"`);
           return;
@@ -762,6 +782,24 @@ export class GameController {
           ? PREMIUM_SQUARE_AURA[onTile.type.toLowerCase()]
           : undefined;
       if (premiumAura) auraNames.add(premiumAura);
+
+      // The premium square's own landing sound (settings.xml's
+      // <activationSound>) - tracked independently of the ring above since
+      // not every premium type has one of those (PREMIUM_SQUARE_AURA is a
+      // subset), but every type can still define a sound. Same commit
+      // timing/no-replay rules as the ring: only once the unit has actually
+      // stopped moving there, and never for a preplaced unit's starting tile.
+      const soundTileKey = onTile ? `${unit.x},${unit.y}` : null;
+      if (!midMove && this.#premiumSoundTileKey.get(unit.id) !== soundTileKey) {
+        const firstSoundObservation = !this.#premiumSoundTileKey.has(unit.id);
+        this.#premiumSoundTileKey.set(unit.id, soundTileKey);
+        if (onTile && !firstSoundObservation) {
+          const sound = this.#premiumTileInfo.get(
+            onTile.type.toLowerCase(),
+          )?.activationSound;
+          if (sound) playSound(sound);
+        }
+      }
 
       const draws: AuraDraw[] = [];
       for (const name of auraNames) {
@@ -1172,6 +1210,7 @@ export class GameController {
     // just moved on/off a square.
     this.#premiumAuraTileKey.clear();
     this.#premiumAuraPlayStartMs.clear();
+    this.#premiumSoundTileKey.clear();
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
@@ -1183,11 +1222,13 @@ export class GameController {
     return this.history.length > 0;
   }
 
-  /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the Select clip. */
+  /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the IdleActive clip and the unit's own `<SelectSound>`. */
   #select(unit: Unit): void {
     this.#clearHandSelection();
     this.#setSelection(unit);
     this.#playAnim(unit, "IdleActive");
+    const sound = this.#unitSounds.get(unit.typeName)?.selectSound;
+    if (sound) playSound(sound);
   }
 
   /**
@@ -1210,14 +1251,17 @@ export class GameController {
    * Starts dragging dock slot `index` toward the board (see main.ts's
    * pointer handling): readies the tile so the deploy targets light up,
    * and lifts it out of its slot to follow the pointer at (`px`, `py`)
-   * (canvas-buffer pixels) playing its "PickedUp" loop. No-op once the
-   * puzzle is over or the slot is empty.
+   * (canvas-buffer pixels) playing its "PickedUp" loop and `<PickUpSound>`
+   * (see #pickUpSoundFor - the audio counterpart of that same clip). No-op
+   * once the puzzle is over or the slot is empty.
    */
   beginHandDrag(index: number, px: number, py: number): void {
     if (this.game.gameOver) return;
     if (index < 0 || index >= this.#hand.length) return;
     const wasReadied = this.#selectedHandIndex === index;
     this.#readyHandTile(index);
+    const sound = this.#pickUpSoundFor(this.#hand[index]);
+    if (sound) playSound(sound);
     this.#handDrag = {
       handIndex: index,
       x: px,
@@ -1272,6 +1316,15 @@ export class GameController {
     this.#selectedHandIndex = index;
     this.#handSelectStartMs = this.#animMs;
     this.deployTargets = this.#deployTargetsFor(this.#hand[index]);
+  }
+
+  /** `typeName`'s own `<PickUpSound>` - a plain unit's (UnitSounds) or a gear/buff/power's (PowerupInfo), whichever this type name actually is (never both). */
+  #pickUpSoundFor(typeName: string): string | null {
+    return (
+      this.#unitSounds.get(typeName)?.pickUpSound ??
+      this.#powerups.get(typeName)?.pickUpSound ??
+      null
+    );
   }
 
   /**
@@ -1373,6 +1426,8 @@ export class GameController {
       this.#consumeHandSlot(handIndex, cost);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       this.game.units.push(unit);
+      const sound = this.#unitSounds.get(typeName)?.deploySound;
+      if (sound) playSound(sound);
       this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
     }
 
@@ -1429,12 +1484,13 @@ export class GameController {
    * Explodes power `typeName` at board tile (x, y): resolves + applies the
    * area cast (rules' resolveAreaCast/applyAreaCastResult), narrates it,
    * drives the exact same per-unit reactions #attack() does (#playEventReactions
-   * - health bar drains, knockback slides, KO falls), and spawns the
-   * power's `<DeployEffect>` puppet at the impact tile, if it has one.
-   * Unlike an attack, there's no attacker windup to wait on - the blast
-   * lands the instant it's cast.
+   * - health bar drains, knockback slides, KO falls), plays the power's own
+   * `<DeploySound>` (its cast/explosion cue), and spawns its `<DeployEffect>`
+   * puppet at the impact tile, if it has one. Unlike an attack, there's no
+   * attacker windup to wait on - the blast lands the instant it's cast.
    */
   #castPower(info: PowerupInfo, typeName: string, x: number, y: number): void {
+    if (info.deploySound) playSound(info.deploySound);
     const result = resolveAreaCast(
       this.game,
       { x, y },

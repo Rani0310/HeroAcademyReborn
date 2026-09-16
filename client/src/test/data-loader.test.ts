@@ -5,9 +5,10 @@ import {
   loadDatabase,
   loadBuffs,
   loadPowerups,
+  loadUnitSounds,
   loadAuras,
   loadCivs,
-  loadPremiumTileOverlays,
+  loadPremiumTileInfo,
   loadPuppetPaths,
   loadSettings,
   loadPuzzle,
@@ -27,6 +28,9 @@ const DB = `<database>
     <RoleBonus>1.5</RoleBonus><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal/><CanRevive/><DiesOnKnockOut/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
+    <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+    <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
+    <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
                 AOEDamageConservation="0.25"
                 chainRadius="2" chainJumps="3" chainFalloff="0.6"
@@ -75,6 +79,8 @@ const DB = `<database>
     <EquipAnim>UpgradeWeapon</EquipAnim>
     <EquipCategory>weapon</EquipCategory>
     <DeploySound>sound/Game_Equip_Sword.mp3</DeploySound>
+    <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
+    <PickUpSound>sound/Touch_Sword.mp3</PickUpSound>
     <BuffInfo>
       <Effect type="modifyStat" target="Power" relativity="multiply">1.5</Effect>
     </BuffInfo>
@@ -202,6 +208,8 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(weapon.equipCategory, "weapon");
   equal(weapon.deployEffect, null);
   equal(weapon.deploySound, "sound/Game_Equip_Sword.mp3");
+  equal(weapon.selectSound, "sound/Game_Select_Character.mp3");
+  equal(weapon.pickUpSound, "sound/Touch_Sword.mp3");
   equal(weapon.power, 0);
   deepEqual(weapon.buff?.effects, [
     { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
@@ -233,6 +241,8 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(bareGear.deployRelation, null);
   equal(bareGear.equipAnim, null);
   equal(bareGear.equipCategory, null);
+  equal(bareGear.selectSound, null);
+  equal(bareGear.pickUpSound, null);
   deepEqual(bareGear.buff, {
     name: "bareGear",
     aura: "",
@@ -243,6 +253,27 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
   // shipped gear does) reads the same as omitting the tag entirely.
   equal(powerups.get("scroll")!.deployTarget, "deployZone");
+});
+
+test("loadUnitSounds: reads plain units' own select/pickup/deploy sounds, skips non-units, defaults per-field fallbacks", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const sounds = await loadUnitSounds("db.xml");
+
+  deepEqual(sounds.get("knight"), {
+    selectSound: "sound/Game_Select_Character.mp3",
+    pickUpSound: "sound/Game_Pickup_CharacterTile_Generic.mp3",
+    deploySound: "sound/Game_Place_CharacterTile.mp3",
+  });
+  // <Type> missing -> defaults to "unit", same fallback loadDatabase uses.
+  deepEqual(sounds.get("bare"), {
+    selectSound: null,
+    pickUpSound: null,
+    deploySound: null,
+  });
+  // Non-unit types are skipped entirely - their sounds live on PowerupInfo.
+  ok(!sounds.has("weapon"));
+  ok(!sounds.has("inferno"));
+  ok(!sounds.has("poison"));
 });
 
 // --- settings.xml -------------------------------------------------------
@@ -301,19 +332,26 @@ test("loadAuras: keyed by type, skips typeless rows, fills missing fields", asyn
   deepEqual(auras.get("Shields"), { effect: "", zOrder: 0, offsetY: 0 });
 });
 
-test("loadPremiumTileOverlays: type lowercased -> gridSlotOverlay, skips incomplete rows", async () => {
+test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips incomplete rows", async () => {
   restore = mockFetch({
     "s.xml": `<settings>
-      <premiumTile type="Power"><amount>100</amount><gridSlotOverlay>PremiumTile_Sword.png</gridSlotOverlay></premiumTile>
+      <premiumTile type="Power"><amount>100</amount><gridSlotOverlay>PremiumTile_Sword.png</gridSlotOverlay><activationSound>sound/Game_Land_Sword.mp3</activationSound></premiumTile>
       <premiumTile type="Resist"><gridSlotOverlay>PremiumTile_Resist.png</gridSlotOverlay></premiumTile>
       <premiumTile type="NoOverlay"><amount>1</amount></premiumTile>
       <premiumTile><gridSlotOverlay>PremiumTile_Orphan.png</gridSlotOverlay></premiumTile>
     </settings>`,
   });
-  const overlays = await loadPremiumTileOverlays("s.xml");
-  equal(overlays.size, 2);
-  equal(overlays.get("power"), "PremiumTile_Sword.png");
-  equal(overlays.get("resist"), "PremiumTile_Resist.png");
+  const info = await loadPremiumTileInfo("s.xml");
+  equal(info.size, 2);
+  deepEqual(info.get("power"), {
+    overlay: "PremiumTile_Sword.png",
+    activationSound: "sound/Game_Land_Sword.mp3",
+  });
+  // No <activationSound> on this one -> null, not skipped.
+  deepEqual(info.get("resist"), {
+    overlay: "PremiumTile_Resist.png",
+    activationSound: null,
+  });
 });
 
 // --- civs.xml --------------------------------------------------------------
