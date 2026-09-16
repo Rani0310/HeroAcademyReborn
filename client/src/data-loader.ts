@@ -253,6 +253,7 @@ export async function loadPowerups(
       equipAnim: childText(entityEl, "EquipAnim"),
       equipCategory: childText(entityEl, "EquipCategory"),
       deployEffect: childText(entityEl, "DeployEffect"),
+      deploySound: childText(entityEl, "DeploySound"),
     });
   }
   return byName;

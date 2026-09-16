@@ -47,6 +47,23 @@ export interface PowerupInfo {
   equipCategory: string | null;
   /** `<DeployEffect>` - the puppet path for a one-shot VFX at the impact tile, or null. */
   deployEffect: string | null;
+  /**
+   * `<DeploySound>` - the sound effect ("sound/..." asset path, same
+   * convention as a Puppet clip's `<Tag Type="PlaySound" Filename="...">")
+   * this item's own tile plays the instant it's placed - a gear/buff's
+   * "equip" clink/thud, or (for a power dropped on open board) a cast
+   * whoosh. Every gear entity across every civ defines one; it's what
+   * actually makes weapon/armor/trinket/scroll equips make noise for
+   * non-TF2 units, which mostly have no `PlaySound` tag of their own
+   * inside their Puppet's UpgradeWeapon/UpgradeArmor/UpgradeTrinket/
+   * UpgradeScroll clips (TF2's puppets happen to carry one directly, which
+   * is why those equips already sounded right before this field was read
+   * at all - see game-controller.ts's #equip()). null only if the entity
+   * has no `<DeploySound>` of its own (none seen so far, but not read yet
+   * for a plain unit's own dock tile - a separate `<DeploySound>` for
+   * placing the unit itself, still unwired).
+   */
+  deploySound: string | null;
 }
 
 /**

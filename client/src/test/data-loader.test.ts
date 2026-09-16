@@ -74,6 +74,7 @@ const DB = `<database>
     <DeployInfo relation="ally">Unit</DeployInfo>
     <EquipAnim>UpgradeWeapon</EquipAnim>
     <EquipCategory>weapon</EquipCategory>
+    <DeploySound>sound/Game_Equip_Sword.mp3</DeploySound>
     <BuffInfo>
       <Effect type="modifyStat" target="Power" relativity="multiply">1.5</Effect>
     </BuffInfo>
@@ -200,6 +201,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(weapon.equipAnim, "UpgradeWeapon");
   equal(weapon.equipCategory, "weapon");
   equal(weapon.deployEffect, null);
+  equal(weapon.deploySound, "sound/Game_Equip_Sword.mp3");
   equal(weapon.power, 0);
   deepEqual(weapon.buff?.effects, [
     { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
@@ -212,6 +214,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(inferno.aoeRadius, 1);
   equal(inferno.damageType, "Magic");
   equal(inferno.deployEffect, "Effects/FX-Inferno");
+  equal(inferno.deploySound, null); // no <DeploySound> in this fixture
   equal(inferno.buff, null); // a "power" has no BuffInfo of its own
   deepEqual(inferno.attack.attachOnHit, [buffs.get("poison")]);
   equal(inferno.attack.knockback, 2);

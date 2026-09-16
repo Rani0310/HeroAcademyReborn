@@ -1391,14 +1391,34 @@ export class GameController {
   /**
    * Equips gear/buff `typeName` onto `target`: staples its `BuffSpec` on
    * (self-sourced - a dock item has no attacking-unit "caster" to credit,
-   * see rules' `attachBuff`) and, if its puppet has the clip, plays the
-   * `<EquipAnim>` reaction named in `info.equipAnim`. The buff's own aura
-   * (if it has one) shows automatically from here on - render()'s per-unit
-   * aura drawing already reads every buff in `unit.buffs`, and
-   * #auraNamesInUse() preloads every hand item's aura puppet up front.
+   * see rules' `attachBuff`), plays its `<DeploySound>` (the item's own
+   * "equip" cue - every gear/buff entity across every civ has one), and, if
+   * its puppet has the clip, plays the `<EquipAnim>` reaction named in
+   * `info.equipAnim`. The buff's own aura (if it has one) shows
+   * automatically from here on - render()'s per-unit aura drawing already
+   * reads every buff in `unit.buffs`, and #auraNamesInUse() preloads every
+   * hand item's aura puppet up front.
+   *
+   * `deploySound` and a clip's own embedded `<Tag Type="PlaySound">` (every
+   * TF2 unit's UpgradeWeapon/UpgradeArmor/UpgradeTrinket/UpgradeScroll has
+   * one, e.g. TF2_WeaponUpgrade.mp3 - no other civ's equivalent clip does)
+   * are deliberately left to fire independently here, both unconditionally -
+   * an earlier version of this method suppressed `deploySound` whenever the
+   * clip had its own tag, guessing the two were meant to be mutually
+   * exclusive. That guess wasn't backed by anything reverse-engineered:
+   * `re/findings/steam_idle_anim_decompiled.c`'s tag-type dispatcher
+   * (`FUN_0049c650`, `_stricmp(param_1,"PlaySound")`) builds a PlaySound
+   * tag object identically no matter which Anim type contains it - the
+   * original engine has no special-case that skips or suppresses tags for
+   * "equip" clips specifically, or ties them to `DeploySound` at all. TF2's
+   * extra flourish on top of the same generic equip clink every civ gets is
+   * therefore original, intentional layering (a themed crossover-pack
+   * touch), not a bug - "consistent" here means every civ's equip fires
+   * `DeploySound` the same way, not that every civ sounds identical.
    */
   #equip(info: PowerupInfo, typeName: string, target: Unit): void {
     if (info.buff) attachBuff(target, info.buff, target.id);
+    if (info.deploySound) playSound(info.deploySound);
     if (info.equipAnim && isEquipAnimName(info.equipAnim)) {
       this.#playAnim(target, info.equipAnim);
     }
