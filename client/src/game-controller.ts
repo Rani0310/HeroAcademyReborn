@@ -127,16 +127,31 @@ function tileDistance(from: GridPos, to: GridPos): number {
 
 /**
  * A `<Puppet>`-driven projectile's one resolved image (its first part's
- * default attachment), for #loadProjectileArt to treat exactly like a flat
+ * default attachment, or that part's own `category`-matching `<Replacement>`
+ * when given one - e.g. the grenade/bazooka-rocket/axe puppets each carry a
+ * `<Replacement category="weapon">` on their one Part, exactly like a unit
+ * puppet's held gear), for #loadProjectileArt to treat exactly like a flat
  * `<Art>` sprite - see ActiveProjectile's own comment for why going through
  * the normal bone-transform pipeline instead comes out oversized. null if
- * the puppet has no parts or its default attachment never loaded (same
+ * the puppet has no parts or the resolved attachment never loaded (same
  * "don't guess at the unknown" fallback as everywhere else art can fail).
  */
-function flattenToImage(puppet: AnimatedPuppet): HTMLImageElement | null {
+function flattenToImage(
+  puppet: AnimatedPuppet,
+  category?: string,
+): HTMLImageElement | null {
   const part = puppet.parts[0];
   if (!part) return null;
-  return puppet.images.get(part.defaultAttachment)?.image ?? null;
+  const attachment =
+    (category &&
+      part.replacements.find((r) => r.category === category)?.attachment) ||
+    part.defaultAttachment;
+  return puppet.images.get(attachment)?.image ?? null;
+}
+
+/** #projectileTextures key for a `<Puppet>`-driven projectile's "weapon"-upgraded flattening, alongside its plain puppetPath key for the unupgraded one - see flattenToImage/#loadProjectileArt/#spawnProjectile. */
+function upgradedProjectileKey(puppetPath: string): string {
+  return `${puppetPath}::weapon`;
 }
 
 /**
@@ -803,6 +818,22 @@ export class GameController {
             else {
               console.warn(
                 `Projectile puppet "${spec.puppetPath}" has no default attachment image`,
+              );
+            }
+            // Every puppet-driven projectile in the shipped data (grenade/
+            // bazooka-rocket/axe/thrown-knife) carries its own
+            // <Replacement category="weapon"> right on this one Part - see
+            // flattenToImage. Cached separately only when it actually
+            // resolves to a different image than the default, so a
+            // hypothetical puppet with no weapon replacement at all (none
+            // exist today) would just resolve right back to `image` and be
+            // skipped here, same "don't guess at the unknown" fallback as
+            // everywhere else art can fail.
+            const upgradedImage = flattenToImage(puppet, "weapon");
+            if (upgradedImage && upgradedImage !== image) {
+              this.#projectileTextures.set(
+                upgradedProjectileKey(spec.puppetPath),
+                upgradedImage,
               );
             }
           }
@@ -1946,7 +1977,22 @@ export class GameController {
     const spec = this.#projectileSpecs.get(attacker.typeName);
     if (!spec || spec.moveType === "chain") return 0;
 
-    const key = spec.art ?? spec.puppetPath;
+    // A `<Puppet>`-driven projectile (grenade/rocket/axe/thrown knife)
+    // carries its own <Replacement category="weapon"> right on its one
+    // Part, same as a unit puppet's held gear - see flattenToImage/
+    // #loadProjectileArt,
+    // which preloads that upgraded flattening under upgradedProjectileKey()
+    // whenever one exists. A flat `<Art>` sprite (bow/harpoon/bolt/shot)
+    // has no such upgrade in the shipped data, so this only ever finds
+    // something for the puppet-driven case.
+    const upgradedKey = spec.puppetPath
+      ? upgradedProjectileKey(spec.puppetPath)
+      : null;
+    const useUpgraded =
+      upgradedKey !== null &&
+      this.#projectileTextures.has(upgradedKey) &&
+      this.#equipCategories(attacker).has("weapon");
+    const key = useUpgraded ? upgradedKey : (spec.art ?? spec.puppetPath);
     const image = key ? (this.#projectileTextures.get(key) ?? null) : null;
     if (!image) return 0;
 
