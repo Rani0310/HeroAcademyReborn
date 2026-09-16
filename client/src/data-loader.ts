@@ -29,6 +29,7 @@ import type {
   CivInfo,
   PowerupInfo,
   PremiumTileInfo,
+  ProjectileSpec,
   PuzzleData,
   PuzzleScript,
   ScriptNode,
@@ -377,6 +378,54 @@ export async function loadPuppetPaths(
     // .textContent would concatenate those onto the base path.
     const puppetPath = ownText(puppetEl);
     if (puppetPath) byName.set(name, puppetPath);
+  }
+  return byName;
+}
+
+const PROJECTILE_MOVE_TYPES: Record<string, ProjectileSpec["moveType"]> = {
+  Direct: "direct",
+  Arc: "arc",
+  Chain: "chain",
+};
+const PROJECTILE_ORIENTS: Record<string, ProjectileSpec["orient"]> = {
+  Direction: "direction",
+  Spin: "spin",
+};
+
+/**
+ * Loads every entity's `<ProjectileInfo>` (its ranged attack's flying
+ * visual) from database.xml, keyed by name - see `ProjectileSpec`. Kept
+ * separate from `loadDatabase`/`UnitStats`, same "art stays out of rules"
+ * reasoning as `loadPuppetPaths`. Skips entities with no `<ProjectileInfo>`
+ * at all (most melee units, plus a few ranged casters/support units that
+ * render as an instant impact with no travelling visual - priestess, witch,
+ * cleric, sh-taoist). `<ProjectileInfoBig>` (tf2a-pyro's only) isn't
+ * read - nothing else in this project distinguishes a "big" attack from a
+ * normal one yet.
+ */
+export async function loadProjectiles(
+  url: string,
+): Promise<Map<string, ProjectileSpec>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, ProjectileSpec>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const el = entityEl.querySelector(":scope > ProjectileInfo");
+    if (!el) continue;
+    const name = requiredAttr(entityEl, "name");
+    byName.set(name, {
+      art: childText(el, "Art"),
+      puppetPath: childText(el, "Puppet"),
+      moveType:
+        PROJECTILE_MOVE_TYPES[childText(el, "MoveType") ?? ""] ?? "direct",
+      orient:
+        PROJECTILE_ORIENTS[childText(el, "OrientType") ?? ""] ?? "direction",
+      speed: childFloat(el, "Speed", 0),
+      accelerationRate: childFloat(el, "AccelerationRate", 0),
+      arcHeight: childFloat(el, "ArcHeight", 0),
+      spinRevsPerSec: childFloat(el, "SpinSpeed", 0),
+      impactEffect: childText(el, "ImpactEffect"),
+    });
   }
   return byName;
 }

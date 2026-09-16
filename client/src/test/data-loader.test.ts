@@ -10,6 +10,7 @@ import {
   loadCivs,
   loadPremiumTileInfo,
   loadPuppetPaths,
+  loadProjectiles,
   loadSettings,
   loadPuzzle,
 } from "../data-loader.js";
@@ -47,6 +48,34 @@ const DB = `<database>
 
   <entity name="chainonly">
     <AttackInfo chainJumps="2"/>
+  </entity>
+
+  <entity name="archerlike">
+    <ProjectileInfo>
+      <Art>Projectile_Arrow.png</Art>
+      <MoveType>Arc</MoveType>
+      <ArcHeight>10.0f</ArcHeight>
+      <OrientType>Direction</OrientType>
+      <Speed>450.0</Speed>
+      <ImpactEffect>Effects/Impact01</ImpactEffect>
+    </ProjectileInfo>
+  </entity>
+
+  <entity name="rocketlike">
+    <ProjectileInfo>
+      <Puppet>Civ/Dwarf/Bazooka</Puppet>
+      <MoveType>Weird</MoveType>
+      <OrientType>Weird</OrientType>
+      <Speed>300.0</Speed>
+      <AccelerationRate>850.0f</AccelerationRate>
+      <SpinSpeed>1.95</SpinSpeed>
+    </ProjectileInfo>
+  </entity>
+
+  <entity name="bareprojectile">
+    <ProjectileInfo>
+      <Art>Blank.png</Art>
+    </ProjectileInfo>
   </entity>
 
   <entity name="poison">
@@ -376,6 +405,51 @@ test("loadPuppetPaths: only entities with non-empty <Puppet> own-text", async ()
   equal(paths.get("knight"), "Civ/Human/Knight/Knight");
   ok(!paths.has("bare")); // <Puppet> is whitespace-only
   ok(!paths.has("poison")); // no <Puppet> at all
+});
+
+test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls back on unknown move/orient types", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const projectiles = await loadProjectiles("db.xml");
+
+  ok(!projectiles.has("knight")); // no <ProjectileInfo> at all
+
+  deepEqual(projectiles.get("archerlike"), {
+    art: "Projectile_Arrow.png",
+    puppetPath: null,
+    moveType: "arc",
+    orient: "direction",
+    speed: 450,
+    accelerationRate: 0,
+    arcHeight: 10, // "10.0f" -> parseFloat stops at the trailing "f"
+    spinRevsPerSec: 0,
+    impactEffect: "Effects/Impact01",
+  });
+
+  deepEqual(projectiles.get("rocketlike"), {
+    art: null,
+    puppetPath: "Civ/Dwarf/Bazooka",
+    moveType: "direct", // "Weird" is unrecognized -> default
+    orient: "direction", // ditto
+    speed: 300,
+    accelerationRate: 850,
+    arcHeight: 0,
+    spinRevsPerSec: 1.95,
+    impactEffect: null,
+  });
+
+  // <MoveType>/<OrientType> missing entirely (not just unrecognized) -
+  // same defaults as an unrecognized value.
+  deepEqual(projectiles.get("bareprojectile"), {
+    art: "Blank.png",
+    puppetPath: null,
+    moveType: "direct",
+    orient: "direction",
+    speed: 0,
+    accelerationRate: 0,
+    arcHeight: 0,
+    spinRevsPerSec: 0,
+    impactEffect: null,
+  });
 });
 
 // --- puzzle / challenge XML --------------------------------------------

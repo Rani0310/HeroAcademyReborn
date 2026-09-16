@@ -22,7 +22,12 @@ import {
 } from "@heroacademy/rules";
 import type { GameEvent } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
-import type { HealthBarImages, AuraDraw, CastEffectDraw } from "./render.js";
+import type {
+  HealthBarImages,
+  AuraDraw,
+  CastEffectDraw,
+  ProjectileDraw,
+} from "./render.js";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
@@ -30,6 +35,7 @@ import type {
   AuraInfo,
   PowerupInfo,
   PremiumTileInfo,
+  ProjectileSpec,
   PuzzleData,
   UnitSounds,
 } from "./types.js";
@@ -44,6 +50,12 @@ import {
 } from "./puppet-loader.js";
 import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
 import { playSound } from "./sound.js";
+import {
+  travelSeconds,
+  travelFraction,
+  arcLift,
+  timingDistance,
+} from "./projectile-motion.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -55,6 +67,54 @@ interface UnitAnim {
   facingTargetX?: number;
 }
 
+/**
+ * One ranged attack's flying visual in progress - see #spawnProjectile/
+ * #advanceProjectiles. `startMs` is deliberately in the *future* at spawn
+ * time (the attacker's windup hasn't finished yet - see #attack()) rather
+ * than "now"; #advanceProjectiles treats a negative elapsed as "not
+ * launched yet" and simply doesn't draw it, the same way #currentAnim
+ * already holds a pending Damaged/KnockedOut at Idle until its own delay
+ * passes. `from`/`to` are tile-center coordinates (`unit.x + 0.5`, etc.),
+ * fixed at launch - a ranged attacker/defender never moves mid-attack, so
+ * these don't need to track a live unit reference.
+ */
+interface ActiveProjectile {
+  /**
+   * Always a plain flattened image, even for a `<Puppet>`-driven
+   * projectile (a grenade/rocket/axe/knife) - see #loadProjectileArt's
+   * flattenToImage(). Drawing one of those through the normal per-bone
+   * puppet transform pipeline double-applies its authored BoneRoot scale
+   * (every one in the shipped data is a single static frame at a flat
+   * scale like 2.0, calibrated for a different rendering context than a
+   * full character rig sized to PUPPET_UNITS_PER_TILE) and comes out
+   * comically oversized - confirmed live for the dwarf grenadier/bazooka.
+   */
+  image: HTMLImageElement;
+  orient: "direction" | "spin";
+  spinRevsPerSec: number;
+  arcHeight: number;
+  /** Tiles/second - already converted from ProjectileSpec's puppet-units/second (see PROJECTILE_UNITS_PER_TILE). */
+  speedTilesPerSec: number;
+  accelTilesPerSec2: number;
+  /** Tile-center coordinates (`unit.x + 0.5`, etc.) - what the flight is actually interpolated between, so a lift/spin still reads as centered on the tile rather than its corner. */
+  from: GridPos;
+  to: GridPos;
+  /** The defender's raw (integer) tile - #spawnCastEffect's own x/y convention (it adds the +0.5 centering itself), used only once, at arrival, for `impactEffect`. */
+  impactTile: GridPos;
+  /**
+   * The distance actually driving `travelFraction`'s timing/position math -
+   * usually the real distance between `from`/`to`, but not always: see
+   * projectile-motion.ts's `timingDistance` (the confirmed Arc+Spin
+   * override replaces it with `2 x arcHeight`, ignoring the real distance
+   * entirely). `from`/`to` still hold the real tile positions regardless -
+   * only the *pacing* of the flight (how long it takes, and so how fast
+   * `travelFraction` advances) is affected, never the visual path itself.
+   */
+  distanceTiles: number;
+  startMs: number;
+  impactEffect: string | null;
+}
+
 function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
   const t = Math.min(1, Math.max(0, f));
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
@@ -63,6 +123,20 @@ function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
 /** Straight-line distance between two tiles, in tiles - see MOVE_SECONDS_PER_TILE. */
 function tileDistance(from: GridPos, to: GridPos): number {
   return Math.hypot(to.x - from.x, to.y - from.y);
+}
+
+/**
+ * A `<Puppet>`-driven projectile's one resolved image (its first part's
+ * default attachment), for #loadProjectileArt to treat exactly like a flat
+ * `<Art>` sprite - see ActiveProjectile's own comment for why going through
+ * the normal bone-transform pipeline instead comes out oversized. null if
+ * the puppet has no parts or its default attachment never loaded (same
+ * "don't guess at the unknown" fallback as everywhere else art can fail).
+ */
+function flattenToImage(puppet: AnimatedPuppet): HTMLImageElement | null {
+  const part = puppet.parts[0];
+  if (!part) return null;
+  return puppet.images.get(part.defaultAttachment)?.image ?? null;
 }
 
 /**
@@ -83,6 +157,38 @@ function tileDistance(from: GridPos, to: GridPos): number {
  * Picked visually, not reverse-engineered - tune to taste.
  */
 const MOVE_SECONDS_PER_TILE = 0.3;
+
+/**
+ * How many puppet-units of a `<ProjectileInfo>`'s `Speed`/`AccelerationRate`
+ * count as one board tile/second, for #spawnProjectile's travel-time math
+ * (projectile-motion.ts's travelSeconds). Deliberately its own constant,
+ * not render.ts's PUPPET_UNITS_PER_TILE (100) - that one's a rendering-
+ * scale conversion, unrelated to travel *speed*, and reusing it read as
+ * noticeably slow-motion once real projectiles were on screen (a 3-tile
+ * axe throw took over 3 real seconds to land). Picked visually for a
+ * snappier feel, same "tune to taste" as MOVE_SECONDS_PER_TILE - there's
+ * no ground truth to match here at all (see projectile-motion.ts's own
+ * header comment: the original motion formula was never reverse-
+ * engineered, only the raw Speed/ArcHeight/etc. values themselves).
+ */
+const PROJECTILE_UNITS_PER_TILE = 60;
+
+/**
+ * The longest a projectile's flight is ever allowed to take, in seconds,
+ * regardless of distance or its own `<ProjectileInfo>` Speed -
+ * #spawnProjectile overrides a would-be-slower flight with a constant
+ * speed that exactly covers the same distance in this long instead (no
+ * acceleration in that override; see there). Exists because a single
+ * shared PROJECTILE_UNITS_PER_TILE can't make every unit feel right at
+ * once: the orc axethrower's Speed (90) is the slowest of every non-Chain
+ * projectile in the shipped data by a wide margin (the next-slowest,
+ * grenadier/tf2a-demoman, is already more than double it) - fast enough a
+ * conversion to make a gunshot (Speed 800) feel instant makes the axe
+ * crawl for anything beyond a couple tiles. Capping the worst case directly
+ * fixes that without also compressing every other projectile's own relative
+ * pacing at short range, where the raw conversion already feels fine.
+ */
+const PROJECTILE_MAX_TRAVEL_SECONDS = 0.5;
 
 /**
  * How much the whole game's animation clock slows to right after a
@@ -308,6 +414,12 @@ export class GameController {
     y: number;
     startMs: number;
   }[] = [];
+  /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
+  #projectileSpecs: Map<string, ProjectileSpec>;
+  /** Loaded (and, for a `<Puppet>`-driven one, flattened - see flattenToImage) image per distinct `<ProjectileInfo>` art/puppet path this puzzle's units can fire, keyed by whichever path it came from - populated by start()'s #loadProjectileArt(). */
+  #projectileTextures: Map<string, HTMLImageElement> = new Map();
+  /** In-flight ranged-attack visuals - advanced/pruned each render(), see #spawnProjectile/#advanceProjectiles and render.ts's ProjectileDraw. */
+  #activeProjectiles: ActiveProjectile[] = [];
   /** This puzzle's deploy-zone tiles (see PuzzleData.deployZone) - `player` 0 is the human's, `player` 1 the opponent's (drawn only). */
   #deployZone: { x: number; y: number; player: number }[];
   /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
@@ -390,6 +502,8 @@ export class GameController {
   /** In #animMs units - both null when not currently in a post-knockout slow-motion window. */
   #slowMotionStartsAtMs: number | null = null;
   #slowMotionEndsAtMs: number | null = null;
+  /** Reentrancy guard - see render()'s own comment. */
+  #isRendering = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -407,6 +521,8 @@ export class GameController {
     powerups: Map<string, PowerupInfo>,
     /** database.xml plain units' own select/pickup/deploy sounds by type name, from data-loader.ts's loadUnitSounds(). */
     unitSounds: Map<string, UnitSounds>,
+    /** database.xml `<ProjectileInfo>` by type name, from data-loader.ts's loadProjectiles(). */
+    projectiles: Map<string, ProjectileSpec>,
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -429,6 +545,7 @@ export class GameController {
     this.#database = database;
     this.#powerups = powerups;
     this.#unitSounds = unitSounds;
+    this.#projectileSpecs = projectiles;
     this.#deployZone = withMirroredOpponentZone(
       puzzle.deployZone,
       settings.boardWidth,
@@ -473,6 +590,7 @@ export class GameController {
       this.#loadTileRack(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
+      this.#loadProjectileArt(),
     ]);
     this.engine.start();
     this.#refresh();
@@ -642,6 +760,71 @@ export class GameController {
     ]);
   }
 
+  /**
+   * Loads every on-board (and hand-tile, in case one gets deployed and
+   * immediately attacks) unit type's `<ProjectileInfo>` art up front - the
+   * flat `<Art>` sprite or `<Puppet>` its ranged attack fires, *and* its
+   * `<ImpactEffect>` puppet (see #projectileSpecs), so neither
+   * #spawnProjectile nor #spawnCastEffect ever has to fetch anything the
+   * first time a unit actually attacks. Skipping this for ImpactEffect
+   * specifically caused a real mid-combat stutter/freeze: bazooka/
+   * grenadier/tf2a-soldier/tf2a-demoman's explosion puppets run a dozen-odd
+   * full-size HD texture frames each (Annihilator/Grenadier/DemoExplosion),
+   * and #spawnCastEffect used to fetch + decode all of them for the first
+   * time right as the attack landed, mid-animation, instead of during this
+   * already-tolerated startup load. A `<Puppet>`-driven projectile (as
+   * opposed to a flat `<Art>` sprite) is flattened to its one resolved
+   * image right here (see flattenToImage) - #activeProjectiles never deals
+   * with a real AnimatedPuppet, only plain images, keyed by whichever of
+   * `art`/`puppetPath` it came from. A type with no ProjectileSpec, or
+   * whose art fails to load, just never gets a projectile/impact burst
+   * drawn (its hit still lands at the correct time either way - see
+   * #attack()).
+   */
+  async #loadProjectileArt(): Promise<void> {
+    const typeNames = new Set(this.game.units.map((u) => u.typeName));
+    for (const typeName of this.#hand) typeNames.add(typeName);
+    await Promise.all(
+      Array.from(typeNames).map(async (typeName) => {
+        const spec = this.#projectileSpecs.get(typeName);
+        if (!spec) return;
+        try {
+          if (spec.art && !this.#projectileTextures.has(spec.art)) {
+            const img = await loadTexture(spec.art);
+            if (img) this.#projectileTextures.set(spec.art, img);
+            else console.warn(`Projectile art not found: "${spec.art}"`);
+          } else if (
+            spec.puppetPath &&
+            !this.#projectileTextures.has(spec.puppetPath)
+          ) {
+            const puppet = await loadAnimatedPuppet(spec.puppetPath);
+            const image = flattenToImage(puppet);
+            if (image) this.#projectileTextures.set(spec.puppetPath, image);
+            else {
+              console.warn(
+                `Projectile puppet "${spec.puppetPath}" has no default attachment image`,
+              );
+            }
+          }
+          if (
+            spec.impactEffect &&
+            !this.#castEffectPuppets.has(spec.impactEffect)
+          ) {
+            this.#castEffectPuppets.set(
+              spec.impactEffect,
+              await loadEffect(spec.impactEffect),
+            );
+          }
+        } catch (error) {
+          console.warn(
+            `Failed to load projectile art for "${typeName}":`,
+            error,
+          );
+        }
+      }),
+    );
+  }
+
   /** Loads this puzzle's board-art image (see #boardArtFile), if it has one - falls back to render.ts's flat checkerboard if not, or if the image fails to load (logged, not crashed, same as a missing puppet). */
   async #loadBoardArt(): Promise<void> {
     if (!this.#boardArtFile) return;
@@ -666,8 +849,27 @@ export class GameController {
    * #animMs clock by that much real time scaled by whatever speed is
    * currently in effect (see KO_TIME_SCALE), and every unit's animation
    * is sampled against #animMs, not `nowMs` directly.
+   *
+   * Guarded against re-entering itself mid-call: #advanceProjectiles below
+   * can trigger #loadAndPushCastEffect, which is deliberately refresh-free
+   * for exactly this reason, but this guard is the last line of defense
+   * against a *future* change accidentally calling back into #refresh()/
+   * render() from somewhere in this method's own body - confirmed live
+   * that doing so recurses synchronously (once the callee has nothing left
+   * to `await`) rather than merely scheduling a redundant redraw, which
+   * hangs the tab, not just wastes a frame.
    */
   render(nowMs: number): void {
+    if (this.#isRendering) return;
+    this.#isRendering = true;
+    try {
+      this.#renderInner(nowMs);
+    } finally {
+      this.#isRendering = false;
+    }
+  }
+
+  #renderInner(nowMs: number): void {
     const realDeltaMs =
       this.#lastRealMs === null ? 0 : nowMs - this.#lastRealMs;
     this.#lastRealMs = nowMs;
@@ -911,6 +1113,47 @@ export class GameController {
       return true;
     });
 
+    // Every in-flight ranged-attack visual - see #spawnProjectile. A
+    // negative elapsed means the attacker's windup hasn't finished yet
+    // (scheduled to launch later, same idea as #currentAnim's pending
+    // Damaged/KnockedOut) - left in the list, but not drawn until then.
+    // Once travelFraction reaches 1 the flight is over: spawn the
+    // `<ImpactEffect>` (if any) at the target tile and drop it from the list.
+    const projectiles: ProjectileDraw[] = [];
+    this.#activeProjectiles = this.#activeProjectiles.filter((p) => {
+      const elapsed = (this.#animMs - p.startMs) / 1000;
+      if (elapsed < 0) return true;
+      const fraction = travelFraction(
+        elapsed,
+        p.distanceTiles,
+        p.speedTilesPerSec,
+        p.accelTilesPerSec2,
+      );
+      if (fraction >= 1) {
+        // #loadAndPushCastEffect, never #spawnCastEffect - this runs from
+        // inside render() itself, see that method's own comment for why
+        // #spawnCastEffect's #refresh() would re-enter render() here.
+        void this.#loadAndPushCastEffect(
+          p.impactEffect,
+          p.impactTile.x,
+          p.impactTile.y,
+        );
+        return false;
+      }
+      const pos = lerpPos(p.from, p.to, fraction);
+      projectiles.push({
+        image: p.image,
+        x: pos.x,
+        y: pos.y,
+        liftUnits: arcLift(fraction, p.arcHeight),
+        orient: p.orient,
+        from: p.from,
+        to: p.to,
+        spinAngle: elapsed * p.spinRevsPerSec * 2 * Math.PI,
+      });
+      return true;
+    });
+
     this.renderer.draw({
       units: this.game.units,
       moveRange: this.moveRange,
@@ -943,6 +1186,7 @@ export class GameController {
       blockedTargetImage: this.#blockedTargetImage,
       animMs: this.#animMs,
       castEffects,
+      projectiles,
     });
   }
 
@@ -1516,12 +1760,29 @@ export class GameController {
 
   /**
    * Loads (and caches, keyed by path) `deployEffectPath`'s puppet the first
-   * time any power needs it, then adds a one-shot VFX entry at board tile
-   * (x, y) for render() to sample and pass to render.ts - see #castEffects.
-   * No-op if the power has no `<DeployEffect>` or the puppet fails to load
+   * time any power/projectile needs it, then adds a one-shot VFX entry at
+   * board tile (x, y) for render() to sample and pass to render.ts - see
+   * #castEffects. No-op if there's no path or the puppet fails to load
    * (logged, not crashed, same as every other optional art load here).
+   *
+   * Deliberately does *not* call #refresh() itself - #advanceProjectiles
+   * calls this directly (not through #spawnCastEffect below) because it
+   * runs from *inside* render()'s own body. #spawnCastEffect's #refresh()
+   * is safe from a click handler (outside any render() call), but calling
+   * it from here would re-enter render() while this same render() call is
+   * still executing (its outer #activeProjectiles.filter() hasn't even
+   * returned yet) - and once this puppet is cached, this whole method
+   * resolves with no `await` ever reached, so that reentrant #refresh()
+   * fires synchronously, not on some later microtask. That recurses:
+   * the *same* not-yet-removed projectile gets processed again by the
+   * nested render(), reaches this same point, and calls in again -
+   * unbounded synchronous recursion, a real hang confirmed live (and one
+   * that got *more* reliable, not less, once every impact-effect puppet
+   * was preloaded - see #loadProjectileArt - because that's exactly what
+   * makes every call here hit the no-`await` path from a unit's very
+   * first attack instead of only its second).
    */
-  async #spawnCastEffect(
+  async #loadAndPushCastEffect(
     deployEffectPath: string | null,
     x: number,
     y: number,
@@ -1541,6 +1802,15 @@ export class GameController {
       this.#castEffectPuppets.set(deployEffectPath, puppet);
     }
     this.#castEffects.push({ puppet, x, y, startMs: this.#animMs });
+  }
+
+  /** #loadAndPushCastEffect, plus an immediate #refresh() so a power's cast VFX shows up right away instead of waiting for the next animation frame - only safe to call from a click-handler path (#castPower()), never from inside render() itself - see #loadAndPushCastEffect's own comment. */
+  async #spawnCastEffect(
+    deployEffectPath: string | null,
+    x: number,
+    y: number,
+  ): Promise<void> {
+    await this.#loadAndPushCastEffect(deployEffectPath, x, y);
     this.#refresh();
   }
 
@@ -1633,14 +1903,107 @@ export class GameController {
     // Every reaction waits on the attacker's actual impact frame (its
     // played clip's own <Tag Type="Attack"> time, not a guess - see
     // puppet-loader.ts's attackImpactTimes), so nothing moves before the
-    // hit visually lands.
+    // hit visually lands. For a unit with a <ProjectileInfo>, that's not
+    // the whole wait - #spawnProjectile launches the visual at that same
+    // windup delay and returns how much longer it takes to actually travel
+    // there, which stacks on top so the defender doesn't flinch before the
+    // arrow/bullet/grenade has visibly arrived.
     const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
-    const impactDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
+    const windupDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
+    // A unit with a <ProjectileInfo> forced into melee range still has one
+    // (the archer's bow-shot spec doesn't disappear just because this
+    // particular hit used its close-range flourish instead) - only spawn
+    // the flying visual for an actual ranged hit, not a melee swing.
+    const travelDelay = isMelee
+      ? 0
+      : this.#spawnProjectile(attacker, defender, windupDelay);
+    const impactDelay = windupDelay + travelDelay;
     const impactMs = this.#animMs + impactDelay * 1000;
     this.#playEventReactions(result.events, impactMs, impactDelay);
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+  }
+
+  /**
+   * Launches `attacker`'s ranged-attack visual toward `defender`'s tile, if
+   * its type has a usable `<ProjectileInfo>` (see #projectileSpecs) -
+   * `windupDelay` seconds from now (matching when the attack clip's own
+   * impact frame passes, i.e. the moment the arrow actually leaves the
+   * bow), not immediately - #advanceProjectiles holds it un-drawn until
+   * then, the same "scheduled to start later" idea #currentAnim already
+   * uses for a pending Damaged/KnockedOut. Returns the extra seconds the
+   * flight itself takes (0 if nothing was spawned - no spec, no loaded art,
+   * or a `moveType: "chain"` with no visual yet), which #attack() adds on
+   * top of `windupDelay` so the defender's reaction waits for the
+   * projectile to actually arrive.
+   */
+  #spawnProjectile(
+    attacker: Unit,
+    defender: Unit,
+    windupDelay: number,
+  ): number {
+    const spec = this.#projectileSpecs.get(attacker.typeName);
+    if (!spec || spec.moveType === "chain") return 0;
+
+    const key = spec.art ?? spec.puppetPath;
+    const image = key ? (this.#projectileTextures.get(key) ?? null) : null;
+    if (!image) return 0;
+
+    const arcHeightTiles = spec.arcHeight / PROJECTILE_UNITS_PER_TILE;
+    // A tumbling lob (Arc+Spin - axethrower/grenadier/tf2a-demoman) ignores
+    // the real distance for timing purposes and always takes the same
+    // fixed time to land based only on how high it arcs - confirmed
+    // straight from the original binary, see projectile-motion.ts's header
+    // comment and re/README.md's "Projectile motion" section. Every other
+    // combination just uses the real distance, unchanged.
+    const timingDistanceTiles = timingDistance(
+      tileDistance(attacker, defender),
+      spec.moveType,
+      spec.orient,
+      arcHeightTiles,
+    );
+    let speedTilesPerSec = spec.speed / PROJECTILE_UNITS_PER_TILE;
+    let accelTilesPerSec2 = spec.accelerationRate / PROJECTILE_UNITS_PER_TILE;
+    let travelSecs = travelSeconds(
+      timingDistanceTiles,
+      speedTilesPerSec,
+      accelTilesPerSec2,
+    );
+    // Too slow (see PROJECTILE_MAX_TRAVEL_SECONDS) - override with a
+    // constant speed that covers the same (possibly Arc+Spin-overridden)
+    // timing distance in exactly the capped time instead, dropping any
+    // acceleration. #advanceProjectiles' own travelFraction() reads
+    // speedTilesPerSec/accelTilesPerSec2/timingDistanceTiles straight off
+    // the pushed entry below, so its visual arrival and this returned
+    // travelSecs (which #attack() schedules the hit reaction on) always
+    // agree - overriding just the *returned* value here without also
+    // overriding what actually drives the animation would land the hit
+    // before the projectile visibly arrived. In practice this never fires
+    // for the confirmed Arc+Spin case (axethrower/grenadier/tf2a-demoman
+    // already land in well under PROJECTILE_MAX_TRAVEL_SECONDS by
+    // themselves), only for the remaining tuned/unconfirmed cases.
+    if (travelSecs > PROJECTILE_MAX_TRAVEL_SECONDS) {
+      speedTilesPerSec = timingDistanceTiles / PROJECTILE_MAX_TRAVEL_SECONDS;
+      accelTilesPerSec2 = 0;
+      travelSecs = PROJECTILE_MAX_TRAVEL_SECONDS;
+    }
+
+    this.#activeProjectiles.push({
+      image,
+      orient: spec.orient,
+      spinRevsPerSec: spec.spinRevsPerSec,
+      arcHeight: spec.moveType === "arc" ? spec.arcHeight : 0,
+      speedTilesPerSec,
+      accelTilesPerSec2,
+      from: { x: attacker.x + 0.5, y: attacker.y + 0.5 },
+      to: { x: defender.x + 0.5, y: defender.y + 0.5 },
+      impactTile: { x: defender.x, y: defender.y },
+      distanceTiles: timingDistanceTiles,
+      startMs: this.#animMs + windupDelay * 1000,
+      impactEffect: spec.impactEffect,
+    });
+    return travelSecs;
   }
 
   /**

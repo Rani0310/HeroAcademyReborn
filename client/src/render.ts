@@ -13,8 +13,11 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // rescales per tile from there. Puppets are ~100-130 units tall
 // (Puppet.sizeY); this picks a divisor that fits that height inside a
 // tile. Chosen visually, not reverse-engineered - tune if art over/
-// undersizes the tile once real puppets are on screen.
-const PUPPET_UNITS_PER_TILE = 100;
+// undersizes the tile once real puppets are on screen. Exported so
+// game-controller.ts can convert a projectile's <ProjectileInfo> speed/
+// arc-height (puppet-units) into board tiles for its own travel-time math
+// (projectile-motion.ts) without duplicating the constant.
+export const PUPPET_UNITS_PER_TILE = 100;
 // Extra puppet-space (+Y-up) lift applied to every aura effect on top of
 // its own settings.xml <OffsetY>, so head-height ones (KnockedOut's ring
 // at 15) clear the head instead of overlapping it. One shared nudge
@@ -319,6 +322,39 @@ export interface CastEffectDraw {
   y: number;
 }
 
+/**
+ * A ranged attack's flying visual, already sampled for this frame - see
+ * game-controller.ts's #advanceProjectiles and database.xml's
+ * `<ProjectileInfo>`. `x`/`y` are board-tile coordinates (fractional,
+ * in flight - see game-controller.ts's #spawnProjectile). `image` is always
+ * a plain flattened image, even for a `<Puppet>`-driven projectile (a
+ * grenade/rocket/axe/knife) - see game-controller.ts's flattenToImage for
+ * why that's drawn the same simple rotated-sprite way as a flat `<Art>`
+ * one, not through the normal per-bone puppet transform pipeline.
+ */
+export interface ProjectileDraw {
+  image: HTMLImageElement;
+  x: number;
+  y: number;
+  /** Extra vertical lift (puppet-units, +Y up) above `x`/`y`'s ground position - an Arc projectile's current height mid-flight (0 for Direct/Chain - see projectile-motion.ts's arcLift). */
+  liftUnits: number;
+  /**
+   * `"direction"` faces the sprite from `from` toward `to` (computed here,
+   * in screen space via #gridToCanvas, rather than in game-controller.ts's
+   * tile-grid space - the board's perspective homography isn't a simple
+   * axis flip, so only the actual projected screen points give an
+   * unambiguously correct angle); `"spin"` instead uses `spinAngle`
+   * directly, ignoring `from`/`to` entirely (a tumbling grenade/axe/
+   * shuriken spins in place regardless of travel direction).
+   */
+  orient: "direction" | "spin";
+  /** Board-tile coordinates of where this projectile launched/is headed (fixed for its whole flight) - only consulted when `orient` is `"direction"`. */
+  from: GridPos;
+  to: GridPos;
+  /** Current spin angle, radians - only consulted when `orient` is `"spin"` (see game-controller.ts's #advanceProjectiles: elapsed seconds * spinRevsPerSec * 2π). */
+  spinAngle: number;
+}
+
 export interface RenderState {
   units: Unit[];
   /** "x,y" keys the selected unit can move to */
@@ -375,6 +411,8 @@ export interface RenderState {
   animMs: number;
   /** One-shot VFX puppets with no owning unit, already pose-sampled for this frame - a "power" dock item's `<DeployEffect>` exploding at its impact tile (see game-controller.ts's #castEffects). Empty when none are in flight. */
   castEffects: CastEffectDraw[];
+  /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
+  projectiles: ProjectileDraw[];
 }
 
 /**
@@ -593,6 +631,7 @@ export class Renderer {
     }
     this.#drawTargetIcons(state);
     this.#drawCastEffects(state);
+    this.#drawProjectiles(state);
     this.#drawHandDrag(state);
   }
 
@@ -605,6 +644,54 @@ export class Renderer {
       // why this is 1-0.85, not 0.85).
       const anchor = this.#gridToCanvas(effect.x + 0.5, effect.y + (1 - 0.85));
       this.#drawPuppet(effect.pose, anchor.x, anchor.y, 1, ts);
+    }
+  }
+
+  /**
+   * Ranged attacks' flying visuals mid-flight - drawn after cast effects so
+   * one passing in front of an exploding power still reads on top of it.
+   * `p.x`/`p.y` are the projectile's current fractional tile position
+   * (game-controller.ts's #advanceProjectiles already interpolated it);
+   * `p.liftUnits` is an Arc projectile's current height above that, applied
+   * as a straight vertical pixel offset (screen Y decreases = up, same
+   * convention as an aura's `offsetY`). A flat `<Art>` sprite (`p.image`)
+   * draws centered on its own pivot - none of the shipped projectile
+   * textures ship a translation offset of their own the way a puppet
+   * attachment does, so centering is the only sane default; a `<Puppet>`-
+   * driven one (`p.pose`) instead goes through the normal per-part pose
+   * transform, same as a unit or cast effect. Either way `p.rotation` is
+   * applied as one outer rotation first, since neither texture nor pose
+   * carries the travel-direction/spin angle itself.
+   */
+  #drawProjectiles(state: RenderState): void {
+    const { ctx } = this;
+    for (const p of state.projectiles) {
+      const ts = this.#localTileSize(p.x, p.y);
+      const scale = ts / PUPPET_UNITS_PER_TILE;
+      const anchor = this.#gridToCanvas(p.x, p.y);
+      const rotation =
+        p.orient === "spin"
+          ? p.spinAngle
+          : (() => {
+              // The board's perspective homography isn't a simple axis
+              // flip, so "which way does `from -> to` point on screen" has
+              // to be answered with the actual projected points, not a
+              // tile-space atan2 - see ProjectileDraw's own comment.
+              const launch = this.#gridToCanvas(p.from.x, p.from.y);
+              const target = this.#gridToCanvas(p.to.x, p.to.y);
+              return Math.atan2(target.y - launch.y, target.x - launch.x);
+            })();
+
+      ctx.save();
+      ctx.translate(anchor.x, anchor.y - p.liftUnits * scale);
+      ctx.rotate(rotation);
+      ctx.scale(scale, scale);
+      ctx.drawImage(
+        p.image,
+        -p.image.naturalWidth / 2,
+        -p.image.naturalHeight / 2,
+      );
+      ctx.restore();
     }
   }
 

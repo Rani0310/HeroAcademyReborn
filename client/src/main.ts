@@ -4,6 +4,7 @@ import {
   loadDatabase,
   loadPowerups,
   loadPremiumTileInfo,
+  loadProjectiles,
   loadPuppetPaths,
   loadSettings,
   loadPuzzle,
@@ -25,6 +26,7 @@ export async function main() {
     database,
     powerups,
     unitSounds,
+    projectiles,
     puppetPaths,
     settings,
     auras,
@@ -34,6 +36,7 @@ export async function main() {
     loadDatabase(PATHS.database, buffs),
     loadPowerups(PATHS.database, buffs),
     loadUnitSounds(PATHS.database),
+    loadProjectiles(PATHS.database),
     loadPuppetPaths(PATHS.database),
     loadSettings(PATHS.settings),
     loadAuras(PATHS.settings),
@@ -53,6 +56,7 @@ export async function main() {
     premiumTileInfo,
     powerups,
     unitSounds,
+    projectiles,
   );
 
   // The canvas is CSS-scaled to fit the window (see challenge.html's

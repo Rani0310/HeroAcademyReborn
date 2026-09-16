@@ -530,6 +530,149 @@ All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
 these attacks another just needs adjacent placement in a real
 match/skirmish — no need to hand-craft a custom scenario.
 
+### Projectile motion: full `ProjectileInfo` field layout + base/Arc-Spin formulas confirmed; only the accelerating-rocket sqrt case still unread
+
+Started from the remake's own client-side work: implementing arrow/bullet/
+grenade flight for ranged attacks (`client/src/projectile-motion.ts`) with
+no ground truth to tune against, since nothing about projectile motion had
+been reverse-engineered before this. Same "chase struct-offset xrefs
+through the decompiler" technique the damage formula used (see above),
+applied to `ProjectileInfo` instead of `EntityTypeInfo`.
+
+**Starting point** - already established (not new): `ProjectileInfo`'s
+XML-parsing constructor is called from `steam_stat_loader_annotated.asm`
+(~line 517-562), storing the resulting ~0xe4 (228)-byte struct at entity-
+type-record offsets `0x208` (`ProjectileInfo`) / `0x20c`
+(`ProjectileInfoBig`). `re/findings/steam_damage_candidates.c`'s existing
+full decompile of `FUN_0042d720` (already pulled for the damage-formula
+hunt, since it also touches `Power`/`DamageType`) turned out to *also*
+contain the projectile consumer, unnoticed until now - around line 1770-1810
+of that file:
+
+```c
+if (iVar6 != 0) {                                    // iVar6 = ProjectileInfo* (from +0x208/+0x20c)
+  local_240 = (double)CONCAT44(local_240._4_4_, *(float *)(iVar6 + 200));
+  if (0.0 < *(float *)(iVar6 + 200)) {                // Speed > 0
+    fVar38 = (float10)FUN_00433680((CCFiniteTimeAction *)local_218);  // local_218 = ccpDistance(...)
+    fVar39 = (float)fVar38;                           // -> a duration, in seconds
+    ...
+  }
+}
+```
+
+immediately preceded (line ~1783) by `fVar39 = cocos2d::ccpDistance(...)`
+computing an on-screen distance between two points, and immediately
+followed by that duration feeding `cocos2d::CCDelayTime::actionWithDuration`
+inside a `CCSequence`/`CCShow`/`CCNode::runAction` chain. **This settles an
+open architectural question**: there is no dedicated "live projectile"
+entity being simulated frame-by-frame (confirmed separately - grepped every
+class-name list in `re/findings/` for `Missile|Bullet|Projectile-`-style
+names and found none beyond `ProjectileInfo` itself and unrelated puzzle-
+hint-arrow UI classes). The motion is driven by a **generic cocos2d timed
+node action** parameterized by a duration computed once up front from
+distance - i.e. exactly the "distance → travel time → interpolate position
+over that time" shape this project's own hand-built `projectile-motion.ts`
+already uses, just via cocos2d's action system instead of a per-frame loop.
+
+**Decompiled the two missing links directly** (`re/scripts/
+DecompileProjectileTargets.java`, run via `analyzeHeadless` against the
+existing `re/ghidra_project_steam_unpacked/` project - no new tooling
+needed, same pattern as `DecompileDamageCandidates.java`; output in
+`re/findings/steam_projectile_candidates.c`):
+
+`FUN_00433680` - the distance→duration function itself:
+```c
+float10 __thiscall FUN_00433680(int param_1,float param_2)
+{
+  float10 fVar1;
+  if ((*(int *)(param_1 + 0xd4) == 2) && (*(int *)(param_1 + 0xd0) == 0)) {
+    param_2 = *(float *)(param_1 + 0xdc) + *(float *)(param_1 + 0xdc);
+  }
+  if (0.0 < *(float *)(param_1 + 0xcc)) {
+    fVar1 = (float10)_CIsqrt(param_1);
+    return (float10)(float)fVar1;
+  }
+  return (float10)(param_2 / *(float *)(param_1 + 200));
+}
+```
+`param_1` is the `ProjectileInfo*` (thiscall), `param_2` the distance from
+the caller above.
+
+**Every field offset is now fully confirmed** by reading the actual
+compared string literals directly out of program memory (`re/scripts/
+DisasmProjectileTagChecks.java` dumped the raw disassembly of
+`FUN_0048d520`, which - unlike its own decompile - still shows each
+`MOV EDX,<addr>` immediate feeding every `FUN_0041d090`/`FUN_0041d0e0`
+comparison; `re/scripts/DumpProjectileTagStrings.java` then read the bytes
+at each of those addresses. Output: `re/findings/steam_projectile_tag_disasm.asm`
+and `re/findings/steam_projectile_tag_strings.txt`):
+
+| Offset | Type | Field | Value mapping |
+|---|---|---|---|
+| `0x04` | string | `Art` | |
+| `0x20` | string | `Art2` | |
+| `0x3c` | string | `LaunchArt` | |
+| `0x58` | string | `LaunchArt2` | |
+| `0x74` | string | `Puppet` | |
+| `0x90` | string | `ImpactEffect` | |
+| `0xac` | string | `ImpactEffectBig` | |
+| `0xc8` (200) | float | `Speed` | |
+| `0xcc` | float | `AccelerationRate` | |
+| `0xd0` | int | `MoveType` | `0`=Arc, `1`=Direct, `2`=Chain |
+| `0xd4` | int | `OrientType` | `1`=Direction, `2`=Spin |
+| `0xd8` | float | `SpinSpeed` | |
+| `0xdc` | float | `ArcHeight` | |
+| `0xe0` | byte flag | `HideForBigAttack` | |
+
+Two corrections to what looked like reasonable guesses before reading the
+actual strings: **`MoveType`'s enum order is Arc=0, Direct=1, Chain=2** (not
+the "Direct is the fallback/fewest-checks value" assumption made before
+confirming it), and **`0xd8`/`0xdc` are the reverse of the initial guess**
+(`SpinSpeed`/`ArcHeight`, not `ArcHeight`/`SpinSpeed`).
+
+That resolves `FUN_00433680`'s special case completely:
+```c
+if ((*(int *)(param_1 + 0xd4) == 2) && (*(int *)(param_1 + 0xd0) == 0)) {
+  param_2 = *(float *)(param_1 + 0xdc) + *(float *)(param_1 + 0xdc);
+}
+```
+is `if (OrientType == Spin && MoveType == Arc) { distance = 2 × ArcHeight; }`
+- i.e. **a tumbling lobbed projectile (Spin + Arc - exactly `axethrower`,
+`grenadier`, and `tf2a-demoman`, the only three units that combine both)
+ignores the real attacker→target distance entirely** and substitutes
+`2 × ArcHeight` before either dividing by `Speed` or (if `AccelerationRate`
+is set - none of these three have one) taking the sqrt path. Concretely,
+with real `database.xml` values: `axethrower` (`ArcHeight=10`, `Speed=90`)
+always takes `20/90 ≈ 0.22s` to land, and `grenadier`/`tf2a-demoman`
+(`ArcHeight=50`, `Speed=200`, identical between the two - already noted as
+sharing motion constants before this was decompiled) always take
+`100/200 = 0.5s` - **regardless of how far the target actually is**. This
+reads as real physics, not a bug: for a lobbed object under gravity, time-
+of-flight is a function of how high it's thrown, not how far - the engine
+appears to be modeling exactly that, at least for this one combination of
+flags.
+
+**Still not fully pinned**: the exact argument to `_CIsqrt` in the
+`AccelerationRate > 0` branch (`bazooka`/`tf2a-soldier`, both `MoveType=
+Direct`/`OrientType=Direction`, so the distance-override above never
+applies to them) - `_CIsqrt` operates on whatever's already on the x87 FPU
+stack, which the decompiler doesn't reconstruct as a visible C expression.
+The shape strongly suggests from-rest kinematics (`distance = 0.5·a·t² →
+t = sqrt(2·distance/a)`, ignoring `Speed` entirely once accelerating)
+rather than this project's own `projectile-motion.ts` assumption of a
+nonzero initial velocity (`v0=Speed` plus acceleration), but that's still
+an inference from the branch structure, not a read value. Closing it needs
+a dynamic trace: breakpoint `FUN_00433680` for a real `bazooka` attack and
+read the FPU-stack value going into `_CIsqrt` directly - not attempted yet.
+
+**Not yet applied to the client** (`client/src/projectile-motion.ts`/
+`game-controller.ts`'s `PROJECTILE_UNITS_PER_TILE`/`PROJECTILE_MAX_TRAVEL_SECONDS`
+constants) - the base `distance/Speed` case already matches by construction,
+but the confirmed Arc+Spin distance-override and the still-inferred
+accelerating-sqrt case are both real behavior differences from what's
+shipped today, if anyone wants to chase exact-original fidelity over the
+current tuned/capped feel.
+
 ### Board tile→screen positioning: formula shape + row-perspective constants confirmed, tileSize/boardPos not yet pinned down (superseded practically by direct art measurement)
 
 Started from the remake's own known gap (`render.ts` cover-fits each

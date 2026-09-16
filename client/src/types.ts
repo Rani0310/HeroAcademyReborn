@@ -104,6 +104,75 @@ export interface PremiumTileInfo {
 }
 
 /**
+ * A unit's `<ProjectileInfo>` - the flying visual its ranged attack fires
+ * from attacker to target (an arrow/bullet/grenade), if it has one at all.
+ * Most melee units and several ranged casters/support units (priestess,
+ * witch, cleric, sh-taoist - confirmed by checking their database.xml
+ * entries directly) have none; their hit just lands with no travel visual,
+ * same as before this existed. See game-controller.ts's #spawnProjectile/
+ * #advanceProjectiles and projectile-motion.ts for the motion math - the
+ * base (constant-speed) and Arc+Spin (fixed, distance-independent lob time)
+ * cases are reverse-engineered from the original binary, not guessed; only
+ * the accelerating-rocket case (bazooka/tf2a-soldier) is still this
+ * project's own inference - see projectile-motion.ts's header comment.
+ */
+export interface ProjectileSpec {
+  /** `<Art>` - a flat sprite texture path, or null if this is `<Puppet>`-driven instead. Exactly one of `art`/`puppetPath` is ever set. */
+  art: string | null;
+  /** `<Puppet>` - an animated puppet path, or null if this is a flat `<Art>` sprite instead. Every one seen in the shipped data is actually a single static frame (no baked spin/tumble) - see game-controller.ts's #spawnProjectile for why that's fine to treat the same as a flat sprite either way. */
+  puppetPath: string | null;
+  /**
+   * `<MoveType>`: `"direct"` (a straight line, e.g. a bullet/bolt), `"arc"`
+   * (a parabolic lob, e.g. an arrow/grenade - see `arcHeight`), or
+   * `"chain"` (the wizard/shaman/sh-sword's beam hopping between chain-
+   * lightning targets). `"chain"` isn't drawn - no travelling visual exists
+   * for it yet, so a unit with this move type just gets none; its chain
+   * damage already lands correctly (see rules' ChainSpec), only the visual
+   * is missing.
+   */
+  moveType: "direct" | "arc" | "chain";
+  /**
+   * `<OrientType>`: `"direction"` faces the sprite along its straight-line
+   * travel direction; `"spin"` instead spins it continuously at
+   * `spinRevsPerSec`, ignoring travel direction entirely (a tumbling
+   * grenade/axe/shuriken/knife).
+   */
+  orient: "direction" | "spin";
+  /**
+   * `<Speed>`, puppet-units/second (see game-controller.ts's
+   * PROJECTILE_UNITS_PER_TILE for converting to tiles/second - a separate
+   * constant from render.ts's PUPPET_UNITS_PER_TILE, which is a rendering-
+   * scale conversion, not a travel-speed one). Confirmed via the original
+   * binary as the divisor in `duration = distance / Speed` for every
+   * non-accelerating projectile (see projectile-motion.ts's header
+   * comment) - not a guess.
+   */
+  speed: number;
+  /** `<AccelerationRate>`, puppet-units/second² - 0 for every projectile except the two accelerating rockets (bazooka, tf2a-soldier). Confirmed present as a distinct code path in the original binary (gates an x87 `sqrt()`), but the exact formula it uses isn't - see projectile-motion.ts's header comment. */
+  accelerationRate: number;
+  /**
+   * `<ArcHeight>`, puppet-units the flight path rises above a straight
+   * line at its midpoint (see projectile-motion.ts's arcLift) - 0 for
+   * `"direct"`/`"chain"`. For `"arc"` + `orient: "spin"` specifically
+   * (axethrower, grenadier, tf2a-demoman), this doubles as the *only*
+   * input to the confirmed flight-duration formula too (see
+   * projectile-motion.ts's `timingDistance`) - the real attacker-target
+   * distance is ignored entirely for those three.
+   */
+  arcHeight: number;
+  /** `<SpinSpeed>` reinterpreted as revolutions/second (the XML gives no units and this was never reverse-engineered either - see `speed`) - 0 for a `"direction"`-oriented projectile. */
+  spinRevsPerSec: number;
+  /**
+   * `<ImpactEffect>` - the puppet path for a one-shot VFX at the target
+   * tile the instant this projectile arrives, or null (most ranged units
+   * have none; the hit just lands with no extra burst). `<ImpactEffectBig>`
+   * isn't modeled - nothing in this project distinguishes a "big"/critical
+   * attack from a normal one yet.
+   */
+  impactEffect: string | null;
+}
+
+/**
  * One `<Aura type="...">` row from settings.xml: the animated effect
  * puppet shown on a unit that carries a matching status (a buff's
  * `<Aura>` name, or "KnockedOut"). Same puppet format as unit art - see
