@@ -1907,6 +1907,20 @@ export class GameController {
     const animName: AnimName = isAttackAnimName(rawAnimName)
       ? rawAnimName
       : "Attack";
+    // Whether this unit's melee clip is actually a different clip from its
+    // ranged one - both sides resolved with the same "Attack" fallback a
+    // missing attribute gets above, so two units that both leave meleeAnim
+    // unset (e.g. necromancer/annihilator, neither of which sets
+    // rangedAnim either) compare equal here too. Most units with a
+    // <AttackInfo meleeAnim="AttackMelee"> are the obvious case, but the
+    // ninja is the reason this can't just check `animName === "AttackMelee"`:
+    // its melee swing is meleeAnim="Attack" specifically (a dagger stab,
+    // <ShowMeleeSlashEffect/>), distinct from its own rangedAnim="AttackThrow"
+    // shuriken toss - so "Attack" vs "Attack" would look identical to
+    // gunner's case (meleeAnim="Attack", no rangedAnim override - the same
+    // point-blank shotgun blast either way) without comparing both sides.
+    const hasDistinctMeleeSwing =
+      (spec.meleeAnim ?? "Attack") !== (spec.rangedAnim ?? "Attack");
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active.
     this.#playAnim(attacker, animName, undefined, 0, defender.x);
@@ -1943,11 +1957,21 @@ export class GameController {
     const windupDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
     // A unit with a <ProjectileInfo> forced into melee range still has one
     // (the archer's bow-shot spec doesn't disappear just because this
-    // particular hit used its close-range flourish instead) - only spawn
-    // the flying visual for an actual ranged hit, not a melee swing.
-    const travelDelay = isMelee
-      ? 0
-      : this.#spawnProjectile(attacker, defender, windupDelay);
+    // particular hit used its close-range flourish instead) - only suppress
+    // the flying visual when this hit is both at melee range *and* actually
+    // played a distinct melee swing instead of its normal ranged action
+    // (hasDistinctMeleeSwing - see above). A unit with no real close-up
+    // swing at all - no meleeAnim attribute (annihilator/necromancer/
+    // axethrower/wizard/shaman), or one whose "melee" is just its ranged
+    // clip played closer (gunner, same point-blank shotgun blast either
+    // way) - still visibly fires its projectile/shot even at adjacent
+    // range, same as the original game (confirmed: nothing in the shipped
+    // data ties a unit's ranged visual to a minimum distance, only whether
+    // it has an actual different close-up action to play instead).
+    const travelDelay =
+      isMelee && hasDistinctMeleeSwing
+        ? 0
+        : this.#spawnProjectile(attacker, defender, windupDelay);
     const impactDelay = windupDelay + travelDelay;
     const impactMs = this.#animMs + impactDelay * 1000;
     this.#playEventReactions(result.events, impactMs, impactDelay);
