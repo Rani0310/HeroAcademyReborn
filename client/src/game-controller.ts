@@ -1843,21 +1843,27 @@ export class GameController {
 
   /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the IdleActive clip and the unit's own `<SelectSound>`. */
   #select(unit: Unit): void {
+    const sound = this.#unitSounds.get(unit.typeName)?.selectSound;
+    if (sound) playSound(sound);
+    // Out of AP, a unit still answers a touch with its sound (and, once
+    // there is one, a long press will bring up its summary, as in the
+    // original) - it just can't be selected, since it couldn't do anything.
+    if (!this.#canActWithUnits()) return;
     this.#clearHandSelection();
     this.#setSelection(unit);
     this.#playAnim(unit, "IdleActive");
-    const sound = this.#unitSounds.get(unit.typeName)?.selectSound;
-    if (sound) playSound(sound);
   }
 
   /**
    * Handles a click on dock slot `index`: ready that hand tile for
    * deployment, or un-ready it if it's the one already readied. A no-op
-   * once the puzzle is over or if the slot is empty.
+   * once the puzzle is over, if the slot is empty, or if there's no AP left
+   * to deploy with.
    */
   handleHandClick(index: number): void {
     if (this.game.gameOver) return;
     if (index < 0 || index >= this.#hand.length) return;
+    if (!this.#canAfford("Deploy")) return;
     if (this.#selectedHandIndex === index) {
       this.#clearHandSelection();
     } else {
@@ -1872,15 +1878,17 @@ export class GameController {
    * and lifts it out of its slot to follow the pointer at (`px`, `py`)
    * (canvas-buffer pixels) playing its "PickedUp" loop and `<PickUpSound>`
    * (see #pickUpSoundFor - the audio counterpart of that same clip). No-op
-   * once the puzzle is over or the slot is empty.
+   * once the puzzle is over or the slot is empty; with no AP left to
+   * deploy, the tile only plays its sound and stays put.
    */
   beginHandDrag(index: number, px: number, py: number): void {
     if (this.game.gameOver) return;
     if (index < 0 || index >= this.#hand.length) return;
-    const wasReadied = this.#selectedHandIndex === index;
-    this.#readyHandTile(index);
     const sound = this.#pickUpSoundFor(this.#hand[index]);
     if (sound) playSound(sound);
+    if (!this.#canAfford("Deploy")) return;
+    const wasReadied = this.#selectedHandIndex === index;
+    this.#readyHandTile(index);
     this.#handDrag = {
       handIndex: index,
       x: px,
@@ -2210,16 +2218,41 @@ export class GameController {
     this.#refresh();
   }
 
+  /**
+   * Selects `unit` and works out what it can do - but only the actions the
+   * player still has the AP for. handleTileClick() only acts on a tile in
+   * one of these sets, so an unaffordable action is neither highlighted nor
+   * clickable (same rule #deploy() applies to the dock). The unit can still
+   * be selected, just to look at.
+   */
   #setSelection(unit: Unit): void {
     this.selectedUnit = unit;
-    this.moveRange = computeMoveRange(this.game, unit);
-    this.attackTargets = computeAttackTargets(this.game, unit);
-    this.blockedTargets = computeBlockedTargets(
-      this.game,
-      unit,
-      this.attackTargets,
+    this.moveRange = this.#canAfford("Move")
+      ? computeMoveRange(this.game, unit)
+      : new Set();
+    const canAttack = this.#canAfford("Attack");
+    this.attackTargets = canAttack ? computeAttackTargets(this.game, unit) : [];
+    // No attack at all means no "can't attack that one" icons either.
+    this.blockedTargets = canAttack
+      ? computeBlockedTargets(this.game, unit, this.attackTargets)
+      : [];
+    this.healTargets = this.#canAfford("Heal")
+      ? computeHealTargets(this.game, unit)
+      : [];
+  }
+
+  /** Whether there's AP left for one `action` - its settings.xml actionCosts entry, 1 when it has none (the same default every AP spend here uses). */
+  #canAfford(action: "Move" | "Attack" | "Heal" | "Deploy"): boolean {
+    return this.game.ap >= (this.game.settings.actionCosts[action] ?? 1);
+  }
+
+  /** Whether a board unit could still do anything this turn - if not, there's no point selecting one. */
+  #canActWithUnits(): boolean {
+    return (
+      this.#canAfford("Move") ||
+      this.#canAfford("Attack") ||
+      this.#canAfford("Heal")
     );
-    this.healTargets = computeHealTargets(this.game, unit);
   }
 
   #deselect(): void {
@@ -2697,6 +2730,11 @@ export class GameController {
 
   #refresh(): void {
     if (this.game.gameOver === "victory") markCompleted(this.challengeId);
+    // Spending the last AP drops whatever was selected - a move re-selects
+    // its unit for a follow-up attack, which there's now no AP for. Every
+    // action ends here, so this is the one place that has to check.
+    if (!this.#canActWithUnits()) this.#deselect();
+    if (!this.#canAfford("Deploy")) this.#clearHandSelection();
     this.ui.syncHud(this.game);
     // Redraw immediately rather than waiting for the next animation frame,
     // so state changes (move/attack/undo) feel instant.
