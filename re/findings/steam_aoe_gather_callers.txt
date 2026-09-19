@@ -1,0 +1,21 @@
+=== callers of FUN_00453320 (AOE gather, vtable+0x68) @00453320 (FUN_00453320) ===
+  (no containing function) from 0051f5cc
+  (no containing function) from 0052123c
+  (no containing function) from 00525a0c
+  (no containing function) from 005220b4
+  (no containing function) from 00525b14
+
+=== callers of FUN_00453500 (LOS path collect, vtable+0x6c) @00453500 (FUN_00453500) ===
+  (no containing function) from 0051f5d0
+  (no containing function) from 00521240
+  (no containing function) from 00525a10
+  (no containing function) from 005220b8
+  (no containing function) from 00525b18
+
+=== callers of FUN_00436030 (apply knockback) @00436030 (FUN_00436030) ===
+  0042c75f	0042bb40	FUN_0042bb40	size=5889
+
+=== callers of FUN_00450b20 (per-target knockback/pull) @00450b20 (FUN_00450b20) ===
+  00436220	00436030	FUN_00436030	size=608
+  00450b07	00450a60	FUN_00450a60	size=179
+

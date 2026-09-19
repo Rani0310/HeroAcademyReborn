@@ -1,0 +1,4 @@
+=== callers of FUN_00450a60 (AOE/radial knockback helper) @00450a60 (FUN_00450a60) ===
+  004473a4	004460d0	FUN_004460d0	size=6830
+  0044fe25	0044fd00	FUN_0044fd00	size=347
+
