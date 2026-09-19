@@ -229,6 +229,24 @@ const KO_TIME_SCALE = 0.5;
  */
 const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 
+// The one-shot effect puppets a revive plays on the unit it raises:
+// database.xml's `reviveBackEffect`/`reviveFrontEffect` entities (a splash
+// drawn behind / in front of the unit). Both names appear literally in the
+// original binary's CandidateAction::processVisuals() string table, right
+// next to each other - see re/README.md.
+//
+// A plain heal has no effect of its own on the unit it lands on: the only
+// heal visual in the original is the healer's own Ability clip spawning
+// `Effects/FX-Heal01` (its own <Tag Type="SpawnEffectGroup">, see #heal()).
+// The green ring/cross art (Heal_Ring01, Heal_RingCrosses01,
+// HealingCross.png, all bundled into Effects/SoulLeech01) belongs to LIFE
+// LEECH, not healing: the binary spawns three floating HealingCross.png
+// sprites around a unit gated on `AttackInfo + 0x40 > 0`, which the tag
+// table pins to `leechPercentage` - i.e. the dark-elf drain feedback on an
+// attacker, not a healer's target. Not wired up here yet.
+const REVIVE_BACK_EFFECT = "Effects/ReviveBack01";
+const REVIVE_FRONT_EFFECT = "Effects/ReviveFront01";
+
 /**
  * How long a power's `<DeployEffect>` VFX stays on screen when its puppet
  * has no "Play" one-shot clip of its own to time it by (an effect built
@@ -432,7 +450,9 @@ export class GameController {
     puppet: AnimatedPuppet;
     x: number;
     y: number;
+    /** May be in the future - a scheduled effect isn't drawn until then. */
     startMs: number;
+    layer: "back" | "front";
   }[] = [];
   /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
   #projectileSpecs: Map<string, ProjectileSpec>;
@@ -491,6 +511,16 @@ export class GameController {
   };
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
+  /**
+   * Per revived unit id: the time its revive visually lands (the healer's
+   * Ability impact frame). `applyHealResult` clears `knockedOut` in rules
+   * state the instant the heal resolves, so without this the unit would pop
+   * upright before the revive effect fires - #currentAnim keeps it in its
+   * KnockedOutIdle rest pose until then. Same "rules state is instant, the
+   * visual waits for the impact frame" split #currentAnim already applies
+   * to a pending KnockedOut.
+   */
+  #pendingRevives: Map<number, number> = new Map();
   /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
   #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
     new Map();
@@ -618,8 +648,46 @@ export class GameController {
       this.#loadPremiumTileArt(),
       this.#loadProjectileArt(),
     ]);
+    // After #loadPuppets (it reads each healer's spawnEffectTags).
+    await this.#preloadHealEffects();
     this.engine.start();
     this.#refresh();
+  }
+
+  /**
+   * Warms #castEffectPuppets with every effect a heal in this puzzle can
+   * play - the healers' own Ability-clip spawn tags plus the shared
+   * heal/revive ones - so the first heal doesn't wait on a network load
+   * (a scheduled effect keeps its intended start time regardless, but would
+   * still start late). No-op when nobody on the board can heal.
+   */
+  async #preloadHealEffects(): Promise<void> {
+    const paths = new Set<string>();
+    for (const unit of this.game.units) {
+      const heal = unit.stats.heal;
+      // A heal that can restore no HP (RoleBonus 0), revive nobody and
+      // attach nothing isn't a usable ability - rules' computeHealTargets
+      // never offers it, so none of its visuals are ever needed. That's the
+      // TF2 engineer, whose heal is really a gear upgrade and whose Ability
+      // clip spawns a dispenser effect that isn't even in the Steam data.
+      if (
+        !heal ||
+        (heal.reviveFraction <= 0 &&
+          heal.attachOnHeal.length === 0 &&
+          unit.stats.roleBonus <= 0)
+      ) {
+        continue;
+      }
+      if (heal.reviveFraction > 0) {
+        paths.add(REVIVE_BACK_EFFECT);
+        paths.add(REVIVE_FRONT_EFFECT);
+      }
+      const puppet = this.#animatedPuppets.get(unit.typeName);
+      for (const tag of puppet?.spawnEffectTags.Ability ?? []) {
+        paths.add(tag.filename);
+      }
+    }
+    await Promise.all([...paths].map((p) => this.#loadCastEffectPuppet(p)));
   }
 
   /** Loads the real move-range highlight glow - see #moveHighlightImage. */
@@ -1144,6 +1212,7 @@ export class GameController {
     const castEffects: CastEffectDraw[] = [];
     this.#castEffects = this.#castEffects.filter((effect) => {
       const elapsed = (this.#animMs - effect.startMs) / 1000;
+      if (elapsed < 0) return true; // scheduled for later - keep, don't draw yet
       const playDur = clipDuration(effect.puppet, "Play");
       const lifetime = playDur > 0 ? playDur : CAST_EFFECT_FALLBACK_SECONDS;
       if (elapsed >= lifetime) return false;
@@ -1152,6 +1221,7 @@ export class GameController {
       const localT =
         clip === "Play" ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
       castEffects.push({
+        layer: effect.layer,
         pose: poseAt(effect.puppet, clip, localT),
         x: effect.x,
         y: effect.y,
@@ -1361,13 +1431,18 @@ export class GameController {
       }
     }
 
-    const restName: AnimName = unit.knockedOut
-      ? "KnockedOutIdle"
-      : unit.hp >= unit.maxHp
-        ? "IdleFull"
-        : unit.hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
-          ? "IdleWeak"
-          : "Idle";
+    const pendingRevive = this.#pendingRevives.get(unit.id);
+    if (pendingRevive !== undefined && animMs >= pendingRevive) {
+      this.#pendingRevives.delete(unit.id);
+    }
+    const restName: AnimName =
+      unit.knockedOut || (pendingRevive !== undefined && animMs < pendingRevive)
+        ? "KnockedOutIdle"
+        : unit.hp >= unit.maxHp
+          ? "IdleFull"
+          : unit.hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
+            ? "IdleWeak"
+            : "Idle";
     const restDuration = clipDuration(puppet, restName);
     const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
     return { name: restName, localT, pos: null };
@@ -1500,6 +1575,7 @@ export class GameController {
     // from #animState, so clearing that alone already reverts every unit
     // to its fixed teamFacing().
     this.#animState.clear();
+    this.#pendingRevives.clear();
     this.#healthBarAnims.clear();
     this.#soundState.clear();
     // Drop the premium-ring tracking too so it re-syncs to the restored
@@ -1839,22 +1915,31 @@ export class GameController {
     deployEffectPath: string | null,
     x: number,
     y: number,
+    delaySeconds = 0,
+    layer: "back" | "front" = "front",
   ): Promise<void> {
     if (!deployEffectPath) return;
-    let puppet = this.#castEffectPuppets.get(deployEffectPath);
+    // Fixed before the (possibly network-bound) load below, so a scheduled
+    // effect keeps its intended start time however long the first load of
+    // its puppet takes.
+    const startMs = this.#animMs + delaySeconds * 1000;
+    const puppet = await this.#loadCastEffectPuppet(deployEffectPath);
+    if (puppet) this.#castEffects.push({ puppet, x, y, startMs, layer });
+  }
+
+  /** Loads (and caches, keyed by path) an effect puppet for #castEffects; null - after a logged warning - if it fails to load. */
+  async #loadCastEffectPuppet(path: string): Promise<AnimatedPuppet | null> {
+    let puppet = this.#castEffectPuppets.get(path);
     if (!puppet) {
       try {
-        puppet = await loadEffect(deployEffectPath);
+        puppet = await loadEffect(path);
       } catch (error) {
-        console.warn(
-          `Failed to load cast-effect puppet "${deployEffectPath}":`,
-          error,
-        );
-        return;
+        console.warn(`Failed to load cast-effect puppet "${path}":`, error);
+        return null;
       }
-      this.#castEffectPuppets.set(deployEffectPath, puppet);
+      this.#castEffectPuppets.set(path, puppet);
     }
-    this.#castEffects.push({ puppet, x, y, startMs: this.#animMs });
+    return puppet;
   }
 
   /** #loadAndPushCastEffect, plus an immediate #refresh() so a power's cast VFX shows up right away instead of waiting for the next animation frame - only safe to call from a click-handler path (#castPower()), never from inside render() itself - see #loadAndPushCastEffect's own comment. */
@@ -2019,11 +2104,19 @@ export class GameController {
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
 
+    // A heal that restores no HP but staples a buff on isn't a heal in the
+    // player's terms - it's the dwarf engineer shielding an ally ("Shields a
+    // single ally/crystal", per the original's own help text), so it reads
+    // that way in the log too.
     const hit = result.hits[0];
+    const isShield =
+      !hit.revived && hit.amount === 0 && result.attached.length > 0;
     this.ui.log(
       hit.revived
         ? `${healer.typeName} revives ${target.typeName} with ${hit.hpAfter} HP.`
-        : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
+        : isShield
+          ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
+          : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
             (result.bindingHeal > 0
               ? `, healing itself for ${result.bindingHeal}`
               : "") +
@@ -2038,16 +2131,62 @@ export class GameController {
       }
     }
 
-    const windupDelay =
-      this.#animatedPuppets.get(healer.typeName)?.attackImpactTimes.Ability ??
-      0;
+    const healerPuppet = this.#animatedPuppets.get(healer.typeName);
+    const windupDelay = healerPuppet?.attackImpactTimes.Ability ?? 0;
     const impactMs = this.#animMs + windupDelay * 1000;
     this.#playEventReactions(result.events, impactMs, windupDelay);
-    // A revived unit stands up the instant rules state says so (no get-up
-    // clip is wired) - only its health bar fills in time with the impact.
+    // Also holds a revived unit in its fallen pose until the effect lands
+    // (#pendingRevives) - there's no get-up clip in the data, so it simply
+    // stands up with the splash rather than the instant rules state flips.
+    this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
 
     this.#deselect();
     this.engine.checkSectionTriggers();
+  }
+
+  /**
+   * The visuals of a heal, timed to the healer's Ability clip: whatever
+   * effect groups that clip spawns itself (the staff glow - its
+   * SpawnEffectGroup tags, at their own times from the clip start), plus
+   * the back/front splash on a unit it revives. A plain heal's only visual
+   * is that staff glow plus the target's health bar filling - see
+   * REVIVE_BACK_EFFECT's comment for why the green ring/cross art isn't
+   * used here.
+   */
+  #spawnHealEffects(
+    healer: Unit,
+    healerPuppet: AnimatedPuppet | undefined,
+    events: GameEvent[],
+    impactDelay: number,
+  ): void {
+    for (const tag of healerPuppet?.spawnEffectTags.Ability ?? []) {
+      void this.#loadAndPushCastEffect(
+        tag.filename,
+        healer.x,
+        healer.y,
+        tag.time,
+      );
+    }
+
+    for (const ev of events) {
+      if (ev.type !== "revive") continue;
+      const unit = this.game.units.find((u) => u.id === ev.unitId);
+      if (!unit) continue;
+      this.#pendingRevives.set(unit.id, this.#animMs + impactDelay * 1000);
+      void this.#loadAndPushCastEffect(
+        REVIVE_BACK_EFFECT,
+        unit.x,
+        unit.y,
+        impactDelay,
+        "back",
+      );
+      void this.#loadAndPushCastEffect(
+        REVIVE_FRONT_EFFECT,
+        unit.x,
+        unit.y,
+        impactDelay,
+      );
+    }
   }
 
   /**

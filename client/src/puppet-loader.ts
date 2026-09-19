@@ -158,6 +158,15 @@ export interface AnimatedPuppet {
    */
   soundTags: Partial<Record<AnimName, Tag[]>>;
   /**
+   * SpawnEffectGroup tags for each loaded clip: a one-shot effect puppet
+   * (`filename`, an `Effects/FX-*` group path - see loadEffect()) the clip
+   * spawns at the unit's own tile `time` seconds in, e.g. a healer's
+   * Ability clip spawning `Effects/FX-Heal01`. Tags naming a `Bone` (the
+   * TF2 medic's beam launched from BoneLaunchpoint) are dropped: they need
+   * a bone's world position, which this loader doesn't track.
+   */
+  spawnEffectTags: Partial<Record<AnimName, Tag[]>>;
+  /**
    * Seconds into each attack clip (Attack/AttackMelee/AttackThrow) where the
    * hit actually connects, from that clip's own `<Tag Type="Attack"
    * Time="...">` (a real reverse-engineered cue, not a guess - confirmed
@@ -265,6 +274,7 @@ export async function loadAnimatedPuppet(
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   const soundTags: Partial<Record<AnimName, Tag[]>> = {};
+  const spawnEffectTags: Partial<Record<AnimName, Tag[]>> = {};
   const attackImpactTimes: Partial<Record<AnimName, number>> = {};
   // Every part's default look, plus every gear-equip swap it could ever
   // take (a part's own `<Replacement category="..." attachment="...">`) -
@@ -291,6 +301,10 @@ export async function loadAnimatedPuppet(
       (t) => t.type === "PlaySound" && t.filename.startsWith("sound/"),
     );
     if (sounds.length > 0) soundTags[name] = sounds;
+    const spawns = anim.tags.filter(
+      (t) => t.type === "SpawnEffectGroup" && t.filename && !t.bone,
+    );
+    if (spawns.length > 0) spawnEffectTags[name] = spawns;
     const impactTag = anim.tags.find((t) => t.type === "Attack");
     if (impactTag) attackImpactTimes[name] = impactTag.time;
     try {
@@ -340,6 +354,7 @@ export async function loadAnimatedPuppet(
     clips,
     overrideTags,
     soundTags,
+    spawnEffectTags,
     attackImpactTimes,
   };
 }

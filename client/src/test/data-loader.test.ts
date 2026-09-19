@@ -528,8 +528,22 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
     gridOffsetY: 1.5,
   });
   deepEqual(p.preplace, [
-    { name: "knight", x: 4, y: 0, player: 1, healthFraction: 1, knockedOut: false },
-    { name: "witch", x: 3, y: 2, player: 0, healthFraction: 0.2, knockedOut: true },
+    {
+      name: "knight",
+      x: 4,
+      y: 0,
+      player: 1,
+      healthFraction: 1,
+      knockedOut: false,
+    },
+    {
+      name: "witch",
+      x: 3,
+      y: 2,
+      player: 0,
+      healthFraction: 0.2,
+      knockedOut: true,
+    },
   ]);
   deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);
   // parseHand: <tile> rows flattened in order, count > 1 expanded, missing

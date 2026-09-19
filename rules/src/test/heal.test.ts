@@ -450,3 +450,39 @@ test("resolveHeal: throws on unknown ids or a healer with no heal", () => {
   throws(() => resolveHeal(state, healer.id, 998));
   throws(() => resolveHeal(state, ally.id, healer.id));
 });
+
+test("computeHealTargets: a heal that restores nothing and attaches nothing is no ability at all", () => {
+  const hurt = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+
+  // Dwarf engineer: RoleBonus 0 so it restores no HP, but it staples on a
+  // shield - a real ability, offered on hurt and full-health allies alike.
+  const dwarfEngineer = createUnit(
+    "engineer",
+    healerStats(
+      { attachOnHeal: [buffSpec({ name: "shield" })] },
+      { roleBonus: 0 },
+    ),
+    0,
+    0,
+    0,
+  );
+  equal(
+    computeHealTargets(gameState([dwarfEngineer, hurt]), dwarfEngineer).length,
+    1,
+  );
+
+  // TF2 engineer: RoleBonus 0 too, and its AttachHealProto names a gear
+  // entity the buff loader drops - so attachOnHeal is empty and the heal
+  // does nothing whatsoever. Not offered, even on a unit at half health.
+  const tf2Engineer = createUnit(
+    "tf2a-engineer",
+    healerStats({}, { roleBonus: 0 }),
+    0,
+    0,
+    0,
+  );
+  equal(
+    computeHealTargets(gameState([tf2Engineer, hurt]), tf2Engineer).length,
+    0,
+  );
+});

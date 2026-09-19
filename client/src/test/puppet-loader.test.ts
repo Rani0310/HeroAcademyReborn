@@ -139,6 +139,7 @@ function puppet(): AnimatedPuppet {
       ],
     },
     soundTags: {},
+    spawnEffectTags: {},
     attackImpactTimes: { Attack: 0.6 },
   };
 }
@@ -304,6 +305,8 @@ const PUPPET_XML = `<Puppet>
     <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince"/>
     <Tag Type="PlaySound" Time="0.6" Filename="sound/Attack.mp3"/>
     <Tag Type="PlaySound" Time="0.7" Filename="Mx_Stinger_Random"/>
+    <Tag Type="SpawnEffectGroup" Time="0.1" Filename="Effects/FX-Glow"/>
+    <Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneLaunchpoint" Filename="Effects/FX-Beam"/>
   </Anim>
   <Anim type="AttackMelee" name="a/AttackMelee">
     <Tag Type="Attack" Time="0.53"/>
@@ -354,6 +357,18 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       attachment: "",
       bone: "",
       filename: "sound/Attack.mp3",
+      replacements: [],
+    },
+  ]);
+  // A spawn tag at the unit's own tile is kept; one pinned to a bone isn't.
+  deepEqual(p.spawnEffectTags.Attack, [
+    {
+      time: 0.1,
+      type: "SpawnEffectGroup",
+      part: "",
+      attachment: "",
+      bone: "",
+      filename: "Effects/FX-Glow",
       replacements: [],
     },
   ]);

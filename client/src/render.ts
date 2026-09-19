@@ -317,6 +317,8 @@ export interface AuraDraw {
 
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
 export interface CastEffectDraw {
+  /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
+  layer: "back" | "front";
   pose: PuppetPose;
   x: number;
   y: number;
@@ -616,6 +618,7 @@ export class Renderer {
     // that's actually behind it. Sorted by visual (mid-move-aware) y, not
     // raw unit.y, so a walking unit's draw order updates smoothly as it
     // crosses rows instead of jumping the instant its logical row changes.
+    this.#drawCastEffects(state, "back");
     const unitsBackToFront = state.units
       .map((unit) => ({ unit, pos: this.#visualPos(state, unit) }))
       .sort((a, b) => b.pos.y - a.pos.y);
@@ -634,15 +637,15 @@ export class Renderer {
       );
     }
     this.#drawTargetIcons(state);
-    this.#drawCastEffects(state);
+    this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
     this.#drawHandDrag(state);
   }
 
   /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
-  #drawCastEffects(state: RenderState): void {
+  #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
     for (const effect of state.castEffects) {
-      if (effect.pose.length === 0) continue;
+      if (effect.layer !== layer || effect.pose.length === 0) continue;
       const ts = this.#localTileSize(effect.x, effect.y);
       // Same feet-anchor convention as #drawUnit (see its own comment for
       // why this is 1-0.85, not 0.85).

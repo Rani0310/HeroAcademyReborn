@@ -55,11 +55,19 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
 /**
  * Every ally `unit` could heal or revive right now: within
  * minRange..healRange (Manhattan distance), with a clear line of sight,
- * and either hurt / knocked out or a target the unit's heal is allowed on
- * at full health (see `HealSpec`). Knocked-out allies are only offered
- * when the unit can revive and nobody is standing on their tile. A
- * full-health ally (shaman) only counts when the heal would still do
- * something - i.e. its chain reaches a hurt unit, or it attaches a buff.
+ * and only where the heal would actually achieve something - it restores
+ * HP to someone (directly or down its chain), revives them, or attaches a
+ * buff. Knocked-out allies are only offered when the unit can revive and
+ * nobody is standing on their tile.
+ *
+ * That "achieves something" test is what keeps a full-health ally out of
+ * the list unless the shaman's chain carries the heal on to someone hurt,
+ * and what makes the dwarf engineer (which restores no HP at all -
+ * `RoleBonus` 0 - but staples on a `shield`) still a real ability. It also
+ * drops a unit whose heal is a gear upgrade this engine doesn't model yet
+ * (the TF2 engineer/Dispenser's `AttachHealProto="tf2-gun"`, a
+ * `<Type>gear</Type>` entity the buff loader never resolves): with nothing
+ * to restore and no buff to attach, it has no usable ability at all.
  */
 export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
   if (!unit.stats.heal || unit.knockedOut) return [];
@@ -70,13 +78,10 @@ export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
     if (distance < unit.stats.minRange || distance > range) return false;
     if (!hasLineOfSight(state, unit, ally)) return false;
 
-    const wastedOnThem =
-      !ally.knockedOut &&
-      ally.hp >= ally.maxHp &&
-      unit.stats.heal!.attachOnHeal.length === 0;
+    const result = resolveHeal(state, unit.id, ally.id);
     return (
-      !wastedOnThem ||
-      resolveHeal(state, unit.id, ally.id).hits.some((h) => h.amount > 0)
+      result.attached.length > 0 ||
+      result.hits.some((h) => h.amount > 0 || h.revived)
     );
   });
 }
