@@ -120,6 +120,14 @@ ALLOWED_SHARED_TEXTURE_PATTERN = re.compile(
     r"^HeroAcademySteam/data/[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
 )
 
+# The bitmap fonts the floating damage/heal numbers are drawn with
+# (AngelCode .fnt metrics; their page textures are plain .png flat under
+# data/ and already covered by ALLOWED_SHARED_TEXTURE_PATTERN). Scoped to
+# the flat-under-data/ .fnt files the client actually asks for.
+ALLOWED_BITMAP_FONT_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/[\w.-]+\.fnt$"
+)
+
 # The real health-bar art (background/fill/drain-trail/low-health strips) -
 # scoped to exactly those 4 file stems under UI/, not all of UI/'s icons and
 # other chrome.
@@ -180,6 +188,8 @@ def is_allowed(url_path: str) -> bool:
     if path in ALLOWED_DATA_FILES or path in ALLOWED_STEAM_DATA_FILES:
         return True
     if ALLOWED_STEAM_PUZZLE_PATTERN.match(path):
+        return True
+    if ALLOWED_BITMAP_FONT_PATTERN.match(path):
         return True
     if (
         ALLOWED_PUPPET_PATTERN.match(path)

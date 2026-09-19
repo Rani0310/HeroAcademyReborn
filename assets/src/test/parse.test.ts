@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { parsePuppet, parseClip } from "../parse.js";
+import {
+  parsePuppet,
+  parseClip,
+  parseBitmapFont,
+  measureBitmapText,
+} from "../parse.js";
 import { xmlRoot } from "./test-helpers.js";
 
 // --- parsePuppet -------------------------------------------------------
@@ -225,4 +230,81 @@ test("parseClip: a node without a name key is stored under the empty string", ()
     xmlRoot('<clip><node><frame time="1"/></node></clip>'),
   );
   equal(clip.tracks.has(""), true);
+});
+
+// --- bitmap fonts (.fnt) --------------------------------------------------
+
+const FNT = `info face="BlambotFXProHeavyBB" size=96 bold=0 padding=0,0,0,0 spacing=1,1
+common lineHeight=97 base=72 scaleW=512 scaleH=256 pages=1 packed=0
+page id=0 file="damageflyout-hd.png"
+chars count=3
+char id=52 x=10 y=20 width=30 height=40 xoffset=1 yoffset=17 xadvance=28 page=0 chnl=0 letter="4"
+char id=50 x=40 y=20 width=26 height=40 xoffset=2 yoffset=17 xadvance=24 page=0 chnl=0 letter="2"
+char id=32 x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=15 page=0 chnl=0 letter="space"
+kernings count=1
+kerning first=52 second=50 amount=-3
+`;
+
+test("parseBitmapFont: reads metrics, the page file, glyphs and kerning pairs", () => {
+  const font = parseBitmapFont(FNT);
+  equal(font.lineHeight, 97);
+  equal(font.base, 72);
+  // Quoted values survive intact - a naive split on "=" would keep the quotes.
+  equal(font.pageFile, "damageflyout-hd.png");
+  equal(font.glyphs.size, 3);
+  deepEqual(font.glyphs.get(50), {
+    x: 40,
+    y: 20,
+    width: 26,
+    height: 40,
+    xoffset: 2,
+    yoffset: 17,
+    xadvance: 24,
+  });
+  equal(font.kernings.get("52,50"), -3);
+  // "kernings count=1" is a header, not a pair - only the real one is stored.
+  equal(font.kernings.size, 1);
+});
+
+test("parseBitmapFont: tolerates a font with no page/common/kerning lines", () => {
+  const font = parseBitmapFont(
+    "char id=65 x=1 y=2 width=3 height=4 xadvance=5\n",
+  );
+  equal(font.lineHeight, 0);
+  equal(font.base, 0);
+  equal(font.pageFile, "");
+  equal(font.kernings.size, 0);
+  equal(font.glyphs.get(65)?.xadvance, 5);
+  // Absent numeric attributes fall back to 0 rather than NaN.
+  equal(font.glyphs.get(65)?.xoffset, 0);
+});
+
+test("parseBitmapFont: malformed page/char/kerning lines don't throw", () => {
+  const font = parseBitmapFont(
+    ["page id=0", "char x=1 y=2", "kerning amount=-3"].join("\n"),
+  );
+  // <page> with no file= -> empty page name rather than undefined.
+  equal(font.pageFile, "");
+  // A char with no id= lands under -1, keeping it out of every real lookup.
+  equal(font.glyphs.has(-1), true);
+  // Likewise a kerning pair with neither side named.
+  equal(font.kernings.get("-1,-1"), -3);
+});
+
+test("parseBitmapFont: a non-numeric value falls back rather than becoming NaN", () => {
+  const font = parseBitmapFont(
+    "common lineHeight=huge base=72\nchar id=65 xadvance=nope\n",
+  );
+  equal(font.lineHeight, 0);
+  equal(font.base, 72);
+  equal(font.glyphs.get(65)?.xadvance, 0);
+});
+
+test("measureBitmapText: sums advances, applies kerning, skips unknown glyphs", () => {
+  const font = parseBitmapFont(FNT);
+  equal(measureBitmapText(font, ""), 0);
+  equal(measureBitmapText(font, "4"), 28);
+  equal(measureBitmapText(font, "42"), 49); // 28 + 24 - 3
+  equal(measureBitmapText(font, "24"), 52); // no pair the other way round
+  equal(measureBitmapText(font, "4Z2"), 52); // Z has no glyph; the pair breaks
 });

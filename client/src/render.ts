@@ -1,5 +1,7 @@
 import type { Board, GridPos, Unit } from "@heroacademy/rules";
 import type { PuppetPose } from "./puppet-loader.js";
+import type { BitmapFont } from "@heroacademy/assets";
+import { measureBitmapText } from "@heroacademy/assets";
 
 const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
 const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
@@ -56,6 +58,18 @@ const TARGET_ICON_HEIGHT_ABOVE_FEET = 0.55;
 // base size, speed in radians/second. Picked visually, see ATTACK_TARGET_RING_SCALE.
 const BLOCKED_TARGET_PULSE_AMPLITUDE = 0.12;
 const BLOCKED_TARGET_PULSE_SPEED = 3;
+
+// The floating damage/heal numbers' size. 0.6 is the original's own
+// CCNode::setScale on these labels, read straight out of the binary
+// (_DAT_0052c250, applied where the flyout label pool is built - see
+// re/findings/steam_flyout.c); the division by PUPPET_UNITS_PER_TILE in
+// #drawFlyouts converts font pixels into tile-relative ones the same way
+// every puppet part is converted.
+const FLYOUT_FONT_SCALE = 0.6;
+// How far above a unit's feet anchor a number starts, as a multiple of the
+// local tile size - just clear of the health bar (HEALTH_BAR_HEIGHT_ABOVE_FEET).
+// Picked visually; the original's own offset isn't recovered.
+const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
 
 // How many tiles the dock (TileRack.png) holds - settings.xml's
 // <tileRackWidth>. The hand's first this-many entries get a slot; the art
@@ -316,6 +330,23 @@ export interface AuraDraw {
 }
 
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
+/**
+ * One floating damage/heal number in flight - the original's own
+ * `CCLabelBMFont` flyout (damageflyout.fnt / healingflyout.fnt), already
+ * sampled for this frame by game-controller.ts. `x`/`y` are board-tile
+ * coordinates; `rise` is how far above the unit's head it has drifted, in
+ * tile heights; `alpha` fades it out at the end.
+ */
+export interface FlyoutDraw {
+  text: string;
+  font: BitmapFont;
+  page: HTMLImageElement;
+  x: number;
+  y: number;
+  rise: number;
+  alpha: number;
+}
+
 export interface CastEffectDraw {
   /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
   layer: "back" | "front";
@@ -407,9 +438,9 @@ export interface RenderState {
   effectHp: Map<number, number>;
   /** See HealthBarImages - loaded once by game-controller.ts's #loadHealthBarArt(), not per-unit state. */
   healthBarImages: HealthBarImages;
-  /** The real attack-target reticle (AttackReticle.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle. */
+  /** The real attack-target reticle (AttackReticle.png, see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing: missing art stays missing rather than being faked). */
   attackTargetRingImage: HTMLImageElement | null;
-  /** The real heal-target reticle (HealReticle.png, the green twin of the attack one - see game-controller.ts) - null if it failed to load, falling back to a plain green stroked circle. */
+  /** The real heal-target reticle (HealReticle.png, the green twin of the attack one - see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
   healTargetRingImage: HTMLImageElement | null;
   /** The real blocked-target "no" icon (NO_Symbol.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle+slash. */
   blockedTargetImage: HTMLImageElement | null;
@@ -419,6 +450,8 @@ export interface RenderState {
   castEffects: CastEffectDraw[];
   /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
   projectiles: ProjectileDraw[];
+  /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
+  flyouts: FlyoutDraw[];
 }
 
 /**
@@ -639,7 +672,61 @@ export class Renderer {
     this.#drawTargetIcons(state);
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
+    this.#drawFlyouts(state);
     this.#drawHandDrag(state);
+  }
+
+  /**
+   * The floating damage/heal numbers, drawn above everything else on the
+   * board so a number is never hidden behind a unit standing in front of
+   * it. Laid out the way CCLabelBMFont does: pen along the baseline,
+   * per-glyph x/yoffset, kerning pairs applied between neighbours, and the
+   * whole string centred on the unit's tile.
+   */
+  #drawFlyouts(state: RenderState): void {
+    const { ctx } = this;
+    for (const f of state.flyouts) {
+      const ts = this.#localTileSize(f.x, f.y);
+      // Font pixels -> canvas pixels. FLYOUT_FONT_SCALE is the original's
+      // own CCNode::setScale on these labels; the tile-size term keeps a
+      // number the same relative size at every board row, the same way
+      // every other board-space drawing here is scaled.
+      const scale = (ts / PUPPET_UNITS_PER_TILE) * FLYOUT_FONT_SCALE;
+      const anchor = this.#gridToCanvas(f.x + 0.5, f.y + (1 - 0.85));
+      const baselineY =
+        anchor.y -
+        ts * (FLYOUT_HEIGHT_ABOVE_FEET + f.rise) +
+        f.font.base * scale;
+      let penX = anchor.x - (measureBitmapText(f.font, f.text) * scale) / 2;
+
+      ctx.save();
+      ctx.globalAlpha = f.alpha;
+      let prev = -1;
+      for (const ch of f.text) {
+        // for..of yields whole code points - never undefined.
+        const code = ch.codePointAt(0) as number;
+        const glyph = f.font.glyphs.get(code);
+        if (glyph) {
+          penX += (f.font.kernings.get(`${prev},${code}`) ?? 0) * scale;
+          if (glyph.width > 0 && glyph.height > 0) {
+            ctx.drawImage(
+              f.page,
+              glyph.x,
+              glyph.y,
+              glyph.width,
+              glyph.height,
+              penX + glyph.xoffset * scale,
+              baselineY - (f.font.base - glyph.yoffset) * scale,
+              glyph.width * scale,
+              glyph.height * scale,
+            );
+          }
+          penX += glyph.xadvance * scale;
+        }
+        prev = code;
+      }
+      ctx.restore();
+    }
   }
 
   /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
@@ -720,18 +807,13 @@ export class Renderer {
   /** The attack reticle/blocked "no" icon, drawn after every unit so they sit on top of unit art instead of behind it (unlike the move-range glow, which stays a ground-plane highlight under everything - see #drawHighlights). */
   #drawTargetIcons(state: RenderState): void {
     for (const target of state.attackTargets) {
-      this.#drawTargetRing(
-        state,
-        target,
-        state.attackTargetRingImage,
-        "#ff3b3b",
-      );
+      this.#drawTargetRing(state, target, state.attackTargetRingImage);
     }
     for (const target of state.blockedTargets) {
       this.#drawBlockedTargetIcon(state, target);
     }
     for (const target of state.healTargets) {
-      this.#drawTargetRing(state, target, state.healTargetRingImage, "#3bd66b");
+      this.#drawTargetRing(state, target, state.healTargetRingImage);
     }
   }
 
@@ -1042,15 +1124,17 @@ export class Renderer {
    * standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
    * the red AttackReticle.png for an attack target and the green
    * HealReticle.png for a heal/revive one - identical shape and size, only
-   * the colour differs; `fallbackColor` strokes a plain circle if it's null
-   * (failed to load).
+   * the colour differs. Deliberately draws NOTHING when `image` is null:
+   * the art is shipped with the game, so a null here means it genuinely
+   * failed to load and that should be visible (and fixed), not papered over
+   * with a stand-in shape.
    */
   #drawTargetRing(
     state: RenderState,
     target: Unit,
     image: HTMLImageElement | null,
-    fallbackColor: string,
   ): void {
+    if (!image) return;
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
     // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
@@ -1062,15 +1146,7 @@ export class Renderer {
     ctx.save();
     ctx.translate(anchor.x, centerY);
     ctx.rotate((state.animMs / 1000) * ATTACK_TARGET_RING_SPIN_SPEED);
-    if (image) {
-      ctx.drawImage(image, -size / 2, -size / 2, size, size);
-    } else {
-      ctx.strokeStyle = fallbackColor;
-      ctx.lineWidth = Math.max(2, ts * 0.03);
-      ctx.beginPath();
-      ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    ctx.drawImage(image, -size / 2, -size / 2, size, size);
     ctx.restore();
   }
 

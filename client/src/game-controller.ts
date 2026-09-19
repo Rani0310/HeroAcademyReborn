@@ -29,8 +29,10 @@ import type {
   HealthBarImages,
   AuraDraw,
   CastEffectDraw,
+  FlyoutDraw,
   ProjectileDraw,
 } from "./render.js";
+import type { BitmapFont } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
@@ -45,6 +47,7 @@ import type {
 import type { DomUI } from "./dom-ui.js";
 import {
   loadAnimatedPuppet,
+  loadBitmapFont,
   loadEffect,
   poseAt,
   clipDuration,
@@ -248,6 +251,42 @@ const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 // i.e. the dark-elf drain feedback on an attacker, not a healer's target.
 // Effects/FX-ClericHeal01 and FX-HereticHeal01 exist as art but are
 // referenced by nothing at all - not one .Puppet, not the binary.
+// The floating damage/heal numbers' two bitmap fonts, named exactly as the
+// original names them where it builds its label pool (10 of each):
+//   CCLabelBMFont::labelWithString("+300", "damageflyout.fnt")
+//   CCLabelBMFont::labelWithString("-300", "healingflyout.fnt")
+// (re/findings/steam_flyout.c). Those "+300"/"-300" strings are only
+// placeholders used to size the pooled labels, not the format - a number
+// shows its plain magnitude with no sign at all, the font alone saying which
+// way it went: damageflyout is the orange face, healingflyout the green one.
+const DAMAGE_FLYOUT_FONT = "damageflyout";
+const HEAL_FLYOUT_FONT = "healingflyout";
+// A floating number's life: it fades in while drifting up, overshoots its
+// resting height slightly, bounces back and settles - all ONE continuous
+// motion, not a rise that stops and a bounce that starts afterwards - then
+// sits still and fades out. The rise/bounce is a damped harmonic settle,
+//     rise(e) = RISE * (1 - exp(-DECAY*e) * cos(2*PI*HZ*e))
+// which starts at 0 with the drift already underway, crosses its target a
+// quarter-cycle in, overshoots by however much the decay has left by then,
+// and converges on RISE with no discontinuity anywhere.
+//
+// Its SIZE never changes - the motion is purely vertical, and the one scale
+// it has (render.ts's FLYOUT_FONT_SCALE, the original's own 0.6) stays fixed
+// relative to the tile it sits on, so it scales with the board like
+// everything else.
+//
+// Matched by eye to how the original reads - cocos2d's CCAction classes
+// carry no RTTI in the binary, so there was no action sequence to recover.
+const FLYOUT_SECONDS = 1.7;
+/** Resting height above the unit the drift settles at, in tile heights. */
+const FLYOUT_RISE_TILES = 0.45;
+/** The settle's frequency (Hz) and how fast it damps out - together these set how far it overshoots and how many bounces show. */
+const FLYOUT_SETTLE_HZ = 0.75;
+const FLYOUT_SETTLE_DECAY = 3;
+/** Fractions of the life spent fading in at the start and out at the end. */
+const FLYOUT_FADE_IN = 0.14;
+const FLYOUT_FADE_OUT = 0.16;
+
 const REVIVE_BACK_ENTITY = "reviveBackEffect";
 const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 
@@ -464,6 +503,17 @@ export class GameController {
   #projectileTextures: Map<string, HTMLImageElement> = new Map();
   /** In-flight ranged-attack visuals - advanced/pruned each render(), see #spawnProjectile/#advanceProjectiles and render.ts's ProjectileDraw. */
   #activeProjectiles: ActiveProjectile[] = [];
+  /** The two flyout bitmap fonts (damage/heal), loaded by start(). Null only if the font failed to load, in which case no numbers are drawn - see the no-fallback rule in loadBitmapFont(). */
+  #flyoutFonts: Map<string, { font: BitmapFont; page: HTMLImageElement }> =
+    new Map();
+  /** Floating damage/heal numbers in flight - advanced/pruned each render(), see #spawnFlyout and render.ts's FlyoutDraw. `startMs` may be in the future (waiting on an impact frame), same as a scheduled cast effect. */
+  #flyouts: {
+    text: string;
+    fontName: string;
+    x: number;
+    y: number;
+    startMs: number;
+  }[] = [];
   /** This puzzle's deploy-zone tiles (see PuzzleData.deployZone) - `player` 0 is the human's, `player` 1 the opponent's (drawn only). */
   #deployZone: { x: number; y: number; player: number }[];
   /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
@@ -500,9 +550,9 @@ export class GameController {
   #moveHighlightImage: HTMLImageElement | null = null;
   /** The tile-rack parapet art (TileRack.png/-hd.png) drawn across the bottom foreground - same asset for every puzzle. Loaded by start(); render.ts simply omits it if this is still null (load failed). */
   #tileRackImage: HTMLImageElement | null = null;
-  /** The real attack-target reticle (AttackReticle.png/-hd.png) - see #loadAttackTargetRing(). render.ts falls back to a plain stroked circle if this is still null (load failed). */
+  /** The real attack-target reticle (AttackReticle.png/-hd.png) - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed) - the art ships with the game, so a miss should be visible, not faked. */
   #attackTargetRingImage: HTMLImageElement | null = null;
-  /** The real heal-target reticle (HealReticle.png/-hd.png), the green twin of the attack one - see #loadAttackTargetRing(). render.ts falls back to a plain green stroked circle if this is still null (load failed). */
+  /** The real heal-target reticle (HealReticle.png/-hd.png), the green twin of the attack one - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #healTargetRingImage: HTMLImageElement | null = null;
   /** The real "no" icon shown over an in-range-but-not-attackable unit (NO_Symbol.png/-hd.png). render.ts falls back to a plain stroked circle+slash if this is still null (load failed). */
   #blockedTargetImage: HTMLImageElement | null = null;
@@ -651,6 +701,7 @@ export class GameController {
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
       this.#loadProjectileArt(),
+      this.#loadFlyoutFonts(),
     ]);
     // After #loadPuppets (it reads each healer's spawnEffectTags).
     await this.#preloadHealEffects();
@@ -699,6 +750,31 @@ export class GameController {
       ...[...paths].map((p) => this.#loadCastEffectPuppet(p)),
       ...[...directPaths].map((p) => this.#loadCastEffectPuppet(p, true)),
     ]);
+  }
+
+  /**
+   * Loads the two floating-number bitmap fonts. Each is independent: if one
+   * fails, its numbers simply don't draw (and the failure is logged) rather
+   * than being faked with canvas text.
+   */
+  async #loadFlyoutFonts(): Promise<void> {
+    for (const name of [DAMAGE_FLYOUT_FONT, HEAL_FLYOUT_FONT]) {
+      try {
+        this.#flyoutFonts.set(name, await loadBitmapFont(name));
+      } catch (error) {
+        console.warn(`Flyout font "${name}" failed to load:`, error);
+      }
+    }
+  }
+
+  /** Queues a floating number over `unit`'s tile, starting at `startMs` (which may be in the future - the hit's impact frame). */
+  #spawnFlyout(
+    unit: Unit,
+    text: string,
+    fontName: string,
+    startMs: number,
+  ): void {
+    this.#flyouts.push({ text, fontName, x: unit.x, y: unit.y, startMs });
   }
 
   /** Loads the real move-range highlight glow - see #moveHighlightImage. */
@@ -1240,6 +1316,46 @@ export class GameController {
       return true;
     });
 
+    // Every floating damage/heal number, advanced and pruned. One whose
+    // startMs is still in the future is a hit that hasn't landed yet: kept,
+    // but not drawn until then (same scheduling as a cast effect).
+    const flyouts: FlyoutDraw[] = [];
+    this.#flyouts = this.#flyouts.filter((f) => {
+      const elapsed = (this.#animMs - f.startMs) / 1000;
+      if (elapsed >= FLYOUT_SECONDS) return false;
+      if (elapsed < 0) return true;
+      const loaded = this.#flyoutFonts.get(f.fontName);
+      if (!loaded) return false;
+      const t = elapsed / FLYOUT_SECONDS;
+
+      // One continuous damped settle: up, slight overshoot, bounce back,
+      // come to rest - see FLYOUT_SETTLE_HZ.
+      const rise =
+        FLYOUT_RISE_TILES *
+        (1 -
+          Math.exp(-FLYOUT_SETTLE_DECAY * elapsed) *
+            Math.cos(2 * Math.PI * FLYOUT_SETTLE_HZ * elapsed));
+
+      const fadeOutFrom = 1 - FLYOUT_FADE_OUT;
+      const alpha =
+        t < FLYOUT_FADE_IN
+          ? t / FLYOUT_FADE_IN
+          : t < fadeOutFrom
+            ? 1
+            : 1 - (t - fadeOutFrom) / FLYOUT_FADE_OUT;
+
+      flyouts.push({
+        text: f.text,
+        font: loaded.font,
+        page: loaded.page,
+        x: f.x,
+        y: f.y,
+        rise,
+        alpha,
+      });
+      return true;
+    });
+
     // Every in-flight ranged-attack visual - see #spawnProjectile. A
     // negative elapsed means the attacker's windup hasn't finished yet
     // (scheduled to launch later, same idea as #currentAnim's pending
@@ -1316,6 +1432,7 @@ export class GameController {
       animMs: this.#animMs,
       castEffects,
       projectiles,
+      flyouts,
     });
   }
 
@@ -1593,6 +1710,7 @@ export class GameController {
     // from #animState, so clearing that alone already reverts every unit
     // to its fixed teamFacing().
     this.#animState.clear();
+    this.#flyouts.length = 0;
     this.#pendingRevives.clear();
     this.#healthBarAnims.clear();
     this.#soundState.clear();
@@ -2365,6 +2483,25 @@ export class GameController {
           startMs: impactMs,
         });
       }
+    }
+
+    // The floating number over each unit whose HP moved: damage in the
+    // orange damageflyout face, healing (a heal, a leech, a binding heal or
+    // a revive) in the green healingflyout one.
+    for (const ev of events) {
+      if (ev.type !== "damage" && ev.type !== "heal" && ev.type !== "revive") {
+        continue;
+      }
+      const unit = this.game.units.find((u) => u.id === ev.unitId);
+      if (!unit) continue;
+      const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
+      if (amount <= 0) continue;
+      this.#spawnFlyout(
+        unit,
+        String(amount),
+        ev.type === "damage" ? DAMAGE_FLYOUT_FONT : HEAL_FLYOUT_FONT,
+        impactMs,
+      );
     }
 
     // Where each knocked-back unit slid from/to, keyed by id.

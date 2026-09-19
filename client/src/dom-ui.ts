@@ -63,7 +63,9 @@ export class DomUI implements PuzzleUI {
   syncHud(game: GameState, canUndo: boolean): void {
     this.hudAp.textContent = `AP: ${game.ap}`;
     this.hudKo.textContent = `KOs: ${game.koCount}`;
-    this.hudStatus.textContent = game.gameOver ? game.gameOver.toUpperCase() : "";
+    this.hudStatus.textContent = game.gameOver
+      ? game.gameOver.toUpperCase()
+      : "";
     this.undoButton.disabled = !canUndo;
   }
 }

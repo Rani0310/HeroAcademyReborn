@@ -1,5 +1,7 @@
 import type {
   Attachment,
+  BitmapFont,
+  BitmapGlyph,
   AnimRef,
   Clip,
   Key,
@@ -131,4 +133,83 @@ export function parseClip(root: Element): Clip {
   }
 
   return clip;
+}
+
+/**
+ * Reads one `key=value` pair out of a .fnt line. Values are bare numbers or
+ * double-quoted strings (`face="BlambotFXProHeavyBB"`, `letter="{"`), so a
+ * naive split on whitespace/`=` would break on quoted values - this scans
+ * for the key at a word boundary instead.
+ */
+function fntValue(line: string, key: string): string | null {
+  const m = new RegExp(`(?:^|\\s)${key}=("[^"]*"|\\S+)`).exec(line);
+  if (!m) return null;
+  return m[1].startsWith('"') ? m[1].slice(1, -1) : m[1];
+}
+
+function fntNumber(line: string, key: string, fallback = 0): number {
+  const raw = fntValue(line, key);
+  if (raw === null) return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Parses an AngelCode BMFont `.fnt` file (the text flavour - the only one
+ * shipped here) into a `BitmapFont`. Takes the file's text rather than
+ * fetching it, same split as parsePuppet: this package knows the format,
+ * the client owns fetching.
+ */
+export function parseBitmapFont(text: string): BitmapFont {
+  const glyphs = new Map<number, BitmapGlyph>();
+  const kernings = new Map<string, number>();
+  let lineHeight = 0;
+  let base = 0;
+  let pageFile = "";
+
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("common ")) {
+      lineHeight = fntNumber(line, "lineHeight");
+      base = fntNumber(line, "base");
+    } else if (line.startsWith("page ")) {
+      pageFile = fntValue(line, "file") ?? "";
+    } else if (line.startsWith("char ")) {
+      glyphs.set(fntNumber(line, "id", -1), {
+        x: fntNumber(line, "x"),
+        y: fntNumber(line, "y"),
+        width: fntNumber(line, "width"),
+        height: fntNumber(line, "height"),
+        xoffset: fntNumber(line, "xoffset"),
+        yoffset: fntNumber(line, "yoffset"),
+        xadvance: fntNumber(line, "xadvance"),
+      });
+    } else if (line.startsWith("kerning ")) {
+      const first = fntNumber(line, "first", -1);
+      const second = fntNumber(line, "second", -1);
+      kernings.set(`${first},${second}`, fntNumber(line, "amount"));
+    }
+  }
+  return { lineHeight, base, pageFile, glyphs, kernings };
+}
+
+/**
+ * Total advance width of `text` in this font, in font pixels (before any
+ * draw-time scale) - what a caller needs to centre a label horizontally.
+ * Characters the font has no glyph for contribute nothing, same as
+ * `drawBitmapText` skipping them.
+ */
+export function measureBitmapText(font: BitmapFont, text: string): number {
+  let width = 0;
+  let prev = -1;
+  for (const ch of text) {
+    // for..of yields whole code points, so this is never undefined.
+    const code = ch.codePointAt(0) as number;
+    const glyph = font.glyphs.get(code);
+    if (glyph) {
+      width += glyph.xadvance + (font.kernings.get(`${prev},${code}`) ?? 0);
+    }
+    prev = code;
+  }
+  return width;
 }

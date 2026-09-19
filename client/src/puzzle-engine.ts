@@ -116,18 +116,36 @@ export class PuzzleEngine {
     }
   }
 
-  #evaluateSectionNode(sectionName: string, node: ScriptNode, justUndid: boolean): void {
+  #evaluateSectionNode(
+    sectionName: string,
+    node: ScriptNode,
+    justUndid: boolean,
+  ): void {
     if (node.tag === "onKO") {
-      this.#runOnce(`${sectionName}:onKO`, this.game.koCount >= Number(node.attrs.count), node.body);
+      this.#runOnce(
+        `${sectionName}:onKO`,
+        this.game.koCount >= Number(node.attrs.count),
+        node.body,
+      );
     } else if (node.tag === "untilTag") {
       if (this.sentTags.has(node.attrs.tagName)) return; // condition retired
       for (const child of node.body) {
-        this.#evaluateUntilTagChild(sectionName, node.attrs.tagName, child, justUndid);
+        this.#evaluateUntilTagChild(
+          sectionName,
+          node.attrs.tagName,
+          child,
+          justUndid,
+        );
       }
     }
   }
 
-  #evaluateUntilTagChild(sectionName: string, untilTagName: string, node: ScriptNode, justUndid: boolean): void {
+  #evaluateUntilTagChild(
+    sectionName: string,
+    untilTagName: string,
+    node: ScriptNode,
+    justUndid: boolean,
+  ): void {
     if (node.tag === "onAPRemaining") {
       const key = `${sectionName}:${untilTagName}:onAPRemaining`;
       this.#runOnce(key, this.game.ap <= Number(node.attrs.count), node.body);

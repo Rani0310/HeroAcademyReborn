@@ -6,11 +6,13 @@ import {
   loadTexture,
   loadAnimatedPuppet,
   loadEffect,
+  loadBitmapFont,
   poseAt,
   clipDuration,
   crossedSoundTags,
   type AnimatedPuppet,
 } from "../puppet-loader.js";
+import { measureBitmapText } from "@heroacademy/assets";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;
@@ -444,4 +446,73 @@ test("loadAnimatedPuppet: attackImpactTimes.Attack is undefined when the Attack 
   });
   const p = await loadAnimatedPuppet("y");
   equal(p.attackImpactTimes.Attack, undefined);
+});
+
+// --- bitmap fonts (the floating damage/heal numbers) -----------------------
+
+const FNT = `info face="Test" size=96
+common lineHeight=97 base=72 scaleW=512 scaleH=256 pages=1 packed=0
+page id=0 file="flyout-hd.png"
+chars count=3
+char id=52 x=10 y=20 width=30 height=40 xoffset=1 yoffset=17 xadvance=28 page=0 chnl=0 letter="4"
+char id=50 x=40 y=20 width=26 height=40 xoffset=2 yoffset=17 xadvance=24 page=0 chnl=0 letter="2"
+char id=32 x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=15 page=0 chnl=0 letter="space"
+kernings count=1
+kerning first=52 second=50 amount=-3
+`;
+
+test("loadBitmapFont: prefers the -hd .fnt and loads the page texture it names", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/flyout-hd.png": { w: 512, h: 256 },
+  });
+  restoreFetch = mockFetch({ "HeroAcademySteam/data/flyout-hd.fnt": FNT });
+
+  const { font, page } = await loadBitmapFont("flyout");
+  equal(font.lineHeight, 97);
+  equal(font.base, 72);
+  equal(font.pageFile, "flyout-hd.png");
+  equal(page.naturalWidth, 512);
+  deepEqual(font.glyphs.get(52), {
+    x: 10,
+    y: 20,
+    width: 30,
+    height: 40,
+    xoffset: 1,
+    yoffset: 17,
+    xadvance: 28,
+  });
+  equal(font.kernings.get("52,50"), -3);
+  // "42" = 28 + 24, less the 3px kern between them.
+  equal(measureBitmapText(font, "42"), 49);
+  // A character the font has no glyph for adds no advance of its own, but
+  // it still sits between its neighbours, so the 4->2 kerning pair no
+  // longer applies - kerning is looked up per adjacent string character,
+  // the same way cocos2d's CCLabelBMFont does it (and the same way
+  // render.ts's #drawFlyouts walks the string, so centring stays in step).
+  equal(measureBitmapText(font, "4Z2"), 52);
+});
+
+test("loadBitmapFont: falls through to the non-hd .fnt when there's no -hd one", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/flyout-hd.png": { w: 8, h: 8 },
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/flyout-hd.fnt": { status: 404 },
+    "HeroAcademySteam/data/flyout.fnt": FNT,
+  });
+  const { font } = await loadBitmapFont("flyout");
+  equal(font.base, 72);
+});
+
+test("loadBitmapFont: rejects (no fallback font) when the .fnt or its page is missing", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/gone-hd.fnt": { status: 404 },
+    "HeroAcademySteam/data/gone.fnt": { status: 404 },
+  });
+  await rejects(() => loadBitmapFont("gone"), /bitmap font not found/);
+
+  // .fnt loads, but the page texture it names doesn't resolve.
+  restoreFetch = mockFetch({ "HeroAcademySteam/data/flyout-hd.fnt": FNT });
+  await rejects(() => loadBitmapFont("flyout"), /page not found/);
 });

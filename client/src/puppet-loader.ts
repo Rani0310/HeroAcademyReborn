@@ -6,9 +6,11 @@ import {
   resolveTag,
   resolvePart,
   attachmentTransformOps,
+  parseBitmapFont,
 } from "@heroacademy/assets";
 import type {
   Attachment,
+  BitmapFont,
   Clip,
   Replacement,
   Tag,
@@ -509,4 +511,36 @@ export function clipDuration(
   animName: AnimName,
 ): number {
   return puppet.clips[animName]?.duration ?? 0;
+}
+
+/**
+ * Loads an AngelCode BMFont by name (e.g. "damageflyout") - the `.fnt`
+ * metrics plus its page texture, which the .fnt names itself. Prefers the
+ * -hd pair exactly like loadTexture: an -hd .fnt's `page file=` already
+ * points at the matching -hd .png, so the two never end up mismatched.
+ *
+ * Throws if the .fnt or its page texture can't be loaded. No fallback font:
+ * these ship with the game, so a miss is a real problem that should surface
+ * rather than be papered over with canvas text.
+ */
+export async function loadBitmapFont(
+  name: string,
+): Promise<{ font: BitmapFont; page: HTMLImageElement }> {
+  let text: string | null = null;
+  for (const candidate of [hdVariant(`${name}.fnt`), `${name}.fnt`]) {
+    const res = await fetch(`${ASSET_ROOT}/${candidate}`);
+    if (res.ok) {
+      text = await res.text();
+      break;
+    }
+  }
+  if (text === null) throw new Error(`bitmap font not found: ${name}.fnt`);
+
+  const font = parseBitmapFont(text);
+  // The page filename is relative to the .fnt, which lives flat in data/.
+  const page = await loadImage(`${ASSET_ROOT}/${font.pageFile}`);
+  if (!page) {
+    throw new Error(`bitmap font page not found: ${font.pageFile}`);
+  }
+  return { font, page };
 }
