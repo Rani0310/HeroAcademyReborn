@@ -24,12 +24,19 @@ export function healRange(unit: Unit): number {
 }
 
 /**
- * The full heal `unit` casts at a factor of 1: its power scaled by its
- * `<RoleBonus>` (cleric 3.0, the other healers 2.0, the engineer 0.0 - it
- * only shields). PLACEHOLDER arithmetic, like `mitigate()` - the original's
- * heal formula wasn't recovered (see re/README.md, "Where Power actually
- * goes"); this is the simplest reading of the data that makes every healer
- * come out sensible. Buff- and premium-square-aware via effectiveStat.
+ * The full heal `unit` casts at a factor of 1: its effective power scaled
+ * by its `<RoleBonus>` (cleric 3.0 -> 600, the other healers 2.0 -> 400,
+ * the engineer 0.0 -> 0, it only shields).
+ *
+ * CONFIRMED from the original, not a guess (see re/README.md, "Heal
+ * magnitude"): RoleBonus is read as a float in exactly two places in the
+ * whole binary, and one of them is on the combat resolver's path, where
+ * `FUN_00447cd0` does
+ *   FILD <effective power>; FMUL <RoleBonus>; FMUL <chain falloff>
+ * before applying the result to the target's HP pool. The power it feeds
+ * in comes from `FUN_0044d140`, which folds gear, the premium square
+ * (PremiumBonus) and active buffs onto base Power - the same things
+ * `effectiveStat` folds in here.
  */
 export function healPower(state: GameState, unit: Unit): number {
   return Math.round(effectiveStat(state, unit, "power") * unit.stats.roleBonus);
@@ -136,15 +143,31 @@ export function resolveHeal(
   const events: GameEvent[] = [];
 
   if (target.knockedOut) {
-    const hpAfter = Math.max(1, Math.round(target.maxHp * heal.reviveFraction));
-    hits.push({
-      unitId: target.id,
-      amount: hpAfter,
-      hpBefore: 0,
-      hpAfter,
-      revived: true,
-    });
-    events.push({ type: "revive", unitId: target.id, hpAfter });
+    // A revive brings the unit back with a fraction of what this healer's
+    // heal would have restored - NOT a fraction of the target's own max HP.
+    // Confirmed from the original: FUN_00448600 does
+    //   FILD <the heal amount>; FMUL <CanRevive hpMultiplier>
+    // and applies that through the same clamped HP pool mutator an ordinary
+    // heal uses. So a cleric (600 x 0.66667) raises a unit at 400 while
+    // every other healer (400 x 0.25) manages 100 - which is exactly the
+    // gap the Council team bonus ("Clerics have stronger healing and
+    // revive") describes. A revive that works out to 0 leaves the unit
+    // down: the original skips its state change when the applied delta
+    // isn't positive.
+    const hpAfter = Math.min(
+      target.maxHp,
+      Math.round(healPower(state, healer) * heal.reviveFraction),
+    );
+    if (hpAfter > 0) {
+      hits.push({
+        unitId: target.id,
+        amount: hpAfter,
+        hpBefore: 0,
+        hpAfter,
+        revived: true,
+      });
+      events.push({ type: "revive", unitId: target.id, hpAfter });
+    }
   } else {
     const shares: TargetShare[] = [{ unit: target, damageFactor: 1 }];
     const chain = healer.stats.attack.chain;

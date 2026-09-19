@@ -353,7 +353,7 @@ test("resolveHeal: chain heal jumps to nearby allies at falloff, skipping full-h
   );
 });
 
-test("resolveHeal: a revive stands the unit up at reviveFraction of max HP, no chain or binding", () => {
+test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amount, no chain or binding", () => {
   const paladin = createUnit(
     "pal",
     healerStats(
@@ -377,42 +377,63 @@ test("resolveHeal: a revive stands the unit up at reviveFraction of max HP, no c
   const state = gameState([paladin, downed, bystander], { koCount: 1 });
 
   const result = resolveHeal(state, paladin.id, downed.id);
+  // healPower is 200 power x 2 roleBonus = 400; revive is 400 x 0.25 = 100
+  // (a fraction of the heal, not of the target's own 1000 max HP).
   deepEqual(result.hits, [
     {
       unitId: downed.id,
-      amount: 250,
+      amount: 100,
       hpBefore: 0,
-      hpAfter: 250,
+      hpAfter: 100,
       revived: true,
     },
   ]);
   deepEqual(result.events, [
-    { type: "revive", unitId: downed.id, hpAfter: 250 },
+    { type: "revive", unitId: downed.id, hpAfter: 100 },
   ]);
   equal(result.bindingHeal, 0);
 
   applyHealResult(state, result);
   equal(downed.knockedOut, false);
-  equal(downed.hp, 250);
+  equal(downed.hp, 100);
   equal(state.koCount, 0);
   equal(bystander.hp, 100); // untouched
 });
 
-test("resolveHeal: revive never brings a unit back at less than 1 HP", () => {
-  const healer = createUnit(
-    "h",
-    healerStats({ reviveFraction: 0.0001 }),
-    0,
-    0,
-    0,
-  );
-  const downed = createUnit("d", unitStats({ hitpoints: 100 }), 0, 1, 0);
-  downed.knockedOut = true;
+test("resolveHeal: a revive is capped at the target's max HP, and a 0 revive leaves it down", () => {
+  // 200 power x 2 roleBonus = 400 heal, x1.0 revive = 400, onto a 100 HP
+  // unit - capped rather than overfilled.
+  const healer = createUnit("h", healerStats({ reviveFraction: 1 }), 0, 0, 0);
+  const small = createUnit("d", unitStats({ hitpoints: 100 }), 0, 1, 0);
+  small.knockedOut = true;
+  small.hp = 0;
   equal(
-    resolveHeal(gameState([healer, downed]), healer.id, downed.id).hits[0]
+    resolveHeal(gameState([healer, small]), healer.id, small.id).hits[0]
       .hpAfter,
-    1,
+    100,
   );
+
+  // A revive fraction small enough to round to 0 restores nothing, so the
+  // unit stays knocked out and the heal reports no hits at all.
+  const feeble = createUnit(
+    "f",
+    healerStats({ reviveFraction: 0.001 }),
+    0,
+    0,
+    0,
+  );
+  const downed = createUnit("d2", unitStats(), 0, 1, 0);
+  downed.knockedOut = true;
+  downed.hp = 0;
+  const state = gameState([feeble, downed], { koCount: 1 });
+  const result = resolveHeal(state, feeble.id, downed.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.events, []);
+  applyHealResult(state, result);
+  equal(downed.knockedOut, true);
+  equal(state.koCount, 1);
+  // ...and it isn't offered as a target in the first place.
+  equal(computeHealTargets(state, feeble).length, 0);
 });
 
 test("applyHealResult: heals, binds and ignores units that have gone missing", () => {
