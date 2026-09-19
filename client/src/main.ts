@@ -13,6 +13,7 @@ import {
 import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
+import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
 
 export async function main() {
   const ui = new DomUI();
@@ -85,8 +86,30 @@ export async function main() {
     moved: boolean;
   } | null = null;
 
+  // A press that began on the action-point wheel, tracked apart from
+  // `press` (board/dock only): releasing on the wheel undoes one action,
+  // holding it AP_WHEEL_LONG_PRESS_MS resets the whole turn - see
+  // GameController.activateApWheel. `done` once either has fired, or the
+  // pointer slid off the wheel (which cancels it, like any button).
+  let wheelPress: {
+    timer: ReturnType<typeof setTimeout>;
+    done: boolean;
+  } | null = null;
+
   canvas.addEventListener("pointerdown", (event) => {
     const { x, y } = toCanvasPixels(event);
+    if (game.renderer.pixelOnApWheel(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      const held = {
+        done: false,
+        timer: setTimeout(() => {
+          held.done = true;
+          game.activateApWheel(true);
+        }, AP_WHEEL_LONG_PRESS_MS),
+      };
+      wheelPress = held;
+      return;
+    }
     // Check the dock first - pixelToTile snaps out-of-board points to the
     // nearest tile, so it would otherwise swallow dock presses.
     const handSlot = game.renderer.pixelToHandSlot(x, y);
@@ -98,8 +121,12 @@ export async function main() {
   });
 
   canvas.addEventListener("pointermove", (event) => {
-    if (!press) return;
     const { x, y } = toCanvasPixels(event);
+    if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
+      clearTimeout(wheelPress.timer);
+      wheelPress.done = true;
+    }
+    if (!press) return;
     if (
       !press.moved &&
       Math.hypot(x - press.x, y - press.y) > DRAG_THRESHOLD_PX
@@ -110,6 +137,16 @@ export async function main() {
   });
 
   const endPress = (event: PointerEvent) => {
+    if (wheelPress) {
+      const { timer, done } = wheelPress;
+      wheelPress = null;
+      clearTimeout(timer);
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      if (!done && event.type === "pointerup") game.activateApWheel(false);
+      return;
+    }
     if (!press) return;
     const { x, y } = toCanvasPixels(event);
     const { handSlot, moved } = press;

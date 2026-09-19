@@ -26,6 +26,7 @@ import {
 import type { GameEvent } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import type {
+  ApWheelDraw,
   HealthBarImages,
   AuraDraw,
   CastEffectDraw,
@@ -56,6 +57,8 @@ import {
 } from "./puppet-loader.js";
 import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
 import { playSound } from "./sound.js";
+import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
+import type { GemAnim } from "./ap-wheel.js";
 import {
   travelSeconds,
   travelFraction,
@@ -610,6 +613,18 @@ export class GameController {
   #slowMotionEndsAtMs: number | null = null;
   /** Reentrancy guard - see render()'s own comment. */
   #isRendering = false;
+  /** The action-point wheel's art (ActionPoints_*.png) - see #loadApWheelArt(). With no `background` the wheel isn't drawn or clickable at all; a missing arrow/gem is just left out. */
+  #apWheelImages: {
+    background: HTMLImageElement | null;
+    arrow: HTMLImageElement | null;
+    gem: HTMLImageElement | null;
+  } = { background: null, arrow: null, gem: null };
+  /** The wheel's full-screen activation flash (ResetFlash.png) - null if it failed to load, in which case activating the wheel simply doesn't flash. */
+  #resetFlashImage: HTMLImageElement | null = null;
+  /** Per-AP-slot gem animation state, in real (performance.now) ms rather than #animMs, so a KO slow-motion doesn't drag the HUD along with it - see ap-wheel.ts. */
+  #apGems: GemAnim[];
+  /** Real ms the wheel's flash last fired - null if it never has. */
+  #resetFlashStartMs: number | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -658,6 +673,7 @@ export class GameController {
     );
     this.#premiumTiles = puzzle.premiumTiles;
     this.#premiumTileInfo = premiumTileInfo;
+    this.#apGems = initialGems(settings.actionPointsPerTurn, this.game.ap);
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -698,6 +714,7 @@ export class GameController {
       this.#loadHealthBarArt(),
       this.#loadAttackTargetRing(),
       this.#loadTileRack(),
+      this.#loadApWheelArt(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
       this.#loadProjectileArt(),
@@ -786,6 +803,28 @@ export class GameController {
     } catch (error) {
       console.warn("Failed to load move-highlight art:", error);
     }
+  }
+
+  /** Loads the action-point wheel and its flash - see #apWheelImages / #resetFlashImage. Each missing piece warns on its own rather than failing the rest. */
+  async #loadApWheelArt(): Promise<void> {
+    const load = async (file: string) => {
+      try {
+        const img = await loadTexture(file);
+        if (!img) console.warn(`AP wheel art not found: "${file}"`);
+        return img;
+      } catch (error) {
+        console.warn(`Failed to load AP wheel art "${file}":`, error);
+        return null;
+      }
+    };
+    const [background, arrow, gem, flash] = await Promise.all([
+      load("ActionPoints_MetalBG.png"),
+      load("ActionPoints_Arrow.png"),
+      load("ActionPoints_Gem.png"),
+      load("ResetFlash.png"),
+    ]);
+    this.#apWheelImages = { background, arrow, gem };
+    this.#resetFlashImage = flash;
   }
 
   /** Loads the tile-rack parapet art - see #tileRackImage. */
@@ -1433,7 +1472,29 @@ export class GameController {
       castEffects,
       projectiles,
       flyouts,
+      apWheel: this.#apWheelDraw(nowMs),
+      resetFlash:
+        this.#resetFlashImage && this.#resetFlashStartMs !== null
+          ? {
+              image: this.#resetFlashImage,
+              opacity: flashOpacity(nowMs - this.#resetFlashStartMs),
+            }
+          : null,
     });
+  }
+
+  /** Samples the action-point wheel for this frame, first starting any gem animations the AP has changed since the last one - every AP change (spend, undo, reset) goes through here, so nothing else has to remember to. */
+  #apWheelDraw(nowMs: number): ApWheelDraw | null {
+    const { background, arrow, gem } = this.#apWheelImages;
+    if (!background) return null;
+    syncGems(this.#apGems, this.game.ap, nowMs);
+    return {
+      background,
+      arrow,
+      gem,
+      arrowVisible: this.canUndo(),
+      gems: this.#apGems.map((g) => gemLook(g, nowMs)),
+    };
   }
 
   /**
@@ -1710,7 +1771,36 @@ export class GameController {
   /** Reverts to the state before the last move/attack/deploy, if there is one. */
   undo(): void {
     const snapshot = this.history.pop();
+    if (snapshot) this.#restore(snapshot);
+  }
+
+  /** Reverts the whole turn - back to the state before its first move/attack/deploy - if anything has been done yet. */
+  resetTurn(): void {
+    const snapshot = this.history[0];
     if (!snapshot) return;
+    this.history.length = 0;
+    this.#restore(snapshot);
+  }
+
+  /**
+   * The action-point wheel was pressed: a tap rewinds one action, a long
+   * press (see ap-wheel.ts's AP_WHEEL_LONG_PRESS_MS) resets the whole turn.
+   * That's the original's "Partial Undo: ON" mode (iTactics_PartialUndo) -
+   * with it OFF, its default, even a tap resets the whole turn, which would
+   * leave no way to undo just one action here since this client has no
+   * settings menu to switch it. Like the original, it's a no-op (no flash)
+   * with nothing to undo; otherwise it flashes the screen white first.
+   */
+  activateApWheel(longPress: boolean): void {
+    playSound("sound/Generic_Push_Button.mp3");
+    if (!this.canUndo()) return;
+    this.#resetFlashStartMs = performance.now();
+    if (longPress) this.resetTurn();
+    else this.undo();
+  }
+
+  /** Puts `snapshot` back as the live state and drops every in-flight animation - the shared tail of undo() and resetTurn(). */
+  #restore(snapshot: { state: GameState; hand: string[] }): void {
     // Mutate the existing `game` object in place rather than reassigning
     // `this.game` - PuzzleEngine was constructed with a reference to this
     // exact object, and swapping it out from under that reference would

@@ -2,6 +2,7 @@ import type { Board, GridPos, Unit } from "@heroacademy/rules";
 import type { PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
+import type { GemLook } from "./ap-wheel.js";
 
 const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
 const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
@@ -100,6 +101,37 @@ const DEPLOY_ZONE_ICON_SCALE = 0.85;
 // from settings.xml) - these fill more of the tile than the deploy chevron
 // does, so a touch larger. Picked visually.
 const PREMIUM_TILE_ICON_SCALE = 0.92;
+
+// The action-point wheel's layout, read out of the Steam binary's GameScene
+// setup (0x47a1d0 - see re/findings/steam_flyout.c) rather than picked
+// visually. Those values are cocos2d points from the screen's bottom-left,
+// and -hd art is 2 pixels per point - this canvas works in -hd pixels (the
+// dock draws its art 1:1, see #tileRackRect), so every point value is
+// doubled. Checked against an iPhone screenshot of the real game: the
+// wheel sits just left of the dock, fully on screen, with the arrow
+// wrapping its left rim.
+const HD_PX_PER_POINT = 2;
+/** Wheel center, points from the left/bottom edge (_DAT_0052c6b0 / _DAT_0052c244). */
+const AP_WHEEL_CENTER_POINTS = { x: 75, y: 26 };
+/** The undo arrow's center relative to the wheel's, points, +y up (_DAT_0052c6ac / _DAT_0052c22c). */
+const AP_ARROW_OFFSET_POINTS = { x: -16, y: 2.5 };
+/** Gem i is anchored by its bottom-left corner (the wedge's point) on the wheel center, rotated by FIRST + i*STEP degrees (cocos: positive = clockwise, same as canvas) - one 72° pie slice per AP. */
+const AP_GEM_FIRST_ROTATION_DEG = -91;
+const AP_GEM_STEP_DEG = -72;
+
+/** The action-point wheel, already sampled for this frame - see ap-wheel.ts. */
+export interface ApWheelDraw {
+  /** ActionPoints_MetalBG.png - the wheel itself, and its click area. */
+  background: HTMLImageElement;
+  /** ActionPoints_Arrow.png - null if it failed to load (then simply not drawn). */
+  arrow: HTMLImageElement | null;
+  /** ActionPoints_Gem.png - null if it failed to load (then simply not drawn). */
+  gem: HTMLImageElement | null;
+  /** The arrow only shows while there's something to undo. */
+  arrowVisible: boolean;
+  /** One per AP slot, index-aligned with AP_GEM_FIRST_ROTATION_DEG's order. */
+  gems: GemLook[];
+}
 
 /**
  * A board-art image's playable-grid quadrilateral, as a fraction of the
@@ -452,6 +484,10 @@ export interface RenderState {
   projectiles: ProjectileDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
   flyouts: FlyoutDraw[];
+  /** The action-point wheel (bottom-left HUD, also the undo/reset button) - null if its wheel art failed to load, in which case it's neither drawn nor clickable. */
+  apWheel: ApWheelDraw | null;
+  /** The full-screen white flash (ResetFlash.png) the wheel fires on activation, at this frame's opacity - null when not flashing or the art failed to load. */
+  resetFlash: { image: HTMLImageElement; opacity: number } | null;
 }
 
 /**
@@ -478,6 +514,8 @@ export class Renderer {
     h: number;
     filledSlots: number;
   } | null = null;
+  /** The action-point wheel art last drawn, cached by #drawApWheel each frame so pixelOnApWheel() can hit-test it. Null when there's no wheel (art not loaded). */
+  #apWheelBackground: HTMLImageElement | null = null;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -673,7 +711,79 @@ export class Renderer {
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
     this.#drawFlyouts(state);
+    // HUD over the board, but a dragged dock tile still passes over it.
+    this.#drawApWheel(state);
     this.#drawHandDrag(state);
+    this.#drawResetFlash(state);
+  }
+
+  /** The wheel's canvas-pixel center - see AP_WHEEL_CENTER_POINTS. */
+  #apWheelCenter(): GridPos {
+    return {
+      x: AP_WHEEL_CENTER_POINTS.x * HD_PX_PER_POINT,
+      y: this.canvas.height - AP_WHEEL_CENTER_POINTS.y * HD_PX_PER_POINT,
+    };
+  }
+
+  /**
+   * Whether a canvas-pixel point (same space as pixelToTile's args) is on
+   * the action-point wheel, so main.ts can route the press there instead
+   * of the board. Hit-tests the wheel art's bounding box, as the
+   * original's button does (CCRectContainsPoint). Always false with no
+   * wheel drawn.
+   */
+  pixelOnApWheel(pixelX: number, pixelY: number): boolean {
+    const bg = this.#apWheelBackground;
+    if (!bg) return false;
+    const c = this.#apWheelCenter();
+    return (
+      Math.abs(pixelX - c.x) <= bg.naturalWidth / 2 &&
+      Math.abs(pixelY - c.y) <= bg.naturalHeight / 2
+    );
+  }
+
+  /** Draws the wheel, then the undo arrow, then each gem wedge on top - the original's child z-order (arrow 2, gems 3). */
+  #drawApWheel(state: RenderState): void {
+    const wheel = state.apWheel;
+    this.#apWheelBackground = wheel?.background ?? null;
+    if (!wheel) return;
+    const { ctx } = this;
+    const c = this.#apWheelCenter();
+    const bg = wheel.background;
+    ctx.drawImage(bg, c.x - bg.naturalWidth / 2, c.y - bg.naturalHeight / 2);
+    if (wheel.arrow && wheel.arrowVisible) {
+      const a = wheel.arrow;
+      ctx.drawImage(
+        a,
+        c.x + AP_ARROW_OFFSET_POINTS.x * HD_PX_PER_POINT - a.naturalWidth / 2,
+        c.y - AP_ARROW_OFFSET_POINTS.y * HD_PX_PER_POINT - a.naturalHeight / 2,
+      );
+    }
+    const gem = wheel.gem;
+    if (!gem) return;
+    wheel.gems.forEach((look, i) => {
+      if (look.opacity <= 0) return;
+      ctx.save();
+      ctx.globalAlpha = look.opacity;
+      ctx.translate(c.x, c.y);
+      ctx.rotate(
+        ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+      );
+      ctx.scale(look.scale, look.scale);
+      ctx.drawImage(gem, 0, -gem.naturalHeight);
+      ctx.restore();
+    });
+  }
+
+  /** The wheel's activation flash, over everything - the original stretches this 16px white square 100x across the whole screen. */
+  #drawResetFlash(state: RenderState): void {
+    const flash = state.resetFlash;
+    if (!flash || flash.opacity <= 0) return;
+    const { ctx, canvas } = this;
+    ctx.save();
+    ctx.globalAlpha = flash.opacity;
+    ctx.drawImage(flash.image, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
   }
 
   /**
