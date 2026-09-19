@@ -1570,17 +1570,37 @@ export class GameController {
     if (pendingRevive !== undefined && animMs >= pendingRevive) {
       this.#pendingRevives.delete(unit.id);
     }
+    // Which rest loop a unit stands in is driven by the HP its health bar
+    // is currently SHOWING, not the raw rules value. resolveAttack/
+    // resolveHeal commit HP the instant the player clicks, while the hit
+    // itself doesn't land until the attacker's impact frame - reading
+    // unit.hp here would snap a badly-hurt unit out of IdleWeak (or a
+    // healthy one into it) at click time, a visible stance change with
+    // nothing on screen to justify it yet. See #poseHp.
+    const hp = this.#poseHp(unit, animMs);
     const restName: AnimName =
       unit.knockedOut || (pendingRevive !== undefined && animMs < pendingRevive)
         ? "KnockedOutIdle"
-        : unit.hp >= unit.maxHp
+        : hp >= unit.maxHp
           ? "IdleFull"
-          : unit.hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
+          : hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
             ? "IdleWeak"
             : "Idle";
     const restDuration = clipDuration(puppet, restName);
     const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
     return { name: restName, localT, pos: null };
+  }
+
+  /**
+   * The HP `unit`'s rest pose should reflect at `animMs`: its pre-hit value
+   * while a health-bar change is still scheduled but hasn't begun (the hit
+   * is in flight - see #playEventReactions scheduling these at the impact
+   * frame), and its real HP from that moment on. Purely a presentation
+   * concern; rules state is already committed either way.
+   */
+  #poseHp(unit: Unit, animMs: number): number {
+    const hpAnim = this.#healthBarAnims.get(unit.id);
+    return hpAnim && animMs < hpAnim.startMs ? hpAnim.from : unit.hp;
   }
 
   /**
