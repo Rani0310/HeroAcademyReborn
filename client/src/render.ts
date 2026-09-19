@@ -146,8 +146,36 @@ const DOOR_PUPPET_SCALE = PUPPET_UNITS_PER_TILE;
  * the original's: a size-19 near-black CCLabelTTF in Arial Rounded MT Bold.
  */
 const DOOR_COUNT_OFFSET = { x: -57, y: -20 };
+/**
+ * The door's drop target, relative to its origin - a tile released in here
+ * gets swapped. Sized off the drawn art rather than the texture (which is
+ * mostly transparent padding, and would otherwise reach across to the
+ * action-point wheel): the normal door's own art covers x -84..-28, y
+ * -146..-25, and the TF2 one sits inside the same area, so one box serves
+ * both, with a little slack around it for a dropped tile.
+ */
+const DOOR_HIT_BOX = { left: -95, right: -15, top: -155, bottom: -10 };
 const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
 const DOOR_COUNT_COLOR = "#191919";
+
+/**
+ * How high a tile thrown out of the door arcs on its way to the rack, as a
+ * fraction of the distance it travels. Picked visually - the throw itself
+ * is the original's (it has both a "tile thrown to rack" and a "tile lands
+ * in rack" sound, and the door's own clip kicks tiles out with a boot),
+ * but the flight path isn't recovered.
+ */
+const TILE_FLIGHT_ARC = 0.15;
+
+/** A tile in flight from the door to its dock slot - see game-controller.ts's #tileFlights. */
+export interface TileFlightDraw {
+  /** The tile's own art, sampled like any dock tile's. */
+  pose: PuppetPose;
+  /** Which dock slot it's heading for. */
+  slot: number;
+  /** 0 at the door, 1 landed in the slot. */
+  progress: number;
+}
 
 /** The academy door beside the dock, already sampled for this frame. */
 export interface DoorDraw {
@@ -524,6 +552,8 @@ export interface RenderState {
   flyouts: FlyoutDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
   door: DoorDraw | null;
+  /** Tiles mid-throw from the door to the dock at the end of a turn. Empty the rest of the time. */
+  tileFlights: TileFlightDraw[];
   /** The action-point wheel (bottom-left HUD, also the undo/reset button) - null if its wheel art failed to load, in which case it's neither drawn nor clickable. */
   apWheel: ApWheelDraw | null;
   /** The full-screen white flash (ResetFlash.png) the wheel fires on activation, at this frame's opacity - null when not flashing or the art failed to load. */
@@ -556,6 +586,8 @@ export class Renderer {
   } | null = null;
   /** The action-point wheel art last drawn, cached by #drawApWheel each frame so pixelOnApWheel() can hit-test it. Null when there's no wheel (art not loaded). */
   #apWheelBackground: HTMLImageElement | null = null;
+  /** Whether a door was actually drawn on the last frame - pixelOnDoor() only hit-tests one that's on screen. */
+  #doorDrawn = false;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -753,14 +785,64 @@ export class Renderer {
     this.#drawFlyouts(state);
     // HUD over the board, but a dragged dock tile still passes over it.
     this.#drawDoor(state);
+    this.#drawTileFlights(state);
     this.#drawApWheel(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
   }
 
+  /**
+   * Draws each tile the door is throwing back to the rack, arcing from the
+   * door's mouth to the slot it's landing in. Skipped when there's no dock
+   * to land on (its art didn't load).
+   */
+  #drawTileFlights(state: RenderState): void {
+    if (state.tileFlights.length === 0) return;
+    const dock = this.#dockLayout;
+    const img = state.tileRackImage;
+    if (!dock || !img) return;
+    const slotWidth = dock.w / TILE_RACK_SLOT_COUNT;
+    const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
+    const feetY =
+      dock.y + dock.h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    // Out of the doorway itself, a little above the door's base.
+    const fromX = DOOR_ANCHOR_X + DOOR_COUNT_OFFSET.x;
+    const fromY = this.canvas.height - 70;
+
+    for (const flight of state.tileFlights) {
+      if (flight.pose.length === 0) continue;
+      const p = Math.max(0, Math.min(flight.progress, 1));
+      const toX = dock.x + slotWidth * (flight.slot + 0.5);
+      const x = fromX + (toX - fromX) * p;
+      const straightY = fromY + (feetY - fromY) * p;
+      // A simple throw arc: highest mid-flight, flat at both ends.
+      const lift =
+        Math.sin(p * Math.PI) * Math.abs(toX - fromX) * TILE_FLIGHT_ARC;
+      this.#drawPuppet(flight.pose, x, straightY - lift, 1, ts);
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is over the door, so a dock tile dragged
+   * there can be swapped through it (see DOOR_HIT_BOX). Always false when
+   * no door is drawn - art missing, or the puzzle hid the tile chest.
+   */
+  pixelOnDoor(pixelX: number, pixelY: number): boolean {
+    if (!this.#doorDrawn) return false;
+    const dx = pixelX - DOOR_ANCHOR_X;
+    const dy = pixelY - this.canvas.height;
+    return (
+      dx >= DOOR_HIT_BOX.left &&
+      dx <= DOOR_HIT_BOX.right &&
+      dy >= DOOR_HIT_BOX.top &&
+      dy <= DOOR_HIT_BOX.bottom
+    );
+  }
+
   /** Draws the academy door standing on the canvas's bottom edge, with its deck count on the banner. */
   #drawDoor(state: RenderState): void {
     const door = state.door;
+    this.#doorDrawn = door !== null && door.pose.length > 0;
     if (!door || door.pose.length === 0) return;
     const x = DOOR_ANCHOR_X;
     const y = this.canvas.height;

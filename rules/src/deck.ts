@@ -17,6 +17,23 @@
 /** A source of randomness in [0, 1), e.g. `Math.random`. */
 export type Rng = () => number;
 
+/**
+ * A seeded random source (mulberry32): the same `seed` always replays the
+ * same sequence, so a deal can be reproduced exactly - which is what makes
+ * the deck test rig (deck-sandbox.html) and any future AI search or replay
+ * checkable rather than "run it again and hope".
+ */
+export function makeRng(seed: number): Rng {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /** The deck and hand after tiles moved between them. */
 export interface DeckDraw {
   /** What's left of the pile, in its original order minus what was taken. */
@@ -79,40 +96,31 @@ export function refillHand(
 }
 
 /**
- * Swaps the hand tile at `handIndex` for another - dropping a dock tile
- * into the door, which costs settings.xml's `<defaultActionCost
- * type='Swap'>` (1 AP; charging it is the caller's job). The discarded
- * tile goes back into the deck before the replacement is drawn, so it can
- * come back out again.
+ * Puts the hand tile at `handIndex` back into the chest - dropping a dock
+ * tile into the door, which costs settings.xml's `<defaultActionCost
+ * type='Swap'>` (1 AP; charging it is the caller's job).
  *
- * UNVERIFIED: that the tile returns to the deck (rather than being binned)
- * isn't something the binary has been read for yet - it's what "swap"
- * implies and it keeps the deck's tile counts honest, but treat it as a
- * guess until someone checks. `returned` is that tile either way.
+ * No replacement is drawn here. The tile is simply gone from the rack for
+ * the rest of the turn: the door holds it, and only when the turn ends
+ * does the rack refill (refillHand), tiles flying back out of the door.
+ * So a tile swapped away can come back out later, since it goes back into
+ * the same pile everything else is drawn from.
  *
  * A `handIndex` that isn't in the hand changes nothing.
  */
-export function swapTile(
+export function returnTileToChest(
   deck: readonly string[],
   hand: readonly string[],
   handIndex: number,
-  rng: Rng,
-): DeckDraw & { returned: string | null } {
+): { deck: string[]; hand: string[]; returned: string | null } {
   if (handIndex < 0 || handIndex >= hand.length) {
-    return { deck: [...deck], hand: [...hand], drawn: [], returned: null };
+    return { deck: [...deck], hand: [...hand], returned: null };
   }
   const kept = [...hand];
   const [returned] = kept.splice(handIndex, 1);
-  const result = drawTile([...deck, returned as string], rng);
   return {
-    deck: result.deck,
-    // The replacement lands in the slot the swapped tile just left, rather
-    // than at the end - the dock is a fixed row of slots, not a queue.
-    hand:
-      result.tile === null
-        ? kept
-        : [...kept.slice(0, handIndex), result.tile, ...kept.slice(handIndex)],
-    drawn: result.tile === null ? [] : [result.tile],
+    deck: [...deck, returned as string],
+    hand: kept,
     returned: returned ?? null,
   };
 }

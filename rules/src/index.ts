@@ -63,6 +63,12 @@ export {
   applyHealResult,
 } from "./heal.js";
 export type { Rng, DeckDraw } from "./deck.js";
-export { buildDeck, drawTile, refillHand, swapTile } from "./deck.js";
+export {
+  buildDeck,
+  drawTile,
+  makeRng,
+  refillHand,
+  returnTileToChest,
+} from "./deck.js";
 export type { Move } from "./moves.js";
 export { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";

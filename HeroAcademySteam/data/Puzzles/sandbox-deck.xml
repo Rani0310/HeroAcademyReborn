@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Deck/hand test sandbox - not a real puzzle. See deck-sandbox.html.
+     Deliberately bare: no preplaced units and an empty tileAllocation, so
+     everything on the rack got there by being dealt out of the chest
+     rather than handed over by the puzzle file. Which team is being dealt
+     comes from the page's ?civ= instead of being recognised from the board
+     (see GameController's `civName` option), so one file covers all six.
+     The board itself is only scenery here - the dock and the door beside
+     it are what this rig is for. -->
+<puzzle>
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard.pvr</Art>
+      <!-- Somewhere to actually spend tiles: without a deploy zone nothing
+           ever leaves the rack, and ending a turn would never draw. The
+           whole left half is open so several tiles can go down in one turn
+           (5 AP, 1 each) before ending it to watch the rack refill. -->
+      <deployZone>
+         <tile x="0" y="0"/>
+         <tile x="0" y="1"/>
+         <tile x="0" y="2"/>
+         <tile x="0" y="3"/>
+         <tile x="0" y="4"/>
+         <tile x="1" y="0"/>
+         <tile x="1" y="1"/>
+         <tile x="1" y="2"/>
+         <tile x="1" y="3"/>
+         <tile x="1" y="4"/>
+      </deployZone>
+   </board>
+
+   <tileAllocation randomize="false">
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

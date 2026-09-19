@@ -7,6 +7,8 @@ import type {
 } from "@heroacademy/rules";
 import {
   createUnit,
+  refillHand,
+  returnTileToChest,
   unitAt,
   inBounds,
   cloneState,
@@ -23,12 +25,13 @@ import {
   applyAreaCastResult,
   attachBuff,
 } from "@heroacademy/rules";
-import type { GameEvent } from "@heroacademy/rules";
+import type { GameEvent, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
   DoorDraw,
+  TileFlightDraw,
   HealthBarImages,
   AuraDraw,
   CastEffectDraw,
@@ -442,6 +445,32 @@ function computeBlockedTargets(
   });
 }
 
+/** The door's own sound, played when a tile is swapped through it (the binary names this one for the tile chest). */
+const DOOR_SWAP_SOUND = "sound/UI_Game_Chest_Tap.mp3";
+/** A tile leaving the door on its way to the rack, and landing there - the original ships a set of each, one picked at random per tile so a handful thrown together doesn't sound like one noise repeated. */
+const TILE_THROW_SOUNDS = [
+  "sound/Game_Tile_Throw_To_Rack.mp3",
+  "sound/Game_Tile_Throw_To_Rack_2.mp3",
+  "sound/Game_Tile_Throw_To_Rack_3.mp3",
+];
+const TILE_LAND_SOUNDS = [
+  "sound/Game_Tile_Land_InRack.mp3",
+  "sound/Game_Tile_Land_InRack_2.mp3",
+  "sound/Game_Tile_Land_InRack_3.mp3",
+];
+/** One of `options` at random - the throw/land sound sets, so repeats don't sound mechanical. */
+function pickOne(options: readonly string[], rng: Rng): string {
+  return options[
+    Math.min(Math.floor(rng() * options.length), options.length - 1)
+  ] as string;
+}
+
+/** How long one thrown tile takes to reach its slot, and the gap between consecutive throws. */
+const TILE_FLIGHT_SECONDS = 0.45;
+const TILE_FLIGHT_STAGGER_SECONDS = 0.12;
+/** How far into the door's own 2s open clip the first tile comes out - just after the boot kicks (its own keyframes run 0.04-0.83s). */
+const TILE_FLIGHT_DELAY_SECONDS = 0.35;
+
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
@@ -475,7 +504,12 @@ export class GameController {
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
   /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
-  history: { state: GameState; hand: string[] }[] = [];
+  history: {
+    state: GameState;
+    hand: string[];
+    deck: string[];
+    doorHoldingTiles: boolean;
+  }[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
@@ -642,6 +676,23 @@ export class GameController {
    * has no civ deck behind it to draw from; that's a live game's business.
    */
   #deck: string[];
+  /** Where deck randomness comes from - seeded by the deck test rig so a deal can be replayed, plain Math.random otherwise. */
+  #rng: Rng;
+  /**
+   * Whether the door is holding tiles swapped away this turn: it sits open
+   * with them inside (the puppet's "Ability" clip, DoorIdleTileSwap01)
+   * until the turn ends and they're thrown back out.
+   */
+  #doorHoldingTiles = false;
+  /** #animMs when the door's open/throw clip started at the end of a turn - null when it isn't playing. */
+  #doorOpenStartMs: number | null = null;
+  /** Tiles in flight from the door to the rack, with the #animMs each one leaves at - see render()'s tileFlights. */
+  #tileFlights: {
+    typeName: string;
+    slot: number;
+    startMs: number;
+    launched: boolean;
+  }[] = [];
   /** The academy door beside the dock (Effects/Door01, or DoorTF201 for the TF2 team) - null until loaded, or if its art failed to load, in which case no door is drawn. */
   #doorPuppet: AnimatedPuppet | null = null;
 
@@ -665,6 +716,14 @@ export class GameController {
     projectiles: Map<string, ProjectileSpec>,
     /** civs.xml's factions by name, from data-loader.ts's loadCivs() - which one the player is fielding decides the door/dock art and the deck. */
     civs: Map<string, CivInfo>,
+    /**
+     * Overrides for the deck/hand test rig (see deck-sandbox.ts), and later
+     * for live games, which know both of these outright: which civ the
+     * player is fielding (rather than recognising it from the board), and
+     * where deck randomness comes from (a seeded source makes a deal
+     * reproducible).
+     */
+    options: { civName?: string; rng?: Rng } = {},
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -702,12 +761,15 @@ export class GameController {
     // The player's own side only - a challenge preplaces both teams, and
     // the enemy's units would otherwise vote for their civ (challenge000
     // fields dark elves against humans).
-    this.#civ = inferCiv(civs.values(), [
-      ...puzzle.preplace
-        .filter((p) => p.player === HUMAN_PLAYER)
-        .map((p) => p.name),
-      ...puzzle.hand,
-    ]);
+    this.#rng = options.rng ?? Math.random;
+    this.#civ = options.civName
+      ? (civs.get(options.civName) ?? null)
+      : inferCiv(civs.values(), [
+          ...puzzle.preplace
+            .filter((p) => p.player === HUMAN_PLAYER)
+            .map((p) => p.name),
+          ...puzzle.hand,
+        ]);
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -1005,6 +1067,13 @@ export class GameController {
     // Hand tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
     for (const typeName of this.#hand) typeNames.add(typeName);
+    // Every tile the deck could ever deal, too - any of them can land on
+    // the rack mid-game and be deployed from it, and art fetched on demand
+    // at that point would pop in a frame or two late. The deck is ~28
+    // tiles of maybe a dozen distinct types, most of which a game uses
+    // anyway, so this is a small addition to an already-tolerated startup
+    // load (see #loadProjectileArt's own note on the same tradeoff).
+    for (const typeName of this.#civ?.deck ?? []) typeNames.add(typeName);
     await Promise.all([
       ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
@@ -1338,8 +1407,11 @@ export class GameController {
     // slot being dragged toward the board is skipped here entirely - it's
     // drawn at the pointer instead (see `handDrag` below).
     const handPoses = new Map<number, PuppetPose>();
+    const inFlight = this.#slotsInFlight();
     this.#hand.forEach((typeName, i) => {
       if (this.#handDrag?.handIndex === i) return;
+      // Drawn mid-air by #tileFlightDraws until it lands in the slot.
+      if (inFlight.has(i)) return;
       const puppet = this.#animatedPuppets.get(typeName);
       if (!puppet) return;
       const selected =
@@ -1519,6 +1591,7 @@ export class GameController {
       projectiles,
       flyouts,
       door: this.#doorDraw(),
+      tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       resetFlash:
         this.#resetFlashImage && this.#resetFlashStartMs !== null
@@ -1538,9 +1611,66 @@ export class GameController {
   #doorDraw(): DoorDraw | null {
     const puppet = this.#doorPuppet;
     if (!puppet || this.engine.hiddenUi.has("TileChest")) return null;
+    const deckCount = this.#deck.length;
+
+    // Ending a turn: the one-shot open/throw clip (Door01), until it runs out.
+    if (this.#doorOpenStartMs !== null) {
+      const elapsed = (this.#animMs - this.#doorOpenStartMs) / 1000;
+      if (elapsed < clipDuration(puppet, "Play")) {
+        return { pose: poseAt(puppet, "Play", elapsed), deckCount };
+      }
+      this.#doorOpenStartMs = null;
+    }
+    // Holding tiles swapped away this turn: open, with them inside.
+    if (this.#doorHoldingTiles) {
+      return { pose: poseAt(puppet, "Ability", 0), deckCount };
+    }
     const idleDuration = clipDuration(puppet, "Idle");
     const t = idleDuration > 0 ? (this.#animMs / 1000) % idleDuration : 0;
-    return { pose: poseAt(puppet, "Idle", t), deckCount: this.#deck.length };
+    return { pose: poseAt(puppet, "Idle", t), deckCount };
+  }
+
+  /**
+   * Tiles mid-throw from the door to the rack, sampled for this frame -
+   * each one retires as it lands, playing the rack's own landing sound.
+   * Their `#hand` entries are already in place, so a slot with a tile
+   * still in the air is skipped by render()'s handPoses (below) and drawn
+   * here instead.
+   */
+  #tileFlightDraws(): TileFlightDraw[] {
+    if (this.#tileFlights.length === 0) return [];
+    const draws: TileFlightDraw[] = [];
+    this.#tileFlights = this.#tileFlights.filter((flight) => {
+      const elapsed = (this.#animMs - flight.startMs) / 1000;
+      if (elapsed < 0) {
+        // Still waiting its turn behind the door.
+        draws.push({ pose: [], slot: flight.slot, progress: 0 });
+        return true;
+      }
+      if (!flight.launched) {
+        flight.launched = true;
+        playSound(pickOne(TILE_THROW_SOUNDS, this.#rng));
+      }
+      if (elapsed >= TILE_FLIGHT_SECONDS) {
+        playSound(pickOne(TILE_LAND_SOUNDS, this.#rng));
+        return false;
+      }
+      const puppet = this.#animatedPuppets.get(flight.typeName);
+      if (puppet) {
+        draws.push({
+          pose: poseAt(puppet, "IdleFull", elapsed),
+          slot: flight.slot,
+          progress: elapsed / TILE_FLIGHT_SECONDS,
+        });
+      }
+      return true;
+    });
+    return draws;
+  }
+
+  /** Dock slots whose tile is still in the air, so render() leaves them empty until it lands. */
+  #slotsInFlight(): Set<number> {
+    return new Set(this.#tileFlights.map((flight) => flight.slot));
   }
 
   /** Samples the action-point wheel for this frame, first starting any gem animations the AP has changed since the last one - every AP change (spend, undo, reset) goes through here, so nothing else has to remember to. */
@@ -1830,6 +1960,128 @@ export class GameController {
     this.#refresh();
   }
 
+  /**
+   * Deals a fresh opening hand: the civ's whole deck into the chest, then
+   * the rack filled from it. What the start of a live game does, and what
+   * the deck test rig (deck-sandbox.html) calls to try a deal. A no-op
+   * with no civ (nothing to deal from).
+   *
+   * Wipes the undo history: the deal is the new starting point, and the
+   * snapshots behind it belong to a hand that no longer exists.
+   */
+  dealOpeningHand(): void {
+    if (!this.#civ) return;
+    const dealt = refillHand(
+      this.#civ.deck,
+      [],
+      TILE_RACK_SLOT_COUNT,
+      this.#rng,
+    );
+    this.#deck = dealt.deck;
+    this.#hand = dealt.hand;
+    this.history.length = 0;
+    this.#clearHandSelection();
+    this.#deselect();
+    this.ui.log(`Dealt ${dealt.drawn.length}: ${dealt.drawn.join(", ")}`);
+    this.#refresh();
+  }
+
+  /**
+   * Ends the turn: tops the rack back up from the chest, refreshes AP and
+   * drops the undo history (a finished turn can't be taken back).
+   *
+   * This is only the tile/AP half of a turn - handing play to an opponent
+   * needs a second player, which this prototype has no flow for. The deck
+   * rig uses it to watch the rack refill over several turns.
+   *
+   * @returns the tile names drawn, in the order they came out
+   */
+  endTurn(): string[] {
+    const filled = refillHand(
+      this.#deck,
+      this.#hand,
+      TILE_RACK_SLOT_COUNT,
+      this.#rng,
+    );
+    const firstNewSlot = this.#hand.length;
+    this.#deck = filled.deck;
+    this.#hand = filled.hand;
+    this.game.ap = this.game.settings.actionPointsPerTurn;
+    this.history.length = 0;
+    this.#clearHandSelection();
+    this.#deselect();
+    // The door opens and throws each drawn tile back to its slot - whether
+    // it was swapped away this turn or spent on the board, they all come
+    // out of the same doorway.
+    this.#doorHoldingTiles = false;
+    this.#doorOpenStartMs = this.#animMs;
+    this.#tileFlights = filled.drawn.map((typeName, i) => ({
+      typeName,
+      launched: false,
+      slot: firstNewSlot + i,
+      startMs:
+        this.#animMs +
+        (TILE_FLIGHT_DELAY_SECONDS + i * TILE_FLIGHT_STAGGER_SECONDS) * 1000,
+    }));
+    this.ui.log(
+      filled.drawn.length
+        ? `Turn ended. Drew ${filled.drawn.join(", ")}. ${this.#deck.length} left in the chest.`
+        : `Turn ended. Nothing left to draw.`,
+    );
+    this.#refresh();
+    return filled.drawn;
+  }
+
+  /**
+   * Swaps dock tile `index` for another out of the chest - dropping it into
+   * the door. Costs the Swap action (settings.xml, 1 AP).
+   *
+   * Refused, with nothing spent, when the chest is empty: there'd be
+   * nothing to swap with but the tile itself. That's our rule, not a
+   * recovered one - a challenge's chest is always empty, and charging AP to
+   * hand the same tile straight back would just be a trap.
+   *
+   * @returns whether the swap happened
+   */
+  swapHandTile(index: number): boolean {
+    if (this.game.gameOver) return false;
+    if (index < 0 || index >= this.#hand.length) return false;
+    if (!this.#canAfford("Swap")) {
+      this.ui.log("Not enough AP to swap.");
+      return false;
+    }
+    const swapped = this.#hand[index] as string;
+    this.#pushHistory();
+    const result = returnTileToChest(this.#deck, this.#hand, index);
+    this.#deck = result.deck;
+    this.#hand = result.hand;
+    this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
+    // The door now holds it, standing open until the turn ends.
+    this.#doorHoldingTiles = true;
+    playSound(DOOR_SWAP_SOUND);
+    this.#clearHandSelection();
+    this.ui.log(
+      `${swapped} goes into the door. AP: ${this.game.ap} (replaced when the turn ends)`,
+    );
+    this.#refresh();
+    return true;
+  }
+
+  /** How many tiles are mid-throw from the door right now, for the deck test rig's readout. */
+  get flyingTiles(): number {
+    return this.#tileFlights.length;
+  }
+
+  /** What's in the chest right now, for the deck test rig's readout. */
+  get chest(): readonly string[] {
+    return this.#deck;
+  }
+
+  /** The dock's tiles right now, for the deck test rig's readout. */
+  get rack(): readonly string[] {
+    return this.#hand;
+  }
+
   /** Reverts to the state before the last move/attack/deploy, if there is one. */
   undo(): void {
     const snapshot = this.history.pop();
@@ -1862,7 +2114,12 @@ export class GameController {
   }
 
   /** Puts `snapshot` back as the live state and drops every in-flight animation - the shared tail of undo() and resetTurn(). */
-  #restore(snapshot: { state: GameState; hand: string[] }): void {
+  #restore(snapshot: {
+    state: GameState;
+    hand: string[];
+    deck: string[];
+    doorHoldingTiles: boolean;
+  }): void {
     // Mutate the existing `game` object in place rather than reassigning
     // `this.game` - PuzzleEngine was constructed with a reference to this
     // exact object, and swapping it out from under that reference would
@@ -1875,6 +2132,11 @@ export class GameController {
     // Hand lives on this controller, not in GameState - restore it from the
     // same snapshot so an undone deploy puts the tile back on the dock.
     this.#hand = snapshot.hand;
+    // Same for the chest behind the door - an undone swap has to put the
+    // tile it swapped away back where it came from.
+    this.#deck = snapshot.deck;
+    // Undoing the turn's only swap shuts the door again.
+    this.#doorHoldingTiles = snapshot.doorHoldingTiles;
     // Whatever was mid-animation no longer matches the restored state's
     // positions/HP - simplest safe thing is to drop it and let every unit
     // settle back into Idle, rather than interpolate from a now-wrong "from".
@@ -1983,6 +2245,14 @@ export class GameController {
     if (!drag) return;
     this.#handDrag = null;
     if (moved) {
+      // Into the door: swap this tile for another out of the chest. Checked
+      // before the board, since pixelToTile snaps any off-board point to the
+      // nearest tile and would swallow the drop.
+      if (this.renderer.pixelOnDoor(px, py)) {
+        this.swapHandTile(drag.handIndex);
+        this.#refresh();
+        return;
+      }
       const onDock = this.renderer.pixelToHandSlot(px, py) !== null;
       if (!onDock) {
         const tile = this.renderer.pixelToTile(px, py);
@@ -2304,7 +2574,7 @@ export class GameController {
   }
 
   /** Whether there's AP left for one `action` - its settings.xml actionCosts entry, 1 when it has none (the same default every AP spend here uses). */
-  #canAfford(action: "Move" | "Attack" | "Heal" | "Deploy"): boolean {
+  #canAfford(action: "Move" | "Attack" | "Heal" | "Deploy" | "Swap"): boolean {
     return this.game.ap >= (this.game.settings.actionCosts[action] ?? 1);
   }
 
@@ -2787,7 +3057,12 @@ export class GameController {
   }
 
   #pushHistory(): void {
-    this.history.push({ state: cloneState(this.game), hand: [...this.#hand] });
+    this.history.push({
+      state: cloneState(this.game),
+      hand: [...this.#hand],
+      deck: [...this.#deck],
+      doorHoldingTiles: this.#doorHoldingTiles,
+    });
   }
 
   #refresh(): void {

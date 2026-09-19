@@ -150,6 +150,7 @@ ALLOWED_TOP_LEVEL_FILES = {
     "challenge-list.html",
     "sandbox.html",
     "heal-sandbox.html",
+    "deck-sandbox.html",
 }
 
 # Puzzle XML files actually present, one dir up from

@@ -1,7 +1,13 @@
 import { test } from "node:test";
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 
-import { buildDeck, drawTile, refillHand, swapTile } from "../deck.js";
+import {
+  buildDeck,
+  drawTile,
+  makeRng,
+  refillHand,
+  returnTileToChest,
+} from "../deck.js";
 import type { Rng } from "../deck.js";
 
 /** Hands back the given fractions in order, then keeps repeating the last. */
@@ -9,6 +15,20 @@ function scripted(...values: number[]): Rng {
   let i = 0;
   return () => values[Math.min(i++, values.length - 1)] as number;
 }
+
+test("makeRng: the same seed replays the same sequence, a different one doesn't", () => {
+  const first = Array.from({ length: 5 }, makeRng(42));
+  deepEqual(Array.from({ length: 5 }, makeRng(42)), first);
+  ok(Array.from({ length: 5 }, makeRng(43)).some((v, i) => v !== first[i]));
+});
+
+test("makeRng: stays inside [0, 1)", () => {
+  const rng = makeRng(7);
+  for (let i = 0; i < 500; i++) {
+    const v = rng();
+    ok(v >= 0 && v < 1, `${v} out of range`);
+  }
+});
 
 test("buildDeck: expands a civ's tile allocation into a flat pile", () => {
   deepEqual(
@@ -70,28 +90,28 @@ test("refillHand: a full hand draws nothing", () => {
   deepEqual(result.deck, ["a"]);
 });
 
-test("swapTile: the swapped tile goes back in and a replacement takes its slot", () => {
-  // Deck ["a"] plus the returned "y" -> ["a", "y"]; rng 0 draws "a".
-  const result = swapTile(["a"], ["x", "y", "z"], 1, scripted(0));
+test("returnTileToChest: the tile leaves the rack and joins the chest, with nothing drawn back", () => {
+  const result = returnTileToChest(["a"], ["x", "y", "z"], 1);
   equal(result.returned, "y");
-  deepEqual(result.hand, ["x", "a", "z"]);
-  deepEqual(result.drawn, ["a"]);
-  deepEqual(result.deck, ["y"]);
+  deepEqual(result.hand, ["x", "z"]);
+  deepEqual(result.deck, ["a", "y"]);
 });
 
-test("swapTile: the tile just swapped away can come straight back", () => {
-  const result = swapTile([], ["x"], 0, scripted(0));
-  deepEqual(result.hand, ["x"]);
-  deepEqual(result.deck, []);
+test("returnTileToChest: the returned tile can be drawn again when the turn ends", () => {
+  const swapped = returnTileToChest([], ["x"], 0);
+  deepEqual(swapped.hand, []);
+  deepEqual(swapped.deck, ["x"]);
+  // End of turn: the rack refills out of that same chest.
+  const refilled = refillHand(swapped.deck, swapped.hand, 6, scripted(0));
+  deepEqual(refilled.hand, ["x"]);
+  deepEqual(refilled.deck, []);
 });
 
-test("swapTile: an out-of-range index changes nothing", () => {
-  const before = { deck: ["a"], hand: ["x"] };
+test("returnTileToChest: an out-of-range index changes nothing", () => {
   for (const index of [-1, 1]) {
-    const result = swapTile(before.deck, before.hand, index, scripted(0));
+    const result = returnTileToChest(["a"], ["x"], index);
     equal(result.returned, null);
     deepEqual(result.hand, ["x"]);
     deepEqual(result.deck, ["a"]);
-    deepEqual(result.drawn, []);
   }
 });
