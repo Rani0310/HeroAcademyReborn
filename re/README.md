@@ -530,6 +530,72 @@ All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
 these attacks another just needs adjacent placement in a real
 match/skirmish — no need to hand-craft a custom scenario.
 
+### Heal magnitude: fully confirmed — `effective Power × RoleBonus × chain falloff`, and a revive is a fraction of *that*, not of max HP
+
+Unlike the damage arithmetic above, healing came out conclusively. The way
+in was to stop looking for the formula and instead **enumerate every read of
+`RoleBonus`** (`EntityTypeInfo + 0x154`, per the struct table): scanning all
+instructions for a `0x154` displacement gives 62 hits in 28 functions, but
+only two are float loads of the field itself
+(`re/scripts/DecompileHealPath.java` → `re/findings/steam_rolebonus_xrefs.txt`):
+
+| Address | Function | Role |
+|---|---|---|
+| `0044823b` | `FUN_00447cd0` | on the combat resolver's path (`FUN_0042bb40` calls it) |
+| `0044e173` | `FUN_0044e160` | a plain getter, called only from `FUN_004450d0`/`FUN_004460d0` |
+
+The first one is the heal. Raw x87 at `00448250`
+(`re/findings/steam_heal_region_disasm.txt`), which the decompiled C loses
+entirely:
+
+```asm
+0044823b  FLD  float ptr [EAX + 0x154]   ; RoleBonus
+00448244  FSTP float ptr [EBP + -0x5c]
+00448248  CALL 0x0044d140                ; -> effective Power (int, in EAX)
+00448250  FILD dword ptr [EBP + -0x38]   ; that power
+00448253  FMUL float ptr [EBP + -0x5c]   ; × RoleBonus
+00448256  FMUL float ptr [EBP + -0x40]   ; × the chain-falloff accumulator
+00448259  CALL 0x004f30a0                ; -> int
+```
+
+`FUN_0044d140` is an **effective**-power getter, not a raw field read: base
+`Power` (`0x140`), plus a per-instance gear term (`+ entity[0x64] × 50`),
+then `PremiumBonus` (`0x15c`) applied via `FUN_0048b1e0`, then a walk of the
+entity's active-effect list — i.e. gear, premium square and buffs, exactly
+the set a remake's `effectiveStat()` would fold in.
+
+The `[EBP-0x40]` factor is built by the loop just above at `00448225`, which
+raises `AttackInfo + 0x34` to the power of a hop counter — the chain
+falloff, compounding per jump (the shaman's `chainHealOnly` chain).
+
+**Revive** (`FUN_00448600`, reached when the action type at `entity + 0x30`
+is 9 or 10, i.e. the target is knocked out) then scales *that already-computed
+heal amount*:
+
+```asm
+00448613  FILD dword ptr [EBP + 0x8]     ; the heal amount from above
+00448616  FMUL float ptr [EBP + 0xc]     ; × CanRevive hpMultiplier (0x174)
+00448621  CALL 0x004490e0                ; apply to the HP pool
+```
+
+`0x174` is confirmed as `CanRevive`'s `hpMultiplier` by dumping the
+stat-loader's own tag→offset chain (`DumpStatParserAndHealApply.java` →
+`steam_stat_offsets.txt`, which also newly pins `Power` `0x140`, `RoleBonus`
+`0x154`, `HealingDrain` `0x164`, `HealRangeMultiplier` `0x170`).
+
+So a revive is a fraction of the healer's own heal, **not** of the target's
+max HP — a cleric raises a unit at `600 × 0.66667 = 400` while every other
+healer manages `400 × 0.25 = 100`, which is precisely the gap the Council
+team bonus ("Clerics have stronger healing and revive") describes. If the
+product isn't positive the original skips its state change, so the unit
+stays down. Both paths end at `FUN_004490e0`, the clamped `[0, max]` pool
+mutator, so overheal needs no separate cap.
+
+**The `(HP − 100)` clamp noted earlier is a red herring for the shipped
+game.** It is gated on `EntityTypeInfo + 0x164 > 0`, and that field is
+`HealingDrain`, which **no entity in `database.xml` sets** — the whole branch
+is unreachable with the shipped data.
+
 ### Projectile motion: full `ProjectileInfo` field layout + base/Arc-Spin formulas confirmed; only the accelerating-rocket sqrt case still unread
 
 Started from the remake's own client-side work: implementing arrow/bullet/
