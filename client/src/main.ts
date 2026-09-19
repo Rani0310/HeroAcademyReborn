@@ -165,11 +165,6 @@ export async function main() {
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
 
-  ui.undoButton.addEventListener("click", () => game.undo());
-  mustGetElement("btn-reset").addEventListener("click", () =>
-    location.reload(),
-  );
-
   await game.start();
   ui.log(`Challenge loaded: ${challengeId}. Select a unit to begin.`);
 

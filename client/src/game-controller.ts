@@ -2697,7 +2697,7 @@ export class GameController {
 
   #refresh(): void {
     if (this.game.gameOver === "victory") markCompleted(this.challengeId);
-    this.ui.syncHud(this.game, this.canUndo());
+    this.ui.syncHud(this.game);
     // Redraw immediately rather than waiting for the next animation frame,
     // so state changes (move/attack/undo) feel instant.
     this.render(performance.now());

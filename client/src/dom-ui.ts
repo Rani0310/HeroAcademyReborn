@@ -21,7 +21,6 @@ export class DomUI implements PuzzleUI {
   overlay: HTMLElement;
   dialogText: HTMLElement;
   dialogOkButton: HTMLButtonElement;
-  undoButton: HTMLButtonElement;
 
   constructor() {
     this.hudAp = mustGetElement("hud-ap");
@@ -31,7 +30,6 @@ export class DomUI implements PuzzleUI {
     this.overlay = mustGetElement("dialog-overlay");
     this.dialogText = mustGetElement("dialog-text");
     this.dialogOkButton = mustGetElement("dialog-ok") as HTMLButtonElement;
-    this.undoButton = mustGetElement("btn-undo") as HTMLButtonElement;
   }
 
   showDialog(text: string, onClose: () => void): void {
@@ -60,12 +58,11 @@ export class DomUI implements PuzzleUI {
 
   hideArrow(): void {}
 
-  syncHud(game: GameState, canUndo: boolean): void {
+  syncHud(game: GameState): void {
     this.hudAp.textContent = `AP: ${game.ap}`;
     this.hudKo.textContent = `KOs: ${game.koCount}`;
     this.hudStatus.textContent = game.gameOver
       ? game.gameOver.toUpperCase()
       : "";
-    this.undoButton.disabled = !canUndo;
   }
 }

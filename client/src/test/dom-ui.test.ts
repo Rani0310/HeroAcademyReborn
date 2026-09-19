@@ -13,7 +13,6 @@ const LAYOUT = `
   <div id="dialog-overlay"></div>
   <div id="dialog-text"></div>
   <button id="dialog-ok"></button>
-  <button id="btn-undo"></button>
 `;
 
 beforeEach(() => setBody(LAYOUT));
@@ -29,7 +28,7 @@ test("mustGetElement: returns the element, or throws naming the missing id", () 
 test("DomUI: constructor wires up every element it needs", () => {
   const ui = new DomUI();
   equal(ui.hudAp.id, "hud-ap");
-  equal(ui.undoButton.id, "btn-undo");
+  equal(ui.dialogOkButton.id, "dialog-ok");
 });
 
 test("showDialog: shows the overlay, and the OK button hides it and runs onClose", () => {
@@ -72,22 +71,18 @@ test("hideArrow: is a no-op that runs without error", () => {
   new DomUI().hideArrow();
 });
 
-test("syncHud: reflects AP, KOs, undo availability and a game-over status", () => {
+test("syncHud: reflects AP, KOs and a game-over status", () => {
   const ui = new DomUI();
 
-  ui.syncHud(
-    { ap: 3, koCount: 1, gameOver: null } as unknown as GameState,
-    true,
-  );
+  ui.syncHud({ ap: 3, koCount: 1, gameOver: null } as unknown as GameState);
   equal(ui.hudAp.textContent, "AP: 3");
   equal(ui.hudKo.textContent, "KOs: 1");
   equal(ui.hudStatus.textContent, "");
-  equal(ui.undoButton.disabled, false);
 
-  ui.syncHud(
-    { ap: 0, koCount: 2, gameOver: "victory" } as unknown as GameState,
-    false,
-  );
+  ui.syncHud({
+    ap: 0,
+    koCount: 2,
+    gameOver: "victory",
+  } as unknown as GameState);
   equal(ui.hudStatus.textContent, "VICTORY");
-  equal(ui.undoButton.disabled, true);
 });

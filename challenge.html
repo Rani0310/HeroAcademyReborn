@@ -32,7 +32,7 @@
       #hud span {
         font-weight: 600;
       }
-      /* Takes whatever vertical space is left after the header/hud/controls/log
+      /* Takes whatever vertical space is left after the header/hud/log
      - #board itself is sized by JS (dom-ui.ts's fitBoardCanvas) to the
      largest 4:3 box that fits here, so the real board-art image (every
      file is 1024x768) is always shown whole: never cropped by being too
@@ -105,27 +105,6 @@
       #dialog-box button:hover {
         background: #5c7bff;
       }
-      #controls {
-        display: flex;
-        flex: none;
-        gap: 10px;
-      }
-      #controls button {
-        background: #333a48;
-        color: #e8e8ea;
-        border: 1px solid #4a5163;
-        padding: 6px 14px;
-        border-radius: 6px;
-        font-size: 13px;
-        cursor: pointer;
-      }
-      #controls button:hover {
-        background: #3d4556;
-      }
-      #controls button:disabled {
-        opacity: 0.4;
-        cursor: default;
-      }
     </style>
   </head>
   <body>
@@ -141,10 +120,6 @@
       </div>
       <div id="board-wrap">
         <canvas id="board" width="960" height="720"></canvas>
-      </div>
-      <div id="controls">
-        <button id="btn-undo">Undo last move</button>
-        <button id="btn-reset">Reset puzzle</button>
       </div>
       <div id="log"></div>
     </div>
