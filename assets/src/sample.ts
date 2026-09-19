@@ -34,7 +34,7 @@ export function sampleClip(
 
   return {
     time: t,
-    rot: lerp(a.rot, b.rot, f),
+    rot: lerpAngle(a.rot, b.rot, f),
     tx: lerp(a.tx, b.tx, f),
     ty: lerp(a.ty, b.ty, f),
     sx: lerp(a.sx, b.sx, f),
@@ -45,4 +45,20 @@ export function sampleClip(
 
 function lerp(a: number, b: number, f: number): number {
   return a + (b - a) * f;
+}
+
+/**
+ * Interpolates rotation (degrees) the short way round. The .PuppetAnim data
+ * stores every rotation wrapped into [-180, 180], so a bone passing straight
+ * overhead (an arm raised up) flips from e.g. 179.6 to -179.5 between two
+ * adjacent baked frames - a plain lerp would spin it ~359 degrees backwards
+ * instead of nudging it ~1 degree. Every >180 jump in the shipped clips sits
+ * between consecutive 1/24s or 1/30s frames, so the shortest arc is always
+ * the intended motion.
+ */
+function lerpAngle(a: number, b: number, f: number): number {
+  let d = (b - a) % 360;
+  if (d > 180) d -= 360;
+  else if (d < -180) d += 360;
+  return a + d * f;
 }

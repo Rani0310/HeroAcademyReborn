@@ -75,3 +75,39 @@ test("sampleClip: the search stops early when the next key is past t", () => {
   const got = sampleClip(clip({ B: keys }), "B", 5, false)!;
   equal(got.rot, 50); // bracket is key(0)..key(10)
 });
+
+test("sampleClip: rotation takes the short way across the +/-180 wrap", () => {
+  // An arm passing overhead: 179.6 -> -179.5 is a ~1 degree nudge, not a
+  // ~359 degree spin backwards.
+  const up = sampleClip(
+    clip({ B: [key(0, 170), key(10, -170)] }),
+    "B",
+    2.5,
+    false,
+  )!;
+  equal(up.rot, 175);
+  const down = sampleClip(
+    clip({ B: [key(0, -170), key(10, 170)] }),
+    "B",
+    2.5,
+    false,
+  )!;
+  equal(down.rot, -175);
+});
+
+test("sampleClip: rotation unwraps deltas beyond a full turn", () => {
+  const got = sampleClip(
+    clip({ B: [key(0, 0), key(10, 370)] }),
+    "B",
+    5,
+    false,
+  )!;
+  equal(got.rot, 5);
+  const neg = sampleClip(
+    clip({ B: [key(0, 0), key(10, -370)] }),
+    "B",
+    5,
+    false,
+  )!;
+  equal(neg.rot, -5);
+});
