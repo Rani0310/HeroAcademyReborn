@@ -66,7 +66,7 @@ interface UnitAnim {
   startMs: number;
   from?: GridPos;
   to?: GridPos;
-  /** Attack only - the defender's x, so #currentFacing() can turn the attacker toward it. */
+  /** Attack/Ability only - the target's x, so #currentFacing() can turn the acting unit toward whoever it's hitting or healing. */
   facingTargetX?: number;
 }
 
@@ -229,23 +229,27 @@ const KO_TIME_SCALE = 0.5;
  */
 const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 
-// The one-shot effect puppets a revive plays on the unit it raises:
-// database.xml's `reviveBackEffect`/`reviveFrontEffect` entities (a splash
-// drawn behind / in front of the unit). Both names appear literally in the
-// original binary's CandidateAction::processVisuals() string table, right
-// next to each other - see re/README.md.
+// The one-shot effects a revive plays on the unit it raises, named the way
+// the original names them: database.xml `<Type>effect</Type>` entities whose
+// `<Puppet>` holds the real path (Effects/ReviveBack01 / ReviveFront01), one
+// drawn behind the unit and one in front. Both entity names appear literally
+// in the binary's CandidateAction::processVisuals() string table, so it looks
+// them up by name exactly like this rather than by path - see re/README.md.
 //
 // A plain heal has no effect of its own on the unit it lands on: the only
 // heal visual in the original is the healer's own Ability clip spawning
-// `Effects/FX-Heal01` (its own <Tag Type="SpawnEffectGroup">, see #heal()).
-// The green ring/cross art (Heal_Ring01, Heal_RingCrosses01,
-// HealingCross.png, all bundled into Effects/SoulLeech01) belongs to LIFE
-// LEECH, not healing: the binary spawns three floating HealingCross.png
-// sprites around a unit gated on `AttackInfo + 0x40 > 0`, which the tag
-// table pins to `leechPercentage` - i.e. the dark-elf drain feedback on an
-// attacker, not a healer's target. Not wired up here yet.
-const REVIVE_BACK_EFFECT = "Effects/ReviveBack01";
-const REVIVE_FRONT_EFFECT = "Effects/ReviveFront01";
+// `Effects/FX-Heal01` (its own <Tag Type="SpawnEffectGroup">, see #heal()),
+// plus the healingflyout.fnt number over the target, which nothing here
+// draws yet (neither does damage). The green ring/cross art (Heal_Ring01,
+// Heal_RingCrosses01, HealingCross.png, all bundled into
+// Effects/SoulLeech01) belongs to LIFE LEECH, not healing: the binary spawns
+// three floating HealingCross.png sprites around a unit gated on
+// `AttackInfo + 0x40 > 0`, which the tag table pins to `leechPercentage` -
+// i.e. the dark-elf drain feedback on an attacker, not a healer's target.
+// Effects/FX-ClericHeal01 and FX-HereticHeal01 exist as art but are
+// referenced by nothing at all - not one .Puppet, not the binary.
+const REVIVE_BACK_ENTITY = "reviveBackEffect";
+const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 
 /**
  * How long a power's `<DeployEffect>` VFX stays on screen when its puppet
@@ -663,6 +667,8 @@ export class GameController {
    */
   async #preloadHealEffects(): Promise<void> {
     const paths = new Set<string>();
+    /** Straight `<Puppet>` paths - see #loadCastEffectPuppet's `direct`. */
+    const directPaths = new Set<string>();
     for (const unit of this.game.units) {
       const heal = unit.stats.heal;
       // A heal that can restore no HP (RoleBonus 0), revive nobody and
@@ -679,15 +685,20 @@ export class GameController {
         continue;
       }
       if (heal.reviveFraction > 0) {
-        paths.add(REVIVE_BACK_EFFECT);
-        paths.add(REVIVE_FRONT_EFFECT);
+        for (const entity of [REVIVE_BACK_ENTITY, REVIVE_FRONT_ENTITY]) {
+          const path = this.#puppetPaths.get(entity);
+          if (path) directPaths.add(path);
+        }
       }
       const puppet = this.#animatedPuppets.get(unit.typeName);
       for (const tag of puppet?.spawnEffectTags.Ability ?? []) {
         paths.add(tag.filename);
       }
     }
-    await Promise.all([...paths].map((p) => this.#loadCastEffectPuppet(p)));
+    await Promise.all([
+      ...[...paths].map((p) => this.#loadCastEffectPuppet(p)),
+      ...[...directPaths].map((p) => this.#loadCastEffectPuppet(p, true)),
+    ]);
   }
 
   /** Loads the real move-range highlight glow - see #moveHighlightImage. */
@@ -1328,11 +1339,12 @@ export class GameController {
     ) {
       return anim.to.x > anim.from.x ? 1 : -1;
     }
-    if (
-      anim?.name === "Attack" &&
-      anim.facingTargetX !== undefined &&
-      anim.facingTargetX !== unit.x
-    ) {
+    // Any clip that was started against a target turns the unit toward it:
+    // every attack variant (plain "Attack", but equally the "AttackMelee"/
+    // "AttackThrow" a dual-range unit swaps in - see #attack()) and a
+    // healer's "Ability". Keyed off facingTargetX being set at all rather
+    // than a clip-name list, since only those paths ever set it.
+    if (anim?.facingTargetX !== undefined && anim.facingTargetX !== unit.x) {
       return anim.facingTargetX > unit.x ? 1 : -1;
     }
     return teamFacing(unit.player);
@@ -1917,22 +1929,34 @@ export class GameController {
     y: number,
     delaySeconds = 0,
     layer: "back" | "front" = "front",
+    direct = false,
   ): Promise<void> {
     if (!deployEffectPath) return;
     // Fixed before the (possibly network-bound) load below, so a scheduled
     // effect keeps its intended start time however long the first load of
     // its puppet takes.
     const startMs = this.#animMs + delaySeconds * 1000;
-    const puppet = await this.#loadCastEffectPuppet(deployEffectPath);
+    const puppet = await this.#loadCastEffectPuppet(deployEffectPath, direct);
     if (puppet) this.#castEffects.push({ puppet, x, y, startMs, layer });
   }
 
-  /** Loads (and caches, keyed by path) an effect puppet for #castEffects; null - after a logged warning - if it fails to load. */
-  async #loadCastEffectPuppet(path: string): Promise<AnimatedPuppet | null> {
+  /**
+   * Loads (and caches, keyed by path) an effect puppet for #castEffects;
+   * null - after a logged warning - if it fails to load. `direct` skips
+   * loadEffect's `.EffectGroup` probe for a path that came straight out of
+   * an entity's own `<Puppet>` tag (the revive effects), which would
+   * otherwise 404 once per path before falling back to the same place.
+   */
+  async #loadCastEffectPuppet(
+    path: string,
+    direct = false,
+  ): Promise<AnimatedPuppet | null> {
     let puppet = this.#castEffectPuppets.get(path);
     if (!puppet) {
       try {
-        puppet = await loadEffect(path);
+        puppet = direct
+          ? await loadAnimatedPuppet(path)
+          : await loadEffect(path);
       } catch (error) {
         console.warn(`Failed to load cast-effect puppet "${path}":`, error);
         return null;
@@ -2173,18 +2197,23 @@ export class GameController {
       const unit = this.game.units.find((u) => u.id === ev.unitId);
       if (!unit) continue;
       this.#pendingRevives.set(unit.id, this.#animMs + impactDelay * 1000);
+      const back = this.#puppetPaths.get(REVIVE_BACK_ENTITY) ?? null;
+      const front = this.#puppetPaths.get(REVIVE_FRONT_ENTITY) ?? null;
       void this.#loadAndPushCastEffect(
-        REVIVE_BACK_EFFECT,
+        back,
         unit.x,
         unit.y,
         impactDelay,
         "back",
+        true,
       );
       void this.#loadAndPushCastEffect(
-        REVIVE_FRONT_EFFECT,
+        front,
         unit.x,
         unit.y,
         impactDelay,
+        "front",
+        true,
       );
     }
   }
