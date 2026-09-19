@@ -33,6 +33,14 @@ export class PuzzleEngine {
   oneShotTriggersFired = new Set<string>();
   /** name of the currently active `<section>` - only this engine reads/writes it */
   activeSection: string | null = null;
+  /**
+   * UI chrome this puzzle has hidden by name, via `<hideUI name="..."/>`.
+   * The shipped puzzles name "SubmitButton", "SettingsButton",
+   * "PlayerBanner" (none of which this prototype draws), "TileChest" (the
+   * academy door) and "ResetButton" (the action-point wheel) - see
+   * game-controller.ts, which checks this before drawing those two.
+   */
+  hiddenUi = new Set<string>();
 
   constructor(game: GameState, puzzleData: PuzzleData, ui: PuzzleUI) {
     this.game = game;
@@ -81,7 +89,8 @@ export class PuzzleEngine {
   runNode(node: ScriptNode): void {
     switch (node.tag) {
       case "hideUI":
-        break; // no named UI chrome (SubmitButton etc.) to hide in this prototype
+        if (node.attrs.name) this.hiddenUi.add(node.attrs.name);
+        break;
       case "showDialog":
         this.ui.showDialog(lookupString(node.text), () => {
           this.ui.hideDialogs();

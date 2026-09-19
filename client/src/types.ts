@@ -8,6 +8,13 @@ export interface CivInfo {
   name: string;
   id: number;
   actionsPerTurn: number;
+  /**
+   * Every tile this civ's deck holds, expanded from its `<tileAllocation>`
+   * (3 knights, 3 archers, ... 28 in all for the humans) - one entry per
+   * physical tile, in the order civs.xml lists them. This is the pile a
+   * player's dock is dealt from; see @heroacademy/rules' deck.ts.
+   */
+  deck: string[];
 }
 
 /**

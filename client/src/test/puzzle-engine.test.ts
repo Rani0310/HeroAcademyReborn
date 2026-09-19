@@ -86,6 +86,14 @@ test("runNode: hideUI and unknown tags - unknown is logged, hideUI is silent", (
   ]);
 });
 
+test("runNode: hideUI records each named element for the renderer to skip", () => {
+  const { eng } = engine({});
+  eng.runNode(n("hideUI", { name: "TileChest" }));
+  eng.runNode(n("hideUI", { name: "ResetButton" }));
+  eng.runNode(n("hideUI")); // nameless: nothing to record, no crash
+  deepEqual([...eng.hiddenUi].sort(), ["ResetButton", "TileChest"]);
+});
+
 test("runNode: showDialog with a closeTag hides dialogs and sends the tag on close", () => {
   const { eng, ui } = engine({
     namedTagHandlers: [

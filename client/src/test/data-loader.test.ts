@@ -419,16 +419,33 @@ test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips 
 
 // --- civs.xml --------------------------------------------------------------
 
-test("loadCivs: per-faction info with an actionsPerTurn fallback", async () => {
+test("loadCivs: per-faction info, deck allocation, and an actionsPerTurn fallback", async () => {
   restore = mockFetch({
     "c.xml": `<civs>
-      <civ name="humans" ID="0"><actionsPerTurn>5</actionsPerTurn></civ>
+      <civ name="humans" ID="0">
+        <actionsPerTurn>5</actionsPerTurn>
+        <tileAllocation>
+          <tile name="knight">2</tile>
+          <tile name="ninja">1</tile>
+        </tileAllocation>
+      </civ>
       <civ name="orcs" ID="1"/>
     </civs>`,
   });
   const civs = await loadCivs("c.xml");
-  deepEqual(civs.get("humans"), { name: "humans", id: 0, actionsPerTurn: 5 });
-  deepEqual(civs.get("orcs"), { name: "orcs", id: 1, actionsPerTurn: 5 });
+  deepEqual(civs.get("humans"), {
+    name: "humans",
+    id: 0,
+    actionsPerTurn: 5,
+    deck: ["knight", "knight", "ninja"],
+  });
+  // No <tileAllocation> at all -> an empty deck, not a failure.
+  deepEqual(civs.get("orcs"), {
+    name: "orcs",
+    id: 1,
+    actionsPerTurn: 5,
+    deck: [],
+  });
 });
 
 // --- database.xml <Puppet> paths -----------------------------------------

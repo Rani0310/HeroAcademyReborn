@@ -25,8 +25,10 @@ import {
 } from "@heroacademy/rules";
 import type { GameEvent } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
+import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
+  DoorDraw,
   HealthBarImages,
   AuraDraw,
   CastEffectDraw,
@@ -39,6 +41,7 @@ import { HUMAN_PLAYER } from "./config.js";
 import { markCompleted } from "./progress.js";
 import type {
   AuraInfo,
+  CivInfo,
   PowerupInfo,
   PremiumTileInfo,
   ProjectileSpec,
@@ -59,6 +62,7 @@ import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
 import { playSound } from "./sound.js";
 import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
 import type { GemAnim } from "./ap-wheel.js";
+import { doorPuppetPath, inferCiv, tileRackTexture } from "./civ.js";
 import {
   travelSeconds,
   travelFraction,
@@ -625,6 +629,21 @@ export class GameController {
   #apGems: GemAnim[];
   /** Real ms the wheel's flash last fired - null if it never has. */
   #resetFlashStartMs: number | null = null;
+  /** Which team the player is fielding, recognised from their own units/dock tiles - see civ.ts's inferCiv. Null if nothing matched, in which case the non-TF2 door and dock art are used. */
+  #civ: CivInfo | null;
+  /**
+   * The tile chest (the binary's own `TileChest`, which the door is the
+   * on-screen form of): tiles this player owns that aren't dealt out yet.
+   * The door's banner shows how many are left.
+   *
+   * A puzzle's chest holds only what its own `<tileAllocation>` lists,
+   * beyond what fits on the rack - so for every shipped challenge it's
+   * empty, since none of them list more than the rack's six. A challenge
+   * has no civ deck behind it to draw from; that's a live game's business.
+   */
+  #deck: string[];
+  /** The academy door beside the dock (Effects/Door01, or DoorTF201 for the TF2 team) - null until loaded, or if its art failed to load, in which case no door is drawn. */
+  #doorPuppet: AnimatedPuppet | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -644,6 +663,8 @@ export class GameController {
     unitSounds: Map<string, UnitSounds>,
     /** database.xml `<ProjectileInfo>` by type name, from data-loader.ts's loadProjectiles(). */
     projectiles: Map<string, ProjectileSpec>,
+    /** civs.xml's factions by name, from data-loader.ts's loadCivs() - which one the player is fielding decides the door/dock art and the deck. */
+    civs: Map<string, CivInfo>,
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -662,7 +683,11 @@ export class GameController {
     this.#puppetPaths = puppetPaths;
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
-    this.#hand = puzzle.hand;
+    // A puzzle's tiles fill the rack first; any beyond it wait in the
+    // chest behind the door (no shipped puzzle has that many, but the
+    // split is what the chest means - see #deck).
+    this.#hand = puzzle.hand.slice(0, TILE_RACK_SLOT_COUNT);
+    this.#deck = puzzle.hand.slice(TILE_RACK_SLOT_COUNT);
     this.#database = database;
     this.#powerups = powerups;
     this.#unitSounds = unitSounds;
@@ -674,6 +699,15 @@ export class GameController {
     this.#premiumTiles = puzzle.premiumTiles;
     this.#premiumTileInfo = premiumTileInfo;
     this.#apGems = initialGems(settings.actionPointsPerTurn, this.game.ap);
+    // The player's own side only - a challenge preplaces both teams, and
+    // the enemy's units would otherwise vote for their civ (challenge000
+    // fields dark elves against humans).
+    this.#civ = inferCiv(civs.values(), [
+      ...puzzle.preplace
+        .filter((p) => p.player === HUMAN_PLAYER)
+        .map((p) => p.name),
+      ...puzzle.hand,
+    ]);
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -714,6 +748,7 @@ export class GameController {
       this.#loadHealthBarArt(),
       this.#loadAttackTargetRing(),
       this.#loadTileRack(),
+      this.#loadDoor(),
       this.#loadApWheelArt(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
@@ -827,12 +862,23 @@ export class GameController {
     this.#resetFlashImage = flash;
   }
 
+  /** Loads the academy door beside the dock - see #doorPuppet. */
+  async #loadDoor(): Promise<void> {
+    const path = doorPuppetPath(this.#civ);
+    try {
+      this.#doorPuppet = await loadAnimatedPuppet(path);
+    } catch (error) {
+      console.warn(`Failed to load door art "${path}":`, error);
+    }
+  }
+
   /** Loads the tile-rack parapet art - see #tileRackImage. */
   async #loadTileRack(): Promise<void> {
+    const file = tileRackTexture(this.#civ);
     try {
-      this.#tileRackImage = await loadTexture("TileRack.png");
+      this.#tileRackImage = await loadTexture(file);
       if (!this.#tileRackImage)
-        console.warn('Tile-rack art not found: "TileRack"');
+        console.warn(`Tile-rack art not found: "${file}"`);
     } catch (error) {
       console.warn("Failed to load tile-rack art:", error);
     }
@@ -1472,6 +1518,7 @@ export class GameController {
       castEffects,
       projectiles,
       flyouts,
+      door: this.#doorDraw(),
       apWheel: this.#apWheelDraw(nowMs),
       resetFlash:
         this.#resetFlashImage && this.#resetFlashStartMs !== null
@@ -1483,10 +1530,25 @@ export class GameController {
     });
   }
 
+  /**
+   * Samples the door for this frame: its closed-idle loop (the puppet's
+   * "Idle", DoorIdleClosed01) plus how many tiles the deck still holds,
+   * which the door's banner shows. Null when its art didn't load.
+   */
+  #doorDraw(): DoorDraw | null {
+    const puppet = this.#doorPuppet;
+    if (!puppet || this.engine.hiddenUi.has("TileChest")) return null;
+    const idleDuration = clipDuration(puppet, "Idle");
+    const t = idleDuration > 0 ? (this.#animMs / 1000) % idleDuration : 0;
+    return { pose: poseAt(puppet, "Idle", t), deckCount: this.#deck.length };
+  }
+
   /** Samples the action-point wheel for this frame, first starting any gem animations the AP has changed since the last one - every AP change (spend, undo, reset) goes through here, so nothing else has to remember to. */
   #apWheelDraw(nowMs: number): ApWheelDraw | null {
     const { background, arrow, gem } = this.#apWheelImages;
-    if (!background) return null;
+    // A puzzle can hide the wheel by name, and two of them do - with no
+    // wheel drawn, render.ts stops hit-testing clicks on it too.
+    if (!background || this.engine.hiddenUi.has("ResetButton")) return null;
     syncGems(this.#apGems, this.game.ap, nowMs);
     return {
       background,

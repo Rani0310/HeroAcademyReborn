@@ -382,6 +382,9 @@ export async function loadCivs(url: string): Promise<Map<string, CivInfo>> {
       name,
       id: attrInt(civEl, "ID", 0),
       actionsPerTurn: childInt(civEl, "actionsPerTurn", 5),
+      // Same `<tileAllocation>` block shape a puzzle's fixed hand uses -
+      // here it's the whole deck rather than a starting dock.
+      deck: parseHand(civEl),
     });
   }
   return byName;
@@ -544,6 +547,10 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
  * 1) is expanded to that many entries. Empty / absent block -> `[]`. The
  * `randomize` attribute isn't modeled: every shipped puzzle sets it
  * "false" and lists tiles explicitly.
+ *
+ * Shared by a puzzle's fixed starting dock and a civ's full deck in
+ * civs.xml (see loadCivs) - the same block means both things depending on
+ * which file it's in.
  */
 function parseHand(root: Element): string[] {
   const el = root.querySelector(":scope > tileAllocation");

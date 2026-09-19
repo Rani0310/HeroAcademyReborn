@@ -1,6 +1,7 @@
 import {
   loadAuras,
   loadBuffs,
+  loadCivs,
   loadDatabase,
   loadPowerups,
   loadPremiumTileInfo,
@@ -33,6 +34,7 @@ export async function main() {
     auras,
     premiumTileInfo,
     puzzle,
+    civs,
   ] = await Promise.all([
     loadDatabase(PATHS.database, buffs),
     loadPowerups(PATHS.database, buffs),
@@ -43,6 +45,7 @@ export async function main() {
     loadAuras(PATHS.settings),
     loadPremiumTileInfo(PATHS.settings),
     loadPuzzle(PATHS.puzzle(challengeId)),
+    loadCivs(PATHS.civs),
   ]);
 
   const game = new GameController(
@@ -58,6 +61,7 @@ export async function main() {
     powerups,
     unitSounds,
     projectiles,
+    civs,
   );
 
   // The canvas is CSS-scaled to fit the window (see challenge.html's

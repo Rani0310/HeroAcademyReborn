@@ -75,7 +75,7 @@ const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
 // How many tiles the dock (TileRack.png) holds - settings.xml's
 // <tileRackWidth>. The hand's first this-many entries get a slot; the art
 // is one continuous strip, so slots are just its width divided evenly.
-const TILE_RACK_SLOT_COUNT = 6;
+export const TILE_RACK_SLOT_COUNT = 6;
 // A hand tile's puppet is drawn at a local tile size of this fraction of
 // one dock slot's width (dock width / TILE_RACK_SLOT_COUNT) - a bit under 1
 // so the tiles sit comfortably within the dock rather than towering over
@@ -118,6 +118,44 @@ const AP_ARROW_OFFSET_POINTS = { x: -16, y: 2.5 };
 /** Gem i is anchored by its bottom-left corner (the wedge's point) on the wheel center, rotated by FIRST + i*STEP degrees (cocos: positive = clockwise, same as canvas) - one 72° pie slice per AP. */
 const AP_GEM_FIRST_ROTATION_DEG = -91;
 const AP_GEM_STEP_DEG = -72;
+
+// The academy door, left of the action-point wheel: the deck's tiles come
+// out of it, and dropping a dock tile into it swaps that tile (not wired up
+// yet).
+//
+// Drawn at native -hd size (one puppet unit per canvas pixel, like the
+// dock's own art) - its texture is mostly padding, 212x210 around ~57x122
+// of actual door, and each door puppet's Idle clip places that art itself
+// relative to the puppet's origin. So both the normal and the TF2 door
+// hang off this one anchor, exactly as the original positions them.
+//
+// The anchor itself came off the reference screenshot, not the binary: the
+// door takes an anchor from its caller through a vtable call that isn't
+// recovered, leaving only the (22, 32) point offset it subtracts from it.
+// Measured against the wheel in that screenshot, the door's visible base
+// sits on the screen's bottom edge, just in from the left - which puts the
+// puppet's own origin here, below the canvas.
+const DOOR_ANCHOR_X = 93;
+const DOOR_PUPPET_SCALE = PUPPET_UNITS_PER_TILE;
+/**
+ * Where the deck count sits, relative to the door's origin. The original's
+ * own offset for this label - (-5, -15) points - is measured from its Door
+ * node, which isn't the same origin the puppet draws from, so it can't be
+ * used as-is; this instead centers the number on the banner plate at the
+ * door's foot (Door_Banner01's opaque box within its texture). Its look is
+ * the original's: a size-19 near-black CCLabelTTF in Arial Rounded MT Bold.
+ */
+const DOOR_COUNT_OFFSET = { x: -57, y: -20 };
+const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
+const DOOR_COUNT_COLOR = "#191919";
+
+/** The academy door beside the dock, already sampled for this frame. */
+export interface DoorDraw {
+  /** Its closed-idle pose (DoorIdleClosed01). */
+  pose: PuppetPose;
+  /** Tiles still in the player's deck - drawn on the door's banner. */
+  deckCount: number;
+}
 
 /** The action-point wheel, already sampled for this frame - see ap-wheel.ts. */
 export interface ApWheelDraw {
@@ -484,6 +522,8 @@ export interface RenderState {
   projectiles: ProjectileDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
   flyouts: FlyoutDraw[];
+  /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
+  door: DoorDraw | null;
   /** The action-point wheel (bottom-left HUD, also the undo/reset button) - null if its wheel art failed to load, in which case it's neither drawn nor clickable. */
   apWheel: ApWheelDraw | null;
   /** The full-screen white flash (ResetFlash.png) the wheel fires on activation, at this frame's opacity - null when not flashing or the art failed to load. */
@@ -712,9 +752,32 @@ export class Renderer {
     this.#drawProjectiles(state);
     this.#drawFlyouts(state);
     // HUD over the board, but a dragged dock tile still passes over it.
+    this.#drawDoor(state);
     this.#drawApWheel(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
+  }
+
+  /** Draws the academy door standing on the canvas's bottom edge, with its deck count on the banner. */
+  #drawDoor(state: RenderState): void {
+    const door = state.door;
+    if (!door || door.pose.length === 0) return;
+    const x = DOOR_ANCHOR_X;
+    const y = this.canvas.height;
+    this.#drawPuppet(door.pose, x, y, 1, DOOR_PUPPET_SCALE);
+
+    const { ctx } = this;
+    ctx.save();
+    ctx.fillStyle = DOOR_COUNT_COLOR;
+    ctx.font = `${DOOR_COUNT_FONT_PX}px "Arial Rounded MT Bold", system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      String(door.deckCount),
+      x + DOOR_COUNT_OFFSET.x,
+      y + DOOR_COUNT_OFFSET.y,
+    );
+    ctx.restore();
   }
 
   /** The wheel's canvas-pixel center - see AP_WHEEL_CENTER_POINTS. */
