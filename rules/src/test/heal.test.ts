@@ -115,11 +115,13 @@ test("computeHealTargets: min range - a healer with minRange 2 can't heal an adj
   equal(computeHealTargets(gameState([healer, adjacent]), healer).length, 0);
 });
 
-test("computeHealTargets: full-health allies only with AllowFullHealthTarget or an attach buff", () => {
+test("computeHealTargets: a full-health ally is a target with an attach buff (engineer), but plain AllowFullHealthTarget alone does nothing", () => {
   const ally = createUnit("a", unitStats(), 0, 1, 0);
   const plain = createUnit("h", healerStats(), 0, 0, 0);
   equal(computeHealTargets(gameState([plain, ally]), plain).length, 0);
 
+  // Allowed at full health, but with no chain and nobody hurt there's
+  // nothing for the heal to do.
   const shaman = createUnit(
     "s",
     healerStats({ allowFullHealthTarget: true }),
@@ -127,7 +129,7 @@ test("computeHealTargets: full-health allies only with AllowFullHealthTarget or 
     0,
     0,
   );
-  equal(computeHealTargets(gameState([shaman, ally]), shaman).length, 1);
+  equal(computeHealTargets(gameState([shaman, ally]), shaman).length, 0);
 
   const engineer = createUnit(
     "e",
@@ -137,6 +139,50 @@ test("computeHealTargets: full-health allies only with AllowFullHealthTarget or 
     0,
   );
   equal(computeHealTargets(gameState([engineer, ally]), engineer).length, 1);
+});
+
+test("computeHealTargets: chain heal - a full-health ally stays targetable only while the chain reaches a hurt unit", () => {
+  const chainShaman = () =>
+    createUnit(
+      "s",
+      healerStats(
+        { allowFullHealthTarget: true },
+        {
+          attack: {
+            chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          },
+        },
+      ),
+      0,
+      0,
+      2,
+    );
+
+  // Full-health `a` next to the shaman; hurt `b` one hop past it. `b` is
+  // behind `a` (no line of sight), so `a` is the only target - and it stays
+  // one because the chain carries the heal on to `b`.
+  const shaman = chainShaman();
+  const a = createUnit("a", unitStats(), 0, 1, 2);
+  const b = createUnit("b", unitStats(), 0, 2, 2, 0.5);
+  deepEqual(
+    computeHealTargets(gameState([shaman, a, b]), shaman).map((u) => u.id),
+    [a.id],
+  );
+
+  // Everyone healthy: nothing worth casting on.
+  const shaman2 = chainShaman();
+  const a2 = createUnit("a", unitStats(), 0, 1, 2);
+  const b2 = createUnit("b", unitStats(), 0, 2, 2);
+  equal(computeHealTargets(gameState([shaman2, a2, b2]), shaman2).length, 0);
+
+  // The hurt unit is beyond the chain's reach from `a`.
+  const shaman3 = chainShaman();
+  const a3 = createUnit("a", unitStats(), 0, 1, 2);
+  const far = createUnit("far", unitStats(), 0, 8, 4, 0.5);
+  deepEqual(
+    computeHealTargets(gameState([shaman3, a3, far]), shaman3).map((u) => u.id),
+    [], // `far` is out of heal range and `a` can't reach it
+  );
 });
 
 test("computeHealTargets: revive targets need reviveFraction and a free tile", () => {

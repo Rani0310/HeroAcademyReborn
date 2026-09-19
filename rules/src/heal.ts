@@ -57,7 +57,9 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
  * minRange..healRange (Manhattan distance), with a clear line of sight,
  * and either hurt / knocked out or a target the unit's heal is allowed on
  * at full health (see `HealSpec`). Knocked-out allies are only offered
- * when the unit can revive and nobody is standing on their tile.
+ * when the unit can revive and nobody is standing on their tile. A
+ * full-health ally (shaman) only counts when the heal would still do
+ * something - i.e. its chain reaches a hurt unit, or it attaches a buff.
  */
 export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
   if (!unit.stats.heal || unit.knockedOut) return [];
@@ -66,7 +68,16 @@ export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
     if (!canHealTarget(state, unit, ally)) return false;
     const distance = manhattanDistance(unit, ally);
     if (distance < unit.stats.minRange || distance > range) return false;
-    return hasLineOfSight(state, unit, ally);
+    if (!hasLineOfSight(state, unit, ally)) return false;
+
+    const wastedOnThem =
+      !ally.knockedOut &&
+      ally.hp >= ally.maxHp &&
+      unit.stats.heal!.attachOnHeal.length === 0;
+    return (
+      !wastedOnThem ||
+      resolveHeal(state, unit.id, ally.id).hits.some((h) => h.amount > 0)
+    );
   });
 }
 
