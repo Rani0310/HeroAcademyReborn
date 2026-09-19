@@ -1437,9 +1437,15 @@ export class GameController {
         // would draw it at the destination tile applyAttackResult already
         // moved it to in rules state, and the slide would then snap back
         // to `from` before playing.
-        const idleDuration = clipDuration(puppet, "Idle");
+        // ...except a unit waiting on its own Revived clip, which is still
+        // lying there - plain Idle would stand it up early, exactly the
+        // thing #pendingRevives exists to prevent.
+        const pending = this.#pendingRevives.get(unit.id);
+        const waiting: AnimName =
+          pending !== undefined && animMs < pending ? "KnockedOutIdle" : "Idle";
+        const idleDuration = clipDuration(puppet, waiting);
         const localT = idleDuration > 0 ? (animMs / 1000) % idleDuration : 0;
-        return { name: "Idle", localT, pos: anim.from ?? null };
+        return { name: waiting, localT, pos: anim.from ?? null };
       }
     }
 
@@ -2159,9 +2165,6 @@ export class GameController {
     const windupDelay = healerPuppet?.attackImpactTimes.Ability ?? 0;
     const impactMs = this.#animMs + windupDelay * 1000;
     this.#playEventReactions(result.events, impactMs, windupDelay);
-    // Also holds a revived unit in its fallen pose until the effect lands
-    // (#pendingRevives) - there's no get-up clip in the data, so it simply
-    // stands up with the splash rather than the instant rules state flips.
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
 
     this.#deselect();
@@ -2196,7 +2199,6 @@ export class GameController {
       if (ev.type !== "revive") continue;
       const unit = this.game.units.find((u) => u.id === ev.unitId);
       if (!unit) continue;
-      this.#pendingRevives.set(unit.id, this.#animMs + impactDelay * 1000);
       const back = this.#puppetPaths.get(REVIVE_BACK_ENTITY) ?? null;
       const front = this.#puppetPaths.get(REVIVE_FRONT_ENTITY) ?? null;
       void this.#loadAndPushCastEffect(
@@ -2382,6 +2384,20 @@ export class GameController {
     const koIds = new Set(
       events.flatMap((e) => (e.type === "ko" ? [e.unitId] : [])),
     );
+
+    // Revived units play their one-shot get-up (Revived, e.g. Revived01 -
+    // its own Game_Revive.mp3 cue and face-recovery OverrideAttachments come
+    // along through the normal clip machinery). #pendingRevives keeps them
+    // lying in their KnockedOutIdle rest pose until that starts, since
+    // applyHealResult cleared `knockedOut` in rules state the instant the
+    // heal resolved - see #currentAnim.
+    for (const ev of events) {
+      if (ev.type !== "revive") continue;
+      const raised = this.game.units.find((u) => u.id === ev.unitId);
+      if (!raised) continue;
+      this.#pendingRevives.set(raised.id, impactMs);
+      this.#playAnim(raised, "Revived", undefined, impactDelay);
+    }
 
     // KO'd units play the one-shot fall (KnockedOut, e.g. Death01 - the
     // only clip wired so far with real BoneRoot translation in it, which

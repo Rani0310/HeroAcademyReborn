@@ -50,6 +50,13 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * that motion comes through automatically via poseAt()'s existing
  * rootKey handling, no special-casing needed.
  *
+ * "Revived" is the one-shot get-up a knocked-out unit plays when a healer
+ * raises it (e.g. Revived01) - present on all but a handful of the shipped
+ * puppets (the crystals and the bamboo blocker, none of which can be
+ * revived). It carries its own `sound/Game_Revive.mp3` cue and, on most
+ * units, an OverrideAttachment sequence walking the face from dead eyes
+ * back to its normal one.
+ *
  * "PickedUp" is the loop a unit plays while the player is dragging its
  * dock tile toward the board (see game-controller.ts's hand-drag state) -
  * a real per-unit clip (e.g. PickedUp01.PuppetAnim), distinct from Select.
@@ -90,6 +97,7 @@ export type AnimName =
   | "Damaged"
   | "KnockedOut"
   | "KnockedOutIdle"
+  | "Revived"
   | "IdleActive"
   | "Play"
   | "UpgradeWeapon"
@@ -260,6 +268,7 @@ export async function loadAnimatedPuppet(
     "Damaged",
     "KnockedOut",
     "KnockedOutIdle",
+    "Revived",
     "IdleActive",
     "Play",
     "UpgradeWeapon",
