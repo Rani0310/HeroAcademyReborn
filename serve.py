@@ -141,6 +141,7 @@ ALLOWED_TOP_LEVEL_FILES = {
     "challenges.html",
     "challenge-list.html",
     "sandbox.html",
+    "heal-sandbox.html",
 }
 
 # Puzzle XML files actually present, one dir up from
@@ -215,7 +216,7 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
         ids = sorted(
             p.stem for p in PUZZLES_DIR.glob("*.xml")
             if p.stem not in self.NON_PUZZLE_FILES
-            # sandbox-*.xml (see sandbox.html) are gear/powerup test rigs,
+            # sandbox-*.xml (see sandbox.html / heal-sandbox.html) are test rigs,
             # not real puzzles - keep them off the real puzzle browser.
             and not p.stem.startswith("sandbox-")
         )

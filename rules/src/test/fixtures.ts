@@ -7,6 +7,7 @@
 import type {
   UnitStats,
   AttackSpec,
+  HealSpec,
   GameSettings,
   BuffSpec,
 } from "../types.js";
@@ -21,6 +22,17 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     aura: "",
     effects: [],
     consume: "never",
+    ...over,
+  };
+}
+
+export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
+  return {
+    reviveFraction: 0,
+    bindingHeal: 0,
+    rangeMultiplier: 1,
+    allowFullHealthTarget: false,
+    attachOnHeal: [],
     ...over,
   };
 }
@@ -47,8 +59,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     roleBonus: 1,
     damageType: "physical",
     actionCost: 1,
-    canHeal: false,
-    canRevive: false,
+    heal: null,
     diesOnKnockOut: false,
     ...rest,
     attack: {
@@ -74,7 +85,7 @@ export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
     boardWidth: 9,
     boardHeight: 5,
     actionPointsPerTurn: 5,
-    actionCosts: { Move: 1, Attack: 1 },
+    actionCosts: { Move: 1, Attack: 1, Heal: 1 },
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
     ...over,

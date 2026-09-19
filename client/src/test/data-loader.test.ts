@@ -27,14 +27,15 @@ const DB = `<database>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><DamageType>magical</DamageType><ActionCost>2</ActionCost>
-    <CanHeal/><CanRevive/><DiesOnKnockOut/>
+    <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
                 AOEDamageConservation="0.25"
-                chainRadius="2" chainJumps="3" chainFalloff="0.6"
+                chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow">
       <AttachProto>poison</AttachProto>
@@ -44,6 +45,14 @@ const DB = `<database>
 
   <entity name="bare">
     <Puppet>   </Puppet>
+  </entity>
+
+  <entity name="healonly">
+    <CanHeal AttachHealProto="ghostbuff"/>
+  </entity>
+
+  <entity name="reviveonly">
+    <CanRevive/>
   </entity>
 
   <entity name="chainonly">
@@ -178,7 +187,13 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.minRange, 2);
   equal(knight.damageType, "magical");
   equal(knight.actionCost, 2);
-  equal(knight.canHeal, true);
+  deepEqual(knight.heal, {
+    reviveFraction: 0.25,
+    bindingHeal: 0.5,
+    rangeMultiplier: 1.5,
+    allowFullHealthTarget: true,
+    attachOnHeal: [buffs.get("poison")],
+  });
   deepEqual(knight.attack, {
     knockback: 1,
     leechPct: 0.5,
@@ -187,7 +202,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
-    chain: { radius: 2, jumps: 3, falloff: 0.6 },
+    chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
     rangedDamageMultiplier: 0.75,
     meleeAnim: "AttackMelee",
@@ -199,6 +214,25 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radius: 1,
     jumps: 2,
     falloff: 1,
+    healOnly: false,
+  });
+
+  // Heal-only-by-flag fallbacks: a bare <CanHeal/> can't revive, has no
+  // binding heal, a x1 range multiplier, and an unknown AttachHealProto
+  // drops; a bare <CanRevive/> heals nothing but revives at full HP.
+  deepEqual(db.get("healonly")!.heal, {
+    reviveFraction: 0,
+    bindingHeal: 0,
+    rangeMultiplier: 1,
+    allowFullHealthTarget: false,
+    attachOnHeal: [],
+  });
+  deepEqual(db.get("reviveonly")!.heal, {
+    reviveFraction: 1,
+    bindingHeal: 0,
+    rangeMultiplier: 1,
+    allowFullHealthTarget: false,
+    attachOnHeal: [],
   });
 
   const bare = db.get("bare")!;
@@ -206,7 +240,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.cls, ""); // <Class> missing -> fallback
   equal(bare.damageType, "physical"); // <DamageType> missing -> fallback
   equal(bare.minRange, 1); // childInt fallback
-  equal(bare.canHeal, false);
+  equal(bare.heal, null);
   deepEqual(bare.attack, {
     knockback: 0,
     leechPct: 0,
@@ -462,7 +496,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       <board>
         <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
         <preplace name="knight" x="4" y="0" player="1"/>
-        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2"/>
+        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
         <deployZone>
           <tile x="3" y="1"/>
@@ -494,8 +528,8 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
     gridOffsetY: 1.5,
   });
   deepEqual(p.preplace, [
-    { name: "knight", x: 4, y: 0, player: 1, healthFraction: 1 },
-    { name: "witch", x: 3, y: 2, player: 0, healthFraction: 0.2 },
+    { name: "knight", x: 4, y: 0, player: 1, healthFraction: 1, knockedOut: false },
+    { name: "witch", x: 3, y: 2, player: 0, healthFraction: 0.2, knockedOut: true },
   ]);
   deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);
   // parseHand: <tile> rows flattened in order, count > 1 expanded, missing

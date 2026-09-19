@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hero Academy — Heal Sandbox</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #1b1f27;
+        color: #e8e8ea;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        height: 100%;
+        overflow: hidden;
+      }
+      #app {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        height: 100%;
+        box-sizing: border-box;
+        padding: 16px;
+        gap: 12px;
+      }
+      #hud {
+        display: flex;
+        gap: 24px;
+        font-size: 15px;
+        flex: none;
+        align-items: center;
+      }
+      #hud span {
+        font-weight: 600;
+      }
+      #team-picker {
+        background: #333a48;
+        color: #e8e8ea;
+        border: 1px solid #4a5163;
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      /* Takes whatever vertical space is left after the header/hud/controls/log
+     - #board itself is sized by JS (dom-ui.ts's fitBoardCanvas) to the
+     largest 4:3 box that fits here, so the real board-art image (every
+     file is 1024x768) is always shown whole: never cropped by being too
+     tall for the window, never bottom-clipped by being too wide. */
+      #board-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #board {
+        background: #262b36;
+        cursor: pointer;
+        max-width: 100%;
+        max-height: 100%;
+        /* Pointer drags on the dock/board are handled in JS - stop touch
+           devices from scrolling the page mid-drag instead. */
+        touch-action: none;
+      }
+      #log {
+        flex: none;
+        width: 100%;
+        max-width: 960px;
+        box-sizing: border-box;
+        height: 90px;
+        overflow-y: auto;
+        background: #14171d;
+        border: 1px solid #3a3f4b;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: #9aa1ad;
+      }
+      #dialog-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+      }
+      #dialog-overlay.visible {
+        display: flex;
+      }
+      #dialog-box {
+        background: #262b36;
+        border: 1px solid #4a5163;
+        border-radius: 10px;
+        padding: 24px 28px;
+        max-width: 420px;
+        text-align: center;
+      }
+      #dialog-text {
+        font-size: 16px;
+        margin-bottom: 16px;
+        line-height: 1.4;
+      }
+      #dialog-box button {
+        background: #4a6cf7;
+        color: white;
+        border: none;
+        padding: 8px 20px;
+        border-radius: 6px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      #dialog-box button:hover {
+        background: #5c7bff;
+      }
+      #controls {
+        display: flex;
+        flex: none;
+        gap: 10px;
+      }
+      #controls button {
+        background: #333a48;
+        color: #e8e8ea;
+        border: 1px solid #4a5163;
+        padding: 6px 14px;
+        border-radius: 6px;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      #controls button:hover {
+        background: #3d4556;
+      }
+      #controls button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <h2 style="margin: 4px 0">
+        <a href="index.html" style="color: inherit">&larr;</a> Hero Academy —
+        Heal Sandbox
+      </h2>
+      <div id="hud">
+        <label for="team-picker">Team:</label>
+        <select id="team-picker">
+          <option value="sandbox-heal-humans">Humans</option>
+          <option value="sandbox-heal-darkelves">Dark Elves</option>
+          <option value="sandbox-heal-dwarves">Dwarves</option>
+          <option value="sandbox-heal-orcs">Orcs</option>
+          <option value="sandbox-heal-shaolin">Shaolin</option>
+          <option value="sandbox-heal-tf2a">TF2</option>
+        </select>
+        <span id="hud-ap">AP: -</span>
+        <span id="hud-ko">KOs: -</span>
+        <span id="hud-status"></span>
+      </div>
+      <div id="board-wrap">
+        <canvas id="board" width="960" height="720"></canvas>
+      </div>
+      <div id="controls">
+        <button id="btn-undo">Undo last move</button>
+        <button id="btn-reset">Reset team</button>
+      </div>
+      <div id="log"></div>
+    </div>
+
+    <div id="dialog-overlay">
+      <div id="dialog-box">
+        <div id="dialog-text"></div>
+        <button id="dialog-ok">OK</button>
+      </div>
+    </div>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "@heroacademy/rules": "/rules/dist/index.js",
+          "@heroacademy/assets": "/assets/dist/index.js"
+        }
+      }
+    </script>
+    <script>
+      // Healing test rig: one of every unit per team, all at 1 HP, plus a
+      // second healer standing by and a knocked-out one to revive. Picking a
+      // team is just picking which sandbox-heal-<civ>.xml puzzle file main.ts
+      // loads (same ?id= mechanism challenge.html uses, see config.ts's
+      // activePuzzleId()).
+      const params = new URLSearchParams(location.search);
+      const picker = document.getElementById("team-picker");
+      picker.value = params.get("id") ?? "sandbox-heal-humans";
+      if (!params.has("id")) {
+        location.replace(`heal-sandbox.html?id=${picker.value}`);
+      }
+      picker.addEventListener("change", () => {
+        location.href = `heal-sandbox.html?id=${picker.value}`;
+      });
+    </script>
+    <script type="module" src="client/dist/main.js"></script>
+  </body>
+</html>

@@ -362,6 +362,8 @@ export interface RenderState {
   attackTargets: Unit[];
   /** Units within the selected unit's min/max attack range but not a valid target (an ally, or an enemy blocked by line of sight) - see game-controller.ts's computeBlockedTargets(). Drawn with the "no" icon instead of the attack reticle. */
   blockedTargets: Unit[];
+  /** Allies the selected healer can heal or revive - see game-controller.ts's healTargets. Drawn as a green ring instead of the attack reticle. */
+  healTargets: Unit[];
   selectedUnit: Unit | null;
   /** Current animation pose per on-board unit id - see puppet-loader.ts. Falls back to a placeholder circle when a unit has no entry. */
   poses: Map<number, PuppetPose>;
@@ -405,6 +407,8 @@ export interface RenderState {
   healthBarImages: HealthBarImages;
   /** The real attack-target reticle (AttackReticle.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle. */
   attackTargetRingImage: HTMLImageElement | null;
+  /** The real heal-target reticle (HealReticle.png, the green twin of the attack one - see game-controller.ts) - null if it failed to load, falling back to a plain green stroked circle. */
+  healTargetRingImage: HTMLImageElement | null;
   /** The real blocked-target "no" icon (NO_Symbol.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle+slash. */
   blockedTargetImage: HTMLImageElement | null;
   /** The controller's virtual animation clock (ms) - see game-controller.ts's render()/#animMs. Only consumed here to spin the attack-target reticle (#drawAttackTargetRing); everything else already gets pre-sampled per-frame state instead of raw time. */
@@ -713,10 +717,18 @@ export class Renderer {
   /** The attack reticle/blocked "no" icon, drawn after every unit so they sit on top of unit art instead of behind it (unlike the move-range glow, which stays a ground-plane highlight under everything - see #drawHighlights). */
   #drawTargetIcons(state: RenderState): void {
     for (const target of state.attackTargets) {
-      this.#drawAttackTargetRing(state, target);
+      this.#drawTargetRing(
+        state,
+        target,
+        state.attackTargetRingImage,
+        "#ff3b3b",
+      );
     }
     for (const target of state.blockedTargets) {
       this.#drawBlockedTargetIcon(state, target);
+    }
+    for (const target of state.healTargets) {
+      this.#drawTargetRing(state, target, state.healTargetRingImage, "#3bd66b");
     }
   }
 
@@ -1021,8 +1033,21 @@ export class Renderer {
     }
   }
 
-  /** A slowly-spinning attack reticle (AttackReticle.png) centered on `target`'s body (see TARGET_ICON_HEIGHT_ABOVE_FEET), so it reads as encircling the unit standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. */
-  #drawAttackTargetRing(state: RenderState, target: Unit): void {
+  /**
+   * A slowly-spinning target reticle centered on `target`'s body (see
+   * TARGET_ICON_HEIGHT_ABOVE_FEET), so it reads as encircling the unit
+   * standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
+   * the red AttackReticle.png for an attack target and the green
+   * HealReticle.png for a heal/revive one - identical shape and size, only
+   * the colour differs; `fallbackColor` strokes a plain circle if it's null
+   * (failed to load).
+   */
+  #drawTargetRing(
+    state: RenderState,
+    target: Unit,
+    image: HTMLImageElement | null,
+    fallbackColor: string,
+  ): void {
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
     // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
@@ -1034,16 +1059,10 @@ export class Renderer {
     ctx.save();
     ctx.translate(anchor.x, centerY);
     ctx.rotate((state.animMs / 1000) * ATTACK_TARGET_RING_SPIN_SPEED);
-    if (state.attackTargetRingImage) {
-      ctx.drawImage(
-        state.attackTargetRingImage,
-        -size / 2,
-        -size / 2,
-        size,
-        size,
-      );
+    if (image) {
+      ctx.drawImage(image, -size / 2, -size / 2, size, size);
     } else {
-      ctx.strokeStyle = "#ff3b3b";
+      ctx.strokeStyle = fallbackColor;
       ctx.lineWidth = Math.max(2, ts * 0.03);
       ctx.beginPath();
       ctx.arc(0, 0, size / 2, 0, Math.PI * 2);

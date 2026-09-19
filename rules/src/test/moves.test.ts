@@ -2,7 +2,13 @@ import { test } from "node:test";
 import { equal, ok, deepEqual, throws } from "node:assert/strict";
 
 import { generateMoves, applyMove, applyMoveVerbose } from "../moves.js";
-import { createUnit, unitStats, gameState, gameSettings } from "./fixtures.js";
+import {
+  createUnit,
+  unitStats,
+  gameState,
+  gameSettings,
+  healSpec,
+} from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
   const state = gameState([createUnit("u", unitStats(), 0, 0, 0)]);
@@ -148,4 +154,48 @@ test("applyMoveVerbose: attacks report events, moves report none", () => {
     y: 3,
   });
   equal(move.events.length, 0);
+});
+
+test("generateMoves/applyMove: a healer's heal move restores HP and spends 1 AP", () => {
+  const healer = createUnit(
+    "cleric",
+    unitStats({ power: 200, roleBonus: 3, maxRange: 2, heal: healSpec() }),
+    0,
+    1,
+    1,
+  );
+  const ally = createUnit("ally", unitStats({ hitpoints: 1000 }), 0, 2, 1, 0.5);
+  const state = gameState([healer, ally], { ap: 5 });
+
+  ok(
+    generateMoves(state).some(
+      (m) =>
+        m.kind === "heal" && m.unitId === healer.id && m.targetId === ally.id,
+    ),
+  );
+  const result = applyMoveVerbose(state, {
+    kind: "heal",
+    unitId: healer.id,
+    targetId: ally.id,
+  });
+  equal(result.state.units[1].hp, 1000); // 500 + 600, capped
+  equal(result.state.ap, 4);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["heal"],
+  );
+  equal(state.units[1].hp, 500); // input untouched
+});
+
+test("applyMove: heal cost falls back to 1 when settings omit it", () => {
+  const healer = createUnit("h", unitStats({ heal: healSpec() }), 0, 1, 1);
+  const ally = createUnit("a", unitStats(), 0, 2, 1, 0.5);
+  const state = gameState([healer, ally], {
+    settings: gameSettings({ actionCosts: {} }),
+    ap: 5,
+  });
+  equal(
+    applyMove(state, { kind: "heal", unitId: healer.id, targetId: ally.id }).ap,
+    4,
+  );
 });

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Healing test sandbox - not a real puzzle. See heal-sandbox.html.
+     One of every dwarves unit type (player 0), each at 1 HP
+     (healthFraction="0" is clamped up to 1 HP when the unit is created),
+     plus a second paladin: the one at (4,1) is alive and can heal, the one
+     at (4,3) is knocked out (knockedOut="true") so it can be revived. One
+     dummy enemy (player 1) is parked in the corner. No dock tiles. -->
+<puzzle>
+   <includeTeam>dwarves</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">DwarfGameBoard.pvr</Art>
+      <preplace name="paladin" x="4" y="1" player="0" healthFraction="0"/>
+      <preplace name="paladin" x="4" y="3" player="0" healthFraction="0" knockedOut="true"/>
+      <preplace name="gunner" x="0" y="1" player="0" healthFraction="0"/>
+      <preplace name="grenadier" x="2" y="1" player="0" healthFraction="0"/>
+      <preplace name="engineer" x="6" y="1" player="0" healthFraction="0"/>
+      <preplace name="bazooka" x="8" y="1" player="0" healthFraction="0"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

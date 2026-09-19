@@ -2,6 +2,7 @@ import type {
   UnitStats,
   AttackSpec,
   ChainSpec,
+  HealSpec,
   GameSettings,
   BuffSpec,
   BuffEffect,
@@ -67,8 +68,7 @@ export async function loadDatabase(
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),
-      canHeal: hasChild(entityEl, "CanHeal"),
-      canRevive: hasChild(entityEl, "CanRevive"),
+      heal: parseHealSpec(entityEl, buffs),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
     });
   }
@@ -184,6 +184,35 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
 }
 
 /**
+ * Reads an entity's healing ability from `<CanHeal>` / `<CanRevive>` /
+ * `<HealRangeMultiplier>`, or null when it has neither tag. `AttachHealProto`
+ * resolves against `buffs` like `<AttachProto>` does (a name that isn't a
+ * loaded buff - the tf2 engineer's "tf2-gun" gear - is dropped).
+ */
+function parseHealSpec(
+  entityEl: Element,
+  buffs: Map<string, BuffSpec>,
+): HealSpec | null {
+  const healEl = entityEl.querySelector(":scope > CanHeal");
+  const reviveEl = entityEl.querySelector(":scope > CanRevive");
+  if (!healEl && !reviveEl) return null;
+
+  const attachOnHeal: BuffSpec[] = [];
+  const proto = healEl?.getAttribute("AttachHealProto");
+  const spec = proto ? buffs.get(proto) : undefined;
+  if (spec) attachOnHeal.push(spec);
+
+  return {
+    reviveFraction: reviveEl ? attrFloat(reviveEl, "hpMultiplier", 1) : 0,
+    bindingHeal: healEl ? attrFloat(healEl, "bindingHeal", 0) : 0,
+    rangeMultiplier: childFloat(entityEl, "HealRangeMultiplier", 1),
+    allowFullHealthTarget:
+      healEl?.getAttribute("AllowFullHealthTarget") === "true",
+    attachOnHeal,
+  };
+}
+
+/**
  * Reads the ability-carrying attributes of an entity's `<AttackInfo>`
  * block. A missing block (or missing attribute) means the unit has none
  * of these - a plain melee attacker. Only the attributes the rules
@@ -210,6 +239,7 @@ function parseAttackSpec(
         radius: attrInt(el, "chainRadius", 1),
         jumps,
         falloff: attrFloat(el, "chainFalloff", 1),
+        healOnly: el.hasAttribute("chainHealOnly"),
       };
     }
   }
@@ -477,6 +507,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     y: attrInt(el, "y"),
     player: attrInt(el, "player"),
     healthFraction: attrFloat(el, "healthFraction", 1.0),
+    knockedOut: el.getAttribute("knockedOut") === "true",
   }));
 
   const premiumTilesEl =

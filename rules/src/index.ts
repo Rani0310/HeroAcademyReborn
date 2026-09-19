@@ -2,6 +2,7 @@ export type {
   UnitStats,
   AttackSpec,
   ChainSpec,
+  HealSpec,
   GameSettings,
   GridPos,
   StatKey,
@@ -53,5 +54,13 @@ export {
   resolveAreaCast,
   applyAreaCastResult,
 } from "./combat.js";
+export type { HealHit, HealResult } from "./heal.js";
+export {
+  healRange,
+  healPower,
+  computeHealTargets,
+  resolveHeal,
+  applyHealResult,
+} from "./heal.js";
 export type { Move } from "./moves.js";
 export { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";

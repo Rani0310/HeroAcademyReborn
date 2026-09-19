@@ -16,6 +16,9 @@ import {
   enemyUnitsOf,
   resolveAttack,
   applyAttackResult,
+  computeHealTargets,
+  resolveHeal,
+  applyHealResult,
   resolveAreaCast,
   applyAreaCastResult,
   attachBuff,
@@ -399,6 +402,8 @@ export class GameController {
   attackTargets: Unit[] = [];
   /** Units in range but not attackable - see computeBlockedTargets(). */
   blockedTargets: Unit[] = [];
+  /** Allies the selected healer could heal or revive right now - includes knocked-out units, which unitAt() doesn't see, so click-matching goes by tile (see handleTileClick). */
+  healTargets: Unit[] = [];
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
   /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
@@ -473,6 +478,8 @@ export class GameController {
   #tileRackImage: HTMLImageElement | null = null;
   /** The real attack-target reticle (AttackReticle.png/-hd.png) - see #loadAttackTargetRing(). render.ts falls back to a plain stroked circle if this is still null (load failed). */
   #attackTargetRingImage: HTMLImageElement | null = null;
+  /** The real heal-target reticle (HealReticle.png/-hd.png), the green twin of the attack one - see #loadAttackTargetRing(). render.ts falls back to a plain green stroked circle if this is still null (load failed). */
+  #healTargetRingImage: HTMLImageElement | null = null;
   /** The real "no" icon shown over an in-range-but-not-attackable unit (NO_Symbol.png/-hd.png). render.ts falls back to a plain stroked circle+slash if this is still null (load failed). */
   #blockedTargetImage: HTMLImageElement | null = null;
   /** The real health-bar art (UI/Health-*.png) - see #loadHealthBarArt(). Any entry can be null (load failed); render.ts falls back to flat colored rects for whichever piece is missing. */
@@ -574,16 +581,20 @@ export class GameController {
         ui.log(`(warning: no database entry for "${placement.name}")`);
         continue;
       }
-      this.game.units.push(
-        createUnit(
-          placement.name,
-          stats,
-          placement.player,
-          placement.x,
-          placement.y,
-          placement.healthFraction,
-        ),
+      const unit = createUnit(
+        placement.name,
+        stats,
+        placement.player,
+        placement.x,
+        placement.y,
+        placement.healthFraction,
       );
+      if (placement.knockedOut) {
+        unit.hp = 0;
+        unit.knockedOut = true;
+        this.game.koCount++;
+      }
+      this.game.units.push(unit);
     }
   }
 
@@ -670,16 +681,20 @@ export class GameController {
     );
   }
 
-  /** Loads the real attack-target reticle and blocked-target "no" icon - see #attackTargetRingImage/#blockedTargetImage. */
+  /** Loads the real attack- and heal-target reticles and blocked-target "no" icon - see #attackTargetRingImage/#healTargetRingImage/#blockedTargetImage. */
   async #loadAttackTargetRing(): Promise<void> {
-    const [ring, blocked] = await Promise.all([
+    const [ring, healRing, blocked] = await Promise.all([
       loadTexture("AttackReticle.png"),
+      loadTexture("HealReticle.png"),
       loadTexture("NO_Symbol.png"),
     ]);
     this.#attackTargetRingImage = ring;
+    this.#healTargetRingImage = healRing;
     this.#blockedTargetImage = blocked;
     if (!ring)
       console.warn('Attack-target reticle art not found: "AttackReticle"');
+    if (!healRing)
+      console.warn('Heal-target reticle art not found: "HealReticle"');
     if (!blocked)
       console.warn('Blocked-target icon art not found: "NO_Symbol"');
   }
@@ -1190,6 +1205,7 @@ export class GameController {
       moveRange: this.moveRange,
       attackTargets: this.attackTargets,
       blockedTargets: this.blockedTargets,
+      healTargets: this.healTargets,
       selectedUnit: this.selectedUnit,
       poses,
       visualPositions,
@@ -1214,6 +1230,7 @@ export class GameController {
       effectHp,
       healthBarImages: this.#healthBarImages,
       attackTargetRingImage: this.#attackTargetRingImage,
+      healTargetRingImage: this.#healTargetRingImage,
       blockedTargetImage: this.#blockedTargetImage,
       animMs: this.#animMs,
       castEffects,
@@ -1438,6 +1455,9 @@ export class GameController {
     const clickedUnit = unitAt(this.game, x, y);
     const selected = this.selectedUnit;
     const target = this.attackTargets.find((u) => u === clickedUnit);
+    // A heal target is matched by tile, not by clickedUnit: a knocked-out
+    // ally (a revive) is invisible to unitAt().
+    const healTarget = this.healTargets.find((u) => u.x === x && u.y === y);
 
     if (!selected) {
       if (clickedUnit?.player === HUMAN_PLAYER) this.#select(clickedUnit);
@@ -1445,6 +1465,8 @@ export class GameController {
       this.#deselect();
     } else if (target) {
       this.#attack(selected, target);
+    } else if (healTarget) {
+      this.#heal(selected, healTarget);
     } else if (this.moveRange.has(`${x},${y}`)) {
       this.#move(selected, x, y);
     } else if (clickedUnit?.player === HUMAN_PLAYER) {
@@ -1854,6 +1876,7 @@ export class GameController {
       unit,
       this.attackTargets,
     );
+    this.healTargets = computeHealTargets(this.game, unit);
   }
 
   #deselect(): void {
@@ -1861,6 +1884,7 @@ export class GameController {
     this.moveRange = new Set();
     this.attackTargets = [];
     this.blockedTargets = [];
+    this.healTargets = [];
   }
 
   #move(unit: Unit, x: number, y: number): void {
@@ -1975,6 +1999,52 @@ export class GameController {
     const impactDelay = windupDelay + travelDelay;
     const impactMs = this.#animMs + impactDelay * 1000;
     this.#playEventReactions(result.events, impactMs, impactDelay);
+
+    this.#deselect();
+    this.engine.checkSectionTriggers();
+  }
+
+  /**
+   * `healer` heals (or, when `target` is knocked out, revives) `target`.
+   * Plays the healer's own "Ability" clip (e.g. the cleric's Heal01) and
+   * drives the same health-bar drain/refill the attack path uses, timed to
+   * that clip's own impact frame - resolveHeal/applyHealResult in
+   * rules/src/heal.ts do the actual work.
+   */
+  #heal(healer: Unit, target: Unit): void {
+    this.#pushHistory();
+    this.#playAnim(healer, "Ability", undefined, 0, target.x);
+
+    const result = resolveHeal(this.game, healer.id, target.id);
+    applyHealResult(this.game, result);
+    this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
+
+    const hit = result.hits[0];
+    this.ui.log(
+      hit.revived
+        ? `${healer.typeName} revives ${target.typeName} with ${hit.hpAfter} HP.`
+        : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
+            (result.bindingHeal > 0
+              ? `, healing itself for ${result.bindingHeal}`
+              : "") +
+            `. AP: ${this.game.ap}`,
+    );
+    for (const extra of result.hits.slice(1)) {
+      const chained = this.game.units.find((u) => u.id === extra.unitId);
+      if (chained) {
+        this.ui.log(
+          `The heal chains to ${chained.typeName} for ${extra.amount}.`,
+        );
+      }
+    }
+
+    const windupDelay =
+      this.#animatedPuppets.get(healer.typeName)?.attackImpactTimes.Ability ??
+      0;
+    const impactMs = this.#animMs + windupDelay * 1000;
+    this.#playEventReactions(result.events, impactMs, windupDelay);
+    // A revived unit stands up the instant rules state says so (no get-up
+    // clip is wired) - only its health bar fills in time with the impact.
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -2114,6 +2184,13 @@ export class GameController {
       if (ev.type === "damage" || ev.type === "heal") {
         this.#healthBarAnims.set(ev.unitId, {
           from: ev.hpBefore,
+          to: ev.hpAfter,
+          startMs: impactMs,
+        });
+      } else if (ev.type === "revive") {
+        // A revived unit's bar fills up from empty.
+        this.#healthBarAnims.set(ev.unitId, {
+          from: 0,
           to: ev.hpAfter,
           startMs: impactMs,
         });

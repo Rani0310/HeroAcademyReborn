@@ -834,7 +834,10 @@ const chainAttack = (over = {}) =>
   unitStats({
     power: 300,
     damageType: "Magic",
-    attack: { chain: { radius: 1, jumps: 2, falloff: 0.75 }, ...over },
+    attack: {
+      chain: { radius: 1, jumps: 2, falloff: 0.75, healOnly: false },
+      ...over,
+    },
   });
 
 test("chain: bolt jumps to nearby enemies, damage falling off per hop", () => {
@@ -905,7 +908,9 @@ test("chain: aoeUsesGridDistance switches the jump radius to a diamond", () => {
 test("chain: ties on jump distance are broken by lowest unit id, deterministically", () => {
   const wiz = createUnit(
     "wiz",
-    chainAttack({ chain: { radius: 1, jumps: 1, falloff: 0.75 } }),
+    chainAttack({
+      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+    }),
     0,
     0,
     2,
@@ -928,7 +933,7 @@ test("chain: a jump hit still carries knockback and on-hit buffs", () => {
   const wiz = createUnit(
     "wiz",
     chainAttack({
-      chain: { radius: 1, jumps: 1, falloff: 0.75 },
+      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
       knockback: 1,
     }),
     0,
@@ -945,4 +950,23 @@ test("chain: a jump hit still carries knockback and on-hit buffs", () => {
     x: 6,
     y: 2,
   });
+});
+
+test("chain: a healOnly chain (shaman) doesn't arc when attacking", () => {
+  const shaman = createUnit(
+    "sh",
+    chainAttack({
+      chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+    }),
+    0,
+    0,
+    2,
+  );
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 2, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  const result = resolveAttack(gameState([shaman, a, b]), shaman.id, a.id);
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [a.id],
+  );
 });

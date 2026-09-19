@@ -17,7 +17,7 @@ import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
 // barrier absorption, and on-hit buff attach/consume (AttachProto,
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
-// do. Still TODO from <AttackInfo>: conditional damage bonuses, the real
+// do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional damage bonuses, the real
 // damage arithmetic (see mitigate() in queries.ts).
 
 /**
@@ -40,8 +40,11 @@ export type GameEvent =
       amount: number;
       hpBefore: number;
       hpAfter: number;
-      source: "leech";
+      /** `leech` - the attacker's own drain; `heal` - a healer's target; `binding` - the healer's cut of a heal it cast (paladin). */
+      source: "leech" | "heal" | "binding";
     }
+  /** A knocked-out unit stood back up at `hpAfter` (a revive). */
+  | { type: "revive"; unitId: number; hpAfter: number }
   | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
   | { type: "ko"; unitId: number }
   /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
@@ -160,8 +163,8 @@ function resolveShove(
   return pos;
 }
 
-/** A unit this attack lands on, and its share of the base damage (1 = full). */
-interface TargetShare {
+/** A unit an attack or heal lands on, and its share of the base amount (1 = full). */
+export interface TargetShare {
   unit: Unit;
   damageFactor: number;
 }
@@ -210,17 +213,20 @@ function blastNeighbours(
 }
 
 /**
- * The chain-lightning arc after the primary hit: from `target`, jump to
- * the nearest not-yet-struck enemy within `chain.radius`, up to
- * `chain.jumps` times, each hit at `chain.falloff` times the previous
- * one's factor. Chains only to enemies (chainHealOnly isn't modelled).
- * Line of sight isn't checked - the bolt arcs unit to unit.
+ * The chain arc after the primary target: from `target`, jump to the
+ * nearest not-yet-struck unit within `chain.radius`, up to `chain.jumps`
+ * times, each at `chain.falloff` times the previous one's factor. An
+ * attack (`wantAllies` false) chains through the caster's enemies
+ * (wizard's lightning); a heal (`wantAllies` true) through its allies
+ * (shaman's chain heal). Line of sight isn't checked - the bolt arcs unit
+ * to unit.
  */
-function chainArc(
+export function chainArc(
   state: GameState,
   attacker: Unit,
   target: Unit,
   chain: ChainSpec,
+  wantAllies = false,
 ): TargetShare[] {
   const out: TargetShare[] = [];
   const struck = new Set<number>([attacker.id, target.id]);
@@ -233,7 +239,7 @@ function chainArc(
     let bestDist = Infinity;
     for (const u of state.units) {
       if (u.knockedOut || struck.has(u.id)) continue;
-      if (u.player === attacker.player) continue;
+      if ((u.player === attacker.player) !== wantAllies) continue;
       if (!withinRadius(u, from, chain.radius, useGrid)) continue;
       const dist = Math.abs(u.x - from.x) + Math.abs(u.y - from.y);
       if (
@@ -271,7 +277,7 @@ function attackTargets(
     for (const u of blastNeighbours(state, attacker, target)) {
       shares.push({ unit: u, damageFactor: spec.aoeDamageConservation });
     }
-  } else if (spec.chain) {
+  } else if (spec.chain && !spec.chain.healOnly) {
     shares.push(...chainArc(state, attacker, target, spec.chain));
   }
   return shares;

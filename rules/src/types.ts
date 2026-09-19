@@ -58,6 +58,48 @@ export interface ChainSpec {
   radius: number;
   jumps: number;
   falloff: number;
+  /**
+   * When true the chain only arcs through the caster's allies, and only
+   * for a heal - an attack on an enemy doesn't chain at all. From
+   * `<AttackInfo chainHealOnly="">` (shaman).
+   */
+  healOnly: boolean;
+}
+
+/**
+ * A unit's healing/reviving ability, from its `<CanHeal>` / `<CanRevive>` /
+ * `<HealRangeMultiplier>` tags. Null on `UnitStats.heal` for a unit that
+ * can do neither. A heal is a separate action from an attack (see the
+ * `heal` move in moves.ts) aimed at an ally within
+ * `maxRange * rangeMultiplier` tiles.
+ */
+export interface HealSpec {
+  /**
+   * Fraction of max HP a revived ally comes back with, from
+   * `<CanRevive hpMultiplier="0.25">`. 0 for a unit that can heal but not
+   * revive.
+   */
+  reviveFraction: number;
+  /**
+   * Fraction of the HP it just restored that the healer gains too, from
+   * `<CanHeal bindingHeal="0.5">` (paladin, tf2a-medic). 0 for none.
+   */
+  bindingHeal: number;
+  /**
+   * How much farther than its attack range the unit can heal, from
+   * `<HealRangeMultiplier>` (priestess 1.5, paladin 2, ...). Heal range is
+   * `floor(maxRange * rangeMultiplier)`.
+   */
+  rangeMultiplier: number;
+  /** True when the heal may be aimed at an ally already at full HP, from `<CanHeal AllowFullHealthTarget="true">` (shaman). */
+  allowFullHealthTarget: boolean;
+  /**
+   * Buffs stapled onto every ally this heal lands on, from
+   * `<CanHeal AttachHealProto="shield">` (engineer). Resolved from names to
+   * real specs at load time, like `AttackSpec.attachOnHit`. An ally can be
+   * targeted at full HP when this is non-empty - the buff is the point.
+   */
+  attachOnHeal: BuffSpec[];
 }
 
 /**
@@ -179,8 +221,8 @@ export interface UnitStats {
   damageType: string;
   attack: AttackSpec;
   actionCost: number;
-  canHeal: boolean;
-  canRevive: boolean;
+  /** Healing/reviving ability, or null for a unit that has neither. */
+  heal: HealSpec | null;
   diesOnKnockOut: boolean;
 }
 

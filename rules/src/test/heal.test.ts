@@ -1,0 +1,406 @@
+import { test } from "node:test";
+import { equal, ok, deepEqual, throws } from "node:assert/strict";
+
+import {
+  healRange,
+  healPower,
+  computeHealTargets,
+  resolveHeal,
+  applyHealResult,
+} from "../heal.js";
+import {
+  createUnit,
+  unitStats,
+  gameState,
+  healSpec,
+  buffSpec,
+} from "./fixtures.js";
+
+const healerStats = (heal = {}, over: Parameters<typeof unitStats>[0] = {}) =>
+  unitStats({
+    power: 200,
+    roleBonus: 2,
+    maxRange: 2,
+    heal: healSpec(heal),
+    ...over,
+  });
+
+// --- range & power ---------------------------------------------------------
+
+test("healRange: max attack range scaled by HealRangeMultiplier, floored; 0 without a heal", () => {
+  const priestess = createUnit(
+    "p",
+    healerStats({ rangeMultiplier: 1.5 }),
+    0,
+    0,
+    0,
+  );
+  equal(healRange(priestess), 3);
+  const paladin = createUnit(
+    "pal",
+    healerStats({ rangeMultiplier: 2 }, { maxRange: 1 }),
+    0,
+    0,
+    0,
+  );
+  equal(healRange(paladin), 2);
+  const odd = createUnit(
+    "odd",
+    healerStats({ rangeMultiplier: 1.5 }, { maxRange: 1 }),
+    0,
+    0,
+    0,
+  );
+  equal(healRange(odd), 1);
+  equal(healRange(createUnit("knight", unitStats(), 0, 0, 0)), 0);
+});
+
+test("healPower: power times roleBonus, buff-aware", () => {
+  const healer = createUnit("h", healerStats({}, { roleBonus: 3 }), 0, 0, 0);
+  const state = gameState([healer]);
+  equal(healPower(state, healer), 600);
+
+  healer.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "power", mode: "multiply", value: 0.5 },
+      ],
+    }),
+    sourceUnitId: 99,
+  });
+  equal(healPower(state, healer), 300);
+});
+
+// --- targeting -------------------------------------------------------------
+
+test("computeHealTargets: hurt allies in heal range, not full-health, enemy, self or out of range", () => {
+  const healer = createUnit(
+    "h",
+    healerStats({ rangeMultiplier: 1.5 }),
+    0,
+    0,
+    2,
+  );
+  const hurtNear = createUnit("near", unitStats(), 0, 1, 2, 0.5);
+  const hurtFar = createUnit("far", unitStats(), 0, 2, 3, 0.5); // dist 3: ok at range 3
+  const tooFar = createUnit("toofar", unitStats(), 0, 3, 3, 0.5); // dist 4
+  const full = createUnit("full", unitStats(), 0, 0, 3);
+  const enemy = createUnit("enemy", unitStats(), 1, 0, 1, 0.5);
+  const state = gameState([healer, hurtNear, hurtFar, tooFar, full, enemy]);
+
+  const ids = computeHealTargets(state, healer).map((u) => u.id);
+  deepEqual(ids.sort(), [hurtNear.id, hurtFar.id].sort());
+});
+
+test("computeHealTargets: a knocked-out healer or a unit with no heal has none", () => {
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  const downed = createUnit("h", healerStats(), 0, 0, 0);
+  downed.knockedOut = true;
+  equal(computeHealTargets(gameState([downed, ally]), downed).length, 0);
+  const knight = createUnit("k", unitStats(), 0, 0, 0);
+  equal(computeHealTargets(gameState([knight, ally]), knight).length, 0);
+});
+
+test("computeHealTargets: line of sight - a unit in between blocks the heal", () => {
+  const healer = createUnit("h", healerStats(), 0, 0, 0);
+  const blocker = createUnit("b", unitStats(), 1, 1, 0);
+  const ally = createUnit("a", unitStats(), 0, 2, 0, 0.5);
+  const state = gameState([healer, blocker, ally]);
+  equal(computeHealTargets(state, healer).length, 0);
+});
+
+test("computeHealTargets: min range - a healer with minRange 2 can't heal an adjacent ally", () => {
+  const healer = createUnit("h", healerStats({}, { minRange: 2 }), 0, 0, 0);
+  const adjacent = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  equal(computeHealTargets(gameState([healer, adjacent]), healer).length, 0);
+});
+
+test("computeHealTargets: full-health allies only with AllowFullHealthTarget or an attach buff", () => {
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  const plain = createUnit("h", healerStats(), 0, 0, 0);
+  equal(computeHealTargets(gameState([plain, ally]), plain).length, 0);
+
+  const shaman = createUnit(
+    "s",
+    healerStats({ allowFullHealthTarget: true }),
+    0,
+    0,
+    0,
+  );
+  equal(computeHealTargets(gameState([shaman, ally]), shaman).length, 1);
+
+  const engineer = createUnit(
+    "e",
+    healerStats({ attachOnHeal: [buffSpec({ name: "shield" })] }),
+    0,
+    0,
+    0,
+  );
+  equal(computeHealTargets(gameState([engineer, ally]), engineer).length, 1);
+});
+
+test("computeHealTargets: revive targets need reviveFraction and a free tile", () => {
+  const downed = createUnit("d", unitStats(), 0, 1, 0);
+  downed.knockedOut = true;
+
+  const healer = createUnit(
+    "h",
+    healerStats({ reviveFraction: 0.25 }),
+    0,
+    0,
+    0,
+  );
+  deepEqual(
+    computeHealTargets(gameState([healer, downed]), healer).map((u) => u.id),
+    [downed.id],
+  );
+
+  // Somebody standing on the corpse's tile blocks the revive.
+  const squatter = createUnit("s", unitStats(), 1, 1, 0);
+  equal(
+    computeHealTargets(gameState([healer, downed, squatter]), healer).length,
+    0,
+  );
+
+  // Can heal but not revive.
+  const noRevive = createUnit("n", healerStats(), 0, 0, 0);
+  equal(computeHealTargets(gameState([noRevive, downed]), noRevive).length, 0);
+});
+
+// --- resolving a heal ------------------------------------------------------
+
+test("resolveHeal: restores power * roleBonus HP, capped at max HP", () => {
+  const healer = createUnit("h", healerStats(), 0, 0, 0); // 200 * 2 = 400
+  const ally = createUnit("a", unitStats({ hitpoints: 1000 }), 0, 1, 0, 0.5);
+  const state = gameState([healer, ally]);
+
+  const result = resolveHeal(state, healer.id, ally.id);
+  deepEqual(result.hits, [
+    {
+      unitId: ally.id,
+      amount: 400,
+      hpBefore: 500,
+      hpAfter: 900,
+      revived: false,
+    },
+  ]);
+  deepEqual(result.events, [
+    {
+      type: "heal",
+      unitId: ally.id,
+      amount: 400,
+      hpBefore: 500,
+      hpAfter: 900,
+      source: "heal",
+    },
+  ]);
+  equal(ally.hp, 500); // pure - nothing mutated
+
+  ally.hp = 800;
+  equal(resolveHeal(state, healer.id, ally.id).hits[0].amount, 200); // capped
+});
+
+test("resolveHeal: binding heal gives the healer back a cut of what it restored", () => {
+  const paladin = createUnit(
+    "pal",
+    healerStats({ bindingHeal: 0.5 }, { hitpoints: 900 }),
+    0,
+    0,
+    0,
+    0.5,
+  ); // 450 hp
+  const ally = createUnit("a", unitStats({ hitpoints: 1000 }), 0, 1, 0, 0.1);
+  const state = gameState([paladin, ally]);
+
+  const result = resolveHeal(state, paladin.id, ally.id);
+  equal(result.hits[0].amount, 400);
+  equal(result.bindingHeal, 200);
+  equal(result.healerHpBefore, 450);
+  equal(result.healerHpAfter, 650);
+  deepEqual(result.events[1], {
+    type: "heal",
+    unitId: paladin.id,
+    amount: 200,
+    hpBefore: 450,
+    hpAfter: 650,
+    source: "binding",
+  });
+});
+
+test("resolveHeal: binding heal is capped to the healer's missing HP and skipped at full HP", () => {
+  const paladin = createUnit(
+    "pal",
+    healerStats({ bindingHeal: 0.5 }, { hitpoints: 900 }),
+    0,
+    0,
+    0,
+  );
+  paladin.hp = 850; // only 50 missing
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.1);
+  equal(
+    resolveHeal(gameState([paladin, ally]), paladin.id, ally.id).bindingHeal,
+    50,
+  );
+
+  paladin.hp = paladin.maxHp;
+  const full = resolveHeal(gameState([paladin, ally]), paladin.id, ally.id);
+  equal(full.bindingHeal, 0);
+  ok(!full.events.some((e) => e.type === "heal" && e.source === "binding"));
+});
+
+test("resolveHeal: attachOnHeal staples buffs on the target - even at full HP with zero heal (engineer)", () => {
+  const shield = buffSpec({ name: "shield", consume: "triggered" });
+  const engineer = createUnit(
+    "eng",
+    healerStats({ attachOnHeal: [shield] }, { roleBonus: 0 }),
+    0,
+    0,
+    0,
+  );
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  const state = gameState([engineer, ally]);
+
+  const result = resolveHeal(state, engineer.id, ally.id);
+  equal(result.hits[0].amount, 0);
+  deepEqual(result.attached, [
+    { unitId: ally.id, spec: shield, sourceUnitId: engineer.id },
+  ]);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["buffAttached"], // no heal event for a 0 heal
+  );
+
+  applyHealResult(state, result);
+  equal(ally.buffs.length, 1);
+  equal(ally.buffs[0].spec.name, "shield");
+  equal(ally.buffs[0].sourceUnitId, engineer.id);
+});
+
+test("resolveHeal: chain heal jumps to nearby allies at falloff, skipping full-health ones and enemies", () => {
+  const shaman = createUnit(
+    "sh",
+    healerStats(
+      { allowFullHealthTarget: true },
+      {
+        attack: {
+          chain: { radius: 2, jumps: 3, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    2,
+  ); // 400 heal
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 0, 1, 2, 0.1);
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 0, 2, 2, 0.1);
+  const enemy = createUnit("e", unitStats({ hitpoints: 2000 }), 1, 2, 3, 0.1);
+  const full = createUnit("f", unitStats({ hitpoints: 2000 }), 0, 3, 2); // full HP
+  const state = gameState([shaman, a, b, enemy, full]);
+
+  const result = resolveHeal(state, shaman.id, a.id);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.amount]),
+    [
+      [a.id, 400],
+      [b.id, 200], // 400 * 0.5
+    ], // full-health `f` would take 0 and is dropped; the enemy never chains
+  );
+});
+
+test("resolveHeal: a revive stands the unit up at reviveFraction of max HP, no chain or binding", () => {
+  const paladin = createUnit(
+    "pal",
+    healerStats(
+      { reviveFraction: 0.25, bindingHeal: 0.5 },
+      {
+        hitpoints: 900,
+        attack: {
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    0,
+    0.5,
+  );
+  const downed = createUnit("d", unitStats({ hitpoints: 1000 }), 0, 1, 0);
+  downed.knockedOut = true;
+  downed.hp = 0;
+  const bystander = createUnit("b", unitStats(), 0, 2, 0, 0.1);
+  const state = gameState([paladin, downed, bystander], { koCount: 1 });
+
+  const result = resolveHeal(state, paladin.id, downed.id);
+  deepEqual(result.hits, [
+    {
+      unitId: downed.id,
+      amount: 250,
+      hpBefore: 0,
+      hpAfter: 250,
+      revived: true,
+    },
+  ]);
+  deepEqual(result.events, [
+    { type: "revive", unitId: downed.id, hpAfter: 250 },
+  ]);
+  equal(result.bindingHeal, 0);
+
+  applyHealResult(state, result);
+  equal(downed.knockedOut, false);
+  equal(downed.hp, 250);
+  equal(state.koCount, 0);
+  equal(bystander.hp, 100); // untouched
+});
+
+test("resolveHeal: revive never brings a unit back at less than 1 HP", () => {
+  const healer = createUnit(
+    "h",
+    healerStats({ reviveFraction: 0.0001 }),
+    0,
+    0,
+    0,
+  );
+  const downed = createUnit("d", unitStats({ hitpoints: 100 }), 0, 1, 0);
+  downed.knockedOut = true;
+  equal(
+    resolveHeal(gameState([healer, downed]), healer.id, downed.id).hits[0]
+      .hpAfter,
+    1,
+  );
+});
+
+test("applyHealResult: heals, binds and ignores units that have gone missing", () => {
+  const paladin = createUnit(
+    "pal",
+    healerStats({ bindingHeal: 1 }),
+    0,
+    0,
+    0,
+    0.5,
+  );
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  const state = gameState([paladin, ally]);
+  const result = resolveHeal(state, paladin.id, ally.id);
+
+  applyHealResult(state, result);
+  equal(ally.hp, 900);
+  equal(paladin.hp, paladin.hp); // bound to its own missing HP
+  ok(paladin.hp > 500);
+
+  // A result naming units that no longer exist changes nothing.
+  const gone = gameState([]);
+  applyHealResult(gone, {
+    ...result,
+    attached: [{ unitId: 999, spec: buffSpec(), sourceUnitId: 1 }],
+  });
+  equal(gone.units.length, 0);
+});
+
+test("resolveHeal: throws on unknown ids or a healer with no heal", () => {
+  const healer = createUnit("h", healerStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  const state = gameState([healer, ally]);
+  throws(() => resolveHeal(state, 999, ally.id));
+  throws(() => resolveHeal(state, healer.id, 998));
+  throws(() => resolveHeal(state, ally.id, healer.id));
+});

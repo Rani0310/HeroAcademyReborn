@@ -194,8 +194,10 @@ export interface PreplacedUnit {
   x: number;
   y: number;
   player: number;
-  /** 1.0 = full health */
+  /** 1.0 = full health. Clamped to at least 1 HP when the unit is created, so 0 means "1 HP". */
   healthFraction: number;
+  /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
+  knockedOut: boolean;
 }
 
 /**
