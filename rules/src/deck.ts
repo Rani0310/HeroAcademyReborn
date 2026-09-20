@@ -75,8 +75,11 @@ export function drawTile(
   if (deck.length === 0) return { deck: [...deck], tile: null };
   const index = Math.min(Math.floor(rng() * deck.length), deck.length - 1);
   const remaining = [...deck];
-  const [tile] = remaining.splice(index, 1);
-  return { deck: remaining, tile: tile ?? null };
+  // The deck isn't empty and `index` is inside it, so this always yields a
+  // tile - asserted rather than defended against, which would leave a
+  // branch nothing can ever take.
+  const tile = remaining.splice(index, 1)[0] as string;
+  return { deck: remaining, tile };
 }
 
 /**
