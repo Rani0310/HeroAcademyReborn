@@ -13,45 +13,80 @@
       html,
       body {
         margin: 0;
-        min-height: 100%;
-      }
-
-      body {
-        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
-        background-size: cover;
-        background-attachment: fixed;
+        height: 100%;
+        overflow: hidden;
         font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       }
 
-      #topbar {
-        position: relative;
-        height: 80px;
+      /* Same flat surround the home screen puts behind its splash art, so the
+         two screens letterbox identically. */
+      body {
         display: flex;
         align-items: center;
+        justify-content: center;
+        background-color: rgb(70, 69, 63);
       }
 
-      #topbar .header-bar {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        object-fit: fill;
-        z-index: 0;
-      }
+      /* The screen is 1024x768 - the resolution every one of these assets was
+         drawn for (UIBackground-hd.jpg and the home screen's
+         MainMenuScreen.png are both exactly that, and HeaderBar-hd.png is
+         exactly 1024 wide). Sized to the window the way index.html sizes its
+         splash art - by height, keeping the aspect - so both screens come out
+         at the same scale. Nothing inside is stretched: every asset is placed
+         at its own pixel size in this 1024x768 space, and the space scales as
+         one.
 
-      /* The title sits over the HeaderBar art, which is taller than its own
-         visible bar - hence the nudge up. Long division names ("Meet the
-         Shaolin & Super Challenge Pack") get the smaller end of the clamp
-         rather than colliding with the back/help buttons. */
-      #topbar-title {
+         `container-type: size` is what makes that possible - it turns the
+         screen into the reference for the `cq` units below, so a child can
+         ask for "76 of the 768" rather than a percentage of whatever its own
+         parent happens to be. */
+      #screen {
         position: relative;
-        z-index: 0;
-        flex: 1;
-        min-width: 0;
-        text-align: center;
+        height: 100%;
+        max-height: 100%;
+        max-width: 100%;
+        aspect-ratio: 1024 / 768;
+        container-type: size;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
+      }
+
+      /* One design pixel. Everything below is written as `calc(<the asset's
+         own pixel size> * var(--u))`, so the numbers in this stylesheet are
+         the numbers in the source art - no fudge factors to re-derive later.
+         Custom properties inherit, so nested elements get it too. */
+      #screen > * {
+        --u: calc(100cqw / 1024);
+      }
+
+      /* HeaderBar-hd.png is 1024x98: exactly the width of the screen, so it
+         is drawn 1:1 and never has to stretch to fit. */
+      #topbar {
+        flex: none;
+        position: relative;
+        width: 100%;
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
+        background-size: 100% 100%;
+      }
+
+      /* The raised plate in the bar art is not vertically centred in the
+         file - it sits in the top two thirds, with the bar's shadow below
+         it - so the title centres on the plate, not on the image. */
+      #topbar-title {
+        position: absolute;
+        left: calc(100 * var(--u));
+        right: calc(100 * var(--u));
+        top: 0;
+        height: calc(66 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: clamp(18px, 3.6vw, 40px);
-        margin-top: -20px;
+        font-size: calc(38 * var(--u));
         letter-spacing: 0.03em;
         color: #333;
         white-space: nowrap;
@@ -59,54 +94,70 @@
         text-overflow: ellipsis;
       }
 
+      /* UI_BackButton-hd.png / UI_HelpButton-hd.png are 136x150, twice the
+         68x75 of their plain counterparts - this asset family is 2x where the
+         menu chrome above is 1x, so the -hd texture is drawn at the plain
+         size. The 68:75 ratio is kept exactly either way. */
       .icon-button {
-        position: relative;
-        z-index: 1;
-        width: 44px;
-        height: 44px;
-        margin: 0 10px;
+        position: absolute;
+        top: calc(8 * var(--u));
+        width: calc(68 * var(--u));
+        height: calc(75 * var(--u));
         border: none;
         padding: 0;
-        background: transparent;
-        background-size: contain;
+        background-color: transparent;
+        background-size: 100% 100%;
         background-repeat: no-repeat;
         cursor: pointer;
       }
 
       #btn-back {
+        left: calc(10 * var(--u));
         background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
       }
+      #btn-back:active {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
       #btn-help {
+        right: calc(10 * var(--u));
         background-image: url("HeroAcademySteam/data/UI_HelpButton-hd.png");
       }
-      .icon-button:active {
-        filter: brightness(0.85);
+      #btn-help:active {
+        background-image: url("HeroAcademySteam/data/UI_HelpButton_Pressed-hd.png");
       }
 
+      /* Scrolls inside the screen rather than growing it - the Challenge
+         Collection alone is 30 rows. The rows are 800 of the 1024 wide, so
+         the scrollbar sits in the margin beside them, over nothing. */
       #list {
-        max-width: 720px;
-        margin: 18px auto;
-        padding: 0 16px 24px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        align-items: center;
+        gap: calc(8 * var(--u));
+        padding: calc(12 * var(--u)) 0;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(0, 0, 0, 0.35) transparent;
       }
 
-      /* One PuzzleBar-hd.png per row, stretched to the row's width - the art
-         is 800x76, so `aspect-ratio` keeps it undistorted at whatever width
-         #list ends up. Same row for both levels of the menu (divisions, then
-         the challenges inside one), built from #row-template in challenges.ts. */
+      /* PuzzleBar-hd.png is 800x76, drawn at exactly that size. */
       .row {
+        flex: none;
         position: relative;
         display: flex;
         align-items: center;
-        gap: 12px;
-        width: 100%;
-        aspect-ratio: 800 / 76;
+        gap: calc(14 * var(--u));
+        width: calc(800 * var(--u));
+        height: calc(76 * var(--u));
         box-sizing: border-box;
-        padding: 0 24px;
-        background: transparent url("HeroAcademySteam/data/UI/PuzzleBar-hd.png")
-          center / 100% 100% no-repeat;
+        padding: 0 calc(22 * var(--u));
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBar-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
         border: none;
         outline: none;
         cursor: pointer;
@@ -117,12 +168,11 @@
         background-image: url("HeroAcademySteam/data/UI/PuzzleBar_Pressed-hd.png");
       }
 
-      /* 54x54 in the art, i.e. 54/800 of the bar's width - as a percentage it
-         keeps its proportions as the bar scales. */
+      /* PuzzleMarker-*-hd.png are 54x54. */
       .row .marker {
         flex: none;
-        width: 6.75%;
-        aspect-ratio: 1;
+        width: calc(54 * var(--u));
+        height: calc(54 * var(--u));
       }
 
       .row .label,
@@ -138,7 +188,7 @@
       .row .label {
         flex: 1;
         min-width: 0;
-        font-size: 19px;
+        font-size: calc(26 * var(--u));
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -146,16 +196,16 @@
 
       .row .count {
         flex: none;
-        font-size: 16px;
+        font-size: calc(22 * var(--u));
         opacity: 0.75;
       }
 
-      /* The bought-separately packs get PuzzleBarPaid, the original's own
-         gold-framed variant of the same bar - made for exactly this, and the
-         same row shape (812x84 against 800x76), so the marker box and tally
-         keep their places. Gold lettering to match the frame. */
+      /* PuzzleBarPaid-hd.png is 812x84 - very slightly bigger than the plain
+         bar, so it gets its own size rather than being squeezed into the
+         other one's. */
       .row.bonus {
-        aspect-ratio: 812 / 84;
+        width: calc(812 * var(--u));
+        height: calc(84 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/PuzzleBarPaid-hd.png");
       }
       .row.bonus:active {
@@ -173,27 +223,17 @@
           0 3px 4px rgba(0, 0, 0, 0.5);
       }
 
-      #dev-link {
-        text-align: center;
-        margin: -6px 0 18px;
-      }
-      #dev-link a {
-        color: #cfd6dd;
-        font-size: 13px;
-        text-decoration: underline;
-      }
-
       #toast {
-        position: fixed;
+        position: absolute;
         left: 50%;
-        bottom: 28px;
+        bottom: calc(36 * var(--u));
         transform: translateX(-50%);
-        max-width: 80vw;
-        padding: 10px 18px;
-        border-radius: 8px;
+        max-width: calc(700 * var(--u));
+        padding: calc(12 * var(--u)) calc(22 * var(--u));
+        border-radius: calc(10 * var(--u));
         background: rgba(20, 23, 29, 0.92);
         color: #e4e9ee;
-        font-size: 14px;
+        font-size: calc(17 * var(--u));
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.2s ease;
@@ -204,34 +244,27 @@
     </style>
   </head>
   <body>
-    <div id="topbar">
-      <img
-        class="header-bar"
-        src="HeroAcademySteam/data/UI/HeaderBar-hd.png"
-        alt=""
-      />
-      <button id="btn-back" class="icon-button" aria-label="Back"></button>
-      <div id="topbar-title">Challenges</div>
-      <button id="btn-help" class="icon-button" aria-label="Help"></button>
+    <div id="screen">
+      <div id="topbar">
+        <button id="btn-back" class="icon-button" aria-label="Back"></button>
+        <div id="topbar-title">Challenges</div>
+        <button id="btn-help" class="icon-button" aria-label="Help"></button>
+      </div>
+
+      <!-- Filled in by challenges.ts: divisions at the top level, that
+           division's challenges under ?pack=<id>. -->
+      <div id="list"></div>
+
+      <template id="row-template">
+        <a class="row">
+          <img class="marker" data-marker alt="" />
+          <span class="label" data-label></span>
+          <span class="count" data-count></span>
+        </a>
+      </template>
+
+      <div id="toast"></div>
     </div>
-
-    <!-- Filled in by challenges.ts: divisions at the top level, that
-         division's challenges under ?pack=<id>. -->
-    <div id="list"></div>
-
-    <template id="row-template">
-      <a class="row">
-        <img class="marker" data-marker alt="" />
-        <span class="label" data-label></span>
-        <span class="count" data-count></span>
-      </a>
-    </template>
-
-    <div id="dev-link">
-      <a href="challenge-list.html">Browse all challenge files (dev)</a>
-    </div>
-
-    <div id="toast"></div>
 
     <script type="module" src="client/dist/challenges.js"></script>
   </body>
