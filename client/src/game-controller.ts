@@ -1848,6 +1848,13 @@ export class GameController {
       return;
     }
     if (this.#gameOverStartMs !== null) return;
+    // Rules state says the challenge is over the instant the killing blow
+    // resolves, which is well before anything on screen agrees: the
+    // victim's fall has not even started yet (it waits for the attacker's
+    // impact frame, in slow motion at that - see KO_TIME_SCALE). Cheering
+    // over a unit that is still dropping reads as the game jumping the
+    // gun, so the whole ending waits for the board to settle.
+    if (this.#stillDying()) return;
     this.#gameOverStartMs = this.#animMs;
     this.#gameOverSoundT.clear();
     // The one moment this challenge is beaten - marked here, on the edge,
@@ -1867,6 +1874,23 @@ export class GameController {
         (puppet): puppet is AnimatedPuppet => puppet !== null,
       );
     });
+  }
+
+  /**
+   * Whether any unit is still going down: its one-shot KnockedOut fall is
+   * playing, or scheduled and not yet begun. False once every knocked-out
+   * unit has landed in its KnockedOutIdle - which is the moment the win
+   * is real to look at, rather than merely true in the rules.
+   */
+  #stillDying(): boolean {
+    for (const unit of this.game.units) {
+      const anim = this.#animState.get(unit.id);
+      if (!anim || anim.name !== "KnockedOut") continue;
+      const puppet = this.#animatedPuppets.get(unit.typeName);
+      const duration = puppet ? clipDuration(puppet, "KnockedOut") : 0;
+      if (this.#animMs < anim.startMs + duration * 1000) return true;
+    }
+    return false;
   }
 
   /**
@@ -2122,10 +2146,9 @@ export class GameController {
     const down =
       unit.knockedOut ||
       (pendingRevive !== undefined && animMs < pendingRevive);
-    // Once the challenge is over, the rest pose is the celebration - which
-    // is why the winners only start cheering after whatever one-shot was
-    // still playing (the killing blow, its victim's fall) has finished.
-    // Anyone already on the floor stays there.
+    // Once the challenge's ending has actually started (which waits for
+    // the last unit to finish falling - see #stillDying), the rest pose is
+    // the celebration. Anyone on the floor stays there.
     const celebration = down ? null : this.#celebrationAnim(unit);
     const restName: AnimName = down
       ? "KnockedOutIdle"

@@ -476,7 +476,16 @@ carrying its own music and sting as `PlaySound` tags on its `Play` clip,
 so nothing about the sound is hardcoded here. The burst plays once and
 settles into its looping idle; the units keep celebrating.
 
-Two details worth knowing:
+The ending waits for the board before it starts. Rules state calls the
+challenge over the instant the killing blow resolves, which is well
+before anything on screen agrees - the victim's fall has not even begun
+(it starts on the attacker's impact frame, and runs in the slow motion
+`KO_TIME_SCALE` gives a knock-out). So nothing celebrates until every
+knocked-out unit has finished falling and is lying in its
+`KnockedOutIdle`: see `#stillDying()`. Cheering over a unit that is still
+dropping reads as the game jumping the gun.
+
+Two more details worth knowing:
 
 - The ending is picked up in the frame loop, not in the controller's
   post-action refresh. A challenge can end from outside any board action:
@@ -499,13 +508,6 @@ behind it. Resetting the turn takes both away via the script's own
 `<onUndo>`, and running out again brings them back: section conditions
 fire on the false -> true edge rather than once per game, which is what
 that `<onUndo>` has always assumed.
-
-`HeroAcademySteam/data/Puzzles/sandbox-victory.xml` is a rig for all
-three (`challenge.html?id=sandbox-victory`): one enemy knight on 10%
-health, so a single attack wins, a second enemy left standing so the
-losing pose is on screen next to the winning one, and the same script
-shape challenge000 uses. Every shipped challenge is a real puzzle, which
-makes them slow to drive to an ending while working on one.
 
 ## Every puzzle loads; only some scripts are fully wired up
 
