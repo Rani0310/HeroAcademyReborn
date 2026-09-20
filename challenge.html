@@ -2,6 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
     <title>Hero Academy Remake — Prototype</title>
     <style>
       html,
@@ -20,7 +30,15 @@
         align-items: center;
         height: 100%;
         box-sizing: border-box;
-        padding: 16px;
+        /* The viewport-fit=cover meta lets the page fill the whole screen on
+           a notched iPhone, which also means the notch and home indicator sit
+           *over* it - so the base 16px gutter is widened by whatever the
+           device reserves on each edge (0 everywhere else). Landscape is the
+           case that matters: the notch eats ~44px off one side. */
+        padding: max(16px, env(safe-area-inset-top))
+          max(16px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom))
+          max(16px, env(safe-area-inset-left));
         gap: 12px;
       }
       #hud {

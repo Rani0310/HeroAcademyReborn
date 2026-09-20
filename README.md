@@ -46,6 +46,38 @@ applies, but everything it covers is now fetchable by anything else on
 that network - so use it on a network you trust, and stop the server
 when you're done. It is off by default for that reason.
 
+#### Add it to the home screen
+
+In a normal Safari tab the address bar and toolbar stay put, and no
+amount of CSS will hide them - Safari only collapses them when you
+scroll a scrollable page, and these are fixed `overflow: hidden`
+layouts with nothing to scroll. To play full-screen, open the page on
+the phone and use Share -> *Add to Home Screen*, then launch it from
+that icon: iOS honours the `apple-mobile-web-app-capable` meta in the
+page `<head>` and opens it with no browser chrome at all.
+
+Two things worth knowing:
+
+- iOS reads those meta tags **once, when the icon is created**. If you
+  change them, delete the icon and re-add it or nothing happens.
+- There is no browser back button in that mode, so navigation has to be
+  in-page. The home and challenge screens already have their own back
+  buttons; keep it that way for any new screen, or it becomes a dead end
+  that can only be escaped by force-quitting.
+
+Every page also sets
+
+```html
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+```
+
+which is what makes them lay out at the phone's real width - without it
+mobile Safari assumes a 980px desktop page and scales the whole thing
+down to a small unreadable column. `viewport-fit=cover` additionally
+lets the art run under the notch and home indicator, so any new
+screen-edge UI needs `env(safe-area-inset-*)` padding (see `#app` in
+`challenge.html`) or it will end up underneath them in landscape.
+
 ## Where the data comes from
 
 `client/src/config.ts` points straight at `Payload/itactics.app/` for
