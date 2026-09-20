@@ -15,16 +15,23 @@ that exists on both sides, see re/README.md), and one dynamic endpoint
 (/api/challenges, a JSON list of {id, name} puzzle entries for
 challenge-list.html) - and only to localhost.
 
-Usage: python3 serve.py [port]  (default port 8420)
+Usage: python3 serve.py [port] [--lan]  (default port 8420, localhost only)
+
+--lan additionally binds every network interface, so other devices on the
+same network - a phone, a tablet - can load the app. Off by default: it
+makes everything the allowlist covers (the remake plus the extracted game
+data it reads) fetchable by anything else on that network, so it's only
+appropriate on a network you trust. It prints the URL to type on the
+other device.
 """
 
+import argparse
 import http.server
 import json
 import re
-import sys
+import socket
 from pathlib import Path
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8420
 REPO_ROOT = Path(__file__).resolve().parent
 
 # What index.html still references out of Payload/itactics.app/ - keep this
@@ -268,14 +275,46 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
         print(f"{self.address_string()} - {format % args}")
 
 
+def lan_address() -> str:
+    """This machine's address on the local network, for the --lan banner.
+
+    Opening a UDP socket toward an off-network address picks the interface
+    the OS would route out of without sending anything, which is more
+    reliable than gethostbyname(hostname) - that tends to answer
+    127.0.0.1 or a stale .local name on macOS.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+        except OSError:
+            return "<this machine's IP>"
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("port", nargs="?", type=int, default=8420)
+    parser.add_argument(
+        "--lan",
+        action="store_true",
+        help="also accept connections from other devices on this network "
+        "(phone/tablet testing) - only do this on a network you trust",
+    )
+    args = parser.parse_args()
+
+    host = "0.0.0.0" if args.lan else "127.0.0.1"
+
     # ThreadingHTTPServer, not HTTPServer: the browser opens several
     # connections at once for all the puzzle art/data, and a single-threaded
     # server makes them queue up one behind another. Handling them on
     # separate threads lets the assets download in parallel.
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), AllowlistHandler)
-    print(f"Serving the app (and only the data files it needs) at http://127.0.0.1:{PORT}/")
-    print("Bound to localhost only - not reachable from other devices on the network.")
+    server = http.server.ThreadingHTTPServer((host, args.port), AllowlistHandler)
+    print(f"Serving the app (and only the data files it needs) at http://127.0.0.1:{args.port}/")
+    if args.lan:
+        print(f"On this network, open:  http://{lan_address()}:{args.port}/")
+        print("Reachable by other devices on this network - stop it when you're done.")
+    else:
+        print("Bound to localhost only - not reachable from other devices on the network.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

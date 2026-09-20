@@ -32,6 +32,20 @@ small stdlib-only wrapper that only serves the compiled output
 fetches (see "Where the data comes from" below), and only accepts
 connections from localhost.
 
+### On a phone
+
+```
+python3 serve.py --lan
+```
+
+`--lan` binds every interface instead of just localhost and prints the
+URL to open on the other device (`http://<this machine's IP>:8420/`).
+Both devices need to be on the same network, and macOS will ask to allow
+incoming connections for Python the first time. The allowlist still
+applies, but everything it covers is now fetchable by anything else on
+that network - so use it on a network you trust, and stop the server
+when you're done. It is off by default for that reason.
+
 ## Where the data comes from
 
 `client/src/config.ts` points straight at `Payload/itactics.app/` for
