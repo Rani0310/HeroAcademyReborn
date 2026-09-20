@@ -165,6 +165,11 @@ ALLOWED_SOUND_PATTERN = re.compile(r"^HeroAcademySteam/data/sound/[\w.-]+\.mp3$"
 
 
 ALLOWED_TOP_LEVEL_FILES = {
+    # The web app manifest every page links to. Its "scope": "/" is what
+    # keeps an iOS home-screen install chrome-free across page navigations -
+    # without it each window.location.href to another .html looks like
+    # leaving the app and iOS draws an address bar over the page.
+    "manifest.webmanifest",
     "index.html",
     "challenge.html",
     "challenges.html",

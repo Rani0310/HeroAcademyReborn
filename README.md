@@ -56,10 +56,20 @@ the phone and use Share -> *Add to Home Screen*, then launch it from
 that icon: iOS honours the `apple-mobile-web-app-capable` meta in the
 page `<head>` and opens it with no browser chrome at all.
 
+`manifest.webmanifest` is what keeps it full-screen once you start
+*navigating*. The `apple-mobile-web-app-capable` meta is a bare on/off
+flag with no notion of which URLs belong to the app, so iOS treats each
+`window.location.href` to another page as leaving it and draws an
+address bar over the top. The manifest's `"scope": "/"` says the whole
+site is the app, and the bar stays away. Any new page needs the
+`<link rel="manifest">` too, and anything served from outside `/` would
+fall out of scope.
+
 Two things worth knowing:
 
-- iOS reads those meta tags **once, when the icon is created**. If you
-  change them, delete the icon and re-add it or nothing happens.
+- iOS reads the manifest and those meta tags **once, when the icon is
+  created**. If you change them, delete the icon and re-add it or
+  nothing happens.
 - There is no browser back button in that mode, so navigation has to be
   in-page. The home and challenge screens already have their own back
   buttons; keep it that way for any new screen, or it becomes a dead end

@@ -1,0 +1,10 @@
+{
+  "id": "/",
+  "name": "Hero Academy",
+  "short_name": "Hero Academy",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#46453f",
+  "theme_color": "#46453f"
+}
