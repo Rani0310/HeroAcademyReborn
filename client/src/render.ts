@@ -173,6 +173,61 @@ const DOOR_COUNT_COLOR = "#191919";
 const DESIGN_SCREEN_WIDTH = 1024;
 const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 
+// The script-driven hint arrow (TutorialArrow01.png - a white arrow with a
+// black outline, matching the tutorial bubbles the same puzzles put their
+// text in). The art points right, so an orientation is a rotation of it,
+// and the arrow is pushed this far back along its own direction from
+// whatever it points at, in canvas pixels, so it sits beside the target
+// rather than on top of it. Both this and the bob below are built to look
+// right - the original's own offsets for these aren't recovered.
+const ARROW_TARGET_GAP = 20;
+/** Its size in the shared 1024x768 design space (see BACK_BUTTON_DESIGN) - the -hd art is 128x128, drawn at the 64x64 its plain counterpart is, same as every other piece of screen chrome here. */
+const ARROW_DESIGN_SIZE = 64;
+/** How far the arrow drifts toward and away from its target, in canvas pixels, and how many of those round trips it makes a second. */
+const ARROW_BOB_DISTANCE = 7;
+const ARROW_BOB_HZ = 1.1;
+
+// The victory/defeat celebration, drawn centred on the screen - see
+// game-controller.ts's #gameOverEffectDraws(). Half the scale a puppet
+// standing on the board gets: these are screen art rather than board art,
+// and their -hd textures are 2 pixels per design pixel, the same as the
+// menus' chrome (which is why challenges.html draws its -hd buttons at
+// their plain size). At this scale the banner lands at a bit over half the
+// screen's width, with the cheering units still visible around it; at the
+// board's own scale it covered them completely.
+const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE / 2;
+
+/** What a hint arrow points at, resolved by the renderer (which is what knows where any of these actually are) - see ArrowDraw. */
+export type ArrowTarget =
+  /** The action-point wheel, i.e. the script's "ResetButton". */
+  | { kind: "apWheel" }
+  /** A board square. */
+  | { kind: "tile"; x: number; y: number }
+  /** A slot of the tile rack, 0-based from the left. */
+  | { kind: "handSlot"; slot: number };
+
+/** The puzzle script's hint arrow for this frame - see game-controller.ts's #arrowDraw(). */
+export interface ArrowDraw {
+  /** TutorialArrow01.png. Null is not possible here: the controller omits the whole arrow when its art didn't load. */
+  image: HTMLImageElement;
+  target: ArrowTarget;
+  /** Which way it points - the art's own direction is "Right". */
+  orientation: "Up" | "Down" | "Left" | "Right";
+  /** The controller's animation clock (ms), for the bob. */
+  animMs: number;
+}
+
+/**
+ * One of the two puppets in a finished challenge's celebration (the burst
+ * and its "YOU ARE VICTORIOUS!" / defeated banner), already sampled for
+ * this frame - see game-controller.ts's #gameOverEffects(). Drawn centred
+ * on the screen at the art's own size, like the dock and the wheel, rather
+ * than anchored to a board square the way a unit's effects are.
+ */
+export interface GameOverEffectDraw {
+  pose: PuppetPose;
+}
+
 /** The field's back button, already resolved to this frame's art - see game-controller.ts's #backButtonDraw(). */
 export interface BackButtonDraw {
   /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
@@ -578,6 +633,10 @@ export interface RenderState {
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
   /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
   backButton: BackButtonDraw | null;
+  /** The puzzle script's hint arrow, or null when it isn't showing one (or its art/target couldn't be resolved) - see ArrowDraw. */
+  arrow: ArrowDraw | null;
+  /** The won/lost celebration puppets, back to front (the burst, then its banner). Empty until the challenge is over. */
+  gameOverEffects: GameOverEffectDraw[];
 }
 
 /**
@@ -811,6 +870,10 @@ export class Renderer {
     this.#drawApWheel(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
+    // Over the board and its chrome: the celebration is the whole screen's
+    // now, and the arrow is pointing *at* that chrome.
+    this.#drawGameOverEffects(state);
+    this.#drawArrow(state);
     // Over the flash too: it covers the whole screen, and a button that
     // blinks out mid-undo would read as having been dismissed.
     this.#drawBackButton(state);
@@ -969,6 +1032,76 @@ export class Renderer {
     return (
       pixelX >= x && pixelX <= x + width && pixelY >= y && pixelY <= y + height
     );
+  }
+
+  /**
+   * The puzzle script's hint arrow, pointing at whatever the script named.
+   * Nothing is drawn for a target this renderer can't place (a wheel whose
+   * art didn't load, a rack slot with no rack on screen) - an arrow
+   * pointing at empty space would be worse than none.
+   */
+  #drawArrow(state: RenderState): void {
+    const arrow = state.arrow;
+    if (!arrow) return;
+    const target = this.#arrowTargetPoint(arrow.target);
+    if (!target) return;
+
+    // Which way the art has to turn to point this way, and the unit vector
+    // pointing back from the target toward where the arrow sits.
+    const turns = { Right: 0, Down: 0.25, Left: 0.5, Up: 0.75 };
+    const angle = turns[arrow.orientation] * 2 * Math.PI;
+    const back = { x: -Math.cos(angle), y: -Math.sin(angle) };
+    // ...and how far back it sits right now: a steady drift in and out, so
+    // the arrow reads as nudging the player toward the target.
+    const bob =
+      ARROW_BOB_DISTANCE *
+      (1 - Math.cos((arrow.animMs / 1000) * ARROW_BOB_HZ * 2 * Math.PI)) *
+      0.5;
+    const size = (ARROW_DESIGN_SIZE * this.canvas.width) / DESIGN_SCREEN_WIDTH;
+    const distance = ARROW_TARGET_GAP + bob + size / 2;
+
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(target.x + back.x * distance, target.y + back.y * distance);
+    ctx.rotate(angle);
+    ctx.drawImage(arrow.image, -size / 2, -size / 2, size, size);
+    ctx.restore();
+  }
+
+  /** Where a hint arrow's target actually is on the canvas, or null if it isn't on screen this frame. */
+  #arrowTargetPoint(target: ArrowTarget): GridPos | null {
+    if (target.kind === "apWheel") {
+      return this.#apWheelBackground ? this.#apWheelCenter() : null;
+    }
+    if (target.kind === "tile") {
+      return this.#gridToCanvas(target.x + 0.5, target.y + 0.5);
+    }
+    const dock = this.#dockLayout;
+    if (!dock) return null;
+    const slotWidth = dock.w / TILE_RACK_SLOT_COUNT;
+    return {
+      x: dock.x + slotWidth * (target.slot + 0.5),
+      y: dock.y + dock.h / 2,
+    };
+  }
+
+  /**
+   * The won/lost celebration: the burst and its banner, centred on the
+   * screen at the art's own size (these are screen effects, not board
+   * ones - nothing about them belongs to a square).
+   */
+  #drawGameOverEffects(state: RenderState): void {
+    const { canvas } = this;
+    for (const effect of state.gameOverEffects) {
+      if (effect.pose.length === 0) continue;
+      this.#drawPuppet(
+        effect.pose,
+        canvas.width / 2,
+        canvas.height / 2,
+        1,
+        GAME_OVER_EFFECT_SCALE,
+      );
+    }
   }
 
   /** The back button's canvas-pixel box - BACK_BUTTON_DESIGN scaled from the 1024-wide design screen into this canvas's buffer. */

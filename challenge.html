@@ -109,92 +109,76 @@
         cursor: pointer;
       }
 
-      /* The challenge's goal/defeat text (and a failed load - see main.ts).
-         Dims the board only, not the surround, the way the menus keep their
-         toast inside their own screen. */
+      /* The puzzle script's notes - its challenge goal, and the "you've
+         run out of action points" banner (see puzzle-engine.ts's
+         DialogOptions). Never dims and never blocks the board: these are
+         coaching notes on a live game, and that banner's whole job is to
+         send the player to the action-point wheel behind it. Only a note
+         that can be tapped away takes pointer events, and then the whole
+         screen is its hit target - the scripts say `tapToClose`, not
+         "here is a button". */
       #dialog-overlay {
         position: absolute;
         z-index: 2;
         inset: 0;
-        background: rgba(0, 0, 0, 0.55);
         display: none;
         align-items: center;
         justify-content: center;
+        pointer-events: none;
       }
       #dialog-overlay.visible {
         display: flex;
       }
-
-      /* TutorialScreen_BG-hd.png is the game's own message panel - the
-         framed box its tutorial text sits in. It is a plain bordered
-         gradient rather than a nine-slice, so stretching it to fit one
-         line of goal text costs nothing but a slightly thinner frame. */
-      #dialog-box {
-        width: calc(560 * var(--u));
-        max-width: calc(880 * var(--u));
+      #dialog-overlay.tappable {
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      /* vAlign="Top": the banner sits just under the top edge of the
+         screen, clear of the board's own back button. */
+      #dialog-overlay.top {
+        align-items: flex-start;
+        padding-top: calc(16 * var(--u));
         box-sizing: border-box;
-        padding: calc(36 * var(--u)) calc(44 * var(--u)) calc(30 * var(--u));
+      }
+
+      /* TutorialBubble01/02-hd.png are 600x320 and 600x160, twice the
+         300x160 / 300x80 they are drawn at - the same 2x-art-at-1x-size
+         convention as the menus' buttons. Both are a plain white rounded
+         box with a black border, so a note wider or taller than its art
+         stretches it rather than being clipped by it: only the corner
+         radius moves, and these notes are one or two lines either way.
+         Bubble01 is the taller of the two and is what a dialog that names
+         no background of its own gets; a script naming Bubble02 (every
+         "out of action points" banner in the shipped puzzles) gets the
+         short one. */
+      #dialog-box {
+        box-sizing: border-box;
         display: flex;
-        flex-direction: column;
         align-items: center;
-        gap: calc(26 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png");
+        justify-content: center;
+        min-width: calc(300 * var(--u));
+        max-width: calc(620 * var(--u));
+        min-height: calc(120 * var(--u));
+        padding: calc(26 * var(--u)) calc(40 * var(--u));
+        background-image: url("HeroAcademySteam/data/TutorialBubble01-hd.png");
         background-size: 100% 100%;
         background-repeat: no-repeat;
       }
+      #dialog-box.bubble-TutorialBubble02 {
+        min-height: calc(80 * var(--u));
+        padding: calc(18 * var(--u)) calc(34 * var(--u));
+        background-image: url("HeroAcademySteam/data/TutorialBubble02-hd.png");
+      }
 
-      /* Lettered like the gold-framed challenge rows (challenges.html's
-         .row.bonus), which is the closest thing the menus have to text on
-         this brown. */
+      /* Black on white, in the menus' face - the original's tutorial text
+         on the original's tutorial bubble. */
       #dialog-text {
         font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(30 * var(--u));
+        font-size: calc(26 * var(--u));
         line-height: 1.25;
         letter-spacing: 0.02em;
         text-align: center;
-        color: #fbe9b0;
-        text-shadow:
-          0 calc(2 * var(--u)) 0 #3a1d05,
-          0 calc(-1 * var(--u)) 0 #3a1d05,
-          calc(2 * var(--u)) 0 0 #3a1d05,
-          calc(-2 * var(--u)) 0 0 #3a1d05,
-          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
-      }
-
-      /* Button-186-hd.png is 382x80, twice the 191x40 it is drawn at here -
-         the same 2x-art-at-1x-size convention the menus' back/help icons
-         follow (see challenges.html's .icon-button). */
-      #dialog-ok {
-        position: relative;
-        width: calc(191 * var(--u));
-        height: calc(40 * var(--u));
-        border: none;
-        outline: none;
-        padding: 0;
-        -webkit-appearance: none;
-        appearance: none;
-        background-color: transparent;
-        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
-        background-size: 100% 100%;
-        background-repeat: no-repeat;
-        cursor: pointer;
-        font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(21 * var(--u));
-        letter-spacing: 0.03em;
-        color: #e4e9ee;
-        text-shadow:
-          0 calc(2 * var(--u)) 0 #33454f,
-          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
-      }
-      /* This button family ships no pressed variant (unlike the menus'
-         PuzzleBar/back/help art), so it lights up the way index.html's menu
-         buttons do rather than swapping to art that doesn't exist. */
-      #dialog-ok:hover::after,
-      #dialog-ok:active::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: rgba(255, 255, 255, 0.12);
+        color: #1b1b1b;
       }
     </style>
   </head>
@@ -208,7 +192,6 @@
       <div id="dialog-overlay">
         <div id="dialog-box">
           <div id="dialog-text"></div>
-          <button id="dialog-ok">OK</button>
         </div>
       </div>
     </div>

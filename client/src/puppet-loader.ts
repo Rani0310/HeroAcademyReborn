@@ -110,7 +110,11 @@ export type AnimName =
   | "Ability"
   | "DamagedUpgrade"
   | "GainBloodRage"
-  | "Taunt";
+  | "Taunt"
+  /** The winning side's celebration once a challenge is over - see game-controller.ts's #currentAnim. The data also ships Cheer2/Cheer3 and Defeated2..Defeated5 variants (the original picks among them); only the base clip of each is loaded, rather than pulling five more clips per unit for a pose nobody sees twice. */
+  | "Cheer"
+  /** ...and the losing side's. */
+  | "Defeated";
 
 export interface PuppetPart {
   image: HTMLImageElement;
@@ -283,6 +287,8 @@ export async function loadAnimatedPuppet(
     "DamagedUpgrade",
     "GainBloodRage",
     "Taunt",
+    "Cheer",
+    "Defeated",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};

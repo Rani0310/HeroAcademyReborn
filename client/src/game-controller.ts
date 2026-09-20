@@ -30,8 +30,11 @@ import { Renderer } from "./render.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
+  ArrowDraw,
+  ArrowTarget,
   BackButtonDraw,
   DoorDraw,
+  GameOverEffectDraw,
   TileFlightDraw,
   HealthBarImages,
   AuraDraw,
@@ -302,6 +305,20 @@ const FLYOUT_SETTLE_DECAY = 3;
 /** Fractions of the life spent fading in at the start and out at the end. */
 const FLYOUT_FADE_IN = 0.14;
 const FLYOUT_FADE_OUT = 0.16;
+
+/**
+ * The celebration a finished challenge plays: the screen-wide burst, then
+ * its banner ("YOU ARE VICTORIOUS!" / the defeated one), drawn in this
+ * order. These are the original's own Effects/ puppets, and they carry
+ * the win/lose music and sting themselves, as PlaySound tags on their Play
+ * clip - which is why nothing here names a sound file. `VictoryChallenge01`
+ * is the challenge-specific burst; `Victory01` (the version a real match
+ * uses) is left for when there are real matches.
+ */
+const GAME_OVER_EFFECT_PUPPETS: Record<"victory" | "defeat", string[]> = {
+  victory: ["Effects/VictoryChallenge01", "Effects/VictoryTextEnglish01"],
+  defeat: ["Effects/Defeated01", "Effects/DefeatedTextEnglish01"],
+};
 
 const REVIVE_BACK_ENTITY = "reviveBackEffect";
 const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
@@ -647,6 +664,14 @@ export class GameController {
   /** Reentrancy guard - see render()'s own comment. */
   #isRendering = false;
   /** The action-point wheel's art (ActionPoints_*.png) - see #loadApWheelArt(). With no `background` the wheel isn't drawn or clickable at all; a missing arrow/gem is just left out. */
+  /** The hint-arrow art (TutorialArrow01.png), loaded by start() - see #loadArrowArt(). Null if it failed to load, in which case a script's `<showArrow>` simply shows nothing. */
+  #arrowImage: HTMLImageElement | null = null;
+  /** #animMs when the challenge was won or lost, i.e. when the celebration started. Null while it is still being played - and back to null if an undo takes the game back out of its ending. */
+  #gameOverStartMs: number | null = null;
+  /** The celebration puppets for this frame's outcome, in draw order - resolved from GAME_OVER_EFFECT_PUPPETS once the game ends (they are preloaded in the background from start(), so this is usually already a cache hit). */
+  #gameOverPuppets: AnimatedPuppet[] = [];
+  /** How far into its Play clip each celebration puppet's sound cues have been fired, by index - the effects' counterpart of #soundState. */
+  #gameOverSoundT = new Map<number, number>();
   /** The back button's two textures (normal / held), loaded by start() - see #loadBackButtonArt(). Null if the art failed to load, in which case no button is drawn or hit-tested. */
   #backButtonImages: {
     normal: HTMLImageElement | null;
@@ -830,6 +855,7 @@ export class GameController {
       this.#loadDoor(),
       this.#loadApWheelArt(),
       this.#loadBackButtonArt(),
+      this.#loadArrowArt(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
       this.#loadProjectileArt(),
@@ -840,6 +866,7 @@ export class GameController {
     // Everything the board needs is loaded; the rest of the deck's art can
     // trickle in while the player looks at it.
     this.#loadDeckPuppetsInBackground();
+    this.#loadGameOverEffectsInBackground();
     this.engine.start();
     this.#refresh();
   }
@@ -943,6 +970,33 @@ export class GameController {
     ]);
     this.#apWheelImages = { background, arrow, gem };
     this.#resetFlashImage = flash;
+  }
+
+  /** Loads the hint-arrow art - see #arrowImage. A miss warns and leaves the arrow undrawn rather than standing in something else. */
+  async #loadArrowArt(): Promise<void> {
+    try {
+      this.#arrowImage = await loadTexture("TutorialArrow01.png");
+      if (!this.#arrowImage)
+        console.warn('Hint-arrow art not found: "TutorialArrow01"');
+    } catch (error) {
+      console.warn("Failed to load hint-arrow art:", error);
+    }
+  }
+
+  /**
+   * Warms the cache with both endings' celebration puppets, the same way
+   * the rest of the deck's art is warmed: deliberately not awaited by
+   * start(), since nothing needs them until the challenge is over, but
+   * started early so the burst doesn't have to be fetched at the exact
+   * moment it should appear. Either outcome is still possible at this
+   * point, so both are loaded.
+   */
+  #loadGameOverEffectsInBackground(): void {
+    for (const paths of Object.values(GAME_OVER_EFFECT_PUPPETS)) {
+      for (const path of paths) {
+        void this.#loadCastEffectPuppet(path, /* direct */ true);
+      }
+    }
   }
 
   /** Loads the back button's normal and held art - see #backButtonImages. A missing piece warns; with no normal art there's simply no button. */
@@ -1305,6 +1359,13 @@ export class GameController {
       this.#slowMotionEndsAtMs = null;
     }
 
+    // Checked every frame rather than from #refresh(): a challenge can end
+    // from outside any board action - challenge00B's "tap the note to
+    // concede" hangs its <defeat/> on a dialog tap, which never goes
+    // through #refresh() at all - and this is the one place everything
+    // passes through.
+    this.#syncGameOverEffects();
+
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
     const facings = new Map<number, 1 | -1>();
@@ -1660,6 +1721,8 @@ export class GameController {
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
+      arrow: this.#arrowDraw(),
+      gameOverEffects: this.#gameOverEffectDraws(),
       resetFlash:
         this.#resetFlashImage && this.#resetFlashStartMs !== null
           ? {
@@ -1767,6 +1830,130 @@ export class GameController {
     const { normal, pressed } = this.#backButtonImages;
     if (!normal) return null;
     return { image: this.#backButtonPressed ? (pressed ?? normal) : normal };
+  }
+
+  /**
+   * Starts the celebration the moment the challenge is won or lost, and
+   * takes it away again if an undo puts the game back in play. Called from
+   * #refresh(), which every action already funnels through. The puppets
+   * were warmed at start-up (see #loadGameOverEffectsInBackground); a
+   * cache miss here just means the burst appears as soon as they arrive.
+   */
+  #syncGameOverEffects(): void {
+    const outcome = this.game.gameOver;
+    if (!outcome) {
+      this.#gameOverStartMs = null;
+      this.#gameOverPuppets = [];
+      this.#gameOverSoundT.clear();
+      return;
+    }
+    if (this.#gameOverStartMs !== null) return;
+    this.#gameOverStartMs = this.#animMs;
+    this.#gameOverSoundT.clear();
+    // The one moment this challenge is beaten - marked here, on the edge,
+    // rather than every frame the celebration is up.
+    if (outcome === "victory") markCompleted(this.challengeId);
+    void Promise.all(
+      GAME_OVER_EFFECT_PUPPETS[outcome].map((path) =>
+        this.#loadCastEffectPuppet(path, /* direct */ true),
+      ),
+    ).then((puppets) => {
+      // An undo (or a second ending, impossible today) could have landed
+      // while these were loading - only fill in the ending still running.
+      if (this.game.gameOver !== outcome || this.#gameOverStartMs === null) {
+        return;
+      }
+      this.#gameOverPuppets = puppets.filter(
+        (puppet): puppet is AnimatedPuppet => puppet !== null,
+      );
+    });
+  }
+
+  /**
+   * The celebration puppets sampled for this frame: each plays its one-shot
+   * Play clip, then settles into its own looping Idle and stays there - the
+   * challenge is over, so there is nothing for it to make way for. Their
+   * PlaySound tags (the win/lose theme and sting) are fired here as that
+   * play head crosses them, the same way a unit's clip sounds are.
+   */
+  #gameOverEffectDraws(): GameOverEffectDraw[] {
+    const start = this.#gameOverStartMs;
+    if (start === null) return [];
+    const elapsed = (this.#animMs - start) / 1000;
+    return this.#gameOverPuppets.map((puppet, i) => {
+      const playDuration = clipDuration(puppet, "Play");
+      const inPlay = playDuration > 0 && elapsed < playDuration;
+      if (inPlay) this.#triggerGameOverSounds(i, puppet, elapsed);
+      const idleDuration = clipDuration(puppet, "Idle");
+      const localT = inPlay
+        ? elapsed
+        : idleDuration > 0
+          ? (elapsed - playDuration) % idleDuration
+          : 0;
+      return { pose: poseAt(puppet, inPlay ? "Play" : "Idle", localT) };
+    });
+  }
+
+  /**
+   * Fires celebration puppet `i`'s Play-clip sound cues as its play head
+   * crosses them - see #triggerSounds, which does the same for a unit.
+   * The win/lose theme's tag asks to loop (`loop="true"`, the only tag in
+   * the data that does); it plays once here, since playSound has no notion
+   * of looping and a challenge's celebration is not a place to sit.
+   */
+  #triggerGameOverSounds(
+    i: number,
+    puppet: AnimatedPuppet,
+    localT: number,
+  ): void {
+    for (const filename of crossedSoundTags(
+      puppet.soundTags.Play,
+      this.#gameOverSoundT.get(i),
+      localT,
+    )) {
+      playSound(filename);
+    }
+    this.#gameOverSoundT.set(i, localT);
+  }
+
+  /**
+   * The puzzle script's hint arrow for this frame, or null when there
+   * isn't one to draw. A target this build doesn't place gets no arrow at
+   * all rather than one pointing at nothing: the script can name the
+   * submit and help buttons, neither of which this prototype has.
+   */
+  #arrowDraw(): ArrowDraw | null {
+    const hint = this.engine.arrow;
+    const image = this.#arrowImage;
+    if (!hint || !image) return null;
+    let target: ArrowTarget | null = null;
+    if (hint.uiElement === "ResetButton") {
+      target = { kind: "apWheel" };
+    } else if (hint.grid === "GameBoard" && hint.slotX !== null) {
+      target = { kind: "tile", x: hint.slotX, y: hint.slotY ?? 0 };
+    } else if (hint.grid === "TileRack" && hint.slotX !== null) {
+      target = { kind: "handSlot", slot: hint.slotX };
+    }
+    if (!target) return null;
+    return {
+      image,
+      target,
+      orientation: hint.orientation,
+      animMs: this.#animMs,
+    };
+  }
+
+  /**
+   * Which celebration pose `unit` settles into once the challenge is over:
+   * the winning side cheers, the losing side is defeated. Null while the
+   * game is still on, so #currentAnim falls through to its usual idles.
+   * A knocked-out unit never gets here - it is already lying down.
+   */
+  #celebrationAnim(unit: Unit): AnimName | null {
+    const outcome = this.game.gameOver;
+    if (!outcome || this.#gameOverStartMs === null) return null;
+    const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
+    return unit.player === winner ? "Cheer" : "Defeated";
   }
 
   /** Holds/releases the back button, which only changes which art it draws - bootstrap.ts owns what a completed press actually does. */
@@ -1932,14 +2119,22 @@ export class GameController {
     // healthy one into it) at click time, a visible stance change with
     // nothing on screen to justify it yet. See #poseHp.
     const hp = this.#poseHp(unit, animMs);
-    const restName: AnimName =
-      unit.knockedOut || (pendingRevive !== undefined && animMs < pendingRevive)
-        ? "KnockedOutIdle"
-        : hp >= unit.maxHp
+    const down =
+      unit.knockedOut ||
+      (pendingRevive !== undefined && animMs < pendingRevive);
+    // Once the challenge is over, the rest pose is the celebration - which
+    // is why the winners only start cheering after whatever one-shot was
+    // still playing (the killing blow, its victim's fall) has finished.
+    // Anyone already on the floor stays there.
+    const celebration = down ? null : this.#celebrationAnim(unit);
+    const restName: AnimName = down
+      ? "KnockedOutIdle"
+      : (celebration ??
+        (hp >= unit.maxHp
           ? "IdleFull"
           : hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
             ? "IdleWeak"
-            : "Idle";
+            : "Idle"));
     const restDuration = clipDuration(puppet, restName);
     const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
     return { name: restName, localT, pos: null };
@@ -2237,6 +2432,13 @@ export class GameController {
     this.#animState.clear();
     this.#flyouts.length = 0;
     this.#pendingRevives.clear();
+    // An undo can take the game back out of a won/lost state (the snapshot
+    // above restores gameOver too), and a celebration left running over a
+    // live board would be a lie. #syncGameOverEffects, from #refresh()
+    // below, starts a fresh one if the game is somehow still over.
+    this.#gameOverStartMs = null;
+    this.#gameOverPuppets = [];
+    this.#gameOverSoundT.clear();
     this.#healthBarAnims.clear();
     this.#soundState.clear();
     // Drop the premium-ring tracking too so it re-syncs to the restored
@@ -3160,7 +3362,6 @@ export class GameController {
   }
 
   #refresh(): void {
-    if (this.game.gameOver === "victory") markCompleted(this.challengeId);
     // Spending the last AP drops whatever was selected - a move re-selects
     // its unit for a follow-up attack, which there's now no AP for. Every
     // action ends here, so this is the one place that has to check.

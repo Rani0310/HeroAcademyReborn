@@ -3,16 +3,58 @@ import { lookupString } from "./strings.js";
 import type { PuzzleData, ScriptNode } from "./types.js";
 
 /**
+ * How a `<showDialog>` wants to be shown, read off its own attributes so
+ * the UI never has to parse the DSL itself. The shipped puzzles use two
+ * shapes: a centred note with no attributes at all (the challenge's goal,
+ * which the player taps away), and `vAlign="Top"` +
+ * `background="TutorialBubble02.png"` for the short "you've run out of
+ * action points" banner that sits above the board while the player looks
+ * for the reset button.
+ */
+export interface DialogOptions {
+  /** "Top" pins it to the top of the screen; "Center" is the default. */
+  vAlign: "Top" | "Center";
+  /** The bubble art to draw it in, as named by the script (e.g. "TutorialBubble02.png"), or null for the page's default. */
+  background: string | null;
+  /**
+   * Whether tapping dismisses it. False is not "modal" but the opposite:
+   * a note with no way to close it is one the script will take down
+   * itself (`<hideAllDialogs/>` on undo), and it must not eat the taps
+   * meant for the board underneath - that banner's whole point is to get
+   * the player to press the action-point wheel.
+   */
+  tapToClose: boolean;
+}
+
+/**
+ * A `<showArrow>` hint: what to point at, and from which side. The shipped
+ * puzzles point at a named button (`uiElement`, nearly always the
+ * "ResetButton" - the action-point wheel) or at a square of the board /
+ * slot of the tile rack (`grid` + `slotX`/`slotY`).
+ */
+export interface ArrowHint {
+  /** "ResetButton", "SubmitButton", "HelpButton" - see game-controller.ts, which only knows where some of those are. */
+  uiElement: string | null;
+  /** "GameBoard" or "TileRack", when the arrow points at a square/slot rather than a button. */
+  grid: string | null;
+  slotX: number | null;
+  slotY: number | null;
+  /** Which way the arrow points; "Down" (i.e. sitting above its target) in almost every puzzle. */
+  orientation: "Up" | "Down" | "Left" | "Right";
+}
+
+/**
  * What the puzzle engine needs from the page to show its results -
- * dialogs, hints, log lines. dom-ui.ts provides the real DOM-backed
- * version; anything implementing these five methods works.
+ * dialogs and log lines. dom-ui.ts provides the real DOM-backed version;
+ * anything implementing these three methods works. The arrow is not here:
+ * it points at things drawn on the board canvas (the action-point wheel, a
+ * square, a rack slot), so it is engine state the renderer reads - same as
+ * `hiddenUi` - rather than something the DOM can show.
  */
 export interface PuzzleUI {
-  showDialog(text: string, onClose: () => void): void;
+  showDialog(text: string, options: DialogOptions, onClose: () => void): void;
   hideDialogs(): void;
   log(message: string): void;
-  showArrow?(attrs: Record<string, string>): void;
-  hideArrow?(): void;
 }
 
 /**
@@ -29,7 +71,15 @@ export class PuzzleEngine {
   ui: PuzzleUI;
   /** tags sent so far via <sendTag>, e.g. "Winning" */
   sentTags = new Set<string>();
-  /** dedupe key for one-shot triggers (onKO, onAPRemaining) so they don't refire every check */
+  /**
+   * Which edge-triggered conditions (onKO, onAPRemaining) are currently
+   * satisfied, so they fire on the way in and not on every check after.
+   * A key is dropped again once its condition goes back to false, which is
+   * what lets a condition re-fire later: reset the turn after running out
+   * of action points and the "out of action points" banner is gone, and
+   * running out again brings it back, exactly as the puzzles' own
+   * `<onUndo><hideAllDialogs/></onUndo>` assumes.
+   */
   oneShotTriggersFired = new Set<string>();
   /** name of the currently active `<section>` - only this engine reads/writes it */
   activeSection: string | null = null;
@@ -41,6 +91,8 @@ export class PuzzleEngine {
    * game-controller.ts, which checks this before drawing those two.
    */
   hiddenUi = new Set<string>();
+  /** The hint arrow the script is currently showing, or null - see ArrowHint and game-controller.ts's #arrowDraw(). */
+  arrow: ArrowHint | null = null;
 
   constructor(game: GameState, puzzleData: PuzzleData, ui: PuzzleUI) {
     this.game = game;
@@ -70,11 +122,50 @@ export class PuzzleEngine {
     }
   }
 
+  /**
+   * Fires every `<onNamedTag tagName="...">` handler for `tagName`: the
+   * script's own top-level ones, plus any inside the section that is
+   * active right now. Puzzles use both - the one that ends with "tap the
+   * congratulations note to win" hangs its `<victory/>` on a handler
+   * inside the section it enters on the kill.
+   */
   sendTag(tagName: string): void {
     this.sentTags.add(tagName);
-    for (const handler of this.data.script.namedTagHandlers ?? []) {
-      if (handler.tagName === tagName) this.runNodes(handler.body);
-    }
+    const bodies = [
+      ...(this.data.script.namedTagHandlers ?? [])
+        .filter((handler) => handler.tagName === tagName)
+        .map((handler) => handler.body),
+      ...this.#activeSectionHandlers(tagName),
+    ];
+    for (const body of bodies) this.runNodes(body);
+  }
+
+  /**
+   * The active section's own `<onNamedTag>` bodies for `tagName`, including
+   * the ones nested in an `<untilTag>` - skipping any whose `untilTag` has
+   * already been retired, the same as a condition inside it (the "you
+   * lost" handler under `untilTag tagName="Winning"` must not fire once
+   * the player has, in fact, won).
+   */
+  #activeSectionHandlers(tagName: string): ScriptNode[][] {
+    const section = this.activeSection;
+    const nodes = section ? this.data.script.sections?.[section] : undefined;
+    if (!nodes) return [];
+    const bodies: ScriptNode[][] = [];
+    const scan = (list: ScriptNode[]) => {
+      for (const node of list) {
+        if (node.tag === "onNamedTag" && node.attrs.tagName === tagName) {
+          bodies.push(node.body);
+        } else if (
+          node.tag === "untilTag" &&
+          !this.sentTags.has(node.attrs.tagName)
+        ) {
+          scan(node.body);
+        }
+      }
+    };
+    scan(nodes);
+    return bodies;
   }
 
   enterSection(name: string): void {
@@ -92,12 +183,16 @@ export class PuzzleEngine {
         if (node.attrs.name) this.hiddenUi.add(node.attrs.name);
         break;
       case "showDialog":
-        this.ui.showDialog(lookupString(node.text), () => {
+        this.ui.showDialog(lookupString(node.text), dialogOptions(node), () => {
           this.ui.hideDialogs();
           if (node.attrs.closeTag) this.sendTag(node.attrs.closeTag);
         });
         break;
       case "hideAllDialogs":
+      // `<hideDialog name="welcome"/>` takes down one note by name. Only
+      // one is ever on screen here (showDialog replaces whatever was up),
+      // so by-name and all-of-them are the same act.
+      case "hideDialog":
         this.ui.hideDialogs();
         break;
       case "setSection":
@@ -115,10 +210,10 @@ export class PuzzleEngine {
         this.ui.log("Defeat.");
         break;
       case "showArrow":
-        this.ui.showArrow?.(node.attrs);
+        this.arrow = arrowHint(node);
         break;
       case "hideArrow":
-        this.ui.hideArrow?.();
+        this.arrow = null;
         break;
       default:
         this.ui.log(`(puzzle engine: unhandled tag <${node.tag}>)`);
@@ -163,11 +258,44 @@ export class PuzzleEngine {
     }
   }
 
-  /** Runs `body` at most once per unique `key`, the first time `condition` is true. */
+  /** Runs `body` on the false -> true edge of `condition`, once per crossing - see oneShotTriggersFired. */
   #runOnce(key: string, condition: boolean, body: ScriptNode[]): void {
-    if (condition && !this.oneShotTriggersFired.has(key)) {
-      this.oneShotTriggersFired.add(key);
-      this.runNodes(body);
+    if (!condition) {
+      this.oneShotTriggersFired.delete(key);
+      return;
     }
+    if (this.oneShotTriggersFired.has(key)) return;
+    this.oneShotTriggersFired.add(key);
+    this.runNodes(body);
   }
+}
+
+/** How a `<showDialog>` node wants to be shown - see DialogOptions. */
+function dialogOptions(node: ScriptNode): DialogOptions {
+  return {
+    vAlign: node.attrs.vAlign === "Top" ? "Top" : "Center",
+    background: node.attrs.background ?? null,
+    tapToClose: node.attrs.tapToClose === "true",
+  };
+}
+
+/** What a `<showArrow>` node points at - see ArrowHint. */
+function arrowHint(node: ScriptNode): ArrowHint {
+  const slot = (name: string): number | null => {
+    const raw = node.attrs[name];
+    if (raw === undefined) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? value : null;
+  };
+  const orientation = node.attrs.orientation;
+  return {
+    uiElement: node.attrs.uiElement ?? null,
+    grid: node.attrs.grid ?? null,
+    slotX: slot("slotX"),
+    slotY: slot("slotY"),
+    orientation:
+      orientation === "Up" || orientation === "Left" || orientation === "Right"
+        ? orientation
+        : "Down",
+  };
 }

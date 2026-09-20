@@ -94,6 +94,13 @@
         display: none;
         align-items: center;
         justify-content: center;
+        /* Only a note the script says can be tapped away takes clicks -
+           see dom-ui.ts's showDialog. */
+        pointer-events: none;
+      }
+      #dialog-overlay.tappable {
+        pointer-events: auto;
+        cursor: pointer;
       }
       #dialog-overlay.visible {
         display: flex;
@@ -150,7 +157,6 @@
     <div id="dialog-overlay">
       <div id="dialog-box">
         <div id="dialog-text"></div>
-        <button id="dialog-ok">OK</button>
       </div>
     </div>
 

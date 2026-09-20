@@ -1,4 +1,4 @@
-import type { PuzzleUI } from "./puzzle-engine.js";
+import type { DialogOptions, PuzzleUI } from "./puzzle-engine.js";
 
 /**
  * An element this page must have for the app to work at all (the board
@@ -36,26 +36,45 @@ export function backHref(): string {
  */
 export class DomUI implements PuzzleUI {
   overlay: HTMLElement;
+  dialogBox: HTMLElement;
   dialogText: HTMLElement;
-  dialogOkButton: HTMLButtonElement;
 
   constructor() {
     this.overlay = mustGetElement("dialog-overlay");
+    this.dialogBox = mustGetElement("dialog-box");
     this.dialogText = mustGetElement("dialog-text");
-    this.dialogOkButton = mustGetElement("dialog-ok") as HTMLButtonElement;
   }
 
-  showDialog(text: string, onClose: () => void): void {
+  /**
+   * Shows one of the puzzle script's notes over the board - see
+   * DialogOptions for the two shapes the shipped puzzles use. The board
+   * underneath is never dimmed and never blocked: these are coaching
+   * notes on a live game (the "out of action points" one exists precisely
+   * to get the player to press a button on the board behind it), so only
+   * a note that says it can be tapped away takes pointer events at all.
+   */
+  showDialog(text: string, options: DialogOptions, onClose: () => void): void {
     this.dialogText.textContent = text;
+    this.overlay.classList.toggle("top", options.vAlign === "Top");
+    // The script names its own bubble art; anything it doesn't name gets
+    // the page's default (see challenge.html). An unrecognised name would
+    // leave the note unreadable, so the class is set from the file's own
+    // stem and the stylesheet decides what it knows - a bubble it doesn't
+    // have simply stays the default rather than becoming a blank box.
+    this.dialogBox.className = bubbleClass(options.background);
+    this.overlay.classList.toggle("tappable", options.tapToClose);
     this.overlay.classList.add("visible");
-    this.dialogOkButton.onclick = () => {
-      this.overlay.classList.remove("visible");
-      onClose();
-    };
+    this.overlay.onclick = options.tapToClose
+      ? () => {
+          this.hideDialogs();
+          onClose();
+        }
+      : null;
   }
 
   hideDialogs(): void {
     this.overlay.classList.remove("visible");
+    this.overlay.onclick = null;
   }
 
   /**
@@ -66,10 +85,15 @@ export class DomUI implements PuzzleUI {
   log(message: string): void {
     console.log(message);
   }
+}
 
-  showArrow(attrs: Record<string, string>): void {
-    this.log(`(hint: check ${attrs.uiElement ?? "the board"})`);
-  }
-
-  hideArrow(): void {}
+/**
+ * The class for a `<showDialog background="...">`'s bubble art, from the
+ * art's own filename ("TutorialBubble02.png" -> "bubble-TutorialBubble02",
+ * which challenge.html styles). A dialog that names no background keeps
+ * the page's default bubble.
+ */
+function bubbleClass(background: string | null): string {
+  if (!background) return "";
+  return `bubble-${background.replace(/\.[^.]*$/, "")}`;
 }

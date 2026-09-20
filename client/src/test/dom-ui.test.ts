@@ -2,14 +2,22 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import { equal, ok, throws } from "node:assert/strict";
 
 import { DomUI, backHref, mustGetElement } from "../dom-ui.js";
+import type { DialogOptions } from "../puzzle-engine.js";
 import { setBody } from "./test-utils.js";
 
 /** All the interface a board page has outside the board itself. */
 const LAYOUT = `
-  <div id="dialog-overlay"></div>
-  <div id="dialog-text"></div>
-  <button id="dialog-ok"></button>
+  <div id="dialog-overlay">
+    <div id="dialog-box"><div id="dialog-text"></div></div>
+  </div>
 `;
+
+/** A script note that can be tapped away (the challenge's goal). */
+const TAPPABLE: DialogOptions = {
+  vAlign: "Center",
+  background: null,
+  tapToClose: true,
+};
 
 beforeEach(() => setBody(LAYOUT));
 afterEach(() => mock.restoreAll());
@@ -38,27 +46,62 @@ test("backHref: the page's own data-back, or the challenge menu", () => {
 test("DomUI: constructor wires up every element it needs", () => {
   const ui = new DomUI();
   equal(ui.overlay.id, "dialog-overlay");
+  equal(ui.dialogBox.id, "dialog-box");
   equal(ui.dialogText.id, "dialog-text");
-  equal(ui.dialogOkButton.id, "dialog-ok");
 });
 
-test("showDialog: shows the overlay, and the OK button hides it and runs onClose", () => {
+test("showDialog: a tappable note closes on a tap anywhere and runs onClose", () => {
   const ui = new DomUI();
   let closed = 0;
-  ui.showDialog("Hello", () => (closed += 1));
+  ui.showDialog("Hello", TAPPABLE, () => (closed += 1));
   equal(ui.dialogText.textContent, "Hello");
   ok(ui.overlay.classList.contains("visible"));
+  ok(ui.overlay.classList.contains("tappable"));
 
-  ui.dialogOkButton.click();
+  ui.overlay.click();
   ok(!ui.overlay.classList.contains("visible"));
   equal(closed, 1);
 });
 
-test("hideDialogs: removes the visible class", () => {
+test("showDialog: a note that can't be tapped away takes no clicks at all", () => {
   const ui = new DomUI();
-  ui.overlay.classList.add("visible");
+  let closed = 0;
+  ui.showDialog(
+    "You've run out of action points! Try again!",
+    { vAlign: "Top", background: "TutorialBubble02.png", tapToClose: false },
+    () => (closed += 1),
+  );
+  ok(ui.overlay.classList.contains("top"));
+  ok(!ui.overlay.classList.contains("tappable"));
+  equal(ui.dialogBox.className, "bubble-TutorialBubble02");
+
+  ui.overlay.click();
+  ok(ui.overlay.classList.contains("visible")); // still up
+  equal(closed, 0);
+});
+
+test("showDialog: placement and bubble are reset by the next note", () => {
+  const ui = new DomUI();
+  ui.showDialog(
+    "banner",
+    {
+      vAlign: "Top",
+      background: "TutorialBubble02.png",
+      tapToClose: false,
+    },
+    () => {},
+  );
+  ui.showDialog("plain", TAPPABLE, () => {});
+  ok(!ui.overlay.classList.contains("top"));
+  equal(ui.dialogBox.className, "");
+});
+
+test("hideDialogs: removes the visible class and stops listening for taps", () => {
+  const ui = new DomUI();
+  ui.showDialog("Hello", TAPPABLE, () => {});
   ui.hideDialogs();
   ok(!ui.overlay.classList.contains("visible"));
+  equal(ui.overlay.onclick, null);
 });
 
 test("log: goes to the console, not the page", () => {
@@ -67,17 +110,4 @@ test("log: goes to the console, not the page", () => {
   ok(!document.body.textContent?.includes("first"));
   equal(lines.length, 1);
   equal(lines[0], "first");
-});
-
-test("showArrow: names the uiElement when given, else 'the board'", () => {
-  const lines = captureConsoleLog();
-  const ui = new DomUI();
-  ui.showArrow({ uiElement: "ResetButton" });
-  ui.showArrow({});
-  equal(lines[0], "(hint: check ResetButton)");
-  equal(lines[1], "(hint: check the board)");
-});
-
-test("hideArrow: is a no-op that runs without error", () => {
-  new DomUI().hideArrow();
 });

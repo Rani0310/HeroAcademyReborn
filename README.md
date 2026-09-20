@@ -328,12 +328,16 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
 - Damage, KO detection/removal, KO counting, AP deduction.
 - The puzzle's script DSL is interpreted, not hardcoded:
   `onStart` (welcome dialog), `onNamedTag`, `onKO count=N` (victory),
-  `onAPRemaining count=N` (defeat hint), `onUndo` - see
+  `onAPRemaining count=N` (out of action points), `onUndo` - see
   `puzzle-engine.js`. Adding another challenge XML mostly means
   extending the tag vocabulary it handles, not rewriting it.
+- Both endings, with the original's celebration puppets and its
+  cheer/defeated poses, plus the "you've run out of action points"
+  banner and the arrow over the action-point wheel - see "Winning and
+  losing" below.
 - Undo (snapshot-based, not a move-reversal stack).
-- Completion tracking (`progress.js`, localStorage-backed): beating
-  `challenge000` marks it complete, and the Challenges menu shows the real
+- Completion tracking (`progress.js`, localStorage-backed): winning a
+  challenge marks it complete (on the same edge the celebration starts), and the Challenges menu shows the real
   checked/unchecked marker (`PuzzleMarker-checked-hd.png` /
   `-unchecked-hd.png`) accordingly. The 6 "Meet the X" rows always show
   unchecked - there's no per-civ series to complete yet, so that's the
@@ -460,19 +464,65 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
     rule (only a generic `setFlipX` symbol turned up, with no captured
     caller), so this is a rule designed to fit, not ported.
 
-## Every puzzle loads; only challenge000's script is fully wired up
+## Winning and losing
+
+A challenge ends the way its own script says it does, and both endings
+are the original's: the winning side's units drop into their `Cheer`
+clip, the losing side's into `Defeated` (anyone already knocked out stays
+down), and the screen plays the shipped celebration puppets -
+`Effects/VictoryChallenge01` + `VictoryTextEnglish01` ("YOU ARE
+VICTORIOUS!") or `Effects/Defeated01` + `DefeatedTextEnglish01`, each
+carrying its own music and sting as `PlaySound` tags on its `Play` clip,
+so nothing about the sound is hardcoded here. The burst plays once and
+settles into its looping idle; the units keep celebrating.
+
+Two details worth knowing:
+
+- The ending is picked up in the frame loop, not in the controller's
+  post-action refresh. A challenge can end from outside any board action:
+  `challenge00B` hangs its `<victory/>` on tapping the congratulations
+  note, which is a DOM event the game state never hears about otherwise.
+- The celebration is undoable. Pressing the action-point wheel after
+  winning restores the snapshot, and the celebration is dropped with
+  every other in-flight animation - a victory burst over a live board
+  would be a lie.
+
+Running out of action points is the third state and the one the puzzles
+script most often. `<showDialog vAlign="Top"
+background="TutorialBubble02.png">Challenge_Defeat_NoAP</showDialog>` is
+the white-on-black-border banner across the top ("You've run out of
+action points! Try again!" - the game's own string), and
+`<showArrow uiElement="ResetButton" orientation="Down"/>` is the arrow
+hanging over the action-point wheel. Neither dims or blocks the board,
+because the banner's whole purpose is to send the player to the wheel
+behind it. Resetting the turn takes both away via the script's own
+`<onUndo>`, and running out again brings them back: section conditions
+fire on the false -> true edge rather than once per game, which is what
+that `<onUndo>` has always assumed.
+
+`HeroAcademySteam/data/Puzzles/sandbox-victory.xml` is a rig for all
+three (`challenge.html?id=sandbox-victory`): one enemy knight on 10%
+health, so a single attack wins, a second enemy left standing so the
+losing pose is on screen next to the winning one, and the same script
+shape challenge000 uses. Every shipped challenge is a real puzzle, which
+makes them slow to drive to an ending while working on one.
+
+## Every puzzle loads; only some scripts are fully wired up
 
 Any puzzle XML file is playable via `challenge.html?id=<name>` (browse
 them all at `challenge-list.html`) - board, preplaced units, and art all
 load generically, nothing challenge000-specific. What isn't generic yet
-is the puzzle DSL interpreter: it only handles the subset of tags
-challenge000's script uses (`onStart`, `onNamedTag`, `onKO`, `untilTag` /
-`onAPRemaining` / `onUndo`, `hideUI`, `hideAllDialogs`, `showDialog`,
+is the puzzle DSL interpreter. It handles the tags the shipped
+challenges' win/lose scripts are built from (`onStart`, `onNamedTag` -
+including the ones nested inside a `<section>`, which is how a
+"tap to win" ending is written - `onKO`, `untilTag` / `onAPRemaining` /
+`onUndo`, `hideUI`, `hideDialog`, `hideAllDialogs`, `showDialog`,
 `setSection`, `sendTag`, `victory`, `defeat`, `showArrow`, `hideArrow`).
-The full DSL vocabulary is 33 tags (documented in `re/README.md`) - other
-puzzles' scripts will hit unhandled ones (logged, not crashed) until
-`puzzle-engine.js` grows to cover them, so a puzzle's board may load fine
-while its actual win/loss goal doesn't do anything yet.
+The full DSL vocabulary is 33 tags (documented in `re/README.md`); what
+is left is mostly tutorial coaching (`onUnitMoved`, `onUnitSelected`,
+`onSpell`, `reset`, ...), which other puzzles' scripts will hit as
+unhandled (logged, not crashed) until `puzzle-engine.js` grows to cover
+them.
 
 ## Long-term shape
 
@@ -487,7 +537,9 @@ means wrapping this in Tauri or Capacitor, not a rewrite.
 1. Multi-select support for other puzzles' preplace/deploy variety.
 2. Deploy mechanic (placing tiles from a hand) - not implemented at all
    yet, only pre-placed units and move/attack.
-3. Wire in more puzzle DSL tags as more challenges get tried.
+3. Wire in more puzzle DSL tags as more challenges get tried - the
+   tutorial-coaching triggers (`onUnitMoved`, `onUnitSelected`, `onSpell`)
+   and `reset` are what's left of the common ones.
 4. The `tintRed`/`tintGreen`/`tintBlue`/`alpha` hit-flash data on
    `Damaged`/`KnockedOut` frames (see "What's a placeholder") - parsing
    and applying it would make getting hit read more clearly than the pose

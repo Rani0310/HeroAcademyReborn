@@ -2,7 +2,11 @@ import type { GameState } from "@heroacademy/rules";
 import { test } from "node:test";
 import { equal, deepEqual, ok } from "node:assert/strict";
 
-import { PuzzleEngine, type PuzzleUI } from "../puzzle-engine.js";
+import {
+  PuzzleEngine,
+  type DialogOptions,
+  type PuzzleUI,
+} from "../puzzle-engine.js";
 import type { PuzzleData, PuzzleScript, ScriptNode } from "../types.js";
 
 function n(
@@ -14,35 +18,17 @@ function n(
   return { tag, attrs, text, body };
 }
 
-/** Full PuzzleUI recorder. */
+/** PuzzleUI recorder. */
 class RecUI implements PuzzleUI {
-  dialogs: { text: string; onClose: () => void }[] = [];
+  dialogs: { text: string; options: DialogOptions; onClose: () => void }[] = [];
   logs: string[] = [];
   hidden = 0;
-  arrows: Record<string, string>[] = [];
-  arrowsHidden = 0;
-  showDialog(text: string, onClose: () => void) {
-    this.dialogs.push({ text, onClose });
+  showDialog(text: string, options: DialogOptions, onClose: () => void) {
+    this.dialogs.push({ text, options, onClose });
   }
   hideDialogs() {
     this.hidden += 1;
   }
-  log(m: string) {
-    this.logs.push(m);
-  }
-  showArrow(a: Record<string, string>) {
-    this.arrows.push(a);
-  }
-  hideArrow() {
-    this.arrowsHidden += 1;
-  }
-}
-
-/** Only the three required methods - no showArrow / hideArrow. */
-class MinimalUI implements PuzzleUI {
-  logs: string[] = [];
-  showDialog() {}
-  hideDialogs() {}
   log(m: string) {
     this.logs.push(m);
   }
@@ -120,6 +106,33 @@ test("runNode: showDialog without a closeTag just hides on close", () => {
   equal(eng.sentTags.size, 0);
 });
 
+test("runNode: showDialog passes the script's own placement and bubble through", () => {
+  const { eng, ui } = engine({});
+  eng.runNode(n("showDialog", {}, "plain"));
+  eng.runNode(
+    n(
+      "showDialog",
+      {
+        vAlign: "Top",
+        background: "TutorialBubble02.png",
+        tapToClose: "true",
+      },
+      "banner",
+    ),
+  );
+  const rec = ui as RecUI;
+  deepEqual(rec.dialogs[0].options, {
+    vAlign: "Center",
+    background: null,
+    tapToClose: false,
+  });
+  deepEqual(rec.dialogs[1].options, {
+    vAlign: "Top",
+    background: "TutorialBubble02.png",
+    tapToClose: true,
+  });
+});
+
 test("runNode: victory and defeat set gameOver and log", () => {
   const win = engine({});
   win.eng.runNode(n("victory"));
@@ -150,22 +163,97 @@ test("runNode: sendTag records the tag and fires matching named handlers", () =>
   equal(eng.game.gameOver, "victory");
 });
 
+test("runNode: hideDialog takes the current note down, same as hideAllDialogs", () => {
+  const { eng, ui } = engine({});
+  eng.runNode(n("hideDialog", { name: "welcome" }));
+  equal((ui as RecUI).hidden, 1);
+});
+
+test("sendTag: also fires the active section's own onNamedTag handlers", () => {
+  const { eng, state } = engine({
+    sections: {
+      GoWin: [
+        n("onNamedTag", { tagName: "OK2" }, "", [n("victory")]),
+        n("untilTag", { tagName: "Winning" }, "", [
+          n("onNamedTag", { tagName: "Lost" }, "", [n("defeat")]),
+        ]),
+      ],
+      Elsewhere: [n("onNamedTag", { tagName: "OK2" }, "", [n("defeat")])],
+    },
+  });
+
+  // Nothing is active yet, so neither section's handlers are live.
+  eng.sendTag("OK2");
+  equal(state.gameOver, null);
+
+  eng.enterSection("GoWin");
+  eng.sendTag("OK2");
+  equal(state.gameOver, "victory");
+
+  // The handler inside the untilTag goes with it once its tag is sent.
+  (state as { gameOver: string | null }).gameOver = null;
+  eng.sendTag("Winning");
+  eng.sendTag("Lost");
+  equal(state.gameOver, null);
+});
+
+test("sendTag: tolerates a section that isn't in the script", () => {
+  const { eng } = engine({ sections: { S: [] } });
+  eng.activeSection = "Missing";
+  eng.sendTag("whatever");
+  ok(eng.sentTags.has("whatever"));
+});
+
 test("sendTag: tolerates a script with no namedTagHandlers", () => {
   const { eng } = engine({});
   eng.sendTag("whatever");
   ok(eng.sentTags.has("whatever"));
 });
 
-test("runNode: showArrow / hideArrow are optional on the UI", () => {
-  const full = engine({});
-  full.eng.runNode(n("showArrow", { uiElement: "ResetButton" }));
-  full.eng.runNode(n("hideArrow"));
-  deepEqual((full.ui as RecUI).arrows, [{ uiElement: "ResetButton" }]);
-  equal((full.ui as RecUI).arrowsHidden, 1);
+test("runNode: showArrow records what to point at, hideArrow takes it away", () => {
+  const { eng } = engine({});
 
-  const minimal = engine({}, {}, new MinimalUI());
-  minimal.eng.runNode(n("showArrow", {})); // must not throw
-  minimal.eng.runNode(n("hideArrow"));
+  eng.runNode(
+    n("showArrow", { uiElement: "ResetButton", orientation: "Down" }),
+  );
+  deepEqual(eng.arrow, {
+    uiElement: "ResetButton",
+    grid: null,
+    slotX: null,
+    slotY: null,
+    orientation: "Down",
+  });
+
+  eng.runNode(n("hideArrow"));
+  equal(eng.arrow, null);
+
+  // A board/rack arrow carries its square instead, and an orientation the
+  // renderer doesn't know (or none at all) falls back to Down - the way
+  // every one of the shipped puzzles' arrows points.
+  eng.runNode(
+    n("showArrow", {
+      grid: "GameBoard",
+      slotX: "7",
+      slotY: "1",
+      orientation: "Up",
+    }),
+  );
+  deepEqual(eng.arrow, {
+    uiElement: null,
+    grid: "GameBoard",
+    slotX: 7,
+    slotY: 1,
+    orientation: "Up",
+  });
+
+  eng.runNode(n("showArrow", { grid: "TileRack", slotX: "oops" }));
+  deepEqual(eng.arrow, {
+    uiElement: null,
+    grid: "TileRack",
+    slotX: null,
+    slotY: null,
+    orientation: "Down",
+  });
 });
 
 test("checkSectionTriggers: bails out on game over, no active section, or unknown section", () => {
@@ -205,8 +293,17 @@ test("section onKO: fires its body once when koCount reaches the threshold", () 
   equal(state.gameOver, "victory");
 
   (state as { gameOver: string | null }).gameOver = null;
-  eng.checkSectionTriggers(); // one-shot: must not refire
+  eng.checkSectionTriggers(); // still 2 KOs: an edge that already fired
   equal(state.gameOver, null);
+
+  // ...but an undo that puts the KO count back under the threshold re-arms
+  // it, so winning again wins again.
+  (state as { koCount: number }).koCount = 1;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null);
+  (state as { koCount: number }).koCount = 2;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
 });
 
 test("section untilTag: retires once its tag has been sent", () => {
@@ -252,6 +349,14 @@ test("section untilTag: onAPRemaining fires once, onUndo only right after an und
 
   // an undo would revert gameOver too; mirror that so checkSectionTriggers runs
   (state as { gameOver: string | null }).gameOver = null;
-  eng.checkSectionTriggers(true); // onUndo body runs now; onAPRemaining is one-shot
+  (state as { ap: number }).ap = 5; // ...and give the AP back, as a reset does
+  eng.checkSectionTriggers(true); // onUndo body runs now
   equal(rec.hidden, 1);
+  equal(state.gameOver, null); // onAPRemaining is back to false: not refired
+
+  // Running out again fires it again - the note the script takes down on
+  // undo is meant to come back the next time the player strands themselves.
+  (state as { ap: number }).ap = 0;
+  eng.checkSectionTriggers(false);
+  equal(state.gameOver, "defeat");
 });
