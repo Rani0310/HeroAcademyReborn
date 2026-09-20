@@ -15,6 +15,7 @@ import {
   loadPuzzle,
   loadUnitSounds,
 } from "./data-loader.js";
+import { loadStrings } from "./strings.js";
 import { GameController } from "./game-controller.js";
 import { DomUI, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
@@ -60,6 +61,10 @@ export async function startGame(
     loadPremiumTileInfo(PATHS.settings),
     loadPuzzle(PATHS.puzzle(challengeId)),
     loadCivs(PATHS.civs),
+    // Populates the table puzzle-engine.ts's lookupString() reads the
+    // challenge goal/defeat dialog text out of; nothing asks for a string
+    // before game.start() below.
+    loadStrings(PATHS.strings),
   ]);
 
   const game = new GameController(

@@ -19,6 +19,20 @@ test("PATHS: data files resolve under the extracted app bundle root", () => {
     PATHS.puzzle("challenge042"),
     "HeroAcademySteam/data/Puzzles/challenge042.xml",
   );
+  // the one game-data file read from the iOS side - see config.ts
+  equal(
+    PATHS.challengeCategories,
+    "Payload/itactics.app/Puzzles/challengesCategories.xml",
+  );
+  equal(
+    PATHS.tutorialCategories,
+    "HeroAcademySteam/data/Puzzles/tutorialsCategories.xml",
+  );
+  // the localized text sits with the Steam executable, not under data/
+  equal(
+    PATHS.strings,
+    "HeroAcademySteam/itactics/en.lproj/Localizable.strings",
+  );
 });
 
 test("constants match the challenge000 setup", () => {

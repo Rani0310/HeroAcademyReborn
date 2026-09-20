@@ -1,5 +1,5 @@
 import { test, afterEach } from "node:test";
-import { equal, deepEqual, ok } from "node:assert/strict";
+import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 
 import {
   loadDatabase,
@@ -13,6 +13,7 @@ import {
   loadProjectiles,
   loadSettings,
   loadPuzzle,
+  loadChallengeCategories,
 } from "../data-loader.js";
 import { mockFetch } from "./test-utils.js";
 
@@ -623,4 +624,63 @@ test("loadPuzzle: a board with no <Art> at all yields null boardArt", async () =
   });
   const p = await loadPuzzle("p.xml");
   equal(p.boardArt, null);
+});
+
+// --- challengesCategories.xml: the challenge menu's divisions -------------
+
+// Shaped like the iOS file the menu reads: plain packs, then the one that
+// was sold separately. No run-together categories - that is the Steam copy.
+const CATEGORIES = `<category name="Challenges">
+  <category name="Meet the Council" icon="Textures/easyPuzzleIcon.png">
+    <puzzle filename="challenge086"/>
+    <puzzle filename="challenge081"/>
+  </category>
+  <category name="Empty Pack"/>
+  <category name="Super Challenge Pack" SKU="HA_CHALLENGEPACK_1" inventoryID="CHALLENGEPACK_1">
+    <puzzle filename="challenge524"/>
+  </category>
+</category>`;
+
+const TUTORIALS = `<category name="Tutorials">
+  <puzzle filename="puzzle001"/>
+  <puzzle filename="puzzle002"/>
+</category>`;
+
+test("loadChallengeCategories: tutorials first, then each pack in file order", async () => {
+  restore = mockFetch({ "cats.xml": CATEGORIES, "tut.xml": TUTORIALS });
+
+  deepEqual(await loadChallengeCategories("cats.xml", "tut.xml"), [
+    {
+      id: "tutorials",
+      name: "Tutorials",
+      puzzleIds: ["puzzle001", "puzzle002"],
+      bonus: false,
+    },
+    {
+      id: "meet-the-council",
+      name: "Meet the Council",
+      // the file's own ordering, not sorted by filename
+      puzzleIds: ["challenge086", "challenge081"],
+      bonus: false,
+    },
+    { id: "empty-pack", name: "Empty Pack", puzzleIds: [], bonus: false },
+    // a SKU is the only thing marking a pack as sold rather than shipped
+    {
+      id: "super-challenge-pack",
+      name: "Super Challenge Pack",
+      puzzleIds: ["challenge524"],
+      bonus: true,
+    },
+  ]);
+});
+
+test("loadChallengeCategories: throws naming the attribute a division is missing", async () => {
+  restore = mockFetch({
+    "cats.xml": `<category name="Challenges"><category/></category>`,
+    "tut.xml": TUTORIALS,
+  });
+  await rejects(
+    () => loadChallengeCategories("cats.xml", "tut.xml"),
+    /<category> is missing required attribute "name"/,
+  );
 });

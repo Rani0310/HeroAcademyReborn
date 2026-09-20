@@ -4,7 +4,16 @@
 
 type FetchReply =
   | string
-  | { body?: string; status?: number; ok?: boolean; contentType?: string };
+  | {
+      body?: string;
+      /** Raw bytes for `response.arrayBuffer()`, for the non-UTF-8 files
+       * (Localizable.strings is UTF-16LE - see strings.ts). Defaults to
+       * `body` encoded as UTF-8. */
+      bytes?: Uint8Array;
+      status?: number;
+      ok?: boolean;
+      contentType?: string;
+    };
 type FetchRoutes =
   Record<string, FetchReply> | ((url: string) => FetchReply | undefined);
 
@@ -22,9 +31,10 @@ export function mockFetch(routes: FetchRoutes): () => void {
     if (reply === undefined) throw new Error(`mockFetch: no route for ${url}`);
     const {
       body = "",
+      bytes,
       status = 200,
       ok = status >= 200 && status < 300,
-    } = typeof reply === "string" ? { body: reply } : reply;
+    } = typeof reply === "string" ? { body: reply, bytes: undefined } : reply;
     return {
       ok,
       status,
@@ -34,6 +44,9 @@ export function mockFetch(routes: FetchRoutes): () => void {
       },
       async json() {
         return JSON.parse(body);
+      },
+      async arrayBuffer() {
+        return (bytes ?? new TextEncoder().encode(body)).buffer;
       },
     } as Response;
   }) as typeof fetch;
@@ -48,6 +61,18 @@ const STATUS_TEXT: Record<number, string> = {
   404: "Not Found",
   500: "Internal Server Error",
 };
+
+/** Encodes `text` the way the game's .strings files are stored: UTF-16LE, BOM first. */
+export function utf16leBytes(text: string): Uint8Array {
+  const withBom = `\ufeff${text}`;
+  const bytes = new Uint8Array(withBom.length * 2);
+  for (let i = 0; i < withBom.length; i++) {
+    const code = withBom.charCodeAt(i);
+    bytes[i * 2] = code & 0xff;
+    bytes[i * 2 + 1] = code >> 8;
+  }
+  return bytes;
+}
 
 /** Parses an XML string into a Document the way xml-utils.fetchXML would. */
 export function xmlDoc(xml: string): Document {

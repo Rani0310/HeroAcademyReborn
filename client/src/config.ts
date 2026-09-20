@@ -10,11 +10,37 @@
 // Payload/itactics.app - see home.ts/challenges.ts/index.html.
 const ASSET_ROOT = "HeroAcademySteam/data";
 
+// The localized text lives outside data/, next to the Steam build's
+// executable rather than with the game data - see strings.ts for why this
+// build's copy is the readable one.
+const STRINGS_ROOT = "HeroAcademySteam/itactics/en.lproj";
+
+// The iOS extraction. "Steam is canonical" above is really a rule about not
+// keeping two copies of a file that is byte-identical in both - and
+// challengesCategories.xml is the one file where the two builds genuinely
+// differ, so that rule has nothing to say about it. Steam has no storefront,
+// so its copy folds the paid pack into "Meet the Shaolin" and the tutorials
+// into "Meet the Council", leaving two run-together categories under one
+// `"<A> & <B>"` name each (and, in doing so, an unescaped `&` that makes the
+// whole file invalid XML - see re/README.md). The iOS copy ships the seven
+// packs separately, exactly as the menu wants them.
+const IOS_PUZZLE_ROOT = "Payload/itactics.app/Puzzles";
+
 export const PATHS = {
   database: `${ASSET_ROOT}/database.xml`,
   civs: `${ASSET_ROOT}/civs.xml`,
   settings: `${ASSET_ROOT}/settings.xml`,
+  strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
+  // Which challenges belong to which pack ("Meet the Dark Elves", ...) and
+  // in what order - the challenge menu's whole structure, see challenges.ts.
+  // The iOS copy, for the reason IOS_PUZZLE_ROOT gives.
+  challengeCategories: `${IOS_PUZZLE_ROOT}/challengesCategories.xml`,
+  // The tutorial series, its own category in its own file (neither build's
+  // challengesCategories.xml lists it as a pack of its own). Steam's copy
+  // here, not iOS's: they differ by one entry, and Steam's is the superset
+  // (it adds puzzleX, which exists as a puzzle file).
+  tutorialCategories: `${ASSET_ROOT}/Puzzles/tutorialsCategories.xml`,
 };
 
 // Which puzzle challenge.html plays when its URL has no `?id=`

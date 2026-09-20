@@ -56,6 +56,36 @@ only affects which texture set gets loaded, not the animation data.
   same no-duplication approach as the data files). Only "Challenges" is
   wired to anything; "Play!"/"Customize"/"Training" show a "not built
   yet" toast.
+- `challenges.html` - the challenge menu, in two levels on one page. With
+  no query string it lists the eight divisions (Tutorial, Meet the Council,
+  the four other teams, Meet the Shaolin, and the Challenge Collection) with
+  a beaten/total tally on each; `?pack=<slug>` lists that division's
+  challenges and links into `challenge.html`. Both the divisions and their
+  contents come from `challengesCategories.xml` - the same file the original
+  game groups its challenge menu with - so neither the grouping nor the
+  ordering is hardcoded here.
+
+  The grouping needs no massaging: the iOS build's copy of that file already
+  lists the seven packs separately. It is the Steam copy that runs them
+  together - Steam has no storefront, so it folds the paid pack into "Meet
+  the Shaolin" and the tutorials into "Meet the Council", leaving two
+  categories named `"<A> & <B>"` (and, in doing so, an unescaped `&` that
+  makes the whole file invalid XML). So this is the one game-data file read
+  from `Payload/itactics.app/` rather than the Steam extraction - the
+  "Steam is canonical" rule elsewhere is really about not keeping two copies
+  of a byte-identical file, and these two are not identical. The tutorials
+  are not a pack in either copy; they have their own file
+  (`tutorialsCategories.xml`, Steam's copy, which adds `puzzleX`), and it
+  becomes the first division.
+
+  A pack with a `SKU` (the original sold it separately) is drawn with
+  `PuzzleBarPaid`, the gold-framed variant of the row art the original ships
+  for exactly this. It is the same row shape as the plain bar, so the
+  completion marker and the tally stay where they are on every other row -
+  only the frame and the lettering change. (`PuzzleMarker-Locked` exists
+  too, a padlock for a pack you haven't bought; unused here, since the Steam
+  build has no storefront and the pack is simply owned.)
+
 - `challenge.html` - the actual playable board (what used to be at
   `index.html`). Which puzzle it loads is `?id=` in the URL (e.g.
   `challenge.html?id=challenge042`), defaulting to `challenge000` for a
@@ -249,10 +279,12 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   original's real formula was not recovered (`re/README.md` open
   question #1) - this is a simple stand-in so challenges are playable
   now. Swap it out if/when the real formula is found.
-- **Dialog text** (`strings.js`): the original's localized strings live
-  in a compiled binary `Localizable.strings` we couldn't read as text,
-  so challenge dialog copy is placeholder text keyed by the same string
-  keys the XML references.
+- **Dialog text**: real, no longer placeholder. `strings.ts` reads the
+  Steam build's `itactics/en.lproj/Localizable.strings` (973 entries) at
+  start-up, so challenge goal/defeat dialogs, the challenge-menu division
+  names and every puzzle's display name are the game's own copy. Only the
+  iOS build ships this as a compiled binary plist; the Steam one is plain
+  UTF-16LE text, which is why that copy is the canonical one here.
 - **Art**: real per-unit `.Puppet` sprites, with `Idle`/`Select`/`Move`/
   `Attack`/`Damaged`/`KnockedOut`/`KnockedOutIdle` wired to their matching
   actions/states. The full `Defeated`/`Defeated2..5` vocabulary (distinct

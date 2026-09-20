@@ -13,12 +13,13 @@
       html,
       body {
         margin: 0;
-        height: 100%;
+        min-height: 100%;
       }
 
       body {
         background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
         background-size: cover;
+        background-attachment: fixed;
         font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       }
 
@@ -38,24 +39,24 @@
         z-index: 0;
       }
 
-      .row .label {
-        position: absolute;
-        inset: 0; /* stretch to cover the row exactly */
-        display: flex;
-        align-items: center; /* vertical centering over the image */
-        padding: 0 16px;
-      }
-
+      /* The title sits over the HeaderBar art, which is taller than its own
+         visible bar - hence the nudge up. Long division names ("Meet the
+         Shaolin & Super Challenge Pack") get the smaller end of the clamp
+         rather than colliding with the back/help buttons. */
       #topbar-title {
         position: relative;
         z-index: 0;
         flex: 1;
+        min-width: 0;
         text-align: center;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: 40px;
+        font-size: clamp(18px, 3.6vw, 40px);
         margin-top: -20px;
         letter-spacing: 0.03em;
-        color: rgba(51, 51, 51);
+        color: #333;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .icon-button {
@@ -63,22 +64,13 @@
         z-index: 1;
         width: 44px;
         height: 44px;
-        margin-left: 10px;
+        margin: 0 10px;
         border: none;
         padding: 0;
         background: transparent;
         background-size: contain;
         background-repeat: no-repeat;
         cursor: pointer;
-      }
-
-      #list {
-        max-width: 720px;
-        margin: 18px auto;
-        padding: 0 16px 24px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
       }
 
       #btn-back {
@@ -91,9 +83,51 @@
         filter: brightness(0.85);
       }
 
-      span {
+      #list {
+        max-width: 720px;
+        margin: 18px auto;
+        padding: 0 16px 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      /* One PuzzleBar-hd.png per row, stretched to the row's width - the art
+         is 800x76, so `aspect-ratio` keeps it undistorted at whatever width
+         #list ends up. Same row for both levels of the menu (divisions, then
+         the challenges inside one), built from #row-template in challenges.ts. */
+      .row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        aspect-ratio: 800 / 76;
+        box-sizing: border-box;
+        padding: 0 24px;
+        background: transparent url("HeroAcademySteam/data/UI/PuzzleBar-hd.png")
+          center / 100% 100% no-repeat;
+        border: none;
+        outline: none;
+        cursor: pointer;
+        text-align: left;
+        text-decoration: none;
+      }
+      .row:active {
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBar_Pressed-hd.png");
+      }
+
+      /* 54x54 in the art, i.e. 54/800 of the bar's width - as a percentage it
+         keeps its proportions as the bar scales. */
+      .row .marker {
+        flex: none;
+        width: 6.75%;
+        aspect-ratio: 1;
+      }
+
+      .row .label,
+      .row .count {
         font-family: "Blambot Heavy", sans-serif;
-        font-size: 19px;
         letter-spacing: 0.02em;
         color: #e4e9ee;
         text-shadow:
@@ -101,31 +135,69 @@
           0 3px 4px rgba(0, 0, 0, 0.4);
       }
 
-      /* .row {
-    position: relative;
-    display: flex;
-    align-items: center;
-    padding: 0 16px;
-    background-color: transparent;
-    background-image: url("HeroAcademySteam/data/UI/PuzzleBar-hd.png");
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
-    border: none;
-    outline: none;
-    cursor: pointer;
-    text-align: left;
-    -webkit-appearance: none;
-    appearance: none;
-  }*/
-
-      .row {
-        position: relative;
-        display: flex;
-        background-size: 100% 100%;
-        border: none;
-        background-color: transparent;
+      .row .label {
+        flex: 1;
+        min-width: 0;
+        font-size: 19px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
+      .row .count {
+        flex: none;
+        font-size: 16px;
+        opacity: 0.75;
+      }
+
+      /* The bought-separately packs get PuzzleBarPaid, the original's own
+         gold-framed variant of the same bar - made for exactly this, and the
+         same row shape (812x84 against 800x76), so the marker box and tally
+         keep their places. Gold lettering to match the frame. */
+      .row.bonus {
+        aspect-ratio: 812 / 84;
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBarPaid-hd.png");
+      }
+      .row.bonus:active {
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBarPaid_Pressed-hd.png");
+      }
+
+      .row.bonus .label,
+      .row.bonus .count {
+        color: #fbe9b0;
+        text-shadow:
+          0 2px 0 #3a1d05,
+          0 -1px 0 #3a1d05,
+          2px 0 0 #3a1d05,
+          -2px 0 0 #3a1d05,
+          0 3px 4px rgba(0, 0, 0, 0.5);
+      }
+
+      #dev-link {
+        text-align: center;
+        margin: -6px 0 18px;
+      }
+      #dev-link a {
+        color: #cfd6dd;
+        font-size: 13px;
+        text-decoration: underline;
+      }
+
+      #toast {
+        position: fixed;
+        left: 50%;
+        bottom: 28px;
+        transform: translateX(-50%);
+        max-width: 80vw;
+        padding: 10px 18px;
+        border-radius: 8px;
+        background: rgba(20, 23, 29, 0.92);
+        color: #e4e9ee;
+        font-size: 14px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
       #toast.visible {
         opacity: 1;
       }
@@ -143,89 +215,20 @@
       <button id="btn-help" class="icon-button" aria-label="Help"></button>
     </div>
 
-    <div id="list">
-      <button class="row">
-        <span>
-          <img src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" />
-          Meet the Council</span
-        >
-      </button>
+    <!-- Filled in by challenges.ts: divisions at the top level, that
+         division's challenges under ?pack=<id>. -->
+    <div id="list"></div>
 
-      <button class="row" data-civ="humans">
-        <img class="bg" src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" alt="" />
-        <span class="label">
-          <img class="marker" data-marker alt="" />
-          <span>Meet the Council</span>
-        </span>
-      </button>
+    <template id="row-template">
+      <a class="row">
+        <img class="marker" data-marker alt="" />
+        <span class="label" data-label></span>
+        <span class="count" data-count></span>
+      </a>
+    </template>
 
-      <button class="row">
-        <img src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" />
-      </button>
-
-      <button class="row">
-        <img src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" />
-      </button>
-      <button class="row">
-        <img src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" />
-      </button>
-      <button class="row">
-        <img src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" />
-      </button>
-      <button class="row">
-        <img src="HeroAcademySteam/data/UI/PuzzleBar-hd.png" />
-      </button>
-    </div>
-
-    <button class="row" data-civ="humans">
-      <!--  <span>
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Meet the Council</span>-->
-    </button>
-    <!-- <button class="row" data-civ="darkelves">
-    <span class="icon-wrap">
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Meet the Dark Elves</span>
-  </button>
-  <button class="row" data-civ="dwarves">
-    <span class="icon-wrap">
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Meet the Dwarves</span>
-  </button>
-  <button class="row" data-civ="orcs">
-    <span class="icon-wrap">
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Meet the Tribe</span>
-  </button>
-  <button class="row" data-civ="tf2a">
-    <span class="icon-wrap">
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Meet Team Fortress 2</span>
-  </button>
-  <button class="row" data-civ="shaolin">
-    <span class="icon-wrap">
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Meet the Shaolin</span>
-  </button>
-  <button id="row-collection" class="row featured" data-challenge-id="challenge000">
-    <span class="icon-wrap">
-      <img class="marker" data-marker alt="">
-    </span>
-    <span>Challenge Collection</span>
-  </button>-->
-
-    <div style="text-align: center; margin: -6px 0 18px;">
-      <a
-        href="challenge-list.html"
-        style="color: #cfd6dd; font-size: 13px; text-decoration: underline"
-        >Browse all challenge files (dev)</a
-      >
+    <div id="dev-link">
+      <a href="challenge-list.html">Browse all challenge files (dev)</a>
     </div>
 
     <div id="toast"></div>

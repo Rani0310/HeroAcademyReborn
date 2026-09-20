@@ -36,6 +36,10 @@ REPO_ROOT = Path(__file__).resolve().parent
 # file with no Steam copy anywhere in the extraction.
 ALLOWED_DATA_FILES = {
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+    # The challenge menu's grouping. The one game-data file read from the iOS
+    # side rather than the Steam side, because the two genuinely differ here
+    # and only this one lists the packs separately - see config.ts.
+    "Payload/itactics.app/Puzzles/challengesCategories.xml",
 }
 
 # What client/src/config.ts, home.ts, challenges.ts, and challenges.html
@@ -62,6 +66,9 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/UIBackground-hd.jpg",
     "HeroAcademySteam/data/UI/HeaderBar-hd.png",
     "HeroAcademySteam/data/UI/PuzzleBar-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleBar_Pressed-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleBarPaid-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleBarPaid_Pressed-hd.png",
     "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png",
     "HeroAcademySteam/data/UI/PuzzleMarker-unchecked-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenuFancy-hd.png",
@@ -69,6 +76,13 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI_BackButton-hd.png",
     "HeroAcademySteam/data/UI_HelpButton-hd.png",
 }
+
+# The localized text (strings.ts) - every UI label, puzzle display name and
+# in-challenge dialog line. Outside data/ with the Steam executable rather
+# than with the game data, so it needs its own entry. The Steam build ships
+# it as plain UTF-16LE text; the iOS copy is a compiled binary plist.
+ALLOWED_STRINGS_FILE = "HeroAcademySteam/itactics/en.lproj/Localizable.strings"
+
 ALLOWED_STEAM_PUZZLE_PATTERN = re.compile(
     r"^HeroAcademySteam/data/Puzzles/[\w-]+\.xml$"
 )
@@ -187,6 +201,8 @@ def is_allowed(url_path: str) -> bool:
     if path.startswith("assets/dist/"):
         return True
     if path in ALLOWED_DATA_FILES or path in ALLOWED_STEAM_DATA_FILES:
+        return True
+    if path == ALLOWED_STRINGS_FILE:
         return True
     if ALLOWED_STEAM_PUZZLE_PATTERN.match(path):
         return True

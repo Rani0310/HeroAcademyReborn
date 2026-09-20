@@ -27,6 +27,7 @@ import {
 import type {
   AuraInfo,
   BoardArt,
+  ChallengeCategory,
   CivInfo,
   PowerupInfo,
   PremiumTileInfo,
@@ -615,4 +616,51 @@ function parseNodeList(parentEl: Element): ScriptNode[] {
     // leaf result nodes like <sendTag/> or <victory/> just get an empty body.
     body: el.children.length > 0 ? parseNodeList(el) : [],
   }));
+}
+
+/**
+ * Loads the challenge menu's divisions, in the order they should appear:
+ * the tutorial series first, then every pack in challengesCategories.xml.
+ *
+ * Both files are read as shipped - there is no splitting or regrouping to
+ * do here, because the iOS build's challengesCategories.xml already lists
+ * the seven packs separately (see config.ts for why that is the copy this
+ * reads, and why the Steam copy is not). The tutorials are not a pack in
+ * either build's copy of that file; they have a file of their own, which is
+ * the same `<category>` of `<puzzle>` entries shape, so it just becomes the
+ * first division.
+ */
+export async function loadChallengeCategories(
+  url: string,
+  tutorialsUrl: string,
+): Promise<ChallengeCategory[]> {
+  const [doc, tutorialsDoc] = await Promise.all([
+    fetchXML(url),
+    fetchXML(tutorialsUrl),
+  ]);
+
+  return [
+    readCategory(tutorialsDoc.documentElement),
+    ...children(doc.documentElement, "category").map(readCategory),
+  ];
+}
+
+/** One `<category>`: its name, its puzzles, and whether it was sold separately. */
+function readCategory(el: Element): ChallengeCategory {
+  const name = requiredAttr(el, "name");
+  return {
+    id: slugify(name),
+    name,
+    puzzleIds: children(el, "puzzle").map((p) => requiredAttr(p, "filename")),
+    // The only thing in the data marking a pack as sold rather than shipped.
+    bonus: el.hasAttribute("SKU"),
+  };
+}
+
+/** "Meet the Dark Elves" -> "meet-the-dark-elves", for a category's ?pack= id. */
+function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }

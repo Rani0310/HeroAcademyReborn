@@ -270,3 +270,25 @@ export interface PuzzleData {
   deployZone: { x: number; y: number; player: number }[];
   script: PuzzleScript;
 }
+
+/**
+ * One pack of challenges from challengesCategories.xml - the "Meet the
+ * Dark Elves" / "Meet the Tribe" / ... divisions the challenge menu is
+ * built out of. `puzzleIds` is the file's own ordering, which is not the
+ * numeric filename order (the packs are sequenced by intended difficulty,
+ * so e.g. "Meet the Dwarves" opens on challenge023, not challenge020).
+ */
+export interface ChallengeCategory {
+  /** Slug for the menu URL, e.g. "meet-the-dark-elves" - see challenges.ts. */
+  id: string;
+  /** Raw `name` from the XML, which doubles as its Localizable.strings key. */
+  name: string;
+  /** Puzzle filenames, no extension, e.g. "challenge042". */
+  puzzleIds: string[];
+  /**
+   * A bonus pack rather than one of the teach-you-a-team divisions - the
+   * original sold these separately (they carry a storefront `SKU`), and the
+   * menu gives them the main-menu button art instead of a PuzzleBar row.
+   */
+  bonus: boolean;
+}
