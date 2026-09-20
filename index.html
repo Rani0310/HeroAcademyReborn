@@ -48,10 +48,34 @@
       #cast-wrap {
         position: relative;
         display: inline-block;
-        height: 100%;
+        /* Every MainMenuScreen*.png is 1024x768, and the logo/menu are
+           positioned in percentages *of this box* so they stay glued to the
+           art. So the box has to be the art's 4:3 letterbox, never wider
+           than the window: plain height:100% makes it 4/3 as wide as the
+           window is tall, which on a portrait phone is ~3x the screen width
+           and puts the whole right-hand menu off the edge (body is
+           overflow:hidden, so it just vanishes). 75vw is the 768/1024
+           height that exactly fills the width; min() picks whichever of the
+           two constraints bites first, so the art fits whole either way. */
+        aspect-ratio: 1024 / 768;
+        height: min(100%, 75vw);
+        width: auto;
+        /* Same trick challenges.html's #screen uses: make this box the
+           reference for the `cq` units below, so everything overlaid on the
+           art is placed in the art's own 1024x768 pixel space and the whole
+           composition scales as one. */
+        container-type: size;
         overflow: hidden; /* clips clouds to the cast image's exact bounds */
         z-index: 0; /* the missing piece — creates a local stacking context */
         isolation: isolate;
+      }
+
+      /* One design pixel - the same definition as challenges.html, so the two
+         screens scale identically. Every number below is a measurement in the
+         1024x768 art, not a percentage of whatever the parent happens to be.
+         Custom properties inherit, so .menu-button gets it through #menu. */
+      #cast-wrap > * {
+        --u: calc(100cqw / 1024);
       }
       #cast {
         display: block;
@@ -94,22 +118,22 @@
 
       #logo {
         position: absolute;
-        top: 4%;
-        right: 4%;
-        width: 30%;
-        max-width: 340px;
-        filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.35));
+        top: calc(31 * var(--u));
+        right: calc(41 * var(--u));
+        width: calc(307 * var(--u));
+        filter: drop-shadow(
+          0 calc(6 * var(--u)) calc(10 * var(--u)) rgba(0, 0, 0, 0.35)
+        );
       }
 
       #menu {
         position: absolute;
-        top: 40%;
-        right: 4%;
-        width: 30%;
-        max-width: 340px;
+        top: calc(307 * var(--u));
+        right: calc(41 * var(--u));
+        width: calc(307 * var(--u));
         display: flex;
         flex-direction: column;
-        gap: 14px;
+        gap: calc(12 * var(--u));
       }
 
       .menu-button {
@@ -144,22 +168,26 @@
         align-items: center;
         justify-content: center;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: clamp(14px, 2.4vw, 24px);
+        /* Was clamp(14px, 2.4vw, 24px) - a viewport-relative size with a px
+           floor and ceiling, so the label drifted against the button art
+           instead of riding it. 21 design px is what that clamp resolved to
+           at the size this was tuned at; now it holds at every size. */
+        font-size: calc(21 * var(--u));
         letter-spacing: 0.03em;
         color: #fbe9b0;
         text-shadow:
-          0 2px 0 #3a1d05,
-          0 -1px 0 #3a1d05,
-          2px 0 0 #3a1d05,
-          -2px 0 0 #3a1d05,
-          0 3px 4px rgba(0, 0, 0, 0.5);
+          0 calc(2 * var(--u)) 0 #3a1d05,
+          0 calc(-1 * var(--u)) 0 #3a1d05,
+          calc(2 * var(--u)) 0 0 #3a1d05,
+          calc(-2 * var(--u)) 0 0 #3a1d05,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
       }
 
       .menu-button.inactive span {
         color: #e4e9ee;
         text-shadow:
-          0 2px 0 #33454f,
-          0 3px 4px rgba(0, 0, 0, 0.4);
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
       }
 
       .menu-button.inactive:hover::after,
