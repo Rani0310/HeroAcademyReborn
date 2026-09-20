@@ -6,5 +6,13 @@
   "scope": "/",
   "display": "standalone",
   "background_color": "#46453f",
-  "theme_color": "#46453f"
+  "theme_color": "#46453f",
+  "icons": [
+    {
+      "src": "/HeroAcademySteam/data/512_AppStore_Icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
 }
