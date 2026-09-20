@@ -1,32 +1,45 @@
-import type { GameState } from "@heroacademy/rules";
 import type { PuzzleUI } from "./puzzle-engine.js";
 
 /**
- * An element this page must have for the app to work at all (defined in
- * index.html). Throws instead of leaving `null`s scattered everywhere a
- * DOM lookup could theoretically fail.
+ * An element this page must have for the app to work at all (the board
+ * canvas, the dialog box). Throws instead of leaving `null`s scattered
+ * everywhere a DOM lookup could theoretically fail.
  */
 export function mustGetElement(id: string): HTMLElement {
   const el = document.getElementById(id);
-  if (el === null) throw new Error(`index.html is missing #${id}`);
+  if (el === null) throw new Error(`this page is missing #${id}`);
   return el;
 }
 
-/** The DOM-backed implementation of {@link PuzzleUI}, plus HUD syncing main.ts needs. */
+/**
+ * Where this page's back button goes, from `<body data-back="...">`. The
+ * board draws its own back button (see render.ts) rather than the page
+ * putting a link above it, so each page that shows a board says in its own
+ * markup where leaving it lands - challenge.html back to the challenge
+ * menu, the dev rigs back to the home screen. A page that forgets the
+ * attribute still goes somewhere rather than becoming the dead end
+ * README.md warns about: on a phone's home screen there is no browser
+ * chrome to go back with.
+ */
+export function backHref(): string {
+  return document.body.dataset.back ?? "challenges.html";
+}
+
+/**
+ * The DOM-backed implementation of {@link PuzzleUI}.
+ *
+ * The only interface this owns is the dialog box - everything the player
+ * reads during a game (action points, health, whose tiles are whose) is
+ * drawn on the board itself by render.ts, so there is no HUD here. The
+ * AP/KO readout and the log pane that used to sit around the board were
+ * scaffolding from before the board drew any of that, and are gone.
+ */
 export class DomUI implements PuzzleUI {
-  hudAp: HTMLElement;
-  hudKo: HTMLElement;
-  hudStatus: HTMLElement;
-  logEl: HTMLElement;
   overlay: HTMLElement;
   dialogText: HTMLElement;
   dialogOkButton: HTMLButtonElement;
 
   constructor() {
-    this.hudAp = mustGetElement("hud-ap");
-    this.hudKo = mustGetElement("hud-ko");
-    this.hudStatus = mustGetElement("hud-status");
-    this.logEl = mustGetElement("log");
     this.overlay = mustGetElement("dialog-overlay");
     this.dialogText = mustGetElement("dialog-text");
     this.dialogOkButton = mustGetElement("dialog-ok") as HTMLButtonElement;
@@ -45,11 +58,13 @@ export class DomUI implements PuzzleUI {
     this.overlay.classList.remove("visible");
   }
 
+  /**
+   * A play-by-play line ("Knight moves to (3,4). AP: 2"). This is a
+   * developer's read on what the game just did, not something the player
+   * is meant to see, so it goes to the console rather than on screen.
+   */
   log(message: string): void {
-    const line = document.createElement("div");
-    line.textContent = message;
-    this.logEl.appendChild(line);
-    this.logEl.scrollTop = this.logEl.scrollHeight;
+    console.log(message);
   }
 
   showArrow(attrs: Record<string, string>): void {
@@ -57,12 +72,4 @@ export class DomUI implements PuzzleUI {
   }
 
   hideArrow(): void {}
-
-  syncHud(game: GameState): void {
-    this.hudAp.textContent = `AP: ${game.ap}`;
-    this.hudKo.textContent = `KOs: ${game.koCount}`;
-    this.hudStatus.textContent = game.gameOver
-      ? game.gameOver.toUpperCase()
-      : "";
-  }
 }

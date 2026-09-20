@@ -50,15 +50,12 @@
         padding: 16px;
         gap: 12px;
       }
-      #hud {
+      #rig-team {
         display: flex;
-        gap: 24px;
+        gap: 10px;
         font-size: 15px;
         flex: none;
         align-items: center;
-      }
-      #hud span {
-        font-weight: 600;
       }
       #team-picker {
         background: #333a48;
@@ -68,11 +65,11 @@
         border-radius: 6px;
         font-size: 13px;
       }
-      /* Takes whatever vertical space is left after the header/hud/log
-     - #board itself is sized by JS (dom-ui.ts's fitBoardCanvas) to the
-     largest 4:3 box that fits here, so the real board-art image (every
-     file is 1024x768) is always shown whole: never cropped by being too
-     tall for the window, never bottom-clipped by being too wide. */
+      /* Takes whatever vertical space this rig's own controls leave.
+         #board below keeps its intrinsic 4:3 aspect (its 960x720 buffer)
+         within it, so the real board-art image (every file is 1024x768) is
+         always shown whole: never cropped by being too tall for the
+         window, never bottom-clipped by being too wide. */
       #board-wrap {
         flex: 1 1 auto;
         min-height: 0;
@@ -89,21 +86,6 @@
         /* Pointer drags on the dock/board are handled in JS - stop touch
            devices from scrolling the page mid-drag instead. */
         touch-action: none;
-      }
-      #log {
-        flex: none;
-        width: 100%;
-        max-width: 960px;
-        box-sizing: border-box;
-        height: 90px;
-        overflow-y: auto;
-        background: #14171d;
-        border: 1px solid #3a3f4b;
-        border-radius: 6px;
-        padding: 8px 10px;
-        font-size: 12.5px;
-        line-height: 1.5;
-        color: #9aa1ad;
       }
       #dialog-overlay {
         position: fixed;
@@ -143,13 +125,13 @@
       }
     </style>
   </head>
-  <body>
+  <!-- Where the board's own back button goes - see dom-ui.ts's
+       backHref(). This rig keeps its title and team picker (they are what
+       it exists for); the board draws the back button itself. -->
+  <body data-back="index.html">
     <div id="app">
-      <h2 style="margin: 4px 0">
-        <a href="index.html" style="color: inherit">&larr;</a> Hero Academy —
-        Heal Sandbox
-      </h2>
-      <div id="hud">
+      <h2 style="margin: 4px 0">Hero Academy — Heal Sandbox</h2>
+      <div id="rig-team">
         <label for="team-picker">Team:</label>
         <select id="team-picker">
           <option value="sandbox-heal-humans">Humans</option>
@@ -159,14 +141,10 @@
           <option value="sandbox-heal-shaolin">Shaolin</option>
           <option value="sandbox-heal-tf2a">TF2</option>
         </select>
-        <span id="hud-ap">AP: -</span>
-        <span id="hud-ko">KOs: -</span>
-        <span id="hud-status"></span>
       </div>
       <div id="board-wrap">
         <canvas id="board" width="960" height="720"></canvas>
       </div>
-      <div id="log"></div>
     </div>
 
     <div id="dialog-overlay">

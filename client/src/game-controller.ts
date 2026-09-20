@@ -30,6 +30,7 @@ import { Renderer } from "./render.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
+  BackButtonDraw,
   DoorDraw,
   TileFlightDraw,
   HealthBarImages,
@@ -646,6 +647,13 @@ export class GameController {
   /** Reentrancy guard - see render()'s own comment. */
   #isRendering = false;
   /** The action-point wheel's art (ActionPoints_*.png) - see #loadApWheelArt(). With no `background` the wheel isn't drawn or clickable at all; a missing arrow/gem is just left out. */
+  /** The back button's two textures (normal / held), loaded by start() - see #loadBackButtonArt(). Null if the art failed to load, in which case no button is drawn or hit-tested. */
+  #backButtonImages: {
+    normal: HTMLImageElement | null;
+    pressed: HTMLImageElement | null;
+  } = { normal: null, pressed: null };
+  /** Whether the back button is being held right now - bootstrap.ts sets this from the pointer, and it only swaps which of #backButtonImages is drawn. */
+  #backButtonPressed = false;
   #apWheelImages: {
     background: HTMLImageElement | null;
     arrow: HTMLImageElement | null;
@@ -821,6 +829,7 @@ export class GameController {
       this.#loadTileRack(),
       this.#loadDoor(),
       this.#loadApWheelArt(),
+      this.#loadBackButtonArt(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
       this.#loadProjectileArt(),
@@ -934,6 +943,25 @@ export class GameController {
     ]);
     this.#apWheelImages = { background, arrow, gem };
     this.#resetFlashImage = flash;
+  }
+
+  /** Loads the back button's normal and held art - see #backButtonImages. A missing piece warns; with no normal art there's simply no button. */
+  async #loadBackButtonArt(): Promise<void> {
+    const load = async (file: string) => {
+      try {
+        const img = await loadTexture(file);
+        if (!img) console.warn(`Back-button art not found: "${file}"`);
+        return img;
+      } catch (error) {
+        console.warn(`Failed to load back-button art "${file}":`, error);
+        return null;
+      }
+    };
+    const [normal, pressed] = await Promise.all([
+      load("UI_BackButton.png"),
+      load("UI_BackButton_Pressed.png"),
+    ]);
+    this.#backButtonImages = { normal, pressed };
   }
 
   /**
@@ -1631,6 +1659,7 @@ export class GameController {
       door: this.#doorDraw(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
+      backButton: this.#backButtonDraw(),
       resetFlash:
         this.#resetFlashImage && this.#resetFlashStartMs !== null
           ? {
@@ -1725,6 +1754,24 @@ export class GameController {
   /** Dock slots whose tile is still in the air, so render() leaves them empty until it lands. */
   #slotsInFlight(): Set<number> {
     return new Set(this.#tileFlights.map((flight) => flight.slot));
+  }
+
+  /**
+   * Which back-button texture this frame shows: the held one while the
+   * pointer is down on it (bootstrap.ts), the plain one otherwise. Null
+   * when the art didn't load - the button is then neither drawn nor
+   * clickable. The held art falls back to the plain one rather than
+   * leaving the button blank mid-press if only that half is missing.
+   */
+  #backButtonDraw(): BackButtonDraw | null {
+    const { normal, pressed } = this.#backButtonImages;
+    if (!normal) return null;
+    return { image: this.#backButtonPressed ? (pressed ?? normal) : normal };
+  }
+
+  /** Holds/releases the back button, which only changes which art it draws - bootstrap.ts owns what a completed press actually does. */
+  setBackButtonPressed(pressed: boolean): void {
+    this.#backButtonPressed = pressed;
   }
 
   /** Samples the action-point wheel for this frame, first starting any gem animations the AP has changed since the last one - every AP change (spend, undo, reset) goes through here, so nothing else has to remember to. */
@@ -3119,7 +3166,6 @@ export class GameController {
     // action ends here, so this is the one place that has to check.
     if (!this.#canActWithUnits()) this.#deselect();
     if (!this.#canAfford("Deploy")) this.#clearHandSelection();
-    this.ui.syncHud(this.game);
     // Redraw immediately rather than waiting for the next animation frame,
     // so state changes (move/attack/undo) feel instant.
     this.render(performance.now());

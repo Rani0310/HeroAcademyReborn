@@ -159,6 +159,24 @@ const DOOR_HIT_BOX = { left: -95, right: -15, top: -155, bottom: -10 };
 const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
 const DOOR_COUNT_COLOR = "#191919";
 
+// The field's own back button, top-left: the one piece of screen chrome
+// this canvas draws that isn't part of the game itself. It is the same
+// UI_BackButton art the home and challenge menus use (see challenges.html),
+// drawn here at the -hd texture's own size, the way every other piece of
+// in-canvas chrome is drawn (the dock, the wheel, the door) rather than at
+// the menus' 1x design size. The original has no in-game back button to
+// copy a position off - the puzzles' <hideUI> vocabulary names a
+// SettingsButton/SubmitButton but nothing like this - so it sits in the
+// corner the menus put theirs in, inset by the same 10/8 design pixels
+// they use.
+const BACK_BUTTON_INSET = { x: 10, y: 8 };
+
+/** The field's back button, already resolved to this frame's art - see game-controller.ts's #backButtonDraw(). */
+export interface BackButtonDraw {
+  /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
+  image: HTMLImageElement;
+}
+
 /** A tile in flight from the door to its dock slot - see game-controller.ts's #tileFlights. */
 export interface TileFlightDraw {
   /** The tile's own art, sampled like any dock tile's. */
@@ -556,6 +574,8 @@ export interface RenderState {
   apWheel: ApWheelDraw | null;
   /** The full-screen white flash (ResetFlash.png) the wheel fires on activation, at this frame's opacity - null when not flashing or the art failed to load. */
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
+  /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
+  backButton: BackButtonDraw | null;
 }
 
 /**
@@ -586,6 +606,8 @@ export class Renderer {
   #apWheelBackground: HTMLImageElement | null = null;
   /** Whether a door was actually drawn on the last frame - pixelOnDoor() only hit-tests one that's on screen. */
   #doorDrawn = false;
+  /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
+  #backButtonImage: HTMLImageElement | null = null;
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -787,6 +809,9 @@ export class Renderer {
     this.#drawApWheel(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
+    // Over the flash too: it covers the whole screen, and a button that
+    // blinks out mid-undo would read as having been dismissed.
+    this.#drawBackButton(state);
   }
 
   /**
@@ -928,6 +953,31 @@ export class Renderer {
       ctx.drawImage(gem, 0, -gem.naturalHeight);
       ctx.restore();
     });
+  }
+
+  /**
+   * Whether a canvas-pixel point (same space as pixelToTile's args) is on
+   * the back button, so bootstrap.ts can route the press there instead of
+   * the board. Bounding box of the art, like the wheel's own hit test.
+   * Always false with no button drawn.
+   */
+  pixelOnBackButton(pixelX: number, pixelY: number): boolean {
+    const img = this.#backButtonImage;
+    if (!img) return false;
+    return (
+      pixelX >= BACK_BUTTON_INSET.x &&
+      pixelX <= BACK_BUTTON_INSET.x + img.naturalWidth &&
+      pixelY >= BACK_BUTTON_INSET.y &&
+      pixelY <= BACK_BUTTON_INSET.y + img.naturalHeight
+    );
+  }
+
+  /** Draws the back button in the top-left corner - see BACK_BUTTON_INSET. */
+  #drawBackButton(state: RenderState): void {
+    const button = state.backButton;
+    this.#backButtonImage = button?.image ?? null;
+    if (!button) return;
+    this.ctx.drawImage(button.image, BACK_BUTTON_INSET.x, BACK_BUTTON_INSET.y);
   }
 
   /** The wheel's activation flash, over everything - the original stretches this 16px white square 100x across the whole screen. */

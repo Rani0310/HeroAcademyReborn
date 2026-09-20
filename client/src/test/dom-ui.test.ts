@@ -1,33 +1,44 @@
-import type { GameState } from "@heroacademy/rules";
-import { test, beforeEach } from "node:test";
+import { test, beforeEach, afterEach, mock } from "node:test";
 import { equal, ok, throws } from "node:assert/strict";
 
-import { DomUI, mustGetElement } from "../dom-ui.js";
+import { DomUI, backHref, mustGetElement } from "../dom-ui.js";
 import { setBody } from "./test-utils.js";
 
+/** All the interface a board page has outside the board itself. */
 const LAYOUT = `
-  <span id="hud-ap"></span>
-  <span id="hud-ko"></span>
-  <span id="hud-status"></span>
-  <div id="log"></div>
   <div id="dialog-overlay"></div>
   <div id="dialog-text"></div>
   <button id="dialog-ok"></button>
 `;
 
 beforeEach(() => setBody(LAYOUT));
+afterEach(() => mock.restoreAll());
+
+/** Collects what the code under test writes to the console for the rest of this test. */
+function captureConsoleLog(): string[] {
+  const lines: string[] = [];
+  mock.method(console, "log", (message: string) => {
+    lines.push(message);
+  });
+  return lines;
+}
 
 test("mustGetElement: returns the element, or throws naming the missing id", () => {
-  ok(mustGetElement("log"));
-  throws(
-    () => mustGetElement("not-there"),
-    /index\.html is missing #not-there/,
-  );
+  ok(mustGetElement("dialog-text"));
+  throws(() => mustGetElement("not-there"), /this page is missing #not-there/);
+});
+
+test("backHref: the page's own data-back, or the challenge menu", () => {
+  equal(backHref(), "challenges.html");
+  document.body.dataset.back = "index.html";
+  equal(backHref(), "index.html");
+  delete document.body.dataset.back;
 });
 
 test("DomUI: constructor wires up every element it needs", () => {
   const ui = new DomUI();
-  equal(ui.hudAp.id, "hud-ap");
+  equal(ui.overlay.id, "dialog-overlay");
+  equal(ui.dialogText.id, "dialog-text");
   equal(ui.dialogOkButton.id, "dialog-ok");
 });
 
@@ -50,39 +61,23 @@ test("hideDialogs: removes the visible class", () => {
   ok(!ui.overlay.classList.contains("visible"));
 });
 
-test("log: appends a line and pins the scroll to the bottom", () => {
-  const ui = new DomUI();
-  ui.log("first");
-  ui.log("second");
-  equal(ui.logEl.children.length, 2);
-  equal(ui.logEl.lastElementChild?.textContent, "second");
-  equal(ui.logEl.scrollTop, ui.logEl.scrollHeight);
+test("log: goes to the console, not the page", () => {
+  const lines = captureConsoleLog();
+  new DomUI().log("first");
+  ok(!document.body.textContent?.includes("first"));
+  equal(lines.length, 1);
+  equal(lines[0], "first");
 });
 
 test("showArrow: names the uiElement when given, else 'the board'", () => {
+  const lines = captureConsoleLog();
   const ui = new DomUI();
   ui.showArrow({ uiElement: "ResetButton" });
   ui.showArrow({});
-  equal(ui.logEl.children[0].textContent, "(hint: check ResetButton)");
-  equal(ui.logEl.children[1].textContent, "(hint: check the board)");
+  equal(lines[0], "(hint: check ResetButton)");
+  equal(lines[1], "(hint: check the board)");
 });
 
 test("hideArrow: is a no-op that runs without error", () => {
   new DomUI().hideArrow();
-});
-
-test("syncHud: reflects AP, KOs and a game-over status", () => {
-  const ui = new DomUI();
-
-  ui.syncHud({ ap: 3, koCount: 1, gameOver: null } as unknown as GameState);
-  equal(ui.hudAp.textContent, "AP: 3");
-  equal(ui.hudKo.textContent, "KOs: 1");
-  equal(ui.hudStatus.textContent, "");
-
-  ui.syncHud({
-    ap: 0,
-    koCount: 2,
-    gameOver: "victory",
-  } as unknown as GameState);
-  equal(ui.hudStatus.textContent, "VICTORY");
 });

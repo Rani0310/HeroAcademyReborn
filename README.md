@@ -52,12 +52,12 @@ In a normal Safari tab the address bar and toolbar stay put, and no
 amount of CSS will hide them - Safari only collapses them when you
 scroll a scrollable page, and these are fixed `overflow: hidden`
 layouts with nothing to scroll. To play full-screen, open the page on
-the phone and use Share -> *Add to Home Screen*, then launch it from
+the phone and use Share -> _Add to Home Screen_, then launch it from
 that icon: iOS honours the `apple-mobile-web-app-capable` meta in the
 page `<head>` and opens it with no browser chrome at all.
 
 `manifest.webmanifest` is what keeps it full-screen once you start
-*navigating*. The `apple-mobile-web-app-capable` meta is a bare on/off
+_navigating_. The `apple-mobile-web-app-capable` meta is a bare on/off
 flag with no notion of which URLs belong to the app, so iOS treats each
 `window.location.href` to another page as leaving it and draws an
 address bar over the top. The manifest's `"scope": "/"` says the whole
@@ -71,14 +71,21 @@ Two things worth knowing:
   created**. If you change them, delete the icon and re-add it or
   nothing happens.
 - There is no browser back button in that mode, so navigation has to be
-  in-page. The home and challenge screens already have their own back
-  buttons; keep it that way for any new screen, or it becomes a dead end
-  that can only be escaped by force-quitting.
+  in-page. Every screen has its own: the menus draw theirs in the header
+  bar, and the board draws one in the field's top-left corner (same
+  `UI_BackButton` art, drawn on the canvas with the rest of the in-game
+  chrome - see `render.ts`). Where it goes is `<body data-back="...">` on
+  the page, read by `dom-ui.ts`'s `backHref()`. Keep it that way for
+  any new screen, or it becomes a dead end that can only be escaped by
+  force-quitting.
 
 Every page also sets
 
 ```html
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta
+  name="viewport"
+  content="width=device-width, initial-scale=1, viewport-fit=cover"
+/>
 ```
 
 which is what makes them lay out at the phone's real width - without it
@@ -146,6 +153,15 @@ only affects which texture set gets loaded, not the animation data.
   `index.html`). Which puzzle it loads is `?id=` in the URL (e.g.
   `challenge.html?id=challenge042`), defaulting to `challenge000` for a
   bare link - see `config.ts`'s `activePuzzleId()`.
+
+  The page is nothing but the board: no title, no AP/KO line, no log
+  pane. Those were scaffolding from before the board drew any of its own
+  interface, and everything they showed is on the board now (action
+  points on the wheel, damage in the health bars and flyouts) or in the
+  console (`DomUI.log`'s play-by-play, which is a developer's readout,
+  not the player's). The dev rigs below keep their own controls, since
+  that is what they exist for.
+
 - `challenge-list.html` - a plain (unstyled) list linking to every puzzle
   XML file that actually exists, by its display name ("Clear a Path"), for
   browsing/testing puzzles beyond challenge000. Fetches `/api/challenges`,

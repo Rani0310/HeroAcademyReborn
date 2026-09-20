@@ -29,7 +29,7 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <title>Hero Academy Remake — Prototype</title>
+    <title>Hero Academy Remake — Challenge</title>
     <style>
       html,
       body {
@@ -56,22 +56,16 @@
           max(16px, env(safe-area-inset-right))
           max(16px, env(safe-area-inset-bottom))
           max(16px, env(safe-area-inset-left));
-        gap: 12px;
       }
-      #hud {
-        display: flex;
-        gap: 24px;
-        font-size: 15px;
-        flex: none;
-      }
-      #hud span {
-        font-weight: 600;
-      }
-      /* Takes whatever vertical space is left after the header/hud/log
-     - #board itself is sized by JS (dom-ui.ts's fitBoardCanvas) to the
-     largest 4:3 box that fits here, so the real board-art image (every
-     file is 1024x768) is always shown whole: never cropped by being too
-     tall for the window, never bottom-clipped by being too wide. */
+      /* The board is the whole page - every readout that used to sit
+         around it (the title, the AP/KO line, the log pane) is either
+         drawn on the board itself now or gone, and the back button that
+         was above it is drawn in the field's top-left corner (see
+         render.ts). #board below keeps its own intrinsic 4:3 aspect (its
+         960x720 buffer) within this box,
+         so the board art (every file is 1024x768) is always shown whole:
+         never cropped by being too tall for the window, never
+         bottom-clipped by being too wide. */
       #board-wrap {
         flex: 1 1 auto;
         min-height: 0;
@@ -88,21 +82,6 @@
         /* Pointer drags on the dock/board are handled in JS - stop touch
            devices from scrolling the page mid-drag instead. */
         touch-action: none;
-      }
-      #log {
-        flex: none;
-        width: 100%;
-        max-width: 960px;
-        box-sizing: border-box;
-        height: 90px;
-        overflow-y: auto;
-        background: #14171d;
-        border: 1px solid #3a3f4b;
-        border-radius: 6px;
-        padding: 8px 10px;
-        font-size: 12.5px;
-        line-height: 1.5;
-        color: #9aa1ad;
       }
       #dialog-overlay {
         position: fixed;
@@ -142,21 +121,14 @@
       }
     </style>
   </head>
-  <body>
+  <!-- Where the board's own back button goes - see dom-ui.ts's
+       backHref(). The board draws that button itself (render.ts), so this
+       page has no chrome of its own above it. -->
+  <body data-back="challenges.html">
     <div id="app">
-      <h2 style="margin: 4px 0">
-        <a href="challenges.html" style="color: inherit">&larr;</a> Hero Academy
-        — Challenge Prototype
-      </h2>
-      <div id="hud">
-        <span id="hud-ap">AP: -</span>
-        <span id="hud-ko">KOs: -</span>
-        <span id="hud-status"></span>
-      </div>
       <div id="board-wrap">
         <canvas id="board" width="960" height="720"></canvas>
       </div>
-      <div id="log"></div>
     </div>
 
     <div id="dialog-overlay">

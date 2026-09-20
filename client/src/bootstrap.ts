@@ -17,9 +17,10 @@ import {
 } from "./data-loader.js";
 import { loadStrings } from "./strings.js";
 import { GameController } from "./game-controller.js";
-import { DomUI, mustGetElement } from "./dom-ui.js";
+import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
+import { playSound } from "./sound.js";
 import type { Rng } from "@heroacademy/rules";
 
 export async function startGame(
@@ -120,8 +121,23 @@ export async function startGame(
     done: boolean;
   } | null = null;
 
+  // Whether the press in progress began on the field's back button. Like
+  // any button, it only fires if the pointer is still on it at release,
+  // and sliding off cancels it (and un-presses the art).
+  let backPress = false;
+
   canvas.addEventListener("pointerdown", (event) => {
     const { x, y } = toCanvasPixels(event);
+    if (game.renderer.pixelOnBackButton(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      backPress = true;
+      game.setBackButtonPressed(true);
+      // On the press rather than the release: leaving unloads the page
+      // mid-clip, so this is the only point the sound gets any room to
+      // play (home.ts, which can afford to wait, waits it out instead).
+      playSound("sound/UI_Front_End_Back_Option.mp3");
+      return;
+    }
     if (game.renderer.pixelOnApWheel(x, y)) {
       canvas.setPointerCapture(event.pointerId);
       const held = {
@@ -146,6 +162,10 @@ export async function startGame(
 
   canvas.addEventListener("pointermove", (event) => {
     const { x, y } = toCanvasPixels(event);
+    if (backPress && !game.renderer.pixelOnBackButton(x, y)) {
+      backPress = false;
+      game.setBackButtonPressed(false);
+    }
     if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
       clearTimeout(wheelPress.timer);
       wheelPress.done = true;
@@ -161,6 +181,18 @@ export async function startGame(
   });
 
   const endPress = (event: PointerEvent) => {
+    if (backPress) {
+      backPress = false;
+      game.setBackButtonPressed(false);
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      // A cancelled press (the pointer was taken away mid-hold) un-presses
+      // the art but goes nowhere.
+      if (event.type !== "pointerup") return;
+      window.location.href = backHref();
+      return;
+    }
     if (wheelPress) {
       const { timer, done } = wheelPress;
       wheelPress = null;
