@@ -679,6 +679,15 @@ export class GameController {
   } = { normal: null, pressed: null };
   /** Whether the back button is being held right now - bootstrap.ts sets this from the pointer, and it only swaps which of #backButtonImages is drawn. */
   #backButtonPressed = false;
+  /**
+   * Called once when a challenge's ending actually starts (see
+   * #syncGameOverEffects), and again with null if an undo puts the game
+   * back in play. bootstrap.ts hangs the end-of-challenge buttons off
+   * this; the controller itself has no opinion about where they go.
+   */
+  onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
+  /** What onGameOver was last told, so the "back in play" call fires exactly once - #restore() has already cleared #gameOverStartMs by the time the next frame looks. */
+  #announcedGameOver: "victory" | "defeat" | null = null;
   #apWheelImages: {
     background: HTMLImageElement | null;
     arrow: HTMLImageElement | null;
@@ -1845,6 +1854,12 @@ export class GameController {
       this.#gameOverStartMs = null;
       this.#gameOverPuppets = [];
       this.#gameOverSoundT.clear();
+      // Back in play (an undo) - tell whoever is showing the ending's own
+      // interface to take it down, but only if there was one up.
+      if (this.#announcedGameOver !== null) {
+        this.#announcedGameOver = null;
+        this.onGameOver?.(null);
+      }
       return;
     }
     if (this.#gameOverStartMs !== null) return;
@@ -1860,6 +1875,8 @@ export class GameController {
     // The one moment this challenge is beaten - marked here, on the edge,
     // rather than every frame the celebration is up.
     if (outcome === "victory") markCompleted(this.challengeId);
+    this.#announcedGameOver = outcome;
+    this.onGameOver?.(outcome);
     void Promise.all(
       GAME_OVER_EFFECT_PUPPETS[outcome].map((path) =>
         this.#loadCastEffectPuppet(path, /* direct */ true),

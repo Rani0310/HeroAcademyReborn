@@ -255,6 +255,7 @@ for everything combat-related and `assets/` for unit art.
 | `data-loader.ts`     | Turns the XML files into plain JS objects                                                                                                   |
 | `puppet-loader.ts`   | Fetches/parses a unit's `.Puppet`+Idle `.PuppetAnim`, samples t=0, resolves textures into a drawable `PuppetPose`                           |
 | `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                                                                                            |
+| `ending.ts`          | Where a finished challenge can go next (see "Winning and losing")                                                                           |
 | `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it                                                                     |
 | `dom-ui.ts`          | The only file that touches `document.getElementById` etc.                                                                                   |
 | `game-controller.ts` | Composes `rules/`'s `GameState` with UI-only state (selection, undo history, loaded puppet poses); the only place that _changes_ game state |
@@ -485,6 +486,18 @@ knocked-out unit has finished falling and is lying in its
 `KnockedOutIdle`: see `#stillDying()`. Cheering over a unit that is still
 dropping reads as the game jumping the gun.
 
+Winning ends with a card: **Next Challenge** and **Back**, in the game's
+own button art and its own strings, over the celebration. Both come out
+of `challengesCategories.xml` (`ending.ts`), so "next" is the division's
+own running order and "back" returns to that division's page of the menu
+rather than the top of it - and the last challenge in a division simply
+gets no Next button, because there is nothing to go on to. The card waits
+2.5 seconds, which is where the celebration's own sting lands (a
+PlaySound tag on its Play clip), so it arrives on that beat instead of
+landing on the animation as it starts. A loss gets no card: in the
+shipped puzzles losing is a scripted concede rather than a dead end, and
+the board's back button is always in the corner.
+
 Two more details worth knowing:
 
 - The ending is picked up in the frame loop, not in the controller's
@@ -492,9 +505,9 @@ Two more details worth knowing:
   `challenge00B` hangs its `<victory/>` on tapping the congratulations
   note, which is a DOM event the game state never hears about otherwise.
 - The celebration is undoable. Pressing the action-point wheel after
-  winning restores the snapshot, and the celebration is dropped with
-  every other in-flight animation - a victory burst over a live board
-  would be a lie.
+  winning restores the snapshot, and the celebration and its card are
+  dropped with every other in-flight animation - a victory burst over a
+  live board would be a lie.
 
 Running out of action points is the third state and the one the puzzles
 script most often. `<showDialog vAlign="Top"

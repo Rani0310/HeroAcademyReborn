@@ -206,7 +206,7 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
-/** Foo.png -> Foo-hd.png (every sprite in the Steam build ships as both). */
+/** Foo.png -> Foo-hd.png (nearly every sprite in the Steam build ships as both). */
 function hdVariant(relPath: string): string {
   if (relPath.toLowerCase().includes("-hd.")) return relPath;
   const dot = relPath.lastIndexOf(".");
@@ -219,7 +219,14 @@ function hdVariant(relPath: string): string {
  * Prefers the -hd texture, falling back to the base version if that
  * specific one is missing - ported from PuppetViewerV3.java's texture()/
  * locate(): it applies no compensation for HD being higher-resolution
- * than SD, and neither does this. The viewer's only size knob (spriteScale)
+ * than SD, and neither does this.
+ *
+ * The -hd request comes first, so an asset that ships SD-only (ResetFlash
+ * is one) logs a 404 in the dev server before the fallback fetches the
+ * file that does exist. That 404 is the probe, not a missing asset: the
+ * texture loads on the next line. There is no manifest of which files have
+ * an -hd twin, and guessing from the filename would be worse than one
+ * cheap miss. The viewer's only size knob (spriteScale)
  * is one flat multiplier applied the same way regardless of which set
  * loaded - here that's render.ts's PUPPET_UNITS_PER_TILE.
  */

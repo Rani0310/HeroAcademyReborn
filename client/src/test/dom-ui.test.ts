@@ -1,5 +1,5 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
-import { equal, ok, throws } from "node:assert/strict";
+import { deepEqual, equal, ok, throws } from "node:assert/strict";
 
 import { DomUI, backHref, mustGetElement } from "../dom-ui.js";
 import type { DialogOptions } from "../puzzle-engine.js";
@@ -10,6 +10,8 @@ const LAYOUT = `
   <div id="dialog-overlay">
     <div id="dialog-box"><div id="dialog-text"></div></div>
   </div>
+  <div id="ending-choices"></div>
+  <template id="ending-choice-template"><button></button></template>
 `;
 
 /** A script note that can be tapped away (the challenge's goal). */
@@ -102,6 +104,44 @@ test("hideDialogs: removes the visible class and stops listening for taps", () =
   ui.hideDialogs();
   ok(!ui.overlay.classList.contains("visible"));
   equal(ui.overlay.onclick, null);
+});
+
+test("showEndingChoices: one button per choice, each reporting its href", () => {
+  const ui = new DomUI();
+  const chosen: string[] = [];
+  ui.showEndingChoices(
+    [
+      { label: "Next Challenge", href: "challenge.html?id=challenge108" },
+      { label: "Back", href: "challenges.html?pack=meet-team-fortress" },
+    ],
+    (href) => chosen.push(href),
+  );
+
+  ok(ui.endingChoices.classList.contains("visible"));
+  const buttons = [...ui.endingChoices.querySelectorAll("button")];
+  equal(buttons.length, 2);
+  equal(buttons[0].textContent, "Next Challenge");
+  buttons[0].click();
+  buttons[1].click();
+  deepEqual(chosen, [
+    "challenge.html?id=challenge108",
+    "challenges.html?pack=meet-team-fortress",
+  ]);
+});
+
+test("showEndingChoices: a second showing replaces the first's buttons", () => {
+  const ui = new DomUI();
+  ui.showEndingChoices([{ label: "Back", href: "a" }], () => {});
+  ui.showEndingChoices([{ label: "Back", href: "b" }], () => {});
+  equal(ui.endingChoices.querySelectorAll("button").length, 1);
+});
+
+test("hideEndingChoices: takes the card down and empties it", () => {
+  const ui = new DomUI();
+  ui.showEndingChoices([{ label: "Back", href: "a" }], () => {});
+  ui.hideEndingChoices();
+  ok(!ui.endingChoices.classList.contains("visible"));
+  equal(ui.endingChoices.children.length, 0);
 });
 
 test("log: goes to the console, not the page", () => {

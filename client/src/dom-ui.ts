@@ -1,4 +1,5 @@
 import type { DialogOptions, PuzzleUI } from "./puzzle-engine.js";
+import type { EndingChoice } from "./ending.js";
 
 /**
  * An element this page must have for the app to work at all (the board
@@ -38,11 +39,49 @@ export class DomUI implements PuzzleUI {
   overlay: HTMLElement;
   dialogBox: HTMLElement;
   dialogText: HTMLElement;
+  /** The row of buttons a finished challenge offers - see showEndingChoices. */
+  endingChoices: HTMLElement;
 
   constructor() {
     this.overlay = mustGetElement("dialog-overlay");
     this.dialogBox = mustGetElement("dialog-box");
     this.dialogText = mustGetElement("dialog-text");
+    this.endingChoices = mustGetElement("ending-choices");
+  }
+
+  /**
+   * Shows the end-of-challenge card: one button per choice (see
+   * ending.ts), in order, over the celebration. `onChoose` gets the href
+   * of whichever is pressed - navigating is the caller's business, since
+   * it has a sound to play on the way out.
+   *
+   * The buttons are built from a `<template>` rather than being written
+   * out in the page, because how many there are depends on the challenge:
+   * the last one in a division has nowhere to go next.
+   */
+  showEndingChoices(
+    choices: EndingChoice[],
+    onChoose: (href: string) => void,
+  ): void {
+    const template = mustGetElement(
+      "ending-choice-template",
+    ) as HTMLTemplateElement;
+    this.endingChoices.replaceChildren();
+    for (const choice of choices) {
+      const button = template.content.firstElementChild!.cloneNode(
+        true,
+      ) as HTMLButtonElement;
+      button.textContent = choice.label;
+      button.addEventListener("click", () => onChoose(choice.href));
+      this.endingChoices.append(button);
+    }
+    this.endingChoices.classList.add("visible");
+  }
+
+  /** Takes the end-of-challenge card away - an undo puts the game back in play. */
+  hideEndingChoices(): void {
+    this.endingChoices.classList.remove("visible");
+    this.endingChoices.replaceChildren();
   }
 
   /**

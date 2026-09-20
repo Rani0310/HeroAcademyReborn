@@ -180,6 +180,58 @@
         text-align: center;
         color: #1b1b1b;
       }
+
+      /* The end-of-challenge card: what to do now that it's won, over the
+         celebration. Sits low on the screen so the banner (centred) and
+         the cheering units both stay visible above it. */
+      #ending-choices {
+        position: absolute;
+        z-index: 3;
+        left: 0;
+        right: 0;
+        bottom: calc(128 * var(--u));
+        display: none;
+        justify-content: center;
+        gap: calc(24 * var(--u));
+      }
+      #ending-choices.visible {
+        display: flex;
+      }
+
+      /* Button-215-hd.png is 430x86, twice the 215x43 it is drawn at -
+         the same 2x-art-at-1x-size convention as every other button here,
+         and the "215" in the name is that drawn width. */
+      #ending-choices button {
+        position: relative;
+        width: calc(215 * var(--u));
+        height: calc(43 * var(--u));
+        border: none;
+        outline: none;
+        padding: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-215-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        cursor: pointer;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(21 * var(--u));
+        letter-spacing: 0.03em;
+        color: #e4e9ee;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+      }
+      /* No pressed variant ships for this button family either - see
+         #dialog-ok. */
+      #ending-choices button:hover::after,
+      #ending-choices button:active::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 255, 255, 0.12);
+      }
     </style>
   </head>
   <!-- Where the board's own back button goes - see dom-ui.ts's backHref().
@@ -194,6 +246,14 @@
           <div id="dialog-text"></div>
         </div>
       </div>
+
+      <!-- Filled in by dom-ui.ts once the challenge is won: on to the next
+           challenge in this division, or back to the list of them. -->
+      <div id="ending-choices"></div>
+
+      <template id="ending-choice-template">
+        <button></button>
+      </template>
     </div>
 
     <script type="importmap">

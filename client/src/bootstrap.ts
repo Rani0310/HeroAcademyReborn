@@ -21,7 +21,53 @@ import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
 import { playSound } from "./sound.js";
+import { resolveEnding } from "./ending.js";
+import { lookupString } from "./strings.js";
 import type { Rng } from "@heroacademy/rules";
+
+/**
+ * How long after a win the end-of-challenge buttons appear. The
+ * celebration's own sting lands at 2.5s (a PlaySound tag on
+ * VictoryChallenge01's Play clip - see game-controller.ts), which is the
+ * beat the burst is built around; the buttons arrive with it rather than
+ * landing on top of the animation as it starts.
+ */
+const ENDING_CHOICES_DELAY_MS = 2500;
+
+/**
+ * Wires the end-of-challenge card to the controller: on a win, "Next
+ * Challenge" (when the division has one left) and "Back" to the list it
+ * came from - both labelled with the game's own strings. An undo takes the
+ * card away again with the rest of the celebration.
+ *
+ * Only a win gets this. A loss in the shipped puzzles is a scripted
+ * concede rather than a dead end, and the board's own back button is
+ * always there.
+ */
+function wireEndingChoices(game: GameController, ui: DomUI): void {
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  game.onGameOver = (outcome) => {
+    clearTimeout(pending);
+    ui.hideEndingChoices();
+    if (outcome !== "victory") return;
+    pending = setTimeout(() => {
+      void resolveEnding(game.challengeId).then(({ next, back }) => {
+        ui.showEndingChoices(
+          [
+            ...(next
+              ? [{ label: lookupString("Next Challenge"), href: next }]
+              : []),
+            { label: lookupString("Back"), href: back },
+          ],
+          (href) => {
+            playSound("sound/UI_Front_End_Select.mp3");
+            window.location.href = href;
+          },
+        );
+      });
+    }, ENDING_CHOICES_DELAY_MS);
+  };
+}
 
 export async function startGame(
   options: {
@@ -220,6 +266,8 @@ export async function startGame(
 
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
+
+  wireEndingChoices(game, ui);
 
   await game.start();
   ui.log(`Loaded ${challengeId}.`);
