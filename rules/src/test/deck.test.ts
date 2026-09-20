@@ -71,47 +71,56 @@ test("drawTile: an empty deck draws nothing", () => {
   deepEqual(result.deck, []);
 });
 
-test("refillHand: tops the hand back up to the rack's width", () => {
+test("refillHand: fills empty slots where they are, not by shifting", () => {
+  // A tile was played out of the middle: that gap is what gets filled.
+  const result = refillHand(["a", "b"], ["x", null, "z"], 3, scripted(0, 0));
+  deepEqual(result.hand, ["x", "a", "z"]);
+  deepEqual(result.drawn, [{ slot: 1, tile: "a" }]);
+  deepEqual(result.deck, ["b"]);
+});
+
+test("refillHand: grows a short rack up to its full width", () => {
   const result = refillHand(["a", "b", "c"], ["x"], 3, scripted(0, 0));
-  deepEqual(result.drawn, ["a", "b"]);
   deepEqual(result.hand, ["x", "a", "b"]);
+  deepEqual(
+    result.drawn.map((d) => d.slot),
+    [1, 2],
+  );
   deepEqual(result.deck, ["c"]);
 });
 
-test("refillHand: stops early once the deck runs out", () => {
-  const result = refillHand(["a"], [], 4, scripted(0));
-  deepEqual(result.hand, ["a"]);
+test("refillHand: stops early once the deck runs out, leaving slots empty", () => {
+  const result = refillHand(["a"], [null, null], 2, scripted(0));
+  deepEqual(result.hand, ["a", null]);
   deepEqual(result.deck, []);
 });
 
-test("refillHand: a full hand draws nothing", () => {
+test("refillHand: a full rack draws nothing", () => {
   const result = refillHand(["a"], ["x", "y"], 2, scripted(0));
   deepEqual(result.drawn, []);
   deepEqual(result.deck, ["a"]);
 });
 
-test("returnTileToChest: the tile leaves the rack and joins the chest, with nothing drawn back", () => {
+test("returnTileToChest: the slot empties in place and the tile joins the chest", () => {
   const result = returnTileToChest(["a"], ["x", "y", "z"], 1);
   equal(result.returned, "y");
-  deepEqual(result.hand, ["x", "z"]);
+  deepEqual(result.hand, ["x", null, "z"]);
   deepEqual(result.deck, ["a", "y"]);
 });
 
-test("returnTileToChest: the returned tile can be drawn again when the turn ends", () => {
-  const swapped = returnTileToChest([], ["x"], 0);
-  deepEqual(swapped.hand, []);
-  deepEqual(swapped.deck, ["x"]);
-  // End of turn: the rack refills out of that same chest.
-  const refilled = refillHand(swapped.deck, swapped.hand, 6, scripted(0));
-  deepEqual(refilled.hand, ["x"]);
+test("returnTileToChest: the tile swapped away comes back into its own slot at turn end", () => {
+  const swapped = returnTileToChest([], ["x", "y"], 0);
+  deepEqual(swapped.hand, [null, "y"]);
+  const refilled = refillHand(swapped.deck, swapped.hand, 2, scripted(0));
+  deepEqual(refilled.hand, ["x", "y"]);
   deepEqual(refilled.deck, []);
 });
 
-test("returnTileToChest: an out-of-range index changes nothing", () => {
-  for (const index of [-1, 1]) {
-    const result = returnTileToChest(["a"], ["x"], index);
+test("returnTileToChest: an out-of-range or already-empty slot changes nothing", () => {
+  for (const slot of [-1, 1, 5]) {
+    const result = returnTileToChest(["a"], ["x", null], slot);
     equal(result.returned, null);
-    deepEqual(result.hand, ["x"]);
+    deepEqual(result.hand, ["x", null]);
     deepEqual(result.deck, ["a"]);
   }
 });

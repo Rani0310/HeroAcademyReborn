@@ -3,6 +3,7 @@ import type { PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
+import type { Rack } from "@heroacademy/rules";
 
 const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
 const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
@@ -158,15 +159,6 @@ const DOOR_HIT_BOX = { left: -95, right: -15, top: -155, bottom: -10 };
 const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
 const DOOR_COUNT_COLOR = "#191919";
 
-/**
- * How high a tile thrown out of the door arcs on its way to the rack, as a
- * fraction of the distance it travels. Picked visually - the throw itself
- * is the original's (it has both a "tile thrown to rack" and a "tile lands
- * in rack" sound, and the door's own clip kicks tiles out with a boot),
- * but the flight path isn't recovered.
- */
-const TILE_FLIGHT_ARC = 0.15;
-
 /** A tile in flight from the door to its dock slot - see game-controller.ts's #tileFlights. */
 export interface TileFlightDraw {
   /** The tile's own art, sampled like any dock tile's. */
@@ -175,6 +167,12 @@ export interface TileFlightDraw {
   slot: number;
   /** 0 at the door, 1 landed in the slot. */
   progress: number;
+  /** How far above the straight line it sits, in canvas pixels - see tile-flight.ts. */
+  lift: number;
+  /** How far through its mid-air tumble it is, in radians. */
+  rotation: number;
+  /** Size relative to a tile resting on the rack. */
+  scale: number;
 }
 
 /** The academy door beside the dock, already sampled for this frame. */
@@ -520,8 +518,8 @@ export interface RenderState {
   deployTargets: Set<string>;
   /** The tile-rack parapet art (TileRack.png, see game-controller.ts) - the crenellated stone wall + front ledge drawn across the bottom foreground, matching the real game's screen. Null if it failed to load, in which case nothing is drawn there (it's pure scenery, no fallback shape) and the hand below is skipped too (no dock to place it on). */
   tileRackImage: HTMLImageElement | null;
-  /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - only the first TILE_RACK_SLOT_COUNT are drawn, one per dock slot. */
-  hand: string[];
+  /** The dock's slots, one entry per slot and null where a tile has been played or swapped away - the row never closes up, see @heroacademy/rules' Rack. */
+  hand: Rack;
   /** Whether each `hand` entry is a `<Type>unit` (vs. gear/buff), index-aligned - gear/buff puppet art is authored to float at a unit's hand height, not stand on its feet, so the dock anchors those higher (see render.ts's #drawHandTiles). */
   handIsUnit: boolean[];
   /** Full-health-idle puppet pose for each drawn hand slot, keyed by slot index (0-based, matching `hand`) - see game-controller.ts's render(). A slot with no entry (puppet still loading / failed) just draws nothing. */
@@ -582,7 +580,7 @@ export class Renderer {
     y: number;
     w: number;
     h: number;
-    filledSlots: number;
+    filled: boolean[];
   } | null = null;
   /** The action-point wheel art last drawn, cached by #drawApWheel each frame so pixelOnApWheel() can hit-test it. Null when there's no wheel (art not loaded). */
   #apWheelBackground: HTMLImageElement | null = null;
@@ -813,12 +811,24 @@ export class Renderer {
       if (flight.pose.length === 0) continue;
       const p = Math.max(0, Math.min(flight.progress, 1));
       const toX = dock.x + slotWidth * (flight.slot + 0.5);
+      // Land exactly where the slot will draw it, or the tile jumps the
+      // moment it lands: gear/buff art hovers at hand height rather than
+      // standing on its feet, so the dock anchors those higher (see
+      // #drawHandTiles). Measured at rack size, not the in-flight size,
+      // since the two meet as the tile settles to 1.
+      const isUnit = state.handIsUnit[flight.slot] ?? true;
+      const toY = isUnit ? feetY : feetY - ts * HAND_NON_UNIT_LIFT_FRACTION;
       const x = fromX + (toX - fromX) * p;
-      const straightY = fromY + (feetY - fromY) * p;
-      // A simple throw arc: highest mid-flight, flat at both ends.
-      const lift =
-        Math.sin(p * Math.PI) * Math.abs(toX - fromX) * TILE_FLIGHT_ARC;
-      this.#drawPuppet(flight.pose, x, straightY - lift, 1, ts);
+      const straightY = fromY + (toY - fromY) * p;
+      // Spun about the tile's middle rather than its anchor, so it tumbles
+      // in place instead of swinging around its feet.
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.translate(x, straightY - flight.lift - ts / 2);
+      ctx.rotate(flight.rotation);
+      ctx.translate(0, ts / 2);
+      this.#drawPuppet(flight.pose, 0, 0, 1, ts * flight.scale);
+      ctx.restore();
     }
   }
 
@@ -1105,7 +1115,12 @@ export class Renderer {
       y,
       w,
       h,
-      filledSlots: Math.min(state.hand.length, TILE_RACK_SLOT_COUNT),
+      // Which slots actually hold a tile - an emptied one stays in place
+      // and simply isn't hittable until the door refills it.
+      filled: Array.from(
+        { length: TILE_RACK_SLOT_COUNT },
+        (_, slot) => state.hand[slot] != null,
+      ),
     };
     this.#drawHandTiles(state, x, y, w, h);
   }
@@ -1130,7 +1145,7 @@ export class Renderer {
     const slot = Math.floor(
       (pixelX - dock.x) / (dock.w / TILE_RACK_SLOT_COUNT),
     );
-    return slot >= 0 && slot < dock.filledSlots ? slot : null;
+    return dock.filled[slot] === true ? slot : null;
   }
 
   /**
@@ -1177,8 +1192,7 @@ export class Renderer {
     const slotWidth = w / TILE_RACK_SLOT_COUNT;
     const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
     const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
-    const shown = Math.min(state.hand.length, TILE_RACK_SLOT_COUNT);
-    for (let i = 0; i < shown; i++) {
+    for (let i = 0; i < TILE_RACK_SLOT_COUNT; i++) {
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
       const isUnit = state.handIsUnit[i] ?? true;

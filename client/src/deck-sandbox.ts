@@ -47,20 +47,28 @@ const slotPicker = mustGetElement("swap-slot") as HTMLSelectElement;
 function refreshReadout(): void {
   const rack = game.rack;
   const chest = game.chest;
-  rackEl.textContent = `${rack.length} on the rack\n${rack.length ? rack.map((t, i) => `${i + 1}. ${t}`).join("\n") : "(empty)"}`;
+  const held = rack.filter((tile) => tile !== null).length;
+  rackEl.textContent = `${held} on the rack\n${rack
+    .map((tile, i) => `${i + 1}. ${tile ?? "-"}`)
+    .join("\n")}`;
   const flying = game.flyingTiles;
   chestEl.textContent = `${chest.length} in the chest${flying ? ` (${flying} in the air)` : ""}\n${tally(chest)}`;
-  // Only offer slots that actually hold a tile.
-  const wanted = rack.length;
-  if (slotPicker.options.length !== wanted) {
+  // Only slots holding a tile can be swapped.
+  const options = rack
+    .map((tile, i) => ({ tile, i }))
+    .filter((slot) => slot.tile !== null)
+    .map((slot) => `${slot.i + 1}: ${slot.tile}`);
+  const current = slotPicker.value;
+  if (options.join("|") !== slotPicker.dataset.shown) {
+    slotPicker.dataset.shown = options.join("|");
     slotPicker.replaceChildren(
-      ...rack.map((tile, i) => new Option(`${i + 1}: ${tile}`, String(i))),
+      ...rack.flatMap((tile, i) =>
+        tile === null ? [] : [new Option(`${i + 1}: ${tile}`, String(i))],
+      ),
     );
-  } else {
-    rack.forEach((tile, i) => {
-      const option = slotPicker.options[i];
-      if (option) option.textContent = `${i + 1}: ${tile}`;
-    });
+    if ([...slotPicker.options].some((o) => o.value === current)) {
+      slotPicker.value = current;
+    }
   }
 }
 
@@ -71,6 +79,10 @@ mustGetElement("btn-deal").addEventListener("click", () => {
 mustGetElement("btn-end-turn").addEventListener("click", () => {
   game.endTurn();
   refreshReadout();
+});
+const sleepBox = mustGetElement("chk-sleep") as HTMLInputElement;
+sleepBox.addEventListener("change", () => {
+  game.tilesAsleep = sleepBox.checked;
 });
 mustGetElement("btn-swap").addEventListener("click", () => {
   game.swapHandTile(Number(slotPicker.value));

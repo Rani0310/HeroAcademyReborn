@@ -34,14 +34,22 @@ export function makeRng(seed: number): Rng {
   };
 }
 
-/** The deck and hand after tiles moved between them. */
+/**
+ * A dock rack: one entry per slot, `null` where the slot is empty. Slots
+ * are fixed - playing the leftmost tile leaves a gap where it was rather
+ * than sliding the others down, and that gap is what the next refill
+ * fills.
+ */
+export type Rack = (string | null)[];
+
+/** The deck and rack after tiles moved between them. */
 export interface DeckDraw {
   /** What's left of the pile, in its original order minus what was taken. */
   deck: string[];
-  /** The hand, with any drawn tiles appended. */
-  hand: string[];
-  /** Tile type names drawn this time, in the order they came out. */
-  drawn: string[];
+  /** The rack, with drawn tiles in their slots. */
+  hand: Rack;
+  /** What was drawn this time, and which slot each tile went into. */
+  drawn: { slot: number; tile: string }[];
 }
 
 /**
@@ -72,25 +80,28 @@ export function drawTile(
 }
 
 /**
- * Tops `hand` back up to `handSize` from `deck` - what happens at the end
- * of a turn. Stops early when the deck runs out, so a late-game hand just
- * gets smaller; a hand already at (or over) `handSize` draws nothing.
+ * Fills every empty slot in `rack` from `deck`, up to `rackSize` - what
+ * happens at the end of a turn. Gaps are filled left to right, so a tile
+ * played out of the middle is replaced where it stood. Stops early when
+ * the deck runs out, leaving the remaining slots empty.
  */
 export function refillHand(
   deck: readonly string[],
-  hand: readonly string[],
-  handSize: number,
+  rack: Rack,
+  rackSize: number,
   rng: Rng,
 ): DeckDraw {
   let remaining = [...deck];
-  const filled = [...hand];
-  const drawn: string[] = [];
-  while (filled.length < handSize) {
+  const filled: Rack = [...rack];
+  while (filled.length < rackSize) filled.push(null);
+  const drawn: { slot: number; tile: string }[] = [];
+  for (let slot = 0; slot < rackSize; slot++) {
+    if (filled[slot] != null) continue;
     const result = drawTile(remaining, rng);
     if (result.tile === null) break;
     remaining = result.deck;
-    filled.push(result.tile);
-    drawn.push(result.tile);
+    filled[slot] = result.tile;
+    drawn.push({ slot, tile: result.tile });
   }
   return { deck: remaining, hand: filled, drawn };
 }
@@ -100,27 +111,26 @@ export function refillHand(
  * tile into the door, which costs settings.xml's `<defaultActionCost
  * type='Swap'>` (1 AP; charging it is the caller's job).
  *
- * No replacement is drawn here. The tile is simply gone from the rack for
- * the rest of the turn: the door holds it, and only when the turn ends
- * does the rack refill (refillHand), tiles flying back out of the door.
+ * No replacement is drawn here. The slot simply sits empty for the rest
+ * of the turn: the door holds the tile, and only when the turn ends does
+ * the rack refill (refillHand), tiles flying back out of the door into
+ * the gaps they left.
  * So a tile swapped away can come back out later, since it goes back into
  * the same pile everything else is drawn from.
  *
- * A `handIndex` that isn't in the hand changes nothing.
+ * A slot that isn't on the rack, or is already empty, changes nothing.
  */
 export function returnTileToChest(
   deck: readonly string[],
-  hand: readonly string[],
-  handIndex: number,
-): { deck: string[]; hand: string[]; returned: string | null } {
-  if (handIndex < 0 || handIndex >= hand.length) {
-    return { deck: [...deck], hand: [...hand], returned: null };
+  rack: Rack,
+  slot: number,
+): { deck: string[]; hand: Rack; returned: string | null } {
+  const returned = rack[slot];
+  if (slot < 0 || slot >= rack.length || returned == null) {
+    return { deck: [...deck], hand: [...rack], returned: null };
   }
-  const kept = [...hand];
-  const [returned] = kept.splice(handIndex, 1);
-  return {
-    deck: [...deck, returned as string],
-    hand: kept,
-    returned: returned ?? null,
-  };
+  // The slot stays, empty, until the turn ends and it's filled again.
+  const kept: Rack = [...rack];
+  kept[slot] = null;
+  return { deck: [...deck, returned], hand: kept, returned };
 }

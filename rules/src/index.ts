@@ -62,7 +62,7 @@ export {
   resolveHeal,
   applyHealResult,
 } from "./heal.js";
-export type { Rng, DeckDraw } from "./deck.js";
+export type { Rng, DeckDraw, Rack } from "./deck.js";
 export {
   buildDeck,
   drawTile,

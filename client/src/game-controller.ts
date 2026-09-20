@@ -25,7 +25,7 @@ import {
   applyAreaCastResult,
   attachBuff,
 } from "@heroacademy/rules";
-import type { GameEvent, Rng } from "@heroacademy/rules";
+import type { GameEvent, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
@@ -66,6 +66,11 @@ import { playSound } from "./sound.js";
 import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
 import type { GemAnim } from "./ap-wheel.js";
 import { doorPuppetPath, inferCiv, tileRackTexture } from "./civ.js";
+import {
+  TILE_LAUNCH_SECONDS,
+  TILE_STAGGER_SECONDS,
+  sampleTileFlight,
+} from "./tile-flight.js";
 import {
   travelSeconds,
   travelFraction,
@@ -465,12 +470,6 @@ function pickOne(options: readonly string[], rng: Rng): string {
   ] as string;
 }
 
-/** How long one thrown tile takes to reach its slot, and the gap between consecutive throws. */
-const TILE_FLIGHT_SECONDS = 0.45;
-const TILE_FLIGHT_STAGGER_SECONDS = 0.12;
-/** How far into the door's own 2s open clip the first tile comes out - just after the boot kicks (its own keyframes run 0.04-0.83s). */
-const TILE_FLIGHT_DELAY_SECONDS = 0.35;
-
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
@@ -504,7 +503,7 @@ export class GameController {
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
   /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
-  history: { state: GameState; hand: string[]; deck: string[] }[] = [];
+  history: { state: GameState; hand: Rack; deck: string[] }[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
@@ -515,7 +514,7 @@ export class GameController {
   /** This puzzle's `<board><Art>` file (see types.ts's BoardArt), if it has one - read once in the constructor, loaded asynchronously by start(). */
   #boardArtFile: string | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - render.ts draws the first few onto the dock. Their puppets load alongside the board units' in #loadPuppets(). */
-  #hand: string[];
+  #hand: Rack;
   /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock, and so #deploy() can build the unit. */
   #database: Map<string, UnitStats>;
   /** database.xml `<Type>gear/buff/power</Type>` entities by name - what deploying a non-unit dock tile actually does (see PowerupInfo). Absent from this map = a plain unit, deployed the old way. */
@@ -656,6 +655,13 @@ export class GameController {
   #resetFlashImage: HTMLImageElement | null = null;
   /** Per-AP-slot gem animation state, in real (performance.now) ms rather than #animMs, so a KO slow-motion doesn't drag the HUD along with it - see ap-wheel.ts. */
   #apGems: GemAnim[];
+  /**
+   * Whether the rack's tiles are asleep - what they do while the opponent
+   * is taking their turn, each playing its own "Sleep" clip (Zzz01). There
+   * is no opponent in this prototype yet, so nothing sets this on its own;
+   * the deck test rig toggles it to check the art.
+   */
+  tilesAsleep = false;
   /** Real ms the wheel's flash last fired - null if it never has. */
   #resetFlashStartMs: number | null = null;
   /** Which team the player is fielding, recognised from their own units/dock tiles - see civ.ts's inferCiv. Null if nothing matched, in which case the non-TF2 door and dock art are used. */
@@ -745,7 +751,10 @@ export class GameController {
     // A puzzle's tiles fill the rack first; any beyond it wait in the
     // chest behind the door (no shipped puzzle has that many, but the
     // split is what the chest means - see #deck).
-    this.#hand = puzzle.hand.slice(0, TILE_RACK_SLOT_COUNT);
+    this.#hand = Array.from(
+      { length: TILE_RACK_SLOT_COUNT },
+      (_, slot) => puzzle.hand[slot] ?? null,
+    );
     this.#deck = puzzle.hand.slice(TILE_RACK_SLOT_COUNT);
     this.#database = database;
     this.#powerups = powerups;
@@ -819,6 +828,9 @@ export class GameController {
     ]);
     // After #loadPuppets (it reads each healer's spawnEffectTags).
     await this.#preloadHealEffects();
+    // Everything the board needs is loaded; the rest of the deck's art can
+    // trickle in while the player looks at it.
+    this.#loadDeckPuppetsInBackground();
     this.engine.start();
     this.#refresh();
   }
@@ -922,6 +934,29 @@ export class GameController {
     ]);
     this.#apWheelImages = { background, arrow, gem };
     this.#resetFlashImage = flash;
+  }
+
+  /**
+   * Loads the art for every other tile this civ's deck could deal, after
+   * the board is already up. Deliberately not awaited by start(): a deck
+   * is a dozen-odd types and every unit puppet pulls its whole clip set,
+   * which was adding hundreds of requests to a page that otherwise has
+   * everything it needs to draw. A tile dealt before its art lands simply
+   * isn't drawn until it arrives (see render()'s handPoses).
+   */
+  #loadDeckPuppetsInBackground(): void {
+    const pending = new Set(this.#civ?.deck ?? []);
+    for (const typeName of this.#animatedPuppets.keys())
+      pending.delete(typeName);
+    for (const typeName of pending) {
+      const puppetPath = this.#puppetPaths.get(typeName);
+      if (!puppetPath) continue;
+      void loadAnimatedPuppet(puppetPath)
+        .then((puppet) => this.#animatedPuppets.set(typeName, puppet))
+        .catch((error) =>
+          console.warn(`Failed to load deck art for "${typeName}":`, error),
+        );
+    }
   }
 
   /** Loads the academy door beside the dock - see #doorPuppet. */
@@ -1036,6 +1071,7 @@ export class GameController {
     // it's actually equipped onto someone - preload it now so it's ready the
     // instant #deploy() attaches it.
     for (const typeName of this.#hand) {
+      if (typeName === null) continue;
       const aura = this.#powerups.get(typeName)?.buff?.aura;
       if (aura) names.add(aura);
     }
@@ -1066,14 +1102,9 @@ export class GameController {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
     // Hand tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
-    for (const typeName of this.#hand) typeNames.add(typeName);
-    // Every tile the deck could ever deal, too - any of them can land on
-    // the rack mid-game and be deployed from it, and art fetched on demand
-    // at that point would pop in a frame or two late. The deck is ~28
-    // tiles of maybe a dozen distinct types, most of which a game uses
-    // anyway, so this is a small addition to an already-tolerated startup
-    // load (see #loadProjectileArt's own note on the same tradeoff).
-    for (const typeName of this.#civ?.deck ?? []) typeNames.add(typeName);
+    for (const typeName of this.#hand) {
+      if (typeName !== null) typeNames.add(typeName);
+    }
     await Promise.all([
       ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
@@ -1122,7 +1153,9 @@ export class GameController {
    */
   async #loadProjectileArt(): Promise<void> {
     const typeNames = new Set(this.game.units.map((u) => u.typeName));
-    for (const typeName of this.#hand) typeNames.add(typeName);
+    for (const typeName of this.#hand) {
+      if (typeName !== null) typeNames.add(typeName);
+    }
     await Promise.all(
       Array.from(typeNames).map(async (typeName) => {
         const spec = this.#projectileSpecs.get(typeName);
@@ -1409,6 +1442,7 @@ export class GameController {
     const handPoses = new Map<number, PuppetPose>();
     const inFlight = this.#slotsInFlight();
     this.#hand.forEach((typeName, i) => {
+      if (typeName === null) return;
       if (this.#handDrag?.handIndex === i) return;
       // Drawn mid-air by #tileFlightDraws until it lands in the slot.
       if (inFlight.has(i)) return;
@@ -1416,7 +1450,11 @@ export class GameController {
       if (!puppet) return;
       const selected =
         i === this.#selectedHandIndex && this.#handSelectStartMs !== null;
-      const clip: AnimName = selected ? "Select" : "IdleFull";
+      const clip: AnimName = selected
+        ? "Select"
+        : this.tilesAsleep
+          ? "Sleep"
+          : "IdleFull";
       const elapsed = selected
         ? (this.#animMs - (this.#handSelectStartMs as number)) / 1000
         : this.#animMs / 1000;
@@ -1431,11 +1469,9 @@ export class GameController {
     // pose either. poseAt falls back to plain Idle if the puppet lacks it.
     let handDrag: { pose: PuppetPose; x: number; y: number } | null = null;
     if (this.#handDrag) {
-      const typeName = this.#hand[this.#handDrag.handIndex];
+      const typeName = this.#hand[this.#handDrag.handIndex] ?? null;
       const puppet =
-        typeName === undefined
-          ? undefined
-          : this.#animatedPuppets.get(typeName);
+        typeName === null ? undefined : this.#animatedPuppets.get(typeName);
       if (puppet) {
         const dur = clipDuration(puppet, "PickedUp");
         const elapsed = (this.#animMs - this.#handDrag.startMs) / 1000;
@@ -1575,7 +1611,9 @@ export class GameController {
       tileRackImage: this.#tileRackImage,
       hand: this.#hand,
       handIsUnit: this.#hand.map(
-        (name) => (this.#database.get(name)?.type ?? "unit") === "unit",
+        (name) =>
+          name === null ||
+          (this.#database.get(name)?.type ?? "unit") === "unit",
       ),
       handPoses,
       handDrag,
@@ -1644,23 +1682,39 @@ export class GameController {
       const elapsed = (this.#animMs - flight.startMs) / 1000;
       if (elapsed < 0) {
         // Still waiting its turn behind the door.
-        draws.push({ pose: [], slot: flight.slot, progress: 0 });
+        draws.push({
+          pose: [],
+          slot: flight.slot,
+          progress: 0,
+          lift: 0,
+          rotation: 0,
+          scale: 1,
+        });
         return true;
       }
       if (!flight.launched) {
         flight.launched = true;
         playSound(pickOne(TILE_THROW_SOUNDS, this.#rng));
       }
-      if (elapsed >= TILE_FLIGHT_SECONDS) {
+      const sample = sampleTileFlight(elapsed);
+      if (!sample) {
         playSound(pickOne(TILE_LAND_SOUNDS, this.#rng));
         return false;
       }
       const puppet = this.#animatedPuppets.get(flight.typeName);
       if (puppet) {
+        // Sampled on the same clock as a tile sitting on the rack (see
+        // render()'s handPoses), so its idle doesn't jump phase the
+        // instant it lands.
+        const idle = clipDuration(puppet, "IdleFull");
+        const localT = idle > 0 ? (this.#animMs / 1000) % idle : 0;
         draws.push({
-          pose: poseAt(puppet, "IdleFull", elapsed),
+          pose: poseAt(puppet, "IdleFull", localT),
           slot: flight.slot,
-          progress: elapsed / TILE_FLIGHT_SECONDS,
+          progress: sample.progress,
+          lift: sample.lift,
+          rotation: sample.rotation,
+          scale: sample.scale,
         });
       }
       return true;
@@ -1982,7 +2036,9 @@ export class GameController {
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
-    this.ui.log(`Dealt ${dealt.drawn.length}: ${dealt.drawn.join(", ")}`);
+    this.ui.log(
+      `Dealt ${dealt.drawn.length}: ${dealt.drawn.map((d) => d.tile).join(", ")}`,
+    );
     this.#refresh();
   }
 
@@ -2003,7 +2059,6 @@ export class GameController {
       TILE_RACK_SLOT_COUNT,
       this.#rng,
     );
-    const firstNewSlot = this.#hand.length;
     this.#deck = filled.deck;
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
@@ -2014,21 +2069,20 @@ export class GameController {
     // it was swapped away this turn or spent on the board, they all come
     // out of the same doorway.
     this.#doorOpenStartMs = this.#animMs;
-    this.#tileFlights = filled.drawn.map((typeName, i) => ({
-      typeName,
+    this.#tileFlights = filled.drawn.map(({ tile, slot }, i) => ({
+      typeName: tile,
       launched: false,
-      slot: firstNewSlot + i,
+      slot,
       startMs:
-        this.#animMs +
-        (TILE_FLIGHT_DELAY_SECONDS + i * TILE_FLIGHT_STAGGER_SECONDS) * 1000,
+        this.#animMs + (TILE_LAUNCH_SECONDS + i * TILE_STAGGER_SECONDS) * 1000,
     }));
     this.ui.log(
       filled.drawn.length
-        ? `Turn ended. Drew ${filled.drawn.join(", ")}. ${this.#deck.length} left in the chest.`
+        ? `Turn ended. Drew ${filled.drawn.map((d) => d.tile).join(", ")}. ${this.#deck.length} left in the chest.`
         : `Turn ended. Nothing left to draw.`,
     );
     this.#refresh();
-    return filled.drawn;
+    return filled.drawn.map((d) => d.tile);
   }
 
   /**
@@ -2044,7 +2098,7 @@ export class GameController {
    */
   swapHandTile(index: number): boolean {
     if (this.game.gameOver) return false;
-    if (index < 0 || index >= this.#hand.length) return false;
+    if (this.#hand[index] == null) return false;
     if (!this.#canAfford("Swap")) {
       this.ui.log("Not enough AP to swap.");
       return false;
@@ -2074,8 +2128,8 @@ export class GameController {
     return this.#deck;
   }
 
-  /** The dock's tiles right now, for the deck test rig's readout. */
-  get rack(): readonly string[] {
+  /** The dock's slots right now (null where empty), for the deck test rig's readout. */
+  get rack(): Rack {
     return this.#hand;
   }
 
@@ -2111,11 +2165,7 @@ export class GameController {
   }
 
   /** Puts `snapshot` back as the live state and drops every in-flight animation - the shared tail of undo() and resetTurn(). */
-  #restore(snapshot: {
-    state: GameState;
-    hand: string[];
-    deck: string[];
-  }): void {
+  #restore(snapshot: { state: GameState; hand: Rack; deck: string[] }): void {
     // Mutate the existing `game` object in place rather than reassigning
     // `this.game` - PuzzleEngine was constructed with a reference to this
     // exact object, and swapping it out from under that reference would
@@ -2201,8 +2251,9 @@ export class GameController {
    */
   beginHandDrag(index: number, px: number, py: number): void {
     if (this.game.gameOver) return;
-    if (index < 0 || index >= this.#hand.length) return;
-    const sound = this.#pickUpSoundFor(this.#hand[index]);
+    const held = this.#hand[index];
+    if (held === null) return;
+    const sound = this.#pickUpSoundFor(held);
     if (sound) playSound(sound);
     if (!this.#canAfford("Deploy")) return;
     const wasReadied = this.#selectedHandIndex === index;
@@ -2268,7 +2319,7 @@ export class GameController {
     this.#deselect();
     this.#selectedHandIndex = index;
     this.#handSelectStartMs = this.#animMs;
-    this.deployTargets = this.#deployTargetsFor(this.#hand[index]);
+    this.deployTargets = this.#deployTargetsFor(this.#hand[index] ?? undefined);
   }
 
   /** `typeName`'s own `<PickUpSound>` - a plain unit's (UnitSounds) or a gear/buff/power's (PowerupInfo), whichever this type name actually is (never both). */
@@ -2348,7 +2399,7 @@ export class GameController {
    */
   #deploy(handIndex: number, x: number, y: number): void {
     const typeName = this.#hand[handIndex];
-    if (typeName === undefined) return;
+    if (typeName == null) return;
 
     const cost = this.game.settings.actionCosts.Deploy ?? 1;
     if (this.game.ap < cost) {
@@ -2392,7 +2443,10 @@ export class GameController {
   /** Snapshots for undo, removes hand slot `handIndex`, and spends `cost` AP - the bookkeeping every #deploy() branch shares regardless of what the item actually does. */
   #consumeHandSlot(handIndex: number, cost: number): void {
     this.#pushHistory();
-    this.#hand = this.#hand.filter((_, i) => i !== handIndex);
+    // The slot empties where it stands - the rest of the rack doesn't
+    // shuffle along - and stays that way until the turn ends and the door
+    // throws a replacement into it.
+    this.#hand = this.#hand.map((tile, i) => (i === handIndex ? null : tile));
     this.game.ap -= cost;
   }
 

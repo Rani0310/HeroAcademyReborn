@@ -91,6 +91,7 @@ export type AnimName =
   | "IdleFull"
   | "IdleWeak"
   | "Select"
+  | "Sleep"
   | "PickedUp"
   | "Move"
   | "Attack"
@@ -262,6 +263,7 @@ export async function loadAnimatedPuppet(
     "IdleFull",
     "IdleWeak",
     "Select",
+    "Sleep",
     "PickedUp",
     "Move",
     "Attack",
