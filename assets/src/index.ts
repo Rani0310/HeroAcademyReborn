@@ -1,5 +1,7 @@
 export type {
   Attachment,
+  Rgba,
+  TextSpec,
   Replacement,
   Part,
   Tag,

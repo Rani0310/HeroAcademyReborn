@@ -65,7 +65,12 @@ import {
   loadTexture,
   crossedSoundTags,
 } from "./puppet-loader.js";
-import type { AnimatedPuppet, AnimName, PuppetPose } from "./puppet-loader.js";
+import type {
+  AnimatedPuppet,
+  AnimName,
+  AttachmentImage,
+  PuppetPose,
+} from "./puppet-loader.js";
 import { playSound } from "./sound.js";
 import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
 import type { GemAnim } from "./ap-wheel.js";
@@ -114,7 +119,7 @@ interface ActiveProjectile {
    * full character rig sized to PUPPET_UNITS_PER_TILE) and comes out
    * comically oversized - confirmed live for the dwarf grenadier/bazooka.
    */
-  image: HTMLImageElement;
+  image: AttachmentImage;
   orient: "direction" | "spin";
   spinRevsPerSec: number;
   arcHeight: number;
@@ -164,7 +169,7 @@ function tileDistance(from: GridPos, to: GridPos): number {
 function flattenToImage(
   puppet: AnimatedPuppet,
   category?: string,
-): HTMLImageElement | null {
+): AttachmentImage | null {
   const part = puppet.parts[0];
   if (!part) return null;
   const attachment =
@@ -308,16 +313,29 @@ const FLYOUT_FADE_OUT = 0.16;
 
 /**
  * The celebration a finished challenge plays: the screen-wide burst, then
- * its banner ("YOU ARE VICTORIOUS!" / the defeated one), drawn in this
- * order. These are the original's own Effects/ puppets, and they carry
- * the win/lose music and sting themselves, as PlaySound tags on their Play
- * clip - which is why nothing here names a sound file. `VictoryChallenge01`
- * is the challenge-specific burst; `Victory01` (the version a real match
- * uses) is left for when there are real matches.
+ * its banner, drawn in this order. These are the original's own Effects/
+ * puppets, and they carry the win/lose music and sting themselves, as
+ * PlaySound tags on their Play clip - which is why nothing here names a
+ * sound file.
+ *
+ * Both entries are the challenge versions, which are not the ones a live
+ * game shows. `VictoryChallenge01` is the challenge burst (`Victory01` is
+ * the match one), and `VictoryTextProgrammaticChallenge` is the banner
+ * that says just "Victory!" - a match instead says "You are victorious",
+ * which is what the pre-rendered VictoryTextEnglish01 texture spells out.
+ * The banners type their line out from a Localizable.strings key rather
+ * than being an image (see text-attachment.ts), so they are also the only
+ * ones that would be right in another language.
+ *
+ * Losing has no challenge-specific banner in the data, so it uses the
+ * programmatic one a match uses ("You have been defeated").
  */
 const GAME_OVER_EFFECT_PUPPETS: Record<"victory" | "defeat", string[]> = {
-  victory: ["Effects/VictoryChallenge01", "Effects/VictoryTextEnglish01"],
-  defeat: ["Effects/Defeated01", "Effects/DefeatedTextEnglish01"],
+  victory: [
+    "Effects/VictoryChallenge01",
+    "Effects/VictoryTextProgrammaticChallenge",
+  ],
+  defeat: ["Effects/Defeated01", "Effects/DefeatedTextProgrammatic"],
 };
 
 const REVIVE_BACK_ENTITY = "reviveBackEffect";
@@ -553,7 +571,7 @@ export class GameController {
   /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
   #projectileSpecs: Map<string, ProjectileSpec>;
   /** Loaded (and, for a `<Puppet>`-driven one, flattened - see flattenToImage) image per distinct `<ProjectileInfo>` art/puppet path this puzzle's units can fire, keyed by whichever path it came from - populated by start()'s #loadProjectileArt(). */
-  #projectileTextures: Map<string, HTMLImageElement> = new Map();
+  #projectileTextures: Map<string, AttachmentImage> = new Map();
   /** In-flight ranged-attack visuals - advanced/pruned each render(), see #spawnProjectile/#advanceProjectiles and render.ts's ProjectileDraw. */
   #activeProjectiles: ActiveProjectile[] = [];
   /** The two flyout bitmap fonts (damage/heal), loaded by start(). Null only if the font failed to load, in which case no numbers are drawn - see the no-fallback rule in loadBitmapFont(). */

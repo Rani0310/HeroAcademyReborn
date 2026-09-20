@@ -256,6 +256,7 @@ for everything combat-related and `assets/` for unit art.
 | `puppet-loader.ts`   | Fetches/parses a unit's `.Puppet`+Idle `.PuppetAnim`, samples t=0, resolves textures into a drawable `PuppetPose`                           |
 | `puzzle-engine.ts`   | Interprets the challenge's trigger/result script                                                                                            |
 | `ending.ts`          | Where a finished challenge can go next (see "Winning and losing")                                                                           |
+| `text-attachment.ts` | Draws a puppet's `<text>` attachment (the victory/defeat banners) into a canvas                                                             |
 | `render.ts`          | Draws a `RenderState` onto a `<canvas>` - reads state, never changes it                                                                     |
 | `dom-ui.ts`          | The only file that touches `document.getElementById` etc.                                                                                   |
 | `game-controller.ts` | Composes `rules/`'s `GameState` with UI-only state (selection, undo history, loaded puppet poses); the only place that _changes_ game state |
@@ -470,12 +471,34 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
 A challenge ends the way its own script says it does, and both endings
 are the original's: the winning side's units drop into their `Cheer`
 clip, the losing side's into `Defeated` (anyone already knocked out stays
-down), and the screen plays the shipped celebration puppets -
-`Effects/VictoryChallenge01` + `VictoryTextEnglish01` ("YOU ARE
-VICTORIOUS!") or `Effects/Defeated01` + `DefeatedTextEnglish01`, each
-carrying its own music and sting as `PlaySound` tags on its `Play` clip,
-so nothing about the sound is hardcoded here. The burst plays once and
-settles into its looping idle; the units keep celebrating.
+down), and the screen plays the shipped celebration puppets - a burst
+plus a banner, each carrying its own music and sting as `PlaySound` tags
+on its `Play` clip, so nothing about the sound is hardcoded here. The
+burst plays once and settles into its looping idle; the units keep
+celebrating.
+
+Both are the _challenge_ versions, which are not what a live game shows.
+The burst is `Effects/VictoryChallenge01` (`Victory01` is the match one),
+and the banner is `Effects/VictoryTextProgrammaticChallenge`, which says
+just **"Victory!"** where a match says "You are victorious". That
+distinction only exists in the puppets that type their line out from a
+Localizable.strings key rather than being a picture: the
+`*TextEnglish01` files are pre-rendered English art of the _match_
+wording, with no challenge equivalent at all. So the banners go through
+`text-attachment.ts`, which draws a `<text>` attachment - the key, font,
+gradient, outline and drop shadow the puppet asks for - into a canvas the
+puppet pipeline then animates like any other attachment picture. Losing
+has no challenge-specific banner in the data and uses the match one ("You
+have been defeated").
+
+The one thing those `<text>` blocks name that the extraction doesn't
+define is the font: `<font type="config" name="victoryEffectFont"
+size="victoryEffectFontSize"/>` points at config values that are in
+neither `settings.xml` nor `Game.cfg`. The line directly above it in the
+same file is the artists' own commented-out literal version -
+`<!--font name="BlambotFXProHeavyLowerCapsBB" size="75"/-->` - which is
+the menu font this project already loads, so that is what a `config` font
+resolves to (`CONFIG_FONT` in `text-attachment.ts`).
 
 The ending waits for the board before it starts. Rules state calls the
 challenge over the instant the killing blow resolves, which is well

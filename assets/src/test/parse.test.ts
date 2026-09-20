@@ -34,6 +34,95 @@ test("parsePuppet: reads size/offset from child elements", () => {
   );
 });
 
+test("parsePuppet: an attachment's <text> block, as the victory banner writes it", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Attachment name="banner" translationX="3" translationY="-4">
+        <text>
+          <font type="config" name="victoryEffectFont" size="victoryEffectFontSize"/>
+          <key type="localized">Victory!</key>
+          <fillColor r="255" g="255" b="255" a="255"/>
+          <fillGradient>
+            <entry r="35" g="146" b="203" a="255" pos="0.1"/>
+            <entry r="70" g="187" b="237" a="255" pos="0.9"/>
+          </fillGradient>
+          <outline r="167" g="30" b="30" a="255" width="2"/>
+          <dropShadow offsetX="1.5" offsetY="1.5" alpha="1" brightness="0" blur="6"/>
+        </text>
+      </Attachment>
+    </Puppet>`),
+  );
+  const text = p.attachments.get("banner")!.text!;
+  equal(text.key, "Victory!");
+  // A picture-less attachment still carries its own placement.
+  deepEqual(
+    [p.attachments.get("banner")!.texturePath, text.font.config],
+    ["", true],
+  );
+  equal(text.font.name, "victoryEffectFont");
+  equal(text.font.size, "victoryEffectFontSize");
+  deepEqual(text.fill, { r: 255, g: 255, b: 255, a: 255 });
+  deepEqual(text.gradient, [
+    { color: { r: 35, g: 146, b: 203, a: 255 }, pos: 0.1 },
+    { color: { r: 70, g: 187, b: 237, a: 255 }, pos: 0.9 },
+  ]);
+  deepEqual(text.outline, { r: 167, g: 30, b: 30, a: 255, width: 2 });
+  deepEqual(text.shadow, {
+    offsetX: 1.5,
+    offsetY: 1.5,
+    alpha: 1,
+    brightness: 0,
+    blur: 6,
+  });
+});
+
+test("parsePuppet: a bare <text> gets white, unstyled defaults", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Attachment name="plain"><text><font name="Blambot" size="40"/></text></Attachment>
+    </Puppet>`),
+  );
+  const text = p.attachments.get("plain")!.text!;
+  equal(text.key, "");
+  equal(text.font.config, false);
+  deepEqual(text.fill, { r: 255, g: 255, b: 255, a: 255 });
+  deepEqual(text.gradient, []);
+  equal(text.outline, null);
+  equal(text.shadow, null);
+});
+
+test("parsePuppet: a <text> with nothing in it at all still parses", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Attachment name="empty"><text/></Attachment>
+      <Attachment name="loose">
+        <text>
+          <fillGradient><entry r="1" g="2" b="3"/></fillGradient>
+          <outline/>
+        </text>
+      </Attachment>
+    </Puppet>`),
+  );
+  const empty = p.attachments.get("empty")!.text!;
+  deepEqual(empty.font, { config: false, name: "", size: "" });
+  equal(empty.key, "");
+
+  // Unstated channels are opaque white, an unstated stop sits at the top,
+  // and an outline with no width is no outline once it's drawn.
+  const loose = p.attachments.get("loose")!.text!;
+  deepEqual(loose.gradient, [{ color: { r: 1, g: 2, b: 3, a: 255 }, pos: 0 }]);
+  deepEqual(loose.outline, { r: 255, g: 255, b: 255, a: 255, width: 0 });
+});
+
+test("parsePuppet: an ordinary attachment has no text at all", () => {
+  const p = parsePuppet(
+    xmlRoot(
+      '<Puppet><Attachment name="face" textureName="face.png"/></Puppet>',
+    ),
+  );
+  equal(p.attachments.get("face")!.text, undefined);
+});
+
 test("parsePuppet: childNumber skips a non-numeric element and uses the next numeric one", () => {
   const p = parsePuppet(
     xmlRoot("<Puppet><SizeX>oops</SizeX><SizeX>77</SizeX></Puppet>"),

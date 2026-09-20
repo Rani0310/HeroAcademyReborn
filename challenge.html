@@ -37,6 +37,16 @@
           format("truetype");
       }
 
+      /* The same file again, under the name the game data calls it by -
+         the victory/defeat banners are drawn from a puppet whose `<font>`
+         tag names "BlambotFXProHeavyLowerCapsBB", and text-attachment.ts
+         asks for it by that name rather than translating it. */
+      @font-face {
+        font-family: "BlambotFXProHeavyLowerCapsBB";
+        src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
+          format("truetype");
+      }
+
       html,
       body {
         margin: 0;

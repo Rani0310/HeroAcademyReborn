@@ -1,5 +1,7 @@
 import type {
   Attachment,
+  Rgba,
+  TextSpec,
   BitmapFont,
   BitmapGlyph,
   AnimRef,
@@ -44,6 +46,56 @@ function childNumber(root: Element, tag: string, fallback: number): number {
   return fallback;
 }
 
+/** One `<fillColor>`/`<outline>`/`<entry>` colour. Missing channels default to opaque white, the way the shipped puppets' own `<fillColor>` is written. */
+function parseRgba(el: Element): Rgba {
+  return {
+    r: attr(el, "r", 255),
+    g: attr(el, "g", 255),
+    b: attr(el, "b", 255),
+    a: attr(el, "a", 255),
+  };
+}
+
+/**
+ * An attachment's `<text>` block - see TextSpec. Only the pieces the
+ * shipped puppets actually use are read; anything else in there is left
+ * alone rather than guessed at.
+ */
+function parseText(el: Element): TextSpec {
+  const font = childElements(el, "font")[0];
+  const fill = childElements(el, "fillColor")[0];
+  const outline = childElements(el, "outline")[0];
+  const shadow = childElements(el, "dropShadow")[0];
+  const gradient = childElements(el, "fillGradient")[0];
+  return {
+    key: childElements(el, "key")[0]?.textContent?.trim() ?? "",
+    font: {
+      config: font?.getAttribute("type") === "config",
+      name: font?.getAttribute("name") ?? "",
+      size: font?.getAttribute("size") ?? "",
+    },
+    fill: fill ? parseRgba(fill) : { r: 255, g: 255, b: 255, a: 255 },
+    gradient: gradient
+      ? childElements(gradient, "entry").map((entry) => ({
+          color: parseRgba(entry),
+          pos: attr(entry, "pos", 0),
+        }))
+      : [],
+    outline: outline
+      ? { ...parseRgba(outline), width: attr(outline, "width", 0) }
+      : null,
+    shadow: shadow
+      ? {
+          offsetX: attr(shadow, "offsetX", 0),
+          offsetY: attr(shadow, "offsetY", 0),
+          alpha: attr(shadow, "alpha", 1),
+          brightness: attr(shadow, "brightness", 0),
+          blur: attr(shadow, "blur", 0),
+        }
+      : null,
+  };
+}
+
 function parseReplacement(el: Element): Replacement {
   return {
     category: el.getAttribute("category") ?? "",
@@ -63,12 +115,14 @@ export function parsePuppet(root: Element): Puppet {
   };
 
   for (const el of elementsByTag(root, "Attachment")) {
+    const text = childElements(el, "text")[0];
     const a: Attachment = {
       name: el.getAttribute("name") ?? "",
       texturePath: el.getAttribute("textureName") ?? "",
       rotation: attr(el, "rotation", 0),
       tx: attr(el, "translationX", 0),
       ty: attr(el, "translationY", 0),
+      ...(text ? { text: parseText(text) } : {}),
     };
     puppet.attachments.set(a.name, a);
   }

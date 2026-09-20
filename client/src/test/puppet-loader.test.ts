@@ -381,6 +381,45 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   ok(!p.images.has("brokentex"));
 });
 
+// The shape of the shipped banner puppets (Effects/VictoryText*), whose
+// picture is a line of text rather than a file - see text-attachment.ts.
+const TEXT_PUPPET_XML = `<Puppet>
+  <Attachment name="banner">
+    <text>
+      <font type="config" name="victoryEffectFont" size="victoryEffectFontSize"/>
+      <key type="localized">Victory!</key>
+      <fillColor r="255" g="255" b="255" a="255"/>
+      <outline r="255" g="255" b="255" a="255" width="3"/>
+    </text>
+  </Attachment>
+  <Attachment name="blank"><text><key type="localized">Nothing</key></text></Attachment>
+  <Part type="Text" bone="BoneText" defaultAttachment="banner"/>
+  <Part type="Blank" bone="BoneBlank" defaultAttachment="blank"/>
+  <Anim type="Idle" name="a/Idle"/>
+</Puppet>`;
+
+test("loadAnimatedPuppet: a text attachment is typed out instead of fetched", async () => {
+  mock.method(console, "warn", () => {});
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/banner.Puppet": TEXT_PUPPET_XML,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+  });
+
+  const p = await loadAnimatedPuppet("banner");
+
+  // The banner part is kept with a drawn canvas for its picture; the one
+  // whose <text> has no font at all can't be drawn, so it's dropped the
+  // same way a missing texture is.
+  deepEqual(
+    p.parts.map((part) => part.type),
+    ["Text"],
+  );
+  const image = p.images.get("banner")!.image;
+  ok(image instanceof HTMLCanvasElement);
+  ok(image.width > 0 && image.height > 0);
+});
+
 test("loadAnimatedPuppet: rejects when the puppet has neither an Idle nor a Play animation", async () => {
   restoreImg = mockImages({});
   restoreFetch = mockFetch({

@@ -1,5 +1,5 @@
 import type { Board, GridPos, Unit } from "@heroacademy/rules";
-import type { PuppetPose } from "./puppet-loader.js";
+import type { AttachmentImage, PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
@@ -537,7 +537,7 @@ export interface CastEffectDraw {
  * one, not through the normal per-bone puppet transform pipeline.
  */
 export interface ProjectileDraw {
-  image: HTMLImageElement;
+  image: AttachmentImage;
   x: number;
   y: number;
   /** Extra vertical lift (puppet-units, +Y up) above `x`/`y`'s ground position - an Arc projectile's current height mid-flight (0 for Direct/Chain - see projectile-motion.ts's arcLift). */
@@ -1239,11 +1239,7 @@ export class Renderer {
       ctx.translate(anchor.x, anchor.y - p.liftUnits * scale);
       ctx.rotate(rotation);
       ctx.scale(scale, scale);
-      ctx.drawImage(
-        p.image,
-        -p.image.naturalWidth / 2,
-        -p.image.naturalHeight / 2,
-      );
+      ctx.drawImage(p.image, -p.image.width / 2, -p.image.height / 2);
       ctx.restore();
     }
   }

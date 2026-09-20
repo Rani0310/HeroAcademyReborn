@@ -17,6 +17,8 @@ import type {
   TransformOp,
 } from "@heroacademy/assets";
 import { fetchXML } from "./xml-utils.js";
+import { renderTextAttachment } from "./text-attachment.js";
+import { lookupString } from "./strings.js";
 
 // Character art comes from the Steam build's extraction, not
 // Payload/itactics.app (the iOS one config.ts's ASSET_ROOT points at for
@@ -116,8 +118,16 @@ export type AnimName =
   /** ...and the losing side's. */
   | "Defeated";
 
+/**
+ * What a puppet part draws. Nearly always a loaded texture; a canvas for a
+ * `<text>` attachment, which is typed out at load time rather than being a
+ * file at all (see text-attachment.ts). Both are drawable by `drawImage`
+ * and both carry their own `width`/`height`, which is all render.ts needs.
+ */
+export type AttachmentImage = HTMLImageElement | HTMLCanvasElement;
+
 export interface PuppetPart {
-  image: HTMLImageElement;
+  image: AttachmentImage;
   ops: TransformOp[];
   /** 0..1 opacity for this part this frame (bone `alpha` / 256, times any BoneRoot alpha). 1 for the common no-alpha-keyframe case. */
   alpha: number;
@@ -128,7 +138,7 @@ export type PuppetPose = PuppetPart[];
 
 interface LoadedAttachment {
   attachment: Attachment;
-  image: HTMLImageElement;
+  image: AttachmentImage;
 }
 
 /**
@@ -346,7 +356,27 @@ export async function loadAnimatedPuppet(
   const images = new Map<string, LoadedAttachment>();
   for (const attachmentName of neededAttachmentNames) {
     const attachment = puppet.attachments.get(attachmentName);
-    if (!attachment || !attachment.texturePath) continue;
+    // A text attachment has no texture path at all - its picture is the
+    // line it types out (see below), so it must not be skipped here.
+    if (!attachment || (!attachment.texturePath && !attachment.text)) continue;
+
+    if (attachment.text) {
+      // A label rather than a picture - "Victory!", typed out in the
+      // player's own language. A missing string is left to lookupString's
+      // usual `[key]`, which is visible on screen rather than silent.
+      const rendered = renderTextAttachment(
+        attachment.text,
+        lookupString(attachment.text.key),
+      );
+      if (!rendered) {
+        console.warn(
+          `${puppetPath}: could not draw text attachment "${attachmentName}"`,
+        );
+        continue;
+      }
+      images.set(attachmentName, { attachment, image: rendered });
+      continue;
+    }
 
     const image = await loadTexture(attachment.texturePath);
     if (!image) {
@@ -512,8 +542,8 @@ export function poseAt(
       key,
       rootKey,
       loaded.attachment,
-      loaded.image.naturalWidth,
-      loaded.image.naturalHeight,
+      loaded.image.width,
+      loaded.image.height,
     );
     pose.push({ image: loaded.image, ops, alpha });
   }

@@ -11,6 +11,48 @@ export interface Attachment {
   rotation: number;
   tx: number;
   ty: number;
+  /** A label the game types out itself instead of showing a texture - see TextSpec. Absent on every ordinary attachment. */
+  text?: TextSpec;
+}
+
+/** One of the puppets' `<fillColor>`/`<outline>`/gradient-entry colours, 0-255 per channel. */
+export interface Rgba {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+/**
+ * An attachment whose picture is a line of text rather than a file: the
+ * `<text>` block in the Effects/*TextProgrammatic*.Puppet files, which is
+ * how the original draws a localized victory/defeat banner rather than
+ * shipping one image per language.
+ */
+export interface TextSpec {
+  /** What to say, as a Localizable.strings key (`<key type="localized">`). */
+  key: string;
+  /**
+   * The `<font>` tag. `config` means `name` and `size` are names of config
+   * values rather than a font and a number - the shipped puppets all use
+   * that form, and the extraction has no file defining those values, so it
+   * is up to the caller what they resolve to (see client/puppet-loader.ts).
+   */
+  font: { config: boolean; name: string; size: string };
+  /** Flat colour for the glyphs; `gradient` overrides it when present. */
+  fill: Rgba;
+  /** Top-to-bottom gradient down the glyphs, by `pos` (0 = top, 1 = bottom). Empty when the label is flat. */
+  gradient: { color: Rgba; pos: number }[];
+  /** Outline around the glyphs, or null for none. */
+  outline: (Rgba & { width: number }) | null;
+  /** Drop shadow under the glyphs, or null for none. `brightness` 0 is black. */
+  shadow: {
+    offsetX: number;
+    offsetY: number;
+    alpha: number;
+    brightness: number;
+    blur: number;
+  } | null;
 }
 
 export interface Replacement {
