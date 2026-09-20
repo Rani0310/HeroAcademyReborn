@@ -31,60 +31,90 @@
     />
     <title>Hero Academy Remake — Challenge</title>
     <style>
+      @font-face {
+        font-family: "Blambot Heavy";
+        src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
+          format("truetype");
+      }
+
       html,
       body {
         margin: 0;
-        padding: 0;
-        background: #1b1f27;
-        color: #e8e8ea;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         height: 100%;
         overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       }
-      #app {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        height: 100%;
-        box-sizing: border-box;
-        /* The viewport-fit=cover meta lets the page fill the whole screen on
-           a notched iPhone, which also means the notch and home indicator sit
-           *over* it - so the base 16px gutter is widened by whatever the
-           device reserves on each edge (0 everywhere else). Landscape is the
-           case that matters: the notch eats ~44px off one side. */
-        padding: max(16px, env(safe-area-inset-top))
-          max(16px, env(safe-area-inset-right))
-          max(16px, env(safe-area-inset-bottom))
-          max(16px, env(safe-area-inset-left));
-      }
-      /* The board is the whole page - every readout that used to sit
-         around it (the title, the AP/KO line, the log pane) is either
-         drawn on the board itself now or gone, and the back button that
-         was above it is drawn in the field's top-left corner (see
-         render.ts). #board below keeps its own intrinsic 4:3 aspect (its
-         960x720 buffer) within this box,
-         so the board art (every file is 1024x768) is always shown whole:
-         never cropped by being too tall for the window, never
-         bottom-clipped by being too wide. */
-      #board-wrap {
-        flex: 1 1 auto;
-        min-height: 0;
-        width: 100%;
+
+      /* Same flat surround the home and challenge screens put behind their
+         art, so all three letterbox identically - this is the third screen
+         in that set, not a page of its own. */
+      body {
         display: flex;
         align-items: center;
         justify-content: center;
+        background-color: rgb(70, 69, 63);
       }
+
+      /* The screen is 1024x768, sized to the window exactly the way
+         challenges.html's #screen and index.html's #cast-wrap are: by
+         height, keeping the aspect, shrinking to fit the width when that
+         bites first. All three then come out at the same scale, and the
+         board grows with the window instead of stopping at its own 960x720
+         (which is what it used to do - max-width/max-height only ever
+         shrank it).
+
+         `container-type: size` makes this box the reference for the `cq`
+         units below, same as the other two screens, so the dialog over the
+         board is placed in the art's own 1024x768 pixel space and the whole
+         composition scales as one. */
+      #screen {
+        position: relative;
+        aspect-ratio: 1024 / 768;
+        /* Sized the way index.html's #cast-wrap is, and for the same
+           reason: `height: 100%` alone makes the box 4/3 as wide as the
+           window is tall, which on a portrait phone is wider than the
+           screen - and clamping that with `max-width` does not give the
+           aspect back, it just leaves a 1024x768 box drawn at the window's
+           own shape (the board art stretched tall, the dock smeared across
+           the bottom). 75vw is the height that exactly fills the width at
+           4:3, so min() picks whichever constraint bites first and the
+           screen keeps its shape either way. */
+        height: min(100%, 75vw);
+        width: auto;
+        container-type: size;
+        overflow: hidden;
+      }
+
+      /* One design pixel - the same definition as challenges.html and
+         index.html, so every screen's lettering and chrome scale together.
+         Custom properties inherit, so #dialog-box gets it through the
+         overlay. */
+      #screen > * {
+        --u: calc(100cqw / 1024);
+      }
+
+      /* The board fills the screen. Its drawing buffer stays 960x720 - the
+         same 4:3, so nothing is stretched - and render.ts keeps working in
+         those buffer pixels, with bootstrap.ts rescaling pointer positions
+         into them (the canvas is almost never shown at its native size).
+         Everything the player sees during a game is drawn in there: the
+         board art, the tile rack, the action-point wheel, the back button. */
       #board {
-        background: #262b36;
-        cursor: pointer;
-        max-width: 100%;
-        max-height: 100%;
+        display: block;
+        width: 100%;
+        height: 100%;
         /* Pointer drags on the dock/board are handled in JS - stop touch
            devices from scrolling the page mid-drag instead. */
         touch-action: none;
+        cursor: pointer;
       }
+
+      /* The challenge's goal/defeat text (and a failed load - see main.ts).
+         Dims the board only, not the surround, the way the menus keep their
+         toast inside their own screen. */
       #dialog-overlay {
-        position: fixed;
+        position: absolute;
+        z-index: 2;
         inset: 0;
         background: rgba(0, 0, 0, 0.55);
         display: none;
@@ -94,47 +124,92 @@
       #dialog-overlay.visible {
         display: flex;
       }
+
+      /* TutorialScreen_BG-hd.png is the game's own message panel - the
+         framed box its tutorial text sits in. It is a plain bordered
+         gradient rather than a nine-slice, so stretching it to fit one
+         line of goal text costs nothing but a slightly thinner frame. */
       #dialog-box {
-        background: #262b36;
-        border: 1px solid #4a5163;
-        border-radius: 10px;
-        padding: 24px 28px;
-        max-width: 420px;
-        text-align: center;
+        width: calc(560 * var(--u));
+        max-width: calc(880 * var(--u));
+        box-sizing: border-box;
+        padding: calc(36 * var(--u)) calc(44 * var(--u)) calc(30 * var(--u));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: calc(26 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
       }
+
+      /* Lettered like the gold-framed challenge rows (challenges.html's
+         .row.bonus), which is the closest thing the menus have to text on
+         this brown. */
       #dialog-text {
-        font-size: 16px;
-        margin-bottom: 16px;
-        line-height: 1.4;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(30 * var(--u));
+        line-height: 1.25;
+        letter-spacing: 0.02em;
+        text-align: center;
+        color: #fbe9b0;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #3a1d05,
+          0 calc(-1 * var(--u)) 0 #3a1d05,
+          calc(2 * var(--u)) 0 0 #3a1d05,
+          calc(-2 * var(--u)) 0 0 #3a1d05,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
       }
-      #dialog-box button {
-        background: #4a6cf7;
-        color: white;
+
+      /* Button-186-hd.png is 382x80, twice the 191x40 it is drawn at here -
+         the same 2x-art-at-1x-size convention the menus' back/help icons
+         follow (see challenges.html's .icon-button). */
+      #dialog-ok {
+        position: relative;
+        width: calc(191 * var(--u));
+        height: calc(40 * var(--u));
         border: none;
-        padding: 8px 20px;
-        border-radius: 6px;
-        font-size: 14px;
+        outline: none;
+        padding: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
         cursor: pointer;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(21 * var(--u));
+        letter-spacing: 0.03em;
+        color: #e4e9ee;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
       }
-      #dialog-box button:hover {
-        background: #5c7bff;
+      /* This button family ships no pressed variant (unlike the menus'
+         PuzzleBar/back/help art), so it lights up the way index.html's menu
+         buttons do rather than swapping to art that doesn't exist. */
+      #dialog-ok:hover::after,
+      #dialog-ok:active::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 255, 255, 0.12);
       }
     </style>
   </head>
-  <!-- Where the board's own back button goes - see dom-ui.ts's
-       backHref(). The board draws that button itself (render.ts), so this
-       page has no chrome of its own above it. -->
+  <!-- Where the board's own back button goes - see dom-ui.ts's backHref().
+       The board draws that button itself (render.ts), so this page has no
+       chrome of its own above it. -->
   <body data-back="challenges.html">
-    <div id="app">
-      <div id="board-wrap">
-        <canvas id="board" width="960" height="720"></canvas>
-      </div>
-    </div>
+    <div id="screen">
+      <canvas id="board" width="960" height="720"></canvas>
 
-    <div id="dialog-overlay">
-      <div id="dialog-box">
-        <div id="dialog-text"></div>
-        <button id="dialog-ok">OK</button>
+      <div id="dialog-overlay">
+        <div id="dialog-box">
+          <div id="dialog-text"></div>
+          <button id="dialog-ok">OK</button>
+        </div>
       </div>
     </div>
 

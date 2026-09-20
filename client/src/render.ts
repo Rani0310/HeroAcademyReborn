@@ -160,16 +160,18 @@ const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
 const DOOR_COUNT_COLOR = "#191919";
 
 // The field's own back button, top-left: the one piece of screen chrome
-// this canvas draws that isn't part of the game itself. It is the same
-// UI_BackButton art the home and challenge menus use (see challenges.html),
-// drawn here at the -hd texture's own size, the way every other piece of
-// in-canvas chrome is drawn (the dock, the wheel, the door) rather than at
-// the menus' 1x design size. The original has no in-game back button to
-// copy a position off - the puzzles' <hideUI> vocabulary names a
-// SettingsButton/SubmitButton but nothing like this - so it sits in the
-// corner the menus put theirs in, inset by the same 10/8 design pixels
-// they use.
-const BACK_BUTTON_INSET = { x: 10, y: 8 };
+// this canvas draws that isn't part of the game itself. The original has
+// no in-game back button to copy a position off (the puzzles' <hideUI>
+// vocabulary names a SettingsButton/SubmitButton but nothing like this),
+// so it is the menus' button, in the menus' corner, at the menus' size -
+// challenge.html letterboxes the same 1024x768 screen index.html and
+// challenges.html do, so "the same size" is a real, checkable thing across
+// all three. These numbers are therefore in that 1024x768 design space
+// (see challenges.html's .icon-button: 68x75 at 10,8, the -hd art drawn at
+// its 1x size), not in the canvas's own buffer pixels the way the dock and
+// the wheel are - #backButtonRect() converts.
+const DESIGN_SCREEN_WIDTH = 1024;
+const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 
 /** The field's back button, already resolved to this frame's art - see game-controller.ts's #backButtonDraw(). */
 export interface BackButtonDraw {
@@ -962,22 +964,31 @@ export class Renderer {
    * Always false with no button drawn.
    */
   pixelOnBackButton(pixelX: number, pixelY: number): boolean {
-    const img = this.#backButtonImage;
-    if (!img) return false;
+    if (!this.#backButtonImage) return false;
+    const { x, y, width, height } = this.#backButtonRect();
     return (
-      pixelX >= BACK_BUTTON_INSET.x &&
-      pixelX <= BACK_BUTTON_INSET.x + img.naturalWidth &&
-      pixelY >= BACK_BUTTON_INSET.y &&
-      pixelY <= BACK_BUTTON_INSET.y + img.naturalHeight
+      pixelX >= x && pixelX <= x + width && pixelY >= y && pixelY <= y + height
     );
   }
 
-  /** Draws the back button in the top-left corner - see BACK_BUTTON_INSET. */
+  /** The back button's canvas-pixel box - BACK_BUTTON_DESIGN scaled from the 1024-wide design screen into this canvas's buffer. */
+  #backButtonRect(): { x: number; y: number; width: number; height: number } {
+    const u = this.canvas.width / DESIGN_SCREEN_WIDTH;
+    return {
+      x: BACK_BUTTON_DESIGN.x * u,
+      y: BACK_BUTTON_DESIGN.y * u,
+      width: BACK_BUTTON_DESIGN.width * u,
+      height: BACK_BUTTON_DESIGN.height * u,
+    };
+  }
+
+  /** Draws the back button in the top-left corner - see BACK_BUTTON_DESIGN. */
   #drawBackButton(state: RenderState): void {
     const button = state.backButton;
     this.#backButtonImage = button?.image ?? null;
     if (!button) return;
-    this.ctx.drawImage(button.image, BACK_BUTTON_INSET.x, BACK_BUTTON_INSET.y);
+    const { x, y, width, height } = this.#backButtonRect();
+    this.ctx.drawImage(button.image, x, y, width, height);
   }
 
   /** The wheel's activation flash, over everything - the original stretches this 16px white square 100x across the whole screen. */

@@ -72,9 +72,9 @@ Two things worth knowing:
   nothing happens.
 - There is no browser back button in that mode, so navigation has to be
   in-page. Every screen has its own: the menus draw theirs in the header
-  bar, and the board draws one in the field's top-left corner (same
-  `UI_BackButton` art, drawn on the canvas with the rest of the in-game
-  chrome - see `render.ts`). Where it goes is `<body data-back="...">` on
+  bar, and the board draws one in the field's top-left corner - the same
+  `UI_BackButton` art at the same size and in the same place, drawn on
+  the canvas with the rest of the in-game chrome (see `render.ts`). Where it goes is `<body data-back="...">` on
   the page, read by `dom-ui.ts`'s `backHref()`. Keep it that way for
   any new screen, or it becomes a dead end that can only be escaped by
   force-quitting.
@@ -91,9 +91,45 @@ Every page also sets
 which is what makes them lay out at the phone's real width - without it
 mobile Safari assumes a 980px desktop page and scales the whole thing
 down to a small unreadable column. `viewport-fit=cover` additionally
-lets the art run under the notch and home indicator, so any new
-screen-edge UI needs `env(safe-area-inset-*)` padding (see `#app` in
-`challenge.html`) or it will end up underneath them in landscape.
+lets the art run under the notch and home indicator. Nothing currently
+needs `env(safe-area-inset-*)` padding to stay clear of them: every
+screen letterboxes a 4:3 box inside the window (see "One screen, three
+pages" below), and on a phone - portrait or landscape - the margins that
+leaves are far wider than anything the device reserves. A screen that
+ever runs edge to edge would need that padding, or its corners end up
+underneath the notch and the home indicator.
+
+### One screen, three pages
+
+`index.html`, `challenges.html` and `challenge.html` are one screen in
+three states, and they are built to be indistinguishable in size: a
+1024x768 box - the resolution every one of these assets was drawn for -
+centred in the window over the same flat `rgb(70, 69, 63)` surround,
+sized with
+
+```css
+aspect-ratio: 1024 / 768;
+height: min(100%, 75vw);
+width: auto;
+```
+
+`height: 100%` on its own would make the box 4/3 as wide as the window is
+tall, which overflows a portrait phone, and clamping that with
+`max-width` does not give the aspect back - it leaves a box drawn at the
+window's own shape (which is how the board art came to be stretched tall
+on a narrow window). `75vw` is the height that exactly fills the width at
+4:3, so `min()` takes whichever constraint bites first and the screen
+keeps its shape either way.
+
+Each screen then declares `container-type: size` and gives its children
+one design pixel, `--u: calc(100cqw / 1024)`, so every asset is placed at
+its own pixel size in that 1024x768 space and the whole composition
+scales as one. Sizes in those stylesheets are therefore the numbers in
+the source art, and the same number means the same thing on all three
+pages - `challenge.html`'s dialog and the board's own back button
+(`render.ts`'s `BACK_BUTTON_DESIGN`, which converts into the canvas
+buffer) are placed in that space too, so the button lands exactly where
+the menus' does.
 
 ## Where the data comes from
 
@@ -154,13 +190,23 @@ only affects which texture set gets loaded, not the animation data.
   `challenge.html?id=challenge042`), defaulting to `challenge000` for a
   bare link - see `config.ts`'s `activePuzzleId()`.
 
-  The page is nothing but the board: no title, no AP/KO line, no log
-  pane. Those were scaffolding from before the board drew any of its own
-  interface, and everything they showed is on the board now (action
-  points on the wheel, damage in the health bars and flyouts) or in the
-  console (`DomUI.log`'s play-by-play, which is a developer's readout,
-  not the player's). The dev rigs below keep their own controls, since
-  that is what they exist for.
+  The page is nothing but the board, letterboxed in the same 1024x768
+  screen as the two menus (see "One screen, three pages"): no title, no
+  AP/KO line, no log pane. Those were scaffolding from before the board
+  drew any of its own interface, and everything they showed is on the
+  board now (action points on the wheel, damage in the health bars and
+  flyouts) or in the console (`DomUI.log`'s play-by-play, which is a
+  developer's readout, not the player's). The dev rigs below keep their
+  own controls, since that is what they exist for.
+
+  The one piece of interface left outside the canvas is the dialog the
+  challenge's goal and defeat text goes in. It is dressed like the rest
+  of the game rather than like a browser prompt: the original's own
+  message panel (`TutorialScreen_BG`) and button art (`Button-186`),
+  lettered in the menus' Blambot face and sized in design pixels, so it
+  scales with the board. That art family ships no pressed variant, so the
+  button lights up the way the home screen's menu buttons do instead of
+  swapping to a texture that does not exist.
 
 - `challenge-list.html` - a plain (unstyled) list linking to every puzzle
   XML file that actually exists, by its display name ("Clear a Path"), for

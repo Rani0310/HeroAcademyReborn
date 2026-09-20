@@ -49,14 +49,15 @@ ALLOWED_DATA_FILES = {
     "Payload/itactics.app/Puzzles/challengesCategories.xml",
 }
 
-# What client/src/config.ts, home.ts, challenges.ts, and challenges.html
+# What client/src/config.ts, home.ts, challenges.ts and the .html screens
 # read out of HeroAcademySteam/data/ that isn't already covered by the
 # puppet/effect/gear/shared-texture/sound patterns below: the core game data
-# (database/civs/settings) and the home/challenge-select screen chrome under
-# UI/ (logo, menu buttons, splash art, PuzzleBar/HeaderBar/PuzzleMarker/
-# UIBackground/back+help icons) - all flat-under-data/ or one-level-under-UI/
-# files, but not all .Puppet/.png/.jpg-at-data-root, so the generic patterns
-# below don't reach them.
+# (database/civs/settings) and the screen chrome under UI/ (logo, menu
+# buttons, splash art, PuzzleBar/HeaderBar/PuzzleMarker/UIBackground/
+# back+help icons, and the board screen's dialog panel and button) - all
+# flat-under-data/ or one-level-under-UI/ files, but not all
+# .Puppet/.png/.jpg-at-data-root, so the generic patterns below don't reach
+# them.
 ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/database.xml",
     "HeroAcademySteam/data/civs.xml",
@@ -82,6 +83,10 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
     "HeroAcademySteam/data/UI_BackButton-hd.png",
     "HeroAcademySteam/data/UI_HelpButton-hd.png",
+    # The board screen's dialog box (challenge.html): the game's own
+    # message panel and the button art inside it.
+    "HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-hd.png",
 }
 
 # The localized text (strings.ts) - every UI label, puzzle display name and
