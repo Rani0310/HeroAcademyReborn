@@ -48,8 +48,6 @@
         aspect-ratio: 1024 / 768;
         container-type: size;
         overflow: hidden;
-        display: flex;
-        flex-direction: column;
         background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
         background-size: 100% 100%;
       }
@@ -63,10 +61,17 @@
       }
 
       /* HeaderBar-hd.png is 1024x98: exactly the width of the screen, so it
-         is drawn 1:1 and never has to stretch to fit. */
+         is drawn 1:1 and never has to stretch to fit.
+
+         It sits over the list rather than above it, so rows scroll behind it.
+         That works because the art is built for it: opaque down to y=75, then
+         a drop shadow fading to nothing by y=98 - so a row passing underneath
+         dims out into the shadow instead of being cut off at a hard edge. */
       #topbar {
-        flex: none;
-        position: relative;
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
         width: 100%;
         height: calc(98 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
@@ -128,17 +133,24 @@
 
       /* Scrolls inside the screen rather than growing it - the Challenge
          Collection alone is 30 rows. The rows are 800 of the 1024 wide, so
-         the scrollbar sits in the margin beside them, over nothing. */
+         the scrollbar sits in the margin beside them, over nothing.
+
+         Fills the whole screen, under the title bar, so scrolled rows pass
+         behind it. The top padding is what keeps the first row clear of the
+         bar at rest: the bar's own 98, plus the same gap the rows use
+         between themselves. */
       #list {
-        flex: 1 1 auto;
-        min-height: 0;
+        position: absolute;
+        inset: 0;
+        z-index: 1;
         overflow-y: auto;
         overflow-x: hidden;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: calc(8 * var(--u));
-        padding: calc(12 * var(--u)) 0;
+        gap: calc(12 * var(--u));
+        padding: calc((98 + 12) * var(--u)) 0 calc(14 * var(--u));
+        box-sizing: border-box;
         scrollbar-width: thin;
         scrollbar-color: rgba(0, 0, 0, 0.35) transparent;
       }
@@ -225,6 +237,7 @@
 
       #toast {
         position: absolute;
+        z-index: 3;
         left: 50%;
         bottom: calc(36 * var(--u));
         transform: translateX(-50%);
