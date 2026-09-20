@@ -504,12 +504,7 @@ export class GameController {
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
   /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
-  history: {
-    state: GameState;
-    hand: string[];
-    deck: string[];
-    doorHoldingTiles: boolean;
-  }[] = [];
+  history: { state: GameState; hand: string[]; deck: string[] }[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
@@ -679,11 +674,16 @@ export class GameController {
   /** Where deck randomness comes from - seeded by the deck test rig so a deal can be replayed, plain Math.random otherwise. */
   #rng: Rng;
   /**
-   * Whether the door is holding tiles swapped away this turn: it sits open
-   * with them inside (the puppet's "Ability" clip, DoorIdleTileSwap01)
-   * until the turn ends and they're thrown back out.
+   * Whether a dock tile is currently being dragged over the door, which
+   * lights it up (the puppet's "Ability" clip, DoorIdleTileSwap01 - a shut
+   * door with a glow) to show that dropping it there puts it back in the
+   * chest. Purely drag feedback: it goes out the moment the tile is
+   * dropped or carried elsewhere.
    */
-  #doorHoldingTiles = false;
+  get #doorHighlighted(): boolean {
+    const drag = this.#handDrag;
+    return drag !== null && this.renderer.pixelOnDoor(drag.x, drag.y);
+  }
   /** #animMs when the door's open/throw clip started at the end of a turn - null when it isn't playing. */
   #doorOpenStartMs: number | null = null;
   /** Tiles in flight from the door to the rack, with the #animMs each one leaves at - see render()'s tileFlights. */
@@ -1621,8 +1621,8 @@ export class GameController {
       }
       this.#doorOpenStartMs = null;
     }
-    // Holding tiles swapped away this turn: open, with them inside.
-    if (this.#doorHoldingTiles) {
+    // A tile is being held over the door: lit, to show it'll go back in.
+    if (this.#doorHighlighted) {
       return { pose: poseAt(puppet, "Ability", 0), deckCount };
     }
     const idleDuration = clipDuration(puppet, "Idle");
@@ -2013,7 +2013,6 @@ export class GameController {
     // The door opens and throws each drawn tile back to its slot - whether
     // it was swapped away this turn or spent on the board, they all come
     // out of the same doorway.
-    this.#doorHoldingTiles = false;
     this.#doorOpenStartMs = this.#animMs;
     this.#tileFlights = filled.drawn.map((typeName, i) => ({
       typeName,
@@ -2056,8 +2055,6 @@ export class GameController {
     this.#deck = result.deck;
     this.#hand = result.hand;
     this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
-    // The door now holds it, standing open until the turn ends.
-    this.#doorHoldingTiles = true;
     playSound(DOOR_SWAP_SOUND);
     this.#clearHandSelection();
     this.ui.log(
@@ -2118,7 +2115,6 @@ export class GameController {
     state: GameState;
     hand: string[];
     deck: string[];
-    doorHoldingTiles: boolean;
   }): void {
     // Mutate the existing `game` object in place rather than reassigning
     // `this.game` - PuzzleEngine was constructed with a reference to this
@@ -2135,8 +2131,6 @@ export class GameController {
     // Same for the chest behind the door - an undone swap has to put the
     // tile it swapped away back where it came from.
     this.#deck = snapshot.deck;
-    // Undoing the turn's only swap shuts the door again.
-    this.#doorHoldingTiles = snapshot.doorHoldingTiles;
     // Whatever was mid-animation no longer matches the restored state's
     // positions/HP - simplest safe thing is to drop it and let every unit
     // settle back into Idle, rather than interpolate from a now-wrong "from".
@@ -3061,7 +3055,6 @@ export class GameController {
       state: cloneState(this.game),
       hand: [...this.#hand],
       deck: [...this.#deck],
-      doorHoldingTiles: this.#doorHoldingTiles,
     });
   }
 
