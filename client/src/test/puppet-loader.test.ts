@@ -115,11 +115,13 @@ function puppet(): AnimatedPuppet {
       },
     ],
     images: new Map([
-      ["face", { attachment: att(), image: image() }],
-      ["torso", { attachment: att(), image: image() }],
-      ["wince", { attachment: att(), image: image() }],
-      ["armoredTorso", { attachment: att(), image: image() }],
-      ["helmet", { attachment: att(), image: image() }],
+      // "torso" is the one part with a uniform mask, the way only some of a
+      // real costume's parts have a _Color companion - see poseAt's tinting.
+      ["face", { attachment: att(), image: image(), colorMask: null }],
+      ["torso", { attachment: att(), image: image(), colorMask: image(8, 18) }],
+      ["wince", { attachment: att(), image: image(), colorMask: null }],
+      ["armoredTorso", { attachment: att(), image: image(), colorMask: null }],
+      ["helmet", { attachment: att(), image: image(), colorMask: null }],
     ]),
     clips: {
       Idle: clip(
@@ -226,6 +228,65 @@ test("poseAt: an OverrideAttachment tag beats an active equip category", () => {
   // default only because "grimace" itself has no image).
   const pose = poseAt(p, "Attack", 0, new Set(["armor"]));
   ok(!pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
+});
+
+test("poseAt: a part with a uniform mask draws a tinted copy right behind itself", () => {
+  const p = puppet();
+  const plain = poseAt(p, "Idle", 0);
+  const tinted = poseAt(p, "Idle", 0, undefined, {
+    name: "Blue",
+    r: 45,
+    g: 130,
+    b: 200,
+  });
+
+  // One extra part: only "torso" has a mask, and its tint sits immediately
+  // after it so it composites over that part and nothing else.
+  equal(tinted.length, plain.length + 1);
+  const torsoAt = tinted.findIndex(
+    (part) => part.image === p.images.get("torso")!.image,
+  );
+  ok(torsoAt >= 0);
+  const tint = tinted[torsoAt + 1];
+  ok(tint.image !== p.images.get("torso")!.colorMask); // the tinted copy, not the mask
+  equal(tint.alpha, tinted[torsoAt].alpha);
+  // Its own transform, sized from the tinted copy rather than reusing the
+  // sprite's - the two are rarely the same size.
+  ok(tint.ops !== tinted[torsoAt].ops);
+});
+
+test("poseAt: no colour (the default) leaves every part untinted", () => {
+  const p = puppet();
+  equal(poseAt(p, "Idle", 0).length, 2);
+});
+
+test("poseAt: a part with no uniform mask is drawn once even with a colour set", () => {
+  const p = puppet();
+  p.images.get("torso")!.colorMask = null;
+  equal(
+    poseAt(p, "Idle", 0, undefined, { name: "Red", r: 234, g: 50, b: 50 })
+      .length,
+    2,
+  );
+});
+
+test("poseAt: a page with no 2D context draws the part untinted rather than nothing", () => {
+  const canvasProto = globalThis.HTMLCanvasElement.prototype as unknown as {
+    getContext: () => unknown;
+  };
+  const real = canvasProto.getContext;
+  canvasProto.getContext = () => null;
+  try {
+    const pose = poseAt(puppet(), "Idle", 0, undefined, {
+      name: "Blue",
+      r: 45,
+      g: 130,
+      b: 200,
+    });
+    equal(pose.length, 2);
+  } finally {
+    canvasProto.getContext = real;
+  }
 });
 
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
@@ -379,6 +440,53 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
   ok(!p.images.has("brokentex"));
+});
+
+test("loadAnimatedPuppet: an attachment's _Color companion is loaded when the art ships one", async () => {
+  mock.method(console, "warn", () => {});
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+    // Only "face" has a uniform mask, and it's the -hd one - matching the
+    // variant the sprite itself came from.
+    "HeroAcademySteam/data/face_Color-hd.png": { w: 7, h: 8 },
+    "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/helmet-hd.png": { w: 8, h: 8 },
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/u.Puppet": PUPPET_XML,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/AttackMelee.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Move.PuppetAnim": { status: 404 },
+  });
+
+  const p = await loadAnimatedPuppet("u");
+  equal(p.images.get("face")!.colorMask?.naturalWidth, 7);
+  // The majority have none; a miss is expected, not warned about.
+  equal(p.images.get("wince")!.colorMask, null);
+});
+
+test("loadAnimatedPuppet: an SD-only sprite looks for the SD mask, not the -hd one", async () => {
+  mock.method(console, "warn", () => {});
+  restoreImg = mockImages({
+    // No face-hd.png, so the sprite falls back to SD - and its mask has to
+    // follow, or the two would composite at different resolutions.
+    "HeroAcademySteam/data/face.png": { w: 4, h: 4 },
+    "HeroAcademySteam/data/face_Color.png": { w: 4, h: 4 },
+    "HeroAcademySteam/data/face_Color-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/helmet-hd.png": { w: 8, h: 8 },
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/u.Puppet": PUPPET_XML,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/AttackMelee.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/a/Move.PuppetAnim": { status: 404 },
+  });
+
+  const p = await loadAnimatedPuppet("u");
+  equal(p.images.get("face")!.colorMask?.naturalWidth, 4);
 });
 
 // The shape of the shipped banner puppets (Effects/VictoryText*), whose

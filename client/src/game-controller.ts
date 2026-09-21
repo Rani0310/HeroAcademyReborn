@@ -45,6 +45,7 @@ import type {
 import type { BitmapFont } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
+import { playerColor } from "./player-colors.js";
 import { markCompleted } from "./progress.js";
 import type {
   AuraInfo,
@@ -1413,7 +1414,13 @@ export class GameController {
         animName = anim.name;
         poses.set(
           unit.id,
-          poseAt(puppet, anim.name, anim.localT, this.#equipCategories(unit)),
+          poseAt(
+            puppet,
+            anim.name,
+            anim.localT,
+            this.#equipCategories(unit),
+            playerColor(unit.player),
+          ),
         );
         this.#triggerSounds(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
@@ -1556,6 +1563,10 @@ export class GameController {
     // slot being dragged toward the board is skipped here entirely - it's
     // drawn at the pointer instead (see `handDrag` below).
     const handPoses = new Map<number, PuppetPose>();
+    // Every tile on the rack, in the air toward it, or being dragged off it
+    // belongs to the person playing, so they all wear that side's uniform -
+    // the same colour the units those tiles deploy into are drawn in.
+    const handColor = playerColor(HUMAN_PLAYER);
     const inFlight = this.#slotsInFlight();
     this.#hand.forEach((typeName, i) => {
       if (typeName === null) return;
@@ -1576,7 +1587,7 @@ export class GameController {
         : this.#animMs / 1000;
       const dur = clipDuration(puppet, clip);
       const localT = dur > 0 ? elapsed % dur : 0;
-      handPoses.set(i, poseAt(puppet, clip, localT));
+      handPoses.set(i, poseAt(puppet, clip, localT, undefined, handColor));
     });
 
     // The dock tile the player is currently dragging toward the board: its
@@ -1593,7 +1604,7 @@ export class GameController {
         const elapsed = (this.#animMs - this.#handDrag.startMs) / 1000;
         const localT = dur > 0 ? elapsed % dur : 0;
         handDrag = {
-          pose: poseAt(puppet, "PickedUp", localT),
+          pose: poseAt(puppet, "PickedUp", localT, undefined, handColor),
           x: this.#handDrag.x,
           y: this.#handDrag.y,
         };
@@ -1828,7 +1839,13 @@ export class GameController {
         const idle = clipDuration(puppet, "IdleFull");
         const localT = idle > 0 ? (this.#animMs / 1000) % idle : 0;
         draws.push({
-          pose: poseAt(puppet, "IdleFull", localT),
+          pose: poseAt(
+            puppet,
+            "IdleFull",
+            localT,
+            undefined,
+            playerColor(HUMAN_PLAYER),
+          ),
           slot: flight.slot,
           progress: sample.progress,
           lift: sample.lift,

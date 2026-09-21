@@ -17,6 +17,8 @@ import type {
   TransformOp,
 } from "@heroacademy/assets";
 import { fetchXML } from "./xml-utils.js";
+import { tintedMask } from "./player-colors.js";
+import type { PlayerColor } from "./player-colors.js";
 import { renderTextAttachment } from "./text-attachment.js";
 import { lookupString } from "./strings.js";
 
@@ -139,6 +141,14 @@ export type PuppetPose = PuppetPart[];
 interface LoadedAttachment {
   attachment: Attachment;
   image: AttachmentImage;
+  /**
+   * The `Foo_Color.png` uniform mask that goes with this attachment's
+   * texture, for the parts of a costume that take the team's colour -
+   * null for the majority that have none, and for a `<text>` attachment
+   * (which has no texture file to pair with). poseAt() draws it, tinted,
+   * straight over the part; see player-colors.ts.
+   */
+  colorMask: HTMLImageElement | null;
 }
 
 /**
@@ -216,13 +226,54 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+/** Foo.png -> Foo<suffix>.png - the shipped art's naming convention for a sprite's variants. */
+function variantPath(relPath: string, suffix: string): string {
+  const dot = relPath.lastIndexOf(".");
+  return dot < 0
+    ? `${relPath}${suffix}`
+    : `${relPath.slice(0, dot)}${suffix}${relPath.slice(dot)}`;
+}
+
 /** Foo.png -> Foo-hd.png (nearly every sprite in the Steam build ships as both). */
 function hdVariant(relPath: string): string {
   if (relPath.toLowerCase().includes("-hd.")) return relPath;
-  const dot = relPath.lastIndexOf(".");
-  return dot < 0
-    ? `${relPath}-hd`
-    : `${relPath.slice(0, dot)}-hd${relPath.slice(dot)}`;
+  return variantPath(relPath, "-hd");
+}
+
+/**
+ * Foo.png -> Foo_Color.png: the uniform mask that goes with a sprite, if
+ * it has one. Only the parts of a costume that take the team's colour ship
+ * one (the Impaler has 10, for 37 attachments), and there is no manifest
+ * of which - so, exactly like the -hd probe above, asking for it and
+ * accepting the miss is cheaper than any way of guessing from the name.
+ * The -hd wrapping goes on the outside: the shipped pair is
+ * `Foo_Color-hd.png`, and it is always the variant matching whichever of
+ * the two the base sprite itself came from, so the two never end up at
+ * different resolutions (they're composited centre-on-centre - see
+ * player-colors.ts).
+ */
+function colorMaskPath(relPath: string, hd: boolean): string {
+  const mask = variantPath(relPath, "_Color");
+  return hd ? hdVariant(mask) : mask;
+}
+
+/**
+ * The `_Color` mask for `relPath` at the same resolution the sprite itself
+ * loaded at, or null where the art has none.
+ *
+ * The -hd probe is started before the sprite is even awaited, because that
+ * is the answer for every sprite that has an -hd variant - which is
+ * essentially all of them. So in the normal case the mask costs no round
+ * trip of its own at all, only the SD-only sprites (ResetFlash and a
+ * handful like it) pay for a second look.
+ */
+async function loadColorMask(
+  relPath: string,
+  hdProbe: Promise<HTMLImageElement | null>,
+  hd: boolean,
+): Promise<HTMLImageElement | null> {
+  if (hd) return hdProbe;
+  return loadImage(`${ASSET_ROOT}/${colorMaskPath(relPath, false)}`);
 }
 
 /**
@@ -241,9 +292,17 @@ function hdVariant(relPath: string): string {
  * loaded - here that's render.ts's PUPPET_UNITS_PER_TILE.
  */
 export function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
-  return loadImage(`${ASSET_ROOT}/${hdVariant(relPath)}`).then(
-    (hd) => hd ?? loadImage(`${ASSET_ROOT}/${relPath}`),
-  );
+  return loadTextureVariant(relPath).then((loaded) => loaded?.image ?? null);
+}
+
+/** {@link loadTexture}, also saying which of the two variants answered - which is what a sprite's companion uniform mask has to match (see colorMaskPath). */
+async function loadTextureVariant(
+  relPath: string,
+): Promise<{ image: HTMLImageElement; hd: boolean } | null> {
+  const hd = await loadImage(`${ASSET_ROOT}/${hdVariant(relPath)}`);
+  if (hd) return { image: hd, hd: true };
+  const sd = await loadImage(`${ASSET_ROOT}/${relPath}`);
+  return sd ? { image: sd, hd: false } : null;
 }
 
 async function loadClipByName(clipName: string): Promise<Clip> {
@@ -374,18 +433,37 @@ export async function loadAnimatedPuppet(
         );
         continue;
       }
-      images.set(attachmentName, { attachment, image: rendered });
+      images.set(attachmentName, {
+        attachment,
+        image: rendered,
+        colorMask: null,
+      });
       continue;
     }
 
-    const image = await loadTexture(attachment.texturePath);
-    if (!image) {
+    // Started alongside the sprite, not after it - see loadColorMask.
+    const maskProbe = loadImage(
+      `${ASSET_ROOT}/${colorMaskPath(attachment.texturePath, true)}`,
+    );
+    const loaded = await loadTextureVariant(attachment.texturePath);
+    if (!loaded) {
       console.warn(
         `${puppetPath}: texture not found for attachment "${attachmentName}" (${attachment.texturePath})`,
       );
       continue;
     }
-    images.set(attachmentName, { attachment, image });
+    // Missing for most attachments, and that is not a problem worth
+    // logging - only the costume parts that take the team's colour have
+    // one at all (see colorMaskPath).
+    images.set(attachmentName, {
+      attachment,
+      image: loaded.image,
+      colorMask: await loadColorMask(
+        attachment.texturePath,
+        maskProbe,
+        loaded.hd,
+      ),
+    });
   }
 
   const parts: AnimatedPart[] = puppet.parts
@@ -508,6 +586,8 @@ export function poseAt(
   t: number,
   /** Which `<EquipCategory>` names (weapon/armor/trinket/...) the unit currently has equipped - see game-controller.ts's #equipCategories(). Defaults to none (dock tiles, auras, cast effects - nothing that can carry gear). */
   activeCategories: ReadonlySet<string> = NO_ACTIVE_CATEGORIES,
+  /** The owning player's uniform colour, for the parts of this puppet that have a `_Color` mask - see player-colors.ts. Defaults to none: a puppet that belongs to no player (auras, cast effects, the door) is never tinted. */
+  color: PlayerColor | null = null,
 ): PuppetPose {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
@@ -546,6 +626,26 @@ export function poseAt(
       loaded.image.height,
     );
     pose.push({ image: loaded.image, ops, alpha });
+
+    // The team-coloured half of this part, drawn immediately over it. It
+    // gets its own transform rather than reusing `ops`: the mask is often
+    // a pixel or two smaller than the sprite it pairs with, and both are
+    // pivoted on their own centre (see attachmentTransformOps), so sharing
+    // one transform would offset it by half that difference.
+    if (!color || !loaded.colorMask) continue;
+    const tint = tintedMask(loaded.colorMask, color);
+    if (!tint) continue;
+    pose.push({
+      image: tint,
+      ops: attachmentTransformOps(
+        key,
+        rootKey,
+        loaded.attachment,
+        tint.width,
+        tint.height,
+      ),
+      alpha,
+    });
   }
   return pose;
 }

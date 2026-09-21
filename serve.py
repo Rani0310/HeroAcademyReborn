@@ -52,16 +52,17 @@ ALLOWED_DATA_FILES = {
 # What client/src/config.ts, home.ts, challenges.ts and the .html screens
 # read out of HeroAcademySteam/data/ that isn't already covered by the
 # puppet/effect/gear/shared-texture/sound patterns below: the core game data
-# (database/civs/settings) and the screen chrome under UI/ (logo, menu
-# buttons, splash art, PuzzleBar/HeaderBar/PuzzleMarker/UIBackground/
-# back+help icons, and the board screen's dialog panel and button) - all
-# flat-under-data/ or one-level-under-UI/ files, but not all
+# (database/civs/settings/PlayerColors) and the screen chrome under UI/
+# (logo, menu buttons, splash art, PuzzleBar/HeaderBar/PuzzleMarker/
+# UIBackground/back+help icons, and the board screen's dialog panel and
+# button) - all flat-under-data/ or one-level-under-UI/ files, but not all
 # .Puppet/.png/.jpg-at-data-root, so the generic patterns below don't reach
 # them.
 ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/database.xml",
     "HeroAcademySteam/data/civs.xml",
     "HeroAcademySteam/data/settings.xml",
+    "HeroAcademySteam/data/PlayerColors.xml",
     "HeroAcademySteam/data/UI/HeroAcademyLogo.png",
     "HeroAcademySteam/data/UI/MainMenuScreen.png",
     "HeroAcademySteam/data/UI/MainMenuScreen_DarkElf.png",

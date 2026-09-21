@@ -30,6 +30,9 @@ export const PATHS = {
   database: `${ASSET_ROOT}/database.xml`,
   civs: `${ASSET_ROOT}/civs.xml`,
   settings: `${ASSET_ROOT}/settings.xml`,
+  // The five home and five away uniform colours a player's units can be
+  // drawn in - see player-colors.ts.
+  playerColors: `${ASSET_ROOT}/PlayerColors.xml`,
   strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
   // Which challenges belong to which pack ("Meet the Dark Elves", ...) and

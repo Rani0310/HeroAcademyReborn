@@ -123,6 +123,8 @@ export function make2dContextStub(): CanvasRenderingContext2D & {
     "quadraticCurveTo",
     "bezierCurveTo",
     "ellipse",
+    "getImageData",
+    "putImageData",
   ];
   const ctx: Record<string, unknown> = { calls };
   for (const method of methods) {
@@ -131,6 +133,19 @@ export function make2dContextStub(): CanvasRenderingContext2D & {
       if (method === "measureText")
         return { width: String(args[0] ?? "").length * 6 };
       if (method.startsWith("create")) return { addColorStop() {} };
+      // jsdom has no pixel buffer behind a canvas, so this hands back a
+      // blank one of the asked-for size - enough for code that reads,
+      // rewrites and writes it back (player-colors.ts's tintedMask) to run.
+      // Tests that check the rewrite itself call tintPixels directly.
+      if (method === "getImageData") {
+        const [, , w = 0, h = 0] = args as number[];
+        return {
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+          colorSpace: "srgb",
+        };
+      }
       return undefined;
     };
   }

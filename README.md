@@ -372,6 +372,31 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   the rest of that beat (every on-board unit, not just the one dying -
   see `GameController`'s `#animMs` virtual clock and `KO_TIME_SCALE`),
   matching the original's actual behavior.
+- **Team colours**: each side's units, and the tiles on the dock, are drawn
+  in that player's uniform colour - the home side blue and the away side
+  red by default, which is the pair the original starts every match from.
+  The palettes are its own (`PlayerColors.xml`: five home colours, five
+  away), and so is the art: a unit's textures ship in pairs, `Foo.png` plus
+  a `Foo_Color.png` greyscale mask for the parts of the costume that take
+  the team's colour (516 of them across the shipped art, e.g. the Impaler's
+  helm, torso trim and shoulders but not its eyes or its harpoon). The mask
+  is drawn over its sprite modulated by the colour - literally
+  `mask RGB x colour RGB`, alpha untouched, which is what the original's
+  fixed-function texture modulate does - so this is the real recolour, not
+  a hue shift over the finished sprite. See `player-colors.ts` for the
+  palettes and the tinting, and `puppet-loader.ts` for how the masks load
+  and where they land in a pose.
+
+  Nothing ships a manifest of which sprites have a mask, so the loader asks
+  for each one and accepts the miss, exactly as it already does for `-hd`;
+  the request is started alongside the sprite it belongs to rather than
+  after it, so in the normal case it costs no round trip of its own.
+
+  Which colour a player gets is per-browser for now (`localStorage`, same
+  as `progress.js`), defaulting to the first entry of their side's palette.
+  That is the seam a real account replaces: once there are logins,
+  `setPlayerColorName()` becomes a write to the profile and the pick
+  follows the player between devices. There is no picker UI yet.
 
 ## What's a placeholder, not reverse-engineered
 
