@@ -46,6 +46,8 @@ export type GameEvent =
   /** A knocked-out unit stood back up at `hpAfter` (a revive). */
   | { type: "revive"; unitId: number; hpAfter: number }
   | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
+  /** `unitId` vanished from `from` and reappeared on `to` - one half of a TeleportSwap (see ally-ability.ts). */
+  | { type: "teleport"; unitId: number; from: GridPos; to: GridPos }
   | { type: "ko"; unitId: number }
   /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
   | { type: "blocked"; unitId: number }

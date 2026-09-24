@@ -4,6 +4,11 @@ import { computeMoveRange, computeAttackTargets } from "./queries.js";
 import type { GameEvent } from "./combat.js";
 import { resolveAttack, applyAttackResult } from "./combat.js";
 import { computeHealTargets, resolveHeal, applyHealResult } from "./heal.js";
+import {
+  computeAllyAbilityTargets,
+  resolveAllyAbility,
+  applyAllyAbilityResult,
+} from "./ally-ability.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -16,12 +21,14 @@ export type Move =
   | { kind: "attack"; unitId: number; targetId: number }
   /** A healer restoring HP to a hurt ally, or reviving a knocked-out one. */
   | { kind: "heal"; unitId: number; targetId: number }
+  /** A unit's `<AllyAbility>` aimed at one of its own side - the ninja trading tiles with an ally. */
+  | { kind: "allyAbility"; unitId: number; targetId: number }
   | { kind: "endTurn" };
 
 /**
  * Every atomic move `state.activePlayer` could make right now: one entry
- * per (unit, reachable tile), (unit, attackable target) and (unit,
- * healable/revivable ally), plus always
+ * per (unit, reachable tile), (unit, attackable target), (unit,
+ * healable/revivable ally) and (unit, ally its ally ability reaches), plus always
  * the option to end the turn early. This is the move generator both the
  * human-facing UI (for move-range/attack-target highlighting) and the AI
  * (for search) are meant to share - see rules/README or ai/'s design doc
@@ -44,6 +51,9 @@ export function generateMoves(state: GameState): Move[] {
     for (const target of computeHealTargets(state, unit)) {
       moves.push({ kind: "heal", unitId: unit.id, targetId: target.id });
     }
+    for (const target of computeAllyAbilityTargets(state, unit)) {
+      moves.push({ kind: "allyAbility", unitId: unit.id, targetId: target.id });
+    }
   }
   return moves;
 }
@@ -61,7 +71,7 @@ export function applyMove(state: GameState, move: Move): GameState {
 
 /**
  * `applyMove` plus the flat list of what happened (damage, knockback,
- * leech, KOs, heals, revives). `events` is empty for `move`/`endTurn`. The client's
+ * leech, KOs, heals, revives, teleports). `events` is empty for `move`/`endTurn`. The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
  */
@@ -88,6 +98,11 @@ export function applyMoveVerbose(
     applyHealResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Heal ?? 1;
+  } else if (move.kind === "allyAbility") {
+    const result = resolveAllyAbility(next, move.unitId, move.targetId);
+    applyAllyAbilityResult(next, result);
+    events = result.events;
+    next.ap -= next.settings.actionCosts.AllyAbility ?? 1;
   } else {
     next.ap = 0;
   }

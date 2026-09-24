@@ -73,6 +73,14 @@ const FLYOUT_FONT_SCALE = 0.6;
 // Picked visually; the original's own offset isn't recovered.
 const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
 
+// Where a TeleportSwap smoke puff sits, read out of the original
+// (FUN_00432250 and its caller in FUN_0042d720): its sprite's anchor point
+// is (0.5, 0.1) - centred, with a tenth of it below the point - and the
+// point is 12 points below the tile's own screen position (y - 12.0, cocos
+// +y up). That position is taken to be where a unit's feet stand.
+const SMOKE_PUFF_ANCHOR_Y = 0.1;
+const SMOKE_PUFF_DROP_POINTS = 12;
+
 // How many tiles the dock (TileRack.png) holds - settings.xml's
 // <tileRackWidth>. The hand's first this-many entries get a slot; the art
 // is one continuous strip, so slots are just its width divided evenly.
@@ -518,6 +526,23 @@ export interface FlyoutDraw {
   alpha: number;
 }
 
+/**
+ * One half of a NinjaSmoke puff (a TeleportSwap - see game-controller.ts's
+ * #smokePuffs and teleport-swap.ts), already sampled for this frame. The
+ * original draws NinjaSmoke_Top.png just behind whoever stands on the tile
+ * (z - 10) and NinjaSmoke_Bottom.png over everything (z + 1000), which is
+ * what `layer` says. `x`/`y` are board-tile coordinates; `scale` is on top
+ * of the art's own size.
+ */
+export interface SmokePuffDraw {
+  image: HTMLImageElement;
+  layer: "back" | "front";
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+}
+
 export interface CastEffectDraw {
   /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
   layer: "back" | "front";
@@ -568,11 +593,15 @@ export interface RenderState {
   blockedTargets: Unit[];
   /** Allies the selected healer can heal or revive - see game-controller.ts's healTargets. Drawn as a green ring instead of the attack reticle. */
   healTargets: Unit[];
+  /** Allies the selected unit's ally ability (the ninja's swap) reaches - see game-controller.ts's allyAbilityTargets. Drawn with the gold ally ring. */
+  allyAbilityTargets: Unit[];
   selectedUnit: Unit | null;
   /** Current animation pose per on-board unit id - see puppet-loader.ts. Falls back to a placeholder circle when a unit has no entry. */
   poses: Map<number, PuppetPose>;
   /** Where to actually draw each unit id (board-tile coordinates, can be fractional mid-move) - falls back to the unit's own x/y when absent. */
   visualPositions: Map<number, GridPos>;
+  /** How visible each unit id is, 0..1 - below 1 only mid-teleport (see game-controller.ts's #teleports). Falls back to 1 when absent. */
+  unitOpacity: Map<number, number>;
   /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
   facings: Map<number, 1 | -1>;
   /** Aura effects to draw on each on-board unit id this frame (buff auras + the knocked-out ring), back-to-front within the unit - see AuraDraw and game-controller.ts's render(). Absent / empty for a unit with no active status. */
@@ -613,12 +642,16 @@ export interface RenderState {
   attackTargetRingImage: HTMLImageElement | null;
   /** The real heal-target reticle (HealReticle.png, the green twin of the attack one - see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
   healTargetRingImage: HTMLImageElement | null;
+  /** The real ally-ability reticle (AllyReticle01_OutsideRing.png, the binary's "abilityReticle") - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
+  allyTargetRingImage: HTMLImageElement | null;
   /** The real blocked-target "no" icon (NO_Symbol.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle+slash. */
   blockedTargetImage: HTMLImageElement | null;
   /** The controller's virtual animation clock (ms) - see game-controller.ts's render()/#animMs. Only consumed here to spin the attack-target reticle (#drawAttackTargetRing); everything else already gets pre-sampled per-frame state instead of raw time. */
   animMs: number;
   /** One-shot VFX puppets with no owning unit, already pose-sampled for this frame - a "power" dock item's `<DeployEffect>` exploding at its impact tile (see game-controller.ts's #castEffects). Empty when none are in flight. */
   castEffects: CastEffectDraw[];
+  /** TeleportSwap smoke in the air this frame - see SmokePuffDraw. Empty the rest of the time. */
+  smokePuffs: SmokePuffDraw[];
   /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
   projectiles: ProjectileDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
@@ -842,23 +875,43 @@ export class Renderer {
     // that's actually behind it. Sorted by visual (mid-move-aware) y, not
     // raw unit.y, so a walking unit's draw order updates smoothly as it
     // crosses rows instead of jumping the instant its logical row changes.
+    // A smoke puff's back half joins the same order, just behind whoever
+    // shares its row - the original puts it 10 below that unit's z.
     this.#drawCastEffects(state, "back");
-    const unitsBackToFront = state.units
-      .map((unit) => ({ unit, pos: this.#visualPos(state, unit) }))
-      .sort((a, b) => b.pos.y - a.pos.y);
-    for (const { unit, pos } of unitsBackToFront) {
-      const hp = state.displayHp.get(unit.id) ?? unit.hp;
-      this.#drawUnit(
-        unit,
-        state.poses.get(unit.id),
-        state.auraPoses.get(unit.id) ?? [],
-        pos,
-        state.facings.get(unit.id) ?? 1,
-        state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
-        hp,
-        state.effectHp.get(unit.id) ?? hp,
-        state.healthBarImages,
-      );
+    const backToFront = [
+      ...state.smokePuffs
+        .filter((puff) => puff.layer === "back")
+        .map((puff) => ({
+          y: puff.y,
+          behindRow: true,
+          draw: () => this.#drawSmokePuff(puff),
+        })),
+      ...state.units.map((unit) => {
+        const pos = this.#visualPos(state, unit);
+        return {
+          y: pos.y,
+          behindRow: false,
+          draw: () => {
+            const hp = state.displayHp.get(unit.id) ?? unit.hp;
+            this.#drawUnit(
+              unit,
+              state.poses.get(unit.id),
+              state.auraPoses.get(unit.id) ?? [],
+              pos,
+              state.facings.get(unit.id) ?? 1,
+              state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
+              hp,
+              state.effectHp.get(unit.id) ?? hp,
+              state.healthBarImages,
+              state.unitOpacity.get(unit.id) ?? 1,
+            );
+          },
+        };
+      }),
+    ].sort((a, b) => b.y - a.y || Number(b.behindRow) - Number(a.behindRow));
+    for (const item of backToFront) item.draw();
+    for (const puff of state.smokePuffs) {
+      if (puff.layer === "front") this.#drawSmokePuff(puff);
     }
     this.#drawTargetIcons(state);
     this.#drawCastEffects(state, "front");
@@ -1270,6 +1323,32 @@ export class Renderer {
     for (const target of state.healTargets) {
       this.#drawTargetRing(state, target, state.healTargetRingImage);
     }
+    for (const target of state.allyAbilityTargets) {
+      this.#drawTargetRing(state, target, state.allyTargetRingImage);
+    }
+  }
+
+  /** One half of a TeleportSwap smoke puff - see SmokePuffDraw, and SMOKE_PUFF_DROP_POINTS for where it sits. Drawn at its -hd art's own size (a pixel per puppet unit, same as a unit's textures) times `scale`. */
+  #drawSmokePuff(puff: SmokePuffDraw): void {
+    const ts = this.#localTileSize(puff.x, puff.y);
+    const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
+    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
+    const feet = this.#gridToCanvas(puff.x + 0.5, puff.y + (1 - 0.85));
+    const anchorY =
+      feet.y + SMOKE_PUFF_DROP_POINTS * HD_PX_PER_POINT * pxPerUnit;
+    const w = puff.image.naturalWidth * pxPerUnit * puff.scale;
+    const h = puff.image.naturalHeight * pxPerUnit * puff.scale;
+    const { ctx } = this;
+    ctx.save();
+    ctx.globalAlpha = puff.opacity;
+    ctx.drawImage(
+      puff.image,
+      feet.x - w / 2,
+      anchorY - h * (1 - SMOKE_PUFF_ANCHOR_Y),
+      w,
+      h,
+    );
+    ctx.restore();
   }
 
   /** A unit's draw position - its own x/y, unless a mid-animation override (e.g. walking) is in effect. */
@@ -1581,9 +1660,10 @@ export class Renderer {
    * A slowly-spinning target reticle centered on `target`'s body (see
    * TARGET_ICON_HEIGHT_ABOVE_FEET), so it reads as encircling the unit
    * standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
-   * the red AttackReticle.png for an attack target and the green
-   * HealReticle.png for a heal/revive one - identical shape and size, only
-   * the colour differs. Deliberately draws NOTHING when `image` is null:
+   * the red AttackReticle.png for an attack target, the green
+   * HealReticle.png for a heal/revive one (identical shape and size, only
+   * the colour differs), and the gold AllyReticle01_OutsideRing.png for an
+   * ally-ability one. Deliberately draws NOTHING when `image` is null:
    * the art is shipped with the game, so a null here means it genuinely
    * failed to load and that should be visible (and fixed), not papered over
    * with a stand-in shape.
@@ -1599,7 +1679,14 @@ export class Renderer {
     // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
     const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
     const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
-    const size = ts * ATTACK_TARGET_RING_SCALE;
+    // The original shows every reticle through one sprite, swapping its
+    // frame (FUN_0043f210), so each draws at its own art's size - the gold
+    // ally ring comes out a little wider than the attack/heal pair.
+    const reference = state.attackTargetRingImage ?? image;
+    const size =
+      ts *
+      ATTACK_TARGET_RING_SCALE *
+      (image.naturalWidth / reference.naturalWidth);
     const { ctx } = this;
 
     ctx.save();
@@ -1676,7 +1763,10 @@ export class Renderer {
     hp: number,
     effectHp: number,
     healthBarImages: HealthBarImages,
+    /** 0..1 - below 1 only while teleporting (see RenderState.unitOpacity); the health bar waits until it's solid again. */
+    opacity: number,
   ): void {
+    if (opacity <= 0) return;
     const ts = this.#localTileSize(pos.x, pos.y);
     // Feet anchor: horizontally centered on the tile, vertically near its
     // near/bottom edge (0.85 of the way down) - nudged up from the old
@@ -1702,8 +1792,10 @@ export class Renderer {
     };
     // Painter's order within the unit: negative-zOrder auras behind the
     // sprite, then the sprite, then the rest on top - each group by
-    // ascending zOrder.
+    // ascending zOrder. A fading unit takes its auras with it.
     const byZ = [...auraDraws].sort((a, b) => a.zOrder - b.zOrder);
+    this.ctx.save();
+    this.ctx.globalAlpha = opacity;
     for (const aura of byZ) if (aura.zOrder < 0) drawAura(aura);
 
     if (pose && pose.length > 0) {
@@ -1713,8 +1805,9 @@ export class Renderer {
     }
 
     for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);
+    this.ctx.restore();
 
-    if (showHealthBar)
+    if (showHealthBar && opacity >= 1)
       this.#drawHealthBar(
         unit,
         anchor.x,
@@ -1739,7 +1832,9 @@ export class Renderer {
 
     for (const part of pose) {
       ctx.save();
-      if (part.alpha < 1) ctx.globalAlpha = part.alpha;
+      // Multiplied in, not assigned: a whole unit can be fading too (a
+      // teleport - see #drawUnit).
+      if (part.alpha < 1) ctx.globalAlpha *= part.alpha;
       ctx.translate(anchorX, anchorY);
       ctx.scale(facing * scale, scale);
       for (const op of part.ops) {

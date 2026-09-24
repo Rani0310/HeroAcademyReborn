@@ -60,6 +60,19 @@ const DB = `<database>
     <AttackInfo chainJumps="2"/>
   </entity>
 
+  <entity name="ninjalike">
+    <AllyAbility>TeleportSwap
+      <SwapWithAlly/>
+      <RangeModifier>100</RangeModifier>
+      <Cost>0</Cost>
+      <RequiredTargetState>DeployedToGameBoard</RequiredTargetState>
+    </AllyAbility>
+  </entity>
+
+  <entity name="bareability"><AllyAbility/></entity>
+
+  <entity name="crystallike"><CantTeleportWith/></entity>
+
   <entity name="archerlike">
     <ProjectileInfo>
       <Art>Projectile_Arrow.png</Art>
@@ -237,6 +250,18 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     attachOnHeal: [],
   });
 
+  // The ninja's TeleportSwap; a bare <AllyAbility/> neither swaps nor
+  // reaches past MaxRange.
+  deepEqual(db.get("ninjalike")!.allyAbility, {
+    swapWithAlly: true,
+    rangeModifier: 100,
+  });
+  deepEqual(db.get("bareability")!.allyAbility, {
+    swapWithAlly: false,
+    rangeModifier: 0,
+  });
+  equal(db.get("crystallike")!.cantTeleportWith, true);
+
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
   equal(bare.cls, ""); // <Class> missing -> fallback
@@ -244,6 +269,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.minRange, 1); // childInt fallback
   equal(bare.premiumBonus, 1); // <PremiumBonus> missing -> x1
   equal(bare.heal, null);
+  equal(bare.allyAbility, null);
+  equal(bare.cantTeleportWith, false);
   deepEqual(bare.attack, {
     knockback: 0,
     leechPct: 0,

@@ -3,6 +3,7 @@ import type {
   AttackSpec,
   ChainSpec,
   HealSpec,
+  AllyAbilitySpec,
   GameSettings,
   BuffSpec,
   BuffEffect,
@@ -71,7 +72,9 @@ export async function loadDatabase(
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),
       heal: parseHealSpec(entityEl, buffs),
+      allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
+      cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
     });
   }
   return byName;
@@ -211,6 +214,21 @@ function parseHealSpec(
     allowFullHealthTarget:
       healEl?.getAttribute("AllowFullHealthTarget") === "true",
     attachOnHeal,
+  };
+}
+
+/**
+ * Reads an entity's `<AllyAbility>` (the ninja's
+ * `<AllyAbility>TeleportSwap<SwapWithAlly/><RangeModifier>100...`), or null
+ * when it has none. Its `<Cost>`/`<RequiredTargetState>` don't vary across
+ * the shipped data and aren't read - see AllyAbilitySpec.
+ */
+function parseAllyAbility(entityEl: Element): AllyAbilitySpec | null {
+  const el = entityEl.querySelector(":scope > AllyAbility");
+  if (!el) return null;
+  return {
+    swapWithAlly: hasChild(el, "SwapWithAlly"),
+    rangeModifier: childInt(el, "RangeModifier", 0),
   };
 }
 

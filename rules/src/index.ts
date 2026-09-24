@@ -3,6 +3,7 @@ export type {
   AttackSpec,
   ChainSpec,
   HealSpec,
+  AllyAbilitySpec,
   GameSettings,
   GridPos,
   StatKey,
@@ -62,6 +63,13 @@ export {
   resolveHeal,
   applyHealResult,
 } from "./heal.js";
+export type { Teleport, AllyAbilityResult } from "./ally-ability.js";
+export {
+  allyAbilityRange,
+  computeAllyAbilityTargets,
+  resolveAllyAbility,
+  applyAllyAbilityResult,
+} from "./ally-ability.js";
 export type { Rng, DeckDraw, Rack } from "./deck.js";
 export {
   buildDeck,

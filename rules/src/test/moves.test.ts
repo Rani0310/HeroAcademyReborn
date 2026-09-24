@@ -8,6 +8,7 @@ import {
   gameState,
   gameSettings,
   healSpec,
+  allyAbilitySpec,
 } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
@@ -196,6 +197,69 @@ test("applyMove: heal cost falls back to 1 when settings omit it", () => {
   });
   equal(
     applyMove(state, { kind: "heal", unitId: healer.id, targetId: ally.id }).ap,
+    4,
+  );
+});
+
+test("generateMoves/applyMove: the ninja's swap trades tiles with an ally and spends the AllyAbility cost", () => {
+  const ninja = createUnit(
+    "ninja",
+    unitStats({ allyAbility: allyAbilitySpec() }),
+    0,
+    0,
+    0,
+  );
+  const knight = createUnit("knight", unitStats(), 0, 8, 4);
+  const state = gameState([ninja, knight], {
+    settings: gameSettings({
+      actionCosts: { Move: 1, Attack: 1, Heal: 1, AllyAbility: 2 },
+    }),
+    ap: 5,
+  });
+
+  ok(
+    generateMoves(state).some(
+      (m) =>
+        m.kind === "allyAbility" &&
+        m.unitId === ninja.id &&
+        m.targetId === knight.id,
+    ),
+  );
+  const result = applyMoveVerbose(state, {
+    kind: "allyAbility",
+    unitId: ninja.id,
+    targetId: knight.id,
+  });
+  const [movedNinja, movedKnight] = result.state.units;
+  deepEqual({ x: movedNinja.x, y: movedNinja.y }, { x: 8, y: 4 });
+  deepEqual({ x: movedKnight.x, y: movedKnight.y }, { x: 0, y: 0 });
+  equal(result.state.ap, 3);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["teleport", "teleport"],
+  );
+  deepEqual({ x: ninja.x, y: ninja.y }, { x: 0, y: 0 }); // input untouched
+});
+
+test("applyMove: AllyAbility cost falls back to 1 when settings omit it", () => {
+  const ninja = createUnit(
+    "ninja",
+    unitStats({ allyAbility: allyAbilitySpec() }),
+    0,
+    0,
+    0,
+  );
+  const knight = createUnit("knight", unitStats(), 0, 1, 0);
+  const state = gameState([ninja, knight], {
+    settings: gameSettings({ actionCosts: {} }),
+    ap: 5,
+  });
+  equal(
+    applyMove(state, {
+      kind: "allyAbility",
+      unitId: ninja.id,
+      targetId: knight.id,
+    }).ap,
     4,
   );
 });

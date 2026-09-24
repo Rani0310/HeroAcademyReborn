@@ -8,6 +8,7 @@ import type {
   UnitStats,
   AttackSpec,
   HealSpec,
+  AllyAbilitySpec,
   GameSettings,
   BuffSpec,
 } from "../types.js";
@@ -37,6 +38,13 @@ export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
   };
 }
 
+/** The ninja's TeleportSwap unless overridden. */
+export function allyAbilitySpec(
+  over: Partial<AllyAbilitySpec> = {},
+): AllyAbilitySpec {
+  return { swapWithAlly: true, rangeModifier: 100, ...over };
+}
+
 /** Like `Partial<UnitStats>`, but `attack` can be a partial too. */
 type UnitStatsOverrides = Partial<Omit<UnitStats, "attack">> & {
   attack?: Partial<AttackSpec>;
@@ -61,7 +69,9 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     damageType: "physical",
     actionCost: 1,
     heal: null,
+    allyAbility: null,
     diesOnKnockOut: false,
+    cantTeleportWith: false,
     ...rest,
     attack: {
       knockback: 0,

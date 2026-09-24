@@ -21,6 +21,9 @@ import {
   computeHealTargets,
   resolveHeal,
   applyHealResult,
+  computeAllyAbilityTargets,
+  resolveAllyAbility,
+  applyAllyAbilityResult,
   resolveAreaCast,
   applyAreaCastResult,
   attachBuff,
@@ -41,6 +44,7 @@ import type {
   CastEffectDraw,
   FlyoutDraw,
   ProjectileDraw,
+  SmokePuffDraw,
 } from "./render.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
@@ -87,6 +91,13 @@ import {
   arcLift,
   timingDistance,
 } from "./projectile-motion.js";
+import {
+  DEFAULT_IMPACT_SECONDS,
+  sampleSmokePuff,
+  swapTimeline,
+  teleportOpacity,
+} from "./teleport-swap.js";
+import type { TeleportSchedule } from "./teleport-swap.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -537,6 +548,8 @@ export class GameController {
   blockedTargets: Unit[] = [];
   /** Allies the selected healer could heal or revive right now - includes knocked-out units, which unitAt() doesn't see, so click-matching goes by tile (see handleTileClick). */
   healTargets: Unit[] = [];
+  /** Allies the selected unit's ally ability reaches right now - for the ninja, every standing ally on the board but a crystal (see rules' computeAllyAbilityTargets). */
+  allyAbilityTargets: Unit[] = [];
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
   /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
@@ -626,6 +639,28 @@ export class GameController {
   #attackTargetRingImage: HTMLImageElement | null = null;
   /** The real heal-target reticle (HealReticle.png/-hd.png), the green twin of the attack one - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #healTargetRingImage: HTMLImageElement | null = null;
+  /** The real ally-ability reticle (AllyReticle01_OutsideRing.png/-hd.png, the binary's "abilityReticle") - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
+  #allyTargetRingImage: HTMLImageElement | null = null;
+  /** The TeleportSwap smoke puff's two halves (NinjaSmoke_Top/_Bottom.png) - see #loadSmokeArt(). Either can be null (load failed), and then that half just isn't drawn. */
+  #smokeImages: {
+    top: HTMLImageElement | null;
+    bottom: HTMLImageElement | null;
+  } = { top: null, bottom: null };
+  /** TeleportSwap smoke puffs going up or in the air, by tile - advanced/pruned each render(), see #allyAbility and teleport-swap.ts. `startMs` may be in the future (a puff the swap has cued for later). */
+  #smokePuffs: { x: number; y: number; startMs: number }[] = [];
+  /**
+   * Per unit id mid-TeleportSwap: the tile it's leaving, and its side of the
+   * swap's timing (see teleport-swap.ts), counted from `startMs`.
+   * applyAllyAbilityResult has already put it on its new tile in rules
+   * state; until `schedule.arrive` render() keeps drawing it on `from` -
+   * fading out there, then not at all.
+   */
+  #teleports: Map<
+    number,
+    { from: GridPos; startMs: number; schedule: TeleportSchedule }
+  > = new Map();
+  /** Sounds cued for later on the animation clock (a swap's smoke-bomb sounds - see #allyAbility) - played and dropped by render() as #animMs reaches them. */
+  #scheduledSounds: { filename: string; atMs: number }[] = [];
   /** The real "no" icon shown over an in-range-but-not-attackable unit (NO_Symbol.png/-hd.png). render.ts falls back to a plain stroked circle+slash if this is still null (load failed). */
   #blockedTargetImage: HTMLImageElement | null = null;
   /** The real health-bar art (UI/Health-*.png) - see #loadHealthBarArt(). Any entry can be null (load failed); render.ts falls back to flat colored rects for whichever piece is missing. */
@@ -879,6 +914,7 @@ export class GameController {
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
       this.#loadAttackTargetRing(),
+      this.#loadSmokeArt(),
       this.#loadTileRack(),
       this.#loadDoor(),
       this.#loadApWheelArt(),
@@ -1128,22 +1164,39 @@ export class GameController {
     );
   }
 
-  /** Loads the real attack- and heal-target reticles and blocked-target "no" icon - see #attackTargetRingImage/#healTargetRingImage/#blockedTargetImage. */
+  /** Loads the real attack-, heal- and ally-ability-target reticles and blocked-target "no" icon - see #attackTargetRingImage/#healTargetRingImage/#allyTargetRingImage/#blockedTargetImage. */
   async #loadAttackTargetRing(): Promise<void> {
-    const [ring, healRing, blocked] = await Promise.all([
+    const [ring, healRing, allyRing, blocked] = await Promise.all([
       loadTexture("AttackReticle.png"),
       loadTexture("HealReticle.png"),
+      loadTexture("AllyReticle01_OutsideRing.png"),
       loadTexture("NO_Symbol.png"),
     ]);
     this.#attackTargetRingImage = ring;
     this.#healTargetRingImage = healRing;
+    this.#allyTargetRingImage = allyRing;
     this.#blockedTargetImage = blocked;
     if (!ring)
       console.warn('Attack-target reticle art not found: "AttackReticle"');
     if (!healRing)
       console.warn('Heal-target reticle art not found: "HealReticle"');
+    if (!allyRing)
+      console.warn(
+        'Ally-target reticle art not found: "AllyReticle01_OutsideRing"',
+      );
     if (!blocked)
       console.warn('Blocked-target icon art not found: "NO_Symbol"');
+  }
+
+  /** Loads the TeleportSwap smoke puff's two halves - see #smokeImages. */
+  async #loadSmokeArt(): Promise<void> {
+    const [top, bottom] = await Promise.all([
+      loadTexture("NinjaSmoke_Top.png"),
+      loadTexture("NinjaSmoke_Bottom.png"),
+    ]);
+    this.#smokeImages = { top, bottom };
+    if (!top) console.warn('Swap smoke art not found: "NinjaSmoke_Top"');
+    if (!bottom) console.warn('Swap smoke art not found: "NinjaSmoke_Bottom"');
   }
 
   /** Loads the real health-bar art - see #healthBarImages. Each of the 4 pieces loads independently; a missing one just falls back to a flat rect in render.ts rather than blocking the others. */
@@ -1396,6 +1449,7 @@ export class GameController {
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
+    const unitOpacity = new Map<number, number>();
     const facings = new Map<number, 1 | -1>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const reactingUnitIds = new Set<number>();
@@ -1448,6 +1502,19 @@ export class GameController {
           reactingUnitIds.add(unit.id);
         }
       }
+      // Mid-TeleportSwap: still on (and fading from) the tile it left, or
+      // not drawn at all, until it lands on the one rules state already has
+      // it on - see #allyAbility. Settled before facing, which reads it.
+      const teleport = this.#teleports.get(unit.id);
+      if (teleport) {
+        const t = (this.#animMs - teleport.startMs) / 1000;
+        if (t >= teleport.schedule.arrive) {
+          this.#teleports.delete(unit.id);
+        } else {
+          visualPositions.set(unit.id, teleport.from);
+          unitOpacity.set(unit.id, teleportOpacity(t, teleport.schedule));
+        }
+      }
       facings.set(unit.id, this.#currentFacing(unit));
 
       // Every status this unit is showing right now: one per buff aura it
@@ -1471,8 +1538,10 @@ export class GameController {
       // #premiumAuraPlayStartMs / the draw loop below). The ring is drawn
       // only for the committed square, so it pops in *with* that entrance
       // on landing rather than trailing the sprite across the board. A KO'd
-      // unit drops it.
-      const midMove = this.#animState.get(unit.id)?.name === "Move";
+      // unit drops it. A teleport counts as still moving until it lands.
+      const midMove =
+        this.#animState.get(unit.id)?.name === "Move" ||
+        this.#teleports.has(unit.id);
       const onTile = unit.knockedOut
         ? undefined
         : this.game.premiumTiles.find((t) => t.x === unit.x && t.y === unit.y);
@@ -1636,6 +1705,33 @@ export class GameController {
       return true;
     });
 
+    // TeleportSwap smoke (see #allyAbility): both halves of each puff on its
+    // tile, sampled on the shared clock and dropped once it has blown away.
+    // One the swap cued for later is kept but not drawn yet.
+    const smokePuffs: SmokePuffDraw[] = [];
+    this.#smokePuffs = this.#smokePuffs.filter((puff) => {
+      const sample = sampleSmokePuff((this.#animMs - puff.startMs) / 1000);
+      if (!sample) return this.#animMs < puff.startMs;
+      const halves = [
+        ["back", this.#smokeImages.top],
+        ["front", this.#smokeImages.bottom],
+      ] as const;
+      for (const [layer, image] of halves) {
+        if (image) {
+          smokePuffs.push({ image, layer, x: puff.x, y: puff.y, ...sample });
+        }
+      }
+      return true;
+    });
+
+    // Sounds cued for later (a swap's smoke bombs), on the same clock as
+    // everything they go with.
+    this.#scheduledSounds = this.#scheduledSounds.filter((cue) => {
+      if (this.#animMs < cue.atMs) return true;
+      playSound(cue.filename);
+      return false;
+    });
+
     // Every floating damage/heal number, advanced and pruned. One whose
     // startMs is still in the future is a hit that hasn't landed yet: kept,
     // but not drawn until then (same scheduling as a cast effect).
@@ -1723,9 +1819,11 @@ export class GameController {
       attackTargets: this.attackTargets,
       blockedTargets: this.blockedTargets,
       healTargets: this.healTargets,
+      allyAbilityTargets: this.allyAbilityTargets,
       selectedUnit: this.selectedUnit,
       poses,
       visualPositions,
+      unitOpacity,
       facings,
       auraPoses,
       boardImage: this.#boardImage,
@@ -1750,9 +1848,11 @@ export class GameController {
       healthBarImages: this.#healthBarImages,
       attackTargetRingImage: this.#attackTargetRingImage,
       healTargetRingImage: this.#healTargetRingImage,
+      allyTargetRingImage: this.#allyTargetRingImage,
       blockedTargetImage: this.#blockedTargetImage,
       animMs: this.#animMs,
       castEffects,
+      smokePuffs,
       projectiles,
       flyouts,
       door: this.#doorDraw(),
@@ -2077,9 +2177,12 @@ export class GameController {
     // every attack variant (plain "Attack", but equally the "AttackMelee"/
     // "AttackThrow" a dual-range unit swaps in - see #attack()) and a
     // healer's "Ability". Keyed off facingTargetX being set at all rather
-    // than a clip-name list, since only those paths ever set it.
-    if (anim?.facingTargetX !== undefined && anim.facingTargetX !== unit.x) {
-      return anim.facingTargetX > unit.x ? 1 : -1;
+    // than a clip-name list, since only those paths ever set it. A ninja
+    // mid-swap is still standing on the tile it's leaving, so that's where
+    // it faces from - rules state already has it on its target's tile.
+    const x = this.#teleports.get(unit.id)?.from.x ?? unit.x;
+    if (anim?.facingTargetX !== undefined && anim.facingTargetX !== x) {
+      return anim.facingTargetX > x ? 1 : -1;
     }
     return teamFacing(unit.player);
   }
@@ -2288,8 +2391,11 @@ export class GameController {
 
   /**
    * Handles a click on board tile (x, y): deploy a readied hand tile,
-   * select a unit, move the selected unit there, attack an enemy there, or
-   * deselect - whichever applies.
+   * select a unit, move the selected unit there, attack an enemy there,
+   * heal or swap with an ally there, or deselect - whichever applies. An
+   * ally the selected unit can act on gets that action rather than being
+   * selected itself, in the original's own order (FUN_00444720): attack,
+   * then heal, then ally ability.
    */
   handleTileClick(x: number, y: number): void {
     if (this.game.gameOver || !inBounds(this.game.board, x, y)) return;
@@ -2312,6 +2418,7 @@ export class GameController {
     // A heal target is matched by tile, not by clickedUnit: a knocked-out
     // ally (a revive) is invisible to unitAt().
     const healTarget = this.healTargets.find((u) => u.x === x && u.y === y);
+    const allyTarget = this.allyAbilityTargets.find((u) => u === clickedUnit);
 
     if (!selected) {
       if (clickedUnit?.player === HUMAN_PLAYER) this.#select(clickedUnit);
@@ -2321,6 +2428,8 @@ export class GameController {
       this.#attack(selected, target);
     } else if (healTarget) {
       this.#heal(selected, healTarget);
+    } else if (allyTarget) {
+      this.#allyAbility(selected, allyTarget);
     } else if (this.moveRange.has(`${x},${y}`)) {
       this.#move(selected, x, y);
     } else if (clickedUnit?.player === HUMAN_PLAYER) {
@@ -2507,6 +2616,9 @@ export class GameController {
     this.#animState.clear();
     this.#flyouts.length = 0;
     this.#pendingRevives.clear();
+    this.#teleports.clear();
+    this.#smokePuffs.length = 0;
+    this.#scheduledSounds.length = 0;
     // An undo can take the game back out of a won/lost state (the snapshot
     // above restores gameOver too), and a celebration left running over a
     // live board would be a lie. #syncGameOverEffects, from #refresh()
@@ -2943,10 +3055,15 @@ export class GameController {
     this.healTargets = this.#canAfford("Heal")
       ? computeHealTargets(this.game, unit)
       : [];
+    this.allyAbilityTargets = this.#canAfford("AllyAbility")
+      ? computeAllyAbilityTargets(this.game, unit)
+      : [];
   }
 
   /** Whether there's AP left for one `action` - its settings.xml actionCosts entry, 1 when it has none (the same default every AP spend here uses). */
-  #canAfford(action: "Move" | "Attack" | "Heal" | "Deploy" | "Swap"): boolean {
+  #canAfford(
+    action: "Move" | "Attack" | "Heal" | "AllyAbility" | "Deploy" | "Swap",
+  ): boolean {
     return this.game.ap >= (this.game.settings.actionCosts[action] ?? 1);
   }
 
@@ -2955,7 +3072,8 @@ export class GameController {
     return (
       this.#canAfford("Move") ||
       this.#canAfford("Attack") ||
-      this.#canAfford("Heal")
+      this.#canAfford("Heal") ||
+      this.#canAfford("AllyAbility")
     );
   }
 
@@ -2965,6 +3083,7 @@ export class GameController {
     this.attackTargets = [];
     this.blockedTargets = [];
     this.healTargets = [];
+    this.allyAbilityTargets = [];
   }
 
   #move(unit: Unit, x: number, y: number): void {
@@ -3131,6 +3250,64 @@ export class GameController {
     const impactMs = this.#animMs + windupDelay * 1000;
     this.#playEventReactions(result.events, impactMs, windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
+
+    this.#deselect();
+    this.engine.checkSectionTriggers();
+  }
+
+  /**
+   * `caster` uses its ally ability on `target` - the ninja's TeleportSwap,
+   * trading tiles with an ally anywhere on the board.
+   * resolveAllyAbility/applyAllyAbilityResult (rules/src/ally-ability.ts)
+   * put both units on their new tiles at once; the visual then catches up
+   * the way the original stages it (see teleport-swap.ts): the ninja plays
+   * its Ability clip, vanishes in smoke, and reappears on the ally's tile as
+   * the ally blinks over onto its old one.
+   */
+  #allyAbility(caster: Unit, target: Unit): void {
+    this.#pushHistory();
+    const casterTile = { x: caster.x, y: caster.y };
+    const targetTile = { x: target.x, y: target.y };
+
+    const result = resolveAllyAbility(this.game, caster.id, target.id);
+    applyAllyAbilityResult(this.game, result);
+    this.game.ap -= this.game.settings.actionCosts.AllyAbility ?? 1;
+    this.ui.log(
+      `${caster.typeName} swaps places with ${target.typeName}. AP: ${this.game.ap}`,
+    );
+
+    const puppet = this.#animatedPuppets.get(caster.typeName);
+    const timeline = swapTimeline(
+      puppet?.attackImpactTimes.Ability ?? DEFAULT_IMPACT_SECONDS,
+    );
+    const startMs = this.#animMs;
+    this.#playAnim(
+      caster,
+      "Ability",
+      undefined,
+      timeline.clipStart,
+      targetTile.x,
+    );
+    // The ally only vanishes and reappears - whatever it was in the middle
+    // of (a walk toward the tile it's now leaving, say) is dropped.
+    this.#animState.delete(target.id);
+    for (const { unitId, from } of result.teleports) {
+      this.#teleports.set(unitId, {
+        from,
+        startMs,
+        schedule: unitId === caster.id ? timeline.caster : timeline.ally,
+      });
+    }
+    for (const puff of timeline.smoke) {
+      const tile = puff.tile === "caster" ? casterTile : targetTile;
+      this.#smokePuffs.push({ ...tile, startMs: startMs + puff.at * 1000 });
+    }
+    for (const cue of timeline.sounds) {
+      this.#scheduledSounds.push({
+        filename: cue.filename,
+        atMs: startMs + cue.at * 1000,
+      });
+    }
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -3429,6 +3606,10 @@ export class GameController {
   }
 
   #pushHistory(): void {
+    // Every action starts here, and a swap still being staged ends now:
+    // its units are already on their new tiles in rules state, and a walk
+    // or attack from there shouldn't be drawn back on the old ones.
+    this.#teleports.clear();
     this.history.push({
       state: cloneState(this.game),
       hand: [...this.#hand],

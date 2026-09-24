@@ -103,6 +103,34 @@ export interface HealSpec {
 }
 
 /**
+ * A unit's `<AllyAbility>`: an action aimed at one of its own side's units
+ * instead of an enemy - the original's action type 9, charged at
+ * settings.xml's `<defaultActionCost type='AllyAbility'>` (1 AP). The only
+ * one in the shipped data is the ninja's TeleportSwap ("He can teleport to
+ * allies"). Null on `UnitStats.allyAbility` for every other unit.
+ *
+ * The original's parser (FUN_0048d060) also reads a `<Cost>` (a charge
+ * resource, not AP - the ninja's is 0), a `<RequiredTargetState>` (the
+ * ninja's is DeployedToGameBoard, i.e. standing, not knocked out) and an
+ * `<AttachProto>` buff to staple on the target (the ninja has none). None of
+ * those vary across the shipped data, so they're built into the targeting
+ * rules in ally-ability.ts rather than carried here.
+ */
+export interface AllyAbilitySpec {
+  /**
+   * `<SwapWithAlly/>`: the caster and its target trade tiles. The original
+   * then also refuses a target whose type has `<CantTeleportWith/>` (see
+   * `UnitStats.cantTeleportWith`).
+   */
+  swapWithAlly: boolean;
+  /**
+   * `<RangeModifier>`: how many tiles past the caster's own MaxRange it can
+   * reach. The ninja's 100 covers the whole board.
+   */
+  rangeModifier: number;
+}
+
+/**
  * The ability-carrying half of an `<entity>`'s `<AttackInfo>` block in
  * database.xml. Every unit has one of these; a plain melee attacker's is
  * all zeros/false. Only the mechanics wired into the combat pipeline so far are
@@ -236,7 +264,15 @@ export interface UnitStats {
   actionCost: number;
   /** Healing/reviving ability, or null for a unit that has neither. */
   heal: HealSpec | null;
+  /** Ability aimed at an ally (the ninja's TeleportSwap), or null for a unit without one. */
+  allyAbility: AllyAbilitySpec | null;
   diesOnKnockOut: boolean;
+  /**
+   * `<CantTeleportWith/>`: a swap can't be aimed at this unit - the crystals,
+   * the TF2 dispenser/sentry, the train and the bamboo. The ninja can't
+   * trade places with its own crystal.
+   */
+  cantTeleportWith: boolean;
 }
 
 export interface GameSettings {
