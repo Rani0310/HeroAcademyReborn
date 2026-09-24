@@ -152,9 +152,9 @@ only affects which texture set gets loaded, not the animation data.
 - `index.html` - home screen, recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
   button graphics, etc. - all fetched straight from `Payload/itactics.app/`,
-  same no-duplication approach as the data files). Only "Challenges" is
-  wired to anything; "Play!"/"Customize"/"Training" show a "not built
-  yet" toast.
+  same no-duplication approach as the data files). "Challenges" and
+  "Customize" are wired to real screens; "Play!"/"Training" show a "not
+  built yet" toast.
 - `challenges.html` - the challenge menu, in two levels on one page. With
   no query string it lists the eight divisions (Tutorial, Meet the Council,
   the four other teams, Meet the Shaolin, and the Challenge Collection) with
@@ -184,6 +184,30 @@ only affects which texture set gets loaded, not the animation data.
   only the frame and the lettering change. (`PuzzleMarker-Locked` exists
   too, a padlock for a pack you haven't bought; unused here, since the Steam
   build has no storefront and the pack is simply owned.)
+
+- `customize.html` - the Customize menu, in two levels on one page the
+  same way `challenges.html` is. With no query string it lists the
+  original's four sections (Heroic Teams, Avatars, Uniform Color, Taunts)
+  on its own shop-exterior art (`GiftShopScreen.jpg`); `?section=color`
+  is the Uniform Colors screen, where the player picks a home and an away
+  uniform out of `PlayerColors.xml`.
+
+  Only Uniform Color leads anywhere. The other three keep the original's
+  art and strings but toast like the home screen's unbuilt buttons, for
+  want of anywhere to put what they'd set: an avatar is shown on a player
+  banner and nothing draws one yet, Heroic Teams is team select (a
+  challenge infers its civ from the board - see `civ.ts`), and
+  `TauntPacks.xml` is a store listing for a consumable spent when
+  submitting a turn.
+
+  The swatches are not coloured rectangles drawn by the page: they are
+  `ColorSwatch.png` with `ColorSwatch_Color.png` tinted over it, through
+  the same `tintedMask()` the units go through - so a swatch is literally
+  the colour the uniform comes out. The palette's first colour sits
+  outside the `ColorBox` panel and the other four inside it, which is the
+  original's own split between the free default and the
+  `HA_UNIFORM_COLORS` unlock; everything is pickable here, so the box is
+  a grouping rather than a lock.
 
 - `challenge.html` - the actual playable board (what used to be at
   `index.html`). Which puzzle it loads is `?id=` in the URL (e.g.
@@ -394,9 +418,11 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
 
   Which colour a player gets is per-browser for now (`localStorage`, same
   as `progress.js`), defaulting to the first entry of their side's palette.
-  That is the seam a real account replaces: once there are logins,
-  `setPlayerColorName()` becomes a write to the profile and the pick
-  follows the player between devices. There is no picker UI yet.
+  `customize.html?section=color` is where they pick it - see "Screens"
+  above. That storage is the seam a real account replaces: once there are
+  logins, `setPlayerColorName()` becomes a write to the profile and the
+  pick follows the player between devices instead of living in one
+  browser.
 
 ## What's a placeholder, not reverse-engineered
 

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <link
+      rel="apple-touch-icon"
+      href="/HeroAcademySteam/data/512_AppStore_Icon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="114x114"
+      href="/HeroAcademySteam/data/114_iPhone4_AppIcon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="512x512"
+      href="/HeroAcademySteam/data/512_AppStore_Icon.png"
+    />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <title>Hero Academy Remake — Customize</title>
+    <style>
+      @font-face {
+        font-family: "Blambot Heavy";
+        src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
+          format("truetype");
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: rgb(70, 69, 63);
+      }
+
+      /* Same 1024x768 design space, sized the same way, as index.html and
+         challenges.html - see challenges.html for why it's min(100%, 75vw)
+         and not plain `height: 100%`. The background is set by customize.ts
+         rather than here: the two levels of this page use different art
+         (the shop exterior for the menu, the color-selector interior for
+         the Uniform Colors screen). */
+      #screen {
+        position: relative;
+        aspect-ratio: 1024 / 768;
+        height: min(100%, 75vw);
+        width: auto;
+        container-type: size;
+        overflow: hidden;
+        background-size: 100% 100%;
+      }
+
+      /* One design pixel - every number below is the asset's own pixel size.
+         See challenges.html. */
+      #screen > * {
+        --u: calc(100cqw / 1024);
+      }
+
+      /* Both levels' markup is in the page and customize.ts unhides the one
+         it is showing. The id-based rules below set `display`, which beats
+         the UA stylesheet's own `[hidden] { display: none }` on specificity,
+         so `hidden` has to say it louder or the other level shows through. */
+      [hidden] {
+        display: none !important;
+      }
+
+      /* --- shared chrome (same art and sizes as challenges.html) -------- */
+
+      #topbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
+        background-size: 100% 100%;
+      }
+
+      #topbar-title {
+        position: absolute;
+        left: calc(100 * var(--u));
+        right: calc(100 * var(--u));
+        top: 0;
+        height: calc(66 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Back and help sit side by side in the bar's top-left corner, the way
+         the original's Customize screens place them. Same 68x75 draw size as
+         challenges.html uses for this 2x asset family. */
+      .icon-button {
+        position: absolute;
+        top: calc(8 * var(--u));
+        width: calc(68 * var(--u));
+        height: calc(75 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        cursor: pointer;
+      }
+
+      #btn-back {
+        left: calc(10 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      #btn-back:active {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      #btn-help {
+        left: calc(86 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_HelpButton-hd.png");
+      }
+      #btn-help:active {
+        background-image: url("HeroAcademySteam/data/UI_HelpButton_Pressed-hd.png");
+      }
+
+      /* --- level 1: the four section buttons --------------------------- */
+
+      /* Stacked down the right of the shop art, which is drawn with its own
+         left half full of shopfront for exactly this. Button-290-hd.png is
+         580x114, drawn at half that (290x57) - the same 2x-asset-at-1x-size
+         rule the back/help buttons follow. */
+      #sections {
+        position: absolute;
+        z-index: 1;
+        right: calc(58 * var(--u));
+        top: calc(170 * var(--u));
+        display: flex;
+        flex-direction: column;
+        gap: calc(22 * var(--u));
+      }
+
+      .section-button {
+        width: calc(290 * var(--u));
+        height: calc(57 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        padding: 0 calc(16 * var(--u));
+        box-sizing: border-box;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-290-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(27 * var(--u));
+        letter-spacing: 0.02em;
+        color: #fdfdfd;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #2d3d47,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.45);
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .section-button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
+      }
+
+      /* --- level 2: the Uniform Colors screen --------------------------- */
+
+      /* The Avatar-ColorSelector art already draws the left strip and the
+         card slot cut into it, so this only fills that slot rather than
+         framing it again. */
+      #avatar-card {
+        position: absolute;
+        z-index: 1;
+        left: calc(68 * var(--u));
+        top: calc(86 * var(--u));
+        width: calc(162 * var(--u));
+        height: calc(218 * var(--u));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+      }
+
+      #avatar-card img {
+        width: calc(162 * var(--u));
+        height: calc(162 * var(--u));
+        display: block;
+      }
+
+      #avatar-card .caption {
+        width: calc(110 * var(--u));
+        margin-top: calc(8 * var(--u));
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(21 * var(--u));
+        line-height: 1.05;
+        text-align: center;
+        color: #4a4038;
+      }
+
+      /* The panel to the right of the strip. The art's own panel runs from
+         x=236 to the right edge; this insets the content from that. */
+      #color-panel {
+        position: absolute;
+        z-index: 1;
+        left: calc(252 * var(--u));
+        right: calc(30 * var(--u));
+        top: calc(104 * var(--u));
+        display: flex;
+        flex-direction: column;
+      }
+
+      #panel-head {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: calc(6 * var(--u)) 0 calc(10 * var(--u));
+      }
+
+      #panel-title {
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(44 * var(--u));
+        letter-spacing: 0.02em;
+        color: #f2ece2;
+        text-shadow: 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
+      }
+
+      /* SymbolColor-hd.png is 64x64 (the shirt glyph), drawn a little under
+         that and parked left of the title the way the art sits in the
+         original. */
+      #panel-icon {
+        position: absolute;
+        left: calc(24 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(46 * var(--u));
+        height: calc(46 * var(--u));
+        opacity: 0.85;
+      }
+
+      /* BoughtSymbol-hd.png is 256x180 - the "you own this" stamp. Every
+         color is available here (there is no store), so it is always shown,
+         the same way the original shows it once the unlock is bought. */
+      #panel-owned {
+        position: absolute;
+        right: calc(20 * var(--u));
+        top: calc(2 * var(--u));
+        width: calc(85 * var(--u));
+        height: calc(60 * var(--u));
+      }
+
+      #panel-blurb {
+        max-width: calc(440 * var(--u));
+        text-align: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(24 * var(--u));
+        line-height: 1.25;
+        color: #ded5c7;
+      }
+
+      /* TextDivider-hd.png is 512x10, drawn at its own size and centred. */
+      .divider {
+        flex: none;
+        align-self: center;
+        width: calc(512 * var(--u));
+        height: calc(10 * var(--u));
+        margin: calc(14 * var(--u)) 0;
+        background-image: url("HeroAcademySteam/data/UI/TextDivider-hd.png");
+        background-size: 100% 100%;
+      }
+
+      .color-row {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: calc(18 * var(--u));
+        padding: calc(10 * var(--u)) 0 calc(10 * var(--u)) calc(24 * var(--u));
+      }
+
+      /* "Home Color" / "Away Color", narrow enough to set on two lines the
+         way the original does. */
+      .row-label {
+        flex: none;
+        width: calc(132 * var(--u));
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(34 * var(--u));
+        line-height: 1.05;
+        color: #f2ece2;
+        text-shadow: 0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.5);
+      }
+
+      /* The palette's first color is free and sits outside the box; the
+         other four are the HA_UNIFORM_COLORS unlock and sit inside it -
+         that grouping is the original's, and ColorBox-hd.png is sized for
+         exactly four (444x172, i.e. 222x86, against a 50x50 swatch). */
+      .swatch-group {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: calc(6 * var(--u));
+        height: calc(86 * var(--u));
+        padding: 0 calc(8 * var(--u));
+        box-sizing: border-box;
+      }
+      .swatch-group.boxed {
+        background-image: url("HeroAcademySteam/data/UI/ColorBox-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+
+      .swatch {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: calc(2 * var(--u));
+        border: none;
+        padding: 0;
+        background: transparent;
+        cursor: pointer;
+      }
+
+      /* ColorSwatch-hd.png (100x100) is the frame; the tinted fill drawn on
+         top of it is a canvas built by player-colors.ts's tintedMask() from
+         ColorSwatch_Color.png - the same mask-times-color the units
+         themselves are drawn with, so a swatch is literally the color the
+         uniform comes out. */
+      .swatch .chip {
+        position: relative;
+        width: calc(50 * var(--u));
+        height: calc(50 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/ColorSwatch-hd.png");
+        background-size: 100% 100%;
+      }
+      .swatch .chip canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* Socket-Empty/Filled-hd.png are 50x50, drawn at half size. */
+      .swatch .socket {
+        width: calc(25 * var(--u));
+        height: calc(25 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Socket-Empty-hd.png");
+        background-size: 100% 100%;
+      }
+      .swatch[aria-checked="true"] .socket {
+        background-image: url("HeroAcademySteam/data/UI/Socket-Filled-hd.png");
+      }
+
+      #toast {
+        position: absolute;
+        z-index: 3;
+        left: 50%;
+        bottom: calc(36 * var(--u));
+        transform: translateX(-50%);
+        max-width: calc(700 * var(--u));
+        padding: calc(12 * var(--u)) calc(22 * var(--u));
+        border-radius: calc(10 * var(--u));
+        background: rgba(20, 23, 29, 0.92);
+        color: #e4e9ee;
+        font-size: calc(17 * var(--u));
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
+      #toast.visible {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body data-back="index.html">
+    <div id="screen">
+      <div id="topbar">
+        <button id="btn-back" class="icon-button" aria-label="Back"></button>
+        <button id="btn-help" class="icon-button" aria-label="Help"></button>
+        <div id="topbar-title"></div>
+      </div>
+
+      <!-- Level 1. Filled in by customize.ts from the game's own strings. -->
+      <div id="sections" hidden></div>
+
+      <!-- Level 2 (?section=color). -->
+      <div id="avatar-card" hidden>
+        <img data-avatar alt="" />
+        <div class="caption" data-avatar-caption></div>
+      </div>
+
+      <div id="color-panel" hidden>
+        <div id="panel-head">
+          <img
+            id="panel-icon"
+            src="HeroAcademySteam/data/UI/SymbolColor-hd.png"
+            alt=""
+          />
+          <img
+            id="panel-owned"
+            src="HeroAcademySteam/data/UI/BoughtSymbol-hd.png"
+            alt=""
+          />
+          <div id="panel-title"></div>
+          <div id="panel-blurb"></div>
+        </div>
+        <div class="divider"></div>
+        <div class="color-row" data-row="0">
+          <div class="row-label" data-row-label></div>
+        </div>
+        <div class="divider"></div>
+        <div class="color-row" data-row="1">
+          <div class="row-label" data-row-label></div>
+        </div>
+      </div>
+
+      <template id="swatch-template">
+        <button class="swatch" role="radio" aria-checked="false">
+          <span class="chip"></span>
+          <span class="socket"></span>
+        </button>
+      </template>
+
+      <div id="toast"></div>
+    </div>
+
+    <script type="module" src="client/dist/customize.js"></script>
+  </body>
+</html>

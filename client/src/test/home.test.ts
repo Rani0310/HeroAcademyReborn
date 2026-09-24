@@ -75,9 +75,8 @@ test("home.ts: menu background, autoplay fallback, toast actions, navigation", a
     "Play (live matches) isn't built yet - try Challenges!",
   );
   ok(toast.classList.contains("visible"));
-  click('[data-action="customize"]');
-  equal(toast.textContent, "Customize isn't built yet.");
   click('[data-action="training"]');
+  equal(toast.textContent, "Training isn't built yet.");
   click('[data-action="bogus"]'); // truthy action, no matching handler
   click('[data-action=""]'); // falsy action
 
@@ -85,11 +84,15 @@ test("home.ts: menu background, autoplay fallback, toast actions, navigation", a
   mock.timers.tick(2200);
   ok(!toast.classList.contains("visible"));
 
-  // "challenges" -> navigateTo. play() resolves -> waits for the sound to end.
-  click('[data-action="challenges"]');
-  await flush();
-  ok(endedHandlers.length > 0);
-  endedHandlers.forEach((h) => h()); // -> window.location.href = "challenges.html" (jsdom no-ops it)
+  // The two buttons that lead somewhere real -> navigateTo. play() resolves,
+  // so each waits for the click sound to end before leaving.
+  for (const action of ["challenges", "customize"]) {
+    endedHandlers.length = 0;
+    click(`[data-action="${action}"]`);
+    await flush();
+    ok(endedHandlers.length > 0);
+    endedHandlers.forEach((h) => h()); // -> window.location.href (jsdom no-ops it)
+  }
 
   // play() rejects -> navigateTo goes straight to navigation, and a
   // non-navigating action's `playing.catch(() => {})` swallows the rejection

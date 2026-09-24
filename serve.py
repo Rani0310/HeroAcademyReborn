@@ -82,8 +82,34 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/PuzzleMarker-unchecked-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenuFancy-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
+    # The Customize screens (customize.html): the shop exterior the section
+    # menu sits on and its button art, then the color-selector interior,
+    # its swatch frame + tintable fill, the box grouping the unlockable
+    # four, the radio sockets under each swatch, and the panel's own
+    # heading chrome (shirt glyph, "bought" stamp, rule).
+    "HeroAcademySteam/data/UI/GiftShopScreen.jpg",
+    "HeroAcademySteam/data/UI/Button-290-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Avatar-ColorSelector-hd.jpg",
+    "HeroAcademySteam/data/UI/ColorSwatch-hd.png",
+    "HeroAcademySteam/data/UI/ColorSwatch_Color-hd.png",
+    # The default avatar on that screen's card - AvatarPacks.xml's
+    # always-unlocked Council pack leads with it. Just the one file: there
+    # is no avatar picker yet, so the other 281 stay closed.
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0.jpg",
+    "HeroAcademySteam/data/UI/ColorBox-hd.png",
+    "HeroAcademySteam/data/UI/Socket-Empty-hd.png",
+    "HeroAcademySteam/data/UI/Socket-Filled-hd.png",
+    "HeroAcademySteam/data/UI/SymbolColor-hd.png",
+    "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+    "HeroAcademySteam/data/UI/TextDivider-hd.png",
     "HeroAcademySteam/data/UI_BackButton-hd.png",
     "HeroAcademySteam/data/UI_HelpButton-hd.png",
+    # The pressed art for both, which every screen's :active rule asks for
+    # (challenges.html and challenge.html have referenced these all along -
+    # they were simply never served, so the press just didn't show).
+    "HeroAcademySteam/data/UI_BackButton_Pressed-hd.png",
+    "HeroAcademySteam/data/UI_HelpButton_Pressed-hd.png",
     # The board screen's dialog box (challenge.html): the game's own
     # message panel and the button art inside it.
     "HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png",
@@ -179,6 +205,7 @@ ALLOWED_TOP_LEVEL_FILES = {
     "index.html",
     "challenge.html",
     "challenges.html",
+    "customize.html",
     "challenge-list.html",
     "sandbox.html",
     "heal-sandbox.html",

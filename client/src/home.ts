@@ -49,9 +49,14 @@ menuMusic.play().catch(() => {
 const ACTIONS = {
   play: () =>
     showToast("Play (live matches) isn't built yet - try Challenges!"),
-  customize: () => showToast("Customize isn't built yet."),
   training: () => showToast("Training isn't built yet."),
 } as const;
+
+/** Menu buttons that lead to a real screen, by their `data-action`. */
+const DESTINATIONS: Record<string, string> = {
+  challenges: "challenges.html",
+  customize: "customize.html",
+};
 
 /**
  * Navigating unloads the page immediately, which cuts off the click sound
@@ -95,8 +100,9 @@ for (const button of document.querySelectorAll("[data-action]")) {
   const action = button.getAttribute("data-action");
   button.addEventListener("click", () => {
     const playing = playSelectSound();
-    if (action === "challenges") {
-      navigateTo("challenges.html", playing);
+    const destination = action && DESTINATIONS[action];
+    if (destination) {
+      navigateTo(destination, playing);
       return;
     }
     playing.catch(() => {});
