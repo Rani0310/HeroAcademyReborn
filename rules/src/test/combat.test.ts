@@ -226,8 +226,35 @@ test("leech: a kill only feeds the HP its target had left", () => {
     attacker.id,
     target.id,
   );
-  equal(result.hits[0].damage, 300);
+  equal(result.hits[0].damage, 100); // the 300 hit only had 100 HP to take
   equal(result.leechHeal, 50); // half of the 100 it actually took, not of 300
+});
+
+test("a killing blow reports only the HP its target had left", () => {
+  // Ladder Climb: the cleric (200 magic) on the Power square hits for 300,
+  // but the enemy knight is down to 260.
+  const cleric = createUnit(
+    "cleric",
+    unitStats({ power: 200, damageType: "Magic" }),
+    0,
+    6,
+    3,
+  );
+  const knight = createUnit("knight", unitStats({ defense: 20 }), 1, 5, 3);
+  knight.hp = 260;
+  const state = gameState([cleric, knight], {
+    premiumTiles: [{ type: "Power", x: 6, y: 3 }],
+  });
+
+  const result = resolveAttack(state, cleric.id, knight.id);
+  equal(result.hits[0].damage, 260);
+  equal(result.hits[0].hpAfter, 0);
+  equal(result.hits[0].knockedOut, true);
+  ok(
+    result.events.some(
+      (e) => e.type === "damage" && e.unitId === knight.id && e.amount === 260,
+    ),
+  );
 });
 
 test("leech: never overheals past maxHp", () => {

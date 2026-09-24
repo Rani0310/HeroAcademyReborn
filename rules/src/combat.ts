@@ -55,6 +55,7 @@ export type GameEvent =
 /** What one attacked unit takes from a single attack. */
 export interface Hit {
   unitId: number;
+  /** HP actually taken off - never more than the unit had left. */
   damage: number;
   hpBefore: number;
   hpAfter: number;
@@ -369,8 +370,12 @@ function resolveHits(
 
     const hpBefore = unit.hp;
     const hpAfter = Math.max(0, hpBefore - damage);
+    // A hit reports the HP it actually took off, not its full size: a
+    // 300 hit on a knight with 260 left shows 260. The original's damage
+    // function returns the pool's actual change too (FUN_00448a70).
+    damage = hpBefore - hpAfter;
     const knockedOut = hpAfter <= 0 && !unit.knockedOut;
-    hpRemoved += hpBefore - hpAfter;
+    hpRemoved += damage;
 
     const hit: Hit = {
       unitId: unit.id,
