@@ -17,22 +17,50 @@ const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
   s.units.find((u) => u.id === id)!;
 
-test("mitigate: physical damage subtracts defense, magic subtracts resist", () => {
-  const target = createUnit(
+test("mitigate: defense blocks that percent of a physical hit, resist of a magic one", () => {
+  // A knight: 20% defense, no resist - an archer's 300 lands as 240.
+  const knight = createUnit(
     "t",
-    unitStats({ defense: 20, resist: 5 }),
+    unitStats({ defense: 20, resist: 0 }),
     1,
     0,
     0,
   );
-  const state = gameState([target]);
-  equal(mitigate(state, 300, target, "physical"), 280);
-  equal(mitigate(state, 300, target, "Magic"), 295);
+  const state = gameState([knight]);
+  equal(mitigate(state, 300, knight, "physical"), 240);
+  equal(mitigate(state, 300, knight, "Magic"), 300);
+
+  // A voidmonk: 20% of each.
+  const voidmonk = createUnit(
+    "v",
+    unitStats({ defense: 20, resist: 20 }),
+    1,
+    0,
+    0,
+  );
+  equal(mitigate(gameState([voidmonk]), 200, voidmonk, "Magic"), 160);
 });
 
-test("mitigate: never drops below 1", () => {
+test("mitigate: 100% or more blocks the whole hit, and a hit under 1 does nothing", () => {
   const target = createUnit("t", unitStats({ defense: 999 }), 1, 0, 0);
-  equal(mitigate(gameState([target]), 10, target, "physical"), 1);
+  equal(mitigate(gameState([target]), 300, target, "physical"), 0);
+
+  const bare = createUnit("b", unitStats(), 1, 0, 0);
+  equal(mitigate(gameState([bare]), 0, bare, "physical"), 0);
+});
+
+test("mitigate: negative defense or resist lets extra damage through", () => {
+  const poisoned = createUnit("p", unitStats({ defense: -50 }), 1, 0, 0);
+  equal(mitigate(gameState([poisoned]), 300, poisoned, "physical"), 450);
+
+  const jarated = createUnit("j", unitStats({ resist: -175 }), 1, 0, 0);
+  equal(mitigate(gameState([jarated]), 300, jarated, "Magic"), 825);
+});
+
+test("mitigate: truncates the original's float32 arithmetic, not exact math", () => {
+  // 10 * 1.3 is exactly 13, but the original lands on 12.
+  const target = createUnit("t", unitStats({ defense: -30 }), 1, 0, 0);
+  equal(mitigate(gameState([target]), 10, target, "physical"), 12);
 });
 
 test("resolveDamage: uses the attacker's own damage type", () => {
@@ -50,7 +78,7 @@ test("resolveDamage: uses the attacker's own damage type", () => {
     1,
     0,
   );
-  equal(resolveDamage(gameState([attacker, target]), attacker, target), 190);
+  equal(resolveDamage(gameState([attacker, target]), attacker, target), 180); // 200 less 10% resist
 });
 
 test("resolveDamage: attacker on a Power square hits harder, defender on a Resist square mitigates more", () => {
@@ -65,10 +93,10 @@ test("resolveDamage: attacker on a Power square hits harder, defender on a Resis
   const state = gameState([attacker, target], {
     premiumTiles: [
       { type: "Power", x: 0, y: 0 }, // under the attacker: 200 -> 300
-      { type: "Resist", x: 1, y: 0 }, // under the target: 10 -> 12
+      { type: "Resist", x: 1, y: 0 }, // under the target: 10 -> 30
     ],
   });
-  equal(resolveDamage(state, attacker, target), 288); // 300 - 12
+  equal(resolveDamage(state, attacker, target), 210); // 300 less 30%
 });
 
 test("single hit: one damage event, hp reduced, no knockback when knockback is 0", () => {
@@ -323,7 +351,7 @@ test("AoE: aoeUsesGridDistance makes the blast a Manhattan diamond", () => {
   ok(!hitIds.includes(diagonal.id));
 });
 
-test("AoE: splash targets take round(raw * conservation), primary takes full", () => {
+test("AoE: splash targets take trunc(power * conservation), primary takes full", () => {
   const attacker = createUnit(
     "a",
     unitStats({
@@ -342,6 +370,35 @@ test("AoE: splash targets take round(raw * conservation), primary takes full", (
   const result = resolveAttack(state, attacker.id, center.id);
   equal(result.hits.find((h) => h.unitId === center.id)!.damage, 300);
   equal(result.hits.find((h) => h.unitId === neighbour.id)!.damage, 60);
+});
+
+test("AoE: the splash factor scales power before the target's defense applies", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5 },
+    }),
+    0,
+    0,
+    2,
+  );
+  const center = createUnit("c", unitStats({ hitpoints: 1000 }), 1, 5, 2);
+  const knight = createUnit(
+    "k",
+    unitStats({ hitpoints: 1000, defense: 20 }),
+    1,
+    5,
+    1,
+  );
+  const result = resolveAttack(
+    gameState([attacker, center, knight]),
+    attacker.id,
+    center.id,
+  );
+  // 300 * 0.5 = 150 incoming, less 20%
+  equal(result.hits.find((h) => h.unitId === knight.id)!.damage, 120);
 });
 
 test("radial knockback: scatters neighbours outward from the impact, centre stays", () => {
@@ -584,7 +641,7 @@ test("buff: physicalWeaknessDebuff raises physical damage taken, then a physical
   target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
   const state = gameState([attacker, target]);
 
-  // defense 50 - 50 = 0 mitigation -> full 300 (vs 250 without the debuff)
+  // defense 50 - 50 = 0% blocked -> full 300 (vs 150 without the debuff)
   const result = resolveAttack(state, attacker.id, target.id);
   equal(result.hits[0].damage, 300);
   ok(
@@ -595,6 +652,19 @@ test("buff: physicalWeaknessDebuff raises physical damage taken, then a physical
 
   applyAttackResult(state, result);
   deepEqual(findUnit(state, target.id).buffs, []);
+});
+
+test("buff: physicalWeaknessDebuff makes an unarmored target take extra damage", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 2, 2);
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  target.buffs = [{ spec: physicalWeakness(), sourceUnitId: 999 }];
+
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  equal(result.hits[0].damage, 450); // -50% defense: 300 * 1.5
 });
 
 test("buff: an onDamagedPhysical debuff survives a magic hit", () => {
@@ -854,7 +924,7 @@ test("chain: bolt jumps to nearby enemies, damage falling off per hop", () => {
     [
       [a.id, 300],
       [b.id, 225], // 300 * 0.75
-      [c.id, 169], // 300 * 0.75^2 = 168.75 -> 169
+      [c.id, 168], // 300 * 0.75^2 = 168.75, truncated
     ],
   );
   ok(!result.hits.some((h) => h.unitId === far.id));

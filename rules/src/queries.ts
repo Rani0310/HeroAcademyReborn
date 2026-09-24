@@ -109,33 +109,34 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
   });
 }
 
+/** The original's per-point mitigation constant: `0.01f` widened to a double (0x52c1a8 in the unpacked Steam build). */
+const MITIGATION_PER_POINT = Math.fround(0.01);
+
 /**
- * PLACEHOLDER damage arithmetic, one target. The original's exact formula
- * was not recovered (see re/README.md, "Damage formula" under the Steam
- * build section, and "Open questions" #1): reverse engineering got the
- * shape - `damageType` picks one of two parallel mitigation paths
- * (`defense` for physical, `resist` for magic), the result is gated
- * behind named buff checks (e.g. a "shield" buff zeroes it), and it's
- * applied through a shared clamped-pool mutator also used for healing -
- * but not how `power` folds in numerically (x87 decompiler noise; needs a
- * dynamic trace). This subtracts the mitigation stat flat and clamps to
- * 1; swap the arithmetic when the real formula turns up. The
- * damageType->stat dispatch, at least, is real. Both the incoming `power`
- * and the defender's mitigation stat are post-buff, post-premium-square
- * values (see effectiveStat) - beer raises defense, physicalWeaknessDebuff
- * lowers it, a Defense/Resist square adds +20%.
+ * How much of an `incoming` hit on `defender` gets through: Defense
+ * (physical) or Resist (magic) is the percent it blocks, capped at 100%
+ * and not floored - a negative stat lets extra damage through. Recovered
+ * from the Steam build's raw x87 (FUN_00448a70 -> FUN_0044d5d0 /
+ * FUN_0044d7c0, see re/README.md "Damage formula"):
+ * `trunc(incoming * (1 - min(1, stat * 0.01)))`, the blocked fraction held
+ * as a float32 as the original stores it. That detail matters because the
+ * result truncates - exact arithmetic is a point off for some inputs (10
+ * into -30% defense is 12, not 13). A hit below 1 does nothing. The stat
+ * is post-buff, post-premium-square (see effectiveStat).
  */
 export function mitigate(
   state: GameState,
-  rawPower: number,
+  incoming: number,
   defender: Unit,
   damageType: string,
 ): number {
-  const mitigation =
+  if (incoming < 1) return 0;
+  const stat =
     damageType.toLowerCase() === "magic"
       ? effectiveStat(state, defender, "resist")
       : effectiveStat(state, defender, "defense");
-  return Math.max(1, Math.round(rawPower - mitigation));
+  const blocked = Math.fround(Math.min(1, stat * MITIGATION_PER_POINT));
+  return Math.trunc((1 - blocked) * incoming);
 }
 
 /** Base attack damage of `attacker` against `defender`, no on-hit effects. */

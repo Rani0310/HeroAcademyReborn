@@ -210,7 +210,13 @@ export interface UnitStats {
   type: string;
   cls: string;
   hitpoints: number;
+  /**
+   * Percent of physical damage blocked (20 = 20%) - Dragonscale's `+20`
+   * reads "Adds 20% Defense" in the original's own help text. See
+   * mitigate() in queries.ts.
+   */
   defense: number;
+  /** Percent of magic damage blocked, same scale as `defense`. */
   resist: number;
   power: number;
   moveRange: number;
@@ -218,6 +224,13 @@ export interface UnitStats {
   maxRange: number;
   aoeRadius: number;
   roleBonus: number;
+  /**
+   * Scales every premium square's `<amount>` for this unit, from
+   * `<PremiumBonus>` - 1.2 for most Dwarves (1.4 engineer), so their Power
+   * square gives +120 rather than +100. 1 when absent, the original's
+   * EntityTypeInfo constructor default.
+   */
+  premiumBonus: number;
   damageType: string;
   attack: AttackSpec;
   actionCost: number;
@@ -236,10 +249,10 @@ export interface GameSettings {
   /**
    * Premium/special-square bonus magnitudes from settings.xml's
    * `<premiumTile type="..."><amount>`, keyed by the type lowercased
-   * ("power" 100, "defense" 20, "resist" 20, "speed" 2, ...). How each is
-   * applied is fixed by the original's tooltips (see buffs.ts /
-   * queries.ts): Power is a flat add, Defense/Resist are +amount%, Speed
-   * is +amount move range. Types with no gameplay hook here
+   * ("power" 100, "defense" 20, "resist" 20, "speed" 2, ...). Power,
+   * Defense and Resist squares add `amount * premiumBonus` to that stat
+   * (see buffs.ts) - Defense/Resist being percentages already, that's the
+   * tooltip's "+20%". Speed is +amount move range. Types with no gameplay hook here
    * (victorydamageadd/subtract, teleporter, crystalspikes, sendtrain) are
    * still listed but unused.
    */

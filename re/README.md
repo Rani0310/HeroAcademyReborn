@@ -316,7 +316,62 @@ a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
   cross-checked in detail against this real version; worth doing if AOE or
   ranged-attack LOS edge cases ever look wrong in the remake.
 
-### Damage formula: struct layout and mitigation pipeline fully mapped; exact arithmetic still not conclusively pinned down
+### Damage formula: fully recovered — Defense/Resist are percentages
+
+**Resolved 2026-09-23 from raw x87 disassembly** (`/usr/bin/objdump -d
+--x86-asm-syntax=intel` on `re/HeroAcademy.unpacked.exe`, no Ghidra needed).
+The analysis further down is kept as history, but two of its conclusions
+were wrong, both for the same reason the heal formula was first missed
+(the decompiled C drops x87 arithmetic):
+
+- The mitigation constant at `0x52c1a8` is **not 2.0**. The instruction is
+  `fmul qword ptr [0x52c1a8]` — a *double*, bytes `00 00 00 40 e1 7a 84 3f`
+  = `0.009999999776` (`0.01f` widened). Its low 4 bytes happen to read as
+  the float `2.0`, which is where the earlier "direct memory read" went
+  wrong. So `FUN_0044d5d0`/`FUN_0044d7c0` return
+  `min(1.0, stat * 0.01)` as a float32 — the fraction of damage blocked.
+- `param_2` (the incoming damage) is **not overwritten** in
+  `FUN_00448a70`. The real sequence at `00448aba`:
+  `fild [ebp+8]` (incoming) / `call 44d5d0` / `fld1; fsubrp` (1 - m) /
+  `fmul [ebp-0x34]` / `call 4f30a0` (`_ftol2_sse`, truncates). `DE E1` is
+  FSUBRP ST(1),ST(0) per the Intel manual, i.e. `1 - m`, not `m - 1`.
+
+The whole attack path, `FUN_004460d0` (the unit-attack resolver; the
+`FUN_0042bb40` site at `0042c5db` is the raw-Power spell/power path):
+
+```
+P        = FUN_0044d140 (effective power): base Power
+           + trunc(100 * PremiumBonus) on a Power square      (FUN_0048b1e0, additive)
+           -> each buff's effects in order, trunc after each   (FUN_0048ce00)
+           -> round to the nearest 5: floor(P/5 + 0.5) * 5
+incoming = trunc(P * float32(meleeOrRanged * aoeFalloff * chainFactor
+                  * backstab * pierce * crystalMult) + intBonus)
+if incoming < 1: no damage
+stat     = Defense|Resist + buffs + auras + trunc(20 * PremiumBonus) on its square
+damage   = trunc(incoming * (1 - float32(min(1, stat * 0.01))))   (+ crystal assault flat add)
+```
+
+`stat` is never floored, so negative Defense/Resist amplifies damage —
+which is what `poisonerDebuff`/`physicalWeaknessDebuff` (-50) and
+`tf2-jarate` (-175, i.e. x2.75) are for. Premium-tile enum (string table at
+`0048a730`): Power 0, Defense 1, Score 2, ScoreMultiplier 3,
+VictoryDamageAdd 4, VictoryDamageSubtract 5, Speed 6, Teleporter 7,
+CrystalSpikes 8, Resist 9, SendTrain 10. `EntityTypeInfo`'s constructor
+(`0048ea29`) defaults PremiumBonus 1.0, TeamBonus 1.0, HealRangeMultiplier
+1.0, **RoleBonus 0.0** (the client loader defaults RoleBonus to 1.0; no
+shipped healer lacks the tag, so it doesn't bite yet).
+
+`AttackInfo` offsets (tag -> store, from the parser `FUN_0048dd80`):
+melee/rangedDamageMultiplier `0x4`/`0x8`, knockback `0x14`, pierceMultiplier
+`0x20`, chainRadius/Jumps/Falloff `0x2c`/`0x30`/`0x34`, leechPercentage
+`0x40`, assaultBoost `0x44`, cutdownBonus `0x48`, AOEDamageConservation
+`0x4c`, execute `0x74` (adds 1,000,000), whirlwind `0x75` (flat AoE falloff
+instead of conservation^distance), enragePowerBoost/Threshold `0x78`/`0x7c`,
+RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
+hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
+`rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
+`combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
+cutdown, assault, pierce, repeated-attack, enrage, auras) are not yet.
 
 The "search function names" approach was a dead end (2 hits, both
 boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`
@@ -848,10 +903,9 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
 
 ## Open questions / next steps
 
-1. **Damage formula: pipeline fully mapped on the Steam binary, exact
-   Power arithmetic still not pinned down.** See "Damage formula: struct
-   layout and mitigation pipeline fully mapped" under the Steam build
-   section above for the current state — this superseded the ARM-side
+1. **Damage formula: RESOLVED 2026-09-23, statically** — see "Damage
+   formula: fully recovered" under the Steam build section. No dynamic
+   trace needed. The rest of this entry is history. It superseded the ARM-side
    dead end described below (kept as history/context, since the "virtual
    = presentation, non-virtual = rules" pattern and the "search for
    damage-sounding names" dead end it describes both cross-validated

@@ -17,8 +17,8 @@ import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
 // barrier absorption, and on-hit buff attach/consume (AttachProto,
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
-// do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional damage bonuses, the real
-// damage arithmetic (see mitigate() in queries.ts).
+// do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
+// damage bonuses (backstab, execute, cutdownBonus, assaultBoost, ...).
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -285,7 +285,10 @@ function attackTargets(
 
 /** What `resolveHits` needs to resolve one blast's worth of targets, independent of who (or what) caused it. */
 interface HitResolutionParams {
+  /** The attacker's effective power (see effectiveStat), or a cast's raw `<Power>`. */
   power: number;
+  /** Scales `power` for every target on top of its own damageFactor - an attack's melee/ranged multiplier. Defaults to 1. */
+  multiplier?: number;
   damageType: string;
   knockback: number;
   /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
@@ -315,6 +318,7 @@ function resolveHits(
 } {
   const {
     power,
+    multiplier = 1,
     damageType,
     knockback,
     shoveOrigin,
@@ -332,8 +336,11 @@ function resolveHits(
   let totalDamage = 0;
 
   for (const { unit, damageFactor } of targets) {
-    const raw = mitigate(state, power, unit, damageType);
-    let damage = Math.max(0, Math.round(raw * damageFactor));
+    // The original multiplies every factor together (as a float32), scales
+    // power by that, and truncates - one whole number is what reaches
+    // mitigation (re/README.md "Damage formula").
+    const incoming = Math.trunc(power * Math.fround(multiplier * damageFactor));
+    let damage = mitigate(state, incoming, unit, damageType);
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
     // no damage, no knockback, no on-hit debuff.
@@ -468,15 +475,15 @@ export function resolveAttack(
   // play, computed independently there since the client picks that before
   // calling this (the attack's animation starts before the hit resolves).
   const isMelee = manhattanDistance(attacker, target) === 1;
-  const power =
-    effectiveStat(state, attacker, "power") *
-    (isMelee ? spec.meleeDamageMultiplier : spec.rangedDamageMultiplier);
 
   const { hits, events, attached, consumed, totalDamage } = resolveHits(
     state,
     attackTargets(state, attacker, target),
     {
-      power,
+      power: effectiveStat(state, attacker, "power"),
+      multiplier: isMelee
+        ? spec.meleeDamageMultiplier
+        : spec.rangedDamageMultiplier,
       damageType: attacker.stats.damageType,
       knockback: spec.knockback,
       shoveOrigin,

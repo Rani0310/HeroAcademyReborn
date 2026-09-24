@@ -8,9 +8,10 @@ import type { Unit, ActiveBuff, GameState } from "./state.js";
 // a later slice; when they land they get summed in here too.
 
 /**
- * The premium/special square `unit` is standing on that boosts `stat`, if
+ * What the premium/special square `unit` is standing on adds to `stat`, if
  * any - matched by the tile's type lowercased against the stat name
- * ("power"/"defense"/"resist"). Speed premium tiles boost move range, not
+ * ("power"/"defense"/"resist"), worth `trunc(<amount> * premiumBonus)`
+ * (the original's FUN_0048b1e0). Speed premium tiles boost move range, not
  * a StatKey - see queries.ts's effectiveMoveRange().
  */
 function premiumStatTileAmount(
@@ -21,54 +22,42 @@ function premiumStatTileAmount(
   const tile = state.premiumTiles.find(
     (t) => t.x === unit.x && t.y === unit.y && t.type.toLowerCase() === stat,
   );
-  return tile ? (state.settings.premiumTileAmounts[stat] ?? 0) : 0;
+  if (!tile) return 0;
+  const amount = state.settings.premiumTileAmounts[stat] ?? 0;
+  return Math.trunc(amount * unit.stats.premiumBonus);
 }
 
 /**
- * `unit`'s value for `stat` with its buffs and any premium square it
- * stands on applied: base (+ a Power square's flat `<amount>`), then every
- * `add` buff summed on, then every `multiply` buff compounded, then a
- * Defense/Resist square's `+<amount>%`. Rounded, floored at 0 so a stack
- * of debuffs can't make it negative. The premium-square rules (Power flat,
- * Defense/Resist percentage) match the original's own tooltips - see
- * re/findings/Localizable_en.strings.txt "PremiumTile_*_TooltipDescription".
+ * `unit`'s value for `stat` with any premium square it stands on and its
+ * buffs applied, built the way the original's own stat getters build it
+ * (re/README.md "Damage formula"): the square's bonus is added (to Power
+ * before buffs, to Defense/Resist after - those buffs are all adds, so
+ * only Power cares), then each buff's effects apply in the order it was
+ * attached, truncating to a whole number after every buff, and Power
+ * finally rounds to the nearest 5. Defense and Resist aren't floored at 0:
+ * a debuff that drives them negative (poisoner, jarate, physicalWeakness)
+ * is how a unit takes extra damage - see mitigate() in queries.ts.
  */
 export function effectiveStat(
   state: GameState,
   unit: Unit,
   stat: StatKey,
 ): number {
-  let value = unit.stats[stat];
-
   const premium = premiumStatTileAmount(state, unit, stat);
-  if (premium !== 0 && stat === "power") value += premium;
+  let value = unit.stats[stat] + (stat === "power" ? premium : 0);
 
   for (const { spec } of unit.buffs) {
     for (const effect of spec.effects) {
-      if (
-        effect.kind === "modifyStat" &&
-        effect.stat === stat &&
-        effect.mode === "add"
-      ) {
-        value += effect.value;
+      if (effect.kind === "modifyStat" && effect.stat === stat) {
+        value =
+          effect.mode === "add" ? value + effect.value : value * effect.value;
       }
     }
-  }
-  for (const { spec } of unit.buffs) {
-    for (const effect of spec.effects) {
-      if (
-        effect.kind === "modifyStat" &&
-        effect.stat === stat &&
-        effect.mode === "multiply"
-      ) {
-        value *= effect.value;
-      }
-    }
+    value = Math.trunc(value);
   }
 
-  if (premium !== 0 && stat !== "power") value *= 1 + premium / 100;
-
-  return Math.max(0, Math.round(value));
+  if (stat !== "power") return value + premium;
+  return Math.max(0, Math.floor(value / 5 + 0.5) * 5);
 }
 
 /**

@@ -66,6 +66,7 @@ export async function loadDatabase(
       maxRange: childInt(entityEl, "MaxRange", 1),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
       roleBonus: childFloat(entityEl, "RoleBonus", 1.0),
+      premiumBonus: childFloat(entityEl, "PremiumBonus", 1.0),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),

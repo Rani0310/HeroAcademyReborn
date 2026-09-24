@@ -424,10 +424,13 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   engine - it reproduces what the real art looks like, not necessarily
   the original's exact internal math, though the two should be very
   close since both are constrained by the same drawn image.
-- **`resolveDamage()` in `rules.js`**: `max(1, Power - Defense)`. The
-  original's real formula was not recovered (`re/README.md` open
-  question #1) - this is a simple stand-in so challenges are playable
-  now. Swap it out if/when the real formula is found.
+- **Damage formula**: real, no longer placeholder. Defense/Resist are the
+  percent of a hit blocked (`trunc(incoming * (1 - stat/100))`, uncapped
+  below, so debuffs that push them negative add damage), recovered from
+  the Steam binary's x87 - see `re/README.md` "Damage formula" and
+  `mitigate()` in `rules/src/queries.ts`. Still missing: the conditional
+  bonuses (backstab, execute, cutdownBonus, assaultBoost, pierce,
+  RepeatedAttackBonus, enrage, paladin aura).
 - **Dialog text**: real, no longer placeholder. `strings.ts` reads the
   Steam build's `itactics/en.lproj/Localizable.strings` (973 entries) at
   start-up, so challenge goal/defeat dialogs, the challenge-menu division
@@ -607,4 +610,7 @@ means wrapping this in Tauri or Capacitor, not a rewrite.
    `Damaged`/`KnockedOut` frames (see "What's a placeholder") - parsing
    and applying it would make getting hit read more clearly than the pose
    alone does for at least some units.
-5. Find the real damage formula (see `re/README.md`) and swap it in.
+5. The conditional damage bonuses the real formula has hooks for (see
+   `re/README.md` "Damage formula") - backstab (tf2a-spy), execute
+   (warrior), cutdownBonus (axethrower), assaultBoost, pierce,
+   RepeatedAttackBonus (tf2a-heavy), enrage, paladin aura.
