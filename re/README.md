@@ -349,7 +349,21 @@ incoming = trunc(P * float32(meleeOrRanged * aoeFalloff * chainFactor
 if incoming < 1: no damage
 stat     = Defense|Resist + buffs + auras + trunc(20 * PremiumBonus) on its square
 damage   = trunc(incoming * (1 - float32(min(1, stat * 0.01))))   (+ crystal assault flat add)
+HP lost  = nearest multiple of 5 of damage, capped at the HP left    (FUN_004490e0)
 ```
+
+**Every HP change lands on a multiple of 5** (found 2026-09-23 after the
+user saw the original's wizard chain do 200 / 150 / **110**, where the
+formula above gives 112). All nine HP-changing call sites go through the
+pool mutator `FUN_004490e0`: damage (`FUN_00448a70` passes `-damage`), heal,
+binding heal, revive, leech, spells and max-HP changes. It does
+`floor(delta / 5 + 0.5) * -5.0` (the constant at `0x52c5e0` is **-5.0**) and
+clamps the result to `[0, maxHP]`. Its setter `FUN_00449180` rounds the new
+HP to 5 again. A puzzle's `healthFraction` start (`FUN_00477630`) is
+`trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at
+0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
+FUN_0044e260)`. That last factor is TeamBonus, 1.0 for everything shipped.
+Crystals and inanimate targets don't count toward the sum.
 
 `stat` is never floored, so negative Defense/Resist amplifies damage —
 which is what `poisonerDebuff`/`physicalWeaknessDebuff` (-50) and
@@ -644,7 +658,9 @@ healer manages `400 × 0.25 = 100`, which is precisely the gap the Council
 team bonus ("Clerics have stronger healing and revive") describes. If the
 product isn't positive the original skips its state change, so the unit
 stays down. Both paths end at `FUN_004490e0`, the clamped `[0, max]` pool
-mutator, so overheal needs no separate cap.
+mutator, so overheal needs no separate cap. That mutator also rounds the
+amount to the nearest multiple of 5 (see "Damage formula"), and the
+products above are truncated (`_ftol2`), not rounded.
 
 **The `(HP − 100)` clamp noted earlier is a red herring for the shipped
 game.** It is gated on `EntityTypeInfo + 0x164 > 0`, and that field is

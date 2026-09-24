@@ -68,6 +68,18 @@ export interface GameState {
 
 let nextUnitId = 1;
 
+/**
+ * `amount` rounded to the nearest multiple of 5. The original keeps every
+ * HP value on a multiple of 5: all HP changes - damage, heals, leech,
+ * revives - go through one pool mutator (FUN_004490e0) that rounds the
+ * change this way first, and a puzzle's partial starting HP is rounded the
+ * same way (FUN_00477630). Effective power ends on the same step
+ * (FUN_0044d140). A whole-number `amount` never lands on a tie.
+ */
+export function roundToFive(amount: number): number {
+  return Math.floor(amount / 5 + 0.5) * 5;
+}
+
 export function createUnit(
   typeName: string,
   stats: UnitStats,
@@ -84,7 +96,10 @@ export function createUnit(
     x,
     y,
     maxHp: stats.hitpoints,
-    hp: Math.max(1, Math.round(stats.hitpoints * healthFraction)),
+    // The original starts a unit on trunc(max * fraction), rounded to a
+    // multiple of 5 (a 0.34 priestess starts on 270, not 272). It knocks a
+    // unit whose share rounds to 0 out instead; this keeps it standing at 1.
+    hp: Math.max(1, roundToFive(Math.trunc(stats.hitpoints * healthFraction))),
     knockedOut: false,
     buffs: [],
   };

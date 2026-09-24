@@ -273,6 +273,27 @@ test("resolveHeal: binding heal gives the healer back a cut of what it restored"
   });
 });
 
+test("resolveHeal: what a heal restores lands on a multiple of 5, like every HP change", () => {
+  const healer = createUnit(
+    "h",
+    healerStats({ bindingHeal: 0.333, reviveFraction: 0.33 }),
+    0,
+    0,
+    0,
+    0.5,
+  );
+  const ally = createUnit("a", unitStats({ hitpoints: 1000 }), 0, 1, 0, 0.1);
+  const downed = createUnit("d", unitStats({ hitpoints: 1000 }), 0, 0, 1);
+  downed.hp = 0;
+  downed.knockedOut = true;
+  const state = gameState([healer, ally, downed]);
+
+  // Heals 400; binding 400 * 0.333 = 133.2 -> 133 -> 135.
+  equal(resolveHeal(state, healer.id, ally.id).bindingHeal, 135);
+  // Revives at 400 * 0.33 = 132 -> 130.
+  equal(resolveHeal(state, healer.id, downed.id).hits[0].hpAfter, 130);
+});
+
 test("resolveHeal: binding heal is capped to the healer's missing HP and skipped at full HP", () => {
   const paladin = createUnit(
     "pal",

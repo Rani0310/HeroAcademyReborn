@@ -1,6 +1,6 @@
 import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
-import { inBounds, unitAt } from "./state.js";
+import { inBounds, unitAt, roundToFive } from "./state.js";
 import { mitigate, manhattanDistance } from "./queries.js";
 import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
 
@@ -314,7 +314,8 @@ function resolveHits(
   events: GameEvent[];
   attached: BuffAttachment[];
   consumed: BuffRemoval[];
-  totalDamage: number;
+  /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
+  hpRemoved: number;
 } {
   const {
     power,
@@ -333,14 +334,16 @@ function resolveHits(
   // don't get stacked onto the same one in a corner case.
   const shoveClaimed = new Set<string>();
   const hits: Hit[] = [];
-  let totalDamage = 0;
+  let hpRemoved = 0;
 
   for (const { unit, damageFactor } of targets) {
     // The original multiplies every factor together (as a float32), scales
     // power by that, and truncates - one whole number is what reaches
     // mitigation (re/README.md "Damage formula").
     const incoming = Math.trunc(power * Math.fround(multiplier * damageFactor));
-    let damage = mitigate(state, incoming, unit, damageType);
+    // Like every HP change, it lands on a multiple of 5 (see roundToFive):
+    // the wizard's second chain hop, 112, takes 110.
+    let damage = roundToFive(mitigate(state, incoming, unit, damageType));
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
     // no damage, no knockback, no on-hit debuff.
@@ -367,7 +370,7 @@ function resolveHits(
     const hpBefore = unit.hp;
     const hpAfter = Math.max(0, hpBefore - damage);
     const knockedOut = hpAfter <= 0 && !unit.knockedOut;
-    totalDamage += damage;
+    hpRemoved += hpBefore - hpAfter;
 
     const hit: Hit = {
       unitId: unit.id,
@@ -440,7 +443,7 @@ function resolveHits(
     hits.push(hit);
   }
 
-  return { hits, events, attached, consumed, totalDamage };
+  return { hits, events, attached, consumed, hpRemoved };
 }
 
 /**
@@ -476,7 +479,7 @@ export function resolveAttack(
   // calling this (the attack's animation starts before the hit resolves).
   const isMelee = manhattanDistance(attacker, target) === 1;
 
-  const { hits, events, attached, consumed, totalDamage } = resolveHits(
+  const { hits, events, attached, consumed, hpRemoved } = resolveHits(
     state,
     attackTargets(state, attacker, target),
     {
@@ -509,7 +512,9 @@ export function resolveAttack(
   const attackerHpBefore = attacker.hp;
   let leechHeal = 0;
   if (spec.leechPct > 0 && !attacker.knockedOut) {
-    const wanted = Math.round(totalDamage * spec.leechPct);
+    // Off the HP the hits actually took, truncated, then onto a multiple
+    // of 5 like any HP change (FUN_004460d0 at 0044768f).
+    const wanted = roundToFive(Math.trunc(hpRemoved * spec.leechPct));
     leechHeal = Math.min(wanted, attacker.maxHp - attackerHpBefore);
   }
   const attackerHpAfter = attackerHpBefore + leechHeal;

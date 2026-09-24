@@ -1,5 +1,5 @@
 import type { GameState, Unit } from "./state.js";
-import { unitAt } from "./state.js";
+import { unitAt, roundToFive } from "./state.js";
 import { manhattanDistance, hasLineOfSight } from "./queries.js";
 import { effectiveStat, attachBuff } from "./buffs.js";
 import type { BuffAttachment, GameEvent, TargetShare } from "./combat.js";
@@ -36,10 +36,11 @@ export function healRange(unit: Unit): number {
  * before applying the result to the target's HP pool. The power it feeds
  * in comes from `FUN_0044d140`, which folds gear, the premium square
  * (PremiumBonus) and active buffs onto base Power - the same things
- * `effectiveStat` folds in here.
+ * `effectiveStat` folds in here. The product is truncated, and then, like
+ * every HP change, lands on a multiple of 5 when applied (see roundToFive).
  */
 export function healPower(state: GameState, unit: Unit): number {
-  return Math.round(effectiveStat(state, unit, "power") * unit.stats.roleBonus);
+  return Math.trunc(effectiveStat(state, unit, "power") * unit.stats.roleBonus);
 }
 
 /** Whether `ally` is a legal target for `healer`'s heal, ignoring range and line of sight. */
@@ -156,7 +157,7 @@ export function resolveHeal(
     // isn't positive.
     const hpAfter = Math.min(
       target.maxHp,
-      Math.round(healPower(state, healer) * heal.reviveFraction),
+      roundToFive(Math.trunc(healPower(state, healer) * heal.reviveFraction)),
     );
     if (hpAfter > 0) {
       hits.push({
@@ -175,7 +176,7 @@ export function resolveHeal(
 
     const full = healPower(state, healer);
     for (const { unit, damageFactor } of shares) {
-      const wanted = Math.round(full * damageFactor);
+      const wanted = roundToFive(Math.trunc(full * damageFactor));
       const amount = Math.min(wanted, unit.maxHp - unit.hp);
       const hpAfter = unit.hp + amount;
       // A full-health chain link takes nothing; skip the no-op entirely
@@ -215,7 +216,7 @@ export function resolveHeal(
   );
   const healerHpBefore = healer.hp;
   const bindingHeal = Math.min(
-    Math.round(restored * heal.bindingHeal),
+    roundToFive(Math.trunc(restored * heal.bindingHeal)),
     healer.maxHp - healerHpBefore,
   );
   const healerHpAfter = healerHpBefore + bindingHeal;

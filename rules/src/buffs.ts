@@ -1,5 +1,6 @@
 import type { StatKey, BuffConsume, BuffSpec } from "./types.js";
 import type { Unit, ActiveBuff, GameState } from "./state.js";
+import { roundToFive } from "./state.js";
 
 // Buff maths. A unit's stats are never read raw off `unit.stats` once
 // buffs exist - combat goes through effectiveStat() so weaken, beer,
@@ -57,7 +58,7 @@ export function effectiveStat(
   }
 
   if (stat !== "power") return value + premium;
-  return Math.max(0, Math.floor(value / 5 + 0.5) * 5);
+  return Math.max(0, roundToFive(value));
 }
 
 /**

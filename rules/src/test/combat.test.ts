@@ -192,7 +192,7 @@ test("applyAttackResult: writes hp, knockback, KO count into the state", () => {
   deepEqual({ x: dead.x, y: dead.y }, { x: 4, y: 2 });
 });
 
-test("leech: attacker heals for round(totalDamage * leechPct)", () => {
+test("leech: attacker heals for trunc(damage * leechPct), onto a multiple of 5", () => {
   const attacker = createUnit(
     "a",
     unitStats({ power: 250, attack: { leechPct: 0.333 } }),
@@ -205,9 +205,29 @@ test("leech: attacker heals for round(totalDamage * leechPct)", () => {
   const state = gameState([attacker, target]);
 
   const result = resolveAttack(state, attacker.id, target.id);
-  equal(result.leechHeal, 83);
-  equal(result.attackerHpAfter, 483);
-  ok(result.events.some((e) => e.type === "heal" && e.amount === 83));
+  equal(result.leechHeal, 85); // 250 * 0.333 = 83.25 -> 83 -> 85
+  equal(result.attackerHpAfter, 485);
+  ok(result.events.some((e) => e.type === "heal" && e.amount === 85));
+});
+
+test("leech: a kill only feeds the HP its target had left", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { leechPct: 0.5 } }),
+    0,
+    0,
+    0,
+  );
+  attacker.hp = 400;
+  const target = createUnit("t", unitStats({ hitpoints: 100 }), 1, 1, 0);
+
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  equal(result.hits[0].damage, 300);
+  equal(result.leechHeal, 50); // half of the 100 it actually took, not of 300
 });
 
 test("leech: never overheals past maxHp", () => {
@@ -924,10 +944,45 @@ test("chain: bolt jumps to nearby enemies, damage falling off per hop", () => {
     [
       [a.id, 300],
       [b.id, 225], // 300 * 0.75
-      [c.id, 168], // 300 * 0.75^2 = 168.75, truncated
+      [c.id, 170], // 300 * 0.75^2 = 168.75 -> 168 -> 170
     ],
   );
   ok(!result.hits.some((h) => h.unitId === far.id));
+});
+
+test("chain: a 200-power wizard's bolt deals 200 / 150 / 110, as in the original", () => {
+  const wizard = unitStats({
+    power: 200,
+    damageType: "Magic",
+    attack: { chain: { radius: 1, jumps: 2, falloff: 0.75, healOnly: false } },
+  });
+  const wiz = createUnit("wiz", wizard, 0, 0, 2);
+  const warriors = [4, 5, 6].map((x) =>
+    createUnit("w", unitStats({ hitpoints: 800, defense: 20 }), 1, x, 2),
+  );
+  const result = resolveAttack(
+    gameState([wiz, ...warriors]),
+    wiz.id,
+    warriors[0].id,
+  );
+  // Warriors have no magic resist. The last hop is 200 * 0.5625 = 112.5
+  // -> 112, and every HP change lands on a multiple of 5.
+  deepEqual(
+    result.hits.map((h) => h.damage),
+    [200, 150, 110],
+  );
+});
+
+test("damage: every hit lands on the nearest multiple of 5", () => {
+  const attacker = createUnit("a", unitStats({ power: 200 }), 0, 0, 0);
+  const at = (defense: number) => {
+    const t = createUnit("t", unitStats({ defense }), 1, 1, 0);
+    return resolveAttack(gameState([attacker, t]), attacker.id, t.id).hits[0]
+      .damage;
+  };
+  equal(at(44), 110); // 112 -> 110
+  equal(at(43), 115); // 114 -> 115
+  equal(at(99), 0); // 2 -> 0: too little to take any HP
 });
 
 test("chain: never strikes the same unit twice and stops when nothing is in range", () => {

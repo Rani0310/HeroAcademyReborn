@@ -426,9 +426,11 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   close since both are constrained by the same drawn image.
 - **Damage formula**: real, no longer placeholder. Defense/Resist are the
   percent of a hit blocked (`trunc(incoming * (1 - stat/100))`, uncapped
-  below, so debuffs that push them negative add damage), recovered from
-  the Steam binary's x87 - see `re/README.md` "Damage formula" and
-  `mitigate()` in `rules/src/queries.ts`. Still missing: the conditional
+  below, so debuffs that push them negative add damage), and every HP
+  change - damage, heals, leech, starting HP - lands on a multiple of 5
+  (`roundToFive()` in `rules/src/state.ts`). Recovered from the Steam
+  binary's x87 - see `re/README.md` "Damage formula" and `mitigate()` in
+  `rules/src/queries.ts`. Still missing: the conditional
   bonuses (backstab, execute, cutdownBonus, assaultBoost, pierce,
   RepeatedAttackBonus, enrage, paladin aura).
 - **Dialog text**: real, no longer placeholder. `strings.ts` reads the
