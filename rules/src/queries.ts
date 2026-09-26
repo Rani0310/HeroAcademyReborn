@@ -67,38 +67,59 @@ export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
 }
 
 /**
- * The grid cells a straight line from `from` to `to` passes through,
- * excluding both endpoints. Used for line-of-sight: any occupied cell in
- * this list blocks the shot.
+ * Whether the path `from` -> `via` -> `to` bends by 45° or less at `via`.
+ * The original takes `ccpAngle` between from->via and via->to and compares
+ * it against the double at 0x52c2e0, π/4 plus a hair, so exactly 45° still
+ * counts. This is the same test in integers: cos θ >= cos 45° is
+ * `dot >= 0 && 2·dot² >= |a|²·|b|²`. On a board this size a non-45° grid
+ * angle is never within that hair of 45°, so the two agree exactly.
  */
-function cellsBetween(from: GridPos, to: GridPos): GridPos[] {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  const steps = Math.max(Math.abs(dx), Math.abs(dy));
-  if (steps <= 1) return []; // adjacent or same cell - nothing in between
-
-  const cells: GridPos[] = [];
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    cells.push({
-      x: Math.round(from.x + dx * t),
-      y: Math.round(from.y + dy * t),
-    });
-  }
-  return cells;
+function bendsAtMost45(from: GridPos, via: GridPos, to: GridPos): boolean {
+  const ax = via.x - from.x;
+  const ay = via.y - from.y;
+  const bx = to.x - via.x;
+  const by = to.y - via.y;
+  const dot = ax * bx + ay * by;
+  return dot >= 0 && 2 * dot * dot >= (ax * ax + ay * ay) * (bx * bx + by * by);
 }
 
+/**
+ * Whether `unit` can reach `to` without an enemy standing in the way - the
+ * original's `rangedAttackBlockingVersion2` blocker query (FUN_0044f440,
+ * re/findings/steam_blocker_query.c), the only blocking mode shipped
+ * settings.xml turns on. Every tile in the bounding box between the two,
+ * both endpoints excluded, is a candidate; one blocks when an enemy of
+ * `unit` stands on it and the path bends by 45° or less there (see
+ * bendsAtMost45). Allies never block, nor do knocked-out units, so a unit
+ * can shoot past its own side. An attack with `ignoresBlockers` skips the
+ * check (the original also skips it for `pierceMultiplier > 0`, which only
+ * the TF2 pyro sets, and it carries `ignoresBlockers` too). Attacks and
+ * heals share it, as they share the original's targeting check
+ * FUN_00444aa0. Not ported: a blocker wearing an `untargettable` buff
+ * doesn't block, but the buff loader drops that effect (TF2 spy only).
+ */
 export function hasLineOfSight(
   state: GameState,
-  from: GridPos,
+  unit: Unit,
   to: GridPos,
 ): boolean {
-  return cellsBetween(from, to).every((cell) => !unitAt(state, cell.x, cell.y));
+  if (unit.stats.attack.ignoresBlockers) return true;
+  for (let y = Math.min(unit.y, to.y); y <= Math.max(unit.y, to.y); y++) {
+    for (let x = Math.min(unit.x, to.x); x <= Math.max(unit.x, to.x); x++) {
+      if ((x === unit.x && y === unit.y) || (x === to.x && y === to.y))
+        continue;
+      const blocker = unitAt(state, x, y);
+      if (!blocker || blocker.player === unit.player) continue;
+      if (bendsAtMost45(unit, { x, y }, to)) return false;
+    }
+  }
+  return true;
 }
 
 /**
  * Every enemy unit `unit` could attack right now: within its
- * MinRange..MaxRange (Manhattan distance) and with a clear line of sight.
+ * MinRange..MaxRange (Manhattan distance) and not blocked by another
+ * enemy (see hasLineOfSight).
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
   return enemyUnitsOf(state, unit.player).filter((enemy) => {

@@ -270,6 +270,7 @@ function parseAttackSpec(
     aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 0) : 0,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
+    ignoresBlockers: el?.hasAttribute("ignoresBlockers") ?? false,
     attachOnHit,
     chain,
     meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,

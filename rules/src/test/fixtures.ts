@@ -80,6 +80,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
+      ignoresBlockers: false,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,

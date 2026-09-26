@@ -82,7 +82,7 @@ survive as data even though their symbol-table entries are gone.
   **Caveat**: several small classes (`ActionResultInfo`, `CandidateAction`,
   `Database`, `BuffEffect`, `AuraEffect`, `DeployZone`, `DeployInfo`,
   `ProtoEntity`, `ProtoGameBoard`, `ProtoAttackInfo`, `AllyAbilityInfo`)
-  turned out to have *only* a virtual destructor in their vtable — no
+  turned out to have _only_ a virtual destructor in their vtable — no
   other virtual methods. Their real behavior is in non-virtual member
   functions, which this vtable-walk technique cannot find. Not yet solved;
   see Open questions below.
@@ -104,7 +104,7 @@ survive as data even though their symbol-table entries are gone.
   (`onKO`, `onAPRemaining`, `onUnitAttacked`, `showDialog`, `sendTag`,
   `victory`, etc. — 33 tags total, enumerated in
   `re/findings/undef_syms.txt`'s sibling analysis) maps 1:1 onto these
-  class names. It's an *observer* layer watching real gameplay events for
+  class names. It's an _observer_ layer watching real gameplay events for
   tutorial purposes, not itself the rules engine.
 - **Backend**: `TurnProcessor.cfg` shows the original game talked to a
   RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
@@ -174,7 +174,7 @@ mapped classes — the real payload), `re/findings/decompiled_helpers.c`
   that class's own vtable being just a destructor pair. One variant takes
   a team filter, the other doesn't (likely deploy vs. attack candidate
   generation).
-- **Highlight state encodes *why*, not just *that*.** `FUN_0011bd3c`
+- **Highlight state encodes _why_, not just _that_.** `FUN_0011bd3c`
   returns a small code (0/1/4 observed) fed into
   `FUN_0011bcf8(entity, flag, mode)`, which does the actual tile-state
   write — move-range, in-range-no-LOS, and in-range-with-LOS are visually
@@ -203,8 +203,8 @@ semantically-nonsensical x86 (`INT1`, `RETF`, huge random immediates,
 even at the program's own entry point) — Ghidra's full auto-analysis only
 found 328 functions in a 5MB binary, which is implausibly low. Tell-tale
 signs, if this comes up again: an executable section named `.bind` (not a
-standard MSVC output section), and garbage disassembly *at the entry point
-specifically* (developer-applied protection is never applied there; a whole-
+standard MSVC output section), and garbage disassembly _at the entry point
+specifically_ (developer-applied protection is never applied there; a whole-
 file wrapper always is).
 
 **Fix**: [Steamless](https://github.com/atom0s/Steamless) (open-source,
@@ -252,7 +252,7 @@ directly). MSVC 32-bit RTTI layout, walked manually exactly like the ARM
 Itanium case:
 
 1. `TypeDescriptor` = `pVFTable(4) + spare(4) + mangledName` (NUL-terminated
-   `.?AV<Name>@@`-style string right after the 8-byte header — a *different*
+   `.?AV<Name>@@`-style string right after the 8-byte header — a _different_
    mangling scheme than Itanium's length-prefix one, see
    `re/scripts/ReadTypeDescriptors.java` + the standalone Python demangler
    used to clean these up, `demangle_msvc.py` — reimplemented rather than
@@ -261,7 +261,7 @@ Itanium case:
    **674 unique class names** this way — `re/findings/steam_classnames_unique.txt`
    (raw mangled + address: `steam_classnames.txt`; demangled + address:
    `steam_classnames_demangled.txt`).
-2. Unlike Itanium (vtable slot points *directly* to the typeinfo object),
+2. Unlike Itanium (vtable slot points _directly_ to the typeinfo object),
    MSVC has one more hop: vtable[-1] points to an `RTTICompleteObjectLocator`
    (`signature, offset, cdOffset, pTypeDescriptor, pClassDescriptor` — all
    4-byte fields), whose `pTypeDescriptor` (locator+12) points to the
@@ -288,14 +288,15 @@ what actually goes over the AMQP connection to `HA_TurnProcessor`
 `re/scripts/SteamRankDecompile.java` (rank-by-size + decompile-all, same
 pattern as the ARM `RankAndDecompile.java`) against `GameBoard`, `Entity`,
 `CandidateAction`, `ActionResultInfo`'s vtables → `re/findings/steam_decompiled.c`
-+ `steam_function_ranking.txt`. Same **virtual = presentation, non-virtual =
-rules** pattern as the ARM binary holds here too (confirmed independently on
-a completely different compiler/architecture, which makes it a real
-architectural fact about the codebase, not a decompilation artifact):
-`CandidateAction` and `ActionResultInfo` are still destructor-only in their
-vtables even on this build, and `GameBoard`/`Entity`'s largest *virtual*
-methods are cocos2d-x animation/selection-feedback code (`CCScaleTo`,
-`CCEaseOut`, touch-to-scene coordinate conversion), not combat math.
+
+- `steam_function_ranking.txt`. Same **virtual = presentation, non-virtual =
+  rules** pattern as the ARM binary holds here too (confirmed independently on
+  a completely different compiler/architecture, which makes it a real
+  architectural fact about the codebase, not a decompilation artifact):
+  `CandidateAction` and `ActionResultInfo` are still destructor-only in their
+  vtables even on this build, and `GameBoard`/`Entity`'s largest _virtual_
+  methods are cocos2d-x animation/selection-feedback code (`CCScaleTo`,
+  `CCEaseOut`, touch-to-scene coordinate conversion), not combat math.
 
 Two genuine new rules-engine findings, both non-virtual helpers reached via
 a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
@@ -303,7 +304,7 @@ a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
 - **AOE splash targeting** (`FUN_00453320`): iterates a bounding box from
   `center − radius` to `bound + radius`, rows outer (y ascending) and
   columns inner (x ascending), and gates each tile on
-  `abs(dx) + abs(dy) <= radius` *only when* its boolean parameter is set —
+  `abs(dx) + abs(dy) <= radius` _only when_ its boolean parameter is set —
   otherwise every tile in the box qualifies. That boolean is
   `AttackInfo + 0x52`, `AOEUsesGridDistance` (confirmed 2026-09-26 from the
   chain gather's call, see below): a full square by default, a Manhattan
@@ -313,10 +314,8 @@ a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
 - **Line-of-sight path collection** (`FUN_00453500`): walks from one point
   to another (whichever is greater lexicographically becomes the end,
   suggesting order-independence), same per-tile callback + vector collection
-  pattern. This is the same algorithm `rules.js`'s `hasLineOfSight()`
-  approximates by other means (a supercover line walk) — not yet
-  cross-checked in detail against this real version; worth doing if AOE or
-  ranged-attack LOS edge cases ever look wrong in the remake.
+  pattern. Not what decides whether a shot is blocked. That's
+  `FUN_0044f440`, see "Ranged attack blocking" below.
 
 ### Damage formula: fully recovered — Defense/Resist are percentages
 
@@ -327,7 +326,7 @@ were wrong, both for the same reason the heal formula was first missed
 (the decompiled C drops x87 arithmetic):
 
 - The mitigation constant at `0x52c1a8` is **not 2.0**. The instruction is
-  `fmul qword ptr [0x52c1a8]` — a *double*, bytes `00 00 00 40 e1 7a 84 3f`
+  `fmul qword ptr [0x52c1a8]` — a _double_, bytes `00 00 00 40 e1 7a 84 3f`
   = `0.009999999776` (`0.01f` widened). Its low 4 bytes happen to read as
   the float `2.0`, which is where the earlier "direct memory read" went
   wrong. So `FUN_0044d5d0`/`FUN_0044d7c0` return
@@ -362,8 +361,7 @@ binding heal, revive, leech, spells and max-HP changes. It does
 `floor(delta / 5 + 0.5) * -5.0` (the constant at `0x52c5e0` is **-5.0**) and
 clamps the result to `[0, maxHP]`. Its setter `FUN_00449180` rounds the new
 HP to 5 again. A puzzle's `healthFraction` start (`FUN_00477630`) is
-`trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at
-0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
+`trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at 0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
 FUN_0044e260)`. That last factor is TeamBonus, 1.0 for everything shipped.
 Crystals and inanimate targets don't count toward the sum.
 
@@ -425,6 +423,35 @@ challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
 goes to (6,2), 45° off the bolt's heading, not (4,2) at 135°; the engine's
 earlier lowest-unit-id tie-break made it unwinnable.
 
+### Ranged attack blocking (confirmed 2026-09-26)
+
+Allies never block a shot; only enemies do. The attack/heal targeting check
+`FUN_00444aa0` (the heal path calls it too) has three blocking modes, each a
+global byte set from a `settings.xml` tag by the loader at `004a8efb`:
+`restrictedTargeting` (`0x5a09e4`, same row/column only),
+`rangedAttackBlocking` (`0x5a09e5`, a straight step-by-step walk where
+_any_ live unit blocks) and `rangedAttackBlockingVersion2` (`0x5a09e6`).
+Shipped `settings.xml` has the first two commented out and only v2 on. The
+remake's earlier line walk was effectively v1, which is why the Cluster Bomb
+wizard (challenge082) couldn't hit the void monk past its own knight.
+
+v2 skips the check when the attack's `pierceMultiplier` (`0x20`) is > 0 or
+`ignoresBlockers` (`0x24`, set on the tag's presence alone) is on. Otherwise
+it asks `FUN_0044f440`: over every tile in the bounding box between
+attacker and target, endpoints excluded, is there an entity that is
+(a) not knocked out (state 9/10), (b) on a **different team** from the
+attacker and (c) not wearing a buff with effect type 8, where the enum
+follows the string table at `0x522dbc`: modifyStat 0, heal 1, redirect 2,
+physicalEvasion 3, rangeIncrease 4, addShields 5, barrier 6,
+terminateAOE 7 (the chain gather's `FUN_0044bb70(..,7)`), untargettable 8,
+untargettableAtRangeIfAlive 9, attachProtoToLinkedUnits 10, UnequipProto 11,
+Combo 12, SuperCombo 13. Such a tile blocks when
+`ccpAngle(tile - attacker, target - tile)` is under the double at `0x52c2e0`,
+0.78539848, which is π/4 plus 5 float ulps, so a 45° bend still blocks. A block
+returns false (`00445096`) and sets the caller's out-flag for the "blocked"
+icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
+exemption isn't ported; only the TF2 spy's buff has it.
+
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
 `AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
 assumes - worth checking against the AoE units that don't set it (gunner,
@@ -434,21 +461,21 @@ The "search function names" approach was a dead end (2 hits, both
 boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`
 are destructor-only in their vtables on both binaries — consistent with
 the **virtual = presentation, non-virtual = rules** pattern. What broke
-this open was going a different route entirely: finding real *call sites*
+this open was going a different route entirely: finding real _call sites_
 of the non-virtual constructors (see "small classes" technique below),
 then, critically, using the fact that `database.xml`'s stat tag names
 (`Power`, `Defense`, `Resist`, `Hitpoints`, ...) exist as literal ASCII
 strings in `.rdata` — cross-referencing those strings pinpoints the exact
-struct-loading code, which pins down the *exact byte offset* of every
+struct-loading code, which pins down the _exact byte offset_ of every
 stat on the runtime entity-type record. From there, searching the whole
 `.text` section for any function that touches two or more of those known
 offsets turns "find the formula" into a mechanical grep instead of a
 guessing game.
 
 **Small-classes technique (the key that unlocked this):** rather than
-searching for references to a class's *vtable pointer* (which only ever
+searching for references to a class's _vtable pointer_ (which only ever
 finds the constructor/destructor themselves, since only they write it),
-search for callers of the constructor *function address*. Constructors
+search for callers of the constructor _function address_. Constructors
 are never virtual, so every real construction site is a direct `CALL`
 instruction elsewhere in the binary — and the code right after that call
 is almost always what populates the object with real data.
@@ -464,16 +491,16 @@ hop, to the actual resolution code.
 "Name") store-at-offset` chain, one branch per XML tag, so the offset
 next to each tag name is unambiguous):
 
-| Offset | Field | Offset | Field |
-|---|---|---|---|
-| `0x134` | Hitpoints | `0x154` | RoleBonus |
-| `0x138` | Defense | `0x158` | TeamBonus |
-| `0x13c` | Resist | `0x15c` | PremiumBonus |
-| `0x140` | Power | `0x160` | DamageType (0=physical, 1=magic; string-compared against `"physical"`/`"Magic"` at load time) |
-| `0x144` | MoveRange | `0x170` | HealRangeMultiplier |
-| `0x148` | MinRange | `0x17c` | MaxCharge |
-| `0x14c` | MaxRange | `0x180` | DeployCost |
-| `0x150` | AOERadius | `0x194` | BigAttackMultiplierThreshold |
+| Offset  | Field     | Offset  | Field                                                                                         |
+| ------- | --------- | ------- | --------------------------------------------------------------------------------------------- |
+| `0x134` | Hitpoints | `0x154` | RoleBonus                                                                                     |
+| `0x138` | Defense   | `0x158` | TeamBonus                                                                                     |
+| `0x13c` | Resist    | `0x15c` | PremiumBonus                                                                                  |
+| `0x140` | Power     | `0x160` | DamageType (0=physical, 1=magic; string-compared against `"physical"`/`"Magic"` at load time) |
+| `0x144` | MoveRange | `0x170` | HealRangeMultiplier                                                                           |
+| `0x148` | MinRange  | `0x17c` | MaxCharge                                                                                     |
+| `0x14c` | MaxRange  | `0x180` | DeployCost                                                                                    |
+| `0x150` | AOERadius | `0x194` | BigAttackMultiplierThreshold                                                                  |
 
 Real value ranges pulled straight from `database.xml` (not the binary):
 Power ∈ {0,100,200,250,300,350,400,600}, Defense ∈ {0,10,20,30},
@@ -497,7 +524,7 @@ the confirmed `CandidateAction` constructor call sites):
    confirming the `DamageType`/`Resist` split is load-bearing, not
    cosmetic.
 3. Each mitigation function starts from the raw stat value, lets an
-   active buff/effect on the target *override* it outright (checked via
+   active buff/effect on the target _override_ it outright (checked via
    the same generic effect-list walk seen everywhere else — effect
    subtype 1 or 2 forces a fixed baseline), then returns
    `min(1.0, (int)statValue * 2.0)` — a hard-coded `2.0` global constant
@@ -524,7 +551,7 @@ the confirmed `CandidateAction` constructor call sites):
 (`re/scripts/DisasmPowerRegion.java` → `re/findings/steam_power_region_disasm.txt`,
 addresses `0x0042c4f4`–`0x0042c64e` inside `FUN_0042bb40`; the decompiled-C
 view of this same span was genuinely misleading — Ghidra's x87-stack
-reconstruction shows `Power` being read into an *integer* local right
+reconstruction shows `Power` being read into an _integer_ local right
 before an unrelated-looking call, which turns out to be an artifact of
 `FILD` (load-integer-as-float) not being obvious in the decompiler's
 output). The real sequence, straight from the instructions:
@@ -547,7 +574,7 @@ output). The real sequence, straight from the instructions:
    an overheal cap.
 5. `FUN_00448a70` is then called with **`ECX` (this) = target/defender**,
    **`param_2 = EBX` (the `Power × F` value from step 3)**, **`param_3` =
-   the *attacker's* `DamageType`**, **`param_4`** = a second, separately
+   the _attacker's_ `DamageType`**, **`param_4`** = a second, separately
    computed `otherValue × F`.
 6. Inside `FUN_00448a70`, `param_2 < 1` is checked as a **precondition
    gate** (no effect at all if `Power × F` rounds to 0), but then, on
@@ -556,7 +583,7 @@ output). The real sequence, straight from the instructions:
    step-3-of-the-earlier-list (`min(1.0, (int)stat × 2.0)`) before
    `param_4` is added and the shield/invincibility/effect-loop gates run.
 
-So `Power × F` genuinely does gate *whether* the effect can apply at all,
+So `Power × F` genuinely does gate _whether_ the effect can apply at all,
 but does **not** appear to flow numerically into the magnitude that ends
 up applied to HP via `FUN_004490e0` — that magnitude comes from the
 mitigation factor plus flat bonuses instead. Two explanations remain
@@ -564,7 +591,7 @@ open, and static analysis alone can't distinguish them with confidence:
 (a) `FUN_00448a70`/`FUN_004490e0` is a **secondary status-effect
 resolver** (shield/invincibility/reflect are exactly what it spends most
 of its body on) riding along on the same target-iteration loop as the
-*real* HP-damage application, which happens somewhere else in
+_real_ HP-damage application, which happens somewhere else in
 `FUN_0042bb40`'s ~950 lines not yet fully read; or (b) this really is the
 whole story and Hero Academy's actual per-hit mitigation is closer to a
 binary block/no-block per damage type than a smooth Power-minus-Defense
@@ -586,12 +613,12 @@ It does call `FUN_004490e0` a second time, directly (not through
 `re/findings/steam_damage_candidates.c` — but that call site is gated on
 `TransferToAllies` (offset `0x168`, confirmed via the same tag-xref
 technique) being nonzero on the attacker, and distributes a value to the
-attacker's *own team* (a "hits landed → team-wide bonus" proc), scaled by
+attacker's _own team_ (a "hits landed → team-wide bonus" proc), scaled by
 how many targets were hit in the main loop, not by `Power` directly. So
 this isn't a second primary-damage path — it's a separate side-effect
 system layered on top, and it actually reinforces explanation (b): the
 per-target loop through `FUN_00448a70` really does appear to be the
-*only* place a target's HP changes as a direct result of an attack, and
+_only_ place a target's HP changes as a direct result of an attack, and
 the amount is mitigation-derived (coarse, buff-overridable) rather than a
 smooth function of `Power`. `Power` (and the falloff/big-attack `F`
 multiplier) look like they mainly function as a **threshold gate** —
@@ -613,7 +640,7 @@ wrapper over the C runtime `strtol(text, NULL, 10)`, storing the raw
 parsed integer directly — **no scaling, no divide-by-100**. So `Defense`
 of `20` in `database.xml` is stored as the literal integer `20`, and the
 `FILD` seen converting `Power` to float earlier is the general pattern
-for *every* numeric stat, not special-cased — meaning `(int)Defense` in
+for _every_ numeric stat, not special-cased — meaning `(int)Defense` in
 the mitigation formula really is operating on the raw `20`, not a
 fraction. Real `Defense`/`Resist` values across the whole roster are only
 ever `{0, 10, 20, 30}` (confirmed straight from `database.xml`) — every
@@ -630,19 +657,19 @@ after the call to `FUN_0044d5d0` for real hits against defense-`10`,
 constant at `200` and only `Defense` varies, isolating exactly the
 open question above):
 
-| Unit | Power | Defense | Resist | HP | DamageType |
-|---|---|---|---|---|---|
-| `sh-sword` / `chieftain` / `engineer` / `ninja` | 200 | 0 | 0 | varies | physical |
-| `paladin` | 200 | 10 | 10 | 900 | physical |
-| `knight` / `warrior` | 200 | 20 | 0 | 1000 / 800 | physical |
-| `voidmonk` | 200 | 20 | 20 | 800 | physical |
-| `spider` | 200 | 30 | 0 | 1200 | physical |
+| Unit                                            | Power | Defense | Resist | HP         | DamageType |
+| ----------------------------------------------- | ----- | ------- | ------ | ---------- | ---------- |
+| `sh-sword` / `chieftain` / `engineer` / `ninja` | 200   | 0       | 0      | varies     | physical   |
+| `paladin`                                       | 200   | 10      | 10     | 900        | physical   |
+| `knight` / `warrior`                            | 200   | 20      | 0      | 1000 / 800 | physical   |
+| `voidmonk`                                      | 200   | 20      | 20     | 800        | physical   |
+| `spider`                                        | 200   | 30      | 0      | 1200       | physical   |
 
 All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
 these attacks another just needs adjacent placement in a real
 match/skirmish — no need to hand-craft a custom scenario.
 
-### Heal magnitude: fully confirmed — `effective Power × RoleBonus × chain falloff`, and a revive is a fraction of *that*, not of max HP
+### Heal magnitude: fully confirmed — `effective Power × RoleBonus × chain falloff`, and a revive is a fraction of _that_, not of max HP
 
 Unlike the damage arithmetic above, healing came out conclusively. The way
 in was to stop looking for the formula and instead **enumerate every read of
@@ -651,9 +678,9 @@ instructions for a `0x154` displacement gives 62 hits in 28 functions, but
 only two are float loads of the field itself
 (`re/scripts/DecompileHealPath.java` → `re/findings/steam_rolebonus_xrefs.txt`):
 
-| Address | Function | Role |
-|---|---|---|
-| `0044823b` | `FUN_00447cd0` | on the combat resolver's path (`FUN_0042bb40` calls it) |
+| Address    | Function       | Role                                                           |
+| ---------- | -------------- | -------------------------------------------------------------- |
+| `0044823b` | `FUN_00447cd0` | on the combat resolver's path (`FUN_0042bb40` calls it)        |
 | `0044e173` | `FUN_0044e160` | a plain getter, called only from `FUN_004450d0`/`FUN_004460d0` |
 
 The first one is the heal. Raw x87 at `00448250`
@@ -681,8 +708,8 @@ raises `AttackInfo + 0x34` to the power of a hop counter — the chain
 falloff, compounding per jump (the shaman's `chainHealOnly` chain).
 
 **Revive** (`FUN_00448600`, reached when the action type at `entity + 0x30`
-is 9 or 10, i.e. the target is knocked out) then scales *that already-computed
-heal amount*:
+is 9 or 10, i.e. the target is knocked out) then scales _that already-computed
+heal amount_:
 
 ```asm
 00448613  FILD dword ptr [EBP + 0x8]     ; the heal amount from above
@@ -725,7 +752,7 @@ XML-parsing constructor is called from `steam_stat_loader_annotated.asm`
 type-record offsets `0x208` (`ProjectileInfo`) / `0x20c`
 (`ProjectileInfoBig`). `re/findings/steam_damage_candidates.c`'s existing
 full decompile of `FUN_0042d720` (already pulled for the damage-formula
-hunt, since it also touches `Power`/`DamageType`) turned out to *also*
+hunt, since it also touches `Power`/`DamageType`) turned out to _also_
 contain the projectile consumer, unnoticed until now - around line 1770-1810
 of that file:
 
@@ -761,6 +788,7 @@ needed, same pattern as `DecompileDamageCandidates.java`; output in
 `re/findings/steam_projectile_candidates.c`):
 
 `FUN_00433680` - the distance→duration function itself:
+
 ```c
 float10 __thiscall FUN_00433680(int param_1,float param_2)
 {
@@ -775,6 +803,7 @@ float10 __thiscall FUN_00433680(int param_1,float param_2)
   return (float10)(param_2 / *(float *)(param_1 + 200));
 }
 ```
+
 `param_1` is the `ProjectileInfo*` (thiscall), `param_2` the distance from
 the caller above.
 
@@ -787,22 +816,22 @@ comparison; `re/scripts/DumpProjectileTagStrings.java` then read the bytes
 at each of those addresses. Output: `re/findings/steam_projectile_tag_disasm.asm`
 and `re/findings/steam_projectile_tag_strings.txt`):
 
-| Offset | Type | Field | Value mapping |
-|---|---|---|---|
-| `0x04` | string | `Art` | |
-| `0x20` | string | `Art2` | |
-| `0x3c` | string | `LaunchArt` | |
-| `0x58` | string | `LaunchArt2` | |
-| `0x74` | string | `Puppet` | |
-| `0x90` | string | `ImpactEffect` | |
-| `0xac` | string | `ImpactEffectBig` | |
-| `0xc8` (200) | float | `Speed` | |
-| `0xcc` | float | `AccelerationRate` | |
-| `0xd0` | int | `MoveType` | `0`=Arc, `1`=Direct, `2`=Chain |
-| `0xd4` | int | `OrientType` | `1`=Direction, `2`=Spin |
-| `0xd8` | float | `SpinSpeed` | |
-| `0xdc` | float | `ArcHeight` | |
-| `0xe0` | byte flag | `HideForBigAttack` | |
+| Offset       | Type      | Field              | Value mapping                  |
+| ------------ | --------- | ------------------ | ------------------------------ |
+| `0x04`       | string    | `Art`              |                                |
+| `0x20`       | string    | `Art2`             |                                |
+| `0x3c`       | string    | `LaunchArt`        |                                |
+| `0x58`       | string    | `LaunchArt2`       |                                |
+| `0x74`       | string    | `Puppet`           |                                |
+| `0x90`       | string    | `ImpactEffect`     |                                |
+| `0xac`       | string    | `ImpactEffectBig`  |                                |
+| `0xc8` (200) | float     | `Speed`            |                                |
+| `0xcc`       | float     | `AccelerationRate` |                                |
+| `0xd0`       | int       | `MoveType`         | `0`=Arc, `1`=Direct, `2`=Chain |
+| `0xd4`       | int       | `OrientType`       | `1`=Direction, `2`=Spin        |
+| `0xd8`       | float     | `SpinSpeed`        |                                |
+| `0xdc`       | float     | `ArcHeight`        |                                |
+| `0xe0`       | byte flag | `HideForBigAttack` |                                |
 
 Two corrections to what looked like reasonable guesses before reading the
 actual strings: **`MoveType`'s enum order is Arc=0, Direct=1, Chain=2** (not
@@ -811,26 +840,29 @@ confirming it), and **`0xd8`/`0xdc` are the reverse of the initial guess**
 (`SpinSpeed`/`ArcHeight`, not `ArcHeight`/`SpinSpeed`).
 
 That resolves `FUN_00433680`'s special case completely:
+
 ```c
 if ((*(int *)(param_1 + 0xd4) == 2) && (*(int *)(param_1 + 0xd0) == 0)) {
   param_2 = *(float *)(param_1 + 0xdc) + *(float *)(param_1 + 0xdc);
 }
 ```
+
 is `if (OrientType == Spin && MoveType == Arc) { distance = 2 × ArcHeight; }`
+
 - i.e. **a tumbling lobbed projectile (Spin + Arc - exactly `axethrower`,
-`grenadier`, and `tf2a-demoman`, the only three units that combine both)
-ignores the real attacker→target distance entirely** and substitutes
-`2 × ArcHeight` before either dividing by `Speed` or (if `AccelerationRate`
-is set - none of these three have one) taking the sqrt path. Concretely,
-with real `database.xml` values: `axethrower` (`ArcHeight=10`, `Speed=90`)
-always takes `20/90 ≈ 0.22s` to land, and `grenadier`/`tf2a-demoman`
-(`ArcHeight=50`, `Speed=200`, identical between the two - already noted as
-sharing motion constants before this was decompiled) always take
-`100/200 = 0.5s` - **regardless of how far the target actually is**. This
-reads as real physics, not a bug: for a lobbed object under gravity, time-
-of-flight is a function of how high it's thrown, not how far - the engine
-appears to be modeling exactly that, at least for this one combination of
-flags.
+  `grenadier`, and `tf2a-demoman`, the only three units that combine both)
+  ignores the real attacker→target distance entirely** and substitutes
+  `2 × ArcHeight` before either dividing by `Speed` or (if `AccelerationRate`
+  is set - none of these three have one) taking the sqrt path. Concretely,
+  with real `database.xml` values: `axethrower` (`ArcHeight=10`, `Speed=90`)
+  always takes `20/90 ≈ 0.22s` to land, and `grenadier`/`tf2a-demoman`
+  (`ArcHeight=50`, `Speed=200`, identical between the two - already noted as
+  sharing motion constants before this was decompiled) always take
+  `100/200 = 0.5s` - **regardless of how far the target actually is**. This
+  reads as real physics, not a bug: for a lobbed object under gravity, time-
+  of-flight is a function of how high it's thrown, not how far - the engine
+  appears to be modeling exactly that, at least for this one combination of
+  flags.
 
 **Still not fully pinned**: the exact argument to `_CIsqrt` in the
 `AccelerationRate > 0` branch (`bazooka`/`tf2a-soldier`, both `MoveType=
@@ -905,7 +937,7 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
   hindsight (a plain literal like `0.5` in C++ source defaults to
   `double`, then gets cast down at the use site). Re-reading it as a
   double gives the real value: **`0.5`, a genuine half-tile center-anchor
-  offset on *both* x and y** (`re/scripts/DumpDouble.java`). Same fix
+  offset on _both_ x and y** (`re/scripts/DumpDouble.java`). Same fix
   applied to `rowCorrection`'s `k` term (also `0.5`) and its `rowStep`
   multiplier `_DAT_0052c1d8` (`2.8`) — with real numbers, `rowCorrection`
   collapses to a clean closed form: `Σ(i=0..n-1)(i+0.5) = n²/2` exactly,
@@ -918,8 +950,8 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
 - `gridOffsetX`/`gridOffsetY` (`ProtoGameBoard` offset `0x38`/`0x3c`) are
   parsed and stored, but the hop from there to `boardPos` (what
   `FUN_0043d4b0` actually returns) isn't traced yet — i.e. confirmed
-  *that* gridOffset is real parsed data flowing into the proto object,
-  not yet confirmed *how* it becomes the live `GameBoard`'s on-screen
+  _that_ gridOffset is real parsed data flowing into the proto object,
+  not yet confirmed _how_ it becomes the live `GameBoard`'s on-screen
   position. Next step: find where a `ProtoGameBoard*` (from
   `ProtoPuzzle`/`ProtoGame` offset `0x40`, or `gameboards.xml`'s own list)
   gets consumed by whatever constructs/positions the live `GameBoard` —
@@ -939,7 +971,7 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
   `"Puzzles/" + <name>`, fetches and parses that XML, and constructs the
   `ProtoPuzzle`. Its own single caller is `FUN_004aa290`. This confirms
   the parse/storage chain end-to-end but still hasn't reached the
-  different code path (triggered when a puzzle actually *starts*, not
+  different code path (triggered when a puzzle actually _starts_, not
   when it's loaded) that would read `ProtoGameBoard`'s stored
   `gridOffset` and build a live, positioned `GameBoard` from it — that's
   deeper in screen-transition/game-state-machine code, structurally
@@ -986,14 +1018,14 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    forward from wherever a highlighted/candidate action actually gets
    submitted (haven't found the "submit action" handler yet either).
    Note: `Entity`'s own virtual methods (`FUN_00108d04`, `FUN_0010948c`,
-   both decompiled) turned out to be animation/sound *state-dispatch*
+   both decompiled) turned out to be animation/sound _state-dispatch_
    (picking a clip/pitch based on entity state), not math — this seems to
    be a consistent pattern (**virtual = presentation dispatch per
    subclass, non-virtual = shared rules math**), meaning vtable-walking
    has likely hit its ceiling for finding combat math specifically.
 
    **Update**: found `Entity`'s constructor/destructor pair by searching
-   Ghidra's *own* xref database (not the raw byte-scanner) for references
+   Ghidra's _own_ xref database (not the raw byte-scanner) for references
    to its three vtable-start addresses — `getReferencesTo()` found them
    fine here (2 hits each, all inside the same two functions), because
    these are `MOVW`/`MOVT`-materialized constants that Ghidra's "ARM
@@ -1001,7 +1033,7 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    already understood and recorded, unlike the RTTI data pointers, which
    needed the manual raw-scan technique. **Lesson for next time: try
    `getReferencesTo()` before reaching for the raw byte-scanner** — it
-   only fails for the RTTI typeinfo/vtable *data* structures specifically,
+   only fails for the RTTI typeinfo/vtable _data_ structures specifically,
    because nothing ever typed those bytes as pointers.
 
    `FUN_00107f18` (ctor) / `FUN_001080f8` (dtor) are now confirmed as
@@ -1013,18 +1045,18 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    owned resource pointer at 0x14 (released in the destructor via a
    vtable call — likely the `Cocos*Link` presentation-layer object), and
    assorted flags/handles. **No `Hitpoints`/`Defense`/`Power` field is
-   initialized here at all** — confirms combat stats live on a *derived*
+   initialized here at all** — confirms combat stats live on a _derived_
    class (probably something like a `Unit` class between `Entity` and the
    concrete civ-specific types), not on `Entity` itself. That derived
    class's name/vtable is not yet identified — next step is to search the
    ~119 known class names (`re/findings/cpp_classnames.txt`) not yet
-   vtable-mapped for a plausible candidate, or find *its* constructor the
+   vtable-mapped for a plausible candidate, or find _its_ constructor the
    same way now that the technique is proven to work end-to-end.
 
    **Checked**: no `Unit`/`Hero`/`Character`/`Combat`/`Stat` class exists
    among the known 119 C++ names. Combined with the constructor storing
    its `param_2` "type" tag at offset `0x8`, the more likely shape is that
-   **`Entity` *is* the unit class**, and stats get loaded via a distinct
+   **`Entity` _is_ the unit class**, and stats get loaded via a distinct
    non-virtual second-phase init method (something like
    `Entity::LoadFromProto(ProtoEntity*)`) called right after construction
    at the unit-spawn call site — not via subclassing. To find it: locate
@@ -1032,9 +1064,10 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    `getReferencesTo()` (now proven reliable), read the spawn call site,
    and look for what gets called on the new instance immediately after
    construction. That's the concrete next step.
+
 2. ~~Small "destructor-only" classes need their non-virtual methods found
    by a different technique.~~ **Done, on the Steam binary**: search for
-   callers of the constructor *function address* directly (not references
+   callers of the constructor _function address_ directly (not references
    to the vtable pointer, which only ever finds the ctor/dtor themselves)
    — see `re/scripts/FindCtorCallSites.java` and "Small-classes technique"
    under the Steam build section above. This is what led to the whole
@@ -1074,13 +1107,13 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    found `FUN_00404120` (`re/findings/steam_idle_anim_decompiled.c`), the
    AnimName string→enum table every `.Puppet`'s `Anim type='...'` resolves
    through: `Idle=0, IdleWeak=1, IdleActive=2, IdleFull=3, ...,
-   Damaged=0xf, ..., KnockedOut=0x13, KnockedOutIdle=0x14, Death=0x15`
+Damaged=0xf, ..., KnockedOut=0x13, KnockedOutIdle=0x14, Death=0x15`
    (full table in that file). `FUN_00449220(animType, flag)` is the
    runtime "set current AnimType" sink - confirmed via
    `FUN_0042d720` (the ~15KB per-entity per-frame presentation-update
    function), which calls it with a dynamically-computed reaction type
    (`0xf`/`0x10`/`0x13`/`0x14`/`0x15`) gated on a "just got hit"/KO check,
-   *not* an hp-fraction compare - so that block only picks between
+   _not_ an hp-fraction compare - so that block only picks between
    Damaged-family and KnockedOut reactions, never `IdleWeak`/`IdleFull`.
    `re/scripts/FindAnimTypeSetters.java` found all 14 functions calling
    `FUN_00449220` binary-wide (`steam_animtype_setter_callers*.txt/.c`) -
@@ -1089,23 +1122,23 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    none hp-gated. `re/scripts/DecompileEntityVirtuals.java` also
    decompiled every `Entity` vtable slot (`steam_entity_virtuals_decompiled.c`)
    - only one (`FUN_00443c60`) touches `FUN_00449220`, and it's a
-   knocked-out-flag check (`Idle` vs `KnockedOutIdle`), not
-   `IdleWeak`/`IdleFull`. Also checked: none of `FUN_0044dbf0`'s (the
-   `entity, 0` max-hp getter used by the confirmed HP-bar-fill code, see
-   "Damage formula" instance offset `0x38`) 30 direct callers compute an
-   hp-fraction outside health-bar-width contexts either. Conclusion: the
-   hp% gate for `IdleWeak`/`IdleFull` either lives in code not reached by
-   any of these xref chains (e.g. a raw field-store the entity's
-   presentation tick reads back, rather than a fresh call through
-   `FUN_00449220` every time hp changes), or - can't be ruled out without
-   a dynamic trace - isn't actually wired up as a live hp-driven mechanic
-   in this build at all. **Next step is dynamic, not static**, same
-   conclusion as the damage-formula investigation: breakpoint
-   `FUN_00449220` (or watch instance offset `0x38`/current-AnimType field
-   writes) in a live match via x32dbg, drop a unit's hp with real hits,
-   and see exactly when/whether the visible idle pose actually changes -
-   see `re/WINDOWS_DYNAMIC_TRACE.md` for the breakpoint-setup pattern
-   (same image base, same "no ASLR" setup) to adapt.
+     knocked-out-flag check (`Idle` vs `KnockedOutIdle`), not
+     `IdleWeak`/`IdleFull`. Also checked: none of `FUN_0044dbf0`'s (the
+     `entity, 0` max-hp getter used by the confirmed HP-bar-fill code, see
+     "Damage formula" instance offset `0x38`) 30 direct callers compute an
+     hp-fraction outside health-bar-width contexts either. Conclusion: the
+     hp% gate for `IdleWeak`/`IdleFull` either lives in code not reached by
+     any of these xref chains (e.g. a raw field-store the entity's
+     presentation tick reads back, rather than a fresh call through
+     `FUN_00449220` every time hp changes), or - can't be ruled out without
+     a dynamic trace - isn't actually wired up as a live hp-driven mechanic
+     in this build at all. **Next step is dynamic, not static**, same
+     conclusion as the damage-formula investigation: breakpoint
+     `FUN_00449220` (or watch instance offset `0x38`/current-AnimType field
+     writes) in a live match via x32dbg, drop a unit's hp with real hits,
+     and see exactly when/whether the visible idle pose actually changes -
+     see `re/WINDOWS_DYNAMIC_TRACE.md` for the breakpoint-setup pattern
+     (same image base, same "no ASLR" setup) to adapt.
 
 ## Licensing note
 

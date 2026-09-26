@@ -98,12 +98,58 @@ test("computeMoveRange: can pass through an occupied tile but not stop on it", (
   ok(reach.has("4,2"), "but can pass through it to the tile beyond");
 });
 
-test("hasLineOfSight: clear vs blocked by an intervening unit", () => {
+test("hasLineOfSight: an enemy in between blocks, an ally doesn't", () => {
+  const shooter = createUnit("s", unitStats(), 0, 1, 2);
   const blocker = createUnit("b", unitStats(), 1, 3, 2);
-  const state = gameState([blocker]);
+  const state = gameState([shooter, blocker]);
 
-  ok(hasLineOfSight(state, { x: 1, y: 2 }, { x: 5, y: 2 }) === false);
-  ok(hasLineOfSight(state, { x: 1, y: 0 }, { x: 5, y: 0 }) === true);
+  equal(hasLineOfSight(state, shooter, { x: 5, y: 2 }), false);
+  equal(hasLineOfSight(state, shooter, { x: 1, y: 0 }), true);
+
+  blocker.player = 0;
+  equal(hasLineOfSight(state, shooter, { x: 5, y: 2 }), true);
+});
+
+test("hasLineOfSight: an enemy blocks when the path bends 45° or less at its tile", () => {
+  // (0,0) -> (2,1): both (1,0) and (1,1) sit 45° off the path, so either
+  // blocks; (2,0) is 90° off and doesn't.
+  const shooter = createUnit("s", unitStats(), 0, 0, 0);
+  const at = (x: number, y: number) =>
+    hasLineOfSight(
+      gameState([shooter, createUnit("e", unitStats(), 1, x, y)]),
+      shooter,
+      { x: 2, y: 1 },
+    );
+  equal(at(1, 0), false);
+  equal(at(1, 1), false);
+  equal(at(2, 0), true);
+  equal(at(0, 1), true);
+
+  // (0,0) -> (2,2): only the tile on the diagonal is within 45°.
+  const diag = (x: number, y: number) =>
+    hasLineOfSight(
+      gameState([shooter, createUnit("e", unitStats(), 1, x, y)]),
+      shooter,
+      { x: 2, y: 2 },
+    );
+  equal(diag(1, 1), false);
+  equal(diag(1, 0), true);
+  equal(diag(2, 1), true);
+});
+
+test("hasLineOfSight: an ignoresBlockers attack lobs over enemies", () => {
+  const grenadier = createUnit(
+    "g",
+    unitStats({ attack: { ignoresBlockers: true } }),
+    0,
+    1,
+    2,
+  );
+  const blocker = createUnit("b", unitStats(), 1, 2, 2);
+  equal(
+    hasLineOfSight(gameState([grenadier, blocker]), grenadier, { x: 3, y: 2 }),
+    true,
+  );
 });
 
 test("computeAttackTargets: enemies within min..max range and in sight", () => {
@@ -134,4 +180,16 @@ test("computeAttackTargets: a unit blocking line of sight is not attackable", ()
   const ids = computeAttackTargets(state, shooter).map((t) => t.id);
   ok(ids.includes(wall.id));
   ok(!ids.includes(behind.id));
+});
+
+test("computeAttackTargets: shoots past an ally in the way (challenge082, Cluster Bomb)", () => {
+  // Wizard (2,1), its own knight (3,1), the void monk (4,1) - one row.
+  const wizard = createUnit("wizard", unitStats({ maxRange: 2 }), 0, 2, 1);
+  const knight = createUnit("knight", unitStats(), 0, 3, 1);
+  const voidmonk = createUnit("voidmonk", unitStats(), 1, 4, 1);
+  const state = gameState([wizard, knight, voidmonk]);
+
+  const ids = computeAttackTargets(state, wizard).map((t) => t.id);
+  equal(ids.length, 1);
+  equal(ids[0], voidmonk.id);
 });

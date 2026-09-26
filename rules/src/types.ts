@@ -181,6 +181,14 @@ export interface AttackSpec {
    */
   aoeFriendlyFire: boolean;
   /**
+   * When true, enemies standing in the way don't block this unit's shots -
+   * it lobs over them (see queries.ts hasLineOfSight). From
+   * `<AttackInfo ignoresBlockers="true">` (grenadier, TF2 demoman). The
+   * original sets it on the tag's mere presence, value unread, so the TF2
+   * pyro's `ignoresBlockers=""` counts too.
+   */
+  ignoresBlockers: boolean;
+  /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
    * (priestess applies weaken, bazooka applies physicalWeaknessDebuff).

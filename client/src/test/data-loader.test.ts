@@ -35,7 +35,7 @@ const DB = `<database>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
-                AOEDamageConservation="0.25"
+                AOEDamageConservation="0.25" ignoresBlockers=""
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow">
@@ -216,6 +216,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeDamageConservation: 0.25,
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
+    ignoresBlockers: true, // the tag's presence alone, value unread
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
@@ -278,6 +279,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeDamageConservation: 0,
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
+    ignoresBlockers: false,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
     meleeDamageMultiplier: 1,

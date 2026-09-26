@@ -101,12 +101,18 @@ test("computeHealTargets: a knocked-out healer or a unit with no heal has none",
   equal(computeHealTargets(gameState([knight, ally]), knight).length, 0);
 });
 
-test("computeHealTargets: line of sight - a unit in between blocks the heal", () => {
+test("computeHealTargets: line of sight - an enemy in between blocks the heal, an ally doesn't", () => {
   const healer = createUnit("h", healerStats(), 0, 0, 0);
   const blocker = createUnit("b", unitStats(), 1, 1, 0);
   const ally = createUnit("a", unitStats(), 0, 2, 0, 0.5);
   const state = gameState([healer, blocker, ally]);
   equal(computeHealTargets(state, healer).length, 0);
+
+  blocker.player = 0;
+  deepEqual(
+    computeHealTargets(state, healer).map((u) => u.id),
+    [ally.id],
+  );
 });
 
 test("computeHealTargets: min range - a healer with minRange 2 can't heal an adjacent ally", () => {
@@ -159,11 +165,11 @@ test("computeHealTargets: chain heal - a full-health ally stays targetable only 
     );
 
   // Full-health `a` next to the shaman; hurt `b` one hop past it. `b` is
-  // behind `a` (no line of sight), so `a` is the only target - and it stays
-  // one because the chain carries the heal on to `b`.
+  // beyond the shaman's own heal range, so `a` is the only target - and it
+  // stays one because the chain carries the heal on to `b`.
   const shaman = chainShaman();
   const a = createUnit("a", unitStats(), 0, 1, 2);
-  const b = createUnit("b", unitStats(), 0, 2, 2, 0.5);
+  const b = createUnit("b", unitStats(), 0, 3, 2, 0.5);
   deepEqual(
     computeHealTargets(gameState([shaman, a, b]), shaman).map((u) => u.id),
     [a.id],
