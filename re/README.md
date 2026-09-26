@@ -301,13 +301,15 @@ Two genuine new rules-engine findings, both non-virtual helpers reached via
 a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
 
 - **AOE splash targeting** (`FUN_00453320`): iterates a bounding box from
-  `center − radius` to `bound + radius`, gates each tile on
-  `abs(dx) + abs(dy) <= radius` *unless* a boolean parameter is set (in
-  which case every tile in the box qualifies, no distance check) — this is
-  almost certainly the `AOEUsesGridDistance` flag from `database.xml`
-  (`voidmonk` has `AOEUsesGridDistance="true"`) made concrete: grid
-  (Manhattan) falloff vs. a full square blast. Passing tiles get pushed
-  into a `std::vector` via the callback's result.
+  `center − radius` to `bound + radius`, rows outer (y ascending) and
+  columns inner (x ascending), and gates each tile on
+  `abs(dx) + abs(dy) <= radius` *only when* its boolean parameter is set —
+  otherwise every tile in the box qualifies. That boolean is
+  `AttackInfo + 0x52`, `AOEUsesGridDistance` (confirmed 2026-09-26 from the
+  chain gather's call, see below): a full square by default, a Manhattan
+  diamond for `voidmonk`/the shaman. Passing tiles get pushed into a
+  `std::vector` via the callback's result. (An earlier version of this note
+  had the flag the wrong way round.)
 - **Line-of-sight path collection** (`FUN_00453500`): walks from one point
   to another (whichever is greater lexicographically becomes the end,
   suggesting order-independence), same per-tile callback + vector collection
@@ -386,6 +388,47 @@ hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
 `combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
 cutdown, assault, pierce, repeated-attack, enrage, auras) are not yet.
+
+### Chain lightning targeting (confirmed 2026-09-26)
+
+`re/findings/steam_chain_gather.c` / `steam_chain_helpers.c`, scripts
+`DecompileChainTargeting.java` / `DecompileChainGather.java` /
+`DecompileChainHelpers.java`. The attack resolver (`FUN_004460d0`) takes
+the chain branch when `chainRadius` (`0x2c`) and `chainJumps` (`0x30`) are
+both ≥ 1 and `chainHealOnly` (`0x38`) is clear, and asks
+`FUN_0044eb30(&out, primary, attacker, chainJumps)` for the hit list. That
+function records the current unit, then, if jumps remain, gathers every
+entity within `chainRadius` of it through the board's radius gather
+(`FUN_00453320`, full square unless `AOEUsesGridDistance`), insertion-sorts
+the ones not already in the list with the comparator `FUN_0044f0e0`,
+recurses into the first `chainSplitCount` (`0x3c`, default **1** - only the
+Shaolin sword sets it) with one jump fewer. The comparator:
+
+1. rejects the unit itself, anything not on the current unit's side (so an
+   attack chains through enemies and a heal through allies; an
+   `AttackableByAll` unit - the bamboo - crosses over), and in attack mode
+   anything knocked out (entity state 9/10);
+2. ranks by **Manhattan distance** from the unit last struck;
+3. breaks ties by the **angle** (`cocos2d::ccpAngle`) between the attack's
+   heading, attacker → primary target (fixed for the whole chain), and the
+   hop, last struck → candidate - the smaller wins, so the bolt carries on
+   the way it was thrown rather than doubling back;
+4. an exact tie is inserted ahead of what it ties with, so the gather's
+   later tile wins (higher y, then higher x).
+
+Heal mode (the shaman) adds preferences ahead of distance - a hurt ally
+over a full-health one, and knocked-out handling through the can-heal check
+`FUN_004450d0` - not ported yet. Damage falls off by list position: the
+per-hop factor above raised to the target's index in the hit list (the
+resolver's `local_f8`), which for the wizard is just `0.75^n`. Found because
+challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
+goes to (6,2), 45° off the bolt's heading, not (4,2) at 135°; the engine's
+earlier lowest-unit-id tie-break made it unwinnable.
+
+The AttackInfo constructor (`FUN_0048dba0`) also defaults
+`AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
+assumes - worth checking against the AoE units that don't set it (gunner,
+witch, TF2 heavy).
 
 The "search function names" approach was a dead end (2 hits, both
 boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`

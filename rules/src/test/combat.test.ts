@@ -1057,27 +1057,78 @@ test("chain: aoeUsesGridDistance switches the jump radius to a diamond", () => {
   );
 });
 
-test("chain: ties on jump distance are broken by lowest unit id, deterministically", () => {
-  const wiz = createUnit(
-    "wiz",
-    chainAttack({
-      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
-    }),
-    0,
-    0,
-    2,
-  );
-  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
-  const lowId = createUnit("low", unitStats({ hitpoints: 2000 }), 1, 4, 3);
-  const highId = createUnit("high", unitStats({ hitpoints: 2000 }), 1, 5, 2);
-  // highId comes first in the array (becomes `best`), then lowId ties its
-  // distance and wins on id.
-  const state = gameState([wiz, a, highId, lowId]);
+test("chain: Wizard Dance - between equally near enemies the bolt carries on the way it was thrown", () => {
+  // challenge083's board, in its own preplace order (so the warrior at
+  // (4,2) has the lower id than the axe thrower at (6,2)). The top wizard
+  // strikes the top warrior; the bolt runs down-right to the axe thrower at
+  // (5,3), then down-right again to (6,2) - 45 degrees off its heading -
+  // not down-left to the warrior at (4,2), 135 degrees off it.
+  const wiz = createUnit("wizard", chainAttack(), 0, 2, 4);
+  const orc = (name: string, x: number, y: number) =>
+    createUnit(name, unitStats({ hitpoints: 2000 }), 1, x, y);
+  const orcs = [
+    orc("warrior", 4, 0),
+    orc("warrior", 4, 2),
+    orc("warrior", 4, 4),
+    orc("warrior", 5, 1),
+    orc("axethrower", 5, 3),
+    orc("axethrower", 6, 0),
+    orc("axethrower", 6, 2),
+  ];
+  const at = (x: number, y: number) =>
+    orcs.find((u) => u.x === x && u.y === y)!.id;
+  const state = gameState([wiz, ...orcs]);
 
-  const result = resolveAttack(state, wiz.id, a.id);
+  const result = resolveAttack(state, wiz.id, at(4, 4));
   deepEqual(
     result.hits.map((h) => h.unitId),
-    [a.id, lowId.id],
+    [at(4, 4), at(5, 3), at(6, 2)],
+  );
+});
+
+test("chain: the nearer hop wins even when it doubles back", () => {
+  const wiz = createUnit("wiz", chainAttack(), 0, 0, 2);
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 2, 2);
+  const ahead = createUnit("ahead", unitStats({ hitpoints: 2000 }), 1, 3, 3); // 2 away, 45 degrees
+  const behind = createUnit("behind", unitStats({ hitpoints: 2000 }), 1, 1, 2); // 1 away, 180 degrees
+  const state = gameState([wiz, a, ahead, behind]);
+
+  const result = resolveAttack(state, wiz.id, a.id);
+  // (and `ahead` is then out of reach of `behind`)
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [a.id, behind.id],
+  );
+});
+
+test("chain: an exact tie goes to the hop the gather reaches last - the higher row, then the higher column", () => {
+  const oneJump = chainAttack({
+    chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+  });
+  // Thrown along the row: straight up and straight down are both 90 degrees
+  // off - the upper one (higher y) wins, whatever the ids.
+  const wiz = createUnit("wiz", oneJump, 0, 0, 2);
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 2, 2);
+  const up = createUnit("up", unitStats({ hitpoints: 2000 }), 1, 2, 3);
+  const down = createUnit("down", unitStats({ hitpoints: 2000 }), 1, 2, 1);
+  deepEqual(
+    resolveAttack(gameState([wiz, a, down, up]), wiz.id, a.id).hits.map(
+      (h) => h.unitId,
+    ),
+    [a.id, up.id],
+  );
+
+  // Thrown up the column: left and right tie the same way, and the right
+  // one (higher x) wins.
+  const wiz2 = createUnit("wiz", oneJump, 0, 2, 0);
+  const a2 = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 2, 2);
+  const left = createUnit("left", unitStats({ hitpoints: 2000 }), 1, 1, 2);
+  const right = createUnit("right", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  deepEqual(
+    resolveAttack(gameState([wiz2, a2, left, right]), wiz2.id, a2.id).hits.map(
+      (h) => h.unitId,
+    ),
+    [a2.id, right.id],
   );
 });
 

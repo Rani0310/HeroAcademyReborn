@@ -216,13 +216,51 @@ function blastNeighbours(
 }
 
 /**
- * The chain arc after the primary target: from `target`, jump to the
- * nearest not-yet-struck unit within `chain.radius`, up to `chain.jumps`
- * times, each at `chain.falloff` times the previous one's factor. An
- * attack (`wantAllies` false) chains through the caster's enemies
- * (wizard's lightning); a heal (`wantAllies` true) through its allies
- * (shaman's chain heal). Line of sight isn't checked - the bolt arcs unit
- * to unit.
+ * The angle between two grid vectors, 0..pi - cocos2d's `ccpAngle`, which is
+ * what the original ranks chain hops with. Squared lengths stay integers, so
+ * two mirror-image hops come out exactly equal, as they do there.
+ */
+function angleBetween(a: GridPos, b: GridPos): number {
+  const cos =
+    (a.x * b.x + a.y * b.y) /
+    Math.sqrt((a.x ** 2 + a.y ** 2) * (b.x ** 2 + b.y ** 2));
+  return Math.acos(Math.max(-1, Math.min(1, cos)));
+}
+
+/** One possible next hop, with what the original ranks it by. */
+interface ChainHop {
+  unit: Unit;
+  dist: number;
+  angle: number;
+}
+
+/**
+ * Whether `a` is the better next hop than `b`, by FUN_0044f0e0: nearer the
+ * unit last struck; then the smaller angle off the attack's own heading;
+ * then whichever the board's radius gather (FUN_00453320) reaches last -
+ * it scans the box row by row, y then x ascending, and an exact tie is
+ * inserted ahead of what it ties with.
+ */
+function betterHop(a: ChainHop, b: ChainHop): boolean {
+  if (a.dist !== b.dist) return a.dist < b.dist;
+  if (a.angle !== b.angle) return a.angle < b.angle;
+  return a.unit.y !== b.unit.y ? a.unit.y > b.unit.y : a.unit.x > b.unit.x;
+}
+
+/**
+ * The chain arc after the primary target, as the original builds it
+ * (FUN_0044eb30 and its next-hop comparator FUN_0044f0e0 - see
+ * re/findings/steam_chain_gather.c). Each hop goes from the unit last struck
+ * to a not-yet-struck unit on the same side - the caster's enemies for an
+ * attack (wizard's lightning, `wantAllies` false), its allies for a heal
+ * (shaman's chain heal) - within `chain.radius` of it: a full square, or a
+ * Manhattan diamond with `aoeUsesGridDistance`. Of those it takes the
+ * nearest by Manhattan distance, and between equally near ones the hop that
+ * keeps closest to the way the attack was thrown - the smallest angle
+ * between caster -> target and last struck -> candidate - so the bolt
+ * carries on across the board rather than doubling back (see betterHop).
+ * Up to `chain.jumps` hops, each at `chain.falloff` times the previous
+ * one's factor. Line of sight isn't checked - the bolt arcs unit to unit.
  */
 export function chainArc(
   state: GameState,
@@ -234,30 +272,31 @@ export function chainArc(
   const out: TargetShare[] = [];
   const struck = new Set<number>([attacker.id, target.id]);
   const useGrid = attacker.stats.attack.aoeUsesGridDistance;
+  const heading = { x: target.x - attacker.x, y: target.y - attacker.y };
   let from = target;
   let factor = 1;
 
   for (let jump = 0; jump < chain.jumps; jump++) {
-    let best: Unit | null = null;
-    let bestDist = Infinity;
-    for (const u of state.units) {
-      if (u.knockedOut || struck.has(u.id)) continue;
-      if ((u.player === attacker.player) !== wantAllies) continue;
-      if (!withinRadius(u, from, chain.radius, useGrid)) continue;
-      const dist = Math.abs(u.x - from.x) + Math.abs(u.y - from.y);
-      if (
-        dist < bestDist ||
-        (dist === bestDist && best !== null && u.id < best.id)
-      ) {
-        best = u;
-        bestDist = dist;
-      }
+    let best: ChainHop | null = null;
+    for (const unit of state.units) {
+      if (unit.knockedOut || struck.has(unit.id)) continue;
+      if ((unit.player === attacker.player) !== wantAllies) continue;
+      if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
+      const hop = {
+        unit,
+        dist: manhattanDistance(unit, from),
+        angle: angleBetween(heading, {
+          x: unit.x - from.x,
+          y: unit.y - from.y,
+        }),
+      };
+      if (best === null || betterHop(hop, best)) best = hop;
     }
     if (best === null) break;
     factor *= chain.falloff;
-    out.push({ unit: best, damageFactor: factor });
-    struck.add(best.id);
-    from = best;
+    out.push({ unit: best.unit, damageFactor: factor });
+    struck.add(best.unit.id);
+    from = best.unit;
   }
   return out;
 }
