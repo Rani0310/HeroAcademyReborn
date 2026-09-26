@@ -490,7 +490,14 @@ that's gone for good.
   A callback (`00434c10`) plays `sound/KO_Player_Stomp.mp3`.
 - **Other callers of `FUN_0044f810`.** The attack resolver `FUN_004460d0`
   stomps a KO'd _primary target_ (an attack on a body), and it destroys a unit
-  the moment it's KO'd if its type has `DiesOnKnockOut` (`+0x199 & 0x10`).
+  the moment it's KO'd if its type has `DiesOnKnockOut` (`+0x199 & 0x10`; the
+  phantom and the bamboo). In the attack visuals (the Attack case of
+  `FUN_0042d720`), a hit's reaction anim comes from its record's before/after
+  states (`+0x8`/`+0xc`): into state 9 plays anim 19 `KnockedOut`, ending in
+  state 10 plays anim 21 `Death` (`0042edf8`). So a dying phantom plays its
+  Death clip, which is its `KO01` fall, and fades out over 0.5s from the
+  impact. It gets no stomp burst: that branch (`0042ed00`) also needs the
+  record's `+0x28` to be 0, which a damaging hit's isn't.
   `FUN_0042bb40` also stomps under `<AutoStomp/>` units (`+0x19a & 1`, the
   train hazard).
 - **Bodies expiring.** `knockoutDeathThreshold` (`0x5a08dc`, 1 in
@@ -498,11 +505,11 @@ that's gone for good.
   where an unrevived body finally goes. Not read yet.
 
 Ported: moving or deploying onto a body (`rules/src/stomp.ts` `stompAt()`,
-called by `applyMove` and by the client's `#move`/`#deploy`), the 0.5s fade,
-the default burst and sound, and the puzzle `<onStomp count="..">` trigger.
-Not ported:
-`CannotStomp`, the Death clip, the orcs/TF2 variants and bonuses, attacking
-a body, `DiesOnKnockOut`, `AutoStomp` and body expiry.
+called by `applyMove` and by the client's `#move`/`#deploy`), the Death clip
+and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
+trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
+`death` event). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
+attacking a body, `AutoStomp` and body expiry.
 
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
 `AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader

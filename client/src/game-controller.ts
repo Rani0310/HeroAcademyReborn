@@ -2320,23 +2320,27 @@ export class GameController {
       } else {
         // Scheduled to start later (e.g. Damaged/KnockedOut waiting on the
         // attacker's impact frame, see #attack) - not finished, just not
-        // begun yet. unit.knockedOut is already true by now even for a
-        // pending KnockedOut (that flag is instant rules-state, see
-        // #attack) - show plain Idle regardless, since nothing has
-        // visually landed yet. But a pending knockback slide carries a
+        // begun yet. Until it does, the unit holds the stance it was
+        // already in (#standingPose: IdleFull stays IdleFull until the hit
+        // lands, then Damaged, then Idle). unit.knockedOut is already true
+        // by now even for a pending KnockedOut (that flag is instant
+        // rules-state, see #attack) - it stays standing regardless, since
+        // nothing has visually landed yet. But a pending knockback slide carries a
         // `from`: pin the sprite there until it starts, otherwise pos:null
         // would draw it at the destination tile applyAttackResult already
         // moved it to in rules state, and the slide would then snap back
         // to `from` before playing.
         // ...except a unit waiting on its own Revived clip, which is still
-        // lying there - plain Idle would stand it up early, exactly the
-        // thing #pendingRevives exists to prevent. Same for a stomped body
+        // lying there - standing it up would be early, exactly the thing
+        // #pendingRevives exists to prevent. Same for a stomped body
         // waiting on its Death clip until its stomper lands.
         const pending = this.#pendingRevives.get(unit.id);
         const lying =
           (pending !== undefined && animMs < pending) ||
           this.#fadingBodies.some((b) => b.unit === unit && b.lying);
-        const waiting: AnimName = lying ? "KnockedOutIdle" : "Idle";
+        const waiting: AnimName = lying
+          ? "KnockedOutIdle"
+          : this.#standingPose(unit, animMs);
         const idleDuration = clipDuration(puppet, waiting);
         const localT = idleDuration > 0 ? (animMs / 1000) % idleDuration : 0;
         return { name: waiting, localT, pos: anim.from ?? null };
@@ -2347,32 +2351,35 @@ export class GameController {
     if (pendingRevive !== undefined && animMs >= pendingRevive) {
       this.#pendingRevives.delete(unit.id);
     }
-    // Which rest loop a unit stands in is driven by the HP its health bar
-    // is currently SHOWING, not the raw rules value. resolveAttack/
-    // resolveHeal commit HP the instant the player clicks, while the hit
-    // itself doesn't land until the attacker's impact frame - reading
-    // unit.hp here would snap a badly-hurt unit out of IdleWeak (or a
-    // healthy one into it) at click time, a visible stance change with
-    // nothing on screen to justify it yet. See #poseHp.
-    const hp = this.#poseHp(unit, animMs);
     const down =
       unit.knockedOut ||
       (pendingRevive !== undefined && animMs < pendingRevive);
-    // Once the challenge's ending has actually started (which waits for
-    // the last unit to finish falling - see #stillDying), the rest pose is
-    // the celebration. Anyone on the floor stays there.
-    const celebration = down ? null : this.#celebrationAnim(unit);
     const restName: AnimName = down
       ? "KnockedOutIdle"
-      : (celebration ??
-        (hp >= unit.maxHp
-          ? "IdleFull"
-          : hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION
-            ? "IdleWeak"
-            : "Idle"));
+      : this.#standingPose(unit, animMs);
     const restDuration = clipDuration(puppet, restName);
     const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
     return { name: restName, localT, pos: null };
+  }
+
+  /**
+   * The loop a unit that's on its feet and not mid-action stands in: the
+   * celebration once the challenge's ending has actually started (which
+   * waits for the last unit to finish falling - see #stillDying), else
+   * IdleFull at full HP, IdleWeak at or below IDLE_WEAK_HP_FRACTION, and
+   * plain Idle in between. Driven by the HP its health bar is currently
+   * SHOWING (#poseHp), not the raw rules value: resolveAttack/resolveHeal
+   * commit HP the instant the player clicks, while the hit itself doesn't
+   * land until the attacker's impact frame, so reading unit.hp would change
+   * a unit's stance at click time with nothing on screen to justify it yet.
+   */
+  #standingPose(unit: Unit, animMs: number): AnimName {
+    const celebration = this.#celebrationAnim(unit);
+    if (celebration) return celebration;
+    const hp = this.#poseHp(unit, animMs);
+    if (hp >= unit.maxHp) return "IdleFull";
+    if (hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION) return "IdleWeak";
+    return "Idle";
   }
 
   /**
