@@ -192,6 +192,62 @@ test("applyAttackResult: writes hp, knockback, KO count into the state", () => {
   deepEqual({ x: dead.x, y: dead.y }, { x: 4, y: 2 });
 });
 
+test("applyAttackResult: a DiesOnKnockOut unit (phantom) counts as a KO, then leaves the board", () => {
+  const attacker = createUnit("a", unitStats({ power: 900 }), 0, 2, 2);
+  const phantom = createUnit(
+    "phantom",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    3,
+    2,
+  );
+  const state = gameState([attacker, phantom]);
+
+  const result = resolveAttack(state, attacker.id, phantom.id);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["damage", "ko", "death"],
+  );
+  deepEqual(applyAttackResult(state, result), [phantom]);
+  deepEqual(state.units, [attacker]);
+  equal(state.koCount, 1);
+  equal(phantom.knockedOut, true);
+
+  // An ordinary unit stays on the board as a body.
+  const knight = createUnit("k", unitStats({ hitpoints: 100 }), 1, 3, 2);
+  const state2 = gameState([attacker, knight]);
+  deepEqual(
+    applyAttackResult(state2, resolveAttack(state2, attacker.id, knight.id)),
+    [],
+  );
+  equal(state2.units.length, 2);
+});
+
+test("applyAreaCastResult: a DiesOnKnockOut unit caught in the blast dies too", () => {
+  const phantom = createUnit(
+    "phantom",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    4,
+    2,
+  );
+  const state = gameState([phantom]);
+  const result = resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      power: 300,
+      damageType: "Magic",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+  deepEqual(applyAreaCastResult(state, result), [phantom]);
+  equal(state.units.length, 0);
+});
+
 test("leech: attacker heals for trunc(damage * leechPct), onto a multiple of 5", () => {
   const attacker = createUnit(
     "a",

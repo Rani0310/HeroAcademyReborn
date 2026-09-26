@@ -104,6 +104,8 @@ export type AnimName =
   | "Damaged"
   | "KnockedOut"
   | "KnockedOutIdle"
+  /** A unit leaving the board for good, played while it fades out: a stomped body, or a `<DiesOnKnockOut/>` unit as it's knocked out. Usually the same clip as KnockedOutIdle; the phantom's is its KnockedOut fall, JiangHu's a real death. */
+  | "Death"
   | "Revived"
   | "IdleActive"
   | "Play"
@@ -352,6 +354,7 @@ export async function loadAnimatedPuppet(
     "Damaged",
     "KnockedOut",
     "KnockedOutIdle",
+    "Death",
     "Revived",
     "IdleActive",
     "Play",
@@ -367,6 +370,7 @@ export async function loadAnimatedPuppet(
     "Defeated",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
+  const loadedClips = new Map<string, Clip>();
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   const soundTags: Partial<Record<AnimName, Tag[]>> = {};
   const spawnEffectTags: Partial<Record<AnimName, Tag[]>> = {};
@@ -403,7 +407,11 @@ export async function loadAnimatedPuppet(
     const impactTag = anim.tags.find((t) => t.type === "Attack");
     if (impactTag) attackImpactTimes[name] = impactTag.time;
     try {
-      clips[name] = await loadClipByName(anim.name);
+      // Several anim types often share one clip file (Death is usually
+      // the KnockedOutIdle clip) - fetch each file once.
+      clips[name] =
+        loadedClips.get(anim.name) ?? (await loadClipByName(anim.name));
+      loadedClips.set(anim.name, clips[name]);
     } catch (error) {
       console.warn(
         `${puppetPath}: failed to load ${name} clip (${anim.name}):`,

@@ -51,6 +51,12 @@ export type GameEvent =
   | { type: "ko"; unitId: number }
   /** A knocked-out unit was stomped - off the board for good (see stomp.ts). */
   | { type: "stomp"; unitId: number }
+  /**
+   * A unit whose type `<DiesOnKnockOut/>` (the phantom, the bamboo) was
+   * just knocked out, and so left the board for good on the spot, leaving no
+   * body to revive or stomp. Follows its `ko` event - see applyHits.
+   */
+  | { type: "death"; unitId: number }
   /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
   | { type: "blocked"; unitId: number }
   | { type: "buffAttached"; unitId: number; buffName: string }
@@ -487,7 +493,12 @@ function resolveHits(
       }
     }
 
-    if (knockedOut) events.push({ type: "ko", unitId: unit.id });
+    if (knockedOut) {
+      events.push({ type: "ko", unitId: unit.id });
+      if (unit.stats.diesOnKnockOut) {
+        events.push({ type: "death", unitId: unit.id });
+      }
+    }
     hits.push(hit);
   }
 
@@ -626,11 +637,19 @@ export function resolveAreaCast(
  * buffs removed, new ones staples on. Consume runs before attach, so a
  * debuff this same hit applies isn't immediately swept away by the hit's
  * own on-damage consume.
+ *
+ * A unit knocked out whose type `<DiesOnKnockOut/>` still counts as a KO,
+ * but then leaves the board for good. The attack resolver (FUN_004460d0,
+ * re/findings/steam_attack_resolver_004460d0.c) sends any hit unit that's
+ * now knocked out and has that flag (EntityTypeInfo `+0x199 & 0x10`)
+ * straight to FUN_0044f810, the same routine a stomp uses. Returns those
+ * units, already removed, for the caller's visuals.
  */
 function applyHits(
   state: GameState,
   result: Pick<AttackResult, "hits" | "attached" | "consumed">,
-): void {
+): Unit[] {
+  const died: Unit[] = [];
   for (const hit of result.hits) {
     const unit = state.units.find((u) => u.id === hit.unitId);
     if (!unit) continue;
@@ -642,7 +661,11 @@ function applyHits(
     if (hit.knockedOut && !unit.knockedOut) {
       unit.knockedOut = true;
       state.koCount++;
+      if (unit.stats.diesOnKnockOut) died.push(unit);
     }
+  }
+  if (died.length > 0) {
+    state.units = state.units.filter((u) => !died.includes(u));
   }
 
   for (const { unitId, buffName } of result.consumed) {
@@ -655,28 +678,31 @@ function applyHits(
     const unit = state.units.find((u) => u.id === unitId);
     if (unit) attachBuff(unit, spec, sourceUnitId);
   }
+  return died;
 }
 
 /**
  * Writes an AttackResult into `state` (mutating it): everything `applyHits`
  * does, plus healing the attacker for leech. Meant to run on a state the
- * caller already owns/cloned.
+ * caller already owns/cloned. Returns the units the attack killed outright
+ * (`<DiesOnKnockOut/>`), which are no longer in `state.units`.
  */
 export function applyAttackResult(
   state: GameState,
   result: AttackResult,
-): void {
-  applyHits(state, result);
+): Unit[] {
+  const died = applyHits(state, result);
   if (result.leechHeal > 0) {
     const attacker = state.units.find((u) => u.id === result.attackerId);
     if (attacker) attacker.hp = result.attackerHpAfter;
   }
+  return died;
 }
 
-/** Writes an `AreaCastResult` into `state` (mutating it) - see `applyHits`. */
+/** Writes an `AreaCastResult` into `state` (mutating it), returning the units it killed outright - see `applyHits`. */
 export function applyAreaCastResult(
   state: GameState,
   result: AreaCastResult,
-): void {
-  applyHits(state, result);
+): Unit[] {
+  return applyHits(state, result);
 }

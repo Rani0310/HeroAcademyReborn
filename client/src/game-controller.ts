@@ -362,12 +362,13 @@ const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 const STOMP_EFFECT = "Effects/CorpseStomp01";
 const STOMP_SOUND = "sound/KO_Player_Stomp.mp3";
 /**
- * How long a stomped body takes to fade out, linearly, from the moment it's
- * stomped. The anim player's Death case (0044a90c, anim type 21) runs a
- * `CCFadeOut` of the float at 0x51f190, 0.5, on the body's node, alongside
- * its Death clip and after the same delay as the stomp burst.
+ * How long a unit leaving the board for good (a stomped body, or a
+ * `<DiesOnKnockOut/>` unit as it's knocked out) takes to fade out,
+ * linearly, while its Death clip plays. The anim player's Death case
+ * (0044a90c, anim type 21) runs a `CCFadeOut` of the float at 0x51f190,
+ * 0.5, on the unit's node, from the moment it's stomped or hit.
  */
-const STOMP_FADE_SECONDS = 0.5;
+const DEATH_FADE_SECONDS = 0.5;
 
 /**
  * How long a power's `<DeployEffect>` VFX stays on screen when its puppet
@@ -699,12 +700,15 @@ export class GameController {
    */
   #pendingRevives: Map<number, number> = new Map();
   /**
-   * Bodies already stomped in rules state (gone from `game.units`) that
-   * render() keeps drawing where they lay: solid until `stompMs`, when the
-   * unit stomping them lands on the tile, then fading out over
-   * STOMP_FADE_SECONDS - see #stomp.
+   * Units already gone from rules state (`game.units`) that render() keeps
+   * drawing: solid until `fadeStartMs`, then playing their Death clip while
+   * fading out over DEATH_FADE_SECONDS. That covers a stomped body, whose
+   * stomper lands at `fadeStartMs` (see #stomp), and a `<DiesOnKnockOut/>`
+   * unit, hit at `fadeStartMs` (see #playEventReactions). `lying` says
+   * which pose to hold until then: a body lies there, a unit about to die
+   * is still standing.
    */
-  #stompedBodies: { unit: Unit; stompMs: number }[] = [];
+  #fadingBodies: { unit: Unit; fadeStartMs: number; lying: boolean }[] = [];
   /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
   #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
     new Map();
@@ -1483,20 +1487,19 @@ export class GameController {
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
 
-    // A stomped body stays where it lay until its stomper lands on it, then
-    // fades out.
-    this.#stompedBodies = this.#stompedBodies.filter(
-      (b) => this.#animMs < b.stompMs + STOMP_FADE_SECONDS * 1000,
+    // Units gone from rules state stay drawn until their fade-out is done.
+    this.#fadingBodies = this.#fadingBodies.filter(
+      (b) => this.#animMs < b.fadeStartMs + DEATH_FADE_SECONDS * 1000,
     );
-    for (const b of this.#stompedBodies) {
-      const elapsed = (this.#animMs - b.stompMs) / 1000;
+    for (const b of this.#fadingBodies) {
+      const elapsed = (this.#animMs - b.fadeStartMs) / 1000;
       if (elapsed > 0) {
-        unitOpacity.set(b.unit.id, 1 - elapsed / STOMP_FADE_SECONDS);
+        unitOpacity.set(b.unit.id, 1 - elapsed / DEATH_FADE_SECONDS);
       }
     }
     const units = [
       ...this.game.units,
-      ...this.#stompedBodies.map((b) => b.unit),
+      ...this.#fadingBodies.map((b) => b.unit),
     ];
 
     for (const unit of units) {
@@ -2073,11 +2076,16 @@ export class GameController {
 
   /**
    * Whether any unit is still going down: its one-shot KnockedOut fall is
-   * playing, or scheduled and not yet begun. False once every knocked-out
+   * playing, or scheduled and not yet begun, or it's leaving the board and
+   * hasn't finished fading out (#fadingBodies). False once every knocked-out
    * unit has landed in its KnockedOutIdle - which is the moment the win
    * is real to look at, rather than merely true in the rules.
    */
   #stillDying(): boolean {
+    const fadeMs = DEATH_FADE_SECONDS * 1000;
+    if (this.#fadingBodies.some((b) => this.#animMs < b.fadeStartMs + fadeMs)) {
+      return true;
+    }
     for (const unit of this.game.units) {
       const anim = this.#animState.get(unit.id);
       if (!anim || anim.name !== "KnockedOut") continue;
@@ -2252,13 +2260,16 @@ export class GameController {
       const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
         const isMove = anim.name === "Move" && anim.from && anim.to;
-        // A knockback rides its Damaged flinch (or KnockedOut fall, if the
-        // hit was lethal) but also carries a from/to, so the sprite slides
+        // A knockback rides its Damaged flinch (or KnockedOut fall, or Death
+        // for a unit that dies on knockout, if the hit was lethal) but also
+        // carries a from/to, so the sprite slides
         // to the tile applyAttackResult already put it on (see #attack).
         // Travel spans the clip, not MOVE_SECONDS_PER_TILE - it's a shove,
         // not a walk.
         const isShove =
-          (anim.name === "Damaged" || anim.name === "KnockedOut") &&
+          (anim.name === "Damaged" ||
+            anim.name === "KnockedOut" ||
+            anim.name === "Death") &&
           !!anim.from &&
           !!anim.to;
         const activeDuration = isMove
@@ -2319,10 +2330,13 @@ export class GameController {
         // to `from` before playing.
         // ...except a unit waiting on its own Revived clip, which is still
         // lying there - plain Idle would stand it up early, exactly the
-        // thing #pendingRevives exists to prevent.
+        // thing #pendingRevives exists to prevent. Same for a stomped body
+        // waiting on its Death clip until its stomper lands.
         const pending = this.#pendingRevives.get(unit.id);
-        const waiting: AnimName =
-          pending !== undefined && animMs < pending ? "KnockedOutIdle" : "Idle";
+        const lying =
+          (pending !== undefined && animMs < pending) ||
+          this.#fadingBodies.some((b) => b.unit === unit && b.lying);
+        const waiting: AnimName = lying ? "KnockedOutIdle" : "Idle";
         const idleDuration = clipDuration(puppet, waiting);
         const localT = idleDuration > 0 ? (animMs / 1000) % idleDuration : 0;
         return { name: waiting, localT, pos: anim.from ?? null };
@@ -2660,7 +2674,7 @@ export class GameController {
     this.#animState.clear();
     this.#flyouts.length = 0;
     this.#pendingRevives.clear();
-    this.#stompedBodies.length = 0;
+    this.#fadingBodies.length = 0;
     this.#teleports.clear();
     this.#smokePuffs.length = 0;
     this.#scheduledSounds.length = 0;
@@ -2992,14 +3006,14 @@ export class GameController {
         attachOnHit: info.attack.attachOnHit,
       },
     );
-    applyAreaCastResult(this.game, result);
+    const died = applyAreaCastResult(this.game, result);
 
     const totalDamage = result.hits.reduce((sum, h) => sum + h.damage, 0);
     this.ui.log(
       `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
         `(placeholder formula). AP: ${this.game.ap}`,
     );
-    this.#playEventReactions(result.events, this.#animMs, 0);
+    this.#playEventReactions(result.events, this.#animMs, 0, died);
     void this.#spawnCastEffect(info.deployEffect, x, y);
   }
 
@@ -3172,16 +3186,15 @@ export class GameController {
    * The visuals of `bodies` being stomped on (x, y), which rules state has
    * already taken off the board (stompAt): each keeps lying there until
    * the stomping unit lands, `delaySeconds` from now, when the stomp burst
-   * and its thud go off over it and it fades out (STOMP_FADE_SECONDS). The
-   * original also plays the body's Death clip while it fades (anim type 21),
-   * which for every civ but JiangHu is the same still pose as its KO idle -
-   * not ported, the body fades in its KO idle.
+   * and its thud go off over it and it plays its Death clip while fading
+   * out (DEATH_FADE_SECONDS).
    */
   #stomp(bodies: Unit[], x: number, y: number, delaySeconds: number): void {
     if (bodies.length === 0) return;
     const atMs = this.#animMs + delaySeconds * 1000;
     for (const unit of bodies) {
-      this.#stompedBodies.push({ unit, stompMs: atMs });
+      this.#fadingBodies.push({ unit, fadeStartMs: atMs, lying: true });
+      this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
     void this.#loadAndPushCastEffect(
@@ -3235,7 +3248,7 @@ export class GameController {
     // applyAttackResult then commits it. The returned event list is what
     // drives the reactions below - see rules/src/combat.ts.
     const result = resolveAttack(this.game, attacker.id, defender.id);
-    applyAttackResult(this.game, result);
+    const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
     let leechAmount = 0;
@@ -3279,7 +3292,7 @@ export class GameController {
         : this.#spawnProjectile(attacker, defender, windupDelay);
     const impactDelay = windupDelay + travelDelay;
     const impactMs = this.#animMs + impactDelay * 1000;
-    this.#playEventReactions(result.events, impactMs, impactDelay);
+    this.#playEventReactions(result.events, impactMs, impactDelay, died);
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -3549,18 +3562,25 @@ export class GameController {
    * unit) - once a `GameEvent[]` exists, every downstream reaction is
    * identical regardless of what produced it. `impactDelay` is only used to
    * offset a KO's own knockback slide start (0 for a cast - it lands the
-   * instant it's cast, no windup to wait on).
+   * instant it's cast, no windup to wait on). `died` are the units the hit
+   * killed outright (`<DiesOnKnockOut/>`), already gone from `game.units`:
+   * they react like everyone else, then fall in their Death clip and fade
+   * out from `impactMs`.
    */
   #playEventReactions(
     events: GameEvent[],
     impactMs: number,
     impactDelay: number,
+    died: Unit[] = [],
   ): void {
+    for (const unit of died) {
+      this.#fadingBodies.push({ unit, fadeStartMs: impactMs, lying: false });
+    }
     // Buff attach/consume have no dedicated animation yet - just narrate.
     for (const ev of events) {
       const u =
         ev.type === "buffAttached" || ev.type === "buffConsumed"
-          ? this.game.units.find((x) => x.id === ev.unitId)
+          ? this.#unitById(ev.unitId)
           : null;
       if (ev.type === "buffAttached" && u) {
         this.ui.log(`${u.typeName} gains ${ev.buffName}.`);
@@ -3598,7 +3618,7 @@ export class GameController {
       if (ev.type !== "damage" && ev.type !== "heal" && ev.type !== "revive") {
         continue;
       }
-      const unit = this.game.units.find((u) => u.id === ev.unitId);
+      const unit = this.#unitById(ev.unitId);
       if (!unit) continue;
       const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
       if (amount <= 0) continue;
@@ -3619,7 +3639,7 @@ export class GameController {
     for (const ev of events) {
       if (ev.type !== "knockback") continue;
       slideByUnit.set(ev.unitId, { from: ev.from, to: ev.to });
-      const u = this.game.units.find((x) => x.id === ev.unitId);
+      const u = this.#unitById(ev.unitId);
       if (u) {
         this.ui.log(`${u.typeName} is knocked to (${ev.to.x},${ev.to.y}).`);
       }
@@ -3636,7 +3656,7 @@ export class GameController {
     // heal resolved - see #currentAnim.
     for (const ev of events) {
       if (ev.type !== "revive") continue;
-      const raised = this.game.units.find((u) => u.id === ev.unitId);
+      const raised = this.#unitById(ev.unitId);
       if (!raised) continue;
       this.#pendingRevives.set(raised.id, impactMs);
       this.#playAnim(raised, "Revived", undefined, impactDelay);
@@ -3647,19 +3667,26 @@ export class GameController {
     // poseAt() honors) settling into a permanent looping KnockedOutIdle
     // (see #currentAnim's rest-pose fallback and render()'s removed
     // knockedOut skip). If the hit also knocked them back, they slide to
-    // the new tile as they fall.
+    // the new tile as they fall. A unit that dies on knockout plays its
+    // Death clip instead, the reaction the original picks for a unit
+    // ending the hit gone for good (state 10 -> anim 21, 0042edf8), while
+    // it fades out - see #fadingBodies.
+    const deathIds = new Set(
+      events.flatMap((e) => (e.type === "death" ? [e.unitId] : [])),
+    );
     for (const id of koIds) {
-      const dead = this.game.units.find((u) => u.id === id);
+      const dead = this.#unitById(id);
       if (!dead) continue;
+      const fall: AnimName = deathIds.has(id) ? "Death" : "KnockedOut";
       this.ui.log(
-        `${dead.typeName} is knocked out! (${this.game.koCount} KOs)`,
+        fall === "Death"
+          ? `${dead.typeName} is knocked out and dies! (${this.game.koCount} KOs)`
+          : `${dead.typeName} is knocked out! (${this.game.koCount} KOs)`,
       );
-      this.#playAnim(dead, "KnockedOut", slideByUnit.get(id), impactDelay);
+      this.#playAnim(dead, fall, slideByUnit.get(id), impactDelay);
 
       const deadPuppet = this.#animatedPuppets.get(dead.typeName);
-      const koDuration = deadPuppet
-        ? clipDuration(deadPuppet, "KnockedOut")
-        : 0;
+      const koDuration = deadPuppet ? clipDuration(deadPuppet, fall) : 0;
       // First KO of the blast opens the slow-motion window; a second one
       // in the same hit rides it rather than restarting it. Covers just
       // the fall, from the same impact frame the KnockedOut anim starts -
@@ -3674,7 +3701,7 @@ export class GameController {
     // Surviving units that were knocked back slide over their flinch.
     for (const [id, slide] of slideByUnit) {
       if (koIds.has(id)) continue;
-      const shoved = this.game.units.find((u) => u.id === id);
+      const shoved = this.#unitById(id);
       if (shoved) this.#playAnim(shoved, "Damaged", slide, impactDelay);
     }
 
@@ -3682,9 +3709,17 @@ export class GameController {
     for (const ev of events) {
       if (ev.type !== "damage") continue;
       if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
-      const hurt = this.game.units.find((u) => u.id === ev.unitId);
+      const hurt = this.#unitById(ev.unitId);
       if (hurt) this.#playAnim(hurt, "Damaged", undefined, impactDelay);
     }
+  }
+
+  /** The unit with this id - on the board, or gone from it and still fading out (#fadingBodies). */
+  #unitById(id: number): Unit | undefined {
+    return (
+      this.game.units.find((u) => u.id === id) ??
+      this.#fadingBodies.find((b) => b.unit.id === id)?.unit
+    );
   }
 
   #pushHistory(): void {
