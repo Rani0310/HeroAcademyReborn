@@ -406,6 +406,19 @@ const IDLE_WEAK_HP_FRACTION = 0.5;
 const KO_AURA = "KnockedOut";
 
 /**
+ * The losing side's celebration poses (anim types 42-46), one picked at
+ * random per unit from those its puppet has - see #celebrationAnim. The
+ * winners have just the one Cheer.
+ */
+const DEFEATED_ANIMS: readonly AnimName[] = [
+  "Defeated",
+  "Defeated2",
+  "Defeated3",
+  "Defeated4",
+  "Defeated5",
+];
+
+/**
  * The `<Aura type="PremiumSquare...">` name for the coloured ring a unit
  * shows while standing on each kind of premium square (settings.xml's own
  * aura table, ZOrder 1000 - drawn over the sprite's feet). Keyed by the
@@ -528,11 +541,11 @@ const TILE_LAND_SOUNDS = [
   "sound/Game_Tile_Land_InRack_2.mp3",
   "sound/Game_Tile_Land_InRack_3.mp3",
 ];
-/** One of `options` at random - the throw/land sound sets, so repeats don't sound mechanical. */
-function pickOne(options: readonly string[], rng: Rng): string {
+/** One of `options` at random - the throw/land sound sets, so repeats don't sound mechanical, or a loser's Defeated variant. */
+function pickOne<T>(options: readonly T[], rng: Rng): T {
   return options[
     Math.min(Math.floor(rng() * options.length), options.length - 1)
-  ] as string;
+  ] as T;
 }
 
 /**
@@ -699,8 +712,8 @@ export class GameController {
    * to a pending KnockedOut.
    */
   #pendingRevives: Map<number, number> = new Map();
-  /** Per unit id: where in its celebration loop it started, as a 0..1 fraction of the clip - drawn once per celebration, the first time the unit's pose is sampled (see #loopT). */
-  #celebrationPhases: Map<number, number> = new Map();
+  /** Per unit id: which celebration clip it plays and where in that loop it started (a 0..1 fraction of the clip) - drawn once per celebration, the first time the unit's pose is sampled (see #celebrationAnim/#loopT). */
+  #celebrations: Map<number, { name: AnimName; phase: number }> = new Map();
   /**
    * Units already gone from rules state (`game.units`) that render() keeps
    * drawing: solid until `fadeStartMs`, then playing their Death clip while
@@ -2055,7 +2068,7 @@ export class GameController {
     if (this.#stillDying()) return;
     this.#gameOverStartMs = this.#animMs;
     this.#gameOverSoundT.clear();
-    this.#celebrationPhases.clear();
+    this.#celebrations.clear();
     // The one moment this challenge is beaten - marked here, on the edge,
     // rather than every frame the celebration is up.
     if (outcome === "victory") markCompleted(this.challengeId);
@@ -2175,15 +2188,29 @@ export class GameController {
 
   /**
    * Which celebration pose `unit` settles into once the challenge is over:
-   * the winning side cheers, the losing side is defeated. Null while the
+   * the winning side cheers, the losing side slumps in one of the Defeated
+   * variants its puppet has, picked at random per unit. Null while the
    * game is still on, so #currentAnim falls through to its usual idles.
    * A knocked-out unit never gets here - it is already lying down.
    */
   #celebrationAnim(unit: Unit): AnimName | null {
     const outcome = this.game.gameOver;
     if (!outcome || this.#gameOverStartMs === null) return null;
-    const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
-    return unit.player === winner ? "Cheer" : "Defeated";
+    let pick = this.#celebrations.get(unit.id);
+    if (!pick) {
+      const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
+      const clips = this.#animatedPuppets.get(unit.typeName)?.clips ?? {};
+      const variants = DEFEATED_ANIMS.filter((name) => clips[name]);
+      const name: AnimName =
+        unit.player === winner
+          ? "Cheer"
+          : variants.length > 0
+            ? pickOne(variants, this.#rng)
+            : "Defeated";
+      pick = { name, phase: this.#rng() };
+      this.#celebrations.set(unit.id, pick);
+    }
+    return pick.name;
   }
 
   /** Holds/releases the back button, which only changes which art it draws - bootstrap.ts owns what a completed press actually does. */
@@ -2366,7 +2393,7 @@ export class GameController {
   /**
    * Where in its looping rest clip `name` a unit is at `animMs`. Every
    * loop runs on the one shared clock, except the celebration: each unit
-   * starts its Cheer/Defeated at its own random point (#celebrationPhases),
+   * starts its Cheer/Defeated at its own random point (#celebrations),
    * so the side isn't cheering in lockstep, as in the original.
    */
   #loopT(
@@ -2377,15 +2404,8 @@ export class GameController {
   ): number {
     const duration = clipDuration(puppet, name);
     if (duration <= 0) return 0;
-    let offset = 0;
-    if (name === "Cheer" || name === "Defeated") {
-      let phase = this.#celebrationPhases.get(unit.id);
-      if (phase === undefined) {
-        phase = this.#rng();
-        this.#celebrationPhases.set(unit.id, phase);
-      }
-      offset = phase * duration;
-    }
+    const pick = this.#celebrations.get(unit.id);
+    const offset = pick?.name === name ? pick.phase * duration : 0;
     return (animMs / 1000 + offset) % duration;
   }
 

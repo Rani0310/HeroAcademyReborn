@@ -159,10 +159,14 @@ export type AnimName =
   | "DamagedUpgrade"
   | "GainBloodRage"
   | "Taunt"
-  /** The winning side's celebration once a challenge is over - see game-controller.ts's #currentAnim. The data also ships Cheer2/Cheer3 and Defeated2..Defeated5 variants (the original picks among them); only the base clip of each is loaded, rather than pulling five more clips per unit for a pose nobody sees twice. */
+  /** The winning side's celebration once a challenge is over - see game-controller.ts's #celebrationAnim. Just the one: no puppet declares a Cheer2/Cheer3 and the binary's anim-type table has none (the Cheer02/Cheer03 clip files some units ship are unreferenced, or are that unit's one Cheer). */
   | "Cheer"
-  /** ...and the losing side's. */
-  | "Defeated";
+  /** ...and the losing side's, one of up to five variants (anim types 42-46; 49 puppets have Defeated..Defeated4, 45 of them Defeated5 too) picked per unit. */
+  | "Defeated"
+  | "Defeated2"
+  | "Defeated3"
+  | "Defeated4"
+  | "Defeated5";
 
 /**
  * What a puppet part draws. Nearly always a loaded texture; a canvas for a
@@ -427,6 +431,10 @@ export async function loadAnimatedPuppet(
     "Taunt",
     "Cheer",
     "Defeated",
+    "Defeated2",
+    "Defeated3",
+    "Defeated4",
+    "Defeated5",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const loadedClips = new Map<string, Clip>();
