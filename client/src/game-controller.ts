@@ -699,6 +699,8 @@ export class GameController {
    * to a pending KnockedOut.
    */
   #pendingRevives: Map<number, number> = new Map();
+  /** Per unit id: where in its celebration loop it started, as a 0..1 fraction of the clip - drawn once per celebration, the first time the unit's pose is sampled (see #loopT). */
+  #celebrationPhases: Map<number, number> = new Map();
   /**
    * Units already gone from rules state (`game.units`) that render() keeps
    * drawing: solid until `fadeStartMs`, then playing their Death clip while
@@ -2053,6 +2055,7 @@ export class GameController {
     if (this.#stillDying()) return;
     this.#gameOverStartMs = this.#animMs;
     this.#gameOverSoundT.clear();
+    this.#celebrationPhases.clear();
     // The one moment this challenge is beaten - marked here, on the edge,
     // rather than every frame the celebration is up.
     if (outcome === "victory") markCompleted(this.challengeId);
@@ -2341,8 +2344,7 @@ export class GameController {
         const waiting: AnimName = lying
           ? "KnockedOutIdle"
           : this.#standingPose(unit, animMs);
-        const idleDuration = clipDuration(puppet, waiting);
-        const localT = idleDuration > 0 ? (animMs / 1000) % idleDuration : 0;
+        const localT = this.#loopT(unit, puppet, waiting, animMs);
         return { name: waiting, localT, pos: anim.from ?? null };
       }
     }
@@ -2357,9 +2359,34 @@ export class GameController {
     const restName: AnimName = down
       ? "KnockedOutIdle"
       : this.#standingPose(unit, animMs);
-    const restDuration = clipDuration(puppet, restName);
-    const localT = restDuration > 0 ? (animMs / 1000) % restDuration : 0;
+    const localT = this.#loopT(unit, puppet, restName, animMs);
     return { name: restName, localT, pos: null };
+  }
+
+  /**
+   * Where in its looping rest clip `name` a unit is at `animMs`. Every
+   * loop runs on the one shared clock, except the celebration: each unit
+   * starts its Cheer/Defeated at its own random point (#celebrationPhases),
+   * so the side isn't cheering in lockstep, as in the original.
+   */
+  #loopT(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    name: AnimName,
+    animMs: number,
+  ): number {
+    const duration = clipDuration(puppet, name);
+    if (duration <= 0) return 0;
+    let offset = 0;
+    if (name === "Cheer" || name === "Defeated") {
+      let phase = this.#celebrationPhases.get(unit.id);
+      if (phase === undefined) {
+        phase = this.#rng();
+        this.#celebrationPhases.set(unit.id, phase);
+      }
+      offset = phase * duration;
+    }
+    return (animMs / 1000 + offset) % duration;
   }
 
   /**
