@@ -72,7 +72,7 @@ export class PuzzleEngine {
   /** tags sent so far via <sendTag>, e.g. "Winning" */
   sentTags = new Set<string>();
   /**
-   * Which edge-triggered conditions (onKO, onAPRemaining) are currently
+   * Which edge-triggered conditions (onKO, onStomp, onAPRemaining) are currently
    * satisfied, so they fire on the way in and not on every check after.
    * A key is dropped again once its condition goes back to false, which is
    * what lets a condition re-fire later: reset the turn after running out
@@ -229,6 +229,13 @@ export class PuzzleEngine {
       this.#runOnce(
         `${sectionName}:onKO`,
         this.game.koCount >= Number(node.attrs.count),
+        node.body,
+      );
+    } else if (node.tag === "onStomp") {
+      // puzzle005's tutorial stomp leaves `count` off: the first one does it.
+      this.#runOnce(
+        `${sectionName}:onStomp`,
+        this.game.stompCount >= Number(node.attrs.count ?? 1),
         node.body,
       );
     } else if (node.tag === "untilTag") {

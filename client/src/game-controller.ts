@@ -27,6 +27,7 @@ import {
   resolveAreaCast,
   applyAreaCastResult,
   attachBuff,
+  stompAt,
 } from "@heroacademy/rules";
 import type { GameEvent, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
@@ -352,6 +353,21 @@ const GAME_OVER_EFFECT_PUPPETS: Record<"victory" | "defeat", string[]> = {
 
 const REVIVE_BACK_ENTITY = "reviveBackEffect";
 const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
+
+// A stomp's burst (Blam, dust, shockwave) and its thud, both named in the
+// binary: the effect spawner FUN_00434d60 picks `Effects/CorpseStomp01` for
+// every civ but two (the orcs' and TF2's own variants carry their team
+// bonuses, not ported), and a separate callback plays the sound. The
+// effect's clip has no PlaySound tag of its own.
+const STOMP_EFFECT = "Effects/CorpseStomp01";
+const STOMP_SOUND = "sound/KO_Player_Stomp.mp3";
+/**
+ * How long a stomped body takes to fade out, linearly, from the moment it's
+ * stomped. The anim player's Death case (0044a90c, anim type 21) runs a
+ * `CCFadeOut` of the float at 0x51f190, 0.5, on the body's node, alongside
+ * its Death clip and after the same delay as the stomp burst.
+ */
+const STOMP_FADE_SECONDS = 0.5;
 
 /**
  * How long a power's `<DeployEffect>` VFX stays on screen when its puppet
@@ -682,6 +698,13 @@ export class GameController {
    * to a pending KnockedOut.
    */
   #pendingRevives: Map<number, number> = new Map();
+  /**
+   * Bodies already stomped in rules state (gone from `game.units`) that
+   * render() keeps drawing where they lay: solid until `stompMs`, when the
+   * unit stomping them lands on the tile, then fading out over
+   * STOMP_FADE_SECONDS - see #stomp.
+   */
+  #stompedBodies: { unit: Unit; stompMs: number }[] = [];
   /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
   #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
     new Map();
@@ -835,6 +858,7 @@ export class GameController {
       activePlayer: HUMAN_PLAYER,
       ap: settings.actionPointsPerTurn,
       koCount: 0,
+      stompCount: 0,
       gameOver: null,
     };
     this.renderer = new Renderer(canvas, this.game.board);
@@ -927,6 +951,9 @@ export class GameController {
     ]);
     // After #loadPuppets (it reads each healer's spawnEffectTags).
     await this.#preloadHealEffects();
+    // Any unit can stomp, and a deploy onto a body stomps it with no walk to
+    // cover the load.
+    await this.#loadCastEffectPuppet(STOMP_EFFECT, true);
     // Everything the board needs is loaded; the rest of the deck's art can
     // trickle in while the player looks at it.
     this.#loadDeckPuppetsInBackground();
@@ -1456,7 +1483,23 @@ export class GameController {
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
 
-    for (const unit of this.game.units) {
+    // A stomped body stays where it lay until its stomper lands on it, then
+    // fades out.
+    this.#stompedBodies = this.#stompedBodies.filter(
+      (b) => this.#animMs < b.stompMs + STOMP_FADE_SECONDS * 1000,
+    );
+    for (const b of this.#stompedBodies) {
+      const elapsed = (this.#animMs - b.stompMs) / 1000;
+      if (elapsed > 0) {
+        unitOpacity.set(b.unit.id, 1 - elapsed / STOMP_FADE_SECONDS);
+      }
+    }
+    const units = [
+      ...this.game.units,
+      ...this.#stompedBodies.map((b) => b.unit),
+    ];
+
+    for (const unit of units) {
       const puppet = this.#animatedPuppets.get(unit.typeName);
       let animName: AnimName | undefined;
       if (puppet) {
@@ -1814,7 +1857,7 @@ export class GameController {
     });
 
     this.renderer.draw({
-      units: this.game.units,
+      units,
       moveRange: this.moveRange,
       attackTargets: this.attackTargets,
       blockedTargets: this.blockedTargets,
@@ -2599,6 +2642,7 @@ export class GameController {
     this.game.units = snapshot.state.units;
     this.game.ap = snapshot.state.ap;
     this.game.koCount = snapshot.state.koCount;
+    this.game.stompCount = snapshot.state.stompCount;
     this.game.gameOver = snapshot.state.gameOver;
     this.game.activePlayer = snapshot.state.activePlayer;
     // Hand lives on this controller, not in GameState - restore it from the
@@ -2616,6 +2660,7 @@ export class GameController {
     this.#animState.clear();
     this.#flyouts.length = 0;
     this.#pendingRevives.clear();
+    this.#stompedBodies.length = 0;
     this.#teleports.clear();
     this.#smokePuffs.length = 0;
     this.#scheduledSounds.length = 0;
@@ -2864,6 +2909,7 @@ export class GameController {
         return;
       }
       this.#consumeHandSlot(handIndex, cost);
+      this.#stomp(stompAt(this.game, x, y), x, y, 0);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       this.game.units.push(unit);
       const sound = this.#unitSounds.get(typeName)?.deploySound;
@@ -3089,6 +3135,9 @@ export class GameController {
   #move(unit: Unit, x: number, y: number): void {
     this.#pushHistory();
     const from = { x: unit.x, y: unit.y };
+    // A body on the tile is stomped the moment the move resolves; its
+    // visuals wait for the walker to arrive.
+    const stomped = stompAt(this.game, x, y);
     unit.x = x;
     unit.y = y;
     // The Move clip itself doesn't move the puppet - BoneRoot has no
@@ -3101,6 +3150,12 @@ export class GameController {
     // unit toward the direction it's walking, for as long as this Move is
     // active.
     this.#playAnim(unit, "Move", { from, to: { x, y } });
+    this.#stomp(
+      stomped,
+      x,
+      y,
+      tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE,
+    );
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
     // Re-select at the new position so the player can immediately follow
@@ -3111,6 +3166,33 @@ export class GameController {
     // above with a Select one.
     this.#setSelection(unit);
     this.engine.checkSectionTriggers();
+  }
+
+  /**
+   * The visuals of `bodies` being stomped on (x, y), which rules state has
+   * already taken off the board (stompAt): each keeps lying there until
+   * the stomping unit lands, `delaySeconds` from now, when the stomp burst
+   * and its thud go off over it and it fades out (STOMP_FADE_SECONDS). The
+   * original also plays the body's Death clip while it fades (anim type 21),
+   * which for every civ but JiangHu is the same still pose as its KO idle -
+   * not ported, the body fades in its KO idle.
+   */
+  #stomp(bodies: Unit[], x: number, y: number, delaySeconds: number): void {
+    if (bodies.length === 0) return;
+    const atMs = this.#animMs + delaySeconds * 1000;
+    for (const unit of bodies) {
+      this.#stompedBodies.push({ unit, stompMs: atMs });
+      this.ui.log(`${unit.typeName} is stomped!`);
+    }
+    void this.#loadAndPushCastEffect(
+      STOMP_EFFECT,
+      x,
+      y,
+      delaySeconds,
+      "front",
+      true,
+    );
+    this.#scheduledSounds.push({ filename: STOMP_SOUND, atMs });
   }
 
   #attack(attacker: Unit, defender: Unit): void {

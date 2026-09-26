@@ -121,6 +121,7 @@ export function gameState(
     activePlayer: 0,
     ap: settings.actionPointsPerTurn,
     koCount: 0,
+    stompCount: 0,
     gameOver: null,
     ...over,
   };

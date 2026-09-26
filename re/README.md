@@ -452,6 +452,58 @@ returns false (`00445096`) and sets the caller's out-flag for the "blocked"
 icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
 exemption isn't ported; only the TF2 spy's buff has it.
 
+### Stomping (confirmed 2026-09-26)
+
+Read from raw disassembly (`objdump` on `re/HeroAcademy.unpacked.exe`);
+headless Ghidra wouldn't load scripts in that session. Entity state `+0x30`
+is 2 for a unit standing on the board, 9 for a KO'd body and 10 for one
+that's gone for good.
+
+- **Who can stomp what.** The move check `FUN_00445430(unit, pos)` needs the
+  mover in state 2 and `pos` within its move range (Manhattan distance, or
+  teleporter to teleporter). If anything occupies `pos`, it must pass
+  `FUN_00445a30`: state 9 and the body's own type has CanStomp,
+  `+0x19c & 0x80`. That bit is on by default and cleared by `<CannotStomp/>`,
+  which no shipped unit uses. **There's no team check**, so a unit stomps its
+  own side's bodies as readily as the enemy's.
+- **When it happens.** The action executor `FUN_0042bb40` (Deploy is case 2,
+  Move is case 3) looks up the entity on the destination tile. If there is
+  one, it calls `FUN_0044f810(this=body, 1, actor)` before moving the unit
+  there, so deploying onto a body stomps it too. `FUN_0044f810` sets state 10,
+  flags the body's visual record (`+0x34`) as stomped, and, with
+  `useVictoryHealthPool` (`0x5a0958`) on, damages the body owner's pool by
+  `victoryDamageOnCorpseStomp` (`0x5a095c`). Shipped `settings.xml` doesn't
+  set that, so the damage is 0. It also puts `bloodrageBuff` on the body's
+  standing teammates whose type has `Bloodrage` (`+0x19c & 0x10`, the orcs'
+  team bonus).
+- **Visuals** (`0042df0e`). If the record is flagged stomped, the body plays
+  anim type 21, `Death` (`FUN_004496e0`; for every civ but JiangHu that's the
+  same pose as `KnockedOutIdle`). The anim player's Death case (`0044a90c`,
+  via the byte table at `0044af28`) runs
+  `CCSequence(CCDelayTime(delay), CCSpawn(CCFadeOut(0.5), Death clip))` on
+  the body's node, where 0.5 is the float at `0x51f190`, and clears its 27
+  aura slots at the same delay. So the body fades out linearly over half a
+  second from the moment it's stomped. Then `FUN_00434d60` spawns
+  `Effects/CorpseStomp01` on it. The two exceptions are an orcs body
+  (`Civ/Orcs/Effects/CorpseStompBR01`) and an enemy stomped by an
+  `<APForStomp/>` unit (TF2: `Civ/TF2/Effects/CorpseStompAP01`, plus the AP).
+  A callback (`00434c10`) plays `sound/KO_Player_Stomp.mp3`.
+- **Other callers of `FUN_0044f810`.** The attack resolver `FUN_004460d0`
+  stomps a KO'd _primary target_ (an attack on a body), and it destroys a unit
+  the moment it's KO'd if its type has `DiesOnKnockOut` (`+0x199 & 0x10`).
+  `FUN_0042bb40` also stomps under `<AutoStomp/>` units (`+0x19a & 1`, the
+  train hazard).
+- **Bodies expiring.** `knockoutDeathThreshold` (`0x5a08dc`, 1 in
+  settings.xml) is compared at `0045a21f` in `FUN_0045a160`, presumably
+  where an unrevived body finally goes. Not read yet.
+
+Ported: moving or deploying onto a body (`rules/src/stomp.ts` `stompAt()`,
+called by `applyMove` and by the client's `#move`/`#deploy`), the 0.5s fade,
+the default burst and sound, and the puzzle `<onStomp count="..">` trigger.
+Not ported:
+`CannotStomp`, the Death clip, the orcs/TF2 variants and bonuses, attacking
+a body, `DiesOnKnockOut`, `AutoStomp` and body expiry.
+
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
 `AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
 assumes - worth checking against the AoE units that don't set it (gunner,

@@ -59,6 +59,8 @@ export interface GameState {
   /** AP remaining for activePlayer this turn. */
   ap: number;
   koCount: number;
+  /** Knocked-out units stomped so far (see stomp.ts), for a puzzle's `<onStomp count="..">`. */
+  stompCount: number;
   // Real match win conditions (as opposed to a puzzle's scripted victory/
   // defeat triggers) haven't been reverse-engineered yet - see
   // re/README.md. Nothing sets this today; it's here so callers don't have
@@ -133,6 +135,7 @@ export function cloneState(state: GameState): GameState {
     activePlayer: state.activePlayer,
     ap: state.ap,
     koCount: state.koCount,
+    stompCount: state.stompCount,
     gameOver: state.gameOver,
   };
 }

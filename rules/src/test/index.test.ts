@@ -29,6 +29,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "computeAllyAbilityTargets",
     "resolveAllyAbility",
     "applyAllyAbilityResult",
+    "stompAt",
     "generateMoves",
     "applyMove",
     "applyMoveVerbose",

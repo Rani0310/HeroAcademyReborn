@@ -70,6 +70,7 @@ export {
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
+export { stompAt } from "./stomp.js";
 export type { Rng, DeckDraw, Rack } from "./deck.js";
 export {
   buildDeck,

@@ -49,6 +49,8 @@ export type GameEvent =
   /** `unitId` vanished from `from` and reappeared on `to` - one half of a TeleportSwap (see ally-ability.ts). */
   | { type: "teleport"; unitId: number; from: GridPos; to: GridPos }
   | { type: "ko"; unitId: number }
+  /** A knocked-out unit was stomped - off the board for good (see stomp.ts). */
+  | { type: "stomp"; unitId: number }
   /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
   | { type: "blocked"; unitId: number }
   | { type: "buffAttached"; unitId: number; buffName: string }

@@ -51,6 +51,7 @@ function engine(
   const state = {
     gameOver: null,
     koCount: 0,
+    stompCount: 0,
     ap: 5,
     ...game,
   } as unknown as GameState;
@@ -304,6 +305,30 @@ test("section onKO: fires its body once when koCount reaches the threshold", () 
   (state as { koCount: number }).koCount = 2;
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
+});
+
+test("section onStomp: fires at its count, or on the first stomp when it has none", () => {
+  const { eng, state } = engine({
+    sections: {
+      Three: [n("onStomp", { count: "3" }, "", [n("victory")])],
+      First: [n("onStomp", {}, "", [n("defeat")])],
+    },
+  });
+  eng.enterSection("Three");
+  (state as { stompCount: number }).stompCount = 2;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null);
+  (state as { stompCount: number }).stompCount = 3;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+
+  (state as { gameOver: string | null }).gameOver = null;
+  (state as { stompCount: number }).stompCount = 0;
+  eng.enterSection("First");
+  equal(state.gameOver, null);
+  (state as { stompCount: number }).stompCount = 1;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "defeat");
 });
 
 test("section untilTag: retires once its tag has been sent", () => {

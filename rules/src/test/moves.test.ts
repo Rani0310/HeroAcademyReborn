@@ -157,6 +157,33 @@ test("applyMoveVerbose: attacks report events, moves report none", () => {
   equal(move.events.length, 0);
 });
 
+test("generateMoves/applyMoveVerbose: moving onto a knocked-out unit stomps it", () => {
+  const mover = createUnit("mover", unitStats({ moveRange: 2 }), 0, 1, 1);
+  const body = createUnit("body", unitStats(), 1, 2, 1);
+  body.knockedOut = true;
+  const state = gameState([mover, body], { koCount: 1 });
+
+  ok(
+    generateMoves(state).some(
+      (m) =>
+        m.kind === "move" && m.unitId === mover.id && m.x === 2 && m.y === 1,
+    ),
+  );
+  const { state: next, events } = applyMoveVerbose(state, {
+    kind: "move",
+    unitId: mover.id,
+    x: 2,
+    y: 1,
+  });
+  deepEqual(events, [{ type: "stomp", unitId: body.id }]);
+  deepEqual(
+    next.units.map((u) => u.id),
+    [mover.id],
+  );
+  equal(next.stompCount, 1);
+  equal(state.units.length, 2, "the input state is untouched");
+});
+
 test("generateMoves/applyMove: a healer's heal move restores HP and spends 1 AP", () => {
   const healer = createUnit(
     "cleric",
