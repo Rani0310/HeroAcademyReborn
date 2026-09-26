@@ -11,9 +11,10 @@ Payload/itactics.app/ (the iOS-only home/challenge-select screen chrome -
 Steam never shipped equivalent art for those two screens) and
 HeroAcademySteam/data/ (game data - database/settings/civs/puzzles/sound -
 and all character/board art; Steam is the canonical source for anything
-that exists on both sides, see re/README.md), and one dynamic endpoint
+that exists on both sides, see re/README.md), and two dynamic endpoints
 (/api/challenges, a JSON list of {id, name} puzzle entries for
-challenge-list.html) - and only to localhost.
+challenge-list.html, and /api/textures, which sprites have an -hd twin and
+a team-colour mask - see texture_manifest()) - and only to localhost.
 
 Usage: python3 serve.py [port] [--lan]  (default port 8420, localhost only)
 
@@ -238,6 +239,37 @@ def is_allowed(url_path: str) -> bool:
     return False
 
 
+TEXTURE_ROOT = REPO_ROOT / "HeroAcademySteam/data"
+COLOR_MASK_PATTERN = re.compile(r"_Color(-hd)?\.png$", re.IGNORECASE)
+
+
+def texture_manifest() -> dict:
+    """Which of the servable sprites ship a `_Color` team-colour mask, and
+    which ship SD-only (no `-hd` twin), as paths under HeroAcademySteam/data.
+
+    The client can't know either from the puppet XML, and the original
+    just checks its local disk. Without this list the client asks for a
+    `Foo_Color-hd.png` for every sprite it loads, though most have none
+    (only the costume parts that take the team's colour do), and for a
+    `-hd` twin of the few that don't have one either - a 404 per guess.
+    Only files is_allowed() would serve are listed.
+    """
+    pngs = {
+        p.relative_to(TEXTURE_ROOT).as_posix()
+        for p in TEXTURE_ROOT.rglob("*.png")
+        if is_allowed(p.relative_to(REPO_ROOT).as_posix())
+    }
+    masks = sorted(f for f in pngs if COLOR_MASK_PATTERN.search(f))
+    sd_only = sorted(
+        f
+        for f in pngs
+        if not f.lower().endswith("-hd.png")
+        and not COLOR_MASK_PATTERN.search(f)
+        and f"{f[:-4]}-hd.png" not in pngs
+    )
+    return {"colorMasks": masks, "sdOnly": sd_only}
+
+
 class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
@@ -249,7 +281,10 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
         # fetch by name; this just saves hand-maintaining that list as
         # challenges get added.
         if self.path.split("?", 1)[0] == "/api/challenges":
-            self._serve_challenge_list()
+            self._serve_json(self._challenge_list())
+            return
+        if self.path.split("?", 1)[0] == "/api/textures":
+            self._serve_json(texture_manifest())
             return
         super().do_GET()
 
@@ -257,7 +292,7 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
     # XML files in Puzzles/, not part of the playable set.
     NON_PUZZLE_FILES = {"challengesCategories", "tutorialsCategories"}
 
-    def _serve_challenge_list(self):
+    def _challenge_list(self) -> list:
         ids = sorted(
             p.stem for p in PUZZLES_DIR.glob("*.xml")
             if p.stem not in self.NON_PUZZLE_FILES
@@ -266,8 +301,10 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
             and not p.stem.startswith("sandbox-")
         )
         names = puzzle_display_names()
-        challenges = [{"id": id, "name": names.get(id)} for id in ids]
-        body = json.dumps(challenges).encode("utf-8")
+        return [{"id": id, "name": names.get(id)} for id in ids]
+
+    def _serve_json(self, payload):
+        body = json.dumps(payload).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

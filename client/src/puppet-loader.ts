@@ -29,6 +29,48 @@ import { lookupString } from "./strings.js";
 // between the two builds (checked directly), so this only affects textures.
 const ASSET_ROOT = "HeroAcademySteam/data";
 
+/**
+ * Which sprites under ASSET_ROOT ship SD-only (no -hd twin) and which ship a
+ * `_Color` team-colour mask, from the dev server's /api/textures (see
+ * serve.py's texture_manifest()). With it, each sprite is fetched once in
+ * the variant that exists, and a mask only where there is one. Keys are
+ * lowercased: the texture names in the puppet XML don't always match the
+ * files' case (Hum-Wiz_Headtaunt01). null until loadTextureManifest() has
+ * run, or if the server has no such endpoint - then every sprite is probed
+ * instead (see loadTextureVariant).
+ */
+let textureManifest: { sdOnly: Set<string>; colorMasks: Set<string> } | null =
+  null;
+
+/**
+ * Fetches the texture manifest (see textureManifest). Call it before
+ * loading any art. A server without the endpoint leaves the loader
+ * probing, with a warning - a dev server started before the endpoint
+ * existed needs a restart.
+ */
+export async function loadTextureManifest(): Promise<void> {
+  textureManifest = null;
+  try {
+    const response = await fetch("api/textures");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const body = (await response.json()) as {
+      sdOnly: string[];
+      colorMasks: string[];
+    };
+    const keys = (paths: string[]) =>
+      new Set(paths.map((p) => p.toLowerCase()));
+    textureManifest = {
+      sdOnly: keys(body.sdOnly),
+      colorMasks: keys(body.colorMasks),
+    };
+  } catch (error) {
+    console.warn(
+      "No texture manifest (restart serve.py?) - probing for -hd and _Color art:",
+      error,
+    );
+  }
+}
+
 const IDENTITY_KEY = {
   time: 0,
   rot: 0,
@@ -245,10 +287,8 @@ function hdVariant(relPath: string): string {
 /**
  * Foo.png -> Foo_Color.png: the uniform mask that goes with a sprite, if
  * it has one. Only the parts of a costume that take the team's colour ship
- * one (the Impaler has 10, for 37 attachments), and there is no manifest
- * of which - so, exactly like the -hd probe above, asking for it and
- * accepting the miss is cheaper than any way of guessing from the name.
- * The -hd wrapping goes on the outside: the shipped pair is
+ * one (the Impaler has 10, for 37 attachments) - the texture manifest says
+ * which. The -hd wrapping goes on the outside: the shipped pair is
  * `Foo_Color-hd.png`, and it is always the variant matching whichever of
  * the two the base sprite itself came from, so the two never end up at
  * different resolutions (they're composited centre-on-centre - see
@@ -260,38 +300,49 @@ function colorMaskPath(relPath: string, hd: boolean): string {
 }
 
 /**
- * The `_Color` mask for `relPath` at the same resolution the sprite itself
- * loaded at, or null where the art has none.
- *
- * The -hd probe is started before the sprite is even awaited, because that
- * is the answer for every sprite that has an -hd variant - which is
- * essentially all of them. So in the normal case the mask costs no round
- * trip of its own at all, only the SD-only sprites (ResetFlash and a
- * handful like it) pay for a second look.
+ * Starts loading `relPath`'s `_Color` mask alongside the sprite itself,
+ * returning a function that gives it for whichever variant the sprite
+ * loaded at (null where the art has none). With the texture manifest the
+ * mask is only fetched where one exists. Without it, the -hd one is probed
+ * up front - the answer for essentially every sprite - so only an SD-only
+ * sprite pays for a second look.
  */
-async function loadColorMask(
+function startColorMask(
   relPath: string,
-  hdProbe: Promise<HTMLImageElement | null>,
-  hd: boolean,
-): Promise<HTMLImageElement | null> {
-  if (hd) return hdProbe;
-  return loadImage(`${ASSET_ROOT}/${colorMaskPath(relPath, false)}`);
+): (hd: boolean) => Promise<HTMLImageElement | null> {
+  const manifest = textureManifest;
+  if (manifest) {
+    const path = colorMaskPath(relPath, hasHdVariant(manifest, relPath));
+    const mask = manifest.colorMasks.has(path.toLowerCase())
+      ? loadImage(`${ASSET_ROOT}/${path}`)
+      : Promise.resolve(null);
+    return () => mask;
+  }
+  const hdProbe = loadImage(`${ASSET_ROOT}/${colorMaskPath(relPath, true)}`);
+  return (hd) =>
+    hd ? hdProbe : loadImage(`${ASSET_ROOT}/${colorMaskPath(relPath, false)}`);
+}
+
+/** Whether the manifest has `relPath` shipping an -hd twin, i.e. it isn't one of the SD-only few. */
+function hasHdVariant(
+  manifest: NonNullable<typeof textureManifest>,
+  relPath: string,
+): boolean {
+  return !manifest.sdOnly.has(relPath.toLowerCase());
 }
 
 /**
- * Prefers the -hd texture, falling back to the base version if that
- * specific one is missing - ported from PuppetViewerV3.java's texture()/
+ * Prefers the -hd texture, falling back to the base version for a sprite
+ * that ships SD-only - ported from PuppetViewerV3.java's texture()/
  * locate(): it applies no compensation for HD being higher-resolution
- * than SD, and neither does this.
+ * than SD, and neither does this. The viewer's only size knob
+ * (spriteScale) is one flat multiplier applied the same way regardless of
+ * which set loaded - here that's render.ts's PUPPET_UNITS_PER_TILE.
  *
- * The -hd request comes first, so an asset that ships SD-only (ResetFlash
+ * With the texture manifest, only the variant that exists is requested.
+ * Without it, the -hd request comes first, so an SD-only asset (ResetFlash
  * is one) logs a 404 in the dev server before the fallback fetches the
- * file that does exist. That 404 is the probe, not a missing asset: the
- * texture loads on the next line. There is no manifest of which files have
- * an -hd twin, and guessing from the filename would be worse than one
- * cheap miss. The viewer's only size knob (spriteScale)
- * is one flat multiplier applied the same way regardless of which set
- * loaded - here that's render.ts's PUPPET_UNITS_PER_TILE.
+ * file that does exist.
  */
 export function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
   return loadTextureVariant(relPath).then((loaded) => loaded?.image ?? null);
@@ -301,6 +352,14 @@ export function loadTexture(relPath: string): Promise<HTMLImageElement | null> {
 async function loadTextureVariant(
   relPath: string,
 ): Promise<{ image: HTMLImageElement; hd: boolean } | null> {
+  const manifest = textureManifest;
+  if (manifest) {
+    const hd = hasHdVariant(manifest, relPath);
+    const image = await loadImage(
+      `${ASSET_ROOT}/${hd ? hdVariant(relPath) : relPath}`,
+    );
+    return image ? { image, hd } : null;
+  }
   const hd = await loadImage(`${ASSET_ROOT}/${hdVariant(relPath)}`);
   if (hd) return { image: hd, hd: true };
   const sd = await loadImage(`${ASSET_ROOT}/${relPath}`);
@@ -449,10 +508,8 @@ export async function loadAnimatedPuppet(
       continue;
     }
 
-    // Started alongside the sprite, not after it - see loadColorMask.
-    const maskProbe = loadImage(
-      `${ASSET_ROOT}/${colorMaskPath(attachment.texturePath, true)}`,
-    );
+    // Started alongside the sprite, not after it - see startColorMask.
+    const colorMask = startColorMask(attachment.texturePath);
     const loaded = await loadTextureVariant(attachment.texturePath);
     if (!loaded) {
       console.warn(
@@ -466,11 +523,7 @@ export async function loadAnimatedPuppet(
     images.set(attachmentName, {
       attachment,
       image: loaded.image,
-      colorMask: await loadColorMask(
-        attachment.texturePath,
-        maskProbe,
-        loaded.hd,
-      ),
+      colorMask: await colorMask(loaded.hd),
     });
   }
 

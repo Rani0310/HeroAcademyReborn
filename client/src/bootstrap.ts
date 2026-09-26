@@ -17,6 +17,7 @@ import {
 } from "./data-loader.js";
 import { loadStrings } from "./strings.js";
 import { loadPlayerColors } from "./player-colors.js";
+import { loadTextureManifest } from "./puppet-loader.js";
 import { GameController } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
@@ -85,8 +86,12 @@ export async function startGame(
   const challengeId = options.puzzleId ?? activePuzzleId();
 
   // database.xml carries both the unit stats and the buff definitions the
-  // stats' <AttachProto> references point at, so buffs load first.
-  const buffs = await loadBuffs(PATHS.database);
+  // stats' <AttachProto> references point at, so buffs load first. The
+  // texture manifest goes alongside: it has to be in before any art loads.
+  const [buffs] = await Promise.all([
+    loadBuffs(PATHS.database),
+    loadTextureManifest(),
+  ]);
   const [
     database,
     powerups,

@@ -4,6 +4,7 @@ import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 
 import {
   loadTexture,
+  loadTextureManifest,
   loadAnimatedPuppet,
   loadEffect,
   loadBitmapFont,
@@ -487,6 +488,111 @@ test("loadAnimatedPuppet: an SD-only sprite looks for the SD mask, not the -hd o
 
   const p = await loadAnimatedPuppet("u");
   equal(p.images.get("face")!.colorMask?.naturalWidth, 4);
+});
+
+// --- the texture manifest (serve.py's /api/textures) --------------------
+
+/** Loads `body` as the texture manifest - or none, for null. Module state, so every test that sets one clears it again in a finally: the rest of this file probes. */
+async function setManifest(
+  body: { sdOnly: string[]; colorMasks: string[] } | null,
+): Promise<void> {
+  mock.method(console, "warn", () => {});
+  const restore = mockFetch({
+    "api/textures": body ? JSON.stringify(body) : { status: 404 },
+  });
+  try {
+    await loadTextureManifest();
+  } finally {
+    restore();
+  }
+}
+
+/** mockImages over `table`, also recording every URL asked for. */
+function recordImages(table: Record<string, { w: number; h: number }>) {
+  const requested: string[] = [];
+  restoreImg = mockImages((url) => {
+    requested.push(url);
+    return table[url];
+  });
+  return requested;
+}
+
+test("loadTexture: with the manifest, one request, for the variant that exists", async () => {
+  try {
+    // Listed in a different case than it's asked for: the puppet XML's
+    // names don't always match the files' (Hum-Wiz_Headtaunt01).
+    await setManifest({ sdOnly: ["SDonly.png"], colorMasks: [] });
+    const requested = recordImages({
+      "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 },
+      "HeroAcademySteam/data/sdonly.png": { w: 4, h: 4 },
+    });
+    equal((await loadTexture("hero.png"))?.naturalWidth, 2);
+    equal((await loadTexture("sdonly.png"))?.naturalWidth, 4);
+    equal(await loadTexture("missing.png"), null);
+    deepEqual(requested, [
+      "HeroAcademySteam/data/hero-hd.png",
+      "HeroAcademySteam/data/sdonly.png",
+      "HeroAcademySteam/data/missing-hd.png",
+    ]);
+  } finally {
+    await setManifest(null);
+  }
+});
+
+test("loadAnimatedPuppet: with the manifest, a _Color mask is only asked for where one ships", async () => {
+  try {
+    await setManifest({
+      sdOnly: ["helmet.png"],
+      colorMasks: ["FACE_Color-hd.png", "helmet_Color.png"],
+    });
+    const requested = recordImages({
+      "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+      "HeroAcademySteam/data/face_Color-hd.png": { w: 7, h: 8 },
+      "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
+      // SD-only, so its mask is the SD one too.
+      "HeroAcademySteam/data/helmet.png": { w: 4, h: 4 },
+      "HeroAcademySteam/data/helmet_Color.png": { w: 3, h: 4 },
+    });
+    restoreFetch = mockFetch({
+      "HeroAcademySteam/data/u.Puppet": PUPPET_XML,
+      "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+      "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
+      "HeroAcademySteam/data/a/AttackMelee.PuppetAnim": CLIP_XML,
+      "HeroAcademySteam/data/a/Move.PuppetAnim": { status: 404 },
+    });
+
+    const p = await loadAnimatedPuppet("u");
+    equal(p.images.get("face")!.colorMask?.naturalWidth, 7);
+    equal(p.images.get("helmet")!.colorMask?.naturalWidth, 3);
+    equal(p.images.get("wince")!.colorMask, null);
+    deepEqual(
+      requested.filter((url) => url.includes("_Color")),
+      [
+        "HeroAcademySteam/data/face_Color-hd.png",
+        "HeroAcademySteam/data/helmet_Color.png",
+      ],
+    );
+  } finally {
+    await setManifest(null);
+  }
+});
+
+test("loadTextureManifest: a server without the endpoint leaves the loader probing", async () => {
+  await setManifest(null);
+  equal(
+    (
+      console.warn as unknown as { mock: { callCount(): number } }
+    ).mock.callCount(),
+    1,
+  );
+  const requested = recordImages({
+    "HeroAcademySteam/data/sdonly.png": { w: 4, h: 4 },
+  });
+  equal((await loadTexture("sdonly.png"))?.naturalWidth, 4);
+  deepEqual(requested, [
+    "HeroAcademySteam/data/sdonly-hd.png",
+    "HeroAcademySteam/data/sdonly.png",
+  ]);
 });
 
 // The shape of the shipped banner puppets (Effects/VictoryText*), whose
