@@ -236,10 +236,12 @@ test("applyAreaCastResult: a DiesOnKnockOut unit caught in the blast dies too", 
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 300,
       damageType: "Magic",
       aoeRadius: 1,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 0,
       attachOnHit: [],
     },
@@ -861,17 +863,19 @@ test("buff: cloneState gives each unit its own buff list", () => {
 
 test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
-  const neighbour = createUnit("n", unitStats({ hitpoints: 800 }), 0, 5, 2);
+  const neighbour = createUnit("n", unitStats({ hitpoints: 800 }), 1, 5, 2);
   const state = gameState([center, neighbour]);
 
   const result = resolveAreaCast(
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 300,
       damageType: "Magic",
       aoeRadius: 1,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 0,
       attachOnHit: [],
     },
@@ -879,6 +883,30 @@ test("resolveAreaCast: every unit within radius takes the full hit - no conserve
 
   equal(result.hits.length, 2);
   ok(result.hits.every((h) => h.damage === 300));
+});
+
+test("resolveAreaCast: the caster's own units are spared unless the power has AOEFriendlyFire", () => {
+  const enemy = createUnit("e", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const ally = createUnit("a", unitStats({ hitpoints: 800 }), 0, 5, 2);
+  const state = gameState([enemy, ally]);
+  const cast = (aoeFriendlyFire: boolean) =>
+    resolveAreaCast(
+      state,
+      { x: 4, y: 2 },
+      {
+        casterPlayer: 0,
+        power: 350,
+        damageType: "Magic",
+        aoeRadius: 1,
+        aoeUsesGridDistance: false,
+        aoeFriendlyFire,
+        knockback: 0,
+        attachOnHit: [],
+      },
+    ).hits.map((h) => h.unitId);
+
+  deepEqual(cast(false), [enemy.id]);
+  deepEqual(cast(true), [enemy.id, ally.id]);
 });
 
 test("resolveAreaCast: a unit outside the radius is untouched", () => {
@@ -890,10 +918,12 @@ test("resolveAreaCast: a unit outside the radius is untouched", () => {
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 300,
       damageType: "physical",
       aoeRadius: 1,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 0,
       attachOnHit: [],
     },
@@ -913,10 +943,12 @@ test("resolveAreaCast: knockback shoves every hit unit away from the impact tile
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 100,
       damageType: "physical",
       aoeRadius: 2,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 2,
       attachOnHit: [],
     },
@@ -935,10 +967,12 @@ test("resolveAreaCast: a barrier absorbs the hit whole, no damage or knockback",
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 300,
       damageType: "physical",
       aoeRadius: 2,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 2,
       attachOnHit: [],
     },
@@ -958,10 +992,12 @@ test("resolveAreaCast: does not mutate the input state", () => {
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 300,
       damageType: "physical",
       aoeRadius: 2,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 1,
       attachOnHit: [],
     },
@@ -978,10 +1014,12 @@ test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnH
     state,
     { x: 4, y: 2 },
     {
+      casterPlayer: 0,
       power: 300,
       damageType: "physical",
       aoeRadius: 2,
       aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
       knockback: 1,
       attachOnHit: [debuff],
     },

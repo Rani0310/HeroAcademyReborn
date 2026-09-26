@@ -115,10 +115,14 @@ export interface AttackResult {
  * the same role `UnitStats.damageType`/`aoeRadius` do for a normal attack.
  */
 export interface AreaCastSpec {
+  /** The player who cast it: the blast spares their own units unless `aoeFriendlyFire`. */
+  casterPlayer: number;
   power: number;
   damageType: string;
   aoeRadius: number;
   aoeUsesGridDistance: boolean;
+  /** From the power's `<AttackInfo AOEFriendlyFire="true">`, which no shipped power sets. */
+  aoeFriendlyFire: boolean;
   knockback: number;
   attachOnHit: BuffSpec[];
 }
@@ -603,9 +607,15 @@ export function resolveAttack(
 /**
  * Works out an AoE spell dropped straight onto a board tile with no
  * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
- * unit within `cast.aoeRadius` of `impact` takes the same full hit (unlike
- * an attacking unit's AoE, there's no single "primary" target getting more
- * than its splash neighbours - that's how these spells actually read).
+ * enemy of the caster within `cast.aoeRadius` of `impact` takes the same
+ * full hit (unlike an attacking unit's AoE, there's no single "primary"
+ * target getting more than its splash neighbours - that's how these spells
+ * actually read). The caster's own units are spared, as the action
+ * executor's CastPower case (FUN_0042bb40 case 8,
+ * re/findings/steam_ally_ability_big_0042bb40.c) skips any unit on the
+ * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`).
+ * Not ported: it also hits an `<AttackableByAll/>` unit (the bamboo) on
+ * the caster's side, a flag the rules don't model yet.
  */
 export function resolveAreaCast(
   state: GameState,
@@ -616,6 +626,7 @@ export function resolveAreaCast(
     .filter(
       (u) =>
         !u.knockedOut &&
+        (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
         withinRadius(u, impact, cast.aoeRadius, cast.aoeUsesGridDistance),
     )
     .map((unit) => ({ unit, damageFactor: 1 }));

@@ -3052,10 +3052,12 @@ export class GameController {
       this.game,
       { x, y },
       {
+        casterPlayer: HUMAN_PLAYER,
         power: info.power,
         damageType: info.damageType,
         aoeRadius: info.aoeRadius,
         aoeUsesGridDistance: info.attack.aoeUsesGridDistance,
+        aoeFriendlyFire: info.attack.aoeFriendlyFire,
         knockback: info.attack.knockback,
         attachOnHit: info.attack.attachOnHit,
       },
