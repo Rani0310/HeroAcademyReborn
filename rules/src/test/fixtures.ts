@@ -66,6 +66,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     aoeRadius: 0,
     roleBonus: 1,
     premiumBonus: 1,
+    bigAttackMultiplierThreshold: 2.5,
     damageType: "physical",
     actionCost: 1,
     heal: null,

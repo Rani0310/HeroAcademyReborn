@@ -131,6 +131,13 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * impaler, gunner, the TF2 civ, ...) is one of these two or literal
  * "Attack" itself; a melee-only unit (no override at all) never loads
  * either.
+ *
+ * "AttackBig"/"AttackBigMelee" replace "Attack"/"AttackMelee" when the swing
+ * is a big attack (see rules' isBigAttack and hit-reaction.ts's
+ * bigAttackAnim). "Damaged" is the flinch from a physical hit,
+ * "DamagedUpgrade" the same hit on a unit with any Defense, and
+ * "DamagedMagic"/"DamagedMagicBig" a magic hit, normal or big - see
+ * hit-reaction.ts's damagedAnim.
  */
 export type AnimName =
   | "Idle"
@@ -143,7 +150,11 @@ export type AnimName =
   | "Attack"
   | "AttackMelee"
   | "AttackThrow"
+  | "AttackBig"
+  | "AttackBigMelee"
   | "Damaged"
+  | "DamagedMagic"
+  | "DamagedMagicBig"
   | "KnockedOut"
   | "KnockedOutIdle"
   /** A unit leaving the board for good, played while it fades out: a stomped body, or a `<DiesOnKnockOut/>` unit as it's knocked out. Usually the same clip as KnockedOutIdle; the phantom's is its KnockedOut fall, JiangHu's a real death. */
@@ -257,15 +268,17 @@ export interface AnimatedPuppet {
    */
   spawnEffectTags: Partial<Record<AnimName, Tag[]>>;
   /**
-   * Seconds into each attack clip (Attack/AttackMelee/AttackThrow) where the
-   * hit actually connects, from that clip's own `<Tag Type="Attack"
-   * Time="...">` (a real reverse-engineered cue, not a guess - confirmed
-   * present on every unit checked so far, at a different time per clip:
-   * 0.76s for voidmonk's 1.08s Attack, 0.6s for the human Fighter's, 0.53s
-   * for the archer's AttackMelee vs. 0.5s for its plain Attack). Keyed per
-   * clip - not just one flat number - because game-controller.ts's #attack()
-   * picks whichever of the three actually plays for a given hit (see
-   * AttackSpec.meleeAnim/rangedAnim) and needs that specific clip's own
+   * Seconds into each attack clip (Attack/AttackMelee/AttackThrow, and the
+   * big AttackBig/AttackBigMelee) where the hit actually connects, from
+   * that clip's own `<Tag Type="Attack" Time="...">` (a real
+   * reverse-engineered cue, not a guess - confirmed present on every unit
+   * checked so far, at a different time per clip: 0.76s for voidmonk's
+   * 1.08s Attack, 0.6s for the human Fighter's, 0.53s for the archer's
+   * AttackMelee vs. 0.5s for its plain Attack, 0.95s for its charged
+   * AttackBig). Keyed per clip - not just one flat number - because
+   * game-controller.ts's #attack() picks whichever of these actually plays
+   * for a given hit (see AttackSpec.meleeAnim/rangedAnim and isBigAttack)
+   * and needs that specific clip's own
    * impact timing, not always "Attack"'s. Absent for a clip with no such
    * tag, or one that wasn't loaded at all.
    */
@@ -421,7 +434,11 @@ export async function loadAnimatedPuppet(
     "Attack",
     "AttackMelee",
     "AttackThrow",
+    "AttackBig",
+    "AttackBigMelee",
     "Damaged",
+    "DamagedMagic",
+    "DamagedMagicBig",
     "KnockedOut",
     "KnockedOutIdle",
     "Death",

@@ -27,7 +27,7 @@ const DB = `<database>
     <Type>unit</Type><Class>melee</Class>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
-    <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><DamageType>magical</DamageType><ActionCost>2</ActionCost>
+    <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
     <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
@@ -244,6 +244,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.hitpoints, 240);
   equal(knight.minRange, 2);
   equal(knight.premiumBonus, 1.2);
+  equal(knight.bigAttackMultiplierThreshold, 1.6);
   equal(knight.damageType, "magical");
   equal(knight.actionCost, 2);
   deepEqual(knight.heal, {
@@ -318,6 +319,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.damageType, "physical"); // <DamageType> missing -> fallback
   equal(bare.minRange, 1); // childInt fallback
   equal(bare.premiumBonus, 1); // <PremiumBonus> missing -> x1
+  equal(bare.bigAttackMultiplierThreshold, 2.5); // missing -> the constructor's 2.5
   equal(bare.heal, null);
   equal(bare.allyAbility, null);
   equal(bare.cantTeleportWith, false);

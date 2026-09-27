@@ -21,6 +21,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "computeAttackTargets",
     "mitigate",
     "resolveDamage",
+    "isBigAttack",
     "resolveAttack",
     "applyAttackResult",
     "resolveAreaCast",

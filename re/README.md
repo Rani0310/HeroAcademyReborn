@@ -608,6 +608,47 @@ revives at 1000 × 0.1). Not ported: the unit-deploy extras (wraith,
 phantom, bamboo), the TF2 respawn token's revive and remote deploy, and the
 spotting-buff crystal override.
 
+### Hit reactions and big attacks (confirmed 2026-09-27)
+
+Raw x87 disassembly of the action-visuals builder `FUN_0042d720` and the
+anim resolver `FUN_004492a0`, not the Ghidra C. Anim type ids are from the
+string table in `FUN_00404120` (`steam_idle_anim_decompiled.c`): Attack 9,
+AttackBig 10, AttackMelee 11, AttackThrow 14, Damaged 15, DamagedUpgrade
+16, DamagedMagic 17, DamagedMagicBig 18, AttackBigMelee 39. There is no
+physical "DamagedBig", and the choice never looks at the target's HP.
+
+- **Big attack** (`0x44945d`, and the same test inline at `0x42e2a0`):
+  `effective Power >= base Power × BigAttackMultiplierThreshold`. Effective
+  Power is `FUN_0044d140`. The threshold is a float32 at type-info `0x194`,
+  1.6 on the nine TF2 units and 2.5 by default (`0x52c22c`, stored by the
+  EntityTypeInfo constructor at `0x48eb08`). Bit 4 of a bit set on the
+  action (words at `[action+0x80]`, size `[action+0x90]`) also forces a big
+  attack, and `[action+0x30] > 0` replaces effective Power. What sets
+  either is still unknown.
+- **Attacker's clip** (`0x42e546`): `rangedAnim` for a ranged hit,
+  `meleeAnim` for a melee one, else Attack, then `FUN_004492a0`. When the
+  attack is big, its Attack/AttackMelee case (`0x449422`) turns Attack into
+  AttackBig, and AttackMelee into AttackBigMelee if the puppet has one or
+  AttackBig if not. AttackThrow falls to the default case and is never
+  big. When the attack isn't big, the same case can return AttackUpgrade
+  (13), gated on byte `0x18c` of whatever the attacker's `[+0x18]` object's
+  vtable slot 2 returns (probably its weapon gear). That isn't ported.
+- **Flinch** (`0x42edff`), for a unit whose HP went down: if the attacker's
+  DamageType (`0x160`) is magic, it plays DamagedMagic, or DamagedMagicBig
+  when the attack was big. Otherwise `FUN_0044d5d0` (the physical blocked
+  fraction, `min(1, Defense × 0.01)`) is compared against the float32 `1e-6`
+  at `0x519ed8`: at or above it plays DamagedUpgrade, below it plays
+  Damaged. A hit that took no HP plays Damaged (KnockedOutIdle on a body)
+  only if `FUN_00429d90` passes. It compares the record's two positions at
+  `+0x18`/`+0x20`, so most likely it means the unit was moved. Otherwise
+  it plays nothing.
+
+Ported in `rules/src/queries.ts` (`isBigAttack`) and
+`client/src/hit-reaction.ts`. Not confirmed: whether these read the state
+before or after the hit applies (the port reads it before), and what the
+original plays for a puppet with no clip for the chosen type. The crystals
+and the bamboo only ship Damaged, and the port falls back to it.
+
 ### Highlight fades (2026-09-26, partly inferred)
 
 The playable-tile glow is `MovementGrid.png`, loaded once in `FUN_00475a40`

@@ -173,3 +173,21 @@ export function resolveDamage(
     attacker.stats.damageType,
   );
 }
+
+/**
+ * Whether `attacker`'s swing is a big attack: its effective Power (buffs,
+ * gear, a Power square - see effectiveStat) is at least
+ * `bigAttackMultiplierThreshold` times its base Power. A big attack plays
+ * the attacker's AttackBig clip and, if it's magic, the defender's
+ * DamagedMagicBig reaction. From the Steam build's raw x87 (FUN_004492a0's
+ * Attack case at 0x44945d, and the same test inline in FUN_0042d720 at
+ * 0x42e2a0): `effective >= base * threshold`, the threshold a float32.
+ * The original also forces a big attack from a flag on the action itself;
+ * what sets that flag isn't known yet, so it isn't modeled.
+ */
+export function isBigAttack(state: GameState, attacker: Unit): boolean {
+  const threshold = Math.fround(attacker.stats.bigAttackMultiplierThreshold);
+  return (
+    effectiveStat(state, attacker, "power") >= attacker.stats.power * threshold
+  );
+}

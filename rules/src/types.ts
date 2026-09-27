@@ -275,6 +275,14 @@ export interface UnitStats {
    * EntityTypeInfo constructor default.
    */
   premiumBonus: number;
+  /**
+   * How many times its base Power this unit's effective Power has to reach
+   * for its attack to be a big one (see isBigAttack in queries.ts), from
+   * `<BigAttackMultiplierThreshold>` - 1.6 for the TF2 team. 2.5 when
+   * absent, the original's EntityTypeInfo constructor default (0x52c22c,
+   * stored at 0x48eb08).
+   */
+  bigAttackMultiplierThreshold: number;
   damageType: string;
   attack: AttackSpec;
   actionCost: number;

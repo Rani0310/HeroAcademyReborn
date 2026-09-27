@@ -18,6 +18,8 @@ import {
   enemyUnitsOf,
   resolveAttack,
   applyAttackResult,
+  isBigAttack,
+  effectiveStat,
   computeHealTargets,
   resolveHeal,
   applyHealResult,
@@ -30,7 +32,7 @@ import {
   stompAt,
   resolveItemHeal,
 } from "@heroacademy/rules";
-import type { GameEvent, Rack, Rng } from "@heroacademy/rules";
+import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import { itemTargetTiles, itemTargetAt } from "./deploy-targets.js";
 import { updateTileGlow } from "./tile-glow.js";
@@ -114,6 +116,7 @@ import {
   teleportOpacity,
 } from "./teleport-swap.js";
 import type { TeleportSchedule } from "./teleport-swap.js";
+import { bigAttackAnim, damagedAnim, isDamagedAnim } from "./hit-reaction.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -1679,7 +1682,7 @@ export class GameController {
         this.#triggerSounds(unit, puppet, anim);
         this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
-        if (animName === "Damaged" || animName === "KnockedOut") {
+        if (isDamagedAnim(animName) || animName === "KnockedOut") {
           reactingUnitIds.add(unit.id);
         }
       }
@@ -2492,14 +2495,14 @@ export class GameController {
       const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
         const isMove = anim.name === "Move" && anim.from && anim.to;
-        // A knockback rides its Damaged flinch (or KnockedOut fall, or Death
-        // for a unit that dies on knockout, if the hit was lethal) but also
-        // carries a from/to, so the sprite slides
-        // to the tile applyAttackResult already put it on (see #attack).
-        // Travel spans the clip, not MOVE_SECONDS_PER_TILE - it's a shove,
-        // not a walk.
+        // A knockback rides its flinch (any of the Damaged clips - see
+        // hit-reaction.ts - or KnockedOut fall, or Death for a unit that
+        // dies on knockout, if the hit was lethal) but also carries a
+        // from/to, so the sprite slides to the tile applyAttackResult
+        // already put it on (see #attack). Travel spans the clip, not
+        // MOVE_SECONDS_PER_TILE - it's a shove, not a walk.
         const isShove =
-          (anim.name === "Damaged" ||
+          (isDamagedAnim(anim.name) ||
             anim.name === "KnockedOut" ||
             anim.name === "Death") &&
           !!anim.from &&
@@ -3397,6 +3400,8 @@ export class GameController {
         },
       },
     );
+    // A cast has no attacker, so it's never a big attack.
+    const flinchOf = this.#flinches(result.hits, info.damageType, false);
     const died = applyAreaCastResult(this.game, result);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
@@ -3420,6 +3425,7 @@ export class GameController {
       result.events,
       (unitId) => castHitDelay(typeName, x, this.#unitById(unitId)?.x ?? x),
       died,
+      flinchOf,
     );
     void this.#spawnCastEffect(info.deployEffect, x, y);
   }
@@ -3651,9 +3657,19 @@ export class GameController {
     const isMelee = manhattanDistance(attacker, defender) === 1;
     const rawAnimName =
       (isMelee ? spec.meleeAnim : spec.rangedAnim) ?? "Attack";
-    const animName: AnimName = isAttackAnimName(rawAnimName)
+    const requestedAnim: AnimName = isAttackAnimName(rawAnimName)
       ? rawAnimName
       : "Attack";
+    // A big attack (Power boosted far enough past its base - see rules'
+    // isBigAttack) swings with the big version of that clip, and a magic
+    // one hits with DamagedMagicBig (see #flinches). Read before the attack
+    // resolves: it's the Power this hit is made with, and the hit can use
+    // up the buff behind it (a scroll wears off on attack).
+    const bigAttack = isBigAttack(this.game, attacker);
+    const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
+    const animName = bigAttack
+      ? bigAttackAnim(requestedAnim, (name) => !!attackerPuppet?.clips[name])
+      : requestedAnim;
     // Whether this unit's melee clip is actually a different clip from its
     // ranged one - both sides resolved with the same "Attack" fallback a
     // missing attribute gets above, so two units that both leave meleeAnim
@@ -3684,6 +3700,11 @@ export class GameController {
       const unit = this.#unitById(hit.unitId);
       return unit ? [{ x: unit.x, y: unit.y }] : [];
     });
+    const flinchOf = this.#flinches(
+      result.hits,
+      attacker.stats.damageType,
+      bigAttack,
+    );
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
@@ -3707,7 +3728,6 @@ export class GameController {
     // windup delay and returns how much longer it takes to actually travel
     // there, which stacks on top so the defender doesn't flinch before the
     // arrow/bullet/grenade has visibly arrived.
-    const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
     const windupDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
     // A unit with a <ProjectileInfo> forced into melee range still has one
     // (the archer's bow-shot spec doesn't disappear just because this
@@ -3747,6 +3767,7 @@ export class GameController {
         impactDelay +
         (isChain ? chainHopSeconds(hopOf.get(unitId) ?? 0, true) : 0),
       died,
+      flinchOf,
     );
 
     this.#deselect();
@@ -4149,12 +4170,14 @@ export class GameController {
    * every downstream reaction is identical regardless of what produced it.
    * `died` are the units the hit killed outright (`<DiesOnKnockOut/>`),
    * already gone from `game.units`: they react like everyone else, then
-   * fall in their Death clip and fade out from their hit.
+   * fall in their Death clip and fade out from their hit. `flinchOf` is
+   * which Damaged clip each hurt unit plays - see #flinches.
    */
   #playEventReactions(
     events: GameEvent[],
     delayOf: (unitId: number) => number,
     died: Unit[] = [],
+    flinchOf: (unitId: number) => AnimName = () => "Damaged",
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
     for (const unit of died) {
@@ -4290,7 +4313,7 @@ export class GameController {
     for (const [id, slide] of slideByUnit) {
       if (koIds.has(id)) continue;
       const shoved = this.#unitById(id);
-      if (shoved) this.#playAnim(shoved, "Damaged", slide, delayOf(id));
+      if (shoved) this.#playAnim(shoved, flinchOf(id), slide, delayOf(id));
     }
 
     // Everything else the blast damaged flinches in place.
@@ -4299,9 +4322,45 @@ export class GameController {
       if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
       const hurt = this.#unitById(ev.unitId);
       if (hurt) {
-        this.#playAnim(hurt, "Damaged", undefined, delayOf(ev.unitId));
+        this.#playAnim(
+          hurt,
+          flinchOf(ev.unitId),
+          undefined,
+          delayOf(ev.unitId),
+        );
       }
     }
+  }
+
+  /**
+   * Which Damaged clip each unit in `hits` flinches with (see
+   * hit-reaction.ts's damagedAnim), as a lookup for #playEventReactions.
+   * Call it before the hits are applied, so each unit's Defense is the
+   * one the hit was mitigated by: taking damage can use up a debuff on
+   * it. A hit that took no HP off keeps plain Damaged. The original only
+   * picks between these for a real HP loss (FUN_0042d720 at 0x42edff).
+   */
+  #flinches(
+    hits: Hit[],
+    damageType: string,
+    bigAttack: boolean,
+  ): (unitId: number) => AnimName {
+    const byUnit = new Map<number, AnimName>();
+    for (const hit of hits) {
+      const unit = this.#unitById(hit.unitId);
+      if (!unit || hit.damage <= 0) continue;
+      const puppet = this.#animatedPuppets.get(unit.typeName);
+      byUnit.set(
+        unit.id,
+        damagedAnim(
+          damageType,
+          bigAttack,
+          effectiveStat(this.game, unit, "defense"),
+          (name) => !!puppet?.clips[name],
+        ),
+      );
+    }
+    return (unitId) => byUnit.get(unitId) ?? "Damaged";
   }
 
   /** The unit with this id - on the board, or gone from it and still fading out (#fadingBodies). */

@@ -7,8 +7,15 @@ import {
   computeMoveRange,
   hasLineOfSight,
   computeAttackTargets,
+  isBigAttack,
 } from "../queries.js";
-import { createUnit, unitStats, gameState, gameSettings } from "./fixtures.js";
+import {
+  createUnit,
+  unitStats,
+  gameState,
+  gameSettings,
+  buffSpec,
+} from "./fixtures.js";
 
 test("manhattanDistance", () => {
   equal(manhattanDistance({ x: 1, y: 1 }, { x: 4, y: 3 }), 5);
@@ -192,4 +199,62 @@ test("computeAttackTargets: shoots past an ally in the way (challenge082, Cluste
   const ids = computeAttackTargets(state, wizard).map((t) => t.id);
   equal(ids.length, 1);
   equal(ids[0], voidmonk.id);
+});
+
+test("isBigAttack: effective Power at least base Power x the threshold", () => {
+  // The TF2 team's 1.6: a Power square (+100) takes a 100-Power scout to 200.
+  const scout = createUnit(
+    "scout",
+    unitStats({ power: 100, bigAttackMultiplierThreshold: 1.6 }),
+    0,
+    0,
+    0,
+  );
+  equal(isBigAttack(gameState([scout]), scout), false);
+  equal(
+    isBigAttack(
+      gameState([scout], { premiumTiles: [{ type: "Power", x: 0, y: 0 }] }),
+      scout,
+    ),
+    true,
+  );
+
+  // Everyone else's 2.5, reached exactly - the test is >=, not >.
+  const knight = createUnit("knight", unitStats({ power: 100 }), 0, 1, 0);
+  knight.buffs = [
+    {
+      spec: buffSpec({
+        effects: [
+          { kind: "modifyStat", stat: "power", mode: "multiply", value: 2.5 },
+        ],
+      }),
+      sourceUnitId: knight.id,
+    },
+  ];
+  equal(isBigAttack(gameState([knight]), knight), true);
+});
+
+test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", () => {
+  const withPowerAdd = (value: number) => {
+    const unit = createUnit(
+      "u",
+      unitStats({ power: 100, bigAttackMultiplierThreshold: 1.6 }),
+      0,
+      0,
+      0,
+    );
+    unit.buffs = [
+      {
+        spec: buffSpec({
+          effects: [{ kind: "modifyStat", stat: "power", mode: "add", value }],
+        }),
+        sourceUnitId: unit.id,
+      },
+    ];
+    return unit;
+  };
+  const at160 = withPowerAdd(60);
+  equal(isBigAttack(gameState([at160]), at160), false);
+  const at165 = withPowerAdd(65);
+  equal(isBigAttack(gameState([at165]), at165), true);
 });
