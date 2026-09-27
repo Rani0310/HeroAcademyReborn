@@ -297,10 +297,22 @@ export interface UnitStats {
    * trade places with its own crystal.
    */
   cantTeleportWith: boolean;
+  /**
+   * `<Inanimate/>`: a crystal, the TF2 dispenser/sentry, the bamboo. The
+   * client drops such a unit into its IdleWeak pose at a quarter of its HP
+   * rather than half (see game-controller.ts's IDLE_WEAK_HP_FRACTION).
+   */
+  inanimate: boolean;
   /** `<VictoryUnit/>`: a crystal. Dock items can't target one unless their `<DeployInfo victoryUnit="true">` allows it (the Pulverizer does). */
   victoryUnit: boolean;
   /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
+  /**
+   * `<CanDualWield/>`: on a unit (the ninja, the gunner) and on a weapon
+   * (`weapon`, `tf2-gun`). A unit that has it, carrying gear that has it,
+   * swings with its AttackUpgrade clip (see the client's hit-reaction.ts).
+   */
+  canDualWield: boolean;
   /** `<IgnoresEquipClassRestrictions/>` (the orc chieftain, the Shaolin units): it can carry two pieces of gear of the same `<EquipCategory>`. */
   ignoresEquipClassRestrictions: boolean;
 }

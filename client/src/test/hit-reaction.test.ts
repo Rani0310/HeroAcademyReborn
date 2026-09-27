@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import { bigAttackAnim, damagedAnim, isDamagedAnim } from "../hit-reaction.js";
+import { attackAnim, damagedAnim, isDamagedAnim } from "../hit-reaction.js";
 import type { AnimName } from "../puppet-loader.js";
 
 /** A puppet that has exactly `names` (plus nothing else). */
@@ -15,6 +15,7 @@ const hasAllButBigMelee = has(
   "Attack",
   "AttackMelee",
   "AttackBig",
+  "AttackUpgrade",
   "AttackThrow",
   "Damaged",
   "DamagedUpgrade",
@@ -22,25 +23,53 @@ const hasAllButBigMelee = has(
   "DamagedMagicBig",
 );
 
-test("bigAttackAnim: Attack becomes AttackBig", () => {
-  equal(bigAttackAnim("Attack", hasAllButBigMelee), "AttackBig");
+test("attackAnim: a normal hit keeps the requested clip", () => {
+  equal(attackAnim("Attack", false, false, hasAllButBigMelee), "Attack");
+  equal(
+    attackAnim("AttackMelee", false, false, hasAllButBigMelee),
+    "AttackMelee",
+  );
 });
 
-test("bigAttackAnim: AttackMelee becomes AttackBigMelee, or AttackBig without one", () => {
+test("attackAnim: a big Attack becomes AttackBig", () => {
+  equal(attackAnim("Attack", true, false, hasAllButBigMelee), "AttackBig");
+});
+
+test("attackAnim: a big AttackMelee becomes AttackBigMelee, or AttackBig without one", () => {
   equal(
-    bigAttackAnim("AttackMelee", has("AttackBig", "AttackBigMelee")),
+    attackAnim("AttackMelee", true, false, has("AttackBig", "AttackBigMelee")),
     "AttackBigMelee",
   );
-  equal(bigAttackAnim("AttackMelee", hasAllButBigMelee), "AttackBig");
+  equal(attackAnim("AttackMelee", true, false, hasAllButBigMelee), "AttackBig");
 });
 
-test("bigAttackAnim: the ninja's AttackThrow has no big version", () => {
-  equal(bigAttackAnim("AttackThrow", hasAllButBigMelee), "AttackThrow");
+test("attackAnim: dual-wielding swings with AttackUpgrade, unless the attack is big", () => {
+  equal(attackAnim("Attack", false, true, hasAllButBigMelee), "AttackUpgrade");
+  equal(
+    attackAnim("AttackMelee", false, true, hasAllButBigMelee),
+    "AttackUpgrade",
+  );
+  equal(attackAnim("Attack", true, true, hasAllButBigMelee), "AttackBig");
 });
 
-test("bigAttackAnim: a puppet with no AttackBig keeps its normal clip", () => {
-  equal(bigAttackAnim("Attack", has("Attack")), "Attack");
-  equal(bigAttackAnim("AttackMelee", has("AttackMelee")), "AttackMelee");
+test("attackAnim: the ninja's AttackThrow has no variants", () => {
+  equal(
+    attackAnim("AttackThrow", true, false, hasAllButBigMelee),
+    "AttackThrow",
+  );
+  equal(
+    attackAnim("AttackThrow", false, true, hasAllButBigMelee),
+    "AttackThrow",
+  );
+});
+
+test("attackAnim: a puppet without the chosen clip keeps its normal one", () => {
+  equal(attackAnim("Attack", true, false, has("Attack")), "Attack");
+  equal(
+    attackAnim("AttackMelee", true, false, has("AttackMelee")),
+    "AttackMelee",
+  );
+  equal(attackAnim("Attack", false, true, has("Attack")), "Attack");
 });
 
 test("damagedAnim: a magic hit plays DamagedMagic, or DamagedMagicBig when big", () => {

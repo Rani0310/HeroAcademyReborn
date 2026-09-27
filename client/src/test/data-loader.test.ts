@@ -71,7 +71,7 @@ const DB = `<database>
 
   <entity name="bareability"><AllyAbility/></entity>
 
-  <entity name="crystallike"><CantTeleportWith/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
   <entity name="archerlike">
     <ProjectileInfo>
@@ -81,6 +81,7 @@ const DB = `<database>
       <OrientType>Direction</OrientType>
       <Speed>450.0</Speed>
       <ImpactEffect>Effects/Impact01</ImpactEffect>
+      <HideForBigAttack/>
     </ProjectileInfo>
   </entity>
 
@@ -309,9 +310,11 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   });
   const crystal = db.get("crystallike")!;
   equal(crystal.cantTeleportWith, true);
+  equal(crystal.inanimate, true);
   equal(crystal.victoryUnit, true);
   equal(crystal.notEquippable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
+  equal(crystal.canDualWield, true);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
@@ -323,8 +326,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.heal, null);
   equal(bare.allyAbility, null);
   equal(bare.cantTeleportWith, false);
+  equal(bare.inanimate, false);
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
+  equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   deepEqual(bare.attack, {
     knockback: 0,
@@ -597,6 +602,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     art2: null,
     launchArt: null,
     launchArt2: null,
+    hideForBigAttack: true,
   });
 
   deepEqual(projectiles.get("rocketlike"), {
@@ -612,6 +618,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     art2: null,
     launchArt: null,
     launchArt2: null,
+    hideForBigAttack: false,
   });
 
   // <MoveType>/<OrientType> missing entirely (not just unrecognized) -
@@ -629,6 +636,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     art2: null,
     launchArt: null,
     launchArt2: null,
+    hideForBigAttack: false,
   });
 
   // A Chain one carries its burst/bolt frames in Art/Art2/LaunchArt/LaunchArt2.
@@ -645,6 +653,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     art2: "Projectile_LightningBlam2.png",
     launchArt: "Projectile_Lightning.png",
     launchArt2: "Projectile_Lightning2.png",
+    hideForBigAttack: false,
   });
 });
 

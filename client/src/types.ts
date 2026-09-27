@@ -223,6 +223,13 @@ export interface ProjectileSpec {
   launchArt: string | null;
   /** `<LaunchArt2>` - a Chain bolt's alternate frame; its flickers alternate `launchArt`/`launchArt2`. Null if absent. */
   launchArt2: string | null;
+  /**
+   * `<HideForBigAttack/>` (the archer's arrow, the impaler's harpoon): a big
+   * attack fires no projectile at all - the big clip has its own effect
+   * instead (the archer's FX-ArcherCharge01). The original checks it before
+   * spawning a flying projectile (FUN_0042d720 at 0x42e79f).
+   */
+  hideForBigAttack: boolean;
 }
 
 /**

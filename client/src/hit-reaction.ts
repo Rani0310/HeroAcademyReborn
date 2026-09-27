@@ -5,7 +5,8 @@
 //  - The attacker's clip: the action-visuals builder FUN_0042d720 asks the
 //    anim resolver FUN_004492a0 for its <AttackInfo meleeAnim/rangedAnim>
 //    clip (or plain Attack) at 0x42e593, and the resolver's Attack case
-//    (0x449422) swaps in the big version when the attack is big.
+//    (0x449422) swaps in the big version when the attack is big, or the
+//    dual-wield one when the unit is dual-wielding.
 //  - The flinch: FUN_0042d720 at 0x42edff, for every unit whose HP the hit
 //    took down.
 // Kept free of any DOM/canvas dependency so the choice is testable;
@@ -14,27 +15,36 @@
 import type { AnimName } from "./puppet-loader.js";
 
 /**
- * The clip a big attack plays in place of `requested` (the attacker's
- * normal clip for this hit). Attack becomes AttackBig. AttackMelee becomes
- * AttackBigMelee (the impaler, the TF2 engineer), or AttackBig for a puppet
- * without one. Anything else - the ninja's AttackThrow - has no big version
- * and plays as it is. `has` says whether the attacker's puppet has a clip;
- * one without the big clip at all (the medium crystal, the barbed crystal)
- * keeps `requested`.
+ * The clip the attacker actually swings with, given `requested` (its
+ * normal clip for this hit). Only Attack and AttackMelee have variants;
+ * anything else - the ninja's AttackThrow - plays as it is. On a big
+ * attack, Attack becomes AttackBig, and AttackMelee becomes AttackBigMelee
+ * (the impaler, the TF2 engineer) or AttackBig for a puppet without one.
+ * Otherwise a dual-wielding unit (see the ninja's and gunner's
+ * `<CanDualWield/>`) swings with AttackUpgrade - a big attack wins over
+ * that. `has` says whether the attacker's puppet has a clip; one without
+ * the chosen clip at all (the medium crystal, the barbed crystal) keeps
+ * `requested`.
  */
-export function bigAttackAnim(
+export function attackAnim(
   requested: AnimName,
+  bigAttack: boolean,
+  dualWielding: boolean,
   has: (name: AnimName) => boolean,
 ): AnimName {
-  let big: AnimName;
-  if (requested === "Attack") {
-    big = "AttackBig";
-  } else if (requested === "AttackMelee") {
-    big = has("AttackBigMelee") ? "AttackBigMelee" : "AttackBig";
+  if (requested !== "Attack" && requested !== "AttackMelee") return requested;
+  let name: AnimName;
+  if (bigAttack) {
+    name =
+      requested === "AttackMelee" && has("AttackBigMelee")
+        ? "AttackBigMelee"
+        : "AttackBig";
+  } else if (dualWielding) {
+    name = "AttackUpgrade";
   } else {
     return requested;
   }
-  return has(big) ? big : requested;
+  return has(name) ? name : requested;
 }
 
 /**

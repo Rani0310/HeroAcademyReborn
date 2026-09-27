@@ -116,7 +116,7 @@ import {
   teleportOpacity,
 } from "./teleport-swap.js";
 import type { TeleportSchedule } from "./teleport-swap.js";
-import { bigAttackAnim, damagedAnim, isDamagedAnim } from "./hit-reaction.js";
+import { attackAnim, damagedAnim, isDamagedAnim } from "./hit-reaction.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -475,18 +475,19 @@ const CAST_EFFECT_FALLBACK_SECONDS = 1;
 
 /**
  * hp/maxHp at or below which a live unit's rest pose switches from plain
- * `Idle` to `IdleWeak` (see #currentAnim's restName). The real threshold is
- * compiled into the original engine, not data-driven - `re/README.md`'s
- * open question #6 confirmed the `IdleWeak`/`IdleFull` AnimType enum values
- * and traced every static path that could plausibly hp-gate them (the
- * per-entity per-frame presentation tick, every direct caller of the
- * "set current AnimType" sink, every `Entity` virtual method) with no hit -
- * pinning down the exact number needs a dynamic trace, not more static
- * reading. `0.5` is an unconfirmed placeholder (same status as
- * resolveDamage() in rules/src/queries.ts) - swap it out if the real value
- * is ever found.
+ * `Idle` to `IdleWeak` (see #standingPose). From the anim resolver
+ * FUN_004492a0's Idle case, which asks FUN_0044e610 whether the unit is
+ * weak: its hp fraction at or under 0.5 (0x51f190), and IdleFull at 1 or
+ * more - see re/README.md "Hit reactions and big attacks".
  */
 const IDLE_WEAK_HP_FRACTION = 0.5;
+/**
+ * The same threshold for an `<Inanimate/>` unit (a crystal, the TF2
+ * buildings, the bamboo): 0.25 (0x52c1cc). The original also applies it to
+ * a puzzle unit placed with `victoryHealthPool="true"`, but every one of
+ * those in the shipped puzzles is a crystal already, so that isn't read.
+ */
+const INANIMATE_IDLE_WEAK_HP_FRACTION = 0.25;
 
 /**
  * The status a knocked-out unit carries. Rendered through the same
@@ -2618,9 +2619,10 @@ export class GameController {
    * The loop a unit that's on its feet and not mid-action stands in: the
    * celebration once the challenge's ending has actually started (which
    * waits for the last unit to finish falling - see #stillDying), else
-   * IdleFull at full HP, IdleWeak at or below IDLE_WEAK_HP_FRACTION, and
-   * plain Idle in between. Driven by the HP its health bar is currently
-   * SHOWING (#poseHp), not the raw rules value: resolveAttack/resolveHeal
+   * IdleFull at full HP, IdleWeak at or below IDLE_WEAK_HP_FRACTION (or
+   * INANIMATE_IDLE_WEAK_HP_FRACTION), and plain Idle in between. Driven by
+   * the HP its health bar is currently SHOWING (#poseHp), not the raw
+   * rules value: resolveAttack/resolveHeal
    * commit HP the instant the player clicks, while the hit itself doesn't
    * land until the attacker's impact frame, so reading unit.hp would change
    * a unit's stance at click time with nothing on screen to justify it yet.
@@ -2630,7 +2632,10 @@ export class GameController {
     if (celebration) return celebration;
     const hp = this.#poseHp(unit, animMs);
     if (hp >= unit.maxHp) return "IdleFull";
-    if (hp <= unit.maxHp * IDLE_WEAK_HP_FRACTION) return "IdleWeak";
+    const weakFraction = unit.stats.inanimate
+      ? INANIMATE_IDLE_WEAK_HP_FRACTION
+      : IDLE_WEAK_HP_FRACTION;
+    if (hp <= unit.maxHp * weakFraction) return "IdleWeak";
     return "Idle";
   }
 
@@ -3662,14 +3667,18 @@ export class GameController {
       : "Attack";
     // A big attack (Power boosted far enough past its base - see rules'
     // isBigAttack) swings with the big version of that clip, and a magic
-    // one hits with DamagedMagicBig (see #flinches). Read before the attack
-    // resolves: it's the Power this hit is made with, and the hit can use
-    // up the buff behind it (a scroll wears off on attack).
+    // one hits with DamagedMagicBig (see #flinches); otherwise a
+    // dual-wielding unit swings with its AttackUpgrade clip. Read before
+    // the attack resolves: it's the Power this hit is made with, and the
+    // hit can use up the buff behind it (a scroll wears off on attack).
     const bigAttack = isBigAttack(this.game, attacker);
     const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
-    const animName = bigAttack
-      ? bigAttackAnim(requestedAnim, (name) => !!attackerPuppet?.clips[name])
-      : requestedAnim;
+    const animName = attackAnim(
+      requestedAnim,
+      bigAttack,
+      this.#dualWielding(attacker),
+      (name) => !!attackerPuppet?.clips[name],
+    );
     // Whether this unit's melee clip is actually a different clip from its
     // ranged one - both sides resolved with the same "Attack" fallback a
     // missing attribute gets above, so two units that both leave meleeAnim
@@ -3756,9 +3765,14 @@ export class GameController {
         true,
       );
     }
-    const travelDelay = firesVisual
-      ? this.#spawnProjectile(attacker, defender, windupDelay, animName)
-      : 0;
+    // A big attack from a unit whose projectile is <HideForBigAttack/> (the
+    // archer, the impaler) fires none at all - its big clip carries its own
+    // effect instead - so the hit lands at the clip's impact frame.
+    const hidesProjectile = bigAttack && !!projectileSpec?.hideForBigAttack;
+    const travelDelay =
+      firesVisual && !hidesProjectile
+        ? this.#spawnProjectile(attacker, defender, windupDelay, animName)
+        : 0;
     const impactDelay = windupDelay + travelDelay;
     const hopOf = new Map(result.hits.map((hit, i) => [hit.unitId, i]));
     this.#playEventReactions(
@@ -4330,6 +4344,21 @@ export class GameController {
         );
       }
     }
+  }
+
+  /**
+   * Whether `unit` is dual-wielding: its type has `<CanDualWield/>` and so
+   * does a piece of gear it carries (the `weapon`, the `tf2-gun`). The
+   * original keeps this as a flag on the unit, set when such gear equips
+   * onto such a unit (FUN_0043fae0) and cleared when it comes off
+   * (FUN_00440010); here it's read off the unit's buffs, which is the same
+   * thing - an `ActiveBuff.spec.name` is the dock item's own typeName.
+   */
+  #dualWielding(unit: Unit): boolean {
+    return (
+      unit.stats.canDualWield &&
+      unit.buffs.some((b) => this.#database.get(b.spec.name)?.canDualWield)
+    );
   }
 
   /**

@@ -630,9 +630,21 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   attack is big, its Attack/AttackMelee case (`0x449422`) turns Attack into
   AttackBig, and AttackMelee into AttackBigMelee if the puppet has one or
   AttackBig if not. AttackThrow falls to the default case and is never
-  big. When the attack isn't big, the same case can return AttackUpgrade
-  (13), gated on byte `0x18c` of whatever the attacker's `[+0x18]` object's
-  vtable slot 2 returns (probably its weapon gear). That isn't ported.
+  big. When the attack isn't big, the same case returns AttackUpgrade (13)
+  for a dual-wielding unit. It tests byte `0x18c` of the unit (reached
+  through its `+0x18` sub-object's vtable slot 2, `0x4e1460`, which just
+  returns `[this+4]`). Equipping gear (`FUN_0043fae0`) sets that byte, and
+  unequipping it (`FUN_00440010`) clears it, when both the unit's type and
+  the gear's type carry `<CanDualWield/>` (type-info `0x199` bit `0x20`).
+  In the shipped data that's the ninja and the gunner - the only two
+  puppets with an AttackUpgrade clip - and the `weapon` and `tf2-gun` gear.
+- **Projectile** (`0x42e75f`-`0x42e7a6`): only a hit that counts as ranged fires
+  one - farther than one tile, or adjacent from a unit with `MaxRange > 1`
+  and no `meleeAnim` (the same flag that picks `rangedAnim` above). A big
+  attack uses `<ProjectileInfoBig>` (type-info `0x20c`) when the unit has
+  one - only the TF2 pyro, a fireball - and fires nothing when the
+  projectile has `<HideForBigAttack/>` (ProjectileInfo `0xe0`; the archer
+  and the impaler).
 - **Flinch** (`0x42edff`), for a unit whose HP went down: if the attacker's
   DamageType (`0x160`) is magic, it plays DamagedMagic, or DamagedMagicBig
   when the attack was big. Otherwise `FUN_0044d5d0` (the physical blocked
@@ -642,12 +654,26 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   only if `FUN_00429d90` passes. It compares the record's two positions at
   `+0x18`/`+0x20`, so most likely it means the unit was moved. Otherwise
   it plays nothing.
+- **Rest pose** (`FUN_004492a0`'s Idle case, `0x449306`): the HP fraction
+  (`FUN_0044dfb0`, HP over max HP as a float32) goes to `FUN_0044e610`,
+  which answers "weak" at or below 0.5 (`0x51f190`), or 0.25 (`0x52c1cc`)
+  for an `<Inanimate/>` type (type-info `0x19e` bit 3) or a puzzle unit
+  placed with `victoryHealthPool="true"` (the preplace parser stores it at
+  `+0x28`, and puzzle setup `FUN_00477630` adds the unit to its player's
+  list, checked by `FUN_0044eae0`). Weak plays IdleWeak, a fraction of 1 or
+  more plays IdleFull, and anything between plays Idle.
 
-Ported in `rules/src/queries.ts` (`isBigAttack`) and
-`client/src/hit-reaction.ts`. Not confirmed: whether these read the state
-before or after the hit applies (the port reads it before), and what the
-original plays for a puppet with no clip for the chosen type. The crystals
-and the bamboo only ship Damaged, and the port falls back to it.
+Ported in `rules/src/queries.ts` (`isBigAttack`),
+`client/src/hit-reaction.ts` and `client/src/game-controller.ts`
+(`HideForBigAttack`, the rest-pose thresholds). Not ported: the pyro's
+`<ProjectileInfoBig>`, and the `victoryHealthPool` half of the 0.25
+threshold (every such unit in the shipped puzzles is a crystal, which is
+`Inanimate` anyway). The client also still fires the gunner's shot on an
+adjacent hit, though its `meleeAnim="Attack"` makes that hit melee here.
+Not confirmed: whether these read the state before or after the hit
+applies (the port reads it before), and what the original plays for a
+puppet with no clip for the chosen type. The crystals and the bamboo only
+ship Damaged, and the port falls back to it.
 
 ### Highlight fades (2026-09-26, partly inferred)
 
@@ -1365,7 +1391,11 @@ Steam binary (`re/scripts/GridOffsetInvestigate.java`,
    PNGs' drawn grid directly instead (`BOARD_CALIBRATION`) - only worth
    resuming if a board art file ever turns up that doesn't fit the shared
    calibration.
-6. **IdleWeak/IdleFull hp threshold: AnimType enum confirmed, the actual
+6. **Resolved 2026-09-27** - the threshold is in the anim resolver
+   `FUN_004492a0`'s Idle case: see "Hit reactions and big attacks" above.
+   It was missed below because that resolver is reached through
+   `FUN_00449220`'s callers without being one of them itself. Kept for the
+   record: **IdleWeak/IdleFull hp threshold: AnimType enum confirmed, the actual
    hp-fraction compare not found; static analysis hit a wall.** The
    remake wires a unit's rest pose to `IdleFull` at full hp / `Idle`
    otherwise (`client/src/game-controller.ts`'s `#currentAnim`), but has

@@ -80,12 +80,14 @@ export async function loadDatabase(
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
+      inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       ignoresEquipClassRestrictions: hasChild(
         entityEl,
         "IgnoresEquipClassRestrictions",
       ),
+      canDualWield: hasChild(entityEl, "CanDualWield"),
     });
   }
   return byName;
@@ -522,9 +524,8 @@ const PROJECTILE_ORIENTS: Record<string, ProjectileSpec["orient"]> = {
  * reasoning as `loadPuppetPaths`. Skips entities with no `<ProjectileInfo>`
  * at all (most melee units, plus a few ranged casters/support units that
  * render as an instant impact with no travelling visual - priestess, witch,
- * cleric, sh-taoist). `<ProjectileInfoBig>` (tf2a-pyro's only) isn't
- * read - nothing else in this project distinguishes a "big" attack from a
- * normal one yet.
+ * cleric, sh-taoist). `<ProjectileInfoBig>` (tf2a-pyro's only - a fireball
+ * its big attack fires instead) isn't read yet.
  */
 export async function loadProjectiles(
   url: string,
@@ -551,6 +552,7 @@ export async function loadProjectiles(
       art2: childText(el, "Art2"),
       launchArt: childText(el, "LaunchArt"),
       launchArt2: childText(el, "LaunchArt2"),
+      hideForBigAttack: hasChild(el, "HideForBigAttack"),
     });
   }
   return byName;
