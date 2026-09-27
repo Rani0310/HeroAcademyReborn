@@ -52,13 +52,22 @@ import type {
   ChainBoltDraw,
   EffectFlashDraw,
   FlyoutDraw,
+  BannerDraw,
   ProjectileDraw,
   SmokePuffDraw,
 } from "./render.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
-import { playerColor } from "./player-colors.js";
+import { playerColor, tintedMask } from "./player-colors.js";
+import { lookupString } from "./strings.js";
+import {
+  BANNER_FONT,
+  BANNER_TINT,
+  bannerLook,
+  bannerNameKey,
+  bannerText,
+} from "./big-attack-banner.js";
 import { markCompleted } from "./progress.js";
 import type {
   AuraInfo,
@@ -744,6 +753,10 @@ export class GameController {
   /** The two flyout bitmap fonts (damage/heal), loaded by start(). Null only if the font failed to load, in which case no numbers are drawn - see the no-fallback rule in loadBitmapFont(). */
   #flyoutFonts: Map<string, { font: BitmapFont; page: HTMLImageElement }> =
     new Map();
+  /** The big-attack banner's font (BigNotify), its page already tinted BANNER_TINT - loaded by start(). Null if it failed to load, in which case no banner is drawn (see loadBitmapFont's no-fallback rule). */
+  #bannerFont: { font: BitmapFont; page: CanvasImageSource } | null = null;
+  /** Big attacks' names showing over their attackers - see #attack, big-attack-banner.ts and render.ts's BannerDraw. */
+  #banners: { text: string; x: number; y: number; startMs: number }[] = [];
   /** Floating damage/heal numbers in flight - advanced/pruned each render(), see #spawnFlyout and render.ts's FlyoutDraw. `startMs` may be in the future (waiting on an impact frame), same as a scheduled cast effect. */
   #flyouts: {
     text: string;
@@ -1108,6 +1121,7 @@ export class GameController {
       this.#loadPremiumTileArt(),
       this.#loadProjectileArt(),
       this.#loadFlyoutFonts(),
+      this.#loadBannerFont(),
     ]);
     // After #loadPuppets (it reads each unit's spawnEffectTags).
     await this.#preloadClipEffects();
@@ -1184,6 +1198,23 @@ export class GameController {
       } catch (error) {
         console.warn(`Flyout font "${name}" failed to load:`, error);
       }
+    }
+  }
+
+  /**
+   * Loads the big-attack banner's BigNotify font and tints its page the
+   * banner's yellow once - the original sets the label's colour
+   * (big-attack-banner.ts's BANNER_TINT), which multiplies every glyph the
+   * same way a team colour multiplies a uniform mask. A failure is logged
+   * and leaves banners undrawn.
+   */
+  async #loadBannerFont(): Promise<void> {
+    try {
+      const { font, page } = await loadBitmapFont(BANNER_FONT);
+      const tinted = tintedMask(page, { name: BANNER_FONT, ...BANNER_TINT });
+      if (tinted) this.#bannerFont = { font, page: tinted };
+    } catch (error) {
+      console.warn(`Banner font "${BANNER_FONT}" failed to load:`, error);
     }
   }
 
@@ -2020,6 +2051,31 @@ export class GameController {
       return true;
     });
 
+    // Every big-attack name showing - see #banners. Dropped once it has
+    // faded out; kept but undrawn if its font never loaded, or while it
+    // hasn't started - the clock can read a few ms behind the moment it
+    // was queued, when a click's #refresh render and the next frame's
+    // timestamp disagree, the same case #flyouts allows for.
+    const banners: BannerDraw[] = [];
+    this.#banners = this.#banners.filter((b) => {
+      const t = (this.#animMs - b.startMs) / 1000;
+      if (t < 0) return true;
+      const look = bannerLook(t);
+      if (!look) return false;
+      if (this.#bannerFont) {
+        banners.push({
+          text: b.text,
+          font: this.#bannerFont.font,
+          page: this.#bannerFont.page,
+          x: b.x,
+          y: b.y,
+          dropPoints: look.dropPoints,
+          alpha: look.alpha,
+        });
+      }
+      return true;
+    });
+
     // Every in-flight ranged-attack visual - see #spawnProjectile. A
     // negative elapsed means the attacker's windup hasn't finished yet
     // (scheduled to launch later, same idea as #currentAnim's pending
@@ -2159,6 +2215,7 @@ export class GameController {
       chainBolts,
       effectFlashes,
       flyouts,
+      banners,
       door: this.#doorDraw(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
@@ -3118,6 +3175,7 @@ export class GameController {
     this.#animState.clear();
     this.#earlierFlinches.clear();
     this.#flyouts.length = 0;
+    this.#banners.length = 0;
     this.#pendingRevives.clear();
     this.#fadingBodies.length = 0;
     this.#teleports.clear();
@@ -3813,6 +3871,21 @@ export class GameController {
     // on it too, but every chain unit (wizard, shaman, sh-sword) passes it.
     const firesVisual =
       !isMelee || (spec.meleeAnim === undefined && attacker.stats.maxRange > 1);
+    // A big attack names itself over the attacker as it starts - "Fists of
+    // the Dragon!" - see big-attack-banner.ts. A melee hit (the same flag
+    // as above) from a unit with a meleeDamageMultiplier gets the unit's
+    // alternate name: the archer's point-blank "Wasted Scroll".
+    if (bigAttack) {
+      const alt = spec.meleeDamageMultiplier !== 1 && !firesVisual;
+      this.#banners.push({
+        text: bannerText(
+          lookupString(bannerNameKey(attacker.typeName, alt), ""),
+        ),
+        x: attacker.x,
+        y: attacker.y,
+        startMs: this.#animMs,
+      });
+    }
     // A big attack fires the unit's <ProjectileInfoBig> instead when it has
     // one (the pyro's fireball, in place of its flame).
     const normalSpec = this.#projectileSpecs.get(attacker.typeName);

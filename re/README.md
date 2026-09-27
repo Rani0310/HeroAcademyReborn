@@ -672,6 +672,23 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   shows the HP change after that delay + 0.12s (`0x52c688`, `0x42f051`;
   another 0.2s if the attacker hit itself). With several hits the delay is
   just the last tag's time, without the travel.
+- **Big attack banner** (`FUN_0042d720` from `0x42f2f0`, drawn by
+  `FUN_00483570`): a big attack - not an ability action (`FUN_00435d10`) -
+  shows its name over the attacker as it starts. The loader stores
+  `Entity_<name>_PowerAttackDisplayName` at type-info `0x250` and
+  `AltPowerAttackDisplayName` at `0x26c` (`0x490995`/`0x490a4d`; `0x234`
+  is `ShortHelp`, `0x288` `ClassDisplayName`). The alternate name is used
+  for a melee hit from a unit whose `meleeDamageMultiplier` isn't 1 (the
+  archer's "Wasted Scroll") or when an `<AttackInfo Intercept>` attacker
+  (`0x1c`, the chieftain) moved. The text is the name plus `!`, or
+  `<Big Attack>!` if it's empty, in a `CCLabelBMFont` of `BigNotify.fnt`
+  tinted `(255, 255, 110)`. It goes on the flyouts' layer at z 1000,
+  centred 5 points below the attacker's position and kept 6 points inside
+  the screen. Its sequence, with the duration 1.0 passed in: show, a
+  `CCMoveBy (0, -15)` over 0.5s under `CCEaseExponentialOut`, 0.5s hold,
+  `CCFadeTo 0` over 0.2s, remove. Units with no name in the strings file
+  (the crystals, spider, TF2 buildings, train, bamboo) are assumed to look
+  up an empty string.
 - **Rest pose** (`FUN_004492a0`'s Idle case, `0x449306`): the HP fraction
   (`FUN_0044dfb0`, HP over max HP as a float32) goes to `FUN_0044e610`,
   which answers "weak" at or below 0.5 (`0x51f190`), or 0.25 (`0x52c1cc`)
@@ -684,7 +701,9 @@ physical "DamagedBig", and the choice never looks at the target's HP.
 Ported in `rules/src/queries.ts` (`isBigAttack`),
 `client/src/hit-reaction.ts` and `client/src/game-controller.ts` (the
 ranged flag, `<ProjectileInfoBig>`, `HideForBigAttack`, the multi-hit
-schedule, the rest-pose thresholds). Not confirmed: whether the chain bolt is gated on the ranged
+schedule, the rest-pose thresholds) and `client/src/big-attack-banner.ts`
+(the banner; the chieftain's charge isn't modelled, so it never takes its
+alternate name). Not confirmed: whether the chain bolt is gated on the ranged
 flag too (every chain unit passes it, so it doesn't matter for the shipped
 data), whether the big-attack and flinch checks read the state before or
 after the hit applies (the port reads it before), and what the original

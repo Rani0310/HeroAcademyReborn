@@ -3,6 +3,7 @@ import type { AttachmentImage, PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
+import { BANNER_MARGIN_POINTS } from "./big-attack-banner.js";
 import {
   CHAIN_LENGTH_SCALE_PER_POINT,
   CHAIN_LIFT_POINTS,
@@ -534,6 +535,23 @@ export interface FlyoutDraw {
 }
 
 /**
+ * A big attack's name over its attacker - the original's own
+ * BigNotify.fnt label (see big-attack-banner.ts), already sampled for this
+ * frame by game-controller.ts. `x`/`y` are the attacker's board tile;
+ * `dropPoints` is how far below its position the label is centred, in
+ * cocos points. `page` is the font's page already tinted (BANNER_TINT).
+ */
+export interface BannerDraw {
+  text: string;
+  font: BitmapFont;
+  page: CanvasImageSource;
+  x: number;
+  y: number;
+  dropPoints: number;
+  alpha: number;
+}
+
+/**
  * One half of a NinjaSmoke puff (a TeleportSwap - see game-controller.ts's
  * #smokePuffs and teleport-swap.ts), already sampled for this frame. The
  * original draws NinjaSmoke_Top.png just behind whoever stands on the tile
@@ -707,6 +725,8 @@ export interface RenderState {
   effectFlashes: EffectFlashDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
   flyouts: FlyoutDraw[];
+  /** Big attacks' names showing this frame - see game-controller.ts's #banners. Empty when none are. */
+  banners: BannerDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
   door: DoorDraw | null;
   /** Tiles mid-throw from the door to the dock at the end of a turn. Empty the rest of the time. */
@@ -970,6 +990,7 @@ export class Renderer {
     this.#drawChainBolts(state);
     this.#drawEffectFlashes(state);
     this.#drawFlyouts(state);
+    this.#drawBanners(state);
     // HUD over the board, but a dragged dock tile still passes over it.
     this.#drawDoor(state);
     this.#drawTileFlights(state);
@@ -1262,35 +1283,95 @@ export class Renderer {
         anchor.y -
         ts * (FLYOUT_HEIGHT_ABOVE_FEET + f.rise) +
         f.font.base * scale;
-      let penX = anchor.x - (measureBitmapText(f.font, f.text) * scale) / 2;
+      const left = anchor.x - (measureBitmapText(f.font, f.text) * scale) / 2;
 
       ctx.save();
       ctx.globalAlpha = f.alpha;
-      let prev = -1;
-      for (const ch of f.text) {
-        // for..of yields whole code points - never undefined.
-        const code = ch.codePointAt(0) as number;
-        const glyph = f.font.glyphs.get(code);
-        if (glyph) {
-          penX += (f.font.kernings.get(`${prev},${code}`) ?? 0) * scale;
-          if (glyph.width > 0 && glyph.height > 0) {
-            ctx.drawImage(
-              f.page,
-              glyph.x,
-              glyph.y,
-              glyph.width,
-              glyph.height,
-              penX + glyph.xoffset * scale,
-              baselineY - (f.font.base - glyph.yoffset) * scale,
-              glyph.width * scale,
-              glyph.height * scale,
-            );
-          }
-          penX += glyph.xadvance * scale;
-        }
-        prev = code;
-      }
+      this.#drawBitmapText(
+        f.font,
+        f.page,
+        f.text,
+        left,
+        baselineY - f.font.base * scale,
+        scale,
+      );
       ctx.restore();
+    }
+  }
+
+  /**
+   * A big attack's name (see BannerDraw), over everything on the board like
+   * the damage numbers - the original adds it to the same layer, at z 1000.
+   * Centred on the attacker's position, `dropPoints` below it, as a
+   * CCLabelBMFont's default (0.5, 0.5) anchor centres it, at the font's own
+   * size (no setScale, unlike the numbers' 0.6), then kept
+   * BANNER_MARGIN_POINTS inside the screen the way FUN_00483570 clamps it.
+   */
+  #drawBanners(state: RenderState): void {
+    const { ctx } = this;
+    for (const b of state.banners) {
+      const pxPerUnit = this.#localTileSize(b.x, b.y) / PUPPET_UNITS_PER_TILE;
+      const center = this.#unitPoint({ x: b.x, y: b.y }, -b.dropPoints);
+      const width = measureBitmapText(b.font, b.text) * pxPerUnit;
+      const height = b.font.lineHeight * pxPerUnit;
+      const margin = BANNER_MARGIN_POINTS * HD_PX_PER_POINT * pxPerUnit;
+      const clamp = (v: number, half: number, size: number) =>
+        Math.min(Math.max(v, half + margin), size - half - margin);
+      const x = clamp(center.x, width / 2, ctx.canvas.width);
+      const y = clamp(center.y, height / 2, ctx.canvas.height);
+
+      ctx.save();
+      ctx.globalAlpha = b.alpha;
+      this.#drawBitmapText(
+        b.font,
+        b.page,
+        b.text,
+        x - width / 2,
+        y - height / 2,
+        pxPerUnit,
+      );
+      ctx.restore();
+    }
+  }
+
+  /**
+   * `text` in a BMFont, its line's top-left at (`left`, `top`), laid out the
+   * way CCLabelBMFont does: pen along the baseline, per-glyph x/yoffset,
+   * kerning pairs applied between neighbours. `scale` is canvas pixels per
+   * font pixel.
+   */
+  #drawBitmapText(
+    font: BitmapFont,
+    page: CanvasImageSource,
+    text: string,
+    left: number,
+    top: number,
+    scale: number,
+  ): void {
+    let penX = left;
+    let prev = -1;
+    for (const ch of text) {
+      // for..of yields whole code points - never undefined.
+      const code = ch.codePointAt(0) as number;
+      const glyph = font.glyphs.get(code);
+      if (glyph) {
+        penX += (font.kernings.get(`${prev},${code}`) ?? 0) * scale;
+        if (glyph.width > 0 && glyph.height > 0) {
+          this.ctx.drawImage(
+            page,
+            glyph.x,
+            glyph.y,
+            glyph.width,
+            glyph.height,
+            penX + glyph.xoffset * scale,
+            top + glyph.yoffset * scale,
+            glyph.width * scale,
+            glyph.height * scale,
+          );
+        }
+        penX += glyph.xadvance * scale;
+      }
+      prev = code;
     }
   }
 

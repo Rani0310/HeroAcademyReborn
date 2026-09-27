@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Attack demo - not a real puzzle. See sandbox.html ("Dark Elves
+     attacks"). Every attacking unit in the darkelves deck (civs.xml), player
+     0, each with an enemy knight in range: adjacent for a unit that only
+     reaches one tile, two tiles away for one that reaches farther, so its
+     shot is seen.
+     A unit that reaches farther but has its own melee swing (impaler) has a
+     second enemy right behind it: a hit on that one is melee, which can be a
+     different big attack - its AttackBigMelee, the ninja's stab instead of
+     its throw, or a point-blank name like the archer's "Wasted Scroll".
+     The dock is all scrolls (Power x3, enough for every unit's big attack
+     threshold): drop one on a unit and attack for its big attack, banner and
+     all. A scroll is used up by that attack; long-press the AP wheel to
+     reset the turn and get them back. -->
+<puzzle>
+   <includeTeam>darkelves</includeTeam>
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard02.pvr</Art>
+      <preplace name="voidmonk" x="1" y="4" player="0"/>
+      <preplace name="knight" x="2" y="4" player="1"/>
+      <preplace name="impaler" x="6" y="3" player="0"/>
+      <preplace name="knight" x="8" y="3" player="1"/>
+      <preplace name="knight" x="5" y="3" player="1"/>
+      <preplace name="necromancer" x="1" y="2" player="0"/>
+      <preplace name="knight" x="3" y="2" player="1"/>
+      <preplace name="priestess" x="6" y="1" player="0"/>
+      <preplace name="knight" x="8" y="1" player="1"/>
+      <preplace name="wraith" x="1" y="0" player="0"/>
+      <preplace name="knight" x="2" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="scroll">6</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>
