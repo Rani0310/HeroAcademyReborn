@@ -511,6 +511,33 @@ trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
 `death` event). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
 attacking a body, `AutoStomp` and body expiry.
 
+### Cast powers: who they hit, and when (confirmed 2026-09-26)
+
+**Who.** The action executor's CastPower case (`FUN_0042bb40` case 8,
+`re/findings/steam_ally_ability_big_0042bb40.c` around line 327) gathers
+the blast from the power tile's `AOERadius` (`+0x150`). It then skips any
+unit on the power's own team (the caster's) unless the power's AttackInfo
+has `AOEFriendlyFire` (`+0x54`) or the target's type is `AttackableByAll`
+(`+0x19d & 0x80`, the bamboo). No shipped power sets `AOEFriendlyFire`; only
+the `TrainHazard` does. Ported in `rules/src/combat.ts` `resolveAreaCast()`,
+except `AttackableByAll`, which the rules don't model.
+
+**When.** The CastPower visuals (`FUN_0042d720`'s action type 8, from
+`0042fff8`) compare the power's type name against three strings
+(`0043000c`...`00430139`) and give each hit record its own delay in seconds
+from the cast (`004302a0`-`004303ae`), passed to the damage and reaction
+calls (`FUN_00435120`/`FUN_00435280`):
+
+- `typhoon`: 0.3 + 0.06 × |unit x − cast x|
+- `TrainHazard`: 0.8 + 0.1 × (cast y − unit y)
+- `dragon`: max(0, 0.9 − 0.25 × |dx|), plus 0.3 when dx = 0
+- any other power: 0.7 (`0x51d360`)
+- a record whose `+0x28` is positive: 1.0. That field is minus the damage,
+  so a positive one is a heal.
+
+Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
+train and heal cases, which no remake cast produces.
+
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
 `AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
 assumes - worth checking against the AoE units that don't set it (gunner,

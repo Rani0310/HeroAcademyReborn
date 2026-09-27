@@ -541,6 +541,27 @@ const TILE_LAND_SOUNDS = [
   "sound/Game_Tile_Land_InRack_2.mp3",
   "sound/Game_Tile_Land_InRack_3.mp3",
 ];
+/**
+ * Seconds after a power is cast that its hit lands on a unit standing in
+ * column `unitX` - when that unit's health bar drains, its number pops and
+ * it reacts. The original's CastPower visuals (FUN_0042d720's action type 8,
+ * 004302a0-004303ae) time each hit by the power's name: the typhoon's
+ * sweep reaches a unit 0.3s in plus 0.06s per column from the cast tile;
+ * the dragon's breath 0.9s in less 0.25s per column (never below 0), plus
+ * 0.3s in the cast's own column; every other power - inferno, shatter, ... -
+ * 0.7s in, as its effect's burst goes off (inferno's switches on at 0.75s).
+ * Not needed here: the train hazard's own row-based timing, and 1.0s for a
+ * hit that heals rather than damages - no cast in the remake does either.
+ */
+function castHitDelay(powerName: string, castX: number, unitX: number): number {
+  const dx = Math.abs(unitX - castX);
+  if (powerName === "typhoon") return 0.3 + 0.06 * dx;
+  if (powerName === "dragon") {
+    return Math.max(0, 0.9 - 0.25 * dx) + (dx === 0 ? 0.3 : 0);
+  }
+  return 0.7;
+}
+
 /** One of `options` at random - the throw/land sound sets, so repeats don't sound mechanical, or a loser's Defeated variant. */
 function pickOne<T>(options: readonly T[], rng: Rng): T {
   return options[
@@ -3043,8 +3064,9 @@ export class GameController {
    * drives the exact same per-unit reactions #attack() does (#playEventReactions
    * - health bar drains, knockback slides, KO falls), plays the power's own
    * `<DeploySound>` (its cast/explosion cue), and spawns its `<DeployEffect>`
-   * puppet at the impact tile, if it has one. Unlike an attack, there's no
-   * attacker windup to wait on - the blast lands the instant it's cast.
+   * puppet at the impact tile, if it has one. The sound and effect start the
+   * instant it's cast; each unit's hit lands later, as the effect reaches
+   * it - see castHitDelay.
    */
   #castPower(info: PowerupInfo, typeName: string, x: number, y: number): void {
     if (info.deploySound) playSound(info.deploySound);
@@ -3069,7 +3091,11 @@ export class GameController {
       `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
         `(placeholder formula). AP: ${this.game.ap}`,
     );
-    this.#playEventReactions(result.events, this.#animMs, 0, died);
+    this.#playEventReactions(
+      result.events,
+      (unitId) => castHitDelay(typeName, x, this.#unitById(unitId)?.x ?? x),
+      died,
+    );
     void this.#spawnCastEffect(info.deployEffect, x, y);
   }
 
@@ -3347,8 +3373,7 @@ export class GameController {
         ? 0
         : this.#spawnProjectile(attacker, defender, windupDelay);
     const impactDelay = windupDelay + travelDelay;
-    const impactMs = this.#animMs + impactDelay * 1000;
-    this.#playEventReactions(result.events, impactMs, impactDelay, died);
+    this.#playEventReactions(result.events, () => impactDelay, died);
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -3398,8 +3423,7 @@ export class GameController {
 
     const healerPuppet = this.#animatedPuppets.get(healer.typeName);
     const windupDelay = healerPuppet?.attackImpactTimes.Ability ?? 0;
-    const impactMs = this.#animMs + windupDelay * 1000;
-    this.#playEventReactions(result.events, impactMs, windupDelay);
+    this.#playEventReactions(result.events, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
 
     this.#deselect();
@@ -3613,24 +3637,28 @@ export class GameController {
    * Drives every unit-level visual/log reaction to a resolved hit list -
    * buff attach/consume narration, health-bar drains, knockback slides, KO
    * falls (+ the post-KO slow-motion window), and Damaged flinches -
-   * starting at `impactMs`. Shared by #attack() (an attacker's hit, real or
-   * AoE/chain) and #castPower() (a bare-tile area cast with no attacking
-   * unit) - once a `GameEvent[]` exists, every downstream reaction is
-   * identical regardless of what produced it. `impactDelay` is only used to
-   * offset a KO's own knockback slide start (0 for a cast - it lands the
-   * instant it's cast, no windup to wait on). `died` are the units the hit
-   * killed outright (`<DiesOnKnockOut/>`), already gone from `game.units`:
-   * they react like everyone else, then fall in their Death clip and fade
-   * out from `impactMs`.
+   * each starting when the hit lands on that unit, `delayOf(unitId)`
+   * seconds from now. Shared by #attack() (an attacker's hit, real or
+   * AoE/chain, landing on everyone at its impact frame) and #castPower() (a
+   * bare-tile area cast with no attacking unit, whose hits can land at
+   * different moments - see castHitDelay) - once a `GameEvent[]` exists,
+   * every downstream reaction is identical regardless of what produced it.
+   * `died` are the units the hit killed outright (`<DiesOnKnockOut/>`),
+   * already gone from `game.units`: they react like everyone else, then
+   * fall in their Death clip and fade out from their hit.
    */
   #playEventReactions(
     events: GameEvent[],
-    impactMs: number,
-    impactDelay: number,
+    delayOf: (unitId: number) => number,
     died: Unit[] = [],
   ): void {
+    const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
     for (const unit of died) {
-      this.#fadingBodies.push({ unit, fadeStartMs: impactMs, lying: false });
+      this.#fadingBodies.push({
+        unit,
+        fadeStartMs: hitMs(unit.id),
+        lying: false,
+      });
     }
     // Buff attach/consume have no dedicated animation yet - just narrate.
     for (const ev of events) {
@@ -3655,14 +3683,14 @@ export class GameController {
         this.#healthBarAnims.set(ev.unitId, {
           from: ev.hpBefore,
           to: ev.hpAfter,
-          startMs: impactMs,
+          startMs: hitMs(ev.unitId),
         });
       } else if (ev.type === "revive") {
         // A revived unit's bar fills up from empty.
         this.#healthBarAnims.set(ev.unitId, {
           from: 0,
           to: ev.hpAfter,
-          startMs: impactMs,
+          startMs: hitMs(ev.unitId),
         });
       }
     }
@@ -3682,7 +3710,7 @@ export class GameController {
         unit,
         String(amount),
         ev.type === "damage" ? DAMAGE_FLYOUT_FONT : HEAL_FLYOUT_FONT,
-        impactMs,
+        hitMs(ev.unitId),
       );
     }
 
@@ -3714,8 +3742,8 @@ export class GameController {
       if (ev.type !== "revive") continue;
       const raised = this.#unitById(ev.unitId);
       if (!raised) continue;
-      this.#pendingRevives.set(raised.id, impactMs);
-      this.#playAnim(raised, "Revived", undefined, impactDelay);
+      this.#pendingRevives.set(raised.id, hitMs(raised.id));
+      this.#playAnim(raised, "Revived", undefined, delayOf(raised.id));
     }
 
     // KO'd units play the one-shot fall (KnockedOut, e.g. Death01 - the
@@ -3739,7 +3767,7 @@ export class GameController {
           ? `${dead.typeName} is knocked out and dies! (${this.game.koCount} KOs)`
           : `${dead.typeName} is knocked out! (${this.game.koCount} KOs)`,
       );
-      this.#playAnim(dead, fall, slideByUnit.get(id), impactDelay);
+      this.#playAnim(dead, fall, slideByUnit.get(id), delayOf(id));
 
       const deadPuppet = this.#animatedPuppets.get(dead.typeName);
       const koDuration = deadPuppet ? clipDuration(deadPuppet, fall) : 0;
@@ -3748,7 +3776,7 @@ export class GameController {
       // the fall, from the same impact frame the KnockedOut anim starts -
       // not the attack's approach beforehand - see KO_TIME_SCALE.
       if (koDuration > 0 && this.#slowMotionEndsAtMs === null) {
-        this.#slowMotionStartsAtMs = impactMs;
+        this.#slowMotionStartsAtMs = hitMs(id);
         this.#slowMotionEndsAtMs =
           this.#slowMotionStartsAtMs + koDuration * 1000;
       }
@@ -3758,7 +3786,7 @@ export class GameController {
     for (const [id, slide] of slideByUnit) {
       if (koIds.has(id)) continue;
       const shoved = this.#unitById(id);
-      if (shoved) this.#playAnim(shoved, "Damaged", slide, impactDelay);
+      if (shoved) this.#playAnim(shoved, "Damaged", slide, delayOf(id));
     }
 
     // Everything else the blast damaged flinches in place.
@@ -3766,7 +3794,9 @@ export class GameController {
       if (ev.type !== "damage") continue;
       if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
       const hurt = this.#unitById(ev.unitId);
-      if (hurt) this.#playAnim(hurt, "Damaged", undefined, impactDelay);
+      if (hurt) {
+        this.#playAnim(hurt, "Damaged", undefined, delayOf(ev.unitId));
+      }
     }
   }
 
