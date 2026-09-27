@@ -3,6 +3,11 @@ import type { AttachmentImage, PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
+import {
+  CHAIN_LENGTH_SCALE_PER_POINT,
+  CHAIN_LIFT_POINTS,
+  LAUNCH_SPRITE_ROTATION_DEG,
+} from "./chain-visuals.js";
 import type { Rack } from "@heroacademy/rules";
 
 const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
@@ -551,6 +556,12 @@ export interface CastEffectDraw {
   y: number;
   /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for a power's cast effect (see game-controller.ts's POWER_EFFECT_SCALE). */
   scale: number;
+  /**
+   * Set for a puppet `<LaunchArt>` (the pyro's flame): drawn at `aim.from`
+   * (fractional tiles - the point a projectile launches from) instead of
+   * the tile's feet, turned so it points at `aim.to`.
+   */
+  aim?: { from: GridPos; to: GridPos };
 }
 
 /**
@@ -584,6 +595,39 @@ export interface ProjectileDraw {
   to: GridPos;
   /** Current spin angle, radians - only consulted when `orient` is `"spin"` (see game-controller.ts's #advanceProjectiles: elapsed seconds * spinRevsPerSec * 2π). */
   spinAngle: number;
+}
+
+/**
+ * One flicker of a chain attack's bolt (a Chain `<ProjectileInfo>`'s
+ * `<LaunchArt>`), already sampled for this frame - see chain-visuals.ts.
+ * Stretched from `from` to `to` (whole tiles: the two chain links),
+ * CHAIN_LIFT_POINTS above each one's feet, centred on the midpoint.
+ */
+export interface ChainBoltDraw {
+  image: AttachmentImage;
+  from: GridPos;
+  to: GridPos;
+  /** Height scale - later hops of a chain are thinner. */
+  thickness: number;
+  /** Turned end over end. */
+  flipped: boolean;
+  opacity: number;
+}
+
+/**
+ * A one-shot sprite at a unit, already sampled for this frame - a chain
+ * burst (`anchor: "center"`, CHAIN_LIFT_POINTS above the unit's feet) or a
+ * sprite `<LaunchArt>` (`anchor: "bottomLeft"` at the attacker's feet, its
+ * art turned from pointing up-right to pointing at `aimAt`) - see
+ * chain-visuals.ts. `at`/`aimAt` are whole tiles.
+ */
+export interface EffectFlashDraw {
+  image: AttachmentImage;
+  at: GridPos;
+  anchor: "center" | "bottomLeft";
+  aimAt: GridPos | null;
+  scale: number;
+  opacity: number;
 }
 
 export interface RenderState {
@@ -658,6 +702,10 @@ export interface RenderState {
   smokePuffs: SmokePuffDraw[];
   /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
   projectiles: ProjectileDraw[];
+  /** Chain attacks' bolts showing this frame - see ChainBoltDraw. */
+  chainBolts: ChainBoltDraw[];
+  /** Chain bursts and launch flashes showing this frame - see EffectFlashDraw. */
+  effectFlashes: EffectFlashDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
   flyouts: FlyoutDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
@@ -920,6 +968,8 @@ export class Renderer {
     this.#drawTargetIcons(state);
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
+    this.#drawChainBolts(state);
+    this.#drawEffectFlashes(state);
     this.#drawFlyouts(state);
     // HUD over the board, but a dragged dock tile still passes over it.
     this.#drawDoor(state);
@@ -1249,6 +1299,23 @@ export class Renderer {
   #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
     for (const effect of state.castEffects) {
       if (effect.layer !== layer || effect.pose.length === 0) continue;
+      if (effect.aim) {
+        const { from, to } = effect.aim;
+        const launch = this.#gridToCanvas(from.x, from.y);
+        const target = this.#gridToCanvas(to.x, to.y);
+        const ts = this.#localTileSize(from.x, from.y);
+        this.ctx.save();
+        this.ctx.translate(launch.x, launch.y);
+        // The original turns it 180° further (0x52c530 in FUN_00432a10),
+        // but through this renderer that points the pyro's flame straight
+        // back over its own shoulder - its puppet already points the way
+        // it's aimed here. Untraced whether that's a mirroring difference
+        // from cocos or a misread x87 operand order; aimed by eye instead.
+        this.ctx.rotate(Math.atan2(target.y - launch.y, target.x - launch.x));
+        this.#drawPuppet(effect.pose, 0, 0, 1, ts * effect.scale);
+        this.ctx.restore();
+        continue;
+      }
       const ts = this.#localTileSize(effect.x, effect.y);
       // Same feet-anchor convention as #drawUnit (see its own comment for
       // why this is 1-0.85, not 0.85).
@@ -1297,6 +1364,67 @@ export class Renderer {
       ctx.rotate(rotation);
       ctx.scale(scale, scale);
       ctx.drawImage(p.image, -p.image.width / 2, -p.image.height / 2);
+      ctx.restore();
+    }
+  }
+
+  /** Where `tile`'s unit stands on screen, raised `liftPoints` cocos points - the feet anchor #drawUnit uses (see its comment for why this is 1-0.85, not 0.85). */
+  #unitPoint(tile: GridPos, liftPoints: number): GridPos {
+    const feet = this.#gridToCanvas(tile.x + 0.5, tile.y + (1 - 0.85));
+    const pxPerUnit =
+      this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
+    return { x: feet.x, y: feet.y - liftPoints * HD_PX_PER_POINT * pxPerUnit };
+  }
+
+  /** Chain attacks' bolts - see ChainBoltDraw. Stretched to CHAIN_LENGTH_SCALE_PER_POINT per point between its two ends, measured at the midpoint's tile scale. */
+  #drawChainBolts(state: RenderState): void {
+    const { ctx } = this;
+    for (const bolt of state.chainBolts) {
+      const a = this.#unitPoint(bolt.from, CHAIN_LIFT_POINTS);
+      const b = this.#unitPoint(bolt.to, CHAIN_LIFT_POINTS);
+      const pxPerUnit =
+        this.#localTileSize(
+          (bolt.from.x + bolt.to.x) / 2,
+          (bolt.from.y + bolt.to.y) / 2,
+        ) / PUPPET_UNITS_PER_TILE;
+      const points =
+        Math.hypot(b.x - a.x, b.y - a.y) / (HD_PX_PER_POINT * pxPerUnit);
+      ctx.save();
+      ctx.globalAlpha = bolt.opacity;
+      ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+      ctx.rotate(
+        Math.atan2(b.y - a.y, b.x - a.x) + (bolt.flipped ? Math.PI : 0),
+      );
+      ctx.scale(
+        pxPerUnit * points * CHAIN_LENGTH_SCALE_PER_POINT,
+        pxPerUnit * bolt.thickness,
+      );
+      ctx.drawImage(bolt.image, -bolt.image.width / 2, -bolt.image.height / 2);
+      ctx.restore();
+    }
+  }
+
+  /** Chain bursts and sprite launch flashes - see EffectFlashDraw. */
+  #drawEffectFlashes(state: RenderState): void {
+    const { ctx } = this;
+    for (const flash of state.effectFlashes) {
+      const center = flash.anchor === "center";
+      const at = this.#unitPoint(flash.at, center ? CHAIN_LIFT_POINTS : 0);
+      const pxPerUnit =
+        this.#localTileSize(flash.at.x, flash.at.y) / PUPPET_UNITS_PER_TILE;
+      const aim = flash.aimAt ? this.#unitPoint(flash.aimAt, 0) : null;
+      ctx.save();
+      ctx.globalAlpha = flash.opacity;
+      ctx.translate(at.x, at.y);
+      if (aim) {
+        ctx.rotate(
+          Math.atan2(aim.y - at.y, aim.x - at.x) +
+            (LAUNCH_SPRITE_ROTATION_DEG * Math.PI) / 180,
+        );
+      }
+      ctx.scale(pxPerUnit * flash.scale, pxPerUnit * flash.scale);
+      const { width: w, height: h } = flash.image;
+      ctx.drawImage(flash.image, center ? -w / 2 : 0, center ? -h / 2 : -h);
       ctx.restore();
     }
   }

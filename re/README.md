@@ -1065,6 +1065,51 @@ accelerating-sqrt case are both real behavior differences from what's
 shipped today, if anyone wants to chase exact-original fidelity over the
 current tuned/capped feel.
 
+### Chain bolts and launch art: `Art2`/`LaunchArt`/`LaunchArt2` consumers found
+
+Read from the unpacked exe's disassembly (`objdump -d --x86-asm-syntax=intel`,
+IAT slots resolved to their libcocos2d imports). Implemented in
+`client/src/chain-visuals.ts`, with every constant cited to its address.
+
+**Launch art: the tail of the projectile spawner `FUN_00432a10`.** Its
+register args are `cl` = big-attack flag, `edx` = the action record
+(attacker index `+0x1c`, attacker/target grid pos `+0x2c`/`+0x3c`, target
+index `+0x44`), and one stack float, the launch delay. It uses
+`ProjectileInfoBig` (`+0x20c`) when the flag is set and one exists,
+otherwise `ProjectileInfo` (`+0x208`). The impact effect is
+`ImpactEffectBig` on a big attack when set, otherwise `ImpactEffect`. When
+`LaunchArt` is non-empty:
+
+- **A `.png` path:** a sprite added above both units (z + 1000), anchored
+  at (0, 0), at the attacker's node position, rotated
+  `45° − atan2(grid dy, dx)`. It starts hidden at scale 0.5. After the
+  launch delay it runs `Show`, then `ScaleTo(0.15s, 1)` with ease-out
+  alongside `Delay(0.2)` + `FadeOut(0.2)`, then `Hide`.
+- **Otherwise (a `.Puppet`, the pyro's `PyroImpact`):** an effect puppet
+  at `BoneLaunchpoint`, rotated `180° − angle(launch → target)`. It's
+  snapped horizontal when both units share a row. Through the client's
+  puppet renderer the 180° points the flame backwards, so the client aims
+  it without the offset; why it differs isn't traced.
+
+**Chain: `FUN_004339d0`**, called from `FUN_0042d720` at `0x42f41d`/
+`0x42f8c3` instead of the spawner (which skips `MoveType == 2`). The base
+delay is the last type-4 tag in the attack clip (0.4s if none); the
+projectile launch times are the type-5 tags. For each target, from the unit
+recorded as its chain source:
+
+- **Bolt:** endpoints are both units' positions + 8 points up. The sprite
+  sits at the midpoint, rotated `−atan2`, `scaleX = distance × 0.01`,
+  `scaleY = (remaining/total) × 0.4 + 0.6`.
+- **Flicker:** 3 flickers (10 on a big attack), 0.05s apart, alternating
+  `LaunchArt`/`LaunchArt2`, and turned 180° every second pair. Each one
+  fades in over 0.01s, then out over 0.075s (0.5s for the last).
+- **Burst:** `Art` at the target, at that same taper scale. It fades in
+  over 0.01s, then fades out over 0.4s while `ScaleBy(1.75)`. A big attack
+  adds `Art2` 0.2s later.
+- **Hop delay:** `+ hop × 0.15s`, but only when the target's unit field
+  `+0x2c` (the owning player, per `steam_chain_gather.c`) differs from the
+  caster's. So attack chains stagger and heal chains fire all at once.
+
 ### Board tile→screen positioning: formula shape + row-perspective constants confirmed, tileSize/boardPos not yet pinned down (superseded practically by direct art measurement)
 
 Started from the remake's own known gap (`render.ts` cover-fits each

@@ -543,6 +543,9 @@ export async function loadProjectiles(
       arcHeight: childFloat(el, "ArcHeight", 0),
       spinRevsPerSec: childFloat(el, "SpinSpeed", 0),
       impactEffect: childText(el, "ImpactEffect"),
+      art2: childText(el, "Art2"),
+      launchArt: childText(el, "LaunchArt"),
+      launchArt2: childText(el, "LaunchArt2"),
     });
   }
   return byName;

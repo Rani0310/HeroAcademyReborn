@@ -47,6 +47,8 @@ import type {
   HealthBarImages,
   AuraDraw,
   CastEffectDraw,
+  ChainBoltDraw,
+  EffectFlashDraw,
   FlyoutDraw,
   ProjectileDraw,
   SmokePuffDraw,
@@ -96,6 +98,13 @@ import {
   arcLift,
   timingDistance,
 } from "./projectile-motion.js";
+import {
+  boltOpacity,
+  burstLook,
+  chainHopSeconds,
+  chainSchedule,
+  launchFlashLook,
+} from "./chain-visuals.js";
 import {
   DEFAULT_IMPACT_SECONDS,
   sampleSmokePuff,
@@ -171,6 +180,44 @@ function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
 function tileDistance(from: GridPos, to: GridPos): number {
   return Math.hypot(to.x - from.x, to.y - from.y);
 }
+
+/** A `<LaunchArt>` path naming an effect puppet (the pyro's `Civ/TF2/Effects/PyroImpact.Puppet`) as the puppet path loadAnimatedPuppet takes - without the extension; null for a plain sprite. */
+function launchPuppetPath(launchArt: string): string | null {
+  return launchArt.endsWith(".Puppet")
+    ? launchArt.slice(0, -".Puppet".length)
+    : null;
+}
+
+/**
+ * One scheduled chain bolt flicker, chain burst, or sprite launch flash -
+ * see chain-visuals.ts. `startMs` may be in the future: it isn't drawn
+ * until then. Positions are whole tiles, fixed when it's spawned.
+ */
+type ActiveEffectSprite =
+  | {
+      kind: "bolt";
+      image: AttachmentImage;
+      from: GridPos;
+      to: GridPos;
+      thickness: number;
+      flipped: boolean;
+      fadeOutSeconds: number;
+      startMs: number;
+    }
+  | {
+      kind: "burst";
+      image: AttachmentImage;
+      at: GridPos;
+      scale: number;
+      startMs: number;
+    }
+  | {
+      kind: "launch";
+      image: AttachmentImage;
+      at: GridPos;
+      aimAt: GridPos;
+      startMs: number;
+    };
 
 /**
  * A `<Puppet>`-driven projectile's one resolved image (its first part's
@@ -652,6 +699,8 @@ export class GameController {
     layer: "back" | "front";
     /** See CastEffectDraw.scale. */
     scale: number;
+    /** See CastEffectDraw.aim. */
+    aim?: { from: GridPos; to: GridPos };
   }[] = [];
   /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
   #projectileSpecs: Map<string, ProjectileSpec>;
@@ -659,6 +708,8 @@ export class GameController {
   #projectileTextures: Map<string, AttachmentImage> = new Map();
   /** In-flight ranged-attack visuals - advanced/pruned each render(), see #spawnProjectile/#advanceProjectiles and render.ts's ProjectileDraw. */
   #activeProjectiles: ActiveProjectile[] = [];
+  /** Chain bolts/bursts and sprite launch flashes scheduled or showing - sampled each render() into render.ts's ChainBoltDraw/EffectFlashDraw, see #spawnChain/#spawnLaunchArt. */
+  #effectSprites: ActiveEffectSprite[] = [];
   /** The two flyout bitmap fonts (damage/heal), loaded by start(). Null only if the font failed to load, in which case no numbers are drawn - see the no-fallback rule in loadBitmapFont(). */
   #flyoutFonts: Map<string, { font: BitmapFont; page: HTMLImageElement }> =
     new Map();
@@ -1446,6 +1497,21 @@ export class GameController {
               );
             }
           }
+          // <LaunchArt>/<LaunchArt2>: a chain's bolt frames or a Direct
+          // shot's flash - a plain sprite, or (the pyro's flame) an effect
+          // puppet, preloaded under its path minus ".Puppet" the same way
+          // #spawnLaunchArt asks for it.
+          for (const path of [spec.launchArt, spec.launchArt2]) {
+            if (!path) continue;
+            const puppetPath = launchPuppetPath(path);
+            if (puppetPath) {
+              await this.#loadCastEffectPuppet(puppetPath, true);
+            } else if (!this.#projectileTextures.has(path)) {
+              const img = await loadTexture(path);
+              if (img) this.#projectileTextures.set(path, img);
+              else console.warn(`Launch art not found: "${path}"`);
+            }
+          }
           if (
             spec.impactEffect &&
             !this.#castEffectPuppets.has(spec.impactEffect)
@@ -1806,6 +1872,7 @@ export class GameController {
         x: effect.x,
         y: effect.y,
         scale: effect.scale,
+        aim: effect.aim,
       });
       return true;
     });
@@ -1918,6 +1985,51 @@ export class GameController {
       return true;
     });
 
+    // Chain bolts/bursts and sprite launch flashes - see #spawnChain/
+    // #spawnLaunchArt. One not due yet is kept but not drawn; one whose
+    // look has run out is dropped.
+    const chainBolts: ChainBoltDraw[] = [];
+    const effectFlashes: EffectFlashDraw[] = [];
+    this.#effectSprites = this.#effectSprites.filter((sprite) => {
+      const t = (this.#animMs - sprite.startMs) / 1000;
+      if (t < 0) return true;
+      if (sprite.kind === "bolt") {
+        const opacity = boltOpacity(t, sprite.fadeOutSeconds);
+        if (opacity === null) return false;
+        chainBolts.push({
+          image: sprite.image,
+          from: sprite.from,
+          to: sprite.to,
+          thickness: sprite.thickness,
+          flipped: sprite.flipped,
+          opacity,
+        });
+        return true;
+      }
+      const look = sprite.kind === "burst" ? burstLook(t) : launchFlashLook(t);
+      if (look === null) return false;
+      effectFlashes.push(
+        sprite.kind === "burst"
+          ? {
+              image: sprite.image,
+              at: sprite.at,
+              anchor: "center",
+              aimAt: null,
+              scale: sprite.scale * look.scale,
+              opacity: look.opacity,
+            }
+          : {
+              image: sprite.image,
+              at: sprite.at,
+              anchor: "bottomLeft",
+              aimAt: sprite.aimAt,
+              scale: look.scale,
+              opacity: look.opacity,
+            },
+      );
+      return true;
+    });
+
     // The lit tiles fade in and out rather than popping - on the real
     // clock, not the game's (a knockout's slow motion is no reason for the
     // board's UI to drag).
@@ -1969,6 +2081,8 @@ export class GameController {
       castEffects,
       smokePuffs,
       projectiles,
+      chainBolts,
+      effectFlashes,
       flyouts,
       door: this.#doorDraw(),
       tileFlights: this.#tileFlightDraws(),
@@ -3203,6 +3317,7 @@ export class GameController {
     layer: "back" | "front" = "front",
     direct = false,
     scale = 1,
+    aim?: { from: GridPos; to: GridPos },
   ): Promise<void> {
     if (!deployEffectPath) return;
     // Fixed before the (possibly network-bound) load below, so a scheduled
@@ -3211,7 +3326,7 @@ export class GameController {
     const startMs = this.#animMs + delaySeconds * 1000;
     const puppet = await this.#loadCastEffectPuppet(deployEffectPath, direct);
     if (puppet) {
-      this.#castEffects.push({ puppet, x, y, startMs, layer, scale });
+      this.#castEffects.push({ puppet, x, y, startMs, layer, scale, aim });
     }
   }
 
@@ -3413,6 +3528,13 @@ export class GameController {
     // applyAttackResult then commits it. The returned event list is what
     // drives the reactions below - see rules/src/combat.ts.
     const result = resolveAttack(this.game, attacker.id, defender.id);
+    // Where everyone the attack strikes stands, in the order it strikes
+    // them - a chain's links after the attacker. Taken before the result
+    // is applied: a unit it kills outright leaves the board.
+    const struck = result.hits.flatMap((hit) => {
+      const unit = this.#unitById(hit.unitId);
+      return unit ? [{ x: unit.x, y: unit.y }] : [];
+    });
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
@@ -3451,12 +3573,32 @@ export class GameController {
     // range, same as the original game (confirmed: nothing in the shipped
     // data ties a unit's ranged visual to a minimum distance, only whether
     // it has an actual different close-up action to play instead).
-    const travelDelay =
-      isMelee && hasDistinctMeleeSwing
-        ? 0
-        : this.#spawnProjectile(attacker, defender, windupDelay);
+    const firesVisual = !(isMelee && hasDistinctMeleeSwing);
+    // A chain (wizard/shaman/sh-sword) has no flying shot - its bolt jumps
+    // unit to unit instead, each hop after the first a little later, and
+    // each unit reacts as its hop lands.
+    const projectileSpec = this.#projectileSpecs.get(attacker.typeName);
+    const isChain = projectileSpec?.moveType === "chain";
+    if (projectileSpec && isChain && firesVisual) {
+      this.#spawnChain(
+        projectileSpec,
+        [{ x: attacker.x, y: attacker.y }, ...struck],
+        windupDelay,
+        true,
+      );
+    }
+    const travelDelay = firesVisual
+      ? this.#spawnProjectile(attacker, defender, windupDelay)
+      : 0;
     const impactDelay = windupDelay + travelDelay;
-    this.#playEventReactions(result.events, () => impactDelay, died);
+    const hopOf = new Map(result.hits.map((hit, i) => [hit.unitId, i]));
+    this.#playEventReactions(
+      result.events,
+      (unitId) =>
+        impactDelay +
+        (isChain ? chainHopSeconds(hopOf.get(unitId) ?? 0, true) : 0),
+      died,
+    );
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -3506,6 +3648,21 @@ export class GameController {
 
     const healerPuppet = this.#animatedPuppets.get(healer.typeName);
     const windupDelay = healerPuppet?.attackImpactTimes.Ability ?? 0;
+    // The shaman's chain heal draws its green bolt through everyone it
+    // reaches - all at once, unlike an attack's chain (see chainHopSeconds).
+    const healerSpec = this.#projectileSpecs.get(healer.typeName);
+    if (healerSpec?.moveType === "chain") {
+      const healed = result.hits.flatMap((hit) => {
+        const unit = this.#unitById(hit.unitId);
+        return unit ? [{ x: unit.x, y: unit.y }] : [];
+      });
+      this.#spawnChain(
+        healerSpec,
+        [{ x: healer.x, y: healer.y }, ...healed],
+        windupDelay,
+        false,
+      );
+    }
     this.#playEventReactions(result.events, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
 
@@ -3629,7 +3786,7 @@ export class GameController {
    * then, the same "scheduled to start later" idea #currentAnim already
    * uses for a pending Damaged/KnockedOut. Returns the extra seconds the
    * flight itself takes (0 if nothing was spawned - no spec, no loaded art,
-   * or a `moveType: "chain"` with no visual yet), which #attack() adds on
+   * or a `moveType: "chain"`, drawn by #spawnChain instead), which #attack() adds on
    * top of `windupDelay` so the defender's reaction waits for the
    * projectile to actually arrive.
    */
@@ -3713,7 +3870,103 @@ export class GameController {
       startMs: this.#animMs + windupDelay * 1000,
       impactEffect: spec.impactEffect,
     });
+    this.#spawnLaunchArt(spec, attacker, defender, windupDelay);
     return travelSecs;
+  }
+
+  /**
+   * A Direct shot's `<LaunchArt>`, shown `windupDelay` from now alongside
+   * the shot itself - the tail of the original's projectile spawner
+   * (FUN_00432a10, see chain-visuals.ts). A sprite (gunner's spray, heavy's
+   * minigun fire) flashes at the attacker's feet aimed at the defender; a
+   * puppet (the pyro's flame) plays from the point the shot launches from,
+   * turned toward it. The original starts that one at the attacker's
+   * BoneLaunchpoint, but no bone's world position is tracked here, so it
+   * uses the same launch point #spawnProjectile's shot does.
+   */
+  #spawnLaunchArt(
+    spec: ProjectileSpec,
+    attacker: Unit,
+    defender: Unit,
+    windupDelay: number,
+  ): void {
+    if (!spec.launchArt) return;
+    const puppetPath = launchPuppetPath(spec.launchArt);
+    if (puppetPath) {
+      void this.#loadAndPushCastEffect(
+        puppetPath,
+        attacker.x,
+        attacker.y,
+        windupDelay,
+        "front",
+        true,
+        1,
+        {
+          from: { x: attacker.x + 0.5, y: attacker.y + 0.5 },
+          to: { x: defender.x + 0.5, y: defender.y + 0.5 },
+        },
+      );
+      return;
+    }
+    const image = this.#projectileTextures.get(spec.launchArt);
+    if (!image) return;
+    this.#effectSprites.push({
+      kind: "launch",
+      image,
+      at: { x: attacker.x, y: attacker.y },
+      aimAt: { x: defender.x, y: defender.y },
+      startMs: this.#animMs + windupDelay * 1000,
+    });
+  }
+
+  /**
+   * A Chain `<ProjectileInfo>`'s lightning along `links` - the caster, then
+   * every unit the attack or heal reaches, in the order it reaches them -
+   * starting `windupDelay` from now: a few flickers of the
+   * `<LaunchArt>`/`<LaunchArt2>` bolt across each hop, and an `<Art>` burst
+   * on the unit each hop reaches. See chain-visuals.ts's chainSchedule, and
+   * chainHopSeconds for `staggered`. A frame whose art is missing is just
+   * left out.
+   */
+  #spawnChain(
+    spec: ProjectileSpec,
+    links: GridPos[],
+    windupDelay: number,
+    staggered: boolean,
+  ): void {
+    const texture = (path: string | null) =>
+      path ? (this.#projectileTextures.get(path) ?? null) : null;
+    const frames = [texture(spec.launchArt), texture(spec.launchArt2)];
+    const burst = texture(spec.art);
+    const { flickers, bursts } = chainSchedule(
+      links.length - 1,
+      windupDelay,
+      staggered,
+    );
+    for (const f of flickers) {
+      const image = frames[f.frame];
+      if (!image) continue;
+      this.#effectSprites.push({
+        kind: "bolt",
+        image,
+        from: links[f.hop],
+        to: links[f.hop + 1],
+        thickness: f.thickness,
+        flipped: f.flipped,
+        fadeOutSeconds: f.fadeOutSeconds,
+        startMs: this.#animMs + f.startSeconds * 1000,
+      });
+    }
+    if (!burst) return;
+    for (const b of bursts) {
+      this.#effectSprites.push({
+        kind: "burst",
+        image: burst,
+        at: links[b.hop + 1],
+        scale: b.scale,
+        startMs: this.#animMs + b.startSeconds * 1000,
+      });
+    }
   }
 
   /**

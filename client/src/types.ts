@@ -161,10 +161,9 @@ export interface ProjectileSpec {
    * `<MoveType>`: `"direct"` (a straight line, e.g. a bullet/bolt), `"arc"`
    * (a parabolic lob, e.g. an arrow/grenade - see `arcHeight`), or
    * `"chain"` (the wizard/shaman/sh-sword's beam hopping between chain-
-   * lightning targets). `"chain"` isn't drawn - no travelling visual exists
-   * for it yet, so a unit with this move type just gets none; its chain
-   * damage already lands correctly (see rules' ChainSpec), only the visual
-   * is missing.
+   * lightning targets). `"chain"` has no flying sprite: it's drawn as
+   * `launchArt` bolts between the chain links plus an `art` burst on each
+   * target - see game-controller.ts's #spawnChain.
    */
   moveType: "direct" | "arc" | "chain";
   /**
@@ -206,6 +205,24 @@ export interface ProjectileSpec {
    * attack from a normal one yet.
    */
   impactEffect: string | null;
+  /**
+   * `<Art2>` - a Chain projectile's second burst sprite, shown on each
+   * chain target only on a big attack (not modeled yet - see
+   * `impactEffect`), so unused for now; null if absent. A Chain
+   * projectile's `art` is the burst every target gets.
+   */
+  art2: string | null;
+  /**
+   * `<LaunchArt>` - drawn as the attack fires, or null. On a Chain
+   * projectile (wizard/shaman/sh-sword) it's the bolt stretched between
+   * each pair of chain links; on a Direct one it's a flash at the attacker
+   * aimed at the target - a sprite (gunner's shotgun spray, heavy's
+   * minigun fire) or, for a `.Puppet` path, an effect puppet (pyro's
+   * flame) - see game-controller.ts's #spawnLaunchArt/#spawnChain.
+   */
+  launchArt: string | null;
+  /** `<LaunchArt2>` - a Chain bolt's alternate frame; its flickers alternate `launchArt`/`launchArt2`. Null if absent. */
+  launchArt2: string | null;
 }
 
 /**

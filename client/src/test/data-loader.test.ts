@@ -101,6 +101,17 @@ const DB = `<database>
     </ProjectileInfo>
   </entity>
 
+  <entity name="chainlike">
+    <ProjectileInfo>
+      <Art>Projectile_LightningBlam.png</Art>
+      <Art2>Projectile_LightningBlam2.png</Art2>
+      <LaunchArt>Projectile_Lightning.png</LaunchArt>
+      <LaunchArt2>Projectile_Lightning2.png</LaunchArt2>
+      <MoveType>Chain</MoveType>
+      <Speed>100.0</Speed>
+    </ProjectileInfo>
+  </entity>
+
   <entity name="poison">
     <Type>buff</Type>
     <BuffInfo>
@@ -581,6 +592,9 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     arcHeight: 10, // "10.0f" -> parseFloat stops at the trailing "f"
     spinRevsPerSec: 0,
     impactEffect: "Effects/Impact01",
+    art2: null,
+    launchArt: null,
+    launchArt2: null,
   });
 
   deepEqual(projectiles.get("rocketlike"), {
@@ -593,6 +607,9 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     arcHeight: 0,
     spinRevsPerSec: 1.95,
     impactEffect: null,
+    art2: null,
+    launchArt: null,
+    launchArt2: null,
   });
 
   // <MoveType>/<OrientType> missing entirely (not just unrecognized) -
@@ -607,6 +624,25 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     arcHeight: 0,
     spinRevsPerSec: 0,
     impactEffect: null,
+    art2: null,
+    launchArt: null,
+    launchArt2: null,
+  });
+
+  // A Chain one carries its burst/bolt frames in Art/Art2/LaunchArt/LaunchArt2.
+  deepEqual(projectiles.get("chainlike"), {
+    art: "Projectile_LightningBlam.png",
+    puppetPath: null,
+    moveType: "chain",
+    orient: "direction",
+    speed: 100,
+    accelerationRate: 0,
+    arcHeight: 0,
+    spinRevsPerSec: 0,
+    impactEffect: null,
+    art2: "Projectile_LightningBlam2.png",
+    launchArt: "Projectile_Lightning.png",
+    launchArt2: "Projectile_Lightning2.png",
   });
 });
 
