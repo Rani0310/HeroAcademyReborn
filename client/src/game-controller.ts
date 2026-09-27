@@ -360,6 +360,20 @@ const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 // bonuses, not ported), and a separate callback plays the sound. The
 // effect's clip has no PlaySound tag of its own.
 const STOMP_EFFECT = "Effects/CorpseStomp01";
+
+/**
+ * How big a power's `<DeployEffect>` (the inferno's fireball) is drawn,
+ * relative to a unit's puppet on the same tile. The original's effect
+ * spawner (FUN_00434ff0) drops it straight onto the board and never sets a
+ * scale, while unit puppets are drawn enlarged: the remake draws units at
+ * about one screen pixel per -hd texture pixel, twice the design scale the
+ * game-over banners turned out to need (render.ts's GAME_OVER_EFFECT_SCALE).
+ * At half, the inferno's shockwave ring peaks at about 4.4 tiles across as
+ * it fades out around its 3x3 blast, instead of 8.7 - the whole board.
+ * Inferred from that, not read directly: where the original enlarges unit
+ * puppets hasn't been found in the binary yet.
+ */
+const POWER_EFFECT_SCALE = 0.5;
 const STOMP_SOUND = "sound/KO_Player_Stomp.mp3";
 /**
  * How long a unit leaving the board for good (a stomped body, or a
@@ -632,6 +646,8 @@ export class GameController {
     /** May be in the future - a scheduled effect isn't drawn until then. */
     startMs: number;
     layer: "back" | "front";
+    /** See CastEffectDraw.scale. */
+    scale: number;
   }[] = [];
   /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
   #projectileSpecs: Map<string, ProjectileSpec>;
@@ -1783,6 +1799,7 @@ export class GameController {
         pose: poseAt(effect.puppet, clip, localT),
         x: effect.x,
         y: effect.y,
+        scale: effect.scale,
       });
       return true;
     });
@@ -3130,6 +3147,7 @@ export class GameController {
     delaySeconds = 0,
     layer: "back" | "front" = "front",
     direct = false,
+    scale = 1,
   ): Promise<void> {
     if (!deployEffectPath) return;
     // Fixed before the (possibly network-bound) load below, so a scheduled
@@ -3137,7 +3155,9 @@ export class GameController {
     // its puppet takes.
     const startMs = this.#animMs + delaySeconds * 1000;
     const puppet = await this.#loadCastEffectPuppet(deployEffectPath, direct);
-    if (puppet) this.#castEffects.push({ puppet, x, y, startMs, layer });
+    if (puppet) {
+      this.#castEffects.push({ puppet, x, y, startMs, layer, scale });
+    }
   }
 
   /**
@@ -3172,7 +3192,15 @@ export class GameController {
     x: number,
     y: number,
   ): Promise<void> {
-    await this.#loadAndPushCastEffect(deployEffectPath, x, y);
+    await this.#loadAndPushCastEffect(
+      deployEffectPath,
+      x,
+      y,
+      0,
+      "front",
+      false,
+      POWER_EFFECT_SCALE,
+    );
     this.#refresh();
   }
 

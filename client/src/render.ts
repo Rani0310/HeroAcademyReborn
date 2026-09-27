@@ -549,6 +549,8 @@ export interface CastEffectDraw {
   pose: PuppetPose;
   x: number;
   y: number;
+  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for a power's cast effect (see game-controller.ts's POWER_EFFECT_SCALE). */
+  scale: number;
 }
 
 /**
@@ -1249,7 +1251,7 @@ export class Renderer {
       // Same feet-anchor convention as #drawUnit (see its own comment for
       // why this is 1-0.85, not 0.85).
       const anchor = this.#gridToCanvas(effect.x + 0.5, effect.y + (1 - 0.85));
-      this.#drawPuppet(effect.pose, anchor.x, anchor.y, 1, ts);
+      this.#drawPuppet(effect.pose, anchor.x, anchor.y, 1, ts * effect.scale);
     }
   }
 
