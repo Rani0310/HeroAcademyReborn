@@ -71,7 +71,7 @@ const DB = `<database>
 
   <entity name="bareability"><AllyAbility/></entity>
 
-  <entity name="crystallike"><CantTeleportWith/></entity>
+  <entity name="crystallike"><CantTeleportWith/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/></entity>
 
   <entity name="archerlike">
     <ProjectileInfo>
@@ -148,7 +148,40 @@ const DB = `<database>
 
   <entity name="shatter">
     <Type>power</Type>
-    <DeployInfo relation="enemy">Unit</DeployInfo>
+    <Class>Spell</Class>
+    <DeployInfo victoryUnit="true" relation="enemy">Unit</DeployInfo>
+    <AttackInfo AOEOnlyAgainstCrystals="true" DestroyInventoryClass="Gear: Armor"/>
+  </entity>
+
+  <entity name="potionlike">
+    <Type>buff</Type>
+    <DeployInfo damaged="" relation="ally">Unit</DeployInfo>
+    <CanRevive hpMultiplier="0.1"/>
+    <OverrideEquippableFlag/>
+    <ReplaceEquip/>
+    <BuffInfo>
+      <Effect type="heal" target="Charge">1</Effect>
+      <Effect type="heal" target="Hitpoints">1000</Effect>
+      <ConsumeType>Use</ConsumeType>
+    </BuffInfo>
+  </entity>
+
+  <entity name="respawnlike">
+    <Type>power</Type>
+    <DeployInfo victoryUnit="false" dead="" relation="ally">Unit</DeployInfo>
+  </entity>
+
+  <entity name="drink">
+    <Type>buff</Type>
+    <BuffInfo><Effect type="heal" target="Hitpoints">700</Effect></BuffInfo>
+  </entity>
+
+  <entity name="stackable">
+    <Type>buff</Type>
+    <DeployInfo allowDead="">Unit</DeployInfo>
+    <MultiEquip/>
+    <CanRevive/>
+    <BuffInfo><Effect type="heal" target="Hitpoints">lots</Effect></BuffInfo>
   </entity>
 
   <entity name="bareGear"><Type>gear</Type></entity>
@@ -217,6 +250,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
     ignoresBlockers: true, // the tag's presence alone, value unread
+    aoeOnlyAgainstCrystals: false,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
@@ -261,7 +295,11 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     swapWithAlly: false,
     rangeModifier: 0,
   });
-  equal(db.get("crystallike")!.cantTeleportWith, true);
+  const crystal = db.get("crystallike")!;
+  equal(crystal.cantTeleportWith, true);
+  equal(crystal.victoryUnit, true);
+  equal(crystal.notEquippable, true);
+  equal(crystal.ignoresEquipClassRestrictions, true);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
@@ -272,6 +310,9 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.heal, null);
   equal(bare.allyAbility, null);
   equal(bare.cantTeleportWith, false);
+  equal(bare.victoryUnit, false);
+  equal(bare.notEquippable, false);
+  equal(bare.ignoresEquipClassRestrictions, false);
   deepEqual(bare.attack, {
     knockback: 0,
     leechPct: 0,
@@ -280,6 +321,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
     ignoresBlockers: false,
+    aoeOnlyAgainstCrystals: false,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
     meleeDamageMultiplier: 1,
@@ -323,8 +365,37 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(inferno.attack.knockback, 2);
 
   const shatter = powerups.get("shatter")!;
+  equal(shatter.kind, "power");
+  equal(shatter.itemClass, "Spell");
   equal(shatter.deployTarget, "unit");
   equal(shatter.deployRelation, "enemy");
+  equal(shatter.deployTargetState, "alive");
+  equal(shatter.deployCrystals, true);
+  equal(shatter.destroysGearClass, "Gear: Armor");
+  equal(shatter.attack.aoeOnlyAgainstCrystals, true);
+
+  // The gear/buff conditions, and what a consumable restores.
+  equal(weapon.kind, "gear");
+  equal(weapon.heal, null);
+  equal(weapon.consumedOnUse, false);
+  equal(weapon.equipsOverExisting, false);
+  equal(weapon.overrideEquippable, false);
+  equal(inferno.destroysGearClass, null); // AttackInfo without the attribute
+  equal(inferno.consumedOnUse, false); // no BuffInfo at all
+  const potion = powerups.get("potionlike")!;
+  equal(potion.kind, "buff");
+  equal(potion.deployDamaged, true);
+  equal(potion.deployCrystals, false);
+  equal(potion.overrideEquippable, true);
+  equal(potion.equipsOverExisting, true);
+  equal(potion.consumedOnUse, true);
+  deepEqual(potion.heal, { amount: 1000, reviveFraction: 0.1 });
+  equal(powerups.get("respawnlike")!.deployTargetState, "dead");
+  const stackable = powerups.get("stackable")!;
+  equal(stackable.deployTargetState, "any");
+  equal(stackable.equipsOverExisting, true);
+  deepEqual(stackable.heal, { amount: 0, reviveFraction: 1 });
+  deepEqual(powerups.get("drink")!.heal, { amount: 700, reviveFraction: 0 });
 
   // <Type>buff</Type> entities are powerups too, not just gear/power.
   ok(powerups.has("poison"));
@@ -334,6 +405,10 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   const bareGear = powerups.get("bareGear")!;
   equal(bareGear.deployTarget, "deployZone");
   equal(bareGear.deployRelation, null);
+  equal(bareGear.deployTargetState, "alive");
+  equal(bareGear.deployDamaged, false);
+  equal(bareGear.deployCrystals, false);
+  equal(bareGear.itemClass, "");
   equal(bareGear.equipAnim, null);
   equal(bareGear.equipCategory, null);
   equal(bareGear.selectSound, null);

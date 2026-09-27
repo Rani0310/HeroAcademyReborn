@@ -1562,6 +1562,16 @@ export class Renderer {
         this.#fillQuad(quad);
       }
     }
+    // Every tile a readied hand tile can go on, wherever it is: the whole
+    // board for a spell, the units' own tiles for gear, a buff or the
+    // Pulverizer (the glow sits under the unit standing there), the empty
+    // deploy-zone tiles for a unit.
+    if (glow) {
+      for (const key of state.deployTargets) {
+        const [x, y] = key.split(",").map(Number) as [number, number];
+        this.#drawImageInQuad(glow, this.#tileQuad(x, y));
+      }
+    }
   }
 
   /** Board-tile keys ("x,y") a live unit is currently standing on - for markers that hide under a unit (premium squares, deploy chevrons). */
@@ -1600,24 +1610,19 @@ export class Renderer {
 
   /**
    * The deploy-zone markers: the DeployZone01 chevron on every deploy tile
-   * that's currently empty, plus the move-range glow under the ones that
-   * are valid to place on right now (state.deployTargets - set only while a
-   * hand tile is readied). A `player` 1 tile's chevron is mirrored to face
-   * the opposite way, reading as the far side's zone. Ground-plane, drawn
-   * with the highlights and before any unit. No-op for a puzzle with no
-   * deploy zone.
+   * that's currently empty (the glow under the ones valid to place on right
+   * now is drawn with the other highlights - see #drawHighlights). A
+   * `player` 1 tile's chevron is mirrored to face the opposite way, reading
+   * as the far side's zone. Ground-plane, drawn with the highlights and
+   * before any unit. No-op for a puzzle with no deploy zone.
    */
   #drawDeployZone(state: RenderState): void {
     if (state.deployZone.length === 0) return;
     const occupied = this.#occupiedTileKeys(state);
-    const glow = state.moveHighlightImage;
     for (const { x, y, player } of state.deployZone) {
       const key = `${x},${y}`;
       if (occupied.has(key)) continue;
       const quad = this.#tileQuad(x, y);
-      if (glow && state.deployTargets.has(key)) {
-        this.#drawImageInQuad(glow, quad);
-      }
       if (state.deployZoneImage) {
         this.#drawCenteredInQuad(
           state.deployZoneImage,

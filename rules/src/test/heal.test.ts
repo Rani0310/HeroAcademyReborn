@@ -6,6 +6,7 @@ import {
   healPower,
   computeHealTargets,
   resolveHeal,
+  resolveItemHeal,
   applyHealResult,
 } from "../heal.js";
 import {
@@ -533,4 +534,51 @@ test("computeHealTargets: a heal that restores nothing and attaches nothing is n
     computeHealTargets(gameState([tf2Engineer, hurt]), tf2Engineer).length,
     0,
   );
+});
+
+// --- dock consumables (potion, beer, meat, ...) ----------------------------
+
+test("resolveItemHeal: restores the item's HP, rounded to 5 and capped at max", () => {
+  const hurt = createUnit("h", unitStats({ hitpoints: 1000 }), 0, 1, 1, 0.5);
+  const state = gameState([hurt]);
+  const result = resolveItemHeal(state, hurt.id, 1000, 0);
+  deepEqual(result.hits, [
+    {
+      unitId: hurt.id,
+      amount: 500,
+      hpBefore: 500,
+      hpAfter: 1000,
+      revived: false,
+    },
+  ]);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["heal"],
+  );
+  equal(result.healerId, -1);
+
+  applyHealResult(state, result);
+  equal(hurt.hp, 1000);
+
+  // Already full: nothing restored, no event.
+  equal(resolveItemHeal(state, hurt.id, 700, 0).events.length, 0);
+});
+
+test("resolveItemHeal: revives a knocked-out target at amount x reviveFraction (potion: 1000 x 0.1)", () => {
+  const down = createUnit("d", unitStats({ hitpoints: 800 }), 0, 1, 1);
+  down.hp = 0;
+  down.knockedOut = true;
+  const state = gameState([down], { koCount: 1 });
+  const result = resolveItemHeal(state, down.id, 1000, 0.1);
+  deepEqual(result.events, [{ type: "revive", unitId: down.id, hpAfter: 100 }]);
+  applyHealResult(state, result);
+  equal(down.knockedOut, false);
+  equal(down.hp, 100);
+  equal(state.koCount, 0);
+
+  // An item that can't revive does nothing to a body.
+  const down2 = createUnit("d2", unitStats(), 0, 2, 1);
+  down2.knockedOut = true;
+  equal(resolveItemHeal(gameState([down2]), down2.id, 1000, 0).hits.length, 0);
+  throws(() => resolveItemHeal(state, 9999, 1000, 0));
 });

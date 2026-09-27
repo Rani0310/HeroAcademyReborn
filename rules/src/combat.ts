@@ -125,6 +125,18 @@ export interface AreaCastSpec {
   aoeFriendlyFire: boolean;
   knockback: number;
   attachOnHit: BuffSpec[];
+  /**
+   * For a power aimed at a unit rather than a tile (the Pulverizer): that
+   * unit takes the full hit and the rest of the blast `aoeDamageConservation`
+   * of it, and with `aoeOnlyAgainstCrystals` there's no rest of the blast
+   * unless the target is a crystal. Absent for a power dropped on a tile,
+   * where everything in the blast takes the full hit.
+   */
+  primaryTarget?: {
+    unitId: number;
+    aoeDamageConservation: number;
+    aoeOnlyAgainstCrystals: boolean;
+  };
 }
 
 /** The plan for one area cast - same shape as the attacker-less parts of `AttackResult`. */
@@ -622,14 +634,28 @@ export function resolveAreaCast(
   impact: GridPos,
   cast: AreaCastSpec,
 ): AreaCastResult {
+  let radius = cast.aoeRadius;
+  let primary: Unit | undefined;
+  if (cast.primaryTarget) {
+    const { unitId, aoeOnlyAgainstCrystals } = cast.primaryTarget;
+    primary = state.units.find((u) => u.id === unitId);
+    if (!primary) throw new Error(`resolveAreaCast: no unit with id ${unitId}`);
+    if (aoeOnlyAgainstCrystals && !primary.stats.victoryUnit) radius = 0;
+  }
   const targets: TargetShare[] = state.units
     .filter(
       (u) =>
         !u.knockedOut &&
         (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
-        withinRadius(u, impact, cast.aoeRadius, cast.aoeUsesGridDistance),
+        withinRadius(u, impact, radius, cast.aoeUsesGridDistance),
     )
-    .map((unit) => ({ unit, damageFactor: 1 }));
+    .map((unit) => ({
+      unit,
+      damageFactor:
+        cast.primaryTarget && unit !== primary
+          ? cast.primaryTarget.aoeDamageConservation
+          : 1,
+    }));
 
   const { hits, events, attached, consumed } = resolveHits(state, targets, {
     power: cast.power,

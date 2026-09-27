@@ -909,6 +909,72 @@ test("resolveAreaCast: the caster's own units are spared unless the power has AO
   deepEqual(cast(true), [enemy.id, ally.id]);
 });
 
+test("resolveAreaCast: aimed at a unit (Pulverizer) - a crystal target splashes, any other hits alone", () => {
+  const shatter = (primaryId: number, state: ReturnType<typeof gameState>) =>
+    resolveAreaCast(
+      state,
+      { x: 4, y: 2 },
+      {
+        casterPlayer: 0,
+        power: 600,
+        damageType: "physical",
+        aoeRadius: 1,
+        aoeUsesGridDistance: false,
+        aoeFriendlyFire: false,
+        knockback: 0,
+        attachOnHit: [],
+        primaryTarget: {
+          unitId: primaryId,
+          aoeDamageConservation: 0.5,
+          aoeOnlyAgainstCrystals: true,
+        },
+      },
+    ).hits.map((h) => [h.unitId, h.damage]);
+
+  const crystal = createUnit(
+    "c",
+    unitStats({ hitpoints: 9000, victoryUnit: true }),
+    1,
+    4,
+    2,
+  );
+  const guard = createUnit("g", unitStats({ hitpoints: 800 }), 1, 5, 2);
+  deepEqual(shatter(crystal.id, gameState([crystal, guard])), [
+    [crystal.id, 600],
+    [guard.id, 300],
+  ]);
+
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 800 }), 1, 5, 2);
+  deepEqual(shatter(unit.id, gameState([unit, beside])), [[unit.id, 600]]);
+  throws(() => shatter(9999, gameState([unit])));
+});
+
+test("resolveAreaCast: aimed at a unit without AOEOnlyAgainstCrystals, the blast always spreads", () => {
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 800 }), 1, 5, 2);
+  const hits = resolveAreaCast(
+    gameState([unit, beside]),
+    { x: 4, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 600,
+      damageType: "physical",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+      primaryTarget: {
+        unitId: unit.id,
+        aoeDamageConservation: 0.5,
+        aoeOnlyAgainstCrystals: false,
+      },
+    },
+  ).hits.map((h) => h.damage);
+  deepEqual(hits, [600, 300]);
+});
+
 test("resolveAreaCast: a unit outside the radius is untouched", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
   const far = createUnit("f", unitStats({ hitpoints: 800 }), 0, 8, 2);

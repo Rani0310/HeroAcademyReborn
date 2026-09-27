@@ -61,6 +61,7 @@ export {
   healPower,
   computeHealTargets,
   resolveHeal,
+  resolveItemHeal,
   applyHealResult,
 } from "./heal.js";
 export type { Teleport, AllyAbilityResult } from "./ally-ability.js";

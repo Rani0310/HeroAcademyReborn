@@ -75,6 +75,12 @@ export async function loadDatabase(
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
+      victoryUnit: hasChild(entityEl, "VictoryUnit"),
+      notEquippable: hasChild(entityEl, "NotEquippable"),
+      ignoresEquipClassRestrictions: hasChild(
+        entityEl,
+        "IgnoresEquipClassRestrictions",
+      ),
     });
   }
   return byName;
@@ -271,6 +277,7 @@ function parseAttackSpec(
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     ignoresBlockers: el?.hasAttribute("ignoresBlockers") ?? false,
+    aoeOnlyAgainstCrystals: flag("AOEOnlyAgainstCrystals"),
     attachOnHit,
     chain,
     meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,
@@ -288,9 +295,24 @@ function parseAttackSpec(
  */
 function parseDeployInfo(
   entityEl: Element,
-): Pick<PowerupInfo, "deployTarget" | "deployRelation"> {
+): Pick<
+  PowerupInfo,
+  | "deployTarget"
+  | "deployRelation"
+  | "deployTargetState"
+  | "deployDamaged"
+  | "deployCrystals"
+> {
   const el = entityEl.querySelector(":scope > DeployInfo");
-  if (!el) return { deployTarget: "deployZone", deployRelation: null };
+  if (!el) {
+    return {
+      deployTarget: "deployZone",
+      deployRelation: null,
+      deployTargetState: "alive",
+      deployDamaged: false,
+      deployCrystals: false,
+    };
+  }
 
   const kind = text(el);
   const deployTarget: PowerupInfo["deployTarget"] =
@@ -302,7 +324,37 @@ function parseDeployInfo(
   const relation = el.getAttribute("relation");
   const deployRelation: PowerupInfo["deployRelation"] =
     relation === "ally" || relation === "enemy" ? relation : null;
-  return { deployTarget, deployRelation };
+  // The parser (0043c0a0) sets these as flags: dead/allowDead on bits 1/0,
+  // damaged on bit 2, and victoryUnit parsed as a true/false value.
+  return {
+    deployTarget,
+    deployRelation,
+    deployTargetState: el.hasAttribute("dead")
+      ? "dead"
+      : el.hasAttribute("allowDead")
+        ? "any"
+        : "alive",
+    deployDamaged: el.hasAttribute("damaged"),
+    deployCrystals: el.getAttribute("victoryUnit") === "true",
+  };
+}
+
+/**
+ * What a consumable restores when applied: its `<BuffInfo>`'s
+ * `<Effect type="heal" target="Hitpoints">` and, if it `<CanRevive>`s, the
+ * fraction of that a knocked-out unit comes back with. Null when it heals
+ * no HP (a heal of anything else - the charge's "Charge" - isn't modelled).
+ */
+function parseItemHeal(entityEl: Element): PowerupInfo["heal"] {
+  const effect = [
+    ...entityEl.querySelectorAll(':scope > BuffInfo > Effect[type="heal"]'),
+  ].find((el) => el.getAttribute("target") === "Hitpoints");
+  if (!effect) return null;
+  const reviveEl = entityEl.querySelector(":scope > CanRevive");
+  return {
+    amount: parseFloat(text(effect)) || 0,
+    reviveFraction: reviveEl ? attrFloat(reviveEl, "hpMultiplier", 1) : 0,
+  };
 }
 
 /**
@@ -324,8 +376,20 @@ export async function loadPowerups(
     if (type !== "gear" && type !== "buff" && type !== "power") continue;
     const name = requiredAttr(entityEl, "name");
 
+    const info = entityEl.querySelector(":scope > BuffInfo");
     byName.set(name, {
+      kind: type,
+      itemClass: childText(entityEl, "Class") ?? "",
       ...parseDeployInfo(entityEl),
+      overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
+      equipsOverExisting:
+        hasChild(entityEl, "ReplaceEquip") || hasChild(entityEl, "MultiEquip"),
+      heal: parseItemHeal(entityEl),
+      consumedOnUse: !!info && childText(info, "ConsumeType") === "Use",
+      destroysGearClass:
+        entityEl
+          .querySelector(":scope > AttackInfo")
+          ?.getAttribute("DestroyInventoryClass") ?? null,
       buff: type === "power" ? null : parseBuffSpec(entityEl, name),
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),

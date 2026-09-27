@@ -243,6 +243,75 @@ export function resolveHeal(
 }
 
 /**
+ * Works out a dock consumable's heal on `targetId` - the potion, mana vial,
+ * beer, meat, sandwich and combo potion, whose `<BuffInfo>` carries an
+ * `<Effect type="heal" target="Hitpoints">` of `amount`. It restores that
+ * much HP, rounded to 5 and capped at max HP like any heal. A knocked-out
+ * target is revived instead (only the potion `<CanRevive>`s), at
+ * `amount x reviveFraction` HP: the same FUN_00448600 formula a healer's
+ * revive uses, so the potion's 1000 x 0.1 brings a unit back on 100. There's
+ * no healer, so no chain and no binding heal (`healerId` is -1). Throws on
+ * an unknown id.
+ */
+export function resolveItemHeal(
+  state: GameState,
+  targetId: number,
+  amount: number,
+  reviveFraction: number,
+): HealResult {
+  const target = state.units.find((u) => u.id === targetId);
+  if (!target) throw new Error(`resolveItemHeal: no unit with id ${targetId}`);
+
+  const hits: HealHit[] = [];
+  const events: GameEvent[] = [];
+  if (target.knockedOut) {
+    const hpAfter = Math.min(
+      target.maxHp,
+      roundToFive(Math.trunc(amount * reviveFraction)),
+    );
+    if (hpAfter > 0) {
+      hits.push({
+        unitId: target.id,
+        amount: hpAfter,
+        hpBefore: 0,
+        hpAfter,
+        revived: true,
+      });
+      events.push({ type: "revive", unitId: target.id, hpAfter });
+    }
+  } else {
+    const restored = Math.min(roundToFive(amount), target.maxHp - target.hp);
+    const hpAfter = target.hp + restored;
+    hits.push({
+      unitId: target.id,
+      amount: restored,
+      hpBefore: target.hp,
+      hpAfter,
+      revived: false,
+    });
+    if (restored > 0) {
+      events.push({
+        type: "heal",
+        unitId: target.id,
+        amount: restored,
+        hpBefore: target.hp,
+        hpAfter,
+        source: "heal",
+      });
+    }
+  }
+  return {
+    healerId: -1,
+    hits,
+    bindingHeal: 0,
+    healerHpBefore: 0,
+    healerHpAfter: 0,
+    attached: [],
+    events,
+  };
+}
+
+/**
  * Writes a HealResult into `state` (mutating it): HP restored, knocked-out
  * units stood back up (and taken off `koCount`), buffs stapled on, the
  * healer's binding heal. Meant to run on a state the caller already

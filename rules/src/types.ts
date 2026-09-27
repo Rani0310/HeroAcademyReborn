@@ -189,6 +189,14 @@ export interface AttackSpec {
    */
   ignoresBlockers: boolean;
   /**
+   * When true, a blast aimed at a unit only spreads past it when that unit
+   * is a crystal - otherwise it hits the target alone. From
+   * `<AttackInfo AOEOnlyAgainstCrystals="true">` (the Pulverizer). The
+   * action executor zeroes the radius for a non-crystal target
+   * (FUN_0042bb40 case 8).
+   */
+  aoeOnlyAgainstCrystals: boolean;
+  /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
    * (priestess applies weaken, bazooka applies physicalWeaknessDebuff).
@@ -281,6 +289,12 @@ export interface UnitStats {
    * trade places with its own crystal.
    */
   cantTeleportWith: boolean;
+  /** `<VictoryUnit/>`: a crystal. Dock items can't target one unless their `<DeployInfo victoryUnit="true">` allows it (the Pulverizer does). */
+  victoryUnit: boolean;
+  /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
+  notEquippable: boolean;
+  /** `<IgnoresEquipClassRestrictions/>` (the orc chieftain, the Shaolin units): it can carry two pieces of gear of the same `<EquipCategory>`. */
+  ignoresEquipClassRestrictions: boolean;
 }
 
 export interface GameSettings {

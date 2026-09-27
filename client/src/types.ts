@@ -30,8 +30,37 @@ export interface CivInfo {
  * `@heroacademy/rules`' `UnitStats`, same reasoning as `loadPuppetPaths`.
  */
 export interface PowerupInfo {
+  /** `<Type>`: gear (a sword, shield or helmet that stays on), a buff (a scroll, potion, drink...) or a power (a spell). Decides which of the original's checks its targets go through - see deploy-targets.ts. */
+  kind: "gear" | "buff" | "power";
+  /** `<Class>` (e.g. "Gear: Armor", "Consumable", "Spell") - what a power's `destroysGearClass` matches. "" when absent. */
+  itemClass: string;
   deployTarget: "deployZone" | "gameBoard" | "unit";
   deployRelation: "ally" | "enemy" | null;
+  /**
+   * What state a power's unit target must be in, from `<DeployInfo>`: a
+   * standing unit by default, a knocked-out one with `dead=""` (the TF2
+   * respawn token), either with `allowDead=""`.
+   */
+  deployTargetState: "alive" | "dead" | "any";
+  /** `<DeployInfo damaged="">`: an ally target must be below full HP (the potion). */
+  deployDamaged: boolean;
+  /** `<DeployInfo victoryUnit="true">`: a crystal may be the target (the Pulverizer); crystals are refused otherwise. */
+  deployCrystals: boolean;
+  /** `<OverrideEquippableFlag/>`: may go on a unit whose type is `notEquippable`. */
+  overrideEquippable: boolean;
+  /** `<ReplaceEquip/>` or `<MultiEquip/>`: may go on a unit already carrying this same item, or (gear) another of its `equipCategory`. */
+  equipsOverExisting: boolean;
+  /**
+   * The HP it restores when applied, from `<BuffInfo><Effect type="heal"
+   * target="Hitpoints">`, and the fraction of that a knocked-out target is
+   * revived with, from `<CanRevive hpMultiplier="...">` (0 if it can't
+   * revive). Null for an item that heals nothing.
+   */
+  heal: { amount: number; reviveFraction: number } | null;
+  /** `<ConsumeType>Use</ConsumeType>`: used up the moment it's applied, never left on the unit (the potion, the charge). */
+  consumedOnUse: boolean;
+  /** `<AttackInfo DestroyInventoryClass="...">`: the `itemClass` of gear a hit on a unit destroys (the Pulverizer's "Gear: Armor"), or null. */
+  destroysGearClass: string | null;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;

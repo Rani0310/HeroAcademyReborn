@@ -25,6 +25,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "applyAttackResult",
     "resolveAreaCast",
     "applyAreaCastResult",
+    "resolveItemHeal",
     "allyAbilityRange",
     "computeAllyAbilityTargets",
     "resolveAllyAbility",

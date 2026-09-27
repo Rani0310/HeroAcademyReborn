@@ -28,9 +28,11 @@ import {
   applyAreaCastResult,
   attachBuff,
   stompAt,
+  resolveItemHeal,
 } from "@heroacademy/rules";
 import type { GameEvent, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
+import { itemTargetTiles, itemTargetAt } from "./deploy-targets.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
@@ -2919,40 +2921,23 @@ export class GameController {
   }
 
   /**
-   * Every "x,y" tile `typeName` can be dropped on right now, per its
-   * `<DeployInfo>` (see PowerupInfo, and data-loader.ts's parseDeployInfo):
-   * a plain unit (or a powerup with no override) only lights up empty
-   * deploy-zone tiles, same as before `<DeployInfo>` was read at all; a
-   * "power" (inferno, typhoon, ...) lights up the whole board - it explodes
-   * wherever it lands, occupied or not; gear/a buff lights up every
-   * non-KO'd unit's tile on the side its `relation` names (equipping is a
-   * drop onto a unit, not an empty square).
+   * Every "x,y" tile `typeName` can be dropped on right now. A dock item
+   * (gear, buff or power) follows the original's rules for it - see
+   * deploy-targets.ts: a spell cast on the board lights up every tile, the
+   * Pulverizer the enemy units and crystals it can hit, gear and buffs the
+   * units that can take them. A plain unit lights up the empty tiles of the
+   * deploy zone.
    */
   #deployTargetsFor(typeName: string | undefined): Set<string> {
     const info =
       typeName === undefined ? undefined : this.#powerups.get(typeName);
-
-    if (info?.deployTarget === "gameBoard") {
-      const targets = new Set<string>();
-      for (let x = 0; x < this.game.board.width; x++) {
-        for (let y = 0; y < this.game.board.height; y++) {
-          targets.add(`${x},${y}`);
-        }
-      }
-      return targets;
-    }
-
-    if (info?.deployTarget === "unit") {
-      return new Set(
-        this.game.units
-          .filter(
-            (u) =>
-              !u.knockedOut &&
-              (info.deployRelation === "enemy"
-                ? u.player !== HUMAN_PLAYER
-                : u.player === HUMAN_PLAYER),
-          )
-          .map((u) => `${u.x},${u.y}`),
+    if (typeName !== undefined && info) {
+      return itemTargetTiles(
+        this.game,
+        typeName,
+        info,
+        HUMAN_PLAYER,
+        this.#powerups,
       );
     }
 
@@ -2997,13 +2982,25 @@ export class GameController {
 
     const info = this.#powerups.get(typeName);
     if (info?.deployTarget === "unit") {
-      const target = unitAt(this.game, x, y);
+      const target = itemTargetAt(
+        this.game,
+        x,
+        y,
+        typeName,
+        info,
+        HUMAN_PLAYER,
+        this.#powerups,
+      );
       if (!target) {
         this.#clearHandSelection();
         return;
       }
       this.#consumeHandSlot(handIndex, cost);
-      this.#equip(info, typeName, target);
+      if (info.kind === "power") {
+        this.#castPower(info, typeName, target.x, target.y, target);
+      } else {
+        this.#equip(info, typeName, target);
+      }
     } else if (info?.deployTarget === "gameBoard") {
       this.#consumeHandSlot(handIndex, cost);
       this.#castPower(info, typeName, x, y);
@@ -3067,12 +3064,33 @@ export class GameController {
    * `DeploySound` the same way, not that every civ sounds identical.
    */
   #equip(info: PowerupInfo, typeName: string, target: Unit): void {
-    if (info.buff) attachBuff(target, info.buff, target.id);
+    // A consumable's heal lands first (the potion revives a knocked-out
+    // unit instead - see rules' resolveItemHeal), then whatever it leaves
+    // on the unit. A one-use item (the potion, the charge) leaves nothing:
+    // the original consumes it on the spot.
+    const healed = info.heal
+      ? resolveItemHeal(
+          this.game,
+          target.id,
+          info.heal.amount,
+          info.heal.reviveFraction,
+        )
+      : null;
+    if (healed) applyHealResult(this.game, healed);
+    const revived = healed?.hits.some((h) => h.revived) ?? false;
+    if (info.buff && !info.consumedOnUse) {
+      attachBuff(target, info.buff, target.id);
+    }
     if (info.deploySound) playSound(info.deploySound);
-    if (info.equipAnim && isEquipAnimName(info.equipAnim)) {
+    if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
       this.#playAnim(target, info.equipAnim);
     }
-    this.ui.log(`${target.typeName} equips ${typeName}. AP: ${this.game.ap}`);
+    if (healed) this.#playEventReactions(healed.events, () => 0);
+    this.ui.log(
+      revived
+        ? `${typeName} revives ${target.typeName}. AP: ${this.game.ap}`
+        : `${target.typeName} equips ${typeName}. AP: ${this.game.ap}`,
+    );
   }
 
   /**
@@ -3085,7 +3103,13 @@ export class GameController {
    * instant it's cast; each unit's hit lands later, as the effect reaches
    * it - see castHitDelay.
    */
-  #castPower(info: PowerupInfo, typeName: string, x: number, y: number): void {
+  #castPower(
+    info: PowerupInfo,
+    typeName: string,
+    x: number,
+    y: number,
+    target?: Unit,
+  ): void {
     if (info.deploySound) playSound(info.deploySound);
     const result = resolveAreaCast(
       this.game,
@@ -3099,9 +3123,26 @@ export class GameController {
         aoeFriendlyFire: info.attack.aoeFriendlyFire,
         knockback: info.attack.knockback,
         attachOnHit: info.attack.attachOnHit,
+        primaryTarget: target && {
+          unitId: target.id,
+          aoeDamageConservation: info.attack.aoeDamageConservation,
+          aoeOnlyAgainstCrystals: info.attack.aoeOnlyAgainstCrystals,
+        },
       },
     );
     const died = applyAreaCastResult(this.game, result);
+    // The Pulverizer's other half: a direct hit on a unit destroys the gear
+    // it wears of `destroysGearClass` ("Gear: Armor").
+    const strip = info.destroysGearClass;
+    if (target && strip && !target.stats.victoryUnit) {
+      const kept = target.buffs.filter(
+        (b) => this.#powerups.get(b.spec.name)?.itemClass !== strip,
+      );
+      if (kept.length < target.buffs.length) {
+        this.ui.log(`${target.typeName}'s armor is destroyed.`);
+      }
+      target.buffs = kept;
+    }
 
     const totalDamage = result.hits.reduce((sum, h) => sum + h.damage, 0);
     this.ui.log(

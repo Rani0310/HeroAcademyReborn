@@ -1,0 +1,255 @@
+import { test } from "node:test";
+import { equal, deepEqual, ok } from "node:assert/strict";
+
+import { createUnit } from "@heroacademy/rules";
+import type { GameState, Unit, UnitStats } from "@heroacademy/rules";
+import {
+  canPlayItemOn,
+  itemTargetTiles,
+  itemTargetAt,
+} from "../deploy-targets.js";
+import type { PowerupInfo } from "../types.js";
+
+/** Just the unit-type flags these rules read, on top of a 1000-HP body. */
+function stats(over: Partial<UnitStats> = {}): UnitStats {
+  return {
+    hitpoints: 1000,
+    victoryUnit: false,
+    notEquippable: false,
+    ignoresEquipClassRestrictions: false,
+    ...over,
+  } as UnitStats;
+}
+
+function item(over: Partial<PowerupInfo> = {}): PowerupInfo {
+  return {
+    kind: "gear",
+    itemClass: "",
+    deployTarget: "unit",
+    deployRelation: "ally",
+    deployTargetState: "alive",
+    deployDamaged: false,
+    deployCrystals: false,
+    overrideEquippable: false,
+    equipsOverExisting: false,
+    heal: null,
+    consumedOnUse: false,
+    destroysGearClass: null,
+    buff: null,
+    power: 0,
+    aoeRadius: 0,
+    damageType: "physical",
+    equipCategory: null,
+    equipAnim: null,
+    deployEffect: null,
+    deploySound: null,
+    selectSound: null,
+    pickUpSound: null,
+    ...over,
+  } as PowerupInfo;
+}
+
+const WEAPON = item({ equipCategory: "weapon" });
+const POWERUPS = new Map<string, PowerupInfo>([
+  ["weapon", WEAPON],
+  ["tf2-gun", item({ equipCategory: "weapon" })],
+  ["scroll", item({ kind: "buff", equipCategory: "Scroll" })],
+]);
+
+function game(units: Unit[]): GameState {
+  return {
+    board: { width: 9, height: 5 },
+    units,
+  } as unknown as GameState;
+}
+
+function knockOut(unit: Unit): Unit {
+  unit.hp = 0;
+  unit.knockedOut = true;
+  return unit;
+}
+
+function carrying(unit: Unit, ...names: string[]): Unit {
+  for (const name of names) {
+    unit.buffs.push({
+      spec: { name, aura: "", effects: [], consume: "never" },
+      sourceUnitId: unit.id,
+    });
+  }
+  return unit;
+}
+
+const can = (unit: Unit, name: string, it: PowerupInfo) =>
+  canPlayItemOn(unit, name, it, 0, POWERUPS);
+
+test("itemTargetTiles: a spell cast on the board can go on every tile; a deploy-zone item on none of them", () => {
+  const inferno = item({ kind: "power", deployTarget: "gameBoard" });
+  equal(itemTargetTiles(game([]), "inferno", inferno, 0, POWERUPS).size, 45);
+  const zoned = item({ deployTarget: "deployZone" });
+  equal(itemTargetTiles(game([]), "x", zoned, 0, POWERUPS).size, 0);
+});
+
+test("canPlayItemOn: the Pulverizer - a standing enemy unit or crystal, not an ally or a body", () => {
+  const shatter = item({
+    kind: "power",
+    deployRelation: "enemy",
+    deployCrystals: true,
+  });
+  ok(can(createUnit("e", stats(), 1, 0, 0), "shatter", shatter));
+  ok(
+    can(
+      createUnit("c", stats({ victoryUnit: true }), 1, 0, 0),
+      "shatter",
+      shatter,
+    ),
+  );
+  ok(!can(createUnit("a", stats(), 0, 0, 0), "shatter", shatter));
+  ok(!can(knockOut(createUnit("k", stats(), 1, 0, 0)), "shatter", shatter));
+
+  // Without victoryUnit="true" a crystal is off limits.
+  const plain = item({ kind: "power", deployRelation: "enemy" });
+  ok(!can(createUnit("c", stats({ victoryUnit: true }), 1, 0, 0), "p", plain));
+});
+
+test("canPlayItemOn: a power that needs a knocked-out ally (the TF2 respawn token), or either state", () => {
+  const token = item({
+    kind: "power",
+    deployRelation: "ally",
+    deployTargetState: "dead",
+  });
+  ok(can(knockOut(createUnit("a", stats(), 0, 0, 0)), "t", token));
+  ok(!can(createUnit("a", stats(), 0, 0, 0), "t", token));
+  ok(!can(knockOut(createUnit("e", stats(), 1, 0, 0)), "t", token));
+
+  const either = item({
+    kind: "power",
+    deployRelation: null,
+    deployTargetState: "any",
+  });
+  ok(can(knockOut(createUnit("a", stats(), 1, 0, 0)), "t", either));
+  ok(can(createUnit("a", stats(), 0, 0, 0), "t", either));
+});
+
+test("canPlayItemOn: gear goes on your own equippable, standing units", () => {
+  ok(can(createUnit("a", stats(), 0, 0, 0), "weapon", WEAPON));
+  ok(!can(createUnit("e", stats(), 1, 0, 0), "weapon", WEAPON));
+  ok(
+    !can(
+      createUnit("c", stats({ notEquippable: true }), 0, 0, 0),
+      "weapon",
+      WEAPON,
+    ),
+  );
+  ok(!can(knockOut(createUnit("k", stats(), 0, 0, 0)), "weapon", WEAPON));
+
+  // An item that overrides the equippable flag can go on a crystal.
+  const shield = item({ kind: "buff", overrideEquippable: true });
+  ok(
+    can(
+      createUnit("c", stats({ notEquippable: true }), 0, 0, 0),
+      "shield",
+      shield,
+    ),
+  );
+});
+
+test("canPlayItemOn: one of each item, and one piece of gear per category", () => {
+  ok(
+    !can(
+      carrying(createUnit("a", stats(), 0, 0, 0), "weapon"),
+      "weapon",
+      WEAPON,
+    ),
+  );
+  // tf2-gun is gear in the same "weapon" category.
+  ok(
+    !can(
+      carrying(createUnit("a", stats(), 0, 0, 0), "tf2-gun"),
+      "weapon",
+      WEAPON,
+    ),
+  );
+  // A buff that happens to be carried doesn't clash with gear's category.
+  ok(
+    can(
+      carrying(createUnit("a", stats(), 0, 0, 0), "scroll", "weakenBuff"),
+      "weapon",
+      WEAPON,
+    ),
+  );
+
+  // The chieftain and the Shaolin can double up a category - but not the same item.
+  const monk = stats({ ignoresEquipClassRestrictions: true });
+  ok(
+    can(carrying(createUnit("m", monk, 0, 0, 0), "tf2-gun"), "weapon", WEAPON),
+  );
+  ok(
+    !can(carrying(createUnit("m", monk, 0, 0, 0), "weapon"), "weapon", WEAPON),
+  );
+
+  // A buff only clashes with itself; ReplaceEquip/MultiEquip lift even that.
+  const scroll = POWERUPS.get("scroll")!;
+  ok(
+    !can(
+      carrying(createUnit("a", stats(), 0, 0, 0), "scroll"),
+      "scroll",
+      scroll,
+    ),
+  );
+  ok(
+    can(
+      carrying(createUnit("a", stats(), 0, 0, 0), "weapon"),
+      "scroll",
+      scroll,
+    ),
+  );
+  const beer = item({ kind: "buff", equipsOverExisting: true });
+  ok(can(carrying(createUnit("a", stats(), 0, 0, 0), "beer"), "beer", beer));
+});
+
+test("canPlayItemOn: the potion - a hurt or knocked-out ally, never one at full HP", () => {
+  const potion = item({
+    kind: "buff",
+    deployDamaged: true,
+    heal: { amount: 1000, reviveFraction: 0.1 },
+  });
+  ok(!can(createUnit("full", stats(), 0, 0, 0), "potion", potion));
+  ok(can(createUnit("hurt", stats(), 0, 0, 0, 0.5), "potion", potion));
+  ok(can(knockOut(createUnit("down", stats(), 0, 0, 0)), "potion", potion));
+
+  // A heal that can't revive leaves the knocked-out alone.
+  const meat = item({ kind: "buff", heal: { amount: 700, reviveFraction: 0 } });
+  ok(!can(knockOut(createUnit("down", stats(), 0, 0, 0)), "meat", meat));
+});
+
+test("canPlayItemOn: an enemy buff (TF2 jarate) goes on the other side only", () => {
+  const jarate = item({ kind: "buff", deployRelation: "enemy" });
+  ok(can(createUnit("e", stats(), 1, 0, 0), "jarate", jarate));
+  ok(!can(createUnit("a", stats(), 0, 0, 0), "jarate", jarate));
+  const anySide = item({ kind: "buff", deployRelation: null });
+  ok(can(createUnit("a", stats(), 1, 0, 0), "x", anySide));
+});
+
+test("itemTargetTiles / itemTargetAt: the tiles of the units it can go on, a standing unit before a body", () => {
+  const hurt = createUnit("hurt", stats(), 0, 2, 1, 0.5);
+  const body = knockOut(createUnit("body", stats(), 0, 4, 1));
+  const full = createUnit("full", stats(), 0, 6, 1);
+  const standingOnBody = createUnit("top", stats(), 0, 4, 1, 0.5);
+  const state = game([hurt, body, full, standingOnBody]);
+  const potion = item({
+    kind: "buff",
+    deployDamaged: true,
+    heal: { amount: 1000, reviveFraction: 0.1 },
+  });
+
+  deepEqual([...itemTargetTiles(state, "potion", potion, 0, POWERUPS)].sort(), [
+    "2,1",
+    "4,1",
+  ]);
+  equal(
+    itemTargetAt(state, 4, 1, "potion", potion, 0, POWERUPS),
+    standingOnBody,
+  );
+  equal(itemTargetAt(game([body]), 4, 1, "potion", potion, 0, POWERUPS), body);
+  equal(itemTargetAt(state, 6, 1, "potion", potion, 0, POWERUPS), null);
+});

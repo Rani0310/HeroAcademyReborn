@@ -538,6 +538,75 @@ calls (`FUN_00435120`/`FUN_00435280`):
 Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
 train and heal cases, which no remake cast produces.
 
+### Where dock items can be played (confirmed 2026-09-26)
+
+**`<DeployInfo>`** is parsed by `FUN_0043c0a0` into a record at
+`EntityTypeInfo+0x214`:
+
+- `+0x4` is the kind: 0 DeployZone, 1 Unit, 2 GameBoard, 3 RemoteDeploy
+  (default −1).
+- `+0x8` is the relation: 1 ally, 2 enemy, 0 either (the default).
+- `+0xc` holds flags:
+  - bit 0: must be alive (set by default, cleared by `allowDead`)
+  - bit 1: must be dead (`dead`, which also clears bit 0)
+  - bit 2: `damaged`
+  - bit 3: crystals allowed (`victoryUnit`, read as true/false, off by default)
+  - bit 4: `allowVictoryUnitSpotOverride` (let a `spottingBuff`'d crystal through)
+  - bit 5: `TEMP_TF2_structureRemoteDeploy`
+  - bit 6: `DisallowDeployZone`
+
+**The type flags these checks read**, mapped from the stat loader:
+
+- `+0x199`: `& 0x2` equippable (cleared by `NotEquippable`), `& 0x4`
+  `VictoryUnit`, `& 0x20` `CanDualWield`, `& 0x40` `CanBeDeployedTo`.
+- `+0x19c`: `& 0x1` `OverrideEquippableFlag`, `& 0x2` `ReplaceEquip`,
+  `& 0x4` `MultiEquip`, `& 0x40` `IgnoresEquipClassRestrictions`.
+- `+0x1f0`: `DeployToEntityState`.
+
+**Which check applies.** The action dispatcher `FUN_00444720` picks one by
+the dragged item's type (`EntityTypeInfo+0x8`: 0 unit, 1 gear, 2 buff,
+3 power):
+
+- **Power**: only `FUN_004458e0`. For a GameBoard power it accepts every
+  tile, occupied or not. For a Unit power it needs a unit on the tile, of
+  the right relation, not a crystal (`FUN_0044eae0`, "in its player's victory
+  list") unless bit 3 is set, and alive or dead per bits 0/1
+  (`FUN_0044e5f0` is "state isn't 9 or 10"). That's the Pulverizer (any
+  standing enemy or enemy crystal) and the TF2 respawn token (a knocked-out
+  ally, not a crystal).
+- **Gear or buff dropped on a unit**: the equip check `FUN_0044b7d0`.
+  1. The target must be equippable, or the item must have
+     `OverrideEquippableFlag`.
+  2. The relation must match. For an ally item with `damaged`, the target
+     must be below full HP (`FUN_0044dfb0` ≠ 1.0).
+  3. The slot check `FUN_0044b8d0` must pass. It refuses if the unit already
+     carries an equipped item of the same type, or (gear only) of the same
+     `EquipCategory` string, unless the unit is
+     `IgnoresEquipClassRestrictions`. Either refusal is lifted if the item
+     has `ReplaceEquip` or `MultiEquip`.
+  4. A knocked-out target is only allowed if the item has `CanRevive`.
+  5. The target must be a unit.
+- **A unit, or a board-placed unit like the bamboo**: the tile check
+  `FUN_00445610`. The tile must be empty or hold a knocked-out body. A tile
+  holding a `CanBeDeployedTo` unit (the phantom) also qualifies, and so does
+  one holding a unit in the item's `DeployToEntityState` (the wraith onto a
+  knocked-out unit) as long as it isn't a crystal or in the other side's
+  deploy zone. After that: DeployZone kind means your own deploy zone, and
+  GameBoard kind means any tile, except either side's deploy zone with
+  `DisallowDeployZone` (the bamboo).
+
+**The Pulverizer**'s effect comes from its data: 600 physical,
+`AOEOnlyAgainstCrystals` (the executor zeroes the radius unless the target
+is a crystal), `AOEDamageConservation` ⅓ for the splash, and
+`DestroyInventoryClass="Gear: Armor"` (matched against the item `<Class>`).
+
+Ported in `client/src/deploy-targets.ts` (targeting), `rules/src/combat.ts`
+(`resolveAreaCast`'s `primaryTarget`) and `rules/src/heal.ts`
+(`resolveItemHeal`, for the consumables' `<Effect type="heal">`; the potion
+revives at 1000 × 0.1). Not ported: the unit-deploy extras (wraith,
+phantom, bamboo), the TF2 respawn token's revive and remote deploy, and the
+spotting-buff crystal override.
+
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
 `AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
 assumes - worth checking against the AoE units that don't set it (gunner,

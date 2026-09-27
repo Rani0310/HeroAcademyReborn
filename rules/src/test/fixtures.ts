@@ -72,6 +72,9 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     allyAbility: null,
     diesOnKnockOut: false,
     cantTeleportWith: false,
+    victoryUnit: false,
+    notEquippable: false,
+    ignoresEquipClassRestrictions: false,
     ...rest,
     attack: {
       knockback: 0,
@@ -81,6 +84,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
       ignoresBlockers: false,
+      aoeOnlyAgainstCrystals: false,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,
