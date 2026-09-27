@@ -125,6 +125,8 @@ const PREMIUM_TILE_ICON_SCALE = 0.92;
 // wheel sits just left of the dock, fully on screen, with the arrow
 // wrapping its left rim.
 const HD_PX_PER_POINT = 2;
+/** How far above its target's position - its tile's centre, see #unitPoint - a shot lands, in cocos points: the original aims every projectile at the target's position + 8 (0x432ced in FUN_00432a10), the same 0x52c558 constant a chain bolt's ends use. */
+const SHOT_LANDING_LIFT_POINTS = CHAIN_LIFT_POINTS;
 /** Wheel center, points from the left/bottom edge (_DAT_0052c6b0 / _DAT_0052c244). */
 const AP_WHEEL_CENTER_POINTS = { x: 75, y: 26 };
 /** The undo arrow's center relative to the wheel's, points, +y up (_DAT_0052c6ac / _DAT_0052c22c). */
@@ -570,11 +572,12 @@ export interface CastEffectDraw {
  * A ranged attack's flying visual, already sampled for this frame - see
  * game-controller.ts's #advanceProjectiles and database.xml's
  * `<ProjectileInfo>`. It flies in screen space from the attacker's
- * BoneLaunchpoint (the tile centre for a clip with no such bone) to the
- * target's tile centre. `image` is always a plain flattened image, even
- * for a `<Puppet>`-driven projectile (a grenade/rocket/axe/knife) - see
- * game-controller.ts's flattenToImage for why that's drawn the same simple
- * rotated-sprite way as a flat `<Art>` one.
+ * BoneLaunchpoint (the tile centre for a clip with no such bone) to
+ * SHOT_LANDING_LIFT_POINTS above the target's position. `image` is always a
+ * plain flattened image, even for a `<Puppet>`-driven projectile (a
+ * grenade/rocket/axe/knife) - see game-controller.ts's flattenToImage for
+ * why that's drawn the same simple rotated-sprite way as a flat `<Art>`
+ * one.
  */
 export interface ProjectileDraw {
   image: AttachmentImage;
@@ -597,7 +600,7 @@ export interface ProjectileDraw {
  * One flicker of a chain attack's bolt (a Chain `<ProjectileInfo>`'s
  * `<LaunchArt>`), already sampled for this frame - see chain-visuals.ts.
  * Stretched from `from` to `to` (whole tiles: the two chain links),
- * CHAIN_LIFT_POINTS above each one's feet, centred on the midpoint.
+ * CHAIN_LIFT_POINTS above each one's position, centred on the midpoint.
  */
 export interface ChainBoltDraw {
   image: AttachmentImage;
@@ -612,8 +615,8 @@ export interface ChainBoltDraw {
 
 /**
  * A one-shot sprite at a unit, already sampled for this frame - a chain
- * burst (`anchor: "center"`, CHAIN_LIFT_POINTS above the unit's feet) or a
- * sprite `<LaunchArt>` (`anchor: "bottomLeft"` at the attacker's feet, its
+ * burst (`anchor: "center"`, CHAIN_LIFT_POINTS above the unit's position) or
+ * a sprite `<LaunchArt>` (`anchor: "bottomLeft"` at the attacker's position, its
  * art turned from pointing up-right to pointing at `aimAt`) - see
  * chain-visuals.ts. `at`/`aimAt` are whole tiles.
  */
@@ -1339,14 +1342,17 @@ export class Renderer {
     if (!offset) return feet;
     const pxPerUnit =
       this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
-    return { x: feet.x + offset.x * pxPerUnit, y: feet.y + offset.y * pxPerUnit };
+    return {
+      x: feet.x + offset.x * pxPerUnit,
+      y: feet.y + offset.y * pxPerUnit,
+    };
   }
 
   /**
    * Ranged attacks' flying visuals mid-flight - drawn after cast effects so
    * one passing in front of an exploding power still reads on top of it.
    * Each is placed `p.fraction` of the way along the screen-space line from
-   * its launch point to its target's tile centre (see ProjectileDraw),
+   * its launch point to its landing point (see ProjectileDraw),
    * raised by `p.liftUnits` for an Arc one, and drawn centred on its own
    * pivot at the local tile scale - none of the shipped projectile
    * textures ship a translation offset of their own the way a puppet
@@ -1358,7 +1364,7 @@ export class Renderer {
       const launch = p.launchOffsetUnits
         ? this.#feetPoint(p.from, p.launchOffsetUnits)
         : this.#gridToCanvas(p.from.x + 0.5, p.from.y + 0.5);
-      const target = this.#gridToCanvas(p.to.x + 0.5, p.to.y + 0.5);
+      const target = this.#unitPoint(p.to, SHOT_LANDING_LIFT_POINTS);
       const f = p.fraction;
       const scale =
         this.#localTileSize(
@@ -1382,13 +1388,18 @@ export class Renderer {
     }
   }
 
-
-  /** Where `tile`'s unit stands on screen, raised `liftPoints` cocos points - the feet anchor #drawUnit uses (see its comment for why this is 1-0.85, not 0.85). */
+  /**
+   * The original's position for `tile`'s unit, raised `liftPoints` cocos
+   * points - the point its hits, chain bolts and launch flashes are
+   * placed from. That's the tile's centre (FUN_00452880 adds half a tile
+   * on both axes - see re/README.md's "Board tile->screen positioning"),
+   * above where the unit's feet are drawn (#drawUnit's 1-0.85 anchor).
+   */
   #unitPoint(tile: GridPos, liftPoints: number): GridPos {
-    const feet = this.#gridToCanvas(tile.x + 0.5, tile.y + (1 - 0.85));
+    const node = this.#gridToCanvas(tile.x + 0.5, tile.y + 0.5);
     const pxPerUnit =
       this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
-    return { x: feet.x, y: feet.y - liftPoints * HD_PX_PER_POINT * pxPerUnit };
+    return { x: node.x, y: node.y - liftPoints * HD_PX_PER_POINT * pxPerUnit };
   }
 
   /** Chain attacks' bolts - see ChainBoltDraw. Stretched to CHAIN_LENGTH_SCALE_PER_POINT per point between its two ends, measured at the midpoint's tile scale. */

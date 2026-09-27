@@ -4046,7 +4046,7 @@ export class GameController {
    * A Direct shot's `<LaunchArt>`, shown `windupDelay` from now alongside
    * the shot itself - the tail of the original's projectile spawner
    * (FUN_00432a10, see chain-visuals.ts). A sprite (gunner's spray, heavy's
-   * minigun fire) flashes at the attacker's feet aimed at the defender; a
+   * minigun fire) flashes at the attacker's position aimed at the defender; a
    * puppet (the pyro's flame) plays from the attacker's BoneLaunchpoint
    * (`launchOffsetUnits`, where the shot leaves from - its feet for a clip
    * with no such bone), turned toward the defender's tile centre.

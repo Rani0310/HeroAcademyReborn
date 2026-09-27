@@ -13,7 +13,7 @@
 // Kept free of any DOM/canvas dependency so the timing math is testable;
 // game-controller.ts schedules these and render.ts draws them.
 
-/** How far above each link's feet (cocos points) a chain bolt runs, end to end (0x52c558). */
+/** How far above each link's position - its tile's centre, see render.ts's #unitPoint - a chain bolt runs, end to end, in cocos points (0x52c558). */
 export const CHAIN_LIFT_POINTS = 8;
 /** A bolt's length scale per point between its two ends - its art spans about 1.1 of that distance at 100 points per unit scale (0x52c1a8). */
 export const CHAIN_LENGTH_SCALE_PER_POINT = 0.01;
