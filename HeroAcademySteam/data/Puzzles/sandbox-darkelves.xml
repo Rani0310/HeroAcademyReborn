@@ -3,8 +3,8 @@
 <!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
      Every darkelves unit type is already preplaced (player 0) so you can
      equip gear straight onto it; the dock carries the generic weapon +
-     resistHelm (sword/helmet) plus this team's own armor-equivalent
-     (runicThreading) and power spell. One dummy enemy (player 1) is on the
+     resistHelm (sword/helmet), the scroll, and this team's own
+     armor-equivalent (runicThreading) and power spell. One dummy enemy (player 1) is on the
      board so any enemy-relation item has something to target too. -->
 <puzzle>
    <includeTeam>darkelves</includeTeam>
@@ -22,6 +22,7 @@
       <tile name="weapon">1</tile>
       <tile name="runicThreading">1</tile>
       <tile name="resistHelm">1</tile>
+      <tile name="scroll">1</tile>
       <tile name="arealeech">1</tile>
    </tileAllocation>
    <script>
