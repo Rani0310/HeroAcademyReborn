@@ -190,8 +190,9 @@ far more cleanly than ARM Thumb, and this build ships `libcocos2d.dll`,
 CEF (an embedded `html/` menu UI in plain JS — checked, no game logic there,
 menu chrome only), and, critically, a **plain-text** `Localizable.strings`
 (`itactics/en.lproj/`) — the iOS copy of this exact file is a compiled binary
-plist we couldn't read; this one isn't. Full extracted copy:
-`re/findings/Localizable_en.strings.txt` (1623 entries). Real challenge
+plist we couldn't read; this one isn't. It's UTF-16LE, so plain `grep`
+misses it; search it with
+`iconv -f UTF-16 -t UTF-8 HeroAcademySteam/itactics/en.lproj/Localizable.strings | grep ...`. Real challenge
 dialog text is now in `remake/src/strings.js` instead of guessed placeholders.
 
 ### It's SteamStub-DRM-wrapped — unpack before analyzing

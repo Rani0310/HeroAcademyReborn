@@ -195,9 +195,10 @@ ALLOWED_TOP_LEVEL_FILES = {
 PUZZLES_DIR = REPO_ROOT / "HeroAcademySteam/data/Puzzles"
 
 # Human-readable puzzle titles ("Puzzle_challenge042_DisplayName" = "Clear a
-# Path";) live in the recovered Localizable.strings dump - see strings.ts.
-# challenge-list.html shows these instead of bare filenames.
-DISPLAY_NAMES_FILE = REPO_ROOT / "re/findings/Localizable_en.strings.txt"
+# Path";) live in the game's own Localizable.strings - the same file the
+# client's strings.ts loads. challenge-list.html shows these instead of bare
+# filenames.
+DISPLAY_NAMES_FILE = REPO_ROOT / ALLOWED_STRINGS_FILE
 DISPLAY_NAME_PATTERN = re.compile(
     r'"Puzzle_(?P<id>\w+)_DisplayName"\s*=\s*"(?P<name>[^"]*)"'
 )
@@ -205,7 +206,8 @@ DISPLAY_NAME_PATTERN = re.compile(
 
 def puzzle_display_names() -> dict:
     try:
-        text = DISPLAY_NAMES_FILE.read_text(encoding="utf-8")
+        # UTF-16LE with a byte-order mark, which "utf-16" reads and drops.
+        text = DISPLAY_NAMES_FILE.read_text(encoding="utf-16")
     except OSError:
         return {}
     return {m["id"]: m["name"] for m in DISPLAY_NAME_PATTERN.finditer(text)}

@@ -6,9 +6,7 @@
 // The Steam build ships it as a plain UTF-16LE .strings file; the iOS
 // build's copy of the same file is a compiled binary plist, unreadable as
 // text, so Steam is the canonical one here (as it is for the rest of the
-// game data). re/findings/Localizable_en.strings.txt is a UTF-8 dump of
-// this exact file, kept for grepping the reverse-engineering notes - it is
-// not what the client reads.
+// game data).
 
 const strings = new Map<string, string>();
 

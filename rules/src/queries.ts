@@ -15,7 +15,7 @@ export function manhattanDistance(a: GridPos, b: GridPos): number {
  * `unit`'s move range this turn: its base MoveRange plus `<amount>` (2) if
  * it's standing on a Speed premium square - "Increases the movement range
  * of any unit standing on this square by 2" (the original's own tooltip,
- * re/findings/Localizable_en.strings.txt). Speed isn't a combat StatKey so
+ * HeroAcademySteam/itactics/en.lproj/Localizable.strings). Speed isn't a combat StatKey so
  * it lives here rather than in effectiveStat().
  */
 export function effectiveMoveRange(state: GameState, unit: Unit): number {
