@@ -89,6 +89,10 @@ ALLOWED_STEAM_DATA_FILES = {
     # message panel and the button art inside it.
     "HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png",
     "HeroAcademySteam/data/UI/Button-186-hd.png",
+    # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
+    # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
+    # one folder of derived files (see its README.md).
+    "HeroAcademySteam/data/Extracted/Cursor.png",
 }
 
 # The localized text (strings.ts) - every UI label, puzzle display name and

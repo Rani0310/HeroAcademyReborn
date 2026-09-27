@@ -55,6 +55,22 @@
         font-family: -apple-system, BlinkMacSystemFont, sans-serif;
       }
 
+      /* The original's gauntlet cursor, pulled out of HeroAcademy.exe (see
+         the README's "The cursor"). One cursor for everything, never swapped
+         on hover - the original never calls SetCursor either - so nothing
+         below sets its own, and the universal `inherit` also beats the
+         browser's built-in pointer on links. */
+      html {
+        cursor:
+          url("HeroAcademySteam/data/Extracted/Cursor.png") 0 0,
+          auto;
+      }
+      *,
+      *::before,
+      *::after {
+        cursor: inherit;
+      }
+
       /* Same flat surround the home and challenge screens put behind their
          art, so all three letterbox identically - this is the third screen
          in that set, not a page of its own. */
@@ -116,7 +132,6 @@
         /* Pointer drags on the dock/board are handled in JS - stop touch
            devices from scrolling the page mid-drag instead. */
         touch-action: none;
-        cursor: pointer;
       }
 
       /* The puzzle script's notes - its challenge goal, and the "you've
@@ -141,7 +156,6 @@
       }
       #dialog-overlay.tappable {
         pointer-events: auto;
-        cursor: pointer;
       }
       /* vAlign="Top": the banner sits just under the top edge of the
          screen, clear of the board's own back button. */
@@ -224,7 +238,6 @@
         background-image: url("HeroAcademySteam/data/UI/Button-215-hd.png");
         background-size: 100% 100%;
         background-repeat: no-repeat;
-        cursor: pointer;
         font-family: "Blambot Heavy", sans-serif;
         font-size: calc(21 * var(--u));
         letter-spacing: 0.03em;

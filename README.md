@@ -147,6 +147,22 @@ extraction only ships SD). The `.Puppet`/`.PuppetAnim` files themselves
 are byte-identical between the two builds (checked directly), so this
 only affects which texture set gets loaded, not the animation data.
 
+### The cursor
+
+Every screen uses the Steam build's gauntlet cursor, and that is the one
+asset that isn't a file in either bundle: it's a Win32 cursor resource
+compiled into `HeroAcademy.exe` (`RT_GROUP_CURSOR` 113, 32x32, hotspot at
+the fingertip, top-left). `re/scripts/extract_cursor.py` pulls it out into
+`HeroAcademySteam/data/Extracted/Cursor.png`. `data/Extracted/` is the
+one folder under the Steam extraction holding files that didn't ship.
+Everything else there is exactly as it came, and the folder's own
+`README.md` lists what each file was derived from.
+
+The original only shows it on its splash screen and popups; its main
+window and board view register the stock arrow. The remake uses it
+everywhere instead, and like the original never swaps it on hover, so
+the pages set it once on `html` and no element sets its own.
+
 ## Screens
 
 - `index.html` - home screen, recreated from the original's actual art
