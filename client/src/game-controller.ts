@@ -33,6 +33,8 @@ import {
 import type { GameEvent, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
 import { itemTargetTiles, itemTargetAt } from "./deploy-targets.js";
+import { updateTileGlow } from "./tile-glow.js";
+import type { TileGlowFade } from "./tile-glow.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
@@ -753,6 +755,8 @@ export class GameController {
   #pendingRevives: Map<number, number> = new Map();
   /** Per unit id: which celebration clip it plays and where in that loop it started (a 0..1 fraction of the clip) - drawn once per celebration, the first time the unit's pose is sampled (see #celebrationAnim/#loopT). */
   #celebrations: Map<number, { name: AnimName; phase: number }> = new Map();
+  /** Each glowing tile's fade in or out - see tile-glow.ts. */
+  #tileGlowFades: Map<string, TileGlowFade> = new Map();
   /**
    * Units already gone from rules state (`game.units`) that render() keeps
    * drawing: solid until `fadeStartMs`, then playing their Death clip while
@@ -1914,8 +1918,18 @@ export class GameController {
       return true;
     });
 
+    // The lit tiles fade in and out rather than popping - on the real
+    // clock, not the game's (a knockout's slow motion is no reason for the
+    // board's UI to drag).
+    const tileGlow = updateTileGlow(
+      this.#tileGlowFades,
+      new Set([...this.moveRange, ...this.deployTargets]),
+      nowMs,
+    );
+
     this.renderer.draw({
       units,
+      tileGlow,
       moveRange: this.moveRange,
       attackTargets: this.attackTargets,
       blockedTargets: this.blockedTargets,

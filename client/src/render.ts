@@ -602,6 +602,8 @@ export interface RenderState {
   poses: Map<number, PuppetPose>;
   /** Where to actually draw each unit id (board-tile coordinates, can be fractional mid-move) - falls back to the unit's own x/y when absent. */
   visualPositions: Map<number, GridPos>;
+  /** Every tile glowing right now ("x,y" -> opacity 0..1): the move range and the tiles a readied hand tile can go on, each fading in or out - see tile-glow.ts. */
+  tileGlow: Map<string, number>;
   /** How visible each unit id is, 0..1 - below 1 only mid-teleport (see game-controller.ts's #teleports). Falls back to 1 when absent. */
   unitOpacity: Map<number, number>;
   /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
@@ -1553,25 +1555,25 @@ export class Renderer {
   #drawHighlights(state: RenderState): void {
     const { ctx } = this;
     const glow = state.moveHighlightImage;
-    for (const key of state.moveRange) {
-      const [x, y] = key.split(",").map(Number) as [number, number];
-      const quad = this.#tileQuad(x, y);
-      if (glow) this.#drawImageInQuad(glow, quad);
-      else {
-        ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
-        this.#fillQuad(quad);
-      }
-    }
-    // Every tile a readied hand tile can go on, wherever it is: the whole
-    // board for a spell, the units' own tiles for gear, a buff or the
-    // Pulverizer (the glow sits under the unit standing there), the empty
-    // deploy-zone tiles for a unit.
-    if (glow) {
-      for (const key of state.deployTargets) {
+    if (!glow) {
+      for (const key of state.moveRange) {
         const [x, y] = key.split(",").map(Number) as [number, number];
-        this.#drawImageInQuad(glow, this.#tileQuad(x, y));
+        ctx.fillStyle = MOVE_HIGHLIGHT_COLOR;
+        this.#fillQuad(this.#tileQuad(x, y));
       }
+      return;
     }
+    // Every glowing tile at its fade's opacity: the move range, and every
+    // tile a readied hand tile can go on wherever it is - the whole board
+    // for a spell, the units' own tiles for gear, a buff or the Pulverizer
+    // (the glow sits under the unit standing there), the empty deploy-zone
+    // tiles for a unit.
+    for (const [key, alpha] of state.tileGlow) {
+      const [x, y] = key.split(",").map(Number) as [number, number];
+      ctx.globalAlpha = alpha;
+      this.#drawImageInQuad(glow, this.#tileQuad(x, y));
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** Board-tile keys ("x,y") a live unit is currently standing on - for markers that hide under a unit (premium squares, deploy chevrons). */

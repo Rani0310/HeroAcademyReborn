@@ -607,6 +607,30 @@ revives at 1000 × 0.1). Not ported: the unit-deploy extras (wraith,
 phantom, bamboo), the TF2 respawn token's revive and remote deploy, and the
 spotting-buff crystal override.
 
+### Highlight fades (2026-09-26, partly inferred)
+
+The playable-tile glow is `MovementGrid.png`, loaded once in `FUN_00475a40`
+into a custom sprite class (0x220 bytes, built by `FUN_00475050`) that
+draws its quads itself: `glColorPointer`/`glDrawArrays` in `FUN_00475100`.
+Nothing in that class animates its colour, and no repeating fade or trig
+drives it anywhere in the binary. The only repeating fade is the tutorial
+arrow's (`FUN_0049ed80`), sin/cos appear only in bone-rotation math, and
+`fmod` is only used to loop clip time.
+
+What does fade is the target-highlighting code. `FUN_00477d10`, which works
+out targets from `DeployInfo`, shows a highlight on each target through
+`FUN_004772d0` (`CCFadeIn` 0.2s while playing its Idle clip) and hides it
+through `FUN_004773d0` (`CCFadeOut` 0.2s). It also fades its spinning attack
+reticle in and out over 0.2s (from `0x47860b`, `0x478795`). The remake
+applies that 0.2s fade in and out to the tile glow (`client/src/tile-glow.ts`),
+matching how the original looks. That the tile glow itself fades is
+inferred, not read.
+
+Also in the data: settings.xml's `Highlight` aura is
+`Effects/MouseoverFlare`, drawn behind a unit. Its Idle clip is a 1s loop
+(alpha 255 → 128 → 255, glow scale 1 → 0.845 → 1) and its Death clip is a
+0.125s fade-out. When the original attaches it hasn't been traced yet.
+
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
 `AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
 assumes - worth checking against the AoE units that don't set it (gunner,
