@@ -524,8 +524,8 @@ const PROJECTILE_ORIENTS: Record<string, ProjectileSpec["orient"]> = {
  * reasoning as `loadPuppetPaths`. Skips entities with no `<ProjectileInfo>`
  * at all (most melee units, plus a few ranged casters/support units that
  * render as an instant impact with no travelling visual - priestess, witch,
- * cleric, sh-taoist). `<ProjectileInfoBig>` (tf2a-pyro's only - a fireball
- * its big attack fires instead) isn't read yet.
+ * cleric, sh-taoist). An entity's `<ProjectileInfoBig>` (tf2a-pyro's only)
+ * rides along as its spec's `big`.
  */
 export async function loadProjectiles(
   url: string,
@@ -536,26 +536,34 @@ export async function loadProjectiles(
   for (const entityEl of children(doc.documentElement, "entity")) {
     const el = entityEl.querySelector(":scope > ProjectileInfo");
     if (!el) continue;
-    const name = requiredAttr(entityEl, "name");
-    byName.set(name, {
-      art: childText(el, "Art"),
-      puppetPath: childText(el, "Puppet"),
-      moveType:
-        PROJECTILE_MOVE_TYPES[childText(el, "MoveType") ?? ""] ?? "direct",
-      orient:
-        PROJECTILE_ORIENTS[childText(el, "OrientType") ?? ""] ?? "direction",
-      speed: childFloat(el, "Speed", 0),
-      accelerationRate: childFloat(el, "AccelerationRate", 0),
-      arcHeight: childFloat(el, "ArcHeight", 0),
-      spinRevsPerSec: childFloat(el, "SpinSpeed", 0),
-      impactEffect: childText(el, "ImpactEffect"),
-      art2: childText(el, "Art2"),
-      launchArt: childText(el, "LaunchArt"),
-      launchArt2: childText(el, "LaunchArt2"),
-      hideForBigAttack: hasChild(el, "HideForBigAttack"),
+    const bigEl = entityEl.querySelector(":scope > ProjectileInfoBig");
+    byName.set(requiredAttr(entityEl, "name"), {
+      ...parseProjectileSpec(el),
+      big: bigEl ? { ...parseProjectileSpec(bigEl), big: null } : null,
     });
   }
   return byName;
+}
+
+/** One `<ProjectileInfo>` or `<ProjectileInfoBig>` block - everything but `big`. */
+function parseProjectileSpec(el: Element): Omit<ProjectileSpec, "big"> {
+  return {
+    art: childText(el, "Art"),
+    puppetPath: childText(el, "Puppet"),
+    moveType:
+      PROJECTILE_MOVE_TYPES[childText(el, "MoveType") ?? ""] ?? "direct",
+    orient:
+      PROJECTILE_ORIENTS[childText(el, "OrientType") ?? ""] ?? "direction",
+    speed: childFloat(el, "Speed", 0),
+    accelerationRate: childFloat(el, "AccelerationRate", 0),
+    arcHeight: childFloat(el, "ArcHeight", 0),
+    spinRevsPerSec: childFloat(el, "SpinSpeed", 0),
+    impactEffect: childText(el, "ImpactEffect"),
+    art2: childText(el, "Art2"),
+    launchArt: childText(el, "LaunchArt"),
+    launchArt2: childText(el, "LaunchArt2"),
+    hideForBigAttack: hasChild(el, "HideForBigAttack"),
+  };
 }
 
 /** Loads settings.xml: board size, AP economy, action costs. */
@@ -606,6 +614,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     player: attrInt(el, "player"),
     healthFraction: attrFloat(el, "healthFraction", 1.0),
     knockedOut: el.getAttribute("knockedOut") === "true",
+    victoryHealthPool: el.getAttribute("victoryHealthPool") === "true",
   }));
 
   const premiumTilesEl =

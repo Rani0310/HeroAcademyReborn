@@ -102,6 +102,20 @@ const DB = `<database>
     </ProjectileInfo>
   </entity>
 
+  <entity name="pyrolike">
+    <ProjectileInfo>
+      <Art>BlankTexture.png</Art>
+      <MoveType>Direct</MoveType>
+      <Speed>200.0</Speed>
+      <LaunchArt>Civ/TF2/Effects/PyroImpact.Puppet</LaunchArt>
+    </ProjectileInfo>
+    <ProjectileInfoBig>
+      <Puppet>Civ/TF2/Effects/PyroFireball</Puppet>
+      <MoveType>Direct</MoveType>
+      <Speed>200.0</Speed>
+    </ProjectileInfoBig>
+  </entity>
+
   <entity name="chainlike">
     <ProjectileInfo>
       <Art>Projectile_LightningBlam.png</Art>
@@ -603,6 +617,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     launchArt: null,
     launchArt2: null,
     hideForBigAttack: true,
+    big: null,
   });
 
   deepEqual(projectiles.get("rocketlike"), {
@@ -619,6 +634,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     launchArt: null,
     launchArt2: null,
     hideForBigAttack: false,
+    big: null,
   });
 
   // <MoveType>/<OrientType> missing entirely (not just unrecognized) -
@@ -637,6 +653,7 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     launchArt: null,
     launchArt2: null,
     hideForBigAttack: false,
+    big: null,
   });
 
   // A Chain one carries its burst/bolt frames in Art/Art2/LaunchArt/LaunchArt2.
@@ -654,10 +671,35 @@ test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls
     launchArt: "Projectile_Lightning.png",
     launchArt2: "Projectile_Lightning2.png",
     hideForBigAttack: false,
+    big: null,
   });
 });
 
 // --- puzzle / challenge XML --------------------------------------------
+
+test("loadProjectiles: a <ProjectileInfoBig> rides along as the spec's big one", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const pyro = (await loadProjectiles("db.xml")).get("pyrolike")!;
+
+  equal(pyro.art, "BlankTexture.png");
+  equal(pyro.launchArt, "Civ/TF2/Effects/PyroImpact.Puppet");
+  deepEqual(pyro.big, {
+    art: null,
+    puppetPath: "Civ/TF2/Effects/PyroFireball",
+    moveType: "direct",
+    orient: "direction",
+    speed: 200,
+    accelerationRate: 0,
+    arcHeight: 0,
+    spinRevsPerSec: 0,
+    impactEffect: null,
+    art2: null,
+    launchArt: null,
+    launchArt2: null,
+    hideForBigAttack: false,
+    big: null,
+  });
+});
 
 test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script", async () => {
   restore = mockFetch({
@@ -668,6 +710,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
         <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
         <preplace name="knight" x="4" y="0" player="1"/>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true"/>
+        <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
         <deployZone>
           <tile x="3" y="1"/>
@@ -706,6 +749,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 1,
       healthFraction: 1,
       knockedOut: false,
+      victoryHealthPool: false,
     },
     {
       name: "witch",
@@ -714,6 +758,16 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 0,
       healthFraction: 0.2,
       knockedOut: true,
+      victoryHealthPool: false,
+    },
+    {
+      name: "Crystal",
+      x: 0,
+      y: 2,
+      player: 0,
+      healthFraction: 1,
+      knockedOut: false,
+      victoryHealthPool: true,
     },
   ]);
   deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);

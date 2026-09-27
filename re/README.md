@@ -664,15 +664,13 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   more plays IdleFull, and anything between plays Idle.
 
 Ported in `rules/src/queries.ts` (`isBigAttack`),
-`client/src/hit-reaction.ts` and `client/src/game-controller.ts`
-(`HideForBigAttack`, the rest-pose thresholds). Not ported: the pyro's
-`<ProjectileInfoBig>`, and the `victoryHealthPool` half of the 0.25
-threshold (every such unit in the shipped puzzles is a crystal, which is
-`Inanimate` anyway). The client also still fires the gunner's shot on an
-adjacent hit, though its `meleeAnim="Attack"` makes that hit melee here.
-Not confirmed: whether these read the state before or after the hit
-applies (the port reads it before), and what the original plays for a
-puppet with no clip for the chosen type. The crystals and the bamboo only
+`client/src/hit-reaction.ts` and `client/src/game-controller.ts` (the
+ranged flag, `<ProjectileInfoBig>`, `HideForBigAttack`, the rest-pose
+thresholds). Not confirmed: whether the chain bolt is gated on the ranged
+flag too (every chain unit passes it, so it doesn't matter for the shipped
+data), whether the big-attack and flinch checks read the state before or
+after the hit applies (the port reads it before), and what the original
+plays for a puppet with no clip for the chosen type. The crystals and the bamboo only
 ship Damaged, and the port falls back to it.
 
 ### Highlight fades (2026-09-26, partly inferred)

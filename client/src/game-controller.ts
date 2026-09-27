@@ -483,9 +483,8 @@ const CAST_EFFECT_FALLBACK_SECONDS = 1;
 const IDLE_WEAK_HP_FRACTION = 0.5;
 /**
  * The same threshold for an `<Inanimate/>` unit (a crystal, the TF2
- * buildings, the bamboo): 0.25 (0x52c1cc). The original also applies it to
- * a puzzle unit placed with `victoryHealthPool="true"`, but every one of
- * those in the shipped puzzles is a crystal already, so that isn't read.
+ * buildings, the bamboo) or a puzzle unit placed with
+ * `victoryHealthPool="true"` (see #victoryPoolUnitIds): 0.25 (0x52c1cc).
  */
 const INANIMATE_IDLE_WEAK_HP_FRACTION = 0.25;
 
@@ -716,6 +715,13 @@ export class GameController {
   #database: Map<string, UnitStats>;
   /** database.xml `<Type>gear/buff/power</Type>` entities by name - what deploying a non-unit dock tile actually does (see PowerupInfo). Absent from this map = a plain unit, deployed the old way. */
   #powerups: Map<string, PowerupInfo>;
+  /**
+   * Units the puzzle placed with `victoryHealthPool="true"`. The original
+   * adds each to its player's list at puzzle setup (FUN_00477630), and
+   * FUN_0044eae0's membership check gives it the Inanimate IdleWeak
+   * threshold - see INANIMATE_IDLE_WEAK_HP_FRACTION.
+   */
+  #victoryPoolUnitIds = new Set<number>();
   /** A plain unit's own `<SelectSound>`/`<PickUpSound>`/`<DeploySound>` by type name - see UnitSounds. A gear/buff/power's equivalents live on its `#powerups` entry instead. */
   #unitSounds: Map<string, UnitSounds>;
   /** Loaded effect puppet per distinct `<DeployEffect>` path a power in this puzzle's hand can spawn - populated lazily by #deploy() the first time each one is actually cast. */
@@ -1059,6 +1065,7 @@ export class GameController {
         unit.knockedOut = true;
         this.game.koCount++;
       }
+      if (placement.victoryHealthPool) this.#victoryPoolUnitIds.add(unit.id);
       this.game.units.push(unit);
     }
   }
@@ -1471,7 +1478,8 @@ export class GameController {
    * Loads every on-board (and hand-tile, in case one gets deployed and
    * immediately attacks) unit type's `<ProjectileInfo>` art up front - the
    * flat `<Art>` sprite or `<Puppet>` its ranged attack fires, *and* its
-   * `<ImpactEffect>` puppet (see #projectileSpecs), so neither
+   * `<ImpactEffect>` puppet (see #projectileSpecs), for both its normal
+   * and its big `<ProjectileInfoBig>` spec, so neither
    * #spawnProjectile nor #spawnCastEffect ever has to fetch anything the
    * first time a unit actually attacks. Skipping this for ImpactEffect
    * specifically caused a real mid-combat stutter/freeze: bazooka/
@@ -1495,71 +1503,75 @@ export class GameController {
     }
     await Promise.all(
       Array.from(typeNames).map(async (typeName) => {
-        const spec = this.#projectileSpecs.get(typeName);
-        if (!spec) return;
-        try {
-          if (spec.art && !this.#projectileTextures.has(spec.art)) {
-            const img = await loadTexture(spec.art);
-            if (img) this.#projectileTextures.set(spec.art, img);
-            else console.warn(`Projectile art not found: "${spec.art}"`);
-          } else if (
-            spec.puppetPath &&
-            !this.#projectileTextures.has(spec.puppetPath)
-          ) {
-            const puppet = await loadAnimatedPuppet(spec.puppetPath);
-            const image = flattenToImage(puppet);
-            if (image) this.#projectileTextures.set(spec.puppetPath, image);
-            else {
-              console.warn(
-                `Projectile puppet "${spec.puppetPath}" has no default attachment image`,
+        const base = this.#projectileSpecs.get(typeName);
+        if (!base) return;
+        // Its normal spec, plus the <ProjectileInfoBig> its big attack
+        // fires instead if it has one (the pyro's fireball).
+        for (const spec of base.big ? [base, base.big] : [base]) {
+          try {
+            if (spec.art && !this.#projectileTextures.has(spec.art)) {
+              const img = await loadTexture(spec.art);
+              if (img) this.#projectileTextures.set(spec.art, img);
+              else console.warn(`Projectile art not found: "${spec.art}"`);
+            } else if (
+              spec.puppetPath &&
+              !this.#projectileTextures.has(spec.puppetPath)
+            ) {
+              const puppet = await loadAnimatedPuppet(spec.puppetPath);
+              const image = flattenToImage(puppet);
+              if (image) this.#projectileTextures.set(spec.puppetPath, image);
+              else {
+                console.warn(
+                  `Projectile puppet "${spec.puppetPath}" has no default attachment image`,
+                );
+              }
+              // Every puppet-driven projectile in the shipped data (grenade/
+              // bazooka-rocket/axe/thrown-knife) carries its own
+              // <Replacement category="weapon"> right on this one Part - see
+              // flattenToImage. Cached separately only when it actually
+              // resolves to a different image than the default, so a
+              // hypothetical puppet with no weapon replacement at all (none
+              // exist today) would just resolve right back to `image` and be
+              // skipped here, same "don't guess at the unknown" fallback as
+              // everywhere else art can fail.
+              const upgradedImage = flattenToImage(puppet, "weapon");
+              if (upgradedImage && upgradedImage !== image) {
+                this.#projectileTextures.set(
+                  upgradedProjectileKey(spec.puppetPath),
+                  upgradedImage,
+                );
+              }
+            }
+            // <LaunchArt>/<LaunchArt2>: a chain's bolt frames or a Direct
+            // shot's flash - a plain sprite, or (the pyro's flame) an effect
+            // puppet, preloaded under its path minus ".Puppet" the same way
+            // #spawnLaunchArt asks for it.
+            for (const path of [spec.launchArt, spec.launchArt2]) {
+              if (!path) continue;
+              const puppetPath = launchPuppetPath(path);
+              if (puppetPath) {
+                await this.#loadCastEffectPuppet(puppetPath, true);
+              } else if (!this.#projectileTextures.has(path)) {
+                const img = await loadTexture(path);
+                if (img) this.#projectileTextures.set(path, img);
+                else console.warn(`Launch art not found: "${path}"`);
+              }
+            }
+            if (
+              spec.impactEffect &&
+              !this.#castEffectPuppets.has(spec.impactEffect)
+            ) {
+              this.#castEffectPuppets.set(
+                spec.impactEffect,
+                await loadEffect(spec.impactEffect),
               );
             }
-            // Every puppet-driven projectile in the shipped data (grenade/
-            // bazooka-rocket/axe/thrown-knife) carries its own
-            // <Replacement category="weapon"> right on this one Part - see
-            // flattenToImage. Cached separately only when it actually
-            // resolves to a different image than the default, so a
-            // hypothetical puppet with no weapon replacement at all (none
-            // exist today) would just resolve right back to `image` and be
-            // skipped here, same "don't guess at the unknown" fallback as
-            // everywhere else art can fail.
-            const upgradedImage = flattenToImage(puppet, "weapon");
-            if (upgradedImage && upgradedImage !== image) {
-              this.#projectileTextures.set(
-                upgradedProjectileKey(spec.puppetPath),
-                upgradedImage,
-              );
-            }
-          }
-          // <LaunchArt>/<LaunchArt2>: a chain's bolt frames or a Direct
-          // shot's flash - a plain sprite, or (the pyro's flame) an effect
-          // puppet, preloaded under its path minus ".Puppet" the same way
-          // #spawnLaunchArt asks for it.
-          for (const path of [spec.launchArt, spec.launchArt2]) {
-            if (!path) continue;
-            const puppetPath = launchPuppetPath(path);
-            if (puppetPath) {
-              await this.#loadCastEffectPuppet(puppetPath, true);
-            } else if (!this.#projectileTextures.has(path)) {
-              const img = await loadTexture(path);
-              if (img) this.#projectileTextures.set(path, img);
-              else console.warn(`Launch art not found: "${path}"`);
-            }
-          }
-          if (
-            spec.impactEffect &&
-            !this.#castEffectPuppets.has(spec.impactEffect)
-          ) {
-            this.#castEffectPuppets.set(
-              spec.impactEffect,
-              await loadEffect(spec.impactEffect),
+          } catch (error) {
+            console.warn(
+              `Failed to load projectile art for "${typeName}":`,
+              error,
             );
           }
-        } catch (error) {
-          console.warn(
-            `Failed to load projectile art for "${typeName}":`,
-            error,
-          );
         }
       }),
     );
@@ -2632,9 +2644,10 @@ export class GameController {
     if (celebration) return celebration;
     const hp = this.#poseHp(unit, animMs);
     if (hp >= unit.maxHp) return "IdleFull";
-    const weakFraction = unit.stats.inanimate
-      ? INANIMATE_IDLE_WEAK_HP_FRACTION
-      : IDLE_WEAK_HP_FRACTION;
+    const weakFraction =
+      unit.stats.inanimate || this.#victoryPoolUnitIds.has(unit.id)
+        ? INANIMATE_IDLE_WEAK_HP_FRACTION
+        : IDLE_WEAK_HP_FRACTION;
     if (hp <= unit.maxHp * weakFraction) return "IdleWeak";
     return "Idle";
   }
@@ -3679,20 +3692,6 @@ export class GameController {
       this.#dualWielding(attacker),
       (name) => !!attackerPuppet?.clips[name],
     );
-    // Whether this unit's melee clip is actually a different clip from its
-    // ranged one - both sides resolved with the same "Attack" fallback a
-    // missing attribute gets above, so two units that both leave meleeAnim
-    // unset (e.g. necromancer/annihilator, neither of which sets
-    // rangedAnim either) compare equal here too. Most units with a
-    // <AttackInfo meleeAnim="AttackMelee"> are the obvious case, but the
-    // ninja is the reason this can't just check `animName === "AttackMelee"`:
-    // its melee swing is meleeAnim="Attack" specifically (a dagger stab,
-    // <ShowMeleeSlashEffect/>), distinct from its own rangedAnim="AttackThrow"
-    // shuriken toss - so "Attack" vs "Attack" would look identical to
-    // gunner's case (meleeAnim="Attack", no rangedAnim override - the same
-    // point-blank shotgun blast either way) without comparing both sides.
-    const hasDistinctMeleeSwing =
-      (spec.meleeAnim ?? "Attack") !== (spec.rangedAnim ?? "Attack");
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active.
     this.#playAnim(attacker, animName, undefined, 0, defender.x);
@@ -3738,24 +3737,24 @@ export class GameController {
     // there, which stacks on top so the defender doesn't flinch before the
     // arrow/bullet/grenade has visibly arrived.
     const windupDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
-    // A unit with a <ProjectileInfo> forced into melee range still has one
-    // (the archer's bow-shot spec doesn't disappear just because this
-    // particular hit used its close-range flourish instead) - only suppress
-    // the flying visual when this hit is both at melee range *and* actually
-    // played a distinct melee swing instead of its normal ranged action
-    // (hasDistinctMeleeSwing - see above). A unit with no real close-up
-    // swing at all - no meleeAnim attribute (annihilator/necromancer/
-    // axethrower/wizard/shaman), or one whose "melee" is just its ranged
-    // clip played closer (gunner, same point-blank shotgun blast either
-    // way) - still visibly fires its projectile/shot even at adjacent
-    // range, same as the original game (confirmed: nothing in the shipped
-    // data ties a unit's ranged visual to a minimum distance, only whether
-    // it has an actual different close-up action to play instead).
-    const firesVisual = !(isMelee && hasDistinctMeleeSwing);
+    // Only a hit the original counts as ranged fires its projectile: one
+    // landing farther than a tile away, or an adjacent one from a unit that
+    // can reach farther and has no <AttackInfo meleeAnim> - its ranged
+    // action just played up close (wizard, necromancer, axethrower, ...).
+    // Any meleeAnim makes an adjacent hit melee, even the gunner's
+    // meleeAnim="Attack", the same clip as its shot: no spray point-blank.
+    // FUN_0042d720 sets that flag at 0x42e1ec and spawns the projectile only
+    // when it's set (0x42e77b). The chain bolt isn't confirmed to be gated
+    // on it too, but every chain unit (wizard, shaman, sh-sword) passes it.
+    const firesVisual =
+      !isMelee || (spec.meleeAnim === undefined && attacker.stats.maxRange > 1);
+    // A big attack fires the unit's <ProjectileInfoBig> instead when it has
+    // one (the pyro's fireball, in place of its flame).
+    const normalSpec = this.#projectileSpecs.get(attacker.typeName);
+    const projectileSpec = (bigAttack && normalSpec?.big) || normalSpec;
     // A chain (wizard/shaman/sh-sword) has no flying shot - its bolt jumps
     // unit to unit instead, each hop after the first a little later, and
     // each unit reacts as its hop lands.
-    const projectileSpec = this.#projectileSpecs.get(attacker.typeName);
     const isChain = projectileSpec?.moveType === "chain";
     if (projectileSpec && isChain && firesVisual) {
       this.#spawnChain(
@@ -3770,8 +3769,14 @@ export class GameController {
     // effect instead - so the hit lands at the clip's impact frame.
     const hidesProjectile = bigAttack && !!projectileSpec?.hideForBigAttack;
     const travelDelay =
-      firesVisual && !hidesProjectile
-        ? this.#spawnProjectile(attacker, defender, windupDelay, animName)
+      projectileSpec && firesVisual && !hidesProjectile
+        ? this.#spawnProjectile(
+            attacker,
+            defender,
+            projectileSpec,
+            windupDelay,
+            animName,
+          )
         : 0;
     const impactDelay = windupDelay + travelDelay;
     const hopOf = new Map(result.hits.map((hit, i) => [hit.unitId, i]));
@@ -3964,26 +3969,26 @@ export class GameController {
   }
 
   /**
-   * Launches `attacker`'s ranged-attack visual toward `defender`'s tile, if
-   * its type has a usable `<ProjectileInfo>` (see #projectileSpecs) -
-   * `windupDelay` seconds from now (matching when the attack clip's own
+   * Launches `attacker`'s ranged-attack visual `spec` (its `<ProjectileInfo>`,
+   * or `<ProjectileInfoBig>` on a big attack - see #projectileSpecs) toward
+   * `defender`'s tile - `windupDelay` seconds from now (matching when the attack clip's own
    * impact frame passes, i.e. the moment the arrow actually leaves the
    * bow), not immediately - #advanceProjectiles holds it un-drawn until
    * then, the same "scheduled to start later" idea #currentAnim already
    * uses for a pending Damaged/KnockedOut. Returns the extra seconds the
-   * flight itself takes (0 if nothing was spawned - no spec, no loaded art,
-   * or a `moveType: "chain"`, drawn by #spawnChain instead), which #attack() adds on
-   * top of `windupDelay` so the defender's reaction waits for the
+   * flight itself takes (0 if nothing was spawned - no loaded art, or a
+   * `moveType: "chain"`, drawn by #spawnChain instead), which #attack()
+   * adds on top of `windupDelay` so the defender's reaction waits for the
    * projectile to actually arrive.
    */
   #spawnProjectile(
     attacker: Unit,
     defender: Unit,
+    spec: ProjectileSpec,
     windupDelay: number,
     animName: AnimName,
   ): number {
-    const spec = this.#projectileSpecs.get(attacker.typeName);
-    if (!spec || spec.moveType === "chain") return 0;
+    if (spec.moveType === "chain") return 0;
 
     // A `<Puppet>`-driven projectile (grenade/rocket/axe/thrown knife)
     // carries its own <Replacement category="weapon"> right on its one

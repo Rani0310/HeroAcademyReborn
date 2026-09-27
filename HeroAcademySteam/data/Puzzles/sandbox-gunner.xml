@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Attack demo - not a real puzzle. See sandbox.html ("Gunner attacks").
+     Two gunners (player 0), each with an enemy chieftain one tile away and
+     an enemy knight two tiles away, so both ranges can be tried:
+       - Two tiles: the shot, with its spray at the barrel.
+       - One tile: the same clip, but its meleeAnim="Attack" makes the hit
+         melee, so nothing is fired.
+       - Dual wield: drop a weapon on a gunner (both have <CanDualWield/>)
+         and it attacks with AttackUpgrade.
+       - Big attack: drop a scroll (Power x3, 900 against the 750 the
+         default 2.5 threshold needs) on a gunner - AttackBig, which wins
+         over dual wield. The scroll is used up by that attack.
+     The chieftains (no Defense) flinch with Damaged and the knights
+     (Defense 20) with DamagedUpgrade. Long-press the AP wheel to reset
+     the turn. -->
+<puzzle>
+   <includeTeam>dwarves</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">DwarfGameBoard.pvr</Art>
+      <preplace name="gunner" x="2" y="1" player="0"/>
+      <preplace name="chieftain" x="2" y="0" player="1"/>
+      <preplace name="knight" x="4" y="1" player="1"/>
+      <preplace name="gunner" x="2" y="3" player="0"/>
+      <preplace name="chieftain" x="2" y="4" player="1"/>
+      <preplace name="knight" x="4" y="3" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">2</tile>
+      <tile name="scroll">2</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

@@ -230,6 +230,14 @@ export interface ProjectileSpec {
    * spawning a flying projectile (FUN_0042d720 at 0x42e79f).
    */
   hideForBigAttack: boolean;
+  /**
+   * `<ProjectileInfoBig>`: what a big attack fires instead - only the TF2
+   * pyro's, a fireball in place of its flame. The original keeps it in its
+   * own type-info slot (0x20c, the normal one is 0x208) and picks it at
+   * FUN_0042d720 0x42e767. Null when absent, and always null on the big
+   * spec itself.
+   */
+  big: ProjectileSpec | null;
 }
 
 /**
@@ -258,6 +266,8 @@ export interface PreplacedUnit {
   healthFraction: number;
   /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
   knockedOut: boolean;
+  /** `victoryHealthPool="true"`: its HP counts toward its side's victory pool - every one in the shipped puzzles is a crystal. The client only uses it for the unit's IdleWeak threshold (see game-controller.ts's INANIMATE_IDLE_WEAK_HP_FRACTION). */
+  victoryHealthPool: boolean;
 }
 
 /**
