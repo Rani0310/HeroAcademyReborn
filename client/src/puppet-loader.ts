@@ -227,6 +227,13 @@ interface AnimatedPart {
  */
 export interface AnimatedPuppet {
   parts: AnimatedPart[];
+  /**
+   * `<CornerOffsetX>`/`<CornerOffsetY>`, puppet units (+y up). Only read for
+   * an aimed effect: the pyro's PyroImpact flame is authored blowing from
+   * (150, 0) back toward -x, and that point is where it emits from - see
+   * render.ts's CastEffectDraw.aimOrigin.
+   */
+  cornerOffset: { x: number; y: number };
   /** Every attachment this puppet can show, keyed by attachment name - a part's default plus every name any loaded clip's OverrideAttachment tags can swap it to (e.g. a wince/grimace face during Damaged - see poseAt()). */
   images: Map<string, LoadedAttachment>;
   clips: Partial<Record<AnimName, Clip>>;
@@ -243,10 +250,10 @@ export interface AnimatedPuppet {
   /**
    * SpawnEffectGroup tags for each loaded clip: a one-shot effect puppet
    * (`filename`, an `Effects/FX-*` group path - see loadEffect()) the clip
-   * spawns at the unit's own tile `time` seconds in, e.g. a healer's
-   * Ability clip spawning `Effects/FX-Heal01`. Tags naming a `Bone` (the
-   * TF2 medic's beam launched from BoneLaunchpoint) are dropped: they need
-   * a bone's world position, which this loader doesn't track.
+   * spawns `time` seconds in, e.g. a healer's Ability clip spawning
+   * `Effects/FX-Heal01` at its feet. A tag naming a `Bone` spawns wherever
+   * that bone is at that moment instead (see bonePointAt) - the sniper's
+   * muzzle flash at BoneLaunchpoint, the heavy's spent shells at BoneRoot.
    */
   spawnEffectTags: Partial<Record<AnimName, Tag[]>>;
   /**
@@ -468,7 +475,7 @@ export async function loadAnimatedPuppet(
     );
     if (sounds.length > 0) soundTags[name] = sounds;
     const spawns = anim.tags.filter(
-      (t) => t.type === "SpawnEffectGroup" && t.filename && !t.bone,
+      (t) => t.type === "SpawnEffectGroup" && t.filename,
     );
     if (spawns.length > 0) spawnEffectTags[name] = spawns;
     const impactTag = anim.tags.find((t) => t.type === "Attack");
@@ -553,6 +560,7 @@ export async function loadAnimatedPuppet(
 
   return {
     parts,
+    cornerOffset: { x: puppet.cornerOffsetX, y: puppet.cornerOffsetY },
     images,
     clips,
     overrideTags,
@@ -625,17 +633,23 @@ export function crossedSoundTags(
   fromT: number | undefined,
   toT: number,
 ): string[] {
+  return crossedTags(tags, fromT, toT).map((tag) => tag.filename);
+}
+
+/** {@link crossedSoundTags}, returning the whole tags - a SpawnEffectGroup's `bone` as well as its `filename`. */
+export function crossedTags(
+  tags: Tag[] | undefined,
+  fromT: number | undefined,
+  toT: number,
+): Tag[] {
   if (!tags) return [];
   const from = fromT ?? -Infinity;
   const looped = toT < from;
-  const out: string[] = [];
-  for (const tag of tags) {
-    const crossed = looped
+  return tags.filter((tag) =>
+    looped
       ? tag.time > from || tag.time <= toT
-      : tag.time > from && tag.time <= toT;
-    if (crossed) out.push(tag.filename);
-  }
-  return out;
+      : tag.time > from && tag.time <= toT,
+  );
 }
 
 /**
@@ -717,6 +731,37 @@ export function poseAt(
     });
   }
   return pose;
+}
+
+/**
+ * Where `bone` is `t` seconds into `animName` (falling back to Idle, like
+ * poseAt), in the space poseAt's ops draw in: puppet units from the feet
+ * anchor, +x right, +y down, before render.ts applies facing and tile
+ * scale. The rig is flat - every bone is keyed on its own and composed
+ * only with BoneRoot (see attachmentTransformOps) - so this is that same
+ * composition applied to the bone's own origin. Null if the clip has no
+ * track for `bone`.
+ */
+export function bonePointAt(
+  puppet: AnimatedPuppet,
+  animName: AnimName,
+  t: number,
+  bone: string,
+): { x: number; y: number } | null {
+  const clip = puppet.clips[animName] ?? puppet.clips.Idle;
+  if (!clip) return null;
+  const key = sampleClip(clip, bone, t, false);
+  if (!key) return null;
+  const root =
+    bone === "BoneRoot" ? null : sampleClip(clip, "BoneRoot", t, false);
+  if (!root) return { x: key.tx, y: -key.ty };
+  const x = key.tx * root.sx;
+  const y = -key.ty * root.sy;
+  const r = (root.rot * Math.PI) / 180;
+  return {
+    x: root.tx + x * Math.cos(r) - y * Math.sin(r),
+    y: -root.ty + x * Math.sin(r) + y * Math.cos(r),
+  };
 }
 
 /** `puppet.clips[animName]`'s duration in seconds, or 0 if that clip wasn't loaded. */

@@ -116,9 +116,11 @@ ALLOWED_STEAM_PUZZLE_PATTERN = re.compile(
 # puppets with no dedicated unit folder of their own sit directly under
 # Civ/<civ>/ instead (e.g. Civ/Shaolin/DragonPearl.Puppet, Civ/TF2/
 # TF2-Jarate.Puppet - found via the sandbox.html gear/powerup test rig,
-# every civ's own "power" tile).
+# every civ's own "power" tile). .EffectGroup covers the per-civ effect
+# wrappers under Civ/<civ>/Effects/ (Civ/TF2/Effects/FX-SniperMuzzle points at
+# SniperMuzzle.Puppet) - see ALLOWED_EFFECT_PATTERN for the shared ones.
 ALLOWED_PUPPET_PATTERN = re.compile(
-    r"^HeroAcademySteam/data/Civ/[\w-]+/(?:[\w-]+/)?(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|png|jpg)$"
+    r"^HeroAcademySteam/data/Civ/[\w-]+/(?:[\w-]+/)?(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|EffectGroup|png|jpg)$"
 )
 
 # Same shape as ALLOWED_PUPPET_PATTERN, but for standalone effect puppets

@@ -9,6 +9,8 @@ import {
   loadEffect,
   loadBitmapFont,
   poseAt,
+  bonePointAt,
+  crossedTags,
   clipDuration,
   crossedSoundTags,
   type AnimatedPuppet,
@@ -75,6 +77,7 @@ const soundTag = (filename: string, time: number): Tag => ({
 
 function puppet(): AnimatedPuppet {
   return {
+    cornerOffset: { x: -50, y: 0 },
     parts: [
       {
         type: "Head",
@@ -296,6 +299,50 @@ test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   equal(clipDuration(p, "Move"), 0);
 });
 
+// --- bonePointAt ---------------------------------------------------------
+
+test("bonePointAt: a bone's own offset, run through BoneRoot's scale, rotation and translation", () => {
+  const p = {
+    ...puppet(),
+    clips: {
+      Idle: clip({
+        // Doubled along x, turned a quarter turn clockwise, moved (10, 5) up.
+        BoneRoot: [k({ tx: 10, ty: 5, rot: 90, sx: 2 })],
+        BoneLaunchpoint: [k({ tx: 3, ty: 4 })],
+      }),
+    },
+  };
+  // (3, 4 up) -> scaled (6, -4) -> rotated (4, 6) -> moved (14, 1).
+  const point = bonePointAt(p, "Idle", 0, "BoneLaunchpoint")!;
+  ok(Math.abs(point.x - 14) < 1e-9 && Math.abs(point.y - 1) < 1e-9);
+  // BoneRoot is only its own translation, not composed with itself.
+  deepEqual(bonePointAt(p, "Idle", 0, "BoneRoot"), { x: 10, y: -5 });
+});
+
+test("bonePointAt: no root track leaves the bone's offset as is; a missing clip falls back to Idle", () => {
+  const p = {
+    ...puppet(),
+    clips: { Idle: clip({ BoneLaunchpoint: [k({ tx: 72, ty: 74 })] }) },
+  };
+  deepEqual(bonePointAt(p, "Attack", 0.5, "BoneLaunchpoint"), {
+    x: 72,
+    y: -74,
+  });
+});
+
+test("bonePointAt: null for a bone the clip doesn't track, or a puppet with no clip at all", () => {
+  equal(bonePointAt(puppet(), "Idle", 0, "BoneLaunchpoint"), null);
+  equal(bonePointAt({ ...puppet(), clips: {} }, "Idle", 0, "BoneRoot"), null);
+});
+
+// --- crossedTags ---------------------------------------------------------
+
+test("crossedTags: the crossed tags themselves, bone and all", () => {
+  const flash = { ...soundTag("FX-Muzzle", 0.2), bone: "BoneLaunchpoint" };
+  deepEqual(crossedTags([flash], 0, 0.3), [flash]);
+  deepEqual(crossedTags(undefined, 0, 0.3), []);
+});
+
 // --- crossedSoundTags ----------------------------------------------------
 
 test("crossedSoundTags: no tags -> nothing crossed", () => {
@@ -424,7 +471,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       replacements: [],
     },
   ]);
-  // A spawn tag at the unit's own tile is kept; one pinned to a bone isn't.
+  // Spawn tags are kept whether at the unit's feet or pinned to a bone.
   deepEqual(p.spawnEffectTags.Attack, [
     {
       time: 0.1,
@@ -435,9 +482,20 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       filename: "Effects/FX-Glow",
       replacements: [],
     },
+    {
+      time: 0.2,
+      type: "SpawnEffectGroup",
+      part: "",
+      attachment: "",
+      bone: "BoneLaunchpoint",
+      filename: "Effects/FX-Beam",
+      replacements: [],
+    },
   ]);
   equal(p.overrideTags.Attack?.length, 1);
   ok(p.clips.Idle && p.clips.Attack);
+  // No <CornerOffsetX>/<CornerOffsetY> in this puppet: the format's defaults.
+  deepEqual(p.cornerOffset, { x: -50, y: 0 });
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
   ok(!p.images.has("brokentex"));

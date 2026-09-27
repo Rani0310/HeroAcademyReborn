@@ -76,6 +76,8 @@ import {
   clipDuration,
   loadTexture,
   crossedSoundTags,
+  crossedTags,
+  bonePointAt,
 } from "./puppet-loader.js";
 import type {
   AnimatedPuppet,
@@ -152,9 +154,11 @@ interface ActiveProjectile {
   /** Tiles/second - already converted from ProjectileSpec's puppet-units/second (see PROJECTILE_UNITS_PER_TILE). */
   speedTilesPerSec: number;
   accelTilesPerSec2: number;
-  /** Tile-center coordinates (`unit.x + 0.5`, etc.) - what the flight is actually interpolated between, so a lift/spin still reads as centered on the tile rather than its corner. */
+  /** The attacker's and defender's whole tiles - see render.ts's ProjectileDraw for where on them it flies between. */
   from: GridPos;
   to: GridPos;
+  /** See ProjectileDraw.launchOffsetUnits. */
+  launchOffsetUnits: { x: number; y: number } | null;
   /** The defender's raw (integer) tile - #spawnCastEffect's own x/y convention (it adds the +0.5 centering itself), used only once, at arrival, for `impactEffect`. */
   impactTile: GridPos;
   /**
@@ -162,7 +166,7 @@ interface ActiveProjectile {
    * usually the real distance between `from`/`to`, but not always: see
    * projectile-motion.ts's `timingDistance` (the confirmed Arc+Spin
    * override replaces it with `2 x arcHeight`, ignoring the real distance
-   * entirely). `from`/`to` still hold the real tile positions regardless -
+   * entirely). `from`/`to` still hold the real tiles regardless -
    * only the *pacing* of the flight (how long it takes, and so how fast
    * `travelFraction` advances) is affected, never the visual path itself.
    */
@@ -187,6 +191,29 @@ function launchPuppetPath(launchArt: string): string | null {
     ? launchArt.slice(0, -".Puppet".length)
     : null;
 }
+
+/** One in-flight effect puppet with no owning unit - see GameController's #castEffects. */
+interface ActiveCastEffect {
+  puppet: AnimatedPuppet;
+  x: number;
+  y: number;
+  /** May be in the future - a scheduled effect isn't drawn until then. */
+  startMs: number;
+  layer: "back" | "front";
+  /** See CastEffectDraw.scale. */
+  scale: number;
+  /** See CastEffectDraw's offsetUnits/facing/aimAt. */
+  placement: EffectPlacement;
+  /** How far into its Play clip its own bone-anchored SpawnEffectGroup tags have been fired - see #triggerCastEffectBoneSpawns. Undefined until first sampled. */
+  lastT?: number;
+}
+
+/** Where a cast effect sits relative to its tile's feet anchor - see render.ts's CastEffectDraw. */
+type EffectPlacement = {
+  offsetUnits?: { x: number; y: number };
+  facing?: 1 | -1;
+  aimAt?: GridPos;
+};
 
 /**
  * One scheduled chain bolt flicker, chain burst, or sprite launch flash -
@@ -690,18 +717,7 @@ export class GameController {
   /** Loaded effect puppet per distinct `<DeployEffect>` path a power in this puzzle's hand can spawn - populated lazily by #deploy() the first time each one is actually cast. */
   #castEffectPuppets: Map<string, AnimatedPuppet> = new Map();
   /** In-flight one-shot VFX puppets with no owning unit (a power's `<DeployEffect>` at its impact tile) - advanced/pruned each render(), see #castEffects() and render.ts's CastEffectDraw. */
-  #castEffects: {
-    puppet: AnimatedPuppet;
-    x: number;
-    y: number;
-    /** May be in the future - a scheduled effect isn't drawn until then. */
-    startMs: number;
-    layer: "back" | "front";
-    /** See CastEffectDraw.scale. */
-    scale: number;
-    /** See CastEffectDraw.aim. */
-    aim?: { from: GridPos; to: GridPos };
-  }[] = [];
+  #castEffects: ActiveCastEffect[] = [];
   /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
   #projectileSpecs: Map<string, ProjectileSpec>;
   /** Loaded (and, for a `<Puppet>`-driven one, flattened - see flattenToImage) image per distinct `<ProjectileInfo>` art/puppet path this puzzle's units can fire, keyed by whichever path it came from - populated by start()'s #loadProjectileArt(). */
@@ -845,6 +861,13 @@ export class GameController {
     number,
     { animName: AnimName; startMs: number; lastT: number }
   > = new Map();
+  /** #soundState's counterpart for bone-anchored SpawnEffectGroup tags - see #triggerBoneEffects. */
+  #boneEffectState: Map<
+    number,
+    { animName: AnimName; startMs: number; lastT: number }
+  > = new Map();
+  /** Effect paths that failed to load, so a clip that spawns one on every hit (the Damaged clips' `Effects/Test` at BoneHead, whose blood particle files never shipped) warns once instead of refetching each time. */
+  #failedEffectPaths: Set<string> = new Set();
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
   #animMs = 0;
   #lastRealMs: number | null = null;
@@ -1062,8 +1085,8 @@ export class GameController {
       this.#loadProjectileArt(),
       this.#loadFlyoutFonts(),
     ]);
-    // After #loadPuppets (it reads each healer's spawnEffectTags).
-    await this.#preloadHealEffects();
+    // After #loadPuppets (it reads each unit's spawnEffectTags).
+    await this.#preloadClipEffects();
     // Any unit can stomp, and a deploy onto a body stomps it with no walk to
     // cover the load.
     await this.#loadCastEffectPuppet(STOMP_EFFECT, true);
@@ -1076,17 +1099,24 @@ export class GameController {
   }
 
   /**
-   * Warms #castEffectPuppets with every effect a heal in this puzzle can
-   * play - the healers' own Ability-clip spawn tags plus the shared
-   * heal/revive ones - so the first heal doesn't wait on a network load
-   * (a scheduled effect keeps its intended start time regardless, but would
-   * still start late). No-op when nobody on the board can heal.
+   * Warms #castEffectPuppets with every clip effect this board's units can
+   * spawn at a bone (muzzle flashes - see #triggerBoneEffects) and every
+   * effect a heal can play - the healers' own Ability-clip spawn tags plus
+   * the shared heal/revive ones - so the first attack or heal doesn't wait
+   * on a network load (a scheduled effect keeps its intended start time
+   * regardless, but would still start late).
    */
-  async #preloadHealEffects(): Promise<void> {
+  async #preloadClipEffects(): Promise<void> {
     const paths = new Set<string>();
     /** Straight `<Puppet>` paths - see #loadCastEffectPuppet's `direct`. */
     const directPaths = new Set<string>();
     for (const unit of this.game.units) {
+      // Every bone-anchored effect any of its clips spawns - a muzzle flash
+      // - see #triggerBoneEffects.
+      const clipPuppet = this.#animatedPuppets.get(unit.typeName);
+      for (const tags of Object.values(clipPuppet?.spawnEffectTags ?? {})) {
+        for (const tag of tags ?? []) if (tag.bone) paths.add(tag.filename);
+      }
       const heal = unit.stats.heal;
       // A heal that can restore no HP (RoleBonus 0), revive nobody and
       // attach nothing isn't a usable ability - rules' computeHealTargets
@@ -1647,6 +1677,7 @@ export class GameController {
           ),
         );
         this.#triggerSounds(unit, puppet, anim);
+        this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
         if (animName === "Damaged" || animName === "KnockedOut") {
           reactingUnitIds.add(unit.id);
@@ -1866,13 +1897,17 @@ export class GameController {
       const idleDur = clipDuration(effect.puppet, "Idle");
       const localT =
         clip === "Play" ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
+      if (clip === "Play") this.#triggerCastEffectBoneSpawns(effect, localT);
       castEffects.push({
         layer: effect.layer,
         pose: poseAt(effect.puppet, clip, localT),
         x: effect.x,
         y: effect.y,
         scale: effect.scale,
-        aim: effect.aim,
+        ...effect.placement,
+        aimOrigin: effect.placement.aimAt
+          ? effect.puppet.cornerOffset
+          : undefined,
       });
       return true;
     });
@@ -1971,15 +2006,14 @@ export class GameController {
         );
         return false;
       }
-      const pos = lerpPos(p.from, p.to, fraction);
       projectiles.push({
         image: p.image,
-        x: pos.x,
-        y: pos.y,
-        liftUnits: arcLift(fraction, p.arcHeight),
-        orient: p.orient,
         from: p.from,
         to: p.to,
+        launchOffsetUnits: p.launchOffsetUnits,
+        fraction,
+        liftUnits: arcLift(fraction, p.arcHeight),
+        orient: p.orient,
         spinAngle: elapsed * p.spinRevsPerSec * 2 * Math.PI,
       });
       return true;
@@ -2644,6 +2678,111 @@ export class GameController {
       startMs,
       lastT: anim.localT,
     });
+  }
+
+  /**
+   * Spawns this unit's clip SpawnEffectGroup effects that are pinned to a
+   * bone - a muzzle flash at BoneLaunchpoint, the heavy's shells at
+   * BoneRoot - as its play time crosses each tag's Time, #triggerSounds'
+   * counterpart on the same terms. Each appears where that bone is at that
+   * moment (see #bonePoint), mirrored to face the way the unit does. Tags
+   * with no bone aren't this method's: those are still only played for a
+   * heal's Ability clip, by #spawnHealEffects.
+   */
+  #triggerBoneEffects(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    anim: { name: AnimName; localT: number; pos: GridPos | null },
+  ): void {
+    const tags = puppet.spawnEffectTags[anim.name];
+    if (!tags) return;
+    const startMs = this.#animState.get(unit.id)?.startMs;
+    if (startMs === undefined) return;
+
+    const prev = this.#boneEffectState.get(unit.id);
+    const fromT =
+      prev && prev.animName === anim.name && prev.startMs === startMs
+        ? prev.lastT
+        : undefined;
+    const at = anim.pos ?? { x: unit.x, y: unit.y };
+    for (const tag of crossedTags(tags, fromT, anim.localT)) {
+      if (!tag.bone) continue;
+      void this.#loadAndPushCastEffect(
+        tag.filename,
+        at.x,
+        at.y,
+        0,
+        "front",
+        false,
+        1,
+        {
+          offsetUnits:
+            this.#bonePoint(unit, anim.name, tag.time, tag.bone) ?? undefined,
+          facing: this.#currentFacing(unit),
+        },
+      );
+    }
+    this.#boneEffectState.set(unit.id, {
+      animName: anim.name,
+      startMs,
+      lastT: anim.localT,
+    });
+  }
+
+  /**
+   * An effect puppet's own bone-anchored SpawnEffectGroup tags - the dragon
+   * power's Play clip breathing fire from its BoneFlameBreath - fired as
+   * `localT` crosses them, placed like #triggerBoneEffects places a unit's,
+   * relative to the effect's own position and facing.
+   */
+  #triggerCastEffectBoneSpawns(effect: ActiveCastEffect, localT: number): void {
+    const facing = effect.placement.facing ?? 1;
+    const base = effect.placement.offsetUnits ?? { x: 0, y: 0 };
+    for (const tag of crossedTags(
+      effect.puppet.spawnEffectTags.Play,
+      effect.lastT,
+      localT,
+    )) {
+      if (!tag.bone) continue;
+      const point = bonePointAt(effect.puppet, "Play", tag.time, tag.bone);
+      void this.#loadAndPushCastEffect(
+        tag.filename,
+        effect.x,
+        effect.y,
+        0,
+        effect.layer,
+        false,
+        effect.scale,
+        {
+          offsetUnits: point
+            ? {
+                x: base.x + point.x * facing * effect.scale,
+                y: base.y + point.y * effect.scale,
+              }
+            : base,
+          facing,
+        },
+      );
+    }
+    effect.lastT = localT;
+  }
+
+  /**
+   * Where `bone` is on `unit`, `t` seconds into its `animName` clip: puppet
+   * units from its feet anchor, with its current facing applied - see
+   * puppet-loader.ts's bonePointAt. Null for a unit with no puppet loaded
+   * or a clip with no such bone.
+   */
+  #bonePoint(
+    unit: Unit,
+    animName: AnimName,
+    t: number,
+    bone: string,
+  ): { x: number; y: number } | null {
+    const puppet = this.#animatedPuppets.get(unit.typeName);
+    const point = puppet ? bonePointAt(puppet, animName, t, bone) : null;
+    if (!point) return null;
+    return { x: point.x * this.#currentFacing(unit), y: point.y };
   }
 
   /**
@@ -3317,7 +3456,7 @@ export class GameController {
     layer: "back" | "front" = "front",
     direct = false,
     scale = 1,
-    aim?: { from: GridPos; to: GridPos },
+    placement: EffectPlacement = {},
   ): Promise<void> {
     if (!deployEffectPath) return;
     // Fixed before the (possibly network-bound) load below, so a scheduled
@@ -3326,7 +3465,15 @@ export class GameController {
     const startMs = this.#animMs + delaySeconds * 1000;
     const puppet = await this.#loadCastEffectPuppet(deployEffectPath, direct);
     if (puppet) {
-      this.#castEffects.push({ puppet, x, y, startMs, layer, scale, aim });
+      this.#castEffects.push({
+        puppet,
+        x,
+        y,
+        startMs,
+        layer,
+        scale,
+        placement,
+      });
     }
   }
 
@@ -3343,12 +3490,14 @@ export class GameController {
   ): Promise<AnimatedPuppet | null> {
     let puppet = this.#castEffectPuppets.get(path);
     if (!puppet) {
+      if (this.#failedEffectPaths.has(path)) return null;
       try {
         puppet = direct
           ? await loadAnimatedPuppet(path)
           : await loadEffect(path);
       } catch (error) {
         console.warn(`Failed to load cast-effect puppet "${path}":`, error);
+        this.#failedEffectPaths.add(path);
         return null;
       }
       this.#castEffectPuppets.set(path, puppet);
@@ -3588,7 +3737,7 @@ export class GameController {
       );
     }
     const travelDelay = firesVisual
-      ? this.#spawnProjectile(attacker, defender, windupDelay)
+      ? this.#spawnProjectile(attacker, defender, windupDelay, animName)
       : 0;
     const impactDelay = windupDelay + travelDelay;
     const hopOf = new Map(result.hits.map((hit, i) => [hit.unitId, i]));
@@ -3743,7 +3892,9 @@ export class GameController {
     events: GameEvent[],
     impactDelay: number,
   ): void {
+    // Bone-anchored ones (the medic's beam) are #triggerBoneEffects'.
     for (const tag of healerPuppet?.spawnEffectTags.Ability ?? []) {
+      if (tag.bone) continue;
       void this.#loadAndPushCastEffect(
         tag.filename,
         healer.x,
@@ -3794,6 +3945,7 @@ export class GameController {
     attacker: Unit,
     defender: Unit,
     windupDelay: number,
+    animName: AnimName,
   ): number {
     const spec = this.#projectileSpecs.get(attacker.typeName);
     if (!spec || spec.moveType === "chain") return 0;
@@ -3817,6 +3969,15 @@ export class GameController {
     const image = key ? (this.#projectileTextures.get(key) ?? null) : null;
     if (!image) return 0;
 
+    // The original launches every shot from the attacker's BoneLaunchpoint
+    // (the bow, the gun barrel), wherever the attack clip has it at the
+    // moment of release.
+    const launchOffsetUnits = this.#bonePoint(
+      attacker,
+      animName,
+      windupDelay,
+      "BoneLaunchpoint",
+    );
     const arcHeightTiles = spec.arcHeight / PROJECTILE_UNITS_PER_TILE;
     // A tumbling lob (Arc+Spin - axethrower/grenadier/tf2a-demoman) ignores
     // the real distance for timing purposes and always takes the same
@@ -3863,14 +4024,21 @@ export class GameController {
       arcHeight: spec.moveType === "arc" ? spec.arcHeight : 0,
       speedTilesPerSec,
       accelTilesPerSec2,
-      from: { x: attacker.x + 0.5, y: attacker.y + 0.5 },
-      to: { x: defender.x + 0.5, y: defender.y + 0.5 },
+      from: { x: attacker.x, y: attacker.y },
+      to: { x: defender.x, y: defender.y },
+      launchOffsetUnits,
       impactTile: { x: defender.x, y: defender.y },
       distanceTiles: timingDistanceTiles,
       startMs: this.#animMs + windupDelay * 1000,
       impactEffect: spec.impactEffect,
     });
-    this.#spawnLaunchArt(spec, attacker, defender, windupDelay);
+    this.#spawnLaunchArt(
+      spec,
+      attacker,
+      defender,
+      windupDelay,
+      launchOffsetUnits,
+    );
     return travelSecs;
   }
 
@@ -3879,16 +4047,16 @@ export class GameController {
    * the shot itself - the tail of the original's projectile spawner
    * (FUN_00432a10, see chain-visuals.ts). A sprite (gunner's spray, heavy's
    * minigun fire) flashes at the attacker's feet aimed at the defender; a
-   * puppet (the pyro's flame) plays from the point the shot launches from,
-   * turned toward it. The original starts that one at the attacker's
-   * BoneLaunchpoint, but no bone's world position is tracked here, so it
-   * uses the same launch point #spawnProjectile's shot does.
+   * puppet (the pyro's flame) plays from the attacker's BoneLaunchpoint
+   * (`launchOffsetUnits`, where the shot leaves from - its feet for a clip
+   * with no such bone), turned toward the defender's tile centre.
    */
   #spawnLaunchArt(
     spec: ProjectileSpec,
     attacker: Unit,
     defender: Unit,
     windupDelay: number,
+    launchOffsetUnits: { x: number; y: number } | null,
   ): void {
     if (!spec.launchArt) return;
     const puppetPath = launchPuppetPath(spec.launchArt);
@@ -3902,8 +4070,8 @@ export class GameController {
         true,
         1,
         {
-          from: { x: attacker.x + 0.5, y: attacker.y + 0.5 },
-          to: { x: defender.x + 0.5, y: defender.y + 0.5 },
+          offsetUnits: launchOffsetUnits ?? undefined,
+          aimAt: { x: defender.x + 0.5, y: defender.y + 0.5 },
         },
       );
       return;

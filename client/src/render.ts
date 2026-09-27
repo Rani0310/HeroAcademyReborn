@@ -556,43 +556,39 @@ export interface CastEffectDraw {
   y: number;
   /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for a power's cast effect (see game-controller.ts's POWER_EFFECT_SCALE). */
   scale: number;
-  /**
-   * Set for a puppet `<LaunchArt>` (the pyro's flame): drawn at `aim.from`
-   * (fractional tiles - the point a projectile launches from) instead of
-   * the tile's feet, turned so it points at `aim.to`.
-   */
-  aim?: { from: GridPos; to: GridPos };
+  /** Puppet units from the tile's feet anchor (+y down, the spawner's facing already applied) - an effect spawned at a bone (see puppet-loader.ts's bonePointAt). Absent: at the feet. */
+  offsetUnits?: { x: number; y: number };
+  /** -1 mirrors it: an effect a unit spawns at one of its bones faces the way the unit does. Absent: 1. */
+  facing?: 1 | -1;
+  /** Set for a puppet `<LaunchArt>` (the pyro's flame): turned to point at this spot (fractional tiles - where the shot lands) instead of mirrored. */
+  aimAt?: GridPos;
+  /** With `aimAt`: the point in the puppet's own art (puppet units, +y up) it emits from, which is put on the launch point - its CornerOffset (see puppet-loader.ts's AnimatedPuppet.cornerOffset). */
+  aimOrigin?: { x: number; y: number };
 }
 
 /**
  * A ranged attack's flying visual, already sampled for this frame - see
  * game-controller.ts's #advanceProjectiles and database.xml's
- * `<ProjectileInfo>`. `x`/`y` are board-tile coordinates (fractional,
- * in flight - see game-controller.ts's #spawnProjectile). `image` is always
- * a plain flattened image, even for a `<Puppet>`-driven projectile (a
- * grenade/rocket/axe/knife) - see game-controller.ts's flattenToImage for
- * why that's drawn the same simple rotated-sprite way as a flat `<Art>`
- * one, not through the normal per-bone puppet transform pipeline.
+ * `<ProjectileInfo>`. It flies in screen space from the attacker's
+ * BoneLaunchpoint (the tile centre for a clip with no such bone) to the
+ * target's tile centre. `image` is always a plain flattened image, even
+ * for a `<Puppet>`-driven projectile (a grenade/rocket/axe/knife) - see
+ * game-controller.ts's flattenToImage for why that's drawn the same simple
+ * rotated-sprite way as a flat `<Art>` one.
  */
 export interface ProjectileDraw {
   image: AttachmentImage;
-  x: number;
-  y: number;
-  /** Extra vertical lift (puppet-units, +Y up) above `x`/`y`'s ground position - an Arc projectile's current height mid-flight (0 for Direct/Chain - see projectile-motion.ts's arcLift). */
-  liftUnits: number;
-  /**
-   * `"direction"` faces the sprite from `from` toward `to` (computed here,
-   * in screen space via #gridToCanvas, rather than in game-controller.ts's
-   * tile-grid space - the board's perspective homography isn't a simple
-   * axis flip, so only the actual projected screen points give an
-   * unambiguously correct angle); `"spin"` instead uses `spinAngle`
-   * directly, ignoring `from`/`to` entirely (a tumbling grenade/axe/
-   * shuriken spins in place regardless of travel direction).
-   */
-  orient: "direction" | "spin";
-  /** Board-tile coordinates of where this projectile launched/is headed (fixed for its whole flight) - only consulted when `orient` is `"direction"`. */
+  /** The attacker's and target's whole tiles. */
   from: GridPos;
   to: GridPos;
+  /** Where the attacker's BoneLaunchpoint was at launch: puppet units from its feet anchor, +y down, facing applied. Null for a clip with no such bone. */
+  launchOffsetUnits: { x: number; y: number } | null;
+  /** How far along it is, 0 at launch to 1 on arrival. */
+  fraction: number;
+  /** Extra vertical lift (puppet-units, +Y up) above the straight line - an Arc projectile's current height mid-flight (0 for Direct - see projectile-motion.ts's arcLift). */
+  liftUnits: number;
+  /** `"direction"` faces the sprite along its launch -> landing line on screen; `"spin"` instead uses `spinAngle`, ignoring direction (a tumbling grenade/axe/shuriken spins in place). */
+  orient: "direction" | "spin";
   /** Current spin angle, radians - only consulted when `orient` is `"spin"` (see game-controller.ts's #advanceProjectiles: elapsed seconds * spinRevsPerSec * 2π). */
   spinAngle: number;
 }
@@ -1299,74 +1295,93 @@ export class Renderer {
   #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
     for (const effect of state.castEffects) {
       if (effect.layer !== layer || effect.pose.length === 0) continue;
-      if (effect.aim) {
-        const { from, to } = effect.aim;
-        const launch = this.#gridToCanvas(from.x, from.y);
-        const target = this.#gridToCanvas(to.x, to.y);
-        const ts = this.#localTileSize(from.x, from.y);
-        this.ctx.save();
-        this.ctx.translate(launch.x, launch.y);
-        // The original turns it 180° further (0x52c530 in FUN_00432a10),
-        // but through this renderer that points the pyro's flame straight
-        // back over its own shoulder - its puppet already points the way
-        // it's aimed here. Untraced whether that's a mirroring difference
-        // from cocos or a misread x87 operand order; aimed by eye instead.
-        this.ctx.rotate(Math.atan2(target.y - launch.y, target.x - launch.x));
-        this.#drawPuppet(effect.pose, 0, 0, 1, ts * effect.scale);
-        this.ctx.restore();
+      const ts = this.#localTileSize(effect.x, effect.y);
+      const at = this.#feetPoint(effect, effect.offsetUnits);
+      if (!effect.aimAt) {
+        this.#drawPuppet(
+          effect.pose,
+          at.x,
+          at.y,
+          effect.facing ?? 1,
+          ts * effect.scale,
+        );
         continue;
       }
-      const ts = this.#localTileSize(effect.x, effect.y);
-      // Same feet-anchor convention as #drawUnit (see its own comment for
-      // why this is 1-0.85, not 0.85).
-      const anchor = this.#gridToCanvas(effect.x + 0.5, effect.y + (1 - 0.85));
-      this.#drawPuppet(effect.pose, anchor.x, anchor.y, 1, ts * effect.scale);
+      const target = this.#gridToCanvas(effect.aimAt.x, effect.aimAt.y);
+      const origin = effect.aimOrigin ?? { x: 0, y: 0 };
+      const pxPerUnit = (ts * effect.scale) / PUPPET_UNITS_PER_TILE;
+      this.ctx.save();
+      this.ctx.translate(at.x, at.y);
+      // The pyro's flame is authored blowing from its CornerOffset (150, 0)
+      // back toward -x, so - as the original does (0x52c530 in
+      // FUN_00432a10) - it's turned half a turn past the aim, and shifted
+      // so that emitting point sits on the launch point.
+      this.ctx.rotate(Math.atan2(target.y - at.y, target.x - at.x) + Math.PI);
+      this.#drawPuppet(
+        effect.pose,
+        -origin.x * pxPerUnit,
+        origin.y * pxPerUnit,
+        1,
+        ts * effect.scale,
+      );
+      this.ctx.restore();
     }
+  }
+
+  /**
+   * `tile`'s feet anchor on screen (the one #drawUnit stands a unit on -
+   * see its comment for why this is 1-0.85, not 0.85), moved by `offset`
+   * puppet units at that tile's scale - a bone's position, from
+   * puppet-loader.ts's bonePointAt.
+   */
+  #feetPoint(tile: GridPos, offset?: { x: number; y: number }): GridPos {
+    const feet = this.#gridToCanvas(tile.x + 0.5, tile.y + (1 - 0.85));
+    if (!offset) return feet;
+    const pxPerUnit =
+      this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
+    return { x: feet.x + offset.x * pxPerUnit, y: feet.y + offset.y * pxPerUnit };
   }
 
   /**
    * Ranged attacks' flying visuals mid-flight - drawn after cast effects so
    * one passing in front of an exploding power still reads on top of it.
-   * `p.x`/`p.y` are the projectile's current fractional tile position
-   * (game-controller.ts's #advanceProjectiles already interpolated it);
-   * `p.liftUnits` is an Arc projectile's current height above that, applied
-   * as a straight vertical pixel offset (screen Y decreases = up, same
-   * convention as an aura's `offsetY`). A flat `<Art>` sprite (`p.image`)
-   * draws centered on its own pivot - none of the shipped projectile
+   * Each is placed `p.fraction` of the way along the screen-space line from
+   * its launch point to its target's tile centre (see ProjectileDraw),
+   * raised by `p.liftUnits` for an Arc one, and drawn centred on its own
+   * pivot at the local tile scale - none of the shipped projectile
    * textures ship a translation offset of their own the way a puppet
-   * attachment does, so centering is the only sane default; a `<Puppet>`-
-   * driven one (`p.pose`) instead goes through the normal per-part pose
-   * transform, same as a unit or cast effect. Either way `p.rotation` is
-   * applied as one outer rotation first, since neither texture nor pose
-   * carries the travel-direction/spin angle itself.
+   * attachment does.
    */
   #drawProjectiles(state: RenderState): void {
     const { ctx } = this;
     for (const p of state.projectiles) {
-      const ts = this.#localTileSize(p.x, p.y);
-      const scale = ts / PUPPET_UNITS_PER_TILE;
-      const anchor = this.#gridToCanvas(p.x, p.y);
+      const launch = p.launchOffsetUnits
+        ? this.#feetPoint(p.from, p.launchOffsetUnits)
+        : this.#gridToCanvas(p.from.x + 0.5, p.from.y + 0.5);
+      const target = this.#gridToCanvas(p.to.x + 0.5, p.to.y + 0.5);
+      const f = p.fraction;
+      const scale =
+        this.#localTileSize(
+          p.from.x + 0.5 + (p.to.x - p.from.x) * f,
+          p.from.y + 0.5 + (p.to.y - p.from.y) * f,
+        ) / PUPPET_UNITS_PER_TILE;
       const rotation =
         p.orient === "spin"
           ? p.spinAngle
-          : (() => {
-              // The board's perspective homography isn't a simple axis
-              // flip, so "which way does `from -> to` point on screen" has
-              // to be answered with the actual projected points, not a
-              // tile-space atan2 - see ProjectileDraw's own comment.
-              const launch = this.#gridToCanvas(p.from.x, p.from.y);
-              const target = this.#gridToCanvas(p.to.x, p.to.y);
-              return Math.atan2(target.y - launch.y, target.x - launch.x);
-            })();
+          : Math.atan2(target.y - launch.y, target.x - launch.x);
 
       ctx.save();
-      ctx.translate(anchor.x, anchor.y - p.liftUnits * scale);
+      ctx.translate(
+        launch.x + (target.x - launch.x) * f,
+        launch.y + (target.y - launch.y) * f - p.liftUnits * scale,
+      );
       ctx.rotate(rotation);
       ctx.scale(scale, scale);
       ctx.drawImage(p.image, -p.image.width / 2, -p.image.height / 2);
       ctx.restore();
     }
   }
+
 
   /** Where `tile`'s unit stands on screen, raised `liftPoints` cocos points - the feet anchor #drawUnit uses (see its comment for why this is 1-0.85, not 0.85). */
   #unitPoint(tile: GridPos, liftPoints: number): GridPos {
