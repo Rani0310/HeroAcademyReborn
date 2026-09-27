@@ -270,19 +270,20 @@ export interface AnimatedPuppet {
   spawnEffectTags: Partial<Record<AnimName, Tag[]>>;
   /**
    * Seconds into each attack clip (Attack/AttackMelee/AttackThrow, the
-   * big AttackBig/AttackBigMelee, and AttackUpgrade) where the hit
-   * actually connects, from that clip's own `<Tag Type="Attack"
-   * Time="...">` (a real reverse-engineered cue, not a guess - confirmed
-   * present on every unit checked so far, at a different time per clip:
+   * big AttackBig/AttackBigMelee, AttackUpgrade, and a healer's Ability)
+   * where a hit actually connects, from that clip's own `<Tag
+   * Type="Attack" Time="...">` tags, in clip order (a real
+   * reverse-engineered cue, not a guess - at a different time per clip:
    * 0.76s for voidmonk's 1.08s Attack, 0.6s for the human Fighter's, 0.53s
-   * for the archer's AttackMelee vs. 0.5s for its plain Attack, 0.95s for
-   * its charged AttackBig). Keyed per clip - not just one flat number -
-   * because game-controller.ts's #attack() picks whichever of these
-   * actually plays for a given hit (see hit-reaction.ts's attackAnim) and
-   * needs that specific clip's own impact timing, not always "Attack"'s.
-   * Absent for a clip with no such tag, or one that wasn't loaded at all.
+   * for the archer's AttackMelee vs. 0.5s for its plain Attack). Most clips
+   * have one; a volley has one per shot - the gunner's AttackBig fires
+   * five, 0.75s to 2.08s - and the original lands a hit at each (see
+   * hit-reaction.ts's hitSchedule). Keyed per clip because
+   * game-controller.ts's #attack() picks whichever actually plays for a
+   * given hit (see hit-reaction.ts's attackAnim). Absent for a clip with no
+   * such tag, or one that wasn't loaded at all.
    */
-  attackImpactTimes: Partial<Record<AnimName, number>>;
+  attackHitTimes: Partial<Record<AnimName, number[]>>;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -466,7 +467,7 @@ export async function loadAnimatedPuppet(
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   const soundTags: Partial<Record<AnimName, Tag[]>> = {};
   const spawnEffectTags: Partial<Record<AnimName, Tag[]>> = {};
-  const attackImpactTimes: Partial<Record<AnimName, number>> = {};
+  const attackHitTimes: Partial<Record<AnimName, number[]>> = {};
   // Every part's default look, plus every gear-equip swap it could ever
   // take (a part's own `<Replacement category="..." attachment="...">`) -
   // preloaded up front the same way an OverrideAttachment tag's target
@@ -496,8 +497,10 @@ export async function loadAnimatedPuppet(
       (t) => t.type === "SpawnEffectGroup" && t.filename,
     );
     if (spawns.length > 0) spawnEffectTags[name] = spawns;
-    const impactTag = anim.tags.find((t) => t.type === "Attack");
-    if (impactTag) attackImpactTimes[name] = impactTag.time;
+    const hitTimes = anim.tags
+      .filter((t) => t.type === "Attack")
+      .map((t) => t.time);
+    if (hitTimes.length > 0) attackHitTimes[name] = hitTimes;
     try {
       // Several anim types often share one clip file (Death is usually
       // the KnockedOutIdle clip) - fetch each file once.
@@ -584,7 +587,7 @@ export async function loadAnimatedPuppet(
     overrideTags,
     soundTags,
     spawnEffectTags,
-    attackImpactTimes,
+    attackHitTimes,
   };
 }
 

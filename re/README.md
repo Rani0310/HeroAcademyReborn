@@ -654,6 +654,24 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   only if `FUN_00429d90` passes. It compares the record's two positions at
   `+0x18`/`+0x20`, so most likely it means the unit was moved. Otherwise
   it plays nothing.
+- **Hits and the damage number**: every `<Tag Type="Attack">` in the
+  attacker's clip is a hit. `FUN_00498590(clip, 4)` collects them
+  (`0x42e699`) and `FUN_004366c0`, a vector insert at the front, stores the
+  gaps between them first to last (`0x5a13cc`). The ranged branch fires a
+  projectile at each (`FUN_00432a10`, `0x42e7ac`), so the gunner's big
+  attack is five shots. A copy of the list (`FUN_004362a0`, into
+  `0x5a13bc`) times the target's reactions. With more than one hit,
+  `FUN_0044af60` (`0x42eebf`) chains a delay and a replay of the chosen
+  flinch per hit - plain Damaged when the last is a KO or death fall - and
+  the knockback, final reaction and the `HealthFull` bar update
+  (`FUN_0043d580` -> `FUN_0049acf0`, with `trunc(HP fraction x 100)`) wait
+  for the last. The projectile's travel is added to the first gap there
+  (`0x42ecf2`), or, for a single hit, to its delay (`0x42ecf8`). The
+  damage number is `FUN_00482b30`: it takes the next of the HUD's 10
+  pooled `damageflyout` labels (`+0x164`, round-robin at `+0x18c`) and
+  shows the HP change after that delay + 0.12s (`0x52c688`, `0x42f051`;
+  another 0.2s if the attacker hit itself). With several hits the delay is
+  just the last tag's time, without the travel.
 - **Rest pose** (`FUN_004492a0`'s Idle case, `0x449306`): the HP fraction
   (`FUN_0044dfb0`, HP over max HP as a float32) goes to `FUN_0044e610`,
   which answers "weak" at or below 0.5 (`0x51f190`), or 0.25 (`0x52c1cc`)
@@ -665,8 +683,8 @@ physical "DamagedBig", and the choice never looks at the target's HP.
 
 Ported in `rules/src/queries.ts` (`isBigAttack`),
 `client/src/hit-reaction.ts` and `client/src/game-controller.ts` (the
-ranged flag, `<ProjectileInfoBig>`, `HideForBigAttack`, the rest-pose
-thresholds). Not confirmed: whether the chain bolt is gated on the ranged
+ranged flag, `<ProjectileInfoBig>`, `HideForBigAttack`, the multi-hit
+schedule, the rest-pose thresholds). Not confirmed: whether the chain bolt is gated on the ranged
 flag too (every chain unit passes it, so it doesn't matter for the shipped
 data), whether the big-attack and flinch checks read the state before or
 after the hit applies (the port reads it before), and what the original

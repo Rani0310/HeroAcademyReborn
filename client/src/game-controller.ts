@@ -116,7 +116,12 @@ import {
   teleportOpacity,
 } from "./teleport-swap.js";
 import type { TeleportSchedule } from "./teleport-swap.js";
-import { attackAnim, damagedAnim, isDamagedAnim } from "./hit-reaction.js";
+import {
+  attackAnim,
+  damagedAnim,
+  hitSchedule,
+  isDamagedAnim,
+} from "./hit-reaction.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
 interface UnitAnim {
@@ -820,6 +825,14 @@ export class GameController {
   };
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
+  /**
+   * Per unit id: the flinches a multi-hit attack's earlier hits play (see
+   * #playEventReactions), each restarting `name` at its time - drawn over
+   * the unit while its #animState reaction for the last hit is still
+   * pending (see #earlierFlinchAt). Dropped once that reaction starts.
+   */
+  #earlierFlinches: Map<number, { name: AnimName; startsMs: number[] }> =
+    new Map();
   /**
    * Per revived unit id: the time its revive visually lands (the healer's
    * Ability impact frame). `applyHealResult` clears `knockedOut` in rules
@@ -1695,7 +1708,14 @@ export class GameController {
         this.#triggerSounds(unit, puppet, anim);
         this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
-        if (isDamagedAnim(animName) || animName === "KnockedOut") {
+        // The bar shows for the hit's own reaction, not for an earlier hit
+        // of a volley (a flinch #earlierFlinchAt draws, the only kind of
+        // clip that carries its own startMs): it stays hidden until the
+        // attack's last hit lands.
+        if (
+          (isDamagedAnim(animName) || animName === "KnockedOut") &&
+          anim.startMs === undefined
+        ) {
           reactingUnitIds.add(unit.id);
         }
       }
@@ -1709,10 +1729,15 @@ export class GameController {
         const elapsed = (this.#animMs - hpAnim.startMs) / 1000;
         if (elapsed >= HEALTH_BAR_DRAIN_SECONDS) {
           this.#healthBarAnims.delete(unit.id);
-        } else if (elapsed >= 0) {
-          // Before this (elapsed < 0), the hit hasn't visually landed yet
-          // (attacker's still mid-windup) - stay hidden until impact,
-          // same as the Damaged/KnockedOut reaction itself.
+        } else if (elapsed < 0) {
+          // The hit hasn't visually landed yet (the attacker's still
+          // mid-windup, or a volley's still firing): the bar stays hidden,
+          // same as the Damaged/KnockedOut reaction itself, and if it's
+          // showing anyway - a unit is selected - it's still the pre-hit HP,
+          // not the result rules state already holds.
+          displayHp.set(unit.id, hpAnim.from);
+          effectHp.set(unit.id, hpAnim.from);
+        } else {
           const t = elapsed / HEALTH_BAR_DRAIN_SECONDS;
           displayHp.set(unit.id, hpAnim.from + (hpAnim.to - hpAnim.from) * t);
           effectHp.set(unit.id, hpAnim.from);
@@ -2502,11 +2527,18 @@ export class GameController {
     unit: Unit,
     puppet: AnimatedPuppet,
     animMs: number,
-  ): { name: AnimName; localT: number; pos: GridPos | null } {
+  ): {
+    name: AnimName;
+    localT: number;
+    pos: GridPos | null;
+    /** When the clip being shown started, if it isn't #animState's own - see #earlierFlinchAt. */
+    startMs?: number;
+  } {
     const anim = this.#animState.get(unit.id);
     if (anim) {
       const elapsed = (animMs - anim.startMs) / 1000;
       if (elapsed >= 0) {
+        this.#earlierFlinches.delete(unit.id);
         const isMove = anim.name === "Move" && anim.from && anim.to;
         // A knockback rides its flinch (any of the Damaged clips - see
         // hit-reaction.ts - or KnockedOut fall, or Death for a unit that
@@ -2566,6 +2598,11 @@ export class GameController {
         }
         this.#animState.delete(unit.id); // finished - fall through to rest pose below
       } else {
+        // A multi-hit attack's earlier hits land before this reaction does,
+        // and the unit flinches at each - where it stood, if the last hit
+        // is going to shove it.
+        const flinch = this.#earlierFlinchAt(unit, puppet, animMs);
+        if (flinch) return { ...flinch, pos: anim.from ?? null };
         // Scheduled to start later (e.g. Damaged/KnockedOut waiting on the
         // attacker's impact frame, see #attack) - not finished, just not
         // begun yet. Until it does, the unit holds the stance it was
@@ -2628,6 +2665,26 @@ export class GameController {
   }
 
   /**
+   * The earlier-hit flinch `unit` should show at `animMs` (see
+   * #earlierFlinches): the one started by the latest hit that has landed,
+   * while its clip is still playing - null before the first lands, or once
+   * one has played out with the next not yet due.
+   */
+  #earlierFlinchAt(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    animMs: number,
+  ): { name: AnimName; localT: number; startMs: number } | null {
+    const flinches = this.#earlierFlinches.get(unit.id);
+    if (!flinches) return null;
+    const startMs = flinches.startsMs.filter((s) => s <= animMs).at(-1);
+    if (startMs === undefined) return null;
+    const localT = (animMs - startMs) / 1000;
+    if (localT >= clipDuration(puppet, flinches.name)) return null;
+    return { name: flinches.name, localT, startMs };
+  }
+
+  /**
    * The loop a unit that's on its feet and not mid-action stands in: the
    * celebration once the challenge's ending has actually started (which
    * waits for the last unit to finish falling - see #stillDying), else
@@ -2679,11 +2736,11 @@ export class GameController {
   #triggerSounds(
     unit: Unit,
     puppet: AnimatedPuppet,
-    anim: { name: AnimName; localT: number },
+    anim: { name: AnimName; localT: number; startMs?: number },
   ): void {
     const tags = puppet.soundTags[anim.name];
     if (!tags) return;
-    const startMs = this.#animState.get(unit.id)?.startMs;
+    const startMs = anim.startMs ?? this.#animState.get(unit.id)?.startMs;
     if (startMs === undefined) return;
 
     const prev = this.#soundState.get(unit.id);
@@ -2713,11 +2770,16 @@ export class GameController {
   #triggerBoneEffects(
     unit: Unit,
     puppet: AnimatedPuppet,
-    anim: { name: AnimName; localT: number; pos: GridPos | null },
+    anim: {
+      name: AnimName;
+      localT: number;
+      pos: GridPos | null;
+      startMs?: number;
+    },
   ): void {
     const tags = puppet.spawnEffectTags[anim.name];
     if (!tags) return;
-    const startMs = this.#animState.get(unit.id)?.startMs;
+    const startMs = anim.startMs ?? this.#animState.get(unit.id)?.startMs;
     if (startMs === undefined) return;
 
     const prev = this.#boneEffectState.get(unit.id);
@@ -3054,6 +3116,7 @@ export class GameController {
     // from #animState, so clearing that alone already reverts every unit
     // to its fixed teamFacing().
     this.#animState.clear();
+    this.#earlierFlinches.clear();
     this.#flyouts.length = 0;
     this.#pendingRevives.clear();
     this.#fadingBodies.length = 0;
@@ -3442,8 +3505,7 @@ export class GameController {
     this.#playEventReactions(
       result.events,
       (unitId) => castHitDelay(typeName, x, this.#unitById(unitId)?.x ?? x),
-      died,
-      flinchOf,
+      { died, flinchOf },
     );
     void this.#spawnCastEffect(info.deployEffect, x, y);
   }
@@ -3728,15 +3790,18 @@ export class GameController {
         (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
         ` (placeholder formula). AP: ${this.game.ap}`,
     );
-    // Every reaction waits on the attacker's actual impact frame (its
-    // played clip's own <Tag Type="Attack"> time, not a guess - see
-    // puppet-loader.ts's attackImpactTimes), so nothing moves before the
-    // hit visually lands. For a unit with a <ProjectileInfo>, that's not
-    // the whole wait - #spawnProjectile launches the visual at that same
-    // windup delay and returns how much longer it takes to actually travel
-    // there, which stacks on top so the defender doesn't flinch before the
-    // arrow/bullet/grenade has visibly arrived.
-    const windupDelay = attackerPuppet?.attackImpactTimes[animName] ?? 0;
+    // Every reaction waits on the attacker's actual impact frames (its
+    // played clip's own <Tag Type="Attack"> times, not a guess - see
+    // puppet-loader.ts's attackHitTimes), so nothing moves before a hit
+    // visually lands: one per tag, the gunner's big attack's five shots
+    // each a hit of their own (see hit-reaction.ts's hitSchedule). For a
+    // unit with a <ProjectileInfo>, that's not the whole wait -
+    // #spawnProjectile launches a shot at each tag and returns how much
+    // longer it takes to actually travel there, which stacks on top so the
+    // defender doesn't flinch before the arrow/bullet/grenade has visibly
+    // arrived.
+    const tagTimes = attackerPuppet?.attackHitTimes[animName] ?? [];
+    const windupDelay = tagTimes[0] ?? 0;
     // Only a hit the original counts as ranged fires its projectile: one
     // landing farther than a tile away, or an adjacent one from a unit that
     // can reach farther and has no <AttackInfo meleeAnim> - its ranged
@@ -3768,25 +3833,37 @@ export class GameController {
     // archer, the impaler) fires none at all - its big clip carries its own
     // effect instead - so the hit lands at the clip's impact frame.
     const hidesProjectile = bigAttack && !!projectileSpec?.hideForBigAttack;
-    const travelDelay =
-      projectileSpec && firesVisual && !hidesProjectile
-        ? this.#spawnProjectile(
-            attacker,
-            defender,
-            projectileSpec,
-            windupDelay,
-            animName,
-          )
-        : 0;
-    const impactDelay = windupDelay + travelDelay;
+    // A shot per tag, the original's FUN_00432a10 loop at 0x42e7ac. They
+    // all cover the same distance, so the first's flight time is theirs.
+    let travelDelay = 0;
+    if (projectileSpec && firesVisual && !hidesProjectile) {
+      (tagTimes.length > 0 ? tagTimes : [0]).forEach((t, i) => {
+        const travel = this.#spawnProjectile(
+          attacker,
+          defender,
+          projectileSpec,
+          t,
+          animName,
+        );
+        if (i === 0) travelDelay = travel;
+      });
+    }
     const hopOf = new Map(result.hits.map((hit, i) => [hit.unitId, i]));
+    const scheduleOf = (unitId: number) =>
+      hitSchedule(
+        tagTimes,
+        travelDelay,
+        isChain ? chainHopSeconds(hopOf.get(unitId) ?? 0, true) : 0,
+      );
     this.#playEventReactions(
       result.events,
-      (unitId) =>
-        impactDelay +
-        (isChain ? chainHopSeconds(hopOf.get(unitId) ?? 0, true) : 0),
-      died,
-      flinchOf,
+      (unitId) => scheduleOf(unitId).hits.at(-1) ?? 0,
+      {
+        died,
+        flinchOf,
+        earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
+        flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
+      },
     );
 
     this.#deselect();
@@ -3836,7 +3913,7 @@ export class GameController {
     }
 
     const healerPuppet = this.#animatedPuppets.get(healer.typeName);
-    const windupDelay = healerPuppet?.attackImpactTimes.Ability ?? 0;
+    const windupDelay = healerPuppet?.attackHitTimes.Ability?.[0] ?? 0;
     // The shaman's chain heal draws its green bolt through everyone it
     // reaches - all at once, unlike an attack's chain (see chainHopSeconds).
     const healerSpec = this.#projectileSpecs.get(healer.typeName);
@@ -3882,7 +3959,7 @@ export class GameController {
 
     const puppet = this.#animatedPuppets.get(caster.typeName);
     const timeline = swapTimeline(
-      puppet?.attackImpactTimes.Ability ?? DEFAULT_IMPACT_SECONDS,
+      puppet?.attackHitTimes.Ability?.[0] ?? DEFAULT_IMPACT_SECONDS,
     );
     const startMs = this.#animMs;
     this.#playAnim(
@@ -4191,12 +4268,28 @@ export class GameController {
    * already gone from `game.units`: they react like everyone else, then
    * fall in their Death clip and fade out from their hit. `flinchOf` is
    * which Damaged clip each hurt unit plays - see #flinches.
+   *
+   * `delayOf` is when the hit resolves - the last hit, for an attack that
+   * lands several (see hit-reaction.ts's hitSchedule). `earlierHitsOf` are
+   * the ones before it, each of which a hurt unit flinches at too (see
+   * #earlierFlinches), and `flyoutDelayOf` is when the damage number shows,
+   * which for an attack isn't quite the hit's moment. Both default to a
+   * single hit with its number right on it.
    */
   #playEventReactions(
     events: GameEvent[],
     delayOf: (unitId: number) => number,
-    died: Unit[] = [],
-    flinchOf: (unitId: number) => AnimName = () => "Damaged",
+    {
+      died = [],
+      flinchOf = () => "Damaged",
+      earlierHitsOf = () => [],
+      flyoutDelayOf = delayOf,
+    }: {
+      died?: Unit[];
+      flinchOf?: (unitId: number) => AnimName;
+      earlierHitsOf?: (unitId: number) => number[];
+      flyoutDelayOf?: (unitId: number) => number;
+    } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
     for (const unit of died) {
@@ -4256,7 +4349,9 @@ export class GameController {
         unit,
         String(amount),
         ev.type === "damage" ? DAMAGE_FLYOUT_FONT : HEAL_FLYOUT_FONT,
-        hitMs(ev.unitId),
+        ev.type === "damage"
+          ? this.#animMs + flyoutDelayOf(ev.unitId) * 1000
+          : hitMs(ev.unitId),
       );
     }
 
@@ -4277,6 +4372,22 @@ export class GameController {
     const koIds = new Set(
       events.flatMap((e) => (e.type === "ko" ? [e.unitId] : [])),
     );
+
+    // An attack's earlier hits: every unit it hurt flinches at each, ahead
+    // of its final reaction below. It's the unit's own flinch each time,
+    // or plain Damaged ahead of a KO or death fall (FUN_0044af60).
+    for (const ev of events) {
+      if (ev.type !== "damage") continue;
+      const earlier = earlierHitsOf(ev.unitId);
+      if (earlier.length === 0) {
+        this.#earlierFlinches.delete(ev.unitId);
+        continue;
+      }
+      this.#earlierFlinches.set(ev.unitId, {
+        name: koIds.has(ev.unitId) ? "Damaged" : flinchOf(ev.unitId),
+        startsMs: earlier.map((s) => this.#animMs + s * 1000),
+      });
+    }
 
     // Revived units play their one-shot get-up (Revived, e.g. Revived01 -
     // its own Game_Revive.mp3 cue and face-recovery OverrideAttachments come

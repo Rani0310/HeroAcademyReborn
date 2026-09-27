@@ -148,7 +148,7 @@ function puppet(): AnimatedPuppet {
     },
     soundTags: {},
     spawnEffectTags: {},
-    attackImpactTimes: { Attack: 0.6 },
+    attackHitTimes: { Attack: [0.6] },
   };
 }
 
@@ -421,6 +421,7 @@ const PUPPET_XML = `<Puppet>
   </Anim>
   <Anim type="AttackMelee" name="a/AttackMelee">
     <Tag Type="Attack" Time="0.53"/>
+    <Tag Type="Attack" Time="0.9"/>
   </Anim>
   <Anim type="Move" name="a/Move"/>
 </Puppet>`;
@@ -456,9 +457,10 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   deepEqual(hat.replacements, [{ category: "trinket", attachment: "helmet" }]);
   // Captured per clip - the archer-style split between a plain Attack and a
   // distinct AttackMelee's own impact timing (see game-controller.ts's
-  // #attack() picking between them).
-  equal(p.attackImpactTimes.Attack, 0.6);
-  equal(p.attackImpactTimes.AttackMelee, 0.53);
+  // #attack() picking between them) - and every tag of a multi-hit clip,
+  // in clip order.
+  deepEqual(p.attackHitTimes.Attack, [0.6]);
+  deepEqual(p.attackHitTimes.AttackMelee, [0.53, 0.9]);
   // Real "sound/" cue kept; the mixer-stinger placeholder name is dropped.
   deepEqual(p.soundTags.Attack, [
     {
@@ -740,7 +742,7 @@ test("loadEffect: no .EffectGroup at that path - treats it as a direct .Puppet p
   ok(p.clips.Idle);
 });
 
-test("loadAnimatedPuppet: attackImpactTimes.Attack is undefined when the Attack clip has no Attack tag", async () => {
+test("loadAnimatedPuppet: attackHitTimes.Attack is undefined when the Attack clip has no Attack tag", async () => {
   mock.method(console, "warn", () => {});
   restoreImg = mockImages({ "HeroAcademySteam/data/f-hd.png": { w: 1, h: 1 } });
   restoreFetch = mockFetch({
@@ -756,7 +758,7 @@ test("loadAnimatedPuppet: attackImpactTimes.Attack is undefined when the Attack 
     "HeroAcademySteam/data/a/Attack.PuppetAnim": CLIP_XML,
   });
   const p = await loadAnimatedPuppet("y");
-  equal(p.attackImpactTimes.Attack, undefined);
+  equal(p.attackHitTimes.Attack, undefined);
 });
 
 // --- bitmap fonts (the floating damage/heal numbers) -----------------------

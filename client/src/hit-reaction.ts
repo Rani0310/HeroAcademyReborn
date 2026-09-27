@@ -9,6 +9,10 @@
 //    dual-wield one when the unit is dual-wielding.
 //  - The flinch: FUN_0042d720 at 0x42edff, for every unit whose HP the hit
 //    took down.
+//  - When the hits land: one per <Tag Type="Attack"> in the attacker's clip
+//    (collected at 0x42e699), the flinch replayed at each (FUN_0044af60),
+//    and the damage number after the last (FUN_00482b30, called at
+//    0x42f078).
 // Kept free of any DOM/canvas dependency so the choice is testable;
 // game-controller.ts plays whatever these return.
 
@@ -85,4 +89,53 @@ const DAMAGED_ANIM_NAMES = new Set<AnimName>([
 /** Whether `name` is one of the flinches a hit plays - see damagedAnim. */
 export function isDamagedAnim(name: AnimName): boolean {
   return DAMAGED_ANIM_NAMES.has(name);
+}
+
+/**
+ * How long after the attack's last shot its damage number shows: the
+ * double 0.12 at 0x52c688, added to the hit's delay right before the
+ * damage flyout (FUN_00482b30) is called at 0x42f078.
+ */
+export const DAMAGE_FLYOUT_DELAY_SECONDS = 0.12;
+
+/** When one attack's hits land on one target - see hitSchedule. */
+export interface HitSchedule {
+  /** Seconds from the swing's start to each hit, in order. The last is the one the hit resolves on: health bar, knockback, KO. */
+  hits: number[];
+  /** Seconds from the swing's start to its damage number. */
+  flyout: number;
+}
+
+/**
+ * When an attack's hits land on one target, and when its damage number
+ * shows, in seconds from the swing's start. `tagTimes` are the attacker's
+ * clip's `<Tag Type="Attack">` times in clip order, one per shot or blow -
+ * the gunner's big attack has five; with none, the hit lands at 0.
+ * `travel` is how long the projectile takes to arrive (0 without one) and
+ * `hopDelay` this target's place in a chain (see chain-visuals.ts).
+ *
+ * Every hit lands `travel` after its tag: with more than one, the original
+ * adds the travel to the first gap of its hit list (0x42ecf2), which
+ * shifts them all. The target flinches at each, and its health bar,
+ * knockback and any KO wait for the last. The number shows
+ * DAMAGE_FLYOUT_DELAY_SECONDS after the last tag, with the travel included
+ * only for a single hit - the original only folds it into the delay the
+ * flyout reads then (0x42ecf8), so after a volley the number can show
+ * before the last shot lands.
+ */
+export function hitSchedule(
+  tagTimes: readonly number[],
+  travel: number,
+  hopDelay: number,
+): HitSchedule {
+  const tags = tagTimes.length > 0 ? tagTimes : [0];
+  const last = tags[tags.length - 1];
+  return {
+    hits: tags.map((t) => t + travel + hopDelay),
+    flyout:
+      last +
+      (tags.length === 1 ? travel : 0) +
+      hopDelay +
+      DAMAGE_FLYOUT_DELAY_SECONDS,
+  };
 }

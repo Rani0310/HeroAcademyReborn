@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
-import { attackAnim, damagedAnim, isDamagedAnim } from "../hit-reaction.js";
+import {
+  DAMAGE_FLYOUT_DELAY_SECONDS,
+  attackAnim,
+  damagedAnim,
+  hitSchedule,
+  isDamagedAnim,
+} from "../hit-reaction.js";
 import type { AnimName } from "../puppet-loader.js";
 
 /** A puppet that has exactly `names` (plus nothing else). */
@@ -100,4 +106,32 @@ test("isDamagedAnim: every flinch, and nothing else", () => {
   equal(isDamagedAnim("DamagedMagicBig"), true);
   equal(isDamagedAnim("KnockedOut"), false);
   equal(isDamagedAnim("AttackBig"), false);
+});
+
+const near = (a: number, b: number) =>
+  equal(Math.abs(a - b) < 1e-9, true, `${a} != ${b}`);
+
+test("hitSchedule: one hit lands after its tag and travel, the number 0.12s later", () => {
+  const { hits, flyout } = hitSchedule([0.2], 0.3, 0);
+  equal(hits.length, 1);
+  near(hits[0], 0.5);
+  near(flyout, 0.5 + DAMAGE_FLYOUT_DELAY_SECONDS);
+});
+
+test("hitSchedule: a volley lands a hit per tag, the number after the last tag without travel", () => {
+  // The gunner's big attack.
+  const { hits, flyout } = hitSchedule([0.75, 1.08, 1.41, 1.75, 2.08], 0.1, 0);
+  equal(hits.length, 5);
+  near(hits[0], 0.85);
+  near(hits[4], 2.18);
+  near(flyout, 2.2);
+});
+
+test("hitSchedule: a chain hop delays everything, and no tags means a hit at 0", () => {
+  const chained = hitSchedule([0.5], 0, 0.15);
+  near(chained.hits[0], 0.65);
+  near(chained.flyout, 0.77);
+  const untagged = hitSchedule([], 0, 0);
+  equal(untagged.hits.length, 1);
+  near(untagged.hits[0], 0);
 });
