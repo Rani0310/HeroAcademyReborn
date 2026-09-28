@@ -56,7 +56,7 @@ import type {
   ProjectileDraw,
   SmokePuffDraw,
 } from "./render.js";
-import type { BitmapFont } from "@heroacademy/assets";
+import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import { playerColor, tintedMask } from "./player-colors.js";
@@ -126,11 +126,14 @@ import {
 } from "./teleport-swap.js";
 import type { TeleportSchedule } from "./teleport-swap.js";
 import {
+  SHOVE_SECONDS,
   attackAnim,
   damagedAnim,
   hitSchedule,
   isAttackAnim,
   isDamagedAnim,
+  shoveProgress,
+  shoveSeconds,
 } from "./hit-reaction.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
@@ -139,6 +142,8 @@ interface UnitAnim {
   startMs: number;
   from?: GridPos;
   to?: GridPos;
+  /** A knockback only - how long it takes to get from `from` to `to`, see hit-reaction.ts's shoveSeconds. */
+  shoveSeconds?: number;
   /** Attack/Ability only - the target's x, so #currentFacing() can turn the acting unit toward whoever it's hitting or healing. */
   facingTargetX?: number;
 }
@@ -222,7 +227,7 @@ interface ActiveCastEffect {
   scale: number;
   /** See CastEffectDraw's offsetUnits/facing/aimAt. */
   placement: EffectPlacement;
-  /** How far into its Play clip its own bone-anchored SpawnEffectGroup tags have been fired - see #triggerCastEffectBoneSpawns. Undefined until first sampled. */
+  /** How far into its Play clip its own sound and bone-anchored SpawnEffectGroup tags have been fired - see #triggerCastEffectTags. Undefined until first sampled. */
   lastT?: number;
 }
 
@@ -747,6 +752,8 @@ export class GameController {
   #projectileSpecs: Map<string, ProjectileSpec>;
   /** Loaded (and, for a `<Puppet>`-driven one, flattened - see flattenToImage) image per distinct `<ProjectileInfo>` art/puppet path this puzzle's units can fire, keyed by whichever path it came from - populated by start()'s #loadProjectileArt(). */
   #projectileTextures: Map<string, AttachmentImage> = new Map();
+  /** A `<Puppet>`-driven projectile's own Idle-clip sound tags, keyed by its puppet path - the orc axe's whoosh, played as it leaves the hand (see #spawnProjectile). Its clip is a single frame, so each tag plays once per throw. */
+  #projectileSounds: Map<string, Tag[]> = new Map();
   /** In-flight ranged-attack visuals - advanced/pruned each render(), see #spawnProjectile/#advanceProjectiles and render.ts's ProjectileDraw. */
   #activeProjectiles: ActiveProjectile[] = [];
   /** Chain bolts/bursts and sprite launch flashes scheduled or showing - sampled each render() into render.ts's ChainBoltDraw/EffectFlashDraw, see #spawnChain/#spawnLaunchArt. */
@@ -826,7 +833,7 @@ export class GameController {
     number,
     { from: GridPos; startMs: number; schedule: TeleportSchedule }
   > = new Map();
-  /** Sounds cued for later on the animation clock (a swap's smoke-bomb sounds - see #allyAbility) - played and dropped by render() as #animMs reaches them. */
+  /** Sounds cued for later on the animation clock (a swap's smoke-bomb sounds - see #allyAbility - or a thrown axe's whoosh) - played and dropped by render() as #animMs reaches them. */
   #scheduledSounds: { filename: string; atMs: number }[] = [];
   /** The real "no" icon shown over an in-range-but-not-attackable unit (NO_Symbol.png/-hd.png). render.ts falls back to a plain stroked circle+slash if this is still null (load failed). */
   #blockedTargetImage: HTMLImageElement | null = null;
@@ -885,14 +892,12 @@ export class GameController {
   /** Per on-board unit id: #animMs when its premium ring's one-shot "Play" entrance began - deleted once that clip has run out and it falls to the Idle loop. */
   #premiumAuraPlayStartMs: Map<number, number> = new Map();
   /**
-   * Per on-board unit id: the premium-square tile key its `<activationSound>`
-   * has already fired for - tracked independently of `#premiumAuraTileKey`
-   * because not every premium type has a visual ring (`PREMIUM_SQUARE_AURA`
-   * covers a subset), but every type can still define a landing sound. Same
-   * "no replay for a preplaced unit, no replay while still mid-move" rules
-   * as the ring.
+   * Per on-board unit id: how far into its premium ring's "Play" entrance
+   * that clip's own sound tags have fired - the landing chime is the ring
+   * puppet's, not settings.xml's `<activationSound>`, which the original
+   * never plays. Cleared with each new entrance.
    */
-  #premiumSoundTileKey: Map<number, string | null> = new Map();
+  #premiumAuraSoundT: Map<number, number> = new Map();
   /** Per on-board unit id: which anim instance's PlaySound tags #triggerSounds has already fired up to, and how far into it - see #triggerSounds. */
   #soundState: Map<
     number,
@@ -922,6 +927,8 @@ export class GameController {
   #gameOverPuppets: AnimatedPuppet[] = [];
   /** How far into its Play clip each celebration puppet's sound cues have been fired, by index - the effects' counterpart of #soundState. */
   #gameOverSoundT = new Map<number, number>();
+  /** The celebration's looping sounds (the win/lose theme) still playing - stopped when the celebration is taken down, see #stopGameOverLoops. */
+  #gameOverLoops: HTMLAudioElement[] = [];
   /** The back button's two textures (normal / held), loaded by start() - see #loadBackButtonArt(). Null if the art failed to load, in which case no button is drawn or hit-tested. */
   #backButtonImages: {
     normal: HTMLImageElement | null;
@@ -984,6 +991,8 @@ export class GameController {
   }
   /** #animMs when the door's open/throw clip started at the end of a turn - null when it isn't playing. */
   #doorOpenStartMs: number | null = null;
+  /** How far into that clip its own sound tags (the kick, UI_Door_KickOpenClose) have fired - undefined until it's first sampled. */
+  #doorSoundT: number | undefined;
   /** Tiles in flight from the door to the rack, with the #animMs each one leaves at - see render()'s tileFlights. */
   #tileFlights: {
     typeName: string;
@@ -1563,6 +1572,8 @@ export class GameController {
               !this.#projectileTextures.has(spec.puppetPath)
             ) {
               const puppet = await loadAnimatedPuppet(spec.puppetPath);
+              const sounds = puppet.soundTags.Idle;
+              if (sounds) this.#projectileSounds.set(spec.puppetPath, sounds);
               const image = flattenToImage(puppet);
               if (image) this.#projectileTextures.set(spec.puppetPath, image);
               else {
@@ -1832,6 +1843,7 @@ export class GameController {
       if (!midMove && this.#premiumAuraTileKey.get(unit.id) !== premiumKey) {
         const firstObservation = !this.#premiumAuraTileKey.has(unit.id);
         this.#premiumAuraTileKey.set(unit.id, premiumKey);
+        this.#premiumAuraSoundT.delete(unit.id);
         if (premiumKey !== null && !firstObservation) {
           this.#premiumAuraPlayStartMs.set(unit.id, this.#animMs);
         } else {
@@ -1844,24 +1856,6 @@ export class GameController {
           ? PREMIUM_SQUARE_AURA[onTile.type.toLowerCase()]
           : undefined;
       if (premiumAura) auraNames.add(premiumAura);
-
-      // The premium square's own landing sound (settings.xml's
-      // <activationSound>) - tracked independently of the ring above since
-      // not every premium type has one of those (PREMIUM_SQUARE_AURA is a
-      // subset), but every type can still define a sound. Same commit
-      // timing/no-replay rules as the ring: only once the unit has actually
-      // stopped moving there, and never for a preplaced unit's starting tile.
-      const soundTileKey = onTile ? `${unit.x},${unit.y}` : null;
-      if (!midMove && this.#premiumSoundTileKey.get(unit.id) !== soundTileKey) {
-        const firstSoundObservation = !this.#premiumSoundTileKey.has(unit.id);
-        this.#premiumSoundTileKey.set(unit.id, soundTileKey);
-        if (onTile && !firstSoundObservation) {
-          const sound = this.#premiumTileInfo.get(
-            onTile.type.toLowerCase(),
-          )?.activationSound;
-          if (sound) playSound(sound);
-        }
-      }
 
       const draws: AuraDraw[] = [];
       for (const name of auraNames) {
@@ -1883,6 +1877,15 @@ export class GameController {
           if (playDur > 0 && elapsed < playDur) {
             clip = "Play";
             localT = elapsed;
+            // Its landing chime (DWF_Premium_Square, Game_Land_Sword...).
+            for (const sound of crossedSoundTags(
+              puppet.soundTags.Play,
+              this.#premiumAuraSoundT.get(unit.id),
+              localT,
+            )) {
+              playSound(sound);
+            }
+            this.#premiumAuraSoundT.set(unit.id, localT);
           } else {
             this.#premiumAuraPlayStartMs.delete(unit.id);
             const idleDur = clipDuration(puppet, "Idle");
@@ -1976,7 +1979,7 @@ export class GameController {
       const idleDur = clipDuration(effect.puppet, "Idle");
       const localT =
         clip === "Play" ? elapsed : idleDur > 0 ? elapsed % idleDur : 0;
-      if (clip === "Play") this.#triggerCastEffectBoneSpawns(effect, localT);
+      if (clip === "Play") this.#triggerCastEffectTags(effect, localT);
       castEffects.push({
         layer: effect.layer,
         pose: poseAt(effect.puppet, clip, localT),
@@ -2253,6 +2256,14 @@ export class GameController {
     if (this.#doorOpenStartMs !== null) {
       const elapsed = (this.#animMs - this.#doorOpenStartMs) / 1000;
       if (elapsed < clipDuration(puppet, "Play")) {
+        for (const sound of crossedSoundTags(
+          puppet.soundTags.Play,
+          this.#doorSoundT,
+          elapsed,
+        )) {
+          playSound(sound);
+        }
+        this.#doorSoundT = elapsed;
         return { pose: poseAt(puppet, "Play", elapsed), deckCount };
       }
       this.#doorOpenStartMs = null;
@@ -2357,6 +2368,7 @@ export class GameController {
       this.#gameOverStartMs = null;
       this.#gameOverPuppets = [];
       this.#gameOverSoundT.clear();
+      this.#stopGameOverLoops();
       // Back in play (an undo) - tell whoever is showing the ending's own
       // interface to take it down, but only if there was one up.
       if (this.#announcedGameOver !== null) {
@@ -2375,6 +2387,7 @@ export class GameController {
     if (this.#stillDying()) return;
     this.#gameOverStartMs = this.#animMs;
     this.#gameOverSoundT.clear();
+    this.#stopGameOverLoops();
     this.#celebrations.clear();
     // The one moment this challenge is beaten - marked here, on the edge,
     // rather than every frame the celebration is up.
@@ -2447,23 +2460,31 @@ export class GameController {
   /**
    * Fires celebration puppet `i`'s Play-clip sound cues as its play head
    * crosses them - see #triggerSounds, which does the same for a unit.
-   * The win/lose theme's tag asks to loop (`loop="true"`, the only tag in
-   * the data that does); it plays once here, since playSound has no notion
-   * of looping and a challenge's celebration is not a place to sit.
+   * The win/lose theme's tag asks to loop (`loop="true"`, the only tags in
+   * the data that do), and does: the original keeps a looping tag's sound
+   * with its puppet (+0x13c) until the puppet goes, and the celebration
+   * stays up until the board is left or an undo takes it down.
    */
   #triggerGameOverSounds(
     i: number,
     puppet: AnimatedPuppet,
     localT: number,
   ): void {
-    for (const filename of crossedSoundTags(
+    for (const tag of crossedTags(
       puppet.soundTags.Play,
       this.#gameOverSoundT.get(i),
       localT,
     )) {
-      playSound(filename);
+      const audio = playSound(tag.filename, { loop: tag.loop });
+      if (audio && tag.loop) this.#gameOverLoops.push(audio);
     }
     this.#gameOverSoundT.set(i, localT);
+  }
+
+  /** Silences the celebration's looping theme - its puppets are going away. */
+  #stopGameOverLoops(): void {
+    for (const audio of this.#gameOverLoops) audio.pause();
+    this.#gameOverLoops = [];
   }
 
   /**
@@ -2607,19 +2628,26 @@ export class GameController {
         // A knockback rides its flinch (any of the Damaged clips - see
         // hit-reaction.ts - or KnockedOut fall, or Death for a unit that
         // dies on knockout, if the hit was lethal) but also carries a
-        // from/to, so the sprite slides to the tile applyAttackResult
-        // already put it on (see #attack). Travel spans the clip, not
-        // MOVE_SECONDS_PER_TILE - it's a shove, not a walk.
+        // from/to, so the sprite moves to the tile applyAttackResult
+        // already put it on (see #attack). The move starts with the clip
+        // and eases across in its own short time (shoveSeconds), not the
+        // clip's length - the original runs the two side by side
+        // (FUN_00449820, 0x44a682). One that outlasts its clip holds the
+        // clip's last frame until it lands.
         const isShove =
           (isDamagedAnim(anim.name) ||
             anim.name === "KnockedOut" ||
             anim.name === "Death") &&
           !!anim.from &&
           !!anim.to;
+        const shoveSecs = anim.shoveSeconds ?? SHOVE_SECONDS;
+        const clipLen = clipDuration(puppet, anim.name);
         const activeDuration = isMove
           ? tileDistance(anim.from as GridPos, anim.to as GridPos) *
             MOVE_SECONDS_PER_TILE
-          : clipDuration(puppet, anim.name);
+          : isShove
+            ? Math.max(clipLen, shoveSecs)
+            : clipLen;
 
         // IdleActive is dropped the instant the unit is deselected, even
         // mid-playthrough, rather than waiting out its first cycle like a
@@ -2632,16 +2660,23 @@ export class GameController {
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
-          const pos =
-            isMove || isShove
+          const pos = isMove
+            ? lerpPos(
+                anim.from as GridPos,
+                anim.to as GridPos,
+                elapsed / activeDuration,
+              )
+            : isShove
               ? lerpPos(
                   anim.from as GridPos,
                   anim.to as GridPos,
-                  elapsed / activeDuration,
+                  shoveProgress(elapsed, shoveSecs),
                 )
               : null;
-          const clipLen = clipDuration(puppet, anim.name);
-          const localT = isMove && clipLen > 0 ? elapsed % clipLen : elapsed;
+          const localT =
+            isMove && clipLen > 0
+              ? elapsed % clipLen
+              : Math.min(elapsed, clipLen);
           return { name: anim.name, localT, pos };
         }
         // Select has no dedicated "selected" rest clip, so keep looping the
@@ -2895,12 +2930,21 @@ export class GameController {
   }
 
   /**
-   * An effect puppet's own bone-anchored SpawnEffectGroup tags - the dragon
-   * power's Play clip breathing fire from its BoneFlameBreath - fired as
-   * `localT` crosses them, placed like #triggerBoneEffects places a unit's,
-   * relative to the effect's own position and facing.
+   * An effect puppet's own Play-clip tags, fired as `localT` crosses them:
+   * its sounds (an explosion's bang, the armor buster's pulverize), and its
+   * bone-anchored SpawnEffectGroup tags - the dragon power's Play clip
+   * breathing fire from its BoneFlameBreath - placed like
+   * #triggerBoneEffects places a unit's, relative to the effect's own
+   * position and facing.
    */
-  #triggerCastEffectBoneSpawns(effect: ActiveCastEffect, localT: number): void {
+  #triggerCastEffectTags(effect: ActiveCastEffect, localT: number): void {
+    for (const name of crossedSoundTags(
+      effect.puppet.soundTags.Play,
+      effect.lastT,
+      localT,
+    )) {
+      playSound(name);
+    }
     const facing = effect.placement.facing ?? 1;
     const base = effect.placement.offsetUnits ?? { x: 0, y: 0 };
     for (const tag of crossedTags(
@@ -2959,7 +3003,7 @@ export class GameController {
   #playAnim(
     unit: Unit,
     name: AnimName,
-    walk?: { from: GridPos; to: GridPos },
+    walk?: { from: GridPos; to: GridPos; shoveSeconds?: number },
     delaySeconds = 0,
     facingTargetX?: number,
   ): void {
@@ -2968,6 +3012,7 @@ export class GameController {
       startMs: this.#animMs + delaySeconds * 1000,
       from: walk?.from,
       to: walk?.to,
+      shoveSeconds: walk?.shoveSeconds,
       facingTargetX,
     });
   }
@@ -3078,6 +3123,7 @@ export class GameController {
     // it was swapped away this turn or spent on the board, they all come
     // out of the same doorway.
     this.#doorOpenStartMs = this.#animMs;
+    this.#doorSoundT = undefined;
     this.#tileFlights = filled.drawn.map(({ tile, slot }, i) => ({
       typeName: tile,
       launched: false,
@@ -3213,6 +3259,7 @@ export class GameController {
     this.#gameOverStartMs = null;
     this.#gameOverPuppets = [];
     this.#gameOverSoundT.clear();
+    this.#stopGameOverLoops();
     this.#healthBarAnims.clear();
     this.#soundState.clear();
     // Drop the premium-ring tracking too so it re-syncs to the restored
@@ -3220,7 +3267,7 @@ export class GameController {
     // just moved on/off a square.
     this.#premiumAuraTileKey.clear();
     this.#premiumAuraPlayStartMs.clear();
-    this.#premiumSoundTileKey.clear();
+    this.#premiumAuraSoundT.clear();
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
@@ -3961,6 +4008,7 @@ export class GameController {
         flinchOf,
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
+        shoveSecs: shoveSeconds(spec),
       },
     );
 
@@ -4247,6 +4295,14 @@ export class GameController {
       startMs: this.#animMs + windupDelay * 1000,
       impactEffect: spec.impactEffect,
     });
+    for (const tag of spec.puppetPath
+      ? (this.#projectileSounds.get(spec.puppetPath) ?? [])
+      : []) {
+      this.#scheduledSounds.push({
+        filename: tag.filename,
+        atMs: this.#animMs + (windupDelay + tag.time) * 1000,
+      });
+    }
     this.#spawnLaunchArt(
       spec,
       attacker,
@@ -4372,7 +4428,10 @@ export class GameController {
    * the ones before it, each of which a hurt unit flinches at too (see
    * #earlierFlinches), and `flyoutDelayOf` is when the damage number shows,
    * which for an attack isn't quite the hit's moment. Both default to a
-   * single hit with its number right on it.
+   * single hit with its number right on it. `shoveSecs` is how long a
+   * knocked-back survivor takes to reach its new tile - the attacker's,
+   * see hit-reaction.ts's shoveSeconds; a KO fall always takes
+   * SHOVE_SECONDS.
    */
   #playEventReactions(
     events: GameEvent[],
@@ -4382,11 +4441,13 @@ export class GameController {
       flinchOf = () => "Damaged",
       earlierHitsOf = () => [],
       flyoutDelayOf = delayOf,
+      shoveSecs = SHOVE_SECONDS,
     }: {
       died?: Unit[];
       flinchOf?: (unitId: number) => AnimName;
       earlierHitsOf?: (unitId: number) => number[];
       flyoutDelayOf?: (unitId: number) => number;
+      shoveSecs?: number;
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
@@ -4505,8 +4566,8 @@ export class GameController {
     // only clip wired so far with real BoneRoot translation in it, which
     // poseAt() honors) settling into a permanent looping KnockedOutIdle
     // (see #currentAnim's rest-pose fallback and render()'s removed
-    // knockedOut skip). If the hit also knocked them back, they slide to
-    // the new tile as they fall. A unit that dies on knockout plays its
+    // knockedOut skip). If the hit also knocked them back, they move to
+    // the new tile as they fall, always in SHOVE_SECONDS (0x44a6e0). A unit that dies on knockout plays its
     // Death clip instead, the reaction the original picks for a unit
     // ending the hit gone for good (state 10 -> anim 21, 0042edf8), while
     // it fades out - see #fadingBodies.
@@ -4522,7 +4583,13 @@ export class GameController {
           ? `${dead.typeName} is knocked out and dies! (${this.game.koCount} KOs)`
           : `${dead.typeName} is knocked out! (${this.game.koCount} KOs)`,
       );
-      this.#playAnim(dead, fall, slideByUnit.get(id), delayOf(id));
+      const slide = slideByUnit.get(id);
+      this.#playAnim(
+        dead,
+        fall,
+        slide && { ...slide, shoveSeconds: SHOVE_SECONDS },
+        delayOf(id),
+      );
 
       const deadPuppet = this.#animatedPuppets.get(dead.typeName);
       const koDuration = deadPuppet ? clipDuration(deadPuppet, fall) : 0;
@@ -4537,11 +4604,18 @@ export class GameController {
       }
     }
 
-    // Surviving units that were knocked back slide over their flinch.
+    // Surviving units that were knocked back move over their flinch.
     for (const [id, slide] of slideByUnit) {
       if (koIds.has(id)) continue;
       const shoved = this.#unitById(id);
-      if (shoved) this.#playAnim(shoved, flinchOf(id), slide, delayOf(id));
+      if (shoved) {
+        this.#playAnim(
+          shoved,
+          flinchOf(id),
+          { ...slide, shoveSeconds: shoveSecs },
+          delayOf(id),
+        );
+      }
     }
 
     // Everything else the blast damaged flinches in place.

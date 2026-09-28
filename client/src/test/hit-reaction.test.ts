@@ -2,12 +2,17 @@ import { test } from "node:test";
 import { equal } from "node:assert/strict";
 
 import {
+  ARCING_SHOVE_SECONDS,
   DAMAGE_FLYOUT_DELAY_SECONDS,
+  MAGNET_SHOVE_SECONDS,
+  SHOVE_SECONDS,
   attackAnim,
   damagedAnim,
   hitSchedule,
   isAttackAnim,
   isDamagedAnim,
+  shoveProgress,
+  shoveSeconds,
 } from "../hit-reaction.js";
 import type { AnimName } from "../puppet-loader.js";
 
@@ -150,4 +155,28 @@ test("isAttackAnim: every swing, big or not, and nothing else", () => {
   }
   equal(isAttackAnim("Ability"), false);
   equal(isAttackAnim("Damaged"), false);
+});
+
+test("shoveSeconds: 0.1s, or 0.3s for a magnet pull and 0.6s for an arcing knockback", () => {
+  equal(SHOVE_SECONDS, 0.1);
+  equal(MAGNET_SHOVE_SECONDS, 0.3);
+  equal(ARCING_SHOVE_SECONDS, 0.6);
+  // The knight, the impaler's pull, a cast with no attacker.
+  equal(shoveSeconds({ arcingKnockback: false, magnetRange: 0 }), 0.1);
+  equal(shoveSeconds(null), 0.1);
+  // The chieftain.
+  equal(shoveSeconds({ arcingKnockback: false, magnetRange: 2 }), 0.3);
+  // The bazooka; arcing is checked first.
+  equal(shoveSeconds({ arcingKnockback: true, magnetRange: 0 }), 0.6);
+  equal(shoveSeconds({ arcingKnockback: true, magnetRange: 2 }), 0.6);
+});
+
+test("shoveProgress: eases in and out over the shove, held at either end", () => {
+  equal(shoveProgress(-0.25, 0.5), 0);
+  equal(shoveProgress(0, 0.5), 0);
+  equal(shoveProgress(0.125, 0.5), 0.125); // slow off the mark
+  equal(shoveProgress(0.25, 0.5), 0.5);
+  equal(shoveProgress(0.375, 0.5), 0.875); // slow into the new tile
+  equal(shoveProgress(0.5, 0.5), 1);
+  equal(shoveProgress(2, 0.5), 1);
 });

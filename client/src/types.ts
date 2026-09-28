@@ -124,17 +124,17 @@ export interface UnitSounds {
 
 /**
  * One `<premiumTile type="...">` row from settings.xml, keyed by type
- * lowercased (see loadPremiumTileInfo) - the board-overlay art and the cue
- * a unit's landing on that square plays.
+ * lowercased (see loadPremiumTileInfo) - the board-overlay art, and a
+ * landing cue the original reads but never plays.
  */
 export interface PremiumTileInfo {
   /** `<gridSlotOverlay>` - the board-overlay texture path for this special-square type. */
   overlay: string;
   /**
-   * `<activationSound>` - played once when a unit newly commits to standing
-   * on a square of this type (mirrors the premium-square ring's own
-   * one-shot "Play" entrance timing - see game-controller.ts's render(),
-   * `#premiumSoundTileKey`). Not every premium type defines one.
+   * `<activationSound>` - read, but never played: in the original only the
+   * loader (0x48abde) and the destructor (FUN_0048a5f0) touch it. The sound
+   * a unit makes landing on a square is its premium ring's own Play clip
+   * (see game-controller.ts's `#premiumAuraSoundT`).
    */
   activationSound: string | null;
 }

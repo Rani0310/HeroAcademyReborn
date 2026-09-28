@@ -33,6 +33,9 @@ export const PATHS = {
   // The five home and five away uniform colours a player's units can be
   // drawn in - see player-colors.ts.
   playerColors: `${ASSET_ROOT}/PlayerColors.xml`,
+  // The named, randomised sounds a puppet tag or the game can ask for by
+  // name ("Game_Damage_Opponent", "Damage_Crystal", ...) - see sound.ts.
+  soundSets: `${ASSET_ROOT}/sound/SoundSets.xml`,
   strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
   // Which challenges belong to which pack ("Meet the Dark Elves", ...) and

@@ -64,6 +64,8 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/civs.xml",
     "HeroAcademySteam/data/settings.xml",
     "HeroAcademySteam/data/PlayerColors.xml",
+    # The named sound sets a PlaySound tag can ask for - see sound.ts.
+    "HeroAcademySteam/data/sound/SoundSets.xml",
     "HeroAcademySteam/data/UI/HeroAcademyLogo.png",
     "HeroAcademySteam/data/UI/MainMenuScreen.png",
     "HeroAcademySteam/data/UI/MainMenuScreen_DarkElf.png",
@@ -172,8 +174,9 @@ ALLOWED_HEALTH_BAR_PATTERN = re.compile(
 # Every sound effect (attack/move/damage/KO cues, menu music/select, etc.) -
 # puppet-loader.ts's <Tag Type="PlaySound" Filename="sound/..."> and home.ts's
 # SOUND_ROOT both point here. Flat under data/sound/, .mp3 only - the same
-# directory also holds a handful of .m4a/.caf variants and a SoundSets.xml
-# catalog that nothing in the client reads, so this doesn't open those up.
+# directory also holds a handful of .m4a/.caf variants that nothing in the
+# client reads, so this doesn't open those up. Its SoundSets.xml is listed
+# in ALLOWED_STEAM_DATA_FILES above.
 ALLOWED_SOUND_PATTERN = re.compile(r"^HeroAcademySteam/data/sound/[\w.-]+\.mp3$")
 
 

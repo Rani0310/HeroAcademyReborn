@@ -280,6 +280,8 @@ function parseAttackSpec(
     knockback: el ? attrInt(el, "knockback", 0) : 0,
     leechPct: el ? attrFloat(el, "leechPercentage", 0) : 0,
     radialKnockback: flag("radialKnockback"),
+    arcingKnockback: flag("arcingKnockback"),
+    magnetRange: el ? attrInt(el, "MagnetRange", 0) : 0,
     aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 0) : 0,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
@@ -436,10 +438,11 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
 
 /**
  * Loads settings.xml's `<premiumTile type="...">` table: the board-overlay
- * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") and landing
- * cue (`<activationSound>`) for each special-square type, keyed by the type
- * lowercased ("power", "defense", "resist", "speed", "victorydamageadd",
- * "victorydamagesubtract", "teleporter", "crystalspikes", "sendtrain").
+ * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") and the
+ * unused landing cue (`<activationSound>`) for each special-square type,
+ * keyed by the type lowercased ("power", "defense", "resist", "speed",
+ * "victorydamageadd", "victorydamagesubtract", "teleporter",
+ * "crystalspikes", "sendtrain").
  * Lowercased because the puzzle XMLs are inconsistent about case ("Power"
  * vs "power", "VictoryDamageAdd" vs "victorydamageadd"). `<amount>`/tooltip
  * art still aren't modeled.

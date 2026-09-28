@@ -37,6 +37,16 @@ function attr(el: Element, name: string, fallback: number): number {
   return Number.isNaN(n) ? fallback : n;
 }
 
+/**
+ * A boolean attribute the way the original's XML reader takes one
+ * (0x41d1c0): "true" in any case, or "1". Anything else - absent, "false",
+ * "0", or unreadable - is false.
+ */
+function boolAttr(el: Element, name: string): boolean {
+  const v = el.getAttribute(name);
+  return v !== null && (v.toLowerCase() === "true" || v === "1");
+}
+
 function childNumber(root: Element, tag: string, fallback: number): number {
   for (const el of childElements(root, tag)) {
     // An element's textContent is always a string, never null.
@@ -146,6 +156,7 @@ export function parsePuppet(root: Element): Puppet {
       attachment: t.getAttribute("Attachment") ?? "",
       bone: t.getAttribute("Bone") ?? "",
       filename: t.getAttribute("Filename") ?? "",
+      loop: boolAttr(t, "loop"),
       replacements: childElements(t, "Replacement").map(parseReplacement),
     }));
     tags.sort((x, y) => x.time - y.time);

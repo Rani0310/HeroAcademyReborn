@@ -159,6 +159,19 @@ export interface AttackSpec {
    */
   radialKnockback: boolean;
   /**
+   * How a knocked-back target travels, not where it lands: the original
+   * throws it in a spinning hop over 0.6s instead of the usual 0.1s shove
+   * (FUN_00431590, AttackInfo `0x73`). From
+   * `<AttackInfo arcingKnockback="true">` (bazooka, tf2a-soldier).
+   */
+  arcingKnockback: boolean;
+  /**
+   * `<AttackInfo MagnetRange="2">` (chieftain), AttackInfo `0x18`. Only its
+   * effect on how long a pulled target takes to travel (0.3s, see
+   * FUN_00431590) is used so far.
+   */
+  magnetRange: number;
+  /**
    * Damage multiplier for every AoE-splash target other than the one
    * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`
    * (grenadier, voidmonk, bazooka). 0 (the default) means splashed units

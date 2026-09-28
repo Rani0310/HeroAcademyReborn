@@ -63,6 +63,7 @@ const overrideTag = (part: string, attachment: string, time: number): Tag => ({
   attachment,
   bone: "",
   filename: "",
+  loop: false,
   replacements: [],
 });
 const soundTag = (filename: string, time: number): Tag => ({
@@ -72,6 +73,7 @@ const soundTag = (filename: string, time: number): Tag => ({
   attachment: "",
   bone: "",
   filename,
+  loop: false,
   replacements: [],
 });
 
@@ -461,7 +463,8 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   // in clip order.
   deepEqual(p.attackHitTimes.Attack, [0.6]);
   deepEqual(p.attackHitTimes.AttackMelee, [0.53, 0.9]);
-  // Real "sound/" cue kept; the mixer-stinger placeholder name is dropped.
+  // Every PlaySound tag is kept: a file path, and a cue name (a
+  // SoundSets.xml set, or a file named as-is - see sound.ts's playSound).
   deepEqual(p.soundTags.Attack, [
     {
       time: 0.6,
@@ -470,6 +473,17 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       attachment: "",
       bone: "",
       filename: "sound/Attack.mp3",
+      loop: false,
+      replacements: [],
+    },
+    {
+      time: 0.7,
+      type: "PlaySound",
+      part: "",
+      attachment: "",
+      bone: "",
+      filename: "Mx_Stinger_Random",
+      loop: false,
       replacements: [],
     },
   ]);
@@ -482,6 +496,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       attachment: "",
       bone: "",
       filename: "Effects/FX-Glow",
+      loop: false,
       replacements: [],
     },
     {
@@ -491,6 +506,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
       attachment: "",
       bone: "BoneLaunchpoint",
       filename: "Effects/FX-Beam",
+      loop: false,
       replacements: [],
     },
   ]);

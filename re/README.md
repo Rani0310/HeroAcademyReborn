@@ -672,6 +672,23 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   shows the HP change after that delay + 0.12s (`0x52c688`, `0x42f051`;
   another 0.2s if the attacker hit itself). With several hits the delay is
   just the last tag's time, without the travel.
+- **Knockback travel** (`FUN_00449820`, the reaction player's clip-type
+  switch): a knocked-back unit moves as it reacts, not after.
+  - A flinch (types `0xf`-`0x12`, `0x44a49a`) runs
+    `Sequence(Delay(hit), Spawn(move, flinch clip, bar update))`, so the
+    flinch, its sound and the move start together. The move is
+    `CCEaseInOut(CCMoveTo(t), 2)` (`0x4497f0`, rate at `0x52c12c`).
+  - `t` comes from `FUN_00431590` and the attacker's AttackInfo
+    (type-info `0x204`): 0.1s (`0x519e90`) normally and for a cast with no
+    attacker; 0.6s (`0x52c250`) with `arcingKnockback` (`0x73`); with a
+    `MagnetRange` (`0x18`) 0.3s (`0x519e50`), or 1s when the attacker
+    moved in the same action (`FUN_00435c60`, the chieftain's Intercept).
+  - A single-hit arcing knockback is instead a
+    `Spawn(CCJumpTo(t, 60pt high, 1 jump), CCRotateBy(±360°))`: the unit
+    hops and spins once (`0x44a588`). The multi-hit path (`FUN_0044af60`)
+    uses the eased move for every attacker.
+  - A KO fall (`0x13`/`0x14`, `0x44a6b8`) always moves in 0.1s. A death
+    (`0x15`) doesn't move at all: it fades where it stood.
 - **Clip playback speed**: 1:1. The action that plays a puppet clip
   (`FUN_00497870`) is a `CCActionInterval` whose `initWithDuration` is the
   clip's own length (`FUN_00493ab0`'s `+0x10`), with a 0.15 stored beside
@@ -687,15 +704,45 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   collects the tags crossed this frame (`FUN_00498650`) and switches on
   each one's type (PlaySound 1, SpawnEffectGroup 3, Attack 4). A
   PlaySound goes, by name, to `FUN_004aaf20` (`positional="true"`, panned
-  by screen x in `FUN_004ab060`) or `FUN_004aae40`; only a `loop` one is
-  kept on the puppet (`+0x13c`) to stop later. Both first ask
-  `FUN_004aba10` for a SoundSet definition (`sound/<name>` loaded as a
-  `SoundSet`, played with a random volume and pitch by `FUN_004ab5f0`),
-  and play the file directly when there isn't one. No SoundSet files ship
-  in either build, so every tag plays its file as written - no remapping
-  and no pitch change. Effect puppets carry PlaySound tags too (the
-  bazooka and grenadier explosions, doors, premium tiles); the client
-  doesn't play those yet.
+  by screen x in `FUN_004ab060`; no shipped tag sets it) or `FUN_004aae40`;
+  only a `loop` one is kept on the puppet (`+0x13c`) to stop when the
+  puppet goes. The tag reads `positional` and `loop` (`0x49803c`) with the
+  engine's bool reader (`0x41d1c0`): `true` in any case or `1`. Both
+  players first look the name up among the sound sets (`FUN_004aba10`, the
+  map at `0x5a0a04`) and play the name as a file when it isn't one.
+- **Sound sets** (`sound/SoundSets.xml`, 17 sets): a name like
+  `Game_Damage_Opponent`, `ORC_Damage`, `Damage_Crystal` or
+  `Mx_Stinger_Taunt_Random` stands for a set of files. Every non-file name
+  a puppet tag uses is one, except the poisoner's `SHL_Death.mp3`, which
+  plays as a file that doesn't exist. The parser `FUN_004ab450` reads each
+  `<Sound>`'s `filename`, `weight` (an int), `volume`/`volumeMin`/`volumeMax`
+  and `pitch`/`pitchMin`/`pitchMax`: `volume` sets both ends of the range
+  and the Min/Max attributes override either end, `pitch` likewise. A
+  variant starts at weight 1 and volume and pitch 1 (`0x4ab7c6`); a set's
+  `minTimeBetweenPlays` starts at 0 (`0x4abb36`). The chooser
+  `FUN_004ab8f0` plays nothing if the set last played less than
+  `minTimeBetweenPlays` seconds ago (`timeGetTime`, real time), otherwise
+  picks a variant in proportion to its weight. `FUN_004ab510`/
+  `FUN_004ab5f0` then play it at a volume and pitch picked at random from
+  its ranges (`setEffectVolume`, `setEffectPitch`). Pitch is the OpenAL
+  source's, so it changes speed as well.
+- **Effect puppets' sounds**: the explosions (`BazookaImpact01`,
+  `Grenadier01`/`02`, `Annihilator01`/`02`, `DemoExplosion01`/`02`,
+  `SoldierExplosion01`), the doors, the premium-square rings, the
+  win/lose celebrations and the orc axe projectile all carry their own
+  PlaySound tags, played like a unit's. The premium ring's Play clip is
+  the landing sound. settings.xml's `<activationSound>` (type-info `+0x60`)
+  is read by the loader (`0x48abde`) and freed by the destructor
+  (`FUN_0048a5f0`), and nothing else touches it.
+- **Tile throw and land sounds**: the refill's per-tile callbacks
+  `FUN_00455170` and `FUN_00459be0` play the sets `Game_Tile_Throw_To_Rack`
+  and `Game_Tile_Land_InRack`, then re-pitch them to `1 + 0.1n` and
+  `1 + 0.07n`. They're scheduled from `FUN_00459740`, which walks the
+  rack's children in order and throws each new tile at
+  `delay + 0.3 + 0.15n` seconds. `n` starts at the rack node's child count
+  and drops by one per tile thrown (`0x4598b3`, `0x459b3c`), so the last
+  slot flies first, at the lowest pitch. The rack's child count isn't
+  pinned down yet.
 - **Big attack banner** (`FUN_0042d720` from `0x42f2f0`, drawn by
   `FUN_00483570`): a big attack - not an ability action (`FUN_00435d10`) -
   shows its name over the attacker as it starts. The loader stores

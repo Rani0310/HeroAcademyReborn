@@ -244,11 +244,30 @@ test("parsePuppet: every optional string attribute falls back to empty string wh
   );
   // <Replacement> with no category/attachment
   deepEqual(p.parts[0].replacements[0], { category: "", attachment: "" });
-  // <Tag> with no Type/Part/Attachment/Bone/Filename
+  // <Tag> with no Type/Part/Attachment/Bone/Filename, and no loop
   const tag = p.anims[0].tags[0];
   deepEqual(
-    [tag.type, tag.part, tag.attachment, tag.bone, tag.filename],
-    ["", "", "", "", ""],
+    [tag.type, tag.part, tag.attachment, tag.bone, tag.filename, tag.loop],
+    ["", "", "", "", "", false],
+  );
+});
+
+test("parsePuppet: a tag's loop reads like the original's bool attributes - 'true' in any case or '1'", () => {
+  const p = parsePuppet(
+    xmlRoot(`<Puppet>
+      <Anim type="Play" name="Effects/Victory01">
+        <Tag Time="0" loop="true"/>
+        <Tag Time="1" loop="TRUE"/>
+        <Tag Time="2" loop="1"/>
+        <Tag Time="3" loop="false"/>
+        <Tag Time="4" loop="0"/>
+        <Tag Time="5" loop="yes"/>
+      </Anim>
+    </Puppet>`),
+  );
+  deepEqual(
+    p.anims[0].tags.map((t) => t.loop),
+    [true, true, true, false, false, false],
   );
 });
 

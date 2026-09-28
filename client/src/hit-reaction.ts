@@ -13,9 +13,12 @@
 //    (collected at 0x42e699), the flinch replayed at each (FUN_0044af60),
 //    and the damage number after the last (FUN_00482b30, called at
 //    0x42f078).
+//  - How a knocked-back unit travels to its new tile: a short eased move
+//    that starts with its reaction (FUN_00449820's flinch and KO cases).
 // Kept free of any DOM/canvas dependency so the choice is testable;
 // game-controller.ts plays whatever these return.
 
+import type { AttackSpec } from "@heroacademy/rules";
 import type { AnimName } from "./puppet-loader.js";
 
 /**
@@ -153,4 +156,38 @@ const ATTACK_ANIM_NAMES = new Set<AnimName>([
 /** Whether `name` is one of the clips an attack swings with. */
 export function isAttackAnim(name: AnimName): boolean {
   return ATTACK_ANIM_NAMES.has(name);
+}
+
+/** A knockback's usual travel time (0x519e90) - and always a KO fall's (0x44a6e0). */
+export const SHOVE_SECONDS = 0.1;
+/** A pull by an attacker with a `MagnetRange` (0x519e50). */
+export const MAGNET_SHOVE_SECONDS = 0.3;
+/** An `arcingKnockback` (0x52c250), which in a single hit also hops 60 points and spins once. */
+export const ARCING_SHOVE_SECONDS = 0.6;
+
+/**
+ * How long a unit the attacker knocked back takes to reach its new tile,
+ * as it flinches (FUN_00431590): the arcing time for an
+ * `arcingKnockback`, the magnet time for an attacker with a MagnetRange,
+ * else the usual SHOVE_SECONDS. `attack` is null for a cast, which has
+ * no attacker and takes the usual time. The original stretches a magnet
+ * pull to 1s when the attacker itself moved in the same action
+ * (FUN_00435c60, the chieftain's Intercept), which isn't modelled.
+ */
+export function shoveSeconds(
+  attack: Pick<AttackSpec, "arcingKnockback" | "magnetRange"> | null,
+): number {
+  if (attack?.arcingKnockback) return ARCING_SHOVE_SECONDS;
+  if (attack && attack.magnetRange > 0) return MAGNET_SHOVE_SECONDS;
+  return SHOVE_SECONDS;
+}
+
+/**
+ * How far along its knockback (0 at the old tile, 1 at the new) a unit is
+ * `elapsed` seconds in: a CCMoveTo under CCEaseInOut at rate 2 (0x4497f0,
+ * rate at 0x52c12c), so it eases out of the old tile and into the new.
+ */
+export function shoveProgress(elapsed: number, seconds: number): number {
+  const t = Math.min(1, Math.max(0, elapsed / seconds)) * 2;
+  return t < 1 ? 0.5 * t * t : 1 - 0.5 * (2 - t) ** 2;
 }

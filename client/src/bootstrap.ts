@@ -22,7 +22,7 @@ import { GameController } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
-import { playSound } from "./sound.js";
+import { loadSoundSets, playSound } from "./sound.js";
 import { resolveEnding } from "./ending.js";
 import { lookupString } from "./strings.js";
 import type { Rng } from "@heroacademy/rules";
@@ -122,6 +122,10 @@ export async function startGame(
     // challenge goal/defeat dialog text out of; nothing asks for a string
     // before game.start() below.
     loadStrings(PATHS.strings),
+    // Populates the sets sound.ts's playSound() looks a cue name up in
+    // ("Game_Damage_Opponent", "Damage_Crystal", ...); nothing plays before
+    // game.start() below.
+    loadSoundSets(PATHS.soundSets),
   ]);
 
   const game = new GameController(

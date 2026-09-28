@@ -83,6 +83,8 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       knockback: 0,
       leechPct: 0,
       radialKnockback: false,
+      arcingKnockback: false,
+      magnetRange: 0,
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,

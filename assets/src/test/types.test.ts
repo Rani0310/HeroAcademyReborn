@@ -39,6 +39,7 @@ function tag(replacements: Tag["replacements"], attachment = "default"): Tag {
     attachment,
     bone: "",
     filename: "",
+    loop: false,
     replacements,
   };
 }

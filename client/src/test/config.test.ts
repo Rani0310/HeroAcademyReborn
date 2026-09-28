@@ -15,6 +15,7 @@ test("PATHS: data files resolve under the extracted app bundle root", () => {
   equal(PATHS.database, "HeroAcademySteam/data/database.xml");
   equal(PATHS.civs, "HeroAcademySteam/data/civs.xml");
   equal(PATHS.settings, "HeroAcademySteam/data/settings.xml");
+  equal(PATHS.soundSets, "HeroAcademySteam/data/sound/SoundSets.xml");
   equal(
     PATHS.puzzle("challenge042"),
     "HeroAcademySteam/data/Puzzles/challenge042.xml",

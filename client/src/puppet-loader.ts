@@ -254,9 +254,9 @@ export interface AnimatedPuppet {
   /**
    * PlaySound tags for each loaded clip, pre-filtered from the full tag
    * list - see crossedSoundTags() and game-controller.ts's #triggerSounds.
-   * Tags whose Filename isn't a real "sound/*" asset path (e.g. a mixer
-   * stinger cue name like "Mx_Stinger_Taunt_Random") are dropped here, same
-   * "don't guess at the unknown" approach as a missing texture.
+   * A Filename is either a file ("sound/*.mp3") or a cue name like
+   * "Game_Damage_Opponent" that sound/SoundSets.xml defines; sound.ts's
+   * playSound takes either, as the original's player does.
    */
   soundTags: Partial<Record<AnimName, Tag[]>>;
   /**
@@ -489,9 +489,7 @@ export async function loadAnimatedPuppet(
       for (const tag of tags)
         neededAttachmentNames.add(resolveTag(tag, NO_ACTIVE_CATEGORIES));
     }
-    const sounds = anim.tags.filter(
-      (t) => t.type === "PlaySound" && t.filename.startsWith("sound/"),
-    );
+    const sounds = anim.tags.filter((t) => t.type === "PlaySound");
     if (sounds.length > 0) soundTags[name] = sounds;
     const spawns = anim.tags.filter(
       (t) => t.type === "SpawnEffectGroup" && t.filename,

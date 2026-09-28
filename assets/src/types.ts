@@ -89,6 +89,8 @@ export interface Tag {
   attachment: string;
   bone: string;
   filename: string;
+  /** A PlaySound tag's `loop` attribute: the sound repeats until its puppet goes away (only the win/lose themes set it). */
+  loop: boolean;
   replacements: Replacement[];
 }
 
