@@ -139,3 +139,18 @@ export function hitSchedule(
       DAMAGE_FLYOUT_DELAY_SECONDS,
   };
 }
+
+/** Every clip a unit swings an attack with - see attackAnim. */
+const ATTACK_ANIM_NAMES = new Set<AnimName>([
+  "Attack",
+  "AttackMelee",
+  "AttackThrow",
+  "AttackBig",
+  "AttackBigMelee",
+  "AttackUpgrade",
+]);
+
+/** Whether `name` is one of the clips an attack swings with. */
+export function isAttackAnim(name: AnimName): boolean {
+  return ATTACK_ANIM_NAMES.has(name);
+}

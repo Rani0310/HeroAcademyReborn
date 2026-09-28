@@ -672,6 +672,30 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   shows the HP change after that delay + 0.12s (`0x52c688`, `0x42f051`;
   another 0.2s if the attacker hit itself). With several hits the delay is
   just the last tag's time, without the travel.
+- **Clip playback speed**: 1:1. The action that plays a puppet clip
+  (`FUN_00497870`) is a `CCActionInterval` whose `initWithDuration` is the
+  clip's own length (`FUN_00493ab0`'s `+0x10`), with a 0.15 stored beside
+  it (`0x519e40`, probably a blend time). So a clip's keyframes, `Attack`
+  tags and `PlaySound` tags all run on real seconds, and a big attack's one
+  long sound doesn't have to line up with its hits: the orc warrior's
+  `ORC_Warrior_Special.mp3` packs its clashes into its first ~1.2s while
+  the clip's seven hit tags run from 0.5s to 2.5s, in the original too.
+  The data also gives the TF2 engineer's wrench `AttackBigMelee` the
+  shotgun's `TF2_Engineer_Attack_Main.mp3`, and its shotgun `AttackBig`
+  the dwarf engineer's `DWF_Engineer_BigAttack.mp3`.
+- **How a `PlaySound` tag plays**: the puppet's tag player `FUN_00499510`
+  collects the tags crossed this frame (`FUN_00498650`) and switches on
+  each one's type (PlaySound 1, SpawnEffectGroup 3, Attack 4). A
+  PlaySound goes, by name, to `FUN_004aaf20` (`positional="true"`, panned
+  by screen x in `FUN_004ab060`) or `FUN_004aae40`; only a `loop` one is
+  kept on the puppet (`+0x13c`) to stop later. Both first ask
+  `FUN_004aba10` for a SoundSet definition (`sound/<name>` loaded as a
+  `SoundSet`, played with a random volume and pitch by `FUN_004ab5f0`),
+  and play the file directly when there isn't one. No SoundSet files ship
+  in either build, so every tag plays its file as written - no remapping
+  and no pitch change. Effect puppets carry PlaySound tags too (the
+  bazooka and grenadier explosions, doors, premium tiles); the client
+  doesn't play those yet.
 - **Big attack banner** (`FUN_0042d720` from `0x42f2f0`, drawn by
   `FUN_00483570`): a big attack - not an ability action (`FUN_00435d10`) -
   shows its name over the attacker as it starts. The loader stores

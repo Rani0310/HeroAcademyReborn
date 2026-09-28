@@ -6,6 +6,7 @@ import {
   attackAnim,
   damagedAnim,
   hitSchedule,
+  isAttackAnim,
   isDamagedAnim,
 } from "../hit-reaction.js";
 import type { AnimName } from "../puppet-loader.js";
@@ -134,4 +135,19 @@ test("hitSchedule: a chain hop delays everything, and no tags means a hit at 0",
   const untagged = hitSchedule([], 0, 0);
   equal(untagged.hits.length, 1);
   near(untagged.hits[0], 0);
+});
+
+test("isAttackAnim: every swing, big or not, and nothing else", () => {
+  for (const name of [
+    "Attack",
+    "AttackMelee",
+    "AttackThrow",
+    "AttackBig",
+    "AttackBigMelee",
+    "AttackUpgrade",
+  ] as const) {
+    equal(isAttackAnim(name), true, name);
+  }
+  equal(isAttackAnim("Ability"), false);
+  equal(isAttackAnim("Damaged"), false);
 });

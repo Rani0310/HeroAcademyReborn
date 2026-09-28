@@ -129,6 +129,7 @@ import {
   attackAnim,
   damagedAnim,
   hitSchedule,
+  isAttackAnim,
   isDamagedAnim,
 } from "./hit-reaction.js";
 
@@ -1666,9 +1667,15 @@ export class GameController {
   }
 
   #renderInner(nowMs: number): void {
+    // Timestamps come from two clocks - a click's #refresh passes
+    // performance.now(), the frame loop requestAnimationFrame's frame time -
+    // and the next frame's can be a few ms earlier than a click just
+    // handled. Never run the animation clock backwards for that: a clip
+    // that had just started would drop back to its rest pose for a frame
+    // and replay its opening sound tags when it came back.
     const realDeltaMs =
-      this.#lastRealMs === null ? 0 : nowMs - this.#lastRealMs;
-    this.#lastRealMs = nowMs;
+      this.#lastRealMs === null ? 0 : Math.max(0, nowMs - this.#lastRealMs);
+    this.#lastRealMs = Math.max(this.#lastRealMs ?? nowMs, nowMs);
     const timeScale =
       this.#slowMotionStartsAtMs !== null &&
       this.#slowMotionEndsAtMs !== null &&
@@ -2816,13 +2823,17 @@ export class GameController {
   }
 
   /**
-   * Spawns this unit's clip SpawnEffectGroup effects that are pinned to a
-   * bone - a muzzle flash at BoneLaunchpoint, the heavy's shells at
-   * BoneRoot - as its play time crosses each tag's Time, #triggerSounds'
-   * counterpart on the same terms. Each appears where that bone is at that
-   * moment (see #bonePoint), mirrored to face the way the unit does. Tags
-   * with no bone aren't this method's: those are still only played for a
-   * heal's Ability clip, by #spawnHealEffects.
+   * Spawns this unit's clip SpawnEffectGroup effects as its play time
+   * crosses each tag's Time, #triggerSounds' counterpart on the same terms.
+   * One pinned to a bone - a muzzle flash at BoneLaunchpoint, the heavy's
+   * shells at BoneRoot - appears where that bone is at that moment (see
+   * #bonePoint), mirrored to face the way the unit does. One with no bone
+   * is an attack's own visual - the impaler's big-attack javelin, the
+   * archer's charge-up, the chieftain's whirlwind - and appears on the
+   * unit's tile, facing the same way (inferred from the bone-anchored
+   * case, not traced in the original's tag player). Only an attack clip's
+   * unanchored tags are this method's: a heal's Ability clip plays its own
+   * through #spawnHealEffects.
    */
   #triggerBoneEffects(
     unit: Unit,
@@ -2846,7 +2857,21 @@ export class GameController {
         : undefined;
     const at = anim.pos ?? { x: unit.x, y: unit.y };
     for (const tag of crossedTags(tags, fromT, anim.localT)) {
-      if (!tag.bone) continue;
+      if (!tag.bone) {
+        if (isAttackAnim(anim.name)) {
+          void this.#loadAndPushCastEffect(
+            tag.filename,
+            at.x,
+            at.y,
+            0,
+            "front",
+            false,
+            1,
+            { facing: this.#currentFacing(unit) },
+          );
+        }
+        continue;
+      }
       void this.#loadAndPushCastEffect(
         tag.filename,
         at.x,
