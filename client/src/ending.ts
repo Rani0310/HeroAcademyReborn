@@ -5,6 +5,7 @@
 // nothing about it is hardcoded.
 import { loadChallengeCategories } from "./data-loader.js";
 import { PATHS } from "./config.js";
+import { challengeUrl, routeUrl } from "./routes.js";
 
 /** One button on the end-of-challenge card. */
 export interface EndingChoice {
@@ -14,7 +15,7 @@ export interface EndingChoice {
 
 /**
  * The challenge that follows `challengeId` in its own division, and the
- * menu page that division is on.
+ * menu screen that division is on.
  *
  * `next` is null for the last challenge of a division (there is nothing to
  * go on to) and for a puzzle that is in no division at all - a sandbox rig
@@ -34,9 +35,9 @@ export async function resolveEnding(challengeId: string): Promise<{
     if (index === -1) continue;
     const next = category.puzzleIds[index + 1] ?? null;
     return {
-      next: next && `challenge.html?id=${encodeURIComponent(next)}`,
-      back: `challenges.html?pack=${encodeURIComponent(category.id)}`,
+      next: next && challengeUrl(next),
+      back: routeUrl({ screen: "challenges", pack: category.id }),
     };
   }
-  return { next: null, back: "challenges.html" };
+  return { next: null, back: routeUrl({ screen: "challenges", pack: null }) };
 }

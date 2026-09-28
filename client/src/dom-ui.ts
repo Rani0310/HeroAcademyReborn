@@ -1,5 +1,6 @@
 import type { DialogOptions, PuzzleUI } from "./puzzle-engine.js";
 import type { EndingChoice } from "./ending.js";
+import { routeUrl } from "./routes.js";
 
 /**
  * An element this page must have for the app to work at all (the board
@@ -23,7 +24,9 @@ export function mustGetElement(id: string): HTMLElement {
  * chrome to go back with.
  */
 export function backHref(): string {
-  return document.body.dataset.back ?? "challenges.html";
+  return (
+    document.body.dataset.back ?? routeUrl({ screen: "challenges", pack: null })
+  );
 }
 
 /**

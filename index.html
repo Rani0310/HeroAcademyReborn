@@ -61,72 +61,88 @@
         cursor: inherit;
       }
 
-      /* #home {
-        position: relative;
-        height: 100%;
-        background-image: url("HeroAcademySteam/data/UI/MainMenuSky1.jpg");
-        background-size: cover;
-        background-position: center bottom;
-      } */
-
-      #home {
-        position: relative;
-        height: 100%;
+      /* The flat surround behind the screen, wherever the window isn't 4:3. */
+      body {
         display: flex;
         align-items: center;
         justify-content: center;
         background-color: rgb(70, 69, 63);
       }
 
-      #cast-wrap {
+      /* The iPad's screen: 1024x768, the resolution every one of these
+         assets was drawn for (every MainMenuScreen*.png and
+         UIBackground-hd.jpg are exactly that, and HeaderBar-hd.png is exactly
+         1024 wide). Every screen of the app (see client/src/app.ts) is laid
+         out in it, and slides within it - never across the surround.
+
+         Sized to the window by height, keeping the aspect: plain
+         `height: 100%` would be 4/3 as wide as the window is tall, which
+         overflows a portrait phone, so it's whichever of that and the 75vw
+         that exactly fills the width bites first.
+
+         `container-type: size` makes it the reference for the `cq` units
+         below, so a screen can ask for "76 of the 768" rather than a
+         percentage of whatever its own parent happens to be. */
+      #frame {
         position: relative;
-        display: inline-block;
-        /* Every MainMenuScreen*.png is 1024x768, and the logo/menu are
-           positioned in percentages *of this box* so they stay glued to the
-           art. So the box has to be the art's 4:3 letterbox, never wider
-           than the window: plain height:100% makes it 4/3 as wide as the
-           window is tall, which on a portrait phone is ~3x the screen width
-           and puts the whole right-hand menu off the edge (body is
-           overflow:hidden, so it just vanishes). 75vw is the 768/1024
-           height that exactly fills the width; min() picks whichever of the
-           two constraints bites first, so the art fits whole either way. */
         aspect-ratio: 1024 / 768;
         height: min(100%, 75vw);
         width: auto;
-        /* Same trick challenges.html's #screen uses: make this box the
-           reference for the `cq` units below, so everything overlaid on the
-           art is placed in the art's own 1024x768 pixel space and the whole
-           composition scales as one. */
         container-type: size;
-        overflow: hidden; /* clips clouds to the cast image's exact bounds */
-        z-index: 0; /* the missing piece — creates a local stacking context */
+        overflow: hidden;
         isolation: isolate;
       }
 
-      /* One design pixel - the same definition as challenges.html, so the two
-         screens scale identically. Every number below is a measurement in the
-         1024x768 art, not a percentage of whatever the parent happens to be.
-         Custom properties inherit, so .menu-button gets it through #menu. */
-      #cast-wrap > * {
+      /* One screen, filling the frame. --u is one design pixel: everything
+         below is written as `calc(<the asset's own pixel size> * var(--u))`,
+         so the numbers in this stylesheet are the numbers in the source art
+         and the whole screen scales as one. */
+      .screen {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        isolation: isolate;
         --u: calc(100cqw / 1024);
       }
-      #cast {
+
+      /* A screen underneath the one on top, kept as it was for going back
+         to (scrolled to the same row) - just out of sight, out of reach and
+         not animating. */
+      .screen.covered {
+        visibility: hidden;
+      }
+      .screen.covered * {
+        animation-play-state: paused;
+      }
+
+      /* Mid-slide, no taps land. */
+      #frame.sliding .screen {
+        pointer-events: none;
+      }
+
+      /* --- The home screen --------------------------------------------- */
+
+      .home-screen {
+        background-color: rgb(70, 69, 63);
+      }
+
+      .home-screen .cast {
         display: block;
         height: 100%;
         width: auto;
       }
 
-      #clouds {
+      .home-screen .clouds {
         position: absolute;
         top: 0;
         left: 0;
         width: 100%;
         overflow: hidden;
         pointer-events: none;
-        z-index: -1; /* sits behind #cast within #cast-wrap */
+        z-index: -1; /* sits behind the cast art */
       }
 
-      .cloud-track {
+      .home-screen .cloud-track {
         display: flex;
         width: max-content;
         animation: scroll-clouds 120s linear infinite;
@@ -135,7 +151,7 @@
         backface-visibility: hidden;
       }
 
-      .cloud-track img {
+      .home-screen .cloud-track img {
         display: block;
         flex-shrink: 0;
       }
@@ -149,7 +165,7 @@
         }
       }
 
-      #logo {
+      .home-screen .logo {
         position: absolute;
         top: calc(31 * var(--u));
         right: calc(41 * var(--u));
@@ -159,7 +175,7 @@
         );
       }
 
-      #menu {
+      .home-screen .menu {
         position: absolute;
         top: calc(307 * var(--u));
         right: calc(41 * var(--u));
@@ -199,10 +215,6 @@
         align-items: center;
         justify-content: center;
         font-family: "Blambot Heavy", sans-serif;
-        /* Was clamp(14px, 2.4vw, 24px) - a viewport-relative size with a px
-           floor and ceiling, so the label drifted against the button art
-           instead of riding it. 21 design px is what that clamp resolved to
-           at the size this was tuned at; now it holds at every size. */
         font-size: calc(21 * var(--u));
         letter-spacing: 0.03em;
         color: #fbe9b0;
@@ -229,27 +241,211 @@
         background: rgba(255, 255, 255, 0.12);
       }
 
-      #toast {
-        position: absolute;
-        left: 50%;
-        bottom: 8%;
-        transform: translateX(-50%);
-        background: rgba(20, 20, 25, 0.85);
-        color: #eee;
-        padding: 8px 16px;
-        border-radius: 6px;
-        font-size: 13px;
-        opacity: 0;
-        pointer-events: none;
-        transition: opacity 0.2s;
+      /* --- The challenge menu ------------------------------------------ */
+
+      .challenges-screen {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
       }
 
-      #toast.visible {
+      /* HeaderBar-hd.png is 1024x98: exactly the width of the screen, so it
+         is drawn 1:1 and never has to stretch to fit.
+
+         It sits over the list rather than above it, so rows scroll behind it.
+         That works because the art is built for it: opaque down to y=75, then
+         a drop shadow fading to nothing by y=98 - so a row passing underneath
+         dims out into the shadow instead of being cut off at a hard edge. */
+      .topbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
+        background-size: 100% 100%;
+      }
+
+      /* The raised plate in the bar art is not vertically centred in the
+         file - it sits in the top two thirds, with the bar's shadow below
+         it - so the title centres on the plate, not on the image. */
+      .topbar-title {
+        position: absolute;
+        left: calc(100 * var(--u));
+        right: calc(100 * var(--u));
+        top: 0;
+        height: calc(66 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* UI_BackButton-hd.png / UI_HelpButton-hd.png are 136x150, twice the
+         68x75 of their plain counterparts - this asset family is 2x where the
+         menu chrome above is 1x, so the -hd texture is drawn at the plain
+         size. The 68:75 ratio is kept exactly either way. */
+      .icon-button {
+        position: absolute;
+        top: calc(8 * var(--u));
+        width: calc(68 * var(--u));
+        height: calc(75 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+
+      .btn-back {
+        left: calc(10 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      .btn-back:active {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      .btn-help {
+        right: calc(10 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_HelpButton-hd.png");
+      }
+      .btn-help:active {
+        background-image: url("HeroAcademySteam/data/UI_HelpButton_Pressed-hd.png");
+      }
+
+      /* Scrolls inside the screen rather than growing it - the Challenge
+         Collection alone is 30 rows. The rows are 800 of the 1024 wide, so
+         the scrollbar sits in the margin beside them, over nothing.
+
+         Fills the whole screen, under the title bar, so scrolled rows pass
+         behind it. The top padding is what keeps the first row clear of the
+         bar at rest: the bar's own 98, plus the same gap the rows use
+         between themselves. */
+      .list {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        overflow-y: auto;
+        overflow-x: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: calc(12 * var(--u));
+        padding: calc((98 + 12) * var(--u)) 0 calc(14 * var(--u));
+        box-sizing: border-box;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(0, 0, 0, 0.35) transparent;
+      }
+
+      /* PuzzleBar-hd.png is 800x76, drawn at exactly that size. */
+      .row {
+        flex: none;
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: calc(14 * var(--u));
+        width: calc(800 * var(--u));
+        height: calc(76 * var(--u));
+        box-sizing: border-box;
+        padding: 0 calc(22 * var(--u));
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBar-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        border: none;
+        outline: none;
+        text-align: left;
+        text-decoration: none;
+      }
+      .row:active {
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBar_Pressed-hd.png");
+      }
+
+      /* PuzzleMarker-*-hd.png are 54x54. */
+      .row .marker {
+        flex: none;
+        width: calc(54 * var(--u));
+        height: calc(54 * var(--u));
+      }
+
+      .row .label,
+      .row .count {
+        font-family: "Blambot Heavy", sans-serif;
+        letter-spacing: 0.02em;
+        color: #e4e9ee;
+        text-shadow:
+          0 2px 0 #33454f,
+          0 3px 4px rgba(0, 0, 0, 0.4);
+      }
+
+      .row .label {
+        flex: 1;
+        min-width: 0;
+        font-size: calc(26 * var(--u));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .row .count {
+        flex: none;
+        font-size: calc(22 * var(--u));
+        opacity: 0.75;
+      }
+
+      /* PuzzleBarPaid-hd.png is 812x84 - very slightly bigger than the plain
+         bar, so it gets its own size rather than being squeezed into the
+         other one's. */
+      .row.bonus {
+        width: calc(812 * var(--u));
+        height: calc(84 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBarPaid-hd.png");
+      }
+      .row.bonus:active {
+        background-image: url("HeroAcademySteam/data/UI/PuzzleBarPaid_Pressed-hd.png");
+      }
+
+      .row.bonus .label,
+      .row.bonus .count {
+        color: #fbe9b0;
+        text-shadow:
+          0 2px 0 #3a1d05,
+          0 -1px 0 #3a1d05,
+          2px 0 0 #3a1d05,
+          -2px 0 0 #3a1d05,
+          0 3px 4px rgba(0, 0, 0, 0.5);
+      }
+
+      /* --- Either screen's passing message ------------------------------ */
+
+      .toast {
+        position: absolute;
+        z-index: 3;
+        left: 50%;
+        bottom: calc(36 * var(--u));
+        transform: translateX(-50%);
+        max-width: calc(700 * var(--u));
+        padding: calc(12 * var(--u)) calc(22 * var(--u));
+        border-radius: calc(10 * var(--u));
+        background: rgba(20, 23, 29, 0.92);
+        color: #e4e9ee;
+        font-size: calc(17 * var(--u));
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
+      .toast.visible {
         opacity: 1;
       }
     </style>
   </head>
   <body>
+    <!-- The title theme, which plays while the home screen is showing - see client/src/home.ts. -->
     <audio
       id="menu-music"
       src="HeroAcademySteam/data/sound/Mx_Title_Theme_v4.mp3"
@@ -257,10 +453,13 @@
       preload="auto"
     ></audio>
 
-    <div id="home">
-      <div id="cast-wrap">
-        <img id="cast" alt="" />
-        <div id="clouds">
+    <!-- Every screen is shown in here - see client/src/app.ts. -->
+    <div id="frame"></div>
+
+    <template id="home-template">
+      <div class="screen home-screen">
+        <img class="cast" alt="" />
+        <div class="clouds">
           <div class="cloud-track">
             <img src="HeroAcademySteam/data/UI/MainMenuSky1.jpg" alt="" />
             <img src="HeroAcademySteam/data/UI/MainMenuSky2.jpg" alt="" />
@@ -270,12 +469,12 @@
         </div>
 
         <img
-          id="logo"
+          class="logo"
           src="HeroAcademySteam/data/UI/HeroAcademyLogo.png"
           alt="Hero Academy"
         />
 
-        <nav id="menu">
+        <nav class="menu">
           <button class="menu-button inactive" data-action="play">
             <span>Play!</span>
           </button>
@@ -289,11 +488,35 @@
             <span>Training</span>
           </button>
         </nav>
+
+        <div class="toast"></div>
       </div>
+    </template>
 
-      <div id="toast"></div>
-    </div>
+    <template id="challenges-template">
+      <div class="screen challenges-screen">
+        <div class="topbar">
+          <button class="icon-button btn-back" aria-label="Back"></button>
+          <div class="topbar-title">Challenges</div>
+          <button class="icon-button btn-help" aria-label="Help"></button>
+        </div>
 
-    <script type="module" src="client/dist/home.js"></script>
+        <!-- Filled in by challenges.ts: the divisions, or one division's
+             challenges. -->
+        <div class="list"></div>
+
+        <template class="row-template">
+          <a class="row">
+            <img class="marker" data-marker alt="" />
+            <span class="label" data-label></span>
+            <span class="count" data-count></span>
+          </a>
+        </template>
+
+        <div class="toast"></div>
+      </div>
+    </template>
+
+    <script type="module" src="client/dist/app.js"></script>
   </body>
 </html>

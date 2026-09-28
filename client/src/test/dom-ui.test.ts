@@ -39,7 +39,7 @@ test("mustGetElement: returns the element, or throws naming the missing id", () 
 });
 
 test("backHref: the page's own data-back, or the challenge menu", () => {
-  equal(backHref(), "challenges.html");
+  equal(backHref(), "index.html?screen=challenges");
   document.body.dataset.back = "index.html";
   equal(backHref(), "index.html");
   delete document.body.dataset.back;
@@ -112,7 +112,10 @@ test("showEndingChoices: one button per choice, each reporting its href", () => 
   ui.showEndingChoices(
     [
       { label: "Next Challenge", href: "challenge.html?id=challenge108" },
-      { label: "Back", href: "challenges.html?pack=meet-team-fortress" },
+      {
+        label: "Back",
+        href: "index.html?screen=challenges&pack=meet-team-fortress",
+      },
     ],
     (href) => chosen.push(href),
   );
@@ -125,7 +128,7 @@ test("showEndingChoices: one button per choice, each reporting its href", () => 
   buttons[1].click();
   deepEqual(chosen, [
     "challenge.html?id=challenge108",
-    "challenges.html?pack=meet-team-fortress",
+    "index.html?screen=challenges&pack=meet-team-fortress",
   ]);
 });
 

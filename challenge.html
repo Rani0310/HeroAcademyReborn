@@ -82,21 +82,21 @@
       }
 
       /* The screen is 1024x768, sized to the window exactly the way
-         challenges.html's #screen and index.html's #cast-wrap are: by
-         height, keeping the aspect, shrinking to fit the width when that
-         bites first. All three then come out at the same scale, and the
+         index.html's #frame is: by height, keeping the aspect, shrinking to
+         fit the width when that bites first. Both then come out at the same
+         scale, and the
          board grows with the window instead of stopping at its own 960x720
          (which is what it used to do - max-width/max-height only ever
          shrank it).
 
          `container-type: size` makes this box the reference for the `cq`
-         units below, same as the other two screens, so the dialog over the
+         units below, same as the menus' frame, so the dialog over the
          board is placed in the art's own 1024x768 pixel space and the whole
          composition scales as one. */
       #screen {
         position: relative;
         aspect-ratio: 1024 / 768;
-        /* Sized the way index.html's #cast-wrap is, and for the same
+        /* Sized the way index.html's #frame is, and for the same
            reason: `height: 100%` alone makes the box 4/3 as wide as the
            window is tall, which on a portrait phone is wider than the
            screen - and clamping that with `max-width` does not give the
@@ -111,8 +111,8 @@
         overflow: hidden;
       }
 
-      /* One design pixel - the same definition as challenges.html and
-         index.html, so every screen's lettering and chrome scale together.
+      /* One design pixel - the same definition as index.html's screens, so
+         every screen's lettering and chrome scale together.
          Custom properties inherit, so #dialog-box gets it through the
          overlay. */
       #screen > * {
@@ -260,7 +260,7 @@
   <!-- Where the board's own back button goes - see dom-ui.ts's backHref().
        The board draws that button itself (render.ts), so this page has no
        chrome of its own above it. -->
-  <body data-back="challenges.html">
+  <body data-back="index.html?screen=challenges">
     <div id="screen">
       <canvas id="board" width="960" height="720"></canvas>
 

@@ -99,10 +99,11 @@ leaves are far wider than anything the device reserves. A screen that
 ever runs edge to edge would need that padding, or its corners end up
 underneath the notch and the home indicator.
 
-### One screen, three pages
+### One screen, two pages
 
-`index.html`, `challenges.html` and `challenge.html` are one screen in
-three states, and they are built to be indistinguishable in size: a
+The app (`index.html`: the home screen and the challenge menus) and the
+board (`challenge.html`) are one screen in different states, and they are
+built to be indistinguishable in size: a
 1024x768 box - the resolution every one of these assets was drawn for -
 centred in the window over the same flat `rgb(70, 69, 63)` surround,
 sized with
@@ -121,12 +122,12 @@ on a narrow window). `75vw` is the height that exactly fills the width at
 4:3, so `min()` takes whichever constraint bites first and the screen
 keeps its shape either way.
 
-Each screen then declares `container-type: size` and gives its children
-one design pixel, `--u: calc(100cqw / 1024)`, so every asset is placed at
+The box declares `container-type: size` and each screen in it gets one
+design pixel, `--u: calc(100cqw / 1024)`, so every asset is placed at
 its own pixel size in that 1024x768 space and the whole composition
 scales as one. Sizes in those stylesheets are therefore the numbers in
-the source art, and the same number means the same thing on all three
-pages - `challenge.html`'s dialog and the board's own back button
+the source art, and the same number means the same thing on every
+screen - `challenge.html`'s dialog and the board's own back button
 (`render.ts`'s `BACK_BUTTON_DESIGN`, which converts into the canvas
 buffer) are placed in that space too, so the button lands exactly where
 the menus' does.
@@ -165,17 +166,36 @@ the pages set it once on `html` and no element sets its own.
 
 ## Screens
 
-- `index.html` - home screen, recreated from the original's actual art
+The home screen and the challenge menus are screens of one page,
+`index.html` (`client/src/app.ts`), on a stack like the iPad app's
+navigation controller (`screen-stack.ts`; see `re/README.md`'s "iOS
+screen navigation"). The two screens slide side by side as one strip, the
+way iOS 5 and 6 drew it: opening a screen brings it in from the right as
+the one it came from goes out to the left, and going back runs the strip
+the other way, bringing back the screen underneath just as it was left.
+The slide stays inside the 1024x768 box.
+The iPad app never defines its own animation - the look is iOS's, so its
+timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
+while the home screen is showing, stops as it's left, and starts from the
+beginning again on coming back. Each screen has its
+own address (`routes.ts`): `index.html`, `index.html?screen=challenges`,
+`index.html?screen=challenges&pack=<slug>`. Each is a history entry, so
+the browser's back and forward move through the stack like the screens'
+own back buttons do, and a reload or a bookmark opens the same screen.
+Opened straight onto a division, its back button goes up to the list of
+divisions. `challenges.html` only redirects old links to the same
+screen. The board is still its own page.
+
+- The home screen - recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
   button graphics, etc. - all fetched straight from `Payload/itactics.app/`,
   same no-duplication approach as the data files). Only "Challenges" is
   wired to anything; "Play!"/"Customize"/"Training" show a "not built
   yet" toast.
-- `challenges.html` - the challenge menu, in two levels on one page. With
-  no query string it lists the eight divisions (Tutorial, Meet the Council,
-  the four other teams, Meet the Shaolin, and the Challenge Collection) with
-  a beaten/total tally on each; `?pack=<slug>` lists that division's
-  challenges and links into `challenge.html`. Both the divisions and their
+- The challenge menu, in two levels. The first lists the eight divisions
+  (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
+  the Challenge Collection) with a beaten/total tally on each; picking one
+  slides in that division's challenges, which link into `challenge.html`. Both the divisions and their
   contents come from `challengesCategories.xml` - the same file the original
   game groups its challenge menu with - so neither the grouping nor the
   ordering is hardcoded here.
@@ -207,7 +227,7 @@ the pages set it once on `html` and no element sets its own.
   bare link - see `config.ts`'s `activePuzzleId()`.
 
   The page is nothing but the board, letterboxed in the same 1024x768
-  screen as the two menus (see "One screen, three pages"): no title, no
+  screen as the menus (see "One screen, two pages"): no title, no
   AP/KO line, no log pane. Those were scaffolding from before the board
   drew any of its own interface, and everything they showed is on the
   board now (action points on the wheel, damage in the health bars and

@@ -180,10 +180,10 @@ const DOOR_COUNT_COLOR = "#191919";
 // no in-game back button to copy a position off (the puzzles' <hideUI>
 // vocabulary names a SettingsButton/SubmitButton but nothing like this),
 // so it is the menus' button, in the menus' corner, at the menus' size -
-// challenge.html letterboxes the same 1024x768 screen index.html and
-// challenges.html do, so "the same size" is a real, checkable thing across
-// all three. These numbers are therefore in that 1024x768 design space
-// (see challenges.html's .icon-button: 68x75 at 10,8, the -hd art drawn at
+// challenge.html letterboxes the same 1024x768 screen index.html's menus
+// do, so "the same size" is a real, checkable thing across them. These
+// numbers are therefore in that 1024x768 design space
+// (see index.html's .icon-button: 68x75 at 10,8, the -hd art drawn at
 // its 1x size), not in the canvas's own buffer pixels the way the dock and
 // the wheel are - #backButtonRect() converts.
 const DESIGN_SCREEN_WIDTH = 1024;
