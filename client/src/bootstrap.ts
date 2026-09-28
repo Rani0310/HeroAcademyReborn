@@ -84,6 +84,7 @@ export async function startGame(
   const ui = new DomUI();
   const canvas = mustGetElement("board") as HTMLCanvasElement;
   const challengeId = options.puzzleId ?? activePuzzleId();
+  const loading = showLoadingScreen(canvas);
 
   // database.xml carries both the unit stats and the buff definitions the
   // stats' <AttachProto> references point at, so buffs load first. The
@@ -284,6 +285,7 @@ export async function startGame(
   wireEndingChoices(game, ui);
 
   await game.start();
+  loading.done();
   ui.log(`Loaded ${challengeId}.`);
 
   // Idle animation plays continuously regardless of player input, so it
@@ -296,4 +298,29 @@ export async function startGame(
   });
 
   return { game, ui };
+}
+
+/**
+ * Fills the board with the original's loading screen (PATHS.loadingScreen)
+ * while the data, art and sounds load - GameController.start() loads
+ * everything the board can need before it draws anything, so without this
+ * the board would sit blank for however long that takes. The board's first
+ * frame draws over it; `done()` stops a late-arriving image from drawing
+ * over the board instead.
+ */
+function showLoadingScreen(canvas: HTMLCanvasElement): { done(): void } {
+  let finished = false;
+  const image = new Image();
+  image.onload = () => {
+    if (finished) return;
+    canvas
+      .getContext("2d")
+      ?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  };
+  image.src = PATHS.loadingScreen;
+  return {
+    done() {
+      finished = true;
+    },
+  };
 }

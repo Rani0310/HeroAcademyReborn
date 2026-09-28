@@ -726,6 +726,14 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   `FUN_004ab5f0` then play it at a volume and pitch picked at random from
   its ranges (`setEffectVolume`, `setEffectPitch`). Pitch is the OpenAL
   source's, so it changes speed as well.
+- **Preloading and the loading screen**: the audio engine preloads its
+  sounds unless the "disable preloading sounds" preference (string at
+  `0x51da4c`, read at `0x506a82`) sets `setDoNotPreloadSounds`
+  (`0x4d80ed`). Startup also preloads a handful of effects by name
+  (`0x40537c`) and the music (`preloadBackgroundMusic`). While a game
+  loads, the window shows `html/UI/LoadingScreen_Full.png`, a
+  window-sized hourglass over a translucent black vignette, which
+  `0x4db841` loads into the texture cache.
 - **Effect puppets' sounds**: the explosions (`BazookaImpact01`,
   `Grenadier01`/`02`, `Annihilator01`/`02`, `DemoExplosion01`/`02`,
   `SoldierExplosion01`), the doors, the premium-square rings, the
@@ -780,6 +788,44 @@ data), whether the big-attack and flinch checks read the state before or
 after the hit applies (the port reads it before), and what the original
 plays for a puppet with no clip for the chosen type. The crystals and the bamboo only
 ship Damaged, and the port falls back to it.
+
+### iOS screen navigation (confirmed 2026-09-27)
+
+From `Payload/itactics.app/itactics` (1.4.7, ARMv7, decrypted: `cryptid 0`;
+built with the iOS 8.1 SDK, `MinimumOSVersion` 6.0). The binary is
+stripped, so plain functions are named here by the log strings they print.
+It builds each selector's address from a `movw`/`movt` pair plus
+`add rX, pc`, which `otool -tV` doesn't resolve. Resolving those against
+`__objc_selrefs`/`__objc_classrefs`/`__cfstring` (file offset = address
+- 0x4000) shows which method makes each call. The menus and the board are
+screens on the app delegate's `mNavigationController`, a stock
+`UINavigationController`:
+
+- The main menu's buttons push their screens with `animated:YES`
+  (`gamesButtonPressed` at `0x2afb06`; `challengesButtonPressed` pushes a
+  `TutorialViewController` titled "Challenges", flag set at `0x2b0960`).
+- In that list, a row pushes a sub-list (another `TutorialViewController`)
+  or a locked pack's store page (`ChallengePackDetailsViewController`). A
+  puzzle row calls the "createGamePuzzle" function at `0x260570` with
+  `animated` 1 (`0x31c412`), which pushes a new `CocosViewController`, the
+  board. The first-run tutorial also passes 1 (`0x3370c8`); a call from
+  the game itself passes 0 (`0xde040`), so a board replacing a board
+  doesn't slide.
+- The board's back, `-[CocosViewController goBack]`, pops with
+  `animated:YES` (`0x27e546`); `-[itacticsAppDelegate gotoMainMenu]` pops
+  to the menu with `animated:YES` (`0x2a6b5e`).
+- Before pushing a board, "createGamePuzzle" and "gotoGame" (`0x25f2b0`)
+  call `0x260a48`, which takes any board already on the stack off with
+  `animated:NO`.
+- An online game opens differently: `-[GamesViewController gotoGame]`
+  presents it modally, transition style 0 (cover vertical, rising from the
+  bottom).
+- Nothing in the game replaces the stock animation. The only
+  `navigationController:animationControllerForOperation:...` and
+  `setAnimationTransition:forView:cache:` users are in the bundled ad code
+  (Axonix), and its `CATransition` uses are fades on images and buttons. So
+  what a push or pop looks like is drawn by iOS itself, and depends on the
+  iOS version the app ran on.
 
 ### Highlight fades (2026-09-26, partly inferred)
 

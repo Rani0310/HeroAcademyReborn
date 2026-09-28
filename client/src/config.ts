@@ -36,6 +36,10 @@ export const PATHS = {
   // The named, randomised sounds a puppet tag or the game can ask for by
   // name ("Game_Damage_Opponent", "Damage_Crystal", ...) - see sound.ts.
   soundSets: `${ASSET_ROOT}/sound/SoundSets.xml`,
+  // The hourglass the original fills its window with while a game loads
+  // (the exe loads it at 0x4db841) - from the Steam build's html/ UI
+  // folder, not data/. See bootstrap.ts's showLoadingScreen.
+  loadingScreen: "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
   strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
   // Which challenges belong to which pack ("Meet the Dark Elves", ...) and

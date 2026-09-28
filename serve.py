@@ -44,6 +44,9 @@ REPO_ROOT = Path(__file__).resolve().parent
 # file with no Steam copy anywhere in the extraction.
 ALLOWED_DATA_FILES = {
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+    # The board's loading screen - the one file read from the Steam build's
+    # html/ UI folder rather than data/ (see client/src/config.ts).
+    "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
     # The challenge menu's grouping. The one game-data file read from the iOS
     # side rather than the Steam side, because the two genuinely differ here
     # and only this one lists the packs separately - see config.ts.

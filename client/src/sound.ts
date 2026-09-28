@@ -7,6 +7,13 @@
 // game-controller.ts's #triggerSounds and puppet-loader.ts's
 // crossedSoundTags. Filenames are asset-root-relative, same ASSET_ROOT as
 // puppet-loader.ts's textures/clips.
+//
+// Sounds are decoded ahead of time (preloadSounds) and played from memory
+// through Web Audio, so one starts the instant it's asked for - the
+// original's engine preloads its sounds too, unless a "disable preloading
+// sounds" preference says not to (setDoNotPreloadSounds, 0x4d80ed). A
+// fresh <audio> element per play instead had to fetch and decode each time,
+// which could leave a hit's grunt well behind the hit.
 import { children, fetchXML } from "./xml-utils.js";
 
 const ASSET_ROOT = "HeroAcademySteam/data";
@@ -105,32 +112,112 @@ function between(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
+/** The page's one AudioContext, made on first use - see audioContext(). */
+let context: AudioContext | null = null;
+/** Whether the player has pressed anything yet: a browser won't start audio before that. */
+let unlocked = false;
+/** Each file's decoded audio, once it's in. */
+const decoded = new Map<string, AudioBuffer>();
+/** Each file's fetch-and-decode, started once; null when it can't be had. */
+const loading = new Map<string, Promise<AudioBuffer | null>>();
+
+/**
+ * The AudioContext every sound plays through. A browser starts one
+ * suspended until the page gets a press, so a press anywhere (in the
+ * capture phase, ahead of whatever it presses) resumes it. Every kind of
+ * press is listened for, and for good: which of them may start audio
+ * differs between browsers (iOS Safari holds out for the end of a touch).
+ */
+function audioContext(): AudioContext {
+  if (!context) {
+    const created = new AudioContext();
+    context = created;
+    const unlock = (): void => {
+      unlocked = true;
+      void created.resume();
+    };
+    for (const type of [
+      "pointerdown",
+      "pointerup",
+      "touchend",
+      "click",
+      "keydown",
+    ]) {
+      window.addEventListener(type, unlock, { capture: true });
+    }
+  }
+  return context;
+}
+
+/** Fetches and decodes `filename` once, however many times it's asked for. A file that can't be had warns and resolves null. */
+function loadBuffer(filename: string): Promise<AudioBuffer | null> {
+  let pending = loading.get(filename);
+  if (!pending) {
+    pending = fetch(`${ASSET_ROOT}/${filename}`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`${response.status}`);
+        return response.arrayBuffer();
+      })
+      .then((bytes) => audioContext().decodeAudioData(bytes))
+      .then((buffer) => {
+        decoded.set(filename, buffer);
+        return buffer;
+      })
+      .catch((error: unknown) => {
+        console.warn(`Sound "${filename}" can't be played:`, error);
+        return null;
+      });
+    loading.set(filename, pending);
+  }
+  return pending;
+}
+
+/** The files `name` can play: every variant of a set, else the name itself. */
+function filesOf(name: string): string[] {
+  const set = soundSets.get(name);
+  return set ? set.variants.map((v) => v.filename) : [name];
+}
+
+/**
+ * Fetches and decodes everything `names` (sets or files) can play, so none
+ * of it has to load when it's played. Resolves once all of it is in, or
+ * has failed - a missing file doesn't hold the rest up.
+ */
+export async function preloadSounds(names: Iterable<string>): Promise<void> {
+  const files = new Set([...names].flatMap(filesOf));
+  await Promise.all([...files].map(loadBuffer));
+}
+
 export interface PlaySoundOptions {
-  /** Repeat until paused - a tag's `loop="true"`. */
+  /** Repeat until stopped - a tag's `loop="true"`. */
   loop?: boolean;
   /** Replaces the pitch a set would roll, the way the original re-pitches a sound after starting it (the tile throw's rising `1 + 0.1n`). */
   pitch?: number;
 }
 
+/** A sound that has been asked to play, for a loop to be stopped later. */
+export interface SoundHandle {
+  stop(): void;
+}
+
 /**
- * Plays `name` - a SoundSets.xml set, else a file - and returns the playing
- * element (for a loop to be stopped later), or null when the set was asked
- * for again too soon. A set's variant plays at a volume and pitch rolled
- * from its ranges; pitch is playback rate, as it is for the original's
- * OpenAL source, so a higher pitch also plays faster.
+ * Plays `name` - a SoundSets.xml set, else a file - and returns a handle to
+ * stop it with, or null when nothing will play: a set asked for again too
+ * soon, or no press on the page yet to let audio start. A set's variant
+ * plays at a volume and pitch rolled from its ranges; pitch is playback
+ * rate, as it is for the original's OpenAL source, so a higher pitch also
+ * plays faster. Volume is held to 1 at most, OpenAL's default ceiling.
  *
- * Fire-and-forget: a fresh Audio() per call rather than a pool or a single
- * reused element (home.ts's menu-select pattern), so two units' sounds
- * overlapping on the same frame - or the same unit's clip crossing the same
- * tag twice in a row - don't cut each other off. Playback failure (autoplay
- * policy, a name that's neither a set nor a shipped file, a decode error)
- * is swallowed rather than surfaced - these are cosmetic sound effects,
- * never worth erroring the game over.
+ * Each call is its own source, so two units' sounds on the same frame, or
+ * the same tag crossed twice in a row, don't cut each other off. A file
+ * that wasn't preloaded still plays, as soon as it has loaded. One that
+ * can't be had (a name that's neither a set nor a shipped file) plays
+ * nothing - these are cosmetic, never worth erroring the game over.
  */
 export function playSound(
   name: string,
   options: PlaySoundOptions = {},
-): HTMLAudioElement | null {
+): SoundHandle | null {
   const set = soundSets.get(name);
   let filename = name;
   let volume = 1;
@@ -142,12 +229,34 @@ export function playSound(
     volume = between(variant.volumeMin, variant.volumeMax);
     pitch = between(variant.pitchMin, variant.pitchMax);
   }
-  const audio = new Audio(`${ASSET_ROOT}/${filename}`);
-  // An element can't go louder than 1; no shipped set asks it to.
-  audio.volume = Math.min(1, Math.max(0, volume));
-  audio.playbackRate = options.pitch ?? pitch;
-  audio.preservesPitch = false;
-  audio.loop = options.loop ?? false;
-  audio.play().catch(() => {});
-  return audio;
+  const ctx = audioContext();
+  if (ctx.state !== "running") {
+    void ctx.resume();
+    // Before any press it would only start later, out of place - drop it.
+    if (!unlocked) return null;
+  }
+  let source: AudioBufferSourceNode | null = null;
+  let stopped = false;
+  const start = (buffer: AudioBuffer | null): void => {
+    if (!buffer || stopped) return;
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.playbackRate.value = options.pitch ?? pitch;
+    node.loop = options.loop ?? false;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.min(1, Math.max(0, volume));
+    node.connect(gain).connect(ctx.destination);
+    node.start();
+    source = node;
+  };
+  const ready = decoded.get(filename);
+  if (ready) start(ready);
+  else void loadBuffer(filename).then(start);
+  return {
+    stop() {
+      stopped = true;
+      source?.stop();
+      source = null;
+    },
+  };
 }

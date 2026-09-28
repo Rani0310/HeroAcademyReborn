@@ -96,7 +96,8 @@ import type {
   AttachmentImage,
   PuppetPose,
 } from "./puppet-loader.js";
-import { playSound } from "./sound.js";
+import { playSound, preloadSounds } from "./sound.js";
+import type { SoundHandle } from "./sound.js";
 import { flashOpacity, gemLook, initialGems, syncGems } from "./ap-wheel.js";
 import type { GemAnim } from "./ap-wheel.js";
 import { doorPuppetPath, inferCiv, tileRackTexture } from "./civ.js";
@@ -120,6 +121,8 @@ import {
 } from "./chain-visuals.js";
 import {
   DEFAULT_IMPACT_SECONDS,
+  REAPPEAR_SOUND,
+  VANISH_SOUND,
   sampleSmokePuff,
   swapTimeline,
   teleportOpacity,
@@ -656,6 +659,18 @@ const TILE_LAND_SOUNDS = [
   "sound/Game_Tile_Land_InRack_2.mp3",
   "sound/Game_Tile_Land_InRack_3.mp3",
 ];
+/** The action-point wheel's press - see activateApWheel. */
+const AP_WHEEL_SOUND = "sound/Generic_Push_Button.mp3";
+/** The sounds the board itself makes, whatever's on it - preloaded with the rest, see #preloadSounds. */
+const BOARD_SOUNDS = [
+  STOMP_SOUND,
+  DOOR_SWAP_SOUND,
+  ...TILE_THROW_SOUNDS,
+  ...TILE_LAND_SOUNDS,
+  AP_WHEEL_SOUND,
+  VANISH_SOUND,
+  REAPPEAR_SOUND,
+];
 /**
  * Seconds after a power is cast that its hit lands on a unit standing in
  * column `unitX` - when that unit's health bar drains, its number pops and
@@ -928,7 +943,7 @@ export class GameController {
   /** How far into its Play clip each celebration puppet's sound cues have been fired, by index - the effects' counterpart of #soundState. */
   #gameOverSoundT = new Map<number, number>();
   /** The celebration's looping sounds (the win/lose theme) still playing - stopped when the celebration is taken down, see #stopGameOverLoops. */
-  #gameOverLoops: HTMLAudioElement[] = [];
+  #gameOverLoops: SoundHandle[] = [];
   /** The back button's two textures (normal / held), loaded by start() - see #loadBackButtonArt(). Null if the art failed to load, in which case no button is drawn or hit-tested. */
   #backButtonImages: {
     normal: HTMLImageElement | null;
@@ -1134,38 +1149,106 @@ export class GameController {
       this.#loadBannerFont(),
     ]);
     // After #loadPuppets (it reads each unit's spawnEffectTags).
-    await this.#preloadClipEffects();
-    // Any unit can stomp, and a deploy onto a body stomps it with no walk to
-    // cover the load.
-    await this.#loadCastEffectPuppet(STOMP_EFFECT, true);
-    // Everything the board needs is loaded; the rest of the deck's art can
-    // trickle in while the player looks at it.
-    this.#loadDeckPuppetsInBackground();
-    this.#loadGameOverEffectsInBackground();
+    await this.#preloadEffects();
+    // Last: it reads the sound tags of every puppet loaded above.
+    await this.#preloadSounds();
     this.engine.start();
     this.#refresh();
   }
 
   /**
-   * Warms #castEffectPuppets with every clip effect this board's units can
-   * spawn at a bone (muzzle flashes - see #triggerBoneEffects) and every
-   * effect a heal can play - the healers' own Ability-clip spawn tags plus
-   * the shared heal/revive ones - so the first attack or heal doesn't wait
-   * on a network load (a scheduled effect keeps its intended start time
-   * regardless, but would still start late).
+   * Every type of tile this board can ever show: the units on it, the
+   * rack, the chest, and the civ's whole deck (dealOpeningHand deals from
+   * that). start() loads everything these can need before the board goes
+   * live, so nothing is fetched mid-game - a load then shows as art and
+   * sound arriving late, and as stutter while it arrives.
    */
-  async #preloadClipEffects(): Promise<void> {
+  #boardTypeNames(): Set<string> {
+    const names = new Set(this.game.units.map((u) => u.typeName));
+    for (const typeName of [
+      ...this.#hand,
+      ...this.#deck,
+      ...(this.#civ?.deck ?? []),
+    ]) {
+      if (typeName !== null) names.add(typeName);
+    }
+    return names;
+  }
+
+  /**
+   * Decodes every sound this board can play (see sound.ts's
+   * preloadSounds): each loaded puppet's own clip sounds - units, their
+   * effects, the door, the auras, the thrown axe, the celebrations - the
+   * select/pick-up/deploy sounds of every tile it can show, and the
+   * board's own.
+   */
+  async #preloadSounds(): Promise<void> {
+    const names = new Set<string>(BOARD_SOUNDS);
+    const puppets = [
+      ...this.#animatedPuppets.values(),
+      ...this.#castEffectPuppets.values(),
+      ...this.#auraPuppets.values(),
+      ...(this.#doorPuppet ? [this.#doorPuppet] : []),
+    ];
+    for (const puppet of puppets) {
+      for (const tags of Object.values(puppet.soundTags)) {
+        for (const tag of tags ?? []) names.add(tag.filename);
+      }
+    }
+    for (const tags of this.#projectileSounds.values()) {
+      for (const tag of tags) names.add(tag.filename);
+    }
+    for (const typeName of this.#boardTypeNames()) {
+      const unit = this.#unitSounds.get(typeName);
+      const item = this.#powerups.get(typeName);
+      for (const sound of [
+        unit?.selectSound,
+        unit?.pickUpSound,
+        unit?.deploySound,
+        item?.selectSound,
+        item?.pickUpSound,
+        item?.deploySound,
+      ]) {
+        if (sound) names.add(sound);
+      }
+    }
+    await preloadSounds(names);
+  }
+
+  /**
+   * Warms #castEffectPuppets with every effect this board can spawn, so
+   * none has to load as it's needed (a scheduled effect keeps its intended
+   * start time regardless, but would still show up late): every clip
+   * effect its units spawn (#triggerBoneEffects - bone-anchored ones from
+   * any clip, unanchored ones from an attack), everything a heal plays -
+   * the healers' own Ability-clip spawn tags plus the shared heal/revive
+   * ones - each power's cast effect, the corpse stomp, both celebrations,
+   * and then every effect those effects spawn in turn
+   * (#triggerCastEffectTags).
+   */
+  async #preloadEffects(): Promise<void> {
     const paths = new Set<string>();
     /** Straight `<Puppet>` paths - see #loadCastEffectPuppet's `direct`. */
-    const directPaths = new Set<string>();
-    for (const unit of this.game.units) {
-      // Every bone-anchored effect any of its clips spawns - a muzzle flash
-      // - see #triggerBoneEffects.
-      const clipPuppet = this.#animatedPuppets.get(unit.typeName);
-      for (const tags of Object.values(clipPuppet?.spawnEffectTags ?? {})) {
-        for (const tag of tags ?? []) if (tag.bone) paths.add(tag.filename);
+    const directPaths = new Set<string>([
+      // Any unit can stomp, and a deploy onto a body stomps it.
+      STOMP_EFFECT,
+      ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
+    ]);
+    for (const typeName of this.#boardTypeNames()) {
+      const clipPuppet = this.#animatedPuppets.get(typeName);
+      for (const [anim, tags] of Object.entries(
+        clipPuppet?.spawnEffectTags ?? {},
+      )) {
+        for (const tag of tags ?? []) {
+          if (tag.bone || isAttackAnim(anim as AnimName)) {
+            paths.add(tag.filename);
+          }
+        }
       }
-      const heal = unit.stats.heal;
+      const deployEffect = this.#powerups.get(typeName)?.deployEffect;
+      if (deployEffect) paths.add(deployEffect);
+      const stats = this.#database.get(typeName);
+      const heal = stats?.heal;
       // A heal that can restore no HP (RoleBonus 0), revive nobody and
       // attach nothing isn't a usable ability - rules' computeHealTargets
       // never offers it, so none of its visuals are ever needed. That's the
@@ -1175,7 +1258,7 @@ export class GameController {
         !heal ||
         (heal.reviveFraction <= 0 &&
           heal.attachOnHeal.length === 0 &&
-          unit.stats.roleBonus <= 0)
+          (stats?.roleBonus ?? 0) <= 0)
       ) {
         continue;
       }
@@ -1185,15 +1268,29 @@ export class GameController {
           if (path) directPaths.add(path);
         }
       }
-      const puppet = this.#animatedPuppets.get(unit.typeName);
-      for (const tag of puppet?.spawnEffectTags.Ability ?? []) {
+      for (const tag of clipPuppet?.spawnEffectTags.Ability ?? []) {
         paths.add(tag.filename);
       }
     }
-    await Promise.all([
+    let loaded = await Promise.all([
       ...[...paths].map((p) => this.#loadCastEffectPuppet(p)),
       ...[...directPaths].map((p) => this.#loadCastEffectPuppet(p, true)),
     ]);
+    // Effects that spawn effects of their own (the dragon power's breath).
+    const seen = new Set([...paths, ...directPaths]);
+    for (;;) {
+      const nested = new Set<string>();
+      for (const effect of loaded) {
+        for (const tag of effect?.spawnEffectTags.Play ?? []) {
+          if (tag.bone && !seen.has(tag.filename)) nested.add(tag.filename);
+        }
+      }
+      if (nested.size === 0) break;
+      for (const path of nested) seen.add(path);
+      loaded = await Promise.all(
+        [...nested].map((p) => this.#loadCastEffectPuppet(p)),
+      );
+    }
   }
 
   /**
@@ -1282,22 +1379,6 @@ export class GameController {
     }
   }
 
-  /**
-   * Warms the cache with both endings' celebration puppets, the same way
-   * the rest of the deck's art is warmed: deliberately not awaited by
-   * start(), since nothing needs them until the challenge is over, but
-   * started early so the burst doesn't have to be fetched at the exact
-   * moment it should appear. Either outcome is still possible at this
-   * point, so both are loaded.
-   */
-  #loadGameOverEffectsInBackground(): void {
-    for (const paths of Object.values(GAME_OVER_EFFECT_PUPPETS)) {
-      for (const path of paths) {
-        void this.#loadCastEffectPuppet(path, /* direct */ true);
-      }
-    }
-  }
-
   /** Loads the back button's normal and held art - see #backButtonImages. A missing piece warns; with no normal art there's simply no button. */
   async #loadBackButtonArt(): Promise<void> {
     const load = async (file: string) => {
@@ -1315,29 +1396,6 @@ export class GameController {
       load("UI_BackButton_Pressed.png"),
     ]);
     this.#backButtonImages = { normal, pressed };
-  }
-
-  /**
-   * Loads the art for every other tile this civ's deck could deal, after
-   * the board is already up. Deliberately not awaited by start(): a deck
-   * is a dozen-odd types and every unit puppet pulls its whole clip set,
-   * which was adding hundreds of requests to a page that otherwise has
-   * everything it needs to draw. A tile dealt before its art lands simply
-   * isn't drawn until it arrives (see render()'s handPoses).
-   */
-  #loadDeckPuppetsInBackground(): void {
-    const pending = new Set(this.#civ?.deck ?? []);
-    for (const typeName of this.#animatedPuppets.keys())
-      pending.delete(typeName);
-    for (const typeName of pending) {
-      const puppetPath = this.#puppetPaths.get(typeName);
-      if (!puppetPath) continue;
-      void loadAnimatedPuppet(puppetPath)
-        .then((puppet) => this.#animatedPuppets.set(typeName, puppet))
-        .catch((error) =>
-          console.warn(`Failed to load deck art for "${typeName}":`, error),
-        );
-    }
   }
 
   /** Loads the academy door beside the dock - see #doorPuppet. */
@@ -1465,12 +1523,21 @@ export class GameController {
       for (const buff of unit.stats.attack.attachOnHit) names.add(buff.aura);
       for (const active of unit.buffs) names.add(active.spec.aura);
     }
-    // A gear/buff dock tile's aura won't show up in either loop above until
-    // it's actually equipped onto someone - preload it now so it's ready the
-    // instant #deploy() attaches it.
-    for (const typeName of this.#hand) {
-      if (typeName === null) continue;
-      const aura = this.#powerups.get(typeName)?.buff?.aura;
+    // Every tile the board can show: what its hits attach, what its heals
+    // attach, and - for a gear/buff tile - its own aura, which won't show up
+    // until it's equipped onto someone, and is ready the instant #deploy()
+    // attaches it.
+    for (const typeName of this.#boardTypeNames()) {
+      const stats = this.#database.get(typeName);
+      const item = this.#powerups.get(typeName);
+      for (const buff of [
+        ...(stats?.attack.attachOnHit ?? []),
+        ...(stats?.heal?.attachOnHeal ?? []),
+        ...(item?.attack.attachOnHit ?? []),
+      ]) {
+        names.add(buff.aura);
+      }
+      const aura = item?.buff?.aura;
       if (aura) names.add(aura);
     }
     names.delete("");
@@ -1497,12 +1564,9 @@ export class GameController {
   }
 
   async #loadPuppets(): Promise<void> {
-    const typeNames = new Set(this.game.units.map((u) => u.typeName));
-    // Hand tiles render with the same puppet art as an on-board unit would
+    // Rack tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
-    for (const typeName of this.#hand) {
-      if (typeName !== null) typeNames.add(typeName);
-    }
+    const typeNames = this.#boardTypeNames();
     await Promise.all([
       ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
@@ -1529,8 +1593,8 @@ export class GameController {
   }
 
   /**
-   * Loads every on-board (and hand-tile, in case one gets deployed and
-   * immediately attacks) unit type's `<ProjectileInfo>` art up front - the
+   * Loads every unit type the board can show's (#boardTypeNames - on it,
+   * or a tile that can be deployed and attack) `<ProjectileInfo>` art up front - the
    * flat `<Art>` sprite or `<Puppet>` its ranged attack fires, *and* its
    * `<ImpactEffect>` puppet (see #projectileSpecs), for both its normal
    * and its big `<ProjectileInfoBig>` spec, so neither
@@ -1551,10 +1615,7 @@ export class GameController {
    * #attack()).
    */
   async #loadProjectileArt(): Promise<void> {
-    const typeNames = new Set(this.game.units.map((u) => u.typeName));
-    for (const typeName of this.#hand) {
-      if (typeName !== null) typeNames.add(typeName);
-    }
+    const typeNames = this.#boardTypeNames();
     await Promise.all(
       Array.from(typeNames).map(async (typeName) => {
         const base = this.#projectileSpecs.get(typeName);
@@ -2359,7 +2420,7 @@ export class GameController {
    * Starts the celebration the moment the challenge is won or lost, and
    * takes it away again if an undo puts the game back in play. Called from
    * #refresh(), which every action already funnels through. The puppets
-   * were warmed at start-up (see #loadGameOverEffectsInBackground); a
+   * were loaded at start-up (see #preloadEffects); a
    * cache miss here just means the burst appears as soon as they arrive.
    */
   #syncGameOverEffects(): void {
@@ -2475,15 +2536,15 @@ export class GameController {
       this.#gameOverSoundT.get(i),
       localT,
     )) {
-      const audio = playSound(tag.filename, { loop: tag.loop });
-      if (audio && tag.loop) this.#gameOverLoops.push(audio);
+      const sound = playSound(tag.filename, { loop: tag.loop });
+      if (sound && tag.loop) this.#gameOverLoops.push(sound);
     }
     this.#gameOverSoundT.set(i, localT);
   }
 
   /** Silences the celebration's looping theme - its puppets are going away. */
   #stopGameOverLoops(): void {
-    for (const audio of this.#gameOverLoops) audio.pause();
+    for (const sound of this.#gameOverLoops) sound.stop();
     this.#gameOverLoops = [];
   }
 
@@ -3212,7 +3273,7 @@ export class GameController {
    * with nothing to undo; otherwise it flashes the screen white first.
    */
   activateApWheel(longPress: boolean): void {
-    playSound("sound/Generic_Push_Button.mp3");
+    playSound(AP_WHEEL_SOUND);
     if (!this.canUndo()) return;
     this.#resetFlashStartMs = performance.now();
     if (longPress) this.resetTurn();
