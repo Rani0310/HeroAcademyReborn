@@ -827,6 +827,63 @@ screens on the app delegate's `mNavigationController`, a stock
   what a push or pop looks like is drawn by iOS itself, and depends on the
   iOS version the app ran on.
 
+### iOS board loading (confirmed 2026-09-28)
+
+How the iPad app gets from the challenge list into a board, and what it
+shows meanwhile. Same binary and method as "iOS screen navigation".
+
+- **From the challenge list, no indicator: the board is built, then it
+  slides in.** "createGamePuzzle" (`0x260570`) builds the game (a new
+  game object, the puzzle loaded into it) synchronously, clears any board
+  on the stack (`0x260a48`), makes a `CocosViewController`, gives it the
+  scene-building function (`setCreateSceneFunc:` just stores it) and
+  pushes it animated. Pushing loads the controller's view, and its
+  `viewDidLoad` reads the stored function out of the controller
+  (`0x27e1ee`), calls it (`0x27e1f8`) and hands the new scene to cocos2d's
+  director (`0x20106c`), all before the slide starts. The board's art and
+  puppets load then, blocking (cocos2d's texture loads are synchronous), so
+  the tap freezes the list for a moment and a finished board slides in.
+  `viewDidLoad` also hides the navigation bar and adds the app's one
+  shared `EAGLView`; `viewWillAppear:`/`viewDidAppear:` only log.
+- **Next and Retry swap boards in place, behind a "Loading Game..."
+  indicator.** Two near-identical functions, `0x336054` (the challenge
+  index + 1: Next) and `0x33610c` (the same index: Retry), read the
+  current division and index (`0xe2854`, `0xe2844`) and call `0xddf64`.
+  That shows the board screen's progress indicator
+  (`showProgressHUDWhileExecuting:target:message:doneAction:`, through the
+  helper `0x261984`) with "Loading Game..." (localised through
+  `0x27ffe8`). Its work step `0xde004` does nothing - it's there so the
+  indicator is up before the heavy part. Its done action `0xde014` calls
+  "createGamePuzzle" with `animated` 0, so the old board is taken off and
+  the new one put on without a slide.
+- **The indicator** is `MBProgressHUD` (an early, 0.4-era version), with
+  Robot's changes. `-[MBProgressHUD initWithFrame:]` sets opacity 0.8,
+  margin 23 (stock 20), `dimBackground` YES (stock NO), offsets, grace and
+  minimum show time 0, and the label font from Robot's added
+  `+getDefaultLabelFont`. `-[itacticsAppDelegate initGameComplete]` sets
+  that to `[UIFont fontForHeightWithName:@"BlambotFXProHeavyLowerCapsBB"
+  height:40]` (`0x2a60a2`). `fontForHeightWithName:height:` is Robot's
+  `UIFont (RobotAdditions)` (`0x2d70f8`): with `autoScale` off it takes the
+  largest size, stepping down from the height by 0.5, whose `lineHeight`
+  fits. The font's hhea metrics (ascender 750, descender -250, no gap, 1000
+  units) make its line height equal its size, so it's Blambot at 40pt.
+  - `drawRect:` (`0x2b58a8`) dims the whole screen with a radial gradient,
+    clear at the centre to black at 75% (`0x722ba0`: locations 0/1,
+    colours 0,0,0,0 and 0,0,0,0.75) at a radius of the view's smaller
+    side, drawn on past it. It doesn't draw the stock dark rounded box:
+    it draws `data/UI/LoadingBarParchment.png` in a 263x125 rectangle,
+    centred (`round((w - 263) / 2)`, `round((h - 125) / 2)`).
+  - The spinner is iOS's own large white one
+    (`initWithActivityIndicatorStyle:` 0, `0x2b283c`).
+  - `layoutSubviews` (`0x2b360c`) makes the label white with a black
+    shadow offset (1, 1) (`0x2b3b98`-`0x2b3c2a`). It caps the label's
+    width at 263 - 2 x margin = 217 (`0x2b39ee`), with
+    `adjustsFontSizeToFitWidth` on, so the text shrinks to fit. The
+    spinner and label stack as in the stock layout (4pt between them), the
+    pair centred on the screen.
+  - It fades in and out over 0.3s (`showUsingAnimation:`,
+    `hideUsingAnimation:`).
+
 ### Highlight fades (2026-09-26, partly inferred)
 
 The playable-tile glow is `MovementGrid.png`, loaded once in `FUN_00475a40`
