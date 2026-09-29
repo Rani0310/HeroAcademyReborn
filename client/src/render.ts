@@ -178,8 +178,8 @@ const DOOR_COUNT_COLOR = "#191919";
 // no in-game back button to copy a position off (the puzzles' <hideUI>
 // vocabulary names a SettingsButton/SubmitButton but nothing like this),
 // so it is the menus' button, in the menus' corner, at the menus' size -
-// challenge.html letterboxes the same 1024x768 screen index.html's menus
-// do, so "the same size" is a real, checkable thing across them. These
+// the board is a screen in the same 1024x768 box as index.html's menus,
+// so "the same size" is a real, checkable thing across them. These
 // numbers are therefore in that 1024x768 design space
 // (see index.html's .icon-button: 68x75 at 10,8, the -hd art drawn at
 // its 1x size), not in the canvas's own buffer pixels the way the dock and
@@ -745,7 +745,7 @@ export interface RenderState {
  * Draws the board, units, and selection/targeting highlights onto a
  * canvas. The canvas is expected to keep the same 4:3 aspect ratio as the
  * board-art images themselves (every one of them is 1024x768 - see
- * challenge.html/dom-ui.ts) so the whole image always fits with no
+ * index.html's .board-screen) so the whole image always fits with no
  * cropping and BOARD_CALIBRATION's fractions map directly onto canvas
  * pixels with no separate letterboxing math needed.
  */
@@ -1659,7 +1659,7 @@ export class Renderer {
    * horizontally centered, with its bottom row of pixels flush against the
    * board's own bottom row (y = canvas.height - h, no fudge). Not
    * resampled: the board art shares this same pixel scale and the whole
-   * canvas is CSS-fit to the window (see challenge.html), so drawing 1:1
+   * canvas is CSS-fit to the window (see index.html), so drawing 1:1
    * keeps the dock's stonework at the same on-screen density as the
    * board's, letting the browser handle all the window scaling. The art's
    * ~609px width is the settings.xml <tileRackWidth>6</tileRackWidth> tiles

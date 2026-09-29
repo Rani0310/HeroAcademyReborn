@@ -215,28 +215,45 @@ test("the divisions: a plain click opens the division's screen; one asking for a
   equal(opened.length, 1);
 });
 
-test("a division: its challenges in the file's order, linking into challenge.html", async () => {
+test("a division: its challenges in the file's order, each linking to its board", async () => {
   markCompleted("challenge108");
   const { find, rows } = screenFor("meet-team-fortress", await loaded());
   equal(find(".topbar-title").textContent, "Meet Team Fortress 2");
   deepEqual(rows(), [
-    ["challenge.html?id=challenge100", "Sentry Down", "", UNCHECKED],
-    ["challenge.html?id=challenge108", "Ubercharge", "", CHECKED],
+    [
+      "index.html?screen=board&pack=meet-team-fortress&id=challenge100",
+      "Sentry Down",
+      "",
+      UNCHECKED,
+    ],
+    [
+      "index.html?screen=board&pack=meet-team-fortress&id=challenge108",
+      "Ubercharge",
+      "",
+      CHECKED,
+    ],
   ]);
 });
 
-test("a division: a challenge's row is an ordinary link out to its board", async () => {
+test("a division: a plain click on a challenge opens its board, knowing its division", async () => {
   const { screen, opened } = screenFor("meet-team-fortress", await loaded());
   const event = new MouseEvent("click", { cancelable: true, button: 0 });
-  screen.element.querySelector(".list .row")!.dispatchEvent(event);
-  ok(!event.defaultPrevented);
-  deepEqual(opened, []);
+  screen.element.querySelectorAll(".list .row")[1]!.dispatchEvent(event);
+  ok(event.defaultPrevented);
+  deepEqual(opened, [
+    { screen: "board", pack: "meet-team-fortress", puzzle: "challenge108" },
+  ]);
 });
 
 test("a division: a challenge with no display name is labelled with its filename", async () => {
   const { rows } = screenFor("meet-the-council", await loaded());
   deepEqual(rows(), [
-    ["challenge.html?id=challenge999", "challenge999", "", UNCHECKED],
+    [
+      "index.html?screen=board&pack=meet-the-council&id=challenge999",
+      "challenge999",
+      "",
+      UNCHECKED,
+    ],
   ]);
 });
 

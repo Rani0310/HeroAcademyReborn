@@ -4,8 +4,8 @@
 //   the divisions       - one row per division ("Meet the Dark Elves",
 //                         ...), each with how many of its challenges are
 //                         beaten; picking one opens it
-//   one division        - its challenges, in the order the game ships them,
-//                         linking into challenge.html
+//   one division        - its challenges, in the order the game ships them;
+//                         picking one opens its board
 //
 // Both levels are the same PuzzleBar row art, so they share one row
 // <template> in index.html. The divisions and their contents are not
@@ -16,7 +16,7 @@ import { isCompleted } from "./progress.js";
 import { loadChallengeCategories } from "./data-loader.js";
 import { loadStrings, lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
-import { challengeUrl, routeUrl } from "./routes.js";
+import { routeUrl } from "./routes.js";
 import type { Route } from "./routes.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
@@ -92,8 +92,8 @@ export function createChallengesScreen(
    * Appends one row. Rows are plain links (the whole bar is the hit target
    * either way, and this keeps middle-click/open-in-new-tab working) -
    * `count` is the "3/7" tally on the right, left blank on a challenge's
-   * row. `opens`, for a division, makes a plain click slide its screen in
-   * instead of leaving the page.
+   * row. `opens` makes a plain click slide that screen in instead of
+   * leaving the page.
    *
    * `bonus` only adds a class: the bought-separately packs swap the plain
    * PuzzleBar art for PuzzleBarPaid (the original's own gold-framed variant
@@ -144,11 +144,17 @@ export function createChallengesScreen(
     title.textContent = lookupString(division.name, division.name);
     help = "Pick a challenge to play it. Beaten ones get a checkmark.";
     for (const puzzleId of division.puzzleIds) {
+      const opens: Route = {
+        screen: "board",
+        pack: division.id,
+        puzzle: puzzleId,
+      };
       addRow({
-        href: challengeUrl(puzzleId),
+        href: routeUrl(opens),
         label: lookupString(`Puzzle_${puzzleId}_DisplayName`, puzzleId),
         count: "",
         completed: isCompleted(puzzleId),
+        opens,
       });
     }
   } else {

@@ -13,6 +13,7 @@
 
 import { makeRng } from "@heroacademy/rules";
 import { startGame } from "./bootstrap.js";
+import { GameController } from "./game-controller.js";
 import { mustGetElement } from "./dom-ui.js";
 
 /** The rig's own puzzle file: a bare board, no units, no starting tiles. */
@@ -22,7 +23,7 @@ const params = new URLSearchParams(location.search);
 const civName = params.get("civ") ?? "humans";
 const seed = Number(params.get("seed") ?? "1") || 1;
 
-const { game } = await startGame({
+const { game } = await startGame(GameController, {
   puzzleId: PUZZLE_ID,
   civName,
   rng: makeRng(seed),

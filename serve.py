@@ -44,8 +44,8 @@ REPO_ROOT = Path(__file__).resolve().parent
 # file with no Steam copy anywhere in the extraction.
 ALLOWED_DATA_FILES = {
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
-    # The board's loading screen - the one file read from the Steam build's
-    # html/ UI folder rather than data/ (see client/src/config.ts).
+    # The dev rigs' loading screen - the one file read from the Steam
+    # build's html/ UI folder rather than data/ (see client/src/config.ts).
     "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
     # The challenge menu's grouping. The one game-data file read from the iOS
     # side rather than the Steam side, because the two genuinely differ here
@@ -90,10 +90,12 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
     "HeroAcademySteam/data/UI_BackButton-hd.png",
     "HeroAcademySteam/data/UI_HelpButton-hd.png",
-    # The board screen's dialog box (challenge.html): the game's own
+    # The board screen's dialog box (index.html): the game's own
     # message panel and the button art inside it.
     "HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png",
     "HeroAcademySteam/data/UI/Button-186-hd.png",
+    # The "Loading Game..." indicator's box (index.html's #loading-hud).
+    "HeroAcademySteam/data/UI/LoadingBarParchment.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).

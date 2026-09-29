@@ -36,9 +36,11 @@ export const PATHS = {
   // The named, randomised sounds a puppet tag or the game can ask for by
   // name ("Game_Damage_Opponent", "Damage_Crystal", ...) - see sound.ts.
   soundSets: `${ASSET_ROOT}/sound/SoundSets.xml`,
-  // The hourglass the original fills its window with while a game loads
-  // (the exe loads it at 0x4db841) - from the Steam build's html/ UI
-  // folder, not data/. See bootstrap.ts's showLoadingScreen.
+  // The hourglass the Steam build fills its window with while a game loads
+  // (the exe loads it at 0x4db841) - from its html/ UI folder, not data/.
+  // Only the dev rigs show it now; the app's board loads behind the iPad's
+  // indicator instead (loading-hud.ts). See bootstrap.ts's
+  // showLoadingScreen.
   loadingScreen: "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
   strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
@@ -53,16 +55,17 @@ export const PATHS = {
   tutorialCategories: `${ASSET_ROOT}/Puzzles/tutorialsCategories.xml`,
 };
 
-// Which puzzle challenge.html plays when its URL has no `?id=`
-// (bookmarks/links predating multi-challenge support, and the "Challenge
-// Collection" row in challenges.html, which still links bare). See
-// activePuzzleId() below and challenge-list.html for picking a specific one.
+// Which puzzle a board opens when its address has no `id` - a bare
+// challenge.html link predating multi-challenge support (which now forwards
+// to the board screen, see routes.ts), or a dev rig's page opened with no
+// `?id=`. See challenge-list.html for picking a specific one.
 export const DEFAULT_PUZZLE = "challenge000";
 
 /**
- * The puzzle challenge.html should load: challenge.html?id=challenge042's
- * "challenge042", or DEFAULT_PUZZLE for a bare link. This is the one place
- * that reads the URL - everything downstream (data-loader.ts's loadPuzzle,
+ * The puzzle a dev rig's page should load: sandbox.html?id=sandbox-humans's
+ * "sandbox-humans", or DEFAULT_PUZZLE for a bare link (the app's board gets
+ * its puzzle from its route instead - see routes.ts). This is the one place
+ * a rig reads the URL - everything downstream (data-loader.ts's loadPuzzle,
  * progress.ts's completion key) just takes the resulting id as a plain
  * string, the same as when only challenge000 existed.
  */

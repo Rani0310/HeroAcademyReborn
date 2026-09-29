@@ -1,9 +1,10 @@
 import { DomUI } from "./dom-ui.js";
 import { startGame } from "./bootstrap.js";
+import { GameController } from "./game-controller.js";
 
-/** Entry point for challenge.html and the unit/heal sandboxes. */
+/** Entry point for the unit/heal sandboxes. The app's own board starts through board-screen.ts. */
 export async function main() {
-  await startGame();
+  await startGame(GameController);
 }
 
 main().catch((error) => {

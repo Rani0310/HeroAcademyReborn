@@ -1,7 +1,12 @@
-// Shared page start-up: loads every data file the game needs, builds the
-// GameController, and wires the canvas's pointer input to it. Used by
-// main.ts (challenge/sandbox pages) and by the deck test rig, which needs
-// the same game with a chosen civ and a seeded deck.
+// Shared board start-up: loads every data file the game needs, builds the
+// GameController, and wires the canvas's pointer input to it. Used by the
+// app's board screen (board-screen.ts, started from app-main.ts), by main.ts
+// (the sandbox pages) and by the deck test rig, which needs the same game
+// with a chosen civ and a seeded deck.
+//
+// The controller class is handed in by whoever starts the game rather than
+// imported here, so this can be tested against a stand-in for it without
+// loading the real one.
 import {
   loadAuras,
   loadBuffs,
@@ -18,7 +23,7 @@ import {
 import { loadStrings } from "./strings.js";
 import { loadPlayerColors } from "./player-colors.js";
 import { loadTextureManifest } from "./puppet-loader.js";
-import { GameController } from "./game-controller.js";
+import type { GameController } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
@@ -40,13 +45,21 @@ const ENDING_CHOICES_DELAY_MS = 2500;
  * Wires the end-of-challenge card to the controller: on a win, "Next
  * Challenge" (when the division has one left) and "Back" to the list it
  * came from - both labelled with the game's own strings. An undo takes the
- * card away again with the rest of the celebration.
+ * card away again with the rest of the celebration. "Back" is `leave`,
+ * when the board has one (see startGame's `screen`); otherwise, like
+ * "Next Challenge", it loads its page.
  *
  * Only a win gets this. A loss in the shipped puzzles is a scripted
  * concede rather than a dead end, and the board's own back button is
  * always there.
+ *
+ * Returns a function that cancels a card still waiting to appear.
  */
-function wireEndingChoices(game: GameController, ui: DomUI): void {
+function wireEndingChoices(
+  game: GameController,
+  ui: DomUI,
+  leave: (() => void) | undefined,
+): () => void {
   let pending: ReturnType<typeof setTimeout> | undefined;
   game.onGameOver = (outcome) => {
     clearTimeout(pending);
@@ -63,28 +76,62 @@ function wireEndingChoices(game: GameController, ui: DomUI): void {
           ],
           (href) => {
             playSound("sound/UI_Front_End_Select.mp3");
-            window.location.href = href;
+            if (leave && href === back) leave();
+            else location.href = href;
           },
         );
       });
     }, ENDING_CHOICES_DELAY_MS);
   };
+  return () => clearTimeout(pending);
 }
 
+/** A game that's up and running on its board. */
+export interface RunningGame {
+  game: GameController;
+  ui: DomUI;
+  /** Stops it for good - its frame loop and anything still scheduled - for a board leaving the page. */
+  stop(): void;
+}
+
+/** What startGame starts. */
+export interface GameOptions {
+  /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
+  puzzleId?: string;
+  /** Field this civ rather than recognising one from the board - see GameController. */
+  civName?: string;
+  /** Seeded randomness for deck deals, so a rig can replay one. */
+  rng?: Rng;
+  /**
+   * The app's board screen to play in (see board-screen.ts): its canvas
+   * and dialog box are the ones inside `element`, and its back button and
+   * its end-of-challenge "Back" both `leave`. The app covers the load with
+   * its own indicator. Without one, the game takes over the page's own
+   * #board - a dev rig's - shown behind the Steam build's loading screen
+   * while it loads, and its back button loads the page's data-back.
+   */
+  screen?: { element: HTMLElement; leave(): void };
+}
+
+/**
+ * Loads a game and starts it on its board, with `Controller` running it -
+ * GameController, which the caller imports (see this file's header).
+ */
 export async function startGame(
-  options: {
-    /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
-    puzzleId?: string;
-    /** Field this civ rather than recognising one from the board - see GameController. */
-    civName?: string;
-    /** Seeded randomness for deck deals, so a rig can replay one. */
-    rng?: Rng;
-  } = {},
-): Promise<{ game: GameController; ui: DomUI }> {
-  const ui = new DomUI();
-  const canvas = mustGetElement("board") as HTMLCanvasElement;
+  Controller: typeof GameController,
+  options: GameOptions = {},
+): Promise<RunningGame> {
+  const { screen } = options;
+  const root = screen?.element ?? document;
+  const ui = new DomUI(root);
+  const canvas = mustGetElement("board", root) as HTMLCanvasElement;
   const challengeId = options.puzzleId ?? activePuzzleId();
-  const loading = showLoadingScreen(canvas);
+  const loading = screen ? null : showLoadingScreen(canvas);
+  const leave = screen
+    ? () => screen.leave()
+    : () => {
+        location.href = backHref();
+      };
 
   // database.xml carries both the unit stats and the buff definitions the
   // stats' <AttachProto> references point at, so buffs load first. The
@@ -129,7 +176,7 @@ export async function startGame(
     loadSoundSets(PATHS.soundSets),
   ]);
 
-  const game = new GameController(
+  const game = new Controller(
     canvas,
     settings,
     database,
@@ -146,8 +193,8 @@ export async function startGame(
     { civName: options.civName, rng: options.rng },
   );
 
-  // The canvas is CSS-scaled to fit the window (see challenge.html's
-  // #board-wrap) while its drawing-buffer resolution stays fixed at its
+  // The canvas is CSS-scaled to fit the window (see index.html's
+  // .board-screen) while its drawing-buffer resolution stays fixed at its
   // width/height attributes - a pointer's CSS pixel position has to be
   // rescaled into that fixed buffer space, not used as-is, whenever the
   // two differ (i.e. whenever the canvas isn't shown at its native size).
@@ -193,9 +240,10 @@ export async function startGame(
       canvas.setPointerCapture(event.pointerId);
       backPress = true;
       game.setBackButtonPressed(true);
-      // On the press rather than the release: leaving unloads the page
-      // mid-clip, so this is the only point the sound gets any room to
-      // play (home.ts, which can afford to wait, waits it out instead).
+      // On the press rather than the release: leaving a dev rig unloads
+      // the page mid-clip, so this is the only point the sound gets any
+      // room to play there (home.ts, which can afford to wait, waits it
+      // out instead).
       playSound("sound/UI_Front_End_Back_Option.mp3");
       return;
     }
@@ -251,7 +299,7 @@ export async function startGame(
       // A cancelled press (the pointer was taken away mid-hold) un-presses
       // the art but goes nowhere.
       if (event.type !== "pointerup") return;
-      window.location.href = backHref();
+      leave();
       return;
     }
     if (wheelPress) {
@@ -282,27 +330,34 @@ export async function startGame(
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
 
-  wireEndingChoices(game, ui);
+  const cancelEnding = wireEndingChoices(game, ui, screen && leave);
 
   await game.start();
-  loading.done();
+  loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 
   // Idle animation plays continuously regardless of player input, so it
   // needs its own loop - state-driven redraws (move/attack/undo) still
   // happen immediately via GameController's own render() call, this just
   // keeps things animating in between.
-  requestAnimationFrame(function loop(now) {
+  let frame = requestAnimationFrame(function loop(now) {
     game.render(now);
-    requestAnimationFrame(loop);
+    frame = requestAnimationFrame(loop);
   });
 
-  return { game, ui };
+  return {
+    game,
+    ui,
+    stop() {
+      cancelAnimationFrame(frame);
+      cancelEnding();
+    },
+  };
 }
 
 /**
- * Fills the board with the original's loading screen (PATHS.loadingScreen)
- * while the data, art and sounds load - GameController.start() loads
+ * Fills a dev rig's board with the Steam build's loading screen
+ * (PATHS.loadingScreen) while the data, art and sounds load - GameController.start() loads
  * everything the board can need before it draws anything, so without this
  * the board would sit blank for however long that takes. The board's first
  * frame draws over it; `done()` stops a late-arriving image from drawing

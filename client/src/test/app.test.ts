@@ -2,6 +2,8 @@ import { test, before, after, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
 import { mockFetch, setBody, setSearch, utf16leBytes } from "./test-utils.js";
+import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { StartGame } from "../board-screen.js";
 
 const ROUTES = {
   "Payload/itactics.app/Puzzles/challengesCategories.xml": `<category name="Challenges">
@@ -15,10 +17,15 @@ const ROUTES = {
   },
 };
 
-// Shaped like index.html: the frame, the music, and each screen's template.
+// Shaped like index.html: the frame with the loading indicator in it, the
+// music, and each screen's template.
 const PAGE = `
   <audio id="menu-music"></audio>
-  <div id="frame"></div>
+  <div id="frame">
+    <div id="loading-hud">
+      <div class="loading-label"><span class="loading-text"></span></div>
+    </div>
+  </div>
   <template id="home-template">
     <div class="screen home-screen">
       <img class="cast" alt="">
@@ -37,7 +44,36 @@ const PAGE = `
       </template>
       <div class="toast"></div>
     </div>
+  </template>
+  <template id="board-template">
+    <div class="screen board-screen">
+      <canvas id="board"></canvas>
+      <div id="dialog-overlay">
+        <div id="dialog-box"><div id="dialog-text"></div></div>
+      </div>
+      <div id="ending-choices"></div>
+      <template id="ending-choice-template"><button></button></template>
+    </div>
   </template>`;
+
+/**
+ * Every game a board screen started, through startBoard below: what it was
+ * asked for, a way to finish its load, and how many times it has been
+ * stopped.
+ */
+const games: { options: GameOptions; load(): void; stops: number }[] = [];
+
+/** Stands in for the real game (app-main.ts's): each one loads when the test says so. */
+const startBoard: StartGame = (options) =>
+  new Promise((resolve) => {
+    const game = {
+      options,
+      stops: 0,
+      load: () =>
+        resolve({ stop: () => game.stops++ } as unknown as RunningGame),
+    };
+    games.push(game);
+  });
 
 /**
  * Lets the stack's queued changes, loads and (instant) slides run - and
@@ -51,8 +87,12 @@ const settle = async () => {
 
 /** What's in the frame, bottom to top: each screen's kind and title, and whether it's covered. */
 const frame = () =>
-  [...document.getElementById("frame")!.children].map((screen) => {
-    const kind = screen.classList.contains("home-screen") ? "home" : "menu";
+  [...document.querySelectorAll("#frame > .screen")].map((screen) => {
+    const kind = screen.classList.contains("home-screen")
+      ? "home"
+      : screen.classList.contains("board-screen")
+        ? "board"
+        : "menu";
     const title = screen.querySelector(".topbar-title")?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -60,6 +100,9 @@ const frame = () =>
 
 const top = () =>
   document.getElementById("frame")!.lastElementChild as HTMLElement;
+
+const loadingShown = () =>
+  document.getElementById("loading-hud")!.classList.contains("visible");
 
 let restoreFetch: () => void;
 before(() => {
@@ -70,19 +113,26 @@ before(() => {
     configurable: true,
     value: () => ({ finished: Promise.resolve() }),
   });
+  // Nor a FontFaceSet: every font is in at once.
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { load: async () => [] },
+  });
 });
 after(() => {
   restoreFetch();
   mock.restoreAll();
   delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+  delete (document as Partial<Document> & { fonts?: unknown }).fonts;
   setSearch("");
 });
 
-test("app.ts: opens on the home screen, and slides through the menus and back", async () => {
+test("startApp: opens on the home screen, and slides through the menus and back", async () => {
+  const { startApp } = await import("../app.js");
   setBody(PAGE);
   setSearch("");
   window.history.replaceState(null, "", location.href);
-  await import("../app.js"); // starts itself
+  startApp(startBoard);
   await settle();
   deepEqual(frame(), ["home"]);
 
@@ -112,7 +162,7 @@ test("startApp: opened straight onto a division, back goes up to the divisions",
   setBody(PAGE);
   setSearch("screen=challenges&pack=tutorials");
   window.history.replaceState(null, "", location.href);
-  startApp();
+  startApp(startBoard);
   await settle();
   deepEqual(frame(), ['menu "Tutorials"']);
 
@@ -123,6 +173,61 @@ test("startApp: opened straight onto a division, back goes up to the divisions",
   ok(!document.getElementById("frame")!.classList.contains("sliding"));
 });
 
+test("a challenge's board: built behind the loading indicator, then slid in; its back slides it out and stops it", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+
+  (top().querySelector(".row") as HTMLElement).click(); // puzzle001
+  await settle();
+  // Loading: the list is still what's on screen, under the indicator.
+  ok(loadingShown());
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=board&pack=tutorials&id=puzzle001");
+  const game = games.at(-1)!;
+  equal(game.options.puzzleId, "puzzle001");
+
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
+  equal(game.options.screen!.element, top());
+
+  // The board's back button, and its end-of-challenge Back.
+  game.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(game.stops, 1);
+});
+
+test("startApp: opened straight onto a board, it loads behind the indicator, and back goes to its division", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=board&pack=tutorials&id=puzzle001");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  ok(loadingShown());
+  deepEqual(frame(), []);
+
+  const game = games.at(-1)!;
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ["board"]);
+
+  game.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(game.stops, 1);
+});
+
 test("startApp: a menu that won't load still opens, saying why", async () => {
   const { startApp } = await import("../app.js");
   restoreFetch();
@@ -130,7 +235,7 @@ test("startApp: a menu that won't load still opens, saying why", async () => {
   setBody(PAGE);
   setSearch("screen=challenges");
   window.history.replaceState(null, "", location.href);
-  startApp();
+  startApp(startBoard);
   await settle();
   ok(
     top()

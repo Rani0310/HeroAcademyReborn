@@ -4,11 +4,15 @@ import { routeUrl } from "./routes.js";
 
 /**
  * An element this page must have for the app to work at all (the board
- * canvas, the dialog box). Throws instead of leaving `null`s scattered
+ * canvas, the dialog box), looked up inside `root` - the whole page, or
+ * one screen of the app. Throws instead of leaving `null`s scattered
  * everywhere a DOM lookup could theoretically fail.
  */
-export function mustGetElement(id: string): HTMLElement {
-  const el = document.getElementById(id);
+export function mustGetElement(
+  id: string,
+  root: ParentNode = document,
+): HTMLElement {
+  const el = root.querySelector<HTMLElement>(`#${id}`);
   if (el === null) throw new Error(`this page is missing #${id}`);
   return el;
 }
@@ -17,8 +21,9 @@ export function mustGetElement(id: string): HTMLElement {
  * Where this page's back button goes, from `<body data-back="...">`. The
  * board draws its own back button (see render.ts) rather than the page
  * putting a link above it, so each page that shows a board says in its own
- * markup where leaving it lands - challenge.html back to the challenge
- * menu, the dev rigs back to the home screen. A page that forgets the
+ * markup where leaving it lands - the dev rigs back to the home screen
+ * (the app's own board screen goes back through its stack instead - see
+ * board-screen.ts). A page that forgets the
  * attribute still goes somewhere rather than becoming the dead end
  * README.md warns about: on a phone's home screen there is no browser
  * chrome to go back with.
@@ -44,12 +49,18 @@ export class DomUI implements PuzzleUI {
   dialogText: HTMLElement;
   /** The row of buttons a finished challenge offers - see showEndingChoices. */
   endingChoices: HTMLElement;
+  readonly #root: ParentNode;
 
-  constructor() {
-    this.overlay = mustGetElement("dialog-overlay");
-    this.dialogBox = mustGetElement("dialog-box");
-    this.dialogText = mustGetElement("dialog-text");
-    this.endingChoices = mustGetElement("ending-choices");
+  /**
+   * @param root what the board's interface is in: the app's board screen,
+   * or the whole page on a dev rig
+   */
+  constructor(root: ParentNode = document) {
+    this.#root = root;
+    this.overlay = mustGetElement("dialog-overlay", root);
+    this.dialogBox = mustGetElement("dialog-box", root);
+    this.dialogText = mustGetElement("dialog-text", root);
+    this.endingChoices = mustGetElement("ending-choices", root);
   }
 
   /**
@@ -68,6 +79,7 @@ export class DomUI implements PuzzleUI {
   ): void {
     const template = mustGetElement(
       "ending-choice-template",
+      this.#root,
     ) as HTMLTemplateElement;
     this.endingChoices.replaceChildren();
     for (const choice of choices) {
@@ -99,7 +111,7 @@ export class DomUI implements PuzzleUI {
     this.dialogText.textContent = text;
     this.overlay.classList.toggle("top", options.vAlign === "Top");
     // The script names its own bubble art; anything it doesn't name gets
-    // the page's default (see challenge.html). An unrecognised name would
+    // the page's default (see index.html). An unrecognised name would
     // leave the note unreadable, so the class is set from the file's own
     // stem and the stylesheet decides what it knows - a bubble it doesn't
     // have simply stays the default rather than becoming a blank box.
@@ -132,7 +144,7 @@ export class DomUI implements PuzzleUI {
 /**
  * The class for a `<showDialog background="...">`'s bubble art, from the
  * art's own filename ("TutorialBubble02.png" -> "bubble-TutorialBubble02",
- * which challenge.html styles). A dialog that names no background keeps
+ * which index.html styles). A dialog that names no background keeps
  * the page's default bubble.
  */
 function bubbleClass(background: string | null): string {

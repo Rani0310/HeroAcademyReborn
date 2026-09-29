@@ -1,0 +1,47 @@
+// A challenge's board, a screen of the app (see app.ts). The iPad app pushes
+// its board onto the same navigation stack as its menus, fully built before
+// it slides in (see re/README.md "iOS board loading"): so this resolves only
+// once the game is loaded and its first frame drawn, and the stack slides
+// it in after that. Everything the player sees on it is drawn by the game
+// itself - see bootstrap.ts.
+import type { GameOptions, RunningGame } from "./bootstrap.js";
+import { DomUI } from "./dom-ui.js";
+import type { Screen } from "./screen-stack.js";
+
+/** Starts a game in a board screen - bootstrap.ts's startGame, which the app loads only once it's needed. */
+export type StartGame = (options: GameOptions) => Promise<RunningGame>;
+
+/**
+ * Builds `puzzle`'s board from `template` (index.html's #board-template)
+ * and starts its game with `start`. Its back button, and the "Back" on the
+ * card a win brings up, both `leave`. Leaving the stack stops the game.
+ *
+ * A game that won't load still gives a screen, showing why in its dialog
+ * box - a tap on which leaves, since there's no board to draw a back
+ * button on.
+ */
+export async function createBoardScreen(
+  template: HTMLTemplateElement,
+  puzzle: string,
+  leave: () => void,
+  start: StartGame,
+): Promise<Screen> {
+  const element = template.content.firstElementChild!.cloneNode(
+    true,
+  ) as HTMLElement;
+  try {
+    const { stop } = await start({
+      puzzleId: puzzle,
+      screen: { element, leave },
+    });
+    return { element, dispose: stop };
+  } catch (error) {
+    console.error(error);
+    new DomUI(element).showDialog(
+      `Failed to load: ${(error as Error).message}`,
+      { vAlign: "Center", background: null, tapToClose: true },
+      leave,
+    );
+    return { element };
+  }
+}

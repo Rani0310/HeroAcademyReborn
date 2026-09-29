@@ -30,9 +30,30 @@
       content="black-translucent"
     />
     <title>Hero Academy</title>
+    <!-- The board's game code (client/src/bootstrap.ts, game-controller.ts
+         and on, fetched the first time a board opens) imports the rules and
+         assets packages by name. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@heroacademy/rules": "/rules/dist/index.js",
+          "@heroacademy/assets": "/assets/dist/index.js"
+        }
+      }
+    </script>
     <style>
       @font-face {
         font-family: "Blambot Heavy";
+        src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
+          format("truetype");
+      }
+      /* The same file again, under the name the game data calls it by -
+         the board's victory/defeat banners are drawn from a puppet whose
+         `<font>` tag names "BlambotFXProHeavyLowerCapsBB", and
+         text-attachment.ts asks for it by that name rather than
+         translating it. */
+      @font-face {
+        font-family: "BlambotFXProHeavyLowerCapsBB";
         src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
           format("truetype");
       }
@@ -72,8 +93,9 @@
       /* The iPad's screen: 1024x768, the resolution every one of these
          assets was drawn for (every MainMenuScreen*.png and
          UIBackground-hd.jpg are exactly that, and HeaderBar-hd.png is exactly
-         1024 wide). Every screen of the app (see client/src/app.ts) is laid
-         out in it, and slides within it - never across the surround.
+         1024 wide), and the board is drawn for the same shape. Every screen
+         of the app (see client/src/app.ts) is laid out in it, and slides
+         within it - never across the surround.
 
          Sized to the window by height, keeping the aspect: plain
          `height: 100%` would be 4/3 as wide as the window is tall, which
@@ -421,7 +443,255 @@
           0 3px 4px rgba(0, 0, 0, 0.5);
       }
 
-      /* --- Either screen's passing message ------------------------------ */
+      /* --- The board --------------------------------------------------- */
+
+      /* The board fills the screen. Its drawing buffer stays 960x720 - the
+         same 4:3, so nothing is stretched - and render.ts keeps working in
+         those buffer pixels, with bootstrap.ts rescaling pointer positions
+         into them (the canvas is almost never shown at its native size).
+         Everything the player sees during a game is drawn in there: the
+         board art, the tile rack, the action-point wheel, the back button. */
+      #board {
+        display: block;
+        width: 100%;
+        height: 100%;
+        /* Pointer drags on the dock/board are handled in JS - stop touch
+           devices from scrolling the page mid-drag instead. */
+        touch-action: none;
+      }
+
+      /* The puzzle script's notes - its challenge goal, and the "you've
+         run out of action points" banner (see puzzle-engine.ts's
+         DialogOptions). Never dims and never blocks the board: these are
+         coaching notes on a live game, and that banner's whole job is to
+         send the player to the action-point wheel behind it. Only a note
+         that can be tapped away takes pointer events, and then the whole
+         screen is its hit target - the scripts say `tapToClose`, not
+         "here is a button". */
+      #dialog-overlay {
+        position: absolute;
+        z-index: 2;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+      }
+      #dialog-overlay.visible {
+        display: flex;
+      }
+      #dialog-overlay.tappable {
+        pointer-events: auto;
+      }
+      /* vAlign="Top": the banner sits just under the top edge of the
+         screen, clear of the board's own back button. */
+      #dialog-overlay.top {
+        align-items: flex-start;
+        padding-top: calc(16 * var(--u));
+        box-sizing: border-box;
+      }
+
+      /* TutorialBubble01/02-hd.png are 600x320 and 600x160, twice the
+         300x160 / 300x80 they are drawn at - the same 2x-art-at-1x-size
+         convention as the menus' buttons. Both are a plain white rounded
+         box with a black border, so a note wider or taller than its art
+         stretches it rather than being clipped by it: only the corner
+         radius moves, and these notes are one or two lines either way.
+         Bubble01 is the taller of the two and is what a dialog that names
+         no background of its own gets; a script naming Bubble02 (every
+         "out of action points" banner in the shipped puzzles) gets the
+         short one. */
+      #dialog-box {
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: calc(300 * var(--u));
+        max-width: calc(620 * var(--u));
+        min-height: calc(120 * var(--u));
+        padding: calc(26 * var(--u)) calc(40 * var(--u));
+        background-image: url("HeroAcademySteam/data/TutorialBubble01-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+      #dialog-box.bubble-TutorialBubble02 {
+        min-height: calc(80 * var(--u));
+        padding: calc(18 * var(--u)) calc(34 * var(--u));
+        background-image: url("HeroAcademySteam/data/TutorialBubble02-hd.png");
+      }
+
+      /* Black on white, in the menus' face - the original's tutorial text
+         on the original's tutorial bubble. */
+      #dialog-text {
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(26 * var(--u));
+        line-height: 1.25;
+        letter-spacing: 0.02em;
+        text-align: center;
+        color: #1b1b1b;
+      }
+
+      /* The end-of-challenge card: what to do now that it's won, over the
+         celebration. Sits low on the screen so the banner (centred) and
+         the cheering units both stay visible above it. */
+      #ending-choices {
+        position: absolute;
+        z-index: 3;
+        left: 0;
+        right: 0;
+        bottom: calc(128 * var(--u));
+        display: none;
+        justify-content: center;
+        gap: calc(24 * var(--u));
+      }
+      #ending-choices.visible {
+        display: flex;
+      }
+
+      /* Button-215-hd.png is 430x86, twice the 215x43 it is drawn at -
+         the same 2x-art-at-1x-size convention as every other button here,
+         and the "215" in the name is that drawn width. */
+      #ending-choices button {
+        position: relative;
+        width: calc(215 * var(--u));
+        height: calc(43 * var(--u));
+        border: none;
+        outline: none;
+        padding: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-215-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(21 * var(--u));
+        letter-spacing: 0.03em;
+        color: #e4e9ee;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+      }
+      /* No pressed variant ships for this button family. */
+      #ending-choices button:hover::after,
+      #ending-choices button:active::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      /* --- "Loading Game..." -------------------------------------------- */
+
+      /* The iPad app's loading indicator (see client/src/loading-hud.ts and
+         re/README.md "iOS board loading"): Robot's MBProgressHUD, over the
+         whole screen and whatever screen is on it, while a board loads. The
+         numbers below are its drawRect: and layoutSubviews worked through
+         for the 1024x768 screen, with its margin of 23 and offsets of 0.
+
+         The dimming is drawRect:'s radial gradient: clear at the centre to
+         75% black at the screen's smaller side (768), and 75% black on past
+         that. It fades in and out over 0.3s (showUsingAnimation: /
+         hideUsingAnimation:, UIView's default ease-in-out), and only stops
+         taking taps once it's gone. */
+      #loading-hud {
+        --u: calc(100cqw / 1024);
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        background: radial-gradient(
+          circle calc(768 * var(--u)) at 50% 50%,
+          rgba(0, 0, 0, 0),
+          rgba(0, 0, 0, 0.75)
+        );
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+          opacity 0.3s ease-in-out,
+          visibility 0s 0.3s;
+      }
+      #loading-hud.visible {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transition: opacity 0.3s ease-in-out;
+      }
+
+      /* Drawn in place of the stock dark rounded box: LoadingBarParchment.png
+         (526x250) in a 263x125 rectangle, centred -
+         round((1024 - 263) / 2), round((768 - 125) / 2). */
+      #loading-hud .loading-parchment {
+        position: absolute;
+        left: calc(381 * var(--u));
+        top: calc(322 * var(--u));
+        width: calc(263 * var(--u));
+        height: calc(125 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/LoadingBarParchment.png");
+        background-size: 100% 100%;
+      }
+
+      /* iOS's own large white activity indicator, 37x37: centred, then
+         raised by half the label's height and half the 4pt gap under it -
+         floor((1024 - 37) / 2) = 493, floor((768 - 37) / 2) - floor(40 / 2
+         + 4 / 2) = 343. UIKit draws it, not the game, so there's no art for
+         it in either build: these twelve spokes are iOS 6's, drawn by eye,
+         turning a spoke at a time, a turn a second. */
+      #loading-hud .loading-spinner {
+        position: absolute;
+        left: calc(493 * var(--u));
+        top: calc(343 * var(--u));
+        width: calc(37 * var(--u));
+        height: calc(37 * var(--u));
+        animation: loading-spin 1s steps(12) infinite;
+      }
+      /* Spoke --i sits --i steps behind the leading one, dimmer the
+         further back it is. */
+      #loading-hud .loading-spinner i {
+        position: absolute;
+        left: calc(16.75 * var(--u));
+        top: calc(0.5 * var(--u));
+        width: calc(3.5 * var(--u));
+        height: calc(10.5 * var(--u));
+        border-radius: calc(1.75 * var(--u));
+        background-color: #fff;
+        transform-origin: 50% calc(18 * var(--u));
+        transform: rotate(calc(var(--i) * -30deg));
+        opacity: calc(1 - var(--i) * 0.065);
+      }
+      @keyframes loading-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* The label: 217 wide (the parchment's 263 less the margin each
+         side), centred - floor((1024 - 217) / 2) = 403 - and one 40pt line
+         tall, 4pt under the spinner (343 + 37 + 4 = 384). White, with a
+         hard black shadow 1 down and right. Its text is set in a line of
+         its own size, so that when loading-hud.ts shrinks it to fit
+         (--label-size) it keeps the full-size baseline, as UILabel's
+         does. */
+      #loading-hud .loading-label {
+        position: absolute;
+        left: calc(403 * var(--u));
+        top: calc(384 * var(--u));
+        width: calc(217 * var(--u));
+        height: calc(40 * var(--u));
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(40 * var(--u));
+        line-height: calc(40 * var(--u));
+        white-space: nowrap;
+        text-align: center;
+        color: #fff;
+        text-shadow: calc(1 * var(--u)) calc(1 * var(--u)) 0 #000;
+      }
+      #loading-hud .loading-text {
+        font-size: calc(var(--label-size, 40) * var(--u));
+        line-height: 1;
+      }
+
+      /* --- Either menu screen's passing message ------------------------- */
 
       .toast {
         position: absolute;
@@ -454,7 +724,28 @@
     ></audio>
 
     <!-- Every screen is shown in here - see client/src/app.ts. -->
-    <div id="frame"></div>
+    <div id="frame">
+      <!-- Up over every screen while a board loads - see
+           client/src/loading-hud.ts. -->
+      <div id="loading-hud">
+        <div class="loading-parchment"></div>
+        <div class="loading-spinner">
+          <i style="--i: 0"></i>
+          <i style="--i: 1"></i>
+          <i style="--i: 2"></i>
+          <i style="--i: 3"></i>
+          <i style="--i: 4"></i>
+          <i style="--i: 5"></i>
+          <i style="--i: 6"></i>
+          <i style="--i: 7"></i>
+          <i style="--i: 8"></i>
+          <i style="--i: 9"></i>
+          <i style="--i: 10"></i>
+          <i style="--i: 11"></i>
+        </div>
+        <div class="loading-label"><span class="loading-text"></span></div>
+      </div>
+    </div>
 
     <template id="home-template">
       <div class="screen home-screen">
@@ -517,6 +808,25 @@
       </div>
     </template>
 
-    <script type="module" src="client/dist/app.js"></script>
+    <!-- The board draws its own chrome, back button included (see
+         client/src/render.ts), so this is just the canvas and what goes
+         over it: the puzzle script's notes, and the card a win brings up -
+         filled in by client/src/dom-ui.ts. -->
+    <template id="board-template">
+      <div class="screen board-screen">
+        <canvas id="board" width="960" height="720"></canvas>
+        <div id="dialog-overlay">
+          <div id="dialog-box">
+            <div id="dialog-text"></div>
+          </div>
+        </div>
+        <div id="ending-choices"></div>
+        <template id="ending-choice-template">
+          <button></button>
+        </template>
+      </div>
+    </template>
+
+    <script type="module" src="client/dist/app-main.js"></script>
   </body>
 </html>

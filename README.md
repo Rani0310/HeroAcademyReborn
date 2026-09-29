@@ -9,7 +9,7 @@ script. See `re/README.md` for the reverse-engineering this is built on.
 
 TypeScript across three npm workspaces (`rules/`, `assets/`, `client/`),
 compiled with `tsc` - no bundler; the browser resolves `@heroacademy/rules`
-and `@heroacademy/assets` via a native import map in `challenge.html`,
+and `@heroacademy/assets` via a native import map in `index.html`,
 everything else is plain relative ES module imports.
 
 ```
@@ -93,17 +93,17 @@ mobile Safari assumes a 980px desktop page and scales the whole thing
 down to a small unreadable column. `viewport-fit=cover` additionally
 lets the art run under the notch and home indicator. Nothing currently
 needs `env(safe-area-inset-*)` padding to stay clear of them: every
-screen letterboxes a 4:3 box inside the window (see "One screen, three
-pages" below), and on a phone - portrait or landscape - the margins that
+screen letterboxes a 4:3 box inside the window (see "One screen"
+below), and on a phone - portrait or landscape - the margins that
 leaves are far wider than anything the device reserves. A screen that
 ever runs edge to edge would need that padding, or its corners end up
 underneath the notch and the home indicator.
 
-### One screen, two pages
+### One screen
 
-The app (`index.html`: the home screen and the challenge menus) and the
-board (`challenge.html`) are one screen in different states, and they are
-built to be indistinguishable in size: a
+Every screen of the app (`index.html`: the home screen, the challenge
+menus and the board) is laid out in one box, and the dev rigs' pages
+build theirs the same way, so they are indistinguishable in size: a
 1024x768 box - the resolution every one of these assets was drawn for -
 centred in the window over the same flat `rgb(70, 69, 63)` surround,
 sized with
@@ -127,7 +127,7 @@ design pixel, `--u: calc(100cqw / 1024)`, so every asset is placed at
 its own pixel size in that 1024x768 space and the whole composition
 scales as one. Sizes in those stylesheets are therefore the numbers in
 the source art, and the same number means the same thing on every
-screen - `challenge.html`'s dialog and the board's own back button
+screen - the board's dialog and its own back button
 (`render.ts`'s `BACK_BUTTON_DESIGN`, which converts into the canvas
 buffer) are placed in that space too, so the button lands exactly where
 the menus' does.
@@ -179,12 +179,13 @@ timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
 while the home screen is showing, stops as it's left, and starts from the
 beginning again on coming back. Each screen has its
 own address (`routes.ts`): `index.html`, `index.html?screen=challenges`,
-`index.html?screen=challenges&pack=<slug>`. Each is a history entry, so
+`index.html?screen=challenges&pack=<slug>`,
+`index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
 own back buttons do, and a reload or a bookmark opens the same screen.
 Opened straight onto a division, its back button goes up to the list of
 divisions. `challenges.html` only redirects old links to the same
-screen. The board is still its own page.
+screen. The board is a screen of the stack too - see below.
 
 - The home screen - recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
@@ -195,7 +196,7 @@ screen. The board is still its own page.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
-  slides in that division's challenges, which link into `challenge.html`. Both the divisions and their
+  slides in that division's challenges, each of which opens its board. Both the divisions and their
   contents come from `challengesCategories.xml` - the same file the original
   game groups its challenge menu with - so neither the grouping nor the
   ordering is hardcoded here.
@@ -221,13 +222,22 @@ screen. The board is still its own page.
   too, a padlock for a pack you haven't bought; unused here, since the Steam
   build has no storefront and the pack is simply owned.)
 
-- `challenge.html` - the actual playable board (what used to be at
-  `index.html`). Which puzzle it loads is `?id=` in the URL (e.g.
-  `challenge.html?id=challenge042`), defaulting to `challenge000` for a
-  bare link - see `config.ts`'s `activePuzzleId()`.
+- The board - the actual playable board, a screen of `index.html` like
+  the menus, at `index.html?screen=board&pack=<slug>&id=<puzzle>` (e.g.
+  `id=challenge042`, defaulting to `challenge000` when there's none).
+  `pack` is the division it was picked from, which its back button, and
+  the "Back" a win offers, slide back out to. Picking a challenge builds
+  its board behind the iPad app's own "Loading Game..." indicator
+  (`loading-hud.ts`), up over the list, and only then slides the finished
+  board in - the iPad app builds its board before the push too (see
+  re/README.md "iOS board loading"), though it shows nothing while it does.
+  Opened straight from its address, a board loads behind the same
+  indicator. "Next Challenge" still loads its board as a new page for now.
+  `challenge.html` only forwards old `?id=` links here, with no division,
+  so their back button goes to the list of divisions.
 
-  The page is nothing but the board, letterboxed in the same 1024x768
-  screen as the menus (see "One screen, two pages"): no title, no
+  The screen is nothing but the board, letterboxed in the same 1024x768
+  box as the menus (see "One screen"): no title, no
   AP/KO line, no log pane. Those were scaffolding from before the board
   drew any of its own interface, and everything they showed is on the
   board now (action points on the wheel, damage in the health bars and
@@ -318,8 +328,8 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
 ## What works
 
 - Loads and parses the real `database.xml`, `settings.xml`, and a
-  puzzle file (`config.js`'s `activePuzzleId()` - `challenge.html?id=...`,
-  defaulting to `challenge000`) - nothing about unit stats or the puzzle
+  puzzle file (the board's `id=`, defaulting to `challenge000`) - nothing
+  about unit stats or the puzzle
   setup is hardcoded.
 - Draws the puzzle's real board-art image (its `<board><Art>` tag,
   resolved the same way puppet textures are - see `puppet-loader.ts`'s
@@ -344,7 +354,7 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
     grid on the source PNGs) once this was switched from the initial
     bilinear attempt to a real homography. See "What's a placeholder" below
     for exactly what's measured vs. still approximate here.
-- **Full-board responsive layout**: `challenge.html`'s canvas is sized and
+- **Full-board responsive layout**: the board's canvas is sized and
   CSS-constrained (`#board-wrap`, `max-width`/`max-height: 100%`) to
   always show the _entire_ board image at whatever size fits the window -
   never cropped by being too tall, never bottom-clipped by being too wide.
@@ -613,7 +623,7 @@ that `<onUndo>` has always assumed.
 
 ## Every puzzle loads; only some scripts are fully wired up
 
-Any puzzle XML file is playable via `challenge.html?id=<name>` (browse
+Any puzzle XML file is playable via `index.html?screen=board&id=<name>` (browse
 them all at `challenge-list.html`) - board, preplaced units, and art all
 load generically, nothing challenge000-specific. What isn't generic yet
 is the puzzle DSL interpreter. It handles the tags the shipped

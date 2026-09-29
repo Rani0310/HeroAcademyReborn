@@ -5,7 +5,7 @@
 // nothing about it is hardcoded.
 import { loadChallengeCategories } from "./data-loader.js";
 import { PATHS } from "./config.js";
-import { challengeUrl, routeUrl } from "./routes.js";
+import { routeUrl } from "./routes.js";
 
 /** One button on the end-of-challenge card. */
 export interface EndingChoice {
@@ -18,8 +18,8 @@ export interface EndingChoice {
  * menu screen that division is on.
  *
  * `next` is null for the last challenge of a division (there is nothing to
- * go on to) and for a puzzle that is in no division at all - a sandbox rig
- * loaded through `challenge.html?id=`, say. `back` falls back to the menu's
+ * go on to) and for a puzzle that is in no division at all - a sandbox
+ * rig's, say. `back` falls back to the menu's
  * top level in that same case, which is never a dead end.
  */
 export async function resolveEnding(challengeId: string): Promise<{
@@ -35,7 +35,8 @@ export async function resolveEnding(challengeId: string): Promise<{
     if (index === -1) continue;
     const next = category.puzzleIds[index + 1] ?? null;
     return {
-      next: next && challengeUrl(next),
+      next:
+        next && routeUrl({ screen: "board", pack: category.id, puzzle: next }),
       back: routeUrl({ screen: "challenges", pack: category.id }),
     };
   }

@@ -38,6 +38,16 @@ test("mustGetElement: returns the element, or throws naming the missing id", () 
   throws(() => mustGetElement("not-there"), /this page is missing #not-there/);
 });
 
+test("mustGetElement: looks only inside the root it's given", () => {
+  const screen = document.createElement("div");
+  screen.innerHTML = `<canvas id="board"></canvas>`;
+  equal(mustGetElement("board", screen).tagName, "CANVAS");
+  throws(
+    () => mustGetElement("dialog-text", screen),
+    /this page is missing #dialog-text/,
+  );
+});
+
 test("backHref: the page's own data-back, or the challenge menu", () => {
   equal(backHref(), "index.html?screen=challenges");
   document.body.dataset.back = "index.html";
@@ -50,6 +60,19 @@ test("DomUI: constructor wires up every element it needs", () => {
   equal(ui.overlay.id, "dialog-overlay");
   equal(ui.dialogBox.id, "dialog-box");
   equal(ui.dialogText.id, "dialog-text");
+});
+
+test("DomUI: given a board screen, it uses that screen's elements, not the page's", () => {
+  const screen = document.createElement("div");
+  screen.innerHTML = LAYOUT;
+  const ui = new DomUI(screen);
+  ok(screen.contains(ui.overlay));
+  ok(screen.contains(ui.dialogText));
+  ui.showEndingChoices([{ label: "Back", href: "a" }], () => {});
+  ok(screen.contains(ui.endingChoices));
+  equal(ui.endingChoices.querySelectorAll("button").length, 1);
+  // The page's own card is untouched.
+  equal(document.getElementById("ending-choices")!.children.length, 0);
 });
 
 test("showDialog: a tappable note closes on a tap anywhere and runs onClose", () => {
@@ -111,7 +134,10 @@ test("showEndingChoices: one button per choice, each reporting its href", () => 
   const chosen: string[] = [];
   ui.showEndingChoices(
     [
-      { label: "Next Challenge", href: "challenge.html?id=challenge108" },
+      {
+        label: "Next Challenge",
+        href: "index.html?screen=board&pack=meet-team-fortress&id=challenge108",
+      },
       {
         label: "Back",
         href: "index.html?screen=challenges&pack=meet-team-fortress",
@@ -127,7 +153,7 @@ test("showEndingChoices: one button per choice, each reporting its href", () => 
   buttons[0].click();
   buttons[1].click();
   deepEqual(chosen, [
-    "challenge.html?id=challenge108",
+    "index.html?screen=board&pack=meet-team-fortress&id=challenge108",
     "index.html?screen=challenges&pack=meet-team-fortress",
   ]);
 });

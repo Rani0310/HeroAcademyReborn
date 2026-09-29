@@ -31,7 +31,7 @@ const PIXELS_PER_POINT = 2;
  *
  * which is the menu font this project already loads, at the size the
  * banner was authored with. The page has to declare that family under that
- * name for this to pick it up (see challenge.html).
+ * name for this to pick it up (see index.html).
  */
 const CONFIG_FONT = { name: "BlambotFXProHeavyLowerCapsBB", size: 75 };
 

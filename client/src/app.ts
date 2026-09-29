@@ -1,45 +1,71 @@
-// The app: the home screen and the challenge menus as screens of one page,
-// index.html, sliding over one another the way the iPad app's do (see
-// screen-stack.ts and routes.ts). The board is still its own page,
-// challenge.html.
+// The app: the home screen, the challenge menus and the board as screens of
+// one page, index.html, sliding over one another the way the iPad app's do
+// (see screen-stack.ts and routes.ts).
 import { mustGetElement } from "./dom-ui.js";
 import { ScreenStack, iosSlide } from "./screen-stack.js";
+import type { Screen } from "./screen-stack.js";
 import { routeFromSearch } from "./routes.js";
+import type { Route } from "./routes.js";
 import { createHomeScreen, menuMusic } from "./home.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
+import { createBoardScreen } from "./board-screen.js";
+import type { StartGame } from "./board-screen.js";
+import { loadingHud } from "./loading-hud.js";
 
 /**
- * Wires up index.html and shows the screen its address names. Returns the
- * stack, for tests to drive.
+ * Wires up index.html and shows the screen its address names, with
+ * `startBoard` starting each board's game (app-main.ts hands in the real
+ * one). Returns the stack, for tests to drive.
  */
-export function startApp(): ScreenStack {
+export function startApp(startBoard: StartGame): ScreenStack {
   const template = (id: string) => mustGetElement(id) as HTMLTemplateElement;
   // Loaded once, as the page opens, for every challenge-menu screen to
   // share - by the time Challenges is pressed it's usually in.
   const menu = loadChallengesMenu().catch((error: Error) => error);
   const music = menuMusic(mustGetElement("menu-music") as HTMLAudioElement);
+  const hud = loadingHud(mustGetElement("loading-hud"));
+
+  const create = async (route: Route): Promise<Screen> => {
+    switch (route.screen) {
+      case "home":
+        return createHomeScreen(
+          template("home-template"),
+          {
+            openChallenges: () =>
+              void stack.push({ screen: "challenges", pack: null }),
+          },
+          music,
+        );
+      case "challenges":
+        return createChallengesScreen(
+          template("challenges-template"),
+          route.pack,
+          await menu,
+          {
+            open: (next) => void stack.push(next),
+            back: () => void stack.back(),
+          },
+        );
+      case "board":
+        // The indicator's label comes out of the string table, which loads
+        // with the menu.
+        await menu;
+        // Built behind the "Loading Game..." indicator, over whatever was
+        // on screen, then slid in finished (see board-screen.ts).
+        return hud.during(
+          createBoardScreen(
+            template("board-template"),
+            route.puzzle,
+            () => void stack.back(),
+            startBoard,
+          ),
+        );
+    }
+  };
 
   const stack: ScreenStack = new ScreenStack(
     mustGetElement("frame"),
-    async (route) =>
-      route.screen === "home"
-        ? createHomeScreen(
-            template("home-template"),
-            {
-              openChallenges: () =>
-                void stack.push({ screen: "challenges", pack: null }),
-            },
-            music,
-          )
-        : createChallengesScreen(
-            template("challenges-template"),
-            route.pack,
-            await menu,
-            {
-              open: (next) => void stack.push(next),
-              back: () => void stack.back(),
-            },
-          ),
+    create,
     iosSlide,
     window.history,
   );
@@ -50,5 +76,3 @@ export function startApp(): ScreenStack {
   void stack.start(routeFromSearch(location.search));
   return stack;
 }
-
-startApp();
