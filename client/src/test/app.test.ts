@@ -1,7 +1,14 @@
 import { test, before, after, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
-import { mockFetch, setBody, setSearch, utf16leBytes } from "./test-utils.js";
+import {
+  clearStorage,
+  mockFetch,
+  setBody,
+  setSearch,
+  utf16leBytes,
+} from "./test-utils.js";
+import { markCompleted } from "../progress.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
 
@@ -203,12 +210,19 @@ test("a challenge's board: built behind the loading indicator, then slid in; its
   deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
   equal(game.options.screen!.element, top());
 
-  // The board's back button, and its end-of-challenge Back.
+  // Beaten, then left by its back button (or its end-of-challenge Back):
+  // the list it slides back to has it checked off.
+  markCompleted("puzzle001");
   game.options.screen!.leave();
   await settle();
   deepEqual(frame(), ['menu "Tutorials"']);
   equal(location.search, "?screen=challenges&pack=tutorials");
   equal(game.stops, 1);
+  equal(
+    top().querySelector("[data-marker]")!.getAttribute("src"),
+    "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png",
+  );
+  clearStorage();
 });
 
 test("Next Challenge: the next board loads behind the indicator, then takes this one's place with no slide", async () => {

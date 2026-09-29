@@ -89,10 +89,23 @@ export function createChallengesScreen(
   find(".btn-help").addEventListener("click", () => toast.show(help));
 
   /**
+   * Each row's checkmark and tally, drawn from the saved progress. Drawn
+   * again every time the screen is shown: it stays on the stack under a
+   * board, so it has to catch up with a challenge beaten there when it's
+   * gone back to - as it did for free when every visit loaded the page.
+   */
+  const drawProgress: (() => void)[] = [];
+  const showProgress = () => {
+    for (const draw of drawProgress) draw();
+  };
+
+  /**
    * Appends one row. Rows are plain links (the whole bar is the hit target
-   * either way, and this keeps middle-click/open-in-new-tab working) -
-   * `count` is the "3/7" tally on the right, left blank on a challenge's
-   * row. `opens` makes a plain click slide that screen in instead of
+   * either way, and this keeps middle-click/open-in-new-tab working).
+   * `puzzleIds` are the challenges its checkmark stands for - just its own
+   * on a challenge's row, every one in the division on a division's, which
+   * also shows how many of them are beaten (`tally`, the "3/7" on the
+   * right). `opens` makes a plain click slide that screen in instead of
    * leaving the page.
    *
    * `bonus` only adds a class: the bought-separately packs swap the plain
@@ -103,8 +116,8 @@ export function createChallengesScreen(
   const addRow = (row: {
     href: string;
     label: string;
-    count: string;
-    completed: boolean;
+    puzzleIds: string[];
+    tally?: boolean;
     bonus?: boolean;
     opens?: Route;
   }): void => {
@@ -113,11 +126,18 @@ export function createChallengesScreen(
     ) as HTMLElement;
     link.setAttribute("href", row.href);
     if (row.bonus) link.classList.add("bonus");
-    link
-      .querySelector("[data-marker]")!
-      .setAttribute("src", row.completed ? MARKER.checked : MARKER.unchecked);
     link.querySelector("[data-label]")!.textContent = row.label;
-    link.querySelector("[data-count]")!.textContent = row.count;
+    const marker = link.querySelector("[data-marker]")!;
+    const count = link.querySelector("[data-count]")!;
+    drawProgress.push(() => {
+      const beaten = row.puzzleIds.filter(isCompleted).length;
+      const all = row.puzzleIds.length;
+      marker.setAttribute(
+        "src",
+        beaten === all ? MARKER.checked : MARKER.unchecked,
+      );
+      count.textContent = row.tally ? `${beaten}/${all}` : "";
+    });
     const opens = row.opens;
     if (opens) {
       link.addEventListener("click", (event) => {
@@ -152,8 +172,7 @@ export function createChallengesScreen(
       addRow({
         href: routeUrl(opens),
         label: lookupString(`Puzzle_${puzzleId}_DisplayName`, puzzleId),
-        count: "",
-        completed: isCompleted(puzzleId),
+        puzzleIds: [puzzleId],
         opens,
       });
     }
@@ -166,17 +185,17 @@ export function createChallengesScreen(
     // their own and show as written.
     title.textContent = lookupString("Super Challenges");
     for (const category of menu) {
-      const beaten = category.puzzleIds.filter(isCompleted).length;
       const opens: Route = { screen: "challenges", pack: category.id };
       addRow({
         href: routeUrl(opens),
         label: lookupString(category.name, category.name),
-        count: `${beaten}/${category.puzzleIds.length}`,
-        completed: beaten === category.puzzleIds.length,
+        puzzleIds: category.puzzleIds,
+        tally: true,
         bonus: category.bonus,
         opens,
       });
     }
   }
-  return { element, dispose: () => toast.dispose() };
+  showProgress();
+  return { element, onShow: showProgress, dispose: () => toast.dispose() };
 }

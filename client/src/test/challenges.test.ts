@@ -193,6 +193,28 @@ test("the divisions: the tally counts beaten challenges, checking off a finished
   );
 });
 
+test("coming back to a division: a challenge beaten while it was covered is checked off", async () => {
+  const { screen, rows } = screenFor("meet-team-fortress", await loaded());
+  deepEqual(
+    rows().map(([, , , marker]) => marker),
+    [UNCHECKED, UNCHECKED],
+  );
+  markCompleted("challenge100"); // won on its board
+  screen.onShow!();
+  deepEqual(
+    rows().map(([, , , marker]) => marker),
+    [CHECKED, UNCHECKED],
+  );
+});
+
+test("coming back to the divisions: their tallies catch up, checking off one now finished", async () => {
+  const { screen, rows } = screenFor(null, await loaded());
+  markCompleted("challenge100");
+  markCompleted("challenge108");
+  screen.onShow!();
+  deepEqual(rows()[1].slice(1), ["Meet Team Fortress 2", "2/2", CHECKED]);
+});
+
 test("the divisions: a plain click opens the division's screen; one asking for a new tab is left to the browser", async () => {
   const { screen, opened } = screenFor(null, await loaded());
   const row = screen.element.querySelectorAll(".list .row")[1]!;
