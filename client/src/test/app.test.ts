@@ -104,6 +104,9 @@ const top = () =>
 const loadingShown = () =>
   document.getElementById("loading-hud")!.classList.contains("visible");
 
+/** How many animations the page has run - two for each slide. */
+let animations = 0;
+
 let restoreFetch: () => void;
 before(() => {
   restoreFetch = mockFetch(ROUTES);
@@ -111,7 +114,10 @@ before(() => {
   // jsdom has no Web Animations: every slide finishes at once.
   Object.defineProperty(HTMLElement.prototype, "animate", {
     configurable: true,
-    value: () => ({ finished: Promise.resolve() }),
+    value: () => {
+      animations++;
+      return { finished: Promise.resolve() };
+    },
   });
   // Nor a FontFaceSet: every font is in at once.
   Object.defineProperty(document, "fonts", {
@@ -203,6 +209,53 @@ test("a challenge's board: built behind the loading indicator, then slid in; its
   deepEqual(frame(), ['menu "Tutorials"']);
   equal(location.search, "?screen=challenges&pack=tutorials");
   equal(game.stops, 1);
+});
+
+test("Next Challenge: the next board loads behind the indicator, then takes this one's place with no slide", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  (top().querySelector(".row") as HTMLElement).click(); // puzzle001
+  await settle();
+  const first = games.at(-1)!;
+  first.load();
+  await settle();
+  const firstBoard = top();
+  const entries = window.history.length;
+
+  first.options.screen!.replaceWith({
+    screen: "board",
+    pack: "tutorials",
+    puzzle: "puzzle002",
+  });
+  await settle();
+  // Loading: the finished board is still what's on screen, under the indicator.
+  ok(loadingShown());
+  equal(top(), firstBoard);
+  const second = games.at(-1)!;
+  equal(second.options.puzzleId, "puzzle002");
+
+  const slid = animations;
+  second.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
+  ok(top() !== firstBoard);
+  equal(second.options.screen!.element, top());
+  equal(first.stops, 1);
+  equal(animations, slid); // no slide
+  equal(location.search, "?screen=board&pack=tutorials&id=puzzle002");
+  equal(window.history.length, entries); // no new history entry
+
+  // So back from the new board goes to the list, not the board it replaced.
+  second.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(second.stops, 1);
 });
 
 test("startApp: opened straight onto a board, it loads behind the indicator, and back goes to its division", async () => {

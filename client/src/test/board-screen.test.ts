@@ -4,6 +4,7 @@ import { equal, ok, deepEqual } from "node:assert/strict";
 import { createBoardScreen } from "../board-screen.js";
 import type { StartGame } from "../board-screen.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { Route } from "../routes.js";
 import { setBody } from "./test-utils.js";
 
 // Shaped like index.html's #board-template.
@@ -33,10 +34,14 @@ test("a board that loads: its game starts in the screen, and stops once it leave
     return { stop: () => stops++ } as unknown as RunningGame;
   };
   let leaves = 0;
+  const replacedWith: Route[] = [];
   const screen = await createBoardScreen(
     template(),
     "challenge082",
-    () => leaves++,
+    {
+      leave: () => leaves++,
+      replaceWith: (route) => replacedWith.push(route),
+    },
     start,
   );
 
@@ -50,6 +55,9 @@ test("a board that loads: its game starts in the screen, and stops once it leave
 
   started[0].screen!.leave();
   equal(leaves, 1);
+  const next: Route = { screen: "board", pack: null, puzzle: "challenge083" };
+  started[0].screen!.replaceWith(next);
+  deepEqual(replacedWith, [next]);
 
   equal(stops, 0);
   screen.dispose!();
@@ -64,7 +72,7 @@ test("a board that won't load: says why in its dialog box, and a tap there leave
   const screen = await createBoardScreen(
     template(),
     "challenge999",
-    () => leaves++,
+    { leave: () => leaves++, replaceWith: () => {} },
     async () => {
       throw failure;
     },

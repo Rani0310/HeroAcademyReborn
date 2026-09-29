@@ -317,7 +317,7 @@ test("the app's board: its screen's own canvas and dialog, and no loading screen
   const element = boardScreen();
   const { running, game } = await started({
     puzzleId: "challenge100",
-    screen: { element, leave: () => {} },
+    screen: { element, leave: () => {}, replaceWith: () => {} },
   });
   equal(images.length, 0);
   ok(element.contains(game.canvas));
@@ -341,7 +341,11 @@ test("the back button: presses with its sound, and on release the app's board le
   let leaves = 0;
   const { running, game, input } = await started({
     puzzleId: "challenge100",
-    screen: { element: boardScreen(), leave: () => leaves++ },
+    screen: {
+      element: boardScreen(),
+      leave: () => leaves++,
+      replaceWith: () => {},
+    },
   });
   input.down(40, 40);
   ok(input.captured());
@@ -376,7 +380,11 @@ test("the back button: sliding off it lets it go without leaving", async () => {
   let leaves = 0;
   const { running, game, input } = await started({
     puzzleId: "challenge100",
-    screen: { element: boardScreen(), leave: () => leaves++ },
+    screen: {
+      element: boardScreen(),
+      leave: () => leaves++,
+      replaceWith: () => {},
+    },
   });
   input.down(40, 40);
   input.move(60, 60); // still on it
@@ -391,7 +399,11 @@ test("the back button: a cancelled press, or one whose capture is gone, goes now
   let leaves = 0;
   const { running, game, input } = await started({
     puzzleId: "challenge100",
-    screen: { element: boardScreen(), leave: () => leaves++ },
+    screen: {
+      element: boardScreen(),
+      leave: () => leaves++,
+      replaceWith: () => {},
+    },
   });
   input.down(40, 40);
   input.cancel(40, 40);
@@ -490,7 +502,7 @@ test("a win: Next Challenge and Back arrive with the sting; on the app's board, 
   const element = boardScreen();
   const { running, game } = await started({
     puzzleId: "challenge100",
-    screen: { element, leave: () => leaves++ },
+    screen: { element, leave: () => leaves++, replaceWith: () => {} },
   });
   game.onGameOver!("victory");
   mock.timers.tick(2499);
@@ -510,12 +522,17 @@ test("a win: Next Challenge and Back arrive with the sting; on the app's board, 
   running.stop();
 });
 
-test("a win: Next Challenge loads the next board's page", async () => {
+test("a win: on the app's board, Next Challenge has the next board put in its place", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const element = boardScreen();
+  const replacedWith: unknown[] = [];
   const { running, game } = await started({
     puzzleId: "challenge100",
-    screen: { element, leave: () => {} },
+    screen: {
+      element,
+      leave: () => {},
+      replaceWith: (route) => replacedWith.push(route),
+    },
   });
   game.onGameOver!("victory");
   mock.timers.tick(2500);
@@ -523,6 +540,25 @@ test("a win: Next Challenge loads the next board's page", async () => {
   const nav = watchNavigation();
   try {
     cardButtons(element)[0].click();
+    deepEqual(replacedWith, [
+      { screen: "board", pack: "meet-team-fortress", puzzle: "challenge108" },
+    ]);
+    equal(nav.sentTo(), ""); // no page load
+  } finally {
+    nav.restore();
+    running.stop();
+  }
+});
+
+test("a win: on a dev rig, Next Challenge loads the next board's page", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game } = await started({ puzzleId: "challenge100" });
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  const nav = watchNavigation();
+  try {
+    cardButtons(document)[0].click();
     equal(
       nav.sentTo(),
       "index.html?screen=board&pack=meet-team-fortress&id=challenge108",

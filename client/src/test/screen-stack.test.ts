@@ -14,10 +14,20 @@ import type { Route } from "../routes.js";
 const HOME: Route = { screen: "home" };
 const MENU: Route = { screen: "challenges", pack: null };
 const PACK: Route = { screen: "challenges", pack: "tutorials" };
+const BOARD: Route = {
+  screen: "board",
+  pack: "tutorials",
+  puzzle: "puzzle001",
+};
+const NEXT: Route = { screen: "board", pack: "tutorials", puzzle: "puzzle002" };
 
 /** A name for a route's screen, to tell them apart in assertions. */
 const nameOf = (route: Route) =>
-  route.screen === "home" ? "home" : (route.pack ?? "menu");
+  route.screen === "home"
+    ? "home"
+    : route.screen === "board"
+      ? route.puzzle
+      : (route.pack ?? "menu");
 
 /** Records what the stack asks of the browser's history. */
 class FakeHistory implements StackHistory {
@@ -101,6 +111,35 @@ test("push: slides the new screen in, as a new history entry, keeping the old on
   equal(history.calls.at(-1), "push index.html?screen=challenges");
   ok(!frame.classList.contains("sliding"));
   deepEqual(stack.route, MENU);
+});
+
+test("replace: swaps the top screen with no slide, in the same history entry", async () => {
+  const { disposed, history, slides, stack, shown, turns } = setup();
+  await stack.start(PACK);
+  await stack.push(BOARD);
+  await stack.replace(NEXT);
+  deepEqual(shown(), ["tutorials (covered)", "puzzle002"]);
+  deepEqual(slides, ["push tutorials->puzzle001"]); // and nothing for the swap
+  deepEqual(turns.slice(-2), ["hide puzzle001", "show puzzle002"]);
+  deepEqual(disposed, ["puzzle001"]);
+  deepEqual(history.state, { depth: 1, route: NEXT });
+  equal(
+    history.calls.at(-1),
+    "replace index.html?screen=board&pack=tutorials&id=puzzle002",
+  );
+  deepEqual(stack.route, NEXT);
+});
+
+test("replace: back from the new screen goes where back from the old one would have", async () => {
+  const { disposed, history, stack, shown } = setup();
+  await stack.start(PACK);
+  await stack.push(BOARD);
+  await stack.replace(NEXT);
+  await stack.back();
+  equal(history.calls.at(-1), "back");
+  await stack.popState({ depth: 0, route: PACK });
+  deepEqual(shown(), ["tutorials"]);
+  deepEqual(disposed, ["puzzle001", "puzzle002"]);
 });
 
 test("back: with a screen underneath, it's the browser's back - and its popstate pops the screen", async () => {

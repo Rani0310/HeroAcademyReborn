@@ -232,7 +232,10 @@ screen. The board is a screen of the stack too - see below.
   board in - the iPad app builds its board before the push too (see
   re/README.md "iOS board loading"), though it shows nothing while it does.
   Opened straight from its address, a board loads behind the same
-  indicator. "Next Challenge" still loads its board as a new page for now.
+  indicator. "Next Challenge" loads the next board behind it too, up over
+  the finished one, then puts it in that one's place with no slide and in
+  the same history entry, as the iPad app does - so back from the new board
+  goes to the list, not to the challenge just beaten.
   `challenge.html` only forwards old `?id=` links here, with no division,
   so their back button goes to the list of divisions.
 

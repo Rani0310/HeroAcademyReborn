@@ -29,7 +29,10 @@ import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
 import { loadSoundSets, playSound } from "./sound.js";
 import { resolveEnding } from "./ending.js";
+import type { EndingChoice } from "./ending.js";
 import { lookupString } from "./strings.js";
+import { routeUrl } from "./routes.js";
+import type { Route } from "./routes.js";
 import type { Rng } from "@heroacademy/rules";
 
 /**
@@ -44,10 +47,11 @@ const ENDING_CHOICES_DELAY_MS = 2500;
 /**
  * Wires the end-of-challenge card to the controller: on a win, "Next
  * Challenge" (when the division has one left) and "Back" to the list it
- * came from - both labelled with the game's own strings. An undo takes the
- * card away again with the rest of the celebration. "Back" is `leave`,
- * when the board has one (see startGame's `screen`); otherwise, like
- * "Next Challenge", it loads its page.
+ * came from - both labelled with the game's own strings, both playing the
+ * menu's press sound. An undo takes the card away again with the rest of
+ * the celebration. On the app's board (startGame's `screen`), "Next
+ * Challenge" swaps the next board in for this one and "Back" leaves; on a
+ * dev rig's page, each loads its screen's address.
  *
  * Only a win gets this. A loss in the shipped puzzles is a scripted
  * concede rather than a dead end, and the board's own back button is
@@ -58,8 +62,20 @@ const ENDING_CHOICES_DELAY_MS = 2500;
 function wireEndingChoices(
   game: GameController,
   ui: DomUI,
-  leave: (() => void) | undefined,
+  screen: BoardScreen | undefined,
 ): () => void {
+  const choice = (
+    label: string,
+    route: Route,
+    inApp: ((screen: BoardScreen) => void) | undefined,
+  ): EndingChoice => ({
+    label: lookupString(label),
+    choose: () => {
+      playSound("sound/UI_Front_End_Select.mp3");
+      if (screen && inApp) inApp(screen);
+      else location.href = routeUrl(route);
+    },
+  });
   let pending: ReturnType<typeof setTimeout> | undefined;
   game.onGameOver = (outcome) => {
     clearTimeout(pending);
@@ -67,19 +83,16 @@ function wireEndingChoices(
     if (outcome !== "victory") return;
     pending = setTimeout(() => {
       void resolveEnding(game.challengeId).then(({ next, back }) => {
-        ui.showEndingChoices(
-          [
-            ...(next
-              ? [{ label: lookupString("Next Challenge"), href: next }]
-              : []),
-            { label: lookupString("Back"), href: back },
-          ],
-          (href) => {
-            playSound("sound/UI_Front_End_Select.mp3");
-            if (leave && href === back) leave();
-            else location.href = href;
-          },
-        );
+        ui.showEndingChoices([
+          ...(next
+            ? [
+                choice("Next Challenge", next, (board) =>
+                  board.replaceWith(next),
+                ),
+              ]
+            : []),
+          choice("Back", back, (board) => board.leave()),
+        ]);
       });
     }, ENDING_CHOICES_DELAY_MS);
   };
@@ -94,6 +107,19 @@ export interface RunningGame {
   stop(): void;
 }
 
+/**
+ * The app's board screen a game plays in (see board-screen.ts): its canvas
+ * and dialog box are the ones inside `element`. Its back button and the
+ * end-of-challenge "Back" `leave`; "Next Challenge" has the app
+ * `replaceWith` the next board, no slide, the way the iPad app swaps
+ * boards (see re/README.md "iOS board loading").
+ */
+export interface BoardScreen {
+  element: HTMLElement;
+  leave(): void;
+  replaceWith(route: Route): void;
+}
+
 /** What startGame starts. */
 export interface GameOptions {
   /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
@@ -103,14 +129,12 @@ export interface GameOptions {
   /** Seeded randomness for deck deals, so a rig can replay one. */
   rng?: Rng;
   /**
-   * The app's board screen to play in (see board-screen.ts): its canvas
-   * and dialog box are the ones inside `element`, and its back button and
-   * its end-of-challenge "Back" both `leave`. The app covers the load with
-   * its own indicator. Without one, the game takes over the page's own
-   * #board - a dev rig's - shown behind the Steam build's loading screen
-   * while it loads, and its back button loads the page's data-back.
+   * The app's board screen to play in, whose load the app covers with its
+   * own indicator. Without one, the game takes over the page's own #board
+   * - a dev rig's - shown behind the Steam build's loading screen while it
+   * loads, and its back button loads the page's data-back.
    */
-  screen?: { element: HTMLElement; leave(): void };
+  screen?: BoardScreen;
 }
 
 /**
@@ -330,7 +354,7 @@ export async function startGame(
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
 
-  const cancelEnding = wireEndingChoices(game, ui, screen && leave);
+  const cancelEnding = wireEndingChoices(game, ui, screen);
 
   await game.start();
   loading?.done();

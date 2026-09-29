@@ -4,17 +4,21 @@
 // once the game is loaded and its first frame drawn, and the stack slides
 // it in after that. Everything the player sees on it is drawn by the game
 // itself - see bootstrap.ts.
-import type { GameOptions, RunningGame } from "./bootstrap.js";
+import type { BoardScreen, GameOptions, RunningGame } from "./bootstrap.js";
 import { DomUI } from "./dom-ui.js";
 import type { Screen } from "./screen-stack.js";
 
 /** Starts a game in a board screen - bootstrap.ts's startGame, which the app loads only once it's needed. */
 export type StartGame = (options: GameOptions) => Promise<RunningGame>;
 
+/** Where a board screen can go: back, or on to another board in its place. */
+export type BoardActions = Omit<BoardScreen, "element">;
+
 /**
  * Builds `puzzle`'s board from `template` (index.html's #board-template)
  * and starts its game with `start`. Its back button, and the "Back" on the
- * card a win brings up, both `leave`. Leaving the stack stops the game.
+ * card a win brings up, both `leave`; the card's "Next Challenge" has it
+ * `replaceWith` the next board. Leaving the stack stops the game.
  *
  * A game that won't load still gives a screen, showing why in its dialog
  * box - a tap on which leaves, since there's no board to draw a back
@@ -23,7 +27,7 @@ export type StartGame = (options: GameOptions) => Promise<RunningGame>;
 export async function createBoardScreen(
   template: HTMLTemplateElement,
   puzzle: string,
-  leave: () => void,
+  actions: BoardActions,
   start: StartGame,
 ): Promise<Screen> {
   const element = template.content.firstElementChild!.cloneNode(
@@ -32,7 +36,7 @@ export async function createBoardScreen(
   try {
     const { stop } = await start({
       puzzleId: puzzle,
-      screen: { element, leave },
+      screen: { element, ...actions },
     });
     return { element, dispose: stop };
   } catch (error) {
@@ -40,7 +44,7 @@ export async function createBoardScreen(
     new DomUI(element).showDialog(
       `Failed to load: ${(error as Error).message}`,
       { vAlign: "Center", background: null, tapToClose: true },
-      leave,
+      () => actions.leave(),
     );
     return { element };
   }

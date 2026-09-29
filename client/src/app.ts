@@ -51,12 +51,16 @@ export function startApp(startBoard: StartGame): ScreenStack {
         // with the menu.
         await menu;
         // Built behind the "Loading Game..." indicator, over whatever was
-        // on screen, then slid in finished (see board-screen.ts).
+        // on screen, then slid in finished (see board-screen.ts) - or, for
+        // Next Challenge, put in the old board's place.
         return hud.during(
           createBoardScreen(
             template("board-template"),
             route.puzzle,
-            () => void stack.back(),
+            {
+              leave: () => void stack.back(),
+              replaceWith: (next) => void stack.replace(next),
+            },
             startBoard,
           ),
         );

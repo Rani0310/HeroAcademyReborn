@@ -3,7 +3,8 @@
 // opening a screen pushes it, sliding it in from the right as the one it
 // came from slides off to the left, and going back pops it, running the
 // same slide the other way to bring back the one underneath - kept just as
-// it was left, scrolled to the same row.
+// it was left, scrolled to the same row. Replacing swaps the top screen for
+// another with no slide, the way the iPad app's Next Challenge swaps boards.
 // Every screen is a history entry, so the browser's back and forward
 // buttons move through the stack exactly as the screens' own back buttons
 // do.
@@ -141,6 +142,34 @@ export class ScreenStack {
       const depth = this.#top.depth + 1;
       this.#history.pushState({ depth, route }, "", routeUrl(route));
       await this.#pushScreen(depth, route);
+    });
+  }
+
+  /**
+   * Swaps the top screen for `route`'s, with no slide, in the same history
+   * entry. This is the iPad app's Next Challenge: it takes the board off
+   * its stack and puts the next one on, neither animated (see re/README.md
+   * "iOS board loading"), so back from the new board goes wherever back
+   * from the old one would have.
+   */
+  replace(route: Route): Promise<void> {
+    return this.#enqueue(async () => {
+      const top = this.#top;
+      const screen = await this.#create(route);
+      this.#frame.append(screen.element);
+      top.screen.onHide?.();
+      screen.onShow?.();
+      this.#drop(top);
+      this.#entries[this.#entries.length - 1] = {
+        depth: top.depth,
+        route,
+        screen,
+      };
+      this.#history.replaceState(
+        { depth: top.depth, route },
+        "",
+        routeUrl(route),
+      );
     });
   }
 

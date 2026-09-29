@@ -65,18 +65,15 @@ export class DomUI implements PuzzleUI {
 
   /**
    * Shows the end-of-challenge card: one button per choice (see
-   * ending.ts), in order, over the celebration. `onChoose` gets the href
-   * of whichever is pressed - navigating is the caller's business, since
-   * it has a sound to play on the way out.
+   * ending.ts), in order, over the celebration. Pressing one runs its
+   * `choose` - where it goes, and the sound on the way, are the caller's
+   * business (see bootstrap.ts).
    *
    * The buttons are built from a `<template>` rather than being written
    * out in the page, because how many there are depends on the challenge:
    * the last one in a division has nowhere to go next.
    */
-  showEndingChoices(
-    choices: EndingChoice[],
-    onChoose: (href: string) => void,
-  ): void {
+  showEndingChoices(choices: EndingChoice[]): void {
     const template = mustGetElement(
       "ending-choice-template",
       this.#root,
@@ -87,7 +84,7 @@ export class DomUI implements PuzzleUI {
         true,
       ) as HTMLButtonElement;
       button.textContent = choice.label;
-      button.addEventListener("click", () => onChoose(choice.href));
+      button.addEventListener("click", () => choice.choose());
       this.endingChoices.append(button);
     }
     this.endingChoices.classList.add("visible");
