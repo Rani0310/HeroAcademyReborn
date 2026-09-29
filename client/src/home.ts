@@ -53,10 +53,10 @@ export interface MenuMusic {
 
 /**
  * Builds the home screen from `template` (index.html's #home-template), over
- * one team's splash art picked at random. Every button plays the menu's
- * press sound; "Challenges" opens the challenge menu, and the rest say
- * they aren't built yet. The title theme plays while it's the screen
- * showing, and only then.
+ * a team's splash art picked at random - afresh each time it's shown. Every
+ * button plays the menu's press sound; "Challenges" opens the challenge
+ * menu, and the rest say they aren't built yet. The title theme plays while
+ * it's the screen showing, and only then.
  */
 export function createHomeScreen(
   template: HTMLTemplateElement,
@@ -66,10 +66,16 @@ export function createHomeScreen(
   const element = template.content.firstElementChild!.cloneNode(
     true,
   ) as HTMLElement;
-  const background =
-    TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
-  element.querySelector<HTMLImageElement>(".cast")!.src =
-    `${ASSET_ROOT}/${background}`;
+  const cast = element.querySelector<HTMLImageElement>(".cast")!;
+  // Each visit to the home screen got its own pick when it was a page of
+  // its own. Now it's kept on the stack while the menus are open, so going
+  // back to it picks again - before it slides in, so it arrives showing
+  // the new team.
+  const pickCast = () => {
+    const background =
+      TEAM_BACKGROUNDS[Math.floor(Math.random() * TEAM_BACKGROUNDS.length)];
+    cast.src = `${ASSET_ROOT}/${background}`;
+  };
   const toast = toaster(element.querySelector<HTMLElement>(".toast")!);
 
   for (const button of element.querySelectorAll<HTMLElement>("[data-action]")) {
@@ -87,7 +93,10 @@ export function createHomeScreen(
   }
   return {
     element,
-    onShow: () => music.start(),
+    onShow: () => {
+      pickCast();
+      music.start();
+    },
     onHide: () => music.stop(),
     dispose: () => toast.dispose(),
   };

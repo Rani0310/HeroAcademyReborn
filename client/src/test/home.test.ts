@@ -57,14 +57,21 @@ function home() {
   return { screen, played, music, opened: () => opened, click };
 }
 
-test("createHomeScreen: one team's splash art, picked at random", () => {
-  mock.method(Math, "random", () => 0.99);
+test("createHomeScreen: a team's splash art, picked at random afresh each time it's shown", () => {
+  const rolls = [0.99, 0, 0.5];
+  mock.method(Math, "random", () => rolls.shift());
   const { screen } = home();
-  ok(
-    (screen.element.querySelector(".cast") as HTMLImageElement).src.endsWith(
-      "HeroAcademySteam/data/UI/MainMenuScreen_TF2.png",
-    ),
-  );
+  const cast = screen.element.querySelector(".cast") as HTMLImageElement;
+  const shows = () => {
+    screen.onShow!();
+    return cast.getAttribute("src");
+  };
+  equal(cast.getAttribute("src"), null); // not until the stack shows it
+  equal(shows(), "HeroAcademySteam/data/UI/MainMenuScreen_TF2.png");
+  screen.onHide!(); // off to the menus...
+  equal(shows(), "HeroAcademySteam/data/UI/MainMenuScreen.png"); // ...and back
+  screen.onHide!();
+  equal(shows(), "HeroAcademySteam/data/UI/MainMenuScreen_Orcs.png");
 });
 
 test("createHomeScreen: Challenges opens the challenge menu, with the menu's press sound", async () => {
