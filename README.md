@@ -482,9 +482,9 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   knockout reaction plays, not a set of variants. No upgrade-tier gear
   swapping either (`<Replacement>`/`<OverrideAttachment>` are parsed but
   unused - every part just shows its `defaultAttachment`). A unit type
-  whose puppet/texture fails to load falls back to the old colored-circle
-  placeholder rather than a broken image (see `render.ts`'s
-  `#drawPlaceholder`).
+  whose puppet/texture fails to load isn't drawn at all, and a console
+  warning names it - there's no stand-in art, so a missing asset shows up
+  instead of hiding behind a substitute.
   - Face swaps mid-clip (e.g. a wince/grimace during Damaged, a dead-eyed
     look during KnockedOut) are wired: `puppet-loader.ts` preloads every
     attachment an `OverrideAttachment` tag can swap a part to, not just

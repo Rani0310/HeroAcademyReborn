@@ -11,8 +11,6 @@ import {
 } from "./chain-visuals.js";
 import type { Rack } from "@heroacademy/rules";
 
-const PLAYER_FILL_COLOR = ["#4a6cf7", "#e2493d"];
-const PLAYER_BORDER_COLOR = ["#2f4bc4", "#b5352b"];
 const TILE_COLOR_A = "#2b303c";
 const TILE_COLOR_B = "#262b36";
 const MOVE_HIGHLIGHT_COLOR = "rgba(120, 170, 255, 0.35)";
@@ -659,7 +657,7 @@ export interface RenderState {
   /** Allies the selected unit's ally ability (the ninja's swap) reaches - see game-controller.ts's allyAbilityTargets. Drawn with the gold ally ring. */
   allyAbilityTargets: Unit[];
   selectedUnit: Unit | null;
-  /** Current animation pose per on-board unit id - see puppet-loader.ts. Falls back to a placeholder circle when a unit has no entry. */
+  /** Current animation pose per on-board unit id - see puppet-loader.ts. A unit with no entry (its art failed to load - game-controller.ts warns) draws no sprite. */
   poses: Map<number, PuppetPose>;
   /** Where to actually draw each unit id (board-tile coordinates, can be fractional mid-move) - falls back to the unit's own x/y when absent. */
   visualPositions: Map<number, GridPos>;
@@ -866,7 +864,7 @@ export class Renderer {
     };
   }
 
-  /** Average side length of tile (x,y)'s quad - a local "tile size in pixels" for scaling puppets/placeholders/health bars, since a perspective board has no single global tile size (near tiles are bigger on screen than far ones). `x`/`y` are clamped into bounds so a unit fractionally past the board edge mid-animation still gets a sane scale. */
+  /** Average side length of tile (x,y)'s quad - a local "tile size in pixels" for scaling puppets/health bars, since a perspective board has no single global tile size (near tiles are bigger on screen than far ones). `x`/`y` are clamped into bounds so a unit fractionally past the board edge mid-animation still gets a sane scale. */
   #localTileSize(x: number, y: number): number {
     const tx = Math.max(0, Math.min(this.board.width - 1, Math.floor(x)));
     const ty = Math.max(0, Math.min(this.board.height - 1, Math.floor(y)));
@@ -2044,8 +2042,6 @@ export class Renderer {
 
     if (pose && pose.length > 0) {
       this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
-    } else {
-      this.#drawPlaceholder(unit, anchor.x, anchor.y, ts);
     }
 
     for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);
@@ -2089,32 +2085,6 @@ export class Renderer {
       ctx.drawImage(part.image, 0, 0);
       ctx.restore();
     }
-  }
-
-  /** Fallback for a unit type with no puppet loaded yet (or a fetch failure) - a colored circle with a 2-letter label, same as before puppet art existed. `anchorX`/`anchorY` is the unit's feet point (see #drawUnit) and `ts` its local tile size - both already account for the board's perspective. */
-  #drawPlaceholder(
-    unit: Unit,
-    anchorX: number,
-    anchorY: number,
-    ts: number,
-  ): void {
-    const { ctx } = this;
-    const centerY = anchorY - ts * 0.42;
-    const radius = ts * 0.32;
-
-    ctx.beginPath();
-    ctx.arc(anchorX, centerY, radius, 0, Math.PI * 2);
-    ctx.fillStyle = PLAYER_FILL_COLOR[unit.player] ?? "#888";
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = PLAYER_BORDER_COLOR[unit.player] ?? "#555";
-    ctx.stroke();
-
-    ctx.fillStyle = "#fff";
-    ctx.font = `bold ${Math.round(ts * 0.22)}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(unit.typeName.slice(0, 2).toUpperCase(), anchorX, centerY + 1);
   }
 
   /** Draws `img` clipped to its own left `fraction` (both source-sampled and destination-sized by that same fraction, so a gradient/highlight in the art keeps its proportions instead of a partial sample getting stretched back out to full width) - the shared draw used for both the main fill and the effect trail below. */

@@ -1124,8 +1124,8 @@ export class GameController {
   /**
    * Runs the puzzle's opening script and does the first render. Call once,
    * after construction. Loads each on-board unit type's puppet + Idle clip
-   * first (network fetches) - a type whose art fails to load just renders
-   * with the placeholder circle (see render.ts), it doesn't block the rest.
+   * first (network fetches) - a type whose art fails to load warns and isn't
+   * drawn (no stand-in shape), it doesn't block the rest.
    * Doesn't start the animation loop itself - see main.ts's
    * requestAnimationFrame loop, which calls render() every frame.
    */
@@ -1570,7 +1570,10 @@ export class GameController {
     await Promise.all([
       ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
-        if (!puppetPath) return;
+        if (!puppetPath) {
+          console.warn(`No puppet art for "${typeName}" in database.xml`);
+          return;
+        }
         try {
           this.#animatedPuppets.set(
             typeName,
