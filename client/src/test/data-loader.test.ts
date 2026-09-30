@@ -10,6 +10,7 @@ import {
   loadCivs,
   loadPremiumTileInfo,
   loadPuppetPaths,
+  loadPuppetUpgrades,
   loadProjectiles,
   loadSettings,
   loadPuzzle,
@@ -71,6 +72,13 @@ const DB = `<database>
   </entity>
 
   <entity name="bareability"><AllyAbility/></entity>
+
+  <entity name="wraithlike">
+    <Puppet>Civ/DarkElf/Wraith/DE-Wraith1<Upgrade>Civ/DarkElf/Wraith/DE-Wraith2</Upgrade>
+      <Upgrade> </Upgrade><Upgrade>Civ/DarkElf/Wraith/DE-Wraith3</Upgrade>
+    </Puppet>
+    <DeployToEntityState>KnockedOut</DeployToEntityState>
+  </entity>
 
   <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
@@ -351,6 +359,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
+  equal(bare.deploysOntoBodies, false);
+  equal(db.get("wraithlike")!.deploysOntoBodies, true);
   deepEqual(bare.attack, {
     knockback: 0,
     leechPct: 0,
@@ -603,6 +613,22 @@ test("loadPuppetPaths: only entities with non-empty <Puppet> own-text", async ()
   equal(paths.get("knight"), "Civ/Human/Knight/Knight");
   ok(!paths.has("bare")); // <Puppet> is whitespace-only
   ok(!paths.has("poison")); // no <Puppet> at all
+  // The nested <Upgrade> paths aren't part of the base path.
+  equal(paths.get("wraithlike"), "Civ/DarkElf/Wraith/DE-Wraith1");
+});
+
+test("loadPuppetUpgrades: each entity's <Upgrade> paths in tier order, blank ones dropped", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const upgrades = await loadPuppetUpgrades("db.xml");
+  deepEqual(
+    [...upgrades],
+    [
+      [
+        "wraithlike",
+        ["Civ/DarkElf/Wraith/DE-Wraith2", "Civ/DarkElf/Wraith/DE-Wraith3"],
+      ],
+    ],
+  );
 });
 
 test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls back on unknown move/orient types", async () => {

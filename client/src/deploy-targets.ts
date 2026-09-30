@@ -1,3 +1,4 @@
+import { inBounds } from "@heroacademy/rules";
 import type { GameState, Unit } from "@heroacademy/rules";
 import type { PowerupInfo } from "./types.js";
 
@@ -75,6 +76,42 @@ function canEquip(
     if (clashes) return false;
   }
   return !unit.knockedOut || (item.heal?.reviveFraction ?? 0) > 0;
+}
+
+/**
+ * Every board tile ("x,y") a unit tile can be deployed on by `player`, by
+ * the original's tile check FUN_00445610: a tile of `player`'s own deploy
+ * zone with no one standing on it (a body lying there is stomped). With
+ * `ontoBodies` - the wraith's `<DeployToEntityState>KnockedOut` - also any
+ * tile on the board where a knocked-out body lies, as long as the body
+ * isn't a crystal's and the tile isn't in the other side's deploy zone:
+ * that case returns at 0x4456e2 without looking at the zone at all.
+ */
+export function unitDeployTiles(
+  game: GameState,
+  player: number,
+  deployZone: readonly { x: number; y: number; player: number }[],
+  ontoBodies: boolean,
+): Set<string> {
+  const tiles = new Set<string>();
+  const standing = (x: number, y: number) =>
+    game.units.some((u) => !u.knockedOut && u.x === x && u.y === y);
+  for (const tile of deployZone) {
+    if (tile.player !== player || !inBounds(game.board, tile.x, tile.y)) {
+      continue;
+    }
+    if (!standing(tile.x, tile.y)) tiles.add(`${tile.x},${tile.y}`);
+  }
+  if (!ontoBodies) return tiles;
+  for (const body of game.units) {
+    if (!body.knockedOut || body.stats.victoryUnit) continue;
+    if (standing(body.x, body.y)) continue;
+    const theirZone = deployZone.some(
+      (t) => t.player !== player && t.x === body.x && t.y === body.y,
+    );
+    if (!theirZone) tiles.add(`${body.x},${body.y}`);
+  }
+  return tiles;
 }
 
 /**

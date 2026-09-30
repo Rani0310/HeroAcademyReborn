@@ -17,6 +17,8 @@ test("parsePuppet: size/offset fall back to defaults when the elements are absen
   equal(p.sizeY, 120);
   equal(p.cornerOffsetX, -50);
   equal(p.cornerOffsetY, 0);
+  equal(p.scaleX, 1);
+  equal(p.scaleY, 1);
   equal(p.attachments.size, 0);
   deepEqual(p.parts, []);
   deepEqual(p.anims, []);
@@ -25,12 +27,12 @@ test("parsePuppet: size/offset fall back to defaults when the elements are absen
 test("parsePuppet: reads size/offset from child elements", () => {
   const p = parsePuppet(
     xmlRoot(
-      "<Puppet><SizeX>64</SizeX><SizeY>96</SizeY><CornerOffsetX>-32</CornerOffsetX><CornerOffsetY>8</CornerOffsetY></Puppet>",
+      "<Puppet><SizeX>64</SizeX><SizeY>96</SizeY><CornerOffsetX>-32</CornerOffsetX><CornerOffsetY>8</CornerOffsetY><ScaleX>0.85</ScaleX><ScaleY>0.9</ScaleY></Puppet>",
     ),
   );
   deepEqual(
-    [p.sizeX, p.sizeY, p.cornerOffsetX, p.cornerOffsetY],
-    [64, 96, -32, 8],
+    [p.sizeX, p.sizeY, p.cornerOffsetX, p.cornerOffsetY, p.scaleX, p.scaleY],
+    [64, 96, -32, 8, 0.85, 0.9],
   );
 });
 

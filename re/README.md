@@ -558,19 +558,59 @@ different effect, not ported).
   `Attack` tag at 0.7s. The body's record is flagged stomped with no HP
   change, so the branch at `0x42ed00` gives it the usual stomp: Death clip,
   0.5s fade, `CorpseStomp01` burst and thud at the hit time.
+- **Growing** (the puppet tiers). The `<Upgrade>` paths nested in a
+  `<Puppet>` are parsed at `0x490c20` into a list at EntityTypeInfo
+  `+0x2b8`. `FUN_00434af0(entity, level)` shows the base puppet (`+0x128`)
+  at level 0, upgrade `level - 1` above that, and changes nothing past the
+  end of the list. The level is `FUN_0044f650`: the consume counter
+  `+0x64`, plus one for each carried buff whose BuffInfo `+0x24`
+  (`<UpgradesPuppet/>`, only on two TF2 buffs) is set, plus one while it
+  carries `bloodrageBuff` (`FUN_0044fe60`). The attack visuals compare the
+  attacker record's level before and after (`+0x60`/`+0x64`, `0x42e36a`).
+  When it rose, they stop the unit's actions and run
+  `CCSequence(Consume clip, CCCallFuncND(0x434b80, new level))`
+  (`0x42e3dd`-`0x42e433`). The callback swaps the puppet and plays anim
+  type 22, `Ability`. So the wraith keeps its old look until the Consume
+  clip ends. The four tiers share every clip and tag. They differ in
+  armour/glow attachments and in `<ScaleX>`/`<ScaleY>`: 0.85, 0.9, 0.95
+  and 1.0 (see below).
 - **Deploying a wraith onto a body** (`DeployToEntityState KnockedOut`,
-  the deploy check above) stomps the body and plays anim type 35 with
-  `Effects/WraithSpawn01` (`0x42da06`-`0x42dadf`). It grants nothing: it
-  never reaches `FUN_00450d40`.
+  EntityTypeInfo `+0x1f0`, default -1; the state enum is `FUN_00454c20`,
+  KnockedOut = 9). The tile check `FUN_00445610` returns true at
+  `0x4456e2` as soon as the occupant is in that state, isn't a crystal,
+  and the tile isn't in the other side's deploy zone. It skips the
+  deploy-zone check that follows, so a wraith can land on almost any body
+  on the board. The deploy then stomps the body as any deploy onto one
+  does: the body plays Death, with 0.2 (`0x519ebc`) passed to
+  `FUN_004496e0` in what looks like its delay slot (not traced further),
+  plus the stomp burst. When that happened and the unit's type is literally named
+  `wraith` (`0x42da06`), the wraith plays anim type 35, `Birth`, with
+  `Effects/WraithSpawn01` in front of it, instead of anim 6, `Deploy`
+  (`0x42da9e`-`0x42dadf`). It grants nothing: it never reaches
+  `FUN_00450d40`.
 
 Ported in `rules/src/soul-leech.ts` (the constants and the cap),
 `rules/src/queries.ts` `computeAttackTargets()` (bodies as targets),
 `rules/src/combat.ts` `resolveAttack()`/`applyAttackResult()` (stomp, max
-HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client's
-`#attack` (Consume clip, stomp visuals). Not ported: the puppet swap to
-`DE-Wraith2..4` as it grows (the `<Upgrade>` paths inside its `<Puppet>`),
-deploying onto a body, and leech's crystal exclusion and `FUN_0044e260`
-multiplier.
+HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client:
+`#attack` (Consume clip, stomp visuals, the tier swap after the clip and
+the Ability that follows), `#unitPuppet` (the tier, from the consume count
+only), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
+WraithSpawn01). Not ported: bloodrage and `UpgradesPuppet` levels, the
+possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
+plain `Deploy` clip for every other unit, and leech's crystal exclusion and
+`FUN_0044e260` multiplier.
+
+### Puppet scale (confirmed 2026-09-29)
+
+The puppet parser reads `<ScaleX>` and `<ScaleY>` into puppet `+0xf0`/`+0xf4`
+(`0x493a2f`-`0x493a8d`). The pose composer multiplies every part's scale
+and position by them (`0x499ed6`-`0x499f6a`), before it subtracts the
+corner offset, so they size the whole puppet about its origin. Only 15
+shipped puppets set them: the wraith's tiers, the small (0.6), medium
+(0.8) and barbed (0.8) crystals, and six effects, including the wraith's
+consume puff at 2.0. The remake had never applied them. It now does, in
+`client/src/puppet-loader.ts` `poseAt()`/`bonePointAt()`/`cornerPointAt()`.
 
 ### Cast powers: who they hit, and when (confirmed 2026-09-26)
 
@@ -664,8 +704,9 @@ is a crystal), `AOEDamageConservation` ⅓ for the splash, and
 Ported in `client/src/deploy-targets.ts` (targeting), `rules/src/combat.ts`
 (`resolveAreaCast`'s `primaryTarget`) and `rules/src/heal.ts`
 (`resolveItemHeal`, for the consumables' `<Effect type="heal">`; the potion
-revives at 1000 × 0.1). Not ported: the unit-deploy extras (wraith,
-phantom, bamboo), the TF2 respawn token's revive and remote deploy, and the
+revives at 1000 × 0.1). The wraith's deploy onto a body is ported too
+(see "Wraith consume"). Not ported: the other unit-deploy extras (phantom,
+bamboo), the TF2 respawn token's revive and remote deploy, and the
 spotting-buff crystal override.
 
 ### Hit reactions and big attacks (confirmed 2026-09-27)

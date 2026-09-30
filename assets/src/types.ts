@@ -117,6 +117,15 @@ export interface Puppet {
   sizeY: number;
   cornerOffsetX: number;
   cornerOffsetY: number;
+  /**
+   * `<ScaleX>`/`<ScaleY>`: the whole puppet's size, 1 when absent. The
+   * original's pose composer multiplies every part's position and scale by
+   * them (0x499ed6), so they scale the puppet about its own origin - the
+   * wraith growing 0.85 -> 1.0 across its four tiers, the small crystal at
+   * 0.6.
+   */
+  scaleX: number;
+  scaleY: number;
   attachments: Map<string, Attachment>;
   /** file order == draw order */
   parts: Part[];

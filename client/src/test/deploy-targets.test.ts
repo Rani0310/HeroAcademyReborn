@@ -7,6 +7,7 @@ import {
   canPlayItemOn,
   itemTargetTiles,
   itemTargetAt,
+  unitDeployTiles,
 } from "../deploy-targets.js";
 import type { PowerupInfo } from "../types.js";
 
@@ -252,4 +253,43 @@ test("itemTargetTiles / itemTargetAt: the tiles of the units it can go on, a sta
   );
   equal(itemTargetAt(game([body]), 4, 1, "potion", potion, 0, POWERUPS), body);
   equal(itemTargetAt(state, 6, 1, "potion", potion, 0, POWERUPS), null);
+});
+
+// --- unitDeployTiles -----------------------------------------------------
+
+const ZONE = [
+  { x: 0, y: 1, player: 0 },
+  { x: 0, y: 3, player: 0 },
+  { x: -1, y: 2, player: 0 }, // off the board
+  { x: 8, y: 1, player: 1 },
+  { x: 8, y: 3, player: 1 },
+];
+
+test("unitDeployTiles: the free tiles of your own deploy zone, a body's included", () => {
+  const blocker = createUnit("knight", stats(), 0, 0, 1);
+  const body = knockOut(createUnit("knight", stats(), 1, 0, 3));
+  deepEqual(
+    [...unitDeployTiles(game([blocker, body]), 0, ZONE, false)],
+    ["0,3"],
+  );
+});
+
+test("unitDeployTiles: a wraith also goes on any body outside the enemy's zone, not a crystal's", () => {
+  const ally = knockOut(createUnit("archer", stats(), 0, 4, 2));
+  const enemy = knockOut(createUnit("knight", stats(), 1, 6, 0));
+  const inTheirZone = knockOut(createUnit("knight", stats(), 1, 8, 1));
+  const crystal = knockOut(
+    createUnit("crystal", stats({ victoryUnit: true }), 1, 7, 4),
+  );
+  const underfoot = knockOut(createUnit("knight", stats(), 1, 3, 3));
+  const standing = createUnit("knight", stats(), 1, 3, 3);
+  const state = game([ally, enemy, inTheirZone, crystal, underfoot, standing]);
+
+  deepEqual([...unitDeployTiles(state, 0, ZONE, true)].sort(), [
+    "0,1",
+    "0,3",
+    "4,2",
+    "6,0",
+  ]);
+  deepEqual([...unitDeployTiles(state, 0, ZONE, false)].sort(), ["0,1", "0,3"]);
 });

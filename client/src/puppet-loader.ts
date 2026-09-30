@@ -155,6 +155,8 @@ export type AnimName =
   | "AttackUpgrade"
   /** The wraith's attack on a knocked-out body (anim type 34), in place of its usual swing - FUN_0042d720 picks it at 0x42e53c for a `<SoulLeech/>` attacker whose target was lying knocked out. See rules' soul-leech.ts. */
   | "Consume"
+  /** A wraith deployed onto a body rises out of it with this (anim type 35) instead of the usual entrance - FUN_0042d720 at 0x42da9e. Only the wraith and the Shaolin shadow have one. */
+  | "Birth"
   | "Damaged"
   | "DamagedMagic"
   | "DamagedMagicBig"
@@ -248,6 +250,8 @@ export interface AnimatedPuppet {
    * render.ts's CastEffectDraw.aimOrigin.
    */
   cornerOffset: { x: number; y: number };
+  /** `<ScaleX>`/`<ScaleY>`: the whole puppet's size about its origin, `{x: 1, y: 1}` for most - see poseAt(). */
+  scale: { x: number; y: number };
   /** Every attachment this puppet can show, keyed by attachment name - a part's default plus every name any loaded clip's OverrideAttachment tags can swap it to (e.g. a wince/grimace face during Damaged - see poseAt()). */
   images: Map<string, LoadedAttachment>;
   clips: Partial<Record<AnimName, Clip>>;
@@ -393,6 +397,9 @@ async function loadTextureVariant(
   return sd ? { image: sd, hd: false } : null;
 }
 
+/** In-flight or finished clip loads by clip file name - see loadAnimatedPuppet(). */
+export type ClipCache = Map<string, Promise<Clip>>;
+
 async function loadClipByName(clipName: string): Promise<Clip> {
   const clipDoc = await fetchXML(`${ASSET_ROOT}/${clipName}.PuppetAnim`);
   return parseClip(clipDoc.documentElement);
@@ -418,6 +425,8 @@ async function loadClipByName(clipName: string): Promise<Clip> {
  */
 export async function loadAnimatedPuppet(
   puppetPath: string,
+  /** Clip loads by clip file name, shared with other puppets loaded alongside - the wraith's four tiers all play the same clip files, so each is fetched once. Defaults to one of its own. */
+  clipCache: ClipCache = new Map(),
 ): Promise<AnimatedPuppet> {
   const puppetDoc = await fetchXML(`${ASSET_ROOT}/${puppetPath}.Puppet`);
   const puppet = parsePuppet(puppetDoc.documentElement);
@@ -441,6 +450,7 @@ export async function loadAnimatedPuppet(
     "AttackBigMelee",
     "AttackUpgrade",
     "Consume",
+    "Birth",
     "Damaged",
     "DamagedMagic",
     "DamagedMagicBig",
@@ -466,7 +476,6 @@ export async function loadAnimatedPuppet(
     "Defeated5",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
-  const loadedClips = new Map<string, Clip>();
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
   const soundTags: Partial<Record<AnimName, Tag[]>> = {};
   const spawnEffectTags: Partial<Record<AnimName, Tag[]>> = {};
@@ -505,9 +514,12 @@ export async function loadAnimatedPuppet(
     try {
       // Several anim types often share one clip file (Death is usually
       // the KnockedOutIdle clip) - fetch each file once.
-      clips[name] =
-        loadedClips.get(anim.name) ?? (await loadClipByName(anim.name));
-      loadedClips.set(anim.name, clips[name]);
+      let clip = clipCache.get(anim.name);
+      if (!clip) {
+        clip = loadClipByName(anim.name);
+        clipCache.set(anim.name, clip);
+      }
+      clips[name] = await clip;
     } catch (error) {
       console.warn(
         `${puppetPath}: failed to load ${name} clip (${anim.name}):`,
@@ -583,6 +595,7 @@ export async function loadAnimatedPuppet(
   return {
     parts,
     cornerOffset: { x: puppet.cornerOffsetX, y: puppet.cornerOffsetY },
+    scale: { x: puppet.scaleX, y: puppet.scaleY },
     images,
     clips,
     overrideTags,
@@ -723,12 +736,15 @@ export function poseAt(
       puppet.images.get(part.defaultAttachment);
     if (!loaded) continue;
 
-    const ops = attachmentTransformOps(
-      key,
-      rootKey,
-      loaded.attachment,
-      loaded.image.width,
-      loaded.image.height,
+    const ops = scaledOps(
+      puppet,
+      attachmentTransformOps(
+        key,
+        rootKey,
+        loaded.attachment,
+        loaded.image.width,
+        loaded.image.height,
+      ),
     );
     pose.push({ image: loaded.image, ops, alpha });
 
@@ -742,17 +758,38 @@ export function poseAt(
     if (!tint) continue;
     pose.push({
       image: tint,
-      ops: attachmentTransformOps(
-        key,
-        rootKey,
-        loaded.attachment,
-        tint.width,
-        tint.height,
+      ops: scaledOps(
+        puppet,
+        attachmentTransformOps(
+          key,
+          rootKey,
+          loaded.attachment,
+          tint.width,
+          tint.height,
+        ),
       ),
       alpha,
     });
   }
   return pose;
+}
+
+/**
+ * `ops` with the puppet's own `<ScaleX>`/`<ScaleY>` applied ahead of them,
+ * so the whole drawn puppet is sized about its origin, as the original's
+ * pose composer does (0x499ed6) - left as they are at the usual 1.
+ */
+function scaledOps(puppet: AnimatedPuppet, ops: TransformOp[]): TransformOp[] {
+  const { x, y } = puppet.scale;
+  return x === 1 && y === 1 ? ops : [{ op: "scale", sx: x, sy: y }, ...ops];
+}
+
+/** A point in poseAt's space, sized by the puppet's own scale the way scaledOps() sizes what's drawn. */
+function scaledPoint(
+  puppet: AnimatedPuppet,
+  point: { x: number; y: number },
+): { x: number; y: number } {
+  return { x: point.x * puppet.scale.x, y: point.y * puppet.scale.y };
 }
 
 /**
@@ -776,7 +813,7 @@ export function bonePointAt(
   if (!key) return null;
   const root =
     bone === "BoneRoot" ? null : sampleClip(clip, "BoneRoot", t, false);
-  return throughRoot(root, key.tx, key.ty);
+  return scaledPoint(puppet, throughRoot(root, key.tx, key.ty));
 }
 
 /**
@@ -795,7 +832,10 @@ export function cornerPointAt(
 ): { x: number; y: number } {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   const root = clip ? sampleClip(clip, "BoneRoot", t, false) : null;
-  return throughRoot(root, puppet.cornerOffset.x, puppet.cornerOffset.y);
+  return scaledPoint(
+    puppet,
+    throughRoot(root, puppet.cornerOffset.x, puppet.cornerOffset.y),
+  );
 }
 
 /**

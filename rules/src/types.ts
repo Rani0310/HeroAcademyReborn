@@ -312,6 +312,12 @@ export interface UnitStats {
    */
   soulLeech: boolean;
   /**
+   * `<DeployToEntityState>KnockedOut</DeployToEntityState>` (the wraith): it
+   * can also be deployed straight onto a knocked-out body anywhere on the
+   * board, stomping it - see the client's deploy-targets.ts.
+   */
+  deploysOntoBodies: boolean;
+  /**
    * `<CantTeleportWith/>`: a swap can't be aimed at this unit - the crystals,
    * the TF2 dispenser/sentry, the train and the bamboo. The ninja can't
    * trade places with its own crystal.

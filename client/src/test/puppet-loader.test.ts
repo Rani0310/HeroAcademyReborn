@@ -15,6 +15,7 @@ import {
   clipDuration,
   crossedSoundTags,
   type AnimatedPuppet,
+  type ClipCache,
 } from "../puppet-loader.js";
 import { measureBitmapText } from "@heroacademy/assets";
 import { mockFetch, mockImages } from "./test-utils.js";
@@ -81,6 +82,7 @@ const soundTag = (filename: string, time: number): Tag => ({
 function puppet(): AnimatedPuppet {
   return {
     cornerOffset: { x: -50, y: 0 },
+    scale: { x: 1, y: 1 },
     parts: [
       {
         type: "Head",
@@ -296,6 +298,18 @@ test("poseAt: a page with no 2D context draws the part untinted rather than noth
   }
 });
 
+test("poseAt: a puppet's own ScaleX/ScaleY sizes every part, tint included, about its origin", () => {
+  const plain = puppet();
+  const small = { ...puppet(), scale: { x: 0.85, y: 0.9 } };
+  const color = { name: "Blue", r: 45, g: 130, b: 200 };
+  const before = poseAt(plain, "Idle", 0, undefined, color);
+  const after = poseAt(small, "Idle", 0, undefined, color);
+  equal(after.length, before.length);
+  after.forEach((part, i) => {
+    deepEqual(part.ops, [{ op: "scale", sx: 0.85, sy: 0.9 }, ...before[i].ops]);
+  });
+});
+
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   const p = puppet();
   equal(clipDuration(p, "Idle"), 2);
@@ -331,6 +345,17 @@ test("bonePointAt: no root track leaves the bone's offset as is; a missing clip 
     x: 72,
     y: -74,
   });
+});
+
+test("bonePointAt/cornerPointAt: sized by the puppet's own scale, like what's drawn", () => {
+  const p = {
+    ...puppet(),
+    scale: { x: 2, y: 0.5 },
+    cornerOffset: { x: 10, y: 20 },
+    clips: { Idle: clip({ BoneLaunchpoint: [k({ tx: 72, ty: 74 })] }) },
+  };
+  deepEqual(bonePointAt(p, "Idle", 0, "BoneLaunchpoint"), { x: 144, y: -37 });
+  deepEqual(cornerPointAt(p, "Idle", 0), { x: 20, y: -10 });
 });
 
 test("bonePointAt: null for a bone the clip doesn't track, or a puppet with no clip at all", () => {
@@ -553,6 +578,27 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
   ok(!p.images.has("brokentex"));
+});
+
+test("loadAnimatedPuppet: puppets sharing a clip cache fetch a clip they share once", async () => {
+  const tier = `<Puppet><Anim type="Idle" name="w/Idle"/></Puppet>`;
+  const routes: Record<string, string> = {
+    "HeroAcademySteam/data/w1.Puppet": tier,
+    "HeroAcademySteam/data/w2.Puppet": tier,
+    "HeroAcademySteam/data/w/Idle.PuppetAnim": CLIP_XML,
+  };
+  const fetched: string[] = [];
+  restoreFetch = mockFetch((url) => {
+    fetched.push(url);
+    return routes[url];
+  });
+  const clips: ClipCache = new Map();
+  const [a, b] = await Promise.all([
+    loadAnimatedPuppet("w1", clips),
+    loadAnimatedPuppet("w2", clips),
+  ]);
+  equal(a.clips.Idle, b.clips.Idle);
+  equal(fetched.filter((u) => u.endsWith("w/Idle.PuppetAnim")).length, 1);
 });
 
 test("loadAnimatedPuppet: an attachment's _Color companion is loaded when the art ships one", async () => {

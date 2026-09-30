@@ -73,6 +73,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     allyAbility: null,
     diesOnKnockOut: false,
     soulLeech: false,
+    deploysOntoBodies: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,

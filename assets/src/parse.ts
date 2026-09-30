@@ -119,6 +119,8 @@ export function parsePuppet(root: Element): Puppet {
     sizeY: childNumber(root, "SizeY", 120),
     cornerOffsetX: childNumber(root, "CornerOffsetX", -50),
     cornerOffsetY: childNumber(root, "CornerOffsetY", 0),
+    scaleX: childNumber(root, "ScaleX", 1),
+    scaleY: childNumber(root, "ScaleY", 1),
     attachments: new Map<string, Attachment>(),
     parts: [],
     anims: [],

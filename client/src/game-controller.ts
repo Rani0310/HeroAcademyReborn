@@ -34,7 +34,11 @@ import {
 } from "@heroacademy/rules";
 import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
-import { itemTargetTiles, itemTargetAt } from "./deploy-targets.js";
+import {
+  itemTargetTiles,
+  itemTargetAt,
+  unitDeployTiles,
+} from "./deploy-targets.js";
 import { updateTileGlow } from "./tile-glow.js";
 import type { TileGlowFade } from "./tile-glow.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
@@ -95,6 +99,7 @@ import type {
   AnimatedPuppet,
   AnimName,
   AttachmentImage,
+  ClipCache,
   PuppetPose,
 } from "./puppet-loader.js";
 import { playSound, preloadSounds } from "./sound.js";
@@ -150,6 +155,8 @@ interface UnitAnim {
   shoveSeconds?: number;
   /** Attack/Ability only - the target's x, so #currentFacing() can turn the acting unit toward whoever it's hitting or healing. */
   facingTargetX?: number;
+  /** A clip to play straight after this one finishes, still facing the same way - a wraith's Ability flourish after a Consume that climbed a tier. */
+  then?: AnimName;
 }
 
 /**
@@ -465,6 +472,10 @@ const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 // bonuses, not ported), and a separate callback plays the sound. The
 // effect's clip has no PlaySound tag of its own.
 const STOMP_EFFECT = "Effects/CorpseStomp01";
+/** The one type the original gives a special entrance onto a body, by name (0x42da06). */
+const WRAITH = "wraith";
+/** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
+const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
 
 /**
  * How big a power's `<DeployEffect>` (the inferno's fireball) is drawn,
@@ -739,6 +750,16 @@ export class GameController {
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
+  #puppetUpgrades: Map<string, string[]>;
+  /** A type's `<Upgrade>` puppets in tier order, loaded by start() for the types that can climb them - see #unitPuppet(). */
+  #upgradePuppets: Map<string, AnimatedPuppet[]> = new Map();
+  /**
+   * Per unit id: the upgrade tier it keeps showing until `atMs`, for a
+   * wraith whose rules state has already climbed a tier. The original only
+   * swaps the puppet once its Consume clip has finished (a CCCallFuncND
+   * after it in one CCSequence, FUN_0042d720 at 0x42e3dd) - see #attack().
+   */
+  #tierSwaps: Map<number, { tier: number; atMs: number }> = new Map();
   /** settings.xml's `<Aura>` table (effect puppet + z-order + offset per status). */
   #auras: Map<string, AuraInfo>;
   /** Loaded aura effect puppet per aura type ("KnockedOut", "Weaken", ...) - shared across every unit carrying that status, populated by start(). */
@@ -1024,6 +1045,8 @@ export class GameController {
     settings: GameSettings,
     database: Map<string, UnitStats>,
     puppetPaths: Map<string, string>,
+    /** database.xml `<Upgrade>` puppet paths by type name, from data-loader.ts's loadPuppetUpgrades() - see #unitPuppet(). */
+    puppetUpgrades: Map<string, string[]>,
     puzzle: PuzzleData,
     ui: DomUI,
     /** used to remember completion - see progress.ts */
@@ -1064,6 +1087,7 @@ export class GameController {
     this.challengeId = challengeId;
     this.engine = new PuzzleEngine(this.game, puzzle, ui);
     this.#puppetPaths = puppetPaths;
+    this.#puppetUpgrades = puppetUpgrades;
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     // A puzzle's tiles fill the rack first; any beyond it wait in the
@@ -1236,6 +1260,7 @@ export class GameController {
       ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
     ]);
     for (const typeName of this.#boardTypeNames()) {
+      if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
       const clipPuppet = this.#animatedPuppets.get(typeName);
       for (const [anim, tags] of Object.entries(
         clipPuppet?.spawnEffectTags ?? {},
@@ -1568,6 +1593,9 @@ export class GameController {
     // Rack tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
     const typeNames = this.#boardTypeNames();
+    // One clip load per clip file across every unit puppet, so a wraith's
+    // four tiers don't fetch the clips they share four times.
+    const clips: ClipCache = new Map();
     await Promise.all([
       ...Array.from(typeNames).map(async (typeName) => {
         const puppetPath = this.#puppetPaths.get(typeName);
@@ -1578,12 +1606,32 @@ export class GameController {
         try {
           this.#animatedPuppets.set(
             typeName,
-            await loadAnimatedPuppet(puppetPath),
+            await loadAnimatedPuppet(puppetPath, clips),
           );
         } catch (error) {
           console.warn(`Failed to load puppet art for "${typeName}":`, error);
         }
       }),
+      // Only a type whose tier can actually climb needs its upgrades: a
+      // wraith's, by consuming (#unitPuppet). The orcs' bloodrage and TF2's
+      // UpgradesPuppet buffs also raise the tier in the original, but
+      // neither is ported, so their upgrade art would never show.
+      ...Array.from(typeNames)
+        .filter((typeName) => this.#database.get(typeName)?.soulLeech)
+        .map(async (typeName) => {
+          const paths = this.#puppetUpgrades.get(typeName) ?? [];
+          try {
+            this.#upgradePuppets.set(
+              typeName,
+              await Promise.all(paths.map((p) => loadAnimatedPuppet(p, clips))),
+            );
+          } catch (error) {
+            console.warn(
+              `Failed to load upgrade art for "${typeName}":`,
+              error,
+            );
+          }
+        }),
       ...Array.from(this.#auraNamesInUse()).map(async (auraName) => {
         const effect = this.#auras.get(auraName)?.effect;
         if (!effect) return;
@@ -1800,7 +1848,7 @@ export class GameController {
     ];
 
     for (const unit of units) {
-      const puppet = this.#animatedPuppets.get(unit.typeName);
+      const puppet = this.#unitPuppet(unit);
       let animName: AnimName | undefined;
       if (puppet) {
         // Runs first so a just-finished one-shot's #animState entry is
@@ -2490,7 +2538,7 @@ export class GameController {
     for (const unit of this.game.units) {
       const anim = this.#animState.get(unit.id);
       if (!anim || anim.name !== "KnockedOut") continue;
-      const puppet = this.#animatedPuppets.get(unit.typeName);
+      const puppet = this.#unitPuppet(unit);
       const duration = puppet ? clipDuration(puppet, "KnockedOut") : 0;
       if (this.#animMs < anim.startMs + duration * 1000) return true;
     }
@@ -2608,7 +2656,7 @@ export class GameController {
     let pick = this.#celebrations.get(unit.id);
     if (!pick) {
       const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
-      const clips = this.#animatedPuppets.get(unit.typeName)?.clips ?? {};
+      const clips = this.#unitPuppet(unit)?.clips ?? {};
       const variants = DEFEATED_ANIMS.filter((name) => clips[name]);
       const name: AnimName =
         unit.player === winner
@@ -2775,6 +2823,15 @@ export class GameController {
             localT: elapsed % activeDuration,
             pos: null,
           };
+        }
+        if (anim.then) {
+          // Finished, with a follow-up: that starts the moment this ends.
+          this.#animState.set(unit.id, {
+            name: anim.then,
+            startMs: anim.startMs + activeDuration * 1000,
+            facingTargetX: anim.facingTargetX,
+          });
+          return this.#currentAnim(unit, puppet, animMs);
         }
         this.#animState.delete(unit.id); // finished - fall through to rest pose below
       } else {
@@ -3069,7 +3126,7 @@ export class GameController {
     t: number,
     bone: string,
   ): { x: number; y: number } | null {
-    const puppet = this.#animatedPuppets.get(unit.typeName);
+    const puppet = this.#unitPuppet(unit);
     const point = puppet ? bonePointAt(puppet, animName, t, bone) : null;
     if (!point) return null;
     return { x: point.x * this.#currentFacing(unit), y: point.y };
@@ -3080,6 +3137,7 @@ export class GameController {
    *   (e.g. Damaged/KnockedOut waiting on the attacker's impact frame) - 0
    *   starts immediately.
    * @param facingTargetX Attack only - see UnitAnim.facingTargetX.
+   * @param then see UnitAnim.then.
    */
   #playAnim(
     unit: Unit,
@@ -3087,6 +3145,7 @@ export class GameController {
     walk?: { from: GridPos; to: GridPos; shoveSeconds?: number },
     delaySeconds = 0,
     facingTargetX?: number,
+    then?: AnimName,
   ): void {
     this.#animState.set(unit.id, {
       name,
@@ -3095,6 +3154,7 @@ export class GameController {
       to: walk?.to,
       shoveSeconds: walk?.shoveSeconds,
       facingTargetX,
+      then,
     });
   }
 
@@ -3331,6 +3391,7 @@ export class GameController {
     this.#flyouts.length = 0;
     this.#banners.length = 0;
     this.#pendingRevives.clear();
+    this.#tierSwaps.clear();
     this.#fadingBodies.length = 0;
     this.#teleports.clear();
     this.#smokePuffs.length = 0;
@@ -3489,8 +3550,9 @@ export class GameController {
    * (gear, buff or power) follows the original's rules for it - see
    * deploy-targets.ts: a spell cast on the board lights up every tile, the
    * Pulverizer the enemy units and crystals it can hit, gear and buffs the
-   * units that can take them. A plain unit lights up the empty tiles of the
-   * deploy zone.
+   * units that can take them. A plain unit lights up the free tiles of the
+   * deploy zone, and a wraith every body it can rise out of too - see
+   * deploy-targets.ts's unitDeployTiles.
    */
   #deployTargetsFor(typeName: string | undefined): Set<string> {
     const info =
@@ -3505,15 +3567,12 @@ export class GameController {
       );
     }
 
-    return new Set(
-      this.#deployZone
-        .filter(
-          ({ x, y, player }) =>
-            player === HUMAN_PLAYER &&
-            inBounds(this.game.board, x, y) &&
-            !unitAt(this.game, x, y),
-        )
-        .map(({ x, y }) => `${x},${y}`),
+    return unitDeployTiles(
+      this.game,
+      HUMAN_PLAYER,
+      this.#deployZone,
+      typeName !== undefined &&
+        !!this.#database.get(typeName)?.deploysOntoBodies,
     );
   }
 
@@ -3576,9 +3635,25 @@ export class GameController {
         return;
       }
       this.#consumeHandSlot(handIndex, cost);
-      this.#stomp(stompAt(this.game, x, y), x, y, 0);
+      const stomped = stompAt(this.game, x, y);
+      this.#stomp(stomped, x, y, 0);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       this.game.units.push(unit);
+      // A wraith that lands on a body rises out of it: its Birth clip, with
+      // WraithSpawn01 in front of it (FUN_0042d720 at 0x42da06, which names
+      // the wraith outright). It gains nothing from the body - only an
+      // attack reaches the soul leech.
+      if (stomped.length > 0 && typeName === WRAITH) {
+        this.#playAnim(unit, "Birth");
+        void this.#loadAndPushCastEffect(
+          WRAITH_SPAWN_EFFECT,
+          x,
+          y,
+          0,
+          "front",
+          true,
+        );
+      }
       const sound = this.#unitSounds.get(typeName)?.deploySound;
       if (sound) playSound(sound);
       this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
@@ -3965,22 +4040,40 @@ export class GameController {
     // the attack resolves: it's the Power this hit is made with, and the
     // hit can use up the buff behind it (a scroll wears off on attack).
     const bigAttack = isBigAttack(this.game, attacker);
-    const attackerPuppet = this.#animatedPuppets.get(attacker.typeName);
+    const attackerPuppet = this.#unitPuppet(attacker);
     const animName = attackAnim(
       requestedAnim,
       bigAttack,
       this.#dualWielding(attacker),
       (name) => !!attackerPuppet?.clips[name],
     );
-    // #currentFacing() reads facingTargetX to turn the attacker toward the
-    // defender for as long as this Attack is active.
-    this.#playAnim(attacker, animName, undefined, 0, defender.x);
 
     // resolveAttack works out the whole exchange (damage, knockback,
     // leech, KOs) against the current state without touching it;
     // applyAttackResult then commits it. The returned event list is what
     // drives the reactions below - see rules/src/combat.ts.
     const result = resolveAttack(this.game, attacker.id, defender.id);
+    // #currentFacing() reads facingTargetX to turn the attacker toward the
+    // defender for as long as this Attack is active. A consume that earns
+    // the wraith a new tier then plays that look's Ability flourish, as
+    // the original's swap callback does (0x434b80, anim type 22).
+    this.#playAnim(
+      attacker,
+      animName,
+      undefined,
+      0,
+      defender.x,
+      result.soulsGained > 0 ? "Ability" : undefined,
+    );
+    // ...and until the Consume clip is over, the wraith keeps the look it
+    // had: the original only swaps the puppet in that same callback, which
+    // it chains after the clip (FUN_0042d720 at 0x42e36a-0x42e3dd).
+    if (result.soulsGained > 0 && attackerPuppet) {
+      this.#tierSwaps.set(attacker.id, {
+        tier: attacker.soulsConsumed,
+        atMs: this.#animMs + clipDuration(attackerPuppet, animName) * 1000,
+      });
+    }
     // Where everyone the attack strikes stands, in the order it strikes
     // them - a chain's links after the attacker. Taken before the result
     // is applied: a unit it kills outright leaves the board.
@@ -4162,7 +4255,7 @@ export class GameController {
       }
     }
 
-    const healerPuppet = this.#animatedPuppets.get(healer.typeName);
+    const healerPuppet = this.#unitPuppet(healer);
     const windupDelay = healerPuppet?.attackHitTimes.Ability?.[0] ?? 0;
     // The shaman's chain heal draws its green bolt through everyone it
     // reaches - all at once, unlike an attack's chain (see chainHopSeconds).
@@ -4207,7 +4300,7 @@ export class GameController {
       `${caster.typeName} swaps places with ${target.typeName}. AP: ${this.game.ap}`,
     );
 
-    const puppet = this.#animatedPuppets.get(caster.typeName);
+    const puppet = this.#unitPuppet(caster);
     const timeline = swapTimeline(
       puppet?.attackHitTimes.Ability?.[0] ?? DEFAULT_IMPACT_SECONDS,
     );
@@ -4695,7 +4788,7 @@ export class GameController {
         delayOf(id),
       );
 
-      const deadPuppet = this.#animatedPuppets.get(dead.typeName);
+      const deadPuppet = this.#unitPuppet(dead);
       const koDuration = deadPuppet ? clipDuration(deadPuppet, fall) : 0;
       // First KO of the blast opens the slow-motion window; a second one
       // in the same hit rides it rather than restarting it. Covers just
@@ -4770,7 +4863,7 @@ export class GameController {
     for (const hit of hits) {
       const unit = this.#unitById(hit.unitId);
       if (!unit || hit.damage <= 0) continue;
-      const puppet = this.#animatedPuppets.get(unit.typeName);
+      const puppet = this.#unitPuppet(unit);
       byUnit.set(
         unit.id,
         damagedAnim(
@@ -4785,6 +4878,27 @@ export class GameController {
   }
 
   /** The unit with this id - on the board, or gone from it and still fading out (#fadingBodies). */
+  /**
+   * The puppet `unit` is drawn and timed with: its type's, or the
+   * `<Upgrade>` puppet for its tier - upgrade `n - 1` at tier `n`
+   * (FUN_00434af0). The original's tier (FUN_0044f650) is the consume count,
+   * plus a bloodrage buff and any UpgradesPuppet buff, neither ported, so
+   * here it's just the wraith's consumes: DE-Wraith2..4 after one, two and
+   * three. A tier just earned waits out the Consume clip (#tierSwaps). The
+   * tiers share every clip and tag, so timing lookups agree whichever one
+   * answers.
+   */
+  #unitPuppet(unit: Unit): AnimatedPuppet | undefined {
+    const swap = this.#tierSwaps.get(unit.id);
+    const tier =
+      swap && this.#animMs < swap.atMs ? swap.tier : unit.soulsConsumed;
+    const upgrades = this.#upgradePuppets.get(unit.typeName) ?? [];
+    return (
+      upgrades[Math.min(tier, upgrades.length) - 1] ??
+      this.#animatedPuppets.get(unit.typeName)
+    );
+  }
+
   #unitById(id: number): Unit | undefined {
     return (
       this.game.units.find((u) => u.id === id) ??

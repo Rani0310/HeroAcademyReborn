@@ -127,9 +127,9 @@ class FakeController {
 
   constructor(...args: unknown[]) {
     this.canvas = args[0] as HTMLCanvasElement;
-    this.ui = args[5] as DomUI;
-    this.challengeId = args[6] as string;
-    this.options = args[13] as { civName?: string; rng?: unknown };
+    this.ui = args[6] as DomUI;
+    this.challengeId = args[7] as string;
+    this.options = args[14] as { civName?: string; rng?: unknown };
     FakeController.built.push(this);
   }
   async start() {

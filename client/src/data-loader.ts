@@ -80,6 +80,8 @@ export async function loadDatabase(
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
       soulLeech: hasChild(entityEl, "SoulLeech"),
+      deploysOntoBodies:
+        childText(entityEl, "DeployToEntityState") === "KnockedOut",
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
@@ -507,6 +509,34 @@ export async function loadPuppetPaths(
     // .textContent would concatenate those onto the base path.
     const puppetPath = ownText(puppetEl);
     if (puppetPath) byName.set(name, puppetPath);
+  }
+  return byName;
+}
+
+/**
+ * Loads each entity's `<Upgrade>` puppet paths, nested inside its
+ * `<Puppet>` in tier order - the wraith's DE-Wraith2..4, the orcs'
+ * BloodRage looks, the TF2 sniper crouched - keyed by name. An entity with
+ * none isn't in the map. The original keeps them as a list on the type
+ * (EntityTypeInfo `+0x2b8`, parsed at 0x490c20) and shows upgrade `n - 1`
+ * at upgrade level `n` (FUN_00434af0) - see game-controller.ts's
+ * #unitPuppet.
+ */
+export async function loadPuppetUpgrades(
+  url: string,
+): Promise<Map<string, string[]>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, string[]>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const puppetEl = entityEl.querySelector(":scope > Puppet");
+    if (!puppetEl) continue;
+    const upgrades = children(puppetEl, "Upgrade")
+      .map(ownText)
+      .filter((path) => path !== "");
+    if (upgrades.length > 0) {
+      byName.set(requiredAttr(entityEl, "name"), upgrades);
+    }
   }
   return byName;
 }
