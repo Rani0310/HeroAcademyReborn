@@ -746,13 +746,15 @@ export async function loadChallengeCategories(
   ]);
 
   return [
-    readCategory(tutorialsDoc.documentElement),
-    ...children(doc.documentElement, "category").map(readCategory),
+    readCategory(tutorialsDoc.documentElement, true),
+    ...children(doc.documentElement, "category").map((el) =>
+      readCategory(el, false),
+    ),
   ];
 }
 
-/** One `<category>`: its name, its puzzles, and whether it was sold separately. */
-function readCategory(el: Element): ChallengeCategory {
+/** One `<category>`: its name, its puzzles, whether it was sold separately, and whether it's the tutorials. */
+function readCategory(el: Element, tutorial: boolean): ChallengeCategory {
   const name = requiredAttr(el, "name");
   return {
     id: slugify(name),
@@ -760,6 +762,7 @@ function readCategory(el: Element): ChallengeCategory {
     puzzleIds: children(el, "puzzle").map((p) => requiredAttr(p, "filename")),
     // The only thing in the data marking a pack as sold rather than shipped.
     bonus: el.hasAttribute("SKU"),
+    tutorial,
   };
 }
 

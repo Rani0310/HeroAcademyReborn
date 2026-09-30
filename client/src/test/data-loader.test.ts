@@ -867,6 +867,7 @@ test("loadChallengeCategories: tutorials first, then each pack in file order", a
       name: "Tutorials",
       puzzleIds: ["puzzle001", "puzzle002"],
       bonus: false,
+      tutorial: true,
     },
     {
       id: "meet-the-council",
@@ -874,14 +875,22 @@ test("loadChallengeCategories: tutorials first, then each pack in file order", a
       // the file's own ordering, not sorted by filename
       puzzleIds: ["challenge086", "challenge081"],
       bonus: false,
+      tutorial: false,
     },
-    { id: "empty-pack", name: "Empty Pack", puzzleIds: [], bonus: false },
+    {
+      id: "empty-pack",
+      name: "Empty Pack",
+      puzzleIds: [],
+      bonus: false,
+      tutorial: false,
+    },
     // a SKU is the only thing marking a pack as sold rather than shipped
     {
       id: "super-challenge-pack",
       name: "Super Challenge Pack",
       puzzleIds: ["challenge524"],
       bonus: true,
+      tutorial: false,
     },
   ]);
 });

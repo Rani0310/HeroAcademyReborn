@@ -10,6 +10,7 @@ import {
   loadBitmapFont,
   poseAt,
   bonePointAt,
+  cornerPointAt,
   crossedTags,
   clipDuration,
   crossedSoundTags,
@@ -335,6 +336,41 @@ test("bonePointAt: no root track leaves the bone's offset as is; a missing clip 
 test("bonePointAt: null for a bone the clip doesn't track, or a puppet with no clip at all", () => {
   equal(bonePointAt(puppet(), "Idle", 0, "BoneLaunchpoint"), null);
   equal(bonePointAt({ ...puppet(), clips: {} }, "Idle", 0, "BoneRoot"), null);
+});
+
+// --- cornerPointAt -------------------------------------------------------
+
+test("cornerPointAt: the puppet's CornerOffset, run through BoneRoot like a bone's origin", () => {
+  const p = {
+    ...puppet(),
+    // The challenge celebration's: 130 below its origin, under a root that
+    // doubles everything.
+    cornerOffset: { x: 0, y: -130 },
+    clips: {
+      Idle: clip({ BoneRoot: [k({ sx: 2, sy: 2 })] }),
+      Play: clip({ BoneRoot: [k({ tx: 10, ty: 5, sx: 2, sy: 2 })] }),
+    },
+  };
+  // 130 down (+y down here), doubled.
+  deepEqual(cornerPointAt(p, "Idle", 0), { x: 0, y: 260 });
+  // Moved with the root too.
+  deepEqual(cornerPointAt(p, "Play", 0), { x: 10, y: 255 });
+});
+
+test("cornerPointAt: no root track, or no clip at all, leaves the offset as authored", () => {
+  const p = { ...puppet(), cornerOffset: { x: 150, y: 20 } };
+  deepEqual(cornerPointAt({ ...p, clips: {} }, "Play", 0), {
+    x: 150,
+    y: -20,
+  });
+  deepEqual(
+    cornerPointAt(
+      { ...p, clips: { Idle: clip({ BoneOther: [k({ tx: 1 })] }) } },
+      "Idle",
+      0,
+    ),
+    { x: 150, y: -20 },
+  );
 });
 
 // --- crossedTags ---------------------------------------------------------

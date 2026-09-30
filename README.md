@@ -588,12 +588,16 @@ knocked-out unit has finished falling and is lying in its
 `KnockedOutIdle`: see `#stillDying()`. Cheering over a unit that is still
 dropping reads as the game jumping the gun.
 
-Winning ends with a card: **Next Challenge** and **Back**, in the game's
-own button art and its own strings, over the celebration. Both come out
-of `challengesCategories.xml` (`ending.ts`), so "next" is the division's
-own running order and "back" returns to that division's page of the menu
-rather than the top of it - and the last challenge in a division simply
-gets no Next button, because there is nothing to go on to. The card waits
+Winning ends with a card laid out as the iPad app's is (re/README.md
+"iOS end-of-challenge card"): a large **Next Challenge** (**Next
+Tutorial** in the tutorials) over a small **Back**, in the game's own
+button art (`Button-290`, `Button-186`, lit by their `-Glow` art while
+pressed) and its own strings, over the celebration. Both come out of
+`challengesCategories.xml` (`ending.ts`), so "next" is the division's own
+running order and "back" returns to that division's page of the menu
+rather than the top of it. After the last challenge in a division there
+is nothing to go on to, so the card has only the small button, which says
+**Continue** and still goes back. The card waits
 2.5 seconds, which is where the celebration's own sting lands (a
 PlaySound tag on its Play clip), so it arrives on that beat instead of
 landing on the animation as it starts. A loss gets no card: in the

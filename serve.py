@@ -94,6 +94,12 @@ ALLOWED_STEAM_DATA_FILES = {
     # message panel and the button art inside it.
     "HeroAcademySteam/data/UI/TutorialScreen_BG-hd.png",
     "HeroAcademySteam/data/UI/Button-186-hd.png",
+    # The end-of-challenge card's buttons (index.html's #ending-choices):
+    # the large one, and the pressed art of both (Button-186-hd above is
+    # the small one).
+    "HeroAcademySteam/data/UI/Button-290-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-Glow-hd.png",
     # The "Loading Game..." indicator's box (index.html's #loading-hud).
     "HeroAcademySteam/data/UI/LoadingBarParchment.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -

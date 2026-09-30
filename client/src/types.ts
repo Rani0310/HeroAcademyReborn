@@ -354,4 +354,11 @@ export interface ChallengeCategory {
    * menu gives them the main-menu button art instead of a PuzzleBar row.
    */
   bonus: boolean;
+  /**
+   * The tutorial series (tutorialsCategories.xml) rather than a pack of
+   * challengesCategories.xml. A beaten tutorial's card offers the "Next
+   * Tutorial" where a challenge's offers the "Next Challenge" - see
+   * bootstrap.ts.
+   */
+  tutorial: boolean;
 }

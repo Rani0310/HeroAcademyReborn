@@ -89,6 +89,7 @@ import {
   crossedSoundTags,
   crossedTags,
   bonePointAt,
+  cornerPointAt,
 } from "./puppet-loader.js";
 import type {
   AnimatedPuppet,
@@ -2517,7 +2518,11 @@ export class GameController {
         : idleDuration > 0
           ? (elapsed - playDuration) % idleDuration
           : 0;
-      return { pose: poseAt(puppet, inPlay ? "Play" : "Idle", localT) };
+      const clip = inPlay ? "Play" : "Idle";
+      return {
+        pose: poseAt(puppet, clip, localT),
+        corner: cornerPointAt(puppet, clip, localT),
+      };
     });
   }
 
@@ -2543,6 +2548,18 @@ export class GameController {
       if (sound && tag.loop) this.#gameOverLoops.push(sound);
     }
     this.#gameOverSoundT.set(i, localT);
+  }
+
+  /**
+   * The board is leaving for good (see bootstrap.ts's RunningGame.stop):
+   * silences the celebration's looping theme, which would otherwise play
+   * on over whatever screen comes next - and pile up, one more for every
+   * board beaten after it. It goes with its puppets, as in the original
+   * (see #triggerGameOverSounds). One-shot sounds already started just
+   * finish.
+   */
+  dispose(): void {
+    this.#stopGameOverLoops();
   }
 
   /** Silences the celebration's looping theme - its puppets are going away. */

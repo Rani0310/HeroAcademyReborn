@@ -531,54 +531,74 @@
         color: #1b1b1b;
       }
 
-      /* The end-of-challenge card: what to do now that it's won, over the
-         celebration. Sits low on the screen so the banner (centred) and
-         the cheering units both stay visible above it. */
+      /* The end-of-challenge card, laid out as the iPad app's is (see
+         re/README.md "iOS end-of-challenge card"): the large button centred
+         50 points below the middle of the screen, the small one 100 below.
+         In the -hd art's own pixels, which every size here is in, that's
+         100 and 200 below 384. The large button is Button-290 (580x114),
+         so it sits at (1024 - 580) / 2 = 222, 484 - 114 / 2 = 427; the
+         small one is Button-186 (382x80), at (1024 - 382) / 2 = 321,
+         584 - 80 / 2 = 544. After a division's last challenge there's only
+         the small one, still in its own place. */
       #ending-choices {
         position: absolute;
         z-index: 3;
-        left: 0;
-        right: 0;
-        bottom: calc(128 * var(--u));
+        inset: 0;
         display: none;
-        justify-content: center;
-        gap: calc(24 * var(--u));
+        pointer-events: none;
       }
       #ending-choices.visible {
-        display: flex;
+        display: block;
       }
 
-      /* Button-215-hd.png is 430x86, twice the 215x43 it is drawn at -
-         the same 2x-art-at-1x-size convention as every other button here,
-         and the "215" in the name is that drawn width. */
+      /* Each label is the game's default font, white, in the button less 6
+         points (12 pixels) each side, centred - 32 points (64 pixels) on
+         the large button, 26 (52) on the small. The binary sets no shadow
+         or outline, and the original's screenshots show none: the text is
+         plain rgb(250, 250, 250). */
       #ending-choices button {
-        position: relative;
-        width: calc(215 * var(--u));
-        height: calc(43 * var(--u));
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        padding: 0 calc(12 * var(--u));
         border: none;
         outline: none;
-        padding: 0;
         -webkit-appearance: none;
         appearance: none;
+        pointer-events: auto;
         background-color: transparent;
-        background-image: url("HeroAcademySteam/data/UI/Button-215-hd.png");
         background-size: 100% 100%;
         background-repeat: no-repeat;
         font-family: "Blambot Heavy", sans-serif;
-        font-size: calc(21 * var(--u));
-        letter-spacing: 0.03em;
-        color: #e4e9ee;
-        text-shadow:
-          0 calc(2 * var(--u)) 0 #33454f,
-          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(250, 250, 250);
       }
-      /* No pressed variant ships for this button family. */
-      #ending-choices button:hover::after,
-      #ending-choices button:active::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: rgba(255, 255, 255, 0.12);
+      #ending-choices button.large {
+        left: calc(222 * var(--u));
+        top: calc(427 * var(--u));
+        width: calc(580 * var(--u));
+        height: calc(114 * var(--u));
+        font-size: calc(64 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-290-hd.png");
+      }
+      #ending-choices button.small {
+        left: calc(321 * var(--u));
+        top: calc(544 * var(--u));
+        width: calc(382 * var(--u));
+        height: calc(80 * var(--u));
+        font-size: calc(52 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+      }
+      /* Pressed, the game swaps each button for its -Glow art - yellow-lit,
+         the same size - and back again if the finger slides off. */
+      #ending-choices button.large:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
+      }
+      #ending-choices button.small:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
       }
 
       /* --- "Loading Game..." -------------------------------------------- */

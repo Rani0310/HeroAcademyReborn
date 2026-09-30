@@ -40,6 +40,7 @@ test("resolveEnding: the next challenge in the division, and back to its page", 
       puzzle: "challenge108",
     },
     back: { screen: "challenges", pack: "meet-team-fortress" },
+    tutorial: false,
   });
 });
 
@@ -48,14 +49,16 @@ test("resolveEnding: the last challenge of a division has nowhere to go next", a
   deepEqual(await resolveEnding("challenge108"), {
     next: null,
     back: { screen: "challenges", pack: "meet-team-fortress" },
+    tutorial: false,
   });
 });
 
-test("resolveEnding: the tutorials are a division like any other", async () => {
+test("resolveEnding: the tutorials are a division like any other, marked as the tutorials", async () => {
   routes();
   deepEqual(await resolveEnding("puzzle001"), {
     next: { screen: "board", pack: "tutorials", puzzle: "puzzle002" },
     back: { screen: "challenges", pack: "tutorials" },
+    tutorial: true,
   });
 });
 
@@ -64,5 +67,6 @@ test("resolveEnding: a puzzle in no division at all goes back to the menu's top 
   deepEqual(await resolveEnding("sandbox-humans"), {
     next: null,
     back: { screen: "challenges", pack: null },
+    tutorial: false,
   });
 });

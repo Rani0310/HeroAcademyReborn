@@ -45,13 +45,17 @@ import type { Rng } from "@heroacademy/rules";
 const ENDING_CHOICES_DELAY_MS = 2500;
 
 /**
- * Wires the end-of-challenge card to the controller: on a win, "Next
- * Challenge" (when the division has one left) and "Back" to the list it
- * came from - both labelled with the game's own strings, both playing the
- * menu's press sound. An undo takes the card away again with the rest of
- * the celebration. On the app's board (startGame's `screen`), "Next
- * Challenge" swaps the next board in for this one and "Back" leaves; on a
- * dev rig's page, each loads its screen's address.
+ * Wires the end-of-challenge card to the controller. On a win it offers
+ * what the iPad app's does (see re/README.md "iOS end-of-challenge card"):
+ * with a challenge left in the division, a large "Next Challenge" ("Next
+ * Tutorial" in the tutorials) over a small "Back" to the list it came from;
+ * after the division's last, just the small button, saying "Continue" and
+ * still going back to the list. All labelled with the game's own strings,
+ * all playing the menu's press sound. An undo takes the card away again
+ * with the rest of the celebration. On the app's board (startGame's
+ * `screen`), the next challenge swaps its board in for this one and the
+ * small button leaves; on a dev rig's page, each loads its screen's
+ * address.
  *
  * Only a win gets this. A loss in the shipped puzzles is a scripted
  * concede rather than a dead end, and the board's own back button is
@@ -66,13 +70,15 @@ function wireEndingChoices(
 ): () => void {
   const choice = (
     label: string,
+    size: EndingChoice["size"],
     route: Route,
-    inApp: ((screen: BoardScreen) => void) | undefined,
+    inApp: (screen: BoardScreen) => void,
   ): EndingChoice => ({
     label: lookupString(label),
+    size,
     choose: () => {
       playSound("sound/UI_Front_End_Select.mp3");
-      if (screen && inApp) inApp(screen);
+      if (screen) inApp(screen);
       else location.href = routeUrl(route);
     },
   });
@@ -82,17 +88,21 @@ function wireEndingChoices(
     ui.hideEndingChoices();
     if (outcome !== "victory") return;
     pending = setTimeout(() => {
-      void resolveEnding(game.challengeId).then(({ next, back }) => {
-        ui.showEndingChoices([
-          ...(next
+      void resolveEnding(game.challengeId).then(({ next, back, tutorial }) => {
+        const leave = (board: BoardScreen) => board.leave();
+        ui.showEndingChoices(
+          next
             ? [
-                choice("Next Challenge", next, (board) =>
-                  board.replaceWith(next),
+                choice(
+                  tutorial ? "Next Tutorial" : "Next Challenge",
+                  "large",
+                  next,
+                  (board) => board.replaceWith(next),
                 ),
+                choice("Back", "small", back, leave),
               ]
-            : []),
-          choice("Back", back, (board) => board.leave()),
-        ]);
+            : [choice("Continue", "small", back, leave)],
+        );
       });
     }, ENDING_CHOICES_DELAY_MS);
   };
@@ -103,7 +113,7 @@ function wireEndingChoices(
 export interface RunningGame {
   game: GameController;
   ui: DomUI;
-  /** Stops it for good - its frame loop and anything still scheduled - for a board leaving the page. */
+  /** Stops it for good - its frame loop, anything still scheduled, and its looping victory theme - for a board leaving the page. */
   stop(): void;
 }
 
@@ -375,6 +385,7 @@ export async function startGame(
     stop() {
       cancelAnimationFrame(frame);
       cancelEnding();
+      game.dispose();
     },
   };
 }

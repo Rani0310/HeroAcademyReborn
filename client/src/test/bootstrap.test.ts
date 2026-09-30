@@ -34,7 +34,8 @@ function boardScreen(): HTMLElement {
 // Just enough of each file for its loader to read - the stand-in
 // controller below does nothing with any of it. The categories are the
 // menu's own shape (see ending.test.ts): challenge100 has a challenge
-// after it, challenge108 doesn't.
+// after it, challenge108 doesn't, and puzzle001 is a tutorial with one
+// after it.
 const FILES: Record<string, string | { bytes: Uint8Array }> = {
   [PATHS.database]: "<database/>",
   [PATHS.settings]: "<settings/>",
@@ -43,7 +44,12 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
   [PATHS.soundSets]: "<SoundSets/>",
   [PATHS.strings]: {
     bytes: utf16leBytes(
-      `"Next Challenge" = "Next Challenge";\n"Back" = "Back";\n`,
+      [
+        `"Next Challenge" = "Next Challenge";`,
+        `"Next Tutorial" = "Next Tutorial";`,
+        `"Back" = "Back";`,
+        `"Continue" = "Continue";`,
+      ].join("\n"),
     ),
   },
   [PATHS.challengeCategories]: `<category name="Challenges">
@@ -52,7 +58,10 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
       <puzzle filename="challenge108"/>
     </category>
   </category>`,
-  [PATHS.tutorialCategories]: `<category name="Tutorials"/>`,
+  [PATHS.tutorialCategories]: `<category name="Tutorials">
+    <puzzle filename="puzzle001"/>
+    <puzzle filename="puzzle002"/>
+  </category>`,
   "api/textures": JSON.stringify({ sdOnly: [], colorMasks: [] }),
 };
 const PUZZLE = "<puzzle><board/><script/></puzzle>";
@@ -104,6 +113,7 @@ class FakeController {
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
   started = false;
   renders = 0;
+  disposed = 0;
   renderer = {
     pixelOnBackButton: (x: number, y: number) => x < 100 && y < 100,
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
@@ -127,6 +137,9 @@ class FakeController {
   }
   render() {
     this.renders++;
+  }
+  dispose() {
+    this.disposed++;
   }
   setBackButtonPressed(pressed: boolean) {
     this.calls.push(`back ${pressed ? "pressed" : "released"}`);
@@ -215,10 +228,14 @@ const settle = async () => {
   }
 };
 
-/** The end-of-challenge card's buttons, by label. */
+/** The end-of-challenge card's buttons. */
 const cardButtons = (root: ParentNode) => [
   ...root.querySelectorAll<HTMLButtonElement>("#ending-choices button"),
 ];
+
+/** The card's buttons as "label (size)", in order. */
+const card = (root: ParentNode) =>
+  cardButtons(root).map((b) => `${b.textContent} (${b.className})`);
 
 // --- Setup --------------------------------------------------------------
 
@@ -325,11 +342,13 @@ test("the app's board: its screen's own canvas and dialog, and no loading screen
   running.stop();
 });
 
-test("the frame loop: draws every frame until the game is stopped", async () => {
+test("stopping: the frame loop draws every frame until then, and the game is told to silence its celebration", async () => {
   const { running, game } = await started({ puzzleId: "challenge100" });
   await new Promise((resolve) => setTimeout(resolve, 60));
   ok(game.renders > 0);
+  equal(game.disposed, 0);
   running.stop();
+  equal(game.disposed, 1);
   const after = game.renders;
   await new Promise((resolve) => setTimeout(resolve, 60));
   equal(game.renders, after);
@@ -496,7 +515,7 @@ test("the board: a tap clicks the tile under it; a drag across it clicks nothing
 
 // --- The end-of-challenge card ------------------------------------------
 
-test("a win: Next Challenge and Back arrive with the sting; on the app's board, Back leaves", async () => {
+test("a win: a large Next Challenge over a small Back arrive with the sting; on the app's board, Back leaves", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   let leaves = 0;
   const element = boardScreen();
@@ -510,10 +529,7 @@ test("a win: Next Challenge and Back arrive with the sting; on the app's board, 
   deepEqual(cardButtons(element), []);
   mock.timers.tick(1);
   await settle();
-  deepEqual(
-    cardButtons(element).map((b) => b.textContent),
-    ["Next Challenge", "Back"],
-  );
+  deepEqual(card(element), ["Next Challenge (large)", "Back (small)"]);
 
   cardButtons(element)[1].click();
   equal(leaves, 1);
@@ -569,16 +585,23 @@ test("a win: on a dev rig, Next Challenge loads the next board's page", async ()
   }
 });
 
-test("a win: the last of a division has only Back - which on a dev rig loads the list", async () => {
+test("a win: in the tutorials, the large button says Next Tutorial", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game } = await started({ puzzleId: "puzzle001" });
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  deepEqual(card(document), ["Next Tutorial (large)", "Back (small)"]);
+  running.stop();
+});
+
+test("a win: the last of a division has only a small Continue - which on a dev rig loads the list", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { running, game } = await started({ puzzleId: "challenge108" });
   game.onGameOver!("victory");
   mock.timers.tick(2500);
   await settle();
-  deepEqual(
-    cardButtons(document).map((b) => b.textContent),
-    ["Back"],
-  );
+  deepEqual(card(document), ["Continue (small)"]);
   const nav = watchNavigation();
   try {
     cardButtons(document)[0].click();

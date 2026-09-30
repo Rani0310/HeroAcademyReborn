@@ -7,15 +7,22 @@ import { loadChallengeCategories } from "./data-loader.js";
 import { PATHS } from "./config.js";
 import type { Route } from "./routes.js";
 
-/** One button on the end-of-challenge card, and what pressing it does. */
+/**
+ * One button on the end-of-challenge card, and what pressing it does.
+ * `size` is which of the card's two buttons it is: the large one (the
+ * next challenge) or the small one under it (back to the list) - see
+ * index.html's #ending-choices.
+ */
 export interface EndingChoice {
   label: string;
+  size: "large" | "small";
   choose(): void;
 }
 
 /**
  * The board of the challenge that follows `challengeId` in its own
- * division, and the menu screen that division is on.
+ * division, the menu screen that division is on, and whether the division
+ * is the tutorials.
  *
  * `next` is null for the last challenge of a division (there is nothing to
  * go on to) and for a puzzle that is in no division at all - a sandbox
@@ -25,6 +32,7 @@ export interface EndingChoice {
 export async function resolveEnding(challengeId: string): Promise<{
   next: Route | null;
   back: Route;
+  tutorial: boolean;
 }> {
   const categories = await loadChallengeCategories(
     PATHS.challengeCategories,
@@ -37,7 +45,12 @@ export async function resolveEnding(challengeId: string): Promise<{
     return {
       next: next ? { screen: "board", pack: category.id, puzzle: next } : null,
       back: { screen: "challenges", pack: category.id },
+      tutorial: category.tutorial,
     };
   }
-  return { next: null, back: { screen: "challenges", pack: null } };
+  return {
+    next: null,
+    back: { screen: "challenges", pack: null },
+    tutorial: false,
+  };
 }

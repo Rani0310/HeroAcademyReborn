@@ -773,9 +773,41 @@ export function bonePointAt(
   if (!key) return null;
   const root =
     bone === "BoneRoot" ? null : sampleClip(clip, "BoneRoot", t, false);
-  if (!root) return { x: key.tx, y: -key.ty };
-  const x = key.tx * root.sx;
-  const y = -key.ty * root.sy;
+  return throughRoot(root, key.tx, key.ty);
+}
+
+/**
+ * Where the puppet's `<CornerOffset>` point is `t` seconds into `animName`
+ * (falling back to Idle, like poseAt), in the same space as bonePointAt: a
+ * point in the puppet's own art, run through BoneRoot the way any bone's
+ * origin is. It's the point the puppet is placed by - the end-of-challenge
+ * celebration puts it on the middle of the screen (see render.ts's
+ * #drawGameOverEffects). With no clip, or no root track, it's the offset
+ * as authored.
+ */
+export function cornerPointAt(
+  puppet: AnimatedPuppet,
+  animName: AnimName,
+  t: number,
+): { x: number; y: number } {
+  const clip = puppet.clips[animName] ?? puppet.clips.Idle;
+  const root = clip ? sampleClip(clip, "BoneRoot", t, false) : null;
+  return throughRoot(root, puppet.cornerOffset.x, puppet.cornerOffset.y);
+}
+
+/**
+ * A point in a puppet's own art (puppet units, +y up) in the space poseAt's
+ * ops draw in (+y down), after BoneRoot's scale, rotation and translation -
+ * or just flipped to +y down when there's no root key.
+ */
+function throughRoot(
+  root: ReturnType<typeof sampleClip>,
+  px: number,
+  py: number,
+): { x: number; y: number } {
+  if (!root) return { x: px, y: -py };
+  const x = px * root.sx;
+  const y = -py * root.sy;
   const r = (root.rot * Math.PI) / 180;
   return {
     x: root.tx + x * Math.cos(r) - y * Math.sin(r),

@@ -68,7 +68,7 @@ test("DomUI: given a board screen, it uses that screen's elements, not the page'
   const ui = new DomUI(screen);
   ok(screen.contains(ui.overlay));
   ok(screen.contains(ui.dialogText));
-  ui.showEndingChoices([{ label: "Back", choose: () => {} }]);
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
   ok(screen.contains(ui.endingChoices));
   equal(ui.endingChoices.querySelectorAll("button").length, 1);
   // The page's own card is untouched.
@@ -129,18 +129,27 @@ test("hideDialogs: removes the visible class and stops listening for taps", () =
   equal(ui.overlay.onclick, null);
 });
 
-test("showEndingChoices: one button per choice, in order, each doing its own thing", () => {
+test("showEndingChoices: one button per choice, in order, classed by size, each doing its own thing", () => {
   const ui = new DomUI();
   const chosen: string[] = [];
   ui.showEndingChoices([
-    { label: "Next Challenge", choose: () => chosen.push("next") },
-    { label: "Back", choose: () => chosen.push("back") },
+    {
+      label: "Next Challenge",
+      size: "large",
+      choose: () => chosen.push("next"),
+    },
+    { label: "Back", size: "small", choose: () => chosen.push("back") },
   ]);
 
   ok(ui.endingChoices.classList.contains("visible"));
   const buttons = [...ui.endingChoices.querySelectorAll("button")];
-  equal(buttons.length, 2);
-  equal(buttons[0].textContent, "Next Challenge");
+  deepEqual(
+    buttons.map((b) => [b.textContent, b.className]),
+    [
+      ["Next Challenge", "large"],
+      ["Back", "small"],
+    ],
+  );
   buttons[1].click();
   buttons[0].click();
   deepEqual(chosen, ["back", "next"]);
@@ -148,14 +157,14 @@ test("showEndingChoices: one button per choice, in order, each doing its own thi
 
 test("showEndingChoices: a second showing replaces the first's buttons", () => {
   const ui = new DomUI();
-  ui.showEndingChoices([{ label: "Back", choose: () => {} }]);
-  ui.showEndingChoices([{ label: "Back", choose: () => {} }]);
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
   equal(ui.endingChoices.querySelectorAll("button").length, 1);
 });
 
 test("hideEndingChoices: takes the card down and empties it", () => {
   const ui = new DomUI();
-  ui.showEndingChoices([{ label: "Back", choose: () => {} }]);
+  ui.showEndingChoices([{ label: "Back", size: "small", choose: () => {} }]);
   ui.hideEndingChoices();
   ok(!ui.endingChoices.classList.contains("visible"));
   equal(ui.endingChoices.children.length, 0);

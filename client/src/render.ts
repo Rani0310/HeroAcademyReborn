@@ -234,12 +234,20 @@ export interface ArrowDraw {
 /**
  * One of the two puppets in a finished challenge's celebration (the burst
  * and its "YOU ARE VICTORIOUS!" / defeated banner), already sampled for
- * this frame - see game-controller.ts's #gameOverEffects(). Drawn centred
- * on the screen at the art's own size, like the dock and the wheel, rather
- * than anchored to a board square the way a unit's effects are.
+ * this frame - see game-controller.ts's #gameOverEffects(). Placed on the
+ * screen rather than anchored to a board square the way a unit's effects
+ * are: its `corner` point goes on the middle of the screen.
  */
 export interface GameOverEffectDraw {
   pose: PuppetPose;
+  /**
+   * The puppet's CornerOffset point this frame, in the pose's own space
+   * (puppet units, +y down) - see puppet-loader.ts's cornerPointAt. The
+   * challenge celebration's is 130 below its origin (doubled by its
+   * BoneRoot), which is what lifts "Victory!" above the middle to clear
+   * the end-of-challenge card's buttons; the defeat puppets' is (0, 0).
+   */
+  corner: { x: number; y: number };
 }
 
 /** The field's back button, already resolved to this frame's art - see game-controller.ts's #backButtonDraw(). */
@@ -1211,18 +1219,21 @@ export class Renderer {
   }
 
   /**
-   * The won/lost celebration: the burst and its banner, centred on the
-   * screen at the art's own size (these are screen effects, not board
-   * ones - nothing about them belongs to a square).
+   * The won/lost celebration: the burst and its banner, each with its
+   * CornerOffset point on the middle of the screen, as the original places
+   * them (the celebration node at half the window's size, `0xd9ad4` in the
+   * iPad binary). These are screen effects, not board ones - nothing about
+   * them belongs to a square.
    */
   #drawGameOverEffects(state: RenderState): void {
     const { canvas } = this;
+    const pxPerUnit = GAME_OVER_EFFECT_SCALE / PUPPET_UNITS_PER_TILE;
     for (const effect of state.gameOverEffects) {
       if (effect.pose.length === 0) continue;
       this.#drawPuppet(
         effect.pose,
-        canvas.width / 2,
-        canvas.height / 2,
+        canvas.width / 2 - effect.corner.x * pxPerUnit,
+        canvas.height / 2 - effect.corner.y * pxPerUnit,
         1,
         GAME_OVER_EFFECT_SCALE,
       );

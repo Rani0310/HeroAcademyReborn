@@ -884,6 +884,63 @@ shows meanwhile. Same binary and method as "iOS screen navigation".
   - It fades in and out over 0.3s (`showUsingAnimation:`,
     `hideUsingAnimation:`).
 
+### iOS end-of-challenge card (confirmed 2026-09-29)
+
+The card a finished challenge brings up, from the same binary and method
+as "iOS screen navigation". An iPhone screenshot of the original
+(960x640, a win in the Council pack) matches every number below.
+
+- **What it offers.** The function that builds it (`0x322e4c`, which also
+  logs `ChallengeCompleted_Category_`/`ChallengeFailed_Category_`) reads
+  the current division and index (`0xe2854`, `0xe2844`) and the
+  division's length (`0xa8d14`). On a win, the large button is labelled
+  "Next Tutorial" when the division is the tutorials and "Next Challenge"
+  otherwise (both through `0x27ffe8`); on a loss it's "Retry". Each goes
+  through `0x336230` to the card's constructor `0x335868(label, won,
+  hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
+  and `isLast` = index == length - 1 (a loss passes won 0, hasNext 1,
+  isLast 0).
+- **The buttons.** The base popup (`0x171f90`) makes a large button,
+  `UI/Button-290.png` with `UI/Button-290-Glow.png`, and a "Cancel"
+  `UI/Button-186.png`; the card takes the Cancel one away (`0x335adc`).
+  With no next challenge (`hasNext` 0) it takes the large one away too
+  (`0x335b18`). Then, if `showBack` or `isLast`, it adds a small
+  `Button-186` labelled "Continue" when `isLast`, else "Back" (`0x335b76`).
+  So a win with more to come shows Next + Back, the division's last shows
+  only Continue, and a loss shows Retry + Back. Back and Continue do the
+  same thing (`0x335dac`); the last flag, when set, swaps in a different
+  action (`0x3361c0`, which clears the board off the stack and calls on to
+  `0x25df60`/`0x25dea4`), not yet traced.
+- **Placement.** The card is screen-sized and centred. The large button
+  goes at the middle of the screen less 50 points in y (`0x335a34`,
+  cocos2d's y is up, so below the middle), the small one at less 100
+  (`0x335ed2`), both centred across. With the `-hd` art at its own size,
+  that's 100 and 200 pixels below the middle - the screenshot's buttons
+  centre at about 420 and 520 of its 640.
+- **Labels.** `0xfa614` builds each button: its label is the app's default
+  font (Blambot, the global at `0x74c174`), 32 points on the large button
+  (`0x1721b0`) and 26 on the small (`0x335c4a`), in the button less 6
+  points each side (`0x172192`: the 6.0 insets), centred. The screenshot's
+  text is plain rgb(250, 250, 250), with no shadow or outline.
+- **Pressed.** The button class (vtable `0x74e9d0`) swaps its sprite to the
+  `-Glow` art while a touch is on it (`0xfac70`, reached from `0xfb314`),
+  back to the plain art when the touch slides off (`0xfad38`), and fires
+  on release if it's still on it (`0xfb3c4`). A scale-pop mode (`+0x138`,
+  1.5x) exists but is off for these.
+- **The "Victory!" above it.** The celebration puppets are placed at half
+  the window's size (`0xd9ad4`-`0xd9b38`, after the loads at `0xd9728`/
+  `0xd98a0`), so they're centred - but the challenge versions,
+  `VictoryChallenge01` and `VictoryTextProgrammaticChallenge`, carry
+  `<CornerOffsetY>-130</CornerOffsetY>` where the match and defeat
+  versions have 0, and that's what lifts the banner clear of the card.
+  Putting the CornerOffset point on the centre, run through the clips'
+  BoneRoot (scale 2.0, so 260 puppet units), puts the lettering's centre
+  135 of 640 hd pixels above the middle, as in the screenshot (the remake
+  lands within 2 pixels of that, scaled). Where the binary applies the
+  offset (it's parsed at `0x13ad7c`/`0x13adb2` into the puppet data's
+  +228/+232) isn't traced; the root-scaled reading is the one that fits,
+  and without the root scale it would sit only half as high.
+
 ### Highlight fades (2026-09-26, partly inferred)
 
 The playable-tile glow is `MovementGrid.png`, loaded once in `FUN_00475a40`
