@@ -712,6 +712,26 @@ function pickOne<T>(options: readonly T[], rng: Rng): T {
 }
 
 /**
+ * Watches a running board from outside, for the challenge tests (see
+ * challenge-tests/): nothing in the app itself sets one.
+ */
+export interface BoardObserver {
+  /**
+   * Called every frame for every unit drawn, with the clip it shows and
+   * how far into it (seconds). `startMs` is when that clip started, on the
+   * animation clock `animMs` is read from (the one KO slow motion slows) -
+   * undefined for a rest loop, which has no start of its own. `puppet` is
+   * the one the unit is drawn with, for its clips' tags and lengths.
+   */
+  unitClip?(
+    unit: Unit,
+    clip: { name: AnimName; localT: number; startMs?: number },
+    animMs: number,
+    puppet: AnimatedPuppet,
+  ): void;
+}
+
+/**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
  * named method here, so main.ts only has to wire DOM events to these -
@@ -1015,6 +1035,8 @@ export class GameController {
   #deck: string[];
   /** Where deck randomness comes from - seeded by the deck test rig so a deal can be replayed, plain Math.random otherwise. */
   #rng: Rng;
+  /** The challenge tests' window on the board - see BoardObserver. Unset in the app. */
+  #observer: BoardObserver | undefined;
   /**
    * Whether a dock tile is currently being dragged over the door, which
    * lights it up (the puppet's "Ability" clip, DoorIdleTileSwap01 - a shut
@@ -1067,9 +1089,9 @@ export class GameController {
      * for live games, which know both of these outright: which civ the
      * player is fielding (rather than recognising it from the board), and
      * where deck randomness comes from (a seeded source makes a deal
-     * reproducible).
+     * reproducible). `observer` is for the challenge tests only.
      */
-    options: { civName?: string; rng?: Rng } = {},
+    options: { civName?: string; rng?: Rng; observer?: BoardObserver } = {},
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -1113,6 +1135,7 @@ export class GameController {
     // the enemy's units would otherwise vote for their civ (challenge000
     // fields dark elves against humans).
     this.#rng = options.rng ?? Math.random;
+    this.#observer = options.observer;
     this.#civ = options.civName
       ? (civs.get(options.civName) ?? null)
       : inferCiv(civs.values(), [
@@ -1857,6 +1880,24 @@ export class GameController {
         // Attack ends, rather than sticking on its last direction.
         const anim = this.#currentAnim(unit, puppet, this.#animMs);
         animName = anim.name;
+        if (this.#observer?.unitClip) {
+          // #animState's start only belongs to the clip on show when the
+          // names match: a unit whose flinch is scheduled for the
+          // attacker's impact frame is still in its rest loop until then.
+          const tracked = this.#animState.get(unit.id);
+          this.#observer.unitClip(
+            unit,
+            {
+              name: anim.name,
+              localT: anim.localT,
+              startMs:
+                anim.startMs ??
+                (tracked?.name === anim.name ? tracked.startMs : undefined),
+            },
+            this.#animMs,
+            puppet,
+          );
+        }
         poses.set(
           unit.id,
           poseAt(

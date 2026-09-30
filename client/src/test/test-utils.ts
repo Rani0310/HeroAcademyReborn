@@ -96,6 +96,11 @@ export function mockImages(
     onerror: (() => void) | null = null;
     naturalWidth = 0;
     naturalHeight = 0;
+    // A loaded <img>'s width/height are its natural size too, and drawing
+    // code reads those (puppet-loader.ts's poseAt, player-colors.ts's
+    // tintedMask).
+    width = 0;
+    height = 0;
     #src = "";
     get src() {
       return this.#src;
@@ -106,8 +111,8 @@ export function mockImages(
         typeof loadable === "function" ? loadable(url) : loadable[url];
       queueMicrotask(() => {
         if (hit) {
-          this.naturalWidth = hit.w;
-          this.naturalHeight = hit.h;
+          this.naturalWidth = this.width = hit.w;
+          this.naturalHeight = this.height = hit.h;
           this.onload?.();
         } else {
           this.onerror?.();

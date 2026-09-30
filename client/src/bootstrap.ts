@@ -24,7 +24,7 @@ import {
 import { loadStrings } from "./strings.js";
 import { loadPlayerColors } from "./player-colors.js";
 import { loadTextureManifest } from "./puppet-loader.js";
-import type { GameController } from "./game-controller.js";
+import type { BoardObserver, GameController } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
@@ -139,6 +139,8 @@ export interface GameOptions {
   civName?: string;
   /** Seeded randomness for deck deals, so a rig can replay one. */
   rng?: Rng;
+  /** The challenge tests' window on the board - see GameController's BoardObserver. */
+  observer?: BoardObserver;
   /**
    * The app's board screen to play in, whose load the app covers with its
    * own indicator. Without one, the game takes over the page's own #board
@@ -228,7 +230,7 @@ export async function startGame(
     unitSounds,
     projectiles,
     civs,
-    { civName: options.civName, rng: options.rng },
+    { civName: options.civName, rng: options.rng, observer: options.observer },
   );
 
   // The canvas is CSS-scaled to fit the window (see index.html's

@@ -87,8 +87,15 @@ interface RecordedCall {
   args: unknown[];
 }
 
-/** A no-op 2D context that records every call and property set for assertions. */
-export function make2dContextStub(): CanvasRenderingContext2D & {
+/**
+ * A no-op 2D context that records every call and property set for
+ * assertions. `canvas` is the one it belongs to, which drawing code reads
+ * its size from (render.ts's big-attack banner keeps its label on screen
+ * with `ctx.canvas.width`).
+ */
+export function make2dContextStub(
+  canvas?: HTMLCanvasElement,
+): CanvasRenderingContext2D & {
   calls: RecordedCall[];
 } {
   const calls: RecordedCall[] = [];
@@ -126,7 +133,7 @@ export function make2dContextStub(): CanvasRenderingContext2D & {
     "getImageData",
     "putImageData",
   ];
-  const ctx: Record<string, unknown> = { calls };
+  const ctx: Record<string, unknown> = { calls, canvas };
   for (const method of methods) {
     ctx[method] = (...args: unknown[]) => {
       calls.push({ method, args });
@@ -166,7 +173,7 @@ const HtmlCanvas = window.HTMLCanvasElement as unknown as {
 HtmlCanvas.prototype.getContext = function getContext(this: HTMLCanvasElement) {
   const existing = contextFor.get(this);
   if (existing) return existing;
-  const created = make2dContextStub();
+  const created = make2dContextStub(this);
   contextFor.set(this, created);
   return created;
 };

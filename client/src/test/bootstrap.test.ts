@@ -109,7 +109,7 @@ class FakeController {
   readonly canvas: HTMLCanvasElement;
   readonly ui: DomUI;
   readonly challengeId: string;
-  readonly options: { civName?: string; rng?: unknown };
+  readonly options: { civName?: string; rng?: unknown; observer?: unknown };
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
   started = false;
   renders = 0;
@@ -129,7 +129,11 @@ class FakeController {
     this.canvas = args[0] as HTMLCanvasElement;
     this.ui = args[6] as DomUI;
     this.challengeId = args[7] as string;
-    this.options = args[14] as { civName?: string; rng?: unknown };
+    this.options = args[14] as {
+      civName?: string;
+      rng?: unknown;
+      observer?: unknown;
+    };
     FakeController.built.push(this);
   }
   async start() {
@@ -287,7 +291,8 @@ afterEach(() => {
 
 test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the Steam loading screen", async () => {
   setSearch("id=challenge100");
-  const starting = startGame(Controller, { civName: "dwarves" });
+  const observer = { unitClip: () => {} };
+  const starting = startGame(Controller, { civName: "dwarves", observer });
   // The loading screen goes up at once, drawn over the board as it arrives.
   equal(images.length, 1);
   equal(images[0].src, PATHS.loadingScreen);
@@ -305,6 +310,7 @@ test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the St
   equal(game.challengeId, "challenge100");
   equal(game.ui.overlay, document.getElementById("dialog-overlay"));
   equal(game.options.civName, "dwarves");
+  equal(game.options.observer, observer);
   stop();
 });
 
