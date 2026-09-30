@@ -79,6 +79,7 @@ export async function loadDatabase(
       heal: parseHealSpec(entityEl, buffs),
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
+      soulLeech: hasChild(entityEl, "SoulLeech"),
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),

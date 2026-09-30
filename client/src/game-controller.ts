@@ -3123,9 +3123,11 @@ export class GameController {
 
     const clickedUnit = unitAt(this.game, x, y);
     const selected = this.selectedUnit;
-    const target = this.attackTargets.find((u) => u === clickedUnit);
-    // A heal target is matched by tile, not by clickedUnit: a knocked-out
-    // ally (a revive) is invisible to unitAt().
+    // Attack and heal targets are matched by tile, not by clickedUnit: a
+    // knocked-out body (a wraith's consume, a revive) is invisible to
+    // unitAt(). Standing targets come first in attackTargets, so they win a
+    // shared tile.
+    const target = this.attackTargets.find((u) => u.x === x && u.y === y);
     const healTarget = this.healTargets.find((u) => u.x === x && u.y === y);
     const allyTarget = this.allyAbilityTargets.find((u) => u === clickedUnit);
 
@@ -3948,9 +3950,14 @@ export class GameController {
     const isMelee = manhattanDistance(attacker, defender) === 1;
     const rawAnimName =
       (isMelee ? spec.meleeAnim : spec.rangedAnim) ?? "Attack";
-    const requestedAnim: AnimName = isAttackAnimName(rawAnimName)
-      ? rawAnimName
-      : "Attack";
+    // A wraith aiming at a knocked-out body consumes it, with its Consume
+    // clip in place of the swing (FUN_0042d720 at 0x42e525).
+    const consuming = attacker.stats.soulLeech && defender.knockedOut;
+    const requestedAnim: AnimName = consuming
+      ? "Consume"
+      : isAttackAnimName(rawAnimName)
+        ? rawAnimName
+        : "Attack";
     // A big attack (Power boosted far enough past its base - see rules'
     // isBigAttack) swings with the big version of that clip, and a magic
     // one hits with DamagedMagicBig (see #flinches); otherwise a
@@ -3986,6 +3993,12 @@ export class GameController {
       attacker.stats.damageType,
       bigAttack,
     );
+    // The body an attack on one stomps, taken before the result is
+    // applied: that takes it off the board.
+    const stomped = result.stomped.flatMap((id) => {
+      const body = this.#unitById(id);
+      return body ? [body] : [];
+    });
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
@@ -3996,10 +4009,16 @@ export class GameController {
     const primaryDamage = result.hits[0]?.damage ?? 0;
     const blocked = result.hits[0]?.blockedByBarrier;
     this.ui.log(
-      `${attacker.typeName} attacks ${defender.typeName} ` +
-        (blocked ? `- blocked!` : `for ${primaryDamage}`) +
-        (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
-        ` (placeholder formula). AP: ${this.game.ap}`,
+      consuming
+        ? `${attacker.typeName} consumes ${defender.typeName}` +
+            (result.soulsGained > 0
+              ? ` (max HP ${attacker.maxHp}, Power ${effectiveStat(this.game, attacker, "power")})`
+              : "") +
+            `. AP: ${this.game.ap}`
+        : `${attacker.typeName} attacks ${defender.typeName} ` +
+            (blocked ? `- blocked!` : `for ${primaryDamage}`) +
+            (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
+            ` (placeholder formula). AP: ${this.game.ap}`,
     );
     // Every reaction waits on the attacker's actual impact frames (its
     // played clip's own <Tag Type="Attack"> times, not a guess - see
@@ -4013,6 +4032,10 @@ export class GameController {
     // arrived.
     const tagTimes = attackerPuppet?.attackHitTimes[animName] ?? [];
     const windupDelay = tagTimes[0] ?? 0;
+    // A consumed body goes the way a stomped one does, as the hit lands:
+    // its Death clip and fade, the stomp burst and its thud (FUN_0042d720 at
+    // 0x42ed00, for a hit record the stomp flagged that took no HP).
+    this.#stomp(stomped, defender.x, defender.y, windupDelay);
     // Only a hit the original counts as ranged fires its projectile: one
     // landing farther than a tile away, or an adjacent one from a unit that
     // can reach farther and has no <AttackInfo meleeAnim> - its ranged

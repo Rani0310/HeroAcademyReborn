@@ -29,7 +29,7 @@ const DB = `<database>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
@@ -263,6 +263,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.bigAttackMultiplierThreshold, 1.6);
   equal(knight.damageType, "magical");
   equal(knight.actionCost, 2);
+  equal(knight.diesOnKnockOut, true);
+  equal(knight.soulLeech, true);
   deepEqual(knight.heal, {
     reviveFraction: 0.25,
     bindingHeal: 0.5,
@@ -348,6 +350,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.notEquippable, false);
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
+  equal(bare.soulLeech, false);
   deepEqual(bare.attack, {
     knockback: 0,
     leechPct: 0,

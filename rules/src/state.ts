@@ -40,6 +40,14 @@ export interface Unit {
   hp: number;
   knockedOut: boolean;
   buffs: ActiveBuff[];
+  /**
+   * Bodies this unit has consumed so far (a `<SoulLeech/>` wraith), at most
+   * SOUL_LEECH_MAX_CONSUMES - the original's entity `+0x64`. Each one adds
+   * SOUL_LEECH_POWER to its Power (see effectiveStat); the max HP it gained
+   * is already in `maxHp`. Kept through a knockout and a revive: the
+   * original's KO routine never resets it.
+   */
+  soulsConsumed: number;
 }
 
 /**
@@ -104,6 +112,7 @@ export function createUnit(
     hp: Math.max(1, roundToFive(Math.trunc(stats.hitpoints * healthFraction))),
     knockedOut: false,
     buffs: [],
+    soulsConsumed: 0,
   };
 }
 

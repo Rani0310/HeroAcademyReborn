@@ -1,6 +1,7 @@
 import type { StatKey, BuffConsume, BuffSpec } from "./types.js";
 import type { Unit, ActiveBuff, GameState } from "./state.js";
 import { roundToFive } from "./state.js";
+import { SOUL_LEECH_POWER } from "./soul-leech.js";
 
 // Buff maths. A unit's stats are never read raw off `unit.stats` once
 // buffs exist - combat goes through effectiveStat() so weaken, beer,
@@ -31,9 +32,10 @@ function premiumStatTileAmount(
 /**
  * `unit`'s value for `stat` with any premium square it stands on and its
  * buffs applied, built the way the original's own stat getters build it
- * (re/README.md "Damage formula"): the square's bonus is added (to Power
- * before buffs, to Defense/Resist after - those buffs are all adds, so
- * only Power cares), then each buff's effects apply in the order it was
+ * (re/README.md "Damage formula"): Power starts with SOUL_LEECH_POWER for
+ * each body a wraith has consumed (FUN_0044d140 at 0x44d1aa), the square's
+ * bonus is added (to Power before buffs, to Defense/Resist after - those
+ * buffs are all adds, so only Power cares), then each buff's effects apply in the order it was
  * attached, truncating to a whole number after every buff, and Power
  * finally rounds to the nearest 5. Defense and Resist aren't floored at 0:
  * a debuff that drives them negative (poisoner, jarate, physicalWeakness)
@@ -45,7 +47,9 @@ export function effectiveStat(
   stat: StatKey,
 ): number {
   const premium = premiumStatTileAmount(state, unit, stat);
-  let value = unit.stats[stat] + (stat === "power" ? premium : 0);
+  let value =
+    unit.stats[stat] +
+    (stat === "power" ? unit.soulsConsumed * SOUL_LEECH_POWER + premium : 0);
 
   for (const { spec } of unit.buffs) {
     for (const effect of spec.effects) {

@@ -509,8 +509,68 @@ Ported: moving or deploying onto a body (`rules/src/stomp.ts` `stompAt()`,
 called by `applyMove` and by the client's `#move`/`#deploy`), the Death clip
 and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
 trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
-`death` event). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
-attacking a body, `AutoStomp` and body expiry.
+`death` event). Attacking a body is ported for the wraith only (next
+section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
+raising or exploding a body, `AutoStomp` and body expiry.
+
+### Wraith consume (confirmed 2026-09-29)
+
+Raw disassembly again. `<SoulLeech/>` sets EntityTypeInfo `+0x199 & 0x8`
+(parser `0x4902a2`). Four places read it: the targeting check, the attack
+resolver, the attack visuals, and Soul Harvest's cast (`0x42c91b`, a
+different effect, not ported).
+
+- **Targeting** (`FUN_00444aa0`). Normally a knocked-out target fails. It
+  passes at `0x444b97` when the attacker's type has SoulLeech. The same
+  gate also lets through `RaiseDead` (`+0x16c`, the necromancer) and a
+  positive AttackInfo `+0x5c` (corpse explosion). The body must be
+  stompable (`FUN_00445a30`, state 9 + CanStomp). It can be on either side:
+  the "not an enemy" branch at `0x444c12` only asks that an ally be knocked
+  out. A crystal's body fails at `0x444c2e`. Range and blocking are then
+  checked as for any attack. Nothing here reads the consume count, so a
+  wraith that has hit its cap can still consume.
+- **Resolution** (`FUN_004460d0`). A knocked-out primary target isn't hit.
+  It goes to `FUN_0044f810(1, attacker)`, the stomp, and a non-crystal one
+  is counted (`[ebp-0x10c]`). The leech step then runs, gated only on
+  `leechPercentage > 0`: leech = trunc(damage to non-crystals × leech% ×
+  `FUN_0044e260`). For a SoulLeech attacker it then calls
+  `FUN_00450d40(count, attacker, &leech)` at `0x4476c9`, the only caller.
+  That function, when the unit's consume counter `+0x64` is below 3, takes
+  `n = min(count, 3 - counter)`, adds `100n` to the unit's max-HP bonus
+  `+0x60`, adds `100n` to the leech, and adds `n` to the counter. The
+  counter reaching 3 fires achievement 0x20. The leech then goes through
+  the HP pool mutator `FUN_004490e0`, which rounds to 5 and caps at max HP.
+  The max-HP getter `FUN_0044dbf0` returns round5(base + gear + `+0x60`), so
+  the cap already includes the new 100. The resolver's closing buff burn
+  (`FUN_0044e890(local_148, 1)`) runs unconditionally, so a consume spends
+  the attacker's buffs like any attack. The rules engine burns weaken on a
+  consume on that basis; `local_148`'s value wasn't traced.
+- **Power** (`FUN_0044d140` at `0x44d1aa`). Base Power + 50 × counter,
+  then the premium square, then buffs. The big-attack test still compares
+  against the type's bare Power.
+- **Persistence**. The KO routine `FUN_00448ee0` touches neither `+0x60`
+  nor `+0x64`, so the gains survive a knockout and a revive.
+- **Visuals** (`FUN_0042d720`). At `0x42e525`, a SoulLeech attacker whose
+  primary record's before-state is 9 plays anim type 34 (`0x22`,
+  `Consume`, from the string table in `FUN_00404120`) instead of its attack
+  clip. The wraith's Consume01 clip carries its own sound
+  (`DE-Wraith_Consume.mp3`), its `Effects/FX-WraithConsume01` puff and one
+  `Attack` tag at 0.7s. The body's record is flagged stomped with no HP
+  change, so the branch at `0x42ed00` gives it the usual stomp: Death clip,
+  0.5s fade, `CorpseStomp01` burst and thud at the hit time.
+- **Deploying a wraith onto a body** (`DeployToEntityState KnockedOut`,
+  the deploy check above) stomps the body and plays anim type 35 with
+  `Effects/WraithSpawn01` (`0x42da06`-`0x42dadf`). It grants nothing: it
+  never reaches `FUN_00450d40`.
+
+Ported in `rules/src/soul-leech.ts` (the constants and the cap),
+`rules/src/queries.ts` `computeAttackTargets()` (bodies as targets),
+`rules/src/combat.ts` `resolveAttack()`/`applyAttackResult()` (stomp, max
+HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client's
+`#attack` (Consume clip, stomp visuals). Not ported: the puppet swap to
+`DE-Wraith2..4` as it grows (the `<Upgrade>` paths inside its `<Puppet>`),
+deploying onto a body, and leech's crystal exclusion and `FUN_0044e260`
+multiplier.
 
 ### Cast powers: who they hit, and when (confirmed 2026-09-26)
 

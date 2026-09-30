@@ -73,6 +73,12 @@ export {
   applyAllyAbilityResult,
 } from "./ally-ability.js";
 export { stompAt } from "./stomp.js";
+export {
+  SOUL_LEECH_MAX_CONSUMES,
+  SOUL_LEECH_MAX_HP,
+  SOUL_LEECH_POWER,
+  soulsGained,
+} from "./soul-leech.js";
 export type { Rng, DeckDraw, Rack } from "./deck.js";
 export {
   buildDeck,

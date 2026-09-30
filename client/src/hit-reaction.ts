@@ -143,7 +143,7 @@ export function hitSchedule(
   };
 }
 
-/** Every clip a unit swings an attack with - see attackAnim. */
+/** Every clip a unit swings an attack with - see attackAnim - and the wraith's Consume, the clip its attack on a body plays instead. */
 const ATTACK_ANIM_NAMES = new Set<AnimName>([
   "Attack",
   "AttackMelee",
@@ -151,6 +151,7 @@ const ATTACK_ANIM_NAMES = new Set<AnimName>([
   "AttackBig",
   "AttackBigMelee",
   "AttackUpgrade",
+  "Consume",
 ]);
 
 /** Whether `name` is one of the clips an attack swings with. */

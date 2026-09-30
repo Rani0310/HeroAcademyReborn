@@ -305,6 +305,13 @@ export interface UnitStats {
   allyAbility: AllyAbilitySpec | null;
   diesOnKnockOut: boolean;
   /**
+   * `<SoulLeech/>` on a unit (the wraith): it can aim its attack at a
+   * knocked-out body, ally or enemy, and consume it - see combat.ts's
+   * resolveAttack and re/README.md "Wraith consume". The Soul Harvest power
+   * carries the same tag for its own, different effect, which isn't ported.
+   */
+  soulLeech: boolean;
+  /**
    * `<CantTeleportWith/>`: a swap can't be aimed at this unit - the crystals,
    * the TF2 dispenser/sentry, the train and the bamboo. The ninja can't
    * trade places with its own crystal.

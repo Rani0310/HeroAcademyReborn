@@ -142,7 +142,7 @@ test("hitSchedule: a chain hop delays everything, and no tags means a hit at 0",
   near(untagged.hits[0], 0);
 });
 
-test("isAttackAnim: every swing, big or not, and nothing else", () => {
+test("isAttackAnim: every swing, big or not, a consume, and nothing else", () => {
   for (const name of [
     "Attack",
     "AttackMelee",
@@ -150,6 +150,7 @@ test("isAttackAnim: every swing, big or not, and nothing else", () => {
     "AttackBig",
     "AttackBigMelee",
     "AttackUpgrade",
+    "Consume",
   ] as const) {
     equal(isAttackAnim(name), true, name);
   }

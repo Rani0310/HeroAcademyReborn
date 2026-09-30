@@ -3,6 +3,8 @@ import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, roundToFive } from "./state.js";
 import { mitigate, manhattanDistance } from "./queries.js";
 import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
+import { stompAt } from "./stomp.js";
+import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
 // concrete list of what happens (damage per target, knockbacks, leech,
@@ -99,7 +101,11 @@ export interface BuffRemoval {
 export interface AttackResult {
   attackerId: number;
   hits: Hit[];
-  /** HP the attacker regains from leech (already capped to its max). */
+  /** Knocked-out bodies the attack was aimed at, stomped rather than hit - a wraith's Consume. */
+  stomped: number[];
+  /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
+  soulsGained: number;
+  /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises). */
   leechHeal: number;
   attackerHpBefore: number;
   attackerHpAfter: number;
@@ -554,9 +560,19 @@ export function resolveAttack(
   // calling this (the attack's animation starts before the hit resolves).
   const isMelee = manhattanDistance(attacker, target) === 1;
 
-  const { hits, events, attached, consumed, hpRemoved } = resolveHits(
+  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith can
+  // aim one (see computeAttackTargets) - doesn't hit it: the resolver
+  // (FUN_004460d0) stomps it instead and counts it for the soul leech below.
+  const stomped = target.knockedOut ? [target.id] : [];
+  const {
+    hits,
+    events: hitEvents,
+    attached,
+    consumed,
+    hpRemoved,
+  } = resolveHits(
     state,
-    attackTargets(state, attacker, target),
+    attackTargets(state, attacker, target).filter((s) => !s.unit.knockedOut),
     {
       power: effectiveStat(state, attacker, "power"),
       multiplier: isMelee
@@ -569,6 +585,10 @@ export function resolveAttack(
       attachSourceId: attacker.id,
     },
   );
+  const events: GameEvent[] = [
+    ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
+    ...hitEvents,
+  ];
 
   // The attacker's own "spend on your next attack" buffs (weaken it's
   // carrying, scroll, meat) fired for this hit's damage above and now
@@ -586,11 +606,22 @@ export function resolveAttack(
 
   const attackerHpBefore = attacker.hp;
   let leechHeal = 0;
+  let gained = 0;
   if (spec.leechPct > 0 && !attacker.knockedOut) {
+    // A wraith's consume only pays out here, inside the leech step
+    // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
+    // takes the same amount on top.
+    gained = soulsGained(attacker, stomped.length);
     // Off the HP the hits actually took, truncated, then onto a multiple
-    // of 5 like any HP change (FUN_004460d0 at 0044768f).
-    const wanted = roundToFive(Math.trunc(hpRemoved * spec.leechPct));
-    leechHeal = Math.min(wanted, attacker.maxHp - attackerHpBefore);
+    // of 5 like any HP change (FUN_004460d0 at 0044768f), up to the max
+    // HP the consume just raised.
+    const wanted = roundToFive(
+      Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP,
+    );
+    leechHeal = Math.min(
+      wanted,
+      attacker.maxHp + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
+    );
   }
   const attackerHpAfter = attackerHpBefore + leechHeal;
   if (leechHeal > 0) {
@@ -607,6 +638,8 @@ export function resolveAttack(
   return {
     attackerId: attacker.id,
     hits,
+    stomped,
+    soulsGained: gained,
     leechHeal,
     attackerHpBefore,
     attackerHpAfter,
@@ -720,18 +753,25 @@ function applyHits(
 
 /**
  * Writes an AttackResult into `state` (mutating it): everything `applyHits`
- * does, plus healing the attacker for leech. Meant to run on a state the
- * caller already owns/cloned. Returns the units the attack killed outright
- * (`<DiesOnKnockOut/>`), which are no longer in `state.units`.
+ * does, plus stomping the body it was aimed at (see stomp.ts), growing a
+ * wraith that consumed it and healing the attacker for leech. Meant to run
+ * on a state the caller already owns/cloned. Returns the units the attack
+ * killed outright (`<DiesOnKnockOut/>`), which are no longer in
+ * `state.units`; a stomped body isn't one of them.
  */
 export function applyAttackResult(
   state: GameState,
   result: AttackResult,
 ): Unit[] {
   const died = applyHits(state, result);
-  if (result.leechHeal > 0) {
-    const attacker = state.units.find((u) => u.id === result.attackerId);
-    if (attacker) attacker.hp = result.attackerHpAfter;
+  for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
+    stompAt(state, body.x, body.y);
+  }
+  const attacker = state.units.find((u) => u.id === result.attackerId);
+  if (attacker) {
+    attacker.soulsConsumed += result.soulsGained;
+    attacker.maxHp += result.soulsGained * SOUL_LEECH_MAX_HP;
+    if (result.leechHeal > 0) attacker.hp = result.attackerHpAfter;
   }
   return died;
 }

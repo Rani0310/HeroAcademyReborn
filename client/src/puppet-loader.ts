@@ -153,6 +153,8 @@ export type AnimName =
   | "AttackBig"
   | "AttackBigMelee"
   | "AttackUpgrade"
+  /** The wraith's attack on a knocked-out body (anim type 34), in place of its usual swing - FUN_0042d720 picks it at 0x42e53c for a `<SoulLeech/>` attacker whose target was lying knocked out. See rules' soul-leech.ts. */
+  | "Consume"
   | "Damaged"
   | "DamagedMagic"
   | "DamagedMagicBig"
@@ -438,6 +440,7 @@ export async function loadAnimatedPuppet(
     "AttackBig",
     "AttackBigMelee",
     "AttackUpgrade",
+    "Consume",
     "Damaged",
     "DamagedMagic",
     "DamagedMagicBig",
