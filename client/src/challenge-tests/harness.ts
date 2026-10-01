@@ -662,7 +662,16 @@ async function openBoard(
   };
   labelAt = (x, y) => {
     const here = game.game.units.filter((u) => u.x === x && u.y === y);
-    const unit = here.find((u) => !u.knockedOut) ?? here[0];
+    // A unit that dies rather than being knocked out (a phantom) has left
+    // the rules state before its number comes up: it's still fading out
+    // where it stood.
+    const gone = [...seenUnits.values()].filter(
+      (u) =>
+        u.x === x &&
+        u.y === y &&
+        !game.game.units.some((live) => live.id === u.id),
+    );
+    const unit = here.find((u) => !u.knockedOut) ?? here[0] ?? gone[0];
     return unit ? label(unit) : `${x},${y}`;
   };
   const unitNamed = (name: string): Unit => {
