@@ -21,12 +21,45 @@ import {
   runsOutOfActionPoints,
   standing,
   step,
+  winsBy,
 } from "./expected.js";
 
 // The ORC_Damage set's first variant (see DAMAGE in expected.ts).
 const ORC_DAMAGE = "sound/ORC_Damaged_01.mp3";
 const KNIGHT_ATTACK = "sound/Civ_Knight_Attack.mp3";
 const WARRIOR_KO = "sound/ORC_Warrior_KO.mp3";
+
+/**
+ * Every other way to win the search found (3, beyond the win test's;
+ * see winsBy in expected.ts), each played in full by a test of its own.
+ */
+const OTHER_WINS: string[][] = [
+  // The win test's five actions, the inferno going off before the
+  // wizard's attack.
+  [
+    "archer@0,1 attacks warrior@2,1",
+    "knight@6,2 attacks warrior@5,2",
+    "knight@3,4 attacks warrior@3,3",
+    "inferno at 3,1",
+    "wizard@4,0 attacks warrior@5,2",
+  ],
+  // The inferno at 3,2 instead: last, or second with the archer
+  // shooting last.
+  [
+    "archer@0,1 attacks warrior@2,1",
+    "knight@6,2 attacks warrior@5,2",
+    "knight@3,4 attacks warrior@3,3",
+    "wizard@4,0 attacks warrior@5,2",
+    "inferno at 3,2",
+  ],
+  [
+    "knight@6,2 attacks warrior@5,2",
+    "inferno at 3,2",
+    "knight@3,4 attacks warrior@3,3",
+    "wizard@4,0 attacks warrior@5,2",
+    "archer@0,1 attacks warrior@2,1",
+  ],
+];
 
 describe("challenge080 Warrior Bash", () => {
   it("opens on its goal note, then plays once the note is tapped", () =>
@@ -209,4 +242,14 @@ describe("challenge080 Warrior Bash", () => {
         nextBoard("challenge084"),
       );
     }));
+
+  describe("other ways to win", () => {
+    for (const line of OTHER_WINS) {
+      it(line.join(" → "), () =>
+        withBoard("challenge080", (board) =>
+          winsBy(board, "challenge080", line),
+        ),
+      );
+    }
+  });
 });

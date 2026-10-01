@@ -21,9 +21,190 @@ import {
   runsOutOfActionPoints,
   standing,
   step,
+  winsBy,
 } from "./expected.js";
 
 const NECROMANCER_DEATH = "sound/DE-Heretic_Death.mp3";
+
+/**
+ * Every other way to win the search found (24, beyond the win test's;
+ * see winsBy in expected.ts), each played in full by a test of its own.
+ */
+const OTHER_WINS: string[][] = [
+  // The win test's five actions in other orders, and with the wizard
+  // stepping to 4,1, 4,2 or 5,1 instead.
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 4,1",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 4,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+  ],
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 4,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 4,2",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+  ],
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 5,0",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 5,1",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "archer@4,4 attacks necromancer@5,2",
+    "wizard@4,0 moves to 5,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+  ],
+  [
+    "wizard@4,0 moves to 4,1",
+    "ninja@2,2 swaps with archer@4,4",
+    "archer@4,4 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 4,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "archer@4,4 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 4,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "archer@4,4 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 4,2",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "archer@4,4 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 5,0",
+    "ninja@2,2 swaps with archer@4,4",
+    "archer@4,4 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 5,0",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "archer@4,4 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 5,1",
+    "ninja@2,2 swaps with archer@4,4",
+    "archer@4,4 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+    "wizard@4,0 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 5,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "archer@4,4 attacks necromancer@5,2",
+  ],
+  // knight@6,2 hits necromancer@5,2 instead of the archer.
+  [
+    "wizard@4,0 moves to 4,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "knight@6,2 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+  ],
+  [
+    "wizard@4,0 moves to 4,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "knight@6,2 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 4,2",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "knight@6,2 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 5,0",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "knight@6,2 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+  ],
+  [
+    "wizard@4,0 moves to 5,0",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "knight@6,2 attacks necromancer@5,2",
+  ],
+  [
+    "wizard@4,0 moves to 5,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "knight@6,2 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+  ],
+  [
+    "wizard@4,0 moves to 5,1",
+    "wizard@4,0 attacks necromancer@5,2",
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "knight@6,2 attacks necromancer@5,2",
+  ],
+  // The ninja swaps twice, with the archer and then the wizard, and the
+  // wizard attacks necromancer@5,4.
+  [
+    "ninja@2,2 swaps with archer@4,4",
+    "archer@4,4 attacks necromancer@5,2",
+    "ninja@2,2 attacks necromancer@5,4",
+    "ninja@2,2 swaps with wizard@4,0",
+    "wizard@4,0 attacks necromancer@5,4",
+  ],
+  [
+    "ninja@2,2 swaps with archer@4,4",
+    "ninja@2,2 attacks necromancer@5,4",
+    "ninja@2,2 swaps with wizard@4,0",
+    "wizard@4,0 attacks necromancer@5,4",
+    "archer@4,4 attacks necromancer@5,2",
+  ],
+];
 
 describe("challenge085 Switcheroo", () => {
   it("opens on its goal note, then plays once the note is tapped", () =>
@@ -179,4 +360,14 @@ describe("challenge085 Switcheroo", () => {
         nextBoard("challenge083"),
       );
     }));
+
+  describe("other ways to win", () => {
+    for (const line of OTHER_WINS) {
+      it(line.join(" → "), () =>
+        withBoard("challenge085", (board) =>
+          winsBy(board, "challenge085", line),
+        ),
+      );
+    }
+  });
 });

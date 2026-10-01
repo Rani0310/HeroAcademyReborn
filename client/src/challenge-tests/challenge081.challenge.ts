@@ -21,10 +21,199 @@ import {
   runsOutOfActionPoints,
   standing,
   step,
+  winsBy,
 } from "./expected.js";
 
 const WIZARD_ATTACK = "sound/Civ_Wizard_Attack.mp3";
 const KNIGHT_DEATH = "sound/Civ_Death_Knight_Element.mp3";
+
+/**
+ * Every other way to win the search found (25, beyond the win test's;
+ * see winsBy in expected.ts), each played in full by a test of its own.
+ */
+const OTHER_WINS: string[][] = [
+  // The win test's five actions with the archer shooting last, or the
+  // wizard stepping to 4,3 or 6,4 instead, or both.
+  [
+    "archer@2,2 attacks knight@5,2",
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "archer@2,2 attacks knight@5,2",
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 6,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "archer@2,2 attacks knight@5,2",
+  ],
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "archer@2,2 attacks knight@5,2",
+  ],
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 6,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "archer@2,2 attacks knight@5,2",
+  ],
+  // No weapon: the archer, and three chain lightnings.
+  [
+    "archer@2,2 attacks knight@5,2",
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "archer@2,2 attacks knight@5,2",
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "archer@2,2 attacks knight@5,2",
+    "wizard@4,4 moves to 6,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "archer@2,2 attacks knight@5,2",
+  ],
+  [
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "archer@2,2 attacks knight@5,2",
+  ],
+  [
+    "wizard@4,4 moves to 6,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "archer@2,2 attacks knight@5,2",
+  ],
+  // No archer: the armed wizard hits knight@5,2 itself once.
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@5,2",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@5,2",
+  ],
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@5,2",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "weapon on wizard@4,4",
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@5,2",
+  ],
+  [
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@5,2",
+    "weapon on wizard@4,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@5,2",
+    "weapon on wizard@4,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  // Neither: the wizard alone, four attacks.
+  [
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@5,2",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "wizard@4,4 moves to 4,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@5,2",
+  ],
+  [
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@5,2",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+  ],
+  [
+    "wizard@4,4 moves to 5,4",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@6,3",
+    "wizard@4,4 attacks knight@5,2",
+  ],
+  // The other wizard, armed, alone.
+  [
+    "weapon on wizard@4,0",
+    "wizard@4,0 moves to 4,1",
+    "wizard@4,0 attacks knight@5,2",
+    "wizard@4,0 attacks knight@5,2",
+    "wizard@4,0 attacks knight@6,1",
+  ],
+  [
+    "weapon on wizard@4,0",
+    "wizard@4,0 moves to 4,1",
+    "wizard@4,0 attacks knight@5,2",
+    "wizard@4,0 attacks knight@6,1",
+    "wizard@4,0 attacks knight@5,2",
+  ],
+  [
+    "weapon on wizard@4,0",
+    "wizard@4,0 moves to 5,0",
+    "wizard@4,0 attacks knight@5,2",
+    "wizard@4,0 attacks knight@5,2",
+    "wizard@4,0 attacks knight@6,1",
+  ],
+  [
+    "weapon on wizard@4,0",
+    "wizard@4,0 moves to 5,0",
+    "wizard@4,0 attacks knight@5,2",
+    "wizard@4,0 attacks knight@6,1",
+    "wizard@4,0 attacks knight@5,2",
+  ],
+];
 
 describe("challenge081 Knight Fight", () => {
   it("opens on its goal note, then plays once the note is tapped", () =>
@@ -181,4 +370,14 @@ describe("challenge081 Knight Fight", () => {
         nextBoard("challenge080"),
       );
     }));
+
+  describe("other ways to win", () => {
+    for (const line of OTHER_WINS) {
+      it(line.join(" → "), () =>
+        withBoard("challenge081", (board) =>
+          winsBy(board, "challenge081", line),
+        ),
+      );
+    }
+  });
 });

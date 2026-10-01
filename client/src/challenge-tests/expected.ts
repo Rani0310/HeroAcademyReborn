@@ -212,3 +212,34 @@ export async function endsInVictory(
   board.stop();
   ok(theme!.stopped);
 }
+
+/**
+ * Plays `line` from the opening, each action as board.act takes it, and
+ * checks it wins on its last action and not before: the ending comes once,
+ * a victory, and the challenge is marked beaten. For the other ways a
+ * board can be won - each challenge's win test checks one line's every
+ * number and its ending in full.
+ *
+ * Those other ways are what a search through the real controller found:
+ * every line of up to five actions, except that it only tried a move that
+ * gave the unit a new target or put it on a premium square, a board-wide
+ * cast only next to a standing enemy, and nothing but attacks and dock
+ * items with one action point left. Lines that only reorder actions and
+ * pass through the same positions count once.
+ */
+export async function winsBy(
+  board: Board,
+  puzzleId: string,
+  line: string[],
+): Promise<void> {
+  await board.tapNote();
+  for (const [i, action] of line.entries()) {
+    const { gameOver } = await board.act(action);
+    equal(gameOver, i === line.length - 1 ? "victory" : null, action);
+  }
+  deepEqual(
+    board.gameOvers.map((seen) => seen.outcome),
+    ["victory"],
+  );
+  ok(isCompleted(puzzleId));
+}

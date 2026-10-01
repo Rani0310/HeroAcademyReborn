@@ -24,6 +24,7 @@ import {
   runsOutOfActionPoints,
   standing,
   step,
+  winsBy,
 } from "./expected.js";
 
 const IMPALER_DEATH = "sound/DE-Impaler_Death.mp3";
@@ -63,6 +64,52 @@ function inferno(
 
 const FALLS: AnimName[] = ["KnockedOut", "KnockedOutIdle"];
 const SINGED: AnimName[] = ["DamagedMagic", "IdleWeak"];
+
+/**
+ * Every other way to win the search found (5, beyond the win test's;
+ * see winsBy in expected.ts), each played in full by a test of its own.
+ */
+const OTHER_WINS: string[][] = [
+  // The win test's five actions, the archer shooting before the last
+  // inferno, or the inferno at 2,2 going last.
+  [
+    "inferno at 2,2",
+    "inferno at 4,2",
+    "inferno at 4,3",
+    "archer@4,2 attacks voidmonk@7,2",
+    "inferno at 7,3",
+  ],
+  [
+    "inferno at 4,2",
+    "inferno at 4,3",
+    "inferno at 7,3",
+    "archer@4,2 attacks voidmonk@7,2",
+    "inferno at 2,2",
+  ],
+  // An inferno at 5,3 rather than 4,3.
+  [
+    "inferno at 2,2",
+    "inferno at 4,2",
+    "inferno at 5,3",
+    "archer@4,2 attacks voidmonk@7,2",
+    "inferno at 7,3",
+  ],
+  [
+    "inferno at 4,2",
+    "inferno at 5,3",
+    "inferno at 7,3",
+    "archer@4,2 attacks voidmonk@7,2",
+    "inferno at 2,2",
+  ],
+  // Infernos at 5,3 and 8,3 rather than 4,3 and 7,3.
+  [
+    "inferno at 2,2",
+    "inferno at 4,2",
+    "inferno at 5,3",
+    "archer@4,2 attacks voidmonk@7,2",
+    "inferno at 8,3",
+  ],
+];
 
 describe("challenge084 Firestorm", () => {
   it("opens on its goal note, then plays once the note is tapped", () =>
@@ -271,4 +318,14 @@ describe("challenge084 Firestorm", () => {
         nextBoard("challenge085"),
       );
     }));
+
+  describe("other ways to win", () => {
+    for (const line of OTHER_WINS) {
+      it(line.join(" → "), () =>
+        withBoard("challenge084", (board) =>
+          winsBy(board, "challenge084", line),
+        ),
+      );
+    }
+  });
 });

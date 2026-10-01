@@ -90,6 +90,7 @@ describe("challenge083 Wizard Dance", () => {
       );
     }));
 
+  // The only way to win the search found (see winsBy in expected.ts).
   it("wins: two scrolled wizards and an inferno, the chain taking re/README.md's one winning hop", () =>
     withBoard(
       "challenge083",

@@ -26,10 +26,42 @@ import {
   runsOutOfActionPoints,
   standing,
   step,
+  winsBy,
 } from "./expected.js";
 
 const PHANTOM_DEATH = "sound/DE-Phantom_Death.mp3";
 const FALLS: AnimName[] = ["KnockedOut", "KnockedOutIdle"];
+
+/**
+ * Every other way to win the search found (3, beyond the win test's;
+ * see winsBy in expected.ts), each played in full by a test of its own.
+ */
+const OTHER_WINS: string[][] = [
+  // The win test's five actions, the archer shooting last.
+  [
+    "scroll on knight@3,1",
+    "wizard@2,1 attacks voidmonk@4,1",
+    "knight@3,1 attacks voidmonk@4,1",
+    "inferno at 6,2",
+    "archer@2,3 attacks impaler@5,3",
+  ],
+  // knight@5,4 hits the impaler instead of the archer.
+  [
+    "scroll on knight@3,1",
+    "knight@5,4 attacks impaler@5,3",
+    "wizard@2,1 attacks voidmonk@4,1",
+    "knight@3,1 attacks voidmonk@4,1",
+    "inferno at 6,2",
+  ],
+  // knight@5,4 hits the impaler, and the scroll goes on the wizard.
+  [
+    "scroll on wizard@2,1",
+    "knight@5,4 attacks impaler@5,3",
+    "wizard@2,1 attacks voidmonk@4,1",
+    "knight@3,1 attacks voidmonk@4,1",
+    "inferno at 6,2",
+  ],
+];
 
 describe("challenge082 Cluster Bomb", () => {
   it("opens on its goal note, then plays once the note is tapped", () =>
@@ -223,4 +255,16 @@ describe("challenge082 Cluster Bomb", () => {
       },
       CRYSTALS_CANT_CELEBRATE,
     ));
+
+  describe("other ways to win", () => {
+    for (const line of OTHER_WINS) {
+      it(line.join(" → "), () =>
+        withBoard(
+          "challenge082",
+          (board) => winsBy(board, "challenge082", line),
+          CRYSTALS_CANT_CELEBRATE,
+        ),
+      );
+    }
+  });
 });
