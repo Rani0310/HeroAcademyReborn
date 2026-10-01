@@ -14,7 +14,6 @@ import {
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
-  LATE_CARD_PRESS,
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
@@ -122,158 +121,154 @@ describe("challenge084 Firestorm", () => {
     }));
 
   it("wins: four infernos burn through ten of them, and the archer finishes the last", () =>
-    withBoard(
-      "challenge084",
-      async (board) => {
-        await board.tapNote();
-        deepEqual(
-          await board.act("inferno at 2,2"),
-          inferno(
-            4,
-            [0, 2],
-            {
-              "impaler@1,1": { hp: [200, 0], knockedOut: true },
-              "voidmonk@2,3": { hp: [200, 0], knockedOut: true },
-              "impaler@3,1": { hp: [400, 50] },
-              "voidmonk@3,2": { hp: [400, 120] },
-            },
-            {
-              "impaler@1,1": FALLS,
-              "voidmonk@2,3": FALLS,
-              "impaler@3,1": SINGED,
-              "voidmonk@3,2": SINGED,
-            },
-            [IMPALER_DEATH, VOIDMONK_DEATH],
-            [
-              "200 over impaler@1,1",
-              "200 over voidmonk@2,3",
-              "350 over impaler@3,1",
-              "280 over voidmonk@3,2",
-            ],
-          ),
-        );
-        // On the archer's own square, which it doesn't touch.
-        deepEqual(
-          await board.act("inferno at 4,2"),
-          inferno(
-            3,
-            [2, 4],
-            {
-              "impaler@3,1": { hp: [50, 0], knockedOut: true },
-              "voidmonk@3,2": { hp: [120, 0], knockedOut: true },
-              "impaler@4,3": { hp: [400, 50] },
-              "impaler@5,2": { hp: [400, 50] },
-              "voidmonk@5,3": { hp: [400, 120] },
-            },
-            {
-              "impaler@3,1": FALLS,
-              "voidmonk@3,2": FALLS,
-              "impaler@4,3": SINGED,
-              "impaler@5,2": SINGED,
-              "voidmonk@5,3": SINGED,
-            },
-            [IMPALER_DEATH, VOIDMONK_DEATH],
-            [
-              "50 over impaler@3,1",
-              "120 over voidmonk@3,2",
-              "350 over impaler@4,3",
-              "350 over impaler@5,2",
-              "280 over voidmonk@5,3",
-            ],
-          ),
-        );
-        deepEqual(
-          await board.act("inferno at 4,3"),
-          inferno(
-            2,
-            [4, 8],
-            {
-              "impaler@4,3": { hp: [50, 0], knockedOut: true },
-              "voidmonk@4,4": { hp: [200, 0], knockedOut: true },
-              "impaler@5,2": { hp: [50, 0], knockedOut: true },
-              "voidmonk@5,3": { hp: [120, 0], knockedOut: true },
-            },
-            {
-              "impaler@4,3": FALLS,
-              "voidmonk@4,4": FALLS,
-              "impaler@5,2": FALLS,
-              "voidmonk@5,3": FALLS,
-            },
-            [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH, VOIDMONK_DEATH],
-            [
-              "50 over impaler@4,3",
-              "200 over voidmonk@4,4",
-              "50 over impaler@5,2",
-              "120 over voidmonk@5,3",
-            ],
-          ),
-        );
-        deepEqual(
-          await board.act("inferno at 7,3"),
-          inferno(
-            1,
-            [8, 10],
-            {
-              "impaler@6,3": { hp: [200, 0], knockedOut: true },
-              "voidmonk@7,2": { hp: [600, 320] },
-              "impaler@8,4": { hp: [200, 0], knockedOut: true },
-            },
-            {
-              "impaler@6,3": FALLS,
-              "voidmonk@7,2": SINGED,
-              "impaler@8,4": FALLS,
-            },
-            [IMPALER_DEATH, IMPALER_DEATH],
-            [
-              "200 over impaler@6,3",
-              "280 over voidmonk@7,2",
-              "200 over impaler@8,4",
-            ],
-          ),
-        );
-        // One inferno left on the dock, unused.
-        deepEqual(board.game.rack, [null, null, null, null, "inferno", null]);
-        deepEqual(await board.act("archer@4,2 attacks voidmonk@7,2"), {
-          ...step(0, {
-            units: { "voidmonk@7,2": { hp: [320, 0], knockedOut: true } },
-            clips: {
-              "archer@4,2": ["IdleActive", "Attack", "IdleFull", "Cheer"],
-              "voidmonk@7,2": FALLS,
-            },
-            sounds: [
-              SELECT,
-              "sound/Civ_Archer_Attack_Arrow.mp3",
-              DAMAGE,
-              KO_PUNCH,
-              VOIDMONK_DEATH,
-              WIN_THEME,
-            ],
-            flyouts: ["320 over voidmonk@7,2"],
-          }),
-          koCount: [10, 11],
-          gameOver: "victory",
-        });
-        await endsInVictory(
-          board,
-          "challenge084",
+    withBoard("challenge084", async (board) => {
+      await board.tapNote();
+      deepEqual(
+        await board.act("inferno at 2,2"),
+        inferno(
+          4,
+          [0, 2],
           {
-            "archer@4,2": "Cheer",
-            "impaler@1,1": "KnockedOutIdle",
-            "voidmonk@2,3": "KnockedOutIdle",
-            "impaler@3,1": "KnockedOutIdle",
-            "voidmonk@3,2": "KnockedOutIdle",
-            "impaler@4,3": "KnockedOutIdle",
-            "voidmonk@4,4": "KnockedOutIdle",
-            "impaler@5,2": "KnockedOutIdle",
-            "voidmonk@5,3": "KnockedOutIdle",
-            "impaler@6,3": "KnockedOutIdle",
-            "voidmonk@7,2": "KnockedOutIdle",
-            "impaler@8,4": "KnockedOutIdle",
+            "impaler@1,1": { hp: [200, 0], knockedOut: true },
+            "voidmonk@2,3": { hp: [200, 0], knockedOut: true },
+            "impaler@3,1": { hp: [400, 50] },
+            "voidmonk@3,2": { hp: [400, 120] },
           },
-          NEXT_OR_BACK,
-          nextBoard("challenge085"),
-        );
-      },
-      [LATE_CARD_PRESS],
-    ));
+          {
+            "impaler@1,1": FALLS,
+            "voidmonk@2,3": FALLS,
+            "impaler@3,1": SINGED,
+            "voidmonk@3,2": SINGED,
+          },
+          [IMPALER_DEATH, VOIDMONK_DEATH],
+          [
+            "200 over impaler@1,1",
+            "200 over voidmonk@2,3",
+            "350 over impaler@3,1",
+            "280 over voidmonk@3,2",
+          ],
+        ),
+      );
+      // On the archer's own square, which it doesn't touch.
+      deepEqual(
+        await board.act("inferno at 4,2"),
+        inferno(
+          3,
+          [2, 4],
+          {
+            "impaler@3,1": { hp: [50, 0], knockedOut: true },
+            "voidmonk@3,2": { hp: [120, 0], knockedOut: true },
+            "impaler@4,3": { hp: [400, 50] },
+            "impaler@5,2": { hp: [400, 50] },
+            "voidmonk@5,3": { hp: [400, 120] },
+          },
+          {
+            "impaler@3,1": FALLS,
+            "voidmonk@3,2": FALLS,
+            "impaler@4,3": SINGED,
+            "impaler@5,2": SINGED,
+            "voidmonk@5,3": SINGED,
+          },
+          [IMPALER_DEATH, VOIDMONK_DEATH],
+          [
+            "50 over impaler@3,1",
+            "120 over voidmonk@3,2",
+            "350 over impaler@4,3",
+            "350 over impaler@5,2",
+            "280 over voidmonk@5,3",
+          ],
+        ),
+      );
+      deepEqual(
+        await board.act("inferno at 4,3"),
+        inferno(
+          2,
+          [4, 8],
+          {
+            "impaler@4,3": { hp: [50, 0], knockedOut: true },
+            "voidmonk@4,4": { hp: [200, 0], knockedOut: true },
+            "impaler@5,2": { hp: [50, 0], knockedOut: true },
+            "voidmonk@5,3": { hp: [120, 0], knockedOut: true },
+          },
+          {
+            "impaler@4,3": FALLS,
+            "voidmonk@4,4": FALLS,
+            "impaler@5,2": FALLS,
+            "voidmonk@5,3": FALLS,
+          },
+          [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH, VOIDMONK_DEATH],
+          [
+            "50 over impaler@4,3",
+            "200 over voidmonk@4,4",
+            "50 over impaler@5,2",
+            "120 over voidmonk@5,3",
+          ],
+        ),
+      );
+      deepEqual(
+        await board.act("inferno at 7,3"),
+        inferno(
+          1,
+          [8, 10],
+          {
+            "impaler@6,3": { hp: [200, 0], knockedOut: true },
+            "voidmonk@7,2": { hp: [600, 320] },
+            "impaler@8,4": { hp: [200, 0], knockedOut: true },
+          },
+          {
+            "impaler@6,3": FALLS,
+            "voidmonk@7,2": SINGED,
+            "impaler@8,4": FALLS,
+          },
+          [IMPALER_DEATH, IMPALER_DEATH],
+          [
+            "200 over impaler@6,3",
+            "280 over voidmonk@7,2",
+            "200 over impaler@8,4",
+          ],
+        ),
+      );
+      // One inferno left on the dock, unused.
+      deepEqual(board.game.rack, [null, null, null, null, "inferno", null]);
+      deepEqual(await board.act("archer@4,2 attacks voidmonk@7,2"), {
+        ...step(0, {
+          units: { "voidmonk@7,2": { hp: [320, 0], knockedOut: true } },
+          clips: {
+            "archer@4,2": ["IdleActive", "Attack", "IdleFull", "Cheer"],
+            "voidmonk@7,2": FALLS,
+          },
+          sounds: [
+            SELECT,
+            "sound/Civ_Archer_Attack_Arrow.mp3",
+            DAMAGE,
+            KO_PUNCH,
+            VOIDMONK_DEATH,
+            WIN_THEME,
+          ],
+          flyouts: ["320 over voidmonk@7,2"],
+        }),
+        koCount: [10, 11],
+        gameOver: "victory",
+      });
+      await endsInVictory(
+        board,
+        "challenge084",
+        {
+          "archer@4,2": "Cheer",
+          "impaler@1,1": "KnockedOutIdle",
+          "voidmonk@2,3": "KnockedOutIdle",
+          "impaler@3,1": "KnockedOutIdle",
+          "voidmonk@3,2": "KnockedOutIdle",
+          "impaler@4,3": "KnockedOutIdle",
+          "voidmonk@4,4": "KnockedOutIdle",
+          "impaler@5,2": "KnockedOutIdle",
+          "voidmonk@5,3": "KnockedOutIdle",
+          "impaler@6,3": "KnockedOutIdle",
+          "voidmonk@7,2": "KnockedOutIdle",
+          "impaler@8,4": "KnockedOutIdle",
+        },
+        NEXT_OR_BACK,
+        nextBoard("challenge085"),
+      );
+    }));
 });

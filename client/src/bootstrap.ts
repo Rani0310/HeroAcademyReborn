@@ -28,7 +28,7 @@ import type { BoardObserver, GameController } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
-import { loadSoundSets, playSound } from "./sound.js";
+import { loadSoundSets, playSound, preloadSounds } from "./sound.js";
 import { resolveEnding } from "./ending.js";
 import type { EndingChoice } from "./ending.js";
 import { lookupString } from "./strings.js";
@@ -44,6 +44,16 @@ import type { Rng } from "@heroacademy/rules";
  * landing on top of the animation as it starts.
  */
 const ENDING_CHOICES_DELAY_MS = 2500;
+
+/**
+ * The end card's press. The menus play the same sound, but through their
+ * own <audio> (home.ts), so nothing decodes it for sound.ts unless the
+ * board does - see startGame.
+ */
+const ENDING_CHOICE_SOUND = "sound/UI_Front_End_Select.mp3";
+
+/** The board's back button's press, preloaded the same way - see startGame. */
+const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
 
 /**
  * Wires the end-of-challenge card to the controller. On a win it offers
@@ -78,7 +88,7 @@ function wireEndingChoices(
     label: lookupString(label),
     size,
     choose: () => {
-      playSound("sound/UI_Front_End_Select.mp3");
+      playSound(ENDING_CHOICE_SOUND);
       if (screen) inApp(screen);
       else location.href = routeUrl(route);
     },
@@ -213,6 +223,11 @@ export async function startGame(
     // ("Game_Damage_Opponent", "Damage_Crystal", ...); nothing plays before
     // game.start() below.
     loadSoundSets(PATHS.soundSets),
+    // Decoded with the board so the back button's and the end card's
+    // presses are heard the moment they're pressed, rather than once they
+    // have loaded. GameController.start() preloads the board's own sounds;
+    // these are the buttons this file wires up.
+    preloadSounds([BACK_BUTTON_SOUND, ENDING_CHOICE_SOUND]),
   ]);
 
   const game = new Controller(
@@ -284,7 +299,7 @@ export async function startGame(
       // the page mid-clip, so this is the only point the sound gets any
       // room to play there (home.ts, which can afford to wait, waits it
       // out instead).
-      playSound("sound/UI_Front_End_Back_Option.mp3");
+      playSound(BACK_BUTTON_SOUND);
       return;
     }
     if (game.renderer.pixelOnApWheel(x, y)) {

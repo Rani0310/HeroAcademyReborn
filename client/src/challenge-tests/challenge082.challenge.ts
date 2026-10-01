@@ -16,7 +16,6 @@ import {
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
-  LATE_CARD_PRESS,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -222,6 +221,6 @@ describe("challenge082 Cluster Bomb", () => {
           "leave",
         );
       },
-      [LATE_CARD_PRESS, ...CRYSTALS_CANT_CELEBRATE],
+      CRYSTALS_CANT_CELEBRATE,
     ));
 });

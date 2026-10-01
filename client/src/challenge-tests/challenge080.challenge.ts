@@ -11,7 +11,6 @@ import {
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
-  LATE_CARD_PRESS,
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
@@ -74,144 +73,140 @@ describe("challenge080 Warrior Bash", () => {
     }));
 
   it("wins: arrow, two knight bashes and a chain soften them up, and an inferno takes all three", () =>
-    withBoard(
-      "challenge080",
-      async (board) => {
-        await board.tapNote();
-        // 300 Power through the warrior's 20% Defense.
-        deepEqual(
-          await board.act("archer@0,1 attacks warrior@2,1"),
-          step(4, {
-            units: { "warrior@2,1": { hp: [640, 400] } },
-            clips: {
-              "archer@0,1": ["IdleActive", "Attack", "IdleFull"],
-              "warrior@2,1": ["DamagedUpgrade", "IdleWeak"],
-            },
-            sounds: [SELECT, "sound/Civ_Archer_Attack_Arrow.mp3", ORC_DAMAGE],
-            flyouts: ["240 over warrior@2,1"],
-          }),
-        );
-        // Knocked back onto the Power square at 4,2, which rings as it
-        // lands.
-        deepEqual(
-          await board.act("knight@6,2 attacks warrior@5,2"),
-          step(3, {
-            units: { "warrior@5,2": { hp: [640, 480], at: ["5,2", "4,2"] } },
-            clips: {
-              "knight@6,2": ["IdleActive", "Attack", "IdleFull"],
-              "warrior@5,2": ["DamagedUpgrade", "Idle"],
-            },
-            sounds: [
-              SELECT,
-              KNIGHT_ATTACK,
-              "sound/Game_Land_Sword.mp3",
-              ORC_DAMAGE,
-            ],
-            flyouts: ["160 over warrior@5,2"],
-          }),
-        );
-        deepEqual(
-          await board.act("knight@3,4 attacks warrior@3,3"),
-          step(2, {
-            units: { "warrior@3,3": { hp: [640, 480], at: ["3,3", "3,2"] } },
-            clips: {
-              "knight@3,4": ["IdleActive", "Attack", "IdleFull"],
-              "warrior@3,3": ["DamagedUpgrade", "Idle"],
-            },
-            sounds: [SELECT, KNIGHT_ATTACK, ORC_DAMAGE],
-            flyouts: ["160 over warrior@3,3"],
-          }),
-        );
-        // The chain re/README.md's damage notes saw in the original: 200,
-        // then 150 and 110 as it hops.
-        deepEqual(
-          await board.act("wizard@4,0 attacks warrior@5,2"),
-          step(1, {
-            units: {
-              "warrior@3,3": { hp: [480, 330] },
-              "warrior@5,2": { hp: [480, 280] },
-              "warrior@2,1": { hp: [400, 290] },
-            },
-            clips: {
-              "wizard@4,0": ["IdleActive", "Attack", "IdleFull"],
-              "warrior@3,3": ["DamagedMagic", "IdleWeak"],
-              "warrior@5,2": ["DamagedMagic", "IdleWeak"],
-              "warrior@2,1": ["DamagedMagic", "IdleWeak"],
-            },
-            sounds: [
-              SELECT,
-              "sound/Civ_Wizard_Attack.mp3",
-              ORC_DAMAGE,
-              ORC_DAMAGE,
-              ORC_DAMAGE,
-            ],
-            flyouts: [
-              "200 over warrior@5,2",
-              "150 over warrior@3,3",
-              "110 over warrior@2,1",
-            ],
-          }),
-        );
-        // All three stand in the blast now. They're hit on the same frame,
-        // so the damage set plays once (its minTimeBetweenPlays).
-        deepEqual(await board.act("inferno at 3,1"), {
-          ...step(0, {
-            units: {
-              "warrior@3,3": { hp: [330, 0], knockedOut: true },
-              "warrior@5,2": { hp: [280, 0], knockedOut: true },
-              "warrior@2,1": { hp: [290, 0], knockedOut: true },
-            },
-            clips: {
-              "archer@0,1": ["Cheer"],
-              "archer@6,4": ["Cheer"],
-              "wizard@1,3": ["Cheer"],
-              "wizard@4,0": ["Cheer"],
-              "knight@6,2": ["Cheer"],
-              "knight@3,4": ["Cheer"],
-              "warrior@3,3": ["KnockedOut", "KnockedOutIdle"],
-              "warrior@5,2": ["KnockedOut", "KnockedOutIdle"],
-              "warrior@2,1": ["KnockedOut", "KnockedOutIdle"],
-            },
-            sounds: [
-              INFERNO_PICKED_UP,
-              INFERNO_CAST,
-              ORC_DAMAGE,
-              KO_PUNCH,
-              KO_PUNCH,
-              KO_PUNCH,
-              WARRIOR_KO,
-              WARRIOR_KO,
-              WARRIOR_KO,
-              WIN_THEME,
-            ],
-            flyouts: [
-              "330 over warrior@3,3",
-              "280 over warrior@5,2",
-              "290 over warrior@2,1",
-            ],
-          }),
-          koCount: [0, 3],
-          gameOver: "victory",
-        });
-        deepEqual(board.game.rack, ["weapon", null, null, null, null, null]);
-        await endsInVictory(
-          board,
-          "challenge080",
-          {
-            "archer@0,1": "Cheer",
-            "archer@6,4": "Cheer",
-            "wizard@1,3": "Cheer",
-            "wizard@4,0": "Cheer",
-            "knight@6,2": "Cheer",
-            "knight@3,4": "Cheer",
-            "warrior@3,3": "KnockedOutIdle",
-            "warrior@5,2": "KnockedOutIdle",
-            "warrior@2,1": "KnockedOutIdle",
+    withBoard("challenge080", async (board) => {
+      await board.tapNote();
+      // 300 Power through the warrior's 20% Defense.
+      deepEqual(
+        await board.act("archer@0,1 attacks warrior@2,1"),
+        step(4, {
+          units: { "warrior@2,1": { hp: [640, 400] } },
+          clips: {
+            "archer@0,1": ["IdleActive", "Attack", "IdleFull"],
+            "warrior@2,1": ["DamagedUpgrade", "IdleWeak"],
           },
-          NEXT_OR_BACK,
-          nextBoard("challenge084"),
-        );
-      },
-      [LATE_CARD_PRESS],
-    ));
+          sounds: [SELECT, "sound/Civ_Archer_Attack_Arrow.mp3", ORC_DAMAGE],
+          flyouts: ["240 over warrior@2,1"],
+        }),
+      );
+      // Knocked back onto the Power square at 4,2, which rings as it
+      // lands.
+      deepEqual(
+        await board.act("knight@6,2 attacks warrior@5,2"),
+        step(3, {
+          units: { "warrior@5,2": { hp: [640, 480], at: ["5,2", "4,2"] } },
+          clips: {
+            "knight@6,2": ["IdleActive", "Attack", "IdleFull"],
+            "warrior@5,2": ["DamagedUpgrade", "Idle"],
+          },
+          sounds: [
+            SELECT,
+            KNIGHT_ATTACK,
+            "sound/Game_Land_Sword.mp3",
+            ORC_DAMAGE,
+          ],
+          flyouts: ["160 over warrior@5,2"],
+        }),
+      );
+      deepEqual(
+        await board.act("knight@3,4 attacks warrior@3,3"),
+        step(2, {
+          units: { "warrior@3,3": { hp: [640, 480], at: ["3,3", "3,2"] } },
+          clips: {
+            "knight@3,4": ["IdleActive", "Attack", "IdleFull"],
+            "warrior@3,3": ["DamagedUpgrade", "Idle"],
+          },
+          sounds: [SELECT, KNIGHT_ATTACK, ORC_DAMAGE],
+          flyouts: ["160 over warrior@3,3"],
+        }),
+      );
+      // The chain re/README.md's damage notes saw in the original: 200,
+      // then 150 and 110 as it hops.
+      deepEqual(
+        await board.act("wizard@4,0 attacks warrior@5,2"),
+        step(1, {
+          units: {
+            "warrior@3,3": { hp: [480, 330] },
+            "warrior@5,2": { hp: [480, 280] },
+            "warrior@2,1": { hp: [400, 290] },
+          },
+          clips: {
+            "wizard@4,0": ["IdleActive", "Attack", "IdleFull"],
+            "warrior@3,3": ["DamagedMagic", "IdleWeak"],
+            "warrior@5,2": ["DamagedMagic", "IdleWeak"],
+            "warrior@2,1": ["DamagedMagic", "IdleWeak"],
+          },
+          sounds: [
+            SELECT,
+            "sound/Civ_Wizard_Attack.mp3",
+            ORC_DAMAGE,
+            ORC_DAMAGE,
+            ORC_DAMAGE,
+          ],
+          flyouts: [
+            "200 over warrior@5,2",
+            "150 over warrior@3,3",
+            "110 over warrior@2,1",
+          ],
+        }),
+      );
+      // All three stand in the blast now. They're hit on the same frame,
+      // so the damage set plays once (its minTimeBetweenPlays).
+      deepEqual(await board.act("inferno at 3,1"), {
+        ...step(0, {
+          units: {
+            "warrior@3,3": { hp: [330, 0], knockedOut: true },
+            "warrior@5,2": { hp: [280, 0], knockedOut: true },
+            "warrior@2,1": { hp: [290, 0], knockedOut: true },
+          },
+          clips: {
+            "archer@0,1": ["Cheer"],
+            "archer@6,4": ["Cheer"],
+            "wizard@1,3": ["Cheer"],
+            "wizard@4,0": ["Cheer"],
+            "knight@6,2": ["Cheer"],
+            "knight@3,4": ["Cheer"],
+            "warrior@3,3": ["KnockedOut", "KnockedOutIdle"],
+            "warrior@5,2": ["KnockedOut", "KnockedOutIdle"],
+            "warrior@2,1": ["KnockedOut", "KnockedOutIdle"],
+          },
+          sounds: [
+            INFERNO_PICKED_UP,
+            INFERNO_CAST,
+            ORC_DAMAGE,
+            KO_PUNCH,
+            KO_PUNCH,
+            KO_PUNCH,
+            WARRIOR_KO,
+            WARRIOR_KO,
+            WARRIOR_KO,
+            WIN_THEME,
+          ],
+          flyouts: [
+            "330 over warrior@3,3",
+            "280 over warrior@5,2",
+            "290 over warrior@2,1",
+          ],
+        }),
+        koCount: [0, 3],
+        gameOver: "victory",
+      });
+      deepEqual(board.game.rack, ["weapon", null, null, null, null, null]);
+      await endsInVictory(
+        board,
+        "challenge080",
+        {
+          "archer@0,1": "Cheer",
+          "archer@6,4": "Cheer",
+          "wizard@1,3": "Cheer",
+          "wizard@4,0": "Cheer",
+          "knight@6,2": "Cheer",
+          "knight@3,4": "Cheer",
+          "warrior@3,3": "KnockedOutIdle",
+          "warrior@5,2": "KnockedOutIdle",
+          "warrior@2,1": "KnockedOutIdle",
+        },
+        NEXT_OR_BACK,
+        nextBoard("challenge084"),
+      );
+    }));
 });

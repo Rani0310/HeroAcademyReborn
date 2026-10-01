@@ -13,7 +13,6 @@ import {
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
-  LATE_CARD_PRESS,
   NEXT_OR_BACK,
   SCROLL_PICKED_UP,
   SCROLL_USED,
@@ -248,6 +247,6 @@ describe("challenge083 Wizard Dance", () => {
           nextBoard("challenge082"),
         );
       },
-      [LATE_CARD_PRESS, ...CRYSTALS_CANT_CELEBRATE],
+      CRYSTALS_CANT_CELEBRATE,
     ));
 });

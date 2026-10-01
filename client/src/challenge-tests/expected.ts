@@ -40,13 +40,6 @@ const OUT_OF_AP = {
 };
 const AT_THE_WHEEL = { target: { kind: "apWheel" }, orientation: "Down" };
 
-/**
- * The end card's press sound goes through sound.ts, but only the menus
- * play it before (through their own <audio>), so nothing has decoded it by
- * the first press - a known gap for every test that presses it.
- */
-export const LATE_CARD_PRESS = `${CARD_PRESS} started late (it wasn't preloaded)`;
-
 /** The card after any win but the division's last. */
 export const NEXT_OR_BACK: EndChoice[] = [
   { label: "Next Challenge", size: "large" },

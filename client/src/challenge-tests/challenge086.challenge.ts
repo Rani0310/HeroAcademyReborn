@@ -10,7 +10,6 @@ import type { Step } from "./harness.js";
 import {
   DAMAGE,
   KO_PUNCH,
-  LATE_CARD_PRESS,
   NEXT_OR_BACK,
   SELECT,
   WIN_THEME,
@@ -90,68 +89,64 @@ describe("challenge086 Ladder Climb", () => {
     }));
 
   it("wins: each knight knocks it a rung along the ladder, and the cleric finishes it", () =>
-    withBoard(
-      "challenge086",
-      async (board) => {
-        await board.tapNote();
-        deepEqual(
-          await board.act("knight@1,1 attacks knight@2,1"),
-          knightHit("knight@1,1", [900, 740], ["2,1", "3,1"], 4, "Idle"),
-        );
-        deepEqual(
-          await board.act("knight@3,0 attacks knight@2,1"),
-          knightHit("knight@3,0", [740, 580], ["3,1", "3,2"], 3, "Idle"),
-        );
-        deepEqual(
-          await board.act("knight@2,2 attacks knight@2,1"),
-          knightHit("knight@2,2", [580, 420], ["3,2", "4,2"], 2, "IdleWeak"),
-        );
-        deepEqual(
-          await board.act("knight@4,1 attacks knight@2,1"),
-          knightHit("knight@4,1", [420, 260], ["4,2", "4,3"], 1, "IdleWeak"),
-        );
-        // From its Power square, two tiles off, the cleric takes the last
-        // 260.
-        deepEqual(await board.act("cleric@6,3 attacks knight@2,1"), {
-          ...step(0, {
-            units: { "knight@2,1": { hp: [260, 0], knockedOut: true } },
-            clips: {
-              "knight@1,1": ["Cheer"],
-              "knight@3,0": ["Cheer"],
-              "knight@2,2": ["Cheer"],
-              "knight@4,1": ["Cheer"],
-              "cleric@6,3": ["IdleActive", "Attack", "Cheer"],
-              "knight@2,1": ["KnockedOut", "KnockedOutIdle"],
-            },
-            sounds: [
-              SELECT,
-              "sound/Civ_Human_Cleric_Attack_CloseRange.mp3",
-              DAMAGE,
-              KO_PUNCH,
-              "sound/Civ_Death_Knight_Element.mp3",
-              WIN_THEME,
-            ],
-            flyouts: ["260 over knight@2,1"],
-          }),
-          koCount: [0, 1],
-          gameOver: "victory",
-        });
-        await endsInVictory(
-          board,
-          "challenge086",
-          {
-            "knight@1,1": "Cheer",
-            "knight@3,0": "Cheer",
-            "knight@2,2": "Cheer",
-            "knight@4,1": "Cheer",
-            // Still finishing its swing.
-            "cleric@6,3": "Attack",
-            "knight@2,1": "KnockedOutIdle",
+    withBoard("challenge086", async (board) => {
+      await board.tapNote();
+      deepEqual(
+        await board.act("knight@1,1 attacks knight@2,1"),
+        knightHit("knight@1,1", [900, 740], ["2,1", "3,1"], 4, "Idle"),
+      );
+      deepEqual(
+        await board.act("knight@3,0 attacks knight@2,1"),
+        knightHit("knight@3,0", [740, 580], ["3,1", "3,2"], 3, "Idle"),
+      );
+      deepEqual(
+        await board.act("knight@2,2 attacks knight@2,1"),
+        knightHit("knight@2,2", [580, 420], ["3,2", "4,2"], 2, "IdleWeak"),
+      );
+      deepEqual(
+        await board.act("knight@4,1 attacks knight@2,1"),
+        knightHit("knight@4,1", [420, 260], ["4,2", "4,3"], 1, "IdleWeak"),
+      );
+      // From its Power square, two tiles off, the cleric takes the last
+      // 260.
+      deepEqual(await board.act("cleric@6,3 attacks knight@2,1"), {
+        ...step(0, {
+          units: { "knight@2,1": { hp: [260, 0], knockedOut: true } },
+          clips: {
+            "knight@1,1": ["Cheer"],
+            "knight@3,0": ["Cheer"],
+            "knight@2,2": ["Cheer"],
+            "knight@4,1": ["Cheer"],
+            "cleric@6,3": ["IdleActive", "Attack", "Cheer"],
+            "knight@2,1": ["KnockedOut", "KnockedOutIdle"],
           },
-          NEXT_OR_BACK,
-          nextBoard("challenge081"),
-        );
-      },
-      [LATE_CARD_PRESS],
-    ));
+          sounds: [
+            SELECT,
+            "sound/Civ_Human_Cleric_Attack_CloseRange.mp3",
+            DAMAGE,
+            KO_PUNCH,
+            "sound/Civ_Death_Knight_Element.mp3",
+            WIN_THEME,
+          ],
+          flyouts: ["260 over knight@2,1"],
+        }),
+        koCount: [0, 1],
+        gameOver: "victory",
+      });
+      await endsInVictory(
+        board,
+        "challenge086",
+        {
+          "knight@1,1": "Cheer",
+          "knight@3,0": "Cheer",
+          "knight@2,2": "Cheer",
+          "knight@4,1": "Cheer",
+          // Still finishing its swing.
+          "cleric@6,3": "Attack",
+          "knight@2,1": "KnockedOutIdle",
+        },
+        NEXT_OR_BACK,
+        nextBoard("challenge081"),
+      );
+    }));
 });

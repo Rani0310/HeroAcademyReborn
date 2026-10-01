@@ -2,7 +2,7 @@ import { test, before, after, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
 import { startGame } from "../bootstrap.js";
-import type { GameOptions } from "../bootstrap.js";
+import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { GameController } from "../game-controller.js";
 import type { DomUI } from "../dom-ui.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
@@ -171,9 +171,25 @@ const Controller = FakeController as unknown as typeof GameController;
 /** Every image the page made, and the one way to finish loading each. */
 let images: { src: string; onload: (() => void) | null }[] = [];
 
+/** Every game the current test has started, for the afterEach below to stop. */
+const live: Promise<RunningGame>[] = [];
+
+/**
+ * startGame with the stand-in controller. Every test starts its game
+ * through here, so the game is stopped even when its test fails before
+ * stopping it - its frame loop would otherwise keep the run from ever
+ * exiting. Noted as it starts, not once it has, so a test that fails
+ * while it's still loading doesn't leave it to start its loop later.
+ */
+function start(options?: GameOptions): Promise<RunningGame> {
+  const starting = startGame(Controller, options);
+  live.push(starting);
+  return starting;
+}
+
 /** Starts a game with the stand-in controller, and hands back what came of it. */
 async function started(options?: GameOptions) {
-  const running = await startGame(Controller, options);
+  const running = await start(options);
   const game = FakeController.built.at(-1)!;
   return { running, game, input: inputOn(game.canvas) };
 }
@@ -281,7 +297,12 @@ beforeEach(() => {
     },
   });
 });
-afterEach(() => {
+afterEach(async () => {
+  // A test that failed part-way never got to stop its game. Stopping one
+  // twice is harmless.
+  for (const running of await Promise.allSettled(live.splice(0))) {
+    if (running.status === "fulfilled") running.value.stop();
+  }
   mock.timers.reset();
   mock.restoreAll();
   if (restoreImage) Object.defineProperty(globalThis, "Image", restoreImage);
@@ -292,7 +313,7 @@ afterEach(() => {
 test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the Steam loading screen", async () => {
   setSearch("id=challenge100");
   const observer = { unitClip: () => {} };
-  const starting = startGame(Controller, { civName: "dwarves", observer });
+  const starting = start({ civName: "dwarves", observer });
   // The loading screen goes up at once, drawn over the board as it arrives.
   equal(images.length, 1);
   equal(images[0].src, PATHS.loadingScreen);
@@ -329,7 +350,7 @@ test("a dev rig: a loading screen that arrives after the board doesn't draw over
 test("a dev rig: a board with no 2D context to draw the loading screen on still starts", async () => {
   const canvas = document.getElementById("board") as HTMLCanvasElement;
   canvas.getContext = (() => null) as typeof canvas.getContext;
-  const starting = startGame(Controller);
+  const starting = start();
   images[0].onload!();
   const { stop } = await starting;
   equal(FakeController.built[0].challengeId, "challenge000"); // no ?id=
@@ -372,9 +393,10 @@ test("the back button: presses with its sound, and on release the app's board le
       replaceWith: () => {},
     },
   });
+  // Heard the moment it's pressed, not once it has loaded: startGame
+  // decoded it along with the board.
   input.down(40, 40);
   ok(input.captured());
-  await settle();
   deepEqual(played, [
     "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3",
   ]);
@@ -537,9 +559,10 @@ test("a win: a large Next Challenge over a small Back arrive with the sting; on 
   await settle();
   deepEqual(card(element), ["Next Challenge (large)", "Back (small)"]);
 
+  // Heard the moment it's pressed, not once it has loaded: startGame
+  // decoded it along with the board.
   cardButtons(element)[1].click();
   equal(leaves, 1);
-  await settle();
   deepEqual(played, ["HeroAcademySteam/data/sound/UI_Front_End_Select.mp3"]);
   running.stop();
 });
