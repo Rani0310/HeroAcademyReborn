@@ -3394,8 +3394,11 @@ export class GameController {
    * leave no way to undo just one action here since this client has no
    * settings menu to switch it. Like the original, it's a no-op (no flash)
    * with nothing to undo; otherwise it flashes the screen white first.
+   * Once the challenge is won it's out of play altogether - a win can't be
+   * taken back, so the wheel doesn't so much as click.
    */
   activateApWheel(longPress: boolean): void {
+    if (this.game.gameOver === "victory") return;
     playSound(AP_WHEEL_SOUND);
     if (!this.canUndo()) return;
     this.#resetFlashStartMs = performance.now();
@@ -3459,9 +3462,9 @@ export class GameController {
     this.#refresh();
   }
 
-  /** @returns whether there's a move/attack to undo */
+  /** @returns whether there's a move/attack to undo - never once the challenge is won, which can't be taken back (the wheel hides its undo arrow) */
   canUndo(): boolean {
-    return this.history.length > 0;
+    return this.history.length > 0 && this.game.gameOver !== "victory";
   }
 
   /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the IdleActive clip and the unit's own `<SelectSound>`. */

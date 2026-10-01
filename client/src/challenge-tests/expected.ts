@@ -3,7 +3,7 @@
 // every one of them plays the same way - running out of action points,
 // and the ending after a win. Each challenge's own file has the rest.
 
-import { deepEqual, ok } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
 import type { Route } from "../routes.js";
 import type { Board, EndChoice, Step, UnitView } from "./harness.js";
@@ -178,8 +178,10 @@ export async function runsOutOfActionPoints(
  * After the winning blow has settled: the ending waited for the fallen to
  * land (`clips`, what each unit showed in the frame it began), the
  * challenge is marked beaten, the win theme loops, and the card offers
- * `card` - whose first button plays its sound and goes to `exit`. Leaving
- * the board stops the theme.
+ * `card` - whose first button plays its sound and goes to `exit`. The win
+ * can't be taken back: the wheel shows no undo arrow, and neither a tap
+ * nor a hold on it does anything, not even its press sound. Leaving the
+ * board stops the theme.
  */
 export async function endsInVictory(
   board: Board,
@@ -192,6 +194,18 @@ export async function endsInVictory(
   ok(isCompleted(puzzleId));
   const theme = board.sounds().find((s) => s.file === WIN_THEME);
   ok(theme?.loop);
+  deepEqual(await board.endCard(), card);
+  const { ap, koCount } = board.game.game;
+  ok(!board.wheelCanUndo());
+  for (const hold of [false, true]) {
+    deepEqual(await board.wheel(hold), {
+      ...step(ap, {}),
+      ap: [ap, ap],
+      koCount: [koCount, koCount],
+      gameOver: "victory",
+    });
+  }
+  equal(board.gameOvers.length, 1);
   deepEqual(await board.endCard(), card);
   deepEqual(await board.pressEndChoice(card[0].label), [CARD_PRESS]);
   deepEqual(board.exits, [exit]);

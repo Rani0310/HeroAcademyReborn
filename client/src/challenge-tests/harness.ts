@@ -362,6 +362,8 @@ export interface Board {
   note(): NoteView | null;
   /** The hint arrow the board last drew, or null. */
   arrow(): ArrowView | null;
+  /** Whether the action-point wheel last showed its undo arrow - only while there's something it can take back. */
+  wheelCanUndo(): boolean;
   /** Sounds started since the board opened, oldest first. */
   sounds(): SoundStart[];
   /** ui.log lines since the board opened - a developer's play-by-play, not something the player sees, so no Step carries them. */
@@ -895,6 +897,8 @@ async function openBoard(
         ? { target: arrow.target, orientation: arrow.orientation }
         : null;
     },
+    wheelCanUndo: () =>
+      (lastDrawn as RenderState | null)?.apWheel?.arrowVisible ?? false,
     sounds: () => soundLog,
     log,
     async run(ms) {
