@@ -6,7 +6,12 @@ import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { RenderState } from "../render.js";
 import type { DomUI } from "../dom-ui.js";
-import type { PowerupInfo, PreplacedUnit, PuzzleData } from "../types.js";
+import type {
+  CivInfo,
+  PowerupInfo,
+  PreplacedUnit,
+  PuzzleData,
+} from "../types.js";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 // A real GameController on small made-up data, started the way the app
@@ -282,6 +287,7 @@ async function board(
   preplace: PreplacedUnit[] = STANDARD,
   over: Partial<GameSettings> = {},
   puzzleOver: Partial<PuzzleData> = {},
+  civs: CivInfo[] = [],
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -308,7 +314,9 @@ async function board(
     POWERUPS,
     new Map(),
     new Map(),
-    new Map(),
+    new Map(civs.map((civ) => [civ.name, civ])),
+    // Every random draw takes the first choice: the first tile left in the
+    // chest, the first of a set of sounds.
     { rng: () => 0 },
   );
   const frames: RenderState[] = [];
@@ -1090,4 +1098,183 @@ test("the Pulverizer says nothing about armor on a target that wasn't wearing an
     log.some((line) => line.includes("armor is destroyed")),
     false,
   );
+});
+
+// --- ending the turn, the chest and the door ------------------------------
+
+/** Eight tiles: six on the rack, "armor" and "pulverizer" waiting in the chest. */
+const EIGHT = [
+  "knight",
+  "archer",
+  "orc",
+  "sword",
+  "potion",
+  "inferno",
+  "armor",
+  "pulverizer",
+];
+const THROW = "sound/Game_Tile_Throw_To_Rack.mp3";
+const LAND = "sound/Game_Tile_Land_InRack.mp3";
+const timesHeard = (file: string) =>
+  played.filter((url) => url.endsWith(`/${file}`)).length;
+
+test("ending the turn fills the rack's gaps from the chest in slot order, and gives the AP back", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: EIGHT });
+  game.handleHandClick(3);
+  game.handleTileClick(2, 2); // the sword, on the knight
+  game.handleHandClick(5);
+  game.handleTileClick(7, 0); // the inferno, out of everyone's way
+  equal(game.game.ap, 3);
+
+  deepEqual(game.endTurn(), ["armor", "pulverizer"]);
+  deepEqual(game.rack, [
+    "knight",
+    "archer",
+    "orc",
+    "armor",
+    "potion",
+    "pulverizer",
+  ]);
+  deepEqual(game.chest, []);
+  equal(game.game.ap, 5);
+  ok(log.includes("Turn ended. Drew armor, pulverizer. 0 left in the chest."));
+});
+
+test("with nothing left in the chest, ending the turn leaves the gaps, and says so", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(game.endTurn(), []);
+  deepEqual(game.rack, [null, null, null, null, null, null]);
+  equal(game.game.ap, 5);
+  ok(log.includes("Turn ended. Nothing left to draw."));
+});
+
+test("ending the turn drops any selection and readied tile, and the turn behind it can't be undone", async () => {
+  const { game, unit } = await board(STANDARD, {}, { hand: EIGHT });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  ok(game.canUndo());
+  equal(game.selectedUnit, unit("knight"));
+  game.endTurn();
+  equal(game.selectedUnit, null);
+  equal(game.canUndo(), false);
+
+  game.handleHandClick(0);
+  game.endTurn();
+  equal(game.deployTargets.size, 0);
+});
+
+test("each drawn tile is thrown from the door in turn, with a throw sound, and lands in its slot with a landing sound", async () => {
+  const { game, advance } = await board(STANDARD, {}, { hand: EIGHT });
+  game.swapHandTile(0);
+  game.swapHandTile(1);
+  game.endTurn();
+  equal(game.flyingTiles, 2);
+  equal(timesHeard(THROW), 0);
+
+  advance(499);
+  equal(timesHeard(THROW), 0, "the door opens first");
+  advance(1);
+  equal(timesHeard(THROW), 1, "the first tile leaves at 0.5s");
+  advance(140);
+  equal(timesHeard(THROW), 2, "the next 0.14s behind it");
+  equal(timesHeard(LAND), 0);
+  advance(360);
+  equal(timesHeard(LAND), 1, "the first lands 0.5s after it left");
+  equal(game.flyingTiles, 1);
+  advance(140);
+  equal(timesHeard(LAND), 2);
+  equal(game.flyingTiles, 0);
+});
+
+test("dropping a tile into the door puts it in the chest for 1 AP with the door's sound, and undo takes it back out", async () => {
+  const { game, log } = await board(
+    STANDARD,
+    {},
+    { hand: ["sword", "potion"] },
+  );
+  equal(game.swapHandTile(0), true);
+  deepEqual(game.rack, [null, "potion", null, null, null, null]);
+  deepEqual(game.chest, ["sword"]);
+  equal(game.game.ap, 4);
+  ok(heard("sound/UI_Game_Chest_Tap.mp3"));
+  ok(
+    log.includes(
+      "sword goes into the door. AP: 4 (replaced when the turn ends)",
+    ),
+  );
+
+  game.undo();
+  deepEqual(game.rack, ["sword", "potion", null, null, null, null]);
+  deepEqual(game.chest, []);
+  equal(game.game.ap, 5);
+});
+
+test("a swap costs whatever the settings price it at", async () => {
+  const { game } = await board(
+    STANDARD,
+    { actionCosts: { Move: 1, Attack: 1, Heal: 1, Swap: 2 } },
+    { hand: ["sword"] },
+  );
+  game.swapHandTile(0);
+  equal(game.game.ap, 3);
+});
+
+test("a tile swapped into the door can come back out when the turn ends", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword", "potion"] });
+  game.swapHandTile(1);
+  deepEqual(game.endTurn(), ["potion"]);
+  deepEqual(game.rack, ["sword", "potion", null, null, null, null]);
+});
+
+test("a swap is refused for an empty slot, without the AP for it, or once the challenge is over", async () => {
+  let { game, log } = await board(STANDARD, {}, { hand: ["sword"] });
+  equal(game.swapHandTile(3), false);
+  equal(game.game.ap, 5);
+
+  ({ game, log } = await board(
+    STANDARD,
+    { actionCosts: { Move: 1, Attack: 1, Heal: 1, Swap: 6 } },
+    { hand: ["sword"] },
+  ));
+  equal(game.swapHandTile(0), false);
+  equal(game.rack[0], "sword");
+  ok(log.includes("Not enough AP to swap."));
+
+  ({ game } = await board(STANDARD, {}, { hand: ["sword"] }));
+  game.game.gameOver = "defeat";
+  equal(game.swapHandTile(0), false);
+  equal(game.rack[0], "sword");
+});
+
+test("dealing an opening hand fills the rack from the civ's whole deck and starts a fresh undo history", async () => {
+  const council: CivInfo = {
+    name: "humans",
+    id: 0,
+    actionsPerTurn: 5,
+    deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
+  };
+  const { game, log } = await board(STANDARD, {}, {}, [council]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.dealOpeningHand();
+  deepEqual(game.rack, [
+    "knight",
+    "archer",
+    "sword",
+    "potion",
+    "inferno",
+    "armor",
+  ]);
+  deepEqual(game.chest, ["orc"]);
+  equal(game.canUndo(), false);
+  equal(game.selectedUnit, null);
+  ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
+});
+
+test("with no civ to deal from, dealing does nothing", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.dealOpeningHand();
+  deepEqual(game.rack, ["sword", null, null, null, null, null]);
 });
