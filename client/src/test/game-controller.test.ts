@@ -493,3 +493,115 @@ test("an attack costs whatever the settings price it at, and can't be made witho
   equal(unit("orc").hp, 1000);
   equal(game.game.ap, 5);
 });
+
+// --- undo and reset ------------------------------------------------------
+// Undo puts back a saved copy of the board, so units are looked up again
+// afterwards rather than held across it.
+
+const at = (u: { x: number; y: number }) => [u.x, u.y];
+
+test("undo takes back a move: the unit goes back to its tile and the AP comes back", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.undo();
+  deepEqual(at(unit("knight")), [2, 2]);
+  equal(game.game.ap, 5);
+  equal(game.selectedUnit, null);
+  equal(game.moveRange.size, 0);
+  equal(game.canUndo(), false);
+});
+
+test("undo takes back an attack: the defender's health and the AP come back, and its bar stops draining", async () => {
+  const { game, frames, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.undo();
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+  const frame = frames.at(-1)!;
+  equal(frame.displayHp.has(unit("orc").id), false);
+  equal(frame.reactingUnitIds.size, 0);
+});
+
+test("undo stands a knocked-out enemy back up", async () => {
+  const { game, unit } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.koCount, 1);
+  game.undo();
+  deepEqual([unit("orc").hp, unit("orc").knockedOut], [200, false]);
+  equal(game.game.koCount, 0);
+});
+
+test("undo brings back a unit that died, drawn once and solid rather than still fading", async () => {
+  const { game, frames, unit } = await board([
+    placed("knight", 2, 2),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.undo();
+  const skeleton = unit("skeleton");
+  ok(skeleton, "back in the game");
+  const frame = frames.at(-1)!;
+  equal(frame.units.filter((u) => u.id === skeleton.id).length, 1);
+  equal(frame.unitOpacity.has(skeleton.id), false);
+});
+
+test("undo steps back one action at a time, and does nothing once there's nothing left", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3); // the archer steps aside
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the knight hits the orc
+  equal(game.game.ap, 3);
+
+  game.undo();
+  equal(unit("orc").hp, 1000);
+  deepEqual(at(unit("archer")), [1, 3], "the earlier move stands");
+  equal(game.game.ap, 4);
+
+  game.undo();
+  deepEqual(at(unit("archer")), [2, 3]);
+  equal(game.game.ap, 5);
+
+  game.undo();
+  deepEqual(at(unit("archer")), [2, 3]);
+  equal(game.game.ap, 5);
+});
+
+test("resetting the turn takes back every action at once", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.resetTurn();
+  deepEqual(at(unit("archer")), [2, 3]);
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+  equal(game.canUndo(), false);
+});
+
+test("with nothing done yet, undo and reset change nothing", async () => {
+  const { game } = await board();
+  const units = game.game.units;
+  game.undo();
+  game.resetTurn();
+  equal(game.game.units, units, "the very same units, not a restored copy");
+  equal(game.game.ap, 5);
+});
+
+test("a won challenge can't be undone, but a lost one can", async () => {
+  const { game } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.game.gameOver = "victory";
+  equal(game.canUndo(), false);
+  game.game.gameOver = "defeat";
+  equal(game.canUndo(), true);
+});
