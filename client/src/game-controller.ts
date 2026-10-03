@@ -15,7 +15,6 @@ import {
   computeMoveRange,
   computeAttackTargets,
   manhattanDistance,
-  enemyUnitsOf,
   resolveAttack,
   applyAttackResult,
   isBigAttack,
@@ -63,6 +62,11 @@ import type {
 import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
+import {
+  computeBlockedTargets,
+  teamFacing,
+  withMirroredOpponentZone,
+} from "./sides.js";
 import { playerColor, tintedMask } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import {
@@ -575,20 +579,6 @@ const PREMIUM_SQUARE_AURA: Record<string, string> = {
  */
 const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
 
-/**
- * A unit's "true" rest facing: the human player's team always faces
- * right, the opponent's always faces left - fixed by player, not
- * position (a puzzle's own preplace data can put the human player's
- * units on both sides of the board at once, e.g. challenge000's player-0
- * units flank the player-1 cluster from x=3 and x=8, so this can't be
- * "whichever side of the board you're on"). Not reverse-engineered (see
- * README.md's "What's a placeholder") - no RE artifact documents the
- * original's actual facing rule.
- */
-function teamFacing(player: number): 1 | -1 {
-  return player === HUMAN_PLAYER ? 1 : -1;
-}
-
 /** Every real `<EquipAnim>` value database.xml uses (see puppet-loader.ts's AnimName) - narrows a powerup's `equipAnim: string | null` before it's played, rather than trusting the XML's string blindly. */
 const EQUIP_ANIM_NAMES = new Set<string>([
   "UpgradeWeapon",
@@ -614,48 +604,6 @@ const ATTACK_ANIM_NAMES = new Set<string>([
 
 function isAttackAnimName(name: string): name is AnimName {
   return ATTACK_ANIM_NAMES.has(name);
-}
-
-/**
- * The shipped puzzles only ever list the human player's (player 0) deploy
- * tiles. The board is left/right symmetric, so the opponent's deploy zone
- * is the human's reflected across the vertical centre line - derive it
- * here so it's visible even though there's no AI to play on it. Skipped
- * entirely if the puzzle already spells out any non-human deploy tile
- * (then its own data is authoritative), and a reflected tile that lands on
- * one the puzzle already lists is dropped rather than duplicated.
- */
-function withMirroredOpponentZone(
-  zone: { x: number; y: number; player: number }[],
-  boardWidth: number,
-): { x: number; y: number; player: number }[] {
-  if (zone.some((t) => t.player !== HUMAN_PLAYER)) return zone;
-  const opponent = 1 - HUMAN_PLAYER;
-  const mirrored = zone
-    .map((t) => ({ x: boardWidth - 1 - t.x, y: t.y, player: opponent }))
-    .filter((m) => !zone.some((t) => t.x === m.x && t.y === m.y));
-  return [...zone, ...mirrored];
-}
-
-/**
- * Every enemy within `unit`'s min/max attack range that computeAttackTargets
- * didn't already return as a valid target - i.e. blocked by line of sight.
- * Allies are never included (no friendly fire, so an ally in range isn't
- * "blocked", it's just not a valid attack in the first place - no icon at
- * all). Shown with the "no" icon instead of the attack reticle - see
- * render.ts's #drawBlockedTargetIcon.
- */
-function computeBlockedTargets(
-  game: GameState,
-  unit: Unit,
-  attackTargets: Unit[],
-): Unit[] {
-  const attackableIds = new Set(attackTargets.map((u) => u.id));
-  return enemyUnitsOf(game, unit.player).filter((enemy) => {
-    if (attackableIds.has(enemy.id)) return false;
-    const distance = manhattanDistance(unit, enemy);
-    return distance >= unit.stats.minRange && distance <= unit.stats.maxRange;
-  });
 }
 
 /** The door's own sound, played when a tile is swapped through it (the binary names this one for the tile chest). */
