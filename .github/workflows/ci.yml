@@ -29,5 +29,7 @@ jobs:
       # data (client/src/challenge-tests/). Its own suite, outside the
       # coverage gate: it loads GameController, which no unit test does.
       # The harness asks serve.py what it would serve, so it needs python3,
-      # which the runner image ships.
-      - run: npm run test:challenges -w client
+      # which the runner image ships. Runs even when the coverage step fails,
+      # so the challenges still guard game-controller.ts while it's untested.
+      - if: ${{ !cancelled() }}
+        run: npm run test:challenges -w client

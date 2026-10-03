@@ -67,6 +67,7 @@ import {
   teamFacing,
   withMirroredOpponentZone,
 } from "./sides.js";
+import { isAttackAnimName, isEquipAnimName } from "./anim-names.js";
 import { playerColor, tintedMask } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import {
@@ -578,33 +579,6 @@ const PREMIUM_SQUARE_AURA: Record<string, string> = {
  * to taste.
  */
 const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
-
-/** Every real `<EquipAnim>` value database.xml uses (see puppet-loader.ts's AnimName) - narrows a powerup's `equipAnim: string | null` before it's played, rather than trusting the XML's string blindly. */
-const EQUIP_ANIM_NAMES = new Set<string>([
-  "UpgradeWeapon",
-  "UpgradeArmor",
-  "UpgradeTrinket",
-  "UpgradeScroll",
-  "Ability",
-  "DamagedUpgrade",
-  "GainBloodRage",
-  "Taunt",
-]);
-
-function isEquipAnimName(name: string): name is AnimName {
-  return EQUIP_ANIM_NAMES.has(name);
-}
-
-/** Every real `<AttackInfo meleeAnim="...">`/`rangedAnim="..."` value database.xml uses (see puppet-loader.ts's AnimName) - narrows `AttackSpec.meleeAnim`/`rangedAnim: string | undefined` before it's played, rather than trusting the XML's string blindly. */
-const ATTACK_ANIM_NAMES = new Set<string>([
-  "Attack",
-  "AttackMelee",
-  "AttackThrow",
-]);
-
-function isAttackAnimName(name: string): name is AnimName {
-  return ATTACK_ANIM_NAMES.has(name);
-}
 
 /** The door's own sound, played when a tile is swapped through it (the binary names this one for the tile chest). */
 const DOOR_SWAP_SOUND = "sound/UI_Game_Chest_Tap.mp3";
