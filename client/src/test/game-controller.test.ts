@@ -103,6 +103,35 @@ const DATABASE = new Map<string, UnitStats>([
       [name, stats({ name, moveRange: 1, minRange: 2, maxRange: 3 })] as const,
   ),
   [
+    "shaman",
+    stats({
+      name: "shaman",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+      attack: {
+        ...stats().attack,
+        chain: { radius: 2, jumps: 1, falloff: 1, healOnly: true },
+      },
+    } as Partial<UnitStats>),
+  ],
+  [
+    "wizard",
+    stats({
+      name: "wizard",
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+      },
+    }),
+  ],
+  [
     "brute",
     stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
   ],
@@ -255,6 +284,18 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
     }),
   ],
   ["grenadier", projectile({ puppetPath: "proj/grenade" })],
+  // A chain: two bolt frames to flicker across each hop, and a burst on
+  // each unit it reaches.
+  ["shaman", projectile({ moveType: "chain", launchArt: "test/bolt1.png" })],
+  [
+    "wizard",
+    projectile({
+      moveType: "chain",
+      art: "test/burst.png",
+      launchArt: "test/bolt1.png",
+      launchArt2: "test/bolt2.png",
+    }),
+  ],
   // A tile a second: two tiles would take 2s.
   ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
 ]);
@@ -2506,4 +2547,108 @@ test("undo takes away a launch flash still showing", async () => {
   equal(frames.at(-1)!.effectFlashes.length, 1, "the bow's flash");
   game.undo();
   deepEqual(frames.at(-1)!.effectFlashes, []);
+});
+
+// --- chain lightning --------------------------------------------------------
+
+/** A wizard two tiles from an orc, with a second orc right behind it. */
+const STORM = [
+  placed("wizard", 0, 2),
+  placed("orc", 2, 2, 1),
+  placed("orc", 3, 2, 1),
+];
+const CHAIN_ART = {
+  "test/burst.png": { w: 20, h: 20 },
+  "test/bolt1.png": { w: 64, h: 16 },
+  "test/bolt2.png": { w: 64, h: 16 },
+};
+
+test("a chain attack jumps from its target to the next enemy in reach, each hit landing 0.15s after the one before", async () => {
+  const { game, frames, advance } = await board(STORM);
+  const [first, second] = game.game.units.filter((u) => u.typeName === "orc");
+  const hits = resolveAttack(game.game, game.game.units[0]!.id, first!.id).hits;
+  deepEqual(
+    hits.map((h) => h.unitId),
+    [first!.id, second!.id],
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(first!.hp, 1000 - hits[0]!.damage);
+  equal(second!.hp, 1000 - hits[1]!.damage);
+  ok(hits[1]!.damage < hits[0]!.damage, "weaker down the chain");
+
+  let frame = frames.at(-1)!;
+  ok(frame.reactingUnitIds.has(first!.id));
+  equal(frame.reactingUnitIds.has(second!.id), false);
+  frame = advance(160);
+  ok(frame.reactingUnitIds.has(second!.id), "the second hop has landed");
+  // No bolt art here, so nothing is drawn - the hits still land in turn.
+  deepEqual(frame.chainBolts, []);
+  deepEqual(frame.effectFlashes, []);
+});
+
+test("its bolt flickers across each hop as it goes, a burst flashing on each unit it reaches", async () => {
+  const { game, advance } = await board(STORM, {}, {}, [], CHAIN_ART);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const hop = (b: { from: { x: number }; to: { x: number } }) =>
+    `${b.from.x}->${b.to.x}`;
+
+  // Just after the cast: the first hop's first flicker, and a burst on the
+  // orc it hit.
+  let frame = advance(10);
+  deepEqual(frame.chainBolts.map(hop), ["0->2"]);
+  equal(frame.chainBolts[0]!.thickness, 1);
+  ok(srcOf(frame.chainBolts[0]!.image).endsWith("/test/bolt1-hd.png"));
+  deepEqual(
+    frame.effectFlashes.map((f) => f.at.x),
+    [2],
+  );
+
+  // 0.16s: the first hop's last flicker - flipped, and lingering - with the
+  // second hop's first, thinner, bolt; a burst on each orc.
+  frame = advance(150);
+  deepEqual(frame.chainBolts.map(hop).sort(), ["0->2", "2->3"]);
+  const [lingering, next] = [...frame.chainBolts].sort(
+    (a, b) => a.from.x - b.from.x,
+  );
+  equal(lingering!.flipped, true);
+  equal(next!.thickness, 0.8);
+  deepEqual(frame.effectFlashes.map((f) => f.at.x).sort(), [2, 3]);
+
+  frame = advance(800);
+  deepEqual(frame.chainBolts, [], "all faded");
+  deepEqual(frame.effectFlashes, []);
+});
+
+test("a chain heal reaches the next hurt ally too, all of it at once, and says who it chained to", async () => {
+  const { game, log, advance } = await board(
+    [
+      placed("shaman", 0, 2),
+      placed("archer", 1, 2, 0, { healthFraction: 0.5 }),
+      placed("knight", 2, 2, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    CHAIN_ART,
+  );
+  const [shaman, archer, knight] = game.game.units;
+  const hits = resolveHeal(game.game, shaman!.id, archer!.id).hits;
+  deepEqual(
+    hits.map((h) => h.unitId),
+    [archer!.id, knight!.id],
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  equal(archer!.hp, hits[0]!.hpAfter);
+  equal(knight!.hp, hits[1]!.hpAfter);
+  ok(log.includes(`The heal chains to knight for ${hits[1]!.amount}.`));
+  // Both hops' bolts at once - a heal's chain isn't staggered.
+  deepEqual(
+    advance(10)
+      .chainBolts.map((b) => `${b.from.x}->${b.to.x}`)
+      .sort(),
+    ["0->1", "1->2"],
+  );
 });
