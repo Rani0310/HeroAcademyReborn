@@ -260,14 +260,58 @@ Object.defineProperty(globalThis, "AudioContext", {
 /** Whether `file` (as the game names it, e.g. "sound/X.mp3") has been played. */
 const heard = (file: string) => played.some((url) => url.endsWith(`/${file}`));
 
+// The one puppet every unit type is drawn with when a test gives it art
+// (see board()'s `puppets`): a single sprite on BoneRoot, and a clip per
+// animation lasting as long as CLIP_SECONDS says. Its Attack lands at 0.5s,
+// with a swing sound there too.
+const TEST_PUPPET_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  <Anim type="IdleFull" name="test/IdleFull"/>
+  <Anim type="IdleActive" name="test/IdleActive"/>
+  <Anim type="Move" name="test/Move"/>
+  <Anim type="Attack" name="test/Attack">
+    <Tag Type="Attack" Time="0.5"/>
+    <Tag Type="PlaySound" Time="0.5" Filename="sound/Test_Swing.mp3"/>
+  </Anim>
+  <Anim type="Damaged" name="test/Damaged"/>
+  <Anim type="KnockedOut" name="test/KnockedOut"/>
+  <Anim type="KnockedOutIdle" name="test/KnockedOutIdle"/>
+</Puppet>`;
+const CLIP_SECONDS: Record<string, number> = {
+  Idle: 1,
+  IdleFull: 1,
+  IdleActive: 0.5,
+  Move: 0.8,
+  Attack: 1,
+  Damaged: 0.6,
+  KnockedOut: 0.8,
+  KnockedOutIdle: 1,
+};
+const clipXml = (seconds: number) =>
+  `<clip name="c"><node name="BoneRoot">` +
+  `<frame time="0" scaleX="1" scaleY="1"/>` +
+  `<frame time="${seconds}" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+/** Its one texture, which loads. */
+const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
+
 let restore: (() => void)[] = [];
 beforeEach(() => {
   played.length = 0;
   restore = [
-    // Sounds load; every other file - art, fonts - doesn't.
-    mockFetch((url) =>
-      url.endsWith(".mp3") ? { body: url } : { status: 404 },
-    ),
+    // Sounds and the test puppet load; every other file - art, fonts -
+    // doesn't.
+    mockFetch((url) => {
+      if (url.endsWith(".mp3")) return { body: url };
+      if (url.endsWith(".Puppet")) return TEST_PUPPET_XML;
+      const clip = /\/test\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (clip && CLIP_SECONDS[clip] !== undefined) {
+        return clipXml(CLIP_SECONDS[clip]);
+      }
+      return { status: 404 };
+    }),
     mockImages(() => undefined),
   ];
   // Every missing file warns; that's expected here, not news.
@@ -291,6 +335,8 @@ async function board(
   civs: CivInfo[] = [],
   /** Art that does load, by file name ("ActionPoints_Gem.png"), served as its -hd version at this size. Everything else still fails. */
   art: Record<string, { w: number; h: number }> = {},
+  /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
+  puppets: string[] = [],
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -303,6 +349,8 @@ async function board(
     }),
   );
   const log: string[] = [];
+  /** Per unit id, each clip it has shown in turn (a clip shown on many frames in a row counts once). */
+  const clipsSeen = new Map<number, string[]>();
   const ui = {
     log: (message: string) => log.push(message),
     showDialog: () => {},
@@ -315,7 +363,7 @@ async function board(
     canvas,
     settings(over),
     DATABASE,
-    new Map(),
+    new Map(puppets.map((typeName) => [typeName, `test/${typeName}`])),
     new Map(),
     puzzle(preplace, puzzleOver),
     ui,
@@ -326,9 +374,19 @@ async function board(
     new Map(),
     new Map(),
     new Map(civs.map((civ) => [civ.name, civ])),
-    // Every random draw takes the first choice: the first tile left in the
-    // chest, the first of a set of sounds.
-    { rng: () => 0 },
+    {
+      // Every random draw takes the first choice: the first tile left in
+      // the chest, the first of a set of sounds.
+      rng: () => 0,
+      // The clip each unit with art shows, every frame.
+      observer: {
+        unitClip: (u, clip) => {
+          const seen = clipsSeen.get(u.id) ?? [];
+          if (seen.at(-1) !== clip.name) seen.push(clip.name);
+          clipsSeen.set(u.id, seen);
+        },
+      },
+    },
   );
   const frames: RenderState[] = [];
   const draw = game.renderer.draw.bind(game.renderer);
@@ -345,7 +403,11 @@ async function board(
     game.render(now);
     return frames.at(-1)!;
   };
-  return { game, log, frames, unit, advance };
+  /** The clip `u` is showing now. */
+  const clip = (u: { id: number }) => clipsSeen.get(u.id)?.at(-1);
+  /** Every clip `u` has shown so far, in order. */
+  const clips = (u: { id: number }) => clipsSeen.get(u.id) ?? [];
+  return { game, log, frames, unit, advance, clip, clips };
 }
 
 const keys = (tiles: Iterable<string>) => [...tiles].sort();
@@ -1455,4 +1517,140 @@ test("without the wheel's art there's no wheel and no flash to draw", async () =
   game.handleTileClick(2, 1);
   game.activateApWheel(false);
   equal(advance(0).resetFlash, null);
+});
+
+// --- units with art: poses, animations, walking and hit timing ------------
+
+/** A board where `puppets` are drawn with the test puppet. */
+function artBoard(
+  preplace: PreplacedUnit[] = STANDARD,
+  puppets = ["knight", "archer", "orc"],
+) {
+  return board(preplace, {}, {}, [], PUPPET_ART, puppets);
+}
+const SWING = "sound/Test_Swing.mp3";
+
+test("a unit with art gets a pose to draw; one without art doesn't", async () => {
+  const { frames, unit } = await artBoard(STANDARD, ["knight"]);
+  const poses = frames.at(-1)!.poses;
+  ok(poses.get(unit("knight").id)!.length > 0);
+  equal(poses.has(unit("orc").id), false);
+  equal(poses.has(unit("archer").id), false);
+});
+
+test("at rest a unit stands in IdleFull at full health, Idle when hurt, and IdleWeak at half or below", async () => {
+  const { game, clip } = await artBoard([
+    placed("knight", 1, 1),
+    placed("archer", 2, 1, 0, { healthFraction: 0.6 }),
+    placed("orc", 3, 1, 1, { healthFraction: 0.5 }),
+    // A victory-pool unit (a crystal) only looks weak at a quarter or below.
+    placed("orc", 4, 1, 1, { healthFraction: 0.4, victoryHealthPool: true }),
+    placed("orc", 5, 1, 1, { healthFraction: 0.25, victoryHealthPool: true }),
+  ]);
+  deepEqual(
+    game.game.units.map((u) => clip(u)),
+    ["IdleFull", "Idle", "IdleWeak", "Idle", "IdleWeak"],
+  );
+});
+
+test("a selected unit loops its IdleActive clip, and drops it the moment it's deselected", async () => {
+  const { game, unit, clip, advance } = await artBoard();
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  equal(clip(knight), "IdleActive");
+  advance(700); // longer than the 0.5s clip
+  equal(clip(knight), "IdleActive", "it loops");
+  game.handleTileClick(2, 2);
+  equal(clip(knight), "IdleFull");
+
+  // ...even partway through its first play.
+  game.handleTileClick(2, 2);
+  advance(200);
+  equal(clip(knight), "IdleActive");
+  game.handleTileClick(2, 2);
+  equal(clip(knight), "IdleFull");
+});
+
+test("a walking unit slides tile to tile at 0.3s a tile, playing Move and facing the way it walks", async () => {
+  const { game, frames, unit, clip, advance } = await artBoard();
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(0, 2); // two tiles to the left
+  let frame = frames.at(-1)!;
+  deepEqual(frame.visualPositions.get(knight.id), { x: 2, y: 2 });
+  equal(frame.facings.get(knight.id), -1);
+  equal(clip(knight), "Move");
+
+  frame = advance(300);
+  deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 2 });
+  equal(clip(knight), "Move", "the walk clip loops for the whole walk");
+
+  frame = advance(300);
+  equal(
+    frame.visualPositions.has(knight.id),
+    false,
+    "arrived: drawn on its tile",
+  );
+  equal(frame.facings.get(knight.id), 1, "facing its side's way again");
+  equal(clip(knight), "IdleFull");
+});
+
+test("an attack lands at its clip's hit time: only then does the defender flinch, its bar drain and the swing sound", async () => {
+  const { game, frames, unit, clip, clips, advance } = await artBoard([
+    placed("knight", 2, 2),
+    placed("orc", 1, 2, 1), // on the knight's left
+  ]);
+  const knight = unit("knight");
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  let frame = frames.at(-1)!;
+  equal(clip(knight), "Attack");
+  equal(frame.facings.get(knight.id), -1, "turned toward the orc");
+  equal(clip(orc), "IdleFull", "the hit hasn't landed");
+  equal(frame.displayHp.get(orc.id), 1000);
+  equal(frame.reactingUnitIds.has(orc.id), false);
+
+  frame = advance(499);
+  equal(clip(orc), "IdleFull");
+  equal(heard(SWING), false);
+
+  frame = advance(1);
+  equal(clip(orc), "Damaged");
+  ok(frame.reactingUnitIds.has(orc.id));
+  ok(heard(SWING), "the swing's sound, at its own tag");
+
+  advance(600); // the 0.6s Damaged clip is over
+  equal(clip(orc), "Idle", "hurt now");
+  deepEqual(clips(orc), ["IdleFull", "Damaged", "Idle"]);
+
+  frame = advance(400); // the knight's 1s Attack clip is over
+  equal(clip(knight), "IdleFull");
+  equal(frame.facings.get(knight.id), 1);
+});
+
+test("a knocked-out unit falls when the hit lands and then lies still, the whole board slowing to half speed for the fall", async () => {
+  const { game, unit, clip, advance } = await artBoard([
+    placed("knight", 2, 2),
+    placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  const knight = unit("knight");
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(orc), "IdleWeak", "still standing until the hit lands");
+  advance(500);
+  equal(clip(orc), "KnockedOut");
+
+  // 0.8s later the 0.8s fall would be over and the knight's 1s swing with
+  // it - but at half speed they're both still going.
+  advance(800);
+  equal(clip(orc), "KnockedOut");
+  equal(clip(knight), "Attack");
+
+  advance(800);
+  equal(clip(orc), "KnockedOutIdle");
+  equal(clip(knight), "IdleFull");
+  advance(3000);
+  equal(clip(orc), "KnockedOutIdle");
 });
