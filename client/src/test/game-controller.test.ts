@@ -2909,3 +2909,111 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
   game.handleTileClick(2, 2);
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
 });
+
+// --- the hint arrow ----------------------------------------------------------
+
+const ARROW_ART = { "TutorialArrow01.png": { w: 128, h: 128 } };
+/** A board whose script shows an arrow with these attributes as it starts. */
+const arrowBoard = (
+  attrs: Record<string, string>,
+  art: Record<string, { w: number; h: number }> = ARROW_ART,
+) =>
+  board(
+    STANDARD,
+    {},
+    { script: { onStart: [node("showArrow", attrs)] } },
+    [],
+    art,
+  );
+
+test("a script's arrow can point at a board square, the way it says", async () => {
+  const { frames, advance } = await arrowBoard({
+    grid: "GameBoard",
+    slotX: "3",
+    slotY: "1",
+    orientation: "Left",
+  });
+  const arrow = frames.at(-1)!.arrow!;
+  deepEqual(arrow.target, { kind: "tile", x: 3, y: 1 });
+  equal(arrow.orientation, "Left");
+  ok(srcOf(arrow.image).endsWith("/TutorialArrow01-hd.png"));
+  const later = advance(250).arrow!;
+  equal(later.animMs - arrow.animMs, 250, "it bobs on the board's clock");
+});
+
+test("an arrow can point at the reset wheel or at a rack slot", async () => {
+  let { frames } = await arrowBoard({ uiElement: "ResetButton" });
+  deepEqual(frames.at(-1)!.arrow!.target, { kind: "apWheel" });
+  ({ frames } = await arrowBoard({ grid: "TileRack", slotX: "2" }));
+  deepEqual(frames.at(-1)!.arrow!.target, { kind: "handSlot", slot: 2 });
+});
+
+test("a square with no row given is on the bottom row", async () => {
+  const { frames } = await arrowBoard({ grid: "GameBoard", slotX: "5" });
+  deepEqual(frames.at(-1)!.arrow!.target, { kind: "tile", x: 5, y: 0 });
+});
+
+test("an arrow at something the board doesn't have, or with no art to draw, isn't shown", async () => {
+  let { frames } = await arrowBoard({ uiElement: "SubmitButton" });
+  equal(frames.at(-1)!.arrow, null);
+  ({ frames } = await arrowBoard({ grid: "GameBoard" }));
+  equal(frames.at(-1)!.arrow, null, "a square with no column");
+  ({ frames } = await arrowBoard({ grid: "GameBoard", slotX: "3" }, {}));
+  equal(frames.at(-1)!.arrow, null, "no art");
+});
+
+test("the arrow goes when the script hides it - here, once the player has made a move", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    {
+      script: {
+        onStart: [
+          node("showArrow", { grid: "GameBoard", slotX: "1", slotY: "1" }),
+          node("setSection", { name: "main" }),
+        ],
+        sections: {
+          main: [
+            node("untilTag", { tagName: "Moved" }, [
+              node("onAPRemaining", { count: "4" }, [node("hideArrow")]),
+            ]),
+          ],
+        },
+      },
+    },
+    [],
+    ARROW_ART,
+  );
+  ok(frames.at(-1)!.arrow);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  equal(frames.at(-1)!.arrow, null);
+});
+
+// --- the back button ---------------------------------------------------------
+
+const BACK_ART = {
+  "UI_BackButton.png": { w: 68, h: 75 },
+  "UI_BackButton_Pressed.png": { w: 68, h: 75 },
+};
+
+test("the back button shows its pressed art while it's held, and its normal art again after", async () => {
+  const { game, frames, advance } = await board(STANDARD, {}, {}, [], BACK_ART);
+  const look = (frame: RenderState) => srcOf(frame.backButton!.image);
+  ok(look(frames.at(-1)!).endsWith("/UI_BackButton-hd.png"));
+  game.setBackButtonPressed(true);
+  ok(look(advance(0)).endsWith("/UI_BackButton_Pressed-hd.png"));
+  game.setBackButtonPressed(false);
+  ok(look(advance(0)).endsWith("/UI_BackButton-hd.png"));
+});
+
+test("with no pressed art a held button keeps its normal look, and with no art there's no button", async () => {
+  let { game, advance } = await board(STANDARD, {}, {}, [], {
+    "UI_BackButton.png": { w: 68, h: 75 },
+  });
+  game.setBackButtonPressed(true);
+  ok(srcOf(advance(0).backButton!.image).endsWith("/UI_BackButton-hd.png"));
+
+  ({ game, advance } = await board());
+  equal(advance(0).backButton, null);
+});
