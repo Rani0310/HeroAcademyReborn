@@ -4,7 +4,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import { resolveAttack, resolveItemHeal } from "@heroacademy/rules";
 import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
-import type { RenderState } from "../render.js";
+import type { FlyoutDraw, RenderState } from "../render.js";
 import type { DomUI } from "../dom-ui.js";
 import { isCompleted } from "../progress.js";
 import type {
@@ -312,6 +312,27 @@ const clipXml = (seconds: number) =>
 /** Its one texture, which loads. */
 const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
 
+/**
+ * A digits-only bitmap font, served for either flyout face (`name` is
+ * "damageflyout" or "healingflyout"). Its page image only loads when a test
+ * passes FLYOUT_ART, so without that the numbers have no font.
+ */
+const fntFor = (name: string) =>
+  [
+    `common lineHeight=24 base=20 scaleW=128 scaleH=32 pages=1`,
+    `page id=0 file="${name}-hd.png"`,
+    `chars count=10`,
+    ...Array.from(
+      { length: 10 },
+      (_, i) =>
+        `char id=${48 + i} x=${i * 10} y=0 width=10 height=20 xoffset=0 yoffset=0 xadvance=11 page=0`,
+    ),
+  ].join("\n");
+const FLYOUT_ART = {
+  "damageflyout.png": { w: 128, h: 32 },
+  "healingflyout.png": { w: 128, h: 32 },
+};
+
 let restore: (() => void)[] = [];
 beforeEach(() => {
   played.length = 0;
@@ -329,6 +350,8 @@ beforeEach(() => {
       ) {
         return CELEBRATION_XML;
       }
+      const font = /\/(\w+flyout)-hd\.fnt$/.exec(url)?.[1];
+      if (font) return fntFor(font);
       const clip = /\/(?:test|fx)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
       if (clip && CLIP_SECONDS[clip] !== undefined) {
         return clipXml(CLIP_SECONDS[clip]);
@@ -1838,4 +1861,152 @@ test("undoing a lost challenge takes its ending away, theme and all", async () =
   game.undo();
   equal(advance(10).gameOverEffects.length, 0);
   ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
+});
+
+// --- floating damage and heal numbers ---------------------------------------
+
+/** Which font page a floating number is drawn from. */
+const pageOf = (number: FlyoutDraw) => (number.page as HTMLImageElement).src;
+
+test("a hit's damage floats up over the defender in the damage font, 0.12s after the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  const damage = damageOf(game, unit("knight"), unit("orc"));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(frames.at(-1)!.flyouts.length, 0);
+  equal(advance(119).flyouts.length, 0);
+
+  const [number] = advance(1).flyouts;
+  deepEqual([number!.text, number!.x, number!.y], [String(damage), 3, 2]);
+  ok(pageOf(number!).endsWith("/damageflyout-hd.png"));
+  deepEqual([number!.rise, number!.alpha], [0, 0], "starting out");
+  equal(advance(850).flyouts[0]!.alpha, 1, "halfway through its 1.7s");
+  equal(advance(850).flyouts.length, 0, "gone");
+});
+
+test("a spell's damage number shows as its hit lands", async () => {
+  const { game, unit, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["inferno"] },
+    [],
+    FLYOUT_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - unit("orc").hp;
+  equal(advance(699).flyouts.length, 0);
+  deepEqual(
+    advance(1).flyouts.map((f) => f.text),
+    [String(lost)],
+  );
+});
+
+test("a heal floats up in the healing font, as it lands", async () => {
+  const { game, frames } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    { hand: ["potion"] },
+    [],
+    FLYOUT_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  const [number] = frames.at(-1)!.flyouts;
+  deepEqual([number!.text, number!.x, number!.y], ["300", 2, 3]);
+  ok(pageOf(number!).endsWith("/healingflyout-hd.png"));
+});
+
+test("a revive's number is the health the unit comes back with", async () => {
+  const { game, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    { hand: ["potion"] },
+    [],
+    FLYOUT_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  deepEqual(
+    frames.at(-1)!.flyouts.map((f) => f.text),
+    [String(unit("archer").hp)],
+  );
+});
+
+test("with unit art, the number waits for the attacker's swing to land", async () => {
+  const { game, unit, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...FLYOUT_ART },
+    ["knight", "orc"],
+  );
+  const damage = damageOf(game, unit("knight"), unit("orc"));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(619).flyouts.length, 0);
+  deepEqual(
+    advance(1).flyouts.map((f) => f.text),
+    [String(damage)],
+    "0.5s swing + 0.12s",
+  );
+});
+
+test("undo clears any number still floating", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(200).flyouts.length, 1);
+  game.undo();
+  equal(frames.at(-1)!.flyouts.length, 0);
+  equal(advance(100).flyouts.length, 0);
+});
+
+test("without its font, a number simply isn't drawn", async () => {
+  const { game, advance } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(200).flyouts.length, 0);
+});
+
+test("a hit a barrier soaks up shows no number, and says it was blocked", async () => {
+  const { game, log, unit, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  const orc = unit("orc");
+  orc.buffs.push({
+    spec: {
+      name: "shield",
+      aura: "",
+      effects: [{ kind: "barrier", value: 1 }],
+      consume: "triggered",
+    },
+    sourceUnitId: orc.id,
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(orc.hp, 1000);
+  ok(log.some((line) => line.startsWith("knight attacks orc - blocked!")));
+  ok(log.includes("orc's shield wears off."), "used up on that hit");
+  equal(advance(200).flyouts.length, 0);
 });
