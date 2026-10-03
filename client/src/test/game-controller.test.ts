@@ -1,6 +1,7 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
+import { resolveAttack } from "@heroacademy/rules";
 import type { GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { RenderState } from "../render.js";
@@ -68,6 +69,7 @@ const DATABASE = new Map<string, UnitStats>([
   ["knight", stats({ name: "knight", moveRange: 2 })],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
+  ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
 ]);
 
 function settings(over: Partial<GameSettings> = {}): GameSettings {
@@ -131,11 +133,17 @@ afterEach(() => {
   mock.restoreAll();
 });
 
-/** A started board, the log it writes, and every frame it draws. */
+/**
+ * A started board, the log it writes, and every frame it draws. Its clock
+ * only moves when `advance` moves it: the controller reads
+ * performance.now() for the frame it draws after every click.
+ */
 async function board(
   preplace: PreplacedUnit[] = STANDARD,
   over: Partial<GameSettings> = {},
 ) {
+  let now = 1000;
+  mock.method(performance, "now", () => now);
   const log: string[] = [];
   const ui = {
     log: (message: string) => log.push(message),
@@ -171,7 +179,13 @@ async function board(
   await game.start();
   const unit = (typeName: string) =>
     game.game.units.find((u) => u.typeName === typeName)!;
-  return { game, log, frames, unit };
+  /** Moves the clock on `ms` and draws the frame for then. */
+  const advance = (ms: number): RenderState => {
+    now += ms;
+    game.render(now);
+    return frames.at(-1)!;
+  };
+  return { game, log, frames, unit, advance };
 }
 
 const keys = (tiles: Iterable<string>) => [...tiles].sort();
@@ -349,4 +363,133 @@ test("clicks off the board, or once the challenge is over, do nothing", async ()
   game.game.gameOver = "defeat";
   game.handleTileClick(2, 2);
   equal(game.selectedUnit, null);
+});
+
+// --- attacking -----------------------------------------------------------
+
+/** The damage the rules say `attacker` does to `defender` right now - worked out without touching the board. */
+function damageOf(
+  game: GameController,
+  attacker: { id: number },
+  defender: { id: number },
+): number {
+  return resolveAttack(game.game, attacker.id, defender.id).hits[0]!.damage;
+}
+
+test("attacking an enemy in reach deals the rules' damage for 1 AP, and drops the selection", async () => {
+  const { game, log, unit } = await board();
+  const knight = unit("knight");
+  const orc = unit("orc");
+  const damage = damageOf(game, knight, orc);
+  ok(damage > 0 && damage < 1000, "a hit that leaves it standing");
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(orc.hp, 1000 - damage);
+  equal(orc.knockedOut, false);
+  equal(game.game.ap, 4);
+  deepEqual([knight.x, knight.y], [2, 2], "the attacker stays put");
+  equal(game.selectedUnit, null);
+  deepEqual(game.attackTargets, []);
+  equal(game.moveRange.size, 0);
+  ok(log.at(-1)!.startsWith(`knight attacks orc for ${damage}`));
+  ok(log.at(-1)!.endsWith("AP: 4"));
+  ok(game.canUndo());
+});
+
+test("the defender's health bar drains from its old health to its new over 0.4s, shown while it does", async () => {
+  const { game, frames, unit, advance } = await board();
+  const orc = unit("orc");
+  const damage = damageOf(game, unit("knight"), orc);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+
+  // With no art there's no swing to wait for, so the hit lands at once.
+  let frame = frames.at(-1)!;
+  equal(frame.displayHp.get(orc.id), 1000);
+  equal(frame.effectHp.get(orc.id), 1000);
+  ok(frame.reactingUnitIds.has(orc.id));
+
+  frame = advance(200);
+  equal(frame.displayHp.get(orc.id), 1000 - damage / 2);
+  equal(frame.effectHp.get(orc.id), 1000, "the trail holds the old health");
+  ok(frame.reactingUnitIds.has(orc.id));
+
+  frame = advance(300);
+  equal(
+    frame.displayHp.has(orc.id),
+    false,
+    "done: the bar shows its real health",
+  );
+  equal(frame.reactingUnitIds.has(orc.id), false);
+});
+
+test("a hit that empties the bar knocks the enemy out, and its body stays on the board", async () => {
+  const { game, unit } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  const orc = unit("orc");
+  ok(damageOf(game, unit("knight"), orc) >= orc.hp);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual([orc.hp, orc.knockedOut], [0, true]);
+  equal(game.game.koCount, 1);
+  ok(game.game.units.includes(orc));
+  // A body isn't something to attack again.
+  game.handleTileClick(2, 2);
+  deepEqual(game.attackTargets, []);
+});
+
+test("a unit that dies when knocked out leaves the board, still drawn while it fades over half a second", async () => {
+  const { game, frames, unit, advance } = await board([
+    placed("knight", 2, 2),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  const skeleton = unit("skeleton");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.units.includes(skeleton), false, "gone from the game");
+
+  let frame = frames.at(-1)!;
+  ok(frame.units.includes(skeleton), "still drawn");
+  equal(frame.unitOpacity.get(skeleton.id), undefined, "not faded yet");
+  frame = advance(250);
+  ok(frame.units.includes(skeleton));
+  equal(frame.unitOpacity.get(skeleton.id), 0.5);
+  frame = advance(300);
+  equal(frame.units.includes(skeleton), false);
+});
+
+test("an enemy out of reach can't be attacked: clicking it just drops the selection", async () => {
+  const { game, unit } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 6, 2, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(6, 2);
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+  equal(game.selectedUnit, null);
+  equal(game.canUndo(), false);
+});
+
+test("an attack costs whatever the settings price it at, and can't be made without the AP for it", async () => {
+  let { game, unit } = await board(STANDARD, {
+    actionCosts: { Move: 1, Attack: 2, Heal: 1 },
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.ap, 3);
+  equal(unit("orc").hp < 1000, true);
+
+  ({ game, unit } = await board(STANDARD, {
+    actionCosts: { Move: 1, Attack: 6, Heal: 1 },
+  }));
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"), "it can still be selected to move");
+  deepEqual(game.attackTargets, []);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
 });
