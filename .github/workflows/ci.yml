@@ -20,7 +20,9 @@ jobs:
 
       # Each workspace's test:coverage enforces 100% line/branch/function
       # coverage (--test-coverage-*=100) and exits non-zero if anything is
-      # uncovered, printing the offending line ranges.
+      # uncovered, printing the offending line ranges. --test-coverage-include-all
+      # counts source files no test loads too (at 0%), so an untested file
+      # fails the run instead of quietly dropping out of the report.
       - run: npm run test:coverage --workspaces
 
       # Each Meet the Council challenge played through on the real game

@@ -326,7 +326,12 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
 - `npm run test:coverage` - same, with `--experimental-test-coverage` and a
   hard 100% line/branch/function threshold; any uncovered line fails the
   run and is printed. CI (`.github/workflows/ci.yml`) runs this on every
-  push and PR.
+  push and PR. `--test-coverage-include-all` makes a source file no test
+  loads count too, at 0%: without it Node only reports the files a test
+  happened to import, and an untested file never shows up at all. Only
+  test code is left out (the `*.test.ts` files, their helpers, the
+  challenge tests) along with `rules/` and `assets/`'s `*.d.ts`
+  declarations, which hold no code.
 
 ## What works
 
