@@ -1,12 +1,12 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
-import { resolveAttack } from "@heroacademy/rules";
-import type { GameSettings, UnitStats } from "@heroacademy/rules";
+import { resolveAttack, resolveItemHeal } from "@heroacademy/rules";
+import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { RenderState } from "../render.js";
 import type { DomUI } from "../dom-ui.js";
-import type { PreplacedUnit, PuzzleData } from "../types.js";
+import type { PowerupInfo, PreplacedUnit, PuzzleData } from "../types.js";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 // A real GameController on small made-up data, started the way the app
@@ -71,6 +71,97 @@ const DATABASE = new Map<string, UnitStats>([
   ["orc", stats({ name: "orc" })],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   ["wraith", stats({ name: "wraith", deploysOntoBodies: true })],
+]);
+
+const buff = (name: string): BuffSpec => ({
+  name,
+  aura: "",
+  effects: [],
+  consume: "never",
+});
+
+function item(over: Partial<PowerupInfo>): PowerupInfo {
+  return {
+    kind: "gear",
+    itemClass: "",
+    deployTarget: "unit",
+    deployRelation: "ally",
+    deployTargetState: "alive",
+    deployDamaged: false,
+    deployCrystals: false,
+    overrideEquippable: false,
+    equipsOverExisting: false,
+    heal: null,
+    consumedOnUse: false,
+    destroysGearClass: null,
+    buff: null,
+    power: 0,
+    aoeRadius: 0,
+    damageType: "physical",
+    attack: stats().attack,
+    equipAnim: null,
+    equipCategory: null,
+    deployEffect: null,
+    deploySound: null,
+    selectSound: null,
+    pickUpSound: null,
+    ...over,
+  };
+}
+
+/** The dock items every test board knows: gear, a potion, and two spells. */
+const POWERUPS = new Map<string, PowerupInfo>([
+  [
+    "sword",
+    item({
+      itemClass: "Gear: Weapon",
+      equipCategory: "weapon",
+      buff: buff("sword"),
+      equipAnim: "UpgradeWeapon",
+      deploySound: "sound/Equip_Sword.mp3",
+    }),
+  ],
+  [
+    "armor",
+    item({
+      itemClass: "Gear: Armor",
+      equipCategory: "armor",
+      buff: buff("armor"),
+    }),
+  ],
+  [
+    "potion",
+    item({
+      kind: "buff",
+      deployDamaged: true,
+      deployTargetState: "any",
+      heal: { amount: 300, reviveFraction: 0.5 },
+      consumedOnUse: true,
+      buff: buff("potion"),
+      deploySound: "sound/Potion.mp3",
+    }),
+  ],
+  [
+    "inferno",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 300,
+      aoeRadius: 1,
+      damageType: "magic",
+      deploySound: "sound/Inferno.mp3",
+    }),
+  ],
+  [
+    "pulverizer",
+    item({
+      kind: "power",
+      deployRelation: "enemy",
+      power: 100,
+      destroysGearClass: "Gear: Armor",
+    }),
+  ],
 ]);
 
 function settings(over: Partial<GameSettings> = {}): GameSettings {
@@ -214,7 +305,7 @@ async function board(
     "test",
     new Map(),
     new Map(),
-    new Map(),
+    POWERUPS,
     new Map(),
     new Map(),
     new Map(),
@@ -852,4 +943,151 @@ test("a plain unit isn't offered a body to deploy onto", async () => {
   );
   game.handleHandClick(0);
   equal(game.deployTargets.has("4,2"), false);
+});
+
+// --- item tiles: gear, potions and spells -------------------------------
+
+const buffNames = (u: { buffs: { spec: BuffSpec }[] }) =>
+  u.buffs.map((b) => b.spec.name);
+
+test("a gear tile lights up your own units that can wear it, not the enemy's", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["2,2", "2,3"]));
+});
+
+test("equipping gear puts it on the unit for 1 AP with its sound, and undo takes it off again", async () => {
+  const { game, log, unit } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(unit("knight")), ["sword"]);
+  equal(game.game.ap, 4);
+  equal(game.rack[0], null);
+  ok(log.includes("knight equips sword. AP: 4"));
+  ok(heard("sound/Equip_Sword.mp3"));
+
+  game.undo();
+  deepEqual(buffNames(unit("knight")), []);
+  equal(game.rack[0], "sword");
+});
+
+test("a unit already wearing a piece of gear isn't offered another the same", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword", "sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  game.handleHandClick(1);
+  deepEqual(keys(game.deployTargets), keys(["2,3"]));
+});
+
+test("a potion only goes on a hurt ally, heals it, and leaves nothing on it", async () => {
+  const { game, log, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["potion"] },
+  );
+  const archer = unit("archer");
+  const healed = resolveItemHeal(game.game, archer.id, 300, 0.5).hits[0]!
+    .hpAfter;
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["2,3"]), "the knight's unhurt");
+  game.handleTileClick(2, 3);
+  equal(archer.hp, healed);
+  ok(healed > 500);
+  deepEqual(buffNames(archer), [], "used up on the spot");
+  ok(log.includes("archer equips potion. AP: 4"));
+  ok(heard("sound/Potion.mp3"));
+  // Its bar fills from where it was.
+  const frame = advance(200);
+  equal(frame.displayHp.get(archer.id), 500 + (healed - 500) / 2);
+});
+
+test("a potion stands a knocked-out ally back up", async () => {
+  const { game, log, unit } = await board(
+    [placed("knight", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    { hand: ["potion"] },
+  );
+  const archer = unit("archer");
+  const revivedHp = resolveItemHeal(game.game, archer.id, 300, 0.5).hits[0]!
+    .hpAfter;
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  deepEqual([archer.knockedOut, archer.hp], [false, revivedHp]);
+  ok(log.includes("potion revives archer. AP: 4"));
+});
+
+test("a spell cast on the board can go anywhere, and hits the enemies where it lands but not your own units", async () => {
+  const { game, log, unit } = await board(STANDARD, {}, { hand: ["inferno"] });
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 9 * 5);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - unit("orc").hp;
+  ok(lost > 0, "the orc is hit");
+  equal(unit("knight").hp, 1000);
+  equal(unit("archer").hp, 1000);
+  equal(game.game.ap, 4);
+  equal(game.rack[0], null);
+  ok(
+    log
+      .at(-1)!
+      .startsWith(`inferno explodes at (3,2) for ${lost} total damage`),
+  );
+  ok(heard("sound/Inferno.mp3"), "its sound plays as it's cast");
+});
+
+test("a spell's hit lands 0.7s after it's cast, and only then does the bar drain", async () => {
+  const { game, frames, unit, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["inferno"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const orc = unit("orc");
+  const lost = 1000 - orc.hp;
+  let frame = frames.at(-1)!;
+  equal(frame.displayHp.get(orc.id), 1000, "not landed yet");
+  equal(frame.reactingUnitIds.has(orc.id), false);
+  frame = advance(699);
+  equal(frame.reactingUnitIds.has(orc.id), false);
+  frame = advance(1);
+  equal(frame.displayHp.get(orc.id), 1000, "landing now");
+  ok(frame.reactingUnitIds.has(orc.id));
+  frame = advance(200);
+  equal(frame.displayHp.get(orc.id), 1000 - lost / 2);
+});
+
+test("the Pulverizer hits an enemy and destroys the armor it wears, nothing else", async () => {
+  const { game, log, unit } = await board(
+    STANDARD,
+    {},
+    {
+      hand: ["pulverizer"],
+    },
+  );
+  const orc = unit("orc");
+  orc.buffs.push(
+    { spec: POWERUPS.get("armor")!.buff!, sourceUnitId: orc.id },
+    { spec: POWERUPS.get("sword")!.buff!, sourceUnitId: orc.id },
+  );
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["3,2"]), "enemies only");
+  game.handleTileClick(3, 2);
+  deepEqual(buffNames(orc), ["sword"]);
+  ok(orc.hp < 1000);
+  ok(log.includes("orc's armor is destroyed."));
+});
+
+test("the Pulverizer says nothing about armor on a target that wasn't wearing any", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: ["pulverizer"] });
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  equal(
+    log.some((line) => line.includes("armor is destroyed")),
+    false,
+  );
 });
