@@ -13,7 +13,9 @@ import type { DomUI } from "../dom-ui.js";
 import { isCompleted } from "../progress.js";
 import { REAPPEAR_SOUND, VANISH_SOUND } from "../teleport-swap.js";
 import type {
+  AuraInfo,
   CivInfo,
+  PremiumTileInfo,
   ProjectileSpec,
   PowerupInfo,
   PreplacedUnit,
@@ -230,6 +232,10 @@ const POWERUPS = new Map<string, PowerupInfo>([
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
     }),
+  ],
+  [
+    "scroll",
+    item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
   [
     "pulverizer",
@@ -476,6 +482,28 @@ const DOOR_ART = {
   "door/open.png": { w: 60, h: 120 },
   "door/lit.png": { w: 60, h: 120 },
 };
+// Every aura's effect puppet: a ring with a one-shot Play entrance (a chime
+// at 0.05s - a premium square plays it on landing) and a looping Idle.
+const AURA_XML = `<Puppet>
+  <Attachment name="ring" textureName="aura/ring.png"/>
+  <Part type="Ring" bone="BoneRoot" defaultAttachment="ring"/>
+  <Anim type="Play" name="aura/Play">
+    <Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Chime.mp3"/>
+  </Anim>
+  <Anim type="Idle" name="aura/Idle"/>
+</Puppet>`;
+const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+/** The board's aura table: which effect, drawn behind (< 0) or in front, how high. */
+const AURAS = new Map<string, AuraInfo>([
+  ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15 }],
+  ["PremiumSquarePower", { effect: "aura/power", zOrder: 1000, offsetY: 0 }],
+  ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
+]);
+/** A power square's overlay art. */
+const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
+  ["power", { overlay: "PremiumTile_Power.png", activationSound: null }],
+]);
+const PREMIUM_ART = { "PremiumTile_Power.png": { w: 90, h: 90 } };
 const PROJECTILE_ART = {
   "test/arrow.png": { w: 30, h: 8 },
   "test/flash.png": { w: 16, h: 16 },
@@ -526,7 +554,10 @@ beforeEach(() => {
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
-      const clip = /\/(?:test|fx|proj|door)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
+      const clip = /\/(?:test|fx|proj|door|aura)\/(\w+)\.PuppetAnim$/.exec(
+        url,
+      )?.[1];
       if (clip && CLIP_SECONDS[clip] !== undefined) {
         return clipXml(CLIP_SECONDS[clip]);
       }
@@ -588,8 +619,8 @@ async function board(
     puzzle(preplace, puzzleOver),
     ui,
     "test",
-    new Map(),
-    new Map(),
+    AURAS,
+    PREMIUM_TILES,
     POWERUPS,
     new Map(),
     PROJECTILES,
@@ -2762,4 +2793,119 @@ test("a puzzle that hides the tile chest has no door, so a tile can't be dropped
   game.endHandDrag(...DOOR_POINT, true);
   equal(game.rack[0], "sword", "back on the rack");
   deepEqual(game.chest, ["armor"]);
+});
+
+// --- premium squares and auras ---------------------------------------------
+
+/** Each aura a unit is showing, as [draw order, height] - the power ring is [1000, -20], knocked out [1, 15], Weaken [-1, 30]. */
+const aurasOn = (frame: RenderState, u: { id: number }) =>
+  (frame.auraPoses.get(u.id) ?? []).map((a) => [a.zOrder, a.offsetY]);
+const POWER_RING = [1000, -20];
+const KO_RING = [1, 15];
+const CHIME = "sound/Test_Chime.mp3";
+
+test("a premium square shows its overlay art", async () => {
+  const square = { type: "Power", x: 4, y: 2 };
+  let { frames } = await board(
+    STANDARD,
+    {},
+    { premiumTiles: [square] },
+    [],
+    PREMIUM_ART,
+  );
+  let frame = frames.at(-1)!;
+  deepEqual(frame.premiumTiles, [square]);
+  ok(
+    srcOf(frame.premiumTileImages.get("power")).endsWith(
+      "/PremiumTile_Power-hd.png",
+    ),
+  );
+
+  ({ frames } = await board(STANDARD, {}, { premiumTiles: [square] }));
+  equal(
+    frames.at(-1)!.premiumTileImages.has("power"),
+    false,
+    "no art, no overlay",
+  );
+});
+
+test("a unit already standing on a premium square wears its ring low at its feet, with no fanfare", async () => {
+  const { frames, unit, advance } = await board(
+    [placed("knight", 4, 2)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
+    [],
+    AURA_ART,
+  );
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [POWER_RING]);
+  advance(100); // past where its entrance would chime
+  equal(heard(CHIME), false);
+});
+
+test("walking onto a premium square puts the ring on as the unit arrives, with its chime", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 2, y: 0 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 0); // two tiles: 0.6s
+  deepEqual(aurasOn(advance(300), knight), [], "not while still walking");
+  deepEqual(aurasOn(advance(310), knight), [POWER_RING], "there");
+  equal(heard(CHIME), false);
+  advance(60);
+  ok(heard(CHIME), "its entrance chimes 0.05s in");
+});
+
+test("walking off a premium square takes the ring away", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 0)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 2, y: 0 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  deepEqual(aurasOn(advance(610), knight), []);
+});
+
+test("a knocked-out unit shows the knocked-out ring from the moment it falls, and drops a premium square's", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    { premiumTiles: [{ type: "Power", x: 3, y: 2 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  const orc = unit("orc");
+  deepEqual(aurasOn(frames.at(-1)!, orc), [POWER_RING]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(
+    aurasOn(frames.at(-1)!, orc),
+    [],
+    "down in the rules, not yet on screen",
+  );
+  deepEqual(aurasOn(advance(500), orc), [KO_RING], "the hit lands: it falls");
+});
+
+test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {
+  const { game, frames, unit } = await board(
+    STANDARD,
+    {},
+    { hand: ["scroll"] },
+    [],
+    AURA_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
 });
