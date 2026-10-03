@@ -6,13 +6,15 @@ import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { RenderState } from "../render.js";
 import type { DomUI } from "../dom-ui.js";
+import { isCompleted } from "../progress.js";
 import type {
   CivInfo,
   PowerupInfo,
   PreplacedUnit,
   PuzzleData,
+  ScriptNode,
 } from "../types.js";
-import { mockFetch, mockImages } from "./test-utils.js";
+import { clearStorage, mockFetch, mockImages } from "./test-utils.js";
 
 // A real GameController on small made-up data, started the way the app
 // starts it, with every piece of art and sound failing to load - the same
@@ -225,6 +227,8 @@ const STANDARD = [
 
 /** Every sound file the board starts playing, in order. */
 const played: string[] = [];
+/** Every sound file stopped while playing, in order. */
+const stopped: string[] = [];
 
 // jsdom has no Web Audio. This stands in for the AudioContext sound.ts
 // makes on first use: a served sound "decodes" to its own URL, and each one
@@ -246,7 +250,7 @@ class FakeAudioContext {
       loop: false,
       connect: (node: unknown) => node,
       start: () => played.push(source.buffer!.url),
-      stop: () => {},
+      stop: () => stopped.push(source.buffer!.url),
     };
     return source;
   }
@@ -279,7 +283,18 @@ const TEST_PUPPET_XML = `<Puppet>
   <Anim type="KnockedOut" name="test/KnockedOut"/>
   <Anim type="KnockedOutIdle" name="test/KnockedOutIdle"/>
 </Puppet>`;
+// A won challenge's celebration burst, the same way: its Play clip starts
+// a looping theme, then it settles into its Idle.
+const CELEBRATION_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Play" name="fx/Play">
+    <Tag Type="PlaySound" Time="0" Filename="sound/Test_Theme.mp3" loop="true"/>
+  </Anim>
+  <Anim type="Idle" name="fx/Idle"/>
+</Puppet>`;
 const CLIP_SECONDS: Record<string, number> = {
+  Play: 1,
   Idle: 1,
   IdleFull: 1,
   IdleActive: 0.5,
@@ -300,13 +315,21 @@ const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
 let restore: (() => void)[] = [];
 beforeEach(() => {
   played.length = 0;
+  stopped.length = 0;
+  clearStorage(); // a won challenge is remembered there
   restore = [
     // Sounds and the test puppet load; every other file - art, fonts -
     // doesn't.
     mockFetch((url) => {
       if (url.endsWith(".mp3")) return { body: url };
-      if (url.endsWith(".Puppet")) return TEST_PUPPET_XML;
-      const clip = /\/test\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
+      if (
+        url.endsWith("/Effects/VictoryChallenge01.Puppet") ||
+        url.endsWith("/Effects/Defeated01.Puppet")
+      ) {
+        return CELEBRATION_XML;
+      }
+      const clip = /\/(?:test|fx)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
       if (clip && CLIP_SECONDS[clip] !== undefined) {
         return clipXml(CLIP_SECONDS[clip]);
       }
@@ -394,6 +417,9 @@ async function board(
     frames.push(state);
     draw(state);
   };
+  /** Every outcome the board has announced to the screen, in order. */
+  const outcomes: ("victory" | "defeat" | null)[] = [];
+  game.onGameOver = (outcome) => outcomes.push(outcome);
   await game.start();
   const unit = (typeName: string) =>
     game.game.units.find((u) => u.typeName === typeName)!;
@@ -407,7 +433,7 @@ async function board(
   const clip = (u: { id: number }) => clipsSeen.get(u.id)?.at(-1);
   /** Every clip `u` has shown so far, in order. */
   const clips = (u: { id: number }) => clipsSeen.get(u.id) ?? [];
-  return { game, log, frames, unit, advance, clip, clips };
+  return { game, log, frames, unit, advance, clip, clips, outcomes };
 }
 
 const keys = (tiles: Iterable<string>) => [...tiles].sort();
@@ -1653,4 +1679,163 @@ test("a knocked-out unit falls when the hit lands and then lies still, the whole
   equal(clip(knight), "IdleFull");
   advance(3000);
   equal(clip(orc), "KnockedOutIdle");
+});
+
+// --- winning and losing ----------------------------------------------------
+
+const node = (
+  tag: string,
+  attrs: Record<string, string> = {},
+  body: ScriptNode[] = [],
+): ScriptNode => ({ tag, attrs, text: "", body });
+
+/** A script that wins the challenge on the first knockout. */
+const WIN_ON_KO = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: { main: [node("onKO", { count: "1" }, [node("victory")])] },
+};
+/** A script that loses it when the AP runs out, unless "Winning" was sent first. */
+const LOSE_ON_NO_AP = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: {
+    main: [
+      node("untilTag", { tagName: "Winning" }, [
+        node("onAPRemaining", { count: "0" }, [node("defeat")]),
+      ]),
+    ],
+  },
+};
+/** The knight, a weak orc next to it, and a second orc out of the way. */
+const WINNABLE = [
+  placed("knight", 2, 2),
+  placed("archer", 2, 3),
+  placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  placed("orc", 7, 4, 1),
+];
+const THEME = "sound/Test_Theme.mp3";
+
+test("a script's victory ends the challenge: the screen is told once, the win is saved, and the board stops taking moves", async () => {
+  const { game, log, outcomes, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+  );
+  equal(isCompleted("test"), false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.gameOver, "victory");
+  deepEqual(outcomes, ["victory"]);
+  ok(isCompleted("test"), "remembered as beaten");
+  ok(log.includes("Victory!"));
+
+  game.handleTileClick(2, 3);
+  equal(game.selectedUnit, null, "no more moves");
+  equal(game.canUndo(), false);
+  advance(1000);
+  deepEqual(outcomes, ["victory"], "announced once, not every frame");
+});
+
+test("a script's defeat ends it too, and undoing the losing move puts the game back in play", async () => {
+  const { game, log, outcomes, unit } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  equal(game.game.gameOver, "defeat");
+  deepEqual(outcomes, ["defeat"]);
+  ok(log.includes("Defeat."));
+  equal(isCompleted("test"), false, "a loss isn't saved as a win");
+  ok(game.canUndo());
+
+  game.undo();
+  equal(game.game.gameOver, null);
+  deepEqual(outcomes, ["defeat", null], "the screen is told it's back on");
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"));
+});
+
+test("the ending waits for a falling unit to land before it starts", async () => {
+  const { game, outcomes, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "archer", "orc"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  deepEqual(outcomes, []);
+  // The hit lands at 0.5s and the 0.8s fall plays at half speed: 2.1s.
+  // (Stepped like real frames: a frame's speed is set as it starts, so one
+  // 2s frame would run straight past the slow motion.)
+  advance(500);
+  advance(1500);
+  deepEqual(outcomes, []);
+  advance(100);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("once it's over the winners cheer and the losers slump, while a knocked-out unit stays down", async () => {
+  const { game, unit, clip, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "archer", "orc"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500); // the hit lands...
+  advance(1600); // ...and the fall plays out at half speed
+  const [beaten, standing] = game.game.units.filter(
+    (u) => u.typeName === "orc",
+  );
+  equal(clip(unit("knight")), "Cheer");
+  equal(clip(unit("archer")), "Cheer");
+  equal(clip(standing!), "Defeated");
+  equal(clip(beaten!), "KnockedOutIdle");
+});
+
+test("a win shows its celebration and starts its looping theme, which stops when the board is left", async () => {
+  // Art for the celebration only, so the ending doesn't wait on a fall.
+  const { game, frames, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  // Its puppets are filled in once their load settles.
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(10);
+  equal(frames.at(-1)!.gameOverEffects.length, 1);
+  ok(heard(THEME));
+  equal(stopped.length, 0);
+
+  game.dispose();
+  ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
+});
+
+test("undoing a lost challenge takes its ending away, theme and all", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(advance(10).gameOverEffects.length, 1, "the defeat burst is up");
+  ok(heard(THEME));
+
+  game.undo();
+  equal(advance(10).gameOverEffects.length, 0);
+  ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
 });
