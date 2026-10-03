@@ -2206,8 +2206,8 @@ export class GameController {
       );
       if (fraction >= 1) {
         // #loadAndPushCastEffect, never #spawnCastEffect - this runs from
-        // inside render() itself, see that method's own comment for why
-        // #spawnCastEffect's #refresh() would re-enter render() here.
+        // inside render() itself, which shouldn't start a redraw of its own
+        // (see #loadAndPushCastEffect's comment).
         void this.#loadAndPushCastEffect(
           p.impactEffect,
           p.impactTile.x,
@@ -3389,6 +3389,11 @@ export class GameController {
     this.#teleports.clear();
     this.#smokePuffs.length = 0;
     this.#scheduledSounds.length = 0;
+    // Shots in the air, the bursts and flashes they've set off, and chain
+    // bolts belong to the attack being undone too.
+    this.#activeProjectiles.length = 0;
+    this.#castEffects.length = 0;
+    this.#effectSprites.length = 0;
     // An undo can take the game back out of a won/lost state (the snapshot
     // above restores gameOver too), and a celebration left running over a
     // live board would be a lie. #syncGameOverEffects, from #refresh()
@@ -3798,22 +3803,15 @@ export class GameController {
    * #castEffects. No-op if there's no path or the puppet fails to load
    * (logged, not crashed, same as every other optional art load here).
    *
-   * Deliberately does *not* call #refresh() itself - #advanceProjectiles
-   * calls this directly (not through #spawnCastEffect below) because it
-   * runs from *inside* render()'s own body. #spawnCastEffect's #refresh()
-   * is safe from a click handler (outside any render() call), but calling
-   * it from here would re-enter render() while this same render() call is
-   * still executing (its outer #activeProjectiles.filter() hasn't even
-   * returned yet) - and once this puppet is cached, this whole method
-   * resolves with no `await` ever reached, so that reentrant #refresh()
-   * fires synchronously, not on some later microtask. That recurses:
-   * the *same* not-yet-removed projectile gets processed again by the
-   * nested render(), reaches this same point, and calls in again -
-   * unbounded synchronous recursion, a real hang confirmed live (and one
-   * that got *more* reliable, not less, once every impact-effect puppet
-   * was preloaded - see #loadProjectileArt - because that's exactly what
-   * makes every call here hit the no-`await` path from a unit's very
-   * first attack instead of only its second).
+   * The entry is added a microtask after the call, even for a puppet that's
+   * already cached: #loadCastEffectPuppet is async, so awaiting it always
+   * yields. So an effect added while a frame is being drawn - a projectile
+   * landing, from #advanceProjectiles - first shows on the next frame.
+   *
+   * Deliberately does *not* call #refresh() itself: #advanceProjectiles
+   * calls this from inside render(), which shouldn't kick off a redraw of
+   * its own. #spawnCastEffect below adds the #refresh() for callers outside
+   * a render (a click handler).
    */
   async #loadAndPushCastEffect(
     deployEffectPath: string | null,

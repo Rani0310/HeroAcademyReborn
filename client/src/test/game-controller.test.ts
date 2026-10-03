@@ -237,7 +237,11 @@ function projectile(over: Partial<ProjectileSpec>): ProjectileSpec {
 const PROJECTILES = new Map<string, ProjectileSpec>([
   [
     "archer",
-    projectile({ art: "test/arrow.png", impactEffect: "test/impact" }),
+    projectile({
+      art: "test/arrow.png",
+      impactEffect: "test/impact",
+      launchArt: "test/flash.png",
+    }),
   ],
   // A tumbling lob: Arc + Spin, its arc a tile high.
   [
@@ -410,6 +414,7 @@ const GRENADE_XML = `<Puppet>
 </Puppet>`;
 const PROJECTILE_ART = {
   "test/arrow.png": { w: 30, h: 8 },
+  "test/flash.png": { w: 16, h: 16 },
   "test/axe.png": { w: 20, h: 20 },
   "proj/grenade.png": { w: 12, h: 12 },
   "proj/grenadeUp.png": { w: 12, h: 12 },
@@ -2467,4 +2472,38 @@ test("with no art to fly, there's no shot and the hit lands at once", async () =
   const frame = frames.at(-1)!;
   deepEqual(frame.projectiles, []);
   ok(frame.reactingUnitIds.has(unit("orc").id));
+});
+
+// --- undo and effects still playing -----------------------------------------
+
+test("undo takes away a shot still in the air, and it never bursts on the target", async () => {
+  const { game, frames, advance } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(advance(100).projectiles.length, 1, "halfway there");
+  game.undo();
+  deepEqual(frames.at(-1)!.projectiles, []);
+  advance(200);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(10).castEffects, [], "no burst where it would have landed");
+});
+
+test("undo takes away an impact burst still playing", async () => {
+  const { game, frames, advance } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(210);
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(advance(10).castEffects.length, 1);
+  game.undo();
+  deepEqual(frames.at(-1)!.castEffects, []);
+});
+
+test("undo takes away a launch flash still showing", async () => {
+  const { game, frames } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(frames.at(-1)!.effectFlashes.length, 1, "the bow's flash");
+  game.undo();
+  deepEqual(frames.at(-1)!.effectFlashes, []);
 });
