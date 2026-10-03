@@ -91,7 +91,16 @@ const DATABASE = new Map<string, UnitStats>([
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
-  ["wraith", stats({ name: "wraith", deploysOntoBodies: true })],
+  [
+    "wraith",
+    stats({
+      name: "wraith",
+      deploysOntoBodies: true,
+      soulLeech: true,
+      // A soul only pays out in the leech step, as for the real wraith.
+      attack: { ...stats().attack, leechPct: 0.5 },
+    }),
+  ],
   [
     "cleric",
     stats({
@@ -455,6 +464,7 @@ const CELEBRATION_XML = `<Puppet>
   <Anim type="Idle" name="fx/Idle"/>
 </Puppet>`;
 const CLIP_SECONDS: Record<string, number> = {
+  Consume: 1,
   Play: 1,
   Ability: 0.3,
   Idle: 1,
@@ -473,6 +483,26 @@ const clipXml = (seconds: number) =>
   `</node></clip>`;
 /** Its one texture, which loads. */
 const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
+
+// The wraith, one puppet per tier (1, then the upgrades 2-4), each with its
+// own picture so a test can see which is up. Its Consume (1s) takes a body
+// at 0.7s; its Ability is the flourish after one that climbs a tier.
+const wraithXml = (tier: number) => `<Puppet>
+  <Attachment name="body" textureName="wraith/w${tier}.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  <Anim type="IdleFull" name="test/IdleFull"/>
+  <Anim type="IdleActive" name="test/IdleActive"/>
+  <Anim type="Attack" name="test/Attack"><Tag Type="Attack" Time="0.5"/></Anim>
+  <Anim type="Consume" name="test/Consume"><Tag Type="Attack" Time="0.7"/></Anim>
+  <Anim type="Ability" name="test/Ability"/>
+</Puppet>`;
+const UPGRADES = new Map([
+  ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
+]);
+const WRAITH_ART = Object.fromEntries(
+  [1, 2, 3, 4].map((tier) => [`wraith/w${tier}.png`, { w: 10, h: 10 }]),
+);
 
 // The grenadier's grenade: a puppet whose one part has a weapon upgrade,
 // and whose Idle carries the fuse's sound.
@@ -569,6 +599,8 @@ beforeEach(() => {
     // doesn't.
     mockFetch((url) => {
       if (url.endsWith(".mp3")) return { body: url };
+      const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
+      if (tier !== undefined) return wraithXml(Number(tier || 1));
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
       if (
         url.endsWith("/Effects/VictoryChallenge01.Puppet") ||
@@ -641,7 +673,7 @@ async function board(
     settings(over),
     DATABASE,
     new Map(puppets.map((typeName) => [typeName, `test/${typeName}`])),
-    new Map(),
+    UPGRADES,
     puzzle(preplace, puzzleOver),
     ui,
     "test",
@@ -3151,4 +3183,109 @@ test("with no banner font nothing is drawn, and undo takes a banner away", async
   equal(frames.at(-1)!.banners.length, 1);
   game.undo();
   deepEqual(frames.at(-1)!.banners, []);
+});
+
+// --- the wraith --------------------------------------------------------------
+
+/** A wraith beside a knocked-out orc, with a knocked-out knight of its own behind it. */
+const GRAVEYARD = [
+  placed("wraith", 2, 2),
+  placed("orc", 3, 2, 1, { knockedOut: true }),
+  placed("knight", 1, 2, 0, { knockedOut: true }),
+];
+/** Which tier's picture the wraith is drawn with. */
+const wraithLook = (frame: RenderState, wraith: { id: number }) =>
+  Number(
+    /wraith\/w(\d)-hd\.png$/.exec(
+      srcOf(frame.poses.get(wraith.id)![0]!.image),
+    )?.[1],
+  );
+const STOMP = "sound/KO_Player_Stomp.mp3";
+const wraithBoard = () =>
+  board(GRAVEYARD, {}, {}, [], { ...WRAITH_ART, ...PUPPET_ART }, ["wraith"]);
+
+test("a wraith can take aim at a knocked-out body, the enemy's or its own side's", async () => {
+  const { game, unit } = await board(GRAVEYARD);
+  game.handleTileClick(2, 2);
+  deepEqual(game.attackTargets.map((u) => u.typeName).sort(), [
+    "knight",
+    "orc",
+  ]);
+  equal(unit("knight").knockedOut, true);
+});
+
+test("consuming a body stomps it and makes the wraith stronger", async () => {
+  const { game, log, unit, advance } = await board(GRAVEYARD);
+  const wraith = unit("wraith");
+  const body = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.units.includes(body), false, "stomped off the board");
+  equal(game.game.stompCount, 1);
+  equal(wraith.soulsConsumed, 1);
+  equal(wraith.maxHp, 1100);
+  ok(log.includes("wraith consumes orc (max HP 1100, Power 350). AP: 4"));
+  advance(10);
+  ok(heard(STOMP));
+});
+
+test("with art, the wraith plays Consume in its old look, then takes its next tier's look and flourishes", async () => {
+  const { game, frames, unit, clip, advance } = await wraithBoard();
+  const wraith = unit("wraith");
+  equal(wraithLook(frames.at(-1)!, wraith), 1);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(wraith), "Consume");
+  equal(wraithLook(frames.at(-1)!, wraith), 1);
+  equal(heard(STOMP), false);
+  advance(710);
+  ok(heard(STOMP), "the body is taken at the clip's 0.7s");
+
+  let frame = advance(280); // 0.99s
+  equal(clip(wraith), "Consume");
+  equal(wraithLook(frame, wraith), 1, "still its old look");
+  frame = advance(20); // 1.01s: the clip is over
+  equal(wraithLook(frame, wraith), 2);
+  equal(clip(wraith), "Ability", "the flourish");
+  advance(300);
+  equal(clip(wraith), "IdleFull");
+});
+
+test("a wraith already holding three souls gains nothing more, and doesn't flourish", async () => {
+  const { game, log, frames, unit, clips, advance } = await wraithBoard();
+  const wraith = unit("wraith");
+  wraith.soulsConsumed = 3;
+  equal(wraithLook(advance(0), wraith), 4, "its top tier");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(wraith.soulsConsumed, 3);
+  ok(log.includes("wraith consumes orc. AP: 4"));
+  advance(1100);
+  deepEqual(clips(wraith).slice(-2), ["Consume", "IdleFull"]);
+  equal(wraithLook(frames.at(-1)!, wraith), 4);
+});
+
+test("undoing a consume brings the body back and the wraith's old self, at once", async () => {
+  const { game, frames, unit, advance } = await wraithBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  game.undo();
+  const wraith = unit("wraith");
+  deepEqual([wraith.soulsConsumed, wraith.maxHp], [0, 1000]);
+  equal(unit("orc").knockedOut, true, "the body is back");
+  equal(wraithLook(frames.at(-1)!, wraith), 1);
+});
+
+test("undoing back past two consumes at once shows the wraith's very first look straight away", async () => {
+  const { game, frames, unit, advance } = await wraithBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the orc's body: tier 2
+  advance(1100);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2); // the knight's body: tier 3, still mid-Consume
+  game.undo();
+  game.undo();
+  equal(unit("wraith").soulsConsumed, 0);
+  equal(wraithLook(frames.at(-1)!, unit("wraith")), 1);
 });
