@@ -70,6 +70,7 @@ const DATABASE = new Map<string, UnitStats>([
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
+  ["wraith", stats({ name: "wraith", deploysOntoBodies: true })],
 ]);
 
 function settings(over: Partial<GameSettings> = {}): GameSettings {
@@ -103,7 +104,10 @@ function placed(
   };
 }
 
-function puzzle(preplace: PreplacedUnit[]): PuzzleData {
+function puzzle(
+  preplace: PreplacedUnit[],
+  over: Partial<PuzzleData> = {},
+): PuzzleData {
   return {
     includeTeams: [],
     boardArt: null,
@@ -112,6 +116,7 @@ function puzzle(preplace: PreplacedUnit[]): PuzzleData {
     hand: [],
     deployZone: [],
     script: { onStart: [] },
+    ...over,
   };
 }
 
@@ -122,9 +127,53 @@ const STANDARD = [
   placed("orc", 3, 2, 1),
 ];
 
+/** Every sound file the board starts playing, in order. */
+const played: string[] = [];
+
+// jsdom has no Web Audio. This stands in for the AudioContext sound.ts
+// makes on first use: a served sound "decodes" to its own URL, and each one
+// started is noted in `played`.
+class FakeAudioContext {
+  destination = {};
+  state = "running";
+  async resume(): Promise<void> {}
+  async decodeAudioData(bytes: ArrayBuffer): Promise<{ url: string }> {
+    return { url: new TextDecoder().decode(bytes) };
+  }
+  createGain() {
+    return { gain: { value: 1 }, connect: (node: unknown) => node };
+  }
+  createBufferSource() {
+    const source = {
+      buffer: null as { url: string } | null,
+      playbackRate: { value: 1 },
+      loop: false,
+      connect: (node: unknown) => node,
+      start: () => played.push(source.buffer!.url),
+      stop: () => {},
+    };
+    return source;
+  }
+}
+Object.defineProperty(globalThis, "AudioContext", {
+  configurable: true,
+  writable: true,
+  value: FakeAudioContext,
+});
+
+/** Whether `file` (as the game names it, e.g. "sound/X.mp3") has been played. */
+const heard = (file: string) => played.some((url) => url.endsWith(`/${file}`));
+
 let restore: (() => void)[] = [];
 beforeEach(() => {
-  restore = [mockFetch(() => ({ status: 404 })), mockImages(() => undefined)];
+  played.length = 0;
+  restore = [
+    // Sounds load; every other file - art, fonts - doesn't.
+    mockFetch((url) =>
+      url.endsWith(".mp3") ? { body: url } : { status: 404 },
+    ),
+    mockImages(() => undefined),
+  ];
   // Every missing file warns; that's expected here, not news.
   mock.method(console, "warn", () => {});
 });
@@ -141,6 +190,7 @@ afterEach(() => {
 async function board(
   preplace: PreplacedUnit[] = STANDARD,
   over: Partial<GameSettings> = {},
+  puzzleOver: Partial<PuzzleData> = {},
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -159,7 +209,7 @@ async function board(
     DATABASE,
     new Map(),
     new Map(),
-    puzzle(preplace),
+    puzzle(preplace, puzzleOver),
     ui,
     "test",
     new Map(),
@@ -604,4 +654,202 @@ test("a won challenge can't be undone, but a lost one can", async () => {
   equal(game.canUndo(), false);
   game.game.gameOver = "defeat";
   equal(game.canUndo(), true);
+});
+
+// --- the hand: readying and deploying tiles ------------------------------
+
+/** Your deploy zone down the left edge, with the archer standing on its middle tile. */
+const ZONE = [
+  { x: 0, y: 0, player: 0 },
+  { x: 0, y: 1, player: 0 },
+  { x: 0, y: 2, player: 0 },
+];
+const WITH_ARCHER_IN_ZONE = [
+  placed("knight", 2, 2),
+  placed("archer", 0, 1),
+  placed("orc", 3, 2, 1),
+];
+
+/** A board whose rack holds `hand`, with ZONE to deploy onto. */
+function handBoard(hand: string[], over: Partial<GameSettings> = {}) {
+  return board(WITH_ARCHER_IN_ZONE, over, { hand, deployZone: ZONE });
+}
+
+/** The middle of tile (x, y) on the 1024x768 canvas, with no board art: 9 columns, 5 rows up from the bottom edge. */
+const tileCentre = (x: number, y: number): [number, number] => [
+  ((x + 0.5) * 1024) / 9,
+  768 - ((y + 0.5) * 768) / 5,
+];
+
+test("the puzzle's tiles fill the rack's six slots, and any more wait in the chest", async () => {
+  const hand = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const { game, frames } = await handBoard(hand);
+  deepEqual(game.rack, ["a", "b", "c", "d", "e", "f"]);
+  deepEqual(game.chest, ["g", "h"]);
+  deepEqual(frames.at(-1)!.hand, game.rack);
+
+  const short = await handBoard(["knight"]);
+  deepEqual(short.game.rack, ["knight", null, null, null, null, null]);
+  deepEqual(short.game.chest, []);
+});
+
+test("clicking a unit tile on the rack readies it, lighting the free tiles of your deploy zone", async () => {
+  const { game, frames } = await handBoard(["knight"]);
+  game.handleTileClick(2, 2);
+  game.handleHandClick(0);
+  equal(game.selectedUnit, null, "readying a tile drops the board selection");
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]));
+  deepEqual(keys(frames.at(-1)!.deployTargets), keys(["0,0", "0,2"]));
+});
+
+test("clicking the readied tile again puts it back", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 0);
+});
+
+test("clicking a lit tile deploys the unit there for 1 AP, and its slot stays empty in place", async () => {
+  const { game, log } = await handBoard(["knight", "archer", "orc"]);
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const deployed = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  deepEqual(
+    [deployed.typeName, deployed.player, deployed.hp],
+    ["knight", 0, 1000],
+  );
+  deepEqual(game.rack, [null, "archer", "orc", null, null, null]);
+  equal(game.game.ap, 4);
+  ok(log.includes("knight deployed to (0,0). AP: 4"));
+  equal(game.deployTargets.size, 0);
+  equal(game.selectedUnit, null);
+  ok(game.canUndo());
+});
+
+test("undo takes a deploy back: the unit leaves and its tile returns to the rack", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  game.undo();
+  equal(
+    game.game.units.some((u) => u.x === 0 && u.y === 0),
+    false,
+  );
+  deepEqual(game.rack, ["knight", null, null, null, null, null]);
+  equal(game.game.ap, 5);
+});
+
+test("clicking anywhere but a lit tile puts the readied tile back and handles the click as usual", async () => {
+  const { game, unit } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  game.handleTileClick(5, 0); // an empty tile outside the zone
+  equal(game.deployTargets.size, 0);
+  equal(game.selectedUnit, null);
+
+  game.handleHandClick(0);
+  game.handleTileClick(0, 1); // the archer, standing in the zone
+  equal(game.deployTargets.size, 0);
+  equal(game.selectedUnit, unit("archer"));
+  equal(game.rack[0], "knight", "nothing deployed");
+});
+
+test("a deploy costs whatever the settings price it at, and without the AP the rack can't be used", async () => {
+  let { game } = await handBoard(["knight"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 2 },
+  });
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  equal(game.game.ap, 3);
+
+  ({ game } = await handBoard(["knight"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
+  }));
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 0);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  equal(game.deployTargets.size, 0);
+});
+
+test("the rack ignores clicks past its ends, and stops answering once the challenge is over", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(-1);
+  game.handleHandClick(6);
+  equal(game.deployTargets.size, 0);
+  game.game.gameOver = "victory";
+  game.handleHandClick(0);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  equal(game.deployTargets.size, 0);
+});
+
+test("dragging a tile onto a lit tile deploys it there", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]), "lit while held");
+  game.updateHandDrag(...tileCentre(1, 1));
+  game.endHandDrag(...tileCentre(0, 2), true);
+  equal(
+    game.game.units.find((u) => u.x === 0 && u.y === 2)?.typeName,
+    "knight",
+  );
+  equal(game.rack[0], null);
+});
+
+test("dropping a dragged tile anywhere else puts it back on the rack, unreadied", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  game.endHandDrag(...tileCentre(5, 3), true);
+  equal(game.rack[0], "knight");
+  equal(game.deployTargets.size, 0);
+  equal(game.game.ap, 5);
+});
+
+test("pressing a tile without dragging readies it, and pressing it again puts it back", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(0, 10, 10);
+  game.endHandDrag(10, 10, false);
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]));
+  game.beginHandDrag(0, 10, 10);
+  game.endHandDrag(10, 10, false);
+  equal(game.deployTargets.size, 0);
+});
+
+test("an empty slot can't be picked up, and moving or dropping with nothing held does nothing", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(3, 10, 10);
+  equal(game.deployTargets.size, 0);
+  game.updateHandDrag(...tileCentre(0, 0));
+  game.endHandDrag(...tileCentre(0, 0), true);
+  equal(game.rack[0], "knight");
+  equal(game.game.ap, 5);
+});
+
+test("a wraith can rise out of a body as well as the deploy zone, stomping the body as it lands", async () => {
+  const { game, log, frames } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+  );
+  const body = game.game.units.find((u) => u.typeName === "orc")!;
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,1", "0,2", "4,2"]));
+  game.handleTileClick(4, 2);
+  equal(
+    game.game.units.find((u) => u.x === 4 && u.y === 2)?.typeName,
+    "wraith",
+  );
+  equal(game.game.units.includes(body), false, "the body is gone");
+  equal(game.game.stompCount, 1);
+  ok(log.includes("orc is stomped!"));
+  ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud");
+  ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
+});
+
+test("a plain unit isn't offered a body to deploy onto", async () => {
+  const { game } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  equal(game.deployTargets.has("4,2"), false);
 });

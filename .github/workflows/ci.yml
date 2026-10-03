@@ -1,8 +1,8 @@
 name: CI
 
+# Every push to every branch, plus pull requests.
 on:
   push:
-    branches: [main, dev]
   pull_request:
 
 jobs:
