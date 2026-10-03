@@ -590,6 +590,53 @@ const FLYOUT_ART = {
 };
 
 let restore: (() => void)[] = [];
+/** console.warn, stood in for each test: every missing file warns, which is expected here, not news. */
+let warnings: { mock: { calls: { arguments: unknown[] }[] } };
+/** Whether anything warned with a message containing `text`. */
+const warned = (text: string) =>
+  warnings.mock.calls.some((call) => String(call.arguments[0]).includes(text));
+
+/**
+ * An Image stand-in where the board's own art - its background, the move
+ * glow, the wheel, the hint arrow, the back button, the rack, the deploy
+ * chevron and the premium overlay - fails to load outright (setting `src`
+ * throws) rather than turning up missing. Everything else is just missing.
+ * Kept to those because they're the loaders that guard against a load
+ * throwing; a browser's image loads never throw, and the others don't all
+ * expect it (reported).
+ */
+function breakImages(): () => void {
+  const prev = Object.getOwnPropertyDescriptor(globalThis, "Image")!;
+  const broken =
+    /(GameBoard03|MovementGrid|ActionPoints_MetalBG|TutorialArrow01|UI_BackButton|TileRack|DeployZone01|PremiumTile_Power)(-hd)?\.png$/;
+  Object.defineProperty(globalThis, "Image", {
+    configurable: true,
+    writable: true,
+    value: class {
+      onerror: (() => void) | null = null;
+      set src(url: string) {
+        if (broken.test(url)) throw new Error("image decoder crashed");
+        queueMicrotask(() => this.onerror?.());
+      }
+    },
+  });
+  return () => Object.defineProperty(globalThis, "Image", prev);
+}
+
+/**
+ * Makes every fetch whose URL `breaks` fail outright (a network error, not
+ * a 404) for the rest of the test - call it before board().
+ */
+function breakFetch(breaks: (url: string) => boolean) {
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) =>
+    breaks(String(input))
+      ? Promise.reject(new Error("network down"))
+      : ours(input as RequestInfo)) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+}
 beforeEach(() => {
   played.length = 0;
   stopped.length = 0;
@@ -624,7 +671,11 @@ beforeEach(() => {
     mockImages(() => undefined),
   ];
   // Every missing file warns; that's expected here, not news.
-  mock.method(console, "warn", () => {});
+  warnings = mock.method(
+    console,
+    "warn",
+    () => {},
+  ) as unknown as typeof warnings;
 });
 afterEach(() => {
   // Last in, first out: a board's own art stand-in sits on top of the one above.
@@ -643,19 +694,21 @@ async function board(
   puzzleOver: Partial<PuzzleData> = {},
   civs: CivInfo[] = [],
   /** Art that does load, by file name ("ActionPoints_Gem.png"), served as its -hd version at this size. Everything else still fails. */
-  art: Record<string, { w: number; h: number }> = {},
+  art: Record<string, { w: number; h: number }> | "broken" = {},
   /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
   puppets: string[] = [],
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
   restore.push(
-    mockImages((url) => {
-      const file = Object.keys(art).find((name) =>
-        url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
-      );
-      return file === undefined ? undefined : art[file];
-    }),
+    art === "broken"
+      ? breakImages()
+      : mockImages((url) => {
+          const file = Object.keys(art).find((name) =>
+            url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
+          );
+          return file === undefined ? undefined : art[file];
+        }),
   );
   const log: string[] = [];
   /** Per unit id, each clip it has shown in turn (a clip shown on many frames in a row counts once). */
@@ -3288,4 +3341,146 @@ test("undoing back past two consumes at once shows the wraith's very first look 
   game.undo();
   equal(unit("wraith").soulsConsumed, 0);
   equal(wraithLook(frames.at(-1)!, unit("wraith")), 1);
+});
+
+// --- when art fails to load --------------------------------------------------
+// Not just missing: the load itself goes wrong. Each piece warns and is left
+// out, and the board still comes up and plays.
+
+test("if the board's own art fails to load outright, each piece warns, and the board still comes up and plays", async () => {
+  const { game, frames, unit } = await board(
+    STANDARD,
+    {},
+    {
+      boardArt: { file: "GameBoard03", gridOffsetX: 0, gridOffsetY: 0 },
+      premiumTiles: [{ type: "Power", x: 4, y: 2 }],
+    },
+    [],
+    "broken",
+  );
+  for (const text of [
+    'Failed to load board art "GameBoard03"',
+    "Failed to load move-highlight art",
+    'Failed to load AP wheel art "ActionPoints_MetalBG.png"',
+    "Failed to load hint-arrow art",
+    'Failed to load back-button art "UI_BackButton.png"',
+    "Failed to load tile-rack art",
+    "Failed to load deploy-zone art",
+    'Failed to load premium-tile art "PremiumTile_Power.png"',
+  ]) {
+    ok(warned(text), text);
+  }
+  const frame = frames.at(-1)!;
+  equal(frame.boardImage, null);
+  equal(frame.apWheel, null);
+  equal(frame.premiumTileImages.size, 0);
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"), "still plays");
+});
+
+test("a premium square of a kind the settings give no overlay for is warned about", async () => {
+  const { frames } = await board(
+    STANDARD,
+    {},
+    { premiumTiles: [{ type: "Defense", x: 4, y: 2 }] },
+    [],
+    PREMIUM_ART,
+  );
+  ok(warned('No premium-tile overlay for type "defense"'));
+  equal(frames.at(-1)!.premiumTileImages.size, 0);
+});
+
+test("a unit whose art fails to load is warned about, and just isn't drawn", async () => {
+  breakFetch((url) => url.endsWith("/test/knight.Puppet"));
+  const { game, frames, unit } = await board(STANDARD, {}, {}, [], PUPPET_ART, [
+    "knight",
+    "orc",
+  ]);
+  ok(warned('Failed to load puppet art for "knight"'));
+  const poses = frames.at(-1)!.poses;
+  equal(poses.has(unit("knight").id), false);
+  ok(poses.has(unit("orc").id), "the rest still load");
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"));
+});
+
+test("if a wraith's upgrade art fails, that's warned about and it keeps its first look", async () => {
+  breakFetch((url) => url.endsWith("/test/wraith3.Puppet"));
+  const { game, frames, unit, advance } = await wraithBoard();
+  ok(warned('Failed to load upgrade art for "wraith"'));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  equal(unit("wraith").soulsConsumed, 1);
+  equal(wraithLook(frames.at(-1)!, unit("wraith")), 1);
+});
+
+test("if an aura's art fails, that's warned about and the aura isn't drawn", async () => {
+  breakFetch((url) => url.endsWith("/aura/ko.Puppet"));
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  ok(warned('Failed to load "KnockedOut" aura puppet art'));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(aurasOn(advance(500), unit("orc")), []);
+});
+
+test("if a shot's art fails, that's warned about, and the hit lands at once with nothing flying", async () => {
+  breakFetch((url) => url.endsWith("/proj/grenade.Puppet"));
+  const { game, frames, unit } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  ok(warned('Failed to load projectile art for "grenadier"'));
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.projectiles, []);
+  ok(frames.at(-1)!.reactingUnitIds.has(unit("orc").id));
+});
+
+test("a thrown weapon whose puppet has no picture that loads is warned about", async () => {
+  const { game, frames } = await board([
+    placed("grenadier", 0, 2),
+    placed("orc", 2, 2, 1),
+  ]);
+  ok(
+    warned('Projectile puppet "proj/grenade" has no default attachment image'),
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.projectiles, []);
+});
+
+test("if the door's art fails, that's warned about and there's no door", async () => {
+  breakFetch((url) => url.endsWith("/Effects/Door01.Puppet"));
+  const { frames } = await board(STANDARD, {}, {}, [], DOOR_ART);
+  ok(warned('Failed to load door art "Effects/Door01"'));
+  equal(frames.at(-1)!.door, null);
+});
+
+test("deploying a tile the unit database doesn't know is warned about, and nothing is placed", async () => {
+  const { game, log } = await board(
+    STANDARD,
+    {},
+    { hand: ["ghost"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  ok(log.includes('(warning: no database entry for "ghost")'));
+  equal(
+    game.game.units.some((u) => u.x === 0 && u.y === 0),
+    false,
+  );
+  equal(game.rack[0], "ghost");
+  equal(game.game.ap, 5);
+  equal(game.deployTargets.size, 0);
 });
