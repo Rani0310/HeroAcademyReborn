@@ -1,12 +1,17 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
-import { resolveAttack, resolveItemHeal } from "@heroacademy/rules";
+import {
+  resolveAttack,
+  resolveHeal,
+  resolveItemHeal,
+} from "@heroacademy/rules";
 import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { DomUI } from "../dom-ui.js";
 import { isCompleted } from "../progress.js";
+import { REAPPEAR_SOUND, VANISH_SOUND } from "../teleport-swap.js";
 import type {
   CivInfo,
   PowerupInfo,
@@ -78,6 +83,27 @@ const DATABASE = new Map<string, UnitStats>([
   ["orc", stats({ name: "orc" })],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   ["wraith", stats({ name: "wraith", deploysOntoBodies: true })],
+  [
+    "cleric",
+    stats({
+      name: "cleric",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+    } as Partial<UnitStats>),
+  ],
+  [
+    "ninja",
+    stats({
+      name: "ninja",
+      allyAbility: { swapWithAlly: true, rangeModifier: 100 },
+    } as Partial<UnitStats>),
+  ],
 ]);
 
 const buff = (name: string): BuffSpec => ({
@@ -2009,4 +2035,160 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
   ok(log.some((line) => line.startsWith("knight attacks orc - blocked!")));
   ok(log.includes("orc's shield wears off."), "used up on that hit");
   equal(advance(200).flyouts.length, 0);
+});
+
+// --- healing ----------------------------------------------------------------
+
+/** A cleric with a hurt archer and an unhurt knight beside it. */
+const CLINIC = [
+  placed("cleric", 2, 2),
+  placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+  placed("knight", 1, 2),
+  placed("orc", 5, 2, 1),
+];
+
+test("a selected healer offers the hurt allies it can reach, not the unhurt ones", async () => {
+  const { game, unit } = await board(CLINIC);
+  game.handleTileClick(2, 2);
+  deepEqual(game.healTargets, [unit("archer")]);
+});
+
+test("healing an ally restores what the rules say for 1 AP, fills its bar, and ends the healer's go", async () => {
+  const { game, log, unit, advance } = await board(CLINIC);
+  const archer = unit("archer");
+  const healed = resolveHeal(game.game, unit("cleric").id, archer.id).hits[0]!;
+  ok(healed.amount > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(archer.hp, healed.hpAfter);
+  equal(game.game.ap, 4);
+  ok(log.includes(`cleric heals archer for ${healed.amount}. AP: 4`));
+  equal(game.selectedUnit, null);
+  ok(game.canUndo());
+  equal(
+    advance(200).displayHp.get(archer.id),
+    500 + healed.amount / 2,
+    "its bar fills from where it was",
+  );
+});
+
+test("a healer stands a knocked-out ally back up", async () => {
+  const { game, log, unit } = await board([
+    placed("cleric", 2, 2),
+    placed("archer", 2, 3, 0, { knockedOut: true }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const archer = unit("archer");
+  equal(archer.knockedOut, false);
+  ok(archer.hp > 0);
+  ok(log.includes(`cleric revives archer with ${archer.hp} HP.`));
+});
+
+test("a heal costs whatever the settings price it at, and without the AP there's nothing to heal", async () => {
+  let { game } = await board(CLINIC, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 2 },
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.ap, 3);
+
+  ({ game } = await board(CLINIC, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 6 },
+  }));
+  game.handleTileClick(2, 2);
+  deepEqual(game.healTargets, []);
+});
+
+// --- the ninja's swap -------------------------------------------------------
+
+const DOJO = [
+  placed("ninja", 0, 0),
+  placed("knight", 5, 4),
+  placed("orc", 6, 4, 1),
+];
+const SMOKE_ART = {
+  "NinjaSmoke_Top.png": { w: 40, h: 40 },
+  "NinjaSmoke_Bottom.png": { w: 40, h: 40 },
+};
+
+test("a ninja can swap with an ally anywhere on the board, but not with an enemy", async () => {
+  const { game, unit } = await board(DOJO);
+  game.handleTileClick(0, 0);
+  deepEqual(game.allyAbilityTargets, [unit("knight")]);
+});
+
+test("swapping trades the two units' tiles for 1 AP and ends the ninja's go; undo trades them back", async () => {
+  const { game, log, unit } = await board(DOJO);
+  game.handleTileClick(0, 0);
+  game.handleTileClick(5, 4);
+  deepEqual(at(unit("ninja")), [5, 4]);
+  deepEqual(at(unit("knight")), [0, 0]);
+  equal(game.game.ap, 4);
+  ok(log.includes("ninja swaps places with knight. AP: 4"));
+  equal(game.selectedUnit, null);
+
+  game.undo();
+  deepEqual(at(unit("ninja")), [0, 0]);
+  deepEqual(at(unit("knight")), [5, 4]);
+});
+
+test("the swap plays out: the ninja vanishes in smoke, the ally blinks over, and each lands on its new tile", async () => {
+  const { game, frames, unit, advance } = await board(
+    DOJO,
+    {},
+    {},
+    [],
+    SMOKE_ART,
+  );
+  const ninja = unit("ninja");
+  const knight = unit("knight");
+  const smokeAt = (frame: RenderState) =>
+    frame.smokePuffs.map((p) => `${p.layer} ${p.x},${p.y}`).sort();
+  game.handleTileClick(0, 0);
+  game.handleTileClick(5, 4);
+
+  // Both still drawn where they were, though the rules have moved them.
+  let frame = frames.at(-1)!;
+  deepEqual(frame.visualPositions.get(ninja.id), { x: 0, y: 0 });
+  deepEqual(frame.visualPositions.get(knight.id), { x: 5, y: 4 });
+  equal(frame.unitOpacity.get(ninja.id), 1);
+  deepEqual(smokeAt(frame), []);
+
+  // Each moment is checked 10ms after it, clear of rounding at its edge.
+  frame = advance(530); // the impact, at 0.52s: smoke where the ninja stands
+  deepEqual(smokeAt(frame), ["back 0,0", "front 0,0"]);
+  frame = advance(50); // 0.58s: it's vanishing, with its sound
+  ok(heard(VANISH_SOUND));
+  equal(heard(REAPPEAR_SOUND), false);
+  ok(frame.unitOpacity.get(ninja.id)! < 1);
+  frame = advance(110); // 0.69s
+  equal(frame.unitOpacity.get(ninja.id), 0, "gone");
+  advance(200); // 0.89s
+  ok(heard(REAPPEAR_SOUND));
+
+  frame = advance(190); // 1.08s: the ninja has landed, the knight blinked off
+  equal(frame.visualPositions.has(ninja.id), false, "drawn on its new tile");
+  equal(frame.unitOpacity.has(ninja.id), false);
+  equal(frame.unitOpacity.get(knight.id), 0);
+  deepEqual(smokeAt(frame), ["back 0,0", "back 5,4", "front 0,0", "front 5,4"]);
+
+  frame = advance(100); // 1.18s: the knight has landed
+  equal(frame.visualPositions.has(knight.id), false);
+  equal(frame.unitOpacity.has(knight.id), false);
+});
+
+test("a swap costs whatever the settings price it at, and without the AP there's no one to swap with", async () => {
+  let { game } = await board(DOJO, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, AllyAbility: 2 },
+  });
+  game.handleTileClick(0, 0);
+  game.handleTileClick(5, 4);
+  equal(game.game.ap, 3);
+
+  ({ game } = await board(DOJO, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, AllyAbility: 6 },
+  }));
+  game.handleTileClick(0, 0);
+  deepEqual(game.allyAbilityTargets, []);
 });

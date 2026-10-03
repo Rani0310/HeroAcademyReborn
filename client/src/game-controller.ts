@@ -4692,8 +4692,8 @@ export class GameController {
       }
       const unit = this.#unitById(ev.unitId);
       if (!unit) continue;
+      // Never 0: the rules only send these for a real change in HP.
       const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
-      if (amount <= 0) continue;
       this.#spawnFlyout(
         unit,
         String(amount),
