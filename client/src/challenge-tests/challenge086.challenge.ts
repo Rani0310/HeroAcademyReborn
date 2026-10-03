@@ -88,7 +88,7 @@ describe("challenge086 Ladder Climb", () => {
       );
     }));
 
-  // The only way to win the search found (see winsBy in expected.ts).
+  // The only way to win the search found (see the top of expected.ts).
   it("wins: each knight knocks it a rung along the ladder, and the cleric finishes it", () =>
     withBoard("challenge086", async (board) => {
       await board.tapNote();

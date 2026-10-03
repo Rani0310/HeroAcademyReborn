@@ -7,7 +7,7 @@
 import { describe, it } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
 import { withBoard } from "./harness.js";
-import type { Step } from "./harness.js";
+import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
@@ -17,18 +17,20 @@ import {
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
-  WIN_THEME,
   endsInVictory,
   goalNote,
   nextBoard,
   runsOutOfActionPoints,
   standing,
   step,
-  winsBy,
+  winning,
 } from "./expected.js";
 
 const IMPALER_DEATH = "sound/DE-Impaler_Death.mp3";
 const VOIDMONK_DEATH = "sound/DE-VoidMonk_Death.mp3";
+const FALLS: AnimName[] = ["KnockedOut", "KnockedOutIdle"];
+const SINGED: AnimName[] = ["DamagedMagic", "IdleWeak"];
+const PLAYERS = ["archer@4,2"];
 
 /**
  * An inferno going off: the same 350 of magic to everything in the 3x3
@@ -62,54 +64,257 @@ function inferno(
   };
 }
 
-const FALLS: AnimName[] = ["KnockedOut", "KnockedOutIdle"];
-const SINGED: AnimName[] = ["DamagedMagic", "IdleWeak"];
+/**
+ * The archer's arrow at the void monk, from `hp[0]` to `hp[1]`: its 300
+ * Power and the Power square's 100, through the void monk's 20% Defense -
+ * 320.
+ */
+function arrow(
+  ap: number,
+  koCount: [number, number],
+  hp: [number, number],
+): Step {
+  const falls = hp[1] === 0;
+  return {
+    ...step(ap, {
+      units: {
+        "voidmonk@7,2": falls ? { hp, knockedOut: true } : { hp },
+      },
+      clips: {
+        "archer@4,2": ["IdleActive", "Attack", "IdleFull"],
+        "voidmonk@7,2": falls ? FALLS : ["DamagedUpgrade", "IdleWeak"],
+      },
+      sounds: [
+        SELECT,
+        "sound/Civ_Archer_Attack_Arrow.mp3",
+        DAMAGE,
+        ...(falls ? [KO_PUNCH, VOIDMONK_DEATH] : []),
+      ],
+      flyouts: ["320 over voidmonk@7,2"],
+    }),
+    koCount,
+  };
+}
+
+// --- Steps more than one winning line plays, from the same position
+
+/** The first inferno, at 2,2: two at 200 fall, two at 400 are left on 50 and 120. */
+const WEST_FIRST = inferno(
+  4,
+  [0, 2],
+  {
+    "impaler@1,1": { hp: [200, 0], knockedOut: true },
+    "voidmonk@2,3": { hp: [200, 0], knockedOut: true },
+    "impaler@3,1": { hp: [400, 50] },
+    "voidmonk@3,2": { hp: [400, 120] },
+  },
+  {
+    "impaler@1,1": FALLS,
+    "voidmonk@2,3": FALLS,
+    "impaler@3,1": SINGED,
+    "voidmonk@3,2": SINGED,
+  },
+  [IMPALER_DEATH, VOIDMONK_DEATH],
+  [
+    "200 over impaler@1,1",
+    "200 over voidmonk@2,3",
+    "350 over impaler@3,1",
+    "280 over voidmonk@3,2",
+  ],
+);
 
 /**
- * Every other way to win the search found (5, beyond the win test's;
- * see winsBy in expected.ts), each played in full by a test of its own.
+ * The second, on the archer's own square at 4,2, which it doesn't touch:
+ * it finishes the two the first left and singes three more.
  */
-const OTHER_WINS: string[][] = [
-  // The win test's five actions, the archer shooting before the last
-  // inferno, or the inferno at 2,2 going last.
+const MIDDLE_SECOND = inferno(
+  3,
+  [2, 4],
+  {
+    "impaler@3,1": { hp: [50, 0], knockedOut: true },
+    "voidmonk@3,2": { hp: [120, 0], knockedOut: true },
+    "impaler@4,3": { hp: [400, 50] },
+    "impaler@5,2": { hp: [400, 50] },
+    "voidmonk@5,3": { hp: [400, 120] },
+  },
+  {
+    "impaler@3,1": FALLS,
+    "voidmonk@3,2": FALLS,
+    "impaler@4,3": SINGED,
+    "impaler@5,2": SINGED,
+    "voidmonk@5,3": SINGED,
+  },
+  [IMPALER_DEATH, VOIDMONK_DEATH],
   [
-    "inferno at 2,2",
-    "inferno at 4,2",
-    "inferno at 4,3",
-    "archer@4,2 attacks voidmonk@7,2",
-    "inferno at 7,3",
+    "50 over impaler@3,1",
+    "120 over voidmonk@3,2",
+    "350 over impaler@4,3",
+    "350 over impaler@5,2",
+    "280 over voidmonk@5,3",
   ],
+);
+
+/** An inferno at 4,2 first: five singed, nobody down yet. */
+const MIDDLE_FIRST = inferno(
+  4,
+  [0, 0],
+  {
+    "impaler@3,1": { hp: [400, 50] },
+    "voidmonk@3,2": { hp: [400, 120] },
+    "impaler@4,3": { hp: [400, 50] },
+    "impaler@5,2": { hp: [400, 50] },
+    "voidmonk@5,3": { hp: [400, 120] },
+  },
+  {
+    "impaler@3,1": SINGED,
+    "voidmonk@3,2": SINGED,
+    "impaler@4,3": SINGED,
+    "impaler@5,2": SINGED,
+    "voidmonk@5,3": SINGED,
+  },
+  [],
   [
-    "inferno at 4,2",
-    "inferno at 4,3",
-    "inferno at 7,3",
-    "archer@4,2 attacks voidmonk@7,2",
-    "inferno at 2,2",
+    "350 over impaler@3,1",
+    "280 over voidmonk@3,2",
+    "350 over impaler@4,3",
+    "350 over impaler@5,2",
+    "280 over voidmonk@5,3",
   ],
-  // An inferno at 5,3 rather than 4,3.
+);
+
+/** At 4,3 after infernos at 2,2 and 4,2: the four the second singed fall. */
+const AT_4_3 = inferno(
+  2,
+  [4, 8],
+  {
+    "impaler@4,3": { hp: [50, 0], knockedOut: true },
+    "voidmonk@4,4": { hp: [200, 0], knockedOut: true },
+    "impaler@5,2": { hp: [50, 0], knockedOut: true },
+    "voidmonk@5,3": { hp: [120, 0], knockedOut: true },
+  },
+  {
+    "impaler@4,3": FALLS,
+    "voidmonk@4,4": FALLS,
+    "impaler@5,2": FALLS,
+    "voidmonk@5,3": FALLS,
+  },
+  [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH, VOIDMONK_DEATH],
   [
-    "inferno at 2,2",
-    "inferno at 4,2",
-    "inferno at 5,3",
-    "archer@4,2 attacks voidmonk@7,2",
-    "inferno at 7,3",
+    "50 over impaler@4,3",
+    "200 over voidmonk@4,4",
+    "50 over impaler@5,2",
+    "120 over voidmonk@5,3",
   ],
-  [
-    "inferno at 4,2",
-    "inferno at 5,3",
-    "inferno at 7,3",
-    "archer@4,2 attacks voidmonk@7,2",
-    "inferno at 2,2",
-  ],
-  // Infernos at 5,3 and 8,3 rather than 4,3 and 7,3.
-  [
-    "inferno at 2,2",
-    "inferno at 4,2",
-    "inferno at 5,3",
-    "archer@4,2 attacks voidmonk@7,2",
-    "inferno at 8,3",
-  ],
-];
+);
+
+/**
+ * At 5,3 instead of 4,3, once the 4,2 inferno has singed the middle: the
+ * same four fall, and impaler@6,3 with them.
+ */
+function atFiveThree(ap: number, koCount: [number, number]): Step {
+  return inferno(
+    ap,
+    koCount,
+    {
+      "impaler@4,3": { hp: [50, 0], knockedOut: true },
+      "voidmonk@4,4": { hp: [200, 0], knockedOut: true },
+      "impaler@5,2": { hp: [50, 0], knockedOut: true },
+      "voidmonk@5,3": { hp: [120, 0], knockedOut: true },
+      "impaler@6,3": { hp: [200, 0], knockedOut: true },
+    },
+    {
+      "impaler@4,3": FALLS,
+      "voidmonk@4,4": FALLS,
+      "impaler@5,2": FALLS,
+      "voidmonk@5,3": FALLS,
+      "impaler@6,3": FALLS,
+    },
+    [
+      IMPALER_DEATH,
+      IMPALER_DEATH,
+      IMPALER_DEATH,
+      VOIDMONK_DEATH,
+      VOIDMONK_DEATH,
+    ],
+    [
+      "50 over impaler@4,3",
+      "200 over voidmonk@4,4",
+      "50 over impaler@5,2",
+      "120 over voidmonk@5,3",
+      "200 over impaler@6,3",
+    ],
+  );
+}
+
+/**
+ * At 7,3 with the east untouched: the two impalers at 200 fall, and the
+ * void monk at 600 is left on 320.
+ */
+function eastBurns(ap: number, koCount: [number, number]): Step {
+  return inferno(
+    ap,
+    koCount,
+    {
+      "impaler@6,3": { hp: [200, 0], knockedOut: true },
+      "voidmonk@7,2": { hp: [600, 320] },
+      "impaler@8,4": { hp: [200, 0], knockedOut: true },
+    },
+    {
+      "impaler@6,3": FALLS,
+      "voidmonk@7,2": SINGED,
+      "impaler@8,4": FALLS,
+    },
+    [IMPALER_DEATH, IMPALER_DEATH],
+    ["200 over impaler@6,3", "280 over voidmonk@7,2", "200 over impaler@8,4"],
+  );
+}
+
+/**
+ * The last inferno, at 7,3 or 8,3, after one at 5,3 took impaler@6,3 and
+ * the arrow left the void monk on 280: both in the blast fall.
+ */
+const EAST_LAST_TWO = winning(
+  inferno(
+    0,
+    [9, 11],
+    {
+      "voidmonk@7,2": { hp: [280, 0], knockedOut: true },
+      "impaler@8,4": { hp: [200, 0], knockedOut: true },
+    },
+    { "voidmonk@7,2": FALLS, "impaler@8,4": FALLS },
+    [IMPALER_DEATH, VOIDMONK_DEATH],
+    ["280 over voidmonk@7,2", "200 over impaler@8,4"],
+  ),
+  PLAYERS,
+);
+
+/**
+ * However the board was won: one inferno is left on the dock, unused, and
+ * the archer cheers over all eleven; the card goes on to Switcheroo (085).
+ */
+async function endsInWin(board: Board): Promise<void> {
+  deepEqual(board.game.rack, [null, null, null, null, "inferno", null]);
+  await endsInVictory(
+    board,
+    "challenge084",
+    {
+      "archer@4,2": "Cheer",
+      "impaler@1,1": "KnockedOutIdle",
+      "voidmonk@2,3": "KnockedOutIdle",
+      "impaler@3,1": "KnockedOutIdle",
+      "voidmonk@3,2": "KnockedOutIdle",
+      "impaler@4,3": "KnockedOutIdle",
+      "voidmonk@4,4": "KnockedOutIdle",
+      "impaler@5,2": "KnockedOutIdle",
+      "voidmonk@5,3": "KnockedOutIdle",
+      "impaler@6,3": "KnockedOutIdle",
+      "voidmonk@7,2": "KnockedOutIdle",
+      "impaler@8,4": "KnockedOutIdle",
+    },
+    NEXT_OR_BACK,
+    nextBoard("challenge085"),
+  );
+}
 
 describe("challenge084 Firestorm", () => {
   it("opens on its goal note, then plays once the note is tapped", () =>
@@ -170,162 +375,214 @@ describe("challenge084 Firestorm", () => {
   it("wins: four infernos burn through ten of them, and the archer finishes the last", () =>
     withBoard("challenge084", async (board) => {
       await board.tapNote();
+      deepEqual(await board.act("inferno at 2,2"), WEST_FIRST);
+      deepEqual(await board.act("inferno at 4,2"), MIDDLE_SECOND);
+      deepEqual(await board.act("inferno at 4,3"), AT_4_3);
+      deepEqual(await board.act("inferno at 7,3"), eastBurns(1, [8, 10]));
       deepEqual(
-        await board.act("inferno at 2,2"),
-        inferno(
-          4,
-          [0, 2],
-          {
-            "impaler@1,1": { hp: [200, 0], knockedOut: true },
-            "voidmonk@2,3": { hp: [200, 0], knockedOut: true },
-            "impaler@3,1": { hp: [400, 50] },
-            "voidmonk@3,2": { hp: [400, 120] },
-          },
-          {
-            "impaler@1,1": FALLS,
-            "voidmonk@2,3": FALLS,
-            "impaler@3,1": SINGED,
-            "voidmonk@3,2": SINGED,
-          },
-          [IMPALER_DEATH, VOIDMONK_DEATH],
-          [
-            "200 over impaler@1,1",
-            "200 over voidmonk@2,3",
-            "350 over impaler@3,1",
-            "280 over voidmonk@3,2",
-          ],
-        ),
+        await board.act("archer@4,2 attacks voidmonk@7,2"),
+        winning(arrow(0, [10, 11], [320, 0]), PLAYERS),
       );
-      // On the archer's own square, which it doesn't touch.
-      deepEqual(
-        await board.act("inferno at 4,2"),
-        inferno(
-          3,
-          [2, 4],
-          {
-            "impaler@3,1": { hp: [50, 0], knockedOut: true },
-            "voidmonk@3,2": { hp: [120, 0], knockedOut: true },
-            "impaler@4,3": { hp: [400, 50] },
-            "impaler@5,2": { hp: [400, 50] },
-            "voidmonk@5,3": { hp: [400, 120] },
-          },
-          {
-            "impaler@3,1": FALLS,
-            "voidmonk@3,2": FALLS,
-            "impaler@4,3": SINGED,
-            "impaler@5,2": SINGED,
-            "voidmonk@5,3": SINGED,
-          },
-          [IMPALER_DEATH, VOIDMONK_DEATH],
-          [
-            "50 over impaler@3,1",
-            "120 over voidmonk@3,2",
-            "350 over impaler@4,3",
-            "350 over impaler@5,2",
-            "280 over voidmonk@5,3",
-          ],
-        ),
-      );
-      deepEqual(
-        await board.act("inferno at 4,3"),
-        inferno(
-          2,
-          [4, 8],
-          {
-            "impaler@4,3": { hp: [50, 0], knockedOut: true },
-            "voidmonk@4,4": { hp: [200, 0], knockedOut: true },
-            "impaler@5,2": { hp: [50, 0], knockedOut: true },
-            "voidmonk@5,3": { hp: [120, 0], knockedOut: true },
-          },
-          {
-            "impaler@4,3": FALLS,
-            "voidmonk@4,4": FALLS,
-            "impaler@5,2": FALLS,
-            "voidmonk@5,3": FALLS,
-          },
-          [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH, VOIDMONK_DEATH],
-          [
-            "50 over impaler@4,3",
-            "200 over voidmonk@4,4",
-            "50 over impaler@5,2",
-            "120 over voidmonk@5,3",
-          ],
-        ),
-      );
-      deepEqual(
-        await board.act("inferno at 7,3"),
-        inferno(
-          1,
-          [8, 10],
-          {
-            "impaler@6,3": { hp: [200, 0], knockedOut: true },
-            "voidmonk@7,2": { hp: [600, 320] },
-            "impaler@8,4": { hp: [200, 0], knockedOut: true },
-          },
-          {
-            "impaler@6,3": FALLS,
-            "voidmonk@7,2": SINGED,
-            "impaler@8,4": FALLS,
-          },
-          [IMPALER_DEATH, IMPALER_DEATH],
-          [
-            "200 over impaler@6,3",
-            "280 over voidmonk@7,2",
-            "200 over impaler@8,4",
-          ],
-        ),
-      );
-      // One inferno left on the dock, unused.
-      deepEqual(board.game.rack, [null, null, null, null, "inferno", null]);
-      deepEqual(await board.act("archer@4,2 attacks voidmonk@7,2"), {
-        ...step(0, {
-          units: { "voidmonk@7,2": { hp: [320, 0], knockedOut: true } },
-          clips: {
-            "archer@4,2": ["IdleActive", "Attack", "IdleFull", "Cheer"],
-            "voidmonk@7,2": FALLS,
-          },
-          sounds: [
-            SELECT,
-            "sound/Civ_Archer_Attack_Arrow.mp3",
-            DAMAGE,
-            KO_PUNCH,
-            VOIDMONK_DEATH,
-            WIN_THEME,
-          ],
-          flyouts: ["320 over voidmonk@7,2"],
-        }),
-        koCount: [10, 11],
-        gameOver: "victory",
-      });
-      await endsInVictory(
-        board,
-        "challenge084",
-        {
-          "archer@4,2": "Cheer",
-          "impaler@1,1": "KnockedOutIdle",
-          "voidmonk@2,3": "KnockedOutIdle",
-          "impaler@3,1": "KnockedOutIdle",
-          "voidmonk@3,2": "KnockedOutIdle",
-          "impaler@4,3": "KnockedOutIdle",
-          "voidmonk@4,4": "KnockedOutIdle",
-          "impaler@5,2": "KnockedOutIdle",
-          "voidmonk@5,3": "KnockedOutIdle",
-          "impaler@6,3": "KnockedOutIdle",
-          "voidmonk@7,2": "KnockedOutIdle",
-          "impaler@8,4": "KnockedOutIdle",
-        },
-        NEXT_OR_BACK,
-        nextBoard("challenge085"),
-      );
+      await endsInWin(board);
     }));
 
+  // Every other way to win the search found (see the top of expected.ts).
   describe("other ways to win", () => {
-    for (const line of OTHER_WINS) {
-      it(line.join(" → "), () =>
-        withBoard("challenge084", (board) =>
-          winsBy(board, "challenge084", line),
-        ),
-      );
-    }
+    it("the archer before the last inferno: the arrow softens the void monk, and the inferno at 7,3 takes all three", () =>
+      withBoard("challenge084", async (board) => {
+        await board.tapNote();
+        deepEqual(await board.act("inferno at 2,2"), WEST_FIRST);
+        deepEqual(await board.act("inferno at 4,2"), MIDDLE_SECOND);
+        deepEqual(await board.act("inferno at 4,3"), AT_4_3);
+        deepEqual(
+          await board.act("archer@4,2 attacks voidmonk@7,2"),
+          arrow(1, [8, 8], [600, 280]),
+        );
+        deepEqual(
+          await board.act("inferno at 7,3"),
+          winning(
+            inferno(
+              0,
+              [8, 11],
+              {
+                "impaler@6,3": { hp: [200, 0], knockedOut: true },
+                "voidmonk@7,2": { hp: [280, 0], knockedOut: true },
+                "impaler@8,4": { hp: [200, 0], knockedOut: true },
+              },
+              {
+                "impaler@6,3": FALLS,
+                "voidmonk@7,2": FALLS,
+                "impaler@8,4": FALLS,
+              },
+              [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH],
+              [
+                "200 over impaler@6,3",
+                "280 over voidmonk@7,2",
+                "200 over impaler@8,4",
+              ],
+            ),
+            PLAYERS,
+          ),
+        );
+        await endsInWin(board);
+      }));
+
+    it("the third inferno at 5,3, taking impaler@6,3 too, then the arrow and an inferno at 7,3", () =>
+      withBoard("challenge084", async (board) => {
+        await board.tapNote();
+        deepEqual(await board.act("inferno at 2,2"), WEST_FIRST);
+        deepEqual(await board.act("inferno at 4,2"), MIDDLE_SECOND);
+        deepEqual(await board.act("inferno at 5,3"), atFiveThree(2, [4, 9]));
+        deepEqual(
+          await board.act("archer@4,2 attacks voidmonk@7,2"),
+          arrow(1, [9, 9], [600, 280]),
+        );
+        deepEqual(await board.act("inferno at 7,3"), EAST_LAST_TWO);
+        await endsInWin(board);
+      }));
+
+    it("the same, the last inferno at 8,3: the void monk and impaler@8,4 are still both in the blast", () =>
+      withBoard("challenge084", async (board) => {
+        await board.tapNote();
+        deepEqual(await board.act("inferno at 2,2"), WEST_FIRST);
+        deepEqual(await board.act("inferno at 4,2"), MIDDLE_SECOND);
+        deepEqual(await board.act("inferno at 5,3"), atFiveThree(2, [4, 9]));
+        deepEqual(
+          await board.act("archer@4,2 attacks voidmonk@7,2"),
+          arrow(1, [9, 9], [600, 280]),
+        );
+        deepEqual(await board.act("inferno at 8,3"), EAST_LAST_TWO);
+        await endsInWin(board);
+      }));
+
+    it("the inferno at 2,2 last: the middle and east burn first, and the arrow finishes the void monk on the way", () =>
+      withBoard("challenge084", async (board) => {
+        await board.tapNote();
+        deepEqual(await board.act("inferno at 4,2"), MIDDLE_FIRST);
+        // voidmonk@3,2 is in this one's 3x3 too; impaler@3,1 isn't.
+        deepEqual(
+          await board.act("inferno at 4,3"),
+          inferno(
+            3,
+            [0, 5],
+            {
+              "voidmonk@3,2": { hp: [120, 0], knockedOut: true },
+              "impaler@4,3": { hp: [50, 0], knockedOut: true },
+              "voidmonk@4,4": { hp: [200, 0], knockedOut: true },
+              "impaler@5,2": { hp: [50, 0], knockedOut: true },
+              "voidmonk@5,3": { hp: [120, 0], knockedOut: true },
+            },
+            {
+              "voidmonk@3,2": FALLS,
+              "impaler@4,3": FALLS,
+              "voidmonk@4,4": FALLS,
+              "impaler@5,2": FALLS,
+              "voidmonk@5,3": FALLS,
+            },
+            [
+              IMPALER_DEATH,
+              IMPALER_DEATH,
+              VOIDMONK_DEATH,
+              VOIDMONK_DEATH,
+              VOIDMONK_DEATH,
+            ],
+            [
+              "120 over voidmonk@3,2",
+              "50 over impaler@4,3",
+              "200 over voidmonk@4,4",
+              "50 over impaler@5,2",
+              "120 over voidmonk@5,3",
+            ],
+          ),
+        );
+        deepEqual(await board.act("inferno at 7,3"), eastBurns(2, [5, 7]));
+        deepEqual(
+          await board.act("archer@4,2 attacks voidmonk@7,2"),
+          arrow(1, [7, 8], [320, 0]),
+        );
+        deepEqual(
+          await board.act("inferno at 2,2"),
+          winning(
+            inferno(
+              0,
+              [8, 11],
+              {
+                "impaler@1,1": { hp: [200, 0], knockedOut: true },
+                "voidmonk@2,3": { hp: [200, 0], knockedOut: true },
+                "impaler@3,1": { hp: [50, 0], knockedOut: true },
+              },
+              {
+                "impaler@1,1": FALLS,
+                "voidmonk@2,3": FALLS,
+                "impaler@3,1": FALLS,
+              },
+              [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH],
+              [
+                "200 over impaler@1,1",
+                "200 over voidmonk@2,3",
+                "50 over impaler@3,1",
+              ],
+            ),
+            PLAYERS,
+          ),
+        );
+        await endsInWin(board);
+      }));
+
+    it("the inferno at 2,2 last, after one at 5,3: the inferno at 7,3 only has the void monk and impaler@8,4 left", () =>
+      withBoard("challenge084", async (board) => {
+        await board.tapNote();
+        deepEqual(await board.act("inferno at 4,2"), MIDDLE_FIRST);
+        deepEqual(await board.act("inferno at 5,3"), atFiveThree(3, [0, 5]));
+        deepEqual(
+          await board.act("inferno at 7,3"),
+          inferno(
+            2,
+            [5, 6],
+            {
+              "voidmonk@7,2": { hp: [600, 320] },
+              "impaler@8,4": { hp: [200, 0], knockedOut: true },
+            },
+            { "voidmonk@7,2": SINGED, "impaler@8,4": FALLS },
+            [IMPALER_DEATH],
+            ["280 over voidmonk@7,2", "200 over impaler@8,4"],
+          ),
+        );
+        deepEqual(
+          await board.act("archer@4,2 attacks voidmonk@7,2"),
+          arrow(1, [6, 7], [320, 0]),
+        );
+        // This time voidmonk@3,2 is still standing, on 120, for it.
+        deepEqual(
+          await board.act("inferno at 2,2"),
+          winning(
+            inferno(
+              0,
+              [7, 11],
+              {
+                "impaler@1,1": { hp: [200, 0], knockedOut: true },
+                "voidmonk@2,3": { hp: [200, 0], knockedOut: true },
+                "impaler@3,1": { hp: [50, 0], knockedOut: true },
+                "voidmonk@3,2": { hp: [120, 0], knockedOut: true },
+              },
+              {
+                "impaler@1,1": FALLS,
+                "voidmonk@2,3": FALLS,
+                "impaler@3,1": FALLS,
+                "voidmonk@3,2": FALLS,
+              },
+              [IMPALER_DEATH, IMPALER_DEATH, VOIDMONK_DEATH, VOIDMONK_DEATH],
+              [
+                "200 over impaler@1,1",
+                "200 over voidmonk@2,3",
+                "50 over impaler@3,1",
+                "120 over voidmonk@3,2",
+              ],
+            ),
+            PLAYERS,
+          ),
+        );
+        await endsInWin(board);
+      }));
   });
 });

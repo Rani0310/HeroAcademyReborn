@@ -2,6 +2,14 @@
 // all use, Step builders for the ordinary cases, and the two stretches
 // every one of them plays the same way - running out of action points,
 // and the ending after a win. Each challenge's own file has the rest.
+//
+// Each file tests every way to win its board that a search through the
+// real controller found: every line of up to five actions, except that it
+// only tried a move that gave the unit a new target or put it on a
+// premium square, a board-wide cast only next to a standing enemy, and
+// nothing but attacks and dock items with one action point left. Lines
+// that only reorder actions and pass through the same positions count
+// once.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
@@ -95,6 +103,21 @@ export function step(ap: number, changes: Partial<Step>): Step {
     note: null,
     arrow: null,
     ...changes,
+  };
+}
+
+/**
+ * `won` as the action that wins: each of `players` cheers once it's done
+ * with whatever it was playing, and the win theme starts.
+ */
+export function winning(won: Step, players: string[]): Step {
+  const clips = { ...won.clips };
+  for (const unit of players) clips[unit] = [...(clips[unit] ?? []), "Cheer"];
+  return {
+    ...won,
+    gameOver: "victory",
+    clips,
+    sounds: [...won.sounds, WIN_THEME],
   };
 }
 
@@ -211,35 +234,4 @@ export async function endsInVictory(
   deepEqual(board.exits, [exit]);
   board.stop();
   ok(theme!.stopped);
-}
-
-/**
- * Plays `line` from the opening, each action as board.act takes it, and
- * checks it wins on its last action and not before: the ending comes once,
- * a victory, and the challenge is marked beaten. For the other ways a
- * board can be won - each challenge's win test checks one line's every
- * number and its ending in full.
- *
- * Those other ways are what a search through the real controller found:
- * every line of up to five actions, except that it only tried a move that
- * gave the unit a new target or put it on a premium square, a board-wide
- * cast only next to a standing enemy, and nothing but attacks and dock
- * items with one action point left. Lines that only reorder actions and
- * pass through the same positions count once.
- */
-export async function winsBy(
-  board: Board,
-  puzzleId: string,
-  line: string[],
-): Promise<void> {
-  await board.tapNote();
-  for (const [i, action] of line.entries()) {
-    const { gameOver } = await board.act(action);
-    equal(gameOver, i === line.length - 1 ? "victory" : null, action);
-  }
-  deepEqual(
-    board.gameOvers.map((seen) => seen.outcome),
-    ["victory"],
-  );
-  ok(isCompleted(puzzleId));
 }
