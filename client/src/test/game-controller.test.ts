@@ -274,7 +274,8 @@ beforeEach(() => {
   mock.method(console, "warn", () => {});
 });
 afterEach(() => {
-  for (const undo of restore) undo();
+  // Last in, first out: a board's own art stand-in sits on top of the one above.
+  for (const undo of restore.reverse()) undo();
   mock.restoreAll();
 });
 
@@ -288,9 +289,19 @@ async function board(
   over: Partial<GameSettings> = {},
   puzzleOver: Partial<PuzzleData> = {},
   civs: CivInfo[] = [],
+  /** Art that does load, by file name ("ActionPoints_Gem.png"), served as its -hd version at this size. Everything else still fails. */
+  art: Record<string, { w: number; h: number }> = {},
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
+  restore.push(
+    mockImages((url) => {
+      const file = Object.keys(art).find((name) =>
+        url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
+      );
+      return file === undefined ? undefined : art[file];
+    }),
+  );
   const log: string[] = [];
   const ui = {
     log: (message: string) => log.push(message),
@@ -1188,15 +1199,22 @@ test("each drawn tile is thrown from the door in turn, with a throw sound, and l
   equal(game.flyingTiles, 0);
 });
 
+/** Seven tiles: six on the rack, "armor" waiting in the chest. */
+const SEVEN = [
+  "sword",
+  "potion",
+  "knight",
+  "archer",
+  "orc",
+  "inferno",
+  "armor",
+];
+
 test("dropping a tile into the door puts it in the chest for 1 AP with the door's sound, and undo takes it back out", async () => {
-  const { game, log } = await board(
-    STANDARD,
-    {},
-    { hand: ["sword", "potion"] },
-  );
+  const { game, log } = await board(STANDARD, {}, { hand: SEVEN });
   equal(game.swapHandTile(0), true);
-  deepEqual(game.rack, [null, "potion", null, null, null, null]);
-  deepEqual(game.chest, ["sword"]);
+  deepEqual(game.rack, [null, "potion", "knight", "archer", "orc", "inferno"]);
+  deepEqual(game.chest, ["armor", "sword"]);
   equal(game.game.ap, 4);
   ok(heard("sound/UI_Game_Chest_Tap.mp3"));
   ok(
@@ -1206,8 +1224,15 @@ test("dropping a tile into the door puts it in the chest for 1 AP with the door'
   );
 
   game.undo();
-  deepEqual(game.rack, ["sword", "potion", null, null, null, null]);
-  deepEqual(game.chest, []);
+  deepEqual(game.rack, [
+    "sword",
+    "potion",
+    "knight",
+    "archer",
+    "orc",
+    "inferno",
+  ]);
+  deepEqual(game.chest, ["armor"]);
   equal(game.game.ap, 5);
 });
 
@@ -1215,34 +1240,47 @@ test("a swap costs whatever the settings price it at", async () => {
   const { game } = await board(
     STANDARD,
     { actionCosts: { Move: 1, Attack: 1, Heal: 1, Swap: 2 } },
-    { hand: ["sword"] },
+    { hand: SEVEN },
   );
   game.swapHandTile(0);
   equal(game.game.ap, 3);
 });
 
 test("a tile swapped into the door can come back out when the turn ends", async () => {
-  const { game } = await board(STANDARD, {}, { hand: ["sword", "potion"] });
+  const { game } = await board(STANDARD, {}, { hand: SEVEN });
+  game.swapHandTile(0);
   game.swapHandTile(1);
-  deepEqual(game.endTurn(), ["potion"]);
-  deepEqual(game.rack, ["sword", "potion", null, null, null, null]);
+  // The chest now holds armor, then the sword, then the potion.
+  deepEqual(game.endTurn(), ["armor", "sword"]);
+  deepEqual(game.rack.slice(0, 2), ["armor", "sword"]);
+});
+
+test("a swap is refused when the chest is empty: there's nothing to swap with, so nothing is spent", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword"] });
+  equal(game.swapHandTile(0), false);
+  deepEqual(game.rack, ["sword", null, null, null, null, null]);
+  deepEqual(game.chest, []);
+  equal(game.game.ap, 5);
+  equal(game.canUndo(), false);
+  equal(heard("sound/UI_Game_Chest_Tap.mp3"), false);
 });
 
 test("a swap is refused for an empty slot, without the AP for it, or once the challenge is over", async () => {
-  let { game, log } = await board(STANDARD, {}, { hand: ["sword"] });
-  equal(game.swapHandTile(3), false);
-  equal(game.game.ap, 5);
+  let { game, log } = await board(STANDARD, {}, { hand: SEVEN });
+  game.swapHandTile(0);
+  equal(game.swapHandTile(0), false, "slot 0 is empty now");
+  equal(game.game.ap, 4);
 
   ({ game, log } = await board(
     STANDARD,
     { actionCosts: { Move: 1, Attack: 1, Heal: 1, Swap: 6 } },
-    { hand: ["sword"] },
+    { hand: SEVEN },
   ));
   equal(game.swapHandTile(0), false);
   equal(game.rack[0], "sword");
   ok(log.includes("Not enough AP to swap."));
 
-  ({ game } = await board(STANDARD, {}, { hand: ["sword"] }));
+  ({ game } = await board(STANDARD, {}, { hand: SEVEN }));
   game.game.gameOver = "defeat";
   equal(game.swapHandTile(0), false);
   equal(game.rack[0], "sword");
@@ -1277,4 +1315,144 @@ test("with no civ to deal from, dealing does nothing", async () => {
   const { game } = await board(STANDARD, {}, { hand: ["sword"] });
   game.dealOpeningHand();
   deepEqual(game.rack, ["sword", null, null, null, null, null]);
+});
+
+// --- the action-point wheel ----------------------------------------------
+
+const WHEEL_ART = {
+  "ActionPoints_MetalBG.png": { w: 120, h: 120 },
+  "ActionPoints_Arrow.png": { w: 30, h: 40 },
+  "ActionPoints_Gem.png": { w: 20, h: 50 },
+  "ResetFlash.png": { w: 16, h: 16 },
+};
+const WHEEL_CLICK = "sound/Generic_Push_Button.mp3";
+
+/** A board with the wheel's art, and the knight moved twice so there's something to undo. */
+async function wheelBoard(puzzleOver: Partial<PuzzleData> = {}) {
+  const b = await board(STANDARD, {}, puzzleOver, [], WHEEL_ART);
+  b.game.handleTileClick(2, 2);
+  b.game.handleTileClick(2, 1);
+  b.game.handleTileClick(1, 1);
+  return b;
+}
+
+test("the wheel shows a gem per AP; a spent one swells, then fades out over 0.4s", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    WHEEL_ART,
+  );
+  const looks = () => frames.at(-1)!.apWheel!.gems;
+  deepEqual(
+    looks().map((g) => g.opacity),
+    [1, 1, 1, 1, 1],
+  );
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  deepEqual(
+    looks()[4],
+    { scale: 1, opacity: 1 },
+    "the spent gem, starting to swell",
+  );
+  advance(100);
+  deepEqual(looks()[4], { scale: 2, opacity: 1 });
+  advance(300);
+  equal(looks()[4]!.opacity, 0, "gone");
+  deepEqual(
+    looks()
+      .slice(0, 4)
+      .map((g) => g.opacity),
+    [1, 1, 1, 1],
+  );
+});
+
+test("an undone action lights its gem back up, shrinking into place", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    WHEEL_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  advance(400);
+  game.undo();
+  deepEqual(frames.at(-1)!.apWheel!.gems[4], { scale: 2, opacity: 1 });
+  equal(advance(250).apWheel!.gems[4]!.scale, 1);
+});
+
+test("the wheel's undo arrow shows only while there's something to undo", async () => {
+  const { game, frames } = await board(STANDARD, {}, {}, [], WHEEL_ART);
+  equal(frames.at(-1)!.apWheel!.arrowVisible, false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(frames.at(-1)!.apWheel!.arrowVisible, true);
+  game.undo();
+  equal(frames.at(-1)!.apWheel!.arrowVisible, false);
+});
+
+test("a tap on the wheel undoes the last action, with a click and a white flash that fades out", async () => {
+  const { game, frames, unit, advance } = await wheelBoard();
+  game.activateApWheel(false);
+  deepEqual(at(unit("knight")), [2, 1], "just the second move undone");
+  equal(game.game.ap, 4);
+  ok(heard(WHEEL_CLICK));
+
+  // The undo's own frame already shows it.
+  equal(frames.at(-1)!.resetFlash!.opacity, 222 / 255);
+  const flash = advance(50 + 62.5).resetFlash!;
+  equal(
+    flash.opacity,
+    (222 / 255) * 0.5,
+    "a quarter of the way through its fade",
+  );
+  equal(advance(200).resetFlash!.opacity, 0, "faded out by 0.3s");
+});
+
+test("a long press on the wheel resets the whole turn", async () => {
+  const { game, unit } = await wheelBoard();
+  game.activateApWheel(true);
+  deepEqual(at(unit("knight")), [2, 2]);
+  equal(game.game.ap, 5);
+  equal(game.canUndo(), false);
+});
+
+test("with nothing to undo the wheel only clicks: no flash, nothing changes", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], WHEEL_ART);
+  game.activateApWheel(false);
+  ok(heard(WHEEL_CLICK));
+  equal(advance(0).resetFlash, null);
+  equal(game.game.ap, 5);
+});
+
+test("once the challenge is won the wheel doesn't so much as click", async () => {
+  const { game, unit } = await wheelBoard();
+  game.game.gameOver = "victory";
+  game.activateApWheel(false);
+  equal(heard(WHEEL_CLICK), false);
+  deepEqual(at(unit("knight")), [1, 1]);
+});
+
+test("a puzzle that hides the reset button has no wheel", async () => {
+  const { frames } = await wheelBoard({
+    script: {
+      onStart: [
+        { tag: "hideUI", attrs: { name: "ResetButton" }, text: "", body: [] },
+      ],
+    },
+  });
+  equal(frames.at(-1)!.apWheel, null);
+});
+
+test("without the wheel's art there's no wheel and no flash to draw", async () => {
+  const { game, frames, advance } = await board();
+  equal(frames.at(-1)!.apWheel, null);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  game.activateApWheel(false);
+  equal(advance(0).resetFlash, null);
 });

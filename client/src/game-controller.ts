@@ -3286,6 +3286,7 @@ export class GameController {
   swapHandTile(index: number): boolean {
     if (this.game.gameOver) return false;
     if (this.#hand[index] == null) return false;
+    if (this.#deck.length === 0) return false;
     if (!this.#canAfford("Swap")) {
       this.ui.log("Not enough AP to swap.");
       return false;
