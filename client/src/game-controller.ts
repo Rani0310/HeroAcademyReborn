@@ -1334,26 +1334,17 @@ export class GameController {
 
   /** Loads the real move-range highlight glow - see #moveHighlightImage. */
   async #loadMoveHighlight(): Promise<void> {
-    try {
-      this.#moveHighlightImage = await loadTexture("MovementGrid.png");
-      if (!this.#moveHighlightImage)
-        console.warn('Move-highlight art not found: "MovementGrid"');
-    } catch (error) {
-      console.warn("Failed to load move-highlight art:", error);
-    }
+    this.#moveHighlightImage = await loadTexture("MovementGrid.png");
+    if (!this.#moveHighlightImage)
+      console.warn('Move-highlight art not found: "MovementGrid"');
   }
 
   /** Loads the action-point wheel and its flash - see #apWheelImages / #resetFlashImage. Each missing piece warns on its own rather than failing the rest. */
   async #loadApWheelArt(): Promise<void> {
     const load = async (file: string) => {
-      try {
-        const img = await loadTexture(file);
-        if (!img) console.warn(`AP wheel art not found: "${file}"`);
-        return img;
-      } catch (error) {
-        console.warn(`Failed to load AP wheel art "${file}":`, error);
-        return null;
-      }
+      const img = await loadTexture(file);
+      if (!img) console.warn(`AP wheel art not found: "${file}"`);
+      return img;
     };
     const [background, arrow, gem, flash] = await Promise.all([
       load("ActionPoints_MetalBG.png"),
@@ -1367,26 +1358,17 @@ export class GameController {
 
   /** Loads the hint-arrow art - see #arrowImage. A miss warns and leaves the arrow undrawn rather than standing in something else. */
   async #loadArrowArt(): Promise<void> {
-    try {
-      this.#arrowImage = await loadTexture("TutorialArrow01.png");
-      if (!this.#arrowImage)
-        console.warn('Hint-arrow art not found: "TutorialArrow01"');
-    } catch (error) {
-      console.warn("Failed to load hint-arrow art:", error);
-    }
+    this.#arrowImage = await loadTexture("TutorialArrow01.png");
+    if (!this.#arrowImage)
+      console.warn('Hint-arrow art not found: "TutorialArrow01"');
   }
 
   /** Loads the back button's normal and held art - see #backButtonImages. A missing piece warns; with no normal art there's simply no button. */
   async #loadBackButtonArt(): Promise<void> {
     const load = async (file: string) => {
-      try {
-        const img = await loadTexture(file);
-        if (!img) console.warn(`Back-button art not found: "${file}"`);
-        return img;
-      } catch (error) {
-        console.warn(`Failed to load back-button art "${file}":`, error);
-        return null;
-      }
+      const img = await loadTexture(file);
+      if (!img) console.warn(`Back-button art not found: "${file}"`);
+      return img;
     };
     const [normal, pressed] = await Promise.all([
       load("UI_BackButton.png"),
@@ -1408,24 +1390,16 @@ export class GameController {
   /** Loads the tile-rack parapet art - see #tileRackImage. */
   async #loadTileRack(): Promise<void> {
     const file = tileRackTexture(this.#civ);
-    try {
-      this.#tileRackImage = await loadTexture(file);
-      if (!this.#tileRackImage)
-        console.warn(`Tile-rack art not found: "${file}"`);
-    } catch (error) {
-      console.warn("Failed to load tile-rack art:", error);
-    }
+    this.#tileRackImage = await loadTexture(file);
+    if (!this.#tileRackImage)
+      console.warn(`Tile-rack art not found: "${file}"`);
   }
 
   /** Loads the deploy-zone chevron marker - see #deployZoneImage. */
   async #loadDeployZoneIcon(): Promise<void> {
-    try {
-      this.#deployZoneImage = await loadTexture("DeployZone01.png");
-      if (!this.#deployZoneImage)
-        console.warn('Deploy-zone art not found: "DeployZone01"');
-    } catch (error) {
-      console.warn("Failed to load deploy-zone art:", error);
-    }
+    this.#deployZoneImage = await loadTexture("DeployZone01.png");
+    if (!this.#deployZoneImage)
+      console.warn('Deploy-zone art not found: "DeployZone01"');
   }
 
   /**
@@ -1443,13 +1417,9 @@ export class GameController {
           console.warn(`No premium-tile overlay for type "${type}"`);
           return;
         }
-        try {
-          const img = await loadTexture(path);
-          if (img) this.#premiumTileImages.set(type, img);
-          else console.warn(`Premium-tile art not found: "${path}"`);
-        } catch (error) {
-          console.warn(`Failed to load premium-tile art "${path}":`, error);
-        }
+        const img = await loadTexture(path);
+        if (img) this.#premiumTileImages.set(type, img);
+        else console.warn(`Premium-tile art not found: "${path}"`);
       }),
     );
   }
@@ -1720,13 +1690,9 @@ export class GameController {
   /** Loads this puzzle's board-art image (see #boardArtFile), if it has one - falls back to render.ts's flat checkerboard if not, or if the image fails to load (logged, not crashed, same as a missing puppet). */
   async #loadBoardArt(): Promise<void> {
     if (!this.#boardArtFile) return;
-    try {
-      this.#boardImage = await loadTexture(`${this.#boardArtFile}.png`);
-      if (!this.#boardImage) {
-        console.warn(`Board art not found: "${this.#boardArtFile}"`);
-      }
-    } catch (error) {
-      console.warn(`Failed to load board art "${this.#boardArtFile}":`, error);
+    this.#boardImage = await loadTexture(`${this.#boardArtFile}.png`);
+    if (!this.#boardImage) {
+      console.warn(`Board art not found: "${this.#boardArtFile}"`);
     }
   }
 

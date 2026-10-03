@@ -597,33 +597,6 @@ const warned = (text: string) =>
   warnings.mock.calls.some((call) => String(call.arguments[0]).includes(text));
 
 /**
- * An Image stand-in where the board's own art - its background, the move
- * glow, the wheel, the hint arrow, the back button, the rack, the deploy
- * chevron and the premium overlay - fails to load outright (setting `src`
- * throws) rather than turning up missing. Everything else is just missing.
- * Kept to those because they're the loaders that guard against a load
- * throwing; a browser's image loads never throw, and the others don't all
- * expect it (reported).
- */
-function breakImages(): () => void {
-  const prev = Object.getOwnPropertyDescriptor(globalThis, "Image")!;
-  const broken =
-    /(GameBoard03|MovementGrid|ActionPoints_MetalBG|TutorialArrow01|UI_BackButton|TileRack|DeployZone01|PremiumTile_Power)(-hd)?\.png$/;
-  Object.defineProperty(globalThis, "Image", {
-    configurable: true,
-    writable: true,
-    value: class {
-      onerror: (() => void) | null = null;
-      set src(url: string) {
-        if (broken.test(url)) throw new Error("image decoder crashed");
-        queueMicrotask(() => this.onerror?.());
-      }
-    },
-  });
-  return () => Object.defineProperty(globalThis, "Image", prev);
-}
-
-/**
  * Makes every fetch whose URL `breaks` fail outright (a network error, not
  * a 404) for the rest of the test - call it before board().
  */
@@ -694,21 +667,19 @@ async function board(
   puzzleOver: Partial<PuzzleData> = {},
   civs: CivInfo[] = [],
   /** Art that does load, by file name ("ActionPoints_Gem.png"), served as its -hd version at this size. Everything else still fails. */
-  art: Record<string, { w: number; h: number }> | "broken" = {},
+  art: Record<string, { w: number; h: number }> = {},
   /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
   puppets: string[] = [],
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
   restore.push(
-    art === "broken"
-      ? breakImages()
-      : mockImages((url) => {
-          const file = Object.keys(art).find((name) =>
-            url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
-          );
-          return file === undefined ? undefined : art[file];
-        }),
+    mockImages((url) => {
+      const file = Object.keys(art).find((name) =>
+        url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
+      );
+      return file === undefined ? undefined : art[file];
+    }),
   );
   const log: string[] = [];
   /** Per unit id, each clip it has shown in turn (a clip shown on many frames in a row counts once). */
@@ -3347,7 +3318,7 @@ test("undoing back past two consumes at once shows the wraith's very first look 
 // Not just missing: the load itself goes wrong. Each piece warns and is left
 // out, and the board still comes up and plays.
 
-test("if the board's own art fails to load outright, each piece warns, and the board still comes up and plays", async () => {
+test("when the board's art isn't there, each piece warns that it wasn't found, and the board still comes up and plays", async () => {
   const { game, frames, unit } = await board(
     STANDARD,
     {},
@@ -3355,18 +3326,22 @@ test("if the board's own art fails to load outright, each piece warns, and the b
       boardArt: { file: "GameBoard03", gridOffsetX: 0, gridOffsetY: 0 },
       premiumTiles: [{ type: "Power", x: 4, y: 2 }],
     },
-    [],
-    "broken",
   );
   for (const text of [
-    'Failed to load board art "GameBoard03"',
-    "Failed to load move-highlight art",
-    'Failed to load AP wheel art "ActionPoints_MetalBG.png"',
-    "Failed to load hint-arrow art",
-    'Failed to load back-button art "UI_BackButton.png"',
-    "Failed to load tile-rack art",
-    "Failed to load deploy-zone art",
-    'Failed to load premium-tile art "PremiumTile_Power.png"',
+    'Board art not found: "GameBoard03"',
+    'Move-highlight art not found: "MovementGrid"',
+    'AP wheel art not found: "ActionPoints_MetalBG.png"',
+    'Hint-arrow art not found: "TutorialArrow01"',
+    'Back-button art not found: "UI_BackButton.png"',
+    'Tile-rack art not found: "TileRack.png"',
+    'Deploy-zone art not found: "DeployZone01"',
+    'Premium-tile art not found: "PremiumTile_Power.png"',
+    'Attack-target reticle art not found: "AttackReticle"',
+    'Heal-target reticle art not found: "HealReticle"',
+    'Ally-target reticle art not found: "AllyReticle01_OutsideRing"',
+    'Blocked-target icon art not found: "NO_Symbol"',
+    'Swap smoke art not found: "NinjaSmoke_Top"',
+    'Health-bar art not found: "background"',
   ]) {
     ok(warned(text), text);
   }
