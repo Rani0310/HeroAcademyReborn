@@ -21,11 +21,11 @@ jobs:
       # Each workspace's test:coverage enforces 100% line/branch/function
       # coverage (--test-coverage-*=100) and exits non-zero if anything is
       # uncovered, printing the offending line ranges.
-      - run: npm run test:coverage --workspaces --if-present
+      - run: npm run test:coverage --workspaces
 
       # Each Meet the Council challenge played through on the real game
       # data (client/src/challenge-tests/). Its own suite, outside the
       # coverage gate: it loads GameController, which no unit test does.
       # The harness asks serve.py what it would serve, so it needs python3,
       # which the runner image ships.
-      - run: npm run test:challenges --workspaces --if-present
+      - run: npm run test:challenges -w client

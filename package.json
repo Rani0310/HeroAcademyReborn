@@ -7,8 +7,8 @@
     "client"
   ],
   "scripts": {
-    "test": "npm test --workspaces --if-present && npm run test:challenges --workspaces --if-present",
-    "test:coverage": "npm run test:coverage --workspaces --if-present"
+    "test": "npm test --workspaces && npm run test:challenges -w client",
+    "test:coverage": "npm run test:coverage --workspaces"
   },
   "devDependencies": {
     "prettier": "^3.9.6"
