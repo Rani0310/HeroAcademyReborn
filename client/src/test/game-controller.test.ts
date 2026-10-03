@@ -98,6 +98,17 @@ const DATABASE = new Map<string, UnitStats>([
     } as Partial<UnitStats>),
   ],
   [
+    "brute",
+    stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
+  ],
+  [
+    "slinger",
+    stats({
+      name: "slinger",
+      attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
+    }),
+  ],
+  [
     "ninja",
     stats({
       name: "ninja",
@@ -2191,4 +2202,65 @@ test("a swap costs whatever the settings price it at, and without the AP there's
   }));
   game.handleTileClick(0, 0);
   deepEqual(game.allyAbilityTargets, []);
+});
+
+// --- knockback --------------------------------------------------------------
+
+test("a knockback pushes the defender a tile away from the attacker, and says so", async () => {
+  const { game, log, unit } = await board([
+    placed("brute", 2, 2),
+    placed("orc", 3, 2, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(at(unit("orc")), [4, 2]);
+  ok(log.includes("orc is knocked to (4,2)."));
+});
+
+test("with art, a knocked-back unit waits on its old tile for the hit, then slides over 0.1s, easing in and out", async () => {
+  const { game, frames, unit, advance } = await artBoard(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    ["brute", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const x = (frame: RenderState) => frame.visualPositions.get(orc.id)!.x;
+  equal(x(frames.at(-1)!), 3, "held on its old tile until the hit lands");
+  equal(x(advance(500)), 3, "the hit lands");
+  equal(
+    x(advance(25)),
+    3.125,
+    "a quarter of the way in time, an eighth in distance",
+  );
+  equal(x(advance(75)), 4, "there");
+  equal(advance(600).visualPositions.has(orc.id), false, "settled on its tile");
+});
+
+test("an arcing knockback takes 0.6s to land", async () => {
+  const { game, unit, advance } = await artBoard(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1)],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500);
+  equal(advance(300).visualPositions.get(orc.id)!.x, 3.5, "halfway at 0.3s");
+});
+
+test("a knockback that knocks the unit out carries it to its new tile as it falls, always in 0.1s", async () => {
+  // Even the slinger's arcing shove lands in 0.1s on a falling unit.
+  const { game, unit, clip, advance } = await artBoard(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500);
+  equal(clip(orc), "KnockedOut");
+  // The fall plays at half speed, so 0.1s of it takes 0.2s.
+  equal(advance(100).visualPositions.get(orc.id)!.x, 3.5);
+  equal(advance(100).visualPositions.get(orc.id)!.x, 4);
 });
