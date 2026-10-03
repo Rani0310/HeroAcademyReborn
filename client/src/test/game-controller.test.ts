@@ -14,6 +14,7 @@ import { isCompleted } from "../progress.js";
 import { REAPPEAR_SOUND, VANISH_SOUND } from "../teleport-swap.js";
 import type {
   CivInfo,
+  ProjectileSpec,
   PowerupInfo,
   PreplacedUnit,
   PuzzleData,
@@ -97,6 +98,10 @@ const DATABASE = new Map<string, UnitStats>([
       },
     } as Partial<UnitStats>),
   ],
+  ...["lobber", "grenadier", "slowpoke"].map(
+    (name) =>
+      [name, stats({ name, moveRange: 1, minRange: 2, maxRange: 3 })] as const,
+  ),
   [
     "brute",
     stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
@@ -206,6 +211,48 @@ const POWERUPS = new Map<string, PowerupInfo>([
       destroysGearClass: "Gear: Armor",
     }),
   ],
+]);
+
+function projectile(over: Partial<ProjectileSpec>): ProjectileSpec {
+  return {
+    art: null,
+    puppetPath: null,
+    moveType: "direct",
+    orient: "direction",
+    speed: 600, // 10 tiles a second
+    accelerationRate: 0,
+    arcHeight: 0,
+    spinRevsPerSec: 0,
+    impactEffect: null,
+    art2: null,
+    launchArt: null,
+    launchArt2: null,
+    hideForBigAttack: false,
+    big: null,
+    ...over,
+  };
+}
+
+/** What each ranged unit fires. */
+const PROJECTILES = new Map<string, ProjectileSpec>([
+  [
+    "archer",
+    projectile({ art: "test/arrow.png", impactEffect: "test/impact" }),
+  ],
+  // A tumbling lob: Arc + Spin, its arc a tile high.
+  [
+    "lobber",
+    projectile({
+      art: "test/axe.png",
+      moveType: "arc",
+      orient: "spin",
+      arcHeight: 60,
+      spinRevsPerSec: 2,
+    }),
+  ],
+  ["grenadier", projectile({ puppetPath: "proj/grenade" })],
+  // A tile a second: two tiles would take 2s.
+  ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
 ]);
 
 function settings(over: Partial<GameSettings> = {}): GameSettings {
@@ -349,6 +396,25 @@ const clipXml = (seconds: number) =>
 /** Its one texture, which loads. */
 const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
 
+// The grenadier's grenade: a puppet whose one part has a weapon upgrade,
+// and whose Idle carries the fuse's sound.
+const GRENADE_XML = `<Puppet>
+  <Attachment name="grenade" textureName="proj/grenade.png"/>
+  <Attachment name="grenadeUp" textureName="proj/grenadeUp.png"/>
+  <Part type="Weapon" bone="BoneRoot" defaultAttachment="grenade">
+    <Replacement category="weapon" attachment="grenadeUp"/>
+  </Part>
+  <Anim type="Idle" name="proj/Idle">
+    <Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Fuse.mp3"/>
+  </Anim>
+</Puppet>`;
+const PROJECTILE_ART = {
+  "test/arrow.png": { w: 30, h: 8 },
+  "test/axe.png": { w: 20, h: 20 },
+  "proj/grenade.png": { w: 12, h: 12 },
+  "proj/grenadeUp.png": { w: 12, h: 12 },
+};
+
 /**
  * A digits-only bitmap font, served for either flyout face (`name` is
  * "damageflyout" or "healingflyout"). Its page image only loads when a test
@@ -389,7 +455,8 @@ beforeEach(() => {
       }
       const font = /\/(\w+flyout)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
-      const clip = /\/(?:test|fx)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
+      const clip = /\/(?:test|fx|proj)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
       if (clip && CLIP_SECONDS[clip] !== undefined) {
         return clipXml(CLIP_SECONDS[clip]);
       }
@@ -455,7 +522,7 @@ async function board(
     new Map(),
     POWERUPS,
     new Map(),
-    new Map(),
+    PROJECTILES,
     new Map(civs.map((civ) => [civ.name, civ])),
     {
       // Every random draw takes the first choice: the first tile left in
@@ -2263,4 +2330,141 @@ test("a knockback that knocks the unit out carries it to its new tile as it fall
   // The fall plays at half speed, so 0.1s of it takes 0.2s.
   equal(advance(100).visualPositions.get(orc.id)!.x, 3.5);
   equal(advance(100).visualPositions.get(orc.id)!.x, 4);
+});
+
+// --- projectiles ------------------------------------------------------------
+
+/** A ranged `shooter` two tiles left of an orc, with the shots' art. */
+function range(shooter: string, gap = 2) {
+  return board(
+    [placed(shooter, 0, 2), placed("orc", gap, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+}
+const srcOf = (image: unknown) => (image as HTMLImageElement).src;
+
+test("a ranged attack flies its shot to the target, and the hit lands as it arrives", async () => {
+  const { game, frames, unit, advance } = await range("archer");
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  // Two tiles at ten tiles a second: 0.2s.
+  let frame = frames.at(-1)!;
+  const [shot] = frame.projectiles;
+  deepEqual(
+    [shot!.from, shot!.to],
+    [
+      { x: 0, y: 2 },
+      { x: 2, y: 2 },
+    ],
+  );
+  equal(shot!.fraction, 0);
+  equal(shot!.orient, "direction");
+  ok(srcOf(shot!.image).endsWith("/test/arrow-hd.png"));
+  equal(frame.reactingUnitIds.has(orc.id), false);
+
+  frame = advance(100);
+  equal(frame.projectiles[0]!.fraction, 0.5);
+  equal(frame.reactingUnitIds.has(orc.id), false, "still in the air");
+
+  frame = advance(100);
+  deepEqual(frame.projectiles, [], "arrived");
+  ok(frame.reactingUnitIds.has(orc.id), "hit");
+});
+
+test("a shot bursts its impact effect on the target when it lands", async () => {
+  const { game, frames, advance } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.castEffects, []);
+  advance(210); // landed...
+  // ...and its burst, added just after that frame, shows from the next.
+  await new Promise((resolve) => setImmediate(resolve));
+  const [burst] = advance(10).castEffects;
+  deepEqual([burst!.x, burst!.y], [2, 2]);
+});
+
+test("a slow shot is sped up so it never takes more than half a second", async () => {
+  const { game, unit, advance } = await range("slowpoke");
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(advance(250).projectiles[0]!.fraction, 0.5);
+  equal(advance(249).reactingUnitIds.has(orc.id), false);
+  ok(advance(1).reactingUnitIds.has(orc.id), "lands at 0.5s, not 2s");
+});
+
+test("a tumbling lob arcs a tile high and spins, landing in the time its arc sets, not its distance", async () => {
+  // Three tiles away, but an Arc + Spin shot is timed as twice its one-tile
+  // arc: two tiles, so 0.2s.
+  const { game, unit, advance } = await range("lobber", 3);
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(3, 2);
+  const [shot] = advance(100).projectiles;
+  equal(shot!.fraction, 0.5);
+  equal(shot!.liftUnits, 60, "at the top of its arc");
+  equal(shot!.orient, "spin");
+  equal(shot!.spinAngle, 0.1 * 2 * 2 * Math.PI, "two turns a second");
+  ok(advance(100).reactingUnitIds.has(orc.id));
+});
+
+test("a thrown weapon flies as its puppet's picture, and as the upgraded one once a weapon is equipped", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    { hand: ["sword"] },
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenade-hd.png",
+    ),
+  );
+  advance(300); // landed
+  game.undo();
+
+  game.handleHandClick(0);
+  game.handleTileClick(0, 2); // the sword, on the grenadier
+  equal(unit("grenadier").buffs.length, 1);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenadeUp-hd.png",
+    ),
+  );
+});
+
+test("a thrown weapon's own sound plays on its puppet's cue", async () => {
+  const { game, advance } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(heard("sound/Test_Fuse.mp3"), false);
+  advance(60);
+  ok(heard("sound/Test_Fuse.mp3"), "0.05s in");
+});
+
+test("with no art to fly, there's no shot and the hit lands at once", async () => {
+  const { game, frames, unit } = await board([
+    placed("archer", 0, 2),
+    placed("orc", 2, 2, 1),
+  ]);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(frame.projectiles, []);
+  ok(frame.reactingUnitIds.has(unit("orc").id));
 });
