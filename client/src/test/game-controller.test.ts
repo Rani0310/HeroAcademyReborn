@@ -22,7 +22,13 @@ import type {
   PuzzleData,
   ScriptNode,
 } from "../types.js";
-import { clearStorage, mockFetch, mockImages } from "./test-utils.js";
+import {
+  clearStorage,
+  mockFetch,
+  mockImages,
+  utf16leBytes,
+} from "./test-utils.js";
+import { loadStrings } from "../strings.js";
 
 // A real GameController on small made-up data, started the way the app
 // starts it, with every piece of art and sound failing to load - the same
@@ -134,6 +140,13 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   [
+    "duelist",
+    stats({
+      name: "duelist",
+      attack: { ...stats().attack, meleeDamageMultiplier: 2 },
+    }),
+  ],
+  [
     "brute",
     stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
   ],
@@ -231,6 +244,19 @@ const POWERUPS = new Map<string, PowerupInfo>([
       aoeRadius: 1,
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
+    }),
+  ],
+  // Triples its wearer's power: enough for a big attack.
+  [
+    "rage",
+    item({
+      kind: "buff",
+      buff: {
+        ...buff("rage"),
+        effects: [
+          { kind: "modifyStat", stat: "power", mode: "multiply", value: 3 },
+        ],
+      },
     }),
   ],
   [
@@ -550,7 +576,7 @@ beforeEach(() => {
       ) {
         return CELEBRATION_XML;
       }
-      const font = /\/(\w+flyout)-hd\.fnt$/.exec(url)?.[1];
+      const font = /\/(\w+flyout|BigNotify)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
@@ -3016,4 +3042,113 @@ test("with no pressed art a held button keeps its normal look, and with no art t
 
   ({ game, advance } = await board());
   equal(advance(0).backButton, null);
+});
+
+// --- big-attack banners ------------------------------------------------------
+
+const BANNER_ART = { "BigNotify.png": { w: 128, h: 32 } };
+
+/** A board where `attacker` has raged (power x3) next to an orc, ready to swing. */
+async function ragingBoard(
+  attacker = "knight",
+  art: Record<string, { w: number; h: number }> = BANNER_ART,
+) {
+  const b = await board(
+    [placed(attacker, 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    { hand: ["rage"] },
+    [],
+    art,
+  );
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(2, 2);
+  return b;
+}
+
+/** Fills the strings table with `entries` for the rest of `run`, then empties it again. */
+async function withStrings(
+  entries: Record<string, string>,
+  run: () => Promise<void>,
+) {
+  const load = async (text: string) => {
+    // mockFetch's own undo would put back the real fetch, not this file's.
+    const ours = globalThis.fetch;
+    mockFetch(() => ({ bytes: utf16leBytes(text) }));
+    try {
+      await loadStrings("test.strings");
+    } finally {
+      globalThis.fetch = ours;
+    }
+  };
+  await load(
+    Object.entries(entries)
+      .map(([key, value]) => `"${key}" = "${value}";`)
+      .join("\n"),
+  );
+  try {
+    await run();
+  } finally {
+    await load("");
+  }
+}
+
+test("a big attack names itself over the attacker as it starts, then fades away", async () => {
+  const { game, frames, advance } = await ragingBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const [banner] = frames.at(-1)!.banners;
+  deepEqual(
+    [banner!.text, banner!.x, banner!.y],
+    ["<Big Attack>!", 2, 2],
+    "no name for it in the strings, so the stand-in",
+  );
+  deepEqual([banner!.dropPoints, banner!.alpha], [5, 1]);
+  deepEqual(advance(1300).banners, [], "gone");
+});
+
+test("a big attack's banner uses the unit's own name for it - or its other one for a point-blank melee hit", async () => {
+  await withStrings(
+    {
+      Entity_knight_PowerAttackDisplayName: "Sword Storm",
+      Entity_duelist_AltPowerAttackDisplayName: "Point Blank",
+    },
+    async () => {
+      let { game, frames } = await ragingBoard("knight");
+      game.handleTileClick(2, 2);
+      game.handleTileClick(3, 2);
+      equal(frames.at(-1)!.banners[0]!.text, "Sword Storm!");
+
+      ({ game, frames } = await ragingBoard("duelist"));
+      game.handleTileClick(2, 2);
+      game.handleTileClick(3, 2);
+      equal(frames.at(-1)!.banners[0]!.text, "Point Blank!");
+    },
+  );
+});
+
+test("an ordinary attack has no banner", async () => {
+  const { game, frames } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    BANNER_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(frames.at(-1)!.banners, []);
+});
+
+test("with no banner font nothing is drawn, and undo takes a banner away", async () => {
+  let { game, frames } = await ragingBoard("knight", {});
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(frames.at(-1)!.banners, [], "no font");
+
+  ({ game, frames } = await ragingBoard());
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(frames.at(-1)!.banners.length, 1);
+  game.undo();
+  deepEqual(frames.at(-1)!.banners, []);
 });
