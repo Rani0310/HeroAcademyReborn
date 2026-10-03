@@ -424,6 +424,7 @@ const CELEBRATION_XML = `<Puppet>
 </Puppet>`;
 const CLIP_SECONDS: Record<string, number> = {
   Play: 1,
+  Ability: 0.3,
   Idle: 1,
   IdleFull: 1,
   IdleActive: 0.5,
@@ -453,6 +454,28 @@ const GRENADE_XML = `<Puppet>
     <Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Fuse.mp3"/>
   </Anim>
 </Puppet>`;
+// The academy door: shut while idle, open for its Play (the end-of-turn
+// throw, with a creak at 0.1s), lit for its Ability (a tile held over it).
+// Each look its own picture, so a test can tell which one is up.
+const DOOR_XML = `<Puppet>
+  <Attachment name="closed" textureName="door/closed.png"/>
+  <Attachment name="open" textureName="door/open.png"/>
+  <Attachment name="lit" textureName="door/lit.png"/>
+  <Part type="Door" bone="BoneRoot" defaultAttachment="closed"/>
+  <Anim type="Idle" name="door/Idle"/>
+  <Anim type="Play" name="door/Play">
+    <Tag Type="OverrideAttachment" Time="0" Part="Door" Attachment="open"/>
+    <Tag Type="PlaySound" Time="0.1" Filename="sound/Test_DoorOpen.mp3"/>
+  </Anim>
+  <Anim type="Ability" name="door/Ability">
+    <Tag Type="OverrideAttachment" Time="0" Part="Door" Attachment="lit"/>
+  </Anim>
+</Puppet>`;
+const DOOR_ART = {
+  "door/closed.png": { w: 60, h: 120 },
+  "door/open.png": { w: 60, h: 120 },
+  "door/lit.png": { w: 60, h: 120 },
+};
 const PROJECTILE_ART = {
   "test/arrow.png": { w: 30, h: 8 },
   "test/flash.png": { w: 16, h: 16 },
@@ -502,7 +525,8 @@ beforeEach(() => {
       const font = /\/(\w+flyout)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
-      const clip = /\/(?:test|fx|proj)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
+      const clip = /\/(?:test|fx|proj|door)\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
       if (clip && CLIP_SECONDS[clip] !== undefined) {
         return clipXml(CLIP_SECONDS[clip]);
       }
@@ -2651,4 +2675,91 @@ test("a chain heal reaches the next hurt ally too, all of it at once, and says w
       .sort(),
     ["0->1", "1->2"],
   );
+});
+
+// --- the door ---------------------------------------------------------------
+
+/** A point inside the door's drop box: it stands on the canvas's bottom edge, at its left. */
+const DOOR_POINT: [number, number] = [43, 718];
+/** Which of the door's three pictures is up: "closed", "open" or "lit". */
+const doorLook = (frame: RenderState) =>
+  /door\/(\w+)-hd\.png$/.exec(srcOf(frame.door!.pose[0]!.image))?.[1];
+
+test("the door stands shut by the rack, its banner counting the tiles left in the chest", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    DOOR_ART,
+  );
+  let frame = frames.at(-1)!;
+  equal(doorLook(frame), "closed");
+  equal(frame.door!.deckCount, 1);
+  game.swapHandTile(0);
+  equal(frames.at(-1)!.door!.deckCount, 2);
+});
+
+test("a tile held over the door lights it up, and it goes out when the tile is carried away", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    DOOR_ART,
+  );
+  game.beginHandDrag(0, 500, 300);
+  game.updateHandDrag(...DOOR_POINT);
+  equal(doorLook(frames.at(-1)!), "lit");
+  game.updateHandDrag(500, 300);
+  equal(doorLook(frames.at(-1)!), "closed");
+});
+
+test("dropping a dragged tile on the door swaps it into the chest", async () => {
+  const { game } = await board(STANDARD, {}, { hand: SEVEN }, [], DOOR_ART);
+  game.beginHandDrag(0, 500, 300);
+  game.endHandDrag(...DOOR_POINT, true);
+  equal(game.rack[0], null);
+  deepEqual(game.chest, ["armor", "sword"]);
+  equal(game.game.ap, 4);
+  ok(heard("sound/UI_Game_Chest_Tap.mp3"));
+});
+
+test("ending the turn swings the door open, with its creak, and it shuts again after", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    DOOR_ART,
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  equal(doorLook(frames.at(-1)!), "open");
+  equal(heard("sound/Test_DoorOpen.mp3"), false);
+  advance(110);
+  ok(heard("sound/Test_DoorOpen.mp3"));
+  equal(doorLook(advance(900)), "closed", "its 1s clip is over");
+});
+
+test("a puzzle that hides the tile chest has no door, so a tile can't be dropped into it", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    {
+      hand: SEVEN,
+      script: {
+        onStart: [
+          { tag: "hideUI", attrs: { name: "TileChest" }, text: "", body: [] },
+        ],
+      },
+    },
+    [],
+    DOOR_ART,
+  );
+  equal(frames.at(-1)!.door, null);
+  game.beginHandDrag(0, 500, 300);
+  game.endHandDrag(...DOOR_POINT, true);
+  equal(game.rack[0], "sword", "back on the rack");
+  deepEqual(game.chest, ["armor"]);
 });
