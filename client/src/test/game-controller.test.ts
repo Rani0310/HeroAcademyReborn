@@ -1899,6 +1899,22 @@ test("the rack ignores clicks past its ends, and stops answering once the challe
   equal(game.deployTargets.size, 0);
 });
 
+test("clicking an empty rack slot does nothing, leaving a readied tile readied", async () => {
+  let { game } = await handBoard(["knight"]);
+  game.handleHandClick(1);
+  equal(game.deployTargets.size, 0, "nothing lit");
+
+  ({ game } = await handBoard(["knight"]));
+  game.handleHandClick(0);
+  game.handleHandClick(1);
+  game.handleTileClick(0, 0);
+  equal(
+    game.game.units.find((u) => u.x === 0 && u.y === 0)?.typeName,
+    "knight",
+    "the knight was still the readied tile",
+  );
+});
+
 test("dragging a tile onto a lit tile deploys it there", async () => {
   const { game } = await handBoard(["knight"]);
   game.beginHandDrag(0, ...tileCentre(4, 4));
@@ -4585,6 +4601,25 @@ test("the dragon's breath lands 1.2s in on its own column and sooner a column of
   ok(b.hit(b.oneOff));
 });
 
+
+test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("skeleton", 5, 2, 1, { healthFraction: 0.05 }),
+      placed("orc", 8, 4, 1),
+    ],
+    {},
+    { hand: ["dragon"] },
+  );
+  const skeleton = unit("skeleton");
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2); // a column off: its hit lands at 0.65s
+  const opacityAfter = (ms: number) =>
+    advance(ms).unitOpacity.get(skeleton.id);
+  equal(opacityAfter(640), undefined, "not hit yet");
+  near(opacityAfter(60)!, 0.9, "0.05s into its 0.5s fade");
+});
 test("a spell's hit can leave a debuff on what it hits, shown by its aura, and the log says so", async () => {
   const { game, log, frames, unit } = await board(
     STANDARD,

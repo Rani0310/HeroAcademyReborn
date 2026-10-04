@@ -3407,12 +3407,14 @@ export class GameController {
    */
   handleHandClick(index: number): void {
     if (this.game.gameOver) return;
-    if (index < 0 || index >= this.#hand.length) return;
+    // Past either end of the rack, or an empty slot.
+    const held = this.#hand[index];
+    if (held == null) return;
     if (!this.#canAfford("Deploy")) return;
     if (this.#selectedHandIndex === index) {
       this.#clearHandSelection();
     } else {
-      this.#readyHandTile(index);
+      this.#readyHandTile(index, held);
     }
     this.#refresh();
   }
@@ -3434,7 +3436,7 @@ export class GameController {
     if (sound) playSound(sound);
     if (!this.#canAfford("Deploy")) return;
     const wasReadied = this.#selectedHandIndex === index;
-    this.#readyHandTile(index);
+    this.#readyHandTile(index, held);
     this.#handDrag = {
       handIndex: index,
       typeName: held,
@@ -3492,12 +3494,12 @@ export class GameController {
     this.#refresh();
   }
 
-  /** Readies dock slot `index` and lights up every tile it can currently be deployed onto - see #deployTargetsFor(). Clears any board-unit selection - the two are mutually exclusive. */
-  #readyHandTile(index: number): void {
+  /** Readies dock slot `index`, holding `typeName`, and lights up every tile it can currently be deployed onto - see #deployTargetsFor(). Clears any board-unit selection - the two are mutually exclusive. */
+  #readyHandTile(index: number, typeName: string): void {
     this.#deselect();
     this.#selectedHandIndex = index;
     this.#handSelectStartMs = this.#animMs;
-    this.deployTargets = this.#deployTargetsFor(this.#hand[index] ?? undefined);
+    this.deployTargets = this.#deployTargetsFor(typeName);
   }
 
   /** `typeName`'s own `<PickUpSound>` - a plain unit's (UnitSounds) or a gear/buff/power's (PowerupInfo), whichever this type name actually is (never both). */
@@ -3518,10 +3520,9 @@ export class GameController {
    * deploy zone, and a wraith every body it can rise out of too - see
    * deploy-targets.ts's unitDeployTiles.
    */
-  #deployTargetsFor(typeName: string | undefined): Set<string> {
-    const info =
-      typeName === undefined ? undefined : this.#powerups.get(typeName);
-    if (typeName !== undefined && info) {
+  #deployTargetsFor(typeName: string): Set<string> {
+    const info = this.#powerups.get(typeName);
+    if (info) {
       return itemTargetTiles(
         this.game,
         typeName,
@@ -3535,8 +3536,7 @@ export class GameController {
       this.game,
       HUMAN_PLAYER,
       this.#deployZone,
-      typeName !== undefined &&
-        !!this.#database.get(typeName)?.deploysOntoBodies,
+      !!this.#database.get(typeName)?.deploysOntoBodies,
     );
   }
 
@@ -3557,8 +3557,8 @@ export class GameController {
    * valid deploy target for this item - see #deployTargetsFor().
    */
   #deploy(handIndex: number, x: number, y: number): void {
-    const typeName = this.#hand[handIndex];
-    if (typeName == null) return;
+    // A readied or dragged slot always holds its tile.
+    const typeName = this.#hand[handIndex]!;
 
     // Affordable: a tile is only readied (or dragged) with the AP to deploy
     // it, and every other action drops the readied tile.
@@ -3751,7 +3751,7 @@ export class GameController {
     );
     this.#playEventReactions(
       result.events,
-      (unitId) => castHitDelay(typeName, x, this.#unitById(unitId)?.x ?? x),
+      (unitId) => castHitDelay(typeName, x, this.#unitById(unitId)!.x),
       { died, flinchOf },
     );
     void this.#spawnCastEffect(info.deployEffect, x, y);
@@ -4600,12 +4600,13 @@ export class GameController {
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
+    // Each among the bodies before its hit is timed: it's already off the
+    // board, and a spell's timing depends on the column it stood in (see
+    // castHitDelay), which #unitById only finds for it there.
     for (const unit of died) {
-      this.#fadingBodies.push({
-        unit,
-        fadeStartMs: hitMs(unit.id),
-        lying: false,
-      });
+      const body = { unit, fadeStartMs: 0, lying: false };
+      this.#fadingBodies.push(body);
+      body.fadeStartMs = hitMs(unit.id);
     }
     // Buff attach/consume have no dedicated animation yet - just narrate.
     for (const ev of events) {
