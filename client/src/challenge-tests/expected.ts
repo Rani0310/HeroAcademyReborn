@@ -24,6 +24,8 @@ export const WHEEL = "sound/Generic_Push_Button.mp3";
 export const DAMAGE = "sound/Game_Damage_Opponent_1.mp3";
 export const KO_PUNCH = "sound/KO_Slow_Mo_Punch.mp3";
 export const WIN_THEME = "sound/Mx_Win_Theme_v3.mp3";
+/** The celebration's one-off sting, 2.5s after its theme starts. */
+export const WIN_STING = "sound/Game_Win_SFX_01.mp3";
 export const CARD_PRESS = "sound/UI_Front_End_Select.mp3";
 /** Tapping an inferno on the dock, and it going off. */
 export const INFERNO_PICKED_UP = "sound/Game_FireBomb_Grab_Tile.mp3";
@@ -107,17 +109,29 @@ export function step(ap: number, changes: Partial<Step>): Step {
 }
 
 /**
- * `won` as the action that wins: each of `players` cheers once it's done
- * with whatever it was playing, and the win theme starts.
+ * `won` as the action that wins: each of `players` cheers, and the win
+ * theme starts. After an attack the ending starts the moment the
+ * attacker's swing is over, so that one goes straight from its swing into
+ * its cheer without settling back to rest. When something is still
+ * moving 1.5s into the ending (`stingHeard`), the harness's second of
+ * stillness runs past the celebration's sting at 2.5s, so the action's
+ * sounds include that too.
  */
-export function winning(won: Step, players: string[]): Step {
+export function winning(
+  won: Step,
+  players: string[],
+  stingHeard = false,
+): Step {
   const clips = { ...won.clips };
-  for (const unit of players) clips[unit] = [...(clips[unit] ?? []), "Cheer"];
+  for (const unit of players) {
+    // The attacker's last clip is the rest its swing would have ended in.
+    clips[unit] = [...(clips[unit]?.slice(0, -1) ?? []), "Cheer"];
+  }
   return {
     ...won,
     gameOver: "victory",
     clips,
-    sounds: [...won.sounds, WIN_THEME],
+    sounds: [...won.sounds, WIN_THEME, ...(stingHeard ? [WIN_STING] : [])],
   };
 }
 
@@ -198,13 +212,31 @@ export async function runsOutOfActionPoints(
 }
 
 /**
- * After the winning blow has settled: the ending waited for the fallen to
- * land (`clips`, what each unit showed in the frame it began), the
- * challenge is marked beaten, the win theme loops, and the card offers
- * `card` - whose first button plays its sound and goes to `exit`. The win
- * can't be taken back: the wheel shows no undo arrow, and neither a tap
- * nor a hold on it does anything, not even its press sound. Leaving the
- * board stops the theme.
+ * How each of `beaten` looks in the frame the ending starts: still in its
+ * fall if it's one of `falling`, else landed. After an attack the ending
+ * starts as the attacker's swing ends, which can be before the ones it
+ * knocked out have gone all the way down; after a spell it waits for them.
+ */
+export function downed(
+  beaten: string[],
+  falling: string[],
+): Record<string, string> {
+  return Object.fromEntries(
+    beaten.map((unit) => [
+      unit,
+      falling.includes(unit) ? "KnockedOut" : "KnockedOutIdle",
+    ]),
+  );
+}
+
+/**
+ * After the winning blow has settled: the ending started (`clips`, what
+ * each unit showed in the frame it began - see downed()), the challenge
+ * is marked beaten, the win theme loops, the sting plays, and the card
+ * offers `card` - whose first button plays its sound and goes to `exit`.
+ * The win can't be taken back: the wheel shows no undo arrow, and neither
+ * a tap nor a hold on it does anything, not even its press sound. Leaving
+ * the board stops the theme.
  */
 export async function endsInVictory(
   board: Board,
@@ -218,6 +250,13 @@ export async function endsInVictory(
   const theme = board.sounds().find((s) => s.file === WIN_THEME);
   ok(theme?.loop);
   deepEqual(await board.endCard(), card);
+  // The card comes up 2.5s after the ending starts by the wall clock, and
+  // the celebration's sting 2.5s into its own clip, on the game's clock -
+  // which a knockout's slow motion can still be stretching when an
+  // attack's ending starts. So the sting can land just after the card,
+  // but it plays, once.
+  await board.run(2000);
+  equal(board.sounds().filter((s) => s.file === WIN_STING).length, 1);
   const { ap, koCount } = board.game.game;
   ok(!board.wheelCanUndo());
   for (const hold of [false, true]) {

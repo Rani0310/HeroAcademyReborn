@@ -15,6 +15,7 @@ import {
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
+  downed,
   endsInVictory,
   goalNote,
   moved,
@@ -215,7 +216,8 @@ function arrowFromPowerSquare(ap: number): Step {
 /**
  * The wizard's chain as the last action, through necromancer@5,2 on
  * `fiveTwo`, the phantom, and necromancer@5,4 on 80: every hop is more
- * than enough.
+ * than enough. Three going down keep the board busy long enough for the
+ * win sting to be heard.
  */
 function chainFinishes(fiveTwo: number): Step {
   return winning(
@@ -241,6 +243,7 @@ function chainFinishes(fiveTwo: number): Step {
       ],
     ),
     PLAYERS,
+    true,
   );
 }
 
@@ -264,9 +267,10 @@ function swapsWithWizard(ap: number): Step {
 
 /**
  * However the board was won: every unit of the player's cheers over both
- * fallen necromancers; the card goes on to Wizard Dance (083).
+ * fallen necromancers, the `falling` ones still going down when it starts
+ * (see downed()); the card goes on to Wizard Dance (083).
  */
-async function endsInWin(board: Board): Promise<void> {
+async function endsInWin(board: Board, falling: string[]): Promise<void> {
   deepEqual(board.game.rack, [null, null, null, null, null, null]);
   await endsInVictory(
     board,
@@ -276,8 +280,7 @@ async function endsInWin(board: Board): Promise<void> {
       "wizard@4,0": "Cheer",
       "ninja@2,2": "Cheer",
       "knight@6,2": "Cheer",
-      "necromancer@5,4": "KnockedOutIdle",
-      "necromancer@5,2": "KnockedOutIdle",
+      ...downed(["necromancer@5,4", "necromancer@5,2"], falling),
     },
     NEXT_OR_BACK,
     nextBoard("challenge083"),
@@ -349,7 +352,7 @@ describe("challenge085 Switcheroo", () => {
         await board.act("ninja@2,2 attacks necromancer@5,4"),
         NINJA_FINISHES,
       );
-      await endsInWin(board);
+      await endsInWin(board, ["necromancer@5,4"]);
     }));
 
   // Every other way to win the search found (see the top of expected.ts).
@@ -382,7 +385,7 @@ describe("challenge085 Switcheroo", () => {
             await board.act("ninja@2,2 attacks necromancer@5,4"),
             NINJA_FINISHES,
           );
-          await endsInWin(board);
+          await endsInWin(board, ["necromancer@5,4"]);
         }));
     }
 
@@ -410,7 +413,7 @@ describe("challenge085 Switcheroo", () => {
             await board.act("wizard@4,0 attacks necromancer@5,2"),
             chainFinishes(180),
           );
-          await endsInWin(board);
+          await endsInWin(board, ["necromancer@5,2", "necromancer@5,4"]);
         }));
     }
 
@@ -448,7 +451,7 @@ describe("challenge085 Switcheroo", () => {
               PLAYERS,
             ),
           );
-          await endsInWin(board);
+          await endsInWin(board, ["necromancer@5,2"]);
         }));
     }
 
@@ -476,7 +479,7 @@ describe("challenge085 Switcheroo", () => {
             await board.act("wizard@4,0 attacks necromancer@5,2"),
             chainFinishes(80),
           );
-          await endsInWin(board);
+          await endsInWin(board, ["necromancer@5,2", "necromancer@5,4"]);
         }));
     }
 
@@ -521,9 +524,12 @@ describe("challenge085 Switcheroo", () => {
                 [DAMAGE, KO_PUNCH, NECROMANCER_DEATH],
               ),
               PLAYERS,
+              // The knight's swing is over well before its victim has
+              // finished going down.
+              true,
             ),
           );
-          await endsInWin(board);
+          await endsInWin(board, ["necromancer@5,2"]);
         }));
     }
 
@@ -557,7 +563,7 @@ describe("challenge085 Switcheroo", () => {
             await board.act("ninja@2,2 attacks necromancer@5,4"),
             NINJA_FINISHES,
           );
-          await endsInWin(board);
+          await endsInWin(board, ["necromancer@5,4"]);
         }));
     }
 
@@ -609,9 +615,10 @@ describe("challenge085 Switcheroo", () => {
               ],
             ),
             PLAYERS,
+            true,
           ),
         );
-        await endsInWin(board);
+        await endsInWin(board, ["necromancer@5,2", "necromancer@5,4"]);
       }));
 
     it("the swap, the ninja, a second swap, the wizard's chain from 4,4, and the arrow last, from the Power square", () =>
@@ -664,7 +671,7 @@ describe("challenge085 Switcheroo", () => {
             PLAYERS,
           ),
         );
-        await endsInWin(board);
+        await endsInWin(board, ["necromancer@5,2"]);
       }));
   });
 });

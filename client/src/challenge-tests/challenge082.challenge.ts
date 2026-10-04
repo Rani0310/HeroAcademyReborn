@@ -22,6 +22,7 @@ import {
   SELECT,
   TEAM_KILL,
   WIN_THEME,
+  downed,
   endsInVictory,
   goalNote,
   runsOutOfActionPoints,
@@ -175,10 +176,15 @@ function infernoFinishes(impalerHp: number): Step {
 /**
  * However the board was won: the scroll and inferno are gone from the
  * dock, the weapon never used, and every unit of the player's cheers
- * over four fallen and their crystal, which shows `crystal`. The card
+ * over four fallen and their crystal, which shows `crystal`, the
+ * `falling` ones still going down when it starts (see downed()). The card
  * has only Continue - this is the division's last - and that leaves.
  */
-async function endsInWin(board: Board, crystal: AnimName): Promise<void> {
+async function endsInWin(
+  board: Board,
+  crystal: AnimName,
+  falling: string[] = [],
+): Promise<void> {
   deepEqual(board.game.rack, [null, null, "weapon", null, null, null]);
   await endsInVictory(
     board,
@@ -191,9 +197,7 @@ async function endsInWin(board: Board, crystal: AnimName): Promise<void> {
       "knight@5,4": "Cheer",
       "Crystal@1,2": "Cheer",
       "Crystal@7,2": crystal,
-      "voidmonk@4,1": "KnockedOutIdle",
-      "impaler@5,3": "KnockedOutIdle",
-      "necromancer@6,3": "KnockedOutIdle",
+      ...downed(["voidmonk@4,1", "impaler@5,3", "necromancer@6,3"], falling),
     },
     CONTINUE_ONLY,
     "leave",
@@ -350,7 +354,8 @@ describe("challenge082 Cluster Bomb", () => {
               units: { "impaler@5,3": { hp: [250, 0], knockedOut: true } },
               clips: {
                 ...CHEERS,
-                "archer@2,3": [...ATTACKS, "Cheer"],
+                // Straight from its swing into its cheer - see winning().
+                "archer@2,3": ["IdleActive", "Attack", "Cheer"],
                 "Crystal@7,2": ["Defeated"],
                 "impaler@5,3": FALLS,
               },
@@ -367,7 +372,7 @@ describe("challenge082 Cluster Bomb", () => {
             koCount: [4, 5],
             gameOver: "victory",
           });
-          await endsInWin(board, "Defeated");
+          await endsInWin(board, "Defeated", ["impaler@5,3"]);
         },
         CRYSTALS_CANT_CELEBRATE,
       ));

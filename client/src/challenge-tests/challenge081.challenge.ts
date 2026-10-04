@@ -15,6 +15,7 @@ import {
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
+  downed,
   endsInVictory,
   goalNote,
   moved,
@@ -113,7 +114,9 @@ const ARCHER_OPENS = strike(
 /**
  * An armed chain finishing all three after the arrow and one armed chain:
  * the weapon's 300 of magic, which the knights have no Resist against,
- * then 3/4 of the last at each hop - more than any has left.
+ * then 3/4 of the last at each hop - more than any has left. Three
+ * knights going down keep the board busy long enough for the win sting
+ * to be heard; two don't.
  */
 const ARMED_CHAIN_FINISHES = winning(
   strike(
@@ -138,6 +141,7 @@ const ARMED_CHAIN_FINISHES = winning(
     ],
   ),
   PLAYERS,
+  true,
 );
 
 /**
@@ -274,9 +278,14 @@ const OTHER_WIZARD_OPENS = strike(
 /**
  * However the board was won: the weapon is left on the dock if it went
  * unused, and every unit of the player's cheers over three fallen
- * knights; the card goes on to Warrior Bash (080).
+ * knights, the `falling` ones still going down when it starts (see
+ * downed()); the card goes on to Warrior Bash (080).
  */
-async function endsInWin(board: Board, weaponUsed: boolean): Promise<void> {
+async function endsInWin(
+  board: Board,
+  weaponUsed: boolean,
+  falling: string[],
+): Promise<void> {
   deepEqual(board.game.rack, [
     weaponUsed ? null : "weapon",
     null,
@@ -294,9 +303,7 @@ async function endsInWin(board: Board, weaponUsed: boolean): Promise<void> {
       "wizard@4,0": "Cheer",
       "knight@5,1": "Cheer",
       "knight@5,3": "Cheer",
-      "knight@5,2": "KnockedOutIdle",
-      "knight@6,1": "KnockedOutIdle",
-      "knight@6,3": "KnockedOutIdle",
+      ...downed(["knight@5,2", "knight@6,1", "knight@6,3"], falling),
     },
     NEXT_OR_BACK,
     nextBoard("challenge080"),
@@ -381,7 +388,7 @@ describe("challenge081 Knight Fight", () => {
         await board.act("wizard@4,4 attacks knight@6,3"),
         ARMED_CHAIN_FINISHES,
       );
-      await endsInWin(board, true);
+      await endsInWin(board, true, ["knight@5,2", "knight@6,1", "knight@6,3"]);
     }));
 
   // Every other way to win the search found (see the top of expected.ts).
@@ -425,7 +432,11 @@ describe("challenge081 Knight Fight", () => {
             await board.act("wizard@4,4 attacks knight@6,3"),
             ARMED_CHAIN_FINISHES,
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, [
+            "knight@5,2",
+            "knight@6,1",
+            "knight@6,3",
+          ]);
         }));
     }
 
@@ -453,7 +464,7 @@ describe("challenge081 Knight Fight", () => {
             await board.act("archer@2,2 attacks knight@5,2"),
             ARROW_FINISHES,
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, ["knight@5,2"]);
         }));
     }
 
@@ -526,9 +537,14 @@ describe("challenge081 Knight Fight", () => {
                 ],
               ),
               PLAYERS,
+              true,
             ),
           );
-          await endsInWin(board, false);
+          await endsInWin(board, false, [
+            "knight@5,2",
+            "knight@6,1",
+            "knight@6,3",
+          ]);
         }));
     }
 
@@ -547,7 +563,7 @@ describe("challenge081 Knight Fight", () => {
             await board.act("archer@2,2 attacks knight@5,2"),
             ARROW_FINISHES,
           );
-          await endsInWin(board, false);
+          await endsInWin(board, false, ["knight@5,2"]);
         }));
     }
 
@@ -616,7 +632,7 @@ describe("challenge081 Knight Fight", () => {
               PLAYERS,
             ),
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, ["knight@5,2", "knight@6,3"]);
         }));
     }
 
@@ -644,7 +660,7 @@ describe("challenge081 Knight Fight", () => {
             await board.act("wizard@4,4 attacks knight@5,2"),
             WIZARD_FINISHES,
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, ["knight@5,2"]);
         }));
     }
 
@@ -701,7 +717,7 @@ describe("challenge081 Knight Fight", () => {
               PLAYERS,
             ),
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, ["knight@5,2", "knight@6,3"]);
         }));
     }
 
@@ -769,7 +785,7 @@ describe("challenge081 Knight Fight", () => {
               PLAYERS,
             ),
           );
-          await endsInWin(board, false);
+          await endsInWin(board, false, ["knight@5,2", "knight@6,3"]);
         }));
     }
 
@@ -788,7 +804,7 @@ describe("challenge081 Knight Fight", () => {
             await board.act("wizard@4,4 attacks knight@5,2"),
             WIZARD_FINISHES,
           );
-          await endsInWin(board, false);
+          await endsInWin(board, false, ["knight@5,2"]);
         }));
     }
 
@@ -849,9 +865,14 @@ describe("challenge081 Knight Fight", () => {
                 ],
               ),
               PLAYERS,
+              true,
             ),
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, [
+            "knight@5,2",
+            "knight@6,1",
+            "knight@6,3",
+          ]);
         }));
     }
 
@@ -909,7 +930,7 @@ describe("challenge081 Knight Fight", () => {
               PLAYERS,
             ),
           );
-          await endsInWin(board, true);
+          await endsInWin(board, true, ["knight@5,2", "knight@6,3"]);
         }));
     }
   });

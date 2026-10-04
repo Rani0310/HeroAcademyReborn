@@ -16,7 +16,9 @@ import {
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
+  WIN_STING,
   WIN_THEME,
+  downed,
   endsInVictory,
   goalNote,
   nextBoard,
@@ -155,9 +157,10 @@ const INFERNO_FINISHES: Step = {
 /**
  * However the board was won: the inferno's gone from the dock, the weapon
  * never used, and the ending is the same - every unit of the player's
- * cheering over three fallen warriors, and a card on to Firestorm (084).
+ * cheering over three fallen warriors, the `falling` ones still going
+ * down when it starts (see downed()), and a card on to Firestorm (084).
  */
-async function endsInWin(board: Board): Promise<void> {
+async function endsInWin(board: Board, falling: string[] = []): Promise<void> {
   deepEqual(board.game.rack, ["weapon", null, null, null, null, null]);
   await endsInVictory(
     board,
@@ -169,9 +172,7 @@ async function endsInWin(board: Board): Promise<void> {
       "wizard@4,0": "Cheer",
       "knight@6,2": "Cheer",
       "knight@3,4": "Cheer",
-      "warrior@3,3": "KnockedOutIdle",
-      "warrior@5,2": "KnockedOutIdle",
-      "warrior@2,1": "KnockedOutIdle",
+      ...downed(["warrior@3,3", "warrior@5,2", "warrior@2,1"], falling),
     },
     NEXT_OR_BACK,
     nextBoard("challenge084"),
@@ -293,7 +294,8 @@ describe("challenge080 Warrior Bash", () => {
             },
             clips: {
               ...CHEERS,
-              "wizard@4,0": [...ATTACKS, "Cheer"],
+              // Straight from its swing into its cheer - see winning().
+              "wizard@4,0": ["IdleActive", "Attack", "Cheer"],
               "warrior@3,3": FALLS,
               "warrior@5,2": FALLS,
               "warrior@2,1": FALLS,
@@ -311,6 +313,7 @@ describe("challenge080 Warrior Bash", () => {
               WARRIOR_KO,
               WARRIOR_KO,
               WIN_THEME,
+              WIN_STING,
             ],
             flyouts: [
               "130 over warrior@5,2",
@@ -321,7 +324,7 @@ describe("challenge080 Warrior Bash", () => {
           koCount: [0, 3],
           gameOver: "victory",
         });
-        await endsInWin(board);
+        await endsInWin(board, ["warrior@3,3", "warrior@5,2", "warrior@2,1"]);
       }));
 
     it("the inferno at 3,2 instead, on warrior@3,3's square: the same blast", () =>
@@ -430,7 +433,7 @@ describe("challenge080 Warrior Bash", () => {
             units: { "warrior@2,1": { hp: [180, 0], knockedOut: true } },
             clips: {
               ...CHEERS,
-              "archer@0,1": [...ATTACKS, "Cheer"],
+              "archer@0,1": ["IdleActive", "Attack", "Cheer"],
               "warrior@2,1": FALLS,
             },
             sounds: [
@@ -446,7 +449,7 @@ describe("challenge080 Warrior Bash", () => {
           koCount: [2, 3],
           gameOver: "victory",
         });
-        await endsInWin(board);
+        await endsInWin(board, ["warrior@2,1"]);
       }));
   });
 });

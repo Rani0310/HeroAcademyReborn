@@ -228,8 +228,8 @@ describe("challenge083 Wizard Dance", () => {
           board,
           "challenge083",
           {
-            // Still finishing its big attack.
-            "wizard@2,0": "AttackBig",
+            // The ending starts the moment its big attack is over.
+            "wizard@2,0": "Cheer",
             "wizard@2,1": "Cheer",
             "wizard@2,2": "Cheer",
             "wizard@2,3": "Cheer",

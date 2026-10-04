@@ -142,8 +142,8 @@ describe("challenge086 Ladder Climb", () => {
           "knight@3,0": "Cheer",
           "knight@2,2": "Cheer",
           "knight@4,1": "Cheer",
-          // Still finishing its swing.
-          "cleric@6,3": "Attack",
+          // The ending starts the moment its swing is over.
+          "cleric@6,3": "Cheer",
           "knight@2,1": "KnockedOutIdle",
         },
         NEXT_OR_BACK,

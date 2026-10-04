@@ -944,6 +944,49 @@ after the hit applies (the port reads it before), and what the original
 plays for a puppet with no clip for the chosen type. The crystals and the bamboo only
 ship Damaged, and the port falls back to it.
 
+### Crystals, defeat clips and when the ending starts (confirmed 2026-10-04)
+
+- **Health looks**: `FUN_0049acf0(puppet, percent)` gives a puppet one
+  health category. It is `HealthFull` at 100, `HealthMiddle` above 50,
+  and `HealthWeak` at 50 or below. `percent` is `trunc(HP fraction x 100)`,
+  with the fraction held as a float32, so 51% of a crystal's 9000 comes
+  out at 50 and looks broken. The bar update (`FUN_0043d580`) sets it, and
+  so does making the puppet (`FUN_0043e260`). Only the crystals and the
+  bamboo blocker have `<Replacement category="Health...">` parts. The
+  large crystal swaps its gem for a cracked one at HealthMiddle. At
+  HealthWeak it drops the gem and its sparkles and shows seven break
+  pieces instead.
+- **Defeat clips**: the anim resolver's Defeated case (`FUN_004492a0`,
+  `0x449594`) draws a random float32 and steps down float32 cut-offs.
+  Above 0.9 it plays Defeated5, above 0.75 Defeated4, above 0.55 Defeated3,
+  above 0.3 Defeated2, and otherwise Defeated. That's 10/15/20/25/30 in a
+  hundred from Defeated5 down, not one in five each, so Defeated5 is the
+  rarest. Winners cheer without a draw.
+- **Crystal destruction**: `FUN_00432490` handles the crystal-hit visuals.
+  The attack visuals call it (`0x42f244`) for a VictoryUnit that was hit,
+  with the hit's delay. On a knockout it spawns
+  `Effects/CrystalDestruction01` in front of the crystal (`0x4329f2`). On
+  every hit it also throws CrystalShard particles, which the remake doesn't
+  draw yet.
+- **When the ending starts**: an action's knockouts only reach the puzzle
+  triggers when its record finishes. `FUN_00456c50` (the Game vtable's
+  slot 4) runs once the acting unit's animation is done. It calls
+  `FUN_0042a920`, which builds the record's visuals (`FUN_0042d720`) and
+  passes the record to `FUN_0049f7b0`. That dispatches to the triggers'
+  onKO (slot `+0x18`) and onStomp (`+0x1c`) handlers. A trigger's results
+  run at once. `<victory/>` is `FUN_004a0710` -> `FUN_00482260` ->
+  `FUN_00481f30`, which starts the celebration straight away. Its two
+  `CCDelayTime`s are for later pieces. So a winning attack's ending starts
+  as the attacker's swing ends, while the beaten are still falling. A
+  void monk's or necromancer's blow leaves a crystal about a third of a
+  second into its 2.46s KO. The knockout's slow motion can still be
+  running then. Not traced: when the
+  record of a cast or a stomp finishes.
+
+Ported in `client/src/game-controller.ts` (`healthCategory`,
+`defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#attackEndsMs`). A cast or
+stomp still waits for every fall and fade to finish, as before.
+
 ### iOS screen navigation (confirmed 2026-09-27)
 
 From `Payload/itactics.app/itactics` (1.4.7, ARMv7, decrypted: `cryptid 0`;

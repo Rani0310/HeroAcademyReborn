@@ -219,6 +219,33 @@ function lerpPos(from: GridPos, to: GridPos, f: number): GridPos {
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
 
+/**
+ * Which Defeated clip a beaten unit slumps in, from a random `r` in
+ * [0, 1). The original's anim resolver (FUN_004492a0's Defeated case,
+ * 0x449594) holds `r` as a float32 and cascades it down float32 cut-offs:
+ * above 0.9 Defeated5, above 0.75 Defeated4, above 0.55 Defeated3, above
+ * 0.3 Defeated2, else Defeated - so 30/25/20/15/10 in a hundred, not one in
+ * five each.
+ */
+function defeatedAnim(r: number): AnimName {
+  const f = Math.fround(r);
+  if (f > Math.fround(0.9)) return "Defeated5";
+  if (f > Math.fround(0.75)) return "Defeated4";
+  if (f > Math.fround(0.55)) return "Defeated3";
+  return f > Math.fround(0.3) ? "Defeated2" : "Defeated";
+}
+
+/**
+ * The health category a puppet at `hp` of `maxHp` wears, as the original's
+ * FUN_0049acf0 picks it from trunc(HP fraction x 100): HealthFull at 100,
+ * HealthMiddle above 50, HealthWeak at 50 or below.
+ */
+function healthCategory(hp: number, maxHp: number): string {
+  const percent = Math.trunc(Math.fround(hp / maxHp) * 100);
+  if (percent >= 100) return "HealthFull";
+  return percent > 50 ? "HealthMiddle" : "HealthWeak";
+}
+
 /** Straight-line distance between two tiles, in tiles - see MOVE_SECONDS_PER_TILE. */
 function tileDistance(from: GridPos, to: GridPos): number {
   return Math.hypot(to.x - from.x, to.y - from.y);
@@ -481,6 +508,12 @@ const STOMP_EFFECT = "Effects/CorpseStomp01";
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
+/**
+ * What a crystal blows apart in as it's knocked out - a plain `.Puppet`,
+ * spawned by the original's crystal-hit visuals (FUN_00432490 at 0x4329f2)
+ * in front of it, from the hit's own time.
+ */
+const CRYSTAL_DESTRUCTION_EFFECT = "Effects/CrystalDestruction01";
 
 /**
  * How big a power's `<DeployEffect>` (the inferno's fireball) is drawn,
@@ -539,19 +572,6 @@ const INANIMATE_IDLE_WEAK_HP_FRACTION = 0.25;
  * puppet, no special-casing needed.
  */
 const KO_AURA = "KnockedOut";
-
-/**
- * The losing side's celebration poses (anim types 42-46), one picked at
- * random per unit from those its puppet has - see #celebrationAnim. The
- * winners have just the one Cheer.
- */
-const DEFEATED_ANIMS: readonly AnimName[] = [
-  "Defeated",
-  "Defeated2",
-  "Defeated3",
-  "Defeated4",
-  "Defeated5",
-];
 
 /**
  * The `<Aura type="PremiumSquare...">` name for the coloured ring a unit
@@ -940,6 +960,15 @@ export class GameController {
   #arrowImage: HTMLImageElement | null = null;
   /** #animMs when the challenge was won or lost, i.e. when the celebration started. Null while it is still being played - and back to null if an undo takes the game back out of its ending. */
   #gameOverStartMs: number | null = null;
+  /**
+   * #animMs when the latest action's attacker finishes its swing, for an
+   * attack; null after any other kind of action. The original only hands
+   * an action's knockouts to the puzzle triggers - and so only starts the
+   * ending they set off - once the acting unit's animation is done
+   * (FUN_0042a920 finishing the action record, then FUN_0049f7b0), so a
+   * crystal's destruction is still playing when the celebration starts.
+   */
+  #attackEndsMs: number | null = null;
   /** The celebration puppets for this frame's outcome, in draw order - resolved from GAME_OVER_EFFECT_PUPPETS once the game ends (they are preloaded in the background from start(), so this is usually already a cache hit). */
   #gameOverPuppets: AnimatedPuppet[] = [];
   /** How far into its Play clip each celebration puppet's sound cues have been fired, by index - the effects' counterpart of #soundState. */
@@ -1245,6 +1274,9 @@ export class GameController {
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      if (this.#database.get(typeName)?.victoryUnit) {
+        directPaths.add(CRYSTAL_DESTRUCTION_EFFECT);
+      }
       const clipPuppet = this.#animatedPuppets.get(typeName);
       for (const [anim, tags] of tagsByClip(
         clipPuppet?.spawnEffectTags ?? {},
@@ -1539,6 +1571,22 @@ export class GameController {
     return categories;
   }
 
+  /**
+   * Every category `unit`'s puppet picks its parts by: its gear's (see
+   * #equipCategories), plus one for how hurt it looks - only the crystals
+   * and the bamboo blocker have parts that answer it, a crystal cracking
+   * at HealthMiddle and breaking up at HealthWeak. Read off the HP its bar
+   * is showing (#poseHp), since the original sets it whenever the bar
+   * updates (FUN_0043d580) and when the puppet is made (FUN_0043e260).
+   */
+  #poseCategories(unit: Unit): Set<string> {
+    const categories = this.#equipCategories(unit);
+    categories.add(
+      healthCategory(this.#poseHp(unit, this.#animMs), unit.maxHp),
+    );
+    return categories;
+  }
+
   async #loadPuppets(): Promise<void> {
     // Rack tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
@@ -1827,7 +1875,7 @@ export class GameController {
             puppet,
             anim.name,
             anim.localT,
-            this.#equipCategories(unit),
+            this.#poseCategories(unit),
             playerColor(unit.player),
           ),
         );
@@ -2468,12 +2516,16 @@ export class GameController {
     }
     if (this.#gameOverStartMs !== null) return;
     // Rules state says the challenge is over the instant the killing blow
-    // resolves, which is well before anything on screen agrees: the
-    // victim's fall has not even started yet (it waits for the attacker's
-    // impact frame, in slow motion at that - see KO_TIME_SCALE). Cheering
-    // over a unit that is still dropping reads as the game jumping the
-    // gun, so the whole ending waits for the board to settle.
-    if (this.#stillDying()) return;
+    // resolves, which is well before anything on screen agrees. An attack
+    // ends it as its attacker's swing ends - see #attackEndsMs - with the
+    // victim maybe still falling and a crystal still blowing apart. Any
+    // other action (a spell, a stomp) waits for the board to settle, which
+    // isn't traced in the original.
+    const ready =
+      this.#attackEndsMs !== null
+        ? this.#animMs >= this.#attackEndsMs
+        : !this.#stillDying();
+    if (!ready) return;
     this.#gameOverStartMs = this.#animMs;
     this.#gameOverSoundT.clear();
     this.#stopGameOverLoops();
@@ -2621,10 +2673,12 @@ export class GameController {
 
   /**
    * Which celebration pose `unit` settles into once the challenge is over:
-   * the winning side cheers, the losing side slumps in one of the Defeated
-   * variants its puppet has, picked at random per unit. Null while the
-   * game is still on, so #currentAnim falls through to its usual idles.
-   * A knocked-out unit never gets here - it is already lying down.
+   * the winning side cheers, the losing side slumps in one of its Defeated
+   * variants, drawn per unit at the original's odds (see defeatedAnim) -
+   * plain Defeated for a puppet without the one drawn (the JiangHu units
+   * have no Defeated5). Null while the game is still on, so #currentAnim
+   * falls through to its usual idles. A knocked-out unit never gets here -
+   * it is already lying down.
    */
   #celebrationAnim(unit: Unit, puppet: AnimatedPuppet): AnimName | null {
     const outcome = this.game.gameOver;
@@ -2632,14 +2686,11 @@ export class GameController {
     let pick = this.#celebrations.get(unit.id);
     if (!pick) {
       const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
-      const clips = puppet.clips;
-      const variants = DEFEATED_ANIMS.filter((name) => clips[name]);
-      const name: AnimName =
-        unit.player === winner
-          ? "Cheer"
-          : variants.length > 0
-            ? pickOne(variants, this.#rng)
-            : "Defeated";
+      let name: AnimName = "Cheer";
+      if (unit.player !== winner) {
+        const drawn = defeatedAnim(this.#rng());
+        name = puppet.clips[drawn] ? drawn : "Defeated";
+      }
       pick = { name, phase: this.#rng() };
       this.#celebrations.set(unit.id, pick);
     }
@@ -4189,6 +4240,9 @@ export class GameController {
         shoveDelay: attackerPuppet?.abilityTagTimes[animName],
       },
     );
+    this.#attackEndsMs =
+      this.#animMs +
+      (attackerPuppet ? clipDuration(attackerPuppet, animName) : 0) * 1000;
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -4793,6 +4847,16 @@ export class GameController {
         slide && { ...slide, shoveSeconds: SHOVE_SECONDS },
         reactionDelayOf(id),
       );
+      if (dead.stats.victoryUnit) {
+        void this.#loadAndPushCastEffect(
+          CRYSTAL_DESTRUCTION_EFFECT,
+          dead.x,
+          dead.y,
+          delayOf(id),
+          "front",
+          true,
+        );
+      }
 
       const deadPuppet = this.#unitPuppet(dead);
       const koDuration = deadPuppet ? clipDuration(deadPuppet, fall) : 0;
@@ -4919,6 +4983,8 @@ export class GameController {
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
     this.#teleports.clear();
+    // Only an attack sets this again - see #attackEndsMs.
+    this.#attackEndsMs = null;
     this.history.push({
       state: cloneState(this.game),
       hand: [...this.#hand],

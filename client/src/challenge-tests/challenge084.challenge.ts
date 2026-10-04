@@ -17,6 +17,7 @@ import {
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
+  downed,
   endsInVictory,
   goalNote,
   nextBoard,
@@ -290,26 +291,32 @@ const EAST_LAST_TWO = winning(
 
 /**
  * However the board was won: one inferno is left on the dock, unused, and
- * the archer cheers over all eleven; the card goes on to Switcheroo (085).
+ * the archer cheers over all eleven, the `falling` ones still going down
+ * when it starts (see downed()); the card goes on to Switcheroo (085).
  */
-async function endsInWin(board: Board): Promise<void> {
+async function endsInWin(board: Board, falling: string[] = []): Promise<void> {
   deepEqual(board.game.rack, [null, null, null, null, "inferno", null]);
   await endsInVictory(
     board,
     "challenge084",
     {
       "archer@4,2": "Cheer",
-      "impaler@1,1": "KnockedOutIdle",
-      "voidmonk@2,3": "KnockedOutIdle",
-      "impaler@3,1": "KnockedOutIdle",
-      "voidmonk@3,2": "KnockedOutIdle",
-      "impaler@4,3": "KnockedOutIdle",
-      "voidmonk@4,4": "KnockedOutIdle",
-      "impaler@5,2": "KnockedOutIdle",
-      "voidmonk@5,3": "KnockedOutIdle",
-      "impaler@6,3": "KnockedOutIdle",
-      "voidmonk@7,2": "KnockedOutIdle",
-      "impaler@8,4": "KnockedOutIdle",
+      ...downed(
+        [
+          "impaler@1,1",
+          "voidmonk@2,3",
+          "impaler@3,1",
+          "voidmonk@3,2",
+          "impaler@4,3",
+          "voidmonk@4,4",
+          "impaler@5,2",
+          "voidmonk@5,3",
+          "impaler@6,3",
+          "voidmonk@7,2",
+          "impaler@8,4",
+        ],
+        falling,
+      ),
     },
     NEXT_OR_BACK,
     nextBoard("challenge085"),
@@ -383,7 +390,7 @@ describe("challenge084 Firestorm", () => {
         await board.act("archer@4,2 attacks voidmonk@7,2"),
         winning(arrow(0, [10, 11], [320, 0]), PLAYERS),
       );
-      await endsInWin(board);
+      await endsInWin(board, ["voidmonk@7,2"]);
     }));
 
   // Every other way to win the search found (see the top of expected.ts).

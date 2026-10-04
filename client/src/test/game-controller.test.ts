@@ -101,6 +101,8 @@ const DATABASE = new Map<string, UnitStats>([
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
+  // A crystal: no Defense, so the knight's 300 lands whole.
+  ["crystal", stats({ name: "crystal", victoryUnit: true })],
   [
     "wraith",
     stats({
@@ -316,6 +318,7 @@ const DATABASE = new Map<string, UnitStats>([
   // Drawn with CELEBRANT_XML.
   ["hero", stats({ name: "hero" })],
   ["villain", stats({ name: "villain" })],
+  ["monk", stats({ name: "monk" })],
   // A healer whose heal effect comes off a bone (like the medic's beam).
   [
     "medic",
@@ -784,6 +787,9 @@ const CLIP_SECONDS: Record<string, number> = {
   Cheer: 1,
   Defeated: 1,
   Defeated2: 1,
+  Defeated3: 1,
+  Defeated4: 1,
+  Defeated5: 1,
   Death: 1,
 };
 const clipXml = (seconds: number) =>
@@ -850,7 +856,15 @@ const CELEBRANT_XML = TEST_PUPPET_XML.replace(
   </Anim>
   <Anim type="Defeated" name="test/Defeated"/>
   <Anim type="Defeated2" name="test/Defeated2"/>
+  <Anim type="Defeated3" name="test/Defeated3"/>
+  <Anim type="Defeated4" name="test/Defeated4"/>
+  <Anim type="Defeated5" name="test/Defeated5"/>
 </Puppet>`,
+);
+/** The same, without a Defeated5 - like the JiangHu units. */
+const NO_DEFEATED5_XML = CELEBRANT_XML.replace(
+  '  <Anim type="Defeated5" name="test/Defeated5"/>\n',
+  "",
 );
 const CELEBRANT_ART = { ...PUPPET_ART, "test/cheer.png": { w: 10, h: 10 } };
 /** A cast effect with no Play clip, only its Idle: the fade-in. */
@@ -1029,13 +1043,29 @@ const STILL_FX_XML = `<Puppet>
 /** The picture a pose shows, by file name. */
 const pictureOf = (pose: PuppetPose | undefined) =>
   pose && srcOf(pose[0]!.image).split("/").at(-1);
-/** The test puppet, but its attack lands at 0.1s and again at 0.9s - further apart than a flinch lasts. */
+// A crystal's puppet: whole, cracked under HealthMiddle and broken under
+// HealthWeak, the way the shipped crystals swap their parts.
+const CRYSTAL_XML = TEST_PUPPET_XML.replace(
+  '<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>',
+  `<Attachment name="cracked" textureName="test/cracked.png"/>
+  <Attachment name="broken" textureName="test/broken.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body">
+    <Replacement category="HealthMiddle" attachment="cracked"/>
+    <Replacement category="HealthWeak" attachment="broken"/>
+  </Part>`,
+);
+const CRYSTAL_ART = {
+  ...PUPPET_ART,
+  "test/cracked.png": { w: 10, h: 10 },
+  "test/broken.png": { w: 10, h: 10 },
+};
 // The impaler's throw: the test puppet's Attack, which lands at 0.5s, plus
 // her yank on the rope at 1.0s (an Ability tag).
 const HARPOONER_XML = TEST_PUPPET_XML.replace(
   '<Tag Type="Attack" Time="0.5"/>',
   '<Tag Type="Attack" Time="0.5"/><Tag Type="Ability" Time="1.0"/>',
 );
+/** The test puppet, but its attack lands at 0.1s and again at 0.9s - further apart than a flinch lasts. */
 const VOLLEY_XML = TEST_PUPPET_XML.replace(
   '<Tag Type="Attack" Time="0.5"/>',
   '<Tag Type="Attack" Time="0.1"/><Tag Type="Attack" Time="0.9"/>',
@@ -1131,7 +1161,12 @@ beforeEach(() => {
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
       if (url.endsWith("/test/volley.Puppet")) return VOLLEY_XML;
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
+      if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
+      if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
+        return fxXml("crystalDestruction");
+      }
       if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
+      if (url.endsWith("/test/monk.Puppet")) return NO_DEFEATED5_XML;
       if (url.endsWith("/test/medic.Puppet")) {
         return SORCERER_XML.replace(
           'Time="0.1" Filename="fx/glow"',
@@ -2749,6 +2784,98 @@ function artBoard(
 }
 const SWING = "sound/Test_Swing.mp3";
 
+test("a crystal looks whole at full health, cracked above half, and broken up at half or below", async () => {
+  const { frames, game } = await board(
+    [
+      placed("crystal", 1, 0, 1),
+      placed("crystal", 1, 1, 1, { healthFraction: 0.99 }),
+      placed("crystal", 1, 2, 1, { healthFraction: 0.6 }),
+      placed("crystal", 1, 3, 1, { healthFraction: 0.51 }),
+      placed("crystal", 2, 0, 1, { healthFraction: 0.5 }),
+      placed("crystal", 2, 1, 1, { healthFraction: 0.05 }),
+    ],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["crystal"],
+  );
+  const poses = frames.at(-1)!.poses;
+  deepEqual(
+    game.game.units.map((u) => pictureOf(poses.get(u.id))),
+    [
+      "body-hd.png",
+      "cracked-hd.png",
+      "cracked-hd.png",
+      // 510 of 1000: the original holds the fraction as a float32, a hair
+      // under 0.51, so it truncates to 50 percent.
+      "broken-hd.png",
+      "broken-hd.png",
+      "broken-hd.png",
+    ],
+  );
+});
+
+test("a crystal blows apart as it's knocked out: its destruction effect in front of it, from the hit", async () => {
+  const fetched = recordFetches();
+  const { game, frames, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("crystal", 3, 2, 1, { healthFraction: 0.2 }),
+      placed("knight", 2, 3),
+      placed("orc", 2, 4, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["knight", "crystal"],
+  );
+  ok(
+    fetched.some((url) => url.endsWith("/Effects/CrystalDestruction01.Puppet")),
+    "loaded before play starts",
+  );
+  // An orc going down sets nothing off.
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 4);
+  advance(3000);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(10).castEffects, []);
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(499).castEffects, [], "not before the hit");
+  const [blast] = advance(10).castEffects;
+  deepEqual([blast!.x, blast!.y, blast!.layer], [3, 2, "front"]);
+});
+
+test("a crystal's look changes as its bar does, when the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("crystal", 3, 2, 1)],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["knight", "crystal"],
+  );
+  const crystal = unit("crystal");
+  const look = () => pictureOf(frames.at(-1)!.poses.get(crystal.id));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(crystal.hp, 700, "cracked in the rules already");
+  equal(look(), "body-hd.png", "not on screen yet");
+  advance(499);
+  equal(look(), "body-hd.png");
+  advance(1);
+  equal(look(), "cracked-hd.png", "the hit lands");
+  advance(1000);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // 400: broken up
+  advance(500);
+  equal(look(), "broken-hd.png");
+});
+
 test("a unit with art gets a pose to draw; one without art doesn't", async () => {
   const { frames, unit } = await artBoard(STANDARD, ["knight"]);
   const poses = frames.at(-1)!.poses;
@@ -2972,8 +3099,8 @@ test("a script's defeat ends it too, and undoing the losing move puts the game b
   equal(game.selectedUnit, unit("knight"));
 });
 
-test("the ending waits for a falling unit to land before it starts", async () => {
-  const { game, outcomes, advance } = await board(
+test("a winning attack starts the ending as the attacker's swing ends, with the beaten unit still falling", async () => {
+  const { game, unit, clip, outcomes, advance } = await board(
     WINNABLE,
     {},
     { script: WIN_ON_KO },
@@ -2981,18 +3108,23 @@ test("the ending waits for a falling unit to land before it starts", async () =>
     PUPPET_ART,
     ["knight", "archer", "orc"],
   );
+  const beaten = game.game.units.find(
+    (u) => u.typeName === "orc" && u.x === 3,
+  )!;
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   equal(game.game.gameOver, "victory", "won as far as the rules go");
   deepEqual(outcomes, []);
-  // The hit lands at 0.5s and the 0.8s fall plays at half speed: 2.1s.
-  // (Stepped like real frames: a frame's speed is set as it starts, so one
-  // 2s frame would run straight past the slow motion.)
+  // The hit lands at 0.5s and the 1s swing ends 0.5s later - at half speed,
+  // the fall's slow motion having begun with the hit. (Stepped like real
+  // frames: a frame's speed is set as it starts.)
   advance(500);
-  advance(1500);
-  deepEqual(outcomes, []);
-  advance(100);
+  advance(990);
+  deepEqual(outcomes, [], "still swinging");
+  advance(20);
   deepEqual(outcomes, ["victory"]);
+  equal(clip(beaten), "KnockedOut", "still going down");
+  equal(clip(unit("knight")), "Cheer");
 });
 
 test("once it's over the winners cheer and the losers slump, while a knocked-out unit stays down", async () => {
@@ -4962,21 +5094,68 @@ test("a revived unit lies still until the heal lands, then gets up", async () =>
   deepEqual(clips(archer).slice(-3), ["KnockedOutIdle", "Revived", "IdleWeak"]);
 });
 
-test("the ending waits for a unit that died to finish fading out", async () => {
+test("an ending set off by a spell waits for a unit it killed to finish fading out, even after an attack", async () => {
   const { game, outcomes, advance } = await board(
     [
       placed("knight", 2, 2),
-      placed("skeleton", 3, 2, 1, { healthFraction: 0.2 }),
+      placed("orc", 3, 2, 1),
+      placed("skeleton", 5, 0, 1, { healthFraction: 0.05 }),
     ],
     {},
-    { script: WIN_ON_KO },
+    {
+      hand: ["dragon"],
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: {
+          main: [node("onKO", { protoName: "skeleton" }, [node("victory")])],
+        },
+      },
+    },
   );
   game.handleTileClick(2, 2);
-  game.handleTileClick(3, 2);
-  advance(490);
+  game.handleTileClick(3, 2); // an attack that doesn't win
+  advance(2000);
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0); // a column off the skeleton: its hit at 0.65s
   deepEqual(outcomes, []);
+  advance(1140);
+  deepEqual(outcomes, [], "still fading");
   advance(20);
   deepEqual(outcomes, ["victory"], "its 0.5s fade is over");
+});
+
+test("an ending set off by a spell waits for a unit it knocked out to finish falling", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 3, 2, 1, { healthFraction: 0.05 })],
+    {},
+    { hand: ["dragon"], script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "orc"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2); // on its column: the hit lands at 1.2s
+  advance(1200);
+  // The 0.8s fall, at half speed. (Stepped like real frames: a frame's
+  // speed is set as it starts.)
+  advance(1580);
+  deepEqual(outcomes, [], "still falling");
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("with no puppet to fall, a spell's ending waits only for its hit to land", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 3, 2, 1, { healthFraction: 0.05 })],
+    {},
+    { hand: ["dragon"], script: WIN_ON_KO },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  advance(1190);
+  deepEqual(outcomes, [], "not hit yet");
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
 });
 
 test("a unit whose own hits leave a debuff shows its aura on what it strikes, even dealt from the rack", async () => {
@@ -5214,21 +5393,49 @@ test("an effect's own spawns: one from a bone its clip lacks comes out at the ef
   );
 });
 
-test("on a defeat the beaten side picks one of its Defeated clips at random, and the winners Cheer", async () => {
+/** The clip `loser` slumps in when the challenge is lost with the board's random draws all `r`. */
+async function defeatedWith(r: number, loser = "hero") {
   const { game, unit, clip, advance } = await board(
-    [placed("hero", 2, 2), placed("villain", 6, 2, 1)],
+    [placed(loser, 2, 2), placed("villain", 6, 2, 1)],
     { actionPointsPerTurn: 1 },
     { script: LOSE_ON_NO_AP },
     [],
     CELEBRANT_ART,
-    ["hero", "villain"],
-    { rng: () => 0.6 },
+    [loser, "villain"],
+    { rng: () => r },
   );
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 2); // the last AP: lost
   advance(400); // past the one-tile walk
-  equal(clip(unit("hero")), "Defeated2", "0.6 picks the second of two");
-  equal(clip(unit("villain")), "Cheer");
+  equal(clip(unit("villain")), "Cheer", "the winners cheer");
+  return clip(unit(loser));
+}
+
+test("on a defeat each beaten unit draws its Defeated clip at the original's odds: 30, 25, 20, 15 and 10 in a hundred", async () => {
+  deepEqual(
+    await Promise.all(
+      [0, 0.3, 0.31, 0.55, 0.56, 0.75, 0.76, 0.9, 0.91, 0.99].map((r) =>
+        defeatedWith(r),
+      ),
+    ),
+    [
+      "Defeated",
+      "Defeated",
+      "Defeated2",
+      "Defeated2",
+      "Defeated3",
+      "Defeated3",
+      "Defeated4",
+      "Defeated4",
+      "Defeated5",
+      "Defeated5",
+    ],
+  );
+});
+
+test("a beaten unit without the Defeated clip it draws slumps in its plain Defeated", async () => {
+  equal(await defeatedWith(0.95, "monk"), "Defeated");
+  equal(await defeatedWith(0.8, "monk"), "Defeated4");
 });
 
 test("each unit starts its celebration loop at its own random point", async () => {
