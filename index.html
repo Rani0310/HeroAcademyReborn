@@ -847,6 +847,9 @@
       </div>
     </template>
 
-    <script type="module" src="client/dist/app-main.js"></script>
+    <script type="module">
+      import { appMain } from "./client/dist/app-main.js";
+      appMain();
+    </script>
   </body>
 </html>

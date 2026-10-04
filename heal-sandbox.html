@@ -192,6 +192,9 @@
         location.href = `heal-sandbox.html?id=${picker.value}`;
       });
     </script>
-    <script type="module" src="client/dist/main.js"></script>
+    <script type="module">
+      import { main } from "./client/dist/main.js";
+      main();
+    </script>
   </body>
 </html>

@@ -331,7 +331,9 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   happened to import, and an untested file never shows up at all. Only
   test code is left out (the `*.test.ts` files, their helpers, the
   challenge tests) along with `rules/` and `assets/`'s `*.d.ts`
-  declarations, which hold no code.
+  declarations, which hold no code. No line of source is excused with a
+  `node:coverage ignore` comment either: code no test can reach is changed
+  until one can, or removed.
 
 ## What works
 

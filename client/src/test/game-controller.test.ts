@@ -295,7 +295,10 @@ const DATABASE = new Map<string, UnitStats>([
   ["brawler", stats({ name: "brawler" })],
   [
     "dancer",
-    stats({ name: "dancer", attack: { ...stats().attack, meleeAnim: "Dance" } }),
+    stats({
+      name: "dancer",
+      attack: { ...stats().attack, meleeAnim: "Dance" },
+    }),
   ],
   ["twinblade", stats({ name: "twinblade", canDualWield: true })],
   ["mage", stats({ name: "mage", damageType: "magic" })],
@@ -591,7 +594,10 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ],
   // The sorcerer's flame, from a unit drawn with the test puppet, whose
   // clips have no launch point.
-  ["flamer", projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" })],
+  [
+    "flamer",
+    projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
+  ],
   // ...or nothing at all (the archer's arrow).
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
   // The grenade again, with no sound of its own...
@@ -975,7 +981,8 @@ const STILL_CLIP = `<clip name="c"><node name="BoneRoot"><frame time="0"/></node
 const stillAnim = (type: string, part: string) =>
   `<Anim type="${type}" name="x/Still">` +
   `<Tag Type="OverrideAttachment" Time="0.5" Part="${part}" Attachment="late"/></Anim>`;
-const STILL_ATTACHMENT = '<Attachment name="late" textureName="test/late.png"/>';
+const STILL_ATTACHMENT =
+  '<Attachment name="late" textureName="test/late.png"/>';
 const STILL_ART = { "test/late.png": { w: 10, h: 10 } };
 /** A premium ring (the Defense square's) whose Idle is still. */
 const STILL_AURA_XML = AURA_XML.replace(
@@ -1142,7 +1149,10 @@ beforeEach(() => {
         );
       }
       if (url.endsWith("/proj/bomb.Puppet")) {
-        return GRENADE_XML.replace("sound/Test_Fuse.mp3", "sound/Bomb_Fuse.mp3");
+        return GRENADE_XML.replace(
+          "sound/Test_Fuse.mp3",
+          "sound/Bomb_Fuse.mp3",
+        );
       }
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
@@ -1325,9 +1335,14 @@ function recordFetches(): string[] {
 
 test("every sound the board's units and tiles can make is loaded before play starts", async () => {
   const fetched = recordFetches();
-  await board(STANDARD, {}, { hand: ["squire", "banner", "bard", "bomber"] }, [], {}, [
-    "bard",
-  ]);
+  await board(
+    STANDARD,
+    {},
+    { hand: ["squire", "banner", "bard", "bomber"] },
+    [],
+    {},
+    ["bard"],
+  );
   for (const file of [
     "sound/Squire_Select.mp3",
     "sound/Squire_PickUp.mp3",
@@ -2339,7 +2354,13 @@ test("a tile in the air is drawn along its flight, in step with the tiles alread
   const [flight] = frame.tileFlights;
   const { progress, lift, rotation, scale } = sampleTileFlight(0.25)!;
   deepEqual(
-    [flight!.slot, flight!.progress, flight!.lift, flight!.rotation, flight!.scale],
+    [
+      flight!.slot,
+      flight!.progress,
+      flight!.lift,
+      flight!.rotation,
+      flight!.scale,
+    ],
     [0, progress, lift, rotation, scale],
   );
   deepEqual(
@@ -2489,9 +2510,17 @@ test("a board told which civ it's fielding deals from that civ's deck, not the o
   game.dealOpeningHand();
   deepEqual(game.chest, ["potion"]);
 
-  ({ game } = await board(STANDARD, {}, { hand: ["sword"] }, [COUNCIL], {}, [], {
-    civName: "goblins",
-  }));
+  ({ game } = await board(
+    STANDARD,
+    {},
+    { hand: ["sword"] },
+    [COUNCIL],
+    {},
+    [],
+    {
+      civName: "goblins",
+    },
+  ));
   game.dealOpeningHand();
   deepEqual(game.rack, ["sword", null, null, null, null, null], "no such civ");
 });
@@ -3500,7 +3529,11 @@ test("a thrown weapon keeps its plain picture, equipped or not, when its upgrade
   game.handleTileClick(0, 2); // the sword, on the grenadier
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
-  ok(srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith("/proj/grenade-hd.png"));
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenade-hd.png",
+    ),
+  );
 });
 
 test("a shot with nothing to draw it isn't drawn, not even as another's picture, and its hit lands at once", async () => {
@@ -3528,7 +3561,11 @@ test("a thrown puppet with no sound of its own still flies", async () => {
   );
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
-  ok(srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith("/proj/grenade-hd.png"));
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenade-hd.png",
+    ),
+  );
 });
 
 test("a thrown weapon's own sound plays on its puppet's cue", async () => {
@@ -4601,7 +4638,6 @@ test("the dragon's breath lands 1.2s in on its own column and sooner a column of
   ok(b.hit(b.oneOff));
 });
 
-
 test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {
   const { game, unit, advance } = await board(
     [
@@ -4615,8 +4651,7 @@ test("a unit a spell kills outright fades from its own column's hit, not the spe
   const skeleton = unit("skeleton");
   game.handleHandClick(0);
   game.handleTileClick(4, 2); // a column off: its hit lands at 0.65s
-  const opacityAfter = (ms: number) =>
-    advance(ms).unitOpacity.get(skeleton.id);
+  const opacityAfter = (ms: number) => advance(ms).unitOpacity.get(skeleton.id);
   equal(opacityAfter(640), undefined, "not hit yet");
   near(opacityAfter(60)!, 0.9, "0.05s into its 0.5s fade");
 });
@@ -4747,7 +4782,11 @@ test("a hit that leeches says how much it drained", async () => {
     placed("wraith", 2, 2, 0, { healthFraction: 0.5 }),
     placed("orc", 3, 2, 1),
   ]);
-  const { events } = resolveAttack(game.game, unit("wraith").id, unit("orc").id);
+  const { events } = resolveAttack(
+    game.game,
+    unit("wraith").id,
+    unit("orc").id,
+  );
   const leech = events.find((e) => e.type === "heal") as { amount: number };
   ok(leech.amount > 0);
   game.handleTileClick(2, 2);
@@ -4783,7 +4822,11 @@ test("a soul-leecher with no upgrade art keeps its own look as it climbs, with n
   game.handleTileClick(3, 2);
   equal(ghoul.soulsConsumed, 1);
   advance(1100); // past the Consume, when a tier's art would take over
-  ok(srcOf(frames.at(-1)!.poses.get(ghoul.id)![0]!.image).endsWith("/test/body-hd.png"));
+  ok(
+    srcOf(frames.at(-1)!.poses.get(ghoul.id)![0]!.image).endsWith(
+      "/test/body-hd.png",
+    ),
+  );
   equal(warned("upgrade art"), false);
 });
 
@@ -4820,7 +4863,9 @@ test("a big attack fires its own projectile if it has one, and none at all if it
     game.handleTileClick(0, 2);
     game.handleTileClick(0, 2);
     game.handleTileClick(2, 2);
-    return frames.at(-1)!.projectiles.map((p) => srcOf(p.image).split("/").at(-1));
+    return frames
+      .at(-1)!
+      .projectiles.map((p) => srcOf(p.image).split("/").at(-1));
   };
   deepEqual(await shotOf("pyro"), ["axe-hd.png"]);
   deepEqual(await shotOf("sniper"), []);
@@ -4888,7 +4933,11 @@ test("a dual-wielder carrying a weapon that can be its second swings its AttackU
 });
 
 test("a hit flinches DamagedMagic if magic, DamagedMagicBig if big too, DamagedUpgrade on armour, and plain Damaged otherwise or without the clip", async () => {
-  const flinch = async (attacker: string, defender: string, gear: string[] = []) => {
+  const flinch = async (
+    attacker: string,
+    defender: string,
+    gear: string[] = [],
+  ) => {
     const { clip, d, advance } = await duel(attacker, defender, { gear });
     advance(500); // the hit, at 0.5s
     return clip(d);
@@ -4897,13 +4946,20 @@ test("a hit flinches DamagedMagic if magic, DamagedMagicBig if big too, DamagedU
   equal(await flinch("mage", "target", ["rage"]), "DamagedMagicBig");
   equal(await flinch("brawler", "armored"), "DamagedUpgrade");
   equal(await flinch("brawler", "target"), "Damaged");
-  equal(await flinch("mage", "orc"), "Damaged", "the test puppet has no DamagedMagic");
+  equal(
+    await flinch("mage", "orc"),
+    "Damaged",
+    "the test puppet has no DamagedMagic",
+  );
 });
 
 // --- cast effects, celebrations and the clock ----------------------------------
 
 /** Casts spell `name` at (7, 0), out of everyone's way. */
-async function cast(name: string, art: Record<string, { w: number; h: number }> = {}) {
+async function cast(
+  name: string,
+  art: Record<string, { w: number; h: number }> = {},
+) {
   const b = await board(STANDARD, {}, { hand: [name] }, [], art);
   b.game.handleHandClick(0);
   b.game.handleTileClick(7, 0);
@@ -5029,7 +5085,11 @@ test("a rack tile whose rest and pick-up clips have no length holds their openin
   equal(pictureOf(advance(10).handPoses.get(1)), "body-hd.png", "on the rack");
   game.swapHandTile(0);
   game.endTurn();
-  equal(pictureOf(advance(750).tileFlights[0]!.pose), "body-hd.png", "in the air");
+  equal(
+    pictureOf(advance(750).tileFlights[0]!.pose),
+    "body-hd.png",
+    "in the air",
+  );
   advance(500);
   game.beginHandDrag(1, 100, 200);
   equal(pictureOf(advance(10).handDrag!.pose), "body-hd.png", "picked up");

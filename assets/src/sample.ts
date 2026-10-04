@@ -25,12 +25,10 @@ export function sampleClip(
   if (stepped) return a;
 
   // The bracketing pair always straddles t (a.time <= t < b.time, enforced
-  // by the early returns and the advance condition above), so span is always
-  // > 0 here. The guard is kept as insurance against a future refactor of
-  // the search loop reintroducing a zero-width span; it can't be hit today.
-  const span = b.time - a.time;
-  /* node:coverage ignore next */
-  const f = span <= 1e-9 ? 0 : (t - a.time) / span;
+  // by the early returns and the advance condition above), so the span
+  // between them is never zero - even across a step, two keys at one time
+  // (see the step test in test/sample.test.ts).
+  const f = (t - a.time) / (b.time - a.time);
 
   return {
     time: t,

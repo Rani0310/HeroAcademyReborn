@@ -258,6 +258,9 @@
       picker.addEventListener("change", reload);
       seedBox.addEventListener("change", reload);
     </script>
-    <script type="module" src="client/dist/deck-sandbox.js"></script>
+    <script type="module">
+      import { startDeckSandbox } from "./client/dist/deck-sandbox.js";
+      startDeckSandbox();
+    </script>
   </body>
 </html>

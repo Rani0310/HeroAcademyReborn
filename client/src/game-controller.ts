@@ -2883,11 +2883,7 @@ export class GameController {
    * land until the attacker's impact frame, so reading unit.hp would change
    * a unit's stance at click time with nothing on screen to justify it yet.
    */
-  #standingPose(
-    unit: Unit,
-    puppet: AnimatedPuppet,
-    animMs: number,
-  ): AnimName {
+  #standingPose(unit: Unit, puppet: AnimatedPuppet, animMs: number): AnimName {
     const celebration = this.#celebrationAnim(unit, puppet);
     if (celebration) return celebration;
     const hp = this.#poseHp(unit, animMs);

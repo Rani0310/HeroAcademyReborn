@@ -76,6 +76,22 @@ test("sampleClip: the search stops early when the next key is past t", () => {
   equal(got.rot, 50); // bracket is key(0)..key(10)
 });
 
+test("sampleClip: a step - two keys at one time - holds each side's value, never sampling across zero width", () => {
+  const at = (keys: Key[], t: number) =>
+    sampleClip(clip({ B: keys }), "B", t, false)!.tx;
+  // Mid-track: the earlier value up to the step, the later one from it on.
+  const middle = [key(0, 0), key(10, 100), key(10, 200), key(20, 300)];
+  equal(at(middle, 5), 50);
+  equal(at(middle, 10), 200);
+  equal(at(middle, 15), 250);
+  // At the very start, and at the very end.
+  const start = [key(0, 0), key(0, 100), key(10, 200)];
+  equal(at(start, 5), 150);
+  const end = [key(0, 0), key(10, 100), key(10, 200)];
+  equal(at(end, 5), 50);
+  equal(at(end, 10), 200);
+});
+
 test("sampleClip: rotation takes the short way across the +/-180 wrap", () => {
   // An arm passing overhead: 179.6 -> -179.5 is a ~1 degree nudge, not a
   // ~359 degree spin backwards.
