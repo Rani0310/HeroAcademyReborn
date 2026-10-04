@@ -192,6 +192,25 @@ test("applyAttackResult: writes hp, knockback, KO count into the state", () => {
   deepEqual({ x: dead.x, y: dead.y }, { x: 4, y: 2 });
 });
 
+test("applyAttackResult: tallies each knockout by the unit's type, for a puzzle's onKO protoName", () => {
+  const archer = createUnit("archer", unitStats({ power: 900 }), 0, 2, 2);
+  const knight = createUnit("knight", unitStats({ hitpoints: 100 }), 1, 3, 2);
+  const knight2 = createUnit("knight", unitStats({ hitpoints: 100 }), 1, 2, 3);
+  const orc = createUnit("orc", unitStats({ hitpoints: 100 }), 1, 1, 2);
+  const state = gameState([archer, knight, knight2, orc]);
+
+  for (const target of [knight, orc, knight2]) {
+    applyAttackResult(state, resolveAttack(state, archer.id, target.id));
+  }
+  equal(state.koCount, 3);
+  deepEqual(state.koCountByType, { knight: 2, orc: 1 });
+
+  // A clone keeps its own tally.
+  const copy = cloneState(state);
+  copy.koCountByType.orc = 5;
+  deepEqual(state.koCountByType, { knight: 2, orc: 1 });
+});
+
 test("applyAttackResult: a DiesOnKnockOut unit (phantom) counts as a KO, then leaves the board", () => {
   const attacker = createUnit("a", unitStats({ power: 900 }), 0, 2, 2);
   const phantom = createUnit(

@@ -1061,6 +1061,7 @@ export class GameController {
       activePlayer: HUMAN_PLAYER,
       ap: settings.actionPointsPerTurn,
       koCount: 0,
+      koCountByType: {},
       stompCount: 0,
       gameOver: null,
     };
@@ -3350,6 +3351,7 @@ export class GameController {
     this.game.units = snapshot.state.units;
     this.game.ap = snapshot.state.ap;
     this.game.koCount = snapshot.state.koCount;
+    this.game.koCountByType = snapshot.state.koCountByType;
     this.game.stompCount = snapshot.state.stompCount;
     this.game.gameOver = snapshot.state.gameOver;
     this.game.activePlayer = snapshot.state.activePlayer;

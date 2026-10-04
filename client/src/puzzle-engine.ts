@@ -226,9 +226,20 @@ export class PuzzleEngine {
     justUndid: boolean,
   ): void {
     if (node.tag === "onKO") {
+      // The original's PuzzleKOTrigger (parse 0x4a4010, count 0x4a4190):
+      // with a protoName it counts only knockouts of units of that type -
+      // "knight", "Crystal" - and without a count it fires on the first
+      // one (it leaves count at -1 and fires on every such knockout; each
+      // shipped one ends the challenge, so the first is the one that
+      // matters).
+      const { protoName, count } = node.attrs;
+      const knockouts =
+        protoName === undefined
+          ? this.game.koCount
+          : (this.game.koCountByType[protoName] ?? 0);
       this.#runOnce(
         `${sectionName}:onKO`,
-        this.game.koCount >= Number(node.attrs.count),
+        knockouts >= Number(count ?? 1),
         node.body,
       );
     } else if (node.tag === "onStomp") {

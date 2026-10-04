@@ -51,6 +51,7 @@ function engine(
   const state = {
     gameOver: null,
     koCount: 0,
+    koCountByType: {},
     stompCount: 0,
     ap: 5,
     ...game,
@@ -303,6 +304,54 @@ test("section onKO: fires its body once when koCount reaches the threshold", () 
   eng.checkSectionTriggers();
   equal(state.gameOver, null);
   (state as { koCount: number }).koCount = 2;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onKO with a protoName: only knockouts of that type count, and the first one fires it", () => {
+  // Knight Crossing's win: <onKO protoName="knight"> with no count.
+  const { eng, state } = engine({
+    sections: { Win: [n("onKO", { protoName: "knight" }, "", [n("victory")])] },
+  });
+  eng.enterSection("Win");
+  const set = (koCount: number, koCountByType: Record<string, number>) =>
+    Object.assign(state, { koCount, koCountByType });
+
+  set(3, { orc: 3 });
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "three orcs down, no knight");
+
+  set(4, { orc: 3, knight: 1 });
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onKO with a protoName and a count: that many of that type", () => {
+  // challenge522: <onKO protoName="Crystal" count="2">.
+  const { eng, state } = engine({
+    sections: {
+      Win: [
+        n("onKO", { protoName: "Crystal", count: "2" }, "", [n("victory")]),
+      ],
+    },
+  });
+  eng.enterSection("Win");
+  Object.assign(state, { koCount: 3, koCountByType: { Crystal: 1, orc: 2 } });
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "three down, but one crystal");
+  Object.assign(state, { koCount: 4, koCountByType: { Crystal: 2, orc: 2 } });
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onKO with nothing on it fires on the first knockout of anything", () => {
+  // puzzle005's tutorial: a bare <onKO>.
+  const { eng, state } = engine({
+    sections: { S: [n("onKO", {}, "", [n("victory")])] },
+  });
+  eng.enterSection("S");
+  equal(state.gameOver, null);
+  Object.assign(state, { koCount: 1, koCountByType: { orc: 1 } });
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
 });

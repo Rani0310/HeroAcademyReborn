@@ -731,6 +731,8 @@ function applyHits(
     if (hit.knockedOut && !unit.knockedOut) {
       unit.knockedOut = true;
       state.koCount++;
+      state.koCountByType[unit.typeName] =
+        (state.koCountByType[unit.typeName] ?? 0) + 1;
       if (unit.stats.diesOnKnockOut) died.push(unit);
     }
   }

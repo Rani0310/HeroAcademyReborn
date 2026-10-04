@@ -67,6 +67,12 @@ export interface GameState {
   /** AP remaining for activePlayer this turn. */
   ap: number;
   koCount: number;
+  /**
+   * Those knockouts by the knocked-out unit's type name ("knight": 1), for
+   * a puzzle's `<onKO protoName="knight">` - the original's KO trigger only
+   * counts a unit whose type is named that (PuzzleKOTrigger, 0x4a4190).
+   */
+  koCountByType: Record<string, number>;
   /** Knocked-out units stomped so far (see stomp.ts), for a puzzle's `<onStomp count="..">`. */
   stompCount: number;
   // Real match win conditions (as opposed to a puzzle's scripted victory/
@@ -144,6 +150,7 @@ export function cloneState(state: GameState): GameState {
     activePlayer: state.activePlayer,
     ap: state.ap,
     koCount: state.koCount,
+    koCountByType: { ...state.koCountByType },
     stompCount: state.stompCount,
     gameOver: state.gameOver,
   };

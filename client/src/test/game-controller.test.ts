@@ -1797,6 +1797,46 @@ test("with nothing done yet, undo and reset change nothing", async () => {
   equal(game.game.ap, 5);
 });
 
+test("a challenge won by knocking out a knight ignores other knockouts, and wins on the last action point", async () => {
+  // Knight Crossing's shape: an orc down doesn't count; the enemy knight
+  // down with the turn's last AP wins rather than running out of AP.
+  const { game, log, outcomes } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 2, 3, 1, { healthFraction: 0.2 }),
+      placed("knight", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    { actionPointsPerTurn: 2 },
+    { script: WIN_ON_KNIGHT_KO },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.koCount, 1, "the orc is down");
+  deepEqual(outcomes, [], "but it isn't a knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.ap, 0);
+  deepEqual(outcomes, ["victory"]);
+  ok(log.includes("Victory!"));
+  equal(log.includes("Defeat."), false);
+});
+
+test("undo takes a knockout back off the tally a script counts, so the same knockout counts again", async () => {
+  const { game, outcomes } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    { script: LOSE_ON_ORC_KO },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(outcomes, ["defeat"]);
+  game.undo();
+  deepEqual(game.game.koCountByType, {});
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(outcomes, ["defeat", null, "defeat"]);
+});
+
 test("a won challenge can't be undone, but a lost one can", async () => {
   const { game } = await board();
   game.handleTileClick(2, 2);
@@ -2856,6 +2896,29 @@ const LOSE_ON_NO_AP = {
         node("onAPRemaining", { count: "0" }, [node("defeat")]),
       ]),
     ],
+  },
+};
+/**
+ * Knight Crossing's script: knock out a knight - only a knight - to win;
+ * run out of action points before that and lose.
+ */
+const WIN_ON_KNIGHT_KO = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: {
+    main: [
+      node("onKO", { protoName: "knight" }, [
+        node("sendTag", { tagName: "Winning" }),
+        node("victory"),
+      ]),
+      ...LOSE_ON_NO_AP.sections.main,
+    ],
+  },
+};
+/** A script that loses the challenge when an orc is knocked out. */
+const LOSE_ON_ORC_KO = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: {
+    main: [node("onKO", { protoName: "orc" }, [node("defeat")])],
   },
 };
 /** The knight, a weak orc next to it, and a second orc out of the way. */

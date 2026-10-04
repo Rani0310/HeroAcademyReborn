@@ -106,6 +106,21 @@ survive as data even though their symbol-table entries are gone.
   `re/findings/undef_syms.txt`'s sibling analysis) maps 1:1 onto these
   class names. It's an _observer_ layer watching real gameplay events for
   tutorial purposes, not itself the rules engine.
+  - **`onKO`** (`PuzzleKOTrigger`, confirmed 2026-10-04; vtable `0x524cdc`
+    found through its RTTI type descriptor `0x59bb44`). Parse (`0x4a4010`)
+    stores `protoName` at `+0x14` and `count` at `+0x34`, which defaults
+    to -1 when absent, and zeroes its own counter `+0x30`. On each
+    knockout (`0x4a4190`), a trigger with a `protoName` ignores a unit
+    whose type isn't named that. Otherwise the counter goes up, and the
+    trigger fires when `count` is -1 (every matching knockout) or the
+    counter equals `count`. Slot 2 (`0x4a4200`) zeroes the counter. 18
+    shipped scripts use `protoName` ("Crystal", "knight", "wizard"), all
+    to win, and puzzle005 has a bare `<onKO>`. Ported in
+    `client/src/puzzle-engine.ts`, counting from the rules'
+    `koCountByType`. Two differences: the remake counts from the game's
+    start rather than from when the trigger was set up, and a no-count
+    trigger fires on the first matching knockout only, since every
+    shipped one ends the challenge.
 - **Backend**: `TurnProcessor.cfg` shows the original game talked to a
   RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
   `HA_TurnProcessor`) for authoritative turn resolution — this was an
