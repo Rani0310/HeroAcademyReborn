@@ -4040,7 +4040,7 @@ test("walking off a premium square takes the ring away", async () => {
   deepEqual(aurasOn(advance(610), knight), []);
 });
 
-test("a knocked-out unit shows the knocked-out ring from the moment it falls, and drops a premium square's", async () => {
+test("a knocked-out unit keeps a premium square's ring until the hit lands, then shows the knocked-out ring as it falls", async () => {
   const { game, frames, unit, advance } = await board(
     [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
     {},
@@ -4055,10 +4055,77 @@ test("a knocked-out unit shows the knocked-out ring from the moment it falls, an
   game.handleTileClick(3, 2);
   deepEqual(
     aurasOn(frames.at(-1)!, orc),
-    [],
+    [POWER_RING],
     "down in the rules, not yet on screen",
   );
-  deepEqual(aurasOn(advance(500), orc), [KO_RING], "the hit lands: it falls");
+  deepEqual(aurasOn(advance(499), orc), [POWER_RING], "still standing there");
+  deepEqual(aurasOn(advance(1), orc), [KO_RING], "the hit lands: it falls");
+});
+
+test("a unit knocked onto a premium square gets its ring, and the chime, as the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["brute", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(at(orc), [4, 2], "on the square in the rules");
+  deepEqual(aurasOn(frames.at(-1)!, orc), [], "not on screen yet");
+  deepEqual(aurasOn(advance(499), orc), []);
+  equal(heard(CHIME), false);
+  deepEqual(aurasOn(advance(1), orc), [POWER_RING], "the hit: it slides on");
+  advance(60);
+  ok(heard(CHIME), "its entrance chimes 0.05s in");
+});
+
+test("a unit knocked off a premium square keeps its ring until the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 3, y: 2 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["brute", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(aurasOn(frames.at(-1)!, orc), [POWER_RING]);
+  deepEqual(aurasOn(advance(499), orc), [POWER_RING]);
+  deepEqual(aurasOn(advance(1), orc), [], "knocked off it");
+});
+
+test("a harpooned unit changes ring as the harpoon hits, before the yank pulls it across", async () => {
+  // Off the Power square at 2,2 and onto the one at 1,2: the harpoon lands
+  // at 0.7s, the yank comes at 1.0s.
+  const { game, unit, advance } = await board(
+    [placed("harpooner", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {
+      premiumTiles: [
+        { type: "Power", x: 2, y: 2 },
+        { type: "Power", x: 1, y: 2 },
+      ],
+    },
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART, ...AURA_ART },
+    ["harpooner", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(699);
+  equal(heard(CHIME), false, "the old square's ring, no entrance yet");
+  advance(1);
+  const frame = advance(60);
+  deepEqual(aurasOn(frame, orc), [POWER_RING]);
+  ok(heard(CHIME), "the new square's entrance, from the hit");
+  equal(frame.visualPositions.get(orc.id)!.x, 2, "still waiting on the yank");
 });
 
 test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {

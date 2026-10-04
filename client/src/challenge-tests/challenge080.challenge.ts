@@ -50,7 +50,8 @@ const ARCHER_OPENS = step(4, {
 /**
  * knight@6,2's bash on the untouched warrior@5,2, whenever it comes: 200
  * Power through 20% Defense, knocking it back onto the Power square at
- * 4,2, which rings as it lands.
+ * 4,2, which rings as the hit lands and it slides on: its chime 0.05s
+ * after the warrior's grunt.
  */
 function bashOntoPowerSquare(ap: number): Step {
   return step(ap, {
@@ -59,7 +60,7 @@ function bashOntoPowerSquare(ap: number): Step {
       "knight@6,2": ATTACKS,
       "warrior@5,2": ["DamagedUpgrade", "Idle"],
     },
-    sounds: [SELECT, KNIGHT_ATTACK, "sound/Game_Land_Sword.mp3", ORC_DAMAGE],
+    sounds: [SELECT, KNIGHT_ATTACK, ORC_DAMAGE, "sound/Game_Land_Sword.mp3"],
     flyouts: ["160 over warrior@5,2"],
   });
 }

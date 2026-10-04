@@ -906,6 +906,15 @@ export class GameController {
    * never plays. Cleared with each new entrance.
    */
   #premiumAuraSoundT: Map<number, number> = new Map();
+  /**
+   * Per unit id: #animMs until which its premium ring stays as it was, for
+   * a unit a hit is about to knock back or knock out. Rules state has it on
+   * its new tile (or down) from the click, but the original only takes the
+   * old square's ring off and puts the new one's on as the hit lands
+   * (FUN_0043f530, called with the hit's delay at 0x42f016). See
+   * #playEventReactions.
+   */
+  #premiumRingHeldUntilMs: Map<number, number> = new Map();
   /** Per on-board unit id: which anim instance's PlaySound tags #triggerSounds has already fired up to, and how far into it - see #triggerSounds. */
   #soundState: Map<
     number,
@@ -1897,9 +1906,15 @@ export class GameController {
       // only for the committed square, so it pops in *with* that entrance
       // on landing rather than trailing the sprite across the board. A KO'd
       // unit drops it. A teleport counts as still moving until it lands.
+      // A unit a hit is about to knock back or knock out keeps the ring it
+      // had - on the square it's still standing on, on screen - until the
+      // hit lands (#premiumRingHeldUntilMs).
       const midMove =
         this.#animState.get(unit.id)?.name === "Move" ||
         this.#teleports.has(unit.id);
+      const heldUntil = this.#premiumRingHeldUntilMs.get(unit.id);
+      const awaitingHit = heldUntil !== undefined && this.#animMs < heldUntil;
+      if (!awaitingHit) this.#premiumRingHeldUntilMs.delete(unit.id);
       const onTile = unit.knockedOut
         ? undefined
         : this.game.premiumTiles.find((t) => t.x === unit.x && t.y === unit.y);
@@ -1907,7 +1922,11 @@ export class GameController {
         onTile && PREMIUM_SQUARE_AURA[onTile.type.toLowerCase()]
           ? `${unit.x},${unit.y}`
           : null;
-      if (!midMove && this.#premiumAuraTileKey.get(unit.id) !== premiumKey) {
+      if (
+        !midMove &&
+        !awaitingHit &&
+        this.#premiumAuraTileKey.get(unit.id) !== premiumKey
+      ) {
         const firstObservation = !this.#premiumAuraTileKey.has(unit.id);
         this.#premiumAuraTileKey.set(unit.id, premiumKey);
         this.#premiumAuraSoundT.delete(unit.id);
@@ -1918,10 +1937,16 @@ export class GameController {
         }
       }
       const committedPremiumKey = this.#premiumAuraTileKey.get(unit.id) ?? null;
-      const premiumAura =
-        committedPremiumKey === premiumKey && onTile
-          ? PREMIUM_SQUARE_AURA[onTile.type.toLowerCase()]
-          : undefined;
+      const ringKey =
+        awaitingHit || committedPremiumKey === premiumKey
+          ? committedPremiumKey
+          : null;
+      const ringTile = this.game.premiumTiles.find(
+        (t) => `${t.x},${t.y}` === ringKey,
+      );
+      const premiumAura = ringTile
+        ? PREMIUM_SQUARE_AURA[ringTile.type.toLowerCase()]
+        : undefined;
       if (premiumAura) auraNames.add(premiumAura);
 
       const draws: AuraDraw[] = [];
@@ -3345,6 +3370,7 @@ export class GameController {
     this.#flyouts.length = 0;
     this.#banners.length = 0;
     this.#pendingRevives.clear();
+    this.#premiumRingHeldUntilMs.clear();
     this.#tierSwaps.clear();
     this.#fadingBodies.length = 0;
     this.#teleports.clear();
@@ -4624,6 +4650,15 @@ export class GameController {
       const body = { unit, fadeStartMs: 0, lying: false };
       this.#fadingBodies.push(body);
       body.fadeStartMs = this.#animMs + reactionDelayOf(unit.id) * 1000;
+    }
+    // A unit the hit moves or knocks out changes premium ring as the hit
+    // lands - the hit's own time, even when the attacker's yank moves it
+    // later (FUN_0043f530 at 0x42f016) - not the moment it's clicked.
+    // After the bodies above, which a spell's hit time looks for.
+    for (const ev of events) {
+      if (ev.type === "knockback" || ev.type === "ko") {
+        this.#premiumRingHeldUntilMs.set(ev.unitId, hitMs(ev.unitId));
+      }
     }
     // Buff attach/consume have no dedicated animation yet - just narrate.
     for (const ev of events) {

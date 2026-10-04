@@ -815,6 +815,20 @@ physical "DamagedBig", and the choice never looks at the target's HP.
     tile the unit was struck on. The remake puts it on the unit's new tile
     instead. Not changed yet: the challenge suite's numbers are labelled
     by the unit standing on their tile.
+  - **A moved unit's premium ring** (confirmed 2026-10-04). The only live
+    path that sets a premium-square ring is `FUN_0043f5c0(on, ?, delay)`,
+    which looks up the premium tile at a position (`FUN_0048b180`) and
+    maps its type to aura slot 2, 3, 4, 5, `0xe` or `0x18`. For a hit
+    record, `FUN_0043f530(record, delay)` takes the ring at the old tile
+    (`+0x18`) off when the unit moved, then puts the new tile's (`+0x20`)
+    on, or takes it off for a unit now in state 9/10. The attack visuals
+    call it at `0x42f016` with the hit's delay (`[esp+0x14]`), not the
+    Ability-tag time. So a knocked-back unit's ring and its entrance chime
+    change as the hit lands and the unit starts to slide: 0.1s before it
+    lands, and for the impaler, at the harpoon's hit, before her yank pulls
+    it across. A knocked-out unit keeps its ring until then too. The same
+    switch in `FUN_0042af30` is only the undo/reset snap (`FUN_00457a90`).
+    Ported in `client/src/game-controller.ts` (`#premiumRingHeldUntilMs`).
 - **Clip playback speed**: 1:1. The action that plays a puppet clip
   (`FUN_00497870`) is a `CCActionInterval` whose `initWithDuration` is the
   clip's own length (`FUN_00493ab0`'s `+0x10`), with a 0.15 stored beside
