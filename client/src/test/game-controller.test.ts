@@ -164,7 +164,16 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["volley", stats({ name: "volley" })],
-  ...["lobber", "grenadier", "slowpoke", "pyro", "sniper", "flamer"].map(
+  ...[
+    "lobber",
+    "grenadier",
+    "slowpoke",
+    "pyro",
+    "sniper",
+    "flamer",
+    "rocker",
+    "dud",
+  ].map(
     (name) =>
       [name, stats({ name, moveRange: 1, minRange: 2, maxRange: 3 })] as const,
   ),
@@ -208,6 +217,19 @@ const DATABASE = new Map<string, UnitStats>([
       attack: {
         ...stats().attack,
         chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+      },
+    }),
+  ],
+  // The wizard, leeching a cut of what its chain takes.
+  [
+    "stormleech",
+    stats({
+      name: "stormleech",
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+        leechPct: 0.5,
       },
     }),
   ],
@@ -545,15 +567,18 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
     "sorcerer",
     projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
   ],
-  [
-    "wizard",
-    projectile({
-      moveType: "chain",
-      art: "test/burst.png",
-      launchArt: "test/bolt1.png",
-      launchArt2: "test/bolt2.png",
-    }),
-  ],
+  ...["wizard", "stormleech"].map(
+    (name) =>
+      [
+        name,
+        projectile({
+          moveType: "chain",
+          art: "test/burst.png",
+          launchArt: "test/bolt1.png",
+          launchArt2: "test/bolt2.png",
+        }),
+      ] as const,
+  ),
   // A tile a second: two tiles would take 2s.
   ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
   // A big attack fires something else (the pyro's fireball)...
@@ -569,7 +594,11 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["flamer", projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" })],
   // ...or nothing at all (the archer's arrow).
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
-  // The grenade again, with a fuse no other test plays (see UNIT_SOUNDS).
+  // The grenade again, with no sound of its own...
+  ["rocker", projectile({ puppetPath: "proj/rock" })],
+  // A shot with neither art nor a puppet to draw it.
+  ["dud", projectile({})],
+  // ...and with a fuse no other test plays (see UNIT_SOUNDS).
   ["bomber", projectile({ puppetPath: "proj/bomb" })],
 ]);
 
@@ -1106,6 +1135,12 @@ beforeEach(() => {
       const font = /\/(\w+flyout|BigNotify)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
+      if (url.endsWith("/proj/rock.Puppet")) {
+        return GRENADE_XML.replace(
+          '<Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Fuse.mp3"/>',
+          "",
+        );
+      }
       if (url.endsWith("/proj/bomb.Puppet")) {
         return GRENADE_XML.replace("sound/Test_Fuse.mp3", "sound/Bomb_Fuse.mp3");
       }
@@ -3437,6 +3472,49 @@ test("a thrown weapon flies as its puppet's picture, and as the upgraded one onc
   );
 });
 
+test("a thrown weapon keeps its plain picture, equipped or not, when its upgraded one has no art", async () => {
+  const { game, frames } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    { hand: ["sword"] },
+    [],
+    { "proj/grenade.png": { w: 12, h: 12 } },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 2); // the sword, on the grenadier
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith("/proj/grenade-hd.png"));
+});
+
+test("a shot with nothing to draw it isn't drawn, not even as another's picture, and its hit lands at once", async () => {
+  const { game, frames, unit } = await board(
+    [placed("dud", 0, 2), placed("archer", 0, 4), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(frame.projectiles, []);
+  ok(frame.reactingUnitIds.has(unit("orc").id));
+});
+
+test("a thrown puppet with no sound of its own still flies", async () => {
+  const { game, frames } = await board(
+    [placed("rocker", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith("/proj/grenade-hd.png"));
+});
+
 test("a thrown weapon's own sound plays on its puppet's cue", async () => {
   const { game, advance } = await board(
     [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
@@ -3599,6 +3677,23 @@ test("a chain heal reaches the next hurt ally too, all of it at once, and says w
       .chainBolts.map((b) => `${b.from.x}->${b.to.x}`)
       .sort(),
     ["0->1", "1->2"],
+  );
+});
+
+test("a chain attack that leeches heals its attacker as its first strike lands", async () => {
+  const { game, unit, advance } = await board([
+    placed("stormleech", 0, 2, 0, { healthFraction: 0.5 }),
+    placed("orc", 2, 2, 1),
+    placed("orc", 3, 2, 1),
+  ]);
+  const caster = unit("stormleech");
+  const { events } = resolveAttack(game.game, caster.id, unit("orc").id);
+  ok(events.some((e) => e.type === "heal" && e.unitId === caster.id));
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    advance(100).displayHp.get(caster.id)! > 500,
+    "filling before the second strike, at 0.15s",
   );
 });
 

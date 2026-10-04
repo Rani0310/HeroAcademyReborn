@@ -867,6 +867,17 @@ export function clipDuration(
 }
 
 /**
+ * Every clip in one of a puppet's per-clip tag tables (overrideTags,
+ * soundTags, spawnEffectTags) with its tags. The loader only adds a clip
+ * that has at least one, so no entry's list is ever missing.
+ */
+export function tagsByClip(
+  table: Partial<Record<AnimName, Tag[]>>,
+): [AnimName, Tag[]][] {
+  return Object.entries(table) as [AnimName, Tag[]][];
+}
+
+/**
  * Loads an AngelCode BMFont by name (e.g. "damageflyout") - the `.fnt`
  * metrics plus its page texture, which the .fnt names itself. Prefers the
  * -hd pair exactly like loadTexture: an -hd .fnt's `page file=` already

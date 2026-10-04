@@ -98,6 +98,7 @@ import {
   crossedTags,
   bonePointAt,
   cornerPointAt,
+  tagsByClip,
 } from "./puppet-loader.js";
 import type {
   AnimatedPuppet,
@@ -801,6 +802,8 @@ export class GameController {
    */
   #handDrag: {
     handIndex: number;
+    /** The tile in that slot - it can't change while it's held. */
+    typeName: string;
     x: number;
     y: number;
     startMs: number;
@@ -1187,8 +1190,8 @@ export class GameController {
       ...(this.#doorPuppet ? [this.#doorPuppet] : []),
     ];
     for (const puppet of puppets) {
-      for (const tags of Object.values(puppet.soundTags)) {
-        for (const tag of tags ?? []) names.add(tag.filename);
+      for (const [, tags] of tagsByClip(puppet.soundTags)) {
+        for (const tag of tags) names.add(tag.filename);
       }
     }
     for (const tags of this.#projectileSounds.values()) {
@@ -1233,13 +1236,11 @@ export class GameController {
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
       const clipPuppet = this.#animatedPuppets.get(typeName);
-      for (const [anim, tags] of Object.entries(
+      for (const [anim, tags] of tagsByClip(
         clipPuppet?.spawnEffectTags ?? {},
       )) {
-        for (const tag of tags ?? []) {
-          if (tag.bone || isAttackAnim(anim as AnimName)) {
-            paths.add(tag.filename);
-          }
+        for (const tag of tags) {
+          if (tag.bone || isAttackAnim(anim)) paths.add(tag.filename);
         }
       }
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
@@ -1252,10 +1253,11 @@ export class GameController {
       // TF2 engineer, whose heal is really a gear upgrade and whose Ability
       // clip spawns a dispenser effect that isn't even in the Steam data.
       if (
+        !stats ||
         !heal ||
         (heal.reviveFraction <= 0 &&
           heal.attachOnHeal.length === 0 &&
-          (stats?.roleBonus ?? 0) <= 0)
+          stats.roleBonus <= 0)
       ) {
         continue;
       }
@@ -1476,9 +1478,9 @@ export class GameController {
   /**
    * Aura types any unit in this puzzle could end up showing: "KnockedOut"
    * (from the rules flag), the "PremiumSquare..." ring for each kind of
-   * premium square on the board, plus every buff any present unit type can
-   * inflict via its attack (`attachOnHit`) or already carries. Only these
-   * get their effect puppet loaded.
+   * premium square on the board, plus every buff any type the board can
+   * show can inflict via its attack (`attachOnHit`) or heal, and each
+   * gear/buff tile's own. Only these get their effect puppet loaded.
    */
   #auraNamesInUse(): Set<string> {
     const names = new Set<string>([KO_AURA]);
@@ -1486,14 +1488,11 @@ export class GameController {
       const aura = PREMIUM_SQUARE_AURA[tile.type.toLowerCase()];
       if (aura) names.add(aura);
     }
-    for (const unit of this.game.units) {
-      for (const buff of unit.stats.attack.attachOnHit) names.add(buff.aura);
-      for (const active of unit.buffs) names.add(active.spec.aura);
-    }
-    // Every tile the board can show: what its hits attach, what its heals
-    // attach, and - for a gear/buff tile - its own aura, which won't show up
-    // until it's equipped onto someone, and is ready the instant #deploy()
-    // attaches it.
+    // Every tile the board can show - the units on it among them, none of
+    // which carries a buff yet (only an action attaches one): what its hits
+    // attach, what its heals attach, and - for a gear/buff tile - its own
+    // aura, which won't show up until it's equipped onto someone, and is
+    // ready the instant #deploy() attaches it.
     for (const typeName of this.#boardTypeNames()) {
       const stats = this.#database.get(typeName);
       const item = this.#powerups.get(typeName);
@@ -2016,9 +2015,7 @@ export class GameController {
     // pose either. poseAt falls back to plain Idle if the puppet lacks it.
     let handDrag: { pose: PuppetPose; x: number; y: number } | null = null;
     if (this.#handDrag) {
-      const typeName = this.#hand[this.#handDrag.handIndex] ?? null;
-      const puppet =
-        typeName === null ? undefined : this.#animatedPuppets.get(typeName);
+      const puppet = this.#animatedPuppets.get(this.#handDrag.typeName);
       if (puppet) {
         const dur = clipDuration(puppet, "PickedUp");
         const elapsed = (this.#animMs - this.#handDrag.startMs) / 1000;
@@ -2130,14 +2127,12 @@ export class GameController {
     });
 
     // Every big-attack name showing - see #banners. Dropped once it has
-    // faded out; kept but undrawn if its font never loaded, or while it
-    // hasn't started - the clock can read a few ms behind the moment it
-    // was queued, when a click's #refresh render and the next frame's
-    // timestamp disagree, the same case #flyouts allows for.
+    // faded out; kept but undrawn if its font never loaded. It starts on
+    // the frame it was queued, and the clock never runs backwards (see
+    // #renderInner), so `t` is never negative.
     const banners: BannerDraw[] = [];
     this.#banners = this.#banners.filter((b) => {
       const t = (this.#animMs - b.startMs) / 1000;
-      if (t < 0) return true;
       const look = bannerLook(t);
       if (!look) return false;
       if (this.#bannerFont) {
@@ -2605,13 +2600,13 @@ export class GameController {
    * game is still on, so #currentAnim falls through to its usual idles.
    * A knocked-out unit never gets here - it is already lying down.
    */
-  #celebrationAnim(unit: Unit): AnimName | null {
+  #celebrationAnim(unit: Unit, puppet: AnimatedPuppet): AnimName | null {
     const outcome = this.game.gameOver;
     if (!outcome || this.#gameOverStartMs === null) return null;
     let pick = this.#celebrations.get(unit.id);
     if (!pick) {
       const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
-      const clips = this.#unitPuppet(unit)?.clips ?? {};
+      const clips = puppet.clips;
       const variants = DEFEATED_ANIMS.filter((name) => clips[name]);
       const name: AnimName =
         unit.player === winner
@@ -2817,7 +2812,7 @@ export class GameController {
           this.#fadingBodies.some((b) => b.unit === unit && b.lying);
         const waiting: AnimName = lying
           ? "KnockedOutIdle"
-          : this.#standingPose(unit, animMs);
+          : this.#standingPose(unit, puppet, animMs);
         const localT = this.#loopT(unit, puppet, waiting, animMs);
         return { name: waiting, localT, pos: anim.from ?? null };
       }
@@ -2832,7 +2827,7 @@ export class GameController {
       (pendingRevive !== undefined && animMs < pendingRevive);
     const restName: AnimName = down
       ? "KnockedOutIdle"
-      : this.#standingPose(unit, animMs);
+      : this.#standingPose(unit, puppet, animMs);
     const localT = this.#loopT(unit, puppet, restName, animMs);
     return { name: restName, localT, pos: null };
   }
@@ -2888,8 +2883,12 @@ export class GameController {
    * land until the attacker's impact frame, so reading unit.hp would change
    * a unit's stance at click time with nothing on screen to justify it yet.
    */
-  #standingPose(unit: Unit, animMs: number): AnimName {
-    const celebration = this.#celebrationAnim(unit);
+  #standingPose(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    animMs: number,
+  ): AnimName {
+    const celebration = this.#celebrationAnim(unit, puppet);
     if (celebration) return celebration;
     const hp = this.#poseHp(unit, animMs);
     if (hp >= unit.maxHp) return "IdleFull";
@@ -3438,6 +3437,7 @@ export class GameController {
     this.#readyHandTile(index);
     this.#handDrag = {
       handIndex: index,
+      typeName: held,
       x: px,
       y: py,
       startMs: this.#animMs,
@@ -3560,15 +3560,14 @@ export class GameController {
     const typeName = this.#hand[handIndex];
     if (typeName == null) return;
 
+    // Affordable: a tile is only readied (or dragged) with the AP to deploy
+    // it, and every other action drops the readied tile.
     const cost = this.game.settings.actionCosts.Deploy ?? 1;
-    if (this.game.ap < cost) {
-      this.ui.log(`Not enough AP to deploy ${typeName}.`);
-      this.#clearHandSelection();
-      return;
-    }
 
     const info = this.#powerups.get(typeName);
     if (info?.deployTarget === "unit") {
+      // A lit tile always has its target: #deployTargetsFor lit it by the
+      // same rules (deploy-targets.ts).
       const target = itemTargetAt(
         this.game,
         x,
@@ -3577,11 +3576,7 @@ export class GameController {
         info,
         HUMAN_PLAYER,
         this.#powerups,
-      );
-      if (!target) {
-        this.#clearHandSelection();
-        return;
-      }
+      )!;
       this.#consumeHandSlot(handIndex, cost);
       if (info.kind === "power") {
         this.#castPower(info, typeName, target.x, target.y, target);
@@ -4034,9 +4029,9 @@ export class GameController {
     // Where everyone the attack strikes stands, in the order it strikes
     // them - a chain's links after the attacker. Taken before the result
     // is applied: a unit it kills outright leaves the board.
-    const struck = result.hits.flatMap((hit) => {
-      const unit = this.#unitById(hit.unitId);
-      return unit ? [{ x: unit.x, y: unit.y }] : [];
+    const struck = result.hits.map((hit) => {
+      const unit = this.#unitById(hit.unitId)!;
+      return { x: unit.x, y: unit.y };
     });
     const flinchOf = this.#flinches(
       result.hits,
@@ -4045,10 +4040,7 @@ export class GameController {
     );
     // The body an attack on one stomps, taken before the result is
     // applied: that takes it off the board.
-    const stomped = result.stomped.flatMap((id) => {
-      const body = this.#unitById(id);
-      return body ? [body] : [];
-    });
+    const stomped = result.stomped.map((id) => this.#unitById(id)!);
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
@@ -4156,7 +4148,8 @@ export class GameController {
       );
     this.#playEventReactions(
       result.events,
-      (unitId) => scheduleOf(unitId).hits.at(-1) ?? 0,
+      // hitSchedule always has at least one hit.
+      (unitId) => scheduleOf(unitId).hits.at(-1)!,
       {
         died,
         flinchOf,
@@ -4218,9 +4211,9 @@ export class GameController {
     // reaches - all at once, unlike an attack's chain (see chainHopSeconds).
     const healerSpec = this.#projectileSpecs.get(healer.typeName);
     if (healerSpec?.moveType === "chain") {
-      const healed = result.hits.flatMap((hit) => {
-        const unit = this.#unitById(hit.unitId);
-        return unit ? [{ x: unit.x, y: unit.y }] : [];
+      const healed = result.hits.map((hit) => {
+        const unit = this.#unitById(hit.unitId)!;
+        return { x: unit.x, y: unit.y };
       });
       this.#spawnChain(
         healerSpec,
@@ -4322,8 +4315,8 @@ export class GameController {
 
     for (const ev of events) {
       if (ev.type !== "revive") continue;
-      const unit = this.game.units.find((u) => u.id === ev.unitId);
-      if (!unit) continue;
+      // Revived: back among the units on the board.
+      const unit = this.game.units.find((u) => u.id === ev.unitId)!;
       const back = this.#puppetPaths.get(REVIVE_BACK_ENTITY) ?? null;
       const front = this.#puppetPaths.get(REVIVE_FRONT_ENTITY) ?? null;
       void this.#loadAndPushCastEffect(
@@ -4383,7 +4376,7 @@ export class GameController {
       this.#projectileTextures.has(upgradedKey) &&
       this.#equipCategories(attacker).has("weapon");
     const key = useUpgraded ? upgradedKey : (spec.art ?? spec.puppetPath);
-    const image = key ? (this.#projectileTextures.get(key) ?? null) : null;
+    const image = key ? this.#projectileTextures.get(key) : null;
     if (!image) return 0;
 
     // The original launches every shot from the attacker's BoneLaunchpoint
@@ -4575,7 +4568,9 @@ export class GameController {
    * `died` are the units the hit killed outright (`<DiesOnKnockOut/>`),
    * already gone from `game.units`: they react like everyone else, then
    * fall in their Death clip and fade out from their hit. `flinchOf` is
-   * which Damaged clip each hurt unit plays - see #flinches.
+   * which Damaged clip each hurt unit plays - see #flinches. Only an attack
+   * or a cast hurts or shoves anyone, and both pass it; a heal's events
+   * never need it.
    *
    * `delayOf` is when the hit resolves - the last hit, for an attack that
    * lands several (see hit-reaction.ts's hitSchedule). `earlierHitsOf` are
@@ -4592,7 +4587,7 @@ export class GameController {
     delayOf: (unitId: number) => number,
     {
       died = [],
-      flinchOf = () => "Damaged",
+      flinchOf,
       earlierHitsOf = () => [],
       flyoutDelayOf = delayOf,
       shoveSecs = SHOVE_SECONDS,
@@ -4654,8 +4649,7 @@ export class GameController {
       if (ev.type !== "damage" && ev.type !== "heal" && ev.type !== "revive") {
         continue;
       }
-      const unit = this.#unitById(ev.unitId);
-      if (!unit) continue;
+      const unit = this.#unitById(ev.unitId)!;
       // Never 0: the rules only send these for a real change in HP.
       const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
       this.#spawnFlyout(
@@ -4697,7 +4691,7 @@ export class GameController {
         continue;
       }
       this.#earlierFlinches.set(ev.unitId, {
-        name: koIds.has(ev.unitId) ? "Damaged" : flinchOf(ev.unitId),
+        name: koIds.has(ev.unitId) ? "Damaged" : flinchOf!(ev.unitId),
         startsMs: earlier.map((s) => this.#animMs + s * 1000),
       });
     }
@@ -4710,8 +4704,7 @@ export class GameController {
     // heal resolved - see #currentAnim.
     for (const ev of events) {
       if (ev.type !== "revive") continue;
-      const raised = this.#unitById(ev.unitId);
-      if (!raised) continue;
+      const raised = this.#unitById(ev.unitId)!;
       this.#pendingRevives.set(raised.id, hitMs(raised.id));
       this.#playAnim(raised, "Revived", undefined, delayOf(raised.id));
     }
@@ -4729,8 +4722,7 @@ export class GameController {
       events.flatMap((e) => (e.type === "death" ? [e.unitId] : [])),
     );
     for (const id of koIds) {
-      const dead = this.#unitById(id);
-      if (!dead) continue;
+      const dead = this.#unitById(id)!;
       const fall: AnimName = deathIds.has(id) ? "Death" : "KnockedOut";
       this.ui.log(
         fall === "Death"
@@ -4765,7 +4757,7 @@ export class GameController {
       if (shoved) {
         this.#playAnim(
           shoved,
-          flinchOf(id),
+          flinchOf!(id),
           { ...slide, shoveSeconds: shoveSecs },
           delayOf(id),
         );
@@ -4780,7 +4772,7 @@ export class GameController {
       if (hurt) {
         this.#playAnim(
           hurt,
-          flinchOf(ev.unitId),
+          flinchOf!(ev.unitId),
           undefined,
           delayOf(ev.unitId),
         );
@@ -4818,8 +4810,8 @@ export class GameController {
   ): (unitId: number) => AnimName {
     const byUnit = new Map<number, AnimName>();
     for (const hit of hits) {
-      const unit = this.#unitById(hit.unitId);
-      if (!unit || hit.damage <= 0) continue;
+      if (hit.damage <= 0) continue;
+      const unit = this.#unitById(hit.unitId)!;
       const puppet = this.#unitPuppet(unit);
       byUnit.set(
         unit.id,
@@ -4831,7 +4823,9 @@ export class GameController {
         ),
       );
     }
-    return (unitId) => byUnit.get(unitId) ?? "Damaged";
+    // Only asked about a unit with a damage event, and the rules send one
+    // only for a hit that took HP off.
+    return (unitId) => byUnit.get(unitId)!;
   }
 
   /** The unit with this id - on the board, or gone from it and still fading out (#fadingBodies). */

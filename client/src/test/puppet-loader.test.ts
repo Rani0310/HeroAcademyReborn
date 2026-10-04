@@ -13,6 +13,7 @@ import {
   cornerPointAt,
   crossedTags,
   clipDuration,
+  tagsByClip,
   crossedSoundTags,
   type AnimatedPuppet,
   type ClipCache,
@@ -314,6 +315,17 @@ test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   const p = puppet();
   equal(clipDuration(p, "Idle"), 2);
   equal(clipDuration(p, "Move"), 0);
+});
+
+test("tagsByClip: each clip in a tag table with its tags, and none for an empty table", () => {
+  const swing = soundTag("sound/Swing.mp3", 0.5);
+  const thud = soundTag("sound/Thud.mp3", 0.1);
+  const grunt = soundTag("sound/Grunt.mp3", 0.2);
+  deepEqual(tagsByClip({ Attack: [swing, thud], Damaged: [grunt] }), [
+    ["Attack", [swing, thud]],
+    ["Damaged", [grunt]],
+  ]);
+  deepEqual(tagsByClip({}), []);
 });
 
 // --- bonePointAt ---------------------------------------------------------
