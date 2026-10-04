@@ -790,6 +790,31 @@ physical "DamagedBig", and the choice never looks at the target's HP.
     uses the eased move for every attacker.
   - A KO fall (`0x13`/`0x14`, `0x44a6b8`) always moves in 0.1s. A death
     (`0x15`) doesn't move at all: it fades where it stood.
+  - **When a moved unit reacts: the Ability tag** (confirmed 2026-10-04).
+    The tag parser `FUN_0049c650` knows a sixth tag type, `Ability` (type
+    5, getter `0x49c640`). Next to the `Attack` tags, the attack visuals
+    gather the played clip's `Ability` tags (`FUN_00498590(clip, 5)` at
+    `0x42e70f`) and keep the first one's time (`[esp+0x60]`, -1 when
+    there's none). Its one reader is `0x42eedd`: for a hit record whose
+    two positions differ (`FUN_00429d90` at `0x42eed2`, i.e. the unit was
+    knocked back) and an Ability time of 0 or more, the reaction
+    (`FUN_00449820`: the flinch or fall, the move, and the bar update in
+    its `Spawn`) is delayed by that time instead of the hit's. The damage
+    number (`FUN_00482b30`, hit + 0.12s) keeps the hit's time. That's the
+    impaler's yank on her rope: her Attack lands at 0.6s but has
+    `<Tag Type="Ability" Time="1.0"/>` (2.0s on AttackBig), which is when
+    her throw sound and her `HeadYell01` face pull the target in. The
+    chieftain (0.6s) and the Shaolin poisoner (1.0s, no knockback) have
+    them too. The multi-hit branch (`FUN_0044af60`, `0x42eebf`) is taken
+    first and ignores it; no clip with Ability tags that the remake plays
+    has more than one hit. Ported in `client/src/puppet-loader.ts`
+    (`abilityTagTimes`) and `#playEventReactions`' `shoveDelay`.
+  - **The damage number's tile.** `FUN_00482b30` is handed the defender
+    node's `getPosition()` (vtable `+0x44`, `0x42f057`) as the visuals are
+    built, before any knockback move has run, so the number shows on the
+    tile the unit was struck on. The remake puts it on the unit's new tile
+    instead. Not changed yet: the challenge suite's numbers are labelled
+    by the unit standing on their tile.
 - **Clip playback speed**: 1:1. The action that plays a puppet clip
   (`FUN_00497870`) is a `CCActionInterval` whose `initWithDuration` is the
   clip's own length (`FUN_00493ab0`'s `+0x10`), with a 0.15 stored beside

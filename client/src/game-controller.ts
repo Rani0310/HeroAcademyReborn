@@ -4029,6 +4029,10 @@ export class GameController {
       const unit = this.#unitById(hit.unitId)!;
       return { x: unit.x, y: unit.y };
     });
+    // Where the shot flies to: the defender's tile as it's hit, not the
+    // one a knockback puts it on - the impaler's harpoon reaches the unit
+    // it then pulls in.
+    const target = { x: defender.x, y: defender.y };
     const flinchOf = this.#flinches(
       result.hits,
       attacker.stats.damageType,
@@ -4127,7 +4131,7 @@ export class GameController {
       (tagTimes.length > 0 ? tagTimes : [0]).forEach((t, i) => {
         const travel = this.#spawnProjectile(
           attacker,
-          defender,
+          target,
           projectileSpec,
           t,
           animName,
@@ -4152,6 +4156,9 @@ export class GameController {
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
         shoveSecs: shoveSeconds(spec),
+        // The impaler's yank on her rope: whoever the attack moves reacts
+        // at her clip's Ability tag, not as the spear lands.
+        shoveDelay: attackerPuppet?.abilityTagTimes[animName],
       },
     );
 
@@ -4337,7 +4344,7 @@ export class GameController {
   /**
    * Launches `attacker`'s ranged-attack visual `spec` (its `<ProjectileInfo>`,
    * or `<ProjectileInfoBig>` on a big attack - see #projectileSpecs) toward
-   * `defender`'s tile - `windupDelay` seconds from now (matching when the attack clip's own
+   * `target`, the defender's tile as it's hit - `windupDelay` seconds from now (matching when the attack clip's own
    * impact frame passes, i.e. the moment the arrow actually leaves the
    * bow), not immediately - #advanceProjectiles holds it un-drawn until
    * then, the same "scheduled to start later" idea #currentAnim already
@@ -4349,7 +4356,7 @@ export class GameController {
    */
   #spawnProjectile(
     attacker: Unit,
-    defender: Unit,
+    target: GridPos,
     spec: ProjectileSpec,
     windupDelay: number,
     animName: AnimName,
@@ -4392,7 +4399,7 @@ export class GameController {
     // comment and re/README.md's "Projectile motion" section. Every other
     // combination just uses the real distance, unchanged.
     const timingDistanceTiles = timingDistance(
-      tileDistance(attacker, defender),
+      tileDistance(attacker, target),
       spec.moveType,
       spec.orient,
       arcHeightTiles,
@@ -4431,9 +4438,9 @@ export class GameController {
       speedTilesPerSec,
       accelTilesPerSec2,
       from: { x: attacker.x, y: attacker.y },
-      to: { x: defender.x, y: defender.y },
+      to: { x: target.x, y: target.y },
       launchOffsetUnits,
-      impactTile: { x: defender.x, y: defender.y },
+      impactTile: { x: target.x, y: target.y },
       distanceTiles: timingDistanceTiles,
       startMs: this.#animMs + windupDelay * 1000,
       impactEffect: spec.impactEffect,
@@ -4449,7 +4456,7 @@ export class GameController {
     this.#spawnLaunchArt(
       spec,
       attacker,
-      defender,
+      target,
       windupDelay,
       launchOffsetUnits,
     );
@@ -4460,15 +4467,15 @@ export class GameController {
    * A Direct shot's `<LaunchArt>`, shown `windupDelay` from now alongside
    * the shot itself - the tail of the original's projectile spawner
    * (FUN_00432a10, see chain-visuals.ts). A sprite (gunner's spray, heavy's
-   * minigun fire) flashes at the attacker's position aimed at the defender; a
+   * minigun fire) flashes at the attacker's position aimed at `target`; a
    * puppet (the pyro's flame) plays from the attacker's BoneLaunchpoint
    * (`launchOffsetUnits`, where the shot leaves from - its feet for a clip
-   * with no such bone), turned toward the defender's tile centre.
+   * with no such bone), turned toward `target`'s centre.
    */
   #spawnLaunchArt(
     spec: ProjectileSpec,
     attacker: Unit,
-    defender: Unit,
+    target: GridPos,
     windupDelay: number,
     launchOffsetUnits: { x: number; y: number } | null,
   ): void {
@@ -4485,7 +4492,7 @@ export class GameController {
         1,
         {
           offsetUnits: launchOffsetUnits ?? undefined,
-          aimAt: { x: defender.x + 0.5, y: defender.y + 0.5 },
+          aimAt: { x: target.x + 0.5, y: target.y + 0.5 },
         },
       );
       return;
@@ -4496,7 +4503,7 @@ export class GameController {
       kind: "launch",
       image,
       at: { x: attacker.x, y: attacker.y },
-      aimAt: { x: defender.x, y: defender.y },
+      aimAt: { x: target.x, y: target.y },
       startMs: this.#animMs + windupDelay * 1000,
     });
   }
@@ -4576,7 +4583,11 @@ export class GameController {
    * single hit with its number right on it. `shoveSecs` is how long a
    * knocked-back survivor takes to reach its new tile - the attacker's,
    * see hit-reaction.ts's shoveSeconds; a KO fall always takes
-   * SHOVE_SECONDS.
+   * SHOVE_SECONDS. `shoveDelay`, when given, is when every unit the hit
+   * moves reacts instead - its flinch or fall and its slide, its bar, and
+   * a dying one's fade - though its number still goes with the hit: the
+   * original does that for a moved unit when the attacker's clip has an
+   * Ability tag (FUN_0042d720 at 0x42eec9), the impaler yanking her rope.
    */
   #playEventReactions(
     events: GameEvent[],
@@ -4587,22 +4598,32 @@ export class GameController {
       earlierHitsOf = () => [],
       flyoutDelayOf = delayOf,
       shoveSecs = SHOVE_SECONDS,
+      shoveDelay,
     }: {
       died?: Unit[];
       flinchOf?: (unitId: number) => AnimName;
       earlierHitsOf?: (unitId: number) => number[];
       flyoutDelayOf?: (unitId: number) => number;
       shoveSecs?: number;
+      shoveDelay?: number;
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
+    const shovedIds = new Set(
+      events.flatMap((e) => (e.type === "knockback" ? [e.unitId] : [])),
+    );
+    /** When `unitId`'s flinch or fall starts, in seconds from now - see `shoveDelay`. */
+    const reactionDelayOf = (unitId: number) =>
+      shoveDelay !== undefined && shovedIds.has(unitId)
+        ? shoveDelay
+        : delayOf(unitId);
     // Each among the bodies before its hit is timed: it's already off the
     // board, and a spell's timing depends on the column it stood in (see
     // castHitDelay), which #unitById only finds for it there.
     for (const unit of died) {
       const body = { unit, fadeStartMs: 0, lying: false };
       this.#fadingBodies.push(body);
-      body.fadeStartMs = hitMs(unit.id);
+      body.fadeStartMs = this.#animMs + reactionDelayOf(unit.id) * 1000;
     }
     // Buff attach/consume have no dedicated animation yet - just narrate.
     for (const ev of events) {
@@ -4621,13 +4642,15 @@ export class GameController {
     // pre-change value, starting at the impact frame, so it reads as a
     // reaction to the hit rather than a bar that's already changed the
     // instant it appears (see render()'s displayHp). result state is
-    // already the post-change value.
+    // already the post-change value. The original updates the bar inside
+    // the reaction itself (FUN_00449820), so a unit waiting on a yank
+    // (`shoveDelay`) drains with it.
     for (const ev of events) {
       if (ev.type === "damage" || ev.type === "heal") {
         this.#healthBarAnims.set(ev.unitId, {
           from: ev.hpBefore,
           to: ev.hpAfter,
-          startMs: hitMs(ev.unitId),
+          startMs: this.#animMs + reactionDelayOf(ev.unitId) * 1000,
         });
       } else if (ev.type === "revive") {
         // A revived unit's bar fills up from empty.
@@ -4731,7 +4754,7 @@ export class GameController {
         dead,
         fall,
         slide && { ...slide, shoveSeconds: SHOVE_SECONDS },
-        delayOf(id),
+        reactionDelayOf(id),
       );
 
       const deadPuppet = this.#unitPuppet(dead);
@@ -4741,7 +4764,7 @@ export class GameController {
       // the fall, from the same impact frame the KnockedOut anim starts -
       // not the attack's approach beforehand - see KO_TIME_SCALE.
       if (koDuration > 0 && this.#slowMotionEndsAtMs === null) {
-        this.#slowMotionStartsAtMs = hitMs(id);
+        this.#slowMotionStartsAtMs = this.#animMs + reactionDelayOf(id) * 1000;
         this.#slowMotionEndsAtMs =
           this.#slowMotionStartsAtMs + koDuration * 1000;
       }
@@ -4756,7 +4779,7 @@ export class GameController {
           shoved,
           flinchOf!(id),
           { ...slide, shoveSeconds: shoveSecs },
-          delayOf(id),
+          reactionDelayOf(id),
         );
       }
     }

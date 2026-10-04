@@ -290,6 +290,15 @@ export interface AnimatedPuppet {
    * such tag, or one that wasn't loaded at all.
    */
   attackHitTimes: Partial<Record<AnimName, number[]>>;
+  /**
+   * Seconds into each clip of its first `<Tag Type="Ability">`, for the
+   * clips that have one: the impaler's yank on her rope (1.0s into her
+   * Attack, 2.0s into her AttackBig), the chieftain's tug. A unit an attack
+   * with this clip knocks back reacts then - its flinch or fall, and the
+   * slide - rather than when the hit lands (FUN_0042d720 gathers it at
+   * 0x42e70f and uses it at 0x42eedd). Absent for a clip with no such tag.
+   */
+  abilityTagTimes: Partial<Record<AnimName, number>>;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -480,6 +489,7 @@ export async function loadAnimatedPuppet(
   const soundTags: Partial<Record<AnimName, Tag[]>> = {};
   const spawnEffectTags: Partial<Record<AnimName, Tag[]>> = {};
   const attackHitTimes: Partial<Record<AnimName, number[]>> = {};
+  const abilityTagTimes: Partial<Record<AnimName, number>> = {};
   // Every part's default look, plus every gear-equip swap it could ever
   // take (a part's own `<Replacement category="..." attachment="...">`) -
   // preloaded up front the same way an OverrideAttachment tag's target
@@ -511,6 +521,8 @@ export async function loadAnimatedPuppet(
       .filter((t) => t.type === "Attack")
       .map((t) => t.time);
     if (hitTimes.length > 0) attackHitTimes[name] = hitTimes;
+    const abilityTag = anim.tags.find((t) => t.type === "Ability");
+    if (abilityTag) abilityTagTimes[name] = abilityTag.time;
     try {
       // Several anim types often share one clip file (Death is usually
       // the KnockedOutIdle clip) - fetch each file once.
@@ -602,6 +614,7 @@ export async function loadAnimatedPuppet(
     soundTags,
     spawnEffectTags,
     attackHitTimes,
+    abilityTagTimes,
   };
 }
 

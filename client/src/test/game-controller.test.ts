@@ -252,6 +252,15 @@ const DATABASE = new Map<string, UnitStats>([
       attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
     }),
   ],
+  // The impaler: throws her harpoon two tiles and pulls the target in.
+  [
+    "harpooner",
+    stats({
+      name: "harpooner",
+      maxRange: 2,
+      attack: { ...stats().attack, knockback: -1 },
+    }),
+  ],
   [
     "ninja",
     stats({
@@ -600,6 +609,8 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ],
   // ...or nothing at all (the archer's arrow).
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
+  // The impaler's harpoon.
+  ["harpooner", projectile({ art: "test/arrow.png" })],
   // The grenade again, with no sound of its own...
   ["rocker", projectile({ puppetPath: "proj/rock" })],
   // A shot with neither art nor a puppet to draw it.
@@ -1019,6 +1030,12 @@ const STILL_FX_XML = `<Puppet>
 const pictureOf = (pose: PuppetPose | undefined) =>
   pose && srcOf(pose[0]!.image).split("/").at(-1);
 /** The test puppet, but its attack lands at 0.1s and again at 0.9s - further apart than a flinch lasts. */
+// The impaler's throw: the test puppet's Attack, which lands at 0.5s, plus
+// her yank on the rope at 1.0s (an Ability tag).
+const HARPOONER_XML = TEST_PUPPET_XML.replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.5"/><Tag Type="Ability" Time="1.0"/>',
+);
 const VOLLEY_XML = TEST_PUPPET_XML.replace(
   '<Tag Type="Attack" Time="0.5"/>',
   '<Tag Type="Attack" Time="0.1"/><Tag Type="Attack" Time="0.9"/>',
@@ -1113,6 +1130,7 @@ beforeEach(() => {
       if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
       if (url.endsWith("/test/volley.Puppet")) return VOLLEY_XML;
+      if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
       if (url.endsWith("/test/medic.Puppet")) {
         return SORCERER_XML.replace(
@@ -3405,6 +3423,77 @@ test("a knockback that knocks the unit out carries it to its new tile as it fall
   // The fall plays at half speed, so 0.1s of it takes 0.2s.
   equal(advance(100).visualPositions.get(orc.id)!.x, 3.5);
   equal(advance(100).visualPositions.get(orc.id)!.x, 4);
+});
+
+/** The harpooner two tiles left of `target`, both with art, the harpoon and the numbers too. */
+function harpoonBoard(target: string, healthFraction = 1) {
+  return board(
+    [placed("harpooner", 0, 2), placed(target, 2, 2, 1, { healthFraction })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART, ...FLYOUT_ART },
+    ["harpooner", target],
+  );
+}
+
+test("a harpoon flies at the throw and hits as it lands, but the pull waits for the yank on the rope", async () => {
+  const { game, unit, clip, advance } = await harpoonBoard("orc");
+  const orc = unit("orc");
+  const damage = damageOf(game, unit("harpooner"), orc);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const x = (frame: RenderState) => frame.visualPositions.get(orc.id)!.x;
+
+  // Thrown at the swing's 0.5s at the orc where it stands - not the tile
+  // the pull will leave it on - two tiles at ten a second.
+  const [harpoon] = advance(600).projectiles;
+  deepEqual(harpoon!.to, { x: 2, y: 2 });
+  equal(harpoon!.fraction, 0.5, "in the air");
+  let frame = advance(100);
+  deepEqual(frame.projectiles, [], "landed at 0.7s");
+  // The number floats up 0.12s after the harpoon lands...
+  frame = advance(120);
+  equal(frame.flyouts[0]!.text, String(damage));
+  // ...but the orc holds its ground, its bar untouched, until she yanks
+  // at 1.0s.
+  frame = advance(170);
+  equal(x(frame), 2, "not pulled yet");
+  equal(frame.displayHp.get(orc.id), 1000, "the bar waits too");
+  equal(clip(orc), "IdleFull", "standing as before the hit");
+  frame = advance(10);
+  equal(clip(orc), "Damaged", "the yank");
+  frame = advance(25);
+  equal(x(frame), 1.875, "on its way");
+  ok(frame.displayHp.get(orc.id)! < 1000, "the bar drains with it");
+  equal(x(advance(75)), 1, "pulled in next to her");
+});
+
+test("a harpoon that knocks its target out drags the body in as it falls, with the yank", async () => {
+  const { game, unit, clip, clips, advance } = await harpoonBoard("orc", 0.2);
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(990);
+  equal(orc.knockedOut, true, "out since the hit");
+  ok(!clips(orc).includes("KnockedOut"), "still standing until the yank");
+  advance(10);
+  equal(clip(orc), "KnockedOut");
+  // The fall plays at half speed from the yank, so 0.05s of it takes 0.1s.
+  equal(advance(100).visualPositions.get(orc.id)!.x, 1.5);
+  equal(advance(100).visualPositions.get(orc.id)!.x, 1);
+});
+
+test("a harpooned unit that dies when knocked out starts fading with the yank, not the hit", async () => {
+  const { game, frames, unit, advance } = await harpoonBoard("skeleton", 0.2);
+  const skeleton = unit("skeleton");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(990);
+  equal(frames.at(-1)!.unitOpacity.get(skeleton.id), undefined, "solid");
+  advance(10);
+  ok(frames.at(-1)!.units.includes(skeleton), "still drawn");
+  ok(advance(200).unitOpacity.get(skeleton.id)! < 1, "fading");
 });
 
 // --- projectiles ------------------------------------------------------------

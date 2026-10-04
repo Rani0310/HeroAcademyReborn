@@ -155,6 +155,7 @@ function puppet(): AnimatedPuppet {
     soundTags: {},
     spawnEffectTags: {},
     attackHitTimes: { Attack: [0.6] },
+    abilityTagTimes: {},
   };
 }
 
@@ -493,6 +494,8 @@ const PUPPET_XML = `<Puppet>
     <Tag Type="PlaySound" Time="0.7" Filename="Mx_Stinger_Random"/>
     <Tag Type="SpawnEffectGroup" Time="0.1" Filename="Effects/FX-Glow"/>
     <Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneLaunchpoint" Filename="Effects/FX-Beam"/>
+    <Tag Type="Ability" Time="1.0"/>
+    <Tag Type="Ability" Time="1.2"/>
   </Anim>
   <Anim type="AttackMelee" name="a/AttackMelee">
     <Tag Type="Attack" Time="0.53"/>
@@ -536,6 +539,9 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   // in clip order.
   deepEqual(p.attackHitTimes.Attack, [0.6]);
   deepEqual(p.attackHitTimes.AttackMelee, [0.53, 0.9]);
+  // The first Ability tag of a clip that has any - the impaler's yank -
+  // and none for a clip without one.
+  deepEqual(p.abilityTagTimes, { Attack: 1.0 });
   // Every PlaySound tag is kept: a file path, and a cue name (a
   // SoundSets.xml set, or a file named as-is - see sound.ts's playSound).
   deepEqual(p.soundTags.Attack, [
