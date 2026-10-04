@@ -9,6 +9,8 @@ import {
 import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
+import type { PuppetPose } from "../puppet-loader.js";
+import { sampleTileFlight } from "../tile-flight.js";
 import type { DomUI } from "../dom-ui.js";
 import { isCompleted } from "../progress.js";
 import { REAPPEAR_SOUND, VANISH_SOUND } from "../teleport-swap.js";
@@ -21,6 +23,7 @@ import type {
   PreplacedUnit,
   PuzzleData,
   ScriptNode,
+  UnitSounds,
 } from "../types.js";
 import {
   clearStorage,
@@ -86,6 +89,13 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
   } as UnitStats;
 }
 
+const buff = (name: string): BuffSpec => ({
+  name,
+  aura: "",
+  effects: [],
+  consume: "never",
+});
+
 const DATABASE = new Map<string, UnitStats>([
   ["knight", stats({ name: "knight", moveRange: 2 })],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
@@ -115,10 +125,63 @@ const DATABASE = new Map<string, UnitStats>([
       },
     } as Partial<UnitStats>),
   ],
-  ...["lobber", "grenadier", "slowpoke"].map(
+  // Healers that do something other than plain healing: one that shields
+  // (no HP, a buff), one that heals itself a cut of what it restores, and
+  // one whose heal does nothing at all (like the TF2 engineer's).
+  ...(
+    [
+      ["warden", 0, 0, [{ ...buff("shield"), aura: "Shield" }]],
+      ["binder", 1, 0.5, []],
+      ["tinkerer", 0, 0, []],
+    ] as const
+  ).map(
+    ([name, roleBonus, bindingHeal, attachOnHeal]) =>
+      [
+        name,
+        stats({
+          name,
+          maxRange: 2,
+          roleBonus,
+          heal: {
+            reviveFraction: 0,
+            bindingHeal,
+            rangeMultiplier: 1,
+            allowFullHealthTarget: false,
+            attachOnHeal: [...attachOnHeal],
+          },
+        } as Partial<UnitStats>),
+      ] as const,
+  ),
+  // A unit whose own hits leave a debuff on what they strike.
+  [
+    "hexer",
+    stats({
+      name: "hexer",
+      attack: {
+        ...stats().attack,
+        attachOnHit: [{ ...buff("hexed"), aura: "Weaken" }],
+      },
+    }),
+  ],
+  ["volley", stats({ name: "volley" })],
+  ...["lobber", "grenadier", "slowpoke", "pyro", "sniper", "flamer"].map(
     (name) =>
       [name, stats({ name, moveRange: 1, minRange: 2, maxRange: 3 })] as const,
   ),
+  [
+    "sorcerer",
+    stats({
+      name: "sorcerer",
+      maxRange: 3,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+    } as Partial<UnitStats>),
+  ],
   [
     "shaman",
     stats({
@@ -148,6 +211,7 @@ const DATABASE = new Map<string, UnitStats>([
       },
     }),
   ],
+  ["gunner", stats({ name: "gunner" })],
   [
     "duelist",
     stats({
@@ -173,14 +237,69 @@ const DATABASE = new Map<string, UnitStats>([
       allyAbility: { swapWithAlly: true, rangeModifier: 100 },
     } as Partial<UnitStats>),
   ],
+  // The ninja again, drawn with a puppet whose Ability lands at 0.3s.
+  [
+    "shinobi",
+    stats({
+      name: "shinobi",
+      allyAbility: { swapWithAlly: true, rangeModifier: 100 },
+    } as Partial<UnitStats>),
+  ],
+  // A soul-leecher with no upgrade art for its tiers.
+  [
+    "ghoul",
+    stats({
+      name: "ghoul",
+      soulLeech: true,
+      attack: { ...stats().attack, leechPct: 0.5 },
+    }),
+  ],
+  // Units drawn with CHAMPION_XML, which has every attack and flinch
+  // variant: one with its own melee and ranged clips, one with no clip
+  // of its own, one whose melee clip isn't an attack at all, a
+  // dual-wielder, a magic user, and two to hit - one armoured.
+  [
+    "champion",
+    stats({
+      name: "champion",
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        meleeAnim: "AttackMelee",
+        rangedAnim: "AttackThrow",
+      },
+    }),
+  ],
+  ["brawler", stats({ name: "brawler" })],
+  [
+    "dancer",
+    stats({ name: "dancer", attack: { ...stats().attack, meleeAnim: "Dance" } }),
+  ],
+  ["twinblade", stats({ name: "twinblade", canDualWield: true })],
+  ["mage", stats({ name: "mage", damageType: "magic" })],
+  ["target", stats({ name: "target" })],
+  ["armored", stats({ name: "armored", defense: 10 })],
+  // Drawn with CELEBRANT_XML.
+  ["hero", stats({ name: "hero" })],
+  ["villain", stats({ name: "villain" })],
+  // A healer whose heal effect comes off a bone (like the medic's beam).
+  [
+    "medic",
+    stats({
+      name: "medic",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+    } as Partial<UnitStats>),
+  ],
+  // The second weapon a dual-wielder can carry, as database.xml lists it.
+  ["twinsword", stats({ name: "twinsword", canDualWield: true })],
 ]);
-
-const buff = (name: string): BuffSpec => ({
-  name,
-  aura: "",
-  effects: [],
-  consume: "never",
-});
 
 function item(over: Partial<PowerupInfo>): PowerupInfo {
   return {
@@ -211,6 +330,26 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
   };
 }
 
+/** Units' own sounds. The squire's are only ever loaded, never played, the same way as the banner's. */
+const UNIT_SOUNDS = new Map<string, UnitSounds>([
+  [
+    "knight",
+    {
+      selectSound: "sound/Knight_Select.mp3",
+      pickUpSound: "sound/Knight_PickUp.mp3",
+      deploySound: "sound/Knight_Deploy.mp3",
+    },
+  ],
+  [
+    "squire",
+    {
+      selectSound: "sound/Squire_Select.mp3",
+      pickUpSound: "sound/Squire_PickUp.mp3",
+      deploySound: "sound/Squire_Deploy.mp3",
+    },
+  ],
+]);
+
 /** The dock items every test board knows: gear, a potion, and two spells. */
 const POWERUPS = new Map<string, PowerupInfo>([
   [
@@ -221,6 +360,26 @@ const POWERUPS = new Map<string, PowerupInfo>([
       buff: buff("sword"),
       equipAnim: "UpgradeWeapon",
       deploySound: "sound/Equip_Sword.mp3",
+      pickUpSound: "sound/Touch_Sword.mp3",
+    }),
+  ],
+  // A weapon a dual-wielder carries as its second (see DATABASE).
+  [
+    "twinsword",
+    item({
+      itemClass: "Gear: Weapon",
+      equipCategory: "weapon",
+      buff: buff("twinsword"),
+    }),
+  ],
+  // Gear whose sounds no other test plays, so the one test that looks for
+  // them being loaded at start sees them fetched.
+  [
+    "banner",
+    item({
+      selectSound: "sound/Banner_Select.mp3",
+      pickUpSound: "sound/Banner_PickUp.mp3",
+      deploySound: "sound/Banner_Deploy.mp3",
     }),
   ],
   [
@@ -272,6 +431,59 @@ const POWERUPS = new Map<string, PowerupInfo>([
     "scroll",
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
+  // The two powers whose hits land column by column (see castHitDelay),
+  // each reaching a tile either side of where it's cast.
+  ...["dragon", "typhoon"].map(
+    (name) =>
+      [
+        name,
+        item({
+          kind: "power",
+          deployTarget: "gameBoard",
+          deployRelation: null,
+          power: 100,
+          aoeRadius: 1,
+        }),
+      ] as const,
+  ),
+  // A spell whose hit leaves a Weaken debuff on what it hits.
+  [
+    "hex",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 50,
+      attack: {
+        ...stats().attack,
+        attachOnHit: [{ ...buff("hex"), aura: "Weaken" }],
+      },
+    }),
+  ],
+  // A spell with its own cast effect.
+  [
+    "blast",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 100,
+      deployEffect: "fx/blast",
+    }),
+  ],
+  ...(["flare", "smoulder", "frozen"] as const).map(
+    (name) =>
+      [
+        name,
+        item({
+          kind: "power",
+          deployTarget: "gameBoard",
+          deployRelation: null,
+          power: 100,
+          deployEffect: `fx/${name}`,
+        }),
+      ] as const,
+  ),
   [
     "pulverizer",
     item({
@@ -328,6 +540,11 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   // A chain: two bolt frames to flicker across each hop, and a burst on
   // each unit it reaches.
   ["shaman", projectile({ moveType: "chain", launchArt: "test/bolt1.png" })],
+  // A shot with a puppet launch effect, like the pyro's flame.
+  [
+    "sorcerer",
+    projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
+  ],
   [
     "wizard",
     projectile({
@@ -339,6 +556,21 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ],
   // A tile a second: two tiles would take 2s.
   ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
+  // A big attack fires something else (the pyro's fireball)...
+  [
+    "pyro",
+    projectile({
+      art: "test/arrow.png",
+      big: projectile({ art: "test/axe.png" }),
+    }),
+  ],
+  // The sorcerer's flame, from a unit drawn with the test puppet, whose
+  // clips have no launch point.
+  ["flamer", projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" })],
+  // ...or nothing at all (the archer's arrow).
+  ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
+  // The grenade again, with a fuse no other test plays (see UNIT_SOUNDS).
+  ["bomber", projectile({ puppetPath: "proj/bomb" })],
 ]);
 
 function settings(over: Partial<GameSettings> = {}): GameSettings {
@@ -452,18 +684,35 @@ const TEST_PUPPET_XML = `<Puppet>
   <Anim type="Damaged" name="test/Damaged"/>
   <Anim type="KnockedOut" name="test/KnockedOut"/>
   <Anim type="KnockedOutIdle" name="test/KnockedOutIdle"/>
+  <Anim type="Revived" name="test/Revived"/>
 </Puppet>`;
 // A won challenge's celebration burst, the same way: its Play clip starts
-// a looping theme, then it settles into its Idle.
+// a looping theme, then it settles into its Idle (the fade-in below).
 const CELEBRATION_XML = `<Puppet>
   <Attachment name="body" textureName="test/body.png"/>
-  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Part type="Body" bone="BoneFade" defaultAttachment="body"/>
   <Anim type="Play" name="fx/Play">
     <Tag Type="PlaySound" Time="0" Filename="sound/Test_Theme.mp3" loop="true"/>
   </Anim>
-  <Anim type="Idle" name="fx/Idle"/>
+  <Anim type="Idle" name="fx/FadeIn"/>
 </Puppet>`;
+/**
+ * A 2s rest loop that fades in a part on BoneFade from nothing: the part's
+ * opacity is half how far into the loop it is. Play clips leave it fully
+ * opaque, so a frame's pose shows which clip is up, and where in it.
+ */
+const FADE_IN_CLIP =
+  `<clip name="c"><node name="BoneFade">` +
+  `<frame time="0" alpha="0"/>` +
+  `<frame time="2" alpha="256"/>` +
+  `</node></clip>`;
+/** How opaque a fade-in part is, `t` seconds into its loop. */
+const fadedTo = (t: number) => (t % 2) / 2;
+function near(actual: number, expected: number, message?: string): void {
+  ok(Math.abs(actual - expected) < 1e-9, message ?? `${actual} != ${expected}`);
+}
 const CLIP_SECONDS: Record<string, number> = {
+  Revived: 0.5,
   Consume: 1,
   Play: 1,
   Ability: 0.3,
@@ -475,6 +724,21 @@ const CLIP_SECONDS: Record<string, number> = {
   Damaged: 0.6,
   KnockedOut: 0.8,
   KnockedOutIdle: 1,
+  Select: 0.5,
+  PickedUp: 0.5,
+  Sleep: 1,
+  AttackMelee: 1,
+  AttackThrow: 1,
+  AttackBig: 1,
+  AttackBigMelee: 1,
+  AttackUpgrade: 1,
+  DamagedMagic: 0.6,
+  DamagedMagicBig: 0.6,
+  DamagedUpgrade: 0.6,
+  Cheer: 1,
+  Defeated: 1,
+  Defeated2: 1,
+  Death: 1,
 };
 const clipXml = (seconds: number) =>
   `<clip name="c"><node name="BoneRoot">` +
@@ -483,6 +747,77 @@ const clipXml = (seconds: number) =>
   `</node></clip>`;
 /** Its one texture, which loads. */
 const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
+// A rack tile's puppet, with a picture for each thing a tile does on the
+// rack, so a test can see which clip is up and where in it. Its 1s
+// IdleFull blinks for the back half; its Select and PickedUp (0.5s each)
+// show their own picture from 0.25s in; its Sleep shows its own throughout.
+const TILE_PUPPET_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Attachment name="blink" textureName="tile/blink.png"/>
+  <Attachment name="selected" textureName="tile/selected.png"/>
+  <Attachment name="picked" textureName="tile/picked.png"/>
+  <Attachment name="asleep" textureName="tile/asleep.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  <Anim type="IdleFull" name="test/IdleFull">
+    <Tag Type="OverrideAttachment" Time="0.5" Part="Body" Attachment="blink"/>
+  </Anim>
+  <Anim type="Select" name="test/Select">
+    <Tag Type="OverrideAttachment" Time="0.25" Part="Body" Attachment="selected"/>
+  </Anim>
+  <Anim type="PickedUp" name="test/PickedUp">
+    <Tag Type="OverrideAttachment" Time="0.25" Part="Body" Attachment="picked"/>
+  </Anim>
+  <Anim type="Sleep" name="test/Sleep">
+    <Tag Type="OverrideAttachment" Time="0" Part="Body" Attachment="asleep"/>
+  </Anim>
+</Puppet>`;
+const TILE_ART = {
+  ...PUPPET_ART,
+  "tile/blink.png": { w: 10, h: 10 },
+  "tile/selected.png": { w: 10, h: 10 },
+  "tile/picked.png": { w: 10, h: 10 },
+  "tile/asleep.png": { w: 10, h: 10 },
+};
+/** The test puppet plus every attack variant (each landing at 0.5s, like its Attack), every flinch, and a Death. */
+const CHAMPION_XML = TEST_PUPPET_XML.replace(
+  "</Puppet>",
+  ["AttackMelee", "AttackThrow", "AttackBig", "AttackBigMelee", "AttackUpgrade"]
+    .map(
+      (name) =>
+        `  <Anim type="${name}" name="test/${name}"><Tag Type="Attack" Time="0.5"/></Anim>\n`,
+    )
+    .join("") +
+    ["DamagedMagic", "DamagedMagicBig", "DamagedUpgrade", "Death"]
+      .map((name) => `  <Anim type="${name}" name="test/${name}"/>\n`)
+      .join("") +
+    "</Puppet>",
+);
+/** The test puppet plus a Cheer that changes picture halfway through its 1s, and two ways to be beaten. */
+const CELEBRANT_XML = TEST_PUPPET_XML.replace(
+  '  <Part type="Body"',
+  '  <Attachment name="cheer" textureName="test/cheer.png"/>\n  <Part type="Body"',
+).replace(
+  "</Puppet>",
+  `  <Anim type="Cheer" name="test/Cheer">
+    <Tag Type="OverrideAttachment" Time="0.5" Part="Body" Attachment="cheer"/>
+  </Anim>
+  <Anim type="Defeated" name="test/Defeated"/>
+  <Anim type="Defeated2" name="test/Defeated2"/>
+</Puppet>`,
+);
+const CELEBRANT_ART = { ...PUPPET_ART, "test/cheer.png": { w: 10, h: 10 } };
+/** A cast effect with no Play clip, only its Idle: the fade-in. */
+const SMOULDER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneFade" defaultAttachment="body"/>
+  <Anim type="Idle" name="fx/FadeIn"/>
+</Puppet>`;
+/** The test puppet, but its attack hits twice: at 0.3s, then 0.6s. */
+const GUNNER_XML = TEST_PUPPET_XML.replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.3"/><Tag Type="Attack" Time="0.6"/>',
+);
 
 // The wraith, one puppet per tier (1, then the upgrades 2-4), each with its
 // own picture so a test can see which is up. Its Consume (1s) takes a body
@@ -496,6 +831,58 @@ const wraithXml = (tier: number) => `<Puppet>
   <Anim type="Attack" name="test/Attack"><Tag Type="Attack" Time="0.5"/></Anim>
   <Anim type="Consume" name="test/Consume"><Tag Type="Attack" Time="0.7"/></Anim>
   <Anim type="Ability" name="test/Ability"/>
+</Puppet>`;
+// A unit whose animations spawn effects. Its Attack spawns an untied swish
+// at its feet at 0.2s and a spark at its hand bone at 0.3s, and lands at
+// 0.5s; its Ability (a heal) spawns a glow at 0.1s and lands at 0.3s; its resting IdleFull
+// carries an untied tag and a sound too, neither of which must ever fire. The Attack clip keys
+// BoneHand at (20, 30) and BoneLaunchpoint at (40, 50), +y up - so (20, -30)
+// and (40, -50) in the game's +y-down puppet space.
+const SORCERER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="sorc/Idle"/>
+  <Anim type="IdleFull" name="sorc/Idle">
+    <Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/idle"/>
+    <Tag Type="PlaySound" Time="0.1" Filename="sound/Sorc_Hum.mp3"/>
+  </Anim>
+  <Anim type="Attack" name="sorc/Attack">
+    <Tag Type="Attack" Time="0.5"/>
+    <Tag Type="SpawnEffectGroup" Time="0.2" Filename="fx/swish"/>
+    <Tag Type="SpawnEffectGroup" Time="0.3" Bone="BoneHand" Filename="fx/spark"/>
+  </Anim>
+  <Anim type="Ability" name="sorc/Ability">
+    <Tag Type="Attack" Time="0.3"/>
+    <Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/glow"/>
+  </Anim>
+</Puppet>`;
+const bone = (name: string, x: number, y: number) =>
+  `<node name="${name}">` +
+  `<frame time="0" translationX="${x}" translationY="${y}" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" translationX="${x}" translationY="${y}" scaleX="1" scaleY="1"/>` +
+  `</node>`;
+const SORCERER_ATTACK_CLIP =
+  `<clip name="c">` +
+  bone("BoneRoot", 0, 0) +
+  bone("BoneHand", 20, 30) +
+  bone("BoneLaunchpoint", 40, 50) +
+  `</clip>`;
+// Every effect puppet: a 1s Play. The spark also has a sound at 0.1s and
+// spawns an ember from its own root at 0.2s. The flare spawns two: an
+// untied one at 0.1s, and one at 0.2s from a bone its clip doesn't have.
+const fxXml = (name: string) => `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Play" name="fx/Play">${
+    name === "spark"
+      ? `<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Spark.mp3"/>` +
+        `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneRoot" Filename="fx/ember"/>`
+      : name === "flare"
+        ? `<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/loose"/>` +
+          `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneTip" Filename="fx/tipped"/>`
+        : ""
+  }</Anim>
+  <Anim type="Idle" name="fx/Idle"/>
 </Puppet>`;
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
@@ -539,21 +926,74 @@ const DOOR_ART = {
   "door/lit.png": { w: 60, h: 120 },
 };
 // Every aura's effect puppet: a ring with a one-shot Play entrance (a chime
-// at 0.05s - a premium square plays it on landing) and a looping Idle.
+// at 0.05s - a premium square plays it on landing) and a looping Idle (the
+// fade-in).
 const AURA_XML = `<Puppet>
   <Attachment name="ring" textureName="aura/ring.png"/>
-  <Part type="Ring" bone="BoneRoot" defaultAttachment="ring"/>
+  <Part type="Ring" bone="BoneFade" defaultAttachment="ring"/>
   <Anim type="Play" name="aura/Play">
     <Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Chime.mp3"/>
   </Anim>
-  <Anim type="Idle" name="aura/Idle"/>
+  <Anim type="Idle" name="aura/FadeIn"/>
 </Puppet>`;
 const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+// Zero-length clips - a single keyframe at time 0, as some shipped ones
+// are. Each still clip below also carries a tag at 0.5s, past that one
+// keyframe, swapping in a "late" picture: a clip with no length holds its
+// opening frame, which the tag is never reached from. (Sampled at any
+// time that isn't a number, it would count as reached.)
+const STILL_CLIP = `<clip name="c"><node name="BoneRoot"><frame time="0"/></node></clip>`;
+const stillAnim = (type: string, part: string) =>
+  `<Anim type="${type}" name="x/Still">` +
+  `<Tag Type="OverrideAttachment" Time="0.5" Part="${part}" Attachment="late"/></Anim>`;
+const STILL_ATTACHMENT = '<Attachment name="late" textureName="test/late.png"/>';
+const STILL_ART = { "test/late.png": { w: 10, h: 10 } };
+/** A premium ring (the Defense square's) whose Idle is still. */
+const STILL_AURA_XML = AURA_XML.replace(
+  "<Part ",
+  `${STILL_ATTACHMENT}\n  <Part `,
+).replace('<Anim type="Idle" name="aura/FadeIn"/>', stillAnim("Idle", "Ring"));
+/** A rack tile whose IdleFull and PickedUp are still. */
+const STILL_TILE_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  ${STILL_ATTACHMENT}
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  ${stillAnim("IdleFull", "Body")}
+  ${stillAnim("PickedUp", "Body")}
+</Puppet>`;
+/** The TF2 door, whose Idle is still. */
+const STILL_DOOR_XML = DOOR_XML.replace(
+  "<Part ",
+  `${STILL_ATTACHMENT}\n  <Part `,
+).replace('<Anim type="Idle" name="door/Idle"/>', stillAnim("Idle", "Door"));
+/** The defeat burst: the celebration, but its Idle is still. */
+const DEFEAT_XML = CELEBRATION_XML.replace(
+  "<Part ",
+  `${STILL_ATTACHMENT}\n  <Part `,
+).replace('<Anim type="Idle" name="fx/FadeIn"/>', stillAnim("Idle", "Body"));
+/** A cast effect with no Play, and a still Idle. */
+const STILL_FX_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  ${STILL_ATTACHMENT}
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  ${stillAnim("Idle", "Body")}
+</Puppet>`;
+/** The picture a pose shows, by file name. */
+const pictureOf = (pose: PuppetPose | undefined) =>
+  pose && srcOf(pose[0]!.image).split("/").at(-1);
+/** The test puppet, but its attack lands at 0.1s and again at 0.9s - further apart than a flinch lasts. */
+const VOLLEY_XML = TEST_PUPPET_XML.replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.1"/><Tag Type="Attack" Time="0.9"/>',
+);
 /** The board's aura table: which effect, drawn behind (< 0) or in front, how high. */
 const AURAS = new Map<string, AuraInfo>([
   ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15 }],
   ["PremiumSquarePower", { effect: "aura/power", zOrder: 1000, offsetY: 0 }],
   ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
+  ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
+  ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -619,21 +1059,60 @@ beforeEach(() => {
     // doesn't.
     mockFetch((url) => {
       if (url.endsWith(".mp3")) return { body: url };
+      if (url.endsWith("/test/sorcerer.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/test/gunner.Puppet")) return GUNNER_XML;
+      if (url.endsWith("/test/tile.Puppet")) return TILE_PUPPET_XML;
+      if (
+        /\/test\/(champion|brawler|dancer|twinblade|mage|target|armored)\.Puppet$/.test(
+          url,
+        )
+      ) {
+        return CHAMPION_XML;
+      }
+      if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/Still.PuppetAnim")) return STILL_CLIP;
+      if (url.endsWith("/aura/still.Puppet")) return STILL_AURA_XML;
+      if (url.endsWith("/test/stilltile.Puppet")) return STILL_TILE_XML;
+      if (url.endsWith("/Effects/DoorTF201.Puppet")) return STILL_DOOR_XML;
+      if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
+      if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
+      if (url.endsWith("/test/volley.Puppet")) return VOLLEY_XML;
+      if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
+      if (url.endsWith("/test/medic.Puppet")) {
+        return SORCERER_XML.replace(
+          'Time="0.1" Filename="fx/glow"',
+          'Time="0.1" Bone="BoneHand" Filename="fx/beam"',
+        );
+      }
+      if (url.endsWith("/fx/smoulder.Puppet")) return SMOULDER_XML;
+      // The odd healers, each with its own glow on its Ability.
+      const healer = /\/test\/(warden|binder|tinkerer)\.Puppet$/.exec(url)?.[1];
+      if (healer) return SORCERER_XML.replace("fx/glow", `fx/${healer}Glow`);
+      if (url.endsWith("/test/bard.Puppet")) {
+        return TEST_PUPPET_XML.replace(
+          "sound/Test_Swing.mp3",
+          "sound/Bard_Strum.mp3",
+        );
+      }
+      const fx = /\/fx\/(\w+)\.Puppet$/.exec(url)?.[1];
+      if (fx) return fxXml(fx);
+      if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
       const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
       if (tier !== undefined) return wraithXml(Number(tier || 1));
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
-      if (
-        url.endsWith("/Effects/VictoryChallenge01.Puppet") ||
-        url.endsWith("/Effects/Defeated01.Puppet")
-      ) {
+      if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
       }
       const font = /\/(\w+flyout|BigNotify)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
+      if (url.endsWith("/proj/bomb.Puppet")) {
+        return GRENADE_XML.replace("sound/Test_Fuse.mp3", "sound/Bomb_Fuse.mp3");
+      }
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
-      const clip = /\/(?:test|fx|proj|door|aura)\/(\w+)\.PuppetAnim$/.exec(
+      if (url.endsWith("/FadeIn.PuppetAnim")) return FADE_IN_CLIP;
+      const clip = /\/(?:test|fx|proj|door|aura|sorc)\/(\w+)\.PuppetAnim$/.exec(
         url,
       )?.[1];
       if (clip && CLIP_SECONDS[clip] !== undefined) {
@@ -670,6 +1149,8 @@ async function board(
   art: Record<string, { w: number; h: number }> = {},
   /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
   puppets: string[] = [],
+  /** The constructor's own options, over the board's defaults (rng: always the first choice). */
+  options: { civName?: string; rng?: () => number } = {},
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -684,6 +1165,8 @@ async function board(
   const log: string[] = [];
   /** Per unit id, each clip it has shown in turn (a clip shown on many frames in a row counts once). */
   const clipsSeen = new Map<number, string[]>();
+  /** Per unit id, each separate play of a clip, told apart by when it started - two flinches in a row are two runs. */
+  const runsSeen = new Map<number, { name: string; startMs?: number }[]>();
   const ui = {
     log: (message: string) => log.push(message),
     showDialog: () => {},
@@ -704,19 +1187,26 @@ async function board(
     AURAS,
     PREMIUM_TILES,
     POWERUPS,
-    new Map(),
+    UNIT_SOUNDS,
     PROJECTILES,
     new Map(civs.map((civ) => [civ.name, civ])),
     {
       // Every random draw takes the first choice: the first tile left in
       // the chest, the first of a set of sounds.
       rng: () => 0,
+      ...options,
       // The clip each unit with art shows, every frame.
       observer: {
         unitClip: (u, clip) => {
           const seen = clipsSeen.get(u.id) ?? [];
           if (seen.at(-1) !== clip.name) seen.push(clip.name);
           clipsSeen.set(u.id, seen);
+          const runs = runsSeen.get(u.id) ?? [];
+          const last = runs.at(-1);
+          if (last?.name !== clip.name || last.startMs !== clip.startMs) {
+            runs.push({ name: clip.name, startMs: clip.startMs });
+          }
+          runsSeen.set(u.id, runs);
         },
       },
     },
@@ -743,7 +1233,9 @@ async function board(
   const clip = (u: { id: number }) => clipsSeen.get(u.id)?.at(-1);
   /** Every clip `u` has shown so far, in order. */
   const clips = (u: { id: number }) => clipsSeen.get(u.id) ?? [];
-  return { game, log, frames, unit, advance, clip, clips, outcomes };
+  /** Every separate play of a clip `u` has shown, in order. */
+  const runs = (u: { id: number }) => runsSeen.get(u.id) ?? [];
+  return { game, log, frames, unit, advance, clip, clips, runs, outcomes };
 }
 
 const keys = (tiles: Iterable<string>) => [...tiles].sort();
@@ -780,6 +1272,73 @@ test("start: with no art or sound to be had, the board still comes up and draws"
   equal(first.tileRackImage, null);
   equal(first.apWheel, null);
   equal(first.poses.size, 0, "no unit art, so no sprites");
+});
+
+/** Every URL fetched from now on. */
+function recordFetches(): string[] {
+  const urls: string[] = [];
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) => {
+    urls.push(String(input));
+    return ours(input as RequestInfo);
+  }) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+  return urls;
+}
+
+test("every sound the board's units and tiles can make is loaded before play starts", async () => {
+  const fetched = recordFetches();
+  await board(STANDARD, {}, { hand: ["squire", "banner", "bard", "bomber"] }, [], {}, [
+    "bard",
+  ]);
+  for (const file of [
+    "sound/Squire_Select.mp3",
+    "sound/Squire_PickUp.mp3",
+    "sound/Squire_Deploy.mp3",
+    "sound/Banner_Select.mp3",
+    "sound/Banner_PickUp.mp3",
+    "sound/Banner_Deploy.mp3",
+    "sound/Bard_Strum.mp3", // its Attack clip's
+    "sound/Bomb_Fuse.mp3", // its thrown grenade's
+  ]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/${file}`)),
+      `${file} was loaded`,
+    );
+  }
+});
+
+test("every effect the board's spells and healers can set off is loaded before play starts, but none for a heal that can't do anything", async () => {
+  const fetched = recordFetches();
+  const healers = ["sorcerer", "warden", "binder", "tinkerer"];
+  await board(STANDARD, {}, { hand: ["blast", ...healers] }, [], {}, healers);
+  const loaded = (path: string) =>
+    fetched.some((url) => url.endsWith(`/${path}.Puppet`));
+  ok(loaded("fx/blast"), "the spell's cast effect");
+  ok(loaded("fx/glow"), "a reviving healer's glow");
+  ok(loaded("fx/wardenGlow"), "a shielding healer's");
+  ok(loaded("fx/binderGlow"), "a healer that can't revive");
+  ok(loaded("test/tinkerer"));
+  equal(loaded("fx/tinkererGlow"), false, "the do-nothing heal's");
+});
+
+test("an action the settings give no price costs 1 AP", async () => {
+  const { game } = await board([...CLINIC, placed("orc", 3, 2, 1)], {
+    actionCosts: {},
+  });
+  game.handleTileClick(1, 2);
+  game.handleTileClick(1, 1); // the knight walks
+  equal(game.game.ap, 4);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3); // the cleric heals the archer
+  equal(game.game.ap, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // and hits the orc
+  equal(game.game.ap, 2);
+  const orc = game.game.units.find((u) => u.x === 3 && u.y === 2)!;
+  ok(orc.hp < orc.maxHp);
 });
 
 // --- selecting -----------------------------------------------------------
@@ -845,6 +1404,22 @@ test("clicking a tile the selected unit can't reach drops the selection and move
   equal(game.selectedUnit, null);
   deepEqual([unit("knight").x, unit("knight").y], [2, 2]);
   equal(game.game.ap, 5);
+});
+
+const KNIGHT_SELECT = "sound/Knight_Select.mp3";
+
+test("touching a unit plays its own select sound, even out of AP, when it can't be selected", async () => {
+  let { game } = await board();
+  game.handleTileClick(2, 2);
+  equal(timesHeard(KNIGHT_SELECT), 1);
+  game.handleTileClick(3, 2); // the orc, which has none
+  equal(played.length, 1);
+
+  played.length = 0;
+  ({ game } = await board(STANDARD, { actionPointsPerTurn: 0 }));
+  game.handleTileClick(2, 2);
+  equal(timesHeard(KNIGHT_SELECT), 1);
+  equal(game.selectedUnit, null);
 });
 
 // --- moving --------------------------------------------------------------
@@ -1362,6 +1937,101 @@ test("a plain unit isn't offered a body to deploy onto", async () => {
   equal(game.deployTargets.has("4,2"), false);
 });
 
+test("lifting a tile off the rack plays its pick-up sound, a unit's or an item's, and out of AP it only plays the sound", async () => {
+  let { game } = await handBoard(["knight", "sword"]);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  equal(timesHeard("sound/Knight_PickUp.mp3"), 1);
+  game.endHandDrag(...tileCentre(4, 4), true);
+  game.beginHandDrag(1, ...tileCentre(4, 4));
+  equal(timesHeard("sound/Touch_Sword.mp3"), 1);
+
+  ({ game } = await handBoard(["knight"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
+  }));
+  game.beginHandDrag(0, 100, 200);
+  equal(timesHeard("sound/Knight_PickUp.mp3"), 2);
+  equal(game.deployTargets.size, 0);
+});
+
+test("a unit deployed onto the board plays its own deploy sound", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  equal(timesHeard("sound/Knight_Deploy.mp3"), 0);
+  game.handleTileClick(0, 0);
+  equal(timesHeard("sound/Knight_Deploy.mp3"), 1);
+});
+
+/** A rack of two tiles drawn with TILE_PUPPET_XML, with ZONE to deploy onto. */
+function tileRack() {
+  return board(
+    WITH_ARCHER_IN_ZONE,
+    {},
+    { hand: ["tile", "tile"], deployZone: ZONE },
+    [],
+    TILE_ART,
+    ["tile"],
+  );
+}
+/** The picture a pose shows ("body", "blink", "selected"...), if there is a pose. */
+const lookOf = (pose: PuppetPose | undefined) =>
+  pose && /\/(\w+)-hd\.png$/.exec(srcOf(pose[0]!.image))?.[1];
+/** What each of the rack's first two slots shows in `frame`. */
+const rackLooks = (frame: RenderState) =>
+  [0, 1].map((i) => lookOf(frame.handPoses.get(i)));
+
+test("tiles resting on the rack loop their IdleFull on the board's one clock, and a readied one its Select from the moment it was picked", async () => {
+  const { game, advance } = await tileRack();
+  deepEqual(rackLooks(advance(0)), ["body", "body"]);
+  deepEqual(rackLooks(advance(800)), ["blink", "blink"], "in step");
+
+  game.handleHandClick(0);
+  deepEqual(rackLooks(advance(0)), ["body", "blink"], "its Select starts");
+  deepEqual(rackLooks(advance(250)), ["selected", "body"]);
+  deepEqual(rackLooks(advance(250)), ["body", "body"], "and loops");
+
+  game.handleHandClick(0);
+  deepEqual(rackLooks(advance(300)), ["blink", "blink"], "back in step");
+});
+
+test("while the tiles are asleep each one on the rack plays its Sleep, but a readied one still plays its Select", async () => {
+  const { game, advance } = await tileRack();
+  game.tilesAsleep = true;
+  deepEqual(rackLooks(advance(10)), ["asleep", "asleep"]);
+  game.handleHandClick(0);
+  deepEqual(rackLooks(advance(250)), ["selected", "asleep"]);
+});
+
+test("a dragged tile leaves its slot and follows the pointer, looping its PickedUp from the moment it was lifted", async () => {
+  const { game, advance } = await tileRack();
+  advance(800);
+  game.beginHandDrag(0, 100, 200);
+  let frame = advance(0);
+  deepEqual(rackLooks(frame), [undefined, "blink"], "gone from its slot");
+  deepEqual(
+    [lookOf(frame.handDrag?.pose), frame.handDrag?.x, frame.handDrag?.y],
+    ["body", 100, 200],
+  );
+
+  game.updateHandDrag(300, 400);
+  frame = advance(250);
+  deepEqual(
+    [lookOf(frame.handDrag?.pose), frame.handDrag?.x, frame.handDrag?.y],
+    ["picked", 300, 400],
+  );
+  equal(lookOf(advance(250).handDrag?.pose), "body", "and loops");
+
+  game.endHandDrag(300, 400, true); // on the knight: back to the rack
+  frame = advance(0);
+  equal(frame.handDrag, null);
+  deepEqual(rackLooks(frame), ["body", "body"]);
+});
+
+test("a dragged tile with no art isn't drawn at the pointer", async () => {
+  const { game, frames } = await handBoard(["knight"]);
+  game.beginHandDrag(0, 100, 200);
+  equal(frames.at(-1)!.handDrag, null);
+});
+
 // --- item tiles: gear, potions and spells -------------------------------
 
 const buffNames = (u: { buffs: { spec: BuffSpec }[] }) =>
@@ -1597,6 +2267,50 @@ test("each drawn tile is thrown from the door in turn, with a throw sound, and l
   equal(game.flyingTiles, 0);
 });
 
+test("a tile in the air is drawn along its flight, in step with the tiles already on the rack, and its slot stays empty until it lands", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: Array<string>(7).fill("tile") },
+    [],
+    TILE_ART,
+    ["tile"],
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  let frame = advance(0);
+  deepEqual(frame.tileFlights, [
+    { pose: [], slot: 0, progress: 0, lift: 0, rotation: 0, scale: 1 },
+  ]);
+  deepEqual(rackLooks(frame), [undefined, "body"]);
+
+  frame = advance(750); // 0.25s into its flight
+  const [flight] = frame.tileFlights;
+  const { progress, lift, rotation, scale } = sampleTileFlight(0.25)!;
+  deepEqual(
+    [flight!.slot, flight!.progress, flight!.lift, flight!.rotation, flight!.scale],
+    [0, progress, lift, rotation, scale],
+  );
+  deepEqual(
+    [lookOf(flight!.pose), ...rackLooks(frame)],
+    ["blink", undefined, "blink"],
+  );
+
+  advance(260); // landed
+  frame = advance(10);
+  deepEqual(frame.tileFlights, []);
+  deepEqual(rackLooks(frame), ["body", "body"]);
+});
+
+test("a tile with no art isn't drawn in the air", async () => {
+  const { game, advance } = await board(STANDARD, {}, { hand: EIGHT });
+  game.swapHandTile(0);
+  game.endTurn();
+  equal(advance(0).tileFlights.length, 1, "waiting behind the door");
+  equal(advance(750).tileFlights.length, 0);
+  equal(game.flyingTiles, 1, "though it is in the air");
+});
+
 /** Seven tiles: six on the rack, "armor" waiting in the chest. */
 const SEVEN = [
   "sword",
@@ -1684,14 +2398,16 @@ test("a swap is refused for an empty slot, without the AP for it, or once the ch
   equal(game.rack[0], "sword");
 });
 
+/** The Council's deck, for the board to recognise from its knight. */
+const COUNCIL: CivInfo = {
+  name: "humans",
+  id: 0,
+  actionsPerTurn: 5,
+  deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
+};
+
 test("dealing an opening hand fills the rack from the civ's whole deck and starts a fresh undo history", async () => {
-  const council: CivInfo = {
-    name: "humans",
-    id: 0,
-    actionsPerTurn: 5,
-    deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
-  };
-  const { game, log } = await board(STANDARD, {}, {}, [council]);
+  const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
   game.dealOpeningHand();
@@ -1707,6 +2423,35 @@ test("dealing an opening hand fills the rack from the civ's whole deck and start
   equal(game.canUndo(), false);
   equal(game.selectedUnit, null);
   ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
+});
+
+test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
+  const elves: CivInfo = {
+    name: "elves",
+    id: 1,
+    actionsPerTurn: 5,
+    deck: ["orc", "orc", "orc", "orc", "orc", "orc", "potion"],
+  };
+  let { game } = await board(STANDARD, {}, {}, [COUNCIL, elves], {}, [], {
+    civName: "elves",
+  });
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["potion"]);
+
+  ({ game } = await board(STANDARD, {}, { hand: ["sword"] }, [COUNCIL], {}, [], {
+    civName: "goblins",
+  }));
+  game.dealOpeningHand();
+  deepEqual(game.rack, ["sword", null, null, null, null, null], "no such civ");
+});
+
+test("with no random source given, the deal is drawn with Math.random", async () => {
+  mock.method(Math, "random", () => 0.99);
+  const { game } = await board(STANDARD, {}, {}, [COUNCIL], {}, [], {
+    rng: undefined,
+  });
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["knight"], "the last tile left, each time");
 });
 
 test("with no civ to deal from, dealing does nothing", async () => {
@@ -2133,6 +2878,25 @@ test("a win shows its celebration and starts its looping theme, which stops when
   ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
 });
 
+test("a celebration settles into its looping Idle once its Play has run", async () => {
+  const { game, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  /** How opaque the celebration is drawn `ms` from now. */
+  const alphaAfter = (ms: number) =>
+    advance(ms).gameOverEffects[0]!.pose[0]!.alpha;
+  equal(alphaAfter(990), 1, "still in its 1s Play");
+  near(alphaAfter(260), fadedTo(0.25), "0.25s into its Idle");
+  near(alphaAfter(2000), fadedTo(0.25), "and round again");
+});
+
 test("undoing a lost challenge takes its ending away, theme and all", async () => {
   const { game, advance } = await board(
     STANDARD,
@@ -2298,7 +3062,55 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
   equal(advance(200).flyouts.length, 0);
 });
 
+test("a floating number fades out over the last 0.16 of its life", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], FLYOUT_ART);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(120); // it starts
+  const [number] = advance(1530).flyouts; // 0.9 of the way through its 1.7s
+  near(number!.alpha, 1 - (0.9 - 0.84) / 0.16);
+});
+
 // --- healing ----------------------------------------------------------------
+
+test("a heal that restores nothing but leaves a buff shields the ally, wearing that buff's aura", async () => {
+  const { game, log, frames, unit } = await board(
+    [
+      placed("warden", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    AURA_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const archer = unit("archer");
+  equal(archer.hp, 500);
+  ok(log.includes("warden shields archer. AP: 4"));
+  deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 5]]);
+});
+
+test("a binding heal gives the healer a cut of what it restores, and says so", async () => {
+  const { game, log, unit } = await board([
+    placed("binder", 2, 2, 0, { healthFraction: 0.5 }),
+    placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    placed("orc", 5, 2, 1),
+  ]);
+  const expected = resolveHeal(game.game, unit("binder").id, unit("archer").id);
+  ok(expected.bindingHeal > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(unit("binder").hp, 500 + expected.bindingHeal);
+  ok(
+    log.includes(
+      `binder heals archer for ${expected.hits[0]!.amount}, ` +
+        `healing itself for ${expected.bindingHeal}. AP: 4`,
+    ),
+  );
+});
 
 /** A cleric with a hurt archer and an unhurt knight beside it. */
 const CLINIC = [
@@ -2943,6 +3755,39 @@ test("walking onto a premium square puts the ring on as the unit arrives, with i
   ok(heard(CHIME), "its entrance chimes 0.05s in");
 });
 
+test("after its entrance, a premium ring falls into step with one that was already there", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("knight", 4, 2)],
+    {},
+    {
+      premiumTiles: [
+        { type: "Power", x: 2, y: 0 },
+        { type: "Power", x: 4, y: 2 },
+      ],
+    },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const [walker, stander] = game.game.units;
+  /** How opaque each knight's ring is drawn `ms` from now. */
+  const ringsAfter = (ms: number) => {
+    const frame = advance(ms);
+    return [walker!, stander!].map(
+      (u) => frame.auraPoses.get(u.id)![0]!.pose[0]!.alpha,
+    );
+  };
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 0); // two tiles: 0.6s
+  advance(610); // there: its 1s entrance starts
+  const [entering, resting] = ringsAfter(990);
+  equal(entering, 1, "still entering");
+  ok(resting! < 1);
+  const [walkerRing, standerRing] = ringsAfter(20);
+  ok(standerRing! < 1);
+  near(walkerRing!, standerRing!);
+});
+
 test("walking off a premium square takes the ring away", async () => {
   const { game, unit, advance } = await board(
     [placed("knight", 2, 0)],
@@ -3353,6 +4198,18 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
   equal(game.selectedUnit, unit("knight"), "still plays");
 });
 
+test("an aura the board's aura table doesn't list just isn't shown, with nothing to warn about", async () => {
+  const { frames, unit } = await board(
+    [placed("knight", 4, 2), placed("orc", 7, 4, 1)],
+    {},
+    { premiumTiles: [{ type: "Speed", x: 4, y: 2 }] },
+    [],
+    AURA_ART,
+  );
+  equal(frames.at(-1)!.auraPoses.has(unit("knight").id), false);
+  equal(warned("PremiumSquareSpeed"), false);
+});
+
 test("a premium square of a kind the settings give no overlay for is warned about", async () => {
   const { frames } = await board(
     STANDARD,
@@ -3458,4 +4315,714 @@ test("deploying a tile the unit database doesn't know is warned about, and nothi
   equal(game.rack[0], "ghost");
   equal(game.game.ap, 5);
   equal(game.deployTargets.size, 0);
+});
+
+// --- effects that animations spawn ------------------------------------------
+
+/** The sorcerer with an orc two tiles off and a hurt archer beside it. */
+const ARCANE = [
+  placed("sorcerer", 2, 2),
+  placed("orc", 4, 2, 1),
+  placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+];
+const ARCANE_ART = { ...PUPPET_ART, ...PROJECTILE_ART };
+/** Lets an effect a frame just spawned (it's added a moment later) be drawn. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const arcaneBoard = (preplace = ARCANE, puppets = ["sorcerer"]) =>
+  board(preplace, {}, {}, [], ARCANE_ART, puppets);
+
+test("an attack's effects spawn as its clip reaches them: an untied one at the attacker's feet, a bone's where that bone is", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(210);
+  await settle();
+  let effects = advance(0).castEffects;
+  equal(effects.length, 1, "the swish, at 0.2s");
+  deepEqual(
+    [effects[0]!.x, effects[0]!.y, effects[0]!.offsetUnits, effects[0]!.facing],
+    [2, 2, undefined, 1],
+  );
+  advance(100);
+  await settle();
+  effects = advance(0).castEffects;
+  equal(effects.length, 2, "and the spark, at 0.3s");
+  deepEqual(effects[1]!.offsetUnits, { x: 20, y: -30 }, "at the hand bone");
+});
+
+test("an effect plays its own sounds, and spawns the effects it carries", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(310);
+  await settle();
+  advance(0);
+  equal(heard("sound/Test_Spark.mp3"), false);
+  advance(100); // the spark is 0.1s in
+  ok(heard("sound/Test_Spark.mp3"));
+  advance(110); // 0.2s in: its ember
+  await settle();
+  const atHand = advance(0).castEffects.filter(
+    (e) => e.offsetUnits?.x === 20 && e.offsetUnits.y === -30,
+  );
+  equal(atHand.length, 2, "the spark and the ember it threw off");
+});
+
+test("the shot leaves from the attacker's launch point, with a flame-style launch effect aimed at the target", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(510);
+  await settle();
+  const frame = advance(0);
+  deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 40, y: -50 });
+  const flame = frame.castEffects.find((e) => e.aimAt);
+  deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
+  deepEqual(flame!.offsetUnits, { x: 40, y: -50 });
+});
+
+test("a resting animation's untied effect never spawns, and its sound never plays", async () => {
+  const { advance } = await arcaneBoard();
+  advance(500);
+  await settle();
+  deepEqual(advance(1000).castEffects, []);
+  equal(heard("sound/Sorc_Hum.mp3"), false);
+});
+
+test("a heal shows the healer's glow at its tile, once its clip reaches it", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  await settle();
+  deepEqual(advance(50).castEffects, [], "not before 0.1s");
+  const [glow] = advance(60).castEffects;
+  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, undefined]);
+  // The heal spawns it, and only the heal: the Ability clip passing its tag
+  // doesn't spawn a second.
+  await settle();
+  equal(advance(0).castEffects.length, 1);
+});
+
+test("a heal effect tied to a bone of the healer's Ability spawns once, from the clip, not again for the heal", async () => {
+  const { game, advance } = await arcaneBoard(
+    [
+      placed("medic", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 5, 2, 1),
+    ],
+    ["medic"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(110);
+  await settle();
+  equal(advance(0).castEffects.length, 1);
+});
+
+test("a revive splashes the raised unit from behind and in front", async () => {
+  const { game, advance } = await arcaneBoard(
+    [placed("sorcerer", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    ["sorcerer", "reviveBackEffect", "reviveFrontEffect"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  await settle();
+  const splashes = advance(310).castEffects.filter((e) => e.y === 3);
+  deepEqual(splashes.map((e) => [e.layer, e.x, e.y]).sort(), [
+    ["back", 2, 3],
+    ["front", 2, 3],
+  ]);
+});
+
+test("attacking to the left mirrors a bone's effects and the launch point", async () => {
+  const { game, advance } = await arcaneBoard([
+    placed("sorcerer", 4, 2),
+    placed("orc", 2, 2, 1),
+  ]);
+  game.handleTileClick(4, 2);
+  game.handleTileClick(2, 2);
+  advance(310);
+  await settle();
+  const spark = advance(0).castEffects.find((e) => e.offsetUnits);
+  deepEqual(spark!.offsetUnits, { x: -20, y: -30 });
+  equal(spark!.facing, -1);
+  advance(200);
+  await settle();
+  deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -40, y: -50 });
+});
+
+// --- more combat detail -------------------------------------------------------
+
+test("the dragon's breath lands 1.2s in on its own column and sooner a column off; the typhoon 0.3s in, a little later each column out", async () => {
+  const cast = async (power: string) => {
+    const b = await board(
+      [placed("knight", 0, 0), placed("orc", 3, 2, 1), placed("orc", 4, 2, 1)],
+      {},
+      { hand: [power] },
+    );
+    b.game.handleHandClick(0);
+    b.game.handleTileClick(3, 2);
+    const [onColumn, oneOff] = b.game.game.units.filter(
+      (u) => u.typeName === "orc",
+    );
+    const hit = (u: { id: number }) =>
+      b.frames.at(-1)!.reactingUnitIds.has(u.id);
+    return { ...b, onColumn: onColumn!, oneOff: oneOff!, hit };
+  };
+
+  let b = await cast("dragon");
+  b.advance(640);
+  equal(b.hit(b.oneOff), false);
+  b.advance(20); // 0.66s: 0.9 - 0.25 a column
+  ok(b.hit(b.oneOff));
+  b.advance(530);
+  equal(b.hit(b.onColumn), false);
+  b.advance(20); // 1.21s: 0.9 + 0.3 on the cast's own column
+  ok(b.hit(b.onColumn));
+
+  b = await cast("typhoon");
+  b.advance(290);
+  equal(b.hit(b.onColumn), false);
+  b.advance(20); // 0.31s
+  ok(b.hit(b.onColumn));
+  equal(b.hit(b.oneOff), false);
+  b.advance(60); // 0.37s: 0.3 + 0.06 a column
+  ok(b.hit(b.oneOff));
+});
+
+test("a spell's hit can leave a debuff on what it hits, shown by its aura, and the log says so", async () => {
+  const { game, log, frames, unit } = await board(
+    STANDARD,
+    {},
+    { hand: ["hex"] },
+    [],
+    AURA_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual(buffNames(unit("orc")), ["hex"]);
+  ok(log.includes("orc gains hex."));
+  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 30]]);
+});
+
+test("an attack that hits twice makes its target flinch at the first hit, and resolves at the second", async () => {
+  const { game, unit, clip, runs, advance } = await board(
+    [placed("gunner", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["gunner", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(290);
+  equal(clip(orc), "IdleFull", "standing until the first hit");
+  let frame = advance(20);
+  equal(
+    frame.reactingUnitIds.has(orc.id),
+    false,
+    "the bar waits for the last hit",
+  );
+  equal(frame.displayHp.get(orc.id), 1000);
+  frame = advance(300);
+  ok(frame.reactingUnitIds.has(orc.id), "0.61s: the hit that counts");
+  const flinches = runs(orc).filter((r) => r.name === "Damaged");
+  equal(flinches.length, 2, "two separate flinches");
+  equal(flinches[1]!.startMs! - flinches[0]!.startMs!, 300);
+});
+
+test("an earlier hit's flinch is the defender's own, but plain Damaged on one the attack knocks out", async () => {
+  const firstFlinch = async (healthFraction: number) => {
+    const { game, unit, clip, advance } = await board(
+      [placed("gunner", 2, 2), placed("armored", 3, 2, 1, { healthFraction })],
+      {},
+      {},
+      [],
+      PUPPET_ART,
+      ["gunner", "armored"],
+    );
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    advance(310);
+    return clip(unit("armored"));
+  };
+  equal(await firstFlinch(1), "DamagedUpgrade");
+  equal(await firstFlinch(0.05), "Damaged", "knocked out by the second");
+});
+
+test("a revived unit lies still until the heal lands, then gets up", async () => {
+  const { game, unit, clip, clips, advance } = await board(
+    [placed("sorcerer", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    {},
+    [],
+    ARCANE_ART,
+    ["sorcerer", "archer"],
+  );
+  const archer = unit("archer");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(archer.knockedOut, false, "up already, as far as the rules go");
+  advance(290);
+  equal(clip(archer), "KnockedOutIdle");
+  advance(20); // 0.31s: the heal lands
+  equal(clip(archer), "Revived");
+  advance(500);
+  equal(
+    clip(archer),
+    "IdleWeak",
+    "on its feet, with the 150 HP it came back with",
+  );
+  deepEqual(clips(archer).slice(-3), ["KnockedOutIdle", "Revived", "IdleWeak"]);
+});
+
+test("the ending waits for a unit that died to finish fading out", async () => {
+  const { game, outcomes, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("skeleton", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    { script: WIN_ON_KO },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(490);
+  deepEqual(outcomes, []);
+  advance(20);
+  deepEqual(outcomes, ["victory"], "its 0.5s fade is over");
+});
+
+test("a unit whose own hits leave a debuff shows its aura on what it strikes, even dealt from the rack", async () => {
+  const { game, frames } = await board(
+    [placed("knight", 4, 4), placed("orc", 1, 2, 1)],
+    {},
+    { hand: ["hexer"], deployZone: ZONE },
+    [],
+    AURA_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  const orc = game.game.units.find((u) => u.typeName === "orc")!;
+  ok(orc.hp < orc.maxHp, "the hexer hit it");
+  deepEqual(aurasOn(frames.at(-1)!, orc), [[-1, 30]]);
+});
+
+test("a hit that leeches says how much it drained", async () => {
+  const { game, log, unit } = await board([
+    placed("wraith", 2, 2, 0, { healthFraction: 0.5 }),
+    placed("orc", 3, 2, 1),
+  ]);
+  const { events } = resolveAttack(game.game, unit("wraith").id, unit("orc").id);
+  const leech = events.find((e) => e.type === "heal") as { amount: number };
+  ok(leech.amount > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  ok(log.some((line) => line.includes(`, leeching ${leech.amount} (`)));
+});
+
+test("a unit walking right faces right", async () => {
+  const { game, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("orc", 7, 4, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  equal(frames.at(-1)!.facings.get(unit("knight").id), 1);
+});
+
+test("a soul-leecher with no upgrade art keeps its own look as it climbs, with nothing to warn about", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("ghoul", 2, 2), placed("orc", 3, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["ghoul"],
+  );
+  const ghoul = unit("ghoul");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(ghoul.soulsConsumed, 1);
+  advance(1100); // past the Consume, when a tier's art would take over
+  ok(srcOf(frames.at(-1)!.poses.get(ghoul.id)![0]!.image).endsWith("/test/body-hd.png"));
+  equal(warned("upgrade art"), false);
+});
+
+test("with art, the ninja's swap is timed off its own Ability's impact, else the default 0.52s", async () => {
+  const smokeAfter = async (ninja: string, ms: number) => {
+    const { game, advance } = await board(
+      [placed(ninja, 0, 0), placed("knight", 5, 4), placed("orc", 6, 4, 1)],
+      {},
+      {},
+      [],
+      { ...PUPPET_ART, ...SMOKE_ART },
+      [ninja],
+    );
+    game.handleTileClick(0, 0);
+    game.handleTileClick(5, 4);
+    return advance(ms).smokePuffs.length;
+  };
+  equal(await smokeAfter("shinobi", 290), 0);
+  equal(await smokeAfter("shinobi", 310), 2, "its Ability lands at 0.3s");
+  equal(await smokeAfter("ninja", 510), 0, "its Ability has no impact tag");
+  equal(await smokeAfter("ninja", 530), 2);
+});
+
+test("a big attack fires its own projectile if it has one, and none at all if its shot hides for it", async () => {
+  const shotOf = async (shooter: string) => {
+    const { game, frames } = await board(
+      [placed(shooter, 0, 2), placed("orc", 2, 2, 1)],
+      {},
+      { hand: ["rage"] },
+      [],
+      PROJECTILE_ART,
+    );
+    game.handleHandClick(0);
+    game.handleTileClick(0, 2);
+    game.handleTileClick(0, 2);
+    game.handleTileClick(2, 2);
+    return frames.at(-1)!.projectiles.map((p) => srcOf(p.image).split("/").at(-1));
+  };
+  deepEqual(await shotOf("pyro"), ["axe-hd.png"]);
+  deepEqual(await shotOf("sniper"), []);
+});
+
+// --- attack and flinch variants ------------------------------------------------
+
+/**
+ * `attacker` and an enemy `defender`, `gap` tiles to its right, both drawn
+ * with their art; `gear` is equipped onto the attacker, then it attacks.
+ */
+async function duel(
+  attacker: string,
+  defender = "target",
+  { gap = 1, gear = [] as string[] } = {},
+) {
+  const b = await board(
+    [placed(attacker, 2, 2), placed(defender, 2 + gap, 2, 1)],
+    {},
+    { hand: gear },
+    [],
+    PUPPET_ART,
+    [attacker, defender],
+  );
+  const a = b.unit(attacker);
+  const d = b.unit(defender);
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(2, 2);
+  });
+  b.game.handleTileClick(2, 2);
+  b.game.handleTileClick(2 + gap, 2);
+  b.advance(10);
+  return { ...b, a, d };
+}
+
+test("a unit swings its own melee clip up close and its own ranged clip from afar", async () => {
+  let { clip, a } = await duel("champion");
+  equal(clip(a), "AttackMelee");
+  ({ clip, a } = await duel("champion", "target", { gap: 2 }));
+  equal(clip(a), "AttackThrow");
+});
+
+test("a unit whose melee clip isn't an attack swings plain Attack", async () => {
+  const { clip, a } = await duel("dancer");
+  equal(clip(a), "Attack");
+});
+
+test("a big attack swings the big clip, the big melee one up close, if the puppet has it", async () => {
+  let { clip, a } = await duel("brawler", "target", { gear: ["rage"] });
+  equal(clip(a), "AttackBig");
+  ({ clip, a } = await duel("champion", "target", { gear: ["rage"] }));
+  equal(clip(a), "AttackBigMelee");
+  ({ clip, a } = await duel("knight", "target", { gear: ["rage"] }));
+  equal(clip(a), "Attack", "the test puppet has neither");
+});
+
+test("a dual-wielder carrying a weapon that can be its second swings its AttackUpgrade", async () => {
+  let { clip, a } = await duel("twinblade", "target", { gear: ["twinsword"] });
+  equal(clip(a), "AttackUpgrade");
+  ({ clip, a } = await duel("twinblade", "target", { gear: ["sword"] }));
+  equal(clip(a), "Attack", "a weapon that can't be a second");
+  ({ clip, a } = await duel("brawler", "target", { gear: ["twinsword"] }));
+  equal(clip(a), "Attack", "a unit that can't dual-wield");
+});
+
+test("a hit flinches DamagedMagic if magic, DamagedMagicBig if big too, DamagedUpgrade on armour, and plain Damaged otherwise or without the clip", async () => {
+  const flinch = async (attacker: string, defender: string, gear: string[] = []) => {
+    const { clip, d, advance } = await duel(attacker, defender, { gear });
+    advance(500); // the hit, at 0.5s
+    return clip(d);
+  };
+  equal(await flinch("mage", "target"), "DamagedMagic");
+  equal(await flinch("mage", "target", ["rage"]), "DamagedMagicBig");
+  equal(await flinch("brawler", "armored"), "DamagedUpgrade");
+  equal(await flinch("brawler", "target"), "Damaged");
+  equal(await flinch("mage", "orc"), "Damaged", "the test puppet has no DamagedMagic");
+});
+
+// --- cast effects, celebrations and the clock ----------------------------------
+
+/** Casts spell `name` at (7, 0), out of everyone's way. */
+async function cast(name: string, art: Record<string, { w: number; h: number }> = {}) {
+  const b = await board(STANDARD, {}, { hand: [name] }, [], art);
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(7, 0);
+  await settle();
+  return b;
+}
+
+test("a spell's cast effect plays its Play once at the tile it was cast on, then goes", async () => {
+  const { advance } = await cast("blast");
+  const [effect] = advance(0).castEffects;
+  deepEqual([effect!.x, effect!.y], [7, 0]);
+  equal(advance(990).castEffects.length, 1);
+  equal(advance(20).castEffects.length, 0, "its 1s Play is over");
+});
+
+test("a cast effect with no Play shows its Idle from the start, for a second", async () => {
+  const { advance } = await cast("smoulder", PUPPET_ART);
+  const [effect] = advance(500).castEffects;
+  near(effect!.pose[0]!.alpha, fadedTo(0.5));
+  equal(advance(490).castEffects.length, 1);
+  equal(advance(20).castEffects.length, 0);
+});
+
+test("an effect's own spawns: one from a bone its clip lacks comes out at the effect's own spot, and an untied one never", async () => {
+  const { advance } = await cast("flare");
+  advance(250);
+  await settle();
+  const effects = advance(0).castEffects;
+  deepEqual(
+    effects.map((e) => e.offsetUnits),
+    [undefined, { x: 0, y: 0 }],
+    "the flare, and the one off its missing bone - not the untied one",
+  );
+});
+
+test("on a defeat the beaten side picks one of its Defeated clips at random, and the winners Cheer", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("hero", 2, 2), placed("villain", 6, 2, 1)],
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+    [],
+    CELEBRANT_ART,
+    ["hero", "villain"],
+    { rng: () => 0.6 },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2); // the last AP: lost
+  advance(400); // past the one-tile walk
+  equal(clip(unit("hero")), "Defeated2", "0.6 picks the second of two");
+  equal(clip(unit("villain")), "Cheer");
+});
+
+test("each unit starts its celebration loop at its own random point", async () => {
+  const lookAfterEnding = async (rng: number) => {
+    const { game, frames, unit, advance } = await board(
+      [placed("hero", 2, 2), placed("villain", 6, 2, 1)],
+      { actionPointsPerTurn: 1 },
+      { script: LOSE_ON_NO_AP },
+      [],
+      CELEBRANT_ART,
+      ["hero", "villain"],
+      { rng: () => rng },
+    );
+    game.handleTileClick(2, 2);
+    game.handleTileClick(1, 2);
+    advance(100);
+    const pose = frames.at(-1)!.poses.get(unit("villain").id)!;
+    return srcOf(pose[0]!.image).split("/").at(-1);
+  };
+  equal(await lookAfterEnding(0), "body-hd.png", "0.1s into its cheer");
+  equal(await lookAfterEnding(0.5), "cheer-hd.png", "0.6s in: half a loop on");
+});
+
+test("a frame stamped a little before the last one doesn't run the board's clock backwards", async () => {
+  const { game, unit, clip, advance } = await artBoard();
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(0, 2);
+  advance(-5);
+  equal(clip(knight), "Move", "still walking, not back at rest");
+  deepEqual(
+    advance(305).visualPositions.get(knight.id),
+    { x: 1, y: 2 },
+    "0.3s on from the latest frame, not from the earlier one",
+  );
+});
+
+// --- zero-length clips ------------------------------------------------------------
+
+test("a premium ring whose Idle has no length holds its opening frame, standing there or once its entrance has played", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("archer", 4, 2)],
+    {},
+    {
+      premiumTiles: [
+        { type: "Defense", x: 4, y: 2 },
+        { type: "Defense", x: 2, y: 0 },
+      ],
+    },
+    [],
+    { ...PUPPET_ART, ...AURA_ART, ...STILL_ART },
+    ["knight"],
+  );
+  const ring = (u: { id: number }) =>
+    pictureOf(frames.at(-1)!.auraPoses.get(u.id)![0]!.pose);
+  equal(ring(unit("archer")), "ring-hd.png", "already standing there");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 0);
+  advance(610); // arrived
+  advance(1010); // its 1s entrance is over
+  equal(ring(unit("knight")), "ring-hd.png");
+});
+
+test("a rack tile whose rest and pick-up clips have no length holds their opening frame, on the rack, in the air and picked up", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: Array<string>(7).fill("stilltile") },
+    [],
+    { ...PUPPET_ART, ...STILL_ART },
+    ["stilltile"],
+  );
+  equal(pictureOf(advance(10).handPoses.get(1)), "body-hd.png", "on the rack");
+  game.swapHandTile(0);
+  game.endTurn();
+  equal(pictureOf(advance(750).tileFlights[0]!.pose), "body-hd.png", "in the air");
+  advance(500);
+  game.beginHandDrag(1, 100, 200);
+  equal(pictureOf(advance(10).handDrag!.pose), "body-hd.png", "picked up");
+});
+
+test("a door whose Idle has no length holds its opening frame", async () => {
+  const tf2: CivInfo = { name: "tf2a", id: 9, actionsPerTurn: 5, deck: [] };
+  const { advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [tf2],
+    { ...DOOR_ART, ...STILL_ART },
+    [],
+    { civName: "tf2a" },
+  );
+  equal(pictureOf(advance(10).door!.pose), "closed-hd.png");
+});
+
+test("a celebration whose Idle has no length holds its opening frame once its Play has run", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+    [],
+    { ...PUPPET_ART, ...STILL_ART },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  await settle();
+  equal(pictureOf(advance(1010).gameOverEffects[0]!.pose), "body-hd.png");
+});
+
+test("a cast effect whose only clip, its Idle, has no length holds its opening frame", async () => {
+  const { advance } = await cast("frozen", { ...PUPPET_ART, ...STILL_ART });
+  equal(pictureOf(advance(500).castEffects[0]!.pose), "body-hd.png");
+});
+
+// --- the last of the timing and placement details ---------------------------------
+
+test("between two hits further apart than a flinch, the target stands again", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("volley", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["volley", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(110);
+  equal(clip(orc), "Damaged", "the first hit, at 0.1s");
+  advance(650); // 0.76s: its 0.6s flinch is over, the next hit not due
+  equal(clip(orc), "IdleFull");
+  advance(150);
+  equal(clip(orc), "Damaged", "the second, at 0.9s");
+});
+
+test("a body being walked onto lies still until its stomper arrives", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("knight", 2, 2), placed("target", 4, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["knight", "target"],
+  );
+  const body = unit("target");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2); // two tiles: 0.6s
+  advance(300);
+  equal(clip(body), "KnockedOutIdle");
+  advance(310);
+  equal(clip(body), "Death");
+});
+
+test("a unit with no launch point fires its shot and its flame from its feet", async () => {
+  const { game, advance } = await board(
+    [placed("flamer", 2, 2), placed("orc", 4, 2, 1)],
+    {},
+    {},
+    [],
+    ARCANE_ART,
+    ["flamer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(510);
+  await settle();
+  const frame = advance(0);
+  equal(frame.projectiles[0]!.launchOffsetUnits ?? null, null);
+  const flame = frame.castEffects.find((e) => e.aimAt);
+  equal(flame!.offsetUnits, undefined);
+});
+
+test("a shot whose launch flash has no art flies without one", async () => {
+  const { game, frames } = await board(
+    [placed("archer", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    { "test/arrow.png": { w: 30, h: 8 } },
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const frame = frames.at(-1)!;
+  equal(frame.projectiles.length, 1);
+  deepEqual(frame.effectFlashes, []);
+});
+
+test("a render asked for from inside a render is ignored", async () => {
+  const { game, frames } = await board();
+  const draw = game.renderer.draw;
+  let nested = false;
+  game.renderer.draw = (state) => {
+    draw(state);
+    if (nested) return;
+    nested = true;
+    game.render(performance.now());
+  };
+  const before = frames.length;
+  game.render(performance.now());
+  equal(frames.length, before + 1);
 });
