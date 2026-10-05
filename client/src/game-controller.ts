@@ -561,10 +561,13 @@ const ABILITY_FOLLOW_THROUGH_SECONDS = 0.01;
 const CAST_ACTION_SECONDS = 2;
 
 /**
- * How big a power's `<DeployEffect>` (the inferno's fireball) is drawn,
- * relative to a unit's puppet on the same tile. The original's effect
- * spawner (FUN_00434ff0) drops it straight onto the board and never sets a
- * scale, while unit puppets are drawn enlarged: the remake draws units at
+ * How big an effect the original's spawner FUN_00434ff0 drops onto the
+ * board is drawn - a power's `<DeployEffect>` (the inferno's fireball), a
+ * wraith's WraithSpawn01 as it rises out of a body - relative to a unit's
+ * puppet on the same tile. That spawner places the effect and sets its
+ * facing and never a scale (its only node calls are setPosition and
+ * setFlipX, CCNode vtable 0x48 and 0x3c), while unit puppets are drawn
+ * enlarged: the remake draws units at
  * about one screen pixel per -hd texture pixel, twice the design scale the
  * game-over banners turned out to need (render.ts's GAME_OVER_EFFECT_SCALE).
  * At half, the inferno's shockwave ring peaks at about 4.4 tiles across as
@@ -572,7 +575,7 @@ const CAST_ACTION_SECONDS = 2;
  * Inferred from that, not read directly: where the original enlarges unit
  * puppets hasn't been found in the binary yet.
  */
-const POWER_EFFECT_SCALE = 0.5;
+const BOARD_EFFECT_SCALE = 0.5;
 const STOMP_SOUND = "sound/KO_Player_Stomp.mp3";
 /**
  * How long a unit leaving the board for good (a stomped body, or a
@@ -888,6 +891,8 @@ export class GameController {
   #healTargetRingImage: HTMLImageElement | null = null;
   /** The real ally-ability reticle (AllyReticle01_OutsideRing.png/-hd.png, the binary's "abilityReticle") - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #allyTargetRingImage: HTMLImageElement | null = null;
+  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"), for a body a raiser would raise from - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
+  #raiseTargetRingImage: HTMLImageElement | null = null;
   /** The TeleportSwap smoke puff's two halves (NinjaSmoke_Top/_Bottom.png) - see #loadSmokeArt(). Either can be null (load failed), and then that half just isn't drawn. */
   #smokeImages: {
     top: HTMLImageElement | null;
@@ -1540,18 +1545,22 @@ export class GameController {
     );
   }
 
-  /** Loads the real attack-, heal- and ally-ability-target reticles and blocked-target "no" icon - see #attackTargetRingImage/#healTargetRingImage/#allyTargetRingImage/#blockedTargetImage. */
+  /** Loads the real attack-, raise-, heal- and ally-ability-target reticles and blocked-target "no" icon - see #attackTargetRingImage/#raiseTargetRingImage/#healTargetRingImage/#allyTargetRingImage/#blockedTargetImage. */
   async #loadAttackTargetRing(): Promise<void> {
-    const [ring, healRing, allyRing, blocked] = await Promise.all([
+    const [ring, raiseRing, healRing, allyRing, blocked] = await Promise.all([
       loadTexture("AttackReticle.png"),
+      loadTexture("AttackReticle2.png"),
       loadTexture("HealReticle.png"),
       loadTexture("AllyReticle01_OutsideRing.png"),
       loadTexture("NO_Symbol.png"),
     ]);
     this.#attackTargetRingImage = ring;
+    this.#raiseTargetRingImage = raiseRing;
     this.#healTargetRingImage = healRing;
     this.#allyTargetRingImage = allyRing;
     this.#blockedTargetImage = blocked;
+    if (!raiseRing)
+      console.warn('Raise-target reticle art not found: "AttackReticle2"');
     if (!ring)
       console.warn('Attack-target reticle art not found: "AttackReticle"');
     if (!healRing)
@@ -2389,11 +2398,34 @@ export class GameController {
       nowMs,
     );
 
+    // A raiser's bodies take the second attack reticle (FUN_0044b530's
+    // frame 1, for an attacker with a raise type aimed at a knocked-out
+    // unit), the rest the first.
+    const raises = !!this.selectedUnit?.stats.raiseDead;
+    // A readied tile - tapped, or lifted for a drag, which readies it too -
+    // that can rise out of a body marks each one it could land on with the
+    // ability reticle (FUN_00477d10 at 0x477f4d).
+    const readied =
+      this.#selectedHandIndex === null
+        ? null
+        : this.#hand[this.#selectedHandIndex];
+    const ontoBodies =
+      readied != null && !!this.#database.get(readied)?.deploysOntoBodies;
     this.renderer.draw({
       units,
       tileGlow,
       moveRange: this.moveRange,
-      attackTargets: this.attackTargets,
+      attackTargets: raises
+        ? this.attackTargets.filter((t) => !t.knockedOut)
+        : this.attackTargets,
+      raiseTargets: raises
+        ? this.attackTargets.filter((t) => t.knockedOut)
+        : [],
+      bodyDeployTargets: ontoBodies
+        ? this.game.units.filter(
+            (u) => u.knockedOut && this.deployTargets.has(`${u.x},${u.y}`),
+          )
+        : [],
       blockedTargets: this.blockedTargets,
       healTargets: this.healTargets,
       allyAbilityTargets: this.allyAbilityTargets,
@@ -2426,6 +2458,7 @@ export class GameController {
       attackTargetRingImage: this.#attackTargetRingImage,
       healTargetRingImage: this.#healTargetRingImage,
       allyTargetRingImage: this.#allyTargetRingImage,
+      raiseTargetRingImage: this.#raiseTargetRingImage,
       blockedTargetImage: this.#blockedTargetImage,
       animMs: this.#animMs,
       castEffects,
@@ -3760,6 +3793,7 @@ export class GameController {
           0,
           "front",
           true,
+          BOARD_EFFECT_SCALE,
         );
       }
       const sound = this.#unitSounds.get(typeName)?.deploySound;
@@ -3994,7 +4028,7 @@ export class GameController {
       0,
       "front",
       false,
-      POWER_EFFECT_SCALE,
+      BOARD_EFFECT_SCALE,
     );
     this.#refresh();
   }

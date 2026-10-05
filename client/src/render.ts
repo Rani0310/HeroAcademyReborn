@@ -580,7 +580,7 @@ export interface CastEffectDraw {
   pose: PuppetPose;
   x: number;
   y: number;
-  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for a power's cast effect (see game-controller.ts's POWER_EFFECT_SCALE). */
+  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for an effect the original's spawner drops onto the board (see game-controller.ts's BOARD_EFFECT_SCALE). */
   scale: number;
   /** Puppet units from the tile's feet anchor (+y down, the spawner's facing already applied) - an effect spawned at a bone (see puppet-loader.ts's bonePointAt). Absent: at the feet. */
   offsetUnits?: { x: number; y: number };
@@ -664,6 +664,10 @@ export interface RenderState {
   healTargets: Unit[];
   /** Allies the selected unit's ally ability (the ninja's swap) reaches - see game-controller.ts's allyAbilityTargets. Drawn with the gold ally ring. */
   allyAbilityTargets: Unit[];
+  /** Bodies the selected unit would raise a unit from (the necromancer's) - attack targets the original marks with its second attack reticle (FUN_0044b530's frame 1). Drawn with raiseTargetRingImage, and left out of attackTargets. */
+  raiseTargets: Unit[];
+  /** Bodies a readied tile can be deployed onto (a wraith rising out of one) - the original marks them with the ability reticle (FUN_00477d10 at 0x477f4d), the gold ring the ninja's swap targets get. */
+  bodyDeployTargets: Unit[];
   selectedUnit: Unit | null;
   /** Current animation pose per on-board unit id - see puppet-loader.ts. A unit with no entry (its art failed to load - game-controller.ts warns) draws no sprite. */
   poses: Map<number, PuppetPose>;
@@ -715,6 +719,8 @@ export interface RenderState {
   healTargetRingImage: HTMLImageElement | null;
   /** The real ally-ability reticle (AllyReticle01_OutsideRing.png, the binary's "abilityReticle") - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
   allyTargetRingImage: HTMLImageElement | null;
+  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"): the red ring with a gold one inside it, for raiseTargets - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
+  raiseTargetRingImage: HTMLImageElement | null;
   /** The real blocked-target "no" icon (NO_Symbol.png, see game-controller.ts) - null if it failed to load, falling back to a plain stroked circle+slash. */
   blockedTargetImage: HTMLImageElement | null;
   /** The controller's virtual animation clock (ms) - see game-controller.ts's render()/#animMs. Only consumed here to spin the attack-target reticle (#drawAttackTargetRing); everything else already gets pre-sampled per-frame state instead of raw time. */
@@ -1572,6 +1578,12 @@ export class Renderer {
       this.#drawTargetRing(state, target, state.healTargetRingImage);
     }
     for (const target of state.allyAbilityTargets) {
+      this.#drawTargetRing(state, target, state.allyTargetRingImage);
+    }
+    for (const target of state.raiseTargets) {
+      this.#drawTargetRing(state, target, state.raiseTargetRingImage);
+    }
+    for (const target of state.bodyDeployTargets) {
       this.#drawTargetRing(state, target, state.allyTargetRingImage);
     }
   }

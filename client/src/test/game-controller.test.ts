@@ -1203,6 +1203,9 @@ beforeEach(() => {
       if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
         return fxXml("crystalDestruction");
       }
+      if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
+        return fxXml("wraithSpawn");
+      }
       if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
       if (url.endsWith("/test/monk.Puppet")) return NO_DEFEATED5_XML;
       if (url.endsWith("/test/medic.Puppet")) {
@@ -2135,6 +2138,41 @@ test("a wraith can rise out of a body as well as the deploy zone, stomping the b
   ok(log.includes("orc is stomped!"));
   ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud");
   ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
+});
+
+test("a wraith rising out of a body is drawn with its spawn effect at half a unit's scale, as the original's spawner leaves it", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    PUPPET_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  const [spawn] = advance(10).castEffects;
+  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 0.5]);
+});
+
+test("readying a wraith, by tap or by drag, marks each body it can rise out of with the ability reticle", async () => {
+  const { game, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith", "knight"], deployZone: ZONE },
+  );
+  const body = unit("orc");
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+  game.handleHandClick(0);
+  deepEqual(frames.at(-1)!.bodyDeployTargets, [body]);
+  game.handleHandClick(0); // put back
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, [body]);
+  game.endHandDrag(...tileCentre(4, 4), true);
+  // A plain unit can't land on a body.
+  game.handleHandClick(1);
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
 });
 
 test("a plain unit isn't offered a body to deploy onto", async () => {
@@ -4809,6 +4847,31 @@ test("a raging necromancer still raises with its Ability clip: no big attack, no
   deepEqual(frames.at(-1)!.banners, []);
 });
 
+test("a necromancer's bodies take the second attack reticle, a standing enemy the first", async () => {
+  const { game, frames } = await board(
+    [...NECROPOLIS, placed("orc", 1, 1, 1)],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`).sort();
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@1,1"]);
+  deepEqual(at(frame.raiseTargets), ["knight@1,3", "orc@3,2"]);
+  ok(srcOf(frame.raiseTargetRingImage).endsWith("/AttackReticle2-hd.png"));
+});
+
+test("a wraith's bodies keep the plain attack reticle: it consumes them, it doesn't raise them", async () => {
+  const { game, frames } = await board(GRAVEYARD);
+  game.handleTileClick(2, 2);
+  const frame = frames.at(-1)!;
+  equal(frame.attackTargets.length, 2);
+  deepEqual(frame.raiseTargets, []);
+});
+
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {
   const fetched = recordFetches();
   await necroBoard();
@@ -4956,6 +5019,7 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
     'Attack-target reticle art not found: "AttackReticle"',
     'Heal-target reticle art not found: "HealReticle"',
     'Ally-target reticle art not found: "AllyReticle01_OutsideRing"',
+    'Raise-target reticle art not found: "AttackReticle2"',
     'Blocked-target icon art not found: "NO_Symbol"',
     'Swap smoke art not found: "NinjaSmoke_Top"',
     'Health-bar art not found: "background"',

@@ -677,6 +677,43 @@ preload set, and the body's stomp at the record's delay). Not ported:
 the original's default hit time for a clip with no Attack tags, 0.4s
 (`0x51f070`, stored at `0x42e5f8`); the remake uses 0 there.
 
+### Target rings on bodies, and the spawner's scale (confirmed 2026-10-05)
+
+The target highlighter (`FUN_00477d10`) sets each target's ring with
+`FUN_0043f210`, swapping one sprite's frame. The frames are 0
+`AttackReticle`, 1 `AttackReticle2` (the red ring with a gold one inside),
+2 the blocked icon, 3 `HealReticle`, and 4 `AllyReticle01_OutsideRing`
+(the binary's "abilityReticle"). The names are loaded at `0x47b801`.
+
+- **Attack targets**: `FUN_0044b530` picks the frame (`0x47840d`).
+  - Frame 1 for:
+    - a raiser (`+0x16c`, or `PreserveTargetType`) aimed at a knocked-out
+      unit (`0x44b64d`);
+    - a corpse-explosion attacker (AttackInfo `+0x5c`) aimed at one;
+    - two AttackInfo bonuses (`+0x48`, `+0x74`) against a target the weak
+      test `FUN_0044e610` passes.
+  - Frame 4 for two special reaches (beyond normal range within AttackInfo
+    `+0x1c`, or `FUN_00445ba0`).
+  - Frame 0 for everything else, including a wraith's consume.
+- **Deploying onto a body**: when the unit deploy check `FUN_00445610`
+  passes for a tile with a body on it, the body gets frame 4 (`0x477f4d`),
+  the ring the ninja's swap targets get (`0x478647`).
+- **The spawner's scale**: `FUN_00434ff0` creates the effect by name
+  (`FUN_00434ef0`), adds it to the scene, hides it, then calls only
+  setPosition and setFlipX on it (CCNode vtable `0x48` and `0x3c` in this
+  cocos2d build, read from `libcocos2d.dll`'s `CCNode` vtable). It never
+  sets a scale. It also spawns the wraith's `WraithSpawn01` (`0x42dadf`),
+  so the remake draws that at the same half scale as a power's cast effect.
+  It also spawns `CorpseStomp01`, `CrystalDestruction01`, `Teleport01`,
+  `SoulLeech01`, `GearUpgrade01` and the TF2, orc and dwarf effects listed
+  at its callers. The remake still draws the stomp burst and the crystal's
+  destruction at a unit's scale, which is likely twice too big.
+
+Ported in the client's `game-controller.ts` (`raiseTargets`,
+`bodyDeployTargets`, `#raiseTargetRingImage`, `BOARD_EFFECT_SCALE`) and
+`render.ts` (`#drawTargetIcons`). Not ported: the frame-1 and frame-4
+cases beyond the raise and the deploy onto a body.
+
 ### Puppet scale (confirmed 2026-09-29)
 
 The puppet parser reads `<ScaleX>` and `<ScaleY>` into puppet `+0xf0`/`+0xf4`

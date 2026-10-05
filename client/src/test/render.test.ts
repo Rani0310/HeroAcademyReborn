@@ -70,6 +70,8 @@ function state(over: Partial<RenderState> = {}): RenderState {
     blockedTargets: [],
     healTargets: [],
     allyAbilityTargets: [],
+    raiseTargets: [],
+    bodyDeployTargets: [],
     selectedUnit: null,
     poses: new Map(),
     visualPositions: new Map(),
@@ -101,6 +103,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     attackTargetRingImage: null,
     healTargetRingImage: null,
     allyTargetRingImage: null,
+    raiseTargetRingImage: null,
     blockedTargetImage: null,
     animMs: 0,
     castEffects: [],
@@ -878,6 +881,30 @@ test("draw: heal and ally rings draw at their own art's size next to the attack 
   deepEqual(drawsOf(calls, heal), [[-150, -150, 300, 300]]);
 });
 
+test("draw: a raise target takes the second attack reticle, a body a tile can land on the ally ring", () => {
+  const { draw } = setup();
+  const ring = image("ring", 100, 100);
+  const raise = image("raise", 100, 100);
+  const ally = image("ally", 120, 120);
+  const body = unit(1, 2);
+  let calls = draw({
+    units: [body],
+    raiseTargets: [body],
+    attackTargetRingImage: ring,
+    raiseTargetRingImage: raise,
+  });
+  deepEqual(drawsOf(calls, raise), [[-150, -150, 300, 300]]);
+  deepEqual(drawsOf(calls, ring), []);
+
+  calls = draw({
+    units: [body],
+    bodyDeployTargets: [body],
+    attackTargetRingImage: ring,
+    allyTargetRingImage: ally,
+  });
+  deepEqual(drawsOf(calls, ally), [[-180, -180, 360, 360]]);
+});
+
 test("draw: a reticle whose art didn't load is not drawn at all", () => {
   const { draw } = setup();
   const target = unit(1, 2);
@@ -886,6 +913,8 @@ test("draw: a reticle whose art didn't load is not drawn at all", () => {
     attackTargets: [target],
     healTargets: [target],
     allyAbilityTargets: [target],
+    raiseTargets: [target],
+    bodyDeployTargets: [target],
   });
   equal(calls.filter((c) => c.method === "drawImage").length, 0);
   equal(calls.filter((c) => c.method === "rotate").length, 0);
