@@ -520,6 +520,27 @@ const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
  * in front of it, from the hit's own time.
  */
 const CRYSTAL_DESTRUCTION_EFFECT = "Effects/CrystalDestruction01";
+/**
+ * What an attacker's sequence runs before its attack clip, in game seconds
+ * - the reaction player's attack case (FUN_00449820 at 0x44a019): a 0.05s
+ * CCScaleTo (0x52c1c8), then a 0.01s turn to face its target
+ * (FUN_00449720's CCScaleTo, 0x519ee4).
+ */
+const ATTACK_LEAD_IN_SECONDS = 0.05 + 0.01;
+/**
+ * And after it: a 0.01s turn back, then a CCDelayTime of 0.01s
+ * (0x519ee4), or 0.4s (0x51f070) for an attacker with `arcingKnockback`.
+ * Only then does its CCCallFuncND (0x4367f0) tell the game the attacker is
+ * done, which finishes the action - see #actionEndsMs.
+ */
+const ATTACK_FOLLOW_THROUGH_SECONDS = 0.01 + 0.01;
+const ARCING_ATTACK_FOLLOW_THROUGH_SECONDS = 0.01 + 0.4;
+/**
+ * How long a cast power's action takes to finish, in game seconds: the
+ * cast case of FUN_0042d720 runs CCDelayTime(2.0) then the same "done"
+ * call on the cast's own tile (0x4301a8), however its hits land.
+ */
+const CAST_ACTION_SECONDS = 2;
 
 /**
  * How big a power's `<DeployEffect>` (the inferno's fireball) is drawn,
@@ -974,14 +995,19 @@ export class GameController {
   /** #animMs when the challenge was won or lost, i.e. when the celebration started. Null while it is still being played - and back to null if an undo takes the game back out of its ending. */
   #gameOverStartMs: number | null = null;
   /**
-   * #animMs when the latest action's attacker finishes its swing, for an
-   * attack; null after any other kind of action. The original only hands
-   * an action's knockouts to the puzzle triggers - and so only starts the
-   * ending they set off - once the acting unit's animation is done
-   * (FUN_0042a920 finishing the action record, then FUN_0049f7b0), so a
-   * crystal's destruction is still playing when the celebration starts.
+   * #animMs when the latest action finishes, for an attack or a cast;
+   * null after any other kind of action. The original only hands an
+   * action's knockouts to the puzzle triggers - and so only starts the
+   * ending they set off - once the action's acting entity reports it's
+   * done: a CCCallFuncND (0x4367f0) at the end of its sequence calls the
+   * Game's slot 4 (FUN_00456c50), which finishes the record
+   * (FUN_0042a920) and dispatches it (FUN_0049f7b0). For an attack that's
+   * the attacker's sequence around its clip (ATTACK_LEAD_IN_SECONDS,
+   * ATTACK_FOLLOW_THROUGH_SECONDS), for a cast a flat CAST_ACTION_SECONDS,
+   * so a crystal's destruction is still playing when the celebration
+   * starts. Both are game time, which a knockout's slow motion stretches.
    */
-  #attackEndsMs: number | null = null;
+  #actionEndsMs: number | null = null;
   /** The celebration puppets for this frame's outcome, in draw order - resolved from GAME_OVER_EFFECT_PUPPETS once the game ends (they are preloaded in the background from start(), so this is usually already a cache hit). */
   #gameOverPuppets: AnimatedPuppet[] = [];
   /** How far into its Play clip each celebration puppet's sound cues have been fired, by index - the effects' counterpart of #soundState. */
@@ -2522,13 +2548,13 @@ export class GameController {
     if (this.#gameOverStartMs !== null) return;
     // Rules state says the challenge is over the instant the killing blow
     // resolves, which is well before anything on screen agrees. An attack
-    // ends it as its attacker's swing ends - see #attackEndsMs - with the
-    // victim maybe still falling and a crystal still blowing apart. Any
-    // other action (a spell, a stomp) waits for the board to settle, which
+    // or a cast ends it as its action finishes - see #actionEndsMs - with
+    // the beaten maybe still falling and a crystal still blowing apart. Any
+    // other action (a move, a stomp) waits for the board to settle, which
     // isn't traced in the original.
     const ready =
-      this.#attackEndsMs !== null
-        ? this.#animMs >= this.#attackEndsMs
+      this.#actionEndsMs !== null
+        ? this.#animMs >= this.#actionEndsMs
         : !this.#stillDying();
     if (!ready) return;
     this.#gameOverStartMs = this.#animMs;
@@ -3835,6 +3861,7 @@ export class GameController {
       { died, flinchOf },
     );
     void this.#spawnCastEffect(info.deployEffect, x, y);
+    this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
 
   /**
@@ -4248,9 +4275,17 @@ export class GameController {
         slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
-    this.#attackEndsMs =
+    const clipSeconds = attackerPuppet
+      ? clipDuration(attackerPuppet, animName)
+      : 0;
+    this.#actionEndsMs =
       this.#animMs +
-      (attackerPuppet ? clipDuration(attackerPuppet, animName) : 0) * 1000;
+      (ATTACK_LEAD_IN_SECONDS +
+        clipSeconds +
+        (spec.arcingKnockback
+          ? ARCING_ATTACK_FOLLOW_THROUGH_SECONDS
+          : ATTACK_FOLLOW_THROUGH_SECONDS)) *
+        1000;
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -5007,8 +5042,8 @@ export class GameController {
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
     this.#teleports.clear();
-    // Only an attack sets this again - see #attackEndsMs.
-    this.#attackEndsMs = null;
+    // Only an attack or a cast sets this again - see #actionEndsMs.
+    this.#actionEndsMs = null;
     this.history.push({
       state: cloneState(this.game),
       hand: [...this.#hand],

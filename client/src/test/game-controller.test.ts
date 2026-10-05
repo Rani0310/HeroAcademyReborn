@@ -1842,7 +1842,7 @@ test("with nothing done yet, undo and reset change nothing", async () => {
 test("a challenge won by knocking out a knight ignores other knockouts, and wins on the last action point", async () => {
   // Knight Crossing's shape: an orc down doesn't count; the enemy knight
   // down with the turn's last AP wins rather than running out of AP.
-  const { game, log, outcomes } = await board(
+  const { game, log, outcomes, advance } = await board(
     [
       placed("knight", 2, 2),
       placed("orc", 2, 3, 1, { healthFraction: 0.2 }),
@@ -1858,24 +1858,33 @@ test("a challenge won by knocking out a knight ignores other knockouts, and wins
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   equal(game.game.ap, 0);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
   deepEqual(outcomes, ["victory"]);
   ok(log.includes("Victory!"));
   equal(log.includes("Defeat."), false);
 });
 
 test("undo takes a knockout back off the tally a script counts, so the same knockout counts again", async () => {
-  const { game, outcomes } = await board(
+  const { game, outcomes, advance } = await board(
     [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
     {},
     { script: LOSE_ON_ORC_KO },
   );
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
   deepEqual(outcomes, ["defeat"]);
   game.undo();
   deepEqual(game.game.koCountByType, {});
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
+  advance(800);
   deepEqual(outcomes, ["defeat", null, "defeat"]);
 });
 
@@ -3129,6 +3138,10 @@ test("a script's victory ends the challenge: the screen is told once, the win is
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   equal(game.game.gameOver, "victory");
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
   deepEqual(outcomes, ["victory"]);
   ok(isCompleted("test"), "remembered as beaten");
   ok(log.includes("Victory!"));
@@ -3161,7 +3174,7 @@ test("a script's defeat ends it too, and undoing the losing move puts the game b
   equal(game.selectedUnit, unit("knight"));
 });
 
-test("a winning attack starts the ending as the attacker's swing ends, with the beaten unit still falling", async () => {
+test("a winning attack starts the ending as its attacker's sequence ends, 0.08s after its swing, with the beaten unit still falling", async () => {
   const { game, unit, clip, outcomes, advance } = await board(
     WINNABLE,
     {},
@@ -3178,17 +3191,36 @@ test("a winning attack starts the ending as the attacker's swing ends, with the 
   equal(game.game.gameOver, "victory", "won as far as the rules go");
   deepEqual(outcomes, []);
   // The hit lands at 0.5s and slows everything to a tenth for 0.8s - 0.08s
-  // of the swing - and the rest of the 1s swing plays at full speed while
-  // the 0.8s fall still has 0.3s to go. (Stepped like real frames: a
-  // frame's speed is set as it starts.)
+  // of the swing - and the rest plays at full speed: the 1s swing, then
+  // the 0.08s around it, while the 0.8s fall still has 0.22s to go.
+  // (Stepped like real frames: a frame's speed is set as it starts.)
   advance(500);
   advance(800);
-  advance(410);
-  deepEqual(outcomes, [], "still swinging");
+  advance(490);
+  deepEqual(outcomes, [], "still finishing");
   advance(20);
   deepEqual(outcomes, ["victory"]);
   equal(clip(beaten), "KnockedOut", "still going down");
   equal(clip(unit("knight")), "Cheer");
+});
+
+test("an attacker whose knockback arcs takes 0.39s longer to finish, so its win does too", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["slinger", "orc"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500); // the hit, and its 0.08s of slow motion
+  advance(800);
+  advance(880); // 1.46s: the 1s swing, then 0.06s before and 0.41s after
+  deepEqual(outcomes, []);
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
 });
 
 test("once it's over the winners cheer and the losers slump, while a knocked-out unit stays down", async () => {
@@ -3225,6 +3257,10 @@ test("a win shows its celebration and starts its looping theme, which stops when
   );
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
   // Its puppets are filled in once their load settles.
   await new Promise((resolve) => setImmediate(resolve));
   advance(10);
@@ -3246,14 +3282,15 @@ test("a celebration settles into its looping Idle once its Play has run", async 
   );
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
   await new Promise((resolve) => setImmediate(resolve));
   /** How opaque the celebration is drawn `ms` from now. */
   const alphaAfter = (ms: number) =>
     advance(ms).gameOverEffects[0]!.pose[0]!.alpha;
-  // With no art the hit lands at once, and its knockout's slow motion
-  // holds the first 0.8s to 0.08s of the Play.
-  equal(alphaAfter(800), 1);
-  equal(alphaAfter(910), 1, "still in its 1s Play");
+  equal(alphaAfter(990), 1, "still in its 1s Play");
   near(alphaAfter(260), fadedTo(0.25), "0.25s into its Idle");
   near(alphaAfter(2000), fadedTo(0.25), "and round again");
 });
@@ -5168,7 +5205,7 @@ test("a revived unit lies still until the heal lands, then gets up", async () =>
   deepEqual(clips(archer).slice(-3), ["KnockedOutIdle", "Revived", "IdleWeak"]);
 });
 
-test("an ending set off by a spell waits for a unit it killed to finish fading out, even after an attack", async () => {
+test("a spell's ending starts 2s after it's cast, in game time, even after an attack", async () => {
   const { game, outcomes, advance } = await board(
     [
       placed("knight", 2, 2),
@@ -5191,14 +5228,15 @@ test("an ending set off by a spell waits for a unit it killed to finish fading o
   advance(2000);
   game.handleHandClick(0);
   game.handleTileClick(4, 0); // a column off the skeleton: its hit at 0.65s
+  advance(650);
+  advance(800); // its death's slow motion: 0.08s
+  advance(1260); // 1.99s, its 0.5s fade long over
   deepEqual(outcomes, []);
-  advance(1140);
-  deepEqual(outcomes, [], "still fading");
   advance(20);
-  deepEqual(outcomes, ["victory"], "its 0.5s fade is over");
+  deepEqual(outcomes, ["victory"]);
 });
 
-test("an ending set off by a spell waits for a unit it knocked out to finish falling", async () => {
+test("a spell's ending doesn't start when what it knocked out has landed, but at its 2s", async () => {
   const { game, outcomes, advance } = await board(
     [placed("knight", 0, 0), placed("orc", 3, 2, 1, { healthFraction: 0.05 })],
     {},
@@ -5208,29 +5246,72 @@ test("an ending set off by a spell waits for a unit it knocked out to finish fal
     ["knight", "orc"],
   );
   game.handleHandClick(0);
-  game.handleTileClick(3, 2); // on its column: the hit lands at 1.2s
-  advance(1200);
-  // 0.08s of the 0.8s fall at a tenth of the speed, then the rest.
-  // (Stepped like real frames: a frame's speed is set as it starts.)
-  advance(800);
-  advance(710);
-  deepEqual(outcomes, [], "still falling");
+  game.handleTileClick(4, 2); // a column off: the hit lands at 0.65s
+  advance(650);
+  advance(800); // 0.08s of slow motion
+  advance(800); // 1.53s: the 0.8s fall has landed
+  deepEqual(outcomes, []);
+  advance(460);
+  deepEqual(outcomes, []);
   advance(20);
   deepEqual(outcomes, ["victory"]);
 });
 
-test("with no puppet to fall, a spell's ending waits only for its hit to land", async () => {
-  const { game, outcomes, advance } = await board(
-    [placed("knight", 0, 0), placed("orc", 3, 2, 1, { healthFraction: 0.05 })],
-    {},
-    { hand: ["dragon"], script: WIN_ON_KO },
+/** A board whose last action point goes on a move, losing - with a knight, `victim` next to it for an attack first, and an archer to move. */
+function lastMoveBoard(victim: string, puppets: string[] = []) {
+  return board(
+    [
+      placed("knight", 2, 2),
+      placed(victim, 3, 2, 1, { healthFraction: 0.05 }),
+      placed("archer", 2, 4),
+    ],
+    { actionPointsPerTurn: 2 },
+    { script: LOSE_ON_NO_AP },
+    [],
+    PUPPET_ART,
+    puppets,
   );
-  game.handleHandClick(0);
-  game.handleTileClick(3, 2);
-  advance(1190);
-  deepEqual(outcomes, [], "not hit yet");
+}
+
+test("an ending set off by a move waits for a unit an attack before it killed to finish fading out", async () => {
+  const { game, outcomes, advance } = await lastMoveBoard("skeleton");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the skeleton dies, and fades from now
+  game.handleTileClick(2, 4);
+  game.handleTileClick(1, 4); // the last action point: lost
+  equal(game.game.gameOver, "defeat");
+  advance(800); // 0.08s of its fade, at its death's slow motion
+  advance(410);
+  deepEqual(outcomes, [], "still fading");
   advance(20);
-  deepEqual(outcomes, ["victory"]);
+  deepEqual(outcomes, ["defeat"], "its 0.5s fade is over");
+});
+
+test("an ending set off by a move waits for a unit an attack before it knocked out to land", async () => {
+  const { game, outcomes, advance } = await lastMoveBoard("orc", [
+    "knight",
+    "orc",
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the hit lands at 0.5s
+  game.handleTileClick(2, 4);
+  game.handleTileClick(1, 4);
+  advance(500);
+  advance(800); // 0.08s of slow motion
+  advance(710); // 1.29s
+  deepEqual(outcomes, [], "still falling");
+  advance(20);
+  deepEqual(outcomes, ["defeat"], "landed");
+});
+
+test("with no puppet to fall, a move's ending doesn't wait for an earlier knockout", async () => {
+  const { game, outcomes, advance } = await lastMoveBoard("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 4);
+  game.handleTileClick(1, 4);
+  advance(10);
+  deepEqual(outcomes, ["defeat"]);
 });
 
 test("a unit whose own hits leave a debuff shows its aura on what it strikes, even dealt from the rack", async () => {

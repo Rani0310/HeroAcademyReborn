@@ -968,20 +968,49 @@ ship Damaged, and the port falls back to it.
   `Effects/CrystalDestruction01` in front of the crystal (`0x4329f2`). On
   every hit it also throws CrystalShard particles, which the remake doesn't
   draw yet.
-- **When the ending starts**: an action's knockouts only reach the puzzle
-  triggers when its record finishes. `FUN_00456c50` (the Game vtable's
-  slot 4) runs once the acting unit's animation is done. It calls
-  `FUN_0042a920`, which builds the record's visuals (`FUN_0042d720`) and
-  passes the record to `FUN_0049f7b0`. That dispatches to the triggers'
-  onKO (slot `+0x18`) and onStomp (`+0x1c`) handlers. A trigger's results
-  run at once. `<victory/>` is `FUN_004a0710` -> `FUN_00482260` ->
-  `FUN_00481f30`, which starts the celebration straight away. Its two
-  `CCDelayTime`s are for later pieces. So a winning attack's ending starts
-  as the attacker's swing ends, while the beaten are still falling. A
-  void monk's or necromancer's blow leaves a crystal about a third of a
-  second into its 2.46s KO, about a second after the hit counting the
-  knockout's slow motion (below). Not traced: when the record of a cast
-  or a stomp finishes.
+- **When the ending starts** (confirmed 2026-10-05): an action's
+  knockouts only reach the puzzle triggers when its record finishes, and
+  a record finishes when its acting entity says it's done.
+  - The "done" call is a `CCCallFuncND` with selector `0x4367f0`, the
+    entity as its data, and the Game (global `[0x59edb8]`, or the
+    entity's `+0x20`) as its target. It calls the Game's slot 4
+    (`FUN_00456c50`, vtable `0x52082c`). That goes through the pending
+    records (`+0x50`) and hands each to `FUN_0042a920`, which finishes the
+    one whose acting entity's id (`+0x1c`) matches the entity's `+0x24`.
+    Finishing marks it done (`+0x78` = 6), passes it to `FUN_0049f7b0`
+    (the triggers' onKO slot `+0x18` and onStomp `+0x1c`), then starts the
+    next queued record's visuals. A trigger's results run at once.
+  - **An attack**: the reaction player's attack case (`FUN_00449820` at
+    `0x44a019`) runs the attacker's whole sequence. In order: a 0.05s
+    `CCScaleTo` (`0x52c1c8`) spawned with an instant pose set; a 0.01s
+    turn to face the target (`FUN_00449720`, `CCScaleTo` of `0x519ee4`);
+    the attack clip spawned with an eased move (distance x 0.15s, 0 for an
+    attacker that stays put); a 0.01s turn back; a `CCDelayTime` of 0.01s,
+    or 0.4s (`0x51f070`) for an `arcingKnockback` attacker; then the "done"
+    call. That's the clip plus 0.08s from the action's start, or plus
+    0.47s. When the clip's action stops (`0x497bb0`), the attacker drops
+    into its rest clip (`+0x34`, 0.15s blend), so it shows IdleFull for
+    those last moments before it cheers.
+  - **A power cast**: the cast case runs `CCDelayTime(2.0)` then the "done"
+    call on the cast's own tile (`0x4301a8`), however its hits land. The
+    train hazard (`TrainHazard`) goes through `FUN_00435980` instead.
+  - All of this runs on the scheduler, so a knockout's slow motion
+    (below) stretches it.
+  - `<victory/>` is `FUN_004a0710` -> `FUN_00482260`. That stops the
+    music, makes the celebration puppets if needed (`FUN_00481f30`) and
+    starts both on Play. In the same call it sets every unit that isn't
+    knocked out or gone, and doesn't have type flag `+0x199` bit 4, to
+    Cheer (the winner's) or a Defeated variant, with a 0.15s blend and a
+    random start. Nothing waits. The only delay, a 5s `CCCallFunc`
+    (`0x482b20`), is behind a game flag (`+0xa84` bit 8).
+  - So a void monk's or necromancer's winning blow leaves a crystal about
+    a third of a second into its 2.46s KO, a little over a second after
+    the hit counting the slow motion.
+  - Not traced: when a move, deploy or heal finishes (they have their own
+    "done" calls, at `0x449cd4`, `0x449c06` and `0x44aa47`).
+  - The remake still starts the attack clip as the action starts. The
+    original starts it 0.06s in, after the scale and the turn, while the
+    hits still count from the action's start.
 - **Knockout slow motion**: the game runs at a tenth of its speed for 0.8
   real seconds from the hit, then at full speed again. The attack and
   cast-power cases of `FUN_0042d720` (`0x42f29d`, `0x4307f7`) call
@@ -1023,8 +1052,10 @@ ship Damaged, and the port falls back to it.
   when a cast's columns land at different times.
 
 Ported in `client/src/game-controller.ts` (`healthCategory`,
-`defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#attackEndsMs`). A cast or
-stomp still waits for every fall and fade to finish, as before.
+`defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#actionEndsMs`,
+`ATTACK_LEAD_IN_SECONDS`, `ATTACK_FOLLOW_THROUGH_SECONDS`,
+`CAST_ACTION_SECONDS`). Any other action still waits for every fall and
+fade to finish, as before.
 
 ### iOS screen navigation (confirmed 2026-09-27)
 

@@ -118,7 +118,7 @@ describe("challenge086 Ladder Climb", () => {
             "knight@3,0": ["Cheer"],
             "knight@2,2": ["Cheer"],
             "knight@4,1": ["Cheer"],
-            "cleric@6,3": ["IdleActive", "Attack", "Cheer"],
+            "cleric@6,3": ["IdleActive", "Attack", "IdleFull", "Cheer"],
             "knight@2,1": ["KnockedOut", "KnockedOutIdle"],
           },
           sounds: [

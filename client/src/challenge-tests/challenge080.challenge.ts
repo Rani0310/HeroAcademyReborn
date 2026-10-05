@@ -294,8 +294,7 @@ describe("challenge080 Warrior Bash", () => {
             },
             clips: {
               ...CHEERS,
-              // Straight from its swing into its cheer - see winning().
-              "wizard@4,0": ["IdleActive", "Attack", "Cheer"],
+              "wizard@4,0": [...ATTACKS, "Cheer"],
               "warrior@3,3": FALLS,
               "warrior@5,2": FALLS,
               "warrior@2,1": FALLS,
@@ -433,7 +432,7 @@ describe("challenge080 Warrior Bash", () => {
             units: { "warrior@2,1": { hp: [180, 0], knockedOut: true } },
             clips: {
               ...CHEERS,
-              "archer@0,1": ["IdleActive", "Attack", "Cheer"],
+              "archer@0,1": [...ATTACKS, "Cheer"],
               "warrior@2,1": FALLS,
             },
             sounds: [

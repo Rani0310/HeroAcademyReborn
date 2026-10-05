@@ -189,7 +189,7 @@ describe("challenge083 Wizard Dance", () => {
               "axethrower@6,0": { hp: [250, 0], knockedOut: true },
             },
             clips: {
-              "wizard@2,0": ["IdleActive", "AttackBig", "Cheer"],
+              "wizard@2,0": ["IdleActive", "AttackBig", "IdleFull", "Cheer"],
               "wizard@2,1": ["Cheer"],
               "wizard@2,2": ["Cheer"],
               "wizard@2,3": ["Cheer"],

@@ -110,9 +110,9 @@ export function step(ap: number, changes: Partial<Step>): Step {
 
 /**
  * `won` as the action that wins: each of `players` cheers, and the win
- * theme starts. After an attack the ending starts the moment the
- * attacker's swing is over, so that one goes straight from its swing into
- * its cheer without settling back to rest. When something is still
+ * theme starts. The ending only starts once the action has finished, a
+ * moment after an attacker's swing, by which time it has settled back
+ * into its rest clip, so it cheers from there. When something is still
  * moving 1.5s into the ending (`stingHeard`), the harness's second of
  * stillness runs past the celebration's sting at 2.5s, so the action's
  * sounds include that too.
@@ -123,10 +123,7 @@ export function winning(
   stingHeard = false,
 ): Step {
   const clips = { ...won.clips };
-  for (const unit of players) {
-    // The attacker's last clip is the rest its swing would have ended in.
-    clips[unit] = [...(clips[unit]?.slice(0, -1) ?? []), "Cheer"];
-  }
+  for (const unit of players) clips[unit] = [...(clips[unit] ?? []), "Cheer"];
   return {
     ...won,
     gameOver: "victory",

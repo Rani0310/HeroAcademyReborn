@@ -125,7 +125,8 @@ const CHEERS: Step["clips"] = {
  * The closing inferno: everything left stands around 6,2 - the void monk
  * at 160, the impaler at `impalerHp`, the necromancer at 320, the last
  * phantom - and their crystal too, which takes its 350 with its own
- * damage sound and is still flinching from it as the ending begins.
+ * damage sound and has settled back from it by the time the ending
+ * begins, 2s after the cast.
  */
 function infernoFinishes(impalerHp: number): Step {
   return {
@@ -139,7 +140,7 @@ function infernoFinishes(impalerHp: number): Step {
       },
       clips: {
         ...CHEERS,
-        "Crystal@7,2": ["Damaged", "Defeated"],
+        "Crystal@7,2": ["Damaged", "Idle", "Defeated"],
         "voidmonk@4,1": FALLS,
         "phantom@7,3": ["Death"],
         "impaler@5,3": FALLS,
@@ -176,15 +177,12 @@ function infernoFinishes(impalerHp: number): Step {
 /**
  * However the board was won: the scroll and inferno are gone from the
  * dock, the weapon never used, and every unit of the player's cheers
- * over four fallen and their crystal, which shows `crystal`, the
- * `falling` ones still going down when it starts (see downed()). The card
+ * over four fallen and their crystal, which slumps (see
+ * CRYSTALS_CANT_CELEBRATE), the `falling` ones still going down when it
+ * starts (see downed()). The card
  * has only Continue - this is the division's last - and that leaves.
  */
-async function endsInWin(
-  board: Board,
-  crystal: AnimName,
-  falling: string[] = [],
-): Promise<void> {
+async function endsInWin(board: Board, falling: string[] = []): Promise<void> {
   deepEqual(board.game.rack, [null, null, "weapon", null, null, null]);
   await endsInVictory(
     board,
@@ -196,7 +194,7 @@ async function endsInWin(
       "knight@5,0": "Cheer",
       "knight@5,4": "Cheer",
       "Crystal@1,2": "Cheer",
-      "Crystal@7,2": crystal,
+      "Crystal@7,2": "Defeated",
       ...downed(["voidmonk@4,1", "impaler@5,3", "necromancer@6,3"], falling),
     },
     CONTINUE_ONLY,
@@ -286,7 +284,7 @@ describe("challenge082 Cluster Bomb", () => {
           heavySlam(1),
         );
         deepEqual(await board.act("inferno at 6,2"), infernoFinishes(300));
-        await endsInWin(board, "Damaged");
+        await endsInWin(board);
       },
       CRYSTALS_CANT_CELEBRATE,
     ));
@@ -354,8 +352,7 @@ describe("challenge082 Cluster Bomb", () => {
               units: { "impaler@5,3": { hp: [250, 0], knockedOut: true } },
               clips: {
                 ...CHEERS,
-                // Straight from its swing into its cheer - see winning().
-                "archer@2,3": ["IdleActive", "Attack", "Cheer"],
+                "archer@2,3": [...ATTACKS, "Cheer"],
                 "Crystal@7,2": ["Defeated"],
                 "impaler@5,3": FALLS,
               },
@@ -372,7 +369,7 @@ describe("challenge082 Cluster Bomb", () => {
             koCount: [4, 5],
             gameOver: "victory",
           });
-          await endsInWin(board, "Defeated", ["impaler@5,3"]);
+          await endsInWin(board, ["impaler@5,3"]);
         },
         CRYSTALS_CANT_CELEBRATE,
       ));
@@ -425,7 +422,7 @@ describe("challenge082 Cluster Bomb", () => {
             heavySlam(1),
           );
           deepEqual(await board.act("inferno at 6,2"), infernoFinishes(290));
-          await endsInWin(board, "Damaged");
+          await endsInWin(board);
         },
         CRYSTALS_CANT_CELEBRATE,
       ));
@@ -497,7 +494,7 @@ describe("challenge082 Cluster Bomb", () => {
             koCount: [1, 1],
           });
           deepEqual(await board.act("inferno at 6,2"), infernoFinishes(65));
-          await endsInWin(board, "Damaged");
+          await endsInWin(board);
         },
         CRYSTALS_CANT_CELEBRATE,
       ));
