@@ -2,7 +2,11 @@
 // Combat types (UnitStats, GameSettings, GridPos) live in @heroacademy/rules
 // now - this file only has types with no equivalent there.
 
-import type { BuffSpec, AttackSpec } from "@heroacademy/rules";
+import type {
+  BuffSpec,
+  AttackSpec,
+  TransferToAllies,
+} from "@heroacademy/rules";
 
 export interface CivInfo {
   name: string;
@@ -61,6 +65,8 @@ export interface PowerupInfo {
   consumedOnUse: boolean;
   /** `<AttackInfo DestroyInventoryClass="...">`: the `itemClass` of gear a hit on a unit destroys (the Pulverizer's "Gear: Armor"), or null. */
   destroysGearClass: string | null;
+  /** `<TransferToAllies>`: the share of its blast's damage a power hands to the caster's side (Soul Harvest), or null. */
+  transferToAllies: TransferToAllies | null;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;

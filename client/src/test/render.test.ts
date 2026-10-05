@@ -112,6 +112,8 @@ function state(over: Partial<RenderState> = {}): RenderState {
     chainBolts: [],
     effectFlashes: [],
     flyouts: [],
+    healCrosses: [],
+    healCrossImage: null,
     banners: [],
     door: null,
     tileFlights: [],
@@ -697,6 +699,38 @@ test("draw: a smoke puff's back half goes just behind its row's unit, its front 
   nearAll(drawsOf(calls, back)[0]!, [240, 456, 120, 180]);
   const at = drawIndex(calls, back);
   deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.7] });
+});
+
+test("draw: a heal cross sits its offset in points from its unit's position, at its own size x its scale, over every unit", () => {
+  const { draw } = setup();
+  const body = image("body");
+  const cross = image("cross", 30, 30);
+  const nearer = unit(1, 0);
+  const calls = draw({
+    units: [nearer],
+    poses: new Map([[nearer.id, pose(body)]]),
+    healCrossImage: cross,
+    healCrosses: [
+      { x: 1, y: 2, offsetPoints: { x: -15, y: 10 }, scale: 0.5, alpha: 0.6 },
+    ],
+  });
+  ok(drawIndex(calls, cross) > drawIndex(calls, body), "over the nearer unit");
+  // From the tile's centre, 15 points (60px) left and 10 (40px) up; the
+  // 30px art at 2px a unit, halved.
+  const [cx, cy] = centre(1, 2);
+  nearAll(drawsOf(calls, cross)[0]!, [cx! - 60 - 15, cy! - 40 - 15, 30, 30]);
+  const at = drawIndex(calls, cross);
+  deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.6] });
+});
+
+test("draw: with no cross art, no heal cross is drawn", () => {
+  const { draw } = setup();
+  const calls = draw({
+    healCrosses: [
+      { x: 1, y: 2, offsetPoints: { x: 0, y: 0 }, scale: 1, alpha: 1 },
+    ],
+  });
+  equal(calls.filter((c) => c.method === "drawImage").length, 0);
 });
 
 // --- health bars -----------------------------------------------------------

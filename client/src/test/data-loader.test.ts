@@ -15,6 +15,7 @@ import {
   loadSettings,
   loadPuzzle,
   loadChallengeCategories,
+  DEFAULT_REVIVE_MULTIPLIER,
 } from "../data-loader.js";
 import { mockFetch } from "./test-utils.js";
 
@@ -190,6 +191,21 @@ const DB = `<database>
     <Class>Spell</Class>
     <DeployInfo victoryUnit="true" relation="enemy">Unit</DeployInfo>
     <AttackInfo AOEOnlyAgainstCrystals="true" DestroyInventoryClass="Gear: Armor"/>
+  </entity>
+
+  <entity name="harvestlike">
+    <Type>power</Type>
+    <Power>100</Power><AOERadius>1</AOERadius><DamageType>Magic</DamageType>
+    <DeployInfo>GameBoard</DeployInfo>
+    <TransferToAllies>1.0</TransferToAllies>
+    <SoulLeech/>
+    <CanRevive hpMultiplier="0.75"/>
+  </entity>
+
+  <entity name="siphonlike">
+    <Type>power</Type>
+    <DeployInfo>GameBoard</DeployInfo>
+    <TransferToAllies>0.5</TransferToAllies>
   </entity>
 
   <entity name="potionlike">
@@ -437,6 +453,22 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(shatter.deployCrystals, true);
   equal(shatter.destroysGearClass, "Gear: Armor");
   equal(shatter.attack.aoeOnlyAgainstCrystals, true);
+
+  // A power that shares what its blast took with the caster's side (Soul
+  // Harvest): its SoulLeech raises max HP, its CanRevive revives. Without
+  // CanRevive the original's own default multiplier, 0.2.
+  deepEqual(powerups.get("harvestlike")!.transferToAllies, {
+    fraction: 1,
+    raisesMaxHp: true,
+    reviveMultiplier: 0.75,
+  });
+  deepEqual(powerups.get("siphonlike")!.transferToAllies, {
+    fraction: 0.5,
+    raisesMaxHp: false,
+    reviveMultiplier: DEFAULT_REVIVE_MULTIPLIER,
+  });
+  equal(DEFAULT_REVIVE_MULTIPLIER, 0.2);
+  equal(inferno.transferToAllies, null);
 
   // The gear/buff conditions, and what a consumable restores.
   equal(weapon.kind, "gear");

@@ -11,7 +11,7 @@ import {
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
 import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
-import type { GameEvent } from "../combat.js";
+import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { BuffSpec } from "../types.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
@@ -1123,6 +1123,257 @@ test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnH
   );
   // A dock item has no attacking unit to credit - the hit unit is its own source.
   equal(after.buffs[0].sourceUnitId, unit.id);
+});
+
+// --- Soul Harvest: a power's TransferToAllies --------------------------------
+
+/** Soul Harvest's own: all of what it took, onto max HP too, revived on the whole share. */
+const harvest = (over: Partial<TransferToAllies> = {}): TransferToAllies => ({
+  fraction: 1,
+  raisesMaxHp: true,
+  reviveMultiplier: 1,
+  ...over,
+});
+
+/** A Soul Harvest-like cast for player 0 at (4,2): a magic blast of `power` across radius 1. */
+function castHarvest(
+  state: ReturnType<typeof gameState>,
+  power: number,
+  /** null for a power with no TransferToAllies. */
+  transfer: TransferToAllies | null = harvest(),
+) {
+  return resolveAreaCast(
+    state,
+    { x: 4, y: 2 },
+    {
+      casterPlayer: 0,
+      power,
+      damageType: "Magic",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+      transferToAllies: transfer ?? undefined,
+    },
+  );
+}
+
+/** `count` units of player 0 at full health, out of the blast's way along row 0. */
+const allies = (count: number) =>
+  Array.from({ length: count }, (_, i) =>
+    createUnit("ally", unitStats({ hitpoints: 800 }), 0, i, 0),
+  );
+
+test("resolveAreaCast: Soul Harvest splits what it took as if there were three more allies, rounded to 5 - the wiki's two examples", () => {
+  // 3 allies, 400 taken: 400 / 6 = 66.6, truncated to 66, rounded to 65.
+  const three = allies(3);
+  const big = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  let result = castHarvest(gameState([...three, big]), 400);
+  deepEqual(
+    result.transfers.map((t) => [t.unitId, t.maxHpGain, t.hpBefore, t.hpAfter]),
+    three.map((a) => [a.id, 65, 800, 865]),
+  );
+
+  // 7 allies, 780 taken: 780 / 10 = 78, rounded to 80.
+  const seven = allies(7);
+  const pair = [
+    createUnit("e", unitStats({ hitpoints: 390 }), 1, 4, 2),
+    createUnit("e", unitStats({ hitpoints: 390 }), 1, 5, 2),
+  ];
+  result = castHarvest(gameState([...seven, ...pair]), 500);
+  deepEqual(
+    result.transfers.map((t) => t.hpAfter - t.hpBefore),
+    seven.map(() => 80),
+  );
+});
+
+test("resolveAreaCast: a harvest share is the HP the blast actually took, not its size", () => {
+  // A 400 blast on a unit with 100 left takes 100: 100 / 4 = 25.
+  const [ally] = allies(1);
+  const weak = createUnit("e", unitStats({ hitpoints: 100 }), 1, 4, 2);
+  const result = castHarvest(gameState([ally!, weak]), 400);
+  equal(result.transfers[0]!.hpAfter, 825);
+});
+
+test("resolveAreaCast: a harvest heals a hurt ally by its share, and with it the events say so", () => {
+  const ally = createUnit("a", unitStats({ hitpoints: 800 }), 0, 0, 0);
+  ally.hp = 300;
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const result = castHarvest(gameState([ally, enemy]), 400);
+  // 400 / 4 = 100 each.
+  deepEqual(result.transfers, [
+    {
+      unitId: ally.id,
+      maxHpGain: 100,
+      hpBefore: 300,
+      hpAfter: 400,
+      revived: false,
+    },
+  ]);
+  deepEqual(result.events.at(-1), {
+    type: "heal",
+    unitId: ally.id,
+    amount: 100,
+    hpBefore: 300,
+    hpAfter: 400,
+    source: "transfer",
+  });
+});
+
+test("resolveAreaCast: without SoulLeech the harvest raises no max HP, so a unit at full health gains nothing", () => {
+  const full = createUnit("a", unitStats({ hitpoints: 800 }), 0, 0, 0);
+  const hurt = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
+  hurt.hp = 750;
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const result = castHarvest(
+    gameState([full, hurt, enemy]),
+    400,
+    harvest({ raisesMaxHp: false }),
+  );
+  // 400 / 5 = 80 each, but neither may pass 800.
+  deepEqual(
+    result.transfers.map((t) => [t.maxHpGain, t.hpBefore, t.hpAfter]),
+    [
+      [0, 800, 800],
+      [0, 750, 800],
+    ],
+  );
+  deepEqual(
+    result.events.filter((e) => e.type === "heal").map((e) => e.unitId),
+    [hurt.id],
+  );
+});
+
+test("resolveAreaCast: a harvest counts a knocked-out ally and revives it on its share times the multiplier", () => {
+  const [standing] = allies(1);
+  const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
+  down.hp = 0;
+  down.knockedOut = true;
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const state = gameState([standing!, down, enemy]);
+  // 400 / 5 = 80; revived on 80 x 0.5 = 40.
+  const result = castHarvest(state, 400, harvest({ reviveMultiplier: 0.5 }));
+  deepEqual(result.transfers[1], {
+    unitId: down.id,
+    maxHpGain: 80,
+    hpBefore: 0,
+    hpAfter: 40,
+    revived: true,
+  });
+  deepEqual(result.events.at(-1), {
+    type: "revive",
+    unitId: down.id,
+    hpAfter: 40,
+  });
+});
+
+test("resolveAreaCast: a revive that comes to nothing leaves the ally down, though its max HP still grows", () => {
+  const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 0, 0);
+  down.hp = 0;
+  down.knockedOut = true;
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  // 400 / 4 = 100; 100 x 0.02 = 2, which rounds to 0.
+  const result = castHarvest(
+    gameState([down, enemy]),
+    400,
+    harvest({ reviveMultiplier: 0.02 }),
+  );
+  deepEqual(result.transfers, [
+    {
+      unitId: down.id,
+      maxHpGain: 100,
+      hpBefore: 0,
+      hpAfter: 0,
+      revived: false,
+    },
+  ]);
+  deepEqual(eventTypes(result.events), ["damage"]);
+});
+
+test("resolveAreaCast: a harvest leaves crystals out - neither counted nor fed, and nothing it takes off one counts", () => {
+  const [ally] = allies(1);
+  const mine = createUnit("c", unitStats({ victoryUnit: true }), 0, 1, 0);
+  const theirs = createUnit(
+    "c",
+    unitStats({ victoryUnit: true, hitpoints: 1000 }),
+    1,
+    4,
+    2,
+  );
+  const post = createUnit(
+    "s",
+    unitStats({ inanimate: true, hitpoints: 1000 }),
+    1,
+    5,
+    2,
+  );
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const result = castHarvest(
+    gameState([ally!, mine, theirs, post, enemy]),
+    400,
+  );
+  // Only the enemy's 400 counts, and only the ally shares it: 400 / 4 = 100.
+  deepEqual(
+    result.transfers.map((t) => [t.unitId, t.hpAfter]),
+    [[ally!.id, 900]],
+  );
+});
+
+test("resolveAreaCast: a harvest that takes nothing, or too little to share, changes nobody", () => {
+  const [ally] = allies(1);
+  // Nothing in the blast.
+  equal(castHarvest(gameState([ally!]), 400).transfers.length, 0);
+  // 10 taken: 10 / 4 = 2, which rounds to 0.
+  const weak = createUnit("e", unitStats({ hitpoints: 10 }), 1, 4, 2);
+  equal(castHarvest(gameState([ally!, weak]), 400).transfers.length, 0);
+});
+
+test("resolveAreaCast: a power with a fraction shares that much of what it took", () => {
+  const [ally] = allies(1);
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  // Half of 400 is 200: 200 / 4 = 50.
+  const result = castHarvest(
+    gameState([ally!, enemy]),
+    400,
+    harvest({ fraction: 0.5 }),
+  );
+  equal(result.transfers[0]!.hpAfter, 850);
+});
+
+test("resolveAreaCast: a power with no TransferToAllies shares nothing", () => {
+  const [ally] = allies(1);
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  deepEqual(castHarvest(gameState([ally!, enemy]), 400, null).transfers, []);
+});
+
+test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up off the KO count", () => {
+  const [standing] = allies(1);
+  const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
+  down.hp = 0;
+  down.knockedOut = true;
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const state = gameState([standing!, down, enemy], { koCount: 1 });
+  // 400 / 5 = 80 each.
+  applyAreaCastResult(state, castHarvest(state, 400));
+  deepEqual(
+    [standing!, down].map((u) => [u.maxHp, u.hp, u.knockedOut]),
+    [
+      [880, 880, false],
+      [880, 80, false],
+    ],
+  );
+  equal(state.koCount, 0);
+});
+
+test("applyAreaCastResult: a transfer for a unit no longer on the board is skipped", () => {
+  const [ally] = allies(1);
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const state = gameState([ally!, enemy]);
+  const result = castHarvest(state, 400);
+  const elsewhere = gameState([cloneState(state).units[1]!]);
+  applyAreaCastResult(elsewhere, result);
+  equal(elsewhere.units[0]!.hp, 600, "the blast still lands");
 });
 
 // --- chain lightning -----------------------------------------------------

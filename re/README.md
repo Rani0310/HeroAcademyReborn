@@ -533,7 +533,7 @@ raising or exploding a body, `AutoStomp` and body expiry.
 Raw disassembly again. `<SoulLeech/>` sets EntityTypeInfo `+0x199 & 0x8`
 (parser `0x4902a2`). Four places read it: the targeting check, the attack
 resolver, the attack visuals, and Soul Harvest's cast (`0x42c91b`, a
-different effect, not ported).
+different effect: see "Soul Harvest" below).
 
 - **Targeting** (`FUN_00444aa0`). Normally a knocked-out target fails. It
   passes at `0x444b97` when the attacker's type has SoulLeech. The same
@@ -615,6 +615,100 @@ WraithSpawn01). Not ported: bloodrage and `UpgradesPuppet` levels, the
 possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
 plain `Deploy` clip for every other unit, and leech's crystal exclusion and
 `FUN_0044e260` multiplier.
+
+### Soul Harvest (confirmed 2026-10-05)
+
+Soul Harvest (`arealeech`) is a power: Power 100, AOERadius 1, Magic, with
+`<TransferToAllies>1.0`, `<SoulLeech/>` and `<CanRevive hpMultiplier="1.0"/>`.
+Its blast is an ordinary cast. What the caster's side gets comes after it,
+in the cast case of the action executor (`FUN_0042bb40`,
+`0x42c80f`-`0x42ca1f`).
+
+- **The pool.** While the blast lands, each unit's HP loss (the return of
+  the damage function `FUN_00448a70`) is summed into `[ebp-0x98]`, unless
+  the unit is a crystal (`+0x199 & 4`) or `<Inanimate/>` (`+0x19e & 8`)
+  (`0x42c5ef`-`0x42c60a`). That's the same sum the attack leech uses. If
+  TransferToAllies (EntityTypeInfo `+0x168`) and the sum are both above 0,
+  the pool is trunc(sum × TransferToAllies) (`0x42c84e`).
+- **Who shares it.** Every unit on the board (`FUN_00457680` kind 1, the
+  board's list) owned by the caster (`+0x2c`) that isn't a crystal
+  (`0x42c8c5`-`0x42c8ed`). There's no state check, so knocked-out allies
+  count. Units still in the dock don't.
+- **The share.** `idiv (U + 3)` (`0x42c943`), then floor(x / 5 + 0.5) × 5
+  (`0x42c950`-`0x42c973`): **H = round5(trunc(pool / (U + 3)))**. That is
+  the wiki's formula, "H = 1/(3+U) x D, rounded to the nearest 5". The
+  division truncates first, which changes nothing in the wiki's two worked
+  examples (400 / 6 = 66 gives 65; 780 / 10 = 78 gives 80). A pool or
+  share of 0 changes nobody.
+- **Each ally.** With the power's SoulLeech (`+0x199 & 8`), H goes onto the
+  unit's max-HP bonus `+0x60` (the wraith's consume uses the same field)
+  and the record's `+0x35` is set (`mMaxHealthChanged`, which is only
+  serialized, never drawn). Then a knocked-out unit goes to `FUN_00448600`
+  with `+0x174`, the power's CanRevive multiplier (the constructor default
+  is 0.2, `0x48ead8`). That revives it on trunc(H × multiplier), through
+  the HP pool mutator, and stands it up (state 2) if that's above 0. Any
+  other unit is healed by H (`FUN_004490e0`), capped at the max HP that
+  just grew by H. So a unit at full health still gains all of it, which is
+  why the number always shows in full.
+- **What it looks like.** The cast visuals give a record whose `+0x28` is
+  positive a 1.0s delay (`0x4302b7`), not the blast's 0.7. A revived unit
+  plays anim 24, `Revived` (before-state 9, `0x4305f6`). A healed one gets
+  an idle refresh (`FUN_004492a0`). Neither gets the ReviveBack/Front
+  effects: those come from `FUN_00431e90`, which this case runs only for
+  after-state 1. Then `FUN_00434280` gets the HP change.
+- **Every heal number** goes through `FUN_00434280` (`0x434280`). A
+  negative change goes to the damage flyout `FUN_00482b30`, which shows
+  minus the change, with no sign. A positive one is shown 0.3s later
+  (`0x4342da`) by `FUN_00482e80`, which streams `"+"` and then the amount
+  into a `healingflyout` label (`0x482f6e`). It then runs `FUN_00431a00` at
+  that same moment.
+  - If the unit is the action's actor and its AttackInfo leechPercentage is
+    above 0, this spawns `Effects/SoulLeech01` (`0x431abc`).
+  - Otherwise it spawns three `HealingCross.png` sprites at the unit's
+    position + (0,-10), (-15,0) and (15,10) points. Each starts at opacity
+    0 and scale 0.1, then runs `Sequence(Delay(0.15 × i), Spawn(MoveBy(0.4,
+    (0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
+    Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
+    (`0x431b07`-`0x431e5a`). These are the green plus signs.
+
+Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
+`applyAreaCastResult()`, `client/src/data-loader.ts`
+`parseTransferToAllies()`, and the client: `#castPower` (the 1.0s and 0.3s,
+the log), `#playEventReactions` ("+" on every green number, and its
+`healFlyoutDelayOf`), `#spawnHealCrosses` and `render.ts`
+`#drawHealCrosses()`.
+
+Checked in the client on challenge003, casting at (7,2). It catches 8
+knights at 100 HP each and the enemy crystal: 800 counts, and U is 3 (the
+necromancer and two void monks; their crystal doesn't count). 800 / 6
+gives **+135** on each, the number the user saw in the original.
+
+Not ported:
+- the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech);
+- SoulLeech01 on a leeching attacker;
+- the crosses on any heal but a transfer;
+- the leech's own crystal exclusion (see "Wraith consume");
+- friendly fire mixed with a transfer, which no shipped power has.
+
+The crosses are drawn over every unit, as the front smoke puffs are. The
+original adds each to the board at its unit's z + 1.
+
+**The wraith's consume is +100, in both builds.** The user saw +150 on
+Nom Nom Nom (challenge005), and the wiki says 150. Checked:
+- Steam `FUN_00450d40`: `imul ecx, ecx, 0x64`.
+- iOS 1.4.7: the same function at `0x115b04` (`movs r1, #0x64; muls`, then
+  the max-HP adder at `0x115d58`).
+- The resolver's stomp path (`0x4465fa`) jumps past the damage sum, and
+  its only other way on (`[ebp-0xcb]`) is set for raisers.
+- The max-HP getter `FUN_0044dbf0` is round5(base + gear + `+0x60`).
+- The heal number is the pool's actual change (`FUN_004490e0` returns
+  new − old), and `FUN_00434280` shows it unchanged.
+- The data is the same in both: the iOS bundle's `database.xml` was
+  byte-identical to Steam's, which is why the 2026-09-15 dedup dropped it
+  and left only its symlink.
+
+On that board the wraith is at 800/800 with nothing to hurt it, so every
+build we have shows +100 there. Where +150 comes from is still open.
 
 ### Raising the dead (confirmed 2026-10-05)
 
@@ -750,7 +844,8 @@ calls (`FUN_00435120`/`FUN_00435280`):
   so a positive one is a heal.
 
 Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
-train and heal cases, which no remake cast produces.
+train case, which no remake cast produces. The heal case is `#castPower`'s
+`CAST_HEAL_SECONDS` (see "Soul Harvest").
 
 ### Where dock items can be played (confirmed 2026-09-26)
 

@@ -373,6 +373,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     heal: null,
     consumedOnUse: false,
     destroysGearClass: null,
+    transferToAllies: null,
     buff: null,
     power: 0,
     aoeRadius: 0,
@@ -551,6 +552,28 @@ const POWERUPS = new Map<string, PowerupInfo>([
       destroysGearClass: "Gear: Armor",
     }),
   ],
+  // Soul Harvest's like: what its blast takes goes to the caster's side,
+  // onto their max HP too. The siphon shares it without raising max HP.
+  ...(
+    [
+      ["harvest", true],
+      ["siphon", false],
+    ] as const
+  ).map(
+    ([name, raisesMaxHp]) =>
+      [
+        name,
+        item({
+          kind: "power",
+          deployTarget: "gameBoard",
+          deployRelation: null,
+          power: 400,
+          aoeRadius: 1,
+          damageType: "magic",
+          transferToAllies: { fraction: 1, raisesMaxHp, reviveMultiplier: 1 },
+        }),
+      ] as const,
+  ),
 ]);
 
 function projectile(over: Partial<ProjectileSpec>): ProjectileSpec {
@@ -2427,6 +2450,179 @@ test("the Pulverizer says nothing about armor on a target that wasn't wearing an
   );
 });
 
+// --- Soul Harvest: a power sharing what it took ---------------------------
+
+const CROSS_ART = { "HealingCross.png": { w: 30, h: 30 } };
+
+test("Soul Harvest shares what it took among your units as if there were three more, crystals left out", async () => {
+  const { game, log, unit } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3),
+      placed("monk", 1, 1),
+      placed("crystal", 0, 0),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").hp, 600, "the blast takes 400");
+  // 400 / (3 + 3) = 66, rounded to 65, onto max HP and health alike.
+  for (const name of ["knight", "archer", "monk"]) {
+    deepEqual([unit(name).maxHp, unit(name).hp], [1065, 1065], name);
+    ok(log.includes(`${name} gains 65 HP (max 1065).`));
+  }
+  deepEqual([unit("crystal").maxHp, unit("crystal").hp], [1000, 1000]);
+});
+
+test("a unit Soul Harvest heals fills its bar a second after the cast, then its +number and three crosses float up", async () => {
+  const { game, frames, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+    [],
+    { ...FLYOUT_ART, ...CROSS_ART },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const archer = unit("archer");
+  // 400 / (2 + 3) = 80 each.
+  deepEqual([archer.maxHp, archer.hp], [1080, 580]);
+  const heals = (frame: RenderState) =>
+    frame.flyouts.filter((f) => f.text.startsWith("+"));
+
+  let frame = advance(999);
+  equal(frame.displayHp.get(archer.id), 500, "not yet");
+  equal(heals(frame).length, 0);
+  frame = advance(201);
+  equal(frame.displayHp.get(archer.id), 540, "halfway up its 0.4s");
+
+  frame = advance(99); // 1.299s
+  equal(heals(frame).length, 0);
+  equal(frame.healCrosses.length, 0);
+  frame = advance(1); // 1.3s
+  deepEqual(
+    heals(frame).map((f) => [f.text, f.x, f.y]),
+    [
+      ["+80", 2, 2],
+      ["+80", 2, 3],
+    ],
+  );
+  ok(pageOf(heals(frame)[0]!).endsWith("/healingflyout-hd.png"));
+  ok(frame.healCrossImage, "its art loaded");
+  // Each unit's first cross, just starting: 10 points below it, tiny and clear.
+  deepEqual(frame.healCrosses, [
+    { x: 2, y: 2, offsetPoints: { x: 0, y: -10 }, scale: 0.1, alpha: 0 },
+    { x: 2, y: 3, offsetPoints: { x: 0, y: -10 }, scale: 0.1, alpha: 0 },
+  ]);
+
+  // 0.1s in: faded in, most of the way grown, 11.25 points up.
+  let [first] = advance(100).healCrosses;
+  near(first!.scale, 0.7);
+  near(first!.alpha, 1);
+  near(first!.offsetPoints.y, 1.25);
+
+  // 0.2s in: shrinking again; the second cross is 0.05s in, to its left.
+  // (Each unit's crosses come together, the knight's first.)
+  frame = advance(100);
+  equal(frame.healCrosses.length, 4);
+  const [, second] = frame.healCrosses;
+  [first] = frame.healCrosses;
+  near(first!.scale, 0.82);
+  near(second!.offsetPoints.x, -15);
+  near(second!.offsetPoints.y, 5.625);
+  near(second!.scale, 0.4);
+  near(second!.alpha, 0.5);
+
+  // 0.35s in, fading out; the third cross has started, up and right.
+  frame = advance(150);
+  equal(frame.healCrosses.length, 6);
+  [first] = frame.healCrosses;
+  near(first!.alpha, 0.5);
+  near(first!.scale, 0.28);
+  const third = frame.healCrosses[2]!.offsetPoints;
+  near(third.x, 15);
+  near(third.y, 10 + (45 * 0.05) / 0.4);
+  equal(advance(50).healCrosses.length, 4, "the first ones are gone at 0.4s");
+  equal(advance(300).healCrosses.length, 0, "and so are the rest");
+});
+
+test("Soul Harvest revives a knocked-out unit of yours on its share: it gets up a second after the cast", async () => {
+  const { game, log, unit, clip, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { knockedOut: true }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+    [],
+    { ...PUPPET_ART, ...FLYOUT_ART },
+    ["archer"],
+  );
+  equal(game.game.koCount, 1);
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const archer = unit("archer");
+  deepEqual([archer.knockedOut, archer.maxHp, archer.hp], [false, 1080, 80]);
+  equal(game.game.koCount, 0);
+  ok(log.includes("archer is revived with 80 HP."));
+  advance(999);
+  equal(clip(archer), "KnockedOutIdle");
+  advance(1);
+  equal(clip(archer), "Revived");
+  deepEqual(
+    advance(300)
+      .flyouts.filter((f) => f.x === 2 && f.y === 3)
+      .map((f) => f.text),
+    ["+80"],
+  );
+});
+
+test("a harvest that raises no max HP leaves a unit at full health as it was: no number, no crosses", async () => {
+  const { game, log, unit, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["siphon"] },
+    [],
+    { ...FLYOUT_ART, ...CROSS_ART },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual([unit("knight").maxHp, unit("knight").hp], [1000, 1000]);
+  equal(
+    log.some((line) => line.includes("gains")),
+    false,
+  );
+  const frame = advance(1500);
+  equal(
+    frame.flyouts.some((f) => f.text.startsWith("+")),
+    false,
+  );
+  equal(frame.healCrosses.length, 0);
+});
+
+test("undo takes the heal crosses off with everything else", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["harvest"] },
+    [],
+    CROSS_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  equal(advance(1300).healCrosses.length, 2);
+  game.undo();
+  equal(advance(10).healCrosses.length, 0);
+});
+
 // --- ending the turn, the chest and the door ------------------------------
 
 /** Eight tiles: six on the rack, "armor" and "pulverizer" waiting in the chest. */
@@ -3430,7 +3626,7 @@ test("a spell's damage number shows as its hit lands", async () => {
   );
 });
 
-test("a heal floats up in the healing font, as it lands", async () => {
+test("a heal floats up in the healing font after a plus sign, as it lands", async () => {
   const { game, frames } = await board(
     [
       placed("knight", 2, 2),
@@ -3444,7 +3640,7 @@ test("a heal floats up in the healing font, as it lands", async () => {
   game.handleHandClick(0);
   game.handleTileClick(2, 3);
   const [number] = frames.at(-1)!.flyouts;
-  deepEqual([number!.text, number!.x, number!.y], ["300", 2, 3]);
+  deepEqual([number!.text, number!.x, number!.y], ["+300", 2, 3]);
   ok(pageOf(number!).endsWith("/healingflyout-hd.png"));
 });
 
@@ -3460,7 +3656,7 @@ test("a revive's number is the health the unit comes back with", async () => {
   game.handleTileClick(2, 3);
   deepEqual(
     frames.at(-1)!.flyouts.map((f) => f.text),
-    [String(unit("archer").hp)],
+    [`+${unit("archer").hp}`],
   );
 });
 
@@ -5021,6 +5217,7 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
     'Ally-target reticle art not found: "AllyReticle01_OutsideRing"',
     'Raise-target reticle art not found: "AttackReticle2"',
     'Blocked-target icon art not found: "NO_Symbol"',
+    'Heal-cross art not found: "HealingCross"',
     'Swap smoke art not found: "NinjaSmoke_Top"',
     'Health-bar art not found: "background"',
   ]) {

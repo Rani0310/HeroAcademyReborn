@@ -397,6 +397,32 @@ function parseItemHeal(entityEl: Element): PowerupInfo["heal"] {
 }
 
 /**
+ * When a power with `<TransferToAllies>` isn't `<CanRevive>`, what a
+ * knocked-out ally's share is multiplied by: EntityTypeInfo's constructor
+ * default for `+0x174` (0x48ead8). No shipped power gets it.
+ */
+export const DEFAULT_REVIVE_MULTIPLIER = 0.2;
+
+/**
+ * A power's `<TransferToAllies>` (Soul Harvest's), or null without the tag:
+ * the fraction, whether its `<SoulLeech/>` raises max HP, and its
+ * `<CanRevive hpMultiplier>`. See rules' combat.ts `TransferToAllies`.
+ */
+function parseTransferToAllies(
+  entityEl: Element,
+): PowerupInfo["transferToAllies"] {
+  if (!hasChild(entityEl, "TransferToAllies")) return null;
+  const reviveEl = entityEl.querySelector(":scope > CanRevive");
+  return {
+    fraction: childFloat(entityEl, "TransferToAllies"),
+    raisesMaxHp: hasChild(entityEl, "SoulLeech"),
+    reviveMultiplier: reviveEl
+      ? attrFloat(reviveEl, "hpMultiplier", 1)
+      : DEFAULT_REVIVE_MULTIPLIER,
+  };
+}
+
+/**
  * Loads the `<Type>gear</Type>`/`<Type>buff</Type>`/`<Type>power</Type>`
  * entities from database.xml into a name->`PowerupInfo` map - every dock
  * tile that isn't a plain unit, reduced to what deploying it actually does
@@ -429,6 +455,7 @@ export async function loadPowerups(
         entityEl
           .querySelector(":scope > AttackInfo")
           ?.getAttribute("DestroyInventoryClass") ?? null,
+      transferToAllies: parseTransferToAllies(entityEl),
       buff: type === "power" ? null : parseBuffSpec(entityEl, name),
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),

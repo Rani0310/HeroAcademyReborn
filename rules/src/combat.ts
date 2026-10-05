@@ -42,8 +42,8 @@ export type GameEvent =
       amount: number;
       hpBefore: number;
       hpAfter: number;
-      /** `leech` - the attacker's own drain; `heal` - a healer's target; `binding` - the healer's cut of a heal it cast (paladin). */
-      source: "leech" | "heal" | "binding";
+      /** `leech` - the attacker's own drain; `heal` - a healer's target; `binding` - the healer's cut of a heal it cast (paladin); `transfer` - an ally's share of a power's damage (Soul Harvest, see TransferToAllies). */
+      source: "leech" | "heal" | "binding" | "transfer";
     }
   /** A knocked-out unit stood back up at `hpAfter` (a revive). */
   | { type: "revive"; unitId: number; hpAfter: number }
@@ -151,6 +151,34 @@ export interface AreaCastSpec {
     aoeDamageConservation: number;
     aoeOnlyAgainstCrystals: boolean;
   };
+  /** For a power that hands what its blast took to the caster's side (Soul Harvest). Absent for every other power. */
+  transferToAllies?: TransferToAllies;
+}
+
+/**
+ * A power's `<TransferToAllies>`: a share of the HP its blast took goes to
+ * every unit on the caster's side. Only Soul Harvest has one. The cast
+ * case of the action executor (FUN_0042bb40, 0x42c80f-0x42ca1f) works it
+ * out after the blast - see re/README.md "Soul Harvest".
+ */
+export interface TransferToAllies {
+  /** How much of the HP taken is shared out (EntityTypeInfo `+0x168`): 1.0 for Soul Harvest. */
+  fraction: number;
+  /** `<SoulLeech/>` on the power: each ally's max HP grows by its share first, so a unit at full HP still gains all of it. */
+  raisesMaxHp: boolean;
+  /** What a knocked-out ally's share is multiplied by to revive it: `<CanRevive hpMultiplier>` (`+0x174`), 0.2 for a power with no `<CanRevive>`. */
+  reviveMultiplier: number;
+}
+
+/** What one unit on the caster's side gets from a TransferToAllies. */
+export interface AllyTransfer {
+  unitId: number;
+  /** Max HP added: its share, or 0 when the power doesn't raise it. */
+  maxHpGain: number;
+  hpBefore: number;
+  hpAfter: number;
+  /** True when this brought a knocked-out unit back. */
+  revived: boolean;
 }
 
 /** The plan for one area cast - same shape as the attacker-less parts of `AttackResult`. */
@@ -158,6 +186,8 @@ export interface AreaCastResult {
   hits: Hit[];
   attached: BuffAttachment[];
   consumed: BuffRemoval[];
+  /** Each unit on the caster's side and its share, for a power with `transferToAllies`; empty otherwise. */
+  transfers: AllyTransfer[];
   events: GameEvent[];
 }
 
@@ -696,7 +726,9 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  * re/findings/steam_ally_ability_big_0042bb40.c) skips any unit on the
  * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`).
  * Not ported: it also hits an `<AttackableByAll/>` unit (the bamboo) on
- * the caster's side, a flag the rules don't model yet.
+ * the caster's side, a flag the rules don't model yet. With
+ * `cast.transferToAllies` the caster's side then shares out what the blast
+ * took - see transferToAllies.
  */
 export function resolveAreaCast(
   state: GameState,
@@ -733,8 +765,77 @@ export function resolveAreaCast(
     shoveOrigin: impact,
     attachOnHit: cast.attachOnHit,
   });
+  const transfers = cast.transferToAllies
+    ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)
+    : [];
+  for (const t of transfers) {
+    if (t.revived) {
+      events.push({ type: "revive", unitId: t.unitId, hpAfter: t.hpAfter });
+    } else if (t.hpAfter > t.hpBefore) {
+      events.push({
+        type: "heal",
+        unitId: t.unitId,
+        amount: t.hpAfter - t.hpBefore,
+        hpBefore: t.hpBefore,
+        hpAfter: t.hpAfter,
+        source: "transfer",
+      });
+    }
+  }
 
-  return { hits, attached, consumed, events };
+  return { hits, attached, consumed, transfers, events };
+}
+
+/**
+ * Soul Harvest's other half, from the cast case of the action executor
+ * (FUN_0042bb40, 0x42c80f-0x42ca1f). The pool is the HP the blast's
+ * `hits` took, crystals and other `<Inanimate/>` units not counted
+ * (0x42c5ef-0x42c60a), times `transfer.fraction`, truncated. It's split
+ * among every unit of `casterPlayer`'s on the board except its crystals,
+ * knocked-out ones included, as if there were three more of them: the
+ * share is pool / (allies + 3), truncated and then rounded to a multiple
+ * of 5. Each ally's max HP grows by the share first (with
+ * `raisesMaxHp`). A standing one then heals by it, up to that max, and a
+ * knocked-out one is revived (FUN_00448600) on share x
+ * `reviveMultiplier`, unless that comes to nothing. A pool or share of 0
+ * changes nobody. Assumes the blast didn't hit the caster's side: no
+ * shipped power with a transfer has `aoeFriendlyFire`.
+ */
+function transferToAllies(
+  state: GameState,
+  casterPlayer: number,
+  hits: Hit[],
+  transfer: TransferToAllies,
+): AllyTransfer[] {
+  const taken = hits.reduce((sum, hit) => {
+    const { stats } = state.units.find((u) => u.id === hit.unitId)!;
+    return stats.victoryUnit || stats.inanimate ? sum : sum + hit.damage;
+  }, 0);
+  const pool = Math.trunc(taken * Math.fround(transfer.fraction));
+  const allies = state.units.filter(
+    (u) => u.player === casterPlayer && !u.stats.victoryUnit,
+  );
+  const share = roundToFive(Math.trunc(pool / (allies.length + 3)));
+  if (share <= 0) return [];
+  return allies.map((ally) => {
+    const maxHpGain = transfer.raisesMaxHp ? share : 0;
+    const maxHp = ally.maxHp + maxHpGain;
+    const hpAfter = ally.knockedOut
+      ? Math.min(
+          maxHp,
+          roundToFive(
+            Math.trunc(share * Math.fround(transfer.reviveMultiplier)),
+          ),
+        )
+      : Math.min(maxHp, ally.hp + share);
+    return {
+      unitId: ally.id,
+      maxHpGain,
+      hpBefore: ally.hp,
+      hpAfter,
+      revived: ally.knockedOut && hpAfter > 0,
+    };
+  });
 }
 
 /**
@@ -816,10 +917,26 @@ export function applyAttackResult(
   return died;
 }
 
-/** Writes an `AreaCastResult` into `state` (mutating it), returning the units it killed outright - see `applyHits`. */
+/**
+ * Writes an `AreaCastResult` into `state` (mutating it), returning the
+ * units it killed outright - see `applyHits`. Then the caster's side takes
+ * its transfers: max HP, HP, and a revived unit stood back up (and taken
+ * off `koCount`, as a healer's revive is).
+ */
 export function applyAreaCastResult(
   state: GameState,
   result: AreaCastResult,
 ): Unit[] {
-  return applyHits(state, result);
+  const died = applyHits(state, result);
+  for (const t of result.transfers) {
+    const ally = state.units.find((u) => u.id === t.unitId);
+    if (!ally) continue;
+    ally.maxHp += t.maxHpGain;
+    ally.hp = t.hpAfter;
+    if (t.revived) {
+      ally.knockedOut = false;
+      state.koCount--;
+    }
+  }
+  return died;
 }

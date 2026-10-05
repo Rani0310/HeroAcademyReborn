@@ -55,6 +55,7 @@ import type {
   ChainBoltDraw,
   EffectFlashDraw,
   FlyoutDraw,
+  HealCrossDraw,
   BannerDraw,
   ProjectileDraw,
   SmokePuffDraw,
@@ -436,28 +437,53 @@ const HEALTH_BAR_DRAIN_SECONDS = 0.4;
 // in the binary's CandidateAction::processVisuals() string table, so it looks
 // them up by name exactly like this rather than by path - see re/README.md.
 //
-// A plain heal has no effect of its own on the unit it lands on: the only
-// heal visual in the original is the healer's own Ability clip spawning
-// `Effects/FX-Heal01` (its own <Tag Type="SpawnEffectGroup">, see #heal()),
-// plus the healingflyout.fnt number over the target, which nothing here
-// draws yet (neither does damage). The green ring/cross art (Heal_Ring01,
-// Heal_RingCrosses01, HealingCross.png, all bundled into
-// Effects/SoulLeech01) belongs to LIFE LEECH, not healing: the binary spawns
-// three floating HealingCross.png sprites around a unit gated on
-// `AttackInfo + 0x40 > 0`, which the tag table pins to `leechPercentage` -
-// i.e. the dark-elf drain feedback on an attacker, not a healer's target.
-// Effects/FX-ClericHeal01 and FX-HereticHeal01 exist as art but are
-// referenced by nothing at all - not one .Puppet, not the binary.
+// The healer's own Ability clip spawns `Effects/FX-Heal01` (its own
+// <Tag Type="SpawnEffectGroup">, see #heal()). Effects/FX-ClericHeal01 and
+// FX-HereticHeal01 exist as art but are referenced by nothing at all - not
+// one .Puppet, not the binary.
+//
+// Every heal number goes through FUN_00434280, which shows it 0.3s after
+// the time it's given and runs FUN_00431a00 at the same moment. That puts
+// Effects/SoulLeech01 on an attacker healing off its own leech, and three
+// floating HealingCross.png sprites on any other unit it heals (see
+// HEAL_CROSS_OFFSETS_POINTS). The remake draws the crosses for a power's
+// TransferToAllies (Soul Harvest) only so far.
 // The floating damage/heal numbers' two bitmap fonts, named exactly as the
 // original names them where it builds its label pool (10 of each):
 //   CCLabelBMFont::labelWithString("+300", "damageflyout.fnt")
 //   CCLabelBMFont::labelWithString("-300", "healingflyout.fnt")
 // (re/findings/steam_flyout.c). Those "+300"/"-300" strings are only
-// placeholders used to size the pooled labels, not the format - a number
-// shows its plain magnitude with no sign at all, the font alone saying which
-// way it went: damageflyout is the orange face, healingflyout the green one.
+// placeholders used to size the pooled labels, not the format. Damage
+// shows its plain magnitude (FUN_00482b30 streams minus the HP change); a
+// heal shows "+" then its amount (FUN_00482e80 streams "+" first, 0x482f6e).
+// damageflyout is the orange face, healingflyout the green one.
 const DAMAGE_FLYOUT_FONT = "damageflyout";
 const HEAL_FLYOUT_FONT = "healingflyout";
+/** How long after the moment it's given a heal number shows (FUN_00434280's 0.3, 0x4342da), and the crosses start with it. */
+const HEAL_NUMBER_LAG_SECONDS = 0.3;
+/**
+ * FUN_00431a00's three plus signs, in the order they start, from the
+ * healed unit's position in cocos points, y up (0x431b1e-0x431c92). Each
+ * starts HEAL_CROSS_STAGGER_SECONDS after the one before (0x431e34) and
+ * lasts HEAL_CROSS_SECONDS. Over that time it drifts HEAL_CROSS_RISE_POINTS
+ * straight up (CCMoveBy). It fades in over HEAL_CROSS_FADE_SECONDS, holds,
+ * and fades out over the same. Its scale starts at HEAL_CROSS_MIN_SCALE,
+ * grows to 1 in HEAL_CROSS_GROW_SECONDS, and shrinks back to the minimum
+ * for the rest (0x431d45-0x431e18).
+ */
+const HEAL_CROSS_OFFSETS_POINTS = [
+  { x: 0, y: -10 },
+  { x: -15, y: 0 },
+  { x: 15, y: 10 },
+] as const;
+const HEAL_CROSS_STAGGER_SECONDS = 0.15;
+const HEAL_CROSS_SECONDS = 0.4;
+const HEAL_CROSS_RISE_POINTS = 45;
+const HEAL_CROSS_FADE_SECONDS = 0.1;
+const HEAL_CROSS_MIN_SCALE = 0.1;
+const HEAL_CROSS_GROW_SECONDS = 0.15;
+/** When a unit a power heals reacts, rather than as the blast reaches it: the cast visuals give a record whose HP went up 1.0s (0x4302b7). */
+const CAST_HEAL_SECONDS = 1;
 // A floating number's life: it fades in while drifting up, overshoots its
 // resting height slightly, bounces back and settles - all ONE continuous
 // motion, not a rise that stops and a bounce that starts afterwards - then
@@ -709,8 +735,9 @@ const BOARD_SOUNDS = [
  * the dragon's breath 0.9s in less 0.25s per column (never below 0), plus
  * 0.3s in the cast's own column; every other power - inferno, shatter, ... -
  * 0.7s in, as its effect's burst goes off (inferno's switches on at 0.75s).
- * Not needed here: the train hazard's own row-based timing, and 1.0s for a
- * hit that heals rather than damages - no cast in the remake does either.
+ * Not needed here: the train hazard's own row-based timing, which no cast
+ * in the remake does. A unit the cast heals rather than damages reacts at
+ * 1.0s instead - see #castPower's CAST_HEAL_SECONDS.
  */
 function castHitDelay(powerName: string, castX: number, unitX: number): number {
   const dx = Math.abs(unitX - castX);
@@ -847,6 +874,10 @@ export class GameController {
     y: number;
     startMs: number;
   }[] = [];
+  /** The plus signs floating off healed units, one entry per cross: its unit's tile, which of HEAL_CROSS_OFFSETS_POINTS it is, and when it starts. Dropped once it's over. */
+  #healCrosses: { x: number; y: number; index: number; startMs: number }[] = [];
+  /** HealingCross.png - see #loadHealCrossArt(). Null if it failed to load, and then no cross is drawn. */
+  #healCrossImage: HTMLImageElement | null = null;
   /** This puzzle's deploy-zone tiles (see PuzzleData.deployZone) - `player` 0 is the human's, `player` 1 the opponent's (drawn only). */
   #deployZone: { x: number; y: number; player: number }[];
   /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
@@ -1253,6 +1284,7 @@ export class GameController {
       this.#loadProjectileArt(),
       this.#loadFlyoutFonts(),
       this.#loadBannerFont(),
+      this.#loadHealCrossArt(),
     ]);
     // After #loadPuppets (it reads each unit's spawnEffectTags).
     await this.#preloadEffects();
@@ -1453,6 +1485,20 @@ export class GameController {
     this.#flyouts.push({ text, fontName, x: unit.x, y: unit.y, startMs });
   }
 
+  /** Puts FUN_00431a00's three plus signs on `unit`, the first `delaySeconds` from now - see HEAL_CROSS_OFFSETS_POINTS. */
+  #spawnHealCrosses(unit: Unit, delaySeconds: number): void {
+    HEAL_CROSS_OFFSETS_POINTS.forEach((_, index) => {
+      this.#healCrosses.push({
+        x: unit.x,
+        y: unit.y,
+        index,
+        startMs:
+          this.#animMs +
+          (delaySeconds + index * HEAL_CROSS_STAGGER_SECONDS) * 1000,
+      });
+    });
+  }
+
   /** Loads the real move-range highlight glow - see #moveHighlightImage. */
   async #loadMoveHighlight(): Promise<void> {
     this.#moveHighlightImage = await loadTexture("MovementGrid.png");
@@ -1571,6 +1617,13 @@ export class GameController {
       );
     if (!blocked)
       console.warn('Blocked-target icon art not found: "NO_Symbol"');
+  }
+
+  /** Loads the heal crosses' plus sign - see #healCrossImage. */
+  async #loadHealCrossArt(): Promise<void> {
+    this.#healCrossImage = await loadTexture("HealingCross.png");
+    if (!this.#healCrossImage)
+      console.warn('Heal-cross art not found: "HealingCross"');
   }
 
   /** Loads the TeleportSwap smoke puff's two halves - see #smokeImages. */
@@ -2281,6 +2334,38 @@ export class GameController {
       return true;
     });
 
+    // Every heal cross, advanced and pruned the same way - see
+    // HEAL_CROSS_OFFSETS_POINTS for its motion.
+    const healCrosses: HealCrossDraw[] = [];
+    this.#healCrosses = this.#healCrosses.filter((c) => {
+      const t = (this.#animMs - c.startMs) / 1000;
+      if (t >= HEAL_CROSS_SECONDS) return false;
+      if (t < 0) return true;
+      const offset = HEAL_CROSS_OFFSETS_POINTS[c.index]!;
+      const shrinkSeconds = HEAL_CROSS_SECONDS - HEAL_CROSS_GROW_SECONDS;
+      const swing = 1 - HEAL_CROSS_MIN_SCALE;
+      const fadeOutFrom = HEAL_CROSS_SECONDS - HEAL_CROSS_FADE_SECONDS;
+      healCrosses.push({
+        x: c.x,
+        y: c.y,
+        offsetPoints: {
+          x: offset.x,
+          y: offset.y + (HEAL_CROSS_RISE_POINTS * t) / HEAL_CROSS_SECONDS,
+        },
+        scale:
+          t < HEAL_CROSS_GROW_SECONDS
+            ? HEAL_CROSS_MIN_SCALE + (swing * t) / HEAL_CROSS_GROW_SECONDS
+            : 1 - (swing * (t - HEAL_CROSS_GROW_SECONDS)) / shrinkSeconds,
+        alpha:
+          t < HEAL_CROSS_FADE_SECONDS
+            ? t / HEAL_CROSS_FADE_SECONDS
+            : t < fadeOutFrom
+              ? 1
+              : (HEAL_CROSS_SECONDS - t) / HEAL_CROSS_FADE_SECONDS,
+      });
+      return true;
+    });
+
     // Every big-attack name showing - see #banners. Dropped once it has
     // faded out; kept but undrawn if its font never loaded. It starts on
     // the frame it was queued, and the clock never runs backwards (see
@@ -2468,6 +2553,8 @@ export class GameController {
       effectFlashes,
       flyouts,
       banners,
+      healCrosses,
+      healCrossImage: this.#healCrossImage,
       door: this.#doorDraw(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
@@ -3527,6 +3614,7 @@ export class GameController {
     this.#animState.clear();
     this.#earlierFlinches.clear();
     this.#flyouts.length = 0;
+    this.#healCrosses.length = 0;
     this.#banners.length = 0;
     this.#pendingRevives.clear();
     this.#raisedAppearMs.clear();
@@ -3909,6 +3997,7 @@ export class GameController {
           aoeDamageConservation: info.attack.aoeDamageConservation,
           aoeOnlyAgainstCrystals: info.attack.aoeOnlyAgainstCrystals,
         },
+        transferToAllies: info.transferToAllies ?? undefined,
       },
     );
     // A cast has no attacker, so it's never a big attack.
@@ -3932,11 +4021,35 @@ export class GameController {
       `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
         `(placeholder formula). AP: ${this.game.ap}`,
     );
-    this.#playEventReactions(
-      result.events,
-      (unitId) => castHitDelay(typeName, x, this.#unitById(unitId)!.x),
-      { died, flinchOf },
-    );
+    // The caster's side, each taking its share of what the blast took
+    // (Soul Harvest). One the share heals or revives reacts a second after
+    // the cast, its number and plus signs a moment later.
+    const healed = new Set<number>();
+    for (const t of result.transfers) {
+      if (t.hpAfter === t.hpBefore) continue;
+      const ally = this.#unitById(t.unitId)!;
+      healed.add(ally.id);
+      this.ui.log(
+        t.revived
+          ? `${ally.typeName} is revived with ${t.hpAfter} HP.`
+          : `${ally.typeName} gains ${t.hpAfter - t.hpBefore} HP (max ${ally.maxHp}).`,
+      );
+    }
+    const delayOf = (unitId: number) =>
+      healed.has(unitId)
+        ? CAST_HEAL_SECONDS
+        : castHitDelay(typeName, x, this.#unitById(unitId)!.x);
+    this.#playEventReactions(result.events, delayOf, {
+      died,
+      flinchOf,
+      healFlyoutDelayOf: (unitId) => delayOf(unitId) + HEAL_NUMBER_LAG_SECONDS,
+    });
+    for (const unitId of healed) {
+      this.#spawnHealCrosses(
+        this.#unitById(unitId)!,
+        CAST_HEAL_SECONDS + HEAL_NUMBER_LAG_SECONDS,
+      );
+    }
     void this.#spawnCastEffect(info.deployEffect, x, y);
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
@@ -4834,7 +4947,8 @@ export class GameController {
    * the ones before it, each of which a hurt unit flinches at too (see
    * #earlierFlinches), and `flyoutDelayOf` is when the damage number shows,
    * which for an attack isn't quite the hit's moment. Both default to a
-   * single hit with its number right on it. `shoveSecs` is how long a
+   * single hit with its number right on it. `healFlyoutDelayOf` is when a
+   * heal's number shows, by default with it too. `shoveSecs` is how long a
    * knocked-back survivor takes to reach its new tile - the attacker's,
    * see hit-reaction.ts's shoveSeconds; a KO fall always takes
    * SHOVE_SECONDS. `shoveDelay`, when given, is when every unit the hit
@@ -4851,6 +4965,7 @@ export class GameController {
       flinchOf,
       earlierHitsOf = () => [],
       flyoutDelayOf = delayOf,
+      healFlyoutDelayOf = delayOf,
       shoveSecs = SHOVE_SECONDS,
       shoveDelay,
       slowMotionDelayOf = delayOf,
@@ -4859,6 +4974,7 @@ export class GameController {
       flinchOf?: (unitId: number) => AnimName;
       earlierHitsOf?: (unitId: number) => number[];
       flyoutDelayOf?: (unitId: number) => number;
+      healFlyoutDelayOf?: (unitId: number) => number;
       shoveSecs?: number;
       shoveDelay?: number;
       slowMotionDelayOf?: (unitId: number) => number;
@@ -4929,22 +5045,29 @@ export class GameController {
 
     // The floating number over each unit whose HP moved: damage in the
     // orange damageflyout face, healing (a heal, a leech, a binding heal or
-    // a revive) in the green healingflyout one.
+    // a revive) in the green healingflyout one, after a "+".
     for (const ev of events) {
       if (ev.type !== "damage" && ev.type !== "heal" && ev.type !== "revive") {
         continue;
       }
       const unit = this.#unitById(ev.unitId)!;
       // Never 0: the rules only send these for a real change in HP.
-      const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
-      this.#spawnFlyout(
-        unit,
-        String(amount),
-        ev.type === "damage" ? DAMAGE_FLYOUT_FONT : HEAL_FLYOUT_FONT,
-        ev.type === "damage"
-          ? this.#animMs + flyoutDelayOf(ev.unitId) * 1000
-          : hitMs(ev.unitId),
-      );
+      if (ev.type === "damage") {
+        this.#spawnFlyout(
+          unit,
+          String(ev.amount),
+          DAMAGE_FLYOUT_FONT,
+          this.#animMs + flyoutDelayOf(ev.unitId) * 1000,
+        );
+      } else {
+        const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
+        this.#spawnFlyout(
+          unit,
+          `+${amount}`,
+          HEAL_FLYOUT_FONT,
+          this.#animMs + healFlyoutDelayOf(ev.unitId) * 1000,
+        );
+      }
     }
 
     // Where each knocked-back unit slid from/to, keyed by id.

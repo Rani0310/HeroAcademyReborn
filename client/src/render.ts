@@ -541,6 +541,21 @@ export interface FlyoutDraw {
 }
 
 /**
+ * One of the three plus signs that float off a unit as it heals - the
+ * original's HealingCross.png sprites (see game-controller.ts's
+ * #healCrosses), already sampled for this frame. `x`/`y` are the unit's
+ * board tile; `offsetPoints` is where the cross sits from the unit's
+ * position, in cocos points (y up); `scale` and `alpha` are its own.
+ */
+export interface HealCrossDraw {
+  x: number;
+  y: number;
+  offsetPoints: { x: number; y: number };
+  scale: number;
+  alpha: number;
+}
+
+/**
  * A big attack's name over its attacker - the original's own
  * BigNotify.fnt label (see big-attack-banner.ts), already sampled for this
  * frame by game-controller.ts. `x`/`y` are the attacker's board tile;
@@ -737,6 +752,10 @@ export interface RenderState {
   effectFlashes: EffectFlashDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
   flyouts: FlyoutDraw[];
+  /** Plus signs floating off healed units this frame - see HealCrossDraw. Empty when none are. */
+  healCrosses: HealCrossDraw[];
+  /** HealingCross.png, the plus sign `healCrosses` draw - null if it failed to load, in which case none are drawn. */
+  healCrossImage: HTMLImageElement | null;
   /** Big attacks' names showing this frame - see game-controller.ts's #banners. Empty when none are. */
   banners: BannerDraw[];
   /** The academy door beside the dock - null if its art failed to load (nothing is drawn then, no stand-in). */
@@ -996,6 +1015,7 @@ export class Renderer {
     for (const puff of state.smokePuffs) {
       if (puff.layer === "front") this.#drawSmokePuff(puff);
     }
+    this.#drawHealCrosses(state);
     this.#drawTargetIcons(state);
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
@@ -1310,6 +1330,30 @@ export class Renderer {
         baselineY - f.font.base * scale,
         scale,
       );
+      ctx.restore();
+    }
+  }
+
+  /**
+   * The plus signs floating off healed units (see HealCrossDraw), each
+   * centred on its point at its own pixel size times its scale. The
+   * original adds each to the board one z above its unit; these go over
+   * every unit, as the front smoke puffs do.
+   */
+  #drawHealCrosses(state: RenderState): void {
+    const image = state.healCrossImage;
+    if (!image) return;
+    const { ctx } = this;
+    for (const cross of state.healCrosses) {
+      const pxPerUnit =
+        this.#localTileSize(cross.x, cross.y) / PUPPET_UNITS_PER_TILE;
+      const point = this.#unitPoint(cross, cross.offsetPoints.y);
+      const x = point.x + cross.offsetPoints.x * HD_PX_PER_POINT * pxPerUnit;
+      const width = image.width * pxPerUnit * cross.scale;
+      const height = image.height * pxPerUnit * cross.scale;
+      ctx.save();
+      ctx.globalAlpha = cross.alpha;
+      ctx.drawImage(image, x - width / 2, point.y - height / 2, width, height);
       ctx.restore();
     }
   }
