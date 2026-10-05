@@ -393,16 +393,22 @@ const PROJECTILE_UNITS_PER_TILE = 60;
 const PROJECTILE_MAX_TRAVEL_SECONDS = 0.5;
 
 /**
- * How much the whole game's animation clock slows to right after a
- * knockout - 1 is normal speed, 0.5 is half. This matches the original's
- * actual behavior (per direct observation, not something the asset files
- * themselves encode - it's an engine-level effect, not per-clip data).
- * "The whole game", not just the dying unit: every on-board unit samples
- * its animation off the same clock (see render()'s #animMs), so a still-
- * walking unit's Move and every other unit's Idle sway slow down right
- * along with the kill, then speed back up together once it's over.
+ * How fast the whole game runs for a moment after a knockout: a tenth of
+ * normal speed. The original's attack and cast visuals (FUN_0042d720 at
+ * 0x42f29d and 0x4307f7) call FUN_00484520(0.1, 0.8, hit delay) for every
+ * hit that leaves its unit knocked out or gone, and that sets cocos2d's
+ * scheduler time scale (`+0x14`, which CCScheduler::tick multiplies every
+ * frame's time by) once the hit lands. "The whole game", not just the
+ * dying unit: every on-board unit samples its animation off the same
+ * clock (see render()'s #animMs), so everything slows along with the kill.
  */
-const KO_TIME_SCALE = 0.5;
+const KO_TIME_SCALE = 0.1;
+/**
+ * How long a knockout's slow motion lasts, in real seconds - 0.08s of the
+ * game's own time at KO_TIME_SCALE. FUN_00484520 schedules the reset to
+ * 1 (0x4845e0) 0.1 x 0.8 scaled seconds after the slow-down starts.
+ */
+const KO_SLOW_MOTION_SECONDS = 0.8;
 
 /**
  * How long a hit's health bar visibly takes to drain from its pre-damage
@@ -950,9 +956,16 @@ export class GameController {
   /** Virtual animation clock (ms) - see KO_TIME_SCALE and render(). */
   #animMs = 0;
   #lastRealMs: number | null = null;
-  /** In #animMs units - both null when not currently in a post-knockout slow-motion window. */
-  #slowMotionStartsAtMs: number | null = null;
-  #slowMotionEndsAtMs: number | null = null;
+  /**
+   * A knockout's slow motion, in #animMs, from the moment it was asked
+   * for until it ends - null when there's none to come. See #slowDown.
+   */
+  #slowMotion: {
+    requestedAtMs: number;
+    startsAtMs: number;
+    endsAtMs: number;
+    started: boolean;
+  } | null = null;
   /** Reentrancy guard - see render()'s own comment. */
   #isRendering = false;
   /** The action-point wheel's art (ActionPoints_*.png) - see #loadApWheelArt(). With no `background` the wheel isn't drawn or clickable at all; a missing arrow/gem is just left out. */
@@ -1761,9 +1774,9 @@ export class GameController {
    * frame regardless of game-state changes. `nowMs` is a
    * DOMHighResTimeStamp (e.g. from requestAnimationFrame or
    * performance.now()) - real time; this advances the internal virtual
-   * #animMs clock by that much real time scaled by whatever speed is
-   * currently in effect (see KO_TIME_SCALE), and every unit's animation
-   * is sampled against #animMs, not `nowMs` directly.
+   * #animMs clock by that much real time, slowed while a knockout's slow
+   * motion is on (see KO_TIME_SCALE), and every unit's animation is
+   * sampled against #animMs, not `nowMs` directly.
    *
    * Guarded against re-entering itself mid-call: #advanceProjectiles below
    * can trigger #loadAndPushCastEffect, which is deliberately refresh-free
@@ -1794,21 +1807,13 @@ export class GameController {
     const realDeltaMs =
       this.#lastRealMs === null ? 0 : Math.max(0, nowMs - this.#lastRealMs);
     this.#lastRealMs = Math.max(this.#lastRealMs ?? nowMs, nowMs);
-    const timeScale =
-      this.#slowMotionStartsAtMs !== null &&
-      this.#slowMotionEndsAtMs !== null &&
-      this.#animMs >= this.#slowMotionStartsAtMs &&
-      this.#animMs < this.#slowMotionEndsAtMs
-        ? KO_TIME_SCALE
-        : 1;
-    this.#animMs += realDeltaMs * timeScale;
-    if (
-      this.#slowMotionEndsAtMs !== null &&
-      this.#animMs >= this.#slowMotionEndsAtMs
-    ) {
-      this.#slowMotionStartsAtMs = null;
-      this.#slowMotionEndsAtMs = null;
-    }
+    // Like the original's scheduler, a frame runs at the speed in force
+    // as it starts.
+    const slow = this.#slowMotion;
+    const slowed = slow !== null && this.#animMs >= slow.startsAtMs;
+    if (slowed) slow.started = true;
+    this.#animMs += realDeltaMs * (slowed ? KO_TIME_SCALE : 1);
+    if (slow && this.#animMs >= slow.endsAtMs) this.#slowMotion = null;
 
     // Checked every frame rather than from #refresh(): a challenge can end
     // from outside any board action - challenge00B's "tap the note to
@@ -4238,6 +4243,9 @@ export class GameController {
         // The impaler's yank on her rope: whoever the attack moves reacts
         // at her clip's Ability tag, not as the spear lands.
         shoveDelay: attackerPuppet?.abilityTagTimes[animName],
+        // The hit's own time even after a yank, and a volley's last tag's
+        // without the travel.
+        slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
     this.#attackEndsMs =
@@ -4641,6 +4649,31 @@ export class GameController {
   }
 
   /**
+   * A knockout's slow motion, `delaySeconds` from now - the original's
+   * FUN_00484520(KO_TIME_SCALE, KO_SLOW_MOTION_SECONDS, delay), called
+   * once per unit an action knocks out, in hit order. Once it has started
+   * - the first frame it slows - it ignores any more until it's over (its
+   * flag at `+0x27c`, set by the timer that starts it, 0x484580). Until
+   * then a later call only changes how long the wait is, still counted
+   * from the first one: its timer is already scheduled, and
+   * CCScheduler::scheduleSelector just replaces its interval
+   * (0x10064732 in libcocos2d.dll). So the last knockout of an action sets
+   * when it starts, even after one with no wait at all.
+   */
+  #slowDown(delaySeconds: number): void {
+    const pending = this.#slowMotion;
+    if (pending?.started) return;
+    const requestedAtMs = pending?.requestedAtMs ?? this.#animMs;
+    const startsAtMs = requestedAtMs + delaySeconds * 1000;
+    this.#slowMotion = {
+      requestedAtMs,
+      startsAtMs,
+      endsAtMs: startsAtMs + KO_SLOW_MOTION_SECONDS * 1000 * KO_TIME_SCALE,
+      started: false,
+    };
+  }
+
+  /**
    * Drives every unit-level visual/log reaction to a resolved hit list -
    * buff attach/consume narration, health-bar drains, knockback slides, KO
    * falls (+ the post-KO slow-motion window), and Damaged flinches -
@@ -4681,6 +4714,7 @@ export class GameController {
       flyoutDelayOf = delayOf,
       shoveSecs = SHOVE_SECONDS,
       shoveDelay,
+      slowMotionDelayOf = delayOf,
     }: {
       died?: Unit[];
       flinchOf?: (unitId: number) => AnimName;
@@ -4688,6 +4722,7 @@ export class GameController {
       flyoutDelayOf?: (unitId: number) => number;
       shoveSecs?: number;
       shoveDelay?: number;
+      slowMotionDelayOf?: (unitId: number) => number;
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
@@ -4857,18 +4892,7 @@ export class GameController {
           true,
         );
       }
-
-      const deadPuppet = this.#unitPuppet(dead);
-      const koDuration = deadPuppet ? clipDuration(deadPuppet, fall) : 0;
-      // First KO of the blast opens the slow-motion window; a second one
-      // in the same hit rides it rather than restarting it. Covers just
-      // the fall, from the same impact frame the KnockedOut anim starts -
-      // not the attack's approach beforehand - see KO_TIME_SCALE.
-      if (koDuration > 0 && this.#slowMotionEndsAtMs === null) {
-        this.#slowMotionStartsAtMs = this.#animMs + reactionDelayOf(id) * 1000;
-        this.#slowMotionEndsAtMs =
-          this.#slowMotionStartsAtMs + koDuration * 1000;
-      }
+      this.#slowDown(slowMotionDelayOf(id));
     }
 
     // Surviving units that were knocked back move over their flinch.

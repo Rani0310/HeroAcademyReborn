@@ -979,9 +979,48 @@ ship Damaged, and the port falls back to it.
   `CCDelayTime`s are for later pieces. So a winning attack's ending starts
   as the attacker's swing ends, while the beaten are still falling. A
   void monk's or necromancer's blow leaves a crystal about a third of a
-  second into its 2.46s KO. The knockout's slow motion can still be
-  running then. Not traced: when the
-  record of a cast or a stomp finishes.
+  second into its 2.46s KO, about a second after the hit counting the
+  knockout's slow motion (below). Not traced: when the record of a cast
+  or a stomp finishes.
+- **Knockout slow motion**: the game runs at a tenth of its speed for 0.8
+  real seconds from the hit, then at full speed again. The attack and
+  cast-power cases of `FUN_0042d720` (`0x42f29d`, `0x4307f7`) call
+  `FUN_00484520(0.1, 0.8, delay)` for every hit record whose after-state
+  (`+0xc`) is 9 (knocked out) or 10 (gone), so a dying phantom counts. A
+  corpse stomp's record takes the burst branch and skips it, and the
+  cast case skips a unit that was already a body (`+0x8` of 9).
+  - `FUN_00484520(scale, seconds, delay)` does nothing while a slow-down
+    is on (the flag at `+0x27c` of the object at `0x59edbc`) or for a scale
+    of 0. Otherwise it stores the scale at `+0x274` and scale x seconds at
+    `+0x278` and schedules `0x484580` after `delay`.
+  - `0x484580` sets the flag and writes the scale into the shared
+    `CCScheduler`'s `m_fTimeScale` (`+0x14`). That setter is inline in this
+    cocos2d, which is why no import names it. Then it schedules
+    `0x4845e0` after scale x seconds, which puts the time scale back to 1
+    and clears the flag.
+  - `CCScheduler::tick` (`0x10066120` in `libcocos2d.dll`) multiplies the
+    frame's time by `+0x14` before running every timer and action, so
+    everything slows: puppets, moves, delays, the celebration, and the
+    reset timer itself. Its 0.08 scaled seconds take 0.8 real ones. Only
+    starting and leaving a game (`0x4b3b5e`, `0x4b60f1`) also set it to 1.
+    The victory doesn't.
+  - `delay` is the record's one delay (`[esp+0x14]`). That's the hit's own
+    time, plus the projectile's travel for a single hit, plus the chain
+    hop. For a volley it's the last tag without the travel, and for the
+    impaler it's the spear landing, not the yank.
+  - Calls before the slow-down starts reschedule its pending timer.
+    `CCScheduler::scheduleSelector` only replaces an already-scheduled
+    timer's interval (`0x10064732`), keeping its elapsed time, so the last
+    knockout of an action decides when it starts. A knockout during the
+    slow-down adds nothing.
+
+  Ported in `client/src/game-controller.ts` (`KO_TIME_SCALE`,
+  `KO_SLOW_MOTION_SECONDS`, `#slowDown`) and `client/src/hit-reaction.ts`
+  (`HitSchedule.delay`). Before this, the remake ran the board at half
+  speed for the whole length of the fall, which stretched a crystal's
+  2.46s KO to almost 5s. Not confirmed: the remake orders a blast's hits
+  as the rules list them, which may differ from the original's records
+  when a cast's columns land at different times.
 
 Ported in `client/src/game-controller.ts` (`healthCategory`,
 `defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#attackEndsMs`). A cast or

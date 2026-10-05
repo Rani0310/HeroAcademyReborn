@@ -471,6 +471,23 @@ test("loadTexture: prefers -hd, falls back to the base texture, else null", asyn
   equal(await loadTexture("missing.png"), null);
 });
 
+test("loadTexture: an image is decoded before it's handed over, not on the frame it's first drawn", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 },
+  });
+  const image = await loadTexture("hero.png");
+  equal((image as unknown as { decoded: boolean }).decoded, true);
+});
+
+test("loadTexture: an image that won't decode ahead is still handed over, to decode as it's drawn", async () => {
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/hero-hd.png": { w: 2, h: 2 },
+  });
+  (Image.prototype as { decode(): Promise<void> }).decode = () =>
+    Promise.reject(new Error("EncodingError"));
+  equal((await loadTexture("hero.png"))?.naturalWidth, 2);
+});
+
 // --- loadAnimatedPuppet -----------------------------------------------
 
 const PUPPET_XML = `<Puppet>

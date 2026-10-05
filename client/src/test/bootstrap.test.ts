@@ -170,6 +170,10 @@ const Controller = FakeController as unknown as typeof GameController;
 
 /** Every image the page made, and the one way to finish loading each. */
 let images: { src: string; onload: (() => void) | null }[] = [];
+/** Every other image the page loaded (the end card's art), by address. */
+let art: string[] = [];
+/** Every file the page fetched, in order. */
+const fetched: string[] = [];
 
 /** Every game the current test has started, for the afterEach below to stop. */
 const live: Promise<RunningGame>[] = [];
@@ -267,6 +271,7 @@ before(() => {
     value: FakeAudioContext,
   });
   restoreFetch = mockFetch((url) => {
+    fetched.push(url);
     if (url in FILES) return FILES[url];
     if (url.startsWith("HeroAcademySteam/data/Puzzles/")) return PUZZLE;
     if (url.endsWith(".mp3")) return url;
@@ -284,16 +289,30 @@ beforeEach(() => {
   FakeController.built = [];
   played.length = 0;
   images = [];
+  art = [];
+  fetched.length = 0;
   restoreImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
   Object.defineProperty(globalThis, "Image", {
     configurable: true,
     writable: true,
+    // The loading screen arrives when a test says so; anything else loads
+    // straight away.
     value: class {
-      src = "";
+      #src = "";
       onload: (() => void) | null = null;
-      constructor() {
-        images.push(this);
+      get src() {
+        return this.#src;
       }
+      set src(url: string) {
+        this.#src = url;
+        if (url === PATHS.loadingScreen) {
+          images.push(this);
+          return;
+        }
+        art.push(url);
+        queueMicrotask(() => this.onload?.());
+      }
+      async decode() {}
     },
   });
 });
@@ -564,6 +583,30 @@ test("a win: a large Next Challenge over a small Back arrive with the sting; on 
   cardButtons(element)[1].click();
   equal(leaves, 1);
   deepEqual(played, ["HeroAcademySteam/data/sound/UI_Front_End_Select.mp3"]);
+  running.stop();
+});
+
+test("the card needs nothing loaded as it comes up: its art and where it leads come in with the board", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const element = boardScreen();
+  const { running, game } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(art, [
+    "HeroAcademySteam/data/UI/Button-290-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-Glow-hd.png",
+  ]);
+  ok(fetched.includes(PATHS.challengeCategories));
+  ok(fetched.includes(PATHS.tutorialCategories));
+  fetched.length = 0;
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  deepEqual(card(element), ["Next Challenge (large)", "Back (small)"]);
+  deepEqual(fetched, []);
   running.stop();
 });
 

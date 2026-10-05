@@ -250,12 +250,10 @@ export async function endsInVictory(
   const theme = board.sounds().find((s) => s.file === WIN_THEME);
   ok(theme?.loop);
   deepEqual(await board.endCard(), card);
-  // The card comes up 2.5s after the ending starts by the wall clock, and
-  // the celebration's sting 2.5s into its own clip, on the game's clock -
-  // which a knockout's slow motion can still be stretching when an
-  // attack's ending starts. So the sting can land just after the card,
-  // but it plays, once.
-  await board.run(2000);
+  // The card comes with the celebration's sting, both 2.5s in. (The card
+  // goes by the wall clock and the sting by the game's, so a knockout's
+  // slow motion still on as the ending started would hold the sting back.
+  // None of these lines does that.)
   equal(board.sounds().filter((s) => s.file === WIN_STING).length, 1);
   const { ap, koCount } = board.game.game;
   ok(!board.wheelCanUndo());

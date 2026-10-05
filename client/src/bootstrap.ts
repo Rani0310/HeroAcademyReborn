@@ -23,7 +23,7 @@ import {
 } from "./data-loader.js";
 import { loadStrings } from "./strings.js";
 import { loadPlayerColors } from "./player-colors.js";
-import { loadTextureManifest } from "./puppet-loader.js";
+import { loadTexture, loadTextureManifest } from "./puppet-loader.js";
 import type { BoardObserver, GameController } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
@@ -56,6 +56,19 @@ const ENDING_CHOICE_SOUND = "sound/UI_Front_End_Select.mp3";
 const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
 
 /**
+ * The end card's two buttons and their pressed glows - index.html's
+ * #ending-choices backgrounds, at the -hd paths loadTexture asks for.
+ * Loaded and decoded with the board, so the card comes up drawn rather
+ * than fetching its art as it appears.
+ */
+const ENDING_CARD_ART = [
+  "UI/Button-290.png",
+  "UI/Button-290-Glow.png",
+  "UI/Button-186.png",
+  "UI/Button-186-Glow.png",
+];
+
+/**
  * Wires the end-of-challenge card to the controller. On a win it offers
  * what the iPad app's does (see re/README.md "iOS end-of-challenge card"):
  * with a challenge left in the division, a large "Next Challenge" ("Next
@@ -78,6 +91,7 @@ function wireEndingChoices(
   game: GameController,
   ui: DomUI,
   screen: BoardScreen | undefined,
+  { next, back, tutorial }: Awaited<ReturnType<typeof resolveEnding>>,
 ): () => void {
   const choice = (
     label: string,
@@ -99,22 +113,20 @@ function wireEndingChoices(
     ui.hideEndingChoices();
     if (outcome !== "victory") return;
     pending = setTimeout(() => {
-      void resolveEnding(game.challengeId).then(({ next, back, tutorial }) => {
-        const leave = (board: BoardScreen) => board.leave();
-        ui.showEndingChoices(
-          next
-            ? [
-                choice(
-                  tutorial ? "Next Tutorial" : "Next Challenge",
-                  "large",
-                  next,
-                  (board) => board.replaceWith(next),
-                ),
-                choice("Back", "small", back, leave),
-              ]
-            : [choice("Continue", "small", back, leave)],
-        );
-      });
+      const leave = (board: BoardScreen) => board.leave();
+      ui.showEndingChoices(
+        next
+          ? [
+              choice(
+                tutorial ? "Next Tutorial" : "Next Challenge",
+                "large",
+                next,
+                (board) => board.replaceWith(next),
+              ),
+              choice("Back", "small", back, leave),
+            ]
+          : [choice("Continue", "small", back, leave)],
+      );
     }, ENDING_CHOICES_DELAY_MS);
   };
   return () => clearTimeout(pending);
@@ -199,6 +211,7 @@ export async function startGame(
     premiumTileInfo,
     puzzle,
     civs,
+    ending,
   ] = await Promise.all([
     loadDatabase(PATHS.database, buffs),
     loadPowerups(PATHS.database, buffs),
@@ -211,6 +224,9 @@ export async function startGame(
     loadPremiumTileInfo(PATHS.settings),
     loadPuzzle(PATHS.puzzle(challengeId)),
     loadCivs(PATHS.civs),
+    // Where the end card leads, read now so the card needs nothing fetched
+    // when it comes up.
+    resolveEnding(challengeId),
     // Populates the palettes player-colors.ts's playerColor() reads each
     // side's uniform colour from; nothing samples a pose before
     // game.start() below.
@@ -228,6 +244,7 @@ export async function startGame(
     // have loaded. GameController.start() preloads the board's own sounds;
     // these are the buttons this file wires up.
     preloadSounds([BACK_BUTTON_SOUND, ENDING_CHOICE_SOUND]),
+    Promise.all(ENDING_CARD_ART.map(loadTexture)),
   ]);
 
   const game = new Controller(
@@ -385,7 +402,7 @@ export async function startGame(
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
 
-  const cancelEnding = wireEndingChoices(game, ui, screen);
+  const cancelEnding = wireEndingChoices(game, ui, screen, ending);
 
   await game.start();
   loading?.done();

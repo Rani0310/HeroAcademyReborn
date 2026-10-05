@@ -118,24 +118,31 @@ const near = (a: number, b: number) =>
   equal(Math.abs(a - b) < 1e-9, true, `${a} != ${b}`);
 
 test("hitSchedule: one hit lands after its tag and travel, the number 0.12s later", () => {
-  const { hits, flyout } = hitSchedule([0.2], 0.3, 0);
+  const { hits, delay, flyout } = hitSchedule([0.2], 0.3, 0);
   equal(hits.length, 1);
   near(hits[0], 0.5);
+  near(delay, 0.5);
   near(flyout, 0.5 + DAMAGE_FLYOUT_DELAY_SECONDS);
 });
 
-test("hitSchedule: a volley lands a hit per tag, the number after the last tag without travel", () => {
+test("hitSchedule: a volley lands a hit per tag, its delay and number going off the last tag without travel", () => {
   // The gunner's big attack.
-  const { hits, flyout } = hitSchedule([0.75, 1.08, 1.41, 1.75, 2.08], 0.1, 0);
+  const { hits, delay, flyout } = hitSchedule(
+    [0.75, 1.08, 1.41, 1.75, 2.08],
+    0.1,
+    0,
+  );
   equal(hits.length, 5);
   near(hits[0], 0.85);
   near(hits[4], 2.18);
+  near(delay, 2.08);
   near(flyout, 2.2);
 });
 
 test("hitSchedule: a chain hop delays everything, and no tags means a hit at 0", () => {
   const chained = hitSchedule([0.5], 0, 0.15);
   near(chained.hits[0], 0.65);
+  near(chained.delay, 0.65);
   near(chained.flyout, 0.77);
   const untagged = hitSchedule([], 0, 0);
   equal(untagged.hits.length, 1);

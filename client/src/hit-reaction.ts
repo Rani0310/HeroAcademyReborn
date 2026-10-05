@@ -105,6 +105,13 @@ export const DAMAGE_FLYOUT_DELAY_SECONDS = 0.12;
 export interface HitSchedule {
   /** Seconds from the swing's start to each hit, in order. The last is the one the hit resolves on: health bar, knockback, KO. */
   hits: number[];
+  /**
+   * The one delay the original keeps for the hit (`[esp+0x14]` in
+   * FUN_0042d720's attack case): the last tag's time and the chain hop,
+   * plus the travel only for a single hit. The damage number and a
+   * knockout's slow motion go off it.
+   */
+  delay: number;
   /** Seconds from the swing's start to its damage number. */
   flyout: number;
 }
@@ -133,13 +140,11 @@ export function hitSchedule(
 ): HitSchedule {
   const tags = tagTimes.length > 0 ? tagTimes : [0];
   const last = tags[tags.length - 1];
+  const delay = last + (tags.length === 1 ? travel : 0) + hopDelay;
   return {
     hits: tags.map((t) => t + travel + hopDelay),
-    flyout:
-      last +
-      (tags.length === 1 ? travel : 0) +
-      hopDelay +
-      DAMAGE_FLYOUT_DELAY_SECONDS,
+    delay,
+    flyout: delay + DAMAGE_FLYOUT_DELAY_SECONDS,
   };
 }
 

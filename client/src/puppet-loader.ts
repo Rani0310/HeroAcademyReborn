@@ -301,10 +301,21 @@ export interface AnimatedPuppet {
   abilityTagTimes: Partial<Record<AnimName, number>>;
 }
 
+/**
+ * `url`'s image, loaded and decoded - or null if it won't load. A browser
+ * otherwise decodes an image on the frame it's first drawn, so art first
+ * seen mid-game (a crystal's destruction, the victory burst, the faces a
+ * knockout pulls) would all decode during the frames it plays in, and
+ * stutter. A decode that fails still hands the image over, to be decoded
+ * when it's drawn as before.
+ */
 function loadImage(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () => resolve(img);
+    img.onload = () => {
+      const ready = () => resolve(img);
+      void img.decode().then(ready, ready);
+    };
     img.onerror = () => resolve(null);
     img.src = url;
   });

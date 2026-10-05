@@ -101,7 +101,14 @@ export function mockImages(
     // tintedMask).
     width = 0;
     height = 0;
+    /** Whether decode() has finished - see puppet-loader.ts's loadImage. */
+    decoded = false;
     #src = "";
+    decode(): Promise<void> {
+      return Promise.resolve().then(() => {
+        this.decoded = true;
+      });
+    }
     get src() {
       return this.#src;
     }

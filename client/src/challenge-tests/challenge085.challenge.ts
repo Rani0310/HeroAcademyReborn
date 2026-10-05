@@ -524,9 +524,6 @@ describe("challenge085 Switcheroo", () => {
                 [DAMAGE, KO_PUNCH, NECROMANCER_DEATH],
               ),
               PLAYERS,
-              // The knight's swing is over well before its victim has
-              // finished going down.
-              true,
             ),
           );
           await endsInWin(board, ["necromancer@5,2"]);

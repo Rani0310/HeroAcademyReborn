@@ -166,6 +166,8 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["volley", stats({ name: "volley" })],
+  // The volley's two shots, fired two tiles.
+  ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
   ...[
     "lobber",
     "grenadier",
@@ -614,6 +616,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
   // The impaler's harpoon.
   ["harpooner", projectile({ art: "test/arrow.png" })],
+  ["volleyer", projectile({ art: "test/arrow.png" })],
   // The grenade again, with no sound of its own...
   ["rocker", projectile({ puppetPath: "proj/rock" })],
   // A shot with neither art nor a puppet to draw it.
@@ -1159,7 +1162,7 @@ beforeEach(() => {
       if (url.endsWith("/Effects/DoorTF201.Puppet")) return STILL_DOOR_XML;
       if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
-      if (url.endsWith("/test/volley.Puppet")) return VOLLEY_XML;
+      if (/\/test\/(volley|volleyer)\.Puppet$/.test(url)) return VOLLEY_XML;
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
       if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
@@ -1690,7 +1693,11 @@ test("a unit that dies when knocked out leaves the board, still drawn while it f
   let frame = frames.at(-1)!;
   ok(frame.units.includes(skeleton), "still drawn");
   equal(frame.unitOpacity.get(skeleton.id), undefined, "not faded yet");
-  frame = advance(250);
+  // A death slows the board like a knockout: 0.8s at a tenth of the speed
+  // is 0.08s of the fade.
+  frame = advance(800);
+  near(frame.unitOpacity.get(skeleton.id)!, 0.84);
+  frame = advance(170);
   ok(frame.units.includes(skeleton));
   equal(frame.unitOpacity.get(skeleton.id), 0.5);
   frame = advance(300);
@@ -2975,7 +2982,7 @@ test("an attack lands at its clip's hit time: only then does the defender flinch
   equal(frame.facings.get(knight.id), 1);
 });
 
-test("a knocked-out unit falls when the hit lands and then lies still, the whole board slowing to half speed for the fall", async () => {
+test("a knocked-out unit falls when the hit lands and then lies still, the whole board running at a tenth of its speed for 0.8s from the hit", async () => {
   const { game, unit, clip, advance } = await artBoard([
     placed("knight", 2, 2),
     placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
@@ -2988,17 +2995,72 @@ test("a knocked-out unit falls when the hit lands and then lies still, the whole
   advance(500);
   equal(clip(orc), "KnockedOut");
 
-  // 0.8s later the 0.8s fall would be over and the knight's 1s swing with
-  // it - but at half speed they're both still going.
-  advance(800);
-  equal(clip(orc), "KnockedOut");
+  // 0.79s at a tenth of the speed is 0.079s: the knight's 1s swing and the
+  // 0.8s fall both still going. (Stepped like real frames: a frame's speed
+  // is set as it starts.)
+  advance(790);
   equal(clip(knight), "Attack");
+  equal(clip(orc), "KnockedOut");
+  advance(20); // over, 0.081s on
 
-  advance(800);
-  equal(clip(orc), "KnockedOutIdle");
+  // Then full speed: the swing ends at 1s...
+  advance(400);
+  equal(clip(knight), "Attack");
+  advance(20);
   equal(clip(knight), "IdleFull");
+  // ...and the fall at 1.3s.
+  advance(280);
+  equal(clip(orc), "KnockedOut");
+  advance(20);
+  equal(clip(orc), "KnockedOutIdle");
   advance(3000);
   equal(clip(orc), "KnockedOutIdle");
+});
+
+/** The opacity `unit` is drawn at in `frame` - 1 while it isn't fading. */
+const opacityIn = (frame: RenderState, unit: { id: number }) =>
+  frame.unitOpacity.get(unit.id) ?? 1;
+
+test("several knockouts in one action slow the board once, from the last one's hit", async () => {
+  const { game, advance } = await board([
+    placed("wizard", 0, 2),
+    placed("skeleton", 2, 2, 1, { healthFraction: 0.05 }),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.05 }),
+  ]);
+  const [first, second] = game.game.units.filter(
+    (u) => u.typeName === "skeleton",
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(game.game.units.length, 1, "both chained to and gone");
+  // The first fades at full speed until the chain's second hop lands, 0.15s
+  // in...
+  near(opacityIn(advance(150), first!), 0.7);
+  // ...whose death then slows the board for 0.8s: 0.08s more of each fade.
+  const frame = advance(800);
+  near(opacityIn(frame, first!), 0.54);
+  near(opacityIn(frame, second!), 0.84);
+  near(opacityIn(advance(100), first!), 0.34, "full speed again");
+});
+
+test("a knockout while the board is slowed doesn't slow it again", async () => {
+  const { game, unit, advance } = await board([
+    placed("knight", 2, 2),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.05 }),
+    placed("wizard", 0, 4),
+    placed("skeleton", 2, 4, 1, { healthFraction: 0.05 }),
+    placed("skeleton", 3, 4, 1, { healthFraction: 0.05 }),
+  ]);
+  const struck = unit("skeleton");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // slowed for 0.8s from now
+  advance(400);
+  // The chain's two deaths, the second 0.15s on, come while it's slowed.
+  game.handleTileClick(0, 4);
+  game.handleTileClick(2, 4);
+  equal(game.game.units.length, 2, "both chained to and gone");
+  near(opacityIn(advance(400), struck), 0.84, "0.08s of its fade");
+  near(opacityIn(advance(100), struck), 0.64, "full speed again");
 });
 
 // --- winning and losing ----------------------------------------------------
@@ -3115,11 +3177,13 @@ test("a winning attack starts the ending as the attacker's swing ends, with the 
   game.handleTileClick(3, 2);
   equal(game.game.gameOver, "victory", "won as far as the rules go");
   deepEqual(outcomes, []);
-  // The hit lands at 0.5s and the 1s swing ends 0.5s later - at half speed,
-  // the fall's slow motion having begun with the hit. (Stepped like real
-  // frames: a frame's speed is set as it starts.)
+  // The hit lands at 0.5s and slows everything to a tenth for 0.8s - 0.08s
+  // of the swing - and the rest of the 1s swing plays at full speed while
+  // the 0.8s fall still has 0.3s to go. (Stepped like real frames: a
+  // frame's speed is set as it starts.)
   advance(500);
-  advance(990);
+  advance(800);
+  advance(410);
   deepEqual(outcomes, [], "still swinging");
   advance(20);
   deepEqual(outcomes, ["victory"]);
@@ -3139,7 +3203,8 @@ test("once it's over the winners cheer and the losers slump, while a knocked-out
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   advance(500); // the hit lands...
-  advance(1600); // ...and the fall plays out at half speed
+  advance(800); // ...slows the board for 0.8s...
+  advance(800); // ...and the fall plays out
   const [beaten, standing] = game.game.units.filter(
     (u) => u.typeName === "orc",
   );
@@ -3185,7 +3250,10 @@ test("a celebration settles into its looping Idle once its Play has run", async 
   /** How opaque the celebration is drawn `ms` from now. */
   const alphaAfter = (ms: number) =>
     advance(ms).gameOverEffects[0]!.pose[0]!.alpha;
-  equal(alphaAfter(990), 1, "still in its 1s Play");
+  // With no art the hit lands at once, and its knockout's slow motion
+  // holds the first 0.8s to 0.08s of the Play.
+  equal(alphaAfter(800), 1);
+  equal(alphaAfter(910), 1, "still in its 1s Play");
   near(alphaAfter(260), fadedTo(0.25), "0.25s into its Idle");
   near(alphaAfter(2000), fadedTo(0.25), "and round again");
 });
@@ -3615,9 +3683,10 @@ test("a knockback that knocks the unit out carries it to its new tile as it fall
   game.handleTileClick(3, 2);
   advance(500);
   equal(clip(orc), "KnockedOut");
-  // The fall plays at half speed, so 0.1s of it takes 0.2s.
-  equal(advance(100).visualPositions.get(orc.id)!.x, 3.5);
-  equal(advance(100).visualPositions.get(orc.id)!.x, 4);
+  // The knockout's slow motion runs the first 0.08s of it over 0.8s.
+  equal(advance(500).visualPositions.get(orc.id)!.x, 3.5);
+  advance(300);
+  equal(advance(20).visualPositions.get(orc.id)!.x, 4);
 });
 
 /** The harpooner two tiles left of `target`, both with art, the harpoon and the numbers too. */
@@ -3669,14 +3738,17 @@ test("a harpoon that knocks its target out drags the body in as it falls, with t
   const orc = unit("orc");
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
-  advance(990);
+  // The slow motion goes off the spear landing at 0.7s, not the yank, so
+  // 0.8s of it are over by the time the body is pulled.
+  advance(700);
+  advance(800);
+  advance(210);
   equal(orc.knockedOut, true, "out since the hit");
   ok(!clips(orc).includes("KnockedOut"), "still standing until the yank");
   advance(10);
   equal(clip(orc), "KnockedOut");
-  // The fall plays at half speed from the yank, so 0.05s of it takes 0.1s.
-  equal(advance(100).visualPositions.get(orc.id)!.x, 1.5);
-  equal(advance(100).visualPositions.get(orc.id)!.x, 1);
+  equal(advance(50).visualPositions.get(orc.id)!.x, 1.5);
+  equal(advance(50).visualPositions.get(orc.id)!.x, 1);
 });
 
 test("a harpooned unit that dies when knocked out starts fading with the yank, not the hit", async () => {
@@ -3684,7 +3756,9 @@ test("a harpooned unit that dies when knocked out starts fading with the yank, n
   const skeleton = unit("skeleton");
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
-  advance(990);
+  advance(700); // the spear lands...
+  advance(800); // ...and slows the board for 0.8s
+  advance(210);
   equal(frames.at(-1)!.unitOpacity.get(skeleton.id), undefined, "solid");
   advance(10);
   ok(frames.at(-1)!.units.includes(skeleton), "still drawn");
@@ -5136,9 +5210,10 @@ test("an ending set off by a spell waits for a unit it knocked out to finish fal
   game.handleHandClick(0);
   game.handleTileClick(3, 2); // on its column: the hit lands at 1.2s
   advance(1200);
-  // The 0.8s fall, at half speed. (Stepped like real frames: a frame's
-  // speed is set as it starts.)
-  advance(1580);
+  // 0.08s of the 0.8s fall at a tenth of the speed, then the rest.
+  // (Stepped like real frames: a frame's speed is set as it starts.)
+  advance(800);
+  advance(710);
   deepEqual(outcomes, [], "still falling");
   advance(20);
   deepEqual(outcomes, ["victory"]);
@@ -5574,6 +5649,29 @@ test("between two hits further apart than a flinch, the target stands again", as
   equal(clip(orc), "IdleFull");
   advance(150);
   equal(clip(orc), "Damaged", "the second, at 0.9s");
+});
+
+test("a volley that kills slows the board from its last shot's firing, not its landing", async () => {
+  const { game, frames, unit, advance } = await board(
+    [
+      placed("volleyer", 0, 2),
+      placed("skeleton", 2, 2, 1, { healthFraction: 0.05 }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART },
+    ["volleyer"],
+  );
+  const skeleton = unit("skeleton");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  // The second shot goes at 0.9s and lands 0.2s later, which is when the
+  // skeleton starts to fade. The slow motion starts with the shot.
+  advance(900);
+  advance(800);
+  equal(frames.at(-1)!.unitOpacity.get(skeleton.id), undefined, "solid");
+  near(opacityIn(advance(220), skeleton), 0.8, "0.1s into its fade");
 });
 
 test("a body being walked onto lies still until its stomper arrives", async () => {
