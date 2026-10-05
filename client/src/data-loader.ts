@@ -4,6 +4,7 @@ import type {
   ChainSpec,
   HealSpec,
   AllyAbilitySpec,
+  RaiseDeadSpec,
   GameSettings,
   BuffSpec,
   BuffEffect,
@@ -80,6 +81,8 @@ export async function loadDatabase(
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
       soulLeech: hasChild(entityEl, "SoulLeech"),
+      // Filled in below, once every entity it could name is in.
+      raiseDead: null,
       deploysOntoBodies:
         childText(entityEl, "DeployToEntityState") === "KnockedOut",
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
@@ -93,7 +96,31 @@ export async function loadDatabase(
       canDualWield: hasChild(entityEl, "CanDualWield"),
     });
   }
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const raiseEl = entityEl.querySelector(":scope > RaiseDead");
+    if (!raiseEl) continue;
+    const stats = byName.get(requiredAttr(entityEl, "name"))!;
+    stats.raiseDead = raiseDeadSpec(raiseEl, byName);
+  }
   return byName;
+}
+
+/**
+ * A `<RaiseDead>`: the type its text names (the necromancer's phantom),
+ * or the body's own with `PreserveTargetType="true"`, which wins over a
+ * name as it does in the original (FUN_004460d0 at 0x44662d). The loader
+ * (0x48f7d7) stores the name as a type index, -1 for none; with no type
+ * and no `PreserveTargetType`, the unit raises nothing and can't aim at a
+ * body for it, so that's null.
+ */
+function raiseDeadSpec(
+  el: Element,
+  byName: Map<string, UnitStats>,
+): RaiseDeadSpec | null {
+  if (el.getAttribute("PreserveTargetType") === "true") return { raises: null };
+  const typeName = text(el);
+  const stats = byName.get(typeName);
+  return stats ? { raises: { typeName, stats } } : null;
 }
 
 /**

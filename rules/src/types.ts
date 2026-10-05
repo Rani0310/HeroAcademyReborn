@@ -262,6 +262,16 @@ export interface AttackSpec {
 }
 
 /** One `<entity>` block from database.xml - a unit type's base stats. */
+/** What a `<RaiseDead>` unit raises from a body - see UnitStats.raiseDead. */
+export interface RaiseDeadSpec {
+  /**
+   * The type raised: the necromancer's phantom, the tag's text. Null for
+   * `PreserveTargetType="true"` (a Shaolin unit's), which raises the body's
+   * own type.
+   */
+  raises: { typeName: string; stats: UnitStats } | null;
+}
+
 export interface UnitStats {
   name: string;
   type: string;
@@ -317,6 +327,13 @@ export interface UnitStats {
    * board, stomping it - see the client's deploy-targets.ts.
    */
   deploysOntoBodies: boolean;
+  /**
+   * `<RaiseDead>` (the necromancer): it can aim its attack at a
+   * knocked-out body, ally or enemy, and raise a unit for its own side
+   * where the body lay - see combat.ts's resolveAttack and re/README.md
+   * "Raising the dead". Null for a unit without it.
+   */
+  raiseDead: RaiseDeadSpec | null;
   /**
    * `<CantTeleportWith/>`: a swap can't be aimed at this unit - the crystals,
    * the TF2 dispenser/sentry, the train and the bamboo. The ninja can't

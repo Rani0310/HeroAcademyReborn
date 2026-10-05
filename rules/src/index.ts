@@ -4,6 +4,7 @@ export type {
   ChainSpec,
   HealSpec,
   AllyAbilitySpec,
+  RaiseDeadSpec,
   GameSettings,
   GridPos,
   StatKey,

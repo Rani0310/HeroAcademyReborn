@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
+  isBigAttack,
   resolveAttack,
   resolveHeal,
   resolveItemHeal,
@@ -60,6 +61,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     allyAbility: null,
     diesOnKnockOut: false,
     soulLeech: false,
+    raiseDead: null,
     deploysOntoBodies: false,
     cantTeleportWith: false,
     inanimate: false,
@@ -96,7 +98,24 @@ const buff = (name: string): BuffSpec => ({
   consume: "never",
 });
 
+/** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
+const PHANTOM = stats({
+  name: "phantom",
+  hitpoints: 100,
+  diesOnKnockOut: true,
+});
+
 const DATABASE = new Map<string, UnitStats>([
+  ["phantom", PHANTOM],
+  // Casts three tiles, and raises a phantom from a body it aims at.
+  [
+    "necromancer",
+    stats({
+      name: "necromancer",
+      maxRange: 3,
+      raiseDead: { raises: { typeName: "phantom", stats: PHANTOM } },
+    }),
+  ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
@@ -616,6 +635,8 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
   // The impaler's harpoon.
   ["harpooner", projectile({ art: "test/arrow.png" })],
+  // The necromancer's bolt.
+  ["necromancer", projectile({ art: "test/arrow.png" })],
   ["volleyer", projectile({ art: "test/arrow.png" })],
   // The grenade again, with no sound of its own...
   ["rocker", projectile({ puppetPath: "proj/rock" })],
@@ -1068,6 +1089,18 @@ const HARPOONER_XML = TEST_PUPPET_XML.replace(
   '<Tag Type="Attack" Time="0.5"/>',
   '<Tag Type="Attack" Time="0.5"/><Tag Type="Ability" Time="1.0"/>',
 );
+/** The test puppet, with the necromancer's raise: an Ability clip (0.3s) that hits at 0.2s, with a sound at 0.1s. */
+const NECRO_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"/>' +
+    '<Anim type="Ability" name="test/Ability"><Tag Type="Attack" Time="0.2"/>' +
+    '<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Raise.mp3"/></Anim>',
+);
+/** The test puppet, with the phantom's spawn burst on its Revived clip - a tag with no bone. */
+const PHANTOM_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"><Tag Type="SpawnEffectGroup" Time="0.0" Filename="fx/phantomSpawn"/></Anim>',
+);
 /** The test puppet, but its attack lands at 0.1s and again at 0.9s - further apart than a flinch lasts. */
 const VOLLEY_XML = TEST_PUPPET_XML.replace(
   '<Tag Type="Attack" Time="0.5"/>',
@@ -1164,6 +1197,8 @@ beforeEach(() => {
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
       if (/\/test\/(volley|volleyer)\.Puppet$/.test(url)) return VOLLEY_XML;
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
+      if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
+      if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
       if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
         return fxXml("crystalDestruction");
@@ -4662,6 +4697,133 @@ test("with no banner font nothing is drawn, and undo takes a banner away", async
   equal(frames.at(-1)!.banners.length, 1);
   game.undo();
   deepEqual(frames.at(-1)!.banners, []);
+});
+
+// --- the necromancer ---------------------------------------------------------
+
+/** A necromancer two tiles from a knocked-out orc, with a knocked-out knight of its own nearby. */
+const NECROPOLIS = [
+  placed("necromancer", 1, 2),
+  placed("orc", 3, 2, 1, { knockedOut: true }),
+  placed("knight", 1, 3, 0, { knockedOut: true }),
+];
+const necroBoard = () =>
+  board(NECROPOLIS, {}, {}, [], { ...PUPPET_ART, ...PROJECTILE_ART }, [
+    "necromancer",
+    "orc",
+    "phantom",
+  ]);
+/** The unit standing on (x, y). */
+const standingAt = (game: GameController, x: number, y: number) =>
+  game.game.units.find((u) => u.x === x && u.y === y && !u.knockedOut);
+
+test("a necromancer can take aim at a knocked-out body, the enemy's or its own side's", async () => {
+  const { game } = await board(NECROPOLIS);
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets.map((u) => u.typeName).sort(), [
+    "knight",
+    "orc",
+  ]);
+});
+
+test("raising a body stomps it and stands a phantom up in its place, on the necromancer's side", async () => {
+  const { game, log, unit } = await board(NECROPOLIS);
+  const body = unit("orc");
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.units.includes(body), false, "stomped off the board");
+  equal(game.game.stompCount, 1);
+  const phantom = standingAt(game, 3, 2)!;
+  deepEqual(
+    [phantom.typeName, phantom.player, phantom.hp],
+    ["phantom", 0, 100],
+  );
+  ok(log.includes("necromancer raises a phantom from orc. AP: 4"));
+});
+
+test("with art, a necromancer raises with its Ability clip and no bolt, the phantom appearing with its burst as the body goes, at the clip's Attack tag", async () => {
+  const { game, frames, clip, advance } = await necroBoard();
+  const necro = game.game.units.find((u) => u.typeName === "necromancer")!;
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(necro), "Ability", "not its attack");
+  const phantom = standingAt(game, 3, 2)!;
+  equal(frames.at(-1)!.unitOpacity.get(phantom.id), 0, "not there yet");
+  advance(150);
+  ok(heard("sound/Test_Raise.mp3"), "the clip's own sound");
+  advance(40);
+  equal(frames.at(-1)!.unitOpacity.get(phantom.id), 0);
+  equal(heard(STOMP), false);
+
+  advance(20); // 0.21s: the Ability clip's 0.2s Attack tag
+  equal(frames.at(-1)!.unitOpacity.get(phantom.id), undefined, "shown");
+  equal(clip(phantom), "Revived");
+  ok(heard(STOMP), "the body taken at the same moment");
+  deepEqual(frames.at(-1)!.projectiles, [], "no bolt");
+  await new Promise((resolve) => setImmediate(resolve));
+  const [burst] = advance(10).castEffects;
+  deepEqual([burst!.x, burst!.y], [3, 2]);
+  advance(500); // past the 0.5s Revived clip
+  equal(clip(phantom), "IdleFull");
+});
+
+test("a raise finishes 0.07s after the Ability clip, so a stomp challenge it wins ends then", async () => {
+  const { game, outcomes, advance } = await board(
+    NECROPOLIS,
+    {},
+    {
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: { main: [node("onStomp", {}, [node("victory")])] },
+      },
+    },
+    [],
+    PUPPET_ART,
+    ["necromancer"],
+  );
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  advance(365); // 0.06s before the 0.3s clip, 0.01s after it: 0.37s
+  deepEqual(outcomes, []);
+  advance(10);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a raging necromancer still raises with its Ability clip: no big attack, no banner", async () => {
+  const { game, frames, clip } = await board(
+    NECROPOLIS,
+    {},
+    { hand: ["rage"] },
+    [],
+    { ...PUPPET_ART, ...BANNER_ART },
+    ["necromancer"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(1, 2);
+  const necro = game.game.units.find((u) => u.typeName === "necromancer")!;
+  ok(isBigAttack(game.game, necro), "an attack now would be big");
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(necro), "Ability");
+  deepEqual(frames.at(-1)!.banners, []);
+});
+
+test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {
+  const fetched = recordFetches();
+  await necroBoard();
+  ok(fetched.some((url) => url.endsWith("/test/phantom.Puppet")));
+  ok(fetched.some((url) => url.endsWith("/fx/phantomSpawn.Puppet")));
+});
+
+test("undoing a raise takes the phantom away and puts the body back", async () => {
+  const { game, unit, advance } = await necroBoard();
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  advance(200);
+  game.undo();
+  equal(standingAt(game, 3, 2), undefined);
+  equal(unit("orc").knockedOut, true, "the body is back");
 });
 
 // --- the wraith --------------------------------------------------------------

@@ -616,6 +616,67 @@ possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
 plain `Deploy` clip for every other unit, and leech's crystal exclusion and
 `FUN_0044e260` multiplier.
 
+### Raising the dead (confirmed 2026-10-05)
+
+The necromancer has `<RaiseDead>phantom</RaiseDead>`, and a Shaolin unit has
+`<RaiseDead PreserveTargetType="true">`. The loader (`0x48f7d7`) stores the
+named type's index at EntityTypeInfo `+0x16c` (-1 for none, the
+constructor's default) and `PreserveTargetType` as `+0x19e` bit 0.
+
+- **Targeting** (`FUN_00444aa0`). A raiser gets the same pass as SoulLeech
+  (see "Wraith consume"), at `0x444b6c`: `+0x16c` of 0 or more, or
+  `PreserveTargetType`. So it can aim at any stompable body, either side's,
+  except a crystal's, in range.
+- **Resolution** (`FUN_004460d0`, `0x4465e0`-`0x4466e2`). The body is
+  stomped (`FUN_0044f810`) and counted, as for any attack on a body. Then:
+  - `FUN_00456b70(type, attacker's player)` makes a unit of the raised
+    type. With `PreserveTargetType` that's the body's own type
+    (`0x44662d`).
+  - The board places it where the body lay (its vtable `+0x94`) and sets it
+    standing (state 2).
+  - `FUN_00449180(100)` sets its HP to 100, rounded to 5. It does nothing
+    when the type's max HP is below 100, so such a unit stays at full HP.
+  - `FUN_004314e0` adds a hit record for it with before-state 10 (gone)
+    and no HP change.
+  - The resolver then compares the type with "phantom", "ninja", "wraith",
+    "bazooka" and "chieftain". Not traced; it looks like bookkeeping.
+- **The raiser's clip** (`FUN_0042d720`). `FUN_00435d10` reports whether
+  the action raised something: the acting unit is a raiser, and one of the
+  records is its raised type with before-state 10. When it did, the visuals
+  play anim type 22, Ability, instead of an attack clip, and clear the
+  ranged flag (`0x42e57c`). So there's no big attack, no banner
+  (`0x42f2fb`) and no shot. The hit times come from that clip's Attack
+  tags. The necromancer's Ability01 is 1.25s long, plays
+  `DE-Phantom_Spawn.mp3` at 0.35s and has its Attack tag at 0.75s.
+- **The phantom** (`0x42e9bf`-`0x42eaf8`). A record of the attacker's
+  raised type with before-state 10 hides the unit's node, puts it on its
+  tile, and runs
+  `CCSequence(CCDelayTime(t), CCShow, PuppetAnimAction(Revived))`. `t` is
+  the clip's last Attack tag time (`[esp+0x2c]`). Revived settles into the
+  rest clip with a 0.15s blend. The phantom's Revived clip is its Birth01,
+  whose tag spawns `Effects/FX-PhantomSpawn01` with no bone. The body gets
+  the usual stomp at the record's own delay (`[esp+0x14]`, which would
+  include a shot's travel, but a raise fires none). So with the
+  necromancer, the phantom appears and the body goes down together, 0.75s
+  in.
+- **When it finishes**. The Ability clip goes through the reaction
+  player's Ability case (`0x44aa27`): a 0.05s `CCScaleTo`, the 0.01s turn
+  to face, the clip, the 0.01s turn back, then the `CCDelayTime` its
+  prologue made, then the "done" call. That delay is 0, or 0.2s
+  (`0x519ebc`) when the Game's vtable `0x38` says so (not traced; 0 in a
+  local game is assumed). So a raise finishes 0.07s after the Ability
+  clip, which matters when its stomp wins a stomp challenge.
+
+Ported in `rules/src/types.ts` (`RaiseDeadSpec`), `rules/src/combat.ts`
+(`raiseFrom`, `RAISED_HP`, the `raise` event, `AttackResult.raised`),
+`rules/src/queries.ts` (`computeAttackTargets`), the client's
+`data-loader.ts` (`raiseDeadSpec`) and `game-controller.ts` (the
+Ability clip with no big attack or shot, `ABILITY_FOLLOW_THROUGH_SECONDS`,
+`#raisedAppearMs`, the Revived clip's spawn effect, the raised type in the
+preload set, and the body's stomp at the record's delay). Not ported:
+the original's default hit time for a clip with no Attack tags, 0.4s
+(`0x51f070`, stored at `0x42e5f8`); the remake uses 0 there.
+
 ### Puppet scale (confirmed 2026-09-29)
 
 The puppet parser reads `<ScaleX>` and `<ScaleY>` into puppet `+0xf0`/`+0xf4`

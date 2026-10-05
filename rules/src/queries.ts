@@ -120,15 +120,17 @@ export function hasLineOfSight(
  * Every unit `unit` could attack right now: within its MinRange..MaxRange
  * (Manhattan distance) and not blocked by another enemy (see
  * hasLineOfSight). That's every standing enemy, plus, for a
- * `<SoulLeech/>` wraith, every knocked-out body of either side that isn't
- * a crystal's - the original's targeting check FUN_00444aa0 lets it through
- * at 0x444b97 and turns a crystal away at 0x444c2e. The bodies come last,
- * so a caller matching targets by tile prefers a standing unit.
+ * `<SoulLeech/>` wraith or a `<RaiseDead>` necromancer, every knocked-out
+ * body of either side that isn't a crystal's - the original's targeting
+ * check FUN_00444aa0 lets a raiser through at 0x444b6c and a wraith at
+ * 0x444b97, and turns a crystal away at 0x444c2e. The bodies come last, so
+ * a caller matching targets by tile prefers a standing unit.
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
-  const bodies = unit.stats.soulLeech
-    ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
-    : [];
+  const bodies =
+    unit.stats.soulLeech || unit.stats.raiseDead
+      ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
+      : [];
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
     const distance = manhattanDistance(unit, target);
     if (distance < unit.stats.minRange || distance > unit.stats.maxRange)

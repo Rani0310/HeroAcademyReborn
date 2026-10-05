@@ -6,8 +6,9 @@ import {
   applyAttackResult,
   resolveAreaCast,
   applyAreaCastResult,
+  RAISED_HP,
 } from "../combat.js";
-import { mitigate, resolveDamage } from "../queries.js";
+import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
 import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
 import type { GameEvent } from "../combat.js";
@@ -1351,4 +1352,159 @@ test("chain: a healOnly chain (shaman) doesn't arc when attacking", () => {
     result.hits.map((h) => h.unitId),
     [a.id],
   );
+});
+
+// --- Raising the dead -----------------------------------------------------
+
+/** The shipped phantom: 100 HP, and gone for good when knocked out. */
+const phantomStats = () =>
+  unitStats({ name: "phantom", hitpoints: 100, diesOnKnockOut: true });
+
+/** A necromancer that raises `raises` (a phantom by default), three tiles' reach. */
+function necromancer(x: number, y: number, raises = phantomStats()) {
+  return createUnit(
+    "necromancer",
+    unitStats({
+      maxRange: 3,
+      raiseDead: { raises: { typeName: "phantom", stats: raises } },
+    }),
+    0,
+    x,
+    y,
+  );
+}
+
+function body(player: number, x: number, y: number, stats = unitStats()) {
+  const unit = createUnit("archer", stats, player, x, y);
+  unit.hp = 0;
+  unit.knockedOut = true;
+  return unit;
+}
+
+test("computeAttackTargets: a raiser can aim at a knocked-out body in reach, either side's, not a crystal's", () => {
+  const necro = necromancer(2, 2);
+  const enemy = createUnit("enemy", unitStats(), 1, 4, 2);
+  const enemyBody = body(1, 2, 4);
+  const allyBody = body(0, 1, 2);
+  const crystalBody = body(1, 3, 2, unitStats({ victoryUnit: true }));
+  const farBody = body(1, 6, 2);
+  const state = gameState([
+    necro,
+    enemy,
+    enemyBody,
+    allyBody,
+    crystalBody,
+    farBody,
+  ]);
+  deepEqual(computeAttackTargets(state, necro), [enemy, enemyBody, allyBody]);
+});
+
+test("resolveAttack: a raiser's attack on a body stomps it and raises a phantom there for its own side, on 100 HP", () => {
+  const necro = necromancer(2, 2);
+  const fallen = body(1, 4, 2);
+  const state = gameState([necro, fallen]);
+  const result = resolveAttack(state, necro.id, fallen.id);
+
+  deepEqual(result.hits, []);
+  deepEqual(result.stomped, [fallen.id]);
+  const raised = result.raised!;
+  equal(raised.typeName, "phantom");
+  equal(raised.player, 0);
+  deepEqual([raised.x, raised.y], [4, 2]);
+  equal(raised.hp, RAISED_HP);
+  equal(raised.hp, 100);
+  equal(raised.knockedOut, false);
+  ok(raised.id !== fallen.id && raised.id !== necro.id);
+  deepEqual(result.events.slice(0, 2), [
+    { type: "stomp", unitId: fallen.id },
+    { type: "raise", unitId: raised.id, bodyId: fallen.id },
+  ]);
+  equal(state.units.length, 2, "only a plan");
+});
+
+test("resolveAttack: a raised type with more HP than 100 starts on 100, one with less on its full HP", () => {
+  const raisedFrom = (hitpoints: number) => {
+    const necro = necromancer(2, 2, unitStats({ hitpoints }));
+    const fallen = body(1, 3, 2);
+    return resolveAttack(gameState([necro, fallen]), necro.id, fallen.id)
+      .raised!;
+  };
+  const big = raisedFrom(800);
+  equal(big.maxHp, 800);
+  equal(big.hp, 100);
+  const small = raisedFrom(50);
+  equal(small.maxHp, 50);
+  equal(small.hp, 50);
+});
+
+test("resolveAttack: a raiser that keeps the body's type raises another of it", () => {
+  const raiser = createUnit(
+    "monk",
+    unitStats({ maxRange: 3, raiseDead: { raises: null } }),
+    0,
+    2,
+    2,
+  );
+  const knightStats = unitStats({ name: "knight", hitpoints: 1000 });
+  const fallen = body(1, 3, 2, knightStats);
+  fallen.typeName = "knight";
+  const raised = resolveAttack(
+    gameState([raiser, fallen]),
+    raiser.id,
+    fallen.id,
+  ).raised!;
+  equal(raised.typeName, "knight");
+  equal(raised.stats, knightStats);
+  equal(raised.player, 0);
+  equal(raised.hp, 100);
+});
+
+test("resolveAttack: a wraith's consume raises nothing, nor does a raiser's attack on a standing unit", () => {
+  const wraith = createUnit("wraith", unitStats({ soulLeech: true }), 0, 2, 2);
+  const fallen = body(1, 3, 2);
+  equal(
+    resolveAttack(gameState([wraith, fallen]), wraith.id, fallen.id).raised,
+    null,
+  );
+  const necro = necromancer(2, 2);
+  const standing = createUnit("enemy", unitStats(), 1, 3, 2);
+  const result = resolveAttack(
+    gameState([necro, standing]),
+    necro.id,
+    standing.id,
+  );
+  equal(result.raised, null);
+  equal(
+    result.events.some((e) => e.type === "raise"),
+    false,
+  );
+});
+
+test("applyAttackResult: the body is stomped and a copy of the raised unit stands in its place", () => {
+  const necro = necromancer(2, 2);
+  const fallen = body(1, 4, 2);
+  const state = gameState([necro, fallen]);
+  const result = resolveAttack(state, necro.id, fallen.id);
+  const copy = cloneState(state);
+
+  applyAttackResult(state, result);
+  equal(
+    state.units.some((u) => u.id === fallen.id),
+    false,
+    "stomped",
+  );
+  equal(state.stompCount, 1);
+  const raised = findUnit(state, result.raised!.id);
+  deepEqual(
+    [raised.typeName, raised.player, raised.x, raised.y, raised.hp],
+    ["phantom", 0, 4, 2, 100],
+  );
+  ok(raised !== result.raised, "a copy, not the plan's own unit");
+
+  // The same plan on another state stands up a unit of its own.
+  applyAttackResult(copy, result);
+  const other = findUnit(copy, result.raised!.id);
+  ok(other !== raised);
+  other.buffs.push({ spec: buffSpec(), sourceUnitId: necro.id });
+  equal(raised.buffs.length, 0);
 });

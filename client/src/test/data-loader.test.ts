@@ -82,6 +82,10 @@ const DB = `<database>
 
   <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
+  <entity name="necrolike"><RaiseDead> archerlike </RaiseDead></entity>
+  <entity name="monklike"><RaiseDead PreserveTargetType="true">wraithlike</RaiseDead></entity>
+  <entity name="nameless"><RaiseDead>nosuchthing</RaiseDead></entity>
+
   <entity name="archerlike">
     <ProjectileInfo>
       <Art>Projectile_Arrow.png</Art>
@@ -359,6 +363,16 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
+  equal(bare.raiseDead, null);
+  // <RaiseDead> names a type, resolved once every entity is in - even one
+  // further down the file; PreserveTargetType raises the body's own type
+  // over any name; a name that isn't a type raises nothing.
+  deepEqual(db.get("necrolike")!.raiseDead, {
+    raises: { typeName: "archerlike", stats: db.get("archerlike") },
+  });
+  equal(db.get("necrolike")!.raiseDead!.raises!.stats, db.get("archerlike"));
+  deepEqual(db.get("monklike")!.raiseDead, { raises: null });
+  equal(db.get("nameless")!.raiseDead, null);
   equal(bare.deploysOntoBodies, false);
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
   deepEqual(bare.attack, {

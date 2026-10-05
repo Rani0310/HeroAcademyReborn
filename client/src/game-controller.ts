@@ -246,6 +246,16 @@ function healthCategory(hp: number, maxHp: number): string {
   return percent > 50 ? "HealthMiddle" : "HealthWeak";
 }
 
+/**
+ * Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no
+ * bone - see #triggerBoneEffects: an attack's, and a Revived clip's. Only
+ * the phantom's Revived clip has one, its FX-PhantomSpawn01, and a phantom
+ * dies when knocked out, so a heal never revives one.
+ */
+function playsUnanchoredEffects(anim: AnimName): boolean {
+  return isAttackAnim(anim) || anim === "Revived";
+}
+
 /** Straight-line distance between two tiles, in tiles - see MOVE_SECONDS_PER_TILE. */
 function tileDistance(from: GridPos, to: GridPos): number {
   return Math.hypot(to.x - from.x, to.y - from.y);
@@ -535,6 +545,14 @@ const ATTACK_LEAD_IN_SECONDS = 0.05 + 0.01;
  */
 const ATTACK_FOLLOW_THROUGH_SECONDS = 0.01 + 0.01;
 const ARCING_ATTACK_FOLLOW_THROUGH_SECONDS = 0.01 + 0.4;
+/**
+ * And after an Ability clip played in an attack's place (a raise): the
+ * reaction player's Ability case (0x44aa27) runs the same lead-in, then
+ * the clip, a 0.01s turn back, and the CCDelayTime its prologue made -
+ * 0, unless a Game flag (its vtable 0x38, not traced) makes it 0.2s - before
+ * its "done" call.
+ */
+const ABILITY_FOLLOW_THROUGH_SECONDS = 0.01;
 /**
  * How long a cast power's action takes to finish, in game seconds: the
  * cast case of FUN_0042d720 runs CCDelayTime(2.0) then the same "done"
@@ -919,6 +937,12 @@ export class GameController {
    * to a pending KnockedOut.
    */
   #pendingRevives: Map<number, number> = new Map();
+  /**
+   * Per unit raised from a body (see #attack): the time it appears. Rules
+   * state has it standing there the instant the attack resolves; until
+   * the attack's hit shows it, it isn't drawn.
+   */
+  #raisedAppearMs: Map<number, number> = new Map();
   /** Per unit id: which celebration clip it plays and where in that loop it started (a 0..1 fraction of the clip) - drawn once per celebration, the first time the unit's pose is sampled (see #celebrationAnim/#loopT). */
   #celebrations: Map<number, { name: AnimName; phase: number }> = new Map();
   /** Each glowing tile's fade in or out - see tile-glow.ts. */
@@ -1249,6 +1273,13 @@ export class GameController {
     ]) {
       if (typeName !== null) names.add(typeName);
     }
+    // And what any of those can raise from a body (the necromancer's
+    // phantom). One that keeps the body's own type raises a type already
+    // here.
+    for (const typeName of [...names]) {
+      const raises = this.#database.get(typeName)?.raiseDead?.raises;
+      if (raises) names.add(raises.typeName);
+    }
     return names;
   }
 
@@ -1321,7 +1352,9 @@ export class GameController {
         clipPuppet?.spawnEffectTags ?? {},
       )) {
         for (const tag of tags) {
-          if (tag.bone || isAttackAnim(anim)) paths.add(tag.filename);
+          if (tag.bone || playsUnanchoredEffects(anim)) {
+            paths.add(tag.filename);
+          }
         }
       }
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
@@ -1962,6 +1995,12 @@ export class GameController {
           unitOpacity.set(unit.id, teleportOpacity(t, teleport.schedule));
         }
       }
+      // Raised from a body and not shown yet - see #raisedAppearMs.
+      const appearsAtMs = this.#raisedAppearMs.get(unit.id);
+      if (appearsAtMs !== undefined) {
+        if (this.#animMs >= appearsAtMs) this.#raisedAppearMs.delete(unit.id);
+        else unitOpacity.set(unit.id, 0);
+      }
       facings.set(unit.id, this.#currentFacing(unit));
 
       // Every status this unit is showing right now: one per buff aura it
@@ -1985,13 +2024,15 @@ export class GameController {
       // #premiumAuraPlayStartMs / the draw loop below). The ring is drawn
       // only for the committed square, so it pops in *with* that entrance
       // on landing rather than trailing the sprite across the board. A KO'd
-      // unit drops it. A teleport counts as still moving until it lands.
+      // unit drops it. A teleport counts as still moving until it lands, and
+      // a raised unit until it appears.
       // A unit a hit is about to knock back or knock out keeps the ring it
       // had - on the square it's still standing on, on screen - until the
       // hit lands (#premiumRingHeldUntilMs).
       const midMove =
         this.#animState.get(unit.id)?.name === "Move" ||
-        this.#teleports.has(unit.id);
+        this.#teleports.has(unit.id) ||
+        this.#raisedAppearMs.has(unit.id);
       const heldUntil = this.#premiumRingHeldUntilMs.get(unit.id);
       const awaitingHit = heldUntil !== undefined && this.#animMs < heldUntil;
       if (!awaitingHit) this.#premiumRingHeldUntilMs.delete(unit.id);
@@ -3063,8 +3104,9 @@ export class GameController {
    * archer's charge-up, the chieftain's whirlwind - and appears on the
    * unit's tile, facing the same way (inferred from the bone-anchored
    * case, not traced in the original's tag player). Only an attack clip's
-   * unanchored tags are this method's: a heal's Ability clip plays its own
-   * through #spawnHealEffects.
+   * unanchored tags, and a Revived clip's (a raised phantom's spawn burst),
+   * are this method's: a heal's Ability clip plays its own through
+   * #spawnHealEffects.
    */
   #triggerBoneEffects(
     unit: Unit,
@@ -3089,7 +3131,7 @@ export class GameController {
     const at = anim.pos ?? { x: unit.x, y: unit.y };
     for (const tag of crossedTags(tags, fromT, anim.localT)) {
       if (!tag.bone) {
-        if (isAttackAnim(anim.name)) {
+        if (playsUnanchoredEffects(anim.name)) {
           void this.#loadAndPushCastEffect(
             tag.filename,
             at.x,
@@ -3454,6 +3496,7 @@ export class GameController {
     this.#flyouts.length = 0;
     this.#banners.length = 0;
     this.#pendingRevives.clear();
+    this.#raisedAppearMs.clear();
     this.#premiumRingHeldUntilMs.clear();
     this.#tierSwaps.clear();
     this.#fadingBodies.length = 0;
@@ -4084,6 +4127,12 @@ export class GameController {
     const isMelee = manhattanDistance(attacker, defender) === 1;
     const rawAnimName =
       (isMelee ? spec.meleeAnim : spec.rangedAnim) ?? "Attack";
+    // A necromancer aiming at a knocked-out body raises it, with its
+    // Ability clip, never a big attack, and no shot: when the action raised
+    // a unit (FUN_00435d10), the visuals pick anim type 22 and clear the
+    // ranged flag (FUN_0042d720 at 0x42e57c), which also keeps the big
+    // attack's banner away (0x42f2fb).
+    const raising = !!attacker.stats.raiseDead && defender.knockedOut;
     // A wraith aiming at a knocked-out body consumes it, with its Consume
     // clip in place of the swing (FUN_0042d720 at 0x42e525).
     const consuming = attacker.stats.soulLeech && defender.knockedOut;
@@ -4098,14 +4147,16 @@ export class GameController {
     // dual-wielding unit swings with its AttackUpgrade clip. Read before
     // the attack resolves: it's the Power this hit is made with, and the
     // hit can use up the buff behind it (a scroll wears off on attack).
-    const bigAttack = isBigAttack(this.game, attacker);
+    const bigAttack = !raising && isBigAttack(this.game, attacker);
     const attackerPuppet = this.#unitPuppet(attacker);
-    const animName = attackAnim(
-      requestedAnim,
-      bigAttack,
-      this.#dualWielding(attacker),
-      (name) => !!attackerPuppet?.clips[name],
-    );
+    const animName: AnimName = raising
+      ? "Ability"
+      : attackAnim(
+          requestedAnim,
+          bigAttack,
+          this.#dualWielding(attacker),
+          (name) => !!attackerPuppet?.clips[name],
+        );
 
     // resolveAttack works out the whole exchange (damage, knockback,
     // leech, KOs) against the current state without touching it;
@@ -4162,13 +4213,15 @@ export class GameController {
     const primaryDamage = result.hits[0]?.damage ?? 0;
     const blocked = result.hits[0]?.blockedByBarrier;
     this.ui.log(
-      consuming
-        ? `${attacker.typeName} consumes ${defender.typeName}` +
+      result.raised
+        ? `${attacker.typeName} raises a ${result.raised.typeName} from ${defender.typeName}. AP: ${this.game.ap}`
+        : consuming
+          ? `${attacker.typeName} consumes ${defender.typeName}` +
             (result.soulsGained > 0
               ? ` (max HP ${attacker.maxHp}, Power ${effectiveStat(this.game, attacker, "power")})`
               : "") +
             `. AP: ${this.game.ap}`
-        : `${attacker.typeName} attacks ${defender.typeName} ` +
+          : `${attacker.typeName} attacks ${defender.typeName} ` +
             (blocked ? `- blocked!` : `for ${primaryDamage}`) +
             (leechAmount > 0 ? `, leeching ${leechAmount}` : "") +
             ` (placeholder formula). AP: ${this.game.ap}`,
@@ -4185,10 +4238,6 @@ export class GameController {
     // arrived.
     const tagTimes = attackerPuppet?.attackHitTimes[animName] ?? [];
     const windupDelay = tagTimes[0] ?? 0;
-    // A consumed body goes the way a stomped one does, as the hit lands:
-    // its Death clip and fade, the stomp burst and its thud (FUN_0042d720 at
-    // 0x42ed00, for a hit record the stomp flagged that took no HP).
-    this.#stomp(stomped, defender.x, defender.y, windupDelay);
     // Only a hit the original counts as ranged fires its projectile: one
     // landing farther than a tile away, or an adjacent one from a unit that
     // can reach farther and has no <AttackInfo meleeAnim> - its ranged
@@ -4199,7 +4248,9 @@ export class GameController {
     // when it's set (0x42e77b). The chain bolt isn't confirmed to be gated
     // on it too, but every chain unit (wizard, shaman, sh-sword) passes it.
     const firesVisual =
-      !isMelee || (spec.meleeAnim === undefined && attacker.stats.maxRange > 1);
+      !raising &&
+      (!isMelee ||
+        (spec.meleeAnim === undefined && attacker.stats.maxRange > 1));
     // A big attack names itself over the attacker as it starts - "Fists of
     // the Dragon!" - see big-attack-banner.ts. A melee hit (the same flag
     // as above) from a unit with a meleeDamageMultiplier gets the unit's
@@ -4257,6 +4308,23 @@ export class GameController {
         travelDelay,
         isChain ? chainHopSeconds(hopOf.get(unitId) ?? 0, true) : 0,
       );
+    // A body the attack was aimed at goes the way a stomped one does, as
+    // the hit lands - its shot's arrival, for a ranged attacker: its Death
+    // clip and fade, the stomp burst and its thud (FUN_0042d720 at
+    // 0x42ed00, for a hit record the stomp flagged that took no HP, at the
+    // record's delay).
+    this.#stomp(stomped, defender.x, defender.y, scheduleOf(defender.id).delay);
+    // What a raiser raises from it (the necromancer's phantom) appears
+    // there at the clip's last Attack tag - its Ability clip's, with no
+    // shot to wait for: the visuals hide its node and run
+    // Sequence(CCDelayTime(that), CCShow, Revived) on it (FUN_0042d720 at
+    // 0x42e9fe-0x42eaf8), Revived settling into its rest clip.
+    if (result.raised) {
+      const raised = this.#unitById(result.raised.id)!;
+      const appearDelay = tagTimes.at(-1) ?? 0;
+      this.#raisedAppearMs.set(raised.id, this.#animMs + appearDelay * 1000);
+      this.#playAnim(raised, "Revived", undefined, appearDelay);
+    }
     this.#playEventReactions(
       result.events,
       // hitSchedule always has at least one hit.
@@ -4282,9 +4350,11 @@ export class GameController {
       this.#animMs +
       (ATTACK_LEAD_IN_SECONDS +
         clipSeconds +
-        (spec.arcingKnockback
-          ? ARCING_ATTACK_FOLLOW_THROUGH_SECONDS
-          : ATTACK_FOLLOW_THROUGH_SECONDS)) *
+        (raising
+          ? ABILITY_FOLLOW_THROUGH_SECONDS
+          : spec.arcingKnockback
+            ? ARCING_ATTACK_FOLLOW_THROUGH_SECONDS
+            : ATTACK_FOLLOW_THROUGH_SECONDS)) *
         1000;
 
     this.#deselect();

@@ -1,6 +1,6 @@
 import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
-import { inBounds, unitAt, roundToFive } from "./state.js";
+import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
 import { mitigate, manhattanDistance } from "./queries.js";
 import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
 import { stompAt } from "./stomp.js";
@@ -53,6 +53,8 @@ export type GameEvent =
   | { type: "ko"; unitId: number }
   /** A knocked-out unit was stomped - off the board for good (see stomp.ts). */
   | { type: "stomp"; unitId: number }
+  /** `unitId` was raised where the stomped body `bodyId` lay - see AttackResult.raised. */
+  | { type: "raise"; unitId: number; bodyId: number }
   /**
    * A unit whose type `<DiesOnKnockOut/>` (the phantom, the bamboo) was
    * just knocked out, and so left the board for good on the spot, leaving no
@@ -105,6 +107,12 @@ export interface AttackResult {
   stomped: number[];
   /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
   soulsGained: number;
+  /**
+   * The unit a `<RaiseDead>` attacker raises from the body it stomped, on
+   * the attacker's side, or null. Already a whole unit, id and all, so its
+   * `raise` event can name it; applyAttackResult puts a copy on the board.
+   */
+  raised: Unit | null;
   /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises). */
   leechHeal: number;
   attackerHpBefore: number;
@@ -560,10 +568,12 @@ export function resolveAttack(
   // calling this (the attack's animation starts before the hit resolves).
   const isMelee = manhattanDistance(attacker, target) === 1;
 
-  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith can
-  // aim one (see computeAttackTargets) - doesn't hit it: the resolver
-  // (FUN_004460d0) stomps it instead and counts it for the soul leech below.
+  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith or
+  // a <RaiseDead> necromancer can aim one (see computeAttackTargets) -
+  // doesn't hit it: the resolver (FUN_004460d0) stomps it instead, counts
+  // it for the soul leech below, and raises a unit on it for a raiser.
   const stomped = target.knockedOut ? [target.id] : [];
+  const raised = target.knockedOut ? raiseFrom(attacker, target) : null;
   const {
     hits,
     events: hitEvents,
@@ -587,6 +597,9 @@ export function resolveAttack(
   );
   const events: GameEvent[] = [
     ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
+    ...(raised
+      ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
+      : []),
     ...hitEvents,
   ];
 
@@ -640,6 +653,7 @@ export function resolveAttack(
     hits,
     stomped,
     soulsGained: gained,
+    raised,
     leechHeal,
     attackerHpBefore,
     attackerHpAfter,
@@ -647,6 +661,28 @@ export function resolveAttack(
     consumed,
     events,
   };
+}
+
+/**
+ * The HP a raised unit starts on: the resolver sets it with
+ * FUN_00449180(100) at 0x4466cc, which rounds to 5 and leaves a type whose
+ * max HP is below that at its full HP.
+ */
+export const RAISED_HP = 100;
+
+/**
+ * The unit `attacker` raises from the knocked-out `body` it stomps, or
+ * null if it raises nothing: FUN_00456b70 makes one of the raised type -
+ * the body's own with `PreserveTargetType` - for the attacker's side,
+ * standing where the body lay (FUN_004460d0 at 0x446624-0x4466cc).
+ */
+function raiseFrom(attacker: Unit, body: Unit): Unit | null {
+  const raiseDead = attacker.stats.raiseDead;
+  if (!raiseDead) return null;
+  const { typeName, stats } = raiseDead.raises ?? body;
+  const raised = createUnit(typeName, stats, attacker.player, body.x, body.y);
+  raised.hp = Math.min(raised.maxHp, RAISED_HP);
+  return raised;
 }
 
 /**
@@ -769,6 +805,8 @@ export function applyAttackResult(
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }
+  // A copy, so a plan applied to two states never shares the unit.
+  if (result.raised) state.units.push({ ...result.raised, buffs: [] });
   const attacker = state.units.find((u) => u.id === result.attackerId);
   if (attacker) {
     attacker.soulsConsumed += result.soulsGained;
