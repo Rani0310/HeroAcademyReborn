@@ -429,6 +429,18 @@ const KO_SLOW_MOTION_SECONDS = 0.8;
  * reverse-engineered.
  */
 const HEALTH_BAR_DRAIN_SECONDS = 0.4;
+/**
+ * How a unit's health bar shows when its HP changes: the bar's update
+ * (FUN_00486eb0, through FUN_00435070) runs `Sequence(Delay(change), Show,
+ * FadeTo(0.1, 255), Delay(1.0), FadeTo(0.1, 0), Hide)` on it
+ * (0x486f43-0x486fcd). It fades in as the change lands, stays a second,
+ * then fades out. Only the HUD's player bars, flagged at `+0x11c`
+ * (0x480091), stay up instead.
+ */
+const HEALTH_BAR_FADE_SECONDS = 0.1;
+const HEALTH_BAR_HOLD_SECONDS = 1;
+const HEALTH_BAR_SHOWN_SECONDS =
+  2 * HEALTH_BAR_FADE_SECONDS + HEALTH_BAR_HOLD_SECONDS;
 
 // The one-shot effects a revive plays on the unit it raises, named the way
 // the original names them: database.xml `<Type>effect</Type>` entities whose
@@ -996,6 +1008,8 @@ export class GameController {
   /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
   #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
     new Map();
+  /** Per on-board unit id: when its health bar starts showing for an HP change - see HEALTH_BAR_SHOWN_SECONDS. Dropped once it has faded out. */
+  #healthBarShownMs: Map<number, number> = new Map();
   /**
    * Per on-board unit id: the premium-square tile key ("x,y", or null for
    * "confirmed not on one") its premium ring has settled onto - only
@@ -1948,7 +1962,7 @@ export class GameController {
     const unitOpacity = new Map<number, number>();
     const facings = new Map<number, 1 | -1>();
     const auraPoses = new Map<number, AuraDraw[]>();
-    const reactingUnitIds = new Set<number>();
+    const healthBarOpacity = new Map<number, number>();
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
 
@@ -2008,22 +2022,26 @@ export class GameController {
         this.#triggerSounds(unit, puppet, anim);
         this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
-        // The bar shows for the hit's own reaction, not for an earlier hit
-        // of a volley (a flinch #earlierFlinchAt draws, the only kind of
-        // clip that carries its own startMs): it stays hidden until the
-        // attack's last hit lands.
-        if (
-          (isDamagedAnim(animName) || animName === "KnockedOut") &&
-          anim.startMs === undefined
-        ) {
-          reactingUnitIds.add(unit.id);
+      }
+      // The bar showing for an HP change: fading in, up, or fading out.
+      const shownMs = this.#healthBarShownMs.get(unit.id);
+      if (shownMs !== undefined) {
+        const t = (this.#animMs - shownMs) / 1000;
+        if (t >= HEALTH_BAR_SHOWN_SECONDS) {
+          this.#healthBarShownMs.delete(unit.id);
+        } else if (t >= 0) {
+          healthBarOpacity.set(
+            unit.id,
+            Math.min(
+              1,
+              t / HEALTH_BAR_FADE_SECONDS,
+              (HEALTH_BAR_SHOWN_SECONDS - t) / HEALTH_BAR_FADE_SECONDS,
+            ),
+          );
         }
       }
       // Samples this unit's in-flight health bar drain (see #attack()'s
-      // #healthBarAnims.set), if it has one. Also keeps the bar visible for
-      // the drain's own duration regardless of animName above - a Damaged
-      // clip shorter than HEALTH_BAR_DRAIN_SECONDS would otherwise hide the
-      // bar mid-drain.
+      // #healthBarAnims.set), if it has one.
       const hpAnim = this.#healthBarAnims.get(unit.id);
       if (hpAnim) {
         const elapsed = (this.#animMs - hpAnim.startMs) / 1000;
@@ -2032,16 +2050,14 @@ export class GameController {
         } else if (elapsed < 0) {
           // The hit hasn't visually landed yet (the attacker's still
           // mid-windup, or a volley's still firing): the bar stays hidden,
-          // same as the Damaged/KnockedOut reaction itself, and if it's
-          // showing anyway - a unit is selected - it's still the pre-hit HP,
-          // not the result rules state already holds.
+          // and if it's showing anyway - a unit is selected - it's still the
+          // pre-hit HP, not the result rules state already holds.
           displayHp.set(unit.id, hpAnim.from);
           effectHp.set(unit.id, hpAnim.from);
         } else {
           const t = elapsed / HEALTH_BAR_DRAIN_SECONDS;
           displayHp.set(unit.id, hpAnim.from + (hpAnim.to - hpAnim.from) * t);
           effectHp.set(unit.id, hpAnim.from);
-          reactingUnitIds.add(unit.id);
         }
       }
       // Mid-TeleportSwap: still on (and fading from) the tile it left, or
@@ -2536,7 +2552,7 @@ export class GameController {
       ),
       handPoses,
       handDrag,
-      reactingUnitIds,
+      healthBarOpacity,
       displayHp,
       effectHp,
       healthBarImages: this.#healthBarImages,
@@ -3638,6 +3654,7 @@ export class GameController {
     this.#gameOverSoundT.clear();
     this.#stopGameOverLoops();
     this.#healthBarAnims.clear();
+    this.#healthBarShownMs.clear();
     this.#soundState.clear();
     // Drop the premium-ring tracking too so it re-syncs to the restored
     // positions next frame without replaying an entrance for a unit undo
@@ -5025,14 +5042,26 @@ export class GameController {
     // instant it appears (see render()'s displayHp). result state is
     // already the post-change value. The original updates the bar inside
     // the reaction itself (FUN_00449820), so a unit waiting on a yank
-    // (`shoveDelay`) drains with it.
+    // (`shoveDelay`) drains with it. Its bar is a fraction (FUN_00435070
+    // hands it HP fraction x 100), so a unit whose max HP grows with its
+    // heal (a wraith's consume, Soul Harvest) starts from its old fraction
+    // of the new max: a full bar stays full. Each bar also shows from then
+    // - see HEALTH_BAR_SHOWN_SECONDS.
+    const maxHpGrowth = new Map(
+      events.flatMap((e) =>
+        e.type === "maxHp" ? [[e.unitId, e] as const] : [],
+      ),
+    );
     for (const ev of events) {
       if (ev.type === "damage" || ev.type === "heal") {
+        const grew = maxHpGrowth.get(ev.unitId);
+        const startMs = this.#animMs + reactionDelayOf(ev.unitId) * 1000;
         this.#healthBarAnims.set(ev.unitId, {
-          from: ev.hpBefore,
+          from: grew ? (ev.hpBefore * grew.after) / grew.before : ev.hpBefore,
           to: ev.hpAfter,
-          startMs: this.#animMs + reactionDelayOf(ev.unitId) * 1000,
+          startMs,
         });
+        this.#healthBarShownMs.set(ev.unitId, startMs);
       } else if (ev.type === "revive") {
         // A revived unit's bar fills up from empty.
         this.#healthBarAnims.set(ev.unitId, {
@@ -5040,6 +5069,7 @@ export class GameController {
           to: ev.hpAfter,
           startMs: hitMs(ev.unitId),
         });
+        this.#healthBarShownMs.set(ev.unitId, hitMs(ev.unitId));
       }
     }
 

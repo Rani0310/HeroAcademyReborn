@@ -1211,14 +1211,17 @@ test("resolveAreaCast: a harvest heals a hurt ally by its share, and with it the
       revived: false,
     },
   ]);
-  deepEqual(result.events.at(-1), {
-    type: "heal",
-    unitId: ally.id,
-    amount: 100,
-    hpBefore: 300,
-    hpAfter: 400,
-    source: "transfer",
-  });
+  deepEqual(result.events.slice(-2), [
+    { type: "maxHp", unitId: ally.id, before: 800, after: 900 },
+    {
+      type: "heal",
+      unitId: ally.id,
+      amount: 100,
+      hpBefore: 300,
+      hpAfter: 400,
+      source: "transfer",
+    },
+  ]);
 });
 
 test("resolveAreaCast: without SoulLeech the harvest raises no max HP, so a unit at full health gains nothing", () => {
@@ -1242,6 +1245,10 @@ test("resolveAreaCast: without SoulLeech the harvest raises no max HP, so a unit
   deepEqual(
     result.events.filter((e) => e.type === "heal").map((e) => e.unitId),
     [hurt.id],
+  );
+  equal(
+    result.events.some((e) => e.type === "maxHp"),
+    false,
   );
 });
 
@@ -1288,7 +1295,7 @@ test("resolveAreaCast: a revive that comes to nothing leaves the ally down, thou
       revived: false,
     },
   ]);
-  deepEqual(eventTypes(result.events), ["damage"]);
+  deepEqual(eventTypes(result.events), ["damage", "maxHp"]);
 });
 
 test("resolveAreaCast: a harvest leaves crystals out - neither counted nor fed, and nothing it takes off one counts", () => {

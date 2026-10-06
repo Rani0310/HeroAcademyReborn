@@ -47,6 +47,8 @@ export type GameEvent =
     }
   /** A knocked-out unit stood back up at `hpAfter` (a revive). */
   | { type: "revive"; unitId: number; hpAfter: number }
+  /** `unitId`'s max HP grew from `before` to `after`, ahead of the heal that comes with it: a wraith's consume, or a power's TransferToAllies. */
+  | { type: "maxHp"; unitId: number; before: number; after: number }
   | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
   /** `unitId` vanished from `from` and reappeared on `to` - one half of a TeleportSwap (see ally-ability.ts). */
   | { type: "teleport"; unitId: number; from: GridPos; to: GridPos }
@@ -667,6 +669,14 @@ export function resolveAttack(
     );
   }
   const attackerHpAfter = attackerHpBefore + leechHeal;
+  if (gained > 0) {
+    events.push({
+      type: "maxHp",
+      unitId: attacker.id,
+      before: attacker.maxHp,
+      after: attacker.maxHp + gained * SOUL_LEECH_MAX_HP,
+    });
+  }
   if (leechHeal > 0) {
     events.push({
       type: "heal",
@@ -769,6 +779,15 @@ export function resolveAreaCast(
     ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)
     : [];
   for (const t of transfers) {
+    if (t.maxHpGain > 0) {
+      const before = state.units.find((u) => u.id === t.unitId)!.maxHp;
+      events.push({
+        type: "maxHp",
+        unitId: t.unitId,
+        before,
+        after: before + t.maxHpGain,
+      });
+    }
     if (t.revived) {
       events.push({ type: "revive", unitId: t.unitId, hpAfter: t.hpAfter });
     } else if (t.hpAfter > t.hpBefore) {

@@ -79,6 +79,7 @@ test("resolveAttack: a wraith's attack on a body stomps it, gains 100 max HP and
   equal(result.attackerHpAfter, 900);
   deepEqual(result.events, [
     { type: "stomp", unitId: fallen.id },
+    { type: "maxHp", unitId: wraith.id, before: 800, after: 900 },
     {
       type: "heal",
       unitId: wraith.id,
@@ -167,6 +168,11 @@ test("resolveAttack: a wraith hitting a standing enemy leeches as usual and cons
   // 250 lands whole; a third back is 83, onto a multiple of 5.
   equal(result.hits[0].damage, 250);
   equal(result.leechHeal, 85);
+  equal(
+    result.events.some((e) => e.type === "maxHp"),
+    false,
+    "its max HP stays put",
+  );
 });
 
 test("resolveAttack: a consume is still an attack - it spends the wraith's weaken", () => {

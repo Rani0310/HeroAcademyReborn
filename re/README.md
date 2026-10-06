@@ -660,8 +660,11 @@ in the cast case of the action executor (`FUN_0042bb40`,
   negative change goes to the damage flyout `FUN_00482b30`, which shows
   minus the change, with no sign. A positive one is shown 0.3s later
   (`0x4342da`) by `FUN_00482e80`, which streams `"+"` and then the amount
-  into a `healingflyout` label (`0x482f6e`). It then runs `FUN_00431a00` at
-  that same moment.
+  into a `healingflyout` label (`0x482f6e`). iOS 1.4.7 does the same
+  (`0xdf256`-`0xdf272`), and the heal action calls it too (`0x42f773`).
+  The user confirmed it in the original (2026-10-05): a heal, Soul Harvest
+  and the wraith's consume all show a "+". `FUN_00434280` then runs
+  `FUN_00431a00` at that same moment.
   - If the unit is the action's actor and its AttackInfo leechPercentage is
     above 0, this spawns `Effects/SoulLeech01` (`0x431abc`).
   - Otherwise it spawns three `HealingCross.png` sprites at the unit's
@@ -677,6 +680,13 @@ Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
 the log), `#playEventReactions` ("+" on every green number, and its
 `healFlyoutDelayOf`), `#spawnHealCrosses` and `render.ts`
 `#drawHealCrosses()`.
+
+- **The health bar** is a fraction: `FUN_00435070` hands the bar
+  (`FUN_00486eb0`) HP fraction × 100. So a unit at full health stays full when its
+  max HP and HP grow together. The rules send a `maxHp` event ahead of the
+  heal, from both Soul Harvest and the wraith's consume. The client starts
+  that unit's bar from its old fraction of the new max (the user caught the
+  bar dipping, then refilling).
 
 Checked in the client on challenge003, casting at (7,2). It catches 8
 knights at 100 HP each and the enemy crystal: 800 counts, and U is 3 (the
@@ -709,6 +719,50 @@ Nom Nom Nom (challenge005), and the wiki says 150. Checked:
 
 On that board the wraith is at 800/800 with nothing to hurt it, so every
 build we have shows +100 there. Where +150 comes from is still open.
+
+### Health bars: when they show (confirmed 2026-10-05)
+
+A unit's bar is its own node, built by `0x486770` with `FUN_004868a0`. It
+holds:
+- the main fill (`+0x108`), a CCProgressTimer;
+- the yellow trail (`+0x10c`, `UI/Health-EffectBar.png`);
+- the low-health warning, the background, and the `HP_Debuff.png` timer.
+
+`FUN_00486eb0(percent, animate, delay, maxPercent)` updates it. The
+reactions reach it through `FUN_00435070`, which passes HP fraction × 100,
+animate = 1, and the moment the change lands.
+
+- **How long it shows.** When animating, the bar node runs
+  `Sequence(Delay(delay), Show, FadeTo(0.1, 255), Delay(1.0), FadeTo(0.1,
+  0), Hide)` (`0x486f43`-`0x486fcd`). It fades in as the change lands,
+  stays a second, and fades out: 1.2s in all. A new change stops it
+  (`stopAllActions`) and starts over. The HUD's two player bars
+  (`0x47ffd2`, flag `+0x11c` set at `0x480091`) run a plain `Show` in place
+  of the fade-out, so they stay up. That flag also gates their low-health
+  warning (25% or less, `FUN_004870f0`).
+- **How it fills.** After the delay the main fill snaps to the new value
+  (`ProgressFromTo(0.01)`). The trail waits 0.4s more, then catches up over
+  0.2s with an ease-out of rate 2 (`0x486fcf`-`0x487075`).
+- **When each action calls it** (the four `FUN_00435070` callers):
+  - the attack case, for each record whose HP changed, 0.12s after the
+    hit, with the damage number (`0x42f1f0`-`0x42f214`); a change of 0
+    skips it (`0x42f027`);
+  - the heal case, at the heal's time (`0x42f809`);
+  - the equip case (a potion), 0.5s after it's played, for a gain only
+    (`0x42ff03`);
+  - the cast case, at that record's cast delay (`0x43073b`).
+
+  `FUN_0043f690` sets a bar with animate = 0, which doesn't show it.
+
+Ported: the 1.2s show with its fades. That's `HEALTH_BAR_SHOWN_SECONDS`
+and `#healthBarShownMs` in `client/src/game-controller.ts`, plus the bar
+opacity in `render.ts`. It starts where the remake's bar change starts,
+and a hit that changes no HP shows no bar. Not ported:
+- The remake still drains the main fill over 0.4s
+  (`HEALTH_BAR_DRAIN_SECONDS`, picked by eye) with the trail held. The
+  original snaps the fill and eases the trail in after 0.4s.
+- An attack's bar changes at the hit, not 0.12s after it.
+- The potion's 0.5s.
 
 ### Raising the dead (confirmed 2026-10-05)
 
@@ -972,7 +1026,7 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   `0x5a13bc`) times the target's reactions. With more than one hit,
   `FUN_0044af60` (`0x42eebf`) chains a delay and a replay of the chosen
   flinch per hit - plain Damaged when the last is a KO or death fall - and
-  the knockback, final reaction and the `HealthFull` bar update
+  the knockback, final reaction and the `HealthFull` look update
   (`FUN_0043d580` -> `FUN_0049acf0`, with `trunc(HP fraction x 100)`) wait
   for the last. The projectile's travel is added to the first gap there
   (`0x42ecf2`), or, for a single hit, to its delay (`0x42ecf8`). The

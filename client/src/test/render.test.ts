@@ -91,7 +91,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     handIsUnit: [],
     handPoses: new Map(),
     handDrag: null,
-    reactingUnitIds: new Set(),
+    healthBarOpacity: new Map(),
     displayHp: new Map(),
     effectHp: new Map(),
     healthBarImages: {
@@ -778,10 +778,28 @@ test("draw: a health bar shows for a unit reacting to a hit, and not otherwise",
   const idle = unit(3, 2);
   const calls = draw({
     units: [hit, idle],
-    reactingUnitIds: new Set([hit.id]),
+    healthBarOpacity: new Map([[hit.id, 1]]),
     healthBarImages: art,
   });
   equal(drawsOf(calls, art.background).length, 1);
+});
+
+test("draw: a health bar fading in or out is drawn at its opacity, and one at 0 not at all", () => {
+  const { draw } = setup();
+  const art = healthBarArt();
+  const fading = unit(1, 2);
+  const gone = unit(3, 2);
+  const calls = draw({
+    units: [fading, gone],
+    healthBarOpacity: new Map([
+      [fading.id, 0.4],
+      [gone.id, 0],
+    ]),
+    healthBarImages: art,
+  });
+  equal(drawsOf(calls, art.background).length, 1);
+  const at = drawIndex(calls, art.background);
+  deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.4] });
 });
 
 test("draw: mid-drain, a yellow trail shows the health just lost behind the shrinking fill", () => {

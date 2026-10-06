@@ -720,8 +720,8 @@ export interface RenderState {
   handPoses: Map<number, PuppetPose>;
   /** The dock tile the player is currently dragging toward the board (see game-controller.ts's #handDrag): its sampled "PickedUp" pose and the canvas-pixel point (the pointer) to draw its feet at. Drawn last, on top of every other layer. Null when nothing is being dragged; its dock slot is then omitted from `handPoses`. */
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
-  /** On-board unit ids currently playing a Damaged/KnockedOut reaction (see game-controller.ts's render()) - their health bar shows for that reaction's duration even with nothing selected, so a hit's damage is visible the moment it lands. */
-  reactingUnitIds: Set<number>;
+  /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change - see game-controller.ts's HEALTH_BAR_SHOWN_SECONDS. A unit with no entry shows none, unless a unit is selected, which shows every bar. */
+  healthBarOpacity: Map<number, number>;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one, or still waiting for the hit to land (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
   /** Unit id -> the drain's pre-damage hp, i.e. where the yellow trail behind displayHp's shrinking green fill should sit - see HealthBarImages.effect. Falls back to the same value as displayHp (trail hidden under the fill) when absent. */
@@ -1001,7 +1001,9 @@ export class Renderer {
               state.auraPoses.get(unit.id) ?? [],
               pos,
               state.facings.get(unit.id) ?? 1,
-              state.selectedUnit !== null || state.reactingUnitIds.has(unit.id),
+              state.selectedUnit !== null
+                ? 1
+                : (state.healthBarOpacity.get(unit.id) ?? 0),
               hp,
               state.effectHp.get(unit.id) ?? hp,
               state.healthBarImages,
@@ -2068,7 +2070,8 @@ export class Renderer {
     auraDraws: AuraDraw[],
     pos: GridPos,
     facing: 1 | -1,
-    showHealthBar: boolean,
+    /** The health bar's opacity: 0 draws none. */
+    healthBarOpacity: number,
     hp: number,
     effectHp: number,
     healthBarImages: HealthBarImages,
@@ -2114,7 +2117,9 @@ export class Renderer {
     for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);
     this.ctx.restore();
 
-    if (showHealthBar && opacity >= 1)
+    if (healthBarOpacity > 0 && opacity >= 1) {
+      this.ctx.save();
+      this.ctx.globalAlpha = healthBarOpacity;
       this.#drawHealthBar(
         unit,
         anchor.x,
@@ -2124,6 +2129,8 @@ export class Renderer {
         effectHp,
         healthBarImages,
       );
+      this.ctx.restore();
+    }
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
