@@ -1,7 +1,8 @@
-// What every Meet the Council challenge shares: the sounds and notes they
-// all use, Step builders for the ordinary cases, and the two stretches
-// every one of them plays the same way - running out of action points,
-// and the ending after a win. Each challenge's own file has the rest.
+// What every challenge shares, Meet the Council's and Meet the Dark
+// Elves': the sounds and notes they all use, Step builders for the
+// ordinary cases, and the two stretches every one of them plays the same
+// way - running out of action points, and the ending after a win. Each
+// challenge's own file has the rest.
 //
 // Each file tests every way to win its board that a search through the
 // real controller found: every line of up to five actions, except that it
@@ -72,9 +73,12 @@ export const CRYSTALS_CANT_CELEBRATE = [
   "Crystal@7,2 showed Defeated, which it has no clip for",
 ];
 
-/** Where "Next Challenge" goes: `puzzle`'s board, in the same division. */
-export function nextBoard(puzzle: string): Route {
-  return { screen: "board", pack: "meet-the-council", puzzle };
+/** The Dark Elves' division, for nextBoard(). */
+export const DARK_ELVES = "meet-the-dark-elves";
+
+/** Where "Next Challenge" goes: `puzzle`'s board, in the same division, `pack`. */
+export function nextBoard(puzzle: string, pack = "meet-the-council"): Route {
+  return { screen: "board", pack, puzzle };
 }
 
 /** A unit as the opening shows it. */
@@ -138,9 +142,21 @@ function startOf(unit: string): string {
 }
 
 /**
- * A plain move: picked up, walks, back to rest. `from` defaults to where
- * the unit started. A unit stays picked up after it acts, so one that
- * `wasHeld` (it made the last move too) goes without the pick-up.
+ * A unit's Move clip plays footsteps, but for these: the phantom flies
+ * (DE-Phantom.Puppet's Character_Movement_Flying), and the wraith's tier
+ * puppets (DE-Wraith1-4.Puppet, the ones database.xml names) carry no
+ * movement sound at all - only the unused DE-Wraith.Puppet has one.
+ */
+const MOVE_SOUNDS: Record<string, string[]> = {
+  phantom: ["sound/Character_Movement_Flying.mp3"],
+  wraith: [],
+};
+
+/**
+ * A plain move: picked up, walks (see MOVE_SOUNDS), back to rest. `from`
+ * defaults to where the unit started. A unit stays picked up after it
+ * acts, so one that `wasHeld` (it made the last move too) goes without the
+ * pick-up.
  */
 export function moved(
   unit: string,
@@ -156,7 +172,10 @@ export function moved(
         ? ["Move", "IdleFull"]
         : ["IdleActive", "Move", "IdleFull"],
     },
-    sounds: wasHeld ? [STEPS] : [SELECT, STEPS],
+    sounds: [
+      ...(wasHeld ? [] : [SELECT]),
+      ...(MOVE_SOUNDS[unit.split("@")[0]] ?? [STEPS]),
+    ],
   });
 }
 
