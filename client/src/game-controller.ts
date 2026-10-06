@@ -422,13 +422,16 @@ const KO_TIME_SCALE = 0.1;
 const KO_SLOW_MOTION_SECONDS = 0.8;
 
 /**
- * How long a hit's health bar visibly takes to drain from its pre-damage
- * value down to the post-damage one, once that drain starts (at the
- * attacker's impact frame - same moment the defender's Damaged/KnockedOut
- * reaction begins, see #attack()/#healthBarAnims). Picked visually, not
- * reverse-engineered.
+ * How a health bar moves to its new value (FUN_00486eb0, 0x486fcf-0x487075).
+ * The green fill gets there in HEALTH_BAR_FILL_SECONDS
+ * (`ProgressFromTo(0.01)`), all but a snap. The yellow trail behind it holds
+ * the old value for HEALTH_BAR_TRAIL_DELAY_SECONDS, then catches up over
+ * HEALTH_BAR_TRAIL_SECONDS under `CCEaseOut` at rate 2, which runs its
+ * action at the square root of the time.
  */
-const HEALTH_BAR_DRAIN_SECONDS = 0.4;
+const HEALTH_BAR_FILL_SECONDS = 0.01;
+const HEALTH_BAR_TRAIL_DELAY_SECONDS = 0.4;
+const HEALTH_BAR_TRAIL_SECONDS = 0.2;
 /**
  * How a unit's health bar shows when its HP changes: the bar's update
  * (FUN_00486eb0, through FUN_00435070) runs `Sequence(Delay(change), Show,
@@ -1005,9 +1008,17 @@ export class GameController {
    * is still standing.
    */
   #fadingBodies: { unit: Unit; fadeStartMs: number; lying: boolean }[] = [];
-  /** Per on-board unit id: an in-flight health-bar drain from a hit's pre-damage hp to its post-damage hp - see HEALTH_BAR_DRAIN_SECONDS and #attack(). */
-  #healthBarAnims: Map<number, { from: number; to: number; startMs: number }> =
-    new Map();
+  /**
+   * Per on-board unit id: its health bar's latest move, from the HP before a
+   * change to the HP after it, starting at `startMs` - see
+   * HEALTH_BAR_FILL_SECONDS. `lookMs` is when the unit's look takes the new
+   * HP (#poseHp): with its reaction, which can be before or after the bar.
+   * Kept after it's done until the next change, or an undo.
+   */
+  #healthBarAnims: Map<
+    number,
+    { from: number; to: number; startMs: number; lookMs: number }
+  > = new Map();
   /** Per on-board unit id: when its health bar starts showing for an HP change - see HEALTH_BAR_SHOWN_SECONDS. Dropped once it has faded out. */
   #healthBarShownMs: Map<number, number> = new Map();
   /**
@@ -2040,14 +2051,17 @@ export class GameController {
           );
         }
       }
-      // Samples this unit's in-flight health bar drain (see #attack()'s
-      // #healthBarAnims.set), if it has one.
+      // Samples this unit's health bar on its way to its new value (see
+      // #playEventReactions' #healthBarAnims.set), if it's not there yet.
       const hpAnim = this.#healthBarAnims.get(unit.id);
-      if (hpAnim) {
-        const elapsed = (this.#animMs - hpAnim.startMs) / 1000;
-        if (elapsed >= HEALTH_BAR_DRAIN_SECONDS) {
-          this.#healthBarAnims.delete(unit.id);
-        } else if (elapsed < 0) {
+      const elapsed = hpAnim
+        ? (this.#animMs - hpAnim.startMs) / 1000
+        : Infinity;
+      if (
+        hpAnim &&
+        elapsed < HEALTH_BAR_TRAIL_DELAY_SECONDS + HEALTH_BAR_TRAIL_SECONDS
+      ) {
+        if (elapsed < 0) {
           // The hit hasn't visually landed yet (the attacker's still
           // mid-windup, or a volley's still firing): the bar stays hidden,
           // and if it's showing anyway - a unit is selected - it's still the
@@ -2055,9 +2069,15 @@ export class GameController {
           displayHp.set(unit.id, hpAnim.from);
           effectHp.set(unit.id, hpAnim.from);
         } else {
-          const t = elapsed / HEALTH_BAR_DRAIN_SECONDS;
-          displayHp.set(unit.id, hpAnim.from + (hpAnim.to - hpAnim.from) * t);
-          effectHp.set(unit.id, hpAnim.from);
+          const change = hpAnim.to - hpAnim.from;
+          const fill = Math.min(1, elapsed / HEALTH_BAR_FILL_SECONDS);
+          const trail = Math.max(
+            0,
+            (elapsed - HEALTH_BAR_TRAIL_DELAY_SECONDS) /
+              HEALTH_BAR_TRAIL_SECONDS,
+          );
+          displayHp.set(unit.id, hpAnim.from + change * fill);
+          effectHp.set(unit.id, hpAnim.from + change * Math.sqrt(trail));
         }
       }
       // Mid-TeleportSwap: still on (and fading from) the tile it left, or
@@ -3183,14 +3203,14 @@ export class GameController {
 
   /**
    * The HP `unit`'s rest pose should reflect at `animMs`: its pre-hit value
-   * while a health-bar change is still scheduled but hasn't begun (the hit
-   * is in flight - see #playEventReactions scheduling these at the impact
-   * frame), and its real HP from that moment on. Purely a presentation
-   * concern; rules state is already committed either way.
+   * until the change's reaction (the hit is in flight - see
+   * #playEventReactions' `lookMs`), and its real HP from that moment on.
+   * Purely a presentation concern; rules state is already committed either
+   * way.
    */
   #poseHp(unit: Unit, animMs: number): number {
     const hpAnim = this.#healthBarAnims.get(unit.id);
-    return hpAnim && animMs < hpAnim.startMs ? hpAnim.from : unit.hp;
+    return hpAnim && animMs < hpAnim.lookMs ? hpAnim.from : unit.hp;
   }
 
   /**
@@ -4963,14 +4983,15 @@ export class GameController {
    * lands several (see hit-reaction.ts's hitSchedule). `earlierHitsOf` are
    * the ones before it, each of which a hurt unit flinches at too (see
    * #earlierFlinches), and `flyoutDelayOf` is when the damage number shows,
-   * which for an attack isn't quite the hit's moment. Both default to a
+   * and the bar with it, which for an attack isn't quite the hit's moment
+   * (FUN_00435070 at 0x42f214 takes the number's +0.12). Both default to a
    * single hit with its number right on it. `healFlyoutDelayOf` is when a
    * heal's number shows, by default with it too. `shoveSecs` is how long a
    * knocked-back survivor takes to reach its new tile - the attacker's,
    * see hit-reaction.ts's shoveSeconds; a KO fall always takes
    * SHOVE_SECONDS. `shoveDelay`, when given, is when every unit the hit
-   * moves reacts instead - its flinch or fall and its slide, its bar, and
-   * a dying one's fade - though its number still goes with the hit: the
+   * moves reacts instead - its flinch or fall and its slide, its look, and
+   * a dying one's fade - though its number and bar still go with the hit: the
    * original does that for a moved unit when the attacker's clip has an
    * Ability tag (FUN_0042d720 at 0x42eec9), the impaler yanking her rope.
    */
@@ -5037,12 +5058,12 @@ export class GameController {
     }
 
     // Schedule each bar's visible drain (or leech refill) from its
-    // pre-change value, starting at the impact frame, so it reads as a
-    // reaction to the hit rather than a bar that's already changed the
-    // instant it appears (see render()'s displayHp). result state is
-    // already the post-change value. The original updates the bar inside
-    // the reaction itself (FUN_00449820), so a unit waiting on a yank
-    // (`shoveDelay`) drains with it. Its bar is a fraction (FUN_00435070
+    // pre-change value, so it reads as a reaction to the hit rather than a
+    // bar that's already changed the instant it appears (see render()'s
+    // displayHp). result state is already the post-change value. The
+    // original's action visuals move the bar (FUN_00435070) with the damage
+    // number, even for a unit a yank moves later; its look changes with its
+    // reaction (FUN_0043d580, queued at 0x44a66c). Its bar is a fraction (FUN_00435070
     // hands it HP fraction x 100), so a unit whose max HP grows with its
     // heal (a wraith's consume, Soul Harvest) starts from its old fraction
     // of the new max: a full bar stays full. Each bar also shows from then
@@ -5055,11 +5076,16 @@ export class GameController {
     for (const ev of events) {
       if (ev.type === "damage" || ev.type === "heal") {
         const grew = maxHpGrowth.get(ev.unitId);
-        const startMs = this.#animMs + reactionDelayOf(ev.unitId) * 1000;
+        const lookMs = this.#animMs + reactionDelayOf(ev.unitId) * 1000;
+        const startMs =
+          ev.type === "damage"
+            ? this.#animMs + flyoutDelayOf(ev.unitId) * 1000
+            : lookMs;
         this.#healthBarAnims.set(ev.unitId, {
           from: grew ? (ev.hpBefore * grew.after) / grew.before : ev.hpBefore,
           to: ev.hpAfter,
           startMs,
+          lookMs,
         });
         this.#healthBarShownMs.set(ev.unitId, startMs);
       } else if (ev.type === "revive") {
@@ -5068,6 +5094,7 @@ export class GameController {
           from: 0,
           to: ev.hpAfter,
           startMs: hitMs(ev.unitId),
+          lookMs: hitMs(ev.unitId),
         });
         this.#healthBarShownMs.set(ev.unitId, hitMs(ev.unitId));
       }

@@ -1697,10 +1697,11 @@ test("attacking an enemy in reach deals the rules' damage for 1 AP, and drops th
   ok(game.canUndo());
 });
 
-test("the defender's health bar drains from its old health to its new over 0.4s", async () => {
+test("the defender's bar drops with the damage number, 0.12s after the hit, and the yellow trail follows 0.4s later", async () => {
   const { game, frames, unit, advance } = await board();
   const orc = unit("orc");
   const damage = damageOf(game, unit("knight"), orc);
+  const after = 1000 - damage;
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
 
@@ -1708,26 +1709,36 @@ test("the defender's health bar drains from its old health to its new over 0.4s"
   let frame = frames.at(-1)!;
   equal(frame.displayHp.get(orc.id), 1000);
   equal(frame.effectHp.get(orc.id), 1000);
+  frame = advance(119);
+  equal(frame.displayHp.get(orc.id), 1000, "not yet");
 
-  frame = advance(200);
-  equal(frame.displayHp.get(orc.id), 1000 - damage / 2);
+  // 0.12s: the fill gets there in 0.01s.
+  frame = advance(6);
+  near(frame.displayHp.get(orc.id)!, 1000 - damage / 2);
+  frame = advance(5);
+  equal(frame.displayHp.get(orc.id), after);
   equal(frame.effectHp.get(orc.id), 1000, "the trail holds the old health");
 
-  frame = advance(300);
+  // 0.52s: the trail starts after it, easing out over 0.2s.
+  equal(advance(390).effectHp.get(orc.id), 1000);
+  near(advance(50).effectHp.get(orc.id)!, 1000 - damage * Math.sqrt(0.25));
+  frame = advance(160);
   equal(
     frame.displayHp.has(orc.id),
     false,
     "done: the bar shows its real health",
   );
+  equal(frame.effectHp.has(orc.id), false);
 });
 
-test("a health bar fades in as the hit lands, stays a second, then fades out", async () => {
+test("a health bar fades in with the damage number, stays a second, then fades out", async () => {
   const { game, frames, unit, advance } = await board();
   const orc = unit("orc");
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   const bar = (frame: RenderState) => frame.healthBarOpacity.get(orc.id);
-  equal(bar(frames.at(-1)!), 0, "landing now");
+  equal(bar(frames.at(-1)!), undefined, "the hit has landed");
+  equal(bar(advance(120)), 0, "0.12s: with the damage number");
   near(bar(advance(50))!, 0.5, "fading in over 0.1s");
   equal(bar(advance(50)), 1);
   equal(bar(advance(950)), 1, "1.05s: still up, the drain long done");
@@ -2387,9 +2398,10 @@ test("a potion only goes on a hurt ally, heals it, and leaves nothing on it", as
   deepEqual(buffNames(archer), [], "used up on the spot");
   ok(log.includes("archer equips potion. AP: 4"));
   ok(heard("sound/Potion.mp3"));
-  // Its bar fills from where it was.
+  // Its bar fills from where it was, at once, the trail still under it.
   const frame = advance(200);
-  equal(frame.displayHp.get(archer.id), 500 + (healed - 500) / 2);
+  equal(frame.displayHp.get(archer.id), healed);
+  equal(frame.effectHp.get(archer.id), 500);
 });
 
 test("a potion stands a knocked-out ally back up", async () => {
@@ -2426,7 +2438,7 @@ test("a spell cast on the board can go anywhere, and hits the enemies where it l
   ok(heard("sound/Inferno.mp3"), "its sound plays as it's cast");
 });
 
-test("a spell's hit lands 0.7s after it's cast, and only then does the bar drain", async () => {
+test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
   const { game, frames, unit, advance } = await board(
     STANDARD,
     {},
@@ -2443,9 +2455,10 @@ test("a spell's hit lands 0.7s after it's cast, and only then does the bar drain
   equal(frame.healthBarOpacity.has(orc.id), false);
   frame = advance(1);
   equal(frame.displayHp.get(orc.id), 1000, "landing now");
-  ok(frame.healthBarOpacity.has(orc.id));
+  ok(frame.healthBarOpacity.has(orc.id), "a spell's bar goes with its hit");
   frame = advance(200);
-  equal(frame.displayHp.get(orc.id), 1000 - lost / 2);
+  equal(frame.displayHp.get(orc.id), 1000 - lost);
+  equal(frame.effectHp.get(orc.id), 1000);
 });
 
 test("the Pulverizer hits an enemy and destroys the armor it wears, nothing else", async () => {
@@ -2537,7 +2550,7 @@ test("a unit Soul Harvest heals fills its bar a second after the cast, then its 
   equal(barOf(frame, knight), 1080);
   equal(heals(frame).length, 0);
   frame = advance(201);
-  equal(barOf(frame, archer), 560, "halfway up its 0.4s");
+  equal(barOf(frame, archer), 580, "up at once");
   equal(barOf(frame, knight), 1080);
 
   frame = advance(99); // 1.299s
@@ -3263,7 +3276,7 @@ test("a walking unit slides tile to tile at 0.3s a tile, playing Move and facing
   equal(clip(knight), "IdleFull");
 });
 
-test("an attack lands at its clip's hit time: only then does the defender flinch, its bar drain and the swing sound", async () => {
+test("an attack lands at its clip's hit time: only then does the defender flinch and the swing sound, its bar 0.12s later", async () => {
   const { game, frames, unit, clip, clips, advance } = await artBoard([
     placed("knight", 2, 2),
     placed("orc", 1, 2, 1), // on the knight's left
@@ -3285,10 +3298,15 @@ test("an attack lands at its clip's hit time: only then does the defender flinch
 
   frame = advance(1);
   equal(clip(orc), "Damaged");
-  ok(frame.healthBarOpacity.has(orc.id));
+  equal(frame.healthBarOpacity.has(orc.id), false, "its bar waits");
   ok(heard(SWING), "the swing's sound, at its own tag");
+  equal(advance(119).displayHp.get(orc.id), 1000);
+  ok(
+    advance(1).healthBarOpacity.has(orc.id),
+    "0.12s on, with the damage number",
+  );
 
-  advance(600); // the 0.6s Damaged clip is over
+  advance(480); // the 0.6s Damaged clip is over
   equal(clip(orc), "Idle", "hurt now");
   deepEqual(clips(orc), ["IdleFull", "Damaged", "Idle"]);
 
@@ -3842,11 +3860,13 @@ test("healing an ally restores what the rules say for 1 AP, fills its bar, and e
   ok(log.includes(`cleric heals archer for ${healed.amount}. AP: 4`));
   equal(game.selectedUnit, null);
   ok(game.canUndo());
+  const frame = advance(200);
   equal(
-    advance(200).displayHp.get(archer.id),
-    500 + healed.amount / 2,
+    frame.displayHp.get(archer.id),
+    500 + healed.amount,
     "its bar fills from where it was",
   );
+  equal(frame.effectHp.get(archer.id), 500);
 });
 
 test("a healer stands a knocked-out ally back up", async () => {
@@ -4044,7 +4064,7 @@ function harpoonBoard(target: string, healthFraction = 1) {
   );
 }
 
-test("a harpoon flies at the throw and hits as it lands, but the pull waits for the yank on the rope", async () => {
+test("a harpoon flies at the throw and hits as it lands, its number and bar 0.12s on, but the pull waits for the yank on the rope", async () => {
   const { game, unit, clip, advance } = await harpoonBoard("orc");
   const orc = unit("orc");
   const damage = damageOf(game, unit("harpooner"), orc);
@@ -4059,20 +4079,21 @@ test("a harpoon flies at the throw and hits as it lands, but the pull waits for 
   equal(harpoon!.fraction, 0.5, "in the air");
   let frame = advance(100);
   deepEqual(frame.projectiles, [], "landed at 0.7s");
-  // The number floats up 0.12s after the harpoon lands...
+  // The number floats up 0.12s after the harpoon lands, and the bar
+  // drops with it...
   frame = advance(120);
   equal(frame.flyouts[0]!.text, String(damage));
-  // ...but the orc holds its ground, its bar untouched, until she yanks
-  // at 1.0s.
+  ok(frame.healthBarOpacity.has(orc.id));
+  // ...but the orc holds its ground, looking unhurt, until she yanks at
+  // 1.0s.
   frame = advance(170);
   equal(x(frame), 2, "not pulled yet");
-  equal(frame.displayHp.get(orc.id), 1000, "the bar waits too");
+  equal(frame.displayHp.get(orc.id), 1000 - damage, "the bar went first");
   equal(clip(orc), "IdleFull", "standing as before the hit");
   frame = advance(10);
   equal(clip(orc), "Damaged", "the yank");
   frame = advance(25);
   equal(x(frame), 1.875, "on its way");
-  ok(frame.displayHp.get(orc.id)! < 1000, "the bar drains with it");
   equal(x(advance(75)), 1, "pulled in next to her");
 });
 
@@ -4148,7 +4169,9 @@ test("a ranged attack flies its shot to the target, and the hit lands as it arri
 
   frame = advance(100);
   deepEqual(frame.projectiles, [], "arrived");
-  ok(frame.healthBarOpacity.has(orc.id), "hit");
+  equal(frame.healthBarOpacity.has(orc.id), false, "its bar waits");
+  equal(advance(119).healthBarOpacity.has(orc.id), false);
+  ok(advance(1).healthBarOpacity.has(orc.id), "hit, its bar 0.12s on");
 });
 
 test("a shot bursts its impact effect on the target when it lands", async () => {
@@ -4169,8 +4192,11 @@ test("a slow shot is sped up so it never takes more than half a second", async (
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
   equal(advance(250).projectiles[0]!.fraction, 0.5);
-  equal(advance(249).healthBarOpacity.has(orc.id), false);
-  ok(advance(1).healthBarOpacity.has(orc.id), "lands at 0.5s, not 2s");
+  equal(advance(369).healthBarOpacity.has(orc.id), false);
+  ok(
+    advance(1).healthBarOpacity.has(orc.id),
+    "lands at 0.5s, not 2s: its bar 0.12s on",
+  );
 });
 
 test("a tumbling lob arcs a tile high and spins, landing in the time its arc sets, not its distance", async () => {
@@ -4185,7 +4211,11 @@ test("a tumbling lob arcs a tile high and spins, landing in the time its arc set
   equal(shot!.liftUnits, 60, "at the top of its arc");
   equal(shot!.orient, "spin");
   equal(shot!.spinAngle, 0.1 * 2 * 2 * Math.PI, "two turns a second");
-  ok(advance(100).healthBarOpacity.has(orc.id));
+  equal(advance(219).healthBarOpacity.has(orc.id), false);
+  ok(
+    advance(1).healthBarOpacity.has(orc.id),
+    "landed at 0.2s, its bar 0.12s on",
+  );
 });
 
 test("a thrown weapon flies as its puppet's picture, and as the upgraded one once a weapon is equipped", async () => {
@@ -4238,7 +4268,7 @@ test("a thrown weapon keeps its plain picture, equipped or not, when its upgrade
 });
 
 test("a shot with nothing to draw it isn't drawn, not even as another's picture, and its hit lands at once", async () => {
-  const { game, frames, unit } = await board(
+  const { game, frames, unit, advance } = await board(
     [placed("dud", 0, 2), placed("archer", 0, 4), placed("orc", 2, 2, 1)],
     {},
     {},
@@ -4247,9 +4277,9 @@ test("a shot with nothing to draw it isn't drawn, not even as another's picture,
   );
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
-  const frame = frames.at(-1)!;
-  deepEqual(frame.projectiles, []);
-  ok(frame.healthBarOpacity.has(unit("orc").id));
+  deepEqual(frames.at(-1)!.projectiles, []);
+  equal(advance(119).healthBarOpacity.has(unit("orc").id), false);
+  ok(advance(1).healthBarOpacity.has(unit("orc").id), "its bar 0.12s on");
 });
 
 test("a thrown puppet with no sound of its own still flies", async () => {
@@ -4285,15 +4315,15 @@ test("a thrown weapon's own sound plays on its puppet's cue", async () => {
 });
 
 test("with no art to fly, there's no shot and the hit lands at once", async () => {
-  const { game, frames, unit } = await board([
+  const { game, frames, unit, advance } = await board([
     placed("archer", 0, 2),
     placed("orc", 2, 2, 1),
   ]);
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
-  const frame = frames.at(-1)!;
-  deepEqual(frame.projectiles, []);
-  ok(frame.healthBarOpacity.has(unit("orc").id));
+  deepEqual(frames.at(-1)!.projectiles, []);
+  equal(advance(119).healthBarOpacity.has(unit("orc").id), false);
+  ok(advance(1).healthBarOpacity.has(unit("orc").id), "its bar 0.12s on");
 });
 
 // --- undo and effects still playing -----------------------------------------
@@ -4358,8 +4388,8 @@ test("a chain attack jumps from its target to the next enemy in reach, each hit 
   equal(second!.hp, 1000 - hits[1]!.damage);
   ok(hits[1]!.damage < hits[0]!.damage, "weaker down the chain");
 
-  let frame = frames.at(-1)!;
-  ok(frame.healthBarOpacity.has(first!.id));
+  let frame = advance(120);
+  ok(frame.healthBarOpacity.has(first!.id), "its bar, with its number");
   equal(frame.healthBarOpacity.has(second!.id), false);
   frame = advance(160);
   ok(frame.healthBarOpacity.has(second!.id), "the second hop has landed");
@@ -5348,7 +5378,7 @@ test("if an aura's art fails, that's warned about and the aura isn't drawn", asy
 
 test("if a shot's art fails, that's warned about, and the hit lands at once with nothing flying", async () => {
   breakFetch((url) => url.endsWith("/proj/grenade.Puppet"));
-  const { game, frames, unit } = await board(
+  const { game, frames, unit, advance } = await board(
     [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
     {},
     {},
@@ -5359,7 +5389,8 @@ test("if a shot's art fails, that's warned about, and the hit lands at once with
   game.handleTileClick(0, 2);
   game.handleTileClick(2, 2);
   deepEqual(frames.at(-1)!.projectiles, []);
-  ok(frames.at(-1)!.healthBarOpacity.has(unit("orc").id));
+  equal(advance(119).healthBarOpacity.has(unit("orc").id), false);
+  ok(advance(1).healthBarOpacity.has(unit("orc").id), "its bar 0.12s on");
 });
 
 test("a thrown weapon whose puppet has no picture that loads is warned about", async () => {
@@ -5627,7 +5658,12 @@ test("an attack that hits twice makes its target flinch at the first hit, and re
   );
   equal(frame.displayHp.get(orc.id), 1000);
   frame = advance(300);
-  ok(frame.healthBarOpacity.has(orc.id), "0.61s: the hit that counts");
+  equal(clip(orc), "Damaged", "0.61s: the hit that counts");
+  equal(frame.healthBarOpacity.has(orc.id), false);
+  ok(
+    advance(120).healthBarOpacity.has(orc.id),
+    "its bar 0.12s on, with its number",
+  );
   const flinches = runs(orc).filter((r) => r.name === "Damaged");
   equal(flinches.length, 2, "two separate flinches");
   equal(flinches[1]!.startMs! - flinches[0]!.startMs!, 300);

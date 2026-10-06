@@ -754,15 +754,24 @@ animate = 1, and the moment the change lands.
 
   `FUN_0043f690` sets a bar with animate = 0, which doesn't show it.
 
-Ported: the 1.2s show with its fades. That's `HEALTH_BAR_SHOWN_SECONDS`
-and `#healthBarShownMs` in `client/src/game-controller.ts`, plus the bar
-opacity in `render.ts`. It starts where the remake's bar change starts,
-and a hit that changes no HP shows no bar. Not ported:
-- The remake still drains the main fill over 0.4s
-  (`HEALTH_BAR_DRAIN_SECONDS`, picked by eye) with the trail held. The
-  original snaps the fill and eases the trail in after 0.4s.
-- An attack's bar changes at the hit, not 0.12s after it.
-- The potion's 0.5s.
+Ported in `client/src/game-controller.ts`:
+- the 1.2s show with its fades (`HEALTH_BAR_SHOWN_SECONDS`,
+  `#healthBarShownMs`, and the bar opacity in `render.ts`); a hit that
+  changes no HP shows no bar;
+- the fill and the trail (`HEALTH_BAR_FILL_SECONDS`,
+  `HEALTH_BAR_TRAIL_DELAY_SECONDS`, `HEALTH_BAR_TRAIL_SECONDS`, sampled in
+  `render()`);
+- an attack's bar with its damage number (`#playEventReactions` starts a
+  damage event's bar at `flyoutDelayOf`). That includes a unit the
+  impaler yanks later. The unit's look still changes with its reaction
+  (`#healthBarAnims`' `lookMs`, read by `#poseHp`).
+
+Checked in the client on challenge005: the wraith's 250 on the 600-HP
+knight. The number and the bar appear together, and the fill drops to 350
+at once. The trail holds at 600 for 0.4s, then eases down over 0.2s, and
+the bar has faded 1.2s after it appeared.
+
+Not ported: the potion's 0.5s.
 
 ### Raising the dead (confirmed 2026-10-05)
 
@@ -1060,9 +1069,11 @@ physical "DamagedBig", and the choice never looks at the target's HP.
     there's none). Its one reader is `0x42eedd`: for a hit record whose
     two positions differ (`FUN_00429d90` at `0x42eed2`, i.e. the unit was
     knocked back) and an Ability time of 0 or more, the reaction
-    (`FUN_00449820`: the flinch or fall, the move, and the bar update in
-    its `Spawn`) is delayed by that time instead of the hit's. The damage
-    number (`FUN_00482b30`, hit + 0.12s) keeps the hit's time. That's the
+    (`FUN_00449820`: the flinch or fall, the move, and the `HealthFull`
+    look update in its `Spawn`) is delayed by that time instead of the
+    hit's. The damage number (`FUN_00482b30`, hit + 0.12s) and the health
+    bar (`FUN_00435070`, see "Health bars: when they show") keep the hit's
+    time. That's the
     impaler's yank on her rope: her Attack lands at 0.6s but has
     `<Tag Type="Ability" Time="1.0"/>` (2.0s on AttackBig), which is when
     her throw sound and her `HeadYell01` face pull the target in. The
