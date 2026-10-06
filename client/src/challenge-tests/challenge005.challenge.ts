@@ -6,7 +6,7 @@
 import { describe, it } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
 import { withBoard } from "./harness.js";
-import type { Step } from "./harness.js";
+import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
@@ -15,13 +15,13 @@ import {
   NEXT_OR_BACK,
   SELECT,
   TEAM_KILL,
-  WIN_THEME,
   endsInVictory,
   goalNote,
   nextBoard,
   runsOutOfActionPoints,
   standing,
   step,
+  winning,
 } from "./expected.js";
 
 const WRAITH_ATTACK = "sound/Civ_DarkElf_Attack_Spell_1.mp3";
@@ -43,6 +43,67 @@ function knocksOut(knight: string, hp: number, ap: number, ko: number): Step {
     }),
     koCount: [ko - 1, ko],
   };
+}
+
+/**
+ * The opening every win shares: 250 of magic, through the knight's 0
+ * Resist, knocks out the weakest; the wraith is at full health, so its
+ * leech heals nothing.
+ */
+const FIRST_KNOCKOUT = knocksOut("knight@4,3", 250, 4, 1);
+
+/**
+ * The consume: the body is stomped off the board, and the wraith gains 100
+ * max HP and heals the same, shown with a "+", then flourishes in its next
+ * tier's look. +50 Power with it: 300 from now on.
+ */
+const CONSUME: Step = {
+  ...step(3, {
+    units: {
+      "wraith@4,2": { hp: [800, 900] },
+      "knight@4,3": { removed: true },
+    },
+    clips: { "wraith@4,2": ["IdleActive", "Consume", "Ability", "IdleFull"] },
+    sounds: [
+      SELECT,
+      "sound/DE-Wraith_Consume.mp3",
+      "sound/KO_Player_Stomp.mp3",
+    ],
+    flyouts: ["+100 over wraith@4,2"],
+  }),
+  koCount: [1, 1],
+};
+
+/** The first of the two hits the knight at 600 takes, with the knockouts at `ko`. */
+function halvesKnight(ap: number, ko: number): Step {
+  return {
+    ...step(ap, {
+      units: { "knight@5,2": { hp: [600, 300] } },
+      clips: {
+        "wraith@4,2": ATTACKS,
+        "knight@5,2": ["DamagedMagic", "IdleWeak"],
+      },
+      sounds: [SELECT, WRAITH_ATTACK, DAMAGE],
+      flyouts: ["300 over knight@5,2"],
+    }),
+    koCount: [ko, ko],
+  };
+}
+
+/** However the board was won: the wraith cheering over the two knights left lying, and a card on to Knight Crossing (001). */
+async function endsInWin(board: Board): Promise<void> {
+  await endsInVictory(
+    board,
+    "challenge005",
+    {
+      // The ending starts the moment its swing is over.
+      "wraith@4,2": "Cheer",
+      "knight@4,1": "KnockedOutIdle",
+      "knight@5,2": "KnockedOutIdle",
+    },
+    NEXT_OR_BACK,
+    nextBoard("challenge001", DARK_ELVES),
+  );
 }
 
 describe("challenge005 Nom Nom Nom", () => {
@@ -90,82 +151,51 @@ describe("challenge005 Nom Nom Nom", () => {
   it("wins: the wraith knocks out the weakest knight and consumes it, and grown strong enough, takes the other two", () =>
     withBoard("challenge005", async (board) => {
       await board.tapNote();
-      // 250 of magic, through the knight's 0 Resist. The wraith is at full
-      // health, so its leech heals nothing.
       deepEqual(
         await board.act("wraith@4,2 attacks knight@4,3"),
-        knocksOut("knight@4,3", 250, 4, 1),
+        FIRST_KNOCKOUT,
       );
-      // The consume: the body is stomped off the board, and the wraith gains
-      // 100 max HP and heals the same, shown with a "+", then flourishes in
-      // its next tier's look.
-      deepEqual(await board.act("wraith@4,2 attacks knight@4,3"), {
-        ...step(3, {
-          units: {
-            "wraith@4,2": { hp: [800, 900] },
-            "knight@4,3": { removed: true },
-          },
-          clips: {
-            "wraith@4,2": ["IdleActive", "Consume", "Ability", "IdleFull"],
-          },
-          sounds: [
-            SELECT,
-            "sound/DE-Wraith_Consume.mp3",
-            "sound/KO_Player_Stomp.mp3",
-          ],
-          flyouts: ["+100 over wraith@4,2"],
-        }),
-        koCount: [1, 1],
-      });
+      deepEqual(await board.act("wraith@4,2 attacks knight@4,3"), CONSUME);
       // 300 now: enough for the knight at 300...
       deepEqual(
         await board.act("wraith@4,2 attacks knight@4,1"),
         knocksOut("knight@4,1", 300, 2, 2),
       );
       // ...and two hits for the one at 600.
-      deepEqual(await board.act("wraith@4,2 attacks knight@5,2"), {
-        ...step(1, {
-          units: { "knight@5,2": { hp: [600, 300] } },
-          clips: {
-            "wraith@4,2": ATTACKS,
-            "knight@5,2": ["DamagedMagic", "IdleWeak"],
-          },
-          sounds: [SELECT, WRAITH_ATTACK, DAMAGE],
-          flyouts: ["300 over knight@5,2"],
-        }),
-        koCount: [2, 2],
-      });
-      deepEqual(await board.act("wraith@4,2 attacks knight@5,2"), {
-        ...step(0, {
-          units: { "knight@5,2": { hp: [300, 0], knockedOut: true } },
-          clips: {
-            "wraith@4,2": [...ATTACKS, "Cheer"],
-            "knight@5,2": FALLS,
-          },
-          sounds: [
-            SELECT,
-            WRAITH_ATTACK,
-            DAMAGE,
-            KO_PUNCH,
-            KNIGHT_DEATH,
-            WIN_THEME,
-          ],
-          flyouts: ["300 over knight@5,2"],
-        }),
-        koCount: [2, 3],
-        gameOver: "victory",
-      });
-      await endsInVictory(
-        board,
-        "challenge005",
-        {
-          // The ending starts the moment its swing is over.
-          "wraith@4,2": "Cheer",
-          "knight@4,1": "KnockedOutIdle",
-          "knight@5,2": "KnockedOutIdle",
-        },
-        NEXT_OR_BACK,
-        nextBoard("challenge001", DARK_ELVES),
+      deepEqual(
+        await board.act("wraith@4,2 attacks knight@5,2"),
+        halvesKnight(1, 2),
       );
+      deepEqual(
+        await board.act("wraith@4,2 attacks knight@5,2"),
+        winning(knocksOut("knight@5,2", 300, 0, 3), ["wraith@4,2"]),
+      );
+      await endsInWin(board);
     }));
+
+  // Every other way to win the search found (see the top of expected.ts).
+  describe("other ways to win", () => {
+    it("the knight at 600 first, then the one at 300", () =>
+      withBoard("challenge005", async (board) => {
+        await board.tapNote();
+        deepEqual(
+          await board.act("wraith@4,2 attacks knight@4,3"),
+          FIRST_KNOCKOUT,
+        );
+        deepEqual(await board.act("wraith@4,2 attacks knight@4,3"), CONSUME);
+        deepEqual(
+          await board.act("wraith@4,2 attacks knight@5,2"),
+          halvesKnight(2, 1),
+        );
+        deepEqual(
+          await board.act("wraith@4,2 attacks knight@5,2"),
+          knocksOut("knight@5,2", 300, 1, 2),
+        );
+        deepEqual(
+          await board.act("wraith@4,2 attacks knight@4,1"),
+          winning(knocksOut("knight@4,1", 300, 0, 3), ["wraith@4,2"]),
+        );
+        await endsInWin(board);
+      }));
+  });
 });
