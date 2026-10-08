@@ -1,0 +1,710 @@
+import { test, before, after, beforeEach, afterEach, mock } from "node:test";
+import { deepEqual, equal, ok } from "node:assert/strict";
+
+import { startGame } from "../bootstrap.js";
+import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { GameController } from "../game-controller.js";
+import type { DomUI } from "../dom-ui.js";
+import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
+import { PATHS } from "../config.js";
+import { contextFor } from "./test-setup.js";
+import { mockFetch, setBody, setSearch, utf16leBytes } from "./test-utils.js";
+
+// --- The page -----------------------------------------------------------
+
+/** A dev rig's page: its own board, dialog and card, and where its back button goes. */
+const RIG_PAGE = `
+  <canvas id="board" width="960" height="720"></canvas>
+  <div id="dialog-overlay">
+    <div id="dialog-box"><div id="dialog-text"></div></div>
+  </div>
+  <div id="ending-choices"></div>
+  <template id="ending-choice-template"><button></button></template>`;
+
+/** The app's board screen, shaped like index.html's #board-template. */
+function boardScreen(): HTMLElement {
+  const element = document.createElement("div");
+  element.className = "screen board-screen";
+  element.innerHTML = RIG_PAGE;
+  return element;
+}
+
+// --- The data files -----------------------------------------------------
+
+// Just enough of each file for its loader to read - the stand-in
+// controller below does nothing with any of it. The categories are the
+// menu's own shape (see ending.test.ts): challenge100 has a challenge
+// after it, challenge108 doesn't, and puzzle001 is a tutorial with one
+// after it.
+const FILES: Record<string, string | { bytes: Uint8Array }> = {
+  [PATHS.database]: "<database/>",
+  [PATHS.settings]: "<settings/>",
+  [PATHS.civs]: "<civs/>",
+  [PATHS.playerColors]: "<PlayerColors><home/><away/></PlayerColors>",
+  [PATHS.soundSets]: "<SoundSets/>",
+  [PATHS.strings]: {
+    bytes: utf16leBytes(
+      [
+        `"Next Challenge" = "Next Challenge";`,
+        `"Next Tutorial" = "Next Tutorial";`,
+        `"Back" = "Back";`,
+        `"Continue" = "Continue";`,
+      ].join("\n"),
+    ),
+  },
+  [PATHS.challengeCategories]: `<category name="Challenges">
+    <category name="Meet Team Fortress">
+      <puzzle filename="challenge100"/>
+      <puzzle filename="challenge108"/>
+    </category>
+  </category>`,
+  [PATHS.tutorialCategories]: `<category name="Tutorials">
+    <puzzle filename="puzzle001"/>
+    <puzzle filename="puzzle002"/>
+  </category>`,
+  "api/textures": JSON.stringify({ sdOnly: [], colorMasks: [] }),
+};
+const PUZZLE = "<puzzle><board/><script/></puzzle>";
+
+/** Every sound file the page asked to play, in order. */
+const played: string[] = [];
+
+// jsdom has no Web Audio: this "decodes" a sound file to the address it
+// was served from, and notes each one started (see sound.test.ts).
+class FakeAudioContext {
+  destination = {};
+  state = "running";
+  resume = async () => {};
+  decodeAudioData = async (bytes: ArrayBuffer) => ({
+    from: new TextDecoder().decode(bytes),
+  });
+  createGain() {
+    return { gain: { value: 1 }, connect: (node: unknown) => node };
+  }
+  createBufferSource() {
+    const source = {
+      buffer: null as { from: string } | null,
+      playbackRate: { value: 1 },
+      loop: false,
+      connect: (node: unknown) => node,
+      start: () => played.push(source.buffer!.from),
+      stop: () => {},
+    };
+    return source;
+  }
+}
+
+// --- The stand-in controller -------------------------------------------
+
+/**
+ * Stands in for GameController: records how it was built and everything
+ * bootstrap.ts asks of it. Its renderer puts the back button in the top
+ * left corner of the canvas, the action-point wheel bottom right, the
+ * dock's slots along the bottom left (100 pixels each), and every other
+ * point on a 100-pixel tile.
+ */
+class FakeController {
+  static built: FakeController[] = [];
+  readonly calls: string[] = [];
+  readonly canvas: HTMLCanvasElement;
+  readonly ui: DomUI;
+  readonly challengeId: string;
+  readonly options: { civName?: string; rng?: unknown; observer?: unknown };
+  onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
+  started = false;
+  renders = 0;
+  disposed = 0;
+  renderer = {
+    pixelOnBackButton: (x: number, y: number) => x < 100 && y < 100,
+    pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
+    pixelToHandSlot: (x: number, y: number) =>
+      y >= 600 && x < 600 ? Math.floor(x / 100) : null,
+    pixelToTile: (x: number, y: number) => ({
+      x: Math.floor(x / 100),
+      y: Math.floor(y / 100),
+    }),
+  };
+
+  constructor(...args: unknown[]) {
+    this.canvas = args[0] as HTMLCanvasElement;
+    this.ui = args[6] as DomUI;
+    this.challengeId = args[7] as string;
+    this.options = args[14] as {
+      civName?: string;
+      rng?: unknown;
+      observer?: unknown;
+    };
+    FakeController.built.push(this);
+  }
+  async start() {
+    this.started = true;
+  }
+  render() {
+    this.renders++;
+  }
+  dispose() {
+    this.disposed++;
+  }
+  setBackButtonPressed(pressed: boolean) {
+    this.calls.push(`back ${pressed ? "pressed" : "released"}`);
+  }
+  activateApWheel(held: boolean) {
+    this.calls.push(held ? "wheel held" : "wheel tapped");
+  }
+  beginHandDrag(slot: number, x: number, y: number) {
+    this.calls.push(`drag slot ${slot} from ${x},${y}`);
+  }
+  updateHandDrag(x: number, y: number) {
+    this.calls.push(`drag to ${x},${y}`);
+  }
+  endHandDrag(x: number, y: number, moved: boolean) {
+    this.calls.push(`drop at ${x},${y}${moved ? "" : " (a tap)"}`);
+  }
+  handleTileClick(x: number, y: number) {
+    this.calls.push(`tile ${x},${y}`);
+  }
+}
+const Controller = FakeController as unknown as typeof GameController;
+
+// --- Helpers ------------------------------------------------------------
+
+/** Every image the page made, and the one way to finish loading each. */
+let images: { src: string; onload: (() => void) | null }[] = [];
+/** Every other image the page loaded (the end card's art), by address. */
+let art: string[] = [];
+/** Every file the page fetched, in order. */
+const fetched: string[] = [];
+
+/** Every game the current test has started, for the afterEach below to stop. */
+const live: Promise<RunningGame>[] = [];
+
+/**
+ * startGame with the stand-in controller. Every test starts its game
+ * through here, so the game is stopped even when its test fails before
+ * stopping it - its frame loop would otherwise keep the run from ever
+ * exiting. Noted as it starts, not once it has, so a test that fails
+ * while it's still loading doesn't leave it to start its loop later.
+ */
+function start(options?: GameOptions): Promise<RunningGame> {
+  const starting = startGame(Controller, options);
+  live.push(starting);
+  return starting;
+}
+
+/** Starts a game with the stand-in controller, and hands back what came of it. */
+async function started(options?: GameOptions) {
+  const running = await start(options);
+  const game = FakeController.built.at(-1)!;
+  return { running, game, input: inputOn(game.canvas) };
+}
+
+/**
+ * Drives the pointer on `canvas`, in its own 960x720 buffer pixels: it's
+ * shown at half that, 10 in and 20 down, so every position has to be
+ * rescaled on the way in. Pointer capture is tracked the way a browser
+ * does, and `loseCapture` takes it away mid-press.
+ */
+function inputOn(canvas: HTMLCanvasElement) {
+  canvas.getBoundingClientRect = () =>
+    ({ left: 10, top: 20, width: 480, height: 360 }) as DOMRect;
+  const captured = new Set<number>();
+  canvas.setPointerCapture = (id) => void captured.add(id);
+  canvas.hasPointerCapture = (id) => captured.has(id);
+  canvas.releasePointerCapture = (id) => void captured.delete(id);
+  const send = (type: string, x: number, y: number) =>
+    canvas.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: 10 + x / 2,
+        clientY: 20 + y / 2,
+        pointerId: 1,
+        bubbles: true,
+      }),
+    );
+  return {
+    down: (x: number, y: number) => send("pointerdown", x, y),
+    move: (x: number, y: number) => send("pointermove", x, y),
+    up: (x: number, y: number) => send("pointerup", x, y),
+    cancel: (x: number, y: number) => send("pointercancel", x, y),
+    captured: () => captured.has(1),
+    loseCapture: () => captured.clear(),
+  };
+}
+
+/** Where `location.href` was set, while a stand-in for `location` is in place. */
+function watchNavigation(): { sentTo: () => string; restore: () => void } {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "location")!;
+  const stand = { href: "", search: location.search };
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    writable: true,
+    value: stand,
+  });
+  return {
+    sentTo: () => stand.href,
+    restore: () => Object.defineProperty(globalThis, "location", real),
+  };
+}
+
+/** Lets pending fetches, sound loads and promise chains run - without a timer, so mocked timers don't hold it up. */
+const settle = async () => {
+  for (let i = 0; i < 10; i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+};
+
+/** The end-of-challenge card's buttons. */
+const cardButtons = (root: ParentNode) => [
+  ...root.querySelectorAll<HTMLButtonElement>("#ending-choices button"),
+];
+
+/** The card's buttons as "label (size)", in order. */
+const card = (root: ParentNode) =>
+  cardButtons(root).map((b) => `${b.textContent} (${b.className})`);
+
+// --- Setup --------------------------------------------------------------
+
+let restoreFetch: () => void;
+before(() => {
+  Object.defineProperty(globalThis, "AudioContext", {
+    configurable: true,
+    writable: true,
+    value: FakeAudioContext,
+  });
+  restoreFetch = mockFetch((url) => {
+    fetched.push(url);
+    if (url in FILES) return FILES[url];
+    if (url.startsWith("HeroAcademySteam/data/Puzzles/")) return PUZZLE;
+    if (url.endsWith(".mp3")) return url;
+    return undefined;
+  });
+});
+after(() => {
+  restoreFetch();
+  delete (globalThis as { AudioContext?: unknown }).AudioContext;
+});
+let restoreImage: PropertyDescriptor | undefined;
+beforeEach(() => {
+  setBody(RIG_PAGE);
+  setSearch("");
+  FakeController.built = [];
+  played.length = 0;
+  images = [];
+  art = [];
+  fetched.length = 0;
+  restoreImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
+  Object.defineProperty(globalThis, "Image", {
+    configurable: true,
+    writable: true,
+    // The loading screen arrives when a test says so; anything else loads
+    // straight away.
+    value: class {
+      #src = "";
+      onload: (() => void) | null = null;
+      get src() {
+        return this.#src;
+      }
+      set src(url: string) {
+        this.#src = url;
+        if (url === PATHS.loadingScreen) {
+          images.push(this);
+          return;
+        }
+        art.push(url);
+        queueMicrotask(() => this.onload?.());
+      }
+      async decode() {}
+    },
+  });
+});
+afterEach(async () => {
+  // A test that failed part-way never got to stop its game. Stopping one
+  // twice is harmless.
+  for (const running of await Promise.allSettled(live.splice(0))) {
+    if (running.status === "fulfilled") running.value.stop();
+  }
+  mock.timers.reset();
+  mock.restoreAll();
+  if (restoreImage) Object.defineProperty(globalThis, "Image", restoreImage);
+});
+
+// --- Starting up --------------------------------------------------------
+
+test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the Steam loading screen", async () => {
+  setSearch("id=challenge100");
+  const observer = { unitClip: () => {} };
+  const starting = start({ civName: "dwarves", observer });
+  // The loading screen goes up at once, drawn over the board as it arrives.
+  equal(images.length, 1);
+  equal(images[0].src, PATHS.loadingScreen);
+  const canvas = document.getElementById("board") as HTMLCanvasElement;
+  images[0].onload!();
+  const drawn = () =>
+    contextFor.get(canvas)!.calls.filter((c) => c.method === "drawImage");
+  equal(drawn().length, 1);
+  deepEqual(drawn()[0].args.slice(1), [0, 0, 960, 720]);
+
+  const { stop } = await starting;
+  const game = FakeController.built[0];
+  ok(game.started);
+  equal(game.canvas, canvas);
+  equal(game.challengeId, "challenge100");
+  equal(game.ui.overlay, document.getElementById("dialog-overlay"));
+  equal(game.options.civName, "dwarves");
+  equal(game.options.observer, observer);
+  stop();
+});
+
+test("a dev rig: a loading screen that arrives after the board doesn't draw over it", async () => {
+  const { running } = await started({ puzzleId: "challenge108" });
+  const canvas = document.getElementById("board") as HTMLCanvasElement;
+  images[0].onload!();
+  equal(
+    contextFor.get(canvas)?.calls.filter((c) => c.method === "drawImage")
+      .length ?? 0,
+    0,
+  );
+  running.stop();
+});
+
+test("a dev rig: a board with no 2D context to draw the loading screen on still starts", async () => {
+  const canvas = document.getElementById("board") as HTMLCanvasElement;
+  canvas.getContext = (() => null) as typeof canvas.getContext;
+  const starting = start();
+  images[0].onload!();
+  const { stop } = await starting;
+  equal(FakeController.built[0].challengeId, "challenge000"); // no ?id=
+  stop();
+});
+
+test("the app's board: its screen's own canvas and dialog, and no loading screen of its own", async () => {
+  const element = boardScreen();
+  const { running, game } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  equal(images.length, 0);
+  ok(element.contains(game.canvas));
+  ok(element.contains(game.ui.overlay));
+  running.stop();
+});
+
+test("stopping: the frame loop draws every frame until then, and the game is told to silence its celebration", async () => {
+  const { running, game } = await started({ puzzleId: "challenge100" });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  ok(game.renders > 0);
+  equal(game.disposed, 0);
+  running.stop();
+  equal(game.disposed, 1);
+  const after = game.renders;
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  equal(game.renders, after);
+});
+
+// --- The back button ----------------------------------------------------
+
+test("the back button: presses with its sound, and on release the app's board leaves", async () => {
+  let leaves = 0;
+  const { running, game, input } = await started({
+    puzzleId: "challenge100",
+    screen: {
+      element: boardScreen(),
+      leave: () => leaves++,
+      replaceWith: () => {},
+    },
+  });
+  // Heard the moment it's pressed, not once it has loaded: startGame
+  // decoded it along with the board.
+  input.down(40, 40);
+  ok(input.captured());
+  deepEqual(played, [
+    "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3",
+  ]);
+  equal(leaves, 0); // not until it's let go
+  input.up(40, 40);
+  ok(!input.captured());
+  deepEqual(game.calls, ["back pressed", "back released"]);
+  equal(leaves, 1);
+  running.stop();
+});
+
+test("the back button: on a dev rig, release loads the page's data-back", async () => {
+  document.body.dataset.back = "index.html";
+  const { running, input } = await started({ puzzleId: "challenge100" });
+  const nav = watchNavigation();
+  try {
+    input.down(40, 40);
+    input.up(40, 40);
+    equal(nav.sentTo(), "index.html");
+  } finally {
+    nav.restore();
+    delete document.body.dataset.back;
+    running.stop();
+  }
+});
+
+test("the back button: sliding off it lets it go without leaving", async () => {
+  let leaves = 0;
+  const { running, game, input } = await started({
+    puzzleId: "challenge100",
+    screen: {
+      element: boardScreen(),
+      leave: () => leaves++,
+      replaceWith: () => {},
+    },
+  });
+  input.down(40, 40);
+  input.move(60, 60); // still on it
+  input.move(300, 300); // off it
+  input.up(300, 300);
+  deepEqual(game.calls, ["back pressed", "back released"]);
+  equal(leaves, 0);
+  running.stop();
+});
+
+test("the back button: a cancelled press, or one whose capture is gone, goes nowhere", async () => {
+  let leaves = 0;
+  const { running, game, input } = await started({
+    puzzleId: "challenge100",
+    screen: {
+      element: boardScreen(),
+      leave: () => leaves++,
+      replaceWith: () => {},
+    },
+  });
+  input.down(40, 40);
+  input.cancel(40, 40);
+  input.down(40, 40);
+  input.loseCapture();
+  input.cancel(40, 40);
+  deepEqual(game.calls, [
+    "back pressed",
+    "back released",
+    "back pressed",
+    "back released",
+  ]);
+  equal(leaves, 0);
+  running.stop();
+});
+
+// --- The action-point wheel ---------------------------------------------
+
+test("the wheel: a tap undoes one action; a hold resets the turn, and its release does nothing more", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(850, 650);
+  ok(input.captured());
+  input.up(850, 650);
+  ok(!input.captured());
+  input.down(850, 650);
+  mock.timers.tick(AP_WHEEL_LONG_PRESS_MS);
+  input.up(850, 650);
+  deepEqual(game.calls, ["wheel tapped", "wheel held"]);
+  running.stop();
+});
+
+test("the wheel: sliding off, or a cancelled press, does neither", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(850, 650);
+  input.move(860, 660); // still on it
+  input.move(500, 300); // off it
+  input.up(500, 300);
+  input.down(850, 650);
+  input.loseCapture();
+  input.cancel(850, 650);
+  mock.timers.tick(AP_WHEEL_LONG_PRESS_MS);
+  deepEqual(game.calls, []);
+  running.stop();
+});
+
+// --- The dock and the board ---------------------------------------------
+
+test("the dock: a tile dragged out follows the pointer once it's moved far enough, and drops where it's let go", async () => {
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(250, 650); // slot 2
+  ok(input.captured());
+  input.move(252, 652); // too little to be a drag
+  input.move(250, 500);
+  input.up(260, 400);
+  ok(!input.captured());
+  deepEqual(game.calls, [
+    "drag slot 2 from 250,650",
+    "drag to 250,500",
+    "drop at 260,400",
+  ]);
+  running.stop();
+});
+
+test("the dock: a tile pressed and let go without moving is a tap on it", async () => {
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(150, 650);
+  input.up(150, 650);
+  deepEqual(game.calls, [
+    "drag slot 1 from 150,650",
+    "drop at 150,650 (a tap)",
+  ]);
+  running.stop();
+});
+
+test("the board: a tap clicks the tile under it; a drag across it clicks nothing", async () => {
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.move(450, 250); // hovering, nothing pressed
+  input.up(450, 250); // a release with no press
+  input.down(450, 250);
+  ok(!input.captured());
+  input.up(450, 250);
+  input.down(450, 250);
+  input.move(650, 250);
+  input.up(650, 250);
+  deepEqual(game.calls, ["tile 4,2"]);
+  running.stop();
+});
+
+// --- The end-of-challenge card ------------------------------------------
+
+test("a win: a large Next Challenge over a small Back arrive with the sting; on the app's board, Back leaves", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let leaves = 0;
+  const element = boardScreen();
+  const { running, game } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => leaves++, replaceWith: () => {} },
+  });
+  game.onGameOver!("victory");
+  mock.timers.tick(2499);
+  await settle();
+  deepEqual(cardButtons(element), []);
+  mock.timers.tick(1);
+  await settle();
+  deepEqual(card(element), ["Next Challenge (large)", "Back (small)"]);
+
+  // Heard the moment it's pressed, not once it has loaded: startGame
+  // decoded it along with the board.
+  cardButtons(element)[1].click();
+  equal(leaves, 1);
+  deepEqual(played, ["HeroAcademySteam/data/sound/UI_Front_End_Select.mp3"]);
+  running.stop();
+});
+
+test("the card needs nothing loaded as it comes up: its art and where it leads come in with the board", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const element = boardScreen();
+  const { running, game } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(art, [
+    "HeroAcademySteam/data/UI/Button-290-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-Glow-hd.png",
+  ]);
+  ok(fetched.includes(PATHS.challengeCategories));
+  ok(fetched.includes(PATHS.tutorialCategories));
+  fetched.length = 0;
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  deepEqual(card(element), ["Next Challenge (large)", "Back (small)"]);
+  deepEqual(fetched, []);
+  running.stop();
+});
+
+test("a win: on the app's board, Next Challenge has the next board put in its place", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const element = boardScreen();
+  const replacedWith: unknown[] = [];
+  const { running, game } = await started({
+    puzzleId: "challenge100",
+    screen: {
+      element,
+      leave: () => {},
+      replaceWith: (route) => replacedWith.push(route),
+    },
+  });
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  const nav = watchNavigation();
+  try {
+    cardButtons(element)[0].click();
+    deepEqual(replacedWith, [
+      { screen: "board", pack: "meet-team-fortress", puzzle: "challenge108" },
+    ]);
+    equal(nav.sentTo(), ""); // no page load
+  } finally {
+    nav.restore();
+    running.stop();
+  }
+});
+
+test("a win: on a dev rig, Next Challenge loads the next board's page", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game } = await started({ puzzleId: "challenge100" });
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  const nav = watchNavigation();
+  try {
+    cardButtons(document)[0].click();
+    equal(
+      nav.sentTo(),
+      "index.html?screen=board&pack=meet-team-fortress&id=challenge108",
+    );
+  } finally {
+    nav.restore();
+    running.stop();
+  }
+});
+
+test("a win: in the tutorials, the large button says Next Tutorial", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game } = await started({ puzzleId: "puzzle001" });
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  deepEqual(card(document), ["Next Tutorial (large)", "Back (small)"]);
+  running.stop();
+});
+
+test("a win: the last of a division has only a small Continue - which on a dev rig loads the list", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game } = await started({ puzzleId: "challenge108" });
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  deepEqual(card(document), ["Continue (small)"]);
+  const nav = watchNavigation();
+  try {
+    cardButtons(document)[0].click();
+    equal(nav.sentTo(), "index.html?screen=challenges&pack=meet-team-fortress");
+  } finally {
+    nav.restore();
+    running.stop();
+  }
+});
+
+test("the card: a loss brings none, an undo takes it away, and one still to come is called off", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game } = await started({ puzzleId: "challenge100" });
+  game.onGameOver!("defeat");
+  game.onGameOver!("victory");
+  mock.timers.tick(2500);
+  await settle();
+  equal(cardButtons(document).length, 2);
+
+  game.onGameOver!(null); // undone, back in play
+  equal(cardButtons(document).length, 0);
+
+  game.onGameOver!("victory");
+  game.onGameOver!(null); // undone before the card came
+  mock.timers.tick(2500);
+  await settle();
+  equal(cardButtons(document).length, 0);
+
+  game.onGameOver!("victory");
+  running.stop(); // the board left before the card came
+  mock.timers.tick(2500);
+  await settle();
+  equal(cardButtons(document).length, 0);
+});

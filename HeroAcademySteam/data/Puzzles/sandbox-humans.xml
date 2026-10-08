@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every humans unit type is already preplaced (player 0) so you can equip
+     gear straight onto it; the dock carries the generic equip trio
+     (weapon/armor/resistHelm - sword/shield/helmet), the scroll, and this
+     team's own power spell. One dummy enemy (player 1) is on the board so any
+     enemy-relation item has something to target too. -->
+<puzzle>
+   <includeTeam>humans</includeTeam>
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard.pvr</Art>
+      <preplace name="knight" x="0" y="2" player="0"/>
+      <preplace name="archer" x="2" y="2" player="0"/>
+      <preplace name="wizard" x="4" y="2" player="0"/>
+      <preplace name="cleric" x="6" y="2" player="0"/>
+      <preplace name="ninja" x="8" y="2" player="0"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="armor">1</tile>
+      <tile name="resistHelm">1</tile>
+      <tile name="scroll">1</tile>
+      <tile name="inferno">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

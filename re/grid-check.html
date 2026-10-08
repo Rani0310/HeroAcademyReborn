@@ -1,0 +1,37 @@
+<!doctype html>
+<html><body style="margin:0">
+<canvas id="c" width="1024" height="768"></canvas>
+<script type="module">
+import { Renderer } from "/client/dist/render.js";
+
+const canvas = document.getElementById("c");
+const board = { width: 9, height: 5 };
+const renderer = new Renderer(canvas, board);
+
+const img = new Image();
+img.src = "/HeroAcademySteam/data/OrcGameBoard-hd.png";
+await img.decode();
+
+const moveRange = new Set();
+for (let y = 0; y < board.height; y++) {
+  for (let x = 0; x < board.width; x++) {
+    if ((x + y) % 2 === 0) moveRange.add(`${x},${y}`);
+  }
+}
+
+renderer.draw({
+  units: [],
+  moveRange,
+  attackTargets: [],
+  selectedUnit: null,
+  poses: new Map(),
+  visualPositions: new Map(),
+  facings: new Map(),
+  auraPoses: new Map(),
+  boardImage: img,
+  moveHighlightImage: null, // force flat fillQuad path - the exact #tileQuad math under test
+});
+
+window.__done = true;
+</script>
+</body></html>

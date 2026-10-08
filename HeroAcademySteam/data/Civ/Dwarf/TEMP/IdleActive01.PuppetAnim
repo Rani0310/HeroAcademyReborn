@@ -1,0 +1,23 @@
+<anim name='IdleActive01'>
+   <node name='BoneRoot'>
+      <frame time='0.0' rotation='0.0' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneAll'>
+      <frame time='0.0' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+      <frame time='0.0416667' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.002' scaleY='0.995'/>
+      <frame time='0.0833333' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.007' scaleY='0.984'/>
+      <frame time='0.125' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.013' scaleY='0.969'/>
+      <frame time='0.166667' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.019' scaleY='0.955'/>
+      <frame time='0.208333' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.024' scaleY='0.943'/>
+      <frame time='0.25' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.026' scaleY='0.939'/>
+      <frame time='0.291667' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.024' scaleY='0.943'/>
+      <frame time='0.333333' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.019' scaleY='0.955'/>
+      <frame time='0.375' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.013' scaleY='0.969'/>
+      <frame time='0.416667' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.007' scaleY='0.984'/>
+      <frame time='0.458333' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.002' scaleY='0.995'/>
+      <frame time='0.5' rotation='7.252' translationX='0.0' translationY='0.0' scaleX='1.0' scaleY='1.0'/>
+   </node>
+   <node name='BoneShadow'>
+      <frame time='0.0' rotation='0.0' translationX='-0.134' translationY='0.053' scaleX='1.0' scaleY='1.0'/>
+   </node>
+</anim>

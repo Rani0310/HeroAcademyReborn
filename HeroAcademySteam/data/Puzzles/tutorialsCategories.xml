@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<category name="Tutorials">
+   <puzzle filename="puzzle001"/>
+   <puzzle filename="puzzle002"/>
+   <puzzle filename="puzzle003"/>
+   <puzzle filename="puzzle004"/>
+   <puzzle filename="puzzle005"/>
+   <puzzle filename="puzzle006"/>
+   <puzzle filename="puzzle007"/>
+   <puzzle filename="puzzle008"/>
+   <puzzle filename="puzzleX"/>
+</category>

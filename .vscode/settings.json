@@ -1,0 +1,8 @@
+{
+  // re/scripts/*.java are Ghidra scripts, run inside Ghidra's own Script
+  // Manager - Ghidra supplies the ghidra.* classpath at runtime. There's no
+  // Java project/build here for them, so the Java language server can't
+  // resolve those imports and floods the file with false "cannot find
+  // symbol" errors. Excluding the folder stops it from trying.
+  "java.import.exclusions": ["**/re/scripts/**"]
+}

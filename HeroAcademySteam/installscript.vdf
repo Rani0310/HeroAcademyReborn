@@ -1,0 +1,17 @@
+"InstallScript"
+{     	
+   "Run Process"
+   {
+      "MSVC Redist"
+      {
+         "HasRunKey"     "HKEY_LOCAL_MACHINE\\Software\\Valve\\Steam\\Apps\\209270"
+         "process 1"     "%INSTALLDIR%\\vcredist_x86.exe"
+         "command 1"     "/passive /norestart"
+         "NoCleanUp"	    "1"
+      }
+   }
+}
+"kvsignatures"
+{
+   "InstallScript"      "380e6fe904773d0ac0ae6861cd9f18bfcf1e2be36cd29a589b277dd6343f37564cad3ba4be6e1335c30ea51ad300436f8d8fb5921d504f5d9223262b14cacadd4df971a2b1bacb803064fc33fb8d1e88654e6e73923db6d37ec2818a80fd97c35ef4560af3c11d18ddc97f969d57ad14d2c66732646002561588280c6b609607"
+}

@@ -1,0 +1,19 @@
+0x5231b0  "Art"   Art check (known)
+0x5231b4  "Art2"   Art2 check (known)
+0x5231bc  "LaunchArt"   -> offset 0x3c (string, via 004029a0)
+0x5231c8  "LaunchArt2"   -> offset 0x58 (string, via 004029a0)
+0x51ea7c  "Puppet"   -> offset 0x74 (string, via 004029a0)
+0x5231d4  "ImpactEffect"   -> offset 0x90 (string, via 0040c2c0)
+0x5231e4  "ImpactEffectBig"   -> offset 0xac (string, via 0040c2c0)
+0x522b28  "Speed"   -> offset 0xc8/200 float (Speed, confirmed via FUN_00433680)
+0x5231f4  "AccelerationRate"   -> offset 0xcc float
+0x523208  "MoveType"   -> outer check gating offset 0xd0 sub-checks
+0x523214  "Arc"   -> offset 0xd0 = 0
+0x523218  "Direct"   -> offset 0xd0 = 1
+0x523220  "Chain"   -> offset 0xd0 = 2
+0x523228  "OrientType"   -> outer check gating offset 0xd4 sub-checks
+0x523234  "Direction"   -> offset 0xd4 = 1
+0x523240  "Spin"   -> offset 0xd4 = 2
+0x523248  "SpinSpeed"   -> offset 0xd8 float
+0x523254  "ArcHeight"   -> offset 0xdc float
+0x523260  "HideForBigAttack"   -> offset 0xe0 flag byte

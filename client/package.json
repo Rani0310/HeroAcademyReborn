@@ -1,0 +1,23 @@
+{
+  "name": "@heroacademy/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "clean": "rm -rf dist",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "watch": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run clean && tsc -p tsconfig.json && node --test --experimental-test-module-mocks --import ./dist/test/test-setup.js \"dist/**/*.test.js\"",
+    "test:challenges": "npm run clean && tsc -p tsconfig.json && node --test --import ./dist/test/test-setup.js \"dist/challenge-tests/*.challenge.js\"",
+    "test:coverage": "npm run clean && tsc -p tsconfig.json && node --test --experimental-test-coverage --experimental-test-module-mocks --import ./dist/test/test-setup.js --test-coverage-include-all --test-coverage-include=\"dist/**\" --test-coverage-exclude=\"**/*.test.js\" --test-coverage-exclude=\"**/challenge-tests/**\" --test-coverage-exclude=\"**/test-setup.js\" --test-coverage-exclude=\"**/test-utils.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"dist/**/*.test.js\""
+  },
+  "dependencies": {
+    "@heroacademy/assets": "*",
+    "@heroacademy/rules": "*"
+  },
+  "devDependencies": {
+    "jsdom": "^30.0.1",
+    "typescript": "^5.6.0"
+  }
+}

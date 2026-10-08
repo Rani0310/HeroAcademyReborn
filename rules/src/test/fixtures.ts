@@ -1,0 +1,141 @@
+// Test fixtures: compact builders for UnitStats / GameSettings / GameState
+// with sensible defaults, so a test only spells out the fields it cares
+// about. Not part of the package's public API (not re-exported from
+// index.ts) - it just happens to live under src/ so tsc compiles it
+// alongside the *.test.ts files.
+
+import type {
+  UnitStats,
+  AttackSpec,
+  HealSpec,
+  AllyAbilitySpec,
+  GameSettings,
+  BuffSpec,
+} from "../types.js";
+import type { Board, GameState, Unit } from "../state.js";
+import { createUnit } from "../state.js";
+
+export { createUnit };
+
+export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
+  return {
+    name: "testBuff",
+    aura: "",
+    effects: [],
+    consume: "never",
+    ...over,
+  };
+}
+
+export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
+  return {
+    reviveFraction: 0,
+    bindingHeal: 0,
+    rangeMultiplier: 1,
+    allowFullHealthTarget: false,
+    attachOnHeal: [],
+    ...over,
+  };
+}
+
+/** The ninja's TeleportSwap unless overridden. */
+export function allyAbilitySpec(
+  over: Partial<AllyAbilitySpec> = {},
+): AllyAbilitySpec {
+  return { swapWithAlly: true, rangeModifier: 100, ...over };
+}
+
+/** Like `Partial<UnitStats>`, but `attack` can be a partial too. */
+type UnitStatsOverrides = Partial<Omit<UnitStats, "attack">> & {
+  attack?: Partial<AttackSpec>;
+};
+
+export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
+  const { attack: attackOver, ...rest } = over;
+  return {
+    name: "test",
+    type: "unit",
+    cls: "",
+    hitpoints: 1000,
+    defense: 0,
+    resist: 0,
+    power: 300,
+    moveRange: 2,
+    minRange: 1,
+    maxRange: 1,
+    aoeRadius: 0,
+    roleBonus: 1,
+    premiumBonus: 1,
+    bigAttackMultiplierThreshold: 2.5,
+    damageType: "physical",
+    actionCost: 1,
+    heal: null,
+    allyAbility: null,
+    diesOnKnockOut: false,
+    soulLeech: false,
+    raiseDead: null,
+    deploysOntoBodies: false,
+    cantTeleportWith: false,
+    inanimate: false,
+    victoryUnit: false,
+    notEquippable: false,
+    ignoresEquipClassRestrictions: false,
+    canDualWield: false,
+    ...rest,
+    attack: {
+      knockback: 0,
+      leechPct: 0,
+      radialKnockback: false,
+      arcingKnockback: false,
+      magnetRange: 0,
+      aoeDamageConservation: 0,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      ignoresBlockers: false,
+      aoeOnlyAgainstCrystals: false,
+      attachOnHit: [],
+      chain: null,
+      meleeDamageMultiplier: 1,
+      rangedDamageMultiplier: 1,
+      meleeAnim: undefined,
+      rangedAnim: undefined,
+      ...attackOver,
+    },
+  };
+}
+
+export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
+  return {
+    boardWidth: 9,
+    boardHeight: 5,
+    actionPointsPerTurn: 5,
+    actionCosts: { Move: 1, Attack: 1, Heal: 1 },
+    knockoutDeathThreshold: 1,
+    premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
+    ...over,
+  };
+}
+
+export function gameState(
+  units: Unit[],
+  over: Partial<GameState> = {},
+): GameState {
+  const settings = over.settings ?? gameSettings();
+  const board: Board = over.board ?? {
+    width: settings.boardWidth,
+    height: settings.boardHeight,
+  };
+  return {
+    board,
+    settings,
+    premiumTiles: [],
+    units,
+    activePlayer: 0,
+    ap: settings.actionPointsPerTurn,
+    koCount: 0,
+    koCountByType: {},
+    stompCount: 0,
+    gameOver: null,
+    ...over,
+  };
+}

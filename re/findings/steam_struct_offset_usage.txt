@@ -1,0 +1,456 @@
+scanned 321991 instructions in .text
+
+=== 0048e7f0	FUN_0048e7f0  fields=[BigAttackMultiplierThreshold, DamageType, Defense, Hitpoints, MaxCharge, MoveRange, Power, Resist] ===
+  0048ea9c  MOV dword ptr [ESI + 0x134],EBX  [Hitpoints]
+  0048eaa2  MOV dword ptr [ESI + 0x138],EBX  [Defense]
+  0048eaa8  MOV dword ptr [ESI + 0x13c],EBX  [Resist]
+  0048eaae  MOV dword ptr [ESI + 0x140],EBX  [Power]
+  0048eab4  MOV dword ptr [ESI + 0x144],EBX  [MoveRange]
+  0048eacc  MOV dword ptr [ESI + 0x160],EDI  [DamageType]
+  0048eaf6  MOV dword ptr [ESI + 0x17c],EBX  [MaxCharge]
+  0048eb08  FSTP float ptr [ESI + 0x194]  [BigAttackMultiplierThreshold]
+
+=== 0048f220	FUN_0048f220  fields=[BigAttackMultiplierThreshold, DamageType, Defense, Hitpoints, MaxCharge, MoveRange, Power, Resist] ===
+  0048f620  LEA ECX,[EBX + 0x134]  [Hitpoints]
+  0048f643  LEA EDX,[EBX + 0x138]  [Defense]
+  0048f666  LEA EAX,[EBX + 0x13c]  [Resist]
+  0048f689  LEA ECX,[EBX + 0x140]  [Power]
+  0048f6ac  LEA EDX,[EBX + 0x144]  [MoveRange]
+  0048f899  MOV dword ptr [EBX + 0x160],0x0  [DamageType]
+  0048f8bc  MOV dword ptr [EBX + 0x160],0x1  [DamageType]
+  0048ff35  LEA ECX,[EBX + 0x17c]  [MaxCharge]
+
+=== 00440e20	FUN_00440e20  fields=[DamageType, Defense, Hitpoints, MoveRange, Power, Resist] ===
+  00441071  LEA EAX,[ESP + 0x13c]  [Resist]
+  00441653  CMP dword ptr [ESP + 0x160],0x10  [DamageType]
+  00441726  MOV ESI,dword ptr [EAX + 0x134]  [Hitpoints]
+  00441754  MOV ESI,dword ptr [EAX + 0x134]  [Hitpoints]
+  004417db  CMP dword ptr [ESP + 0x160],0x10  [DamageType]
+  00441826  CMP dword ptr [ESP + 0x160],0x10  [DamageType]
+  0044189b  CMP dword ptr [ESP + 0x160],0x10  [DamageType]
+  004418ec  CMP dword ptr [EAX + 0x140],0x0  [Power]
+
+=== 0045a880	FUN_0045a880  fields=[BigAttackMultiplierThreshold, DamageType, MaxCharge, MoveRange, Power, Resist] ===
+  0045aabd  LEA ECX,[ESP + 0x13c]  [Resist]
+  0045aad2  MOV byte ptr [ESP + 0x13c],BL  [Resist]
+  0045aae6  MOV dword ptr [ESP + 0x160],ESI  [DamageType]
+  0045ab47  CMP dword ptr [ESP + 0x160],EDI  [DamageType]
+  0045ab68  MOV dword ptr [ESP + 0x160],ESI  [DamageType]
+  0045ab7d  CMP dword ptr [ESP + 0x144],EDI  [MoveRange]
+  0045ab9f  MOV dword ptr [ESP + 0x144],ESI  [MoveRange]
+  0045aba6  MOV dword ptr [ESP + 0x140],EBX  [Power]
+
+=== 00479810	FUN_00479810  fields=[DamageType, Defense, Hitpoints, MoveRange, Power, Resist] ===
+  00479870  MOV dword ptr [ESI + 0x134],EBX  [Hitpoints]
+  00479876  MOV dword ptr [ESI + 0x138],EBX  [Defense]
+  0047987c  MOV dword ptr [ESI + 0x13c],EBX  [Resist]
+  00479882  MOV dword ptr [ESI + 0x140],EBX  [Power]
+  00479888  MOV dword ptr [ESI + 0x144],EBX  [MoveRange]
+  004798b2  MOV dword ptr [ESI + 0x160],EBX  [DamageType]
+
+=== 00479aa0	FUN_00479aa0  fields=[DamageType, Defense, Hitpoints, MoveRange, Power, Resist] ===
+  00479b7c  MOV ECX,dword ptr [ESI + 0x134]  [Hitpoints]
+  00479b8a  MOV ECX,dword ptr [ESI + 0x140]  [Power]
+  00479b98  MOV ECX,dword ptr [ESI + 0x144]  [MoveRange]
+  00479bfa  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+  00479e05  MOV ECX,dword ptr [ESI + 0x134]  [Hitpoints]
+  00479e15  MOV ECX,dword ptr [ESI + 0x140]  [Power]
+  00479e25  MOV ECX,dword ptr [ESI + 0x144]  [MoveRange]
+  00479e95  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+
+=== 00498a80	FUN_00498a80  fields=[DamageType, Hitpoints, MaxCharge, MoveRange, Power, Resist] ===
+  00498b2e  MOV dword ptr [ESI + 0x13c],EAX  [Resist]
+  00498b34  MOV dword ptr [ESI + 0x140],EAX  [Power]
+  00498b3a  MOV dword ptr [ESI + 0x144],EAX  [MoveRange]
+  00498b58  MOV dword ptr [ESI + 0x160],EAX  [DamageType]
+  00498b76  MOV dword ptr [ESI + 0x17c],EAX  [MaxCharge]
+  00498bd7  MOV word ptr [ESI + 0x134],CX  [Hitpoints]
+  00498bf7  MOV EAX,dword ptr [ESI + 0x140]  [Power]
+  00498bfd  MOV EDI,dword ptr [ESI + 0x13c]  [Resist]
+
+=== 0047fa40	FUN_0047fa40  fields=[Defense, Hitpoints, MoveRange, Power, Resist] ===
+  0048001f  MOV dword ptr [EDI + 0x138],ESI  [Defense]
+  00480062  MOV ESI,dword ptr [EDI + 0x138]  [Defense]
+  0048007d  MOV ECX,dword ptr [EDI + 0x138]  [Defense]
+  0048008b  MOV EAX,dword ptr [EDI + 0x138]  [Defense]
+  0048009a  MOV EAX,dword ptr [EDI + 0x138]  [Defense]
+  0048027f  MOV dword ptr [EAX + 0x140],0x47f760  [Power]
+  00480289  MOV dword ptr [EAX + 0x144],EDI  [MoveRange]
+  0048070f  MOV dword ptr [EDI + 0x13c],ESI  [Resist]
+
+=== 00498cb0	FUN_00498cb0  fields=[DamageType, MaxCharge, MoveRange, Power, Resist] ===
+  00498d4b  MOV EAX,dword ptr [EDI + 0x17c]  [MaxCharge]
+  00498d5e  MOV dword ptr [EDI + 0x17c],ESI  [MaxCharge]
+  00498da8  MOV dword ptr [EDI + 0x160],ESI  [DamageType]
+  00498dd6  MOV EAX,dword ptr [EDI + 0x13c]  [Resist]
+  00498de6  MOV dword ptr [EDI + 0x13c],ESI  [Resist]
+  00498dec  MOV dword ptr [EDI + 0x140],ESI  [Power]
+  00498df2  MOV dword ptr [EDI + 0x144],ESI  [MoveRange]
+
+=== 00428c30	FUN_00428c30  fields=[Hitpoints, MoveRange, Power, Resist] ===
+  00428c40  FSTP float ptr [EDI + 0x13c]  [Resist]
+  00428e48  MOV dword ptr [EDI + 0x140],ESI  [Power]
+  00428e4e  MOV dword ptr [EDI + 0x144],ESI  [MoveRange]
+  00428e60  MOV dword ptr [EDI + 0x134],0x0  [Hitpoints]
+
+=== 0047a1d0	FUN_0047a1d0  fields=[Hitpoints, MoveRange, Power, Resist] ===
+  0047a2f1  MOV dword ptr [EBX + 0x140],EAX  [Power]
+  0047a2f7  FSTP float ptr [EAX + 0x13c]  [Resist]
+  0047a2fd  MOV EAX,dword ptr [EBX + 0x140]  [Power]
+  0047a303  MOV dword ptr [EAX + 0x140],0x47daf0  [Power]
+  0047a30d  MOV dword ptr [EAX + 0x144],EBX  [MoveRange]
+  0047a313  MOV ECX,dword ptr [EBX + 0x140]  [Power]
+  0047a37c  MOV dword ptr [ESP + 0x134],0x1  [Hitpoints]
+  0047a3fd  MOV byte ptr [ESP + 0x134],0x3  [Hitpoints]
+
+=== 0040e080	FUN_0040e080  fields=[Hitpoints, Power, Resist] ===
+  0040e57a  LEA EAX,[ESP + 0x140]  [Power]
+  0040e735  LEA ECX,[ESP + 0x13c]  [Resist]
+  0040e76d  MOV ECX,dword ptr [ESP + 0x134]  [Hitpoints]
+
+=== 00428940	FUN_00428940  fields=[DamageType, Defense, MaxCharge] ===
+  004289d9  MOV dword ptr [ESI + 0x160],EAX  [DamageType]
+  004289eb  MOV dword ptr [ESI + 0x17c],EAX  [MaxCharge]
+  00428a7b  MOV byte ptr [ESI + 0x138],0x1  [Defense]
+
+=== 00428ad0	FUN_00428ad0  fields=[DamageType, Defense, MaxCharge] ===
+  00428b69  MOV dword ptr [ESI + 0x160],EAX  [DamageType]
+  00428b7b  MOV dword ptr [ESI + 0x17c],EAX  [MaxCharge]
+  00428bef  MOV byte ptr [ESI + 0x138],AL  [Defense]
+
+=== 0042bb40	FUN_0042bb40  fields=[DamageType, Hitpoints, Power] ===
+  0042c3ce  MOV EAX,dword ptr [EAX + 0x134]  [Hitpoints]
+  0042c577  MOV ECX,dword ptr [EAX + 0x140]  [Power]
+  0042c5c2  MOV EDX,dword ptr [EAX + 0x160]  [DamageType]
+
+=== 0042d720	FUN_0042d720  fields=[BigAttackMultiplierThreshold, DamageType, Power] ===
+  0042e290  FLD float ptr [EAX + 0x194]  [BigAttackMultiplierThreshold]
+  0042e2a4  MOV EDX,dword ptr [EAX + 0x140]  [Power]
+  0042e8c5  MOV EAX,dword ptr [EAX + 0x160]  [DamageType]
+  0042f4f0  LEA EAX,[ESP + 0x140]  [Power]
+  00430153  LEA ECX,[ESP + 0x160]  [DamageType]
+  004312b2  LEA ECX,[ESP + 0x160]  [DamageType]
+
+=== 0047e030	FUN_0047e030  fields=[DamageType, Hitpoints, Power] ===
+  0047e051  MOV dword ptr [ESP + 0x140],EAX  [Power]
+  0047e2a9  MOV byte ptr [ESP + 0x160],0x3  [DamageType]
+  0047e2e4  MOV byte ptr [ESP + 0x160],0x4  [DamageType]
+  0047e301  MOV byte ptr [ESP + 0x160],0x5  [DamageType]
+  0047e328  MOV byte ptr [ESP + 0x160],0x3  [DamageType]
+  0047e351  MOV byte ptr [ESP + 0x160],0x6  [DamageType]
+  0047e365  MOV byte ptr [ESP + 0x160],0x3  [DamageType]
+  0047e3a7  MOV byte ptr [ESP + 0x160],0x7  [DamageType]
+
+=== 00481210	FUN_00481210  fields=[Hitpoints, MoveRange, Power] ===
+  004812c8  MOV EDI,dword ptr [EBX + 0x140]  [Power]
+  004812e3  MOV ECX,dword ptr [EBX + 0x140]  [Power]
+  004812f2  MOV ECX,dword ptr [EBX + 0x144]  [MoveRange]
+  00481386  MOV EDI,dword ptr [EBX + 0x144]  [MoveRange]
+  004813a7  MOV ECX,dword ptr [EBX + 0x144]  [MoveRange]
+  004813ba  MOV ECX,dword ptr [EBX + 0x140]  [Power]
+  004813f5  MOV EDI,dword ptr [EBX + 0x140]  [Power]
+  0048140b  MOV byte ptr [EDI + 0x134],0x0  [Hitpoints]
+
+=== 00485180	FUN_00485180  fields=[Defense, Power, Resist] ===
+  004851f4  MOV ECX,dword ptr [EDI + 0x138]  [Defense]
+  00485207  MOV ECX,dword ptr [EDI + 0x13c]  [Resist]
+  00485324  MOV ECX,dword ptr [EDI + 0x140]  [Power]
+  00485337  MOV ESI,dword ptr [EDI + 0x140]  [Power]
+
+=== 00485430	FUN_00485430  fields=[Defense, Power, Resist] ===
+  0048549e  MOV ECX,dword ptr [ESI + 0x138]  [Defense]
+  004854b1  MOV ECX,dword ptr [ESI + 0x13c]  [Resist]
+  004855b1  MOV ECX,dword ptr [ESI + 0x140]  [Power]
+  004855c3  MOV EAX,dword ptr [ESI + 0x140]  [Power]
+
+=== 0049ca20	FUN_0049ca20  fields=[Hitpoints, MoveRange, Power] ===
+  0049ca95  MOV byte ptr [ESI + 0x134],CL  [Hitpoints]
+  0049cb24  CMP byte ptr [ESI + 0x134],0x0  [Hitpoints]
+  0049cb2b  MOV dword ptr [EAX + 0x144],ESI  [MoveRange]
+  0049cb33  MOV dword ptr [EAX + 0x140],0x49ced0  [Power]
+  0049cb3f  MOV dword ptr [EAX + 0x140],0x49cf20  [Power]
+  0049cd02  MOV dword ptr [EAX + 0x140],0x49cf70  [Power]
+  0049cd22  MOV dword ptr [EAX + 0x140],0x49cf70  [Power]
+  0049cd2e  MOV dword ptr [EAX + 0x140],0x49cf80  [Power]
+
+=== 004ac6e0	FUN_004ac6e0  fields=[Hitpoints, MoveRange, Power] ===
+  004ac8ea  MOV dword ptr [EAX + 0x140],0x4acc60  [Power]
+  004ac8f4  MOV dword ptr [EAX + 0x144],ESI  [MoveRange]
+  004ac915  MOV byte ptr [EAX + 0x134],0x0  [Hitpoints]
+  004aca13  MOV dword ptr [ESI + 0x134],EAX  [Hitpoints]
+  004aca53  MOV ECX,dword ptr [ESI + 0x134]  [Hitpoints]
+  004aca5f  MOV ECX,dword ptr [ESI + 0x134]  [Hitpoints]
+  004aca78  MOV ECX,dword ptr [ESI + 0x134]  [Hitpoints]
+  004aca8c  MOV EDX,dword ptr [ESI + 0x134]  [Hitpoints]
+
+=== 004cc140	FUN_004cc140  fields=[Hitpoints, MoveRange, Resist] ===
+  004cc2b6  MOV byte ptr [ESP + 0x13c],AL  [Resist]
+  004cc2db  LEA ECX,[ESP + 0x144]  [MoveRange]
+  004cc47d  MOV dword ptr [ESP + 0x134],0xf  [Hitpoints]
+  004cc50d  CMP dword ptr [ESP + 0x134],0x10  [Hitpoints]
+  004cc53c  CMP dword ptr [ESP + 0x134],0x10  [Hitpoints]
+  004cc559  MOV dword ptr [ESP + 0x134],0xf  [Hitpoints]
+  004cc6c0  MOV EDX,dword ptr [ESP + 0x13c]  [Resist]
+  004cc6e3  MOV byte ptr [ESP + 0x13c],BL  [Resist]
+
+=== 00428e80	FUN_00428e80  fields=[DamageType, MaxCharge] ===
+  00429021  MOV dword ptr [ESI + 0x17c],EBX  [MaxCharge]
+  00429059  MOV dword ptr [ESI + 0x160],EBX  [DamageType]
+
+=== 00439650	FUN_00439650  fields=[MoveRange, Power] ===
+  004397bd  MOV dword ptr [EAX + 0x140],0x439fb0  [Power]
+  004397c7  MOV dword ptr [EAX + 0x144],ESI  [MoveRange]
+  004398d0  MOV dword ptr [EAX + 0x140],0x4a5860  [Power]
+  004398da  MOV dword ptr [EAX + 0x144],ESI  [MoveRange]
+
+=== 00443300	FUN_00443300  fields=[Hitpoints, MaxCharge] ===
+  0044334e  MOV ECX,dword ptr [EAX + 0x134]  [Hitpoints]
+  00443365  MOV EAX,dword ptr [EAX + 0x17c]  [MaxCharge]
+
+=== 004460d0	FUN_004460d0  fields=[DamageType, Hitpoints] ===
+  00446426  MOV ECX,dword ptr [EAX + 0x134]  [Hitpoints]
+  00446ebd  MOV ESI,dword ptr [EAX + 0x160]  [DamageType]
+  0044771e  MOV EAX,dword ptr [EAX + 0x160]  [DamageType]
+
+=== 004492a0	FUN_004492a0  fields=[BigAttackMultiplierThreshold, Power] ===
+  0044946e  FILD dword ptr [EAX + 0x140]  [Power]
+  0044947e  FLD float ptr [EAX + 0x194]  [BigAttackMultiplierThreshold]
+
+=== 0047d020	FUN_0047d020  fields=[DamageType, Hitpoints] ===
+  0047d3c8  MOV EDI,dword ptr [EBX + 0x160]  [DamageType]
+  0047d3e2  MOV byte ptr [EDI + 0x134],0x0  [Hitpoints]
+  0047d3ee  MOV ECX,dword ptr [EBX + 0x160]  [DamageType]
+  0047d3fd  MOV EAX,dword ptr [EBX + 0x160]  [DamageType]
+
+=== 004810f0	FUN_004810f0  fields=[Defense, Resist] ===
+  00481130  MOV EAX,dword ptr [ESI + 0x138]  [Defense]
+  00481146  MOV EAX,dword ptr [ESI + 0x13c]  [Resist]
+
+=== 00483ea0	FUN_00483ea0  fields=[MoveRange, Power] ===
+  00483f60  MOV ECX,dword ptr [ESI + 0x140]  [Power]
+  00483f73  MOV ECX,dword ptr [ESI + 0x144]  [MoveRange]
+
+=== 00488550	FUN_00488550  fields=[MoveRange, Power] ===
+  00488744  MOV dword ptr [ESI + 0x140],0x4a5860  [Power]
+  0048874e  MOV dword ptr [ESI + 0x144],EDI  [MoveRange]
+  00488db3  MOV dword ptr [EDI + 0x140],0x48a290  [Power]
+  00488dbd  MOV dword ptr [EDI + 0x144],EBX  [MoveRange]
+  00488f37  MOV dword ptr [ESI + 0x140],0x48a280  [Power]
+  00488f41  MOV dword ptr [ESI + 0x144],EDI  [MoveRange]
+
+=== 0048b320	FUN_0048b320  fields=[Defense, Hitpoints] ===
+  0048b40a  MOV byte ptr [ESI + 0x134],BL  [Hitpoints]
+  0048b41c  MOV byte ptr [ESI + 0x138],BL  [Defense]
+
+=== 00499090	FUN_00499090  fields=[Hitpoints, MaxCharge] ===
+  00499161  MOV EDX,dword ptr [EBX + 0x17c]  [MaxCharge]
+  0049916d  LEA ESI,[EBX + 0x17c]  [MaxCharge]
+  00499247  MOV DX,word ptr [EBX + 0x134]  [Hitpoints]
+
+=== 004998b0	FUN_004998b0  fields=[Defense, MaxCharge] ===
+  00499942  CMP byte ptr [EBX + 0x138],0x0  [Defense]
+  00499b61  SUB ECX,dword ptr [EBX + 0x17c]  [MaxCharge]
+  00499bca  MOV EDX,dword ptr [EBX + 0x17c]  [MaxCharge]
+  0049a408  SUB ECX,dword ptr [EBX + 0x17c]  [MaxCharge]
+
+=== 0049ab70	FUN_0049ab70  fields=[Power, Resist] ===
+  0049ab9b  MOV EAX,dword ptr [EDX + 0x140]  [Power]
+  0049aba1  SUB EAX,dword ptr [EDX + 0x13c]  [Resist]
+  0049abca  MOV EAX,dword ptr [EDX + 0x13c]  [Resist]
+  0049acb1  MOV EDI,dword ptr [EDX + 0x140]  [Power]
+  0049acb7  SUB EDI,dword ptr [EDX + 0x13c]  [Resist]
+
+=== 004a4850	FUN_004a4850  fields=[MoveRange, Power] ===
+  004a4a6b  MOV dword ptr [ESI + 0x140],0x4a5860  [Power]
+  004a4a75  MOV dword ptr [ESI + 0x144],EBX  [MoveRange]
+
+=== 004c98d0	FUN_004c98d0  fields=[BigAttackMultiplierThreshold, Resist] ===
+  004c998f  LEA EDX,[ESP + 0x194]  [BigAttackMultiplierThreshold]
+  004c9acb  LEA EDX,[ESP + 0x194]  [BigAttackMultiplierThreshold]
+  004ca6c8  LEA ECX,[ESP + 0x13c]  [Resist]
+  004ca715  LEA ECX,[ESP + 0x13c]  [Resist]
+
+=== 0041aa30	FUN_0041aa30  fields=[MaxCharge] ===
+  0041aa85  MOV dword ptr [ESP + 0x17c],0xf  [MaxCharge]
+  0041ad1a  CMP dword ptr [ESP + 0x17c],EDI  [MaxCharge]
+
+=== 0041ad60	FUN_0041ad60  fields=[MaxCharge] ===
+  0041adb5  MOV dword ptr [ESP + 0x17c],0xf  [MaxCharge]
+  0041b04a  CMP dword ptr [ESP + 0x17c],EDI  [MaxCharge]
+
+=== 004290e0	FUN_004290e0  fields=[Resist] ===
+  00429103  FLD float ptr [EDI + 0x13c]  [Resist]
+
+=== 004291a0	FUN_004291a0  fields=[Defense] ===
+  004291a0  CMP byte ptr [EDI + 0x138],0x0  [Defense]
+
+=== 004291f0	FUN_004291f0  fields=[Defense] ===
+  004291f0  CMP byte ptr [EDI + 0x138],0x0  [Defense]
+
+=== 00429370	FUN_00429370  fields=[Hitpoints] ===
+  00429387  CMP byte ptr [ESI + 0x134],0x0  [Hitpoints]
+
+=== 00432490	FUN_00432490  fields=[Hitpoints] ===
+  004325e7  MOV DX,word ptr [EAX + 0x134]  [Hitpoints]
+
+=== 00432a10	FUN_00432a10  fields=[Hitpoints] ===
+  00432b7e  MOV DX,word ptr [EAX + 0x134]  [Hitpoints]
+
+=== 004353a0	FUN_004353a0  fields=[DamageType] ===
+  00435503  CMP dword ptr [EAX + 0x160],0x0  [DamageType]
+  00435538  CMP dword ptr [EAX + 0x160],0x1  [DamageType]
+
+=== 004489f0	FUN_004489f0  fields=[Hitpoints] ===
+  00448a4e  MOV ECX,dword ptr [EAX + 0x134]  [Hitpoints]
+
+=== 0044bef0	FUN_0044bef0  fields=[Hitpoints] ===
+  0044c045  MOV EDX,dword ptr [EAX + 0x134]  [Hitpoints]
+
+=== 0044c630	FUN_0044c630  fields=[Hitpoints] ===
+  0044c6cd  CMP dword ptr [EAX + 0x134],0x0  [Hitpoints]
+
+=== 0044d140	FUN_0044d140  fields=[Power] ===
+  0044d17a  MOV EBX,dword ptr [EAX + 0x140]  [Power]
+
+=== 0044d5d0	FUN_0044d5d0  fields=[Defense] ===
+  0044d5e9  MOV ECX,dword ptr [EAX + 0x138]  [Defense]
+
+=== 0044d7c0	FUN_0044d7c0  fields=[Resist] ===
+  0044d7d9  MOV ECX,dword ptr [EAX + 0x13c]  [Resist]
+
+=== 0044dbf0	FUN_0044dbf0  fields=[Hitpoints] ===
+  0044dc07  MOV ECX,dword ptr [EAX + 0x134]  [Hitpoints]
+  0044dcb7  FILD dword ptr [EAX + 0x134]  [Hitpoints]
+  0044dced  CMP EDI,dword ptr [EAX + 0x134]  [Hitpoints]
+  0044dcfb  SUB EDI,dword ptr [EAX + 0x134]  [Hitpoints]
+
+=== 0044de70	FUN_0044de70  fields=[MoveRange] ===
+  0044de81  MOV ECX,dword ptr [EAX + 0x144]  [MoveRange]
+
+=== 0045a700	FUN_0045a700  fields=[MaxCharge] ===
+  0045a743  MOV EDX,dword ptr [EAX + 0x17c]  [MaxCharge]
+
+=== 00481cb0	FUN_00481cb0  fields=[Hitpoints] ===
+  00481d01  MOV ECX,dword ptr [EDI + 0x134]  [Hitpoints]
+
+=== 00485690	FUN_00485690  fields=[Power] ===
+  004856ea  CMP dword ptr [EDI + 0x140],EAX  [Power]
+  004856f2  MOV ECX,dword ptr [EDI + 0x140]  [Power]
+
+=== (none) 00486082  fields=[Hitpoints] ===
+  00486082  JMP dword ptr [EAX + 0x134]  [Hitpoints]
+
+=== (none) 0048a282  fields=[Defense] ===
+  0048a282  JMP dword ptr [EAX + 0x138]  [Defense]
+
+=== 0048b550	FUN_0048b550  fields=[Defense] ===
+  0048b6eb  MOV ECX,dword ptr [ESI + 0x138]  [Defense]
+  0048b70b  MOV byte ptr [ESI + 0x138],BL  [Defense]
+
+=== 00498e30	FUN_00498e30  fields=[Defense] ===
+  00498e4d  MOVZX EAX,byte ptr [EDI + 0x138]  [Defense]
+
+=== 00498f40	FUN_00498f40  fields=[MaxCharge] ===
+  00498f46  SUB EAX,dword ptr [EDI + 0x17c]  [MaxCharge]
+  00498f60  MOV ECX,dword ptr [EDI + 0x17c]  [MaxCharge]
+  00498fc7  MOV ECX,dword ptr [EDI + 0x17c]  [MaxCharge]
+  00498fda  SUB EDX,dword ptr [EDI + 0x17c]  [MaxCharge]
+  00498ff2  MOV ESI,dword ptr [EDI + 0x17c]  [MaxCharge]
+
+=== 00499410	FUN_00499410  fields=[Defense] ===
+  00499470  MOV AL,byte ptr [ESI + 0x138]  [Defense]
+  004994e3  MOV byte ptr [ESI + 0x138],AL  [Defense]
+
+=== 00499510	FUN_00499510  fields=[Resist] ===
+  00499665  LEA EDI,[EBX + 0x13c]  [Resist]
+
+=== 0049a5d0	FUN_0049a5d0  fields=[MaxCharge] ===
+  0049a5f3  SUB EAX,dword ptr [ESI + 0x17c]  [MaxCharge]
+  0049a610  MOV ECX,dword ptr [ESI + 0x17c]  [MaxCharge]
+  0049a67e  SUB ECX,dword ptr [ESI + 0x17c]  [MaxCharge]
+
+=== 0049a710	FUN_0049a710  fields=[Hitpoints] ===
+  0049a76a  MOV word ptr [EDI + 0x134],AX  [Hitpoints]
+
+=== 0049a7b0	FUN_0049a7b0  fields=[DamageType] ===
+  0049a7b0  MOV EAX,dword ptr [ESI + 0x160]  [DamageType]
+  0049a7e0  MOV EDX,dword ptr [ESI + 0x160]  [DamageType]
+  0049a7f4  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+  0049a821  MOV dword ptr [ESI + 0x160],EBX  [DamageType]
+
+=== 0049aa90	FUN_0049aa90  fields=[MaxCharge] ===
+  0049aa9f  SUB EAX,dword ptr [EBX + 0x17c]  [MaxCharge]
+  0049aab7  MOV ECX,dword ptr [EBX + 0x17c]  [MaxCharge]
+  0049ab3b  SUB EAX,dword ptr [EBX + 0x17c]  [MaxCharge]
+
+=== 0049cfb0	FUN_0049cfb0  fields=[MoveRange] ===
+  0049d018  MOV dword ptr [ESI + 0x144],EDI  [MoveRange]
+
+=== 0049d090	FUN_0049d090  fields=[MoveRange] ===
+  0049d13d  MOV EAX,dword ptr [EDI + 0x144]  [MoveRange]
+  0049d14d  MOV dword ptr [EDI + 0x144],EBX  [MoveRange]
+
+=== 0049d360	FUN_0049d360  fields=[MoveRange] ===
+  0049d393  MOV EDX,dword ptr [EDI + 0x144]  [MoveRange]
+  0049d3a3  LEA ESI,[EDI + 0x144]  [MoveRange]
+
+=== 0049d470	FUN_0049d470  fields=[MoveRange] ===
+  0049d4a7  MOV ESI,dword ptr [EDI + 0x144]  [MoveRange]
+
+=== 0049d540	FUN_0049d540  fields=[MoveRange] ===
+  0049d546  MOV EDI,dword ptr [ESI + 0x144]  [MoveRange]
+  0049d594  MOV EBX,dword ptr [ESI + 0x144]  [MoveRange]
+
+=== 0049d630	FUN_0049d630  fields=[MoveRange] ===
+  0049d637  MOV ESI,dword ptr [EBX + 0x144]  [MoveRange]
+
+=== 004a78a0	FUN_004a78a0  fields=[DamageType] ===
+  004a7dcb  MOV dword ptr [ESI + 0x160],EAX  [DamageType]
+  004a7dd9  MOV EAX,dword ptr [ESI + 0x160]  [DamageType]
+  004a7dec  MOV EAX,dword ptr [ESI + 0x160]  [DamageType]
+  004a7e46  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+
+=== 004a81d0	FUN_004a81d0  fields=[DamageType] ===
+  004a8248  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+
+=== 004a8510	FUN_004a8510  fields=[DamageType] ===
+  004a8514  CMP dword ptr [ESI + 0x160],0x0  [DamageType]
+  004a8536  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+  004a8549  MOV EAX,dword ptr [ESI + 0x160]  [DamageType]
+  004a855f  MOV ECX,dword ptr [ESI + 0x160]  [DamageType]
+
+=== 004acbc0	FUN_004acbc0  fields=[Hitpoints] ===
+  004acc27  MOV ECX,dword ptr [ESI + 0x134]  [Hitpoints]
+
+=== 004acd60	FUN_004acd60  fields=[Hitpoints] ===
+  004ace52  MOV ECX,dword ptr [EDI + 0x134]  [Hitpoints]
+  004aceaa  MOV ECX,dword ptr [EDI + 0x134]  [Hitpoints]
+
+=== 004b3270	FUN_004b3270  fields=[MoveRange] ===
+  004b347c  LEA EAX,[ESP + 0x144]  [MoveRange]
+
+=== 004be1b0	FUN_004be1b0  fields=[Power] ===
+  004bea0b  MOV EAX,dword ptr [ESP + 0x140]  [Power]
+
+=== 004c7850	FUN_004c7850  fields=[BigAttackMultiplierThreshold] ===
+  004c7968  LEA EDX,[ESP + 0x194]  [BigAttackMultiplierThreshold]
+
+=== 004cc7f0	FUN_004cc7f0  fields=[Defense] ===
+  004ccb7b  LEA ECX,[EDI + 0x138]  [Defense]
+  004cd735  MOV ECX,dword ptr [ESP + 0x138]  [Defense]
+
+=== 004cd7d0	FUN_004cd7d0  fields=[MaxCharge] ===
+  004cd96c  LEA EAX,[ESP + 0x17c]  [MaxCharge]
+
+=== (none) 004e4de6  fields=[Resist] ===
+  004e4de6  CMP dword ptr [ESP + 0x13c],0x0  [Resist]
+
+=== (none) 004e4e23  fields=[DamageType] ===
+  004e4e23  MOV EBX,dword ptr [ESP + 0x160]  [DamageType]
+
+=== (none) 004e4eea  fields=[DamageType] ===
+  004e4eea  MOV EAX,dword ptr [ESP + 0x160]  [DamageType]
+
+=== (none) 004e4f55  fields=[DamageType] ===
+  004e4f55  MOV EDX,dword ptr [ESP + 0x160]  [DamageType]
+

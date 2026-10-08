@@ -1,0 +1,6332 @@
+import { test, beforeEach, afterEach, mock } from "node:test";
+import { deepEqual, equal, ok } from "node:assert/strict";
+
+import {
+  isBigAttack,
+  resolveAttack,
+  resolveHeal,
+  resolveItemHeal,
+} from "@heroacademy/rules";
+import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
+import { GameController } from "../game-controller.js";
+import type { FlyoutDraw, RenderState } from "../render.js";
+import type { PuppetPose } from "../puppet-loader.js";
+import { sampleTileFlight } from "../tile-flight.js";
+import type { DomUI } from "../dom-ui.js";
+import { isCompleted } from "../progress.js";
+import { REAPPEAR_SOUND, VANISH_SOUND } from "../teleport-swap.js";
+import type {
+  AuraInfo,
+  CivInfo,
+  PremiumTileInfo,
+  ProjectileSpec,
+  PowerupInfo,
+  PreplacedUnit,
+  PuzzleData,
+  ScriptNode,
+  UnitSounds,
+} from "../types.js";
+import {
+  clearStorage,
+  mockFetch,
+  mockImages,
+  utf16leBytes,
+} from "./test-utils.js";
+import { loadStrings } from "../strings.js";
+
+// A real GameController on small made-up data, started the way the app
+// starts it, with every piece of art and sound failing to load - the same
+// "missing art warns and carries on" path the real board takes. Rows count
+// up from the bottom edge, as puzzle files do.
+
+function stats(over: Partial<UnitStats> = {}): UnitStats {
+  return {
+    name: "test",
+    type: "unit",
+    cls: "",
+    hitpoints: 1000,
+    defense: 0,
+    resist: 0,
+    power: 300,
+    moveRange: 2,
+    minRange: 1,
+    maxRange: 1,
+    aoeRadius: 0,
+    roleBonus: 1,
+    premiumBonus: 1,
+    bigAttackMultiplierThreshold: 2.5,
+    damageType: "physical",
+    actionCost: 1,
+    heal: null,
+    allyAbility: null,
+    diesOnKnockOut: false,
+    soulLeech: false,
+    raiseDead: null,
+    deploysOntoBodies: false,
+    cantTeleportWith: false,
+    inanimate: false,
+    victoryUnit: false,
+    notEquippable: false,
+    ignoresEquipClassRestrictions: false,
+    canDualWield: false,
+    attack: {
+      knockback: 0,
+      leechPct: 0,
+      radialKnockback: false,
+      arcingKnockback: false,
+      magnetRange: 0,
+      aoeDamageConservation: 0,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      ignoresBlockers: false,
+      aoeOnlyAgainstCrystals: false,
+      attachOnHit: [],
+      chain: null,
+      meleeDamageMultiplier: 1,
+      rangedDamageMultiplier: 1,
+      meleeAnim: undefined,
+      rangedAnim: undefined,
+    },
+    ...over,
+  } as UnitStats;
+}
+
+const buff = (name: string): BuffSpec => ({
+  name,
+  aura: "",
+  effects: [],
+  consume: "never",
+});
+
+/** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
+const PHANTOM = stats({
+  name: "phantom",
+  hitpoints: 100,
+  diesOnKnockOut: true,
+});
+
+const DATABASE = new Map<string, UnitStats>([
+  ["phantom", PHANTOM],
+  // Casts three tiles, and raises a phantom from a body it aims at.
+  [
+    "necromancer",
+    stats({
+      name: "necromancer",
+      maxRange: 3,
+      raiseDead: { raises: { typeName: "phantom", stats: PHANTOM } },
+    }),
+  ],
+  ["knight", stats({ name: "knight", moveRange: 2 })],
+  ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
+  ["orc", stats({ name: "orc" })],
+  ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
+  // A crystal: no Defense, so the knight's 300 lands whole.
+  ["crystal", stats({ name: "crystal", victoryUnit: true })],
+  [
+    "wraith",
+    stats({
+      name: "wraith",
+      deploysOntoBodies: true,
+      soulLeech: true,
+      // A soul only pays out in the leech step, as for the real wraith.
+      attack: { ...stats().attack, leechPct: 0.5 },
+    }),
+  ],
+  [
+    "cleric",
+    stats({
+      name: "cleric",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+    } as Partial<UnitStats>),
+  ],
+  // Healers that do something other than plain healing: one that shields
+  // (no HP, a buff), one that heals itself a cut of what it restores, and
+  // one whose heal does nothing at all (like the TF2 engineer's).
+  ...(
+    [
+      ["warden", 0, 0, [{ ...buff("shield"), aura: "Shield" }]],
+      ["binder", 1, 0.5, []],
+      ["tinkerer", 0, 0, []],
+    ] as const
+  ).map(
+    ([name, roleBonus, bindingHeal, attachOnHeal]) =>
+      [
+        name,
+        stats({
+          name,
+          maxRange: 2,
+          roleBonus,
+          heal: {
+            reviveFraction: 0,
+            bindingHeal,
+            rangeMultiplier: 1,
+            allowFullHealthTarget: false,
+            attachOnHeal: [...attachOnHeal],
+          },
+        } as Partial<UnitStats>),
+      ] as const,
+  ),
+  // A unit whose own hits leave a debuff on what they strike.
+  [
+    "hexer",
+    stats({
+      name: "hexer",
+      attack: {
+        ...stats().attack,
+        attachOnHit: [{ ...buff("hexed"), aura: "Weaken" }],
+      },
+    }),
+  ],
+  ["volley", stats({ name: "volley" })],
+  // The volley's two shots, fired two tiles.
+  ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
+  ...[
+    "lobber",
+    "grenadier",
+    "slowpoke",
+    "pyro",
+    "sniper",
+    "flamer",
+    "rocker",
+    "dud",
+  ].map(
+    (name) =>
+      [name, stats({ name, moveRange: 1, minRange: 2, maxRange: 3 })] as const,
+  ),
+  [
+    "sorcerer",
+    stats({
+      name: "sorcerer",
+      maxRange: 3,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+    } as Partial<UnitStats>),
+  ],
+  [
+    "shaman",
+    stats({
+      name: "shaman",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+      attack: {
+        ...stats().attack,
+        chain: { radius: 2, jumps: 1, falloff: 1, healOnly: true },
+      },
+    } as Partial<UnitStats>),
+  ],
+  [
+    "wizard",
+    stats({
+      name: "wizard",
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+      },
+    }),
+  ],
+  // The wizard, leeching a cut of what its chain takes.
+  [
+    "stormleech",
+    stats({
+      name: "stormleech",
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+        leechPct: 0.5,
+      },
+    }),
+  ],
+  ["gunner", stats({ name: "gunner" })],
+  [
+    "duelist",
+    stats({
+      name: "duelist",
+      attack: { ...stats().attack, meleeDamageMultiplier: 2 },
+    }),
+  ],
+  [
+    "brute",
+    stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
+  ],
+  [
+    "slinger",
+    stats({
+      name: "slinger",
+      attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
+    }),
+  ],
+  // The impaler: throws her harpoon two tiles and pulls the target in.
+  [
+    "harpooner",
+    stats({
+      name: "harpooner",
+      maxRange: 2,
+      attack: { ...stats().attack, knockback: -1 },
+    }),
+  ],
+  [
+    "ninja",
+    stats({
+      name: "ninja",
+      allyAbility: { swapWithAlly: true, rangeModifier: 100 },
+    } as Partial<UnitStats>),
+  ],
+  // The ninja again, drawn with a puppet whose Ability lands at 0.3s.
+  [
+    "shinobi",
+    stats({
+      name: "shinobi",
+      allyAbility: { swapWithAlly: true, rangeModifier: 100 },
+    } as Partial<UnitStats>),
+  ],
+  // A soul-leecher with no upgrade art for its tiers.
+  [
+    "ghoul",
+    stats({
+      name: "ghoul",
+      soulLeech: true,
+      attack: { ...stats().attack, leechPct: 0.5 },
+    }),
+  ],
+  // Units drawn with CHAMPION_XML, which has every attack and flinch
+  // variant: one with its own melee and ranged clips, one with no clip
+  // of its own, one whose melee clip isn't an attack at all, a
+  // dual-wielder, a magic user, and two to hit - one armoured.
+  [
+    "champion",
+    stats({
+      name: "champion",
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        meleeAnim: "AttackMelee",
+        rangedAnim: "AttackThrow",
+      },
+    }),
+  ],
+  ["brawler", stats({ name: "brawler" })],
+  [
+    "dancer",
+    stats({
+      name: "dancer",
+      attack: { ...stats().attack, meleeAnim: "Dance" },
+    }),
+  ],
+  ["twinblade", stats({ name: "twinblade", canDualWield: true })],
+  ["mage", stats({ name: "mage", damageType: "magic" })],
+  ["target", stats({ name: "target" })],
+  ["armored", stats({ name: "armored", defense: 10 })],
+  // Drawn with CELEBRANT_XML.
+  ["hero", stats({ name: "hero" })],
+  ["villain", stats({ name: "villain" })],
+  ["monk", stats({ name: "monk" })],
+  // A healer whose heal effect comes off a bone (like the medic's beam).
+  [
+    "medic",
+    stats({
+      name: "medic",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0.5,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+    } as Partial<UnitStats>),
+  ],
+  // The second weapon a dual-wielder can carry, as database.xml lists it.
+  ["twinsword", stats({ name: "twinsword", canDualWield: true })],
+]);
+
+function item(over: Partial<PowerupInfo>): PowerupInfo {
+  return {
+    kind: "gear",
+    itemClass: "",
+    deployTarget: "unit",
+    deployRelation: "ally",
+    deployTargetState: "alive",
+    deployDamaged: false,
+    deployCrystals: false,
+    overrideEquippable: false,
+    equipsOverExisting: false,
+    heal: null,
+    consumedOnUse: false,
+    destroysGearClass: null,
+    transferToAllies: null,
+    buff: null,
+    power: 0,
+    aoeRadius: 0,
+    damageType: "physical",
+    attack: stats().attack,
+    equipAnim: null,
+    equipCategory: null,
+    deployEffect: null,
+    deploySound: null,
+    selectSound: null,
+    pickUpSound: null,
+    ...over,
+  };
+}
+
+/** Units' own sounds. The squire's are only ever loaded, never played, the same way as the banner's. */
+const UNIT_SOUNDS = new Map<string, UnitSounds>([
+  [
+    "knight",
+    {
+      selectSound: "sound/Knight_Select.mp3",
+      pickUpSound: "sound/Knight_PickUp.mp3",
+      deploySound: "sound/Knight_Deploy.mp3",
+    },
+  ],
+  [
+    "squire",
+    {
+      selectSound: "sound/Squire_Select.mp3",
+      pickUpSound: "sound/Squire_PickUp.mp3",
+      deploySound: "sound/Squire_Deploy.mp3",
+    },
+  ],
+]);
+
+/** The dock items every test board knows: gear, a potion, and two spells. */
+const POWERUPS = new Map<string, PowerupInfo>([
+  [
+    "sword",
+    item({
+      itemClass: "Gear: Weapon",
+      equipCategory: "weapon",
+      buff: buff("sword"),
+      equipAnim: "UpgradeWeapon",
+      deploySound: "sound/Equip_Sword.mp3",
+      pickUpSound: "sound/Touch_Sword.mp3",
+    }),
+  ],
+  // A weapon a dual-wielder carries as its second (see DATABASE).
+  [
+    "twinsword",
+    item({
+      itemClass: "Gear: Weapon",
+      equipCategory: "weapon",
+      buff: buff("twinsword"),
+    }),
+  ],
+  // Gear whose sounds no other test plays, so the one test that looks for
+  // them being loaded at start sees them fetched.
+  [
+    "banner",
+    item({
+      selectSound: "sound/Banner_Select.mp3",
+      pickUpSound: "sound/Banner_PickUp.mp3",
+      deploySound: "sound/Banner_Deploy.mp3",
+    }),
+  ],
+  [
+    "armor",
+    item({
+      itemClass: "Gear: Armor",
+      equipCategory: "armor",
+      buff: buff("armor"),
+    }),
+  ],
+  [
+    "potion",
+    item({
+      kind: "buff",
+      deployDamaged: true,
+      deployTargetState: "any",
+      heal: { amount: 300, reviveFraction: 0.5 },
+      consumedOnUse: true,
+      buff: buff("potion"),
+      deploySound: "sound/Potion.mp3",
+    }),
+  ],
+  [
+    "inferno",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 300,
+      aoeRadius: 1,
+      damageType: "magic",
+      deploySound: "sound/Inferno.mp3",
+    }),
+  ],
+  // Triples its wearer's power: enough for a big attack.
+  [
+    "rage",
+    item({
+      kind: "buff",
+      buff: {
+        ...buff("rage"),
+        effects: [
+          { kind: "modifyStat", stat: "power", mode: "multiply", value: 3 },
+        ],
+      },
+    }),
+  ],
+  [
+    "scroll",
+    item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
+  ],
+  // The two powers whose hits land column by column (see castHitDelay),
+  // each reaching a tile either side of where it's cast.
+  ...["dragon", "typhoon"].map(
+    (name) =>
+      [
+        name,
+        item({
+          kind: "power",
+          deployTarget: "gameBoard",
+          deployRelation: null,
+          power: 100,
+          aoeRadius: 1,
+        }),
+      ] as const,
+  ),
+  // A spell whose hit leaves a Weaken debuff on what it hits.
+  [
+    "hex",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 50,
+      attack: {
+        ...stats().attack,
+        attachOnHit: [{ ...buff("hex"), aura: "Weaken" }],
+      },
+    }),
+  ],
+  // A spell with its own cast effect.
+  [
+    "blast",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 100,
+      deployEffect: "fx/blast",
+    }),
+  ],
+  ...(["flare", "smoulder", "frozen"] as const).map(
+    (name) =>
+      [
+        name,
+        item({
+          kind: "power",
+          deployTarget: "gameBoard",
+          deployRelation: null,
+          power: 100,
+          deployEffect: `fx/${name}`,
+        }),
+      ] as const,
+  ),
+  [
+    "pulverizer",
+    item({
+      kind: "power",
+      deployRelation: "enemy",
+      power: 100,
+      destroysGearClass: "Gear: Armor",
+    }),
+  ],
+  // Soul Harvest's like: what its blast takes goes to the caster's side,
+  // onto their max HP too. The siphon shares it without raising max HP.
+  ...(
+    [
+      ["harvest", true],
+      ["siphon", false],
+    ] as const
+  ).map(
+    ([name, raisesMaxHp]) =>
+      [
+        name,
+        item({
+          kind: "power",
+          deployTarget: "gameBoard",
+          deployRelation: null,
+          power: 400,
+          aoeRadius: 1,
+          damageType: "magic",
+          transferToAllies: { fraction: 1, raisesMaxHp, reviveMultiplier: 1 },
+        }),
+      ] as const,
+  ),
+]);
+
+function projectile(over: Partial<ProjectileSpec>): ProjectileSpec {
+  return {
+    art: null,
+    puppetPath: null,
+    moveType: "direct",
+    orient: "direction",
+    speed: 600, // 10 tiles a second
+    accelerationRate: 0,
+    arcHeight: 0,
+    spinRevsPerSec: 0,
+    impactEffect: null,
+    art2: null,
+    launchArt: null,
+    launchArt2: null,
+    hideForBigAttack: false,
+    big: null,
+    ...over,
+  };
+}
+
+/** What each ranged unit fires. */
+const PROJECTILES = new Map<string, ProjectileSpec>([
+  [
+    "archer",
+    projectile({
+      art: "test/arrow.png",
+      impactEffect: "test/impact",
+      launchArt: "test/flash.png",
+    }),
+  ],
+  // A tumbling lob: Arc + Spin, its arc a tile high.
+  [
+    "lobber",
+    projectile({
+      art: "test/axe.png",
+      moveType: "arc",
+      orient: "spin",
+      arcHeight: 60,
+      spinRevsPerSec: 2,
+    }),
+  ],
+  ["grenadier", projectile({ puppetPath: "proj/grenade" })],
+  // A chain: two bolt frames to flicker across each hop, and a burst on
+  // each unit it reaches.
+  ["shaman", projectile({ moveType: "chain", launchArt: "test/bolt1.png" })],
+  // A shot with a puppet launch effect, like the pyro's flame.
+  [
+    "sorcerer",
+    projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
+  ],
+  ...["wizard", "stormleech"].map(
+    (name) =>
+      [
+        name,
+        projectile({
+          moveType: "chain",
+          art: "test/burst.png",
+          launchArt: "test/bolt1.png",
+          launchArt2: "test/bolt2.png",
+        }),
+      ] as const,
+  ),
+  // A tile a second: two tiles would take 2s.
+  ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
+  // A big attack fires something else (the pyro's fireball)...
+  [
+    "pyro",
+    projectile({
+      art: "test/arrow.png",
+      big: projectile({ art: "test/axe.png" }),
+    }),
+  ],
+  // The sorcerer's flame, from a unit drawn with the test puppet, whose
+  // clips have no launch point.
+  [
+    "flamer",
+    projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
+  ],
+  // ...or nothing at all (the archer's arrow).
+  ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
+  // The impaler's harpoon.
+  ["harpooner", projectile({ art: "test/arrow.png" })],
+  // The necromancer's bolt.
+  ["necromancer", projectile({ art: "test/arrow.png" })],
+  ["volleyer", projectile({ art: "test/arrow.png" })],
+  // The grenade again, with no sound of its own...
+  ["rocker", projectile({ puppetPath: "proj/rock" })],
+  // A shot with neither art nor a puppet to draw it.
+  ["dud", projectile({})],
+  // ...and with a fuse no other test plays (see UNIT_SOUNDS).
+  ["bomber", projectile({ puppetPath: "proj/bomb" })],
+]);
+
+function settings(over: Partial<GameSettings> = {}): GameSettings {
+  return {
+    boardWidth: 9,
+    boardHeight: 5,
+    actionPointsPerTurn: 5,
+    actionCosts: { Move: 1, Attack: 1, Heal: 1 },
+    knockoutDeathThreshold: 1,
+    premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
+    ...over,
+  };
+}
+
+function placed(
+  name: string,
+  x: number,
+  y: number,
+  player = 0,
+  over: Partial<PreplacedUnit> = {},
+): PreplacedUnit {
+  return {
+    name,
+    x,
+    y,
+    player,
+    healthFraction: 1,
+    knockedOut: false,
+    victoryHealthPool: false,
+    ...over,
+  };
+}
+
+function puzzle(
+  preplace: PreplacedUnit[],
+  over: Partial<PuzzleData> = {},
+): PuzzleData {
+  return {
+    includeTeams: [],
+    boardArt: null,
+    preplace,
+    premiumTiles: [],
+    hand: [],
+    deployZone: [],
+    script: { onStart: [] },
+    ...over,
+  };
+}
+
+/** A knight with an archer behind it and an orc in front - the board most tests play on. */
+const STANDARD = [
+  placed("knight", 2, 2),
+  placed("archer", 2, 3),
+  placed("orc", 3, 2, 1),
+];
+
+/** Every sound file the board starts playing, in order. */
+const played: string[] = [];
+/** Every sound file stopped while playing, in order. */
+const stopped: string[] = [];
+
+// jsdom has no Web Audio. This stands in for the AudioContext sound.ts
+// makes on first use: a served sound "decodes" to its own URL, and each one
+// started is noted in `played`.
+class FakeAudioContext {
+  destination = {};
+  state = "running";
+  async resume(): Promise<void> {}
+  async decodeAudioData(bytes: ArrayBuffer): Promise<{ url: string }> {
+    return { url: new TextDecoder().decode(bytes) };
+  }
+  createGain() {
+    return { gain: { value: 1 }, connect: (node: unknown) => node };
+  }
+  createBufferSource() {
+    const source = {
+      buffer: null as { url: string } | null,
+      playbackRate: { value: 1 },
+      loop: false,
+      connect: (node: unknown) => node,
+      start: () => played.push(source.buffer!.url),
+      stop: () => stopped.push(source.buffer!.url),
+    };
+    return source;
+  }
+}
+Object.defineProperty(globalThis, "AudioContext", {
+  configurable: true,
+  writable: true,
+  value: FakeAudioContext,
+});
+
+/** Whether `file` (as the game names it, e.g. "sound/X.mp3") has been played. */
+const heard = (file: string) => played.some((url) => url.endsWith(`/${file}`));
+
+// The one puppet every unit type is drawn with when a test gives it art
+// (see board()'s `puppets`): a single sprite on BoneRoot, and a clip per
+// animation lasting as long as CLIP_SECONDS says. Its Attack lands at 0.5s,
+// with a swing sound there too.
+const TEST_PUPPET_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  <Anim type="IdleFull" name="test/IdleFull"/>
+  <Anim type="IdleActive" name="test/IdleActive"/>
+  <Anim type="Move" name="test/Move"/>
+  <Anim type="Attack" name="test/Attack">
+    <Tag Type="Attack" Time="0.5"/>
+    <Tag Type="PlaySound" Time="0.5" Filename="sound/Test_Swing.mp3"/>
+  </Anim>
+  <Anim type="Damaged" name="test/Damaged"/>
+  <Anim type="KnockedOut" name="test/KnockedOut"/>
+  <Anim type="KnockedOutIdle" name="test/KnockedOutIdle"/>
+  <Anim type="Revived" name="test/Revived"/>
+</Puppet>`;
+// A won challenge's celebration burst, the same way: its Play clip starts
+// a looping theme, then it settles into its Idle (the fade-in below).
+const CELEBRATION_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneFade" defaultAttachment="body"/>
+  <Anim type="Play" name="fx/Play">
+    <Tag Type="PlaySound" Time="0" Filename="sound/Test_Theme.mp3" loop="true"/>
+  </Anim>
+  <Anim type="Idle" name="fx/FadeIn"/>
+</Puppet>`;
+/**
+ * A 2s rest loop that fades in a part on BoneFade from nothing: the part's
+ * opacity is half how far into the loop it is. Play clips leave it fully
+ * opaque, so a frame's pose shows which clip is up, and where in it.
+ */
+const FADE_IN_CLIP =
+  `<clip name="c"><node name="BoneFade">` +
+  `<frame time="0" alpha="0"/>` +
+  `<frame time="2" alpha="256"/>` +
+  `</node></clip>`;
+/** How opaque a fade-in part is, `t` seconds into its loop. */
+const fadedTo = (t: number) => (t % 2) / 2;
+function near(actual: number, expected: number, message?: string): void {
+  ok(Math.abs(actual - expected) < 1e-9, message ?? `${actual} != ${expected}`);
+}
+const CLIP_SECONDS: Record<string, number> = {
+  Revived: 0.5,
+  Consume: 1,
+  Play: 1,
+  Ability: 0.3,
+  Idle: 1,
+  IdleFull: 1,
+  IdleActive: 0.5,
+  Move: 0.8,
+  Attack: 1,
+  Damaged: 0.6,
+  KnockedOut: 0.8,
+  KnockedOutIdle: 1,
+  Select: 0.5,
+  PickedUp: 0.5,
+  Sleep: 1,
+  AttackMelee: 1,
+  AttackThrow: 1,
+  AttackBig: 1,
+  AttackBigMelee: 1,
+  AttackUpgrade: 1,
+  DamagedMagic: 0.6,
+  DamagedMagicBig: 0.6,
+  DamagedUpgrade: 0.6,
+  Cheer: 1,
+  Defeated: 1,
+  Defeated2: 1,
+  Defeated3: 1,
+  Defeated4: 1,
+  Defeated5: 1,
+  Death: 1,
+};
+const clipXml = (seconds: number) =>
+  `<clip name="c"><node name="BoneRoot">` +
+  `<frame time="0" scaleX="1" scaleY="1"/>` +
+  `<frame time="${seconds}" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+/** Its one texture, which loads. */
+const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
+// A rack tile's puppet, with a picture for each thing a tile does on the
+// rack, so a test can see which clip is up and where in it. Its 1s
+// IdleFull blinks for the back half; its Select and PickedUp (0.5s each)
+// show their own picture from 0.25s in; its Sleep shows its own throughout.
+const TILE_PUPPET_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Attachment name="blink" textureName="tile/blink.png"/>
+  <Attachment name="selected" textureName="tile/selected.png"/>
+  <Attachment name="picked" textureName="tile/picked.png"/>
+  <Attachment name="asleep" textureName="tile/asleep.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  <Anim type="IdleFull" name="test/IdleFull">
+    <Tag Type="OverrideAttachment" Time="0.5" Part="Body" Attachment="blink"/>
+  </Anim>
+  <Anim type="Select" name="test/Select">
+    <Tag Type="OverrideAttachment" Time="0.25" Part="Body" Attachment="selected"/>
+  </Anim>
+  <Anim type="PickedUp" name="test/PickedUp">
+    <Tag Type="OverrideAttachment" Time="0.25" Part="Body" Attachment="picked"/>
+  </Anim>
+  <Anim type="Sleep" name="test/Sleep">
+    <Tag Type="OverrideAttachment" Time="0" Part="Body" Attachment="asleep"/>
+  </Anim>
+</Puppet>`;
+const TILE_ART = {
+  ...PUPPET_ART,
+  "tile/blink.png": { w: 10, h: 10 },
+  "tile/selected.png": { w: 10, h: 10 },
+  "tile/picked.png": { w: 10, h: 10 },
+  "tile/asleep.png": { w: 10, h: 10 },
+};
+/** The test puppet plus every attack variant (each landing at 0.5s, like its Attack), every flinch, and a Death. */
+const CHAMPION_XML = TEST_PUPPET_XML.replace(
+  "</Puppet>",
+  ["AttackMelee", "AttackThrow", "AttackBig", "AttackBigMelee", "AttackUpgrade"]
+    .map(
+      (name) =>
+        `  <Anim type="${name}" name="test/${name}"><Tag Type="Attack" Time="0.5"/></Anim>\n`,
+    )
+    .join("") +
+    ["DamagedMagic", "DamagedMagicBig", "DamagedUpgrade", "Death"]
+      .map((name) => `  <Anim type="${name}" name="test/${name}"/>\n`)
+      .join("") +
+    "</Puppet>",
+);
+/** The test puppet plus a Cheer that changes picture halfway through its 1s, and two ways to be beaten. */
+const CELEBRANT_XML = TEST_PUPPET_XML.replace(
+  '  <Part type="Body"',
+  '  <Attachment name="cheer" textureName="test/cheer.png"/>\n  <Part type="Body"',
+).replace(
+  "</Puppet>",
+  `  <Anim type="Cheer" name="test/Cheer">
+    <Tag Type="OverrideAttachment" Time="0.5" Part="Body" Attachment="cheer"/>
+  </Anim>
+  <Anim type="Defeated" name="test/Defeated"/>
+  <Anim type="Defeated2" name="test/Defeated2"/>
+  <Anim type="Defeated3" name="test/Defeated3"/>
+  <Anim type="Defeated4" name="test/Defeated4"/>
+  <Anim type="Defeated5" name="test/Defeated5"/>
+</Puppet>`,
+);
+/** The same, without a Defeated5 - like the JiangHu units. */
+const NO_DEFEATED5_XML = CELEBRANT_XML.replace(
+  '  <Anim type="Defeated5" name="test/Defeated5"/>\n',
+  "",
+);
+const CELEBRANT_ART = { ...PUPPET_ART, "test/cheer.png": { w: 10, h: 10 } };
+/** A cast effect with no Play clip, only its Idle: the fade-in. */
+const SMOULDER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneFade" defaultAttachment="body"/>
+  <Anim type="Idle" name="fx/FadeIn"/>
+</Puppet>`;
+/** The test puppet, but its attack hits twice: at 0.3s, then 0.6s. */
+const GUNNER_XML = TEST_PUPPET_XML.replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.3"/><Tag Type="Attack" Time="0.6"/>',
+);
+
+// The wraith, one puppet per tier (1, then the upgrades 2-4), each with its
+// own picture so a test can see which is up. Its Consume (1s) takes a body
+// at 0.7s; its Ability is the flourish after one that climbs a tier.
+const wraithXml = (tier: number) => `<Puppet>
+  <Attachment name="body" textureName="wraith/w${tier}.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  <Anim type="IdleFull" name="test/IdleFull"/>
+  <Anim type="IdleActive" name="test/IdleActive"/>
+  <Anim type="Attack" name="test/Attack"><Tag Type="Attack" Time="0.5"/></Anim>
+  <Anim type="Consume" name="test/Consume"><Tag Type="Attack" Time="0.7"/></Anim>
+  <Anim type="Ability" name="test/Ability"/>
+</Puppet>`;
+// A unit whose animations spawn effects. Its Attack spawns an untied swish
+// at its feet at 0.2s and a spark at its hand bone at 0.3s, and lands at
+// 0.5s; its Ability (a heal) spawns a glow at 0.1s and lands at 0.3s; its resting IdleFull
+// carries an untied tag and a sound too, neither of which must ever fire. The Attack clip keys
+// BoneHand at (20, 30) and BoneLaunchpoint at (40, 50), +y up - so (20, -30)
+// and (40, -50) in the game's +y-down puppet space.
+const SORCERER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="sorc/Idle"/>
+  <Anim type="IdleFull" name="sorc/Idle">
+    <Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/idle"/>
+    <Tag Type="PlaySound" Time="0.1" Filename="sound/Sorc_Hum.mp3"/>
+  </Anim>
+  <Anim type="Attack" name="sorc/Attack">
+    <Tag Type="Attack" Time="0.5"/>
+    <Tag Type="SpawnEffectGroup" Time="0.2" Filename="fx/swish"/>
+    <Tag Type="SpawnEffectGroup" Time="0.3" Bone="BoneHand" Filename="fx/spark"/>
+  </Anim>
+  <Anim type="Ability" name="sorc/Ability">
+    <Tag Type="Attack" Time="0.3"/>
+    <Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/glow"/>
+  </Anim>
+</Puppet>`;
+const bone = (name: string, x: number, y: number) =>
+  `<node name="${name}">` +
+  `<frame time="0" translationX="${x}" translationY="${y}" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" translationX="${x}" translationY="${y}" scaleX="1" scaleY="1"/>` +
+  `</node>`;
+const SORCERER_ATTACK_CLIP =
+  `<clip name="c">` +
+  bone("BoneRoot", 0, 0) +
+  bone("BoneHand", 20, 30) +
+  bone("BoneLaunchpoint", 40, 50) +
+  `</clip>`;
+// Every effect puppet: a 1s Play. The spark also has a sound at 0.1s and
+// spawns an ember from its own root at 0.2s. The flare spawns two: an
+// untied one at 0.1s, and one at 0.2s from a bone its clip doesn't have.
+const fxXml = (name: string) => `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Play" name="fx/Play">${
+    name === "spark"
+      ? `<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Spark.mp3"/>` +
+        `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneRoot" Filename="fx/ember"/>`
+      : name === "flare"
+        ? `<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/loose"/>` +
+          `<Tag Type="SpawnEffectGroup" Time="0.2" Bone="BoneTip" Filename="fx/tipped"/>`
+        : ""
+  }</Anim>
+  <Anim type="Idle" name="fx/Idle"/>
+</Puppet>`;
+const UPGRADES = new Map([
+  ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
+]);
+const WRAITH_ART = Object.fromEntries(
+  [1, 2, 3, 4].map((tier) => [`wraith/w${tier}.png`, { w: 10, h: 10 }]),
+);
+
+// The grenadier's grenade: a puppet whose one part has a weapon upgrade,
+// and whose Idle carries the fuse's sound.
+const GRENADE_XML = `<Puppet>
+  <Attachment name="grenade" textureName="proj/grenade.png"/>
+  <Attachment name="grenadeUp" textureName="proj/grenadeUp.png"/>
+  <Part type="Weapon" bone="BoneRoot" defaultAttachment="grenade">
+    <Replacement category="weapon" attachment="grenadeUp"/>
+  </Part>
+  <Anim type="Idle" name="proj/Idle">
+    <Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Fuse.mp3"/>
+  </Anim>
+</Puppet>`;
+// The academy door: shut while idle, open for its Play (the end-of-turn
+// throw, with a creak at 0.1s), lit for its Ability (a tile held over it).
+// Each look its own picture, so a test can tell which one is up.
+const DOOR_XML = `<Puppet>
+  <Attachment name="closed" textureName="door/closed.png"/>
+  <Attachment name="open" textureName="door/open.png"/>
+  <Attachment name="lit" textureName="door/lit.png"/>
+  <Part type="Door" bone="BoneRoot" defaultAttachment="closed"/>
+  <Anim type="Idle" name="door/Idle"/>
+  <Anim type="Play" name="door/Play">
+    <Tag Type="OverrideAttachment" Time="0" Part="Door" Attachment="open"/>
+    <Tag Type="PlaySound" Time="0.1" Filename="sound/Test_DoorOpen.mp3"/>
+  </Anim>
+  <Anim type="Ability" name="door/Ability">
+    <Tag Type="OverrideAttachment" Time="0" Part="Door" Attachment="lit"/>
+  </Anim>
+</Puppet>`;
+const DOOR_ART = {
+  "door/closed.png": { w: 60, h: 120 },
+  "door/open.png": { w: 60, h: 120 },
+  "door/lit.png": { w: 60, h: 120 },
+};
+// Every aura's effect puppet: a ring with a one-shot Play entrance (a chime
+// at 0.05s - a premium square plays it on landing) and a looping Idle (the
+// fade-in).
+const AURA_XML = `<Puppet>
+  <Attachment name="ring" textureName="aura/ring.png"/>
+  <Part type="Ring" bone="BoneFade" defaultAttachment="ring"/>
+  <Anim type="Play" name="aura/Play">
+    <Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Chime.mp3"/>
+  </Anim>
+  <Anim type="Idle" name="aura/FadeIn"/>
+</Puppet>`;
+const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+// Zero-length clips - a single keyframe at time 0, as some shipped ones
+// are. Each still clip below also carries a tag at 0.5s, past that one
+// keyframe, swapping in a "late" picture: a clip with no length holds its
+// opening frame, which the tag is never reached from. (Sampled at any
+// time that isn't a number, it would count as reached.)
+const STILL_CLIP = `<clip name="c"><node name="BoneRoot"><frame time="0"/></node></clip>`;
+const stillAnim = (type: string, part: string) =>
+  `<Anim type="${type}" name="x/Still">` +
+  `<Tag Type="OverrideAttachment" Time="0.5" Part="${part}" Attachment="late"/></Anim>`;
+const STILL_ATTACHMENT =
+  '<Attachment name="late" textureName="test/late.png"/>';
+const STILL_ART = { "test/late.png": { w: 10, h: 10 } };
+/** A premium ring (the Defense square's) whose Idle is still. */
+const STILL_AURA_XML = AURA_XML.replace(
+  "<Part ",
+  `${STILL_ATTACHMENT}\n  <Part `,
+).replace('<Anim type="Idle" name="aura/FadeIn"/>', stillAnim("Idle", "Ring"));
+/** A rack tile whose IdleFull and PickedUp are still. */
+const STILL_TILE_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  ${STILL_ATTACHMENT}
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="test/Idle"/>
+  ${stillAnim("IdleFull", "Body")}
+  ${stillAnim("PickedUp", "Body")}
+</Puppet>`;
+/** The TF2 door, whose Idle is still. */
+const STILL_DOOR_XML = DOOR_XML.replace(
+  "<Part ",
+  `${STILL_ATTACHMENT}\n  <Part `,
+).replace('<Anim type="Idle" name="door/Idle"/>', stillAnim("Idle", "Door"));
+/** The defeat burst: the celebration, but its Idle is still. */
+const DEFEAT_XML = CELEBRATION_XML.replace(
+  "<Part ",
+  `${STILL_ATTACHMENT}\n  <Part `,
+).replace('<Anim type="Idle" name="fx/FadeIn"/>', stillAnim("Idle", "Body"));
+/** A cast effect with no Play, and a still Idle. */
+const STILL_FX_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  ${STILL_ATTACHMENT}
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  ${stillAnim("Idle", "Body")}
+</Puppet>`;
+/** The picture a pose shows, by file name. */
+const pictureOf = (pose: PuppetPose | undefined) =>
+  pose && srcOf(pose[0]!.image).split("/").at(-1);
+// A crystal's puppet: whole, cracked under HealthMiddle and broken under
+// HealthWeak, the way the shipped crystals swap their parts.
+const CRYSTAL_XML = TEST_PUPPET_XML.replace(
+  '<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>',
+  `<Attachment name="cracked" textureName="test/cracked.png"/>
+  <Attachment name="broken" textureName="test/broken.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body">
+    <Replacement category="HealthMiddle" attachment="cracked"/>
+    <Replacement category="HealthWeak" attachment="broken"/>
+  </Part>`,
+);
+const CRYSTAL_ART = {
+  ...PUPPET_ART,
+  "test/cracked.png": { w: 10, h: 10 },
+  "test/broken.png": { w: 10, h: 10 },
+};
+// The impaler's throw: the test puppet's Attack, which lands at 0.5s, plus
+// her yank on the rope at 1.0s (an Ability tag).
+const HARPOONER_XML = TEST_PUPPET_XML.replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.5"/><Tag Type="Ability" Time="1.0"/>',
+);
+/** The test puppet, with the necromancer's raise: an Ability clip (0.3s) that hits at 0.2s, with a sound at 0.1s. */
+const NECRO_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"/>' +
+    '<Anim type="Ability" name="test/Ability"><Tag Type="Attack" Time="0.2"/>' +
+    '<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Raise.mp3"/></Anim>',
+);
+/** The test puppet, with the phantom's spawn burst on its Revived clip - a tag with no bone. */
+const PHANTOM_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"><Tag Type="SpawnEffectGroup" Time="0.0" Filename="fx/phantomSpawn"/></Anim>',
+);
+/** The test puppet, but its attack lands at 0.1s and again at 0.9s - further apart than a flinch lasts. */
+const VOLLEY_XML = TEST_PUPPET_XML.replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.1"/><Tag Type="Attack" Time="0.9"/>',
+);
+/** The board's aura table: which effect, drawn behind (< 0) or in front, how high. */
+const AURAS = new Map<string, AuraInfo>([
+  ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15 }],
+  ["PremiumSquarePower", { effect: "aura/power", zOrder: 1000, offsetY: 0 }],
+  ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
+  ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
+  ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
+]);
+/** A power square's overlay art. */
+const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
+  ["power", { overlay: "PremiumTile_Power.png", activationSound: null }],
+]);
+const PREMIUM_ART = { "PremiumTile_Power.png": { w: 90, h: 90 } };
+const PROJECTILE_ART = {
+  "test/arrow.png": { w: 30, h: 8 },
+  "test/flash.png": { w: 16, h: 16 },
+  "test/axe.png": { w: 20, h: 20 },
+  "proj/grenade.png": { w: 12, h: 12 },
+  "proj/grenadeUp.png": { w: 12, h: 12 },
+};
+
+/**
+ * A digits-only bitmap font, served for either flyout face (`name` is
+ * "damageflyout" or "healingflyout"). Its page image only loads when a test
+ * passes FLYOUT_ART, so without that the numbers have no font.
+ */
+const fntFor = (name: string) =>
+  [
+    `common lineHeight=24 base=20 scaleW=128 scaleH=32 pages=1`,
+    `page id=0 file="${name}-hd.png"`,
+    `chars count=10`,
+    ...Array.from(
+      { length: 10 },
+      (_, i) =>
+        `char id=${48 + i} x=${i * 10} y=0 width=10 height=20 xoffset=0 yoffset=0 xadvance=11 page=0`,
+    ),
+  ].join("\n");
+const FLYOUT_ART = {
+  "damageflyout.png": { w: 128, h: 32 },
+  "healingflyout.png": { w: 128, h: 32 },
+};
+
+let restore: (() => void)[] = [];
+/** console.warn, stood in for each test: every missing file warns, which is expected here, not news. */
+let warnings: { mock: { calls: { arguments: unknown[] }[] } };
+/** Whether anything warned with a message containing `text`. */
+const warned = (text: string) =>
+  warnings.mock.calls.some((call) => String(call.arguments[0]).includes(text));
+
+/**
+ * Makes every fetch whose URL `breaks` fail outright (a network error, not
+ * a 404) for the rest of the test - call it before board().
+ */
+function breakFetch(breaks: (url: string) => boolean) {
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) =>
+    breaks(String(input))
+      ? Promise.reject(new Error("network down"))
+      : ours(input as RequestInfo)) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+}
+beforeEach(() => {
+  played.length = 0;
+  stopped.length = 0;
+  clearStorage(); // a won challenge is remembered there
+  restore = [
+    // Sounds and the test puppet load; every other file - art, fonts -
+    // doesn't.
+    mockFetch((url) => {
+      if (url.endsWith(".mp3")) return { body: url };
+      if (url.endsWith("/test/sorcerer.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/test/gunner.Puppet")) return GUNNER_XML;
+      if (url.endsWith("/test/tile.Puppet")) return TILE_PUPPET_XML;
+      if (
+        /\/test\/(champion|brawler|dancer|twinblade|mage|target|armored)\.Puppet$/.test(
+          url,
+        )
+      ) {
+        return CHAMPION_XML;
+      }
+      if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/Still.PuppetAnim")) return STILL_CLIP;
+      if (url.endsWith("/aura/still.Puppet")) return STILL_AURA_XML;
+      if (url.endsWith("/test/stilltile.Puppet")) return STILL_TILE_XML;
+      if (url.endsWith("/Effects/DoorTF201.Puppet")) return STILL_DOOR_XML;
+      if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
+      if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
+      if (/\/test\/(volley|volleyer)\.Puppet$/.test(url)) return VOLLEY_XML;
+      if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
+      if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
+      if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
+      if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
+      if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
+        return fxXml("crystalDestruction");
+      }
+      if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
+        return fxXml("wraithSpawn");
+      }
+      if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
+      if (url.endsWith("/test/monk.Puppet")) return NO_DEFEATED5_XML;
+      if (url.endsWith("/test/medic.Puppet")) {
+        return SORCERER_XML.replace(
+          'Time="0.1" Filename="fx/glow"',
+          'Time="0.1" Bone="BoneHand" Filename="fx/beam"',
+        );
+      }
+      if (url.endsWith("/fx/smoulder.Puppet")) return SMOULDER_XML;
+      // The odd healers, each with its own glow on its Ability.
+      const healer = /\/test\/(warden|binder|tinkerer)\.Puppet$/.exec(url)?.[1];
+      if (healer) return SORCERER_XML.replace("fx/glow", `fx/${healer}Glow`);
+      if (url.endsWith("/test/bard.Puppet")) {
+        return TEST_PUPPET_XML.replace(
+          "sound/Test_Swing.mp3",
+          "sound/Bard_Strum.mp3",
+        );
+      }
+      const fx = /\/fx\/(\w+)\.Puppet$/.exec(url)?.[1];
+      if (fx) return fxXml(fx);
+      if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
+      const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
+      if (tier !== undefined) return wraithXml(Number(tier || 1));
+      if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
+      if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
+        return CELEBRATION_XML;
+      }
+      const font = /\/(\w+flyout|BigNotify)-hd\.fnt$/.exec(url)?.[1];
+      if (font) return fntFor(font);
+      if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
+      if (url.endsWith("/proj/rock.Puppet")) {
+        return GRENADE_XML.replace(
+          '<Tag Type="PlaySound" Time="0.05" Filename="sound/Test_Fuse.mp3"/>',
+          "",
+        );
+      }
+      if (url.endsWith("/proj/bomb.Puppet")) {
+        return GRENADE_XML.replace(
+          "sound/Test_Fuse.mp3",
+          "sound/Bomb_Fuse.mp3",
+        );
+      }
+      if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
+      if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
+      if (url.endsWith("/FadeIn.PuppetAnim")) return FADE_IN_CLIP;
+      const clip = /\/(?:test|fx|proj|door|aura|sorc)\/(\w+)\.PuppetAnim$/.exec(
+        url,
+      )?.[1];
+      if (clip && CLIP_SECONDS[clip] !== undefined) {
+        return clipXml(CLIP_SECONDS[clip]);
+      }
+      return { status: 404 };
+    }),
+    mockImages(() => undefined),
+  ];
+  // Every missing file warns; that's expected here, not news.
+  warnings = mock.method(
+    console,
+    "warn",
+    () => {},
+  ) as unknown as typeof warnings;
+});
+afterEach(() => {
+  // Last in, first out: a board's own art stand-in sits on top of the one above.
+  for (const undo of restore.reverse()) undo();
+  mock.restoreAll();
+});
+
+/**
+ * A started board, the log it writes, and every frame it draws. Its clock
+ * only moves when `advance` moves it: the controller reads
+ * performance.now() for the frame it draws after every click.
+ */
+async function board(
+  preplace: PreplacedUnit[] = STANDARD,
+  over: Partial<GameSettings> = {},
+  puzzleOver: Partial<PuzzleData> = {},
+  civs: CivInfo[] = [],
+  /** Art that does load, by file name ("ActionPoints_Gem.png"), served as its -hd version at this size. Everything else still fails. */
+  art: Record<string, { w: number; h: number }> = {},
+  /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
+  puppets: string[] = [],
+  /** The constructor's own options, over the board's defaults (rng: always the first choice). */
+  options: { civName?: string; rng?: () => number } = {},
+) {
+  let now = 1000;
+  mock.method(performance, "now", () => now);
+  restore.push(
+    mockImages((url) => {
+      const file = Object.keys(art).find((name) =>
+        url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
+      );
+      return file === undefined ? undefined : art[file];
+    }),
+  );
+  const log: string[] = [];
+  /** Per unit id, each clip it has shown in turn (a clip shown on many frames in a row counts once). */
+  const clipsSeen = new Map<number, string[]>();
+  /** Per unit id, each separate play of a clip, told apart by when it started - two flinches in a row are two runs. */
+  const runsSeen = new Map<number, { name: string; startMs?: number }[]>();
+  const ui = {
+    log: (message: string) => log.push(message),
+    showDialog: () => {},
+    hideDialogs: () => {},
+  } as unknown as DomUI;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 768;
+  const game = new GameController(
+    canvas,
+    settings(over),
+    DATABASE,
+    new Map(puppets.map((typeName) => [typeName, `test/${typeName}`])),
+    UPGRADES,
+    puzzle(preplace, puzzleOver),
+    ui,
+    "test",
+    AURAS,
+    PREMIUM_TILES,
+    POWERUPS,
+    UNIT_SOUNDS,
+    PROJECTILES,
+    new Map(civs.map((civ) => [civ.name, civ])),
+    {
+      // Every random draw takes the first choice: the first tile left in
+      // the chest, the first of a set of sounds.
+      rng: () => 0,
+      ...options,
+      // The clip each unit with art shows, every frame.
+      observer: {
+        unitClip: (u, clip) => {
+          const seen = clipsSeen.get(u.id) ?? [];
+          if (seen.at(-1) !== clip.name) seen.push(clip.name);
+          clipsSeen.set(u.id, seen);
+          const runs = runsSeen.get(u.id) ?? [];
+          const last = runs.at(-1);
+          if (last?.name !== clip.name || last.startMs !== clip.startMs) {
+            runs.push({ name: clip.name, startMs: clip.startMs });
+          }
+          runsSeen.set(u.id, runs);
+        },
+      },
+    },
+  );
+  const frames: RenderState[] = [];
+  const draw = game.renderer.draw.bind(game.renderer);
+  game.renderer.draw = (state) => {
+    frames.push(state);
+    draw(state);
+  };
+  /** Every outcome the board has announced to the screen, in order. */
+  const outcomes: ("victory" | "defeat" | null)[] = [];
+  game.onGameOver = (outcome) => outcomes.push(outcome);
+  await game.start();
+  const unit = (typeName: string) =>
+    game.game.units.find((u) => u.typeName === typeName)!;
+  /** Moves the clock on `ms` and draws the frame for then. */
+  const advance = (ms: number): RenderState => {
+    now += ms;
+    game.render(now);
+    return frames.at(-1)!;
+  };
+  /** The clip `u` is showing now. */
+  const clip = (u: { id: number }) => clipsSeen.get(u.id)?.at(-1);
+  /** Every clip `u` has shown so far, in order. */
+  const clips = (u: { id: number }) => clipsSeen.get(u.id) ?? [];
+  /** Every separate play of a clip `u` has shown, in order. */
+  const runs = (u: { id: number }) => runsSeen.get(u.id) ?? [];
+  return { game, log, frames, unit, advance, clip, clips, runs, outcomes };
+}
+
+const keys = (tiles: Iterable<string>) => [...tiles].sort();
+
+// --- setting up the board ----------------------------------------------
+
+test("constructor: places the puzzle's units with their stats, health and side", async () => {
+  const { game, log } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 6, 2, 1, { healthFraction: 0.5 }),
+    placed("orc", 7, 1, 1, { knockedOut: true }),
+    placed("ghost", 4, 4),
+  ]);
+  const [knight, orc, body] = game.game.units;
+  equal(game.game.units.length, 3, "the unknown type isn't placed");
+  deepEqual(
+    [knight!.typeName, knight!.player, knight!.x, knight!.y, knight!.hp],
+    ["knight", 0, 2, 2, 1000],
+  );
+  equal(knight!.stats, DATABASE.get("knight"));
+  deepEqual([orc!.player, orc!.hp, orc!.maxHp], [1, 500, 1000]);
+  deepEqual([body!.hp, body!.knockedOut], [0, true]);
+  equal(game.game.koCount, 1);
+  equal(game.game.ap, 5);
+  ok(log.includes('(warning: no database entry for "ghost")'));
+});
+
+test("start: with no art or sound to be had, the board still comes up and draws", async () => {
+  const { frames } = await board();
+  ok(frames.length > 0);
+  const first = frames[0]!;
+  equal(first.units.length, 3);
+  equal(first.boardImage, null);
+  equal(first.tileRackImage, null);
+  equal(first.apWheel, null);
+  equal(first.poses.size, 0, "no unit art, so no sprites");
+});
+
+/** Every URL fetched from now on. */
+function recordFetches(): string[] {
+  const urls: string[] = [];
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) => {
+    urls.push(String(input));
+    return ours(input as RequestInfo);
+  }) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+  return urls;
+}
+
+test("every sound the board's units and tiles can make is loaded before play starts", async () => {
+  const fetched = recordFetches();
+  await board(
+    STANDARD,
+    {},
+    { hand: ["squire", "banner", "bard", "bomber"] },
+    [],
+    {},
+    ["bard"],
+  );
+  for (const file of [
+    "sound/Squire_Select.mp3",
+    "sound/Squire_PickUp.mp3",
+    "sound/Squire_Deploy.mp3",
+    "sound/Banner_Select.mp3",
+    "sound/Banner_PickUp.mp3",
+    "sound/Banner_Deploy.mp3",
+    "sound/Bard_Strum.mp3", // its Attack clip's
+    "sound/Bomb_Fuse.mp3", // its thrown grenade's
+  ]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/${file}`)),
+      `${file} was loaded`,
+    );
+  }
+});
+
+test("every effect the board's spells and healers can set off is loaded before play starts, but none for a heal that can't do anything", async () => {
+  const fetched = recordFetches();
+  const healers = ["sorcerer", "warden", "binder", "tinkerer"];
+  await board(STANDARD, {}, { hand: ["blast", ...healers] }, [], {}, healers);
+  const loaded = (path: string) =>
+    fetched.some((url) => url.endsWith(`/${path}.Puppet`));
+  ok(loaded("fx/blast"), "the spell's cast effect");
+  ok(loaded("fx/glow"), "a reviving healer's glow");
+  ok(loaded("fx/wardenGlow"), "a shielding healer's");
+  ok(loaded("fx/binderGlow"), "a healer that can't revive");
+  ok(loaded("test/tinkerer"));
+  equal(loaded("fx/tinkererGlow"), false, "the do-nothing heal's");
+});
+
+test("an action the settings give no price costs 1 AP", async () => {
+  const { game } = await board([...CLINIC, placed("orc", 3, 2, 1)], {
+    actionCosts: {},
+  });
+  game.handleTileClick(1, 2);
+  game.handleTileClick(1, 1); // the knight walks
+  equal(game.game.ap, 4);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3); // the cleric heals the archer
+  equal(game.game.ap, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // and hits the orc
+  equal(game.game.ap, 2);
+  const orc = game.game.units.find((u) => u.x === 3 && u.y === 2)!;
+  ok(orc.hp < orc.maxHp);
+});
+
+// --- selecting -----------------------------------------------------------
+
+test("clicking your own unit selects it, with the tiles it can walk to and the enemy it can hit", async () => {
+  const { game, frames, unit } = await board();
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"));
+  // Two steps in any straight-line direction, through units but not onto
+  // them: the archer's and the orc's tiles are left out, the tiles past
+  // them aren't.
+  deepEqual(
+    keys(game.moveRange),
+    keys([
+      "0,2",
+      "1,2",
+      "4,2",
+      "2,0",
+      "2,1",
+      "2,4",
+      "1,1",
+      "1,3",
+      "3,1",
+      "3,3",
+    ]),
+  );
+  deepEqual(game.attackTargets, [unit("orc")]);
+  deepEqual(game.blockedTargets, []);
+  const shown = frames.at(-1)!;
+  equal(shown.selectedUnit, unit("knight"));
+  deepEqual(keys(shown.moveRange), keys(game.moveRange));
+  deepEqual(shown.attackTargets, [unit("orc")]);
+});
+
+test("clicking an enemy or an empty tile with nothing selected selects nothing", async () => {
+  const { game } = await board();
+  game.handleTileClick(3, 2);
+  equal(game.selectedUnit, null);
+  game.handleTileClick(5, 0);
+  equal(game.selectedUnit, null);
+  equal(game.moveRange.size, 0);
+});
+
+test("clicking the selected unit again drops it; clicking another of yours switches to it", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, null);
+  equal(game.moveRange.size, 0);
+  deepEqual(game.attackTargets, []);
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.selectedUnit, unit("archer"));
+  // One step, and not onto the knight.
+  deepEqual(keys(game.moveRange), keys(["1,3", "3,3", "2,4"]));
+});
+
+test("clicking a tile the selected unit can't reach drops the selection and moves nothing", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(8, 4);
+  equal(game.selectedUnit, null);
+  deepEqual([unit("knight").x, unit("knight").y], [2, 2]);
+  equal(game.game.ap, 5);
+});
+
+const KNIGHT_SELECT = "sound/Knight_Select.mp3";
+
+test("touching a unit plays its own select sound, even out of AP, when it can't be selected", async () => {
+  let { game } = await board();
+  game.handleTileClick(2, 2);
+  equal(timesHeard(KNIGHT_SELECT), 1);
+  game.handleTileClick(3, 2); // the orc, which has none
+  equal(played.length, 1);
+
+  played.length = 0;
+  ({ game } = await board(STANDARD, { actionPointsPerTurn: 0 }));
+  game.handleTileClick(2, 2);
+  equal(timesHeard(KNIGHT_SELECT), 1);
+  equal(game.selectedUnit, null);
+});
+
+// --- moving --------------------------------------------------------------
+
+test("clicking a reachable tile moves the unit there for 1 AP, and it stays selected to act again", async () => {
+  const { game, log, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  const knight = unit("knight");
+  deepEqual([knight.x, knight.y], [1, 1]);
+  equal(game.game.ap, 4);
+  ok(log.includes("knight moves to (1,1). AP: 4"));
+  equal(game.selectedUnit, knight);
+  // Where it can walk now is worked out again from its new tile.
+  deepEqual(
+    keys(game.moveRange),
+    keys([
+      "0,1",
+      "2,1",
+      "3,1",
+      "1,0",
+      "1,2",
+      "1,3",
+      "0,0",
+      "0,2",
+      "2,0",
+      "2,2",
+    ]),
+  );
+  // Out of the orc's reach now, so nothing to hit.
+  deepEqual(game.attackTargets, []);
+  ok(game.canUndo());
+});
+
+test("a move costs whatever the settings price it at", async () => {
+  const { game } = await board(STANDARD, {
+    actionCosts: { Move: 2, Attack: 1, Heal: 1 },
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  equal(game.game.ap, 3);
+});
+
+test("with too little AP left to move, a selected unit shows nowhere to walk but can still attack", async () => {
+  const { game, unit } = await board(STANDARD, {
+    actionPointsPerTurn: 1,
+    actionCosts: { Move: 2, Attack: 1, Heal: 1 },
+  });
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"));
+  equal(game.moveRange.size, 0);
+  deepEqual(game.attackTargets, [unit("orc")]);
+  game.handleTileClick(1, 2);
+  deepEqual([unit("knight").x, unit("knight").y], [2, 2], "didn't move");
+});
+
+test("spending the last AP drops the selection, and then nothing can be selected", async () => {
+  const { game, unit } = await board(STANDARD, { actionPointsPerTurn: 1 });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  equal(game.game.ap, 0);
+  deepEqual([unit("knight").x, unit("knight").y], [1, 1]);
+  equal(game.selectedUnit, null);
+  game.handleTileClick(1, 1);
+  equal(game.selectedUnit, null);
+});
+
+test("clicks off the board, or once the challenge is over, do nothing", async () => {
+  const { game } = await board();
+  game.handleTileClick(9, 0);
+  game.handleTileClick(-1, 2);
+  game.handleTileClick(2, 5);
+  equal(game.selectedUnit, null);
+  game.game.gameOver = "defeat";
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, null);
+});
+
+// --- attacking -----------------------------------------------------------
+
+/** The damage the rules say `attacker` does to `defender` right now - worked out without touching the board. */
+function damageOf(
+  game: GameController,
+  attacker: { id: number },
+  defender: { id: number },
+): number {
+  return resolveAttack(game.game, attacker.id, defender.id).hits[0]!.damage;
+}
+
+test("attacking an enemy in reach deals the rules' damage for 1 AP, and drops the selection", async () => {
+  const { game, log, unit } = await board();
+  const knight = unit("knight");
+  const orc = unit("orc");
+  const damage = damageOf(game, knight, orc);
+  ok(damage > 0 && damage < 1000, "a hit that leaves it standing");
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(orc.hp, 1000 - damage);
+  equal(orc.knockedOut, false);
+  equal(game.game.ap, 4);
+  deepEqual([knight.x, knight.y], [2, 2], "the attacker stays put");
+  equal(game.selectedUnit, null);
+  deepEqual(game.attackTargets, []);
+  equal(game.moveRange.size, 0);
+  ok(log.at(-1)!.startsWith(`knight attacks orc for ${damage}`));
+  ok(log.at(-1)!.endsWith("AP: 4"));
+  ok(game.canUndo());
+});
+
+test("the defender's bar drops with the damage number, 0.12s after the hit, and the yellow trail follows 0.4s later", async () => {
+  const { game, frames, unit, advance } = await board();
+  const orc = unit("orc");
+  const damage = damageOf(game, unit("knight"), orc);
+  const after = 1000 - damage;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+
+  // With no art there's no swing to wait for, so the hit lands at once.
+  let frame = frames.at(-1)!;
+  equal(frame.displayHp.get(orc.id), 1000);
+  equal(frame.effectHp.get(orc.id), 1000);
+  frame = advance(119);
+  equal(frame.displayHp.get(orc.id), 1000, "not yet");
+
+  // 0.12s: the fill gets there in 0.01s.
+  frame = advance(6);
+  near(frame.displayHp.get(orc.id)!, 1000 - damage / 2);
+  frame = advance(5);
+  equal(frame.displayHp.get(orc.id), after);
+  equal(frame.effectHp.get(orc.id), 1000, "the trail holds the old health");
+
+  // 0.52s: the trail starts after it, easing out over 0.2s.
+  equal(advance(390).effectHp.get(orc.id), 1000);
+  near(advance(50).effectHp.get(orc.id)!, 1000 - damage * Math.sqrt(0.25));
+  frame = advance(160);
+  equal(
+    frame.displayHp.has(orc.id),
+    false,
+    "done: the bar shows its real health",
+  );
+  equal(frame.effectHp.has(orc.id), false);
+});
+
+test("a health bar fades in with the damage number, stays a second, then fades out", async () => {
+  const { game, frames, unit, advance } = await board();
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const bar = (frame: RenderState) => frame.healthBarOpacity.get(orc.id);
+  equal(bar(frames.at(-1)!), undefined, "the hit has landed");
+  equal(bar(advance(120)), 0, "0.12s: with the damage number");
+  near(bar(advance(50))!, 0.5, "fading in over 0.1s");
+  equal(bar(advance(50)), 1);
+  equal(bar(advance(950)), 1, "1.05s: still up, the drain long done");
+  near(bar(advance(100))!, 0.5, "fading out over its last 0.1s");
+  equal(bar(advance(50)), undefined, "gone at 1.2s");
+});
+
+test("a hit that changes no health shows no health bar", async () => {
+  const { game, unit, advance } = await board();
+  const orc = unit("orc");
+  orc.buffs.push({
+    spec: {
+      name: "shield",
+      aura: "",
+      effects: [{ kind: "barrier", value: 1 }],
+      consume: "triggered",
+    },
+    sourceUnitId: orc.id,
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(orc.hp, 1000, "blocked");
+  equal(advance(100).healthBarOpacity.has(orc.id), false);
+});
+
+test("a hit that empties the bar knocks the enemy out, and its body stays on the board", async () => {
+  const { game, unit } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  const orc = unit("orc");
+  ok(damageOf(game, unit("knight"), orc) >= orc.hp);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual([orc.hp, orc.knockedOut], [0, true]);
+  equal(game.game.koCount, 1);
+  ok(game.game.units.includes(orc));
+  // A body isn't something to attack again.
+  game.handleTileClick(2, 2);
+  deepEqual(game.attackTargets, []);
+});
+
+test("a unit that dies when knocked out leaves the board, still drawn while it fades over half a second", async () => {
+  const { game, frames, unit, advance } = await board([
+    placed("knight", 2, 2),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  const skeleton = unit("skeleton");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.units.includes(skeleton), false, "gone from the game");
+
+  let frame = frames.at(-1)!;
+  ok(frame.units.includes(skeleton), "still drawn");
+  equal(frame.unitOpacity.get(skeleton.id), undefined, "not faded yet");
+  // A death slows the board like a knockout: 0.8s at a tenth of the speed
+  // is 0.08s of the fade.
+  frame = advance(800);
+  near(frame.unitOpacity.get(skeleton.id)!, 0.84);
+  frame = advance(170);
+  ok(frame.units.includes(skeleton));
+  equal(frame.unitOpacity.get(skeleton.id), 0.5);
+  frame = advance(300);
+  equal(frame.units.includes(skeleton), false);
+});
+
+test("an enemy out of reach can't be attacked: clicking it just drops the selection", async () => {
+  const { game, unit } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 6, 2, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(6, 2);
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+  equal(game.selectedUnit, null);
+  equal(game.canUndo(), false);
+});
+
+test("an attack costs whatever the settings price it at, and can't be made without the AP for it", async () => {
+  let { game, unit } = await board(STANDARD, {
+    actionCosts: { Move: 1, Attack: 2, Heal: 1 },
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.ap, 3);
+  equal(unit("orc").hp < 1000, true);
+
+  ({ game, unit } = await board(STANDARD, {
+    actionCosts: { Move: 1, Attack: 6, Heal: 1 },
+  }));
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"), "it can still be selected to move");
+  deepEqual(game.attackTargets, []);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+});
+
+// --- undo and reset ------------------------------------------------------
+// Undo puts back a saved copy of the board, so units are looked up again
+// afterwards rather than held across it.
+
+const at = (u: { x: number; y: number }) => [u.x, u.y];
+
+test("undo takes back a move: the unit goes back to its tile and the AP comes back", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.undo();
+  deepEqual(at(unit("knight")), [2, 2]);
+  equal(game.game.ap, 5);
+  equal(game.selectedUnit, null);
+  equal(game.moveRange.size, 0);
+  equal(game.canUndo(), false);
+});
+
+test("undo takes back an attack: the defender's health and the AP come back, and its bar stops draining", async () => {
+  const { game, frames, unit } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.undo();
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+  const frame = frames.at(-1)!;
+  equal(frame.displayHp.has(unit("orc").id), false);
+  equal(frame.healthBarOpacity.size, 0);
+});
+
+test("undo stands a knocked-out enemy back up", async () => {
+  const { game, unit } = await board([
+    placed("knight", 2, 2),
+    placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.koCount, 1);
+  game.undo();
+  deepEqual([unit("orc").hp, unit("orc").knockedOut], [200, false]);
+  equal(game.game.koCount, 0);
+});
+
+test("undo brings back a unit that died, drawn once and solid rather than still fading", async () => {
+  const { game, frames, unit } = await board([
+    placed("knight", 2, 2),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.undo();
+  const skeleton = unit("skeleton");
+  ok(skeleton, "back in the game");
+  const frame = frames.at(-1)!;
+  equal(frame.units.filter((u) => u.id === skeleton.id).length, 1);
+  equal(frame.unitOpacity.has(skeleton.id), false);
+});
+
+test("undo steps back one action at a time, and does nothing once there's nothing left", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3); // the archer steps aside
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the knight hits the orc
+  equal(game.game.ap, 3);
+
+  game.undo();
+  equal(unit("orc").hp, 1000);
+  deepEqual(at(unit("archer")), [1, 3], "the earlier move stands");
+  equal(game.game.ap, 4);
+
+  game.undo();
+  deepEqual(at(unit("archer")), [2, 3]);
+  equal(game.game.ap, 5);
+
+  game.undo();
+  deepEqual(at(unit("archer")), [2, 3]);
+  equal(game.game.ap, 5);
+});
+
+test("resetting the turn takes back every action at once", async () => {
+  const { game, unit } = await board();
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.resetTurn();
+  deepEqual(at(unit("archer")), [2, 3]);
+  equal(unit("orc").hp, 1000);
+  equal(game.game.ap, 5);
+  equal(game.canUndo(), false);
+});
+
+test("with nothing done yet, undo and reset change nothing", async () => {
+  const { game } = await board();
+  const units = game.game.units;
+  game.undo();
+  game.resetTurn();
+  equal(game.game.units, units, "the very same units, not a restored copy");
+  equal(game.game.ap, 5);
+});
+
+test("a challenge won by knocking out a knight ignores other knockouts, and wins on the last action point", async () => {
+  // Knight Crossing's shape: an orc down doesn't count; the enemy knight
+  // down with the turn's last AP wins rather than running out of AP.
+  const { game, log, outcomes, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 2, 3, 1, { healthFraction: 0.2 }),
+      placed("knight", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    { actionPointsPerTurn: 2 },
+    { script: WIN_ON_KNIGHT_KO },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.koCount, 1, "the orc is down");
+  deepEqual(outcomes, [], "but it isn't a knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.ap, 0);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
+  deepEqual(outcomes, ["victory"]);
+  ok(log.includes("Victory!"));
+  equal(log.includes("Defeat."), false);
+});
+
+test("undo takes a knockout back off the tally a script counts, so the same knockout counts again", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    { script: LOSE_ON_ORC_KO },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
+  deepEqual(outcomes, ["defeat"]);
+  game.undo();
+  deepEqual(game.game.koCountByType, {});
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(800);
+  deepEqual(outcomes, ["defeat", null, "defeat"]);
+});
+
+test("a won challenge can't be undone, but a lost one can", async () => {
+  const { game } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.game.gameOver = "victory";
+  equal(game.canUndo(), false);
+  game.game.gameOver = "defeat";
+  equal(game.canUndo(), true);
+});
+
+// --- the hand: readying and deploying tiles ------------------------------
+
+/** Your deploy zone down the left edge, with the archer standing on its middle tile. */
+const ZONE = [
+  { x: 0, y: 0, player: 0 },
+  { x: 0, y: 1, player: 0 },
+  { x: 0, y: 2, player: 0 },
+];
+const WITH_ARCHER_IN_ZONE = [
+  placed("knight", 2, 2),
+  placed("archer", 0, 1),
+  placed("orc", 3, 2, 1),
+];
+
+/** A board whose rack holds `hand`, with ZONE to deploy onto. */
+function handBoard(hand: string[], over: Partial<GameSettings> = {}) {
+  return board(WITH_ARCHER_IN_ZONE, over, { hand, deployZone: ZONE });
+}
+
+/** The middle of tile (x, y) on the 1024x768 canvas, with no board art: 9 columns, 5 rows up from the bottom edge. */
+const tileCentre = (x: number, y: number): [number, number] => [
+  ((x + 0.5) * 1024) / 9,
+  768 - ((y + 0.5) * 768) / 5,
+];
+
+test("the puzzle's tiles fill the rack's six slots, and any more wait in the chest", async () => {
+  const hand = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const { game, frames } = await handBoard(hand);
+  deepEqual(game.rack, ["a", "b", "c", "d", "e", "f"]);
+  deepEqual(game.chest, ["g", "h"]);
+  deepEqual(frames.at(-1)!.hand, game.rack);
+
+  const short = await handBoard(["knight"]);
+  deepEqual(short.game.rack, ["knight", null, null, null, null, null]);
+  deepEqual(short.game.chest, []);
+});
+
+test("clicking a unit tile on the rack readies it, lighting the free tiles of your deploy zone", async () => {
+  const { game, frames } = await handBoard(["knight"]);
+  game.handleTileClick(2, 2);
+  game.handleHandClick(0);
+  equal(game.selectedUnit, null, "readying a tile drops the board selection");
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]));
+  deepEqual(keys(frames.at(-1)!.deployTargets), keys(["0,0", "0,2"]));
+});
+
+test("clicking the readied tile again puts it back", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 0);
+});
+
+test("clicking a lit tile deploys the unit there for 1 AP, and its slot stays empty in place", async () => {
+  const { game, log } = await handBoard(["knight", "archer", "orc"]);
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const deployed = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  deepEqual(
+    [deployed.typeName, deployed.player, deployed.hp],
+    ["knight", 0, 1000],
+  );
+  deepEqual(game.rack, [null, "archer", "orc", null, null, null]);
+  equal(game.game.ap, 4);
+  ok(log.includes("knight deployed to (0,0). AP: 4"));
+  equal(game.deployTargets.size, 0);
+  equal(game.selectedUnit, null);
+  ok(game.canUndo());
+});
+
+test("undo takes a deploy back: the unit leaves and its tile returns to the rack", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  game.undo();
+  equal(
+    game.game.units.some((u) => u.x === 0 && u.y === 0),
+    false,
+  );
+  deepEqual(game.rack, ["knight", null, null, null, null, null]);
+  equal(game.game.ap, 5);
+});
+
+test("clicking anywhere but a lit tile puts the readied tile back and handles the click as usual", async () => {
+  const { game, unit } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  game.handleTileClick(5, 0); // an empty tile outside the zone
+  equal(game.deployTargets.size, 0);
+  equal(game.selectedUnit, null);
+
+  game.handleHandClick(0);
+  game.handleTileClick(0, 1); // the archer, standing in the zone
+  equal(game.deployTargets.size, 0);
+  equal(game.selectedUnit, unit("archer"));
+  equal(game.rack[0], "knight", "nothing deployed");
+});
+
+test("a deploy costs whatever the settings price it at, and without the AP the rack can't be used", async () => {
+  let { game } = await handBoard(["knight"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 2 },
+  });
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  equal(game.game.ap, 3);
+
+  ({ game } = await handBoard(["knight"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
+  }));
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 0);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  equal(game.deployTargets.size, 0);
+});
+
+test("the rack ignores clicks past its ends, and stops answering once the challenge is over", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(-1);
+  game.handleHandClick(6);
+  equal(game.deployTargets.size, 0);
+  game.game.gameOver = "victory";
+  game.handleHandClick(0);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  equal(game.deployTargets.size, 0);
+});
+
+test("clicking an empty rack slot does nothing, leaving a readied tile readied", async () => {
+  let { game } = await handBoard(["knight"]);
+  game.handleHandClick(1);
+  equal(game.deployTargets.size, 0, "nothing lit");
+
+  ({ game } = await handBoard(["knight"]));
+  game.handleHandClick(0);
+  game.handleHandClick(1);
+  game.handleTileClick(0, 0);
+  equal(
+    game.game.units.find((u) => u.x === 0 && u.y === 0)?.typeName,
+    "knight",
+    "the knight was still the readied tile",
+  );
+});
+
+test("dragging a tile onto a lit tile deploys it there", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]), "lit while held");
+  game.updateHandDrag(...tileCentre(1, 1));
+  game.endHandDrag(...tileCentre(0, 2), true);
+  equal(
+    game.game.units.find((u) => u.x === 0 && u.y === 2)?.typeName,
+    "knight",
+  );
+  equal(game.rack[0], null);
+});
+
+test("dropping a dragged tile anywhere else puts it back on the rack, unreadied", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  game.endHandDrag(...tileCentre(5, 3), true);
+  equal(game.rack[0], "knight");
+  equal(game.deployTargets.size, 0);
+  equal(game.game.ap, 5);
+});
+
+test("pressing a tile without dragging readies it, and pressing it again puts it back", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(0, 10, 10);
+  game.endHandDrag(10, 10, false);
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]));
+  game.beginHandDrag(0, 10, 10);
+  game.endHandDrag(10, 10, false);
+  equal(game.deployTargets.size, 0);
+});
+
+test("an empty slot can't be picked up, and moving or dropping with nothing held does nothing", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.beginHandDrag(3, 10, 10);
+  equal(game.deployTargets.size, 0);
+  game.updateHandDrag(...tileCentre(0, 0));
+  game.endHandDrag(...tileCentre(0, 0), true);
+  equal(game.rack[0], "knight");
+  equal(game.game.ap, 5);
+});
+
+test("a wraith can rise out of a body as well as the deploy zone, stomping the body as it lands", async () => {
+  const { game, log, frames } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+  );
+  const body = game.game.units.find((u) => u.typeName === "orc")!;
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,1", "0,2", "4,2"]));
+  game.handleTileClick(4, 2);
+  equal(
+    game.game.units.find((u) => u.x === 4 && u.y === 2)?.typeName,
+    "wraith",
+  );
+  equal(game.game.units.includes(body), false, "the body is gone");
+  equal(game.game.stompCount, 1);
+  ok(log.includes("orc is stomped!"));
+  ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud");
+  ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
+});
+
+test("a wraith rising out of a body is drawn with its spawn effect at half a unit's scale, as the original's spawner leaves it", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    PUPPET_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  const [spawn] = advance(10).castEffects;
+  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 0.5]);
+});
+
+test("readying a wraith, by tap or by drag, marks each body it can rise out of with the ability reticle", async () => {
+  const { game, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith", "knight"], deployZone: ZONE },
+  );
+  const body = unit("orc");
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+  game.handleHandClick(0);
+  deepEqual(frames.at(-1)!.bodyDeployTargets, [body]);
+  game.handleHandClick(0); // put back
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, [body]);
+  game.endHandDrag(...tileCentre(4, 4), true);
+  // A plain unit can't land on a body.
+  game.handleHandClick(1);
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+});
+
+test("a plain unit isn't offered a body to deploy onto", async () => {
+  const { game } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  equal(game.deployTargets.has("4,2"), false);
+});
+
+test("lifting a tile off the rack plays its pick-up sound, a unit's or an item's, and out of AP it only plays the sound", async () => {
+  let { game } = await handBoard(["knight", "sword"]);
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  equal(timesHeard("sound/Knight_PickUp.mp3"), 1);
+  game.endHandDrag(...tileCentre(4, 4), true);
+  game.beginHandDrag(1, ...tileCentre(4, 4));
+  equal(timesHeard("sound/Touch_Sword.mp3"), 1);
+
+  ({ game } = await handBoard(["knight"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
+  }));
+  game.beginHandDrag(0, 100, 200);
+  equal(timesHeard("sound/Knight_PickUp.mp3"), 2);
+  equal(game.deployTargets.size, 0);
+});
+
+test("a unit deployed onto the board plays its own deploy sound", async () => {
+  const { game } = await handBoard(["knight"]);
+  game.handleHandClick(0);
+  equal(timesHeard("sound/Knight_Deploy.mp3"), 0);
+  game.handleTileClick(0, 0);
+  equal(timesHeard("sound/Knight_Deploy.mp3"), 1);
+});
+
+/** A rack of two tiles drawn with TILE_PUPPET_XML, with ZONE to deploy onto. */
+function tileRack() {
+  return board(
+    WITH_ARCHER_IN_ZONE,
+    {},
+    { hand: ["tile", "tile"], deployZone: ZONE },
+    [],
+    TILE_ART,
+    ["tile"],
+  );
+}
+/** The picture a pose shows ("body", "blink", "selected"...), if there is a pose. */
+const lookOf = (pose: PuppetPose | undefined) =>
+  pose && /\/(\w+)-hd\.png$/.exec(srcOf(pose[0]!.image))?.[1];
+/** What each of the rack's first two slots shows in `frame`. */
+const rackLooks = (frame: RenderState) =>
+  [0, 1].map((i) => lookOf(frame.handPoses.get(i)));
+
+test("tiles resting on the rack loop their IdleFull on the board's one clock, and a readied one its Select from the moment it was picked", async () => {
+  const { game, advance } = await tileRack();
+  deepEqual(rackLooks(advance(0)), ["body", "body"]);
+  deepEqual(rackLooks(advance(800)), ["blink", "blink"], "in step");
+
+  game.handleHandClick(0);
+  deepEqual(rackLooks(advance(0)), ["body", "blink"], "its Select starts");
+  deepEqual(rackLooks(advance(250)), ["selected", "body"]);
+  deepEqual(rackLooks(advance(250)), ["body", "body"], "and loops");
+
+  game.handleHandClick(0);
+  deepEqual(rackLooks(advance(300)), ["blink", "blink"], "back in step");
+});
+
+test("while the tiles are asleep each one on the rack plays its Sleep, but a readied one still plays its Select", async () => {
+  const { game, advance } = await tileRack();
+  game.tilesAsleep = true;
+  deepEqual(rackLooks(advance(10)), ["asleep", "asleep"]);
+  game.handleHandClick(0);
+  deepEqual(rackLooks(advance(250)), ["selected", "asleep"]);
+});
+
+test("a dragged tile leaves its slot and follows the pointer, looping its PickedUp from the moment it was lifted", async () => {
+  const { game, advance } = await tileRack();
+  advance(800);
+  game.beginHandDrag(0, 100, 200);
+  let frame = advance(0);
+  deepEqual(rackLooks(frame), [undefined, "blink"], "gone from its slot");
+  deepEqual(
+    [lookOf(frame.handDrag?.pose), frame.handDrag?.x, frame.handDrag?.y],
+    ["body", 100, 200],
+  );
+
+  game.updateHandDrag(300, 400);
+  frame = advance(250);
+  deepEqual(
+    [lookOf(frame.handDrag?.pose), frame.handDrag?.x, frame.handDrag?.y],
+    ["picked", 300, 400],
+  );
+  equal(lookOf(advance(250).handDrag?.pose), "body", "and loops");
+
+  game.endHandDrag(300, 400, true); // on the knight: back to the rack
+  frame = advance(0);
+  equal(frame.handDrag, null);
+  deepEqual(rackLooks(frame), ["body", "body"]);
+});
+
+test("a dragged tile with no art isn't drawn at the pointer", async () => {
+  const { game, frames } = await handBoard(["knight"]);
+  game.beginHandDrag(0, 100, 200);
+  equal(frames.at(-1)!.handDrag, null);
+});
+
+// --- item tiles: gear, potions and spells -------------------------------
+
+const buffNames = (u: { buffs: { spec: BuffSpec }[] }) =>
+  u.buffs.map((b) => b.spec.name);
+
+test("a gear tile lights up your own units that can wear it, not the enemy's", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["2,2", "2,3"]));
+});
+
+test("equipping gear puts it on the unit for 1 AP with its sound, and undo takes it off again", async () => {
+  const { game, log, unit } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(unit("knight")), ["sword"]);
+  equal(game.game.ap, 4);
+  equal(game.rack[0], null);
+  ok(log.includes("knight equips sword. AP: 4"));
+  ok(heard("sound/Equip_Sword.mp3"));
+
+  game.undo();
+  deepEqual(buffNames(unit("knight")), []);
+  equal(game.rack[0], "sword");
+});
+
+test("a unit already wearing a piece of gear isn't offered another the same", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword", "sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  game.handleHandClick(1);
+  deepEqual(keys(game.deployTargets), keys(["2,3"]));
+});
+
+test("a potion only goes on a hurt ally, heals it, and leaves nothing on it", async () => {
+  const { game, log, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["potion"] },
+  );
+  const archer = unit("archer");
+  const healed = resolveItemHeal(game.game, archer.id, 300, 0.5).hits[0]!
+    .hpAfter;
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["2,3"]), "the knight's unhurt");
+  game.handleTileClick(2, 3);
+  equal(archer.hp, healed);
+  ok(healed > 500);
+  deepEqual(buffNames(archer), [], "used up on the spot");
+  ok(log.includes("archer equips potion. AP: 4"));
+  ok(heard("sound/Potion.mp3"));
+  // Its bar fills from where it was, at once, the trail still under it.
+  const frame = advance(200);
+  equal(frame.displayHp.get(archer.id), healed);
+  equal(frame.effectHp.get(archer.id), 500);
+});
+
+test("a potion stands a knocked-out ally back up", async () => {
+  const { game, log, unit } = await board(
+    [placed("knight", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    { hand: ["potion"] },
+  );
+  const archer = unit("archer");
+  const revivedHp = resolveItemHeal(game.game, archer.id, 300, 0.5).hits[0]!
+    .hpAfter;
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  deepEqual([archer.knockedOut, archer.hp], [false, revivedHp]);
+  ok(log.includes("potion revives archer. AP: 4"));
+});
+
+test("a spell cast on the board can go anywhere, and hits the enemies where it lands but not your own units", async () => {
+  const { game, log, unit } = await board(STANDARD, {}, { hand: ["inferno"] });
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 9 * 5);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - unit("orc").hp;
+  ok(lost > 0, "the orc is hit");
+  equal(unit("knight").hp, 1000);
+  equal(unit("archer").hp, 1000);
+  equal(game.game.ap, 4);
+  equal(game.rack[0], null);
+  ok(
+    log
+      .at(-1)!
+      .startsWith(`inferno explodes at (3,2) for ${lost} total damage`),
+  );
+  ok(heard("sound/Inferno.mp3"), "its sound plays as it's cast");
+});
+
+test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
+  const { game, frames, unit, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["inferno"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const orc = unit("orc");
+  const lost = 1000 - orc.hp;
+  let frame = frames.at(-1)!;
+  equal(frame.displayHp.get(orc.id), 1000, "not landed yet");
+  equal(frame.healthBarOpacity.has(orc.id), false);
+  frame = advance(699);
+  equal(frame.healthBarOpacity.has(orc.id), false);
+  frame = advance(1);
+  equal(frame.displayHp.get(orc.id), 1000, "landing now");
+  ok(frame.healthBarOpacity.has(orc.id), "a spell's bar goes with its hit");
+  frame = advance(200);
+  equal(frame.displayHp.get(orc.id), 1000 - lost);
+  equal(frame.effectHp.get(orc.id), 1000);
+});
+
+test("the Pulverizer hits an enemy and destroys the armor it wears, nothing else", async () => {
+  const { game, log, unit } = await board(
+    STANDARD,
+    {},
+    {
+      hand: ["pulverizer"],
+    },
+  );
+  const orc = unit("orc");
+  orc.buffs.push(
+    { spec: POWERUPS.get("armor")!.buff!, sourceUnitId: orc.id },
+    { spec: POWERUPS.get("sword")!.buff!, sourceUnitId: orc.id },
+  );
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["3,2"]), "enemies only");
+  game.handleTileClick(3, 2);
+  deepEqual(buffNames(orc), ["sword"]);
+  ok(orc.hp < 1000);
+  ok(log.includes("orc's armor is destroyed."));
+});
+
+test("the Pulverizer says nothing about armor on a target that wasn't wearing any", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: ["pulverizer"] });
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  equal(
+    log.some((line) => line.includes("armor is destroyed")),
+    false,
+  );
+});
+
+// --- Soul Harvest: a power sharing what it took ---------------------------
+
+const CROSS_ART = { "HealingCross.png": { w: 30, h: 30 } };
+
+test("Soul Harvest shares what it took among your units as if there were three more, crystals left out", async () => {
+  const { game, log, unit } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3),
+      placed("monk", 1, 1),
+      placed("crystal", 0, 0),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").hp, 600, "the blast takes 400");
+  // 400 / (3 + 3) = 66, rounded to 65, onto max HP and health alike.
+  for (const name of ["knight", "archer", "monk"]) {
+    deepEqual([unit(name).maxHp, unit(name).hp], [1065, 1065], name);
+    ok(log.includes(`${name} gains 65 HP (max 1065).`));
+  }
+  deepEqual([unit("crystal").maxHp, unit("crystal").hp], [1000, 1000]);
+});
+
+test("a unit Soul Harvest heals fills its bar a second after the cast, then its +number and three crosses float up", async () => {
+  const { game, frames, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+    [],
+    { ...FLYOUT_ART, ...CROSS_ART },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const archer = unit("archer");
+  // 400 / (2 + 3) = 80 each.
+  deepEqual([archer.maxHp, archer.hp], [1080, 580]);
+  const heals = (frame: RenderState) =>
+    frame.flyouts.filter((f) => f.text.startsWith("+"));
+
+  // The bar is a fraction: half of the new 1080 until the heal lands, then
+  // up to 580. The knight, at full health, stays full the whole time.
+  const knight = unit("knight");
+  const barOf = (frame: RenderState, u: { id: number; hp: number }) =>
+    frame.displayHp.get(u.id) ?? u.hp;
+  equal(barOf(frames.at(-1)!, knight), 1080, "full from the start");
+  let frame = advance(999);
+  equal(barOf(frame, archer), 540, "not yet");
+  equal(barOf(frame, knight), 1080);
+  equal(heals(frame).length, 0);
+  frame = advance(201);
+  equal(barOf(frame, archer), 580, "up at once");
+  equal(barOf(frame, knight), 1080);
+
+  frame = advance(99); // 1.299s
+  equal(heals(frame).length, 0);
+  equal(frame.healCrosses.length, 0);
+  frame = advance(1); // 1.3s
+  deepEqual(
+    heals(frame).map((f) => [f.text, f.x, f.y]),
+    [
+      ["+80", 2, 2],
+      ["+80", 2, 3],
+    ],
+  );
+  ok(pageOf(heals(frame)[0]!).endsWith("/healingflyout-hd.png"));
+  ok(frame.healCrossImage, "its art loaded");
+  // Each unit's first cross, just starting: 10 points below it, tiny and clear.
+  deepEqual(frame.healCrosses, [
+    { x: 2, y: 2, offsetPoints: { x: 0, y: -10 }, scale: 0.1, alpha: 0 },
+    { x: 2, y: 3, offsetPoints: { x: 0, y: -10 }, scale: 0.1, alpha: 0 },
+  ]);
+
+  // 0.1s in: faded in, most of the way grown, 11.25 points up.
+  let [first] = advance(100).healCrosses;
+  near(first!.scale, 0.7);
+  near(first!.alpha, 1);
+  near(first!.offsetPoints.y, 1.25);
+
+  // 0.2s in: shrinking again; the second cross is 0.05s in, to its left.
+  // (Each unit's crosses come together, the knight's first.)
+  frame = advance(100);
+  equal(frame.healCrosses.length, 4);
+  const [, second] = frame.healCrosses;
+  [first] = frame.healCrosses;
+  near(first!.scale, 0.82);
+  near(second!.offsetPoints.x, -15);
+  near(second!.offsetPoints.y, 5.625);
+  near(second!.scale, 0.4);
+  near(second!.alpha, 0.5);
+
+  // 0.35s in, fading out; the third cross has started, up and right.
+  frame = advance(150);
+  equal(frame.healCrosses.length, 6);
+  [first] = frame.healCrosses;
+  near(first!.alpha, 0.5);
+  near(first!.scale, 0.28);
+  const third = frame.healCrosses[2]!.offsetPoints;
+  near(third.x, 15);
+  near(third.y, 10 + (45 * 0.05) / 0.4);
+  equal(advance(50).healCrosses.length, 4, "the first ones are gone at 0.4s");
+  equal(advance(300).healCrosses.length, 0, "and so are the rest");
+});
+
+test("Soul Harvest revives a knocked-out unit of yours on its share: it gets up a second after the cast", async () => {
+  const { game, log, unit, clip, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { knockedOut: true }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+    [],
+    { ...PUPPET_ART, ...FLYOUT_ART },
+    ["archer"],
+  );
+  equal(game.game.koCount, 1);
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const archer = unit("archer");
+  deepEqual([archer.knockedOut, archer.maxHp, archer.hp], [false, 1080, 80]);
+  equal(game.game.koCount, 0);
+  ok(log.includes("archer is revived with 80 HP."));
+  equal(advance(999).healthBarOpacity.has(archer.id), false);
+  equal(clip(archer), "KnockedOutIdle");
+  ok(advance(1).healthBarOpacity.has(archer.id), "its bar comes up with it");
+  equal(clip(archer), "Revived");
+  deepEqual(
+    advance(300)
+      .flyouts.filter((f) => f.x === 2 && f.y === 3)
+      .map((f) => f.text),
+    ["+80"],
+  );
+});
+
+test("a harvest that raises no max HP leaves a unit at full health as it was: no number, no crosses", async () => {
+  const { game, log, unit, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["siphon"] },
+    [],
+    { ...FLYOUT_ART, ...CROSS_ART },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual([unit("knight").maxHp, unit("knight").hp], [1000, 1000]);
+  equal(
+    log.some((line) => line.includes("gains")),
+    false,
+  );
+  const frame = advance(1500);
+  equal(
+    frame.flyouts.some((f) => f.text.startsWith("+")),
+    false,
+  );
+  equal(frame.healCrosses.length, 0);
+});
+
+test("undo takes the heal crosses off with everything else", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["harvest"] },
+    [],
+    CROSS_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  equal(advance(1300).healCrosses.length, 2);
+  game.undo();
+  equal(advance(10).healCrosses.length, 0);
+});
+
+// --- ending the turn, the chest and the door ------------------------------
+
+/** Eight tiles: six on the rack, "armor" and "pulverizer" waiting in the chest. */
+const EIGHT = [
+  "knight",
+  "archer",
+  "orc",
+  "sword",
+  "potion",
+  "inferno",
+  "armor",
+  "pulverizer",
+];
+const THROW = "sound/Game_Tile_Throw_To_Rack.mp3";
+const LAND = "sound/Game_Tile_Land_InRack.mp3";
+const timesHeard = (file: string) =>
+  played.filter((url) => url.endsWith(`/${file}`)).length;
+
+test("ending the turn fills the rack's gaps from the chest in slot order, and gives the AP back", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: EIGHT });
+  game.handleHandClick(3);
+  game.handleTileClick(2, 2); // the sword, on the knight
+  game.handleHandClick(5);
+  game.handleTileClick(7, 0); // the inferno, out of everyone's way
+  equal(game.game.ap, 3);
+
+  deepEqual(game.endTurn(), ["armor", "pulverizer"]);
+  deepEqual(game.rack, [
+    "knight",
+    "archer",
+    "orc",
+    "armor",
+    "potion",
+    "pulverizer",
+  ]);
+  deepEqual(game.chest, []);
+  equal(game.game.ap, 5);
+  ok(log.includes("Turn ended. Drew armor, pulverizer. 0 left in the chest."));
+});
+
+test("with nothing left in the chest, ending the turn leaves the gaps, and says so", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(game.endTurn(), []);
+  deepEqual(game.rack, [null, null, null, null, null, null]);
+  equal(game.game.ap, 5);
+  ok(log.includes("Turn ended. Nothing left to draw."));
+});
+
+test("ending the turn drops any selection and readied tile, and the turn behind it can't be undone", async () => {
+  const { game, unit } = await board(STANDARD, {}, { hand: EIGHT });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  ok(game.canUndo());
+  equal(game.selectedUnit, unit("knight"));
+  game.endTurn();
+  equal(game.selectedUnit, null);
+  equal(game.canUndo(), false);
+
+  game.handleHandClick(0);
+  game.endTurn();
+  equal(game.deployTargets.size, 0);
+});
+
+test("each drawn tile is thrown from the door in turn, with a throw sound, and lands in its slot with a landing sound", async () => {
+  const { game, advance } = await board(STANDARD, {}, { hand: EIGHT });
+  game.swapHandTile(0);
+  game.swapHandTile(1);
+  game.endTurn();
+  equal(game.flyingTiles, 2);
+  equal(timesHeard(THROW), 0);
+
+  advance(499);
+  equal(timesHeard(THROW), 0, "the door opens first");
+  advance(1);
+  equal(timesHeard(THROW), 1, "the first tile leaves at 0.5s");
+  advance(140);
+  equal(timesHeard(THROW), 2, "the next 0.14s behind it");
+  equal(timesHeard(LAND), 0);
+  advance(360);
+  equal(timesHeard(LAND), 1, "the first lands 0.5s after it left");
+  equal(game.flyingTiles, 1);
+  advance(140);
+  equal(timesHeard(LAND), 2);
+  equal(game.flyingTiles, 0);
+});
+
+test("a tile in the air is drawn along its flight, in step with the tiles already on the rack, and its slot stays empty until it lands", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: Array<string>(7).fill("tile") },
+    [],
+    TILE_ART,
+    ["tile"],
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  let frame = advance(0);
+  deepEqual(frame.tileFlights, [
+    { pose: [], slot: 0, progress: 0, lift: 0, rotation: 0, scale: 1 },
+  ]);
+  deepEqual(rackLooks(frame), [undefined, "body"]);
+
+  frame = advance(750); // 0.25s into its flight
+  const [flight] = frame.tileFlights;
+  const { progress, lift, rotation, scale } = sampleTileFlight(0.25)!;
+  deepEqual(
+    [
+      flight!.slot,
+      flight!.progress,
+      flight!.lift,
+      flight!.rotation,
+      flight!.scale,
+    ],
+    [0, progress, lift, rotation, scale],
+  );
+  deepEqual(
+    [lookOf(flight!.pose), ...rackLooks(frame)],
+    ["blink", undefined, "blink"],
+  );
+
+  advance(260); // landed
+  frame = advance(10);
+  deepEqual(frame.tileFlights, []);
+  deepEqual(rackLooks(frame), ["body", "body"]);
+});
+
+test("a tile with no art isn't drawn in the air", async () => {
+  const { game, advance } = await board(STANDARD, {}, { hand: EIGHT });
+  game.swapHandTile(0);
+  game.endTurn();
+  equal(advance(0).tileFlights.length, 1, "waiting behind the door");
+  equal(advance(750).tileFlights.length, 0);
+  equal(game.flyingTiles, 1, "though it is in the air");
+});
+
+/** Seven tiles: six on the rack, "armor" waiting in the chest. */
+const SEVEN = [
+  "sword",
+  "potion",
+  "knight",
+  "archer",
+  "orc",
+  "inferno",
+  "armor",
+];
+
+test("dropping a tile into the door puts it in the chest for 1 AP with the door's sound, and undo takes it back out", async () => {
+  const { game, log } = await board(STANDARD, {}, { hand: SEVEN });
+  equal(game.swapHandTile(0), true);
+  deepEqual(game.rack, [null, "potion", "knight", "archer", "orc", "inferno"]);
+  deepEqual(game.chest, ["armor", "sword"]);
+  equal(game.game.ap, 4);
+  ok(heard("sound/UI_Game_Chest_Tap.mp3"));
+  ok(
+    log.includes(
+      "sword goes into the door. AP: 4 (replaced when the turn ends)",
+    ),
+  );
+
+  game.undo();
+  deepEqual(game.rack, [
+    "sword",
+    "potion",
+    "knight",
+    "archer",
+    "orc",
+    "inferno",
+  ]);
+  deepEqual(game.chest, ["armor"]);
+  equal(game.game.ap, 5);
+});
+
+test("a swap costs whatever the settings price it at", async () => {
+  const { game } = await board(
+    STANDARD,
+    { actionCosts: { Move: 1, Attack: 1, Heal: 1, Swap: 2 } },
+    { hand: SEVEN },
+  );
+  game.swapHandTile(0);
+  equal(game.game.ap, 3);
+});
+
+test("a tile swapped into the door can come back out when the turn ends", async () => {
+  const { game } = await board(STANDARD, {}, { hand: SEVEN });
+  game.swapHandTile(0);
+  game.swapHandTile(1);
+  // The chest now holds armor, then the sword, then the potion.
+  deepEqual(game.endTurn(), ["armor", "sword"]);
+  deepEqual(game.rack.slice(0, 2), ["armor", "sword"]);
+});
+
+test("a swap is refused when the chest is empty: there's nothing to swap with, so nothing is spent", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword"] });
+  equal(game.swapHandTile(0), false);
+  deepEqual(game.rack, ["sword", null, null, null, null, null]);
+  deepEqual(game.chest, []);
+  equal(game.game.ap, 5);
+  equal(game.canUndo(), false);
+  equal(heard("sound/UI_Game_Chest_Tap.mp3"), false);
+});
+
+test("a swap is refused for an empty slot, without the AP for it, or once the challenge is over", async () => {
+  let { game, log } = await board(STANDARD, {}, { hand: SEVEN });
+  game.swapHandTile(0);
+  equal(game.swapHandTile(0), false, "slot 0 is empty now");
+  equal(game.game.ap, 4);
+
+  ({ game, log } = await board(
+    STANDARD,
+    { actionCosts: { Move: 1, Attack: 1, Heal: 1, Swap: 6 } },
+    { hand: SEVEN },
+  ));
+  equal(game.swapHandTile(0), false);
+  equal(game.rack[0], "sword");
+  ok(log.includes("Not enough AP to swap."));
+
+  ({ game } = await board(STANDARD, {}, { hand: SEVEN }));
+  game.game.gameOver = "defeat";
+  equal(game.swapHandTile(0), false);
+  equal(game.rack[0], "sword");
+});
+
+/** The Council's deck, for the board to recognise from its knight. */
+const COUNCIL: CivInfo = {
+  name: "humans",
+  id: 0,
+  actionsPerTurn: 5,
+  deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
+};
+
+test("dealing an opening hand fills the rack from the civ's whole deck and starts a fresh undo history", async () => {
+  const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.dealOpeningHand();
+  deepEqual(game.rack, [
+    "knight",
+    "archer",
+    "sword",
+    "potion",
+    "inferno",
+    "armor",
+  ]);
+  deepEqual(game.chest, ["orc"]);
+  equal(game.canUndo(), false);
+  equal(game.selectedUnit, null);
+  ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
+});
+
+test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
+  const elves: CivInfo = {
+    name: "elves",
+    id: 1,
+    actionsPerTurn: 5,
+    deck: ["orc", "orc", "orc", "orc", "orc", "orc", "potion"],
+  };
+  let { game } = await board(STANDARD, {}, {}, [COUNCIL, elves], {}, [], {
+    civName: "elves",
+  });
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["potion"]);
+
+  ({ game } = await board(
+    STANDARD,
+    {},
+    { hand: ["sword"] },
+    [COUNCIL],
+    {},
+    [],
+    {
+      civName: "goblins",
+    },
+  ));
+  game.dealOpeningHand();
+  deepEqual(game.rack, ["sword", null, null, null, null, null], "no such civ");
+});
+
+test("with no random source given, the deal is drawn with Math.random", async () => {
+  mock.method(Math, "random", () => 0.99);
+  const { game } = await board(STANDARD, {}, {}, [COUNCIL], {}, [], {
+    rng: undefined,
+  });
+  game.dealOpeningHand();
+  deepEqual(game.chest, ["knight"], "the last tile left, each time");
+});
+
+test("with no civ to deal from, dealing does nothing", async () => {
+  const { game } = await board(STANDARD, {}, { hand: ["sword"] });
+  game.dealOpeningHand();
+  deepEqual(game.rack, ["sword", null, null, null, null, null]);
+});
+
+// --- the action-point wheel ----------------------------------------------
+
+const WHEEL_ART = {
+  "ActionPoints_MetalBG.png": { w: 120, h: 120 },
+  "ActionPoints_Arrow.png": { w: 30, h: 40 },
+  "ActionPoints_Gem.png": { w: 20, h: 50 },
+  "ResetFlash.png": { w: 16, h: 16 },
+};
+const WHEEL_CLICK = "sound/Generic_Push_Button.mp3";
+
+/** A board with the wheel's art, and the knight moved twice so there's something to undo. */
+async function wheelBoard(puzzleOver: Partial<PuzzleData> = {}) {
+  const b = await board(STANDARD, {}, puzzleOver, [], WHEEL_ART);
+  b.game.handleTileClick(2, 2);
+  b.game.handleTileClick(2, 1);
+  b.game.handleTileClick(1, 1);
+  return b;
+}
+
+test("the wheel shows a gem per AP; a spent one swells, then fades out over 0.4s", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    WHEEL_ART,
+  );
+  const looks = () => frames.at(-1)!.apWheel!.gems;
+  deepEqual(
+    looks().map((g) => g.opacity),
+    [1, 1, 1, 1, 1],
+  );
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  deepEqual(
+    looks()[4],
+    { scale: 1, opacity: 1 },
+    "the spent gem, starting to swell",
+  );
+  advance(100);
+  deepEqual(looks()[4], { scale: 2, opacity: 1 });
+  advance(300);
+  equal(looks()[4]!.opacity, 0, "gone");
+  deepEqual(
+    looks()
+      .slice(0, 4)
+      .map((g) => g.opacity),
+    [1, 1, 1, 1],
+  );
+});
+
+test("an undone action lights its gem back up, shrinking into place", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    WHEEL_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  advance(400);
+  game.undo();
+  deepEqual(frames.at(-1)!.apWheel!.gems[4], { scale: 2, opacity: 1 });
+  equal(advance(250).apWheel!.gems[4]!.scale, 1);
+});
+
+test("the wheel's undo arrow shows only while there's something to undo", async () => {
+  const { game, frames } = await board(STANDARD, {}, {}, [], WHEEL_ART);
+  equal(frames.at(-1)!.apWheel!.arrowVisible, false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(frames.at(-1)!.apWheel!.arrowVisible, true);
+  game.undo();
+  equal(frames.at(-1)!.apWheel!.arrowVisible, false);
+});
+
+test("a tap on the wheel undoes the last action, with a click and a white flash that fades out", async () => {
+  const { game, frames, unit, advance } = await wheelBoard();
+  game.activateApWheel(false);
+  deepEqual(at(unit("knight")), [2, 1], "just the second move undone");
+  equal(game.game.ap, 4);
+  ok(heard(WHEEL_CLICK));
+
+  // The undo's own frame already shows it.
+  equal(frames.at(-1)!.resetFlash!.opacity, 222 / 255);
+  const flash = advance(50 + 62.5).resetFlash!;
+  equal(
+    flash.opacity,
+    (222 / 255) * 0.5,
+    "a quarter of the way through its fade",
+  );
+  equal(advance(200).resetFlash!.opacity, 0, "faded out by 0.3s");
+});
+
+test("a long press on the wheel resets the whole turn", async () => {
+  const { game, unit } = await wheelBoard();
+  game.activateApWheel(true);
+  deepEqual(at(unit("knight")), [2, 2]);
+  equal(game.game.ap, 5);
+  equal(game.canUndo(), false);
+});
+
+test("with nothing to undo the wheel only clicks: no flash, nothing changes", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], WHEEL_ART);
+  game.activateApWheel(false);
+  ok(heard(WHEEL_CLICK));
+  equal(advance(0).resetFlash, null);
+  equal(game.game.ap, 5);
+});
+
+test("once the challenge is won the wheel doesn't so much as click", async () => {
+  const { game, unit } = await wheelBoard();
+  game.game.gameOver = "victory";
+  game.activateApWheel(false);
+  equal(heard(WHEEL_CLICK), false);
+  deepEqual(at(unit("knight")), [1, 1]);
+});
+
+test("a puzzle that hides the reset button has no wheel", async () => {
+  const { frames } = await wheelBoard({
+    script: {
+      onStart: [
+        { tag: "hideUI", attrs: { name: "ResetButton" }, text: "", body: [] },
+      ],
+    },
+  });
+  equal(frames.at(-1)!.apWheel, null);
+});
+
+test("without the wheel's art there's no wheel and no flash to draw", async () => {
+  const { game, frames, advance } = await board();
+  equal(frames.at(-1)!.apWheel, null);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  game.activateApWheel(false);
+  equal(advance(0).resetFlash, null);
+});
+
+// --- units with art: poses, animations, walking and hit timing ------------
+
+/** A board where `puppets` are drawn with the test puppet. */
+function artBoard(
+  preplace: PreplacedUnit[] = STANDARD,
+  puppets = ["knight", "archer", "orc"],
+) {
+  return board(preplace, {}, {}, [], PUPPET_ART, puppets);
+}
+const SWING = "sound/Test_Swing.mp3";
+
+test("a crystal looks whole at full health, cracked above half, and broken up at half or below", async () => {
+  const { frames, game } = await board(
+    [
+      placed("crystal", 1, 0, 1),
+      placed("crystal", 1, 1, 1, { healthFraction: 0.99 }),
+      placed("crystal", 1, 2, 1, { healthFraction: 0.6 }),
+      placed("crystal", 1, 3, 1, { healthFraction: 0.51 }),
+      placed("crystal", 2, 0, 1, { healthFraction: 0.5 }),
+      placed("crystal", 2, 1, 1, { healthFraction: 0.05 }),
+    ],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["crystal"],
+  );
+  const poses = frames.at(-1)!.poses;
+  deepEqual(
+    game.game.units.map((u) => pictureOf(poses.get(u.id))),
+    [
+      "body-hd.png",
+      "cracked-hd.png",
+      "cracked-hd.png",
+      // 510 of 1000: the original holds the fraction as a float32, a hair
+      // under 0.51, so it truncates to 50 percent.
+      "broken-hd.png",
+      "broken-hd.png",
+      "broken-hd.png",
+    ],
+  );
+});
+
+test("a crystal blows apart as it's knocked out: its destruction effect in front of it, from the hit", async () => {
+  const fetched = recordFetches();
+  const { game, frames, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("crystal", 3, 2, 1, { healthFraction: 0.2 }),
+      placed("knight", 2, 3),
+      placed("orc", 2, 4, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["knight", "crystal"],
+  );
+  ok(
+    fetched.some((url) => url.endsWith("/Effects/CrystalDestruction01.Puppet")),
+    "loaded before play starts",
+  );
+  // An orc going down sets nothing off.
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 4);
+  advance(3000);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(10).castEffects, []);
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(499).castEffects, [], "not before the hit");
+  const [blast] = advance(10).castEffects;
+  deepEqual([blast!.x, blast!.y, blast!.layer], [3, 2, "front"]);
+});
+
+test("a crystal's look changes as its bar does, when the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("crystal", 3, 2, 1)],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["knight", "crystal"],
+  );
+  const crystal = unit("crystal");
+  const look = () => pictureOf(frames.at(-1)!.poses.get(crystal.id));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(crystal.hp, 700, "cracked in the rules already");
+  equal(look(), "body-hd.png", "not on screen yet");
+  advance(499);
+  equal(look(), "body-hd.png");
+  advance(1);
+  equal(look(), "cracked-hd.png", "the hit lands");
+  advance(1000);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // 400: broken up
+  advance(500);
+  equal(look(), "broken-hd.png");
+});
+
+test("a unit with art gets a pose to draw; one without art doesn't", async () => {
+  const { frames, unit } = await artBoard(STANDARD, ["knight"]);
+  const poses = frames.at(-1)!.poses;
+  ok(poses.get(unit("knight").id)!.length > 0);
+  equal(poses.has(unit("orc").id), false);
+  equal(poses.has(unit("archer").id), false);
+});
+
+test("at rest a unit stands in IdleFull at full health, Idle when hurt, and IdleWeak at half or below", async () => {
+  const { game, clip } = await artBoard([
+    placed("knight", 1, 1),
+    placed("archer", 2, 1, 0, { healthFraction: 0.6 }),
+    placed("orc", 3, 1, 1, { healthFraction: 0.5 }),
+    // A victory-pool unit (a crystal) only looks weak at a quarter or below.
+    placed("orc", 4, 1, 1, { healthFraction: 0.4, victoryHealthPool: true }),
+    placed("orc", 5, 1, 1, { healthFraction: 0.25, victoryHealthPool: true }),
+  ]);
+  deepEqual(
+    game.game.units.map((u) => clip(u)),
+    ["IdleFull", "Idle", "IdleWeak", "Idle", "IdleWeak"],
+  );
+});
+
+test("a selected unit loops its IdleActive clip, and drops it the moment it's deselected", async () => {
+  const { game, unit, clip, advance } = await artBoard();
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  equal(clip(knight), "IdleActive");
+  advance(700); // longer than the 0.5s clip
+  equal(clip(knight), "IdleActive", "it loops");
+  game.handleTileClick(2, 2);
+  equal(clip(knight), "IdleFull");
+
+  // ...even partway through its first play.
+  game.handleTileClick(2, 2);
+  advance(200);
+  equal(clip(knight), "IdleActive");
+  game.handleTileClick(2, 2);
+  equal(clip(knight), "IdleFull");
+});
+
+test("a walking unit slides tile to tile at 0.3s a tile, playing Move and facing the way it walks", async () => {
+  const { game, frames, unit, clip, advance } = await artBoard();
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(0, 2); // two tiles to the left
+  let frame = frames.at(-1)!;
+  deepEqual(frame.visualPositions.get(knight.id), { x: 2, y: 2 });
+  equal(frame.facings.get(knight.id), -1);
+  equal(clip(knight), "Move");
+
+  frame = advance(300);
+  deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 2 });
+  equal(clip(knight), "Move", "the walk clip loops for the whole walk");
+
+  frame = advance(300);
+  equal(
+    frame.visualPositions.has(knight.id),
+    false,
+    "arrived: drawn on its tile",
+  );
+  equal(frame.facings.get(knight.id), 1, "facing its side's way again");
+  equal(clip(knight), "IdleFull");
+});
+
+test("an attack lands at its clip's hit time: only then does the defender flinch and the swing sound, its bar 0.12s later", async () => {
+  const { game, frames, unit, clip, clips, advance } = await artBoard([
+    placed("knight", 2, 2),
+    placed("orc", 1, 2, 1), // on the knight's left
+  ]);
+  const knight = unit("knight");
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  let frame = frames.at(-1)!;
+  equal(clip(knight), "Attack");
+  equal(frame.facings.get(knight.id), -1, "turned toward the orc");
+  equal(clip(orc), "IdleFull", "the hit hasn't landed");
+  equal(frame.displayHp.get(orc.id), 1000);
+  equal(frame.healthBarOpacity.has(orc.id), false);
+
+  frame = advance(499);
+  equal(clip(orc), "IdleFull");
+  equal(heard(SWING), false);
+
+  frame = advance(1);
+  equal(clip(orc), "Damaged");
+  equal(frame.healthBarOpacity.has(orc.id), false, "its bar waits");
+  ok(heard(SWING), "the swing's sound, at its own tag");
+  equal(advance(119).displayHp.get(orc.id), 1000);
+  ok(
+    advance(1).healthBarOpacity.has(orc.id),
+    "0.12s on, with the damage number",
+  );
+
+  advance(480); // the 0.6s Damaged clip is over
+  equal(clip(orc), "Idle", "hurt now");
+  deepEqual(clips(orc), ["IdleFull", "Damaged", "Idle"]);
+
+  frame = advance(400); // the knight's 1s Attack clip is over
+  equal(clip(knight), "IdleFull");
+  equal(frame.facings.get(knight.id), 1);
+});
+
+test("a knocked-out unit falls when the hit lands and then lies still, the whole board running at a tenth of its speed for 0.8s from the hit", async () => {
+  const { game, unit, clip, advance } = await artBoard([
+    placed("knight", 2, 2),
+    placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  ]);
+  const knight = unit("knight");
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(orc), "IdleWeak", "still standing until the hit lands");
+  advance(500);
+  equal(clip(orc), "KnockedOut");
+
+  // 0.79s at a tenth of the speed is 0.079s: the knight's 1s swing and the
+  // 0.8s fall both still going. (Stepped like real frames: a frame's speed
+  // is set as it starts.)
+  advance(790);
+  equal(clip(knight), "Attack");
+  equal(clip(orc), "KnockedOut");
+  advance(20); // over, 0.081s on
+
+  // Then full speed: the swing ends at 1s...
+  advance(400);
+  equal(clip(knight), "Attack");
+  advance(20);
+  equal(clip(knight), "IdleFull");
+  // ...and the fall at 1.3s.
+  advance(280);
+  equal(clip(orc), "KnockedOut");
+  advance(20);
+  equal(clip(orc), "KnockedOutIdle");
+  advance(3000);
+  equal(clip(orc), "KnockedOutIdle");
+});
+
+/** The opacity `unit` is drawn at in `frame` - 1 while it isn't fading. */
+const opacityIn = (frame: RenderState, unit: { id: number }) =>
+  frame.unitOpacity.get(unit.id) ?? 1;
+
+test("several knockouts in one action slow the board once, from the last one's hit", async () => {
+  const { game, advance } = await board([
+    placed("wizard", 0, 2),
+    placed("skeleton", 2, 2, 1, { healthFraction: 0.05 }),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.05 }),
+  ]);
+  const [first, second] = game.game.units.filter(
+    (u) => u.typeName === "skeleton",
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(game.game.units.length, 1, "both chained to and gone");
+  // The first fades at full speed until the chain's second hop lands, 0.15s
+  // in...
+  near(opacityIn(advance(150), first!), 0.7);
+  // ...whose death then slows the board for 0.8s: 0.08s more of each fade.
+  const frame = advance(800);
+  near(opacityIn(frame, first!), 0.54);
+  near(opacityIn(frame, second!), 0.84);
+  near(opacityIn(advance(100), first!), 0.34, "full speed again");
+});
+
+test("a knockout while the board is slowed doesn't slow it again", async () => {
+  const { game, unit, advance } = await board([
+    placed("knight", 2, 2),
+    placed("skeleton", 3, 2, 1, { healthFraction: 0.05 }),
+    placed("wizard", 0, 4),
+    placed("skeleton", 2, 4, 1, { healthFraction: 0.05 }),
+    placed("skeleton", 3, 4, 1, { healthFraction: 0.05 }),
+  ]);
+  const struck = unit("skeleton");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // slowed for 0.8s from now
+  advance(400);
+  // The chain's two deaths, the second 0.15s on, come while it's slowed.
+  game.handleTileClick(0, 4);
+  game.handleTileClick(2, 4);
+  equal(game.game.units.length, 2, "both chained to and gone");
+  near(opacityIn(advance(400), struck), 0.84, "0.08s of its fade");
+  near(opacityIn(advance(100), struck), 0.64, "full speed again");
+});
+
+// --- winning and losing ----------------------------------------------------
+
+const node = (
+  tag: string,
+  attrs: Record<string, string> = {},
+  body: ScriptNode[] = [],
+): ScriptNode => ({ tag, attrs, text: "", body });
+
+/** A script that wins the challenge on the first knockout. */
+const WIN_ON_KO = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: { main: [node("onKO", { count: "1" }, [node("victory")])] },
+};
+/** A script that loses it when the AP runs out, unless "Winning" was sent first. */
+const LOSE_ON_NO_AP = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: {
+    main: [
+      node("untilTag", { tagName: "Winning" }, [
+        node("onAPRemaining", { count: "0" }, [node("defeat")]),
+      ]),
+    ],
+  },
+};
+/**
+ * Knight Crossing's script: knock out a knight - only a knight - to win;
+ * run out of action points before that and lose.
+ */
+const WIN_ON_KNIGHT_KO = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: {
+    main: [
+      node("onKO", { protoName: "knight" }, [
+        node("sendTag", { tagName: "Winning" }),
+        node("victory"),
+      ]),
+      ...LOSE_ON_NO_AP.sections.main,
+    ],
+  },
+};
+/** A script that loses the challenge when an orc is knocked out. */
+const LOSE_ON_ORC_KO = {
+  onStart: [node("setSection", { name: "main" })],
+  sections: {
+    main: [node("onKO", { protoName: "orc" }, [node("defeat")])],
+  },
+};
+/** The knight, a weak orc next to it, and a second orc out of the way. */
+const WINNABLE = [
+  placed("knight", 2, 2),
+  placed("archer", 2, 3),
+  placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+  placed("orc", 7, 4, 1),
+];
+const THEME = "sound/Test_Theme.mp3";
+
+test("a script's victory ends the challenge: the screen is told once, the win is saved, and the board stops taking moves", async () => {
+  const { game, log, outcomes, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+  );
+  equal(isCompleted("test"), false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.gameOver, "victory");
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
+  deepEqual(outcomes, ["victory"]);
+  ok(isCompleted("test"), "remembered as beaten");
+  ok(log.includes("Victory!"));
+
+  game.handleTileClick(2, 3);
+  equal(game.selectedUnit, null, "no more moves");
+  equal(game.canUndo(), false);
+  advance(1000);
+  deepEqual(outcomes, ["victory"], "announced once, not every frame");
+});
+
+test("a script's defeat ends it too, and undoing the losing move puts the game back in play", async () => {
+  const { game, log, outcomes, unit } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  equal(game.game.gameOver, "defeat");
+  deepEqual(outcomes, ["defeat"]);
+  ok(log.includes("Defeat."));
+  equal(isCompleted("test"), false, "a loss isn't saved as a win");
+  ok(game.canUndo());
+
+  game.undo();
+  equal(game.game.gameOver, null);
+  deepEqual(outcomes, ["defeat", null], "the screen is told it's back on");
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"));
+});
+
+test("a winning attack starts the ending as its attacker's sequence ends, 0.08s after its swing, with the beaten unit still falling", async () => {
+  const { game, unit, clip, outcomes, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "archer", "orc"],
+  );
+  const beaten = game.game.units.find(
+    (u) => u.typeName === "orc" && u.x === 3,
+  )!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  deepEqual(outcomes, []);
+  // The hit lands at 0.5s and slows everything to a tenth for 0.8s - 0.08s
+  // of the swing - and the rest plays at full speed: the 1s swing, then
+  // the 0.08s around it, while the 0.8s fall still has 0.22s to go.
+  // (Stepped like real frames: a frame's speed is set as it starts.)
+  advance(500);
+  advance(800);
+  advance(490);
+  deepEqual(outcomes, [], "still finishing");
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+  equal(clip(beaten), "KnockedOut", "still going down");
+  equal(clip(unit("knight")), "Cheer");
+});
+
+test("an attacker whose knockback arcs takes 0.39s longer to finish, so its win does too", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["slinger", "orc"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500); // the hit, and its 0.08s of slow motion
+  advance(800);
+  advance(880); // 1.46s: the 1s swing, then 0.06s before and 0.41s after
+  deepEqual(outcomes, []);
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("once it's over the winners cheer and the losers slump, while a knocked-out unit stays down", async () => {
+  const { game, unit, clip, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "archer", "orc"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500); // the hit lands...
+  advance(800); // ...slows the board for 0.8s...
+  advance(800); // ...and the fall plays out
+  const [beaten, standing] = game.game.units.filter(
+    (u) => u.typeName === "orc",
+  );
+  equal(clip(unit("knight")), "Cheer");
+  equal(clip(unit("archer")), "Cheer");
+  equal(clip(standing!), "Defeated");
+  equal(clip(beaten!), "KnockedOutIdle");
+});
+
+test("a win shows its celebration and starts its looping theme, which stops when the board is left", async () => {
+  // Art for the celebration only, so the ending doesn't wait on a fall.
+  const { game, frames, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
+  // Its puppets are filled in once their load settles.
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(10);
+  equal(frames.at(-1)!.gameOverEffects.length, 1);
+  ok(heard(THEME));
+  equal(stopped.length, 0);
+
+  game.dispose();
+  ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
+});
+
+test("a celebration settles into its looping Idle once its Play has run", async () => {
+  const { game, advance } = await board(
+    WINNABLE,
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  // Over once the attack has finished: 0.08s of game time after its
+  // swing, which is instant without art - 0.8s at the knockout's slow
+  // motion.
+  advance(800);
+  await new Promise((resolve) => setImmediate(resolve));
+  /** How opaque the celebration is drawn `ms` from now. */
+  const alphaAfter = (ms: number) =>
+    advance(ms).gameOverEffects[0]!.pose[0]!.alpha;
+  equal(alphaAfter(990), 1, "still in its 1s Play");
+  near(alphaAfter(260), fadedTo(0.25), "0.25s into its Idle");
+  near(alphaAfter(2000), fadedTo(0.25), "and round again");
+});
+
+test("undoing a lost challenge takes its ending away, theme and all", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(advance(10).gameOverEffects.length, 1, "the defeat burst is up");
+  ok(heard(THEME));
+
+  game.undo();
+  equal(advance(10).gameOverEffects.length, 0);
+  ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
+});
+
+// --- floating damage and heal numbers ---------------------------------------
+
+/** Which font page a floating number is drawn from. */
+const pageOf = (number: FlyoutDraw) => (number.page as HTMLImageElement).src;
+
+test("a hit's damage floats up over the defender in the damage font, 0.12s after the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  const damage = damageOf(game, unit("knight"), unit("orc"));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(frames.at(-1)!.flyouts.length, 0);
+  equal(advance(119).flyouts.length, 0);
+
+  const [number] = advance(1).flyouts;
+  deepEqual([number!.text, number!.x, number!.y], [String(damage), 3, 2]);
+  ok(pageOf(number!).endsWith("/damageflyout-hd.png"));
+  deepEqual([number!.rise, number!.alpha], [0, 0], "starting out");
+  equal(advance(850).flyouts[0]!.alpha, 1, "halfway through its 1.7s");
+  equal(advance(850).flyouts.length, 0, "gone");
+});
+
+test("a spell's damage number shows as its hit lands", async () => {
+  const { game, unit, advance } = await board(
+    STANDARD,
+    {},
+    { hand: ["inferno"] },
+    [],
+    FLYOUT_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - unit("orc").hp;
+  equal(advance(699).flyouts.length, 0);
+  deepEqual(
+    advance(1).flyouts.map((f) => f.text),
+    [String(lost)],
+  );
+});
+
+test("a heal floats up in the healing font after a plus sign, as it lands", async () => {
+  const { game, frames } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    { hand: ["potion"] },
+    [],
+    FLYOUT_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  const [number] = frames.at(-1)!.flyouts;
+  deepEqual([number!.text, number!.x, number!.y], ["+300", 2, 3]);
+  ok(pageOf(number!).endsWith("/healingflyout-hd.png"));
+});
+
+test("a revive's number is the health the unit comes back with", async () => {
+  const { game, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    { hand: ["potion"] },
+    [],
+    FLYOUT_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  deepEqual(
+    frames.at(-1)!.flyouts.map((f) => f.text),
+    [`+${unit("archer").hp}`],
+  );
+});
+
+test("with unit art, the number waits for the attacker's swing to land", async () => {
+  const { game, unit, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...FLYOUT_ART },
+    ["knight", "orc"],
+  );
+  const damage = damageOf(game, unit("knight"), unit("orc"));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(619).flyouts.length, 0);
+  deepEqual(
+    advance(1).flyouts.map((f) => f.text),
+    [String(damage)],
+    "0.5s swing + 0.12s",
+  );
+});
+
+test("undo clears any number still floating", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(200).flyouts.length, 1);
+  game.undo();
+  equal(frames.at(-1)!.flyouts.length, 0);
+  equal(advance(100).flyouts.length, 0);
+});
+
+test("without its font, a number simply isn't drawn", async () => {
+  const { game, advance } = await board();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(200).flyouts.length, 0);
+});
+
+test("a hit a barrier soaks up shows no number, and says it was blocked", async () => {
+  const { game, log, unit, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  const orc = unit("orc");
+  orc.buffs.push({
+    spec: {
+      name: "shield",
+      aura: "",
+      effects: [{ kind: "barrier", value: 1 }],
+      consume: "triggered",
+    },
+    sourceUnitId: orc.id,
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(orc.hp, 1000);
+  ok(log.some((line) => line.startsWith("knight attacks orc - blocked!")));
+  ok(log.includes("orc's shield wears off."), "used up on that hit");
+  equal(advance(200).flyouts.length, 0);
+});
+
+test("a floating number fades out over the last 0.16 of its life", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], FLYOUT_ART);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(120); // it starts
+  const [number] = advance(1530).flyouts; // 0.9 of the way through its 1.7s
+  near(number!.alpha, 1 - (0.9 - 0.84) / 0.16);
+});
+
+// --- healing ----------------------------------------------------------------
+
+test("a heal that restores nothing but leaves a buff shields the ally, wearing that buff's aura", async () => {
+  const { game, log, frames, unit } = await board(
+    [
+      placed("warden", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    AURA_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const archer = unit("archer");
+  equal(archer.hp, 500);
+  ok(log.includes("warden shields archer. AP: 4"));
+  deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 5]]);
+});
+
+test("a binding heal gives the healer a cut of what it restores, and says so", async () => {
+  const { game, log, unit } = await board([
+    placed("binder", 2, 2, 0, { healthFraction: 0.5 }),
+    placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    placed("orc", 5, 2, 1),
+  ]);
+  const expected = resolveHeal(game.game, unit("binder").id, unit("archer").id);
+  ok(expected.bindingHeal > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(unit("binder").hp, 500 + expected.bindingHeal);
+  ok(
+    log.includes(
+      `binder heals archer for ${expected.hits[0]!.amount}, ` +
+        `healing itself for ${expected.bindingHeal}. AP: 4`,
+    ),
+  );
+});
+
+/** A cleric with a hurt archer and an unhurt knight beside it. */
+const CLINIC = [
+  placed("cleric", 2, 2),
+  placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+  placed("knight", 1, 2),
+  placed("orc", 5, 2, 1),
+];
+
+test("a selected healer offers the hurt allies it can reach, not the unhurt ones", async () => {
+  const { game, unit } = await board(CLINIC);
+  game.handleTileClick(2, 2);
+  deepEqual(game.healTargets, [unit("archer")]);
+});
+
+test("healing an ally restores what the rules say for 1 AP, fills its bar, and ends the healer's go", async () => {
+  const { game, log, unit, advance } = await board(CLINIC);
+  const archer = unit("archer");
+  const healed = resolveHeal(game.game, unit("cleric").id, archer.id).hits[0]!;
+  ok(healed.amount > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(archer.hp, healed.hpAfter);
+  equal(game.game.ap, 4);
+  ok(log.includes(`cleric heals archer for ${healed.amount}. AP: 4`));
+  equal(game.selectedUnit, null);
+  ok(game.canUndo());
+  const frame = advance(200);
+  equal(
+    frame.displayHp.get(archer.id),
+    500 + healed.amount,
+    "its bar fills from where it was",
+  );
+  equal(frame.effectHp.get(archer.id), 500);
+});
+
+test("a healer stands a knocked-out ally back up", async () => {
+  const { game, log, unit } = await board([
+    placed("cleric", 2, 2),
+    placed("archer", 2, 3, 0, { knockedOut: true }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const archer = unit("archer");
+  equal(archer.knockedOut, false);
+  ok(archer.hp > 0);
+  ok(log.includes(`cleric revives archer with ${archer.hp} HP.`));
+});
+
+test("a heal costs whatever the settings price it at, and without the AP there's nothing to heal", async () => {
+  let { game } = await board(CLINIC, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 2 },
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.ap, 3);
+
+  ({ game } = await board(CLINIC, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 6 },
+  }));
+  game.handleTileClick(2, 2);
+  deepEqual(game.healTargets, []);
+});
+
+// --- the ninja's swap -------------------------------------------------------
+
+const DOJO = [
+  placed("ninja", 0, 0),
+  placed("knight", 5, 4),
+  placed("orc", 6, 4, 1),
+];
+const SMOKE_ART = {
+  "NinjaSmoke_Top.png": { w: 40, h: 40 },
+  "NinjaSmoke_Bottom.png": { w: 40, h: 40 },
+};
+
+test("a ninja can swap with an ally anywhere on the board, but not with an enemy", async () => {
+  const { game, unit } = await board(DOJO);
+  game.handleTileClick(0, 0);
+  deepEqual(game.allyAbilityTargets, [unit("knight")]);
+});
+
+test("swapping trades the two units' tiles for 1 AP and ends the ninja's go; undo trades them back", async () => {
+  const { game, log, unit } = await board(DOJO);
+  game.handleTileClick(0, 0);
+  game.handleTileClick(5, 4);
+  deepEqual(at(unit("ninja")), [5, 4]);
+  deepEqual(at(unit("knight")), [0, 0]);
+  equal(game.game.ap, 4);
+  ok(log.includes("ninja swaps places with knight. AP: 4"));
+  equal(game.selectedUnit, null);
+
+  game.undo();
+  deepEqual(at(unit("ninja")), [0, 0]);
+  deepEqual(at(unit("knight")), [5, 4]);
+});
+
+test("the swap plays out: the ninja vanishes in smoke, the ally blinks over, and each lands on its new tile", async () => {
+  const { game, frames, unit, advance } = await board(
+    DOJO,
+    {},
+    {},
+    [],
+    SMOKE_ART,
+  );
+  const ninja = unit("ninja");
+  const knight = unit("knight");
+  const smokeAt = (frame: RenderState) =>
+    frame.smokePuffs.map((p) => `${p.layer} ${p.x},${p.y}`).sort();
+  game.handleTileClick(0, 0);
+  game.handleTileClick(5, 4);
+
+  // Both still drawn where they were, though the rules have moved them.
+  let frame = frames.at(-1)!;
+  deepEqual(frame.visualPositions.get(ninja.id), { x: 0, y: 0 });
+  deepEqual(frame.visualPositions.get(knight.id), { x: 5, y: 4 });
+  equal(frame.unitOpacity.get(ninja.id), 1);
+  deepEqual(smokeAt(frame), []);
+
+  // Each moment is checked 10ms after it, clear of rounding at its edge.
+  frame = advance(530); // the impact, at 0.52s: smoke where the ninja stands
+  deepEqual(smokeAt(frame), ["back 0,0", "front 0,0"]);
+  frame = advance(50); // 0.58s: it's vanishing, with its sound
+  ok(heard(VANISH_SOUND));
+  equal(heard(REAPPEAR_SOUND), false);
+  ok(frame.unitOpacity.get(ninja.id)! < 1);
+  frame = advance(110); // 0.69s
+  equal(frame.unitOpacity.get(ninja.id), 0, "gone");
+  advance(200); // 0.89s
+  ok(heard(REAPPEAR_SOUND));
+
+  frame = advance(190); // 1.08s: the ninja has landed, the knight blinked off
+  equal(frame.visualPositions.has(ninja.id), false, "drawn on its new tile");
+  equal(frame.unitOpacity.has(ninja.id), false);
+  equal(frame.unitOpacity.get(knight.id), 0);
+  deepEqual(smokeAt(frame), ["back 0,0", "back 5,4", "front 0,0", "front 5,4"]);
+
+  frame = advance(100); // 1.18s: the knight has landed
+  equal(frame.visualPositions.has(knight.id), false);
+  equal(frame.unitOpacity.has(knight.id), false);
+});
+
+test("a swap costs whatever the settings price it at, and without the AP there's no one to swap with", async () => {
+  let { game } = await board(DOJO, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, AllyAbility: 2 },
+  });
+  game.handleTileClick(0, 0);
+  game.handleTileClick(5, 4);
+  equal(game.game.ap, 3);
+
+  ({ game } = await board(DOJO, {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, AllyAbility: 6 },
+  }));
+  game.handleTileClick(0, 0);
+  deepEqual(game.allyAbilityTargets, []);
+});
+
+// --- knockback --------------------------------------------------------------
+
+test("a knockback pushes the defender a tile away from the attacker, and says so", async () => {
+  const { game, log, unit } = await board([
+    placed("brute", 2, 2),
+    placed("orc", 3, 2, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(at(unit("orc")), [4, 2]);
+  ok(log.includes("orc is knocked to (4,2)."));
+});
+
+test("with art, a knocked-back unit waits on its old tile for the hit, then slides over 0.1s, easing in and out", async () => {
+  const { game, frames, unit, advance } = await artBoard(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    ["brute", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const x = (frame: RenderState) => frame.visualPositions.get(orc.id)!.x;
+  equal(x(frames.at(-1)!), 3, "held on its old tile until the hit lands");
+  equal(x(advance(500)), 3, "the hit lands");
+  equal(
+    x(advance(25)),
+    3.125,
+    "a quarter of the way in time, an eighth in distance",
+  );
+  equal(x(advance(75)), 4, "there");
+  equal(advance(600).visualPositions.has(orc.id), false, "settled on its tile");
+});
+
+test("an arcing knockback takes 0.6s to land", async () => {
+  const { game, unit, advance } = await artBoard(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1)],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500);
+  equal(advance(300).visualPositions.get(orc.id)!.x, 3.5, "halfway at 0.3s");
+});
+
+test("a knockback that knocks the unit out carries it to its new tile as it falls, always in 0.1s", async () => {
+  // Even the slinger's arcing shove lands in 0.1s on a falling unit.
+  const { game, unit, clip, advance } = await artBoard(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500);
+  equal(clip(orc), "KnockedOut");
+  // The knockout's slow motion runs the first 0.08s of it over 0.8s.
+  equal(advance(500).visualPositions.get(orc.id)!.x, 3.5);
+  advance(300);
+  equal(advance(20).visualPositions.get(orc.id)!.x, 4);
+});
+
+/** The harpooner two tiles left of `target`, both with art, the harpoon and the numbers too. */
+function harpoonBoard(target: string, healthFraction = 1) {
+  return board(
+    [placed("harpooner", 0, 2), placed(target, 2, 2, 1, { healthFraction })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART, ...FLYOUT_ART },
+    ["harpooner", target],
+  );
+}
+
+test("a harpoon flies at the throw and hits as it lands, its number and bar 0.12s on, but the pull waits for the yank on the rope", async () => {
+  const { game, unit, clip, advance } = await harpoonBoard("orc");
+  const orc = unit("orc");
+  const damage = damageOf(game, unit("harpooner"), orc);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const x = (frame: RenderState) => frame.visualPositions.get(orc.id)!.x;
+
+  // Thrown at the swing's 0.5s at the orc where it stands - not the tile
+  // the pull will leave it on - two tiles at ten a second.
+  const [harpoon] = advance(600).projectiles;
+  deepEqual(harpoon!.to, { x: 2, y: 2 });
+  equal(harpoon!.fraction, 0.5, "in the air");
+  let frame = advance(100);
+  deepEqual(frame.projectiles, [], "landed at 0.7s");
+  // The number floats up 0.12s after the harpoon lands, and the bar
+  // drops with it...
+  frame = advance(120);
+  equal(frame.flyouts[0]!.text, String(damage));
+  ok(frame.healthBarOpacity.has(orc.id));
+  // ...but the orc holds its ground, looking unhurt, until she yanks at
+  // 1.0s.
+  frame = advance(170);
+  equal(x(frame), 2, "not pulled yet");
+  equal(frame.displayHp.get(orc.id), 1000 - damage, "the bar went first");
+  equal(clip(orc), "IdleFull", "standing as before the hit");
+  frame = advance(10);
+  equal(clip(orc), "Damaged", "the yank");
+  frame = advance(25);
+  equal(x(frame), 1.875, "on its way");
+  equal(x(advance(75)), 1, "pulled in next to her");
+});
+
+test("a harpoon that knocks its target out drags the body in as it falls, with the yank", async () => {
+  const { game, unit, clip, clips, advance } = await harpoonBoard("orc", 0.2);
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  // The slow motion goes off the spear landing at 0.7s, not the yank, so
+  // 0.8s of it are over by the time the body is pulled.
+  advance(700);
+  advance(800);
+  advance(210);
+  equal(orc.knockedOut, true, "out since the hit");
+  ok(!clips(orc).includes("KnockedOut"), "still standing until the yank");
+  advance(10);
+  equal(clip(orc), "KnockedOut");
+  equal(advance(50).visualPositions.get(orc.id)!.x, 1.5);
+  equal(advance(50).visualPositions.get(orc.id)!.x, 1);
+});
+
+test("a harpooned unit that dies when knocked out starts fading with the yank, not the hit", async () => {
+  const { game, frames, unit, advance } = await harpoonBoard("skeleton", 0.2);
+  const skeleton = unit("skeleton");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(700); // the spear lands...
+  advance(800); // ...and slows the board for 0.8s
+  advance(210);
+  equal(frames.at(-1)!.unitOpacity.get(skeleton.id), undefined, "solid");
+  advance(10);
+  ok(frames.at(-1)!.units.includes(skeleton), "still drawn");
+  ok(advance(200).unitOpacity.get(skeleton.id)! < 1, "fading");
+});
+
+// --- projectiles ------------------------------------------------------------
+
+/** A ranged `shooter` two tiles left of an orc, with the shots' art. */
+function range(shooter: string, gap = 2) {
+  return board(
+    [placed(shooter, 0, 2), placed("orc", gap, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+}
+const srcOf = (image: unknown) => (image as HTMLImageElement).src;
+
+test("a ranged attack flies its shot to the target, and the hit lands as it arrives", async () => {
+  const { game, frames, unit, advance } = await range("archer");
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  // Two tiles at ten tiles a second: 0.2s.
+  let frame = frames.at(-1)!;
+  const [shot] = frame.projectiles;
+  deepEqual(
+    [shot!.from, shot!.to],
+    [
+      { x: 0, y: 2 },
+      { x: 2, y: 2 },
+    ],
+  );
+  equal(shot!.fraction, 0);
+  equal(shot!.orient, "direction");
+  ok(srcOf(shot!.image).endsWith("/test/arrow-hd.png"));
+  equal(frame.healthBarOpacity.has(orc.id), false);
+
+  frame = advance(100);
+  equal(frame.projectiles[0]!.fraction, 0.5);
+  equal(frame.healthBarOpacity.has(orc.id), false, "still in the air");
+
+  frame = advance(100);
+  deepEqual(frame.projectiles, [], "arrived");
+  equal(frame.healthBarOpacity.has(orc.id), false, "its bar waits");
+  equal(advance(119).healthBarOpacity.has(orc.id), false);
+  ok(advance(1).healthBarOpacity.has(orc.id), "hit, its bar 0.12s on");
+});
+
+test("a shot bursts its impact effect on the target when it lands", async () => {
+  const { game, frames, advance } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.castEffects, []);
+  advance(210); // landed...
+  // ...and its burst, added just after that frame, shows from the next.
+  await new Promise((resolve) => setImmediate(resolve));
+  const [burst] = advance(10).castEffects;
+  deepEqual([burst!.x, burst!.y], [2, 2]);
+});
+
+test("a slow shot is sped up so it never takes more than half a second", async () => {
+  const { game, unit, advance } = await range("slowpoke");
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(advance(250).projectiles[0]!.fraction, 0.5);
+  equal(advance(369).healthBarOpacity.has(orc.id), false);
+  ok(
+    advance(1).healthBarOpacity.has(orc.id),
+    "lands at 0.5s, not 2s: its bar 0.12s on",
+  );
+});
+
+test("a tumbling lob arcs a tile high and spins, landing in the time its arc sets, not its distance", async () => {
+  // Three tiles away, but an Arc + Spin shot is timed as twice its one-tile
+  // arc: two tiles, so 0.2s.
+  const { game, unit, advance } = await range("lobber", 3);
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(3, 2);
+  const [shot] = advance(100).projectiles;
+  equal(shot!.fraction, 0.5);
+  equal(shot!.liftUnits, 60, "at the top of its arc");
+  equal(shot!.orient, "spin");
+  equal(shot!.spinAngle, 0.1 * 2 * 2 * Math.PI, "two turns a second");
+  equal(advance(219).healthBarOpacity.has(orc.id), false);
+  ok(
+    advance(1).healthBarOpacity.has(orc.id),
+    "landed at 0.2s, its bar 0.12s on",
+  );
+});
+
+test("a thrown weapon flies as its puppet's picture, and as the upgraded one once a weapon is equipped", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    { hand: ["sword"] },
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenade-hd.png",
+    ),
+  );
+  advance(300); // landed
+  game.undo();
+
+  game.handleHandClick(0);
+  game.handleTileClick(0, 2); // the sword, on the grenadier
+  equal(unit("grenadier").buffs.length, 1);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenadeUp-hd.png",
+    ),
+  );
+});
+
+test("a thrown weapon keeps its plain picture, equipped or not, when its upgraded one has no art", async () => {
+  const { game, frames } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    { hand: ["sword"] },
+    [],
+    { "proj/grenade.png": { w: 12, h: 12 } },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 2); // the sword, on the grenadier
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenade-hd.png",
+    ),
+  );
+});
+
+test("a shot with nothing to draw it isn't drawn, not even as another's picture, and its hit lands at once", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("dud", 0, 2), placed("archer", 0, 4), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.projectiles, []);
+  equal(advance(119).healthBarOpacity.has(unit("orc").id), false);
+  ok(advance(1).healthBarOpacity.has(unit("orc").id), "its bar 0.12s on");
+});
+
+test("a thrown puppet with no sound of its own still flies", async () => {
+  const { game, frames } = await board(
+    [placed("rocker", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    srcOf(frames.at(-1)!.projectiles[0]!.image).endsWith(
+      "/proj/grenade-hd.png",
+    ),
+  );
+});
+
+test("a thrown weapon's own sound plays on its puppet's cue", async () => {
+  const { game, advance } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(heard("sound/Test_Fuse.mp3"), false);
+  advance(60);
+  ok(heard("sound/Test_Fuse.mp3"), "0.05s in");
+});
+
+test("with no art to fly, there's no shot and the hit lands at once", async () => {
+  const { game, frames, unit, advance } = await board([
+    placed("archer", 0, 2),
+    placed("orc", 2, 2, 1),
+  ]);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.projectiles, []);
+  equal(advance(119).healthBarOpacity.has(unit("orc").id), false);
+  ok(advance(1).healthBarOpacity.has(unit("orc").id), "its bar 0.12s on");
+});
+
+// --- undo and effects still playing -----------------------------------------
+
+test("undo takes away a shot still in the air, and it never bursts on the target", async () => {
+  const { game, frames, advance } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(advance(100).projectiles.length, 1, "halfway there");
+  game.undo();
+  deepEqual(frames.at(-1)!.projectiles, []);
+  advance(200);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(10).castEffects, [], "no burst where it would have landed");
+});
+
+test("undo takes away an impact burst still playing", async () => {
+  const { game, frames, advance } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(210);
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(advance(10).castEffects.length, 1);
+  game.undo();
+  deepEqual(frames.at(-1)!.castEffects, []);
+});
+
+test("undo takes away a launch flash still showing", async () => {
+  const { game, frames } = await range("archer");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(frames.at(-1)!.effectFlashes.length, 1, "the bow's flash");
+  game.undo();
+  deepEqual(frames.at(-1)!.effectFlashes, []);
+});
+
+// --- chain lightning --------------------------------------------------------
+
+/** A wizard two tiles from an orc, with a second orc right behind it. */
+const STORM = [
+  placed("wizard", 0, 2),
+  placed("orc", 2, 2, 1),
+  placed("orc", 3, 2, 1),
+];
+const CHAIN_ART = {
+  "test/burst.png": { w: 20, h: 20 },
+  "test/bolt1.png": { w: 64, h: 16 },
+  "test/bolt2.png": { w: 64, h: 16 },
+};
+
+test("a chain attack jumps from its target to the next enemy in reach, each hit landing 0.15s after the one before", async () => {
+  const { game, frames, advance } = await board(STORM);
+  const [first, second] = game.game.units.filter((u) => u.typeName === "orc");
+  const hits = resolveAttack(game.game, game.game.units[0]!.id, first!.id).hits;
+  deepEqual(
+    hits.map((h) => h.unitId),
+    [first!.id, second!.id],
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  equal(first!.hp, 1000 - hits[0]!.damage);
+  equal(second!.hp, 1000 - hits[1]!.damage);
+  ok(hits[1]!.damage < hits[0]!.damage, "weaker down the chain");
+
+  let frame = advance(120);
+  ok(frame.healthBarOpacity.has(first!.id), "its bar, with its number");
+  equal(frame.healthBarOpacity.has(second!.id), false);
+  frame = advance(160);
+  ok(frame.healthBarOpacity.has(second!.id), "the second hop has landed");
+  // No bolt art here, so nothing is drawn - the hits still land in turn.
+  deepEqual(frame.chainBolts, []);
+  deepEqual(frame.effectFlashes, []);
+});
+
+test("its bolt flickers across each hop as it goes, a burst flashing on each unit it reaches", async () => {
+  const { game, advance } = await board(STORM, {}, {}, [], CHAIN_ART);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const hop = (b: { from: { x: number }; to: { x: number } }) =>
+    `${b.from.x}->${b.to.x}`;
+
+  // Just after the cast: the first hop's first flicker, and a burst on the
+  // orc it hit.
+  let frame = advance(10);
+  deepEqual(frame.chainBolts.map(hop), ["0->2"]);
+  equal(frame.chainBolts[0]!.thickness, 1);
+  ok(srcOf(frame.chainBolts[0]!.image).endsWith("/test/bolt1-hd.png"));
+  deepEqual(
+    frame.effectFlashes.map((f) => f.at.x),
+    [2],
+  );
+
+  // 0.16s: the first hop's last flicker - flipped, and lingering - with the
+  // second hop's first, thinner, bolt; a burst on each orc.
+  frame = advance(150);
+  deepEqual(frame.chainBolts.map(hop).sort(), ["0->2", "2->3"]);
+  const [lingering, next] = [...frame.chainBolts].sort(
+    (a, b) => a.from.x - b.from.x,
+  );
+  equal(lingering!.flipped, true);
+  equal(next!.thickness, 0.8);
+  deepEqual(frame.effectFlashes.map((f) => f.at.x).sort(), [2, 3]);
+
+  frame = advance(800);
+  deepEqual(frame.chainBolts, [], "all faded");
+  deepEqual(frame.effectFlashes, []);
+});
+
+test("a chain heal reaches the next hurt ally too, all of it at once, and says who it chained to", async () => {
+  const { game, log, advance } = await board(
+    [
+      placed("shaman", 0, 2),
+      placed("archer", 1, 2, 0, { healthFraction: 0.5 }),
+      placed("knight", 2, 2, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    CHAIN_ART,
+  );
+  const [shaman, archer, knight] = game.game.units;
+  const hits = resolveHeal(game.game, shaman!.id, archer!.id).hits;
+  deepEqual(
+    hits.map((h) => h.unitId),
+    [archer!.id, knight!.id],
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  equal(archer!.hp, hits[0]!.hpAfter);
+  equal(knight!.hp, hits[1]!.hpAfter);
+  ok(log.includes(`The heal chains to knight for ${hits[1]!.amount}.`));
+  // Both hops' bolts at once - a heal's chain isn't staggered.
+  deepEqual(
+    advance(10)
+      .chainBolts.map((b) => `${b.from.x}->${b.to.x}`)
+      .sort(),
+    ["0->1", "1->2"],
+  );
+});
+
+test("a chain attack that leeches heals its attacker as its first strike lands", async () => {
+  const { game, unit, advance } = await board([
+    placed("stormleech", 0, 2, 0, { healthFraction: 0.5 }),
+    placed("orc", 2, 2, 1),
+    placed("orc", 3, 2, 1),
+  ]);
+  const caster = unit("stormleech");
+  const { events } = resolveAttack(game.game, caster.id, unit("orc").id);
+  ok(events.some((e) => e.type === "heal" && e.unitId === caster.id));
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  ok(
+    advance(100).displayHp.get(caster.id)! > 500,
+    "filling before the second strike, at 0.15s",
+  );
+});
+
+// --- the door ---------------------------------------------------------------
+
+/** A point inside the door's drop box: it stands on the canvas's bottom edge, at its left. */
+const DOOR_POINT: [number, number] = [43, 718];
+/** Which of the door's three pictures is up: "closed", "open" or "lit". */
+const doorLook = (frame: RenderState) =>
+  /door\/(\w+)-hd\.png$/.exec(srcOf(frame.door!.pose[0]!.image))?.[1];
+
+test("the door stands shut by the rack, its banner counting the tiles left in the chest", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    DOOR_ART,
+  );
+  let frame = frames.at(-1)!;
+  equal(doorLook(frame), "closed");
+  equal(frame.door!.deckCount, 1);
+  game.swapHandTile(0);
+  equal(frames.at(-1)!.door!.deckCount, 2);
+});
+
+test("a tile held over the door lights it up, and it goes out when the tile is carried away", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    DOOR_ART,
+  );
+  game.beginHandDrag(0, 500, 300);
+  game.updateHandDrag(...DOOR_POINT);
+  equal(doorLook(frames.at(-1)!), "lit");
+  game.updateHandDrag(500, 300);
+  equal(doorLook(frames.at(-1)!), "closed");
+});
+
+test("dropping a dragged tile on the door swaps it into the chest", async () => {
+  const { game } = await board(STANDARD, {}, { hand: SEVEN }, [], DOOR_ART);
+  game.beginHandDrag(0, 500, 300);
+  game.endHandDrag(...DOOR_POINT, true);
+  equal(game.rack[0], null);
+  deepEqual(game.chest, ["armor", "sword"]);
+  equal(game.game.ap, 4);
+  ok(heard("sound/UI_Game_Chest_Tap.mp3"));
+});
+
+test("ending the turn swings the door open, with its creak, and it shuts again after", async () => {
+  const { game, frames, advance } = await board(
+    STANDARD,
+    {},
+    { hand: SEVEN },
+    [],
+    DOOR_ART,
+  );
+  game.swapHandTile(0);
+  game.endTurn();
+  equal(doorLook(frames.at(-1)!), "open");
+  equal(heard("sound/Test_DoorOpen.mp3"), false);
+  advance(110);
+  ok(heard("sound/Test_DoorOpen.mp3"));
+  equal(doorLook(advance(900)), "closed", "its 1s clip is over");
+});
+
+test("a puzzle that hides the tile chest has no door, so a tile can't be dropped into it", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    {
+      hand: SEVEN,
+      script: {
+        onStart: [
+          { tag: "hideUI", attrs: { name: "TileChest" }, text: "", body: [] },
+        ],
+      },
+    },
+    [],
+    DOOR_ART,
+  );
+  equal(frames.at(-1)!.door, null);
+  game.beginHandDrag(0, 500, 300);
+  game.endHandDrag(...DOOR_POINT, true);
+  equal(game.rack[0], "sword", "back on the rack");
+  deepEqual(game.chest, ["armor"]);
+});
+
+// --- premium squares and auras ---------------------------------------------
+
+/** Each aura a unit is showing, as [draw order, height] - the power ring is [1000, -20], knocked out [1, 15], Weaken [-1, 30]. */
+const aurasOn = (frame: RenderState, u: { id: number }) =>
+  (frame.auraPoses.get(u.id) ?? []).map((a) => [a.zOrder, a.offsetY]);
+const POWER_RING = [1000, -20];
+const KO_RING = [1, 15];
+const CHIME = "sound/Test_Chime.mp3";
+
+test("a premium square shows its overlay art", async () => {
+  const square = { type: "Power", x: 4, y: 2 };
+  let { frames } = await board(
+    STANDARD,
+    {},
+    { premiumTiles: [square] },
+    [],
+    PREMIUM_ART,
+  );
+  let frame = frames.at(-1)!;
+  deepEqual(frame.premiumTiles, [square]);
+  ok(
+    srcOf(frame.premiumTileImages.get("power")).endsWith(
+      "/PremiumTile_Power-hd.png",
+    ),
+  );
+
+  ({ frames } = await board(STANDARD, {}, { premiumTiles: [square] }));
+  equal(
+    frames.at(-1)!.premiumTileImages.has("power"),
+    false,
+    "no art, no overlay",
+  );
+});
+
+test("a unit already standing on a premium square wears its ring low at its feet, with no fanfare", async () => {
+  const { frames, unit, advance } = await board(
+    [placed("knight", 4, 2)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
+    [],
+    AURA_ART,
+  );
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [POWER_RING]);
+  advance(100); // past where its entrance would chime
+  equal(heard(CHIME), false);
+});
+
+test("walking onto a premium square puts the ring on as the unit arrives, with its chime", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 2, y: 0 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 0); // two tiles: 0.6s
+  deepEqual(aurasOn(advance(300), knight), [], "not while still walking");
+  deepEqual(aurasOn(advance(310), knight), [POWER_RING], "there");
+  equal(heard(CHIME), false);
+  advance(60);
+  ok(heard(CHIME), "its entrance chimes 0.05s in");
+});
+
+test("after its entrance, a premium ring falls into step with one that was already there", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("knight", 4, 2)],
+    {},
+    {
+      premiumTiles: [
+        { type: "Power", x: 2, y: 0 },
+        { type: "Power", x: 4, y: 2 },
+      ],
+    },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const [walker, stander] = game.game.units;
+  /** How opaque each knight's ring is drawn `ms` from now. */
+  const ringsAfter = (ms: number) => {
+    const frame = advance(ms);
+    return [walker!, stander!].map(
+      (u) => frame.auraPoses.get(u.id)![0]!.pose[0]!.alpha,
+    );
+  };
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 0); // two tiles: 0.6s
+  advance(610); // there: its 1s entrance starts
+  const [entering, resting] = ringsAfter(990);
+  equal(entering, 1, "still entering");
+  ok(resting! < 1);
+  const [walkerRing, standerRing] = ringsAfter(20);
+  ok(standerRing! < 1);
+  near(walkerRing!, standerRing!);
+});
+
+test("walking off a premium square takes the ring away", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 0)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 2, y: 0 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  deepEqual(aurasOn(advance(610), knight), []);
+});
+
+test("a knocked-out unit keeps a premium square's ring until the hit lands, then shows the knocked-out ring as it falls", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    { premiumTiles: [{ type: "Power", x: 3, y: 2 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  const orc = unit("orc");
+  deepEqual(aurasOn(frames.at(-1)!, orc), [POWER_RING]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(
+    aurasOn(frames.at(-1)!, orc),
+    [POWER_RING],
+    "down in the rules, not yet on screen",
+  );
+  deepEqual(aurasOn(advance(499), orc), [POWER_RING], "still standing there");
+  deepEqual(aurasOn(advance(1), orc), [KO_RING], "the hit lands: it falls");
+});
+
+test("a unit knocked onto a premium square gets its ring, and the chime, as the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["brute", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(at(orc), [4, 2], "on the square in the rules");
+  deepEqual(aurasOn(frames.at(-1)!, orc), [], "not on screen yet");
+  deepEqual(aurasOn(advance(499), orc), []);
+  equal(heard(CHIME), false);
+  deepEqual(aurasOn(advance(1), orc), [POWER_RING], "the hit: it slides on");
+  advance(60);
+  ok(heard(CHIME), "its entrance chimes 0.05s in");
+});
+
+test("a unit knocked off a premium square keeps its ring until the hit lands", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("brute", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 3, y: 2 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["brute", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(aurasOn(frames.at(-1)!, orc), [POWER_RING]);
+  deepEqual(aurasOn(advance(499), orc), [POWER_RING]);
+  deepEqual(aurasOn(advance(1), orc), [], "knocked off it");
+});
+
+test("a harpooned unit changes ring as the harpoon hits, before the yank pulls it across", async () => {
+  // Off the Power square at 2,2 and onto the one at 1,2: the harpoon lands
+  // at 0.7s, the yank comes at 1.0s.
+  const { game, unit, advance } = await board(
+    [placed("harpooner", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {
+      premiumTiles: [
+        { type: "Power", x: 2, y: 2 },
+        { type: "Power", x: 1, y: 2 },
+      ],
+    },
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART, ...AURA_ART },
+    ["harpooner", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  advance(699);
+  equal(heard(CHIME), false, "the old square's ring, no entrance yet");
+  advance(1);
+  const frame = advance(60);
+  deepEqual(aurasOn(frame, orc), [POWER_RING]);
+  ok(heard(CHIME), "the new square's entrance, from the hit");
+  equal(frame.visualPositions.get(orc.id)!.x, 2, "still waiting on the yank");
+});
+
+test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {
+  const { game, frames, unit } = await board(
+    STANDARD,
+    {},
+    { hand: ["scroll"] },
+    [],
+    AURA_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
+});
+
+// --- the hint arrow ----------------------------------------------------------
+
+const ARROW_ART = { "TutorialArrow01.png": { w: 128, h: 128 } };
+/** A board whose script shows an arrow with these attributes as it starts. */
+const arrowBoard = (
+  attrs: Record<string, string>,
+  art: Record<string, { w: number; h: number }> = ARROW_ART,
+) =>
+  board(
+    STANDARD,
+    {},
+    { script: { onStart: [node("showArrow", attrs)] } },
+    [],
+    art,
+  );
+
+test("a script's arrow can point at a board square, the way it says", async () => {
+  const { frames, advance } = await arrowBoard({
+    grid: "GameBoard",
+    slotX: "3",
+    slotY: "1",
+    orientation: "Left",
+  });
+  const arrow = frames.at(-1)!.arrow!;
+  deepEqual(arrow.target, { kind: "tile", x: 3, y: 1 });
+  equal(arrow.orientation, "Left");
+  ok(srcOf(arrow.image).endsWith("/TutorialArrow01-hd.png"));
+  const later = advance(250).arrow!;
+  equal(later.animMs - arrow.animMs, 250, "it bobs on the board's clock");
+});
+
+test("an arrow can point at the reset wheel or at a rack slot", async () => {
+  let { frames } = await arrowBoard({ uiElement: "ResetButton" });
+  deepEqual(frames.at(-1)!.arrow!.target, { kind: "apWheel" });
+  ({ frames } = await arrowBoard({ grid: "TileRack", slotX: "2" }));
+  deepEqual(frames.at(-1)!.arrow!.target, { kind: "handSlot", slot: 2 });
+});
+
+test("a square with no row given is on the bottom row", async () => {
+  const { frames } = await arrowBoard({ grid: "GameBoard", slotX: "5" });
+  deepEqual(frames.at(-1)!.arrow!.target, { kind: "tile", x: 5, y: 0 });
+});
+
+test("an arrow at something the board doesn't have, or with no art to draw, isn't shown", async () => {
+  let { frames } = await arrowBoard({ uiElement: "SubmitButton" });
+  equal(frames.at(-1)!.arrow, null);
+  ({ frames } = await arrowBoard({ grid: "GameBoard" }));
+  equal(frames.at(-1)!.arrow, null, "a square with no column");
+  ({ frames } = await arrowBoard({ grid: "GameBoard", slotX: "3" }, {}));
+  equal(frames.at(-1)!.arrow, null, "no art");
+});
+
+test("the arrow goes when the script hides it - here, once the player has made a move", async () => {
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    {
+      script: {
+        onStart: [
+          node("showArrow", { grid: "GameBoard", slotX: "1", slotY: "1" }),
+          node("setSection", { name: "main" }),
+        ],
+        sections: {
+          main: [
+            node("untilTag", { tagName: "Moved" }, [
+              node("onAPRemaining", { count: "4" }, [node("hideArrow")]),
+            ]),
+          ],
+        },
+      },
+    },
+    [],
+    ARROW_ART,
+  );
+  ok(frames.at(-1)!.arrow);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  equal(frames.at(-1)!.arrow, null);
+});
+
+// --- the back button ---------------------------------------------------------
+
+const BACK_ART = {
+  "UI_BackButton.png": { w: 68, h: 75 },
+  "UI_BackButton_Pressed.png": { w: 68, h: 75 },
+};
+
+test("the back button shows its pressed art while it's held, and its normal art again after", async () => {
+  const { game, frames, advance } = await board(STANDARD, {}, {}, [], BACK_ART);
+  const look = (frame: RenderState) => srcOf(frame.backButton!.image);
+  ok(look(frames.at(-1)!).endsWith("/UI_BackButton-hd.png"));
+  game.setBackButtonPressed(true);
+  ok(look(advance(0)).endsWith("/UI_BackButton_Pressed-hd.png"));
+  game.setBackButtonPressed(false);
+  ok(look(advance(0)).endsWith("/UI_BackButton-hd.png"));
+});
+
+test("with no pressed art a held button keeps its normal look, and with no art there's no button", async () => {
+  let { game, advance } = await board(STANDARD, {}, {}, [], {
+    "UI_BackButton.png": { w: 68, h: 75 },
+  });
+  game.setBackButtonPressed(true);
+  ok(srcOf(advance(0).backButton!.image).endsWith("/UI_BackButton-hd.png"));
+
+  ({ game, advance } = await board());
+  equal(advance(0).backButton, null);
+});
+
+// --- big-attack banners ------------------------------------------------------
+
+const BANNER_ART = { "BigNotify.png": { w: 128, h: 32 } };
+
+/** A board where `attacker` has raged (power x3) next to an orc, ready to swing. */
+async function ragingBoard(
+  attacker = "knight",
+  art: Record<string, { w: number; h: number }> = BANNER_ART,
+) {
+  const b = await board(
+    [placed(attacker, 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    { hand: ["rage"] },
+    [],
+    art,
+  );
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(2, 2);
+  return b;
+}
+
+/** Fills the strings table with `entries` for the rest of `run`, then empties it again. */
+async function withStrings(
+  entries: Record<string, string>,
+  run: () => Promise<void>,
+) {
+  const load = async (text: string) => {
+    // mockFetch's own undo would put back the real fetch, not this file's.
+    const ours = globalThis.fetch;
+    mockFetch(() => ({ bytes: utf16leBytes(text) }));
+    try {
+      await loadStrings("test.strings");
+    } finally {
+      globalThis.fetch = ours;
+    }
+  };
+  await load(
+    Object.entries(entries)
+      .map(([key, value]) => `"${key}" = "${value}";`)
+      .join("\n"),
+  );
+  try {
+    await run();
+  } finally {
+    await load("");
+  }
+}
+
+test("a big attack names itself over the attacker as it starts, then fades away", async () => {
+  const { game, frames, advance } = await ragingBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const [banner] = frames.at(-1)!.banners;
+  deepEqual(
+    [banner!.text, banner!.x, banner!.y],
+    ["<Big Attack>!", 2, 2],
+    "no name for it in the strings, so the stand-in",
+  );
+  deepEqual([banner!.dropPoints, banner!.alpha], [5, 1]);
+  deepEqual(advance(1300).banners, [], "gone");
+});
+
+test("a big attack's banner uses the unit's own name for it - or its other one for a point-blank melee hit", async () => {
+  await withStrings(
+    {
+      Entity_knight_PowerAttackDisplayName: "Sword Storm",
+      Entity_duelist_AltPowerAttackDisplayName: "Point Blank",
+    },
+    async () => {
+      let { game, frames } = await ragingBoard("knight");
+      game.handleTileClick(2, 2);
+      game.handleTileClick(3, 2);
+      equal(frames.at(-1)!.banners[0]!.text, "Sword Storm!");
+
+      ({ game, frames } = await ragingBoard("duelist"));
+      game.handleTileClick(2, 2);
+      game.handleTileClick(3, 2);
+      equal(frames.at(-1)!.banners[0]!.text, "Point Blank!");
+    },
+  );
+});
+
+test("an ordinary attack has no banner", async () => {
+  const { game, frames } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    BANNER_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(frames.at(-1)!.banners, []);
+});
+
+test("with no banner font nothing is drawn, and undo takes a banner away", async () => {
+  let { game, frames } = await ragingBoard("knight", {});
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(frames.at(-1)!.banners, [], "no font");
+
+  ({ game, frames } = await ragingBoard());
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(frames.at(-1)!.banners.length, 1);
+  game.undo();
+  deepEqual(frames.at(-1)!.banners, []);
+});
+
+// --- the necromancer ---------------------------------------------------------
+
+/** A necromancer two tiles from a knocked-out orc, with a knocked-out knight of its own nearby. */
+const NECROPOLIS = [
+  placed("necromancer", 1, 2),
+  placed("orc", 3, 2, 1, { knockedOut: true }),
+  placed("knight", 1, 3, 0, { knockedOut: true }),
+];
+const necroBoard = () =>
+  board(NECROPOLIS, {}, {}, [], { ...PUPPET_ART, ...PROJECTILE_ART }, [
+    "necromancer",
+    "orc",
+    "phantom",
+  ]);
+/** The unit standing on (x, y). */
+const standingAt = (game: GameController, x: number, y: number) =>
+  game.game.units.find((u) => u.x === x && u.y === y && !u.knockedOut);
+
+test("a necromancer can take aim at a knocked-out body, the enemy's or its own side's", async () => {
+  const { game } = await board(NECROPOLIS);
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets.map((u) => u.typeName).sort(), [
+    "knight",
+    "orc",
+  ]);
+});
+
+test("raising a body stomps it and stands a phantom up in its place, on the necromancer's side", async () => {
+  const { game, log, unit } = await board(NECROPOLIS);
+  const body = unit("orc");
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.units.includes(body), false, "stomped off the board");
+  equal(game.game.stompCount, 1);
+  const phantom = standingAt(game, 3, 2)!;
+  deepEqual(
+    [phantom.typeName, phantom.player, phantom.hp],
+    ["phantom", 0, 100],
+  );
+  ok(log.includes("necromancer raises a phantom from orc. AP: 4"));
+});
+
+test("with art, a necromancer raises with its Ability clip and no bolt, the phantom appearing with its burst as the body goes, at the clip's Attack tag", async () => {
+  const { game, frames, clip, advance } = await necroBoard();
+  const necro = game.game.units.find((u) => u.typeName === "necromancer")!;
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(necro), "Ability", "not its attack");
+  const phantom = standingAt(game, 3, 2)!;
+  equal(frames.at(-1)!.unitOpacity.get(phantom.id), 0, "not there yet");
+  advance(150);
+  ok(heard("sound/Test_Raise.mp3"), "the clip's own sound");
+  advance(40);
+  equal(frames.at(-1)!.unitOpacity.get(phantom.id), 0);
+  equal(heard(STOMP), false);
+
+  advance(20); // 0.21s: the Ability clip's 0.2s Attack tag
+  equal(frames.at(-1)!.unitOpacity.get(phantom.id), undefined, "shown");
+  equal(clip(phantom), "Revived");
+  ok(heard(STOMP), "the body taken at the same moment");
+  deepEqual(frames.at(-1)!.projectiles, [], "no bolt");
+  await new Promise((resolve) => setImmediate(resolve));
+  const [burst] = advance(10).castEffects;
+  deepEqual([burst!.x, burst!.y], [3, 2]);
+  advance(500); // past the 0.5s Revived clip
+  equal(clip(phantom), "IdleFull");
+});
+
+test("a raise finishes 0.07s after the Ability clip, so a stomp challenge it wins ends then", async () => {
+  const { game, outcomes, advance } = await board(
+    NECROPOLIS,
+    {},
+    {
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: { main: [node("onStomp", {}, [node("victory")])] },
+      },
+    },
+    [],
+    PUPPET_ART,
+    ["necromancer"],
+  );
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  advance(365); // 0.06s before the 0.3s clip, 0.01s after it: 0.37s
+  deepEqual(outcomes, []);
+  advance(10);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a raging necromancer still raises with its Ability clip: no big attack, no banner", async () => {
+  const { game, frames, clip } = await board(
+    NECROPOLIS,
+    {},
+    { hand: ["rage"] },
+    [],
+    { ...PUPPET_ART, ...BANNER_ART },
+    ["necromancer"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(1, 2);
+  const necro = game.game.units.find((u) => u.typeName === "necromancer")!;
+  ok(isBigAttack(game.game, necro), "an attack now would be big");
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(necro), "Ability");
+  deepEqual(frames.at(-1)!.banners, []);
+});
+
+test("a necromancer's bodies take the second attack reticle, a standing enemy the first", async () => {
+  const { game, frames } = await board(
+    [...NECROPOLIS, placed("orc", 1, 1, 1)],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`).sort();
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@1,1"]);
+  deepEqual(at(frame.raiseTargets), ["knight@1,3", "orc@3,2"]);
+  ok(srcOf(frame.raiseTargetRingImage).endsWith("/AttackReticle2-hd.png"));
+});
+
+test("a wraith's bodies keep the plain attack reticle: it consumes them, it doesn't raise them", async () => {
+  const { game, frames } = await board(GRAVEYARD);
+  game.handleTileClick(2, 2);
+  const frame = frames.at(-1)!;
+  equal(frame.attackTargets.length, 2);
+  deepEqual(frame.raiseTargets, []);
+});
+
+test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {
+  const fetched = recordFetches();
+  await necroBoard();
+  ok(fetched.some((url) => url.endsWith("/test/phantom.Puppet")));
+  ok(fetched.some((url) => url.endsWith("/fx/phantomSpawn.Puppet")));
+});
+
+test("undoing a raise takes the phantom away and puts the body back", async () => {
+  const { game, unit, advance } = await necroBoard();
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  advance(200);
+  game.undo();
+  equal(standingAt(game, 3, 2), undefined);
+  equal(unit("orc").knockedOut, true, "the body is back");
+});
+
+// --- the wraith --------------------------------------------------------------
+
+/** A wraith beside a knocked-out orc, with a knocked-out knight of its own behind it. */
+const GRAVEYARD = [
+  placed("wraith", 2, 2),
+  placed("orc", 3, 2, 1, { knockedOut: true }),
+  placed("knight", 1, 2, 0, { knockedOut: true }),
+];
+/** Which tier's picture the wraith is drawn with. */
+const wraithLook = (frame: RenderState, wraith: { id: number }) =>
+  Number(
+    /wraith\/w(\d)-hd\.png$/.exec(
+      srcOf(frame.poses.get(wraith.id)![0]!.image),
+    )?.[1],
+  );
+const STOMP = "sound/KO_Player_Stomp.mp3";
+const wraithBoard = () =>
+  board(GRAVEYARD, {}, {}, [], { ...WRAITH_ART, ...PUPPET_ART }, ["wraith"]);
+
+test("a wraith can take aim at a knocked-out body, the enemy's or its own side's", async () => {
+  const { game, unit } = await board(GRAVEYARD);
+  game.handleTileClick(2, 2);
+  deepEqual(game.attackTargets.map((u) => u.typeName).sort(), [
+    "knight",
+    "orc",
+  ]);
+  equal(unit("knight").knockedOut, true);
+});
+
+test("consuming a body stomps it and makes the wraith stronger", async () => {
+  const { game, log, unit, advance } = await board(GRAVEYARD);
+  const wraith = unit("wraith");
+  const body = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.units.includes(body), false, "stomped off the board");
+  equal(game.game.stompCount, 1);
+  equal(wraith.soulsConsumed, 1);
+  equal(wraith.maxHp, 1100);
+  ok(log.includes("wraith consumes orc (max HP 1100, Power 350). AP: 4"));
+  advance(10);
+  ok(heard(STOMP));
+});
+
+test("with art, the wraith plays Consume in its old look, then takes its next tier's look and flourishes", async () => {
+  const { game, frames, unit, clip, advance } = await wraithBoard();
+  const wraith = unit("wraith");
+  equal(wraithLook(frames.at(-1)!, wraith), 1);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(clip(wraith), "Consume");
+  equal(wraithLook(frames.at(-1)!, wraith), 1);
+  equal(heard(STOMP), false);
+  advance(710);
+  ok(heard(STOMP), "the body is taken at the clip's 0.7s");
+
+  let frame = advance(280); // 0.99s
+  equal(clip(wraith), "Consume");
+  equal(wraithLook(frame, wraith), 1, "still its old look");
+  frame = advance(20); // 1.01s: the clip is over
+  equal(wraithLook(frame, wraith), 2);
+  equal(clip(wraith), "Ability", "the flourish");
+  advance(300);
+  equal(clip(wraith), "IdleFull");
+});
+
+test("a wraith at full health keeps a full bar through its consume: its max HP and health grow together", async () => {
+  const { game, frames, unit, advance } = await wraithBoard();
+  const wraith = unit("wraith");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(wraith.maxHp, 1100);
+  const bar = (frame: RenderState) =>
+    frame.displayHp.get(wraith.id) ?? wraith.hp;
+  equal(bar(frames.at(-1)!), 1100, "before the body is taken");
+  equal(bar(advance(700)), 1100, "as it's taken");
+  equal(bar(advance(200)), 1100, "mid-way through the bar's 0.4s");
+});
+
+test("a wraith already holding three souls gains nothing more, and doesn't flourish", async () => {
+  const { game, log, frames, unit, clips, advance } = await wraithBoard();
+  const wraith = unit("wraith");
+  wraith.soulsConsumed = 3;
+  equal(wraithLook(advance(0), wraith), 4, "its top tier");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(wraith.soulsConsumed, 3);
+  ok(log.includes("wraith consumes orc. AP: 4"));
+  advance(1100);
+  deepEqual(clips(wraith).slice(-2), ["Consume", "IdleFull"]);
+  equal(wraithLook(frames.at(-1)!, wraith), 4);
+});
+
+test("undoing a consume brings the body back and the wraith's old self, at once", async () => {
+  const { game, frames, unit, advance } = await wraithBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  game.undo();
+  const wraith = unit("wraith");
+  deepEqual([wraith.soulsConsumed, wraith.maxHp], [0, 1000]);
+  equal(unit("orc").knockedOut, true, "the body is back");
+  equal(wraithLook(frames.at(-1)!, wraith), 1);
+});
+
+test("undoing back past two consumes at once shows the wraith's very first look straight away", async () => {
+  const { game, frames, unit, advance } = await wraithBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the orc's body: tier 2
+  advance(1100);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2); // the knight's body: tier 3, still mid-Consume
+  game.undo();
+  game.undo();
+  equal(unit("wraith").soulsConsumed, 0);
+  equal(wraithLook(frames.at(-1)!, unit("wraith")), 1);
+});
+
+// --- when art fails to load --------------------------------------------------
+// Not just missing: the load itself goes wrong. Each piece warns and is left
+// out, and the board still comes up and plays.
+
+test("when the board's art isn't there, each piece warns that it wasn't found, and the board still comes up and plays", async () => {
+  const { game, frames, unit } = await board(
+    STANDARD,
+    {},
+    {
+      boardArt: { file: "GameBoard03", gridOffsetX: 0, gridOffsetY: 0 },
+      premiumTiles: [{ type: "Power", x: 4, y: 2 }],
+    },
+  );
+  for (const text of [
+    'Board art not found: "GameBoard03"',
+    'Move-highlight art not found: "MovementGrid"',
+    'AP wheel art not found: "ActionPoints_MetalBG.png"',
+    'Hint-arrow art not found: "TutorialArrow01"',
+    'Back-button art not found: "UI_BackButton.png"',
+    'Tile-rack art not found: "TileRack.png"',
+    'Deploy-zone art not found: "DeployZone01"',
+    'Premium-tile art not found: "PremiumTile_Power.png"',
+    'Attack-target reticle art not found: "AttackReticle"',
+    'Heal-target reticle art not found: "HealReticle"',
+    'Ally-target reticle art not found: "AllyReticle01_OutsideRing"',
+    'Raise-target reticle art not found: "AttackReticle2"',
+    'Blocked-target icon art not found: "NO_Symbol"',
+    'Heal-cross art not found: "HealingCross"',
+    'Swap smoke art not found: "NinjaSmoke_Top"',
+    'Health-bar art not found: "background"',
+  ]) {
+    ok(warned(text), text);
+  }
+  const frame = frames.at(-1)!;
+  equal(frame.boardImage, null);
+  equal(frame.apWheel, null);
+  equal(frame.premiumTileImages.size, 0);
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"), "still plays");
+});
+
+test("an aura the board's aura table doesn't list just isn't shown, with nothing to warn about", async () => {
+  const { frames, unit } = await board(
+    [placed("knight", 4, 2), placed("orc", 7, 4, 1)],
+    {},
+    { premiumTiles: [{ type: "Speed", x: 4, y: 2 }] },
+    [],
+    AURA_ART,
+  );
+  equal(frames.at(-1)!.auraPoses.has(unit("knight").id), false);
+  equal(warned("PremiumSquareSpeed"), false);
+});
+
+test("a premium square of a kind the settings give no overlay for is warned about", async () => {
+  const { frames } = await board(
+    STANDARD,
+    {},
+    { premiumTiles: [{ type: "Defense", x: 4, y: 2 }] },
+    [],
+    PREMIUM_ART,
+  );
+  ok(warned('No premium-tile overlay for type "defense"'));
+  equal(frames.at(-1)!.premiumTileImages.size, 0);
+});
+
+test("a unit whose art fails to load is warned about, and just isn't drawn", async () => {
+  breakFetch((url) => url.endsWith("/test/knight.Puppet"));
+  const { game, frames, unit } = await board(STANDARD, {}, {}, [], PUPPET_ART, [
+    "knight",
+    "orc",
+  ]);
+  ok(warned('Failed to load puppet art for "knight"'));
+  const poses = frames.at(-1)!.poses;
+  equal(poses.has(unit("knight").id), false);
+  ok(poses.has(unit("orc").id), "the rest still load");
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, unit("knight"));
+});
+
+test("if a wraith's upgrade art fails, that's warned about and it keeps its first look", async () => {
+  breakFetch((url) => url.endsWith("/test/wraith3.Puppet"));
+  const { game, frames, unit, advance } = await wraithBoard();
+  ok(warned('Failed to load upgrade art for "wraith"'));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  equal(unit("wraith").soulsConsumed, 1);
+  equal(wraithLook(frames.at(-1)!, unit("wraith")), 1);
+});
+
+test("if an aura's art fails, that's warned about and the aura isn't drawn", async () => {
+  breakFetch((url) => url.endsWith("/aura/ko.Puppet"));
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  ok(warned('Failed to load "KnockedOut" aura puppet art'));
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(aurasOn(advance(500), unit("orc")), []);
+});
+
+test("if a shot's art fails, that's warned about, and the hit lands at once with nothing flying", async () => {
+  breakFetch((url) => url.endsWith("/proj/grenade.Puppet"));
+  const { game, frames, unit, advance } = await board(
+    [placed("grenadier", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    PROJECTILE_ART,
+  );
+  ok(warned('Failed to load projectile art for "grenadier"'));
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.projectiles, []);
+  equal(advance(119).healthBarOpacity.has(unit("orc").id), false);
+  ok(advance(1).healthBarOpacity.has(unit("orc").id), "its bar 0.12s on");
+});
+
+test("a thrown weapon whose puppet has no picture that loads is warned about", async () => {
+  const { game, frames } = await board([
+    placed("grenadier", 0, 2),
+    placed("orc", 2, 2, 1),
+  ]);
+  ok(
+    warned('Projectile puppet "proj/grenade" has no default attachment image'),
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(frames.at(-1)!.projectiles, []);
+});
+
+test("if the door's art fails, that's warned about and there's no door", async () => {
+  breakFetch((url) => url.endsWith("/Effects/Door01.Puppet"));
+  const { frames } = await board(STANDARD, {}, {}, [], DOOR_ART);
+  ok(warned('Failed to load door art "Effects/Door01"'));
+  equal(frames.at(-1)!.door, null);
+});
+
+test("deploying a tile the unit database doesn't know is warned about, and nothing is placed", async () => {
+  const { game, log } = await board(
+    STANDARD,
+    {},
+    { hand: ["ghost"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  ok(log.includes('(warning: no database entry for "ghost")'));
+  equal(
+    game.game.units.some((u) => u.x === 0 && u.y === 0),
+    false,
+  );
+  equal(game.rack[0], "ghost");
+  equal(game.game.ap, 5);
+  equal(game.deployTargets.size, 0);
+});
+
+// --- effects that animations spawn ------------------------------------------
+
+/** The sorcerer with an orc two tiles off and a hurt archer beside it. */
+const ARCANE = [
+  placed("sorcerer", 2, 2),
+  placed("orc", 4, 2, 1),
+  placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+];
+const ARCANE_ART = { ...PUPPET_ART, ...PROJECTILE_ART };
+/** Lets an effect a frame just spawned (it's added a moment later) be drawn. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const arcaneBoard = (preplace = ARCANE, puppets = ["sorcerer"]) =>
+  board(preplace, {}, {}, [], ARCANE_ART, puppets);
+
+test("an attack's effects spawn as its clip reaches them: an untied one at the attacker's feet, a bone's where that bone is", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(210);
+  await settle();
+  let effects = advance(0).castEffects;
+  equal(effects.length, 1, "the swish, at 0.2s");
+  deepEqual(
+    [effects[0]!.x, effects[0]!.y, effects[0]!.offsetUnits, effects[0]!.facing],
+    [2, 2, undefined, 1],
+  );
+  advance(100);
+  await settle();
+  effects = advance(0).castEffects;
+  equal(effects.length, 2, "and the spark, at 0.3s");
+  deepEqual(effects[1]!.offsetUnits, { x: 20, y: -30 }, "at the hand bone");
+});
+
+test("an effect plays its own sounds, and spawns the effects it carries", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(310);
+  await settle();
+  advance(0);
+  equal(heard("sound/Test_Spark.mp3"), false);
+  advance(100); // the spark is 0.1s in
+  ok(heard("sound/Test_Spark.mp3"));
+  advance(110); // 0.2s in: its ember
+  await settle();
+  const atHand = advance(0).castEffects.filter(
+    (e) => e.offsetUnits?.x === 20 && e.offsetUnits.y === -30,
+  );
+  equal(atHand.length, 2, "the spark and the ember it threw off");
+});
+
+test("the shot leaves from the attacker's launch point, with a flame-style launch effect aimed at the target", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(510);
+  await settle();
+  const frame = advance(0);
+  deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 40, y: -50 });
+  const flame = frame.castEffects.find((e) => e.aimAt);
+  deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
+  deepEqual(flame!.offsetUnits, { x: 40, y: -50 });
+});
+
+test("a resting animation's untied effect never spawns, and its sound never plays", async () => {
+  const { advance } = await arcaneBoard();
+  advance(500);
+  await settle();
+  deepEqual(advance(1000).castEffects, []);
+  equal(heard("sound/Sorc_Hum.mp3"), false);
+});
+
+test("a heal shows the healer's glow at its tile, once its clip reaches it", async () => {
+  const { game, advance } = await arcaneBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  await settle();
+  deepEqual(advance(50).castEffects, [], "not before 0.1s");
+  const [glow] = advance(60).castEffects;
+  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, undefined]);
+  // The heal spawns it, and only the heal: the Ability clip passing its tag
+  // doesn't spawn a second.
+  await settle();
+  equal(advance(0).castEffects.length, 1);
+});
+
+test("a heal effect tied to a bone of the healer's Ability spawns once, from the clip, not again for the heal", async () => {
+  const { game, advance } = await arcaneBoard(
+    [
+      placed("medic", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 5, 2, 1),
+    ],
+    ["medic"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(110);
+  await settle();
+  equal(advance(0).castEffects.length, 1);
+});
+
+test("a revive splashes the raised unit from behind and in front", async () => {
+  const { game, advance } = await arcaneBoard(
+    [placed("sorcerer", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    ["sorcerer", "reviveBackEffect", "reviveFrontEffect"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  await settle();
+  const splashes = advance(310).castEffects.filter((e) => e.y === 3);
+  deepEqual(splashes.map((e) => [e.layer, e.x, e.y]).sort(), [
+    ["back", 2, 3],
+    ["front", 2, 3],
+  ]);
+});
+
+test("attacking to the left mirrors a bone's effects and the launch point", async () => {
+  const { game, advance } = await arcaneBoard([
+    placed("sorcerer", 4, 2),
+    placed("orc", 2, 2, 1),
+  ]);
+  game.handleTileClick(4, 2);
+  game.handleTileClick(2, 2);
+  advance(310);
+  await settle();
+  const spark = advance(0).castEffects.find((e) => e.offsetUnits);
+  deepEqual(spark!.offsetUnits, { x: -20, y: -30 });
+  equal(spark!.facing, -1);
+  advance(200);
+  await settle();
+  deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -40, y: -50 });
+});
+
+// --- more combat detail -------------------------------------------------------
+
+test("the dragon's breath lands 1.2s in on its own column and sooner a column off; the typhoon 0.3s in, a little later each column out", async () => {
+  const cast = async (power: string) => {
+    const b = await board(
+      [placed("knight", 0, 0), placed("orc", 3, 2, 1), placed("orc", 4, 2, 1)],
+      {},
+      { hand: [power] },
+    );
+    b.game.handleHandClick(0);
+    b.game.handleTileClick(3, 2);
+    const [onColumn, oneOff] = b.game.game.units.filter(
+      (u) => u.typeName === "orc",
+    );
+    const hit = (u: { id: number }) =>
+      b.frames.at(-1)!.healthBarOpacity.has(u.id);
+    return { ...b, onColumn: onColumn!, oneOff: oneOff!, hit };
+  };
+
+  let b = await cast("dragon");
+  b.advance(640);
+  equal(b.hit(b.oneOff), false);
+  b.advance(20); // 0.66s: 0.9 - 0.25 a column
+  ok(b.hit(b.oneOff));
+  b.advance(530);
+  equal(b.hit(b.onColumn), false);
+  b.advance(20); // 1.21s: 0.9 + 0.3 on the cast's own column
+  ok(b.hit(b.onColumn));
+
+  b = await cast("typhoon");
+  b.advance(290);
+  equal(b.hit(b.onColumn), false);
+  b.advance(20); // 0.31s
+  ok(b.hit(b.onColumn));
+  equal(b.hit(b.oneOff), false);
+  b.advance(60); // 0.37s: 0.3 + 0.06 a column
+  ok(b.hit(b.oneOff));
+});
+
+test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("knight", 0, 0),
+      placed("skeleton", 5, 2, 1, { healthFraction: 0.05 }),
+      placed("orc", 8, 4, 1),
+    ],
+    {},
+    { hand: ["dragon"] },
+  );
+  const skeleton = unit("skeleton");
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2); // a column off: its hit lands at 0.65s
+  const opacityAfter = (ms: number) => advance(ms).unitOpacity.get(skeleton.id);
+  equal(opacityAfter(640), undefined, "not hit yet");
+  near(opacityAfter(60)!, 0.9, "0.05s into its 0.5s fade");
+});
+test("a spell's hit can leave a debuff on what it hits, shown by its aura, and the log says so", async () => {
+  const { game, log, frames, unit } = await board(
+    STANDARD,
+    {},
+    { hand: ["hex"] },
+    [],
+    AURA_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  deepEqual(buffNames(unit("orc")), ["hex"]);
+  ok(log.includes("orc gains hex."));
+  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 30]]);
+});
+
+test("an attack that hits twice makes its target flinch at the first hit, and resolves at the second", async () => {
+  const { game, unit, clip, runs, advance } = await board(
+    [placed("gunner", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["gunner", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(290);
+  equal(clip(orc), "IdleFull", "standing until the first hit");
+  let frame = advance(20);
+  equal(
+    frame.healthBarOpacity.has(orc.id),
+    false,
+    "the bar waits for the last hit",
+  );
+  equal(frame.displayHp.get(orc.id), 1000);
+  frame = advance(300);
+  equal(clip(orc), "Damaged", "0.61s: the hit that counts");
+  equal(frame.healthBarOpacity.has(orc.id), false);
+  ok(
+    advance(120).healthBarOpacity.has(orc.id),
+    "its bar 0.12s on, with its number",
+  );
+  const flinches = runs(orc).filter((r) => r.name === "Damaged");
+  equal(flinches.length, 2, "two separate flinches");
+  equal(flinches[1]!.startMs! - flinches[0]!.startMs!, 300);
+});
+
+test("an earlier hit's flinch is the defender's own, but plain Damaged on one the attack knocks out", async () => {
+  const firstFlinch = async (healthFraction: number) => {
+    const { game, unit, clip, advance } = await board(
+      [placed("gunner", 2, 2), placed("armored", 3, 2, 1, { healthFraction })],
+      {},
+      {},
+      [],
+      PUPPET_ART,
+      ["gunner", "armored"],
+    );
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    advance(310);
+    return clip(unit("armored"));
+  };
+  equal(await firstFlinch(1), "DamagedUpgrade");
+  equal(await firstFlinch(0.05), "Damaged", "knocked out by the second");
+});
+
+test("a revived unit lies still until the heal lands, then gets up", async () => {
+  const { game, unit, clip, clips, advance } = await board(
+    [placed("sorcerer", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    {},
+    [],
+    ARCANE_ART,
+    ["sorcerer", "archer"],
+  );
+  const archer = unit("archer");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(archer.knockedOut, false, "up already, as far as the rules go");
+  advance(290);
+  equal(clip(archer), "KnockedOutIdle");
+  advance(20); // 0.31s: the heal lands
+  equal(clip(archer), "Revived");
+  advance(500);
+  equal(
+    clip(archer),
+    "IdleWeak",
+    "on its feet, with the 150 HP it came back with",
+  );
+  deepEqual(clips(archer).slice(-3), ["KnockedOutIdle", "Revived", "IdleWeak"]);
+});
+
+test("a spell's ending starts 2s after it's cast, in game time, even after an attack", async () => {
+  const { game, outcomes, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1),
+      placed("skeleton", 5, 0, 1, { healthFraction: 0.05 }),
+    ],
+    {},
+    {
+      hand: ["dragon"],
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: {
+          main: [node("onKO", { protoName: "skeleton" }, [node("victory")])],
+        },
+      },
+    },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // an attack that doesn't win
+  advance(2000);
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0); // a column off the skeleton: its hit at 0.65s
+  advance(650);
+  advance(800); // its death's slow motion: 0.08s
+  advance(1260); // 1.99s, its 0.5s fade long over
+  deepEqual(outcomes, []);
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a spell's ending doesn't start when what it knocked out has landed, but at its 2s", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 3, 2, 1, { healthFraction: 0.05 })],
+    {},
+    { hand: ["dragon"], script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "orc"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2); // a column off: the hit lands at 0.65s
+  advance(650);
+  advance(800); // 0.08s of slow motion
+  advance(800); // 1.53s: the 0.8s fall has landed
+  deepEqual(outcomes, []);
+  advance(460);
+  deepEqual(outcomes, []);
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+});
+
+/** A board whose last action point goes on a move, losing - with a knight, `victim` next to it for an attack first, and an archer to move. */
+function lastMoveBoard(victim: string, puppets: string[] = []) {
+  return board(
+    [
+      placed("knight", 2, 2),
+      placed(victim, 3, 2, 1, { healthFraction: 0.05 }),
+      placed("archer", 2, 4),
+    ],
+    { actionPointsPerTurn: 2 },
+    { script: LOSE_ON_NO_AP },
+    [],
+    PUPPET_ART,
+    puppets,
+  );
+}
+
+test("an ending set off by a move waits for a unit an attack before it killed to finish fading out", async () => {
+  const { game, outcomes, advance } = await lastMoveBoard("skeleton");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the skeleton dies, and fades from now
+  game.handleTileClick(2, 4);
+  game.handleTileClick(1, 4); // the last action point: lost
+  equal(game.game.gameOver, "defeat");
+  advance(800); // 0.08s of its fade, at its death's slow motion
+  advance(410);
+  deepEqual(outcomes, [], "still fading");
+  advance(20);
+  deepEqual(outcomes, ["defeat"], "its 0.5s fade is over");
+});
+
+test("an ending set off by a move waits for a unit an attack before it knocked out to land", async () => {
+  const { game, outcomes, advance } = await lastMoveBoard("orc", [
+    "knight",
+    "orc",
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the hit lands at 0.5s
+  game.handleTileClick(2, 4);
+  game.handleTileClick(1, 4);
+  advance(500);
+  advance(800); // 0.08s of slow motion
+  advance(710); // 1.29s
+  deepEqual(outcomes, [], "still falling");
+  advance(20);
+  deepEqual(outcomes, ["defeat"], "landed");
+});
+
+test("with no puppet to fall, a move's ending doesn't wait for an earlier knockout", async () => {
+  const { game, outcomes, advance } = await lastMoveBoard("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 4);
+  game.handleTileClick(1, 4);
+  advance(10);
+  deepEqual(outcomes, ["defeat"]);
+});
+
+test("a unit whose own hits leave a debuff shows its aura on what it strikes, even dealt from the rack", async () => {
+  const { game, frames } = await board(
+    [placed("knight", 4, 4), placed("orc", 1, 2, 1)],
+    {},
+    { hand: ["hexer"], deployZone: ZONE },
+    [],
+    AURA_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  const orc = game.game.units.find((u) => u.typeName === "orc")!;
+  ok(orc.hp < orc.maxHp, "the hexer hit it");
+  deepEqual(aurasOn(frames.at(-1)!, orc), [[-1, 30]]);
+});
+
+test("a hit that leeches says how much it drained", async () => {
+  const { game, log, unit } = await board([
+    placed("wraith", 2, 2, 0, { healthFraction: 0.5 }),
+    placed("orc", 3, 2, 1),
+  ]);
+  const { events } = resolveAttack(
+    game.game,
+    unit("wraith").id,
+    unit("orc").id,
+  );
+  const leech = events.find((e) => e.type === "heal") as { amount: number };
+  ok(leech.amount > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  ok(log.some((line) => line.includes(`, leeching ${leech.amount} (`)));
+});
+
+test("a unit walking right faces right", async () => {
+  const { game, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("orc", 7, 4, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  equal(frames.at(-1)!.facings.get(unit("knight").id), 1);
+});
+
+test("a soul-leecher with no upgrade art keeps its own look as it climbs, with nothing to warn about", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("ghoul", 2, 2), placed("orc", 3, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["ghoul"],
+  );
+  const ghoul = unit("ghoul");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(ghoul.soulsConsumed, 1);
+  advance(1100); // past the Consume, when a tier's art would take over
+  ok(
+    srcOf(frames.at(-1)!.poses.get(ghoul.id)![0]!.image).endsWith(
+      "/test/body-hd.png",
+    ),
+  );
+  equal(warned("upgrade art"), false);
+});
+
+test("with art, the ninja's swap is timed off its own Ability's impact, else the default 0.52s", async () => {
+  const smokeAfter = async (ninja: string, ms: number) => {
+    const { game, advance } = await board(
+      [placed(ninja, 0, 0), placed("knight", 5, 4), placed("orc", 6, 4, 1)],
+      {},
+      {},
+      [],
+      { ...PUPPET_ART, ...SMOKE_ART },
+      [ninja],
+    );
+    game.handleTileClick(0, 0);
+    game.handleTileClick(5, 4);
+    return advance(ms).smokePuffs.length;
+  };
+  equal(await smokeAfter("shinobi", 290), 0);
+  equal(await smokeAfter("shinobi", 310), 2, "its Ability lands at 0.3s");
+  equal(await smokeAfter("ninja", 510), 0, "its Ability has no impact tag");
+  equal(await smokeAfter("ninja", 530), 2);
+});
+
+test("a big attack fires its own projectile if it has one, and none at all if its shot hides for it", async () => {
+  const shotOf = async (shooter: string) => {
+    const { game, frames } = await board(
+      [placed(shooter, 0, 2), placed("orc", 2, 2, 1)],
+      {},
+      { hand: ["rage"] },
+      [],
+      PROJECTILE_ART,
+    );
+    game.handleHandClick(0);
+    game.handleTileClick(0, 2);
+    game.handleTileClick(0, 2);
+    game.handleTileClick(2, 2);
+    return frames
+      .at(-1)!
+      .projectiles.map((p) => srcOf(p.image).split("/").at(-1));
+  };
+  deepEqual(await shotOf("pyro"), ["axe-hd.png"]);
+  deepEqual(await shotOf("sniper"), []);
+});
+
+// --- attack and flinch variants ------------------------------------------------
+
+/**
+ * `attacker` and an enemy `defender`, `gap` tiles to its right, both drawn
+ * with their art; `gear` is equipped onto the attacker, then it attacks.
+ */
+async function duel(
+  attacker: string,
+  defender = "target",
+  { gap = 1, gear = [] as string[] } = {},
+) {
+  const b = await board(
+    [placed(attacker, 2, 2), placed(defender, 2 + gap, 2, 1)],
+    {},
+    { hand: gear },
+    [],
+    PUPPET_ART,
+    [attacker, defender],
+  );
+  const a = b.unit(attacker);
+  const d = b.unit(defender);
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(2, 2);
+  });
+  b.game.handleTileClick(2, 2);
+  b.game.handleTileClick(2 + gap, 2);
+  b.advance(10);
+  return { ...b, a, d };
+}
+
+test("a unit swings its own melee clip up close and its own ranged clip from afar", async () => {
+  let { clip, a } = await duel("champion");
+  equal(clip(a), "AttackMelee");
+  ({ clip, a } = await duel("champion", "target", { gap: 2 }));
+  equal(clip(a), "AttackThrow");
+});
+
+test("a unit whose melee clip isn't an attack swings plain Attack", async () => {
+  const { clip, a } = await duel("dancer");
+  equal(clip(a), "Attack");
+});
+
+test("a big attack swings the big clip, the big melee one up close, if the puppet has it", async () => {
+  let { clip, a } = await duel("brawler", "target", { gear: ["rage"] });
+  equal(clip(a), "AttackBig");
+  ({ clip, a } = await duel("champion", "target", { gear: ["rage"] }));
+  equal(clip(a), "AttackBigMelee");
+  ({ clip, a } = await duel("knight", "target", { gear: ["rage"] }));
+  equal(clip(a), "Attack", "the test puppet has neither");
+});
+
+test("a dual-wielder carrying a weapon that can be its second swings its AttackUpgrade", async () => {
+  let { clip, a } = await duel("twinblade", "target", { gear: ["twinsword"] });
+  equal(clip(a), "AttackUpgrade");
+  ({ clip, a } = await duel("twinblade", "target", { gear: ["sword"] }));
+  equal(clip(a), "Attack", "a weapon that can't be a second");
+  ({ clip, a } = await duel("brawler", "target", { gear: ["twinsword"] }));
+  equal(clip(a), "Attack", "a unit that can't dual-wield");
+});
+
+test("a hit flinches DamagedMagic if magic, DamagedMagicBig if big too, DamagedUpgrade on armour, and plain Damaged otherwise or without the clip", async () => {
+  const flinch = async (
+    attacker: string,
+    defender: string,
+    gear: string[] = [],
+  ) => {
+    const { clip, d, advance } = await duel(attacker, defender, { gear });
+    advance(500); // the hit, at 0.5s
+    return clip(d);
+  };
+  equal(await flinch("mage", "target"), "DamagedMagic");
+  equal(await flinch("mage", "target", ["rage"]), "DamagedMagicBig");
+  equal(await flinch("brawler", "armored"), "DamagedUpgrade");
+  equal(await flinch("brawler", "target"), "Damaged");
+  equal(
+    await flinch("mage", "orc"),
+    "Damaged",
+    "the test puppet has no DamagedMagic",
+  );
+});
+
+// --- cast effects, celebrations and the clock ----------------------------------
+
+/** Casts spell `name` at (7, 0), out of everyone's way. */
+async function cast(
+  name: string,
+  art: Record<string, { w: number; h: number }> = {},
+) {
+  const b = await board(STANDARD, {}, { hand: [name] }, [], art);
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(7, 0);
+  await settle();
+  return b;
+}
+
+test("a spell's cast effect plays its Play once at the tile it was cast on, then goes", async () => {
+  const { advance } = await cast("blast");
+  const [effect] = advance(0).castEffects;
+  deepEqual([effect!.x, effect!.y], [7, 0]);
+  equal(advance(990).castEffects.length, 1);
+  equal(advance(20).castEffects.length, 0, "its 1s Play is over");
+});
+
+test("a cast effect with no Play shows its Idle from the start, for a second", async () => {
+  const { advance } = await cast("smoulder", PUPPET_ART);
+  const [effect] = advance(500).castEffects;
+  near(effect!.pose[0]!.alpha, fadedTo(0.5));
+  equal(advance(490).castEffects.length, 1);
+  equal(advance(20).castEffects.length, 0);
+});
+
+test("an effect's own spawns: one from a bone its clip lacks comes out at the effect's own spot, and an untied one never", async () => {
+  const { advance } = await cast("flare");
+  advance(250);
+  await settle();
+  const effects = advance(0).castEffects;
+  deepEqual(
+    effects.map((e) => e.offsetUnits),
+    [undefined, { x: 0, y: 0 }],
+    "the flare, and the one off its missing bone - not the untied one",
+  );
+});
+
+/** The clip `loser` slumps in when the challenge is lost with the board's random draws all `r`. */
+async function defeatedWith(r: number, loser = "hero") {
+  const { game, unit, clip, advance } = await board(
+    [placed(loser, 2, 2), placed("villain", 6, 2, 1)],
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+    [],
+    CELEBRANT_ART,
+    [loser, "villain"],
+    { rng: () => r },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2); // the last AP: lost
+  advance(400); // past the one-tile walk
+  equal(clip(unit("villain")), "Cheer", "the winners cheer");
+  return clip(unit(loser));
+}
+
+test("on a defeat each beaten unit draws its Defeated clip at the original's odds: 30, 25, 20, 15 and 10 in a hundred", async () => {
+  deepEqual(
+    await Promise.all(
+      [0, 0.3, 0.31, 0.55, 0.56, 0.75, 0.76, 0.9, 0.91, 0.99].map((r) =>
+        defeatedWith(r),
+      ),
+    ),
+    [
+      "Defeated",
+      "Defeated",
+      "Defeated2",
+      "Defeated2",
+      "Defeated3",
+      "Defeated3",
+      "Defeated4",
+      "Defeated4",
+      "Defeated5",
+      "Defeated5",
+    ],
+  );
+});
+
+test("a beaten unit without the Defeated clip it draws slumps in its plain Defeated", async () => {
+  equal(await defeatedWith(0.95, "monk"), "Defeated");
+  equal(await defeatedWith(0.8, "monk"), "Defeated4");
+});
+
+test("each unit starts its celebration loop at its own random point", async () => {
+  const lookAfterEnding = async (rng: number) => {
+    const { game, frames, unit, advance } = await board(
+      [placed("hero", 2, 2), placed("villain", 6, 2, 1)],
+      { actionPointsPerTurn: 1 },
+      { script: LOSE_ON_NO_AP },
+      [],
+      CELEBRANT_ART,
+      ["hero", "villain"],
+      { rng: () => rng },
+    );
+    game.handleTileClick(2, 2);
+    game.handleTileClick(1, 2);
+    advance(100);
+    const pose = frames.at(-1)!.poses.get(unit("villain").id)!;
+    return srcOf(pose[0]!.image).split("/").at(-1);
+  };
+  equal(await lookAfterEnding(0), "body-hd.png", "0.1s into its cheer");
+  equal(await lookAfterEnding(0.5), "cheer-hd.png", "0.6s in: half a loop on");
+});
+
+test("a frame stamped a little before the last one doesn't run the board's clock backwards", async () => {
+  const { game, unit, clip, advance } = await artBoard();
+  const knight = unit("knight");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(0, 2);
+  advance(-5);
+  equal(clip(knight), "Move", "still walking, not back at rest");
+  deepEqual(
+    advance(305).visualPositions.get(knight.id),
+    { x: 1, y: 2 },
+    "0.3s on from the latest frame, not from the earlier one",
+  );
+});
+
+// --- zero-length clips ------------------------------------------------------------
+
+test("a premium ring whose Idle has no length holds its opening frame, standing there or once its entrance has played", async () => {
+  const { game, frames, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("archer", 4, 2)],
+    {},
+    {
+      premiumTiles: [
+        { type: "Defense", x: 4, y: 2 },
+        { type: "Defense", x: 2, y: 0 },
+      ],
+    },
+    [],
+    { ...PUPPET_ART, ...AURA_ART, ...STILL_ART },
+    ["knight"],
+  );
+  const ring = (u: { id: number }) =>
+    pictureOf(frames.at(-1)!.auraPoses.get(u.id)![0]!.pose);
+  equal(ring(unit("archer")), "ring-hd.png", "already standing there");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 0);
+  advance(610); // arrived
+  advance(1010); // its 1s entrance is over
+  equal(ring(unit("knight")), "ring-hd.png");
+});
+
+test("a rack tile whose rest and pick-up clips have no length holds their opening frame, on the rack, in the air and picked up", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: Array<string>(7).fill("stilltile") },
+    [],
+    { ...PUPPET_ART, ...STILL_ART },
+    ["stilltile"],
+  );
+  equal(pictureOf(advance(10).handPoses.get(1)), "body-hd.png", "on the rack");
+  game.swapHandTile(0);
+  game.endTurn();
+  equal(
+    pictureOf(advance(750).tileFlights[0]!.pose),
+    "body-hd.png",
+    "in the air",
+  );
+  advance(500);
+  game.beginHandDrag(1, 100, 200);
+  equal(pictureOf(advance(10).handDrag!.pose), "body-hd.png", "picked up");
+});
+
+test("a door whose Idle has no length holds its opening frame", async () => {
+  const tf2: CivInfo = { name: "tf2a", id: 9, actionsPerTurn: 5, deck: [] };
+  const { advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [tf2],
+    { ...DOOR_ART, ...STILL_ART },
+    [],
+    { civName: "tf2a" },
+  );
+  equal(pictureOf(advance(10).door!.pose), "closed-hd.png");
+});
+
+test("a celebration whose Idle has no length holds its opening frame once its Play has run", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+    [],
+    { ...PUPPET_ART, ...STILL_ART },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  await settle();
+  equal(pictureOf(advance(1010).gameOverEffects[0]!.pose), "body-hd.png");
+});
+
+test("a cast effect whose only clip, its Idle, has no length holds its opening frame", async () => {
+  const { advance } = await cast("frozen", { ...PUPPET_ART, ...STILL_ART });
+  equal(pictureOf(advance(500).castEffects[0]!.pose), "body-hd.png");
+});
+
+// --- the last of the timing and placement details ---------------------------------
+
+test("between two hits further apart than a flinch, the target stands again", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("volley", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["volley", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(110);
+  equal(clip(orc), "Damaged", "the first hit, at 0.1s");
+  advance(650); // 0.76s: its 0.6s flinch is over, the next hit not due
+  equal(clip(orc), "IdleFull");
+  advance(150);
+  equal(clip(orc), "Damaged", "the second, at 0.9s");
+});
+
+test("a volley that kills slows the board from its last shot's firing, not its landing", async () => {
+  const { game, frames, unit, advance } = await board(
+    [
+      placed("volleyer", 0, 2),
+      placed("skeleton", 2, 2, 1, { healthFraction: 0.05 }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART },
+    ["volleyer"],
+  );
+  const skeleton = unit("skeleton");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  // The second shot goes at 0.9s and lands 0.2s later, which is when the
+  // skeleton starts to fade. The slow motion starts with the shot.
+  advance(900);
+  advance(800);
+  equal(frames.at(-1)!.unitOpacity.get(skeleton.id), undefined, "solid");
+  near(opacityIn(advance(220), skeleton), 0.8, "0.1s into its fade");
+});
+
+test("a body being walked onto lies still until its stomper arrives", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("knight", 2, 2), placed("target", 4, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["knight", "target"],
+  );
+  const body = unit("target");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2); // two tiles: 0.6s
+  advance(300);
+  equal(clip(body), "KnockedOutIdle");
+  advance(310);
+  equal(clip(body), "Death");
+});
+
+test("a unit with no launch point fires its shot and its flame from its feet", async () => {
+  const { game, advance } = await board(
+    [placed("flamer", 2, 2), placed("orc", 4, 2, 1)],
+    {},
+    {},
+    [],
+    ARCANE_ART,
+    ["flamer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  advance(510);
+  await settle();
+  const frame = advance(0);
+  equal(frame.projectiles[0]!.launchOffsetUnits ?? null, null);
+  const flame = frame.castEffects.find((e) => e.aimAt);
+  equal(flame!.offsetUnits, undefined);
+});
+
+test("a shot whose launch flash has no art flies without one", async () => {
+  const { game, frames } = await board(
+    [placed("archer", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    { "test/arrow.png": { w: 30, h: 8 } },
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  const frame = frames.at(-1)!;
+  equal(frame.projectiles.length, 1);
+  deepEqual(frame.effectFlashes, []);
+});
+
+test("a render asked for from inside a render is ignored", async () => {
+  const { game, frames } = await board();
+  const draw = game.renderer.draw;
+  let nested = false;
+  game.renderer.draw = (state) => {
+    draw(state);
+    if (nested) return;
+    nested = true;
+    game.render(performance.now());
+  };
+  const before = frames.length;
+  game.render(performance.now());
+  equal(frames.length, before + 1);
+});

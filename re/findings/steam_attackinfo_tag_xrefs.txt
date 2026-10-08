@@ -1,0 +1,45 @@
+=== "AOEDamageConservation" @005233d8 ===
+  0048e2de	0048dd80	FUN_0048dd80	size=2157
+=== "AOEOnlyAtRange" @005233f0 ===
+  0048e301	0048dd80	FUN_0048dd80	size=2157
+=== "AOEReplaceWithBlockers" @00523400 ===
+  0048e31d	0048dd80	FUN_0048dd80	size=2157
+=== "ignoresBlockers" @00523328 ===
+  0048e156	0048dd80	FUN_0048dd80	size=2157
+=== "whirlwind" @005234b8 ===
+  0048e442	0048dd80	FUN_0048dd80	size=2157
+=== "MagnetRange" @005232fc ===
+  0048e0ed	0048dd80	FUN_0048dd80	size=2157
+=== "Intercept" @00523308 ===
+  0048e110	0048dd80	FUN_0048dd80	size=2157
+=== "knockback" @005232f0 ===
+  0048e0a8	0048dd80	FUN_0048dd80	size=2157
+=== "radialKnockback" @00523490 ===
+  0048e3ee	0048dd80	FUN_0048dd80	size=2157
+=== "arcingKnockback" @005234a0 ===
+  0048e40a	0048dd80	FUN_0048dd80	size=2157
+=== "pierceMultiplier" @00523314 ===
+  0048e133	0048dd80	FUN_0048dd80	size=2157
+=== "piercesPast" @00523338 ===
+  0048e172	0048dd80	FUN_0048dd80	size=2157
+=== "AOEUsesGridDistance" @00523418 ===
+  0048e339	0048dd80	FUN_0048dd80	size=2157
+=== "AOEOnlyAgainstCrystals" @0052342c ===
+  0048e354	0048dd80	FUN_0048dd80	size=2157
+=== "rangedDamageMultiplier" @005232c0 ===
+  0048dfa3	0048dd80	FUN_0048dd80	size=2157
+  0048df8c	0048dd80	FUN_0048dd80	size=2157
+=== "meleeDamageMultiplier" @005232a8 ===
+  0048df34	0048dd80	FUN_0048dd80	size=2157
+  0048df1d	0048dd80	FUN_0048dd80	size=2157
+=== "leechPercentage" @005233a8 ===
+  0048e275	0048dd80	FUN_0048dd80	size=2157
+=== "RepeatedAttackBonus" @00523520 ===
+  0048e51c	0048dd80	FUN_0048dd80	size=2157
+=== "assaultBoost" @005233b8 ===
+  0048e298	0048dd80	FUN_0048dd80	size=2157
+=== "meleeAnim" @005232d8 ===
+  0048e012	0048dd80	FUN_0048dd80	size=2157
+  0048dffb	0048dd80	FUN_0048dd80	size=2157
+=== "DestroyInventoryClass" @005234fc ===
+  0048e4c7	0048dd80	FUN_0048dd80	size=2157

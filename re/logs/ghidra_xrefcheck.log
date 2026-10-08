@@ -1,0 +1,64 @@
+2026-08-20 23:30:38 INFO  (LoggingInitialization) Using log config file: jar:file:~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-08-20 23:30:38 INFO  (LoggingInitialization) Using log file: ~/Documents/git/HeroAcademy/re/ghidra_xrefcheck.log  
+2026-08-20 23:30:38 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-08-20 23:30:38 INFO  (Preferences) Loading user preferences: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/preferences  
+2026-08-20 23:30:38 INFO  (ClassSearcher) Searching for classes...  
+2026-08-20 23:30:39 INFO  (ClassSearcher) Class search complete (785 ms)  
+2026-08-20 23:30:39 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-08-20 23:30:39 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-08-20 23:30:39 INFO  (SecureRandomFactory) Random Number Generator initialization complete: NativePRNGNonBlocking  
+2026-08-20 23:30:39 INFO  (DefaultTrustManagerFactory) Trust manager disabled, cacerts have not been set  
+2026-08-20 23:30:40 INFO  (AnalyzeHeadless) Headless startup complete (1472 ms)  
+2026-08-20 23:30:40 INFO  (ClassSearcher) Class searcher loaded 59 extension points (20 false positives)  
+2026-08-20 23:30:40 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/PIC/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SystemEmulation/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/JVM/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SwiftDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/VersionTracking/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/8051/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    ~/Documents/git/HeroAcademy/re/scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PDB/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FileFormats/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BytePatterns/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/DATA/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/GnuDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PyGhidra/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BSim/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts  
+2026-08-20 23:30:40 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-08-20 23:30:40 INFO  (HeadlessAnalyzer) Opening existing project: ~/Documents/git/HeroAcademy/re/ghidra_project/HeroAcademy  
+2026-08-20 23:30:40 INFO  (HeadlessProject) Opening project: ~/Documents/git/HeroAcademy/re/ghidra_project/HeroAcademy  
+2026-08-20 23:30:41 INFO  (HeadlessAnalyzer) REPORT: Processing project file: /itactics  
+2026-08-20 23:30:41 INFO  (HeadlessAnalyzer) REPORT: Execute script: CheckXrefs.java   
+2026-08-20 23:30:42 ERROR (HeadlessAnalyzer) REPORT SCRIPT ERROR: CheckXrefs.java : The class could not be found. It must be the public class of the .java file: CheckXrefs not found by 6d9c9c71 [1] ghidra.app.script.GhidraScriptLoadException: The class could not be found. It must be the public class of the .java file: CheckXrefs not found by 6d9c9c71 [1]
+	at ghidra.app.script.JavaScriptProvider.getScriptInstance(JavaScriptProvider.java:114)
+	at ghidra.app.util.headless.HeadlessAnalyzer.runScriptsList(HeadlessAnalyzer.java:915)
+	at ghidra.app.util.headless.HeadlessAnalyzer.analyzeProgram(HeadlessAnalyzer.java:1085)
+	at ghidra.app.util.headless.HeadlessAnalyzer.processFileNoImport(HeadlessAnalyzer.java:1183)
+	at ghidra.app.util.headless.HeadlessAnalyzer.processFolderNoImport(HeadlessAnalyzer.java:1355)
+	at ghidra.app.util.headless.HeadlessAnalyzer.processNoImport(HeadlessAnalyzer.java:1384)
+	at ghidra.app.util.headless.HeadlessAnalyzer.processLocal(HeadlessAnalyzer.java:449)
+	at ghidra.app.util.headless.AnalyzeHeadless.launch(AnalyzeHeadless.java:199)
+	at ghidra.GhidraLauncher.launch(GhidraLauncher.java:81)
+	at ghidra.Ghidra.main(Ghidra.java:54)
+Caused by: java.lang.ClassNotFoundException: CheckXrefs not found by 6d9c9c71 [1]
+	at org.apache.felix.framework.BundleWiringImpl.findClassOrResourceByDelegation(BundleWiringImpl.java:1591)
+	at org.apache.felix.framework.BundleWiringImpl.access$300(BundleWiringImpl.java:79)
+	at org.apache.felix.framework.BundleWiringImpl$BundleClassLoader.loadClass(BundleWiringImpl.java:1976)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at org.apache.felix.framework.Felix.loadBundleClass(Felix.java:2116)
+	at org.apache.felix.framework.BundleImpl.loadClass(BundleImpl.java:986)
+	at ghidra.app.script.JavaScriptProvider.loadClass(JavaScriptProvider.java:166)
+	at ghidra.app.script.JavaScriptProvider.getScriptInstance(JavaScriptProvider.java:97)
+	... 9 more
+ 
+2026-08-20 23:30:42 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for processed file: /itactics  

@@ -1,0 +1,139 @@
+// The tile deck a player draws their dock/hand from.
+//
+// Each civ ships a fixed allocation of tiles in civs.xml - the humans get
+// 3 knights, 3 archers, 3 wizards, 3 clerics, 1 ninja, 2 infernos and a
+// spread of gear, 28 in all - and a player's hand (settings.xml's
+// <tileRackWidth>, 6) is topped back up from what's left of that pile.
+// Tiles come out at random and the pile is never replenished: the
+// original's own tutorial line for this screen is "Receive tiles randomly
+// until empty".
+//
+// Everything here is pure - each function returns new arrays rather than
+// touching what it's given - so a caller (and a future AI search) can hold
+// on to earlier states. Randomness is injected, never reached for
+// directly, so a game can be replayed from a seed and the tests can pin
+// exact draws.
+
+/** A source of randomness in [0, 1), e.g. `Math.random`. */
+export type Rng = () => number;
+
+/**
+ * A seeded random source (mulberry32): the same `seed` always replays the
+ * same sequence, so a deal can be reproduced exactly - which is what makes
+ * the deck test rig (deck-sandbox.html) and any future AI search or replay
+ * checkable rather than "run it again and hope".
+ */
+export function makeRng(seed: number): Rng {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A dock rack: one entry per slot, `null` where the slot is empty. Slots
+ * are fixed - playing the leftmost tile leaves a gap where it was rather
+ * than sliding the others down, and that gap is what the next refill
+ * fills.
+ */
+export type Rack = (string | null)[];
+
+/** The deck and rack after tiles moved between them. */
+export interface DeckDraw {
+  /** What's left of the pile, in its original order minus what was taken. */
+  deck: string[];
+  /** The rack, with drawn tiles in their slots. */
+  hand: Rack;
+  /** What was drawn this time, and which slot each tile went into. */
+  drawn: { slot: number; tile: string }[];
+}
+
+/**
+ * Expands a civ's `<tileAllocation>` into the flat pile it describes:
+ * `[["knight", 3], ["ninja", 1]]` -> `["knight", "knight", "knight",
+ * "ninja"]`. A count below 1 contributes nothing.
+ */
+export function buildDeck(
+  allocation: Iterable<readonly [string, number]>,
+): string[] {
+  const deck: string[] = [];
+  for (const [name, count] of allocation) {
+    for (let i = 0; i < count; i++) deck.push(name);
+  }
+  return deck;
+}
+
+/** Takes one tile from a random position in `deck`. Returns nulls when the deck is empty. */
+export function drawTile(
+  deck: readonly string[],
+  rng: Rng,
+): { deck: string[]; tile: string | null } {
+  if (deck.length === 0) return { deck: [...deck], tile: null };
+  const index = Math.min(Math.floor(rng() * deck.length), deck.length - 1);
+  const remaining = [...deck];
+  // The deck isn't empty and `index` is inside it, so this always yields a
+  // tile - asserted rather than defended against, which would leave a
+  // branch nothing can ever take.
+  const tile = remaining.splice(index, 1)[0] as string;
+  return { deck: remaining, tile };
+}
+
+/**
+ * Fills every empty slot in `rack` from `deck`, up to `rackSize` - what
+ * happens at the end of a turn. Gaps are filled left to right, so a tile
+ * played out of the middle is replaced where it stood. Stops early when
+ * the deck runs out, leaving the remaining slots empty.
+ */
+export function refillHand(
+  deck: readonly string[],
+  rack: Rack,
+  rackSize: number,
+  rng: Rng,
+): DeckDraw {
+  let remaining = [...deck];
+  const filled: Rack = [...rack];
+  while (filled.length < rackSize) filled.push(null);
+  const drawn: { slot: number; tile: string }[] = [];
+  for (let slot = 0; slot < rackSize; slot++) {
+    if (filled[slot] != null) continue;
+    const result = drawTile(remaining, rng);
+    if (result.tile === null) break;
+    remaining = result.deck;
+    filled[slot] = result.tile;
+    drawn.push({ slot, tile: result.tile });
+  }
+  return { deck: remaining, hand: filled, drawn };
+}
+
+/**
+ * Puts the hand tile at `handIndex` back into the chest - dropping a dock
+ * tile into the door, which costs settings.xml's `<defaultActionCost
+ * type='Swap'>` (1 AP; charging it is the caller's job).
+ *
+ * No replacement is drawn here. The slot simply sits empty for the rest
+ * of the turn: the door holds the tile, and only when the turn ends does
+ * the rack refill (refillHand), tiles flying back out of the door into
+ * the gaps they left.
+ * So a tile swapped away can come back out later, since it goes back into
+ * the same pile everything else is drawn from.
+ *
+ * A slot that isn't on the rack, or is already empty, changes nothing.
+ */
+export function returnTileToChest(
+  deck: readonly string[],
+  rack: Rack,
+  slot: number,
+): { deck: string[]; hand: Rack; returned: string | null } {
+  const returned = rack[slot];
+  if (slot < 0 || slot >= rack.length || returned == null) {
+    return { deck: [...deck], hand: [...rack], returned: null };
+  }
+  // The slot stays, empty, until the turn ends and it's filled again.
+  const kept: Rack = [...rack];
+  kept[slot] = null;
+  return { deck: [...deck, returned], hand: kept, returned };
+}

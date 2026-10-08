@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <link
+      rel="apple-touch-icon"
+      href="/HeroAcademySteam/data/512_AppStore_Icon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="114x114"
+      href="/HeroAcademySteam/data/114_iPhone4_AppIcon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="512x512"
+      href="/HeroAcademySteam/data/512_AppStore_Icon.png"
+    />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <title>Hero Academy — Powerup Sandbox</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #1b1f27;
+        color: #e8e8ea;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        height: 100%;
+        overflow: hidden;
+      }
+      #app {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        height: 100%;
+        box-sizing: border-box;
+        padding: 16px;
+        gap: 12px;
+      }
+      #rig-team {
+        display: flex;
+        gap: 10px;
+        font-size: 15px;
+        flex: none;
+        align-items: center;
+      }
+      #team-picker {
+        background: #333a48;
+        color: #e8e8ea;
+        border: 1px solid #4a5163;
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      /* Takes whatever vertical space this rig's own controls leave.
+         #board below keeps its intrinsic 4:3 aspect (its 960x720 buffer)
+         within it, so the real board-art image (every file is 1024x768) is
+         always shown whole: never cropped by being too tall for the
+         window, never bottom-clipped by being too wide. */
+      #board-wrap {
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #board {
+        background: #262b36;
+        cursor: pointer;
+        max-width: 100%;
+        max-height: 100%;
+        /* Pointer drags on the dock/board are handled in JS - stop touch
+           devices from scrolling the page mid-drag instead. */
+        touch-action: none;
+      }
+      #dialog-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        /* Only a note the script says can be tapped away takes clicks -
+           see dom-ui.ts's showDialog. */
+        pointer-events: none;
+      }
+      #dialog-overlay.tappable {
+        pointer-events: auto;
+        cursor: pointer;
+      }
+      #dialog-overlay.visible {
+        display: flex;
+      }
+      #dialog-box {
+        background: #262b36;
+        border: 1px solid #4a5163;
+        border-radius: 10px;
+        padding: 24px 28px;
+        max-width: 420px;
+        text-align: center;
+      }
+      #dialog-text {
+        font-size: 16px;
+        margin-bottom: 16px;
+        line-height: 1.4;
+      }
+      #dialog-box button {
+        background: #4a6cf7;
+        color: white;
+        border: none;
+        padding: 8px 20px;
+        border-radius: 6px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      #dialog-box button:hover {
+        background: #5c7bff;
+      }
+    </style>
+  </head>
+  <!-- Where the board's own back button goes - see dom-ui.ts's
+       backHref(). This rig keeps its title and team picker (they are what
+       it exists for); the board draws the back button itself. -->
+  <body data-back="index.html">
+    <div id="app">
+      <h2 style="margin: 4px 0">Hero Academy — Powerup Sandbox</h2>
+      <div id="rig-team">
+        <label for="team-picker">Team:</label>
+        <select id="team-picker">
+          <option value="sandbox-humans">Humans</option>
+          <option value="sandbox-darkelves">Dark Elves</option>
+          <option value="sandbox-dwarves">Dwarves</option>
+          <option value="sandbox-orcs">Orcs</option>
+          <option value="sandbox-shaolin">Shaolin</option>
+          <option value="sandbox-tf2a">TF2</option>
+          <optgroup label="Team attacks">
+            <option value="sandbox-attacks-humans">Humans attacks</option>
+            <option value="sandbox-attacks-darkelves">Dark Elves attacks</option>
+            <option value="sandbox-attacks-dwarves">Dwarves attacks</option>
+            <option value="sandbox-attacks-orcs">Orcs attacks</option>
+            <option value="sandbox-attacks-shaolin">Shaolin attacks</option>
+            <option value="sandbox-attacks-tf2a">TF2 attacks</option>
+          </optgroup>
+          <optgroup label="Attack demos">
+            <option value="sandbox-pyro">Pyro attacks</option>
+            <option value="sandbox-gunner">Gunner attacks</option>
+          </optgroup>
+        </select>
+      </div>
+      <div id="board-wrap">
+        <canvas id="board" width="960" height="720"></canvas>
+      </div>
+    </div>
+
+    <div id="dialog-overlay">
+      <div id="dialog-box">
+        <div id="dialog-text"></div>
+      </div>
+    </div>
+
+    <!-- Every board page carries the end-of-challenge card (see
+         dom-ui.ts); these rigs have no script to win, so theirs stays
+         empty. -->
+    <div id="ending-choices"></div>
+    <template id="ending-choice-template">
+      <button></button>
+    </template>
+
+    <script type="importmap">
+      {
+        "imports": {
+          "@heroacademy/rules": "/rules/dist/index.js",
+          "@heroacademy/assets": "/assets/dist/index.js"
+        }
+      }
+    </script>
+    <script>
+      // Every dock item here is either "unit" (equip onto it) or "gameBoard"
+      // (cast anywhere) - see PowerupInfo.deployTarget - so there's no real
+      // deploy zone to fight over; picking a team is just picking which
+      // sandbox-<civ>.xml puzzle file main.ts loads (same ?id= mechanism
+      // challenge.html uses, see config.ts's activePuzzleId()).
+      const params = new URLSearchParams(location.search);
+      const picker = document.getElementById("team-picker");
+      picker.value = params.get("id") ?? "sandbox-humans";
+      if (!params.has("id")) {
+        location.replace(`sandbox.html?id=${picker.value}`);
+      }
+      picker.addEventListener("change", () => {
+        location.href = `sandbox.html?id=${picker.value}`;
+      });
+    </script>
+    <script type="module">
+      import { main } from "./client/dist/main.js";
+      main();
+    </script>
+  </body>
+</html>

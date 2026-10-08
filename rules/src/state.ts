@@ -1,0 +1,157 @@
+import type { UnitStats, GameSettings, BuffSpec } from "./types.js";
+
+export interface Board {
+  width: number;
+  height: number;
+}
+
+/**
+ * One premium/special square on the board, from a puzzle's
+ * `<premiumTiles><premiumTile type="Power" x="2" y="2"/>`. `type` is the
+ * raw XML value (case varies between puzzles - compare lowercased). The
+ * bonus magnitude comes from `GameSettings.premiumTileAmounts`, not here.
+ */
+export interface PremiumTile {
+  type: string;
+  x: number;
+  y: number;
+}
+
+export function inBounds(board: Board, x: number, y: number): boolean {
+  return x >= 0 && x < board.width && y >= 0 && y < board.height;
+}
+
+/** One buff currently riding on a unit: which buff, and who put it there. */
+export interface ActiveBuff {
+  spec: BuffSpec;
+  /** id of the unit that applied it (its caster) - for "one per caster" rules and cleanup on the caster's death. */
+  sourceUnitId: number;
+}
+
+/** A unit type's stats plus this instance's state (HP, position, buffs). */
+export interface Unit {
+  id: number;
+  typeName: string;
+  stats: UnitStats;
+  player: number;
+  x: number;
+  y: number;
+  maxHp: number;
+  hp: number;
+  knockedOut: boolean;
+  buffs: ActiveBuff[];
+  /**
+   * Bodies this unit has consumed so far (a `<SoulLeech/>` wraith), at most
+   * SOUL_LEECH_MAX_CONSUMES - the original's entity `+0x64`. Each one adds
+   * SOUL_LEECH_POWER to its Power (see effectiveStat); the max HP it gained
+   * is already in `maxHp`. Kept through a knockout and a revive: the
+   * original's KO routine never resets it.
+   */
+  soulsConsumed: number;
+}
+
+/**
+ * The single source of truth for one match: every unit, whose turn's AP
+ * is being spent, and the outcome once there is one. Unlike src/model.js's
+ * GameState, this carries no UI-selection state (selectedUnit, moveRange,
+ * undo history) and no puzzle-script state (activeSection) - those are
+ * client/puzzle-engine concerns that sit on top of this, not inside it.
+ */
+export interface GameState {
+  board: Board;
+  settings: GameSettings;
+  /** The board's premium/special squares for this match (see PremiumTile). Empty for a puzzle with none. Immutable once set - board layout, not per-turn state. */
+  premiumTiles: PremiumTile[];
+  units: Unit[];
+  activePlayer: number;
+  /** AP remaining for activePlayer this turn. */
+  ap: number;
+  koCount: number;
+  /**
+   * Those knockouts by the knocked-out unit's type name ("knight": 1), for
+   * a puzzle's `<onKO protoName="knight">` - the original's KO trigger only
+   * counts a unit whose type is named that (PuzzleKOTrigger, 0x4a4190).
+   */
+  koCountByType: Record<string, number>;
+  /** Knocked-out units stomped so far (see stomp.ts), for a puzzle's `<onStomp count="..">`. */
+  stompCount: number;
+  // Real match win conditions (as opposed to a puzzle's scripted victory/
+  // defeat triggers) haven't been reverse-engineered yet - see
+  // re/README.md. Nothing sets this today; it's here so callers don't have
+  // to special-case its absence once a real win condition is known.
+  gameOver: "victory" | "defeat" | null;
+}
+
+let nextUnitId = 1;
+
+/**
+ * `amount` rounded to the nearest multiple of 5. The original keeps every
+ * HP value on a multiple of 5: all HP changes - damage, heals, leech,
+ * revives - go through one pool mutator (FUN_004490e0) that rounds the
+ * change this way first, and a puzzle's partial starting HP is rounded the
+ * same way (FUN_00477630). Effective power ends on the same step
+ * (FUN_0044d140). A whole-number `amount` never lands on a tie.
+ */
+export function roundToFive(amount: number): number {
+  return Math.floor(amount / 5 + 0.5) * 5;
+}
+
+export function createUnit(
+  typeName: string,
+  stats: UnitStats,
+  player: number,
+  x: number,
+  y: number,
+  healthFraction = 1.0,
+): Unit {
+  return {
+    id: nextUnitId++,
+    typeName,
+    stats,
+    player,
+    x,
+    y,
+    maxHp: stats.hitpoints,
+    // The original starts a unit on trunc(max * fraction), rounded to a
+    // multiple of 5 (a 0.34 priestess starts on 270, not 272). It knocks a
+    // unit whose share rounds to 0 out instead; this keeps it standing at 1.
+    hp: Math.max(1, roundToFive(Math.trunc(stats.hitpoints * healthFraction))),
+    knockedOut: false,
+    buffs: [],
+    soulsConsumed: 0,
+  };
+}
+
+export function unitAt(state: GameState, x: number, y: number): Unit | null {
+  return (
+    state.units.find((u) => !u.knockedOut && u.x === x && u.y === y) ?? null
+  );
+}
+
+export function enemyUnitsOf(state: GameState, player: number): Unit[] {
+  return state.units.filter((u) => !u.knockedOut && u.player !== player);
+}
+
+/**
+ * A cheap clone for search: AI move generation will call this thousands of
+ * times per turn, so this copies plain fields directly instead of using
+ * structuredClone, which is correct but measurably slower at that scale.
+ */
+export function cloneState(state: GameState): GameState {
+  return {
+    board: state.board,
+    settings: state.settings,
+    // Shared refs: board layout, never mutated after setup.
+    premiumTiles: state.premiumTiles,
+    // The buffs array is copied (attack resolution adds/removes entries),
+    // but each ActiveBuff and its `spec` are shared - specs are immutable
+    // reference data.
+    units: state.units.map((u) => ({ ...u, buffs: u.buffs.slice() })),
+    activePlayer: state.activePlayer,
+    ap: state.ap,
+    koCount: state.koCount,
+    koCountByType: { ...state.koCountByType },
+    stompCount: state.stompCount,
+    gameOver: state.gameOver,
+  };
+}

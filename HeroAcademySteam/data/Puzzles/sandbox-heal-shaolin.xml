@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Healing test sandbox - not a real puzzle. See heal-sandbox.html.
+     One of every shaolin unit type (player 0), each at 1 HP
+     (healthFraction="0" is clamped up to 1 HP when the unit is created),
+     plus a second sh-taoist: the one at (4,1) is alive and can heal, the one
+     at (4,3) is knocked out (knockedOut="true") so it can be revived. One
+     dummy enemy (player 1) is parked in the corner. No dock tiles. -->
+<puzzle>
+   <includeTeam>shaolin</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_Shaolin.pvr</Art>
+      <preplace name="sh-taoist" x="4" y="1" player="0" healthFraction="0"/>
+      <preplace name="sh-taoist" x="4" y="3" player="0" healthFraction="0" knockedOut="true"/>
+      <preplace name="sh-monk" x="0" y="1" player="0" healthFraction="0"/>
+      <preplace name="sh-sword" x="2" y="1" player="0" healthFraction="0"/>
+      <preplace name="sh-poisoner" x="6" y="1" player="0" healthFraction="0"/>
+      <preplace name="sh-shadow" x="8" y="1" player="0" healthFraction="0"/>
+      <preplace name="bamboo" x="0" y="3" player="0" healthFraction="0"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

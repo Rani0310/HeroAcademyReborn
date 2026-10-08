@@ -1,0 +1,454 @@
+// Shared board start-up: loads every data file the game needs, builds the
+// GameController, and wires the canvas's pointer input to it. Used by the
+// app's board screen (board-screen.ts, started from app-main.ts), by main.ts
+// (the sandbox pages) and by the deck test rig, which needs the same game
+// with a chosen civ and a seeded deck.
+//
+// The controller class is handed in by whoever starts the game rather than
+// imported here, so this can be tested against a stand-in for it without
+// loading the real one.
+import {
+  loadAuras,
+  loadBuffs,
+  loadCivs,
+  loadDatabase,
+  loadPowerups,
+  loadPremiumTileInfo,
+  loadProjectiles,
+  loadPuppetPaths,
+  loadPuppetUpgrades,
+  loadSettings,
+  loadPuzzle,
+  loadUnitSounds,
+} from "./data-loader.js";
+import { loadStrings } from "./strings.js";
+import { loadPlayerColors } from "./player-colors.js";
+import { loadTexture, loadTextureManifest } from "./puppet-loader.js";
+import type { BoardObserver, GameController } from "./game-controller.js";
+import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
+import { PATHS, activePuzzleId } from "./config.js";
+import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
+import { loadSoundSets, playSound, preloadSounds } from "./sound.js";
+import { resolveEnding } from "./ending.js";
+import type { EndingChoice } from "./ending.js";
+import { lookupString } from "./strings.js";
+import { routeUrl } from "./routes.js";
+import type { Route } from "./routes.js";
+import type { Rng } from "@heroacademy/rules";
+
+/**
+ * How long after a win the end-of-challenge buttons appear. The
+ * celebration's own sting lands at 2.5s (a PlaySound tag on
+ * VictoryChallenge01's Play clip - see game-controller.ts), which is the
+ * beat the burst is built around; the buttons arrive with it rather than
+ * landing on top of the animation as it starts.
+ */
+const ENDING_CHOICES_DELAY_MS = 2500;
+
+/**
+ * The end card's press. The menus play the same sound, but through their
+ * own <audio> (home.ts), so nothing decodes it for sound.ts unless the
+ * board does - see startGame.
+ */
+const ENDING_CHOICE_SOUND = "sound/UI_Front_End_Select.mp3";
+
+/** The board's back button's press, preloaded the same way - see startGame. */
+const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
+
+/**
+ * The end card's two buttons and their pressed glows - index.html's
+ * #ending-choices backgrounds, at the -hd paths loadTexture asks for.
+ * Loaded and decoded with the board, so the card comes up drawn rather
+ * than fetching its art as it appears.
+ */
+const ENDING_CARD_ART = [
+  "UI/Button-290.png",
+  "UI/Button-290-Glow.png",
+  "UI/Button-186.png",
+  "UI/Button-186-Glow.png",
+];
+
+/**
+ * Wires the end-of-challenge card to the controller. On a win it offers
+ * what the iPad app's does (see re/README.md "iOS end-of-challenge card"):
+ * with a challenge left in the division, a large "Next Challenge" ("Next
+ * Tutorial" in the tutorials) over a small "Back" to the list it came from;
+ * after the division's last, just the small button, saying "Continue" and
+ * still going back to the list. All labelled with the game's own strings,
+ * all playing the menu's press sound. An undo takes the card away again
+ * with the rest of the celebration. On the app's board (startGame's
+ * `screen`), the next challenge swaps its board in for this one and the
+ * small button leaves; on a dev rig's page, each loads its screen's
+ * address.
+ *
+ * Only a win gets this. A loss in the shipped puzzles is a scripted
+ * concede rather than a dead end, and the board's own back button is
+ * always there.
+ *
+ * Returns a function that cancels a card still waiting to appear.
+ */
+function wireEndingChoices(
+  game: GameController,
+  ui: DomUI,
+  screen: BoardScreen | undefined,
+  { next, back, tutorial }: Awaited<ReturnType<typeof resolveEnding>>,
+): () => void {
+  const choice = (
+    label: string,
+    size: EndingChoice["size"],
+    route: Route,
+    inApp: (screen: BoardScreen) => void,
+  ): EndingChoice => ({
+    label: lookupString(label),
+    size,
+    choose: () => {
+      playSound(ENDING_CHOICE_SOUND);
+      if (screen) inApp(screen);
+      else location.href = routeUrl(route);
+    },
+  });
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  game.onGameOver = (outcome) => {
+    clearTimeout(pending);
+    ui.hideEndingChoices();
+    if (outcome !== "victory") return;
+    pending = setTimeout(() => {
+      const leave = (board: BoardScreen) => board.leave();
+      ui.showEndingChoices(
+        next
+          ? [
+              choice(
+                tutorial ? "Next Tutorial" : "Next Challenge",
+                "large",
+                next,
+                (board) => board.replaceWith(next),
+              ),
+              choice("Back", "small", back, leave),
+            ]
+          : [choice("Continue", "small", back, leave)],
+      );
+    }, ENDING_CHOICES_DELAY_MS);
+  };
+  return () => clearTimeout(pending);
+}
+
+/** A game that's up and running on its board. */
+export interface RunningGame {
+  game: GameController;
+  ui: DomUI;
+  /** Stops it for good - its frame loop, anything still scheduled, and its looping victory theme - for a board leaving the page. */
+  stop(): void;
+}
+
+/**
+ * The app's board screen a game plays in (see board-screen.ts): its canvas
+ * and dialog box are the ones inside `element`. Its back button and the
+ * end-of-challenge "Back" `leave`; "Next Challenge" has the app
+ * `replaceWith` the next board, no slide, the way the iPad app swaps
+ * boards (see re/README.md "iOS board loading").
+ */
+export interface BoardScreen {
+  element: HTMLElement;
+  leave(): void;
+  replaceWith(route: Route): void;
+}
+
+/** What startGame starts. */
+export interface GameOptions {
+  /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
+  puzzleId?: string;
+  /** Field this civ rather than recognising one from the board - see GameController. */
+  civName?: string;
+  /** Seeded randomness for deck deals, so a rig can replay one. */
+  rng?: Rng;
+  /** The challenge tests' window on the board - see GameController's BoardObserver. */
+  observer?: BoardObserver;
+  /**
+   * The app's board screen to play in, whose load the app covers with its
+   * own indicator. Without one, the game takes over the page's own #board
+   * - a dev rig's - shown behind the Steam build's loading screen while it
+   * loads, and its back button loads the page's data-back.
+   */
+  screen?: BoardScreen;
+}
+
+/**
+ * Loads a game and starts it on its board, with `Controller` running it -
+ * GameController, which the caller imports (see this file's header).
+ */
+export async function startGame(
+  Controller: typeof GameController,
+  options: GameOptions = {},
+): Promise<RunningGame> {
+  const { screen } = options;
+  const root = screen?.element ?? document;
+  const ui = new DomUI(root);
+  const canvas = mustGetElement("board", root) as HTMLCanvasElement;
+  const challengeId = options.puzzleId ?? activePuzzleId();
+  const loading = screen ? null : showLoadingScreen(canvas);
+  const leave = screen
+    ? () => screen.leave()
+    : () => {
+        location.href = backHref();
+      };
+
+  // database.xml carries both the unit stats and the buff definitions the
+  // stats' <AttachProto> references point at, so buffs load first. The
+  // texture manifest goes alongside: it has to be in before any art loads.
+  const [buffs] = await Promise.all([
+    loadBuffs(PATHS.database),
+    loadTextureManifest(),
+  ]);
+  const [
+    database,
+    powerups,
+    unitSounds,
+    projectiles,
+    puppetPaths,
+    puppetUpgrades,
+    settings,
+    auras,
+    premiumTileInfo,
+    puzzle,
+    civs,
+    ending,
+  ] = await Promise.all([
+    loadDatabase(PATHS.database, buffs),
+    loadPowerups(PATHS.database, buffs),
+    loadUnitSounds(PATHS.database),
+    loadProjectiles(PATHS.database),
+    loadPuppetPaths(PATHS.database),
+    loadPuppetUpgrades(PATHS.database),
+    loadSettings(PATHS.settings),
+    loadAuras(PATHS.settings),
+    loadPremiumTileInfo(PATHS.settings),
+    loadPuzzle(PATHS.puzzle(challengeId)),
+    loadCivs(PATHS.civs),
+    // Where the end card leads, read now so the card needs nothing fetched
+    // when it comes up.
+    resolveEnding(challengeId),
+    // Populates the palettes player-colors.ts's playerColor() reads each
+    // side's uniform colour from; nothing samples a pose before
+    // game.start() below.
+    loadPlayerColors(PATHS.playerColors),
+    // Populates the table puzzle-engine.ts's lookupString() reads the
+    // challenge goal/defeat dialog text out of; nothing asks for a string
+    // before game.start() below.
+    loadStrings(PATHS.strings),
+    // Populates the sets sound.ts's playSound() looks a cue name up in
+    // ("Game_Damage_Opponent", "Damage_Crystal", ...); nothing plays before
+    // game.start() below.
+    loadSoundSets(PATHS.soundSets),
+    // Decoded with the board so the back button's and the end card's
+    // presses are heard the moment they're pressed, rather than once they
+    // have loaded. GameController.start() preloads the board's own sounds;
+    // these are the buttons this file wires up.
+    preloadSounds([BACK_BUTTON_SOUND, ENDING_CHOICE_SOUND]),
+    Promise.all(ENDING_CARD_ART.map(loadTexture)),
+  ]);
+
+  const game = new Controller(
+    canvas,
+    settings,
+    database,
+    puppetPaths,
+    puppetUpgrades,
+    puzzle,
+    ui,
+    challengeId,
+    auras,
+    premiumTileInfo,
+    powerups,
+    unitSounds,
+    projectiles,
+    civs,
+    { civName: options.civName, rng: options.rng, observer: options.observer },
+  );
+
+  // The canvas is CSS-scaled to fit the window (see index.html's
+  // .board-screen) while its drawing-buffer resolution stays fixed at its
+  // width/height attributes - a pointer's CSS pixel position has to be
+  // rescaled into that fixed buffer space, not used as-is, whenever the
+  // two differ (i.e. whenever the canvas isn't shown at its native size).
+  const toCanvasPixels = (event: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) * canvas.width) / rect.width,
+      y: ((event.clientY - rect.top) * canvas.height) / rect.height,
+    };
+  };
+
+  // Pointer travel (canvas-buffer pixels) past which a press-drag counts as
+  // a drag rather than a click - below it, a press+release is a plain tap.
+  const DRAG_THRESHOLD_PX = 6;
+
+  // The press currently in progress: where it started, which dock slot (if
+  // any) it began on, and whether it has moved far enough to be a drag.
+  let press: {
+    x: number;
+    y: number;
+    handSlot: number | null;
+    moved: boolean;
+  } | null = null;
+
+  // A press that began on the action-point wheel, tracked apart from
+  // `press` (board/dock only): releasing on the wheel undoes one action,
+  // holding it AP_WHEEL_LONG_PRESS_MS resets the whole turn - see
+  // GameController.activateApWheel. `done` once either has fired, or the
+  // pointer slid off the wheel (which cancels it, like any button).
+  let wheelPress: {
+    timer: ReturnType<typeof setTimeout>;
+    done: boolean;
+  } | null = null;
+
+  // Whether the press in progress began on the field's back button. Like
+  // any button, it only fires if the pointer is still on it at release,
+  // and sliding off cancels it (and un-presses the art).
+  let backPress = false;
+
+  canvas.addEventListener("pointerdown", (event) => {
+    const { x, y } = toCanvasPixels(event);
+    if (game.renderer.pixelOnBackButton(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      backPress = true;
+      game.setBackButtonPressed(true);
+      // On the press rather than the release: leaving a dev rig unloads
+      // the page mid-clip, so this is the only point the sound gets any
+      // room to play there (home.ts, which can afford to wait, waits it
+      // out instead).
+      playSound(BACK_BUTTON_SOUND);
+      return;
+    }
+    if (game.renderer.pixelOnApWheel(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      const held = {
+        done: false,
+        timer: setTimeout(() => {
+          held.done = true;
+          game.activateApWheel(true);
+        }, AP_WHEEL_LONG_PRESS_MS),
+      };
+      wheelPress = held;
+      return;
+    }
+    // Check the dock first - pixelToTile snaps out-of-board points to the
+    // nearest tile, so it would otherwise swallow dock presses.
+    const handSlot = game.renderer.pixelToHandSlot(x, y);
+    press = { x, y, handSlot, moved: false };
+    if (handSlot !== null) {
+      canvas.setPointerCapture(event.pointerId);
+      game.beginHandDrag(handSlot, x, y);
+    }
+  });
+
+  canvas.addEventListener("pointermove", (event) => {
+    const { x, y } = toCanvasPixels(event);
+    if (backPress && !game.renderer.pixelOnBackButton(x, y)) {
+      backPress = false;
+      game.setBackButtonPressed(false);
+    }
+    if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
+      clearTimeout(wheelPress.timer);
+      wheelPress.done = true;
+    }
+    if (!press) return;
+    if (
+      !press.moved &&
+      Math.hypot(x - press.x, y - press.y) > DRAG_THRESHOLD_PX
+    ) {
+      press.moved = true;
+    }
+    if (press.moved && press.handSlot !== null) game.updateHandDrag(x, y);
+  });
+
+  const endPress = (event: PointerEvent) => {
+    if (backPress) {
+      backPress = false;
+      game.setBackButtonPressed(false);
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      // A cancelled press (the pointer was taken away mid-hold) un-presses
+      // the art but goes nowhere.
+      if (event.type !== "pointerup") return;
+      leave();
+      return;
+    }
+    if (wheelPress) {
+      const { timer, done } = wheelPress;
+      wheelPress = null;
+      clearTimeout(timer);
+      if (canvas.hasPointerCapture(event.pointerId)) {
+        canvas.releasePointerCapture(event.pointerId);
+      }
+      if (!done && event.type === "pointerup") game.activateApWheel(false);
+      return;
+    }
+    if (!press) return;
+    const { x, y } = toCanvasPixels(event);
+    const { handSlot, moved } = press;
+    press = null;
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+    if (handSlot !== null) {
+      game.endHandDrag(x, y, moved);
+    } else if (!moved) {
+      const tile = game.renderer.pixelToTile(x, y);
+      game.handleTileClick(tile.x, tile.y);
+    }
+  };
+
+  canvas.addEventListener("pointerup", endPress);
+  canvas.addEventListener("pointercancel", endPress);
+
+  const cancelEnding = wireEndingChoices(game, ui, screen, ending);
+
+  await game.start();
+  loading?.done();
+  ui.log(`Loaded ${challengeId}.`);
+
+  // Idle animation plays continuously regardless of player input, so it
+  // needs its own loop - state-driven redraws (move/attack/undo) still
+  // happen immediately via GameController's own render() call, this just
+  // keeps things animating in between.
+  let frame = requestAnimationFrame(function loop(now) {
+    game.render(now);
+    frame = requestAnimationFrame(loop);
+  });
+
+  return {
+    game,
+    ui,
+    stop() {
+      cancelAnimationFrame(frame);
+      cancelEnding();
+      game.dispose();
+    },
+  };
+}
+
+/**
+ * Fills a dev rig's board with the Steam build's loading screen
+ * (PATHS.loadingScreen) while the data, art and sounds load - GameController.start() loads
+ * everything the board can need before it draws anything, so without this
+ * the board would sit blank for however long that takes. The board's first
+ * frame draws over it; `done()` stops a late-arriving image from drawing
+ * over the board instead.
+ */
+function showLoadingScreen(canvas: HTMLCanvasElement): { done(): void } {
+  let finished = false;
+  const image = new Image();
+  image.onload = () => {
+    if (finished) return;
+    canvas
+      .getContext("2d")
+      ?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  };
+  image.src = PATHS.loadingScreen;
+  return {
+    done() {
+      finished = true;
+    },
+  };
+}

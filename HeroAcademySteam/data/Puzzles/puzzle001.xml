@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- team include(s), max of 2 per puzzle -->
+   <includeTeam>humans</includeTeam>
+   <includeTeam>darkelves</includeTeam>
+   <!-- board spec -->
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+   </board>
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+      <tile name="knight">1</tile>
+      <tile name="wizard">1</tile>
+   </tileAllocation>
+   <!-- script -->
+   <script>
+      <onStart>
+         <hideUI name="PlayerBanner"/>
+         <hideUI name="ResetButton"/>
+         <hideUI name="SubmitButton"/>
+         <hideUI name="TileChest"/>
+         <hideUI name="SettingsButton"/>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" hAlign="Center" vAlign="Center" showTapIcon="true">Tutorial_1_01</showDialog>
+         <setSection name="firstDeploy"/>
+      </onStart>
+      <section name="firstDeploy">
+         <onNamedTag tagName="OK1">
+            <showDialog name="deploy1" vAlign="Top" background="TutorialBubble02.png"
+               pcContents="Tutorial_1_02_PC">Tutorial_1_02</showDialog>
+            <showArrow grid="TileRack" slotX="0" slotY="0" orientation="Down"/>
+         </onNamedTag>
+         <onUnitSelected>
+            <hideDialog name="deploy1"/>
+            <showDialog name="deploy2" vAlign="Top" background="TutorialBubble02.png"
+               pcContents="Tutorial_1_03_PC">Tutorial_1_03</showDialog>
+            <showArrow grid="GameBoard" slotX="0" slotY="1" orientation="Left"/>
+         </onUnitSelected>
+         <onUnitDeselected>
+            <hideAllDialogs/>
+            <sendTag tagName="OK1"/>
+         </onUnitDeselected>
+         <onUnitDeployed>
+            <setSection name="secondDeploy"/>
+            <hideArrow/>
+            <hideAllDialogs/>
+            <showDialog name="deploy3" vAlign="Top" background="TutorialBubble02.png">Tutorial_1_04</showDialog>
+         </onUnitDeployed>
+      </section>
+      <section name="secondDeploy">
+         <onUnitDeployed>
+            <sendTag tagName="Winning"/>
+            <hideDialog name="deploy3"/>
+            <showDialog name="congrats" tapToClose="true" closeTag="OK2" showTapIcon="true">Tutorial_1_05</showDialog>
+         </onUnitDeployed>
+         <onNamedTag tagName="OK2">
+            <victory/>
+         </onNamedTag>
+      </section>
+      <untilTag tagName="Winning">
+         <onAPRemaining count="0">
+            <hideAllDialogs/>
+            <showDialog name="fail" tapToClose="true" closeTag="reset" showTapIcon="true">Tutorial_Error_NoAP</showDialog>
+         </onAPRemaining>
+         <onNamedTag tagName="reset">
+            <reset/>
+         </onNamedTag>
+      </untilTag>
+   </script>
+</puzzle>

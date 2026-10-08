@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Attack demo - not a real puzzle. See sandbox.html ("Pyro attacks").
+     Two pyros (player 0), each with an enemy heavy one tile away and
+     another two tiles away, so both ranges can be tried:
+       - Normal attack: the flame, at either range. The pyro has no
+         meleeAnim, so even an adjacent hit counts as ranged and fires it.
+       - Big attack: drop a scroll (Power x3, 900 against the 480 the
+         pyro's 1.6 threshold needs) on a pyro, then attack - AttackBig
+         and the <ProjectileInfoBig> fireball instead of the flame. The
+         scroll is used up by that attack.
+     The pyro's damage is magic, so the heavies flinch with DamagedMagic,
+     or DamagedMagicBig on a big attack. Long-press the AP wheel to reset
+     the turn. The medic is only there so the board reads as the TF2 team
+     (door and dock art): the client picks the team from the player's own
+     units and dock, and the pyro alone ties with the scroll's human deck -
+     see client/src/civ.ts's inferCiv. -->
+<puzzle>
+   <includeTeam>tf2a</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
+      <preplace name="tf2a-medic" x="0" y="2" player="0"/>
+      <preplace name="tf2a-pyro" x="2" y="1" player="0"/>
+      <preplace name="tf2a-heavy" x="2" y="0" player="1"/>
+      <preplace name="tf2a-heavy" x="4" y="1" player="1"/>
+      <preplace name="tf2a-pyro" x="2" y="3" player="0"/>
+      <preplace name="tf2a-heavy" x="2" y="4" player="1"/>
+      <preplace name="tf2a-heavy" x="4" y="3" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="scroll">2</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

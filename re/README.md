@@ -1,0 +1,2235 @@
+# Hero Academy reverse-engineering notes
+
+Target: `Payload/itactics.app/itactics`, armv7 Mach-O, Hero Academy v1.4.7
+(bundle `com.robotentertainment.itactics`), built with Xcode 6.1 / iOS 8.1 SDK.
+Objective-C + UIKit shell (menus, `.nib` files) around a C++ engine
+(`libstdc++`-linked) that renders the board via cocos2d-x. Goal of this
+project: reimplement the game to run on modern hardware, starting with
+local single-player (challenges/puzzles), multiplayer server later.
+
+## Reopening the analysis
+
+The Ghidra project lives in `re/ghidra_project/` (gitignored — 577MB,
+regeneratable). To rerun any script:
+
+```
+GHIDRA=~/Documents/ghidra_12.1.3_PUBLIC/support/analyzeHeadless
+"$GHIDRA" re/ghidra_project HeroAcademy \
+  -process itactics -noanalysis \
+  -scriptPath re/scripts \
+  -postScript <ScriptName>.java
+```
+
+`-noanalysis` skips re-running the (slow, ~10min) full auto-analysis, which
+is already done and saved in the project. Function creations, renames, etc.
+from prior script runs persist in the project database.
+
+If the project directory is ever lost, regenerate it with a plain `-import`
+(no `-process`) of `Payload/itactics.app/itactics`, then rerun the scripts
+in `re/scripts/` in this order: `DumpFunctionIndex.java` (baseline),
+`MapClassVtables.java` (vtable recovery), then whichever `Decompile*.java`
+scripts are needed.
+
+**Java source gotcha**: when writing new scripts, never embed a literal
+`\0` escape in a Java string — it was observed to produce a genuine raw NUL
+byte in the written file (cause unconfirmed, possibly a content-pipeline
+issue), which corrupts the file for every text tool and fails javac with
+"illegal character". Build NUL-terminated byte patterns via array
+default-initialization instead (see `MapClassVtables.java`).
+
+## Key technique: recovering C++ classes without symbols
+
+The binary is stripped (`nm` shows 4 defined symbols total), but Objective-C
+runtime metadata survives fully intact, and C++ RTTI type-name strings
+survive as data even though their symbol-table entries are gone.
+
+- **Objective-C**: `otool -ov` (or install `class-dump`) recovers all 524
+  ObjC classes with full method signatures directly — Ghidra's default
+  auto-analysis (Objective-C Message Analyzer / Type Metadata Analyzer)
+  also names these correctly out of the box.
+- **C++**: Ghidra's official `RecoverClassesFromRTTIScript.java` /
+  `RTTIGccClassRecoverer` does NOT work here — its `isGcc()` compiler
+  detection checks for a PE/ELF `.comment` section containing literal
+  `"GCC:"` bytes, which a Clang-built Mach-O binary will never have, so it
+  silently bails (`createRecoveredClasses()` returns 0 typeinfos found).
+  Rather than patch that prototype-status script's internals further,
+  `re/scripts/MapClassVtables.java` walks the Itanium C++ ABI layout
+  directly:
+  1. Search memory for the mangled RTTI name string. **Important**: this
+     is the length-prefixed mangled form, e.g. class `GameBoard` (9 chars)
+     is stored as literal bytes `"9GameBoard"`, not `"GameBoard"` alone.
+  2. Ghidra has never typed these bytes as pointers, so its cross-reference
+     database is empty here — `getReferencesTo()` finds nothing even
+     though the raw bytes numerically encode a real pointer. Do a raw
+     4-byte little-endian value scan instead (`findPointersTo` in the
+     script) to find what points at the name string → that's the
+     `typeinfo` struct's name field (typeinfo address = that field's
+     address − 4).
+  3. Raw-scan again for pointers to the typeinfo struct → those are each
+     class's vtable's typeinfo slot; the vtable's function pointers start
+     immediately after it.
+  4. Vtable entries are ARM/Thumb function pointers with the low bit set
+     (interworking convention) — mask bit 0 before use. Most were never
+     auto-discovered by Ghidra (nothing pointed at them through a typed
+     reference), so `disassemble()` + `createFunction()` on demand.
+
+  This recovered real vtables (and therefore real, decompilable functions)
+  for 18 core engine classes — see `re/findings/class_vtables.txt`.
+  `re/findings/cpp_classnames.txt` has ~119 validated class names total
+  (extracted via `strings` + a length-prefix check), most not yet mapped
+  to vtables.
+
+  **Caveat**: several small classes (`ActionResultInfo`, `CandidateAction`,
+  `Database`, `BuffEffect`, `AuraEffect`, `DeployZone`, `DeployInfo`,
+  `ProtoEntity`, `ProtoGameBoard`, `ProtoAttackInfo`, `AllyAbilityInfo`)
+  turned out to have _only_ a virtual destructor in their vtable — no
+  other virtual methods. Their real behavior is in non-virtual member
+  functions, which this vtable-walk technique cannot find. Not yet solved;
+  see Open questions below.
+
+## Architecture map (confirmed so far)
+
+- **Third-party noise in the ObjC layer** (safe to ignore/replace, not
+  reverse-engineer): `ASI*` (ASIHTTPRequest), `Mobclix*`/`Axonix*`/`GAD*`
+  (three different ad SDKs), `Flurry*` (analytics), Facebook SDK, `SBJ*`
+  (SBJson). Roughly a third of the 524 ObjC classes.
+- **First-party engine (C++)**: `GameBoard`, `Entity`, `EntityGrid`,
+  `Game`, `Player`, `CandidateAction`, `ActionResultInfo`,
+  `ActionLinkEntities`, `Database`, `RNG`, plus data/config classes
+  (`Proto*`, `DeployZone`, `DeployInfo`, `BuffEffect`, `AuraEffect`,
+  `AllyAbilityInfo`).
+- **Puzzle/challenge scripting layer**: `Puzzle*Trigger` / `Puzzle*Result`
+  classes + `PuzzleDialogManager` (60 virtual methods — the orchestrator).
+  This is an event-driven tutorial/scripting DSL; the XML vocabulary
+  (`onKO`, `onAPRemaining`, `onUnitAttacked`, `showDialog`, `sendTag`,
+  `victory`, etc. — 33 tags total, enumerated in
+  `re/findings/undef_syms.txt`'s sibling analysis) maps 1:1 onto these
+  class names. It's an _observer_ layer watching real gameplay events for
+  tutorial purposes, not itself the rules engine.
+  - **`onKO`** (`PuzzleKOTrigger`, confirmed 2026-10-04; vtable `0x524cdc`
+    found through its RTTI type descriptor `0x59bb44`). Parse (`0x4a4010`)
+    stores `protoName` at `+0x14` and `count` at `+0x34`, which defaults
+    to -1 when absent, and zeroes its own counter `+0x30`. On each
+    knockout (`0x4a4190`), a trigger with a `protoName` ignores a unit
+    whose type isn't named that. Otherwise the counter goes up, and the
+    trigger fires when `count` is -1 (every matching knockout) or the
+    counter equals `count`. Slot 2 (`0x4a4200`) zeroes the counter. 18
+    shipped scripts use `protoName` ("Crystal", "knight", "wizard"), all
+    to win, and puzzle005 has a bare `<onKO>`. Ported in
+    `client/src/puzzle-engine.ts`, counting from the rules'
+    `koCountByType`. Two differences: the remake counts from the game's
+    start rather than from when the trigger was set up, and a no-count
+    trigger fires on the first matching knockout only, since every
+    shipped one ends the challenge.
+- **Backend**: `TurnProcessor.cfg` shows the original game talked to a
+  RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
+  `HA_TurnProcessor`) for authoritative turn resolution — this was an
+  online, server-authoritative async-multiplayer game. That backend is
+  presumably dead. Deferred per current plan (local-only first).
+- **Rendering**: cocos2d-x board (`GameScene`, `ConfirmLayer`,
+  `MessageLayer`, etc. — C++ RTTI names, not ObjC) bridged to the engine
+  via explicit `Cocos*Link` classes (`CocosEntityLink`,
+  `CocosGameBoardLink`, `CocosTileChestLink`, etc.) — clean separation
+  between rules engine and presentation, worth mirroring in the rebuild.
+  Native UIKit is used only for surrounding menus (`.nib` files).
+- **Animation**: `.Puppet` / `.PuppetAnim` files (in `Gear/`, `Effects/`)
+  are **plain XML**, not a binary format — no reversing needed, just
+  parsing. Matches `PuppetInstance`/`PuppetTag*` engine classes.
+
+## Combat/targeting system (from decompiling `GameBoard`'s largest methods)
+
+Decompiled output: `re/findings/decompiled_core.c` (small classes, mostly
+destructor boilerplate — dead end, see caveat above),
+`re/findings/decompiled_ranked.c` (top 25 functions by size across all
+mapped classes — the real payload), `re/findings/decompiled_helpers.c`
+(range/validity predicates called from the above).
+
+- `FUN_000f44cc` (GameBoard, 3458 bytes — by far the largest function
+  found) computes and highlights valid **deployment** tiles: a `switch` on
+  the hand-tile's deploy-type/role, each case looping over every board
+  tile (`param[9] × param[10]` = board width × height fields), calling a
+  role-specific validity predicate, then setting highlight color to white
+  `(0xff,0xff,0xff)` and tagging the tile with a state code. The `default:`
+  case literally prints `"UNIMPLEMENTED DEPLOY TYPE"` to `cout` —
+  confirms the switch is over hand-tile category (unit / equipment /
+  potion / scroll, matching `civs.xml`'s `tileAllocation` categories).
+- **Movement range is precomputed, not computed live per tile.**
+  `FUN_000f2ce8` + a small `std::vector`-accessor cluster
+  (`FUN_000f6600`/`f660c`/`f6624`/`f663c`) read from a cached list of
+  reachable-tile indices — implies a BFS/Dijkstra pathfinding pass run
+  once per selection, cached, then just iterated for highlighting.
+- **Attack range = Manhattan distance + a real line-of-sight raycast.**
+  `FUN_0010b54c` (~450 lines, the largest helper) computes `abs(dx)`,
+  `abs(dy)` against range stats; `FUN_0010c05c` walks the straight line
+  between attacker and target one grid cell at a time (`FUN_000f6a8c` as
+  the loop-continue test on a 2-field coordinate struct, direction
+  normalized via `sign(dx)=dx/abs(dx)` through `_abs`/`__divsi3`,
+  step-by-step via `FUN_000f6678`), checking each intermediate tile's
+  `IsOccupied` flag (`FUN_001003cc`) as an obstruction. This is a genuine
+  LOS check, not just a range formula.
+- **Abilities/buffs are looked up by string name** against a global
+  registry (`PTR_DAT_0074c178`, via `FUN_000b2294(registry, name)`), with
+  the result cached in a function-local static (`__cxa_guard_acquire`
+  idiom). Confirmed names so far: `"shield"`, `"spottingBuff"` (likely a
+  stealth/fog-of-war vision mechanic), `"Structure"` (entity-type check).
+  More are almost certainly findable by searching for the same
+  `__ZNSsC1EPKcRKSaIcE(dest, "<name>", allocator)` construction pattern.
+- **Hardcoded special case for `"tf2a-engineer"`** in deploy-validity
+  logic (`FUN_0010ad2c`) — the TF2-crossover Engineer unit has bespoke
+  placement rules, presumably for its buildable structure. Confirms the
+  engine has per-unit special cases beyond the general rule set — worth
+  grepping for more such string-gated special cases before assuming the
+  data-driven rules in `database.xml`/`civs.xml` are the whole story.
+- **Candidate-action generation/caching pattern**: `FUN_000f56dc` /
+  `FUN_000f5d40` both iterate all board entities (via GameBoard's own
+  vtable slots `+0x4c` = count, `+0x50` = get-at-index), run a predicate
+  per entity, and get-or-create a cached wrapper object (`FUN_0014d86c`
+  cache lookup, `__Znwm(0xd8)` + `FUN_0013e01c` constructor if missing) —
+  this is where `CandidateAction` objects actually get created despite
+  that class's own vtable being just a destructor pair. One variant takes
+  a team filter, the other doesn't (likely deploy vs. attack candidate
+  generation).
+- **Highlight state encodes _why_, not just _that_.** `FUN_0011bd3c`
+  returns a small code (0/1/4 observed) fed into
+  `FUN_0011bcf8(entity, flag, mode)`, which does the actual tile-state
+  write — move-range, in-range-no-LOS, and in-range-with-LOS are visually
+  and semantically distinct, not one boolean.
+
+## Steam build (`HeroAcademySteam/`, x86 Windows PE)
+
+A second target: `HeroAcademySteam/HeroAcademy.exe`, found via internet
+archive and committed by the user. Same cross-platform C++ core as the iOS
+build (`database.xml`/`settings.xml`/`civs.xml`/every `Puzzles/*.xml` are
+**byte-identical** between the two — confirmed via `diff`), but x86 decompiles
+far more cleanly than ARM Thumb, and this build ships `libcocos2d.dll`,
+CEF (an embedded `html/` menu UI in plain JS — checked, no game logic there,
+menu chrome only), and, critically, a **plain-text** `Localizable.strings`
+(`itactics/en.lproj/`) — the iOS copy of this exact file is a compiled binary
+plist we couldn't read; this one isn't. It's UTF-16LE, so plain `grep`
+misses it; search it with
+`iconv -f UTF-16 -t UTF-8 HeroAcademySteam/itactics/en.lproj/Localizable.strings | grep ...`. Real challenge
+dialog text is now in `remake/src/strings.js` instead of guessed placeholders.
+
+### It's SteamStub-DRM-wrapped — unpack before analyzing
+
+`HeroAcademy.exe` as distributed is wrapped in Valve's SteamStub DRM: the
+real code is encrypted on disk and only decrypted in memory at runtime.
+Static disassembly of the wrapped exe produces syntactically-valid but
+semantically-nonsensical x86 (`INT1`, `RETF`, huge random immediates,
+even at the program's own entry point) — Ghidra's full auto-analysis only
+found 328 functions in a 5MB binary, which is implausibly low. Tell-tale
+signs, if this comes up again: an executable section named `.bind` (not a
+standard MSVC output section), and garbage disassembly _at the entry point
+specifically_ (developer-applied protection is never applied there; a whole-
+file wrapper always is).
+
+**Fix**: [Steamless](https://github.com/atom0s/Steamless) (open-source,
+actively maintained, the standard tool for this). It's .NET Framework 4.5.2,
+not modern cross-platform `dotnet` — run the CLI build under Mono:
+
+```
+brew install mono
+# download+unzip a Steamless release, then, since Steamless.API.dll and the
+# Variant*.dll plugins ship in Plugins/ but the CLI's default assembly
+# resolution doesn't look there:
+cp Plugins/*.dll .
+mono Steamless.CLI.exe /path/to/HeroAcademy.exe
+```
+
+Auto-detected as **SteamStub Variant 2.1**, unpacked cleanly in one shot,
+confirmed `.bind` section removed. Output is 4.47MB (down from 5.03MB —
+the wrapper wrapper/loader code and embedded `SteamDRMP.dll` payload are
+gone). Verified independently after unpacking, not just trusted from
+Steamless's own success message: entry point disassembles to a normal MSVC
+prologue (GS stack-cookie setup, SEH frame registration) and full
+auto-analysis now finds **3,916** functions (vs. 328 before) — same order
+of magnitude as expected for a binary this size. The persisted unpacked
+copy is `re/HeroAcademy.unpacked.exe`; project is
+`re/ghidra_project_steam_unpacked/` (gitignored, regenerate via a plain
+`-import` of that exe if lost — original packed-binary project,
+`re/ghidra_project_steam/`, is kept too but not useful for decompilation).
+
+### MSVC RTTI recovery (the x86 analog of the ARM technique above)
+
+Ghidra's official `RecoverClassesFromRTTIScript.java` doesn't work here
+either, but for a different and more mundane reason than the ARM case: its
+internal `CreateTypeDescriptorBackgroundCmd` throws `"TypeDescriptor data
+type model is only valid for Visual Studio windows PE"` on every single
+candidate — on a binary Ghidra itself identifies as `compilerSpecID=windows`,
+`executableFormat=Portable Executable (PE)`. Reproduces identically on both
+the packed and unpacked exe, so it's an independent Ghidra bug/limitation,
+not a packing artifact. Didn't debug further since the manual approach
+(below) already works.
+
+The error log is actually useful, though: it names every `TypeDescriptor`
+address it tried and failed to format (682 of them,
+`re/scripts/ReadTypeDescriptors.java` extracts the list from the log
+directly). MSVC 32-bit RTTI layout, walked manually exactly like the ARM
+Itanium case:
+
+1. `TypeDescriptor` = `pVFTable(4) + spare(4) + mangledName` (NUL-terminated
+   `.?AV<Name>@@`-style string right after the 8-byte header — a _different_
+   mangling scheme than Itanium's length-prefix one, see
+   `re/scripts/ReadTypeDescriptors.java` + the standalone Python demangler
+   used to clean these up, `demangle_msvc.py` — reimplemented rather than
+   fighting Ghidra's `MicrosoftDemangler` API, which threw on every one of
+   the 680 successfully-read names for unclear reasons). Recovered
+   **674 unique class names** this way — `re/findings/steam_classnames_unique.txt`
+   (raw mangled + address: `steam_classnames.txt`; demangled + address:
+   `steam_classnames_demangled.txt`).
+2. Unlike Itanium (vtable slot points _directly_ to the typeinfo object),
+   MSVC has one more hop: vtable[-1] points to an `RTTICompleteObjectLocator`
+   (`signature, offset, cdOffset, pTypeDescriptor, pClassDescriptor` — all
+   4-byte fields), whose `pTypeDescriptor` (locator+12) points to the
+   `TypeDescriptor`. Both hops are absolute VAs on 32-bit (not RVAs — that's
+   more of an x64 thing), so the same raw-4-byte-scan (`findPointersTo`)
+   technique from the ARM work applies unchanged, just with different
+   offsets. `re/scripts/MsvcVtableWalk.java`: TypeDescriptor address →
+   (scan for pointer, −12) → locator address → (scan for pointer, +4) →
+   real vtable start. No thumb-bit masking needed (plain x86 addresses).
+   Results: `re/findings/steam_vtables.txt`.
+
+This recovered **all our previously-known engine classes** plus new ones
+not seen on the ARM side: `Graveyard`, `TileChest`, `TileRack` are
+confirmed `EntityGrid` subclasses (siblings of `GameBoard`) via the
+`boost::serialization` `void_caster_primitive<X, EntityGrid>` casting
+templates that got pulled in as a side effect of demangling. Also confirms
+the multiplayer wire format: `ServerTurn` and `ServerGameCommand` are
+serialized via `boost::archive::binary_oarchive` — this is almost certainly
+what actually goes over the AMQP connection to `HA_TurnProcessor`
+(see `TurnProcessor.cfg` above).
+
+### What decompiling the recovered vtables found
+
+`re/scripts/SteamRankDecompile.java` (rank-by-size + decompile-all, same
+pattern as the ARM `RankAndDecompile.java`) against `GameBoard`, `Entity`,
+`CandidateAction`, `ActionResultInfo`'s vtables → `re/findings/steam_decompiled.c`
+
+- `steam_function_ranking.txt`. Same **virtual = presentation, non-virtual =
+  rules** pattern as the ARM binary holds here too (confirmed independently on
+  a completely different compiler/architecture, which makes it a real
+  architectural fact about the codebase, not a decompilation artifact):
+  `CandidateAction` and `ActionResultInfo` are still destructor-only in their
+  vtables even on this build, and `GameBoard`/`Entity`'s largest _virtual_
+  methods are cocos2d-x animation/selection-feedback code (`CCScaleTo`,
+  `CCEaseOut`, touch-to-scene coordinate conversion), not combat math.
+
+Two genuine new rules-engine findings, both non-virtual helpers reached via
+a shared `GameBoard` vtable+0x54 "is this tile a valid candidate" callback:
+
+- **AOE splash targeting** (`FUN_00453320`): iterates a bounding box from
+  `center − radius` to `bound + radius`, rows outer (y ascending) and
+  columns inner (x ascending), and gates each tile on
+  `abs(dx) + abs(dy) <= radius` _only when_ its boolean parameter is set —
+  otherwise every tile in the box qualifies. That boolean is
+  `AttackInfo + 0x52`, `AOEUsesGridDistance` (confirmed 2026-09-26 from the
+  chain gather's call, see below): a full square by default, a Manhattan
+  diamond for `voidmonk`/the shaman. Passing tiles get pushed into a
+  `std::vector` via the callback's result. (An earlier version of this note
+  had the flag the wrong way round.)
+- **Line-of-sight path collection** (`FUN_00453500`): walks from one point
+  to another (whichever is greater lexicographically becomes the end,
+  suggesting order-independence), same per-tile callback + vector collection
+  pattern. Not what decides whether a shot is blocked. That's
+  `FUN_0044f440`, see "Ranged attack blocking" below.
+
+### Damage formula: fully recovered — Defense/Resist are percentages
+
+**Resolved 2026-09-23 from raw x87 disassembly** (`/usr/bin/objdump -d
+--x86-asm-syntax=intel` on `re/HeroAcademy.unpacked.exe`, no Ghidra needed).
+The analysis further down is kept as history, but two of its conclusions
+were wrong, both for the same reason the heal formula was first missed
+(the decompiled C drops x87 arithmetic):
+
+- The mitigation constant at `0x52c1a8` is **not 2.0**. The instruction is
+  `fmul qword ptr [0x52c1a8]` — a _double_, bytes `00 00 00 40 e1 7a 84 3f`
+  = `0.009999999776` (`0.01f` widened). Its low 4 bytes happen to read as
+  the float `2.0`, which is where the earlier "direct memory read" went
+  wrong. So `FUN_0044d5d0`/`FUN_0044d7c0` return
+  `min(1.0, stat * 0.01)` as a float32 — the fraction of damage blocked.
+- `param_2` (the incoming damage) is **not overwritten** in
+  `FUN_00448a70`. The real sequence at `00448aba`:
+  `fild [ebp+8]` (incoming) / `call 44d5d0` / `fld1; fsubrp` (1 - m) /
+  `fmul [ebp-0x34]` / `call 4f30a0` (`_ftol2_sse`, truncates). `DE E1` is
+  FSUBRP ST(1),ST(0) per the Intel manual, i.e. `1 - m`, not `m - 1`.
+
+The whole attack path, `FUN_004460d0` (the unit-attack resolver; the
+`FUN_0042bb40` site at `0042c5db` is the raw-Power spell/power path):
+
+```
+P        = FUN_0044d140 (effective power): base Power
+           + trunc(100 * PremiumBonus) on a Power square      (FUN_0048b1e0, additive)
+           -> each buff's effects in order, trunc after each   (FUN_0048ce00)
+           -> round to the nearest 5: floor(P/5 + 0.5) * 5
+incoming = trunc(P * float32(meleeOrRanged * aoeFalloff * chainFactor
+                  * backstab * pierce * crystalMult) + intBonus)
+if incoming < 1: no damage
+stat     = Defense|Resist + buffs + auras + trunc(20 * PremiumBonus) on its square
+damage   = trunc(incoming * (1 - float32(min(1, stat * 0.01))))   (+ crystal assault flat add)
+HP lost  = nearest multiple of 5 of damage, capped at the HP left    (FUN_004490e0)
+```
+
+**Every HP change lands on a multiple of 5** (found 2026-09-23 after the
+user saw the original's wizard chain do 200 / 150 / **110**, where the
+formula above gives 112). All nine HP-changing call sites go through the
+pool mutator `FUN_004490e0`: damage (`FUN_00448a70` passes `-damage`), heal,
+binding heal, revive, leech, spells and max-HP changes. It does
+`floor(delta / 5 + 0.5) * -5.0` (the constant at `0x52c5e0` is **-5.0**) and
+clamps the result to `[0, maxHP]`. Its setter `FUN_00449180` rounds the new
+HP to 5 again. A puzzle's `healthFraction` start (`FUN_00477630`) is
+`trunc(maxHP * fraction)` rounded the same way, and knocks the unit out at 0. Leech (`0044768f`) is `trunc(sum of HP actually removed * leechPercentage *
+FUN_0044e260)`. That last factor is TeamBonus, 1.0 for everything shipped.
+Crystals and inanimate targets don't count toward the sum.
+
+`stat` is never floored, so negative Defense/Resist amplifies damage —
+which is what `poisonerDebuff`/`physicalWeaknessDebuff` (-50) and
+`tf2-jarate` (-175, i.e. x2.75) are for. Premium-tile enum (string table at
+`0048a730`): Power 0, Defense 1, Score 2, ScoreMultiplier 3,
+VictoryDamageAdd 4, VictoryDamageSubtract 5, Speed 6, Teleporter 7,
+CrystalSpikes 8, Resist 9, SendTrain 10. `EntityTypeInfo`'s constructor
+(`0048ea29`) defaults PremiumBonus 1.0, TeamBonus 1.0, HealRangeMultiplier
+1.0, **RoleBonus 0.0** (the client loader defaults RoleBonus to 1.0; no
+shipped healer lacks the tag, so it doesn't bite yet).
+
+`AttackInfo` offsets (tag -> store, from the parser `FUN_0048dd80`):
+melee/rangedDamageMultiplier `0x4`/`0x8`, knockback `0x14`, pierceMultiplier
+`0x20`, chainRadius/Jumps/Falloff `0x2c`/`0x30`/`0x34`, leechPercentage
+`0x40`, assaultBoost `0x44`, cutdownBonus `0x48`, AOEDamageConservation
+`0x4c`, execute `0x74` (adds 1,000,000), whirlwind `0x75` (flat AoE falloff
+instead of conservation^distance), enragePowerBoost/Threshold `0x78`/`0x7c`,
+RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
+hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
+`rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
+`combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
+cutdown, assault, pierce, repeated-attack, enrage, auras) are not yet.
+
+### Chain lightning targeting (confirmed 2026-09-26)
+
+`re/findings/steam_chain_gather.c` / `steam_chain_helpers.c`, scripts
+`DecompileChainTargeting.java` / `DecompileChainGather.java` /
+`DecompileChainHelpers.java`. The attack resolver (`FUN_004460d0`) takes
+the chain branch when `chainRadius` (`0x2c`) and `chainJumps` (`0x30`) are
+both ≥ 1 and `chainHealOnly` (`0x38`) is clear, and asks
+`FUN_0044eb30(&out, primary, attacker, chainJumps)` for the hit list. That
+function records the current unit, then, if jumps remain, gathers every
+entity within `chainRadius` of it through the board's radius gather
+(`FUN_00453320`, full square unless `AOEUsesGridDistance`), insertion-sorts
+the ones not already in the list with the comparator `FUN_0044f0e0`,
+recurses into the first `chainSplitCount` (`0x3c`, default **1** - only the
+Shaolin sword sets it) with one jump fewer. The comparator:
+
+1. rejects the unit itself, anything not on the current unit's side (so an
+   attack chains through enemies and a heal through allies; an
+   `AttackableByAll` unit - the bamboo - crosses over), and in attack mode
+   anything knocked out (entity state 9/10);
+2. ranks by **Manhattan distance** from the unit last struck;
+3. breaks ties by the **angle** (`cocos2d::ccpAngle`) between the attack's
+   heading, attacker → primary target (fixed for the whole chain), and the
+   hop, last struck → candidate - the smaller wins, so the bolt carries on
+   the way it was thrown rather than doubling back;
+4. an exact tie is inserted ahead of what it ties with, so the gather's
+   later tile wins (higher y, then higher x).
+
+Heal mode (the shaman) adds preferences ahead of distance - a hurt ally
+over a full-health one, and knocked-out handling through the can-heal check
+`FUN_004450d0` - not ported yet. Damage falls off by list position: the
+per-hop factor above raised to the target's index in the hit list (the
+resolver's `local_f8`), which for the wizard is just `0.75^n`. Found because
+challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
+goes to (6,2), 45° off the bolt's heading, not (4,2) at 135°; the engine's
+earlier lowest-unit-id tie-break made it unwinnable.
+
+### Ranged attack blocking (confirmed 2026-09-26)
+
+Allies never block a shot; only enemies do. The attack/heal targeting check
+`FUN_00444aa0` (the heal path calls it too) has three blocking modes, each a
+global byte set from a `settings.xml` tag by the loader at `004a8efb`:
+`restrictedTargeting` (`0x5a09e4`, same row/column only),
+`rangedAttackBlocking` (`0x5a09e5`, a straight step-by-step walk where
+_any_ live unit blocks) and `rangedAttackBlockingVersion2` (`0x5a09e6`).
+Shipped `settings.xml` has the first two commented out and only v2 on. The
+remake's earlier line walk was effectively v1, which is why the Cluster Bomb
+wizard (challenge082) couldn't hit the void monk past its own knight.
+
+v2 skips the check when the attack's `pierceMultiplier` (`0x20`) is > 0 or
+`ignoresBlockers` (`0x24`, set on the tag's presence alone) is on. Otherwise
+it asks `FUN_0044f440`: over every tile in the bounding box between
+attacker and target, endpoints excluded, is there an entity that is
+(a) not knocked out (state 9/10), (b) on a **different team** from the
+attacker and (c) not wearing a buff with effect type 8, where the enum
+follows the string table at `0x522dbc`: modifyStat 0, heal 1, redirect 2,
+physicalEvasion 3, rangeIncrease 4, addShields 5, barrier 6,
+terminateAOE 7 (the chain gather's `FUN_0044bb70(..,7)`), untargettable 8,
+untargettableAtRangeIfAlive 9, attachProtoToLinkedUnits 10, UnequipProto 11,
+Combo 12, SuperCombo 13. Such a tile blocks when
+`ccpAngle(tile - attacker, target - tile)` is under the double at `0x52c2e0`,
+0.78539848, which is π/4 plus 5 float ulps, so a 45° bend still blocks. A block
+returns false (`00445096`) and sets the caller's out-flag for the "blocked"
+icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
+exemption isn't ported; only the TF2 spy's buff has it.
+
+### Stomping (confirmed 2026-09-26)
+
+Read from raw disassembly (`objdump` on `re/HeroAcademy.unpacked.exe`);
+headless Ghidra wouldn't load scripts in that session. Entity state `+0x30`
+is 2 for a unit standing on the board, 9 for a KO'd body and 10 for one
+that's gone for good.
+
+- **Who can stomp what.** The move check `FUN_00445430(unit, pos)` needs the
+  mover in state 2 and `pos` within its move range (Manhattan distance, or
+  teleporter to teleporter). If anything occupies `pos`, it must pass
+  `FUN_00445a30`: state 9 and the body's own type has CanStomp,
+  `+0x19c & 0x80`. That bit is on by default and cleared by `<CannotStomp/>`,
+  which no shipped unit uses. **There's no team check**, so a unit stomps its
+  own side's bodies as readily as the enemy's.
+- **When it happens.** The action executor `FUN_0042bb40` (Deploy is case 2,
+  Move is case 3) looks up the entity on the destination tile. If there is
+  one, it calls `FUN_0044f810(this=body, 1, actor)` before moving the unit
+  there, so deploying onto a body stomps it too. `FUN_0044f810` sets state 10,
+  flags the body's visual record (`+0x34`) as stomped, and, with
+  `useVictoryHealthPool` (`0x5a0958`) on, damages the body owner's pool by
+  `victoryDamageOnCorpseStomp` (`0x5a095c`). Shipped `settings.xml` doesn't
+  set that, so the damage is 0. It also puts `bloodrageBuff` on the body's
+  standing teammates whose type has `Bloodrage` (`+0x19c & 0x10`, the orcs'
+  team bonus).
+- **Visuals** (`0042df0e`). If the record is flagged stomped, the body plays
+  anim type 21, `Death` (`FUN_004496e0`; for every civ but JiangHu that's the
+  same pose as `KnockedOutIdle`). The anim player's Death case (`0044a90c`,
+  via the byte table at `0044af28`) runs
+  `CCSequence(CCDelayTime(delay), CCSpawn(CCFadeOut(0.5), Death clip))` on
+  the body's node, where 0.5 is the float at `0x51f190`, and clears its 27
+  aura slots at the same delay. So the body fades out linearly over half a
+  second from the moment it's stomped. Then `FUN_00434d60` spawns
+  `Effects/CorpseStomp01` on it. The two exceptions are an orcs body
+  (`Civ/Orcs/Effects/CorpseStompBR01`) and an enemy stomped by an
+  `<APForStomp/>` unit (TF2: `Civ/TF2/Effects/CorpseStompAP01`, plus the AP).
+  A callback (`00434c10`) plays `sound/KO_Player_Stomp.mp3`.
+- **Other callers of `FUN_0044f810`.** The attack resolver `FUN_004460d0`
+  stomps a KO'd _primary target_ (an attack on a body), and it destroys a unit
+  the moment it's KO'd if its type has `DiesOnKnockOut` (`+0x199 & 0x10`; the
+  phantom and the bamboo). In the attack visuals (the Attack case of
+  `FUN_0042d720`), a hit's reaction anim comes from its record's before/after
+  states (`+0x8`/`+0xc`): into state 9 plays anim 19 `KnockedOut`, ending in
+  state 10 plays anim 21 `Death` (`0042edf8`). So a dying phantom plays its
+  Death clip, which is its `KO01` fall, and fades out over 0.5s from the
+  impact. It gets no stomp burst: that branch (`0042ed00`) also needs the
+  record's `+0x28` to be 0, which a damaging hit's isn't.
+  `FUN_0042bb40` also stomps under `<AutoStomp/>` units (`+0x19a & 1`, the
+  train hazard).
+- **Bodies expiring.** `knockoutDeathThreshold` (`0x5a08dc`, 1 in
+  settings.xml) is compared at `0045a21f` in `FUN_0045a160`, presumably
+  where an unrevived body finally goes. Not read yet.
+
+Ported: moving or deploying onto a body (`rules/src/stomp.ts` `stompAt()`,
+called by `applyMove` and by the client's `#move`/`#deploy`), the Death clip
+and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
+trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
+`death` event). Attacking a body is ported for the wraith only (next
+section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
+raising or exploding a body, `AutoStomp` and body expiry.
+
+### Wraith consume (confirmed 2026-09-29)
+
+Raw disassembly again. `<SoulLeech/>` sets EntityTypeInfo `+0x199 & 0x8`
+(parser `0x4902a2`). Four places read it: the targeting check, the attack
+resolver, the attack visuals, and Soul Harvest's cast (`0x42c91b`, a
+different effect: see "Soul Harvest" below).
+
+- **Targeting** (`FUN_00444aa0`). Normally a knocked-out target fails. It
+  passes at `0x444b97` when the attacker's type has SoulLeech. The same
+  gate also lets through `RaiseDead` (`+0x16c`, the necromancer) and a
+  positive AttackInfo `+0x5c` (corpse explosion). The body must be
+  stompable (`FUN_00445a30`, state 9 + CanStomp). It can be on either side:
+  the "not an enemy" branch at `0x444c12` only asks that an ally be knocked
+  out. A crystal's body fails at `0x444c2e`. Range and blocking are then
+  checked as for any attack. Nothing here reads the consume count, so a
+  wraith that has hit its cap can still consume.
+- **Resolution** (`FUN_004460d0`). A knocked-out primary target isn't hit.
+  It goes to `FUN_0044f810(1, attacker)`, the stomp, and a non-crystal one
+  is counted (`[ebp-0x10c]`). The leech step then runs, gated only on
+  `leechPercentage > 0`: leech = trunc(damage to non-crystals × leech% ×
+  `FUN_0044e260`). For a SoulLeech attacker it then calls
+  `FUN_00450d40(count, attacker, &leech)` at `0x4476c9`, the only caller.
+  That function, when the unit's consume counter `+0x64` is below 3, takes
+  `n = min(count, 3 - counter)`, adds `100n` to the unit's max-HP bonus
+  `+0x60`, adds `100n` to the leech, and adds `n` to the counter. The
+  counter reaching 3 fires achievement 0x20. The leech then goes through
+  the HP pool mutator `FUN_004490e0`, which rounds to 5 and caps at max HP.
+  The max-HP getter `FUN_0044dbf0` returns round5(base + gear + `+0x60`), so
+  the cap already includes the new 100. The resolver's closing buff burn
+  (`FUN_0044e890(local_148, 1)`) runs unconditionally, so a consume spends
+  the attacker's buffs like any attack. The rules engine burns weaken on a
+  consume on that basis; `local_148`'s value wasn't traced.
+- **Power** (`FUN_0044d140` at `0x44d1aa`). Base Power + 50 × counter,
+  then the premium square, then buffs. The big-attack test still compares
+  against the type's bare Power.
+- **Persistence**. The KO routine `FUN_00448ee0` touches neither `+0x60`
+  nor `+0x64`, so the gains survive a knockout and a revive.
+- **Visuals** (`FUN_0042d720`). At `0x42e525`, a SoulLeech attacker whose
+  primary record's before-state is 9 plays anim type 34 (`0x22`,
+  `Consume`, from the string table in `FUN_00404120`) instead of its attack
+  clip. The wraith's Consume01 clip carries its own sound
+  (`DE-Wraith_Consume.mp3`), its `Effects/FX-WraithConsume01` puff and one
+  `Attack` tag at 0.7s. The body's record is flagged stomped with no HP
+  change, so the branch at `0x42ed00` gives it the usual stomp: Death clip,
+  0.5s fade, `CorpseStomp01` burst and thud at the hit time.
+- **Growing** (the puppet tiers). The `<Upgrade>` paths nested in a
+  `<Puppet>` are parsed at `0x490c20` into a list at EntityTypeInfo
+  `+0x2b8`. `FUN_00434af0(entity, level)` shows the base puppet (`+0x128`)
+  at level 0, upgrade `level - 1` above that, and changes nothing past the
+  end of the list. The level is `FUN_0044f650`: the consume counter
+  `+0x64`, plus one for each carried buff whose BuffInfo `+0x24`
+  (`<UpgradesPuppet/>`, only on two TF2 buffs) is set, plus one while it
+  carries `bloodrageBuff` (`FUN_0044fe60`). The attack visuals compare the
+  attacker record's level before and after (`+0x60`/`+0x64`, `0x42e36a`).
+  When it rose, they stop the unit's actions and run
+  `CCSequence(Consume clip, CCCallFuncND(0x434b80, new level))`
+  (`0x42e3dd`-`0x42e433`). The callback swaps the puppet and plays anim
+  type 22, `Ability`. So the wraith keeps its old look until the Consume
+  clip ends. The four tiers share every clip and tag. They differ in
+  armour/glow attachments and in `<ScaleX>`/`<ScaleY>`: 0.85, 0.9, 0.95
+  and 1.0 (see below).
+- **Deploying a wraith onto a body** (`DeployToEntityState KnockedOut`,
+  EntityTypeInfo `+0x1f0`, default -1; the state enum is `FUN_00454c20`,
+  KnockedOut = 9). The tile check `FUN_00445610` returns true at
+  `0x4456e2` as soon as the occupant is in that state, isn't a crystal,
+  and the tile isn't in the other side's deploy zone. It skips the
+  deploy-zone check that follows, so a wraith can land on almost any body
+  on the board. The deploy then stomps the body as any deploy onto one
+  does: the body plays Death, with 0.2 (`0x519ebc`) passed to
+  `FUN_004496e0` in what looks like its delay slot (not traced further),
+  plus the stomp burst. When that happened and the unit's type is literally named
+  `wraith` (`0x42da06`), the wraith plays anim type 35, `Birth`, with
+  `Effects/WraithSpawn01` in front of it, instead of anim 6, `Deploy`
+  (`0x42da9e`-`0x42dadf`). It grants nothing: it never reaches
+  `FUN_00450d40`.
+
+Ported in `rules/src/soul-leech.ts` (the constants and the cap),
+`rules/src/queries.ts` `computeAttackTargets()` (bodies as targets),
+`rules/src/combat.ts` `resolveAttack()`/`applyAttackResult()` (stomp, max
+HP, heal), `rules/src/buffs.ts` `effectiveStat()` (Power), and the client:
+`#attack` (Consume clip, stomp visuals, the tier swap after the clip and
+the Ability that follows), `#unitPuppet` (the tier, from the consume count
+only), `deploy-targets.ts` `unitDeployTiles()` and `#deploy` (Birth and
+WraithSpawn01). Not ported: bloodrage and `UpgradesPuppet` levels, the
+possible 0.2s Death delay on a deploy stomp (the remake stomps at once), the
+plain `Deploy` clip for every other unit, and leech's crystal exclusion and
+`FUN_0044e260` multiplier.
+
+### Soul Harvest (confirmed 2026-10-05)
+
+Soul Harvest (`arealeech`) is a power: Power 100, AOERadius 1, Magic, with
+`<TransferToAllies>1.0`, `<SoulLeech/>` and `<CanRevive hpMultiplier="1.0"/>`.
+Its blast is an ordinary cast. What the caster's side gets comes after it,
+in the cast case of the action executor (`FUN_0042bb40`,
+`0x42c80f`-`0x42ca1f`).
+
+- **The pool.** While the blast lands, each unit's HP loss (the return of
+  the damage function `FUN_00448a70`) is summed into `[ebp-0x98]`, unless
+  the unit is a crystal (`+0x199 & 4`) or `<Inanimate/>` (`+0x19e & 8`)
+  (`0x42c5ef`-`0x42c60a`). That's the same sum the attack leech uses. If
+  TransferToAllies (EntityTypeInfo `+0x168`) and the sum are both above 0,
+  the pool is trunc(sum × TransferToAllies) (`0x42c84e`).
+- **Who shares it.** Every unit on the board (`FUN_00457680` kind 1, the
+  board's list) owned by the caster (`+0x2c`) that isn't a crystal
+  (`0x42c8c5`-`0x42c8ed`). There's no state check, so knocked-out allies
+  count. Units still in the dock don't.
+- **The share.** `idiv (U + 3)` (`0x42c943`), then floor(x / 5 + 0.5) × 5
+  (`0x42c950`-`0x42c973`): **H = round5(trunc(pool / (U + 3)))**. That is
+  the wiki's formula, "H = 1/(3+U) x D, rounded to the nearest 5". The
+  division truncates first, which changes nothing in the wiki's two worked
+  examples (400 / 6 = 66 gives 65; 780 / 10 = 78 gives 80). A pool or
+  share of 0 changes nobody.
+- **Each ally.** With the power's SoulLeech (`+0x199 & 8`), H goes onto the
+  unit's max-HP bonus `+0x60` (the wraith's consume uses the same field)
+  and the record's `+0x35` is set (`mMaxHealthChanged`, which is only
+  serialized, never drawn). Then a knocked-out unit goes to `FUN_00448600`
+  with `+0x174`, the power's CanRevive multiplier (the constructor default
+  is 0.2, `0x48ead8`). That revives it on trunc(H × multiplier), through
+  the HP pool mutator, and stands it up (state 2) if that's above 0. Any
+  other unit is healed by H (`FUN_004490e0`), capped at the max HP that
+  just grew by H. So a unit at full health still gains all of it, which is
+  why the number always shows in full.
+- **What it looks like.** The cast visuals give a record whose `+0x28` is
+  positive a 1.0s delay (`0x4302b7`), not the blast's 0.7. A revived unit
+  plays anim 24, `Revived` (before-state 9, `0x4305f6`). A healed one gets
+  an idle refresh (`FUN_004492a0`). Neither gets the ReviveBack/Front
+  effects: those come from `FUN_00431e90`, which this case runs only for
+  after-state 1. Then `FUN_00434280` gets the HP change.
+- **Every heal number** goes through `FUN_00434280` (`0x434280`). A
+  negative change goes to the damage flyout `FUN_00482b30`, which shows
+  minus the change, with no sign. A positive one is shown 0.3s later
+  (`0x4342da`) by `FUN_00482e80`, which streams `"+"` and then the amount
+  into a `healingflyout` label (`0x482f6e`). iOS 1.4.7 does the same
+  (`0xdf256`-`0xdf272`), and the heal action calls it too (`0x42f773`).
+  The user confirmed it in the original (2026-10-05): a heal, Soul Harvest
+  and the wraith's consume all show a "+". `FUN_00434280` then runs
+  `FUN_00431a00` at that same moment.
+  - If the unit is the action's actor and its AttackInfo leechPercentage is
+    above 0, this spawns `Effects/SoulLeech01` (`0x431abc`).
+  - Otherwise it spawns three `HealingCross.png` sprites at the unit's
+    position + (0,-10), (-15,0) and (15,10) points. Each starts at opacity
+    0 and scale 0.1, then runs `Sequence(Delay(0.15 × i), Spawn(MoveBy(0.4,
+    (0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
+    Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
+    (`0x431b07`-`0x431e5a`). These are the green plus signs.
+
+Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
+`applyAreaCastResult()`, `client/src/data-loader.ts`
+`parseTransferToAllies()`, and the client: `#castPower` (the 1.0s and 0.3s,
+the log), `#playEventReactions` ("+" on every green number, and its
+`healFlyoutDelayOf`), `#spawnHealCrosses` and `render.ts`
+`#drawHealCrosses()`.
+
+- **The health bar** is a fraction: `FUN_00435070` hands the bar
+  (`FUN_00486eb0`) HP fraction × 100. So a unit at full health stays full when its
+  max HP and HP grow together. The rules send a `maxHp` event ahead of the
+  heal, from both Soul Harvest and the wraith's consume. The client starts
+  that unit's bar from its old fraction of the new max (the user caught the
+  bar dipping, then refilling).
+
+Checked in the client on challenge003, casting at (7,2). It catches 8
+knights at 100 HP each and the enemy crystal: 800 counts, and U is 3 (the
+necromancer and two void monks; their crystal doesn't count). 800 / 6
+gives **+135** on each, the number the user saw in the original.
+
+Not ported:
+- the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech);
+- SoulLeech01 on a leeching attacker;
+- the crosses on any heal but a transfer;
+- the leech's own crystal exclusion (see "Wraith consume");
+- friendly fire mixed with a transfer, which no shipped power has.
+
+The crosses are drawn over every unit, as the front smoke puffs are. The
+original adds each to the board at its unit's z + 1.
+
+**The wraith's consume is +100, in both builds.** The user saw +150 on
+Nom Nom Nom (challenge005), and the wiki says 150. Checked:
+- Steam `FUN_00450d40`: `imul ecx, ecx, 0x64`.
+- iOS 1.4.7: the same function at `0x115b04` (`movs r1, #0x64; muls`, then
+  the max-HP adder at `0x115d58`).
+- The resolver's stomp path (`0x4465fa`) jumps past the damage sum, and
+  its only other way on (`[ebp-0xcb]`) is set for raisers.
+- The max-HP getter `FUN_0044dbf0` is round5(base + gear + `+0x60`).
+- The heal number is the pool's actual change (`FUN_004490e0` returns
+  new − old), and `FUN_00434280` shows it unchanged.
+- The data is the same in both: the iOS bundle's `database.xml` was
+  byte-identical to Steam's, which is why the 2026-09-15 dedup dropped it
+  and left only its symlink.
+
+On that board the wraith is at 800/800 with nothing to hurt it, so every
+build we have shows +100 there. Where +150 comes from is still open.
+
+### Health bars: when they show (confirmed 2026-10-05)
+
+A unit's bar is its own node, built by `0x486770` with `FUN_004868a0`. It
+holds:
+- the main fill (`+0x108`), a CCProgressTimer;
+- the yellow trail (`+0x10c`, `UI/Health-EffectBar.png`);
+- the low-health warning, the background, and the `HP_Debuff.png` timer.
+
+`FUN_00486eb0(percent, animate, delay, maxPercent)` updates it. The
+reactions reach it through `FUN_00435070`, which passes HP fraction × 100,
+animate = 1, and the moment the change lands.
+
+- **How long it shows.** When animating, the bar node runs
+  `Sequence(Delay(delay), Show, FadeTo(0.1, 255), Delay(1.0), FadeTo(0.1,
+  0), Hide)` (`0x486f43`-`0x486fcd`). It fades in as the change lands,
+  stays a second, and fades out: 1.2s in all. A new change stops it
+  (`stopAllActions`) and starts over. The HUD's two player bars
+  (`0x47ffd2`, flag `+0x11c` set at `0x480091`) run a plain `Show` in place
+  of the fade-out, so they stay up. That flag also gates their low-health
+  warning (25% or less, `FUN_004870f0`).
+- **How it fills.** After the delay the main fill snaps to the new value
+  (`ProgressFromTo(0.01)`). The trail waits 0.4s more, then catches up over
+  0.2s with an ease-out of rate 2 (`0x486fcf`-`0x487075`).
+- **When each action calls it** (the four `FUN_00435070` callers):
+  - the attack case, for each record whose HP changed, 0.12s after the
+    hit, with the damage number (`0x42f1f0`-`0x42f214`); a change of 0
+    skips it (`0x42f027`);
+  - the heal case, at the heal's time (`0x42f809`);
+  - the equip case (a potion), 0.5s after it's played, for a gain only
+    (`0x42ff03`);
+  - the cast case, at that record's cast delay (`0x43073b`).
+
+  `FUN_0043f690` sets a bar with animate = 0, which doesn't show it.
+
+Ported in `client/src/game-controller.ts`:
+- the 1.2s show with its fades (`HEALTH_BAR_SHOWN_SECONDS`,
+  `#healthBarShownMs`, and the bar opacity in `render.ts`); a hit that
+  changes no HP shows no bar;
+- the fill and the trail (`HEALTH_BAR_FILL_SECONDS`,
+  `HEALTH_BAR_TRAIL_DELAY_SECONDS`, `HEALTH_BAR_TRAIL_SECONDS`, sampled in
+  `render()`);
+- an attack's bar with its damage number (`#playEventReactions` starts a
+  damage event's bar at `flyoutDelayOf`). That includes a unit the
+  impaler yanks later. The unit's look still changes with its reaction
+  (`#healthBarAnims`' `lookMs`, read by `#poseHp`).
+
+Checked in the client on challenge005: the wraith's 250 on the 600-HP
+knight. The number and the bar appear together, and the fill drops to 350
+at once. The trail holds at 600 for 0.4s, then eases down over 0.2s, and
+the bar has faded 1.2s after it appeared.
+
+Not ported: the potion's 0.5s.
+
+### Raising the dead (confirmed 2026-10-05)
+
+The necromancer has `<RaiseDead>phantom</RaiseDead>`, and a Shaolin unit has
+`<RaiseDead PreserveTargetType="true">`. The loader (`0x48f7d7`) stores the
+named type's index at EntityTypeInfo `+0x16c` (-1 for none, the
+constructor's default) and `PreserveTargetType` as `+0x19e` bit 0.
+
+- **Targeting** (`FUN_00444aa0`). A raiser gets the same pass as SoulLeech
+  (see "Wraith consume"), at `0x444b6c`: `+0x16c` of 0 or more, or
+  `PreserveTargetType`. So it can aim at any stompable body, either side's,
+  except a crystal's, in range.
+- **Resolution** (`FUN_004460d0`, `0x4465e0`-`0x4466e2`). The body is
+  stomped (`FUN_0044f810`) and counted, as for any attack on a body. Then:
+  - `FUN_00456b70(type, attacker's player)` makes a unit of the raised
+    type. With `PreserveTargetType` that's the body's own type
+    (`0x44662d`).
+  - The board places it where the body lay (its vtable `+0x94`) and sets it
+    standing (state 2).
+  - `FUN_00449180(100)` sets its HP to 100, rounded to 5. It does nothing
+    when the type's max HP is below 100, so such a unit stays at full HP.
+  - `FUN_004314e0` adds a hit record for it with before-state 10 (gone)
+    and no HP change.
+  - The resolver then compares the type with "phantom", "ninja", "wraith",
+    "bazooka" and "chieftain". Not traced; it looks like bookkeeping.
+- **The raiser's clip** (`FUN_0042d720`). `FUN_00435d10` reports whether
+  the action raised something: the acting unit is a raiser, and one of the
+  records is its raised type with before-state 10. When it did, the visuals
+  play anim type 22, Ability, instead of an attack clip, and clear the
+  ranged flag (`0x42e57c`). So there's no big attack, no banner
+  (`0x42f2fb`) and no shot. The hit times come from that clip's Attack
+  tags. The necromancer's Ability01 is 1.25s long, plays
+  `DE-Phantom_Spawn.mp3` at 0.35s and has its Attack tag at 0.75s.
+- **The phantom** (`0x42e9bf`-`0x42eaf8`). A record of the attacker's
+  raised type with before-state 10 hides the unit's node, puts it on its
+  tile, and runs
+  `CCSequence(CCDelayTime(t), CCShow, PuppetAnimAction(Revived))`. `t` is
+  the clip's last Attack tag time (`[esp+0x2c]`). Revived settles into the
+  rest clip with a 0.15s blend. The phantom's Revived clip is its Birth01,
+  whose tag spawns `Effects/FX-PhantomSpawn01` with no bone. The body gets
+  the usual stomp at the record's own delay (`[esp+0x14]`, which would
+  include a shot's travel, but a raise fires none). So with the
+  necromancer, the phantom appears and the body goes down together, 0.75s
+  in.
+- **When it finishes**. The Ability clip goes through the reaction
+  player's Ability case (`0x44aa27`): a 0.05s `CCScaleTo`, the 0.01s turn
+  to face, the clip, the 0.01s turn back, then the `CCDelayTime` its
+  prologue made, then the "done" call. That delay is 0, or 0.2s
+  (`0x519ebc`) when the Game's vtable `0x38` says so (not traced; 0 in a
+  local game is assumed). So a raise finishes 0.07s after the Ability
+  clip, which matters when its stomp wins a stomp challenge.
+
+Ported in `rules/src/types.ts` (`RaiseDeadSpec`), `rules/src/combat.ts`
+(`raiseFrom`, `RAISED_HP`, the `raise` event, `AttackResult.raised`),
+`rules/src/queries.ts` (`computeAttackTargets`), the client's
+`data-loader.ts` (`raiseDeadSpec`) and `game-controller.ts` (the
+Ability clip with no big attack or shot, `ABILITY_FOLLOW_THROUGH_SECONDS`,
+`#raisedAppearMs`, the Revived clip's spawn effect, the raised type in the
+preload set, and the body's stomp at the record's delay). Not ported:
+the original's default hit time for a clip with no Attack tags, 0.4s
+(`0x51f070`, stored at `0x42e5f8`); the remake uses 0 there.
+
+### Target rings on bodies, and the spawner's scale (confirmed 2026-10-05)
+
+The target highlighter (`FUN_00477d10`) sets each target's ring with
+`FUN_0043f210`, swapping one sprite's frame. The frames are 0
+`AttackReticle`, 1 `AttackReticle2` (the red ring with a gold one inside),
+2 the blocked icon, 3 `HealReticle`, and 4 `AllyReticle01_OutsideRing`
+(the binary's "abilityReticle"). The names are loaded at `0x47b801`.
+
+- **Attack targets**: `FUN_0044b530` picks the frame (`0x47840d`).
+  - Frame 1 for:
+    - a raiser (`+0x16c`, or `PreserveTargetType`) aimed at a knocked-out
+      unit (`0x44b64d`);
+    - a corpse-explosion attacker (AttackInfo `+0x5c`) aimed at one;
+    - two AttackInfo bonuses (`+0x48`, `+0x74`) against a target the weak
+      test `FUN_0044e610` passes.
+  - Frame 4 for two special reaches (beyond normal range within AttackInfo
+    `+0x1c`, or `FUN_00445ba0`).
+  - Frame 0 for everything else, including a wraith's consume.
+- **Deploying onto a body**: when the unit deploy check `FUN_00445610`
+  passes for a tile with a body on it, the body gets frame 4 (`0x477f4d`),
+  the ring the ninja's swap targets get (`0x478647`).
+- **The spawner's scale**: `FUN_00434ff0` creates the effect by name
+  (`FUN_00434ef0`), adds it to the scene, hides it, then calls only
+  setPosition and setFlipX on it (CCNode vtable `0x48` and `0x3c` in this
+  cocos2d build, read from `libcocos2d.dll`'s `CCNode` vtable). It never
+  sets a scale. It also spawns the wraith's `WraithSpawn01` (`0x42dadf`),
+  so the remake draws that at the same half scale as a power's cast effect.
+  It also spawns `CorpseStomp01`, `CrystalDestruction01`, `Teleport01`,
+  `SoulLeech01`, `GearUpgrade01` and the TF2, orc and dwarf effects listed
+  at its callers. The remake still draws the stomp burst and the crystal's
+  destruction at a unit's scale, which is likely twice too big.
+
+Ported in the client's `game-controller.ts` (`raiseTargets`,
+`bodyDeployTargets`, `#raiseTargetRingImage`, `BOARD_EFFECT_SCALE`) and
+`render.ts` (`#drawTargetIcons`). Not ported: the frame-1 and frame-4
+cases beyond the raise and the deploy onto a body.
+
+### Puppet scale (confirmed 2026-09-29)
+
+The puppet parser reads `<ScaleX>` and `<ScaleY>` into puppet `+0xf0`/`+0xf4`
+(`0x493a2f`-`0x493a8d`). The pose composer multiplies every part's scale
+and position by them (`0x499ed6`-`0x499f6a`), before it subtracts the
+corner offset, so they size the whole puppet about its origin. Only 15
+shipped puppets set them: the wraith's tiers, the small (0.6), medium
+(0.8) and barbed (0.8) crystals, and six effects, including the wraith's
+consume puff at 2.0. The remake had never applied them. It now does, in
+`client/src/puppet-loader.ts` `poseAt()`/`bonePointAt()`/`cornerPointAt()`.
+
+### Cast powers: who they hit, and when (confirmed 2026-09-26)
+
+**Who.** The action executor's CastPower case (`FUN_0042bb40` case 8,
+`re/findings/steam_ally_ability_big_0042bb40.c` around line 327) gathers
+the blast from the power tile's `AOERadius` (`+0x150`). It then skips any
+unit on the power's own team (the caster's) unless the power's AttackInfo
+has `AOEFriendlyFire` (`+0x54`) or the target's type is `AttackableByAll`
+(`+0x19d & 0x80`, the bamboo). No shipped power sets `AOEFriendlyFire`; only
+the `TrainHazard` does. Ported in `rules/src/combat.ts` `resolveAreaCast()`,
+except `AttackableByAll`, which the rules don't model.
+
+**When.** The CastPower visuals (`FUN_0042d720`'s action type 8, from
+`0042fff8`) compare the power's type name against three strings
+(`0043000c`...`00430139`) and give each hit record its own delay in seconds
+from the cast (`004302a0`-`004303ae`), passed to the damage and reaction
+calls (`FUN_00435120`/`FUN_00435280`):
+
+- `typhoon`: 0.3 + 0.06 × |unit x − cast x|
+- `TrainHazard`: 0.8 + 0.1 × (cast y − unit y)
+- `dragon`: max(0, 0.9 − 0.25 × |dx|), plus 0.3 when dx = 0
+- any other power: 0.7 (`0x51d360`)
+- a record whose `+0x28` is positive: 1.0. That field is minus the damage,
+  so a positive one is a heal.
+
+Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
+train case, which no remake cast produces. The heal case is `#castPower`'s
+`CAST_HEAL_SECONDS` (see "Soul Harvest").
+
+### Where dock items can be played (confirmed 2026-09-26)
+
+**`<DeployInfo>`** is parsed by `FUN_0043c0a0` into a record at
+`EntityTypeInfo+0x214`:
+
+- `+0x4` is the kind: 0 DeployZone, 1 Unit, 2 GameBoard, 3 RemoteDeploy
+  (default −1).
+- `+0x8` is the relation: 1 ally, 2 enemy, 0 either (the default).
+- `+0xc` holds flags:
+  - bit 0: must be alive (set by default, cleared by `allowDead`)
+  - bit 1: must be dead (`dead`, which also clears bit 0)
+  - bit 2: `damaged`
+  - bit 3: crystals allowed (`victoryUnit`, read as true/false, off by default)
+  - bit 4: `allowVictoryUnitSpotOverride` (let a `spottingBuff`'d crystal through)
+  - bit 5: `TEMP_TF2_structureRemoteDeploy`
+  - bit 6: `DisallowDeployZone`
+
+**The type flags these checks read**, mapped from the stat loader:
+
+- `+0x199`: `& 0x2` equippable (cleared by `NotEquippable`), `& 0x4`
+  `VictoryUnit`, `& 0x20` `CanDualWield`, `& 0x40` `CanBeDeployedTo`.
+- `+0x19c`: `& 0x1` `OverrideEquippableFlag`, `& 0x2` `ReplaceEquip`,
+  `& 0x4` `MultiEquip`, `& 0x40` `IgnoresEquipClassRestrictions`.
+- `+0x1f0`: `DeployToEntityState`.
+
+**Which check applies.** The action dispatcher `FUN_00444720` picks one by
+the dragged item's type (`EntityTypeInfo+0x8`: 0 unit, 1 gear, 2 buff,
+3 power):
+
+- **Power**: only `FUN_004458e0`. For a GameBoard power it accepts every
+  tile, occupied or not. For a Unit power it needs a unit on the tile, of
+  the right relation, not a crystal (`FUN_0044eae0`, "in its player's victory
+  list") unless bit 3 is set, and alive or dead per bits 0/1
+  (`FUN_0044e5f0` is "state isn't 9 or 10"). That's the Pulverizer (any
+  standing enemy or enemy crystal) and the TF2 respawn token (a knocked-out
+  ally, not a crystal).
+- **Gear or buff dropped on a unit**: the equip check `FUN_0044b7d0`.
+  1. The target must be equippable, or the item must have
+     `OverrideEquippableFlag`.
+  2. The relation must match. For an ally item with `damaged`, the target
+     must be below full HP (`FUN_0044dfb0` ≠ 1.0).
+  3. The slot check `FUN_0044b8d0` must pass. It refuses if the unit already
+     carries an equipped item of the same type, or (gear only) of the same
+     `EquipCategory` string, unless the unit is
+     `IgnoresEquipClassRestrictions`. Either refusal is lifted if the item
+     has `ReplaceEquip` or `MultiEquip`.
+  4. A knocked-out target is only allowed if the item has `CanRevive`.
+  5. The target must be a unit.
+- **A unit, or a board-placed unit like the bamboo**: the tile check
+  `FUN_00445610`. The tile must be empty or hold a knocked-out body. A tile
+  holding a `CanBeDeployedTo` unit (the phantom) also qualifies, and so does
+  one holding a unit in the item's `DeployToEntityState` (the wraith onto a
+  knocked-out unit) as long as it isn't a crystal or in the other side's
+  deploy zone. After that: DeployZone kind means your own deploy zone, and
+  GameBoard kind means any tile, except either side's deploy zone with
+  `DisallowDeployZone` (the bamboo).
+
+**The Pulverizer**'s effect comes from its data: 600 physical,
+`AOEOnlyAgainstCrystals` (the executor zeroes the radius unless the target
+is a crystal), `AOEDamageConservation` ⅓ for the splash, and
+`DestroyInventoryClass="Gear: Armor"` (matched against the item `<Class>`).
+
+Ported in `client/src/deploy-targets.ts` (targeting), `rules/src/combat.ts`
+(`resolveAreaCast`'s `primaryTarget`) and `rules/src/heal.ts`
+(`resolveItemHeal`, for the consumables' `<Effect type="heal">`; the potion
+revives at 1000 × 0.1). The wraith's deploy onto a body is ported too
+(see "Wraith consume"). Not ported: the other unit-deploy extras (phantom,
+bamboo), the TF2 respawn token's revive and remote deploy, and the
+spotting-buff crystal override.
+
+### Hit reactions and big attacks (confirmed 2026-09-27)
+
+Raw x87 disassembly of the action-visuals builder `FUN_0042d720` and the
+anim resolver `FUN_004492a0`, not the Ghidra C. Anim type ids are from the
+string table in `FUN_00404120` (`steam_idle_anim_decompiled.c`): Attack 9,
+AttackBig 10, AttackMelee 11, AttackThrow 14, Damaged 15, DamagedUpgrade
+16, DamagedMagic 17, DamagedMagicBig 18, AttackBigMelee 39. There is no
+physical "DamagedBig", and the choice never looks at the target's HP.
+
+- **Big attack** (`0x44945d`, and the same test inline at `0x42e2a0`):
+  `effective Power >= base Power × BigAttackMultiplierThreshold`. Effective
+  Power is `FUN_0044d140`. The threshold is a float32 at type-info `0x194`,
+  1.6 on the nine TF2 units and 2.5 by default (`0x52c22c`, stored by the
+  EntityTypeInfo constructor at `0x48eb08`). Bit 4 of a bit set on the
+  action (words at `[action+0x80]`, size `[action+0x90]`) also forces a big
+  attack, and `[action+0x30] > 0` replaces effective Power. What sets
+  either is still unknown.
+- **Attacker's clip** (`0x42e546`): `rangedAnim` for a ranged hit,
+  `meleeAnim` for a melee one, else Attack, then `FUN_004492a0`. When the
+  attack is big, its Attack/AttackMelee case (`0x449422`) turns Attack into
+  AttackBig, and AttackMelee into AttackBigMelee if the puppet has one or
+  AttackBig if not. AttackThrow falls to the default case and is never
+  big. When the attack isn't big, the same case returns AttackUpgrade (13)
+  for a dual-wielding unit. It tests byte `0x18c` of the unit (reached
+  through its `+0x18` sub-object's vtable slot 2, `0x4e1460`, which just
+  returns `[this+4]`). Equipping gear (`FUN_0043fae0`) sets that byte, and
+  unequipping it (`FUN_00440010`) clears it, when both the unit's type and
+  the gear's type carry `<CanDualWield/>` (type-info `0x199` bit `0x20`).
+  In the shipped data that's the ninja and the gunner - the only two
+  puppets with an AttackUpgrade clip - and the `weapon` and `tf2-gun` gear.
+- **Projectile** (`0x42e75f`-`0x42e7a6`): only a hit that counts as ranged fires
+  one - farther than one tile, or adjacent from a unit with `MaxRange > 1`
+  and no `meleeAnim` (the same flag that picks `rangedAnim` above). A big
+  attack uses `<ProjectileInfoBig>` (type-info `0x20c`) when the unit has
+  one - only the TF2 pyro, a fireball - and fires nothing when the
+  projectile has `<HideForBigAttack/>` (ProjectileInfo `0xe0`; the archer
+  and the impaler).
+- **Flinch** (`0x42edff`), for a unit whose HP went down: if the attacker's
+  DamageType (`0x160`) is magic, it plays DamagedMagic, or DamagedMagicBig
+  when the attack was big. Otherwise `FUN_0044d5d0` (the physical blocked
+  fraction, `min(1, Defense × 0.01)`) is compared against the float32 `1e-6`
+  at `0x519ed8`: at or above it plays DamagedUpgrade, below it plays
+  Damaged. A hit that took no HP plays Damaged (KnockedOutIdle on a body)
+  only if `FUN_00429d90` passes. It compares the record's two positions at
+  `+0x18`/`+0x20`, so most likely it means the unit was moved. Otherwise
+  it plays nothing.
+- **Hits and the damage number**: every `<Tag Type="Attack">` in the
+  attacker's clip is a hit. `FUN_00498590(clip, 4)` collects them
+  (`0x42e699`) and `FUN_004366c0`, a vector insert at the front, stores the
+  gaps between them first to last (`0x5a13cc`). The ranged branch fires a
+  projectile at each (`FUN_00432a10`, `0x42e7ac`), so the gunner's big
+  attack is five shots. A copy of the list (`FUN_004362a0`, into
+  `0x5a13bc`) times the target's reactions. With more than one hit,
+  `FUN_0044af60` (`0x42eebf`) chains a delay and a replay of the chosen
+  flinch per hit - plain Damaged when the last is a KO or death fall - and
+  the knockback, final reaction and the `HealthFull` look update
+  (`FUN_0043d580` -> `FUN_0049acf0`, with `trunc(HP fraction x 100)`) wait
+  for the last. The projectile's travel is added to the first gap there
+  (`0x42ecf2`), or, for a single hit, to its delay (`0x42ecf8`). The
+  damage number is `FUN_00482b30`: it takes the next of the HUD's 10
+  pooled `damageflyout` labels (`+0x164`, round-robin at `+0x18c`) and
+  shows the HP change after that delay + 0.12s (`0x52c688`, `0x42f051`;
+  another 0.2s if the attacker hit itself). With several hits the delay is
+  just the last tag's time, without the travel.
+- **Knockback travel** (`FUN_00449820`, the reaction player's clip-type
+  switch): a knocked-back unit moves as it reacts, not after.
+  - A flinch (types `0xf`-`0x12`, `0x44a49a`) runs
+    `Sequence(Delay(hit), Spawn(move, flinch clip, bar update))`, so the
+    flinch, its sound and the move start together. The move is
+    `CCEaseInOut(CCMoveTo(t), 2)` (`0x4497f0`, rate at `0x52c12c`).
+  - `t` comes from `FUN_00431590` and the attacker's AttackInfo
+    (type-info `0x204`): 0.1s (`0x519e90`) normally and for a cast with no
+    attacker; 0.6s (`0x52c250`) with `arcingKnockback` (`0x73`); with a
+    `MagnetRange` (`0x18`) 0.3s (`0x519e50`), or 1s when the attacker
+    moved in the same action (`FUN_00435c60`, the chieftain's Intercept).
+  - A single-hit arcing knockback is instead a
+    `Spawn(CCJumpTo(t, 60pt high, 1 jump), CCRotateBy(±360°))`: the unit
+    hops and spins once (`0x44a588`). The multi-hit path (`FUN_0044af60`)
+    uses the eased move for every attacker.
+  - A KO fall (`0x13`/`0x14`, `0x44a6b8`) always moves in 0.1s. A death
+    (`0x15`) doesn't move at all: it fades where it stood.
+  - **When a moved unit reacts: the Ability tag** (confirmed 2026-10-04).
+    The tag parser `FUN_0049c650` knows a sixth tag type, `Ability` (type
+    5, getter `0x49c640`). Next to the `Attack` tags, the attack visuals
+    gather the played clip's `Ability` tags (`FUN_00498590(clip, 5)` at
+    `0x42e70f`) and keep the first one's time (`[esp+0x60]`, -1 when
+    there's none). Its one reader is `0x42eedd`: for a hit record whose
+    two positions differ (`FUN_00429d90` at `0x42eed2`, i.e. the unit was
+    knocked back) and an Ability time of 0 or more, the reaction
+    (`FUN_00449820`: the flinch or fall, the move, and the `HealthFull`
+    look update in its `Spawn`) is delayed by that time instead of the
+    hit's. The damage number (`FUN_00482b30`, hit + 0.12s) and the health
+    bar (`FUN_00435070`, see "Health bars: when they show") keep the hit's
+    time. That's the
+    impaler's yank on her rope: her Attack lands at 0.6s but has
+    `<Tag Type="Ability" Time="1.0"/>` (2.0s on AttackBig), which is when
+    her throw sound and her `HeadYell01` face pull the target in. The
+    chieftain (0.6s) and the Shaolin poisoner (1.0s, no knockback) have
+    them too. The multi-hit branch (`FUN_0044af60`, `0x42eebf`) is taken
+    first and ignores it; no clip with Ability tags that the remake plays
+    has more than one hit. Ported in `client/src/puppet-loader.ts`
+    (`abilityTagTimes`) and `#playEventReactions`' `shoveDelay`.
+  - **The damage number's tile.** `FUN_00482b30` is handed the defender
+    node's `getPosition()` (vtable `+0x44`, `0x42f057`) as the visuals are
+    built, before any knockback move has run, so the number shows on the
+    tile the unit was struck on. The remake puts it on the unit's new tile
+    instead. Not changed yet: the challenge suite's numbers are labelled
+    by the unit standing on their tile.
+  - **A moved unit's premium ring** (confirmed 2026-10-04). The only live
+    path that sets a premium-square ring is `FUN_0043f5c0(on, ?, delay)`,
+    which looks up the premium tile at a position (`FUN_0048b180`) and
+    maps its type to aura slot 2, 3, 4, 5, `0xe` or `0x18`. For a hit
+    record, `FUN_0043f530(record, delay)` takes the ring at the old tile
+    (`+0x18`) off when the unit moved, then puts the new tile's (`+0x20`)
+    on, or takes it off for a unit now in state 9/10. The attack visuals
+    call it at `0x42f016` with the hit's delay (`[esp+0x14]`), not the
+    Ability-tag time. So a knocked-back unit's ring and its entrance chime
+    change as the hit lands and the unit starts to slide: 0.1s before it
+    lands, and for the impaler, at the harpoon's hit, before her yank pulls
+    it across. A knocked-out unit keeps its ring until then too. The same
+    switch in `FUN_0042af30` is only the undo/reset snap (`FUN_00457a90`).
+    Ported in `client/src/game-controller.ts` (`#premiumRingHeldUntilMs`).
+- **Clip playback speed**: 1:1. The action that plays a puppet clip
+  (`FUN_00497870`) is a `CCActionInterval` whose `initWithDuration` is the
+  clip's own length (`FUN_00493ab0`'s `+0x10`), with a 0.15 stored beside
+  it (`0x519e40`, probably a blend time). So a clip's keyframes, `Attack`
+  tags and `PlaySound` tags all run on real seconds, and a big attack's one
+  long sound doesn't have to line up with its hits: the orc warrior's
+  `ORC_Warrior_Special.mp3` packs its clashes into its first ~1.2s while
+  the clip's seven hit tags run from 0.5s to 2.5s, in the original too.
+  The data also gives the TF2 engineer's wrench `AttackBigMelee` the
+  shotgun's `TF2_Engineer_Attack_Main.mp3`, and its shotgun `AttackBig`
+  the dwarf engineer's `DWF_Engineer_BigAttack.mp3`.
+- **How a `PlaySound` tag plays**: the puppet's tag player `FUN_00499510`
+  collects the tags crossed this frame (`FUN_00498650`) and switches on
+  each one's type (PlaySound 1, SpawnEffectGroup 3, Attack 4). A
+  PlaySound goes, by name, to `FUN_004aaf20` (`positional="true"`, panned
+  by screen x in `FUN_004ab060`; no shipped tag sets it) or `FUN_004aae40`;
+  only a `loop` one is kept on the puppet (`+0x13c`) to stop when the
+  puppet goes. The tag reads `positional` and `loop` (`0x49803c`) with the
+  engine's bool reader (`0x41d1c0`): `true` in any case or `1`. Both
+  players first look the name up among the sound sets (`FUN_004aba10`, the
+  map at `0x5a0a04`) and play the name as a file when it isn't one.
+- **Sound sets** (`sound/SoundSets.xml`, 17 sets): a name like
+  `Game_Damage_Opponent`, `ORC_Damage`, `Damage_Crystal` or
+  `Mx_Stinger_Taunt_Random` stands for a set of files. Every non-file name
+  a puppet tag uses is one, except the poisoner's `SHL_Death.mp3`, which
+  plays as a file that doesn't exist. The parser `FUN_004ab450` reads each
+  `<Sound>`'s `filename`, `weight` (an int), `volume`/`volumeMin`/`volumeMax`
+  and `pitch`/`pitchMin`/`pitchMax`: `volume` sets both ends of the range
+  and the Min/Max attributes override either end, `pitch` likewise. A
+  variant starts at weight 1 and volume and pitch 1 (`0x4ab7c6`); a set's
+  `minTimeBetweenPlays` starts at 0 (`0x4abb36`). The chooser
+  `FUN_004ab8f0` plays nothing if the set last played less than
+  `minTimeBetweenPlays` seconds ago (`timeGetTime`, real time), otherwise
+  picks a variant in proportion to its weight. `FUN_004ab510`/
+  `FUN_004ab5f0` then play it at a volume and pitch picked at random from
+  its ranges (`setEffectVolume`, `setEffectPitch`). Pitch is the OpenAL
+  source's, so it changes speed as well.
+- **Preloading and the loading screen**: the audio engine preloads its
+  sounds unless the "disable preloading sounds" preference (string at
+  `0x51da4c`, read at `0x506a82`) sets `setDoNotPreloadSounds`
+  (`0x4d80ed`). Startup also preloads a handful of effects by name
+  (`0x40537c`) and the music (`preloadBackgroundMusic`). While a game
+  loads, the window shows `html/UI/LoadingScreen_Full.png`, a
+  window-sized hourglass over a translucent black vignette, which
+  `0x4db841` loads into the texture cache.
+- **Effect puppets' sounds**: the explosions (`BazookaImpact01`,
+  `Grenadier01`/`02`, `Annihilator01`/`02`, `DemoExplosion01`/`02`,
+  `SoldierExplosion01`), the doors, the premium-square rings, the
+  win/lose celebrations and the orc axe projectile all carry their own
+  PlaySound tags, played like a unit's. The premium ring's Play clip is
+  the landing sound. settings.xml's `<activationSound>` (type-info `+0x60`)
+  is read by the loader (`0x48abde`) and freed by the destructor
+  (`FUN_0048a5f0`), and nothing else touches it.
+- **Tile throw and land sounds**: the refill's per-tile callbacks
+  `FUN_00455170` and `FUN_00459be0` play the sets `Game_Tile_Throw_To_Rack`
+  and `Game_Tile_Land_InRack`, then re-pitch them to `1 + 0.1n` and
+  `1 + 0.07n`. They're scheduled from `FUN_00459740`, which walks the
+  rack's children in order and throws each new tile at
+  `delay + 0.3 + 0.15n` seconds. `n` starts at the rack node's child count
+  and drops by one per tile thrown (`0x4598b3`, `0x459b3c`), so the last
+  slot flies first, at the lowest pitch. The rack's child count isn't
+  pinned down yet.
+- **Big attack banner** (`FUN_0042d720` from `0x42f2f0`, drawn by
+  `FUN_00483570`): a big attack - not an ability action (`FUN_00435d10`) -
+  shows its name over the attacker as it starts. The loader stores
+  `Entity_<name>_PowerAttackDisplayName` at type-info `0x250` and
+  `AltPowerAttackDisplayName` at `0x26c` (`0x490995`/`0x490a4d`; `0x234`
+  is `ShortHelp`, `0x288` `ClassDisplayName`). The alternate name is used
+  for a melee hit from a unit whose `meleeDamageMultiplier` isn't 1 (the
+  archer's "Wasted Scroll") or when an `<AttackInfo Intercept>` attacker
+  (`0x1c`, the chieftain) moved. The text is the name plus `!`, or
+  `<Big Attack>!` if it's empty, in a `CCLabelBMFont` of `BigNotify.fnt`
+  tinted `(255, 255, 110)`. It goes on the flyouts' layer at z 1000,
+  centred 5 points below the attacker's position and kept 6 points inside
+  the screen. Its sequence, with the duration 1.0 passed in: show, a
+  `CCMoveBy (0, -15)` over 0.5s under `CCEaseExponentialOut`, 0.5s hold,
+  `CCFadeTo 0` over 0.2s, remove. Units with no name in the strings file
+  (the crystals, spider, TF2 buildings, train, bamboo) are assumed to look
+  up an empty string.
+- **Rest pose** (`FUN_004492a0`'s Idle case, `0x449306`): the HP fraction
+  (`FUN_0044dfb0`, HP over max HP as a float32) goes to `FUN_0044e610`,
+  which answers "weak" at or below 0.5 (`0x51f190`), or 0.25 (`0x52c1cc`)
+  for an `<Inanimate/>` type (type-info `0x19e` bit 3) or a puzzle unit
+  placed with `victoryHealthPool="true"` (the preplace parser stores it at
+  `+0x28`, and puzzle setup `FUN_00477630` adds the unit to its player's
+  list, checked by `FUN_0044eae0`). Weak plays IdleWeak, a fraction of 1 or
+  more plays IdleFull, and anything between plays Idle.
+
+Ported in `rules/src/queries.ts` (`isBigAttack`),
+`client/src/hit-reaction.ts` and `client/src/game-controller.ts` (the
+ranged flag, `<ProjectileInfoBig>`, `HideForBigAttack`, the multi-hit
+schedule, the rest-pose thresholds) and `client/src/big-attack-banner.ts`
+(the banner; the chieftain's charge isn't modelled, so it never takes its
+alternate name). Not confirmed: whether the chain bolt is gated on the ranged
+flag too (every chain unit passes it, so it doesn't matter for the shipped
+data), whether the big-attack and flinch checks read the state before or
+after the hit applies (the port reads it before), and what the original
+plays for a puppet with no clip for the chosen type. The crystals and the bamboo only
+ship Damaged, and the port falls back to it.
+
+### Crystals, defeat clips and when the ending starts (confirmed 2026-10-04)
+
+- **Health looks**: `FUN_0049acf0(puppet, percent)` gives a puppet one
+  health category. It is `HealthFull` at 100, `HealthMiddle` above 50,
+  and `HealthWeak` at 50 or below. `percent` is `trunc(HP fraction x 100)`,
+  with the fraction held as a float32, so 51% of a crystal's 9000 comes
+  out at 50 and looks broken. The bar update (`FUN_0043d580`) sets it, and
+  so does making the puppet (`FUN_0043e260`). Only the crystals and the
+  bamboo blocker have `<Replacement category="Health...">` parts. The
+  large crystal swaps its gem for a cracked one at HealthMiddle. At
+  HealthWeak it drops the gem and its sparkles and shows seven break
+  pieces instead.
+- **Defeat clips**: the anim resolver's Defeated case (`FUN_004492a0`,
+  `0x449594`) draws a random float32 and steps down float32 cut-offs.
+  Above 0.9 it plays Defeated5, above 0.75 Defeated4, above 0.55 Defeated3,
+  above 0.3 Defeated2, and otherwise Defeated. That's 10/15/20/25/30 in a
+  hundred from Defeated5 down, not one in five each, so Defeated5 is the
+  rarest. Winners cheer without a draw.
+- **Crystal destruction**: `FUN_00432490` handles the crystal-hit visuals.
+  The attack visuals call it (`0x42f244`) for a VictoryUnit that was hit,
+  with the hit's delay. On a knockout it spawns
+  `Effects/CrystalDestruction01` in front of the crystal (`0x4329f2`). On
+  every hit it also throws CrystalShard particles, which the remake doesn't
+  draw yet.
+- **When the ending starts** (confirmed 2026-10-05): an action's
+  knockouts only reach the puzzle triggers when its record finishes, and
+  a record finishes when its acting entity says it's done.
+  - The "done" call is a `CCCallFuncND` with selector `0x4367f0`, the
+    entity as its data, and the Game (global `[0x59edb8]`, or the
+    entity's `+0x20`) as its target. It calls the Game's slot 4
+    (`FUN_00456c50`, vtable `0x52082c`). That goes through the pending
+    records (`+0x50`) and hands each to `FUN_0042a920`, which finishes the
+    one whose acting entity's id (`+0x1c`) matches the entity's `+0x24`.
+    Finishing marks it done (`+0x78` = 6), passes it to `FUN_0049f7b0`
+    (the triggers' onKO slot `+0x18` and onStomp `+0x1c`), then starts the
+    next queued record's visuals. A trigger's results run at once.
+  - **An attack**: the reaction player's attack case (`FUN_00449820` at
+    `0x44a019`) runs the attacker's whole sequence. In order: a 0.05s
+    `CCScaleTo` (`0x52c1c8`) spawned with an instant pose set; a 0.01s
+    turn to face the target (`FUN_00449720`, `CCScaleTo` of `0x519ee4`);
+    the attack clip spawned with an eased move (distance x 0.15s, 0 for an
+    attacker that stays put); a 0.01s turn back; a `CCDelayTime` of 0.01s,
+    or 0.4s (`0x51f070`) for an `arcingKnockback` attacker; then the "done"
+    call. That's the clip plus 0.08s from the action's start, or plus
+    0.47s. When the clip's action stops (`0x497bb0`), the attacker drops
+    into its rest clip (`+0x34`, 0.15s blend), so it shows IdleFull for
+    those last moments before it cheers.
+  - **A power cast**: the cast case runs `CCDelayTime(2.0)` then the "done"
+    call on the cast's own tile (`0x4301a8`), however its hits land. The
+    train hazard (`TrainHazard`) goes through `FUN_00435980` instead.
+  - All of this runs on the scheduler, so a knockout's slow motion
+    (below) stretches it.
+  - `<victory/>` is `FUN_004a0710` -> `FUN_00482260`. That stops the
+    music, makes the celebration puppets if needed (`FUN_00481f30`) and
+    starts both on Play. In the same call it sets every unit that isn't
+    knocked out or gone, and doesn't have type flag `+0x199` bit 4, to
+    Cheer (the winner's) or a Defeated variant, with a 0.15s blend and a
+    random start. Nothing waits. The only delay, a 5s `CCCallFunc`
+    (`0x482b20`), is behind a game flag (`+0xa84` bit 8).
+  - So a void monk's or necromancer's winning blow leaves a crystal about
+    a third of a second into its 2.46s KO, a little over a second after
+    the hit counting the slow motion.
+  - Not traced: when a move, deploy or heal finishes (they have their own
+    "done" calls, at `0x449cd4`, `0x449c06` and `0x44aa47`).
+  - The remake still starts the attack clip as the action starts. The
+    original starts it 0.06s in, after the scale and the turn, while the
+    hits still count from the action's start.
+- **Knockout slow motion**: the game runs at a tenth of its speed for 0.8
+  real seconds from the hit, then at full speed again. The attack and
+  cast-power cases of `FUN_0042d720` (`0x42f29d`, `0x4307f7`) call
+  `FUN_00484520(0.1, 0.8, delay)` for every hit record whose after-state
+  (`+0xc`) is 9 (knocked out) or 10 (gone), so a dying phantom counts. A
+  corpse stomp's record takes the burst branch and skips it, and the
+  cast case skips a unit that was already a body (`+0x8` of 9).
+  - `FUN_00484520(scale, seconds, delay)` does nothing while a slow-down
+    is on (the flag at `+0x27c` of the object at `0x59edbc`) or for a scale
+    of 0. Otherwise it stores the scale at `+0x274` and scale x seconds at
+    `+0x278` and schedules `0x484580` after `delay`.
+  - `0x484580` sets the flag and writes the scale into the shared
+    `CCScheduler`'s `m_fTimeScale` (`+0x14`). That setter is inline in this
+    cocos2d, which is why no import names it. Then it schedules
+    `0x4845e0` after scale x seconds, which puts the time scale back to 1
+    and clears the flag.
+  - `CCScheduler::tick` (`0x10066120` in `libcocos2d.dll`) multiplies the
+    frame's time by `+0x14` before running every timer and action, so
+    everything slows: puppets, moves, delays, the celebration, and the
+    reset timer itself. Its 0.08 scaled seconds take 0.8 real ones. Only
+    starting and leaving a game (`0x4b3b5e`, `0x4b60f1`) also set it to 1.
+    The victory doesn't.
+  - `delay` is the record's one delay (`[esp+0x14]`). That's the hit's own
+    time, plus the projectile's travel for a single hit, plus the chain
+    hop. For a volley it's the last tag without the travel, and for the
+    impaler it's the spear landing, not the yank.
+  - Calls before the slow-down starts reschedule its pending timer.
+    `CCScheduler::scheduleSelector` only replaces an already-scheduled
+    timer's interval (`0x10064732`), keeping its elapsed time, so the last
+    knockout of an action decides when it starts. A knockout during the
+    slow-down adds nothing.
+
+  Ported in `client/src/game-controller.ts` (`KO_TIME_SCALE`,
+  `KO_SLOW_MOTION_SECONDS`, `#slowDown`) and `client/src/hit-reaction.ts`
+  (`HitSchedule.delay`). Before this, the remake ran the board at half
+  speed for the whole length of the fall, which stretched a crystal's
+  2.46s KO to almost 5s. Not confirmed: the remake orders a blast's hits
+  as the rules list them, which may differ from the original's records
+  when a cast's columns land at different times.
+
+Ported in `client/src/game-controller.ts` (`healthCategory`,
+`defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#actionEndsMs`,
+`ATTACK_LEAD_IN_SECONDS`, `ATTACK_FOLLOW_THROUGH_SECONDS`,
+`CAST_ACTION_SECONDS`). Any other action still waits for every fall and
+fade to finish, as before.
+
+### iOS screen navigation (confirmed 2026-09-27)
+
+From `Payload/itactics.app/itactics` (1.4.7, ARMv7, decrypted: `cryptid 0`;
+built with the iOS 8.1 SDK, `MinimumOSVersion` 6.0). The binary is
+stripped, so plain functions are named here by the log strings they print.
+It builds each selector's address from a `movw`/`movt` pair plus
+`add rX, pc`, which `otool -tV` doesn't resolve. Resolving those against
+`__objc_selrefs`/`__objc_classrefs`/`__cfstring` (file offset = address
+- 0x4000) shows which method makes each call. The menus and the board are
+screens on the app delegate's `mNavigationController`, a stock
+`UINavigationController`:
+
+- The main menu's buttons push their screens with `animated:YES`
+  (`gamesButtonPressed` at `0x2afb06`; `challengesButtonPressed` pushes a
+  `TutorialViewController` titled "Challenges", flag set at `0x2b0960`).
+- In that list, a row pushes a sub-list (another `TutorialViewController`)
+  or a locked pack's store page (`ChallengePackDetailsViewController`). A
+  puzzle row calls the "createGamePuzzle" function at `0x260570` with
+  `animated` 1 (`0x31c412`), which pushes a new `CocosViewController`, the
+  board. The first-run tutorial also passes 1 (`0x3370c8`); a call from
+  the game itself passes 0 (`0xde040`), so a board replacing a board
+  doesn't slide.
+- The board's back, `-[CocosViewController goBack]`, pops with
+  `animated:YES` (`0x27e546`); `-[itacticsAppDelegate gotoMainMenu]` pops
+  to the menu with `animated:YES` (`0x2a6b5e`).
+- Before pushing a board, "createGamePuzzle" and "gotoGame" (`0x25f2b0`)
+  call `0x260a48`, which takes any board already on the stack off with
+  `animated:NO`.
+- An online game opens differently: `-[GamesViewController gotoGame]`
+  presents it modally, transition style 0 (cover vertical, rising from the
+  bottom).
+- Nothing in the game replaces the stock animation. The only
+  `navigationController:animationControllerForOperation:...` and
+  `setAnimationTransition:forView:cache:` users are in the bundled ad code
+  (Axonix), and its `CATransition` uses are fades on images and buttons. So
+  what a push or pop looks like is drawn by iOS itself, and depends on the
+  iOS version the app ran on.
+
+### iOS board loading (confirmed 2026-09-28)
+
+How the iPad app gets from the challenge list into a board, and what it
+shows meanwhile. Same binary and method as "iOS screen navigation".
+
+- **From the challenge list, no indicator: the board is built, then it
+  slides in.** "createGamePuzzle" (`0x260570`) builds the game (a new
+  game object, the puzzle loaded into it) synchronously, clears any board
+  on the stack (`0x260a48`), makes a `CocosViewController`, gives it the
+  scene-building function (`setCreateSceneFunc:` just stores it) and
+  pushes it animated. Pushing loads the controller's view, and its
+  `viewDidLoad` reads the stored function out of the controller
+  (`0x27e1ee`), calls it (`0x27e1f8`) and hands the new scene to cocos2d's
+  director (`0x20106c`), all before the slide starts. The board's art and
+  puppets load then, blocking (cocos2d's texture loads are synchronous), so
+  the tap freezes the list for a moment and a finished board slides in.
+  `viewDidLoad` also hides the navigation bar and adds the app's one
+  shared `EAGLView`; `viewWillAppear:`/`viewDidAppear:` only log.
+- **Next and Retry swap boards in place, behind a "Loading Game..."
+  indicator.** Two near-identical functions, `0x336054` (the challenge
+  index + 1: Next) and `0x33610c` (the same index: Retry), read the
+  current division and index (`0xe2854`, `0xe2844`) and call `0xddf64`.
+  That shows the board screen's progress indicator
+  (`showProgressHUDWhileExecuting:target:message:doneAction:`, through the
+  helper `0x261984`) with "Loading Game..." (localised through
+  `0x27ffe8`). Its work step `0xde004` does nothing - it's there so the
+  indicator is up before the heavy part. Its done action `0xde014` calls
+  "createGamePuzzle" with `animated` 0, so the old board is taken off and
+  the new one put on without a slide.
+- **The indicator** is `MBProgressHUD` (an early, 0.4-era version), with
+  Robot's changes. `-[MBProgressHUD initWithFrame:]` sets opacity 0.8,
+  margin 23 (stock 20), `dimBackground` YES (stock NO), offsets, grace and
+  minimum show time 0, and the label font from Robot's added
+  `+getDefaultLabelFont`. `-[itacticsAppDelegate initGameComplete]` sets
+  that to `[UIFont fontForHeightWithName:@"BlambotFXProHeavyLowerCapsBB"
+  height:40]` (`0x2a60a2`). `fontForHeightWithName:height:` is Robot's
+  `UIFont (RobotAdditions)` (`0x2d70f8`): with `autoScale` off it takes the
+  largest size, stepping down from the height by 0.5, whose `lineHeight`
+  fits. The font's hhea metrics (ascender 750, descender -250, no gap, 1000
+  units) make its line height equal its size, so it's Blambot at 40pt.
+  - `drawRect:` (`0x2b58a8`) dims the whole screen with a radial gradient,
+    clear at the centre to black at 75% (`0x722ba0`: locations 0/1,
+    colours 0,0,0,0 and 0,0,0,0.75) at a radius of the view's smaller
+    side, drawn on past it. It doesn't draw the stock dark rounded box:
+    it draws `data/UI/LoadingBarParchment.png` in a 263x125 rectangle,
+    centred (`round((w - 263) / 2)`, `round((h - 125) / 2)`).
+  - The spinner is iOS's own large white one
+    (`initWithActivityIndicatorStyle:` 0, `0x2b283c`).
+  - `layoutSubviews` (`0x2b360c`) makes the label white with a black
+    shadow offset (1, 1) (`0x2b3b98`-`0x2b3c2a`). It caps the label's
+    width at 263 - 2 x margin = 217 (`0x2b39ee`), with
+    `adjustsFontSizeToFitWidth` on, so the text shrinks to fit. The
+    spinner and label stack as in the stock layout (4pt between them), the
+    pair centred on the screen.
+  - It fades in and out over 0.3s (`showUsingAnimation:`,
+    `hideUsingAnimation:`).
+
+### iOS end-of-challenge card (confirmed 2026-09-29)
+
+The card a finished challenge brings up, from the same binary and method
+as "iOS screen navigation". An iPhone screenshot of the original
+(960x640, a win in the Council pack) matches every number below.
+
+- **What it offers.** The function that builds it (`0x322e4c`, which also
+  logs `ChallengeCompleted_Category_`/`ChallengeFailed_Category_`) reads
+  the current division and index (`0xe2854`, `0xe2844`) and the
+  division's length (`0xa8d14`). On a win, the large button is labelled
+  "Next Tutorial" when the division is the tutorials and "Next Challenge"
+  otherwise (both through `0x27ffe8`); on a loss it's "Retry". Each goes
+  through `0x336230` to the card's constructor `0x335868(label, won,
+  hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
+  and `isLast` = index == length - 1 (a loss passes won 0, hasNext 1,
+  isLast 0).
+- **The buttons.** The base popup (`0x171f90`) makes a large button,
+  `UI/Button-290.png` with `UI/Button-290-Glow.png`, and a "Cancel"
+  `UI/Button-186.png`; the card takes the Cancel one away (`0x335adc`).
+  With no next challenge (`hasNext` 0) it takes the large one away too
+  (`0x335b18`). Then, if `showBack` or `isLast`, it adds a small
+  `Button-186` labelled "Continue" when `isLast`, else "Back" (`0x335b76`).
+  So a win with more to come shows Next + Back, the division's last shows
+  only Continue, and a loss shows Retry + Back. Back and Continue do the
+  same thing (`0x335dac`); the last flag, when set, swaps in a different
+  action (`0x3361c0`, which clears the board off the stack and calls on to
+  `0x25df60`/`0x25dea4`), not yet traced.
+- **Placement.** The card is screen-sized and centred. The large button
+  goes at the middle of the screen less 50 points in y (`0x335a34`,
+  cocos2d's y is up, so below the middle), the small one at less 100
+  (`0x335ed2`), both centred across. With the `-hd` art at its own size,
+  that's 100 and 200 pixels below the middle - the screenshot's buttons
+  centre at about 420 and 520 of its 640.
+- **Labels.** `0xfa614` builds each button: its label is the app's default
+  font (Blambot, the global at `0x74c174`), 32 points on the large button
+  (`0x1721b0`) and 26 on the small (`0x335c4a`), in the button less 6
+  points each side (`0x172192`: the 6.0 insets), centred. The screenshot's
+  text is plain rgb(250, 250, 250), with no shadow or outline.
+- **Pressed.** The button class (vtable `0x74e9d0`) swaps its sprite to the
+  `-Glow` art while a touch is on it (`0xfac70`, reached from `0xfb314`),
+  back to the plain art when the touch slides off (`0xfad38`), and fires
+  on release if it's still on it (`0xfb3c4`). A scale-pop mode (`+0x138`,
+  1.5x) exists but is off for these.
+- **The "Victory!" above it.** The celebration puppets are placed at half
+  the window's size (`0xd9ad4`-`0xd9b38`, after the loads at `0xd9728`/
+  `0xd98a0`), so they're centred - but the challenge versions,
+  `VictoryChallenge01` and `VictoryTextProgrammaticChallenge`, carry
+  `<CornerOffsetY>-130</CornerOffsetY>` where the match and defeat
+  versions have 0, and that's what lifts the banner clear of the card.
+  Putting the CornerOffset point on the centre, run through the clips'
+  BoneRoot (scale 2.0, so 260 puppet units), puts the lettering's centre
+  135 of 640 hd pixels above the middle, as in the screenshot (the remake
+  lands within 2 pixels of that, scaled). Where the binary applies the
+  offset (it's parsed at `0x13ad7c`/`0x13adb2` into the puppet data's
+  +228/+232) isn't traced; the root-scaled reading is the one that fits,
+  and without the root scale it would sit only half as high.
+
+### Highlight fades (2026-09-26, partly inferred)
+
+The playable-tile glow is `MovementGrid.png`, loaded once in `FUN_00475a40`
+into a custom sprite class (0x220 bytes, built by `FUN_00475050`) that
+draws its quads itself: `glColorPointer`/`glDrawArrays` in `FUN_00475100`.
+Nothing in that class animates its colour, and no repeating fade or trig
+drives it anywhere in the binary. The only repeating fade is the tutorial
+arrow's (`FUN_0049ed80`), sin/cos appear only in bone-rotation math, and
+`fmod` is only used to loop clip time.
+
+What does fade is the target-highlighting code. `FUN_00477d10`, which works
+out targets from `DeployInfo`, shows a highlight on each target through
+`FUN_004772d0` (`CCFadeIn` 0.2s while playing its Idle clip) and hides it
+through `FUN_004773d0` (`CCFadeOut` 0.2s). It also fades its spinning attack
+reticle in and out over 0.2s (from `0x47860b`, `0x478795`). The remake
+applies that 0.2s fade in and out to the tile glow (`client/src/tile-glow.ts`),
+matching how the original looks. That the tile glow itself fades is
+inferred, not read.
+
+Also in the data: settings.xml's `Highlight` aura is
+`Effects/MouseoverFlare`, drawn behind a unit. Its Idle clip is a 1s loop
+(alpha 255 → 128 → 255, glow scale 1 → 0.845 → 1) and its Death clip is a
+0.125s fade-out. When the original attaches it hasn't been traced yet.
+
+The AttackInfo constructor (`FUN_0048dba0`) also defaults
+`AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
+assumes - worth checking against the AoE units that don't set it (gunner,
+witch, TF2 heavy).
+
+The "search function names" approach was a dead end (2 hits, both
+boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`
+are destructor-only in their vtables on both binaries — consistent with
+the **virtual = presentation, non-virtual = rules** pattern. What broke
+this open was going a different route entirely: finding real _call sites_
+of the non-virtual constructors (see "small classes" technique below),
+then, critically, using the fact that `database.xml`'s stat tag names
+(`Power`, `Defense`, `Resist`, `Hitpoints`, ...) exist as literal ASCII
+strings in `.rdata` — cross-referencing those strings pinpoints the exact
+struct-loading code, which pins down the _exact byte offset_ of every
+stat on the runtime entity-type record. From there, searching the whole
+`.text` section for any function that touches two or more of those known
+offsets turns "find the formula" into a mechanical grep instead of a
+guessing game.
+
+**Small-classes technique (the key that unlocked this):** rather than
+searching for references to a class's _vtable pointer_ (which only ever
+finds the constructor/destructor themselves, since only they write it),
+search for callers of the constructor _function address_. Constructors
+are never virtual, so every real construction site is a direct `CALL`
+instruction elsewhere in the binary — and the code right after that call
+is almost always what populates the object with real data.
+`re/scripts/FindCtorCallSites.java` does this for `CandidateAction`'s and
+`ActionResultInfo`'s constructors; `re/scripts/DecompileCtorCallers.java`
+decompiles the hits. One of `CandidateAction`'s five call sites and all
+of `ActionResultInfo`'s non-serialization call sites led, within one more
+hop, to the actual resolution code.
+
+**EntityTypeInfo struct layout** (confirmed via
+`re/scripts/DumpFunctionWithStrings.java` walking `FUN_0048f220`, the
+~6.4KB `database.xml` per-unit-type loader — a linear `if (tag ==
+"Name") store-at-offset` chain, one branch per XML tag, so the offset
+next to each tag name is unambiguous):
+
+| Offset  | Field     | Offset  | Field                                                                                         |
+| ------- | --------- | ------- | --------------------------------------------------------------------------------------------- |
+| `0x134` | Hitpoints | `0x154` | RoleBonus                                                                                     |
+| `0x138` | Defense   | `0x158` | TeamBonus                                                                                     |
+| `0x13c` | Resist    | `0x15c` | PremiumBonus                                                                                  |
+| `0x140` | Power     | `0x160` | DamageType (0=physical, 1=magic; string-compared against `"physical"`/`"Magic"` at load time) |
+| `0x144` | MoveRange | `0x170` | HealRangeMultiplier                                                                           |
+| `0x148` | MinRange  | `0x17c` | MaxCharge                                                                                     |
+| `0x14c` | MaxRange  | `0x180` | DeployCost                                                                                    |
+| `0x150` | AOERadius | `0x194` | BigAttackMultiplierThreshold                                                                  |
+
+Real value ranges pulled straight from `database.xml` (not the binary):
+Power ∈ {0,100,200,250,300,350,400,600}, Defense ∈ {0,10,20,30},
+Resist ∈ {0,10,20}, Hitpoints ∈ {100..9000} — all stored as whole-number
+floats, no fractional values anywhere in the actual data.
+
+**Combat-resolution pipeline** (`re/findings/steam_damage_candidates.c`,
+`steam_formula.c`, `steam_mitigation.c`, `steam_final_pieces.txt`), traced
+from `FUN_0042bb40` (the per-target resolver called out of
+`CandidateAction`'s execution switch — reached from `FUN_00435780`, one of
+the confirmed `CandidateAction` constructor call sites):
+
+1. For each target entity in the action's affected-tile list (gathered via
+   the same AOE-callback mechanism as `FUN_00453320`), `FUN_0042bb40`
+   reads the target's `DamageType` (offset `0x160`) and calls
+   `FUN_00448a70`, a `__thiscall` dispatcher.
+2. `FUN_00448a70` branches on `DamageType`: **0 (physical) →
+   `FUN_0044d5d0`; 1 (magic) → `FUN_0044d7c0`.** Both are structurally
+   identical, one reading `Defense` (`0x138`) and the other `Resist`
+   (`0x13c`) — a genuinely separate mitigation stat per damage type,
+   confirming the `DamageType`/`Resist` split is load-bearing, not
+   cosmetic.
+3. Each mitigation function starts from the raw stat value, lets an
+   active buff/effect on the target _override_ it outright (checked via
+   the same generic effect-list walk seen everywhere else — effect
+   subtype 1 or 2 forces a fixed baseline), then returns
+   `min(1.0, (int)statValue * 2.0)` — a hard-coded `2.0` global constant
+   (`_DAT_0052c1a8`), confirmed by direct memory read.
+4. Back in `FUN_00448a70`, before any of that result is used: two named
+   buffs are checked as absolute negation gates — **`"shield"`** and
+   **`"tf2-UberchargeInvincibility"`** (literal ASCII strings in the
+   binary, looked up by name exactly like the ARM-side findings) — either
+   one zeroes the result outright. A further loop over the target's
+   active effects can add flat bonuses, redirect/reflect the result to
+   another entity (a recursive `FUN_00448a70` call), or fully cancel it,
+   before anything is applied.
+5. The final integer gets applied via `FUN_004490e0`, confirmed to be a
+   generic "add signed delta to a stat, clamped to `[0, max]`" pool
+   mutator (reads current value at instance offset `0x38`, clamps against
+   a `FUN_0044dbf0(entity, 0)` max-value getter, commits via
+   `FUN_00449180`) — used for **both damage (negative delta) and healing
+   (positive delta)**, which also explains the "same team → different
+   code path" branch spotted earlier in `FUN_0042bb40`: ally-targeting
+   actions are healing, routed through the exact same
+   mitigation-then-apply pipeline as attacks.
+
+**Where `Power` actually goes — resolved by dropping to raw disassembly**
+(`re/scripts/DisasmPowerRegion.java` → `re/findings/steam_power_region_disasm.txt`,
+addresses `0x0042c4f4`–`0x0042c64e` inside `FUN_0042bb40`; the decompiled-C
+view of this same span was genuinely misleading — Ghidra's x87-stack
+reconstruction shows `Power` being read into an _integer_ local right
+before an unrelated-looking call, which turns out to be an artifact of
+`FILD` (load-integer-as-float) not being obvious in the decompiler's
+output). The real sequence, straight from the instructions:
+
+1. `FUN_0044e760(attacker, targetPos)` computes a base float `F`
+   (position/context-dependent — likely the AOE-falloff or animation
+   value, not yet fully traced).
+2. **The "big attack" mechanic is real and lives exactly here**: if a
+   context value from `FUN_0044d9b0(target)` exceeds the global threshold
+   at `0x51f764`, `F` gets multiplied by `FUN_0044d9b0(target)` again —
+   this is almost certainly what `BigAttackMultiplierThreshold`
+   (`0x194`) ultimately gates, even though this specific comparison reads
+   a global rather than the per-unit-type field directly (the per-type
+   value likely flows into the global earlier in setup, not yet traced).
+3. `Power` is loaded via `FILD [attackerType + 0x140]` (int→float) and
+   **multiplied directly by `F`**: `EBX = (int)(Power × F)`. This is
+   unambiguous — `FMUL float ptr [EBP-0x50]` right after the `FILD`.
+4. If attacker and target share a team (healing, not attacking), `EBX`
+   gets clamped against `(target's current HP) − 100`, floored at 0 —
+   an overheal cap.
+5. `FUN_00448a70` is then called with **`ECX` (this) = target/defender**,
+   **`param_2 = EBX` (the `Power × F` value from step 3)**, **`param_3` =
+   the _attacker's_ `DamageType`**, **`param_4`** = a second, separately
+   computed `otherValue × F`.
+6. Inside `FUN_00448a70`, `param_2 < 1` is checked as a **precondition
+   gate** (no effect at all if `Power × F` rounds to 0), but then, on
+   both the physical and magic branches, **`param_2` is unconditionally
+   overwritten** by the `Defense`/`Resist`-derived mitigation factor from
+   step-3-of-the-earlier-list (`min(1.0, (int)stat × 2.0)`) before
+   `param_4` is added and the shield/invincibility/effect-loop gates run.
+
+So `Power × F` genuinely does gate _whether_ the effect can apply at all,
+but does **not** appear to flow numerically into the magnitude that ends
+up applied to HP via `FUN_004490e0` — that magnitude comes from the
+mitigation factor plus flat bonuses instead. Two explanations remain
+open, and static analysis alone can't distinguish them with confidence:
+(a) `FUN_00448a70`/`FUN_004490e0` is a **secondary status-effect
+resolver** (shield/invincibility/reflect are exactly what it spends most
+of its body on) riding along on the same target-iteration loop as the
+_real_ HP-damage application, which happens somewhere else in
+`FUN_0042bb40`'s ~950 lines not yet fully read; or (b) this really is the
+whole story and Hero Academy's actual per-hit mitigation is closer to a
+binary block/no-block per damage type than a smooth Power-minus-Defense
+curve, with most of the visible "damage variance" between unit matchups
+coming from `Power` only via the gate in step 6 and from the `F`
+multiplier (falloff/big-attack) rather than a subtraction against
+`Defense`. Settling this needs either (i) reading the remaining ~700
+unread lines of `FUN_0042bb40` for a second, more direct HP-mutating call
+site, or (ii) a dynamic trace (breakpoint on `FUN_0042bb40`/`FUN_00448a70`
+in a real running match, real unit stats, watch actual register/FPU
+values) — genuinely the first point in this whole investigation where
+static reading has hit diminishing returns rather than just needing one
+more xref hop. See open question #1.
+
+**Update on (i):** read the rest of `FUN_0042bb40` (`re/scripts/CountCallers.java`
+confirms it's only one of 6 total callers of `FUN_004490e0` binary-wide).
+It does call `FUN_004490e0` a second time, directly (not through
+`FUN_00448a70`), around source line 541 of
+`re/findings/steam_damage_candidates.c` — but that call site is gated on
+`TransferToAllies` (offset `0x168`, confirmed via the same tag-xref
+technique) being nonzero on the attacker, and distributes a value to the
+attacker's _own team_ (a "hits landed → team-wide bonus" proc), scaled by
+how many targets were hit in the main loop, not by `Power` directly. So
+this isn't a second primary-damage path — it's a separate side-effect
+system layered on top, and it actually reinforces explanation (b): the
+per-target loop through `FUN_00448a70` really does appear to be the
+_only_ place a target's HP changes as a direct result of an attack, and
+the amount is mitigation-derived (coarse, buff-overridable) rather than a
+smooth function of `Power`. `Power` (and the falloff/big-attack `F`
+multiplier) look like they mainly function as a **threshold gate** —
+whether the hit registers at all — rather than a magnitude that scales
+into the HP delta. That's consistent with the puzzle DSL and remake state
+already tracking `koCount` as a first-class concept (see `model.js`)
+rather than only HP totals: this game's combat resolution may genuinely
+be closer to "did this hit land" (binary-ish, per damage type, gated by
+Power/falloff/buffs) than to a subtractive damage-number model, which
+would be a real design fact worth keeping in mind for the remake, not
+just a gap in the RE. Still not 100%-confirmed without a dynamic trace,
+but no longer just an artifact of unread code.
+
+**One more static check worth recording**: decompiled the actual parse
+helper (`FUN_0041d130`, called for every numeric tag —
+`re/scripts/DecompileParseHelper.java` → `re/findings/steam_parse_helpers.c`)
+instead of continuing to infer its behavior from callers. It's a thin
+wrapper over the C runtime `strtol(text, NULL, 10)`, storing the raw
+parsed integer directly — **no scaling, no divide-by-100**. So `Defense`
+of `20` in `database.xml` is stored as the literal integer `20`, and the
+`FILD` seen converting `Power` to float earlier is the general pattern
+for _every_ numeric stat, not special-cased — meaning `(int)Defense` in
+the mitigation formula really is operating on the raw `20`, not a
+fraction. Real `Defense`/`Resist` values across the whole roster are only
+ever `{0, 10, 20, 30}` (confirmed straight from `database.xml`) — every
+non-zero value saturates `min(1.0, (int)stat × 2.0)` identically, which
+would make `10` vs. `20` vs. `30` mechanically indistinguishable under
+the reading above. That's suspicious enough (why would the data model
+three tiers that collapse to one?) that it's a specific, concrete thing
+to check on a dynamic trace: watch the actual float in `ST0`/`XMM0` right
+after the call to `FUN_0044d5d0` for real hits against defense-`10`,
+`-20`, and `-30` targets, and see whether they genuinely come out equal.
+
+**Ready-made real-data test matrix** for whoever runs the dynamic trace
+(all values straight from `database.xml`, chosen so `Power` is held
+constant at `200` and only `Defense` varies, isolating exactly the
+open question above):
+
+| Unit                                            | Power | Defense | Resist | HP         | DamageType |
+| ----------------------------------------------- | ----- | ------- | ------ | ---------- | ---------- |
+| `sh-sword` / `chieftain` / `engineer` / `ninja` | 200   | 0       | 0      | varies     | physical   |
+| `paladin`                                       | 200   | 10      | 10     | 900        | physical   |
+| `knight` / `warrior`                            | 200   | 20      | 0      | 1000 / 800 | physical   |
+| `voidmonk`                                      | 200   | 20      | 20     | 800        | physical   |
+| `spider`                                        | 200   | 30      | 0      | 1200       | physical   |
+
+All are melee (`MinRange`/`MaxRange` = 1), so any matchup where one of
+these attacks another just needs adjacent placement in a real
+match/skirmish — no need to hand-craft a custom scenario.
+
+### Heal magnitude: fully confirmed — `effective Power × RoleBonus × chain falloff`, and a revive is a fraction of _that_, not of max HP
+
+Unlike the damage arithmetic above, healing came out conclusively. The way
+in was to stop looking for the formula and instead **enumerate every read of
+`RoleBonus`** (`EntityTypeInfo + 0x154`, per the struct table): scanning all
+instructions for a `0x154` displacement gives 62 hits in 28 functions, but
+only two are float loads of the field itself
+(`re/scripts/DecompileHealPath.java` → `re/findings/steam_rolebonus_xrefs.txt`):
+
+| Address    | Function       | Role                                                           |
+| ---------- | -------------- | -------------------------------------------------------------- |
+| `0044823b` | `FUN_00447cd0` | on the combat resolver's path (`FUN_0042bb40` calls it)        |
+| `0044e173` | `FUN_0044e160` | a plain getter, called only from `FUN_004450d0`/`FUN_004460d0` |
+
+The first one is the heal. Raw x87 at `00448250`
+(`re/findings/steam_heal_region_disasm.txt`), which the decompiled C loses
+entirely:
+
+```asm
+0044823b  FLD  float ptr [EAX + 0x154]   ; RoleBonus
+00448244  FSTP float ptr [EBP + -0x5c]
+00448248  CALL 0x0044d140                ; -> effective Power (int, in EAX)
+00448250  FILD dword ptr [EBP + -0x38]   ; that power
+00448253  FMUL float ptr [EBP + -0x5c]   ; × RoleBonus
+00448256  FMUL float ptr [EBP + -0x40]   ; × the chain-falloff accumulator
+00448259  CALL 0x004f30a0                ; -> int
+```
+
+`FUN_0044d140` is an **effective**-power getter, not a raw field read: base
+`Power` (`0x140`), plus a per-instance gear term (`+ entity[0x64] × 50`),
+then `PremiumBonus` (`0x15c`) applied via `FUN_0048b1e0`, then a walk of the
+entity's active-effect list — i.e. gear, premium square and buffs, exactly
+the set a remake's `effectiveStat()` would fold in.
+
+The `[EBP-0x40]` factor is built by the loop just above at `00448225`, which
+raises `AttackInfo + 0x34` to the power of a hop counter — the chain
+falloff, compounding per jump (the shaman's `chainHealOnly` chain).
+
+**Revive** (`FUN_00448600`, reached when the action type at `entity + 0x30`
+is 9 or 10, i.e. the target is knocked out) then scales _that already-computed
+heal amount_:
+
+```asm
+00448613  FILD dword ptr [EBP + 0x8]     ; the heal amount from above
+00448616  FMUL float ptr [EBP + 0xc]     ; × CanRevive hpMultiplier (0x174)
+00448621  CALL 0x004490e0                ; apply to the HP pool
+```
+
+`0x174` is confirmed as `CanRevive`'s `hpMultiplier` by dumping the
+stat-loader's own tag→offset chain (`DumpStatParserAndHealApply.java` →
+`steam_stat_offsets.txt`, which also newly pins `Power` `0x140`, `RoleBonus`
+`0x154`, `HealingDrain` `0x164`, `HealRangeMultiplier` `0x170`).
+
+So a revive is a fraction of the healer's own heal, **not** of the target's
+max HP — a cleric raises a unit at `600 × 0.66667 = 400` while every other
+healer manages `400 × 0.25 = 100`, which is precisely the gap the Council
+team bonus ("Clerics have stronger healing and revive") describes. If the
+product isn't positive the original skips its state change, so the unit
+stays down. Both paths end at `FUN_004490e0`, the clamped `[0, max]` pool
+mutator, so overheal needs no separate cap. That mutator also rounds the
+amount to the nearest multiple of 5 (see "Damage formula"), and the
+products above are truncated (`_ftol2`), not rounded.
+
+**The `(HP − 100)` clamp noted earlier is a red herring for the shipped
+game.** It is gated on `EntityTypeInfo + 0x164 > 0`, and that field is
+`HealingDrain`, which **no entity in `database.xml` sets** — the whole branch
+is unreachable with the shipped data.
+
+### Projectile motion: full `ProjectileInfo` field layout + base/Arc-Spin formulas confirmed; only the accelerating-rocket sqrt case still unread
+
+Started from the remake's own client-side work: implementing arrow/bullet/
+grenade flight for ranged attacks (`client/src/projectile-motion.ts`) with
+no ground truth to tune against, since nothing about projectile motion had
+been reverse-engineered before this. Same "chase struct-offset xrefs
+through the decompiler" technique the damage formula used (see above),
+applied to `ProjectileInfo` instead of `EntityTypeInfo`.
+
+**Starting point** - already established (not new): `ProjectileInfo`'s
+XML-parsing constructor is called from `steam_stat_loader_annotated.asm`
+(~line 517-562), storing the resulting ~0xe4 (228)-byte struct at entity-
+type-record offsets `0x208` (`ProjectileInfo`) / `0x20c`
+(`ProjectileInfoBig`). `re/findings/steam_damage_candidates.c`'s existing
+full decompile of `FUN_0042d720` (already pulled for the damage-formula
+hunt, since it also touches `Power`/`DamageType`) turned out to _also_
+contain the projectile consumer, unnoticed until now - around line 1770-1810
+of that file:
+
+```c
+if (iVar6 != 0) {                                    // iVar6 = ProjectileInfo* (from +0x208/+0x20c)
+  local_240 = (double)CONCAT44(local_240._4_4_, *(float *)(iVar6 + 200));
+  if (0.0 < *(float *)(iVar6 + 200)) {                // Speed > 0
+    fVar38 = (float10)FUN_00433680((CCFiniteTimeAction *)local_218);  // local_218 = ccpDistance(...)
+    fVar39 = (float)fVar38;                           // -> a duration, in seconds
+    ...
+  }
+}
+```
+
+immediately preceded (line ~1783) by `fVar39 = cocos2d::ccpDistance(...)`
+computing an on-screen distance between two points, and immediately
+followed by that duration feeding `cocos2d::CCDelayTime::actionWithDuration`
+inside a `CCSequence`/`CCShow`/`CCNode::runAction` chain. **This settles an
+open architectural question**: there is no dedicated "live projectile"
+entity being simulated frame-by-frame (confirmed separately - grepped every
+class-name list in `re/findings/` for `Missile|Bullet|Projectile-`-style
+names and found none beyond `ProjectileInfo` itself and unrelated puzzle-
+hint-arrow UI classes). The motion is driven by a **generic cocos2d timed
+node action** parameterized by a duration computed once up front from
+distance - i.e. exactly the "distance → travel time → interpolate position
+over that time" shape this project's own hand-built `projectile-motion.ts`
+already uses, just via cocos2d's action system instead of a per-frame loop.
+
+**Decompiled the two missing links directly** (`re/scripts/
+DecompileProjectileTargets.java`, run via `analyzeHeadless` against the
+existing `re/ghidra_project_steam_unpacked/` project - no new tooling
+needed, same pattern as `DecompileDamageCandidates.java`; output in
+`re/findings/steam_projectile_candidates.c`):
+
+`FUN_00433680` - the distance→duration function itself:
+
+```c
+float10 __thiscall FUN_00433680(int param_1,float param_2)
+{
+  float10 fVar1;
+  if ((*(int *)(param_1 + 0xd4) == 2) && (*(int *)(param_1 + 0xd0) == 0)) {
+    param_2 = *(float *)(param_1 + 0xdc) + *(float *)(param_1 + 0xdc);
+  }
+  if (0.0 < *(float *)(param_1 + 0xcc)) {
+    fVar1 = (float10)_CIsqrt(param_1);
+    return (float10)(float)fVar1;
+  }
+  return (float10)(param_2 / *(float *)(param_1 + 200));
+}
+```
+
+`param_1` is the `ProjectileInfo*` (thiscall), `param_2` the distance from
+the caller above.
+
+**Every field offset is now fully confirmed** by reading the actual
+compared string literals directly out of program memory (`re/scripts/
+DisasmProjectileTagChecks.java` dumped the raw disassembly of
+`FUN_0048d520`, which - unlike its own decompile - still shows each
+`MOV EDX,<addr>` immediate feeding every `FUN_0041d090`/`FUN_0041d0e0`
+comparison; `re/scripts/DumpProjectileTagStrings.java` then read the bytes
+at each of those addresses. Output: `re/findings/steam_projectile_tag_disasm.asm`
+and `re/findings/steam_projectile_tag_strings.txt`):
+
+| Offset       | Type      | Field              | Value mapping                  |
+| ------------ | --------- | ------------------ | ------------------------------ |
+| `0x04`       | string    | `Art`              |                                |
+| `0x20`       | string    | `Art2`             |                                |
+| `0x3c`       | string    | `LaunchArt`        |                                |
+| `0x58`       | string    | `LaunchArt2`       |                                |
+| `0x74`       | string    | `Puppet`           |                                |
+| `0x90`       | string    | `ImpactEffect`     |                                |
+| `0xac`       | string    | `ImpactEffectBig`  |                                |
+| `0xc8` (200) | float     | `Speed`            |                                |
+| `0xcc`       | float     | `AccelerationRate` |                                |
+| `0xd0`       | int       | `MoveType`         | `0`=Arc, `1`=Direct, `2`=Chain |
+| `0xd4`       | int       | `OrientType`       | `1`=Direction, `2`=Spin        |
+| `0xd8`       | float     | `SpinSpeed`        |                                |
+| `0xdc`       | float     | `ArcHeight`        |                                |
+| `0xe0`       | byte flag | `HideForBigAttack` |                                |
+
+Two corrections to what looked like reasonable guesses before reading the
+actual strings: **`MoveType`'s enum order is Arc=0, Direct=1, Chain=2** (not
+the "Direct is the fallback/fewest-checks value" assumption made before
+confirming it), and **`0xd8`/`0xdc` are the reverse of the initial guess**
+(`SpinSpeed`/`ArcHeight`, not `ArcHeight`/`SpinSpeed`).
+
+That resolves `FUN_00433680`'s special case completely:
+
+```c
+if ((*(int *)(param_1 + 0xd4) == 2) && (*(int *)(param_1 + 0xd0) == 0)) {
+  param_2 = *(float *)(param_1 + 0xdc) + *(float *)(param_1 + 0xdc);
+}
+```
+
+is `if (OrientType == Spin && MoveType == Arc) { distance = 2 × ArcHeight; }`
+
+- i.e. **a tumbling lobbed projectile (Spin + Arc - exactly `axethrower`,
+  `grenadier`, and `tf2a-demoman`, the only three units that combine both)
+  ignores the real attacker→target distance entirely** and substitutes
+  `2 × ArcHeight` before either dividing by `Speed` or (if `AccelerationRate`
+  is set - none of these three have one) taking the sqrt path. Concretely,
+  with real `database.xml` values: `axethrower` (`ArcHeight=10`, `Speed=90`)
+  always takes `20/90 ≈ 0.22s` to land, and `grenadier`/`tf2a-demoman`
+  (`ArcHeight=50`, `Speed=200`, identical between the two - already noted as
+  sharing motion constants before this was decompiled) always take
+  `100/200 = 0.5s` - **regardless of how far the target actually is**. This
+  reads as real physics, not a bug: for a lobbed object under gravity, time-
+  of-flight is a function of how high it's thrown, not how far - the engine
+  appears to be modeling exactly that, at least for this one combination of
+  flags.
+
+**Still not fully pinned**: the exact argument to `_CIsqrt` in the
+`AccelerationRate > 0` branch (`bazooka`/`tf2a-soldier`, both `MoveType=
+Direct`/`OrientType=Direction`, so the distance-override above never
+applies to them) - `_CIsqrt` operates on whatever's already on the x87 FPU
+stack, which the decompiler doesn't reconstruct as a visible C expression.
+The shape strongly suggests from-rest kinematics (`distance = 0.5·a·t² →
+t = sqrt(2·distance/a)`, ignoring `Speed` entirely once accelerating)
+rather than this project's own `projectile-motion.ts` assumption of a
+nonzero initial velocity (`v0=Speed` plus acceleration), but that's still
+an inference from the branch structure, not a read value. Closing it needs
+a dynamic trace: breakpoint `FUN_00433680` for a real `bazooka` attack and
+read the FPU-stack value going into `_CIsqrt` directly - not attempted yet.
+
+**Not yet applied to the client** (`client/src/projectile-motion.ts`/
+`game-controller.ts`'s `PROJECTILE_UNITS_PER_TILE`/`PROJECTILE_MAX_TRAVEL_SECONDS`
+constants) - the base `distance/Speed` case already matches by construction,
+but the confirmed Arc+Spin distance-override and the still-inferred
+accelerating-sqrt case are both real behavior differences from what's
+shipped today, if anyone wants to chase exact-original fidelity over the
+current tuned/capped feel.
+
+### Chain bolts and launch art: `Art2`/`LaunchArt`/`LaunchArt2` consumers found
+
+Read from the unpacked exe's disassembly (`objdump -d --x86-asm-syntax=intel`,
+IAT slots resolved to their libcocos2d imports). Implemented in
+`client/src/chain-visuals.ts`, with every constant cited to its address.
+
+**Launch art: the tail of the projectile spawner `FUN_00432a10`.** Its
+register args are `cl` = big-attack flag, `edx` = the action record
+(attacker index `+0x1c`, attacker/target grid pos `+0x2c`/`+0x3c`, target
+index `+0x44`), and one stack float, the launch delay. It uses
+`ProjectileInfoBig` (`+0x20c`) when the flag is set and one exists,
+otherwise `ProjectileInfo` (`+0x208`). The impact effect is
+`ImpactEffectBig` on a big attack when set, otherwise `ImpactEffect`. When
+`LaunchArt` is non-empty:
+
+- **A `.png` path:** a sprite added above both units (z + 1000), anchored
+  at (0, 0), at the attacker's node position, rotated
+  `45° − atan2(grid dy, dx)`. It starts hidden at scale 0.5. After the
+  launch delay it runs `Show`, then `ScaleTo(0.15s, 1)` with ease-out
+  alongside `Delay(0.2)` + `FadeOut(0.2)`, then `Hide`.
+- **Otherwise (a `.Puppet`, the pyro's `PyroImpact`):** an effect puppet
+  at `BoneLaunchpoint`, rotated `180° − angle(launch → target)`. It's
+  snapped horizontal when both units share a row. Through the client's
+  puppet renderer the 180° points the flame backwards, so the client aims
+  it without the offset; why it differs isn't traced.
+
+**Chain: `FUN_004339d0`**, called from `FUN_0042d720` at `0x42f41d`/
+`0x42f8c3` instead of the spawner (which skips `MoveType == 2`). The base
+delay is the last type-4 tag in the attack clip (0.4s if none); the
+projectile launch times are the type-5 tags. For each target, from the unit
+recorded as its chain source:
+
+- **Bolt:** endpoints are both units' positions + 8 points up. The sprite
+  sits at the midpoint, rotated `−atan2`, `scaleX = distance × 0.01`,
+  `scaleY = (remaining/total) × 0.4 + 0.6`.
+- **Flicker:** 3 flickers (10 on a big attack), 0.05s apart, alternating
+  `LaunchArt`/`LaunchArt2`, and turned 180° every second pair. Each one
+  fades in over 0.01s, then out over 0.075s (0.5s for the last).
+- **Burst:** `Art` at the target, at that same taper scale. It fades in
+  over 0.01s, then fades out over 0.4s while `ScaleBy(1.75)`. A big attack
+  adds `Art2` 0.2s later.
+- **Hop delay:** `+ hop × 0.15s`, but only when the target's unit field
+  `+0x2c` (the owning player, per `steam_chain_gather.c`) differs from the
+  caster's. So attack chains stagger and heal chains fire all at once.
+
+### Board tile→screen positioning: formula shape + row-perspective constants confirmed, tileSize/boardPos not yet pinned down (superseded practically by direct art measurement)
+
+Started from the remake's own known gap (`render.ts` cover-fits each
+puzzle's `<board><Art>` image instead of actually aligning the grid to
+it — see the main `README.md`'s "What's a placeholder" section). Same
+"search for the literal XML attribute name string" technique the damage
+formula work used, applied to `"gridOffsetX"`/`"gridOffsetY"` on the
+Steam binary (`re/scripts/GridOffsetInvestigate.java`,
+`GridOffsetInvestigate2.java`).
+
+**Confirmed:**
+
+- `FUN_004914c0` is `ProtoGameBoard`'s XML-load method (branches on `"Art"`
+  / `"premiumTiles"` / `"preplace"`, matching `Payload/itactics.app/Puzzles/*.xml`'s
+  actual `<board>` structure exactly). `gridOffsetX`/`gridOffsetY` are each
+  parsed via plain `strtod` (no scaling), combined into one `CCPoint`, and
+  stored as a single field directly on the `ProtoGameBoard` instance:
+  **offset `0x38` = x, `0x3c` = y**. Called from two sites —
+  `FUN_004a91a0` (loads `Payload/itactics.app/gameboards.xml`'s standalone
+  `<board>` list) and `FUN_00491a90` (a puzzle file's own `<board>`,
+  stored on the parent proto-puzzle object at its own offset `0x40`) —
+  both just store the parsed `ProtoGameBoard*`, no math happens at parse
+  time.
+- The live `GameBoard`'s tile→world-position method is `FUN_00452880`
+  (x86 Steam; vtable slot `[14]` per `re/findings/steam_vtables.txt`).
+  Decompiled shape (`param_3`/`param_3[1]` = tile x/y, bounds-checked
+  against `param_1[10]`/`param_1[0xb]` = board width/height):
+  ```
+  worldX = boardPos.x + tileSize.x * tileX
+  worldY = boardPos.y + tileSize.y * tileY - rowCorrection(tileY)
+  ```
+  where `boardPos` comes from `FUN_0043d4b0` (a plain `getPosition()`
+  delegating to an internal presentation object, vtable slot `0xc`),
+  `tileSize` comes from `FUN_00454840` (likewise delegates out, vtable
+  slot `0x14` — **not a compile-time constant, and not a cocos2d `.tmx`
+  tile map**: no `.tmx` file or `CCTMX*` string exists anywhere in either
+  binary, so tile pixel size is set programmatically per-board, not data
+  file-driven), and `rowCorrection(tileY)` is a genuine, unexpected find:
+  `FUN_00454040` sums `Σ(i=0..tileY-1) (i + k) * rowStep` (a triangular/
+  quadratic term, not a flat per-row offset) — i.e. **row spacing is
+  non-uniform and grows with depth**, a real pseudo-perspective effect,
+  not a rendering bug or a remake-side placeholder to fix. This lines up
+  with what the real board art actually looks like (the floor in
+  `GameBoard03.png` visibly converges toward a horizon rather than tiling
+  as flat squares) — a genuine architectural fact about how the original
+  renders boards, confirmed independently of the remake's own screenshots.
+- **Correction to the constant above**: `_DAT_0052c130` is actually an
+  8-byte MSVC `double` (`0.5`), not the 4-byte `float` (`0.0`) it first
+  looked like — the decompiled `(float)_DAT_0052c130` cast was the tell in
+  hindsight (a plain literal like `0.5` in C++ source defaults to
+  `double`, then gets cast down at the use site). Re-reading it as a
+  double gives the real value: **`0.5`, a genuine half-tile center-anchor
+  offset on _both_ x and y** (`re/scripts/DumpDouble.java`). Same fix
+  applied to `rowCorrection`'s `k` term (also `0.5`) and its `rowStep`
+  multiplier `_DAT_0052c1d8` (`2.8`) — with real numbers, `rowCorrection`
+  collapses to a clean closed form: `Σ(i=0..n-1)(i+0.5) = n²/2` exactly,
+  so `rowCorrection(tileY) = 2.8 × tileY²/2 = 1.4 × tileY²`. Lesson for
+  next time: any `(float)_DAT_xxx` cast in decompiled MSVC output is a
+  signal to check the 8-byte reading before trusting the 4-byte one.
+
+**Not yet closed:**
+
+- `gridOffsetX`/`gridOffsetY` (`ProtoGameBoard` offset `0x38`/`0x3c`) are
+  parsed and stored, but the hop from there to `boardPos` (what
+  `FUN_0043d4b0` actually returns) isn't traced yet — i.e. confirmed
+  _that_ gridOffset is real parsed data flowing into the proto object,
+  not yet confirmed _how_ it becomes the live `GameBoard`'s on-screen
+  position. Next step: find where a `ProtoGameBoard*` (from
+  `ProtoPuzzle`/`ProtoGame` offset `0x40`, or `gameboards.xml`'s own list)
+  gets consumed by whatever constructs/positions the live `GameBoard` —
+  look for a non-virtual `GameBoard::initWithProto`-shaped method taking
+  a `ProtoGameBoard*`, not just callers of the parse function itself
+  (which only shows storage, not consumption).
+- `tileSize` (`FUN_00454840`) still delegates through an object this
+  hasn't been traced back to (its vtable slot `0x14`) — `rowStep`/`k` are
+  now dumped (see the correction above), but `tileSize` itself may
+  genuinely vary per board rather than being one global constant, and
+  `boardPos` (`FUN_0043d4b0`) is in the same boat.
+- Followed the puzzle-load call chain one layer deeper
+  (`re/scripts/GridOffsetInvestigate4.java`, `DecompileOne2.java`):
+  `FUN_00491a90` (the puzzle `<board>` branch) is called from exactly one
+  site, `FUN_004aa620` — confirmed to be the direct analog of this
+  remake's own `loadPuzzle()`: it literally builds the string
+  `"Puzzles/" + <name>`, fetches and parses that XML, and constructs the
+  `ProtoPuzzle`. Its own single caller is `FUN_004aa290`. This confirms
+  the parse/storage chain end-to-end but still hasn't reached the
+  different code path (triggered when a puzzle actually _starts_, not
+  when it's loaded) that would read `ProtoGameBoard`'s stored
+  `gridOffset` and build a live, positioned `GameBoard` from it — that's
+  deeper in screen-transition/game-state-machine code, structurally
+  different from the parsing/math code this whole investigation has been
+  in so far.
+- **Superseded for the remake's practical purposes**: rather than keep
+  chasing `tileSize`/`boardPos` through unfamiliar state-machine code,
+  `client/src/render.ts`'s `BOARD_CALIBRATION` sidesteps the question
+  entirely by measuring the real board-art PNGs' own drawn tile-grid
+  boundaries directly (pixel edge-tracing + visual confirmation - see the
+  main `README.md`'s "Board grid calibration"), and confirmed the same
+  quadrilateral fits every board-art file. That's measured from the art,
+  not reverse-engineered from the engine, so it doesn't close this
+  investigation - the engine's own exact `gridOffset`→`boardPos` hop is
+  still an open question if it's ever worth resurrecting (e.g. if a board
+  art file surfaces that doesn't match the shared calibration).
+- Not yet cross-checked against the ARM (iOS) binary at all — this
+  investigation only ran on the Steam x86 build so far, same as the
+  early damage-formula work before it moved to Steam.
+
+## Open questions / next steps
+
+1. **Damage formula: RESOLVED 2026-09-23, statically** — see "Damage
+   formula: fully recovered" under the Steam build section. No dynamic
+   trace needed. The rest of this entry is history. It superseded the ARM-side
+   dead end described below (kept as history/context, since the "virtual
+   = presentation, non-virtual = rules" pattern and the "search for
+   damage-sounding names" dead end it describes both cross-validated
+   cleanly on the Steam binary too). **Next step is dynamic, not static —
+   see `re/WINDOWS_DYNAMIC_TRACE.md`** for the full breakpoint/address
+   plan (confirmed ASLR is off, image base `0x00400000`, so every address
+   found so far applies directly in a live debugger) and a ready-made
+   real-unit test matrix to trace through x32dbg on Windows.
+
+   Everything decompiled on the ARM side was about
+   legality/targeting, not resolution. A string search for
+   `Hitpoints`/`Defense`/`Power`/`Damage`/`Combo`/`crit` found the
+   literals (they're XML tag names) but almost no code references them —
+   they're likely parsed via a generic reflection-style property table
+   rather than the direct-lookup pattern used for ability names, so this
+   needs a different approach: e.g. decompile the `Entity` constructor to
+   find the struct offset for `Hitpoints`, then search for arithmetic
+   (subtraction) on that specific offset across the binary; or trace
+   forward from wherever a highlighted/candidate action actually gets
+   submitted (haven't found the "submit action" handler yet either).
+   Note: `Entity`'s own virtual methods (`FUN_00108d04`, `FUN_0010948c`,
+   both decompiled) turned out to be animation/sound _state-dispatch_
+   (picking a clip/pitch based on entity state), not math — this seems to
+   be a consistent pattern (**virtual = presentation dispatch per
+   subclass, non-virtual = shared rules math**), meaning vtable-walking
+   has likely hit its ceiling for finding combat math specifically.
+
+   **Update**: found `Entity`'s constructor/destructor pair by searching
+   Ghidra's _own_ xref database (not the raw byte-scanner) for references
+   to its three vtable-start addresses — `getReferencesTo()` found them
+   fine here (2 hits each, all inside the same two functions), because
+   these are `MOVW`/`MOVT`-materialized constants that Ghidra's "ARM
+   Constant Reference Analyzer" (runs as part of standard auto-analysis)
+   already understood and recorded, unlike the RTTI data pointers, which
+   needed the manual raw-scan technique. **Lesson for next time: try
+   `getReferencesTo()` before reaching for the raw byte-scanner** — it
+   only fails for the RTTI typeinfo/vtable _data_ structures specifically,
+   because nothing ever typed those bytes as pointers.
+
+   `FUN_00107f18` (ctor) / `FUN_001080f8` (dtor) are now confirmed as
+   `Entity`'s base constructor/destructor (`re/findings/entity_constructors.c`).
+   The constructor only default-initializes generic bookkeeping fields —
+   a type/category id (param_2, stored at offset 0x8), position-like
+   coordinate pairs (offsets 0x9-0xa and 0x16-0x17, defaulted to -1,-1
+   via the same coordinate-constructor helper identified earlier), an
+   owned resource pointer at 0x14 (released in the destructor via a
+   vtable call — likely the `Cocos*Link` presentation-layer object), and
+   assorted flags/handles. **No `Hitpoints`/`Defense`/`Power` field is
+   initialized here at all** — confirms combat stats live on a _derived_
+   class (probably something like a `Unit` class between `Entity` and the
+   concrete civ-specific types), not on `Entity` itself. That derived
+   class's name/vtable is not yet identified — next step is to search the
+   ~119 known class names (`re/findings/cpp_classnames.txt`) not yet
+   vtable-mapped for a plausible candidate, or find _its_ constructor the
+   same way now that the technique is proven to work end-to-end.
+
+   **Checked**: no `Unit`/`Hero`/`Character`/`Combat`/`Stat` class exists
+   among the known 119 C++ names. Combined with the constructor storing
+   its `param_2` "type" tag at offset `0x8`, the more likely shape is that
+   **`Entity` _is_ the unit class**, and stats get loaded via a distinct
+   non-virtual second-phase init method (something like
+   `Entity::LoadFromProto(ProtoEntity*)`) called right after construction
+   at the unit-spawn call site — not via subclassing. To find it: locate
+   callers of `FUN_00107f18` (Entity's ctor, at `0x00107f18`) via
+   `getReferencesTo()` (now proven reliable), read the spawn call site,
+   and look for what gets called on the new instance immediately after
+   construction. That's the concrete next step.
+
+2. ~~Small "destructor-only" classes need their non-virtual methods found
+   by a different technique.~~ **Done, on the Steam binary**: search for
+   callers of the constructor _function address_ directly (not references
+   to the vtable pointer, which only ever finds the ctor/dtor themselves)
+   — see `re/scripts/FindCtorCallSites.java` and "Small-classes technique"
+   under the Steam build section above. This is what led to the whole
+   damage-pipeline trace. Not yet redone on the ARM binary specifically,
+   but the technique should transfer directly (same logic: constructors
+   are never virtual, so `getReferencesTo()` on the ctor's own entry point
+   finds real call sites instead of just the ctor/dtor pair).
+3. Only 18 of ~119 known C++ class names have been vtable-mapped so far.
+   `MapClassVtables.java`'s `targets` array can just be extended and
+   rerun — it's fast (~15s) now that the technique is validated.
+4. Full puzzle DSL tag vocabulary (33 tags, cross-validated against a real
+   challenge file) is in the conversation history that produced this repo
+   state but not yet saved to a file here — worth extracting properly:
+   `grep -ohE "<[A-Za-z][A-Za-z0-9]*" Payload/itactics.app/Puzzles/*.xml`.
+5. **Board tile→screen positioning** (see "Board tile→screen positioning"
+   under the Steam build section above): formula shape, the row-perspective
+   constants (`1.4 × tileY²`, half-tile center anchor), and the
+   `ProtoGameBoard.gridOffset` storage location are all confirmed; still
+   open is (a) where `gridOffsetX`/`gridOffsetY` flow from `ProtoGameBoard`
+   into the live `GameBoard`'s actual on-screen position, and (b) the real
+   `tileSize` value (delegates through an untraced object, vtable slot
+   `0x14`). The puzzle-load call chain is traced one more layer deeper now
+   (`FUN_00491a90` → `FUN_004aa620`, confirmed as this remake's own
+   `loadPuzzle()` equivalent) but hasn't yet crossed into the
+   screen-transition/game-state code where a puzzle's board actually gets
+   built and positioned - that's a structurally different area than the
+   parsing/math code this has stayed in so far. Low priority now: the
+   remake's own `render.ts` sidesteps this by measuring the real board-art
+   PNGs' drawn grid directly instead (`BOARD_CALIBRATION`) - only worth
+   resuming if a board art file ever turns up that doesn't fit the shared
+   calibration.
+6. **Resolved 2026-09-27** - the threshold is in the anim resolver
+   `FUN_004492a0`'s Idle case: see "Hit reactions and big attacks" above.
+   It was missed below because that resolver is reached through
+   `FUN_00449220`'s callers without being one of them itself. Kept for the
+   record: **IdleWeak/IdleFull hp threshold: AnimType enum confirmed, the actual
+   hp-fraction compare not found; static analysis hit a wall.** The
+   remake wires a unit's rest pose to `IdleFull` at full hp / `Idle`
+   otherwise (`client/src/game-controller.ts`'s `#currentAnim`), but has
+   no threshold for `IdleWeak` yet. `re/scripts/FindIdleAnimXrefs.java`
+   found `FUN_00404120` (`re/findings/steam_idle_anim_decompiled.c`), the
+   AnimName string→enum table every `.Puppet`'s `Anim type='...'` resolves
+   through: `Idle=0, IdleWeak=1, IdleActive=2, IdleFull=3, ...,
+Damaged=0xf, ..., KnockedOut=0x13, KnockedOutIdle=0x14, Death=0x15`
+   (full table in that file). `FUN_00449220(animType, flag)` is the
+   runtime "set current AnimType" sink - confirmed via
+   `FUN_0042d720` (the ~15KB per-entity per-frame presentation-update
+   function), which calls it with a dynamically-computed reaction type
+   (`0xf`/`0x10`/`0x13`/`0x14`/`0x15`) gated on a "just got hit"/KO check,
+   _not_ an hp-fraction compare - so that block only picks between
+   Damaged-family and KnockedOut reactions, never `IdleWeak`/`IdleFull`.
+   `re/scripts/FindAnimTypeSetters.java` found all 14 functions calling
+   `FUN_00449220` binary-wide (`steam_animtype_setter_callers*.txt/.c`) -
+   read every one; all are one-shot reaction/effect/queue playback (buff
+   procs, taunt-award popups, combat-log replay, upgrade-effect spawns),
+   none hp-gated. `re/scripts/DecompileEntityVirtuals.java` also
+   decompiled every `Entity` vtable slot (`steam_entity_virtuals_decompiled.c`)
+   - only one (`FUN_00443c60`) touches `FUN_00449220`, and it's a
+     knocked-out-flag check (`Idle` vs `KnockedOutIdle`), not
+     `IdleWeak`/`IdleFull`. Also checked: none of `FUN_0044dbf0`'s (the
+     `entity, 0` max-hp getter used by the confirmed HP-bar-fill code, see
+     "Damage formula" instance offset `0x38`) 30 direct callers compute an
+     hp-fraction outside health-bar-width contexts either. Conclusion: the
+     hp% gate for `IdleWeak`/`IdleFull` either lives in code not reached by
+     any of these xref chains (e.g. a raw field-store the entity's
+     presentation tick reads back, rather than a fresh call through
+     `FUN_00449220` every time hp changes), or - can't be ruled out without
+     a dynamic trace - isn't actually wired up as a live hp-driven mechanic
+     in this build at all. **Next step is dynamic, not static**, same
+     conclusion as the damage-formula investigation: breakpoint
+     `FUN_00449220` (or watch instance offset `0x38`/current-AnimType field
+     writes) in a live match via x32dbg, drop a unit's hp with real hits,
+     and see exactly when/whether the visible idle pose actually changes -
+     see `re/WINDOWS_DYNAMIC_TRACE.md` for the breakpoint-setup pattern
+     (same image base, same "no ASLR" setup) to adapt.
+
+## Licensing note
+
+Original art/audio/text are Robot Entertainment's copyrighted work — fine
+to use as a private behavioral reference while building, but a
+distributed remake needs its own assets and name.

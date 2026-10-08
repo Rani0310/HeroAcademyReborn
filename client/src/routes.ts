@@ -1,0 +1,63 @@
+// Where each screen of the app lives. The menus and the board are screens
+// of one page, index.html (see app.ts), each at its own address on it, so a
+// reload, a bookmark and the browser's back and forward buttons all land on
+// the screen they should.
+import { DEFAULT_PUZZLE } from "./config.js";
+
+/** A screen of the app, and what it shows. */
+export type Route =
+  | { screen: "home" }
+  /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
+  | { screen: "challenges"; pack: string | null }
+  /**
+   * A challenge's board. `pack` is the division it was picked from, which
+   * its back button returns to - null for a puzzle reached some other way
+   * (an old challenge.html link, a dev rig's puzzle), whose back goes to
+   * the list of divisions instead.
+   */
+  | { screen: "board"; pack: string | null; puzzle: string };
+
+/** The screen `search` (a `location.search`) addresses. Anything unrecognised is the home screen. */
+export function routeFromSearch(search: string): Route {
+  const params = new URLSearchParams(search);
+  const screen = params.get("screen");
+  if (screen === "challenges") {
+    return { screen: "challenges", pack: params.get("pack") };
+  }
+  if (screen === "board") {
+    // A board with no `id` is the puzzle a bare challenge.html link always
+    // opened - see config.ts's DEFAULT_PUZZLE.
+    return {
+      screen: "board",
+      pack: params.get("pack"),
+      puzzle: params.get("id") ?? DEFAULT_PUZZLE,
+    };
+  }
+  return { screen: "home" };
+}
+
+/** The address of `route`'s screen. */
+export function routeUrl(route: Route): string {
+  if (route.screen === "home") return "index.html";
+  const pack =
+    route.pack === null ? "" : `&pack=${encodeURIComponent(route.pack)}`;
+  if (route.screen === "board") {
+    return `index.html?screen=board${pack}&id=${encodeURIComponent(route.puzzle)}`;
+  }
+  return `index.html?screen=challenges${pack}`;
+}
+
+/**
+ * The screen `route`'s back button leads to: a board goes back to the
+ * division it's in, a division up to the list of divisions, that list to
+ * the home screen, and the home screen has none.
+ */
+export function parentRoute(route: Route): Route | null {
+  if (route.screen === "home") return null;
+  if (route.screen === "board") {
+    return { screen: "challenges", pack: route.pack };
+  }
+  return route.pack === null
+    ? { screen: "home" }
+    : { screen: "challenges", pack: null };
+}

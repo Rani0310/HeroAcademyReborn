@@ -1,0 +1,86 @@
+2026-08-21 15:04:17 INFO  (LoggingInitialization) Using log config file: jar:file:~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Framework/Generic/lib/Generic.jar!/generic.log4j.xml  
+2026-08-21 15:04:17 INFO  (LoggingInitialization) Using log file: re/ghidra_unpacked_sanity.log  
+2026-08-21 15:04:17 DEBUG (GhidraObjectInputFilter) Including serial input filter: FileSystem/data/client.rmi.serial.filter  
+2026-08-21 15:04:17 INFO  (Preferences) Loading user preferences: ~/Library/ghidra/ghidra_12.1.3_PUBLIC/preferences  
+2026-08-21 15:04:17 INFO  (ClassSearcher) Searching for classes...  
+2026-08-21 15:04:17 INFO  (ClassSearcher) Class search complete (820 ms)  
+2026-08-21 15:04:18 INFO  (DefaultSSLContextInitializer) Initializing SSL Context  
+2026-08-21 15:04:18 INFO  (SecureRandomFactory) Initializing Random Number Generator...  
+2026-08-21 15:04:18 INFO  (SecureRandomFactory) Random Number Generator initialization complete: NativePRNGNonBlocking  
+2026-08-21 15:04:18 INFO  (DefaultTrustManagerFactory) Trust manager disabled, cacerts have not been set  
+2026-08-21 15:04:18 INFO  (AnalyzeHeadless) Headless startup complete (1635 ms)  
+2026-08-21 15:04:18 INFO  (ClassSearcher) Class searcher loaded 59 extension points (20 false positives)  
+2026-08-21 15:04:18 INFO  (HeadlessAnalyzer) HEADLESS Script Paths:
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/PIC/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SystemEmulation/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/JVM/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FunctionID/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Base/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/SwiftDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/Decompiler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/DecompilerDependent/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/VersionTracking/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/8051/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger-rmi-trace/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/MicrosoftCodeAnalyzer/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/WildcardAssembler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PDB/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/FileFormats/ghidra_scripts
+    ~/Documents/git/HeroAcademy/re/scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BytePatterns/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/DATA/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/GnuDemangler/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/PyGhidra/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Debug/Debugger/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Features/BSim/ghidra_scripts
+    ~/Documents/ghidra_12.1.3_PUBLIC/Ghidra/Processors/Atmel/ghidra_scripts  
+2026-08-21 15:04:18 INFO  (HeadlessAnalyzer) HEADLESS: execution starts  
+2026-08-21 15:04:18 INFO  (HeadlessAnalyzer) Opening existing project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam_unpacked/HeroAcademyUnpacked  
+2026-08-21 15:04:18 INFO  (HeadlessProject) Opening project: ~/Documents/git/HeroAcademy/re/ghidra_project_steam_unpacked/HeroAcademyUnpacked  
+2026-08-21 15:04:19 INFO  (HeadlessAnalyzer) REPORT: Processing project file: /HeroAcademy.exe.unpacked.exe  
+2026-08-21 15:04:19 INFO  (HeadlessAnalyzer) REPORT: Execute script: SanityDisasm.java   
+2026-08-21 15:04:19 INFO  (HeadlessAnalyzer) SCRIPT: ~/Documents/git/HeroAcademy/re/scripts/SanityDisasm.java  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> entry point: 00400000  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> external entry: 004f2d90  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> === disasm at actual entry point ===  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2d90  CMP dword ptr [ESP + 0x8],0x3  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2d95  JNZ 0x004f2d9c  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2d97  CALL 0x004f2160  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2d9c  RET 0xc  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dc8  JMP dword ptr [0x0050e4f8]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dce  PUSH EAX  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dcf  PUSH dword ptr FS:[0x0]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dd6  LEA EAX,[ESP + 0xc]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dda  SUB ESP,dword ptr [ESP + 0xc]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dde  PUSH EBX  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2ddf  PUSH ESI  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2de0  PUSH EDI  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2de1  MOV dword ptr [EAX],EBP  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2de3  MOV EBP,EAX  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2de5  MOV EAX,[0x00590580]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dea  XOR EAX,EBP  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2dec  PUSH EAX  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2ded  PUSH dword ptr [EBP + -0x4]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2df0  MOV dword ptr [EBP + -0x4],0xffffffff  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004f2df7  LEA EAX,[EBP + -0xc]  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> === total function count from original full analysis ===  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> total=3916  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> === sample of named (non-FUN_) functions ===  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00401400  is_destroyed  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00401410  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004028a0  is_destroyed  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004028b0  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00424fe0  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425180  oserializer<boost::archive::binary_oarchive,ServerTurn>  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425200  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   004253e0  save_object_data  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425850  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425980  oserializer<boost::archive::binary_oarchive,std::vector<ServerGameCommand*,std::allocator<ServerGameCommand*>_>_>  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425a00  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425af0  save_object_data  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425e30  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425ea0  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java>   00425ff0  get_const_instance  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> === is 004775c0 close to any *named* function (sanity distance check) ===  
+2026-08-21 15:04:19 INFO  (GhidraScript) SanityDisasm.java> containing: FUN_004775c0  
+2026-08-21 15:04:19 INFO  (HeadlessAnalyzer) REPORT: Save succeeded for processed file: /HeroAcademy.exe.unpacked.exe  

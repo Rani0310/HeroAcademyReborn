@@ -1,0 +1,387 @@
+// Shared type definitions for the rules engine. Mirrors the JSDoc types in
+// ../../src/types.js, narrowed to what combat/turn logic actually needs -
+// puzzle-script types (ScriptNode, PuzzleData, etc.) stay in src/ since
+// they're puzzle-content concerns, not core rules.
+
+/** The base stats a buff can bend. Kept to the three combat stats for now. */
+export type StatKey = "power" | "defense" | "resist";
+
+/**
+ * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
+ * effects sum onto the base, then all `multiply` effects compound); a
+ * `barrier` absorbs the next hit outright. Buff `<Effect>` types the
+ * engine can't model yet (redirect, physicalEvasion, Combo, ...) are
+ * dropped at load time, so this union stays small.
+ */
+export type BuffEffect =
+  | {
+      kind: "modifyStat";
+      stat: StatKey;
+      mode: "add" | "multiply";
+      value: number;
+    }
+  | { kind: "barrier"; value: number };
+
+/**
+ * When a buff wears off, from `<ConsumeType>`:
+ * - `triggered` - when it absorbs a hit (barrier / shield)
+ * - `onPowerAction` - after the wearer makes an attack (weaken, scroll)
+ * - `onDamaged` / `onDamagedPhysical` - when the wearer next takes
+ *   (physical) damage (poisoner, physicalWeaknessDebuff)
+ * - `never` - stays until removed some other way (or the ConsumeType
+ *   isn't one the engine handles yet)
+ */
+export type BuffConsume =
+  "triggered" | "onPowerAction" | "onDamaged" | "onDamagedPhysical" | "never";
+
+/**
+ * A `<Type>buff</Type>` entity from database.xml, reduced to its
+ * `<BuffInfo>`. Immutable reference data - instances on a unit are
+ * `ActiveBuff` (see state.ts), which just points at one of these.
+ */
+export interface BuffSpec {
+  name: string;
+  /** The `<Aura>` tag - identity/visual grouping, e.g. "Weaken", "Shields". */
+  aura: string;
+  effects: BuffEffect[];
+  consume: BuffConsume;
+}
+
+/**
+ * Chain-lightning parameters from `<AttackInfo chainRadius=".." chainJumps=".."
+ * chainFalloff="..">` (wizard). After the primary hit, the bolt jumps to
+ * the nearest not-yet-struck enemy within `radius` of the last unit it
+ * struck, `jumps` more times, each hit dealing `falloff` times the
+ * previous one's. Reuses `aoeUsesGridDistance` for the radius metric.
+ */
+export interface ChainSpec {
+  radius: number;
+  jumps: number;
+  falloff: number;
+  /**
+   * When true the chain only arcs through the caster's allies, and only
+   * for a heal - an attack on an enemy doesn't chain at all. From
+   * `<AttackInfo chainHealOnly="">` (shaman).
+   */
+  healOnly: boolean;
+}
+
+/**
+ * A unit's healing/reviving ability, from its `<CanHeal>` / `<CanRevive>` /
+ * `<HealRangeMultiplier>` tags. Null on `UnitStats.heal` for a unit that
+ * can do neither. A heal is a separate action from an attack (see the
+ * `heal` move in moves.ts) aimed at an ally within
+ * `maxRange * rangeMultiplier` tiles.
+ */
+export interface HealSpec {
+  /**
+   * Fraction of max HP a revived ally comes back with, from
+   * `<CanRevive hpMultiplier="0.25">`. 0 for a unit that can heal but not
+   * revive.
+   */
+  reviveFraction: number;
+  /**
+   * Fraction of the HP it just restored that the healer gains too, from
+   * `<CanHeal bindingHeal="0.5">` (paladin, tf2a-medic). 0 for none.
+   */
+  bindingHeal: number;
+  /**
+   * How much farther than its attack range the unit can heal, from
+   * `<HealRangeMultiplier>` (priestess 1.5, paladin 2, ...). Heal range is
+   * `floor(maxRange * rangeMultiplier)`.
+   */
+  rangeMultiplier: number;
+  /** True when the heal may be aimed at an ally already at full HP, from `<CanHeal AllowFullHealthTarget="true">` (shaman). */
+  allowFullHealthTarget: boolean;
+  /**
+   * Buffs stapled onto every ally this heal lands on, from
+   * `<CanHeal AttachHealProto="shield">` (engineer). Resolved from names to
+   * real specs at load time, like `AttackSpec.attachOnHit`. An ally can be
+   * targeted at full HP when this is non-empty - the buff is the point.
+   */
+  attachOnHeal: BuffSpec[];
+}
+
+/**
+ * A unit's `<AllyAbility>`: an action aimed at one of its own side's units
+ * instead of an enemy - the original's action type 9, charged at
+ * settings.xml's `<defaultActionCost type='AllyAbility'>` (1 AP). The only
+ * one in the shipped data is the ninja's TeleportSwap ("He can teleport to
+ * allies"). Null on `UnitStats.allyAbility` for every other unit.
+ *
+ * The original's parser (FUN_0048d060) also reads a `<Cost>` (a charge
+ * resource, not AP - the ninja's is 0), a `<RequiredTargetState>` (the
+ * ninja's is DeployedToGameBoard, i.e. standing, not knocked out) and an
+ * `<AttachProto>` buff to staple on the target (the ninja has none). None of
+ * those vary across the shipped data, so they're built into the targeting
+ * rules in ally-ability.ts rather than carried here.
+ */
+export interface AllyAbilitySpec {
+  /**
+   * `<SwapWithAlly/>`: the caster and its target trade tiles. The original
+   * then also refuses a target whose type has `<CantTeleportWith/>` (see
+   * `UnitStats.cantTeleportWith`).
+   */
+  swapWithAlly: boolean;
+  /**
+   * `<RangeModifier>`: how many tiles past the caster's own MaxRange it can
+   * reach. The ninja's 100 covers the whole board.
+   */
+  rangeModifier: number;
+}
+
+/**
+ * The ability-carrying half of an `<entity>`'s `<AttackInfo>` block in
+ * database.xml. Every unit has one of these; a plain melee attacker's is
+ * all zeros/false. Only the mechanics wired into the combat pipeline so far are
+ * modeled here - `re/README.md` has the full attribute vocabulary still
+ * to be ported (AOE split/chain-heal, BackstabMultiplier, execute, ...).
+ */
+export interface AttackSpec {
+  /**
+   * Tiles the target is shoved along the attacker->target line on hit:
+   * `+n` pushes it away, `-n` pulls it toward the attacker, `0` leaves it
+   * put. From `<AttackInfo knockback="1">` (knight, spider, bazooka) and
+   * `knockback="-1"` (impaler, a pull).
+   */
+  knockback: number;
+  /**
+   * Fraction of damage dealt that heals the attacker back, `0..1`. From
+   * `<AttackInfo leechPercentage="0.333">` - every Dark Elf unit.
+   */
+  leechPct: number;
+  /**
+   * When true, a hit's knockback pushes every unit caught in the blast
+   * directly away from the impact tile (the target's tile) rather than
+   * away from the attacker - an AoE shove that scatters things outward.
+   * The unit standing on the impact tile itself has no outward direction
+   * and stays put. From `<AttackInfo radialKnockback="true">` (bazooka).
+   */
+  radialKnockback: boolean;
+  /**
+   * How a knocked-back target travels, not where it lands: the original
+   * throws it in a spinning hop over 0.6s instead of the usual 0.1s shove
+   * (FUN_00431590, AttackInfo `0x73`). From
+   * `<AttackInfo arcingKnockback="true">` (bazooka, tf2a-soldier).
+   */
+  arcingKnockback: boolean;
+  /**
+   * `<AttackInfo MagnetRange="2">` (chieftain), AttackInfo `0x18`. Only its
+   * effect on how long a pulled target takes to travel (0.3s, see
+   * FUN_00431590) is used so far.
+   */
+  magnetRange: number;
+  /**
+   * Damage multiplier for every AoE-splash target other than the one
+   * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`
+   * (grenadier, voidmonk, bazooka). 0 (the default) means splashed units
+   * take no damage - only whatever knockback the blast carries.
+   */
+  aoeDamageConservation: number;
+  /**
+   * When true the blast is a Manhattan diamond (`|dx| + |dy| <= radius`);
+   * when false (the default) it's a full square - diagonals included, so
+   * radius 1 is the entire 3x3 around the impact tile. From
+   * `<AttackInfo AOEUsesGridDistance="true">` (voidmonk) - see
+   * re/README.md's FUN_00453320 note. The radius itself is
+   * `UnitStats.aoeRadius`.
+   */
+  aoeUsesGridDistance: boolean;
+  /**
+   * When true, AoE splash also catches the attacker's own allies. From
+   * `<AttackInfo AOEFriendlyFire="true">`. Off by default: splash hits
+   * enemies only.
+   */
+  aoeFriendlyFire: boolean;
+  /**
+   * When true, enemies standing in the way don't block this unit's shots -
+   * it lobs over them (see queries.ts hasLineOfSight). From
+   * `<AttackInfo ignoresBlockers="true">` (grenadier, TF2 demoman). The
+   * original sets it on the tag's mere presence, value unread, so the TF2
+   * pyro's `ignoresBlockers=""` counts too.
+   */
+  ignoresBlockers: boolean;
+  /**
+   * When true, a blast aimed at a unit only spreads past it when that unit
+   * is a crystal - otherwise it hits the target alone. From
+   * `<AttackInfo AOEOnlyAgainstCrystals="true">` (the Pulverizer). The
+   * action executor zeroes the radius for a non-crystal target
+   * (FUN_0042bb40 case 8).
+   */
+  aoeOnlyAgainstCrystals: boolean;
+  /**
+   * Buffs stapled onto every unit this attack damages, from
+   * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
+   * (priestess applies weaken, bazooka applies physicalWeaknessDebuff).
+   * Resolved from names to real specs at load time, so the combat engine
+   * needs no buff registry at runtime. Usually empty.
+   */
+  attachOnHit: BuffSpec[];
+  /**
+   * Chain-lightning behaviour (wizard), or null for the vast majority of
+   * units that don't chain. Mutually exclusive with AoE in practice - a
+   * unit has `aoeRadius > 0` or `chain`, not both.
+   */
+  chain: ChainSpec | null;
+  /**
+   * Damage multiplier applied when this attack lands at melee range
+   * (adjacent, Manhattan distance 1) rather than farther out, from
+   * `<AttackInfo meleeDamageMultiplier="0.5">` (archer - a bow user forced
+   * into melee hits softer) or `="2.0"` (ninja - a blade user's stab hits
+   * harder up close than its ranged throw). 1 (no change) for a unit with
+   * no such attribute, including every melee-only unit (minRange ==
+   * maxRange == 1, so it's always "at melee range" anyway, at its one
+   * normal strength).
+   */
+  meleeDamageMultiplier: number;
+  /**
+   * The mirror of `meleeDamageMultiplier` for a hit that lands beyond
+   * melee range, from `<AttackInfo rangedDamageMultiplier="0.66667">`
+   * (gunner's shotgun hits softer at range than up close). 1 for a unit
+   * with no such attribute.
+   */
+  rangedDamageMultiplier: number;
+  /**
+   * Which AnimName (see puppet-loader.ts) the client should play instead of
+   * plain "Attack" when this hit lands at melee range, from
+   * `<AttackInfo meleeAnim="AttackMelee">` - most dual-range units' close-
+   * range flourish, carrying its own PlaySound cue. undefined for a unit
+   * with no override (every melee-only unit, plus a few dual-range ones
+   * that explicitly reuse "Attack" for melee - see rangedAnim).
+   */
+  meleeAnim: string | undefined;
+  /**
+   * The mirror of `meleeAnim` for a hit that lands beyond melee range, from
+   * `<AttackInfo rangedAnim="AttackThrow">` (ninja's throwing-star clip,
+   * played instead of its default melee "Attack" stab). undefined for a
+   * unit with no override - which includes every dual-range unit that only
+   * swaps anims for the melee case (archer, grenadier, ...); "Attack"
+   * doubles as their ranged clip too.
+   */
+  rangedAnim: string | undefined;
+}
+
+/** One `<entity>` block from database.xml - a unit type's base stats. */
+/** What a `<RaiseDead>` unit raises from a body - see UnitStats.raiseDead. */
+export interface RaiseDeadSpec {
+  /**
+   * The type raised: the necromancer's phantom, the tag's text. Null for
+   * `PreserveTargetType="true"` (a Shaolin unit's), which raises the body's
+   * own type.
+   */
+  raises: { typeName: string; stats: UnitStats } | null;
+}
+
+export interface UnitStats {
+  name: string;
+  type: string;
+  cls: string;
+  hitpoints: number;
+  /**
+   * Percent of physical damage blocked (20 = 20%) - Dragonscale's `+20`
+   * reads "Adds 20% Defense" in the original's own help text. See
+   * mitigate() in queries.ts.
+   */
+  defense: number;
+  /** Percent of magic damage blocked, same scale as `defense`. */
+  resist: number;
+  power: number;
+  moveRange: number;
+  minRange: number;
+  maxRange: number;
+  aoeRadius: number;
+  roleBonus: number;
+  /**
+   * Scales every premium square's `<amount>` for this unit, from
+   * `<PremiumBonus>` - 1.2 for most Dwarves (1.4 engineer), so their Power
+   * square gives +120 rather than +100. 1 when absent, the original's
+   * EntityTypeInfo constructor default.
+   */
+  premiumBonus: number;
+  /**
+   * How many times its base Power this unit's effective Power has to reach
+   * for its attack to be a big one (see isBigAttack in queries.ts), from
+   * `<BigAttackMultiplierThreshold>` - 1.6 for the TF2 team. 2.5 when
+   * absent, the original's EntityTypeInfo constructor default (0x52c22c,
+   * stored at 0x48eb08).
+   */
+  bigAttackMultiplierThreshold: number;
+  damageType: string;
+  attack: AttackSpec;
+  actionCost: number;
+  /** Healing/reviving ability, or null for a unit that has neither. */
+  heal: HealSpec | null;
+  /** Ability aimed at an ally (the ninja's TeleportSwap), or null for a unit without one. */
+  allyAbility: AllyAbilitySpec | null;
+  diesOnKnockOut: boolean;
+  /**
+   * `<SoulLeech/>` on a unit (the wraith): it can aim its attack at a
+   * knocked-out body, ally or enemy, and consume it - see combat.ts's
+   * resolveAttack and re/README.md "Wraith consume". The Soul Harvest power
+   * carries the same tag for its own, different effect, which isn't ported.
+   */
+  soulLeech: boolean;
+  /**
+   * `<DeployToEntityState>KnockedOut</DeployToEntityState>` (the wraith): it
+   * can also be deployed straight onto a knocked-out body anywhere on the
+   * board, stomping it - see the client's deploy-targets.ts.
+   */
+  deploysOntoBodies: boolean;
+  /**
+   * `<RaiseDead>` (the necromancer): it can aim its attack at a
+   * knocked-out body, ally or enemy, and raise a unit for its own side
+   * where the body lay - see combat.ts's resolveAttack and re/README.md
+   * "Raising the dead". Null for a unit without it.
+   */
+  raiseDead: RaiseDeadSpec | null;
+  /**
+   * `<CantTeleportWith/>`: a swap can't be aimed at this unit - the crystals,
+   * the TF2 dispenser/sentry, the train and the bamboo. The ninja can't
+   * trade places with its own crystal.
+   */
+  cantTeleportWith: boolean;
+  /**
+   * `<Inanimate/>`: a crystal, the TF2 dispenser/sentry, the bamboo. The
+   * client drops such a unit into its IdleWeak pose at a quarter of its HP
+   * rather than half (see game-controller.ts's IDLE_WEAK_HP_FRACTION).
+   */
+  inanimate: boolean;
+  /** `<VictoryUnit/>`: a crystal. Dock items can't target one unless their `<DeployInfo victoryUnit="true">` allows it (the Pulverizer does). */
+  victoryUnit: boolean;
+  /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
+  notEquippable: boolean;
+  /**
+   * `<CanDualWield/>`: on a unit (the ninja, the gunner) and on a weapon
+   * (`weapon`, `tf2-gun`). A unit that has it, carrying gear that has it,
+   * swings with its AttackUpgrade clip (see the client's hit-reaction.ts).
+   */
+  canDualWield: boolean;
+  /** `<IgnoresEquipClassRestrictions/>` (the orc chieftain, the Shaolin units): it can carry two pieces of gear of the same `<EquipCategory>`. */
+  ignoresEquipClassRestrictions: boolean;
+}
+
+export interface GameSettings {
+  boardWidth: number;
+  boardHeight: number;
+  actionPointsPerTurn: number;
+  /** Keyed by action type, e.g. actionCosts.Move, actionCosts.Attack. */
+  actionCosts: Record<string, number>;
+  knockoutDeathThreshold: number;
+  /**
+   * Premium/special-square bonus magnitudes from settings.xml's
+   * `<premiumTile type="..."><amount>`, keyed by the type lowercased
+   * ("power" 100, "defense" 20, "resist" 20, "speed" 2, ...). Power,
+   * Defense and Resist squares add `amount * premiumBonus` to that stat
+   * (see buffs.ts) - Defense/Resist being percentages already, that's the
+   * tooltip's "+20%". Speed is +amount move range. Types with no gameplay hook here
+   * (victorydamageadd/subtract, teleporter, crystalspikes, sendtrain) are
+   * still listed but unused.
+   */
+  premiumTileAmounts: Record<string, number>;
+}
+
+/** A grid coordinate - used for board tiles and as a lightweight (x,y) pair elsewhere. */
+export interface GridPos {
+  x: number;
+  y: number;
+}

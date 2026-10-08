@@ -1,0 +1,312 @@
+import { test, before, after, mock } from "node:test";
+import { deepEqual, equal, ok } from "node:assert/strict";
+
+import {
+  clearStorage,
+  mockFetch,
+  setBody,
+  setSearch,
+  utf16leBytes,
+} from "./test-utils.js";
+import { markCompleted } from "../progress.js";
+import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { StartGame } from "../board-screen.js";
+
+const ROUTES = {
+  "Payload/itactics.app/Puzzles/challengesCategories.xml": `<category name="Challenges">
+      <category name="Meet the Council"><puzzle filename="challenge001"/></category>
+    </category>`,
+  "HeroAcademySteam/data/Puzzles/tutorialsCategories.xml": `<category name="Tutorials">
+      <puzzle filename="puzzle001"/>
+    </category>`,
+  "HeroAcademySteam/itactics/en.lproj/Localizable.strings": {
+    bytes: utf16leBytes(`"Super Challenges" = "Challenges";\n`),
+  },
+};
+
+// Shaped like index.html: the frame with the loading indicator in it, the
+// music, and each screen's template.
+const PAGE = `
+  <audio id="menu-music"></audio>
+  <div id="frame">
+    <div id="loading-hud">
+      <div class="loading-label"><span class="loading-text"></span></div>
+    </div>
+  </div>
+  <template id="home-template">
+    <div class="screen home-screen">
+      <img class="cast" alt="">
+      <button data-action="challenges">Challenges</button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="challenges-template">
+    <div class="screen challenges-screen">
+      <button class="btn-back"></button>
+      <div class="topbar-title"></div>
+      <button class="btn-help"></button>
+      <div class="list"></div>
+      <template class="row-template">
+        <a class="row"><img data-marker><span data-label></span><span data-count></span></a>
+      </template>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="board-template">
+    <div class="screen board-screen">
+      <canvas id="board"></canvas>
+      <div id="dialog-overlay">
+        <div id="dialog-box"><div id="dialog-text"></div></div>
+      </div>
+      <div id="ending-choices"></div>
+      <template id="ending-choice-template"><button></button></template>
+    </div>
+  </template>`;
+
+/**
+ * Every game a board screen started, through startBoard below: what it was
+ * asked for, a way to finish its load, and how many times it has been
+ * stopped.
+ */
+const games: { options: GameOptions; load(): void; stops: number }[] = [];
+
+/** Stands in for the real game (app-main.ts's): each one loads when the test says so. */
+const startBoard: StartGame = (options) =>
+  new Promise((resolve) => {
+    const game = {
+      options,
+      stops: 0,
+      load: () =>
+        resolve({ stop: () => game.stops++ } as unknown as RunningGame),
+    };
+    games.push(game);
+  });
+
+/**
+ * Lets the stack's queued changes, loads and (instant) slides run - and
+ * jsdom's history.back(), whose popstate comes on a timer.
+ */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+};
+
+/** What's in the frame, bottom to top: each screen's kind and title, and whether it's covered. */
+const frame = () =>
+  [...document.querySelectorAll("#frame > .screen")].map((screen) => {
+    const kind = screen.classList.contains("home-screen")
+      ? "home"
+      : screen.classList.contains("board-screen")
+        ? "board"
+        : "menu";
+    const title = screen.querySelector(".topbar-title")?.textContent;
+    const covered = screen.classList.contains("covered") ? " (covered)" : "";
+    return `${kind}${title ? ` "${title}"` : ""}${covered}`;
+  });
+
+const top = () =>
+  document.getElementById("frame")!.lastElementChild as HTMLElement;
+
+const loadingShown = () =>
+  document.getElementById("loading-hud")!.classList.contains("visible");
+
+/** How many animations the page has run - two for each slide. */
+let animations = 0;
+
+let restoreFetch: () => void;
+before(() => {
+  restoreFetch = mockFetch(ROUTES);
+  mock.method(HTMLMediaElement.prototype, "play", () => Promise.resolve());
+  // jsdom has no Web Animations: every slide finishes at once.
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    configurable: true,
+    value: () => {
+      animations++;
+      return { finished: Promise.resolve() };
+    },
+  });
+  // Nor a FontFaceSet: every font is in at once.
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { load: async () => [] },
+  });
+});
+after(() => {
+  restoreFetch();
+  mock.restoreAll();
+  delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
+  delete (document as Partial<Document> & { fonts?: unknown }).fonts;
+  setSearch("");
+});
+
+test("startApp: opens on the home screen, and slides through the menus and back", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  deepEqual(frame(), ["home"]);
+
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
+  equal(location.search, "?screen=challenges");
+
+  (top().querySelector(".row") as HTMLElement).click(); // the tutorials
+  await settle();
+  deepEqual(frame(), [
+    "home (covered)",
+    'menu "Challenges" (covered)',
+    'menu "Tutorials"',
+  ]);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+
+  // The screen's own back is the browser's back, and its popstate pops it.
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
+  equal(location.search, "?screen=challenges");
+});
+
+test("startApp: opened straight onto a division, back goes up to the divisions", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ['menu "Challenges"']);
+  equal(location.search, "?screen=challenges");
+  ok(!document.getElementById("frame")!.classList.contains("sliding"));
+});
+
+test("a challenge's board: built behind the loading indicator, then slid in; its back slides it out and stops it", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+
+  (top().querySelector(".row") as HTMLElement).click(); // puzzle001
+  await settle();
+  // Loading: the list is still what's on screen, under the indicator.
+  ok(loadingShown());
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=board&pack=tutorials&id=puzzle001");
+  const game = games.at(-1)!;
+  equal(game.options.puzzleId, "puzzle001");
+
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
+  equal(game.options.screen!.element, top());
+
+  // Beaten, then left by its back button (or its end-of-challenge Back):
+  // the list it slides back to has it checked off.
+  markCompleted("puzzle001");
+  game.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(game.stops, 1);
+  equal(
+    top().querySelector("[data-marker]")!.getAttribute("src"),
+    "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png",
+  );
+  clearStorage();
+});
+
+test("Next Challenge: the next board loads behind the indicator, then takes this one's place with no slide", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=challenges&pack=tutorials");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  (top().querySelector(".row") as HTMLElement).click(); // puzzle001
+  await settle();
+  const first = games.at(-1)!;
+  first.load();
+  await settle();
+  const firstBoard = top();
+  const entries = window.history.length;
+
+  first.options.screen!.replaceWith({
+    screen: "board",
+    pack: "tutorials",
+    puzzle: "puzzle002",
+  });
+  await settle();
+  // Loading: the finished board is still what's on screen, under the indicator.
+  ok(loadingShown());
+  equal(top(), firstBoard);
+  const second = games.at(-1)!;
+  equal(second.options.puzzleId, "puzzle002");
+
+  const slid = animations;
+  second.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ['menu "Tutorials" (covered)', "board"]);
+  ok(top() !== firstBoard);
+  equal(second.options.screen!.element, top());
+  equal(first.stops, 1);
+  equal(animations, slid); // no slide
+  equal(location.search, "?screen=board&pack=tutorials&id=puzzle002");
+  equal(window.history.length, entries); // no new history entry
+
+  // So back from the new board goes to the list, not the board it replaced.
+  second.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(second.stops, 1);
+});
+
+test("startApp: opened straight onto a board, it loads behind the indicator, and back goes to its division", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=board&pack=tutorials&id=puzzle001");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  ok(loadingShown());
+  deepEqual(frame(), []);
+
+  const game = games.at(-1)!;
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ["board"]);
+
+  game.options.screen!.leave();
+  await settle();
+  deepEqual(frame(), ['menu "Tutorials"']);
+  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(game.stops, 1);
+});
+
+test("startApp: a menu that won't load still opens, saying why", async () => {
+  const { startApp } = await import("../app.js");
+  restoreFetch();
+  restoreFetch = mockFetch({}); // every file fails
+  setBody(PAGE);
+  setSearch("screen=challenges");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  ok(
+    top()
+      .querySelector(".toast")!
+      .textContent!.startsWith("Failed to load the challenge list:"),
+  );
+});

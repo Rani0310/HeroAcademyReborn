@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<puzzle>
+   <!-- team include(s), max of 2 per puzzle -->
+   <includeTeam>humans</includeTeam>
+   <!-- board spec -->
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard03.pvr</Art>
+      <deployZone>
+         <tile x="0" y="1"/>
+         <tile x="0" y="3"/>
+      </deployZone>
+      <preplace name="knight" x="3" y="1" player ="0"/>
+      <preplace name="archer" x="2" y="0" player ="0"/>
+      <preplace name="wizard" x="2" y="2" player ="0"/>
+   </board>
+   <!-- tile spec -->
+   <tileAllocation randomize="false">
+   </tileAllocation>
+   <!-- script -->
+   <script>
+      <onStart>
+         <hideUI name="PlayerBanner"/>
+         <hideUI name="ResetButton"/>
+         <hideUI name="SubmitButton"/>
+         <hideUI name="TileChest"/>
+         <hideUI name="SettingsButton"/>
+         <showDialog name="welcome" tapToClose="true" closeTag="OK1" showTapIcon="true">Tutorial_2_01</showDialog>
+      </onStart>
+      <onNamedTag tagName="OK1">
+      	 <hideDialog name="welcome"/>
+         <showDialog name="move1" tapToClose="true" closeTag="OK2" showTapIcon="true" pcContents="Tutorial_2_02_PC">Tutorial_2_02</showDialog>
+         <showArrow uiElement="HelpButton" orientation="Up"/>
+      </onNamedTag>
+      <onNamedTag tagName="OK2">
+         <hideArrow/>
+         <hideDialog name="move1"/>
+         <showDialog name="move2" vAlign="Top" background="TutorialBubble02.png">Tutorial_2_03</showDialog>
+      </onNamedTag>
+      <onUnitMoved count="1">
+         <hideDialog name="move2"/>
+         <showDialog name="move3" vAlign="Top" background="TutorialBubble02.png">Tutorial_2_04</showDialog>
+      </onUnitMoved>
+      <onUnitMoved count="3">
+         <hideDialog name="move3"/>
+         <showDialog name="congrats" tapToClose="true" closeTag="OK3" showTapIcon="true">Tutorial_2_05</showDialog>
+      </onUnitMoved>
+      <onNamedTag tagName="OK3">
+         <victory/>
+      </onNamedTag>
+      <onAPRemaining count="0">
+         <hideAllDialogs/>
+         <showDialog name="fail" tapToClose="true" closeTag="reset" showTapIcon="true">Tutorial_Error_NoAP</showDialog>
+      </onAPRemaining>
+      <onNamedTag tagName="reset">
+         <reset/>
+      </onNamedTag>
+   </script>
+</puzzle>

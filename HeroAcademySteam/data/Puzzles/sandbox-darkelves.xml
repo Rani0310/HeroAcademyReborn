@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Gear/powerup test sandbox - not a real puzzle. See sandbox.html.
+     Every darkelves unit type is already preplaced (player 0) so you can
+     equip gear straight onto it; the dock carries the generic weapon +
+     resistHelm (sword/helmet), the scroll, and this team's own
+     armor-equivalent (runicThreading) and power spell. One dummy enemy (player 1) is on the
+     board so any enemy-relation item has something to target too. -->
+<puzzle>
+   <includeTeam>darkelves</includeTeam>
+   <board>
+      <Art gridOffsetX="-2.0" gridOffsetY="0.0">GameBoard02.pvr</Art>
+      <preplace name="voidmonk" x="0" y="2" player="0"/>
+      <preplace name="impaler" x="2" y="2" player="0"/>
+      <preplace name="necromancer" x="4" y="2" player="0"/>
+      <preplace name="priestess" x="6" y="2" player="0"/>
+      <preplace name="wraith" x="8" y="2" player="0"/>
+      <preplace name="warrior" x="8" y="0" player="1"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="weapon">1</tile>
+      <tile name="runicThreading">1</tile>
+      <tile name="resistHelm">1</tile>
+      <tile name="scroll">1</tile>
+      <tile name="arealeech">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

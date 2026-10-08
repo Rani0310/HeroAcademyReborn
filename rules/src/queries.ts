@@ -1,0 +1,202 @@
+import type { GridPos } from "./types.js";
+import type { GameState, Unit } from "./state.js";
+import { inBounds, unitAt, enemyUnitsOf } from "./state.js";
+import { effectiveStat } from "./buffs.js";
+
+// Movement/targeting rules ported from the decompiled original engine -
+// see ../../src/rules.js and re/README.md ("Combat/targeting system") for
+// the reverse-engineering behind these.
+
+export function manhattanDistance(a: GridPos, b: GridPos): number {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+}
+
+/**
+ * `unit`'s move range this turn: its base MoveRange plus `<amount>` (2) if
+ * it's standing on a Speed premium square - "Increases the movement range
+ * of any unit standing on this square by 2" (the original's own tooltip,
+ * HeroAcademySteam/itactics/en.lproj/Localizable.strings). Speed isn't a combat StatKey so
+ * it lives here rather than in effectiveStat().
+ */
+export function effectiveMoveRange(state: GameState, unit: Unit): number {
+  const onSpeedTile = state.premiumTiles.some(
+    (t) => t.x === unit.x && t.y === unit.y && t.type.toLowerCase() === "speed",
+  );
+  const bonus = onSpeedTile
+    ? (state.settings.premiumTileAmounts.speed ?? 0)
+    : 0;
+  return unit.stats.moveRange + bonus;
+}
+
+/**
+ * Every tile `unit` could move to this turn: a breadth-first search
+ * outward from its position, up to its MoveRange in steps. Occupied
+ * tiles can be passed through (they don't block traversal) but can't
+ * be the tile the unit ends its move on.
+ * @returns "x,y" keys
+ */
+export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
+  const { board } = state;
+  const range = effectiveMoveRange(state, unit);
+  const stepsToReach = new Map<string, number>([[`${unit.x},${unit.y}`, 0]]);
+  const reachable = new Set<string>();
+  const queue: GridPos[] = [{ x: unit.x, y: unit.y }];
+
+  while (queue.length > 0) {
+    const current = queue.shift() as GridPos;
+    const steps = stepsToReach.get(`${current.x},${current.y}`) as number;
+    if (steps >= range) continue;
+
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const next = { x: current.x + dx, y: current.y + dy };
+      const key = `${next.x},${next.y}`;
+      if (!inBounds(board, next.x, next.y)) continue;
+      if (stepsToReach.has(key)) continue;
+
+      stepsToReach.set(key, steps + 1);
+      queue.push(next);
+      if (!unitAt(state, next.x, next.y)) reachable.add(key); // can pass through but not stop on an occupied tile
+    }
+  }
+  return reachable;
+}
+
+/**
+ * Whether the path `from` -> `via` -> `to` bends by 45° or less at `via`.
+ * The original takes `ccpAngle` between from->via and via->to and compares
+ * it against the double at 0x52c2e0, π/4 plus a hair, so exactly 45° still
+ * counts. This is the same test in integers: cos θ >= cos 45° is
+ * `dot >= 0 && 2·dot² >= |a|²·|b|²`. On a board this size a non-45° grid
+ * angle is never within that hair of 45°, so the two agree exactly.
+ */
+function bendsAtMost45(from: GridPos, via: GridPos, to: GridPos): boolean {
+  const ax = via.x - from.x;
+  const ay = via.y - from.y;
+  const bx = to.x - via.x;
+  const by = to.y - via.y;
+  const dot = ax * bx + ay * by;
+  return dot >= 0 && 2 * dot * dot >= (ax * ax + ay * ay) * (bx * bx + by * by);
+}
+
+/**
+ * Whether `unit` can reach `to` without an enemy standing in the way - the
+ * original's `rangedAttackBlockingVersion2` blocker query (FUN_0044f440,
+ * re/findings/steam_blocker_query.c), the only blocking mode shipped
+ * settings.xml turns on. Every tile in the bounding box between the two,
+ * both endpoints excluded, is a candidate; one blocks when an enemy of
+ * `unit` stands on it and the path bends by 45° or less there (see
+ * bendsAtMost45). Allies never block, nor do knocked-out units, so a unit
+ * can shoot past its own side. An attack with `ignoresBlockers` skips the
+ * check (the original also skips it for `pierceMultiplier > 0`, which only
+ * the TF2 pyro sets, and it carries `ignoresBlockers` too). Attacks and
+ * heals share it, as they share the original's targeting check
+ * FUN_00444aa0. Not ported: a blocker wearing an `untargettable` buff
+ * doesn't block, but the buff loader drops that effect (TF2 spy only).
+ */
+export function hasLineOfSight(
+  state: GameState,
+  unit: Unit,
+  to: GridPos,
+): boolean {
+  if (unit.stats.attack.ignoresBlockers) return true;
+  for (let y = Math.min(unit.y, to.y); y <= Math.max(unit.y, to.y); y++) {
+    for (let x = Math.min(unit.x, to.x); x <= Math.max(unit.x, to.x); x++) {
+      if ((x === unit.x && y === unit.y) || (x === to.x && y === to.y))
+        continue;
+      const blocker = unitAt(state, x, y);
+      if (!blocker || blocker.player === unit.player) continue;
+      if (bendsAtMost45(unit, { x, y }, to)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Every unit `unit` could attack right now: within its MinRange..MaxRange
+ * (Manhattan distance) and not blocked by another enemy (see
+ * hasLineOfSight). That's every standing enemy, plus, for a
+ * `<SoulLeech/>` wraith or a `<RaiseDead>` necromancer, every knocked-out
+ * body of either side that isn't a crystal's - the original's targeting
+ * check FUN_00444aa0 lets a raiser through at 0x444b6c and a wraith at
+ * 0x444b97, and turns a crystal away at 0x444c2e. The bodies come last, so
+ * a caller matching targets by tile prefers a standing unit.
+ */
+export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
+  const bodies =
+    unit.stats.soulLeech || unit.stats.raiseDead
+      ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
+      : [];
+  return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
+    const distance = manhattanDistance(unit, target);
+    if (distance < unit.stats.minRange || distance > unit.stats.maxRange)
+      return false;
+    return hasLineOfSight(state, unit, target);
+  });
+}
+
+/** The original's per-point mitigation constant: `0.01f` widened to a double (0x52c1a8 in the unpacked Steam build). */
+const MITIGATION_PER_POINT = Math.fround(0.01);
+
+/**
+ * How much of an `incoming` hit on `defender` gets through: Defense
+ * (physical) or Resist (magic) is the percent it blocks, capped at 100%
+ * and not floored - a negative stat lets extra damage through. Recovered
+ * from the Steam build's raw x87 (FUN_00448a70 -> FUN_0044d5d0 /
+ * FUN_0044d7c0, see re/README.md "Damage formula"):
+ * `trunc(incoming * (1 - min(1, stat * 0.01)))`, the blocked fraction held
+ * as a float32 as the original stores it. That detail matters because the
+ * result truncates - exact arithmetic is a point off for some inputs (10
+ * into -30% defense is 12, not 13). A hit below 1 does nothing. The stat
+ * is post-buff, post-premium-square (see effectiveStat).
+ */
+export function mitigate(
+  state: GameState,
+  incoming: number,
+  defender: Unit,
+  damageType: string,
+): number {
+  if (incoming < 1) return 0;
+  const stat =
+    damageType.toLowerCase() === "magic"
+      ? effectiveStat(state, defender, "resist")
+      : effectiveStat(state, defender, "defense");
+  const blocked = Math.fround(Math.min(1, stat * MITIGATION_PER_POINT));
+  return Math.trunc((1 - blocked) * incoming);
+}
+
+/** Base attack damage of `attacker` against `defender`, no on-hit effects. */
+export function resolveDamage(
+  state: GameState,
+  attacker: Unit,
+  defender: Unit,
+): number {
+  return mitigate(
+    state,
+    effectiveStat(state, attacker, "power"),
+    defender,
+    attacker.stats.damageType,
+  );
+}
+
+/**
+ * Whether `attacker`'s swing is a big attack: its effective Power (buffs,
+ * gear, a Power square - see effectiveStat) is at least
+ * `bigAttackMultiplierThreshold` times its base Power. A big attack plays
+ * the attacker's AttackBig clip and, if it's magic, the defender's
+ * DamagedMagicBig reaction. From the Steam build's raw x87 (FUN_004492a0's
+ * Attack case at 0x44945d, and the same test inline in FUN_0042d720 at
+ * 0x42e2a0): `effective >= base * threshold`, the threshold a float32.
+ * The original also forces a big attack from a flag on the action itself;
+ * what sets that flag isn't known yet, so it isn't modeled.
+ */
+export function isBigAttack(state: GameState, attacker: Unit): boolean {
+  const threshold = Math.fround(attacker.stats.bigAttackMultiplierThreshold);
+  return (
+    effectiveStat(state, attacker, "power") >= attacker.stats.power * threshold
+  );
+}

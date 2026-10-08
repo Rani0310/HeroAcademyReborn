@@ -1,0 +1,33 @@
+name: CI
+
+# Every push to every branch, plus pull requests.
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+
+      - run: npm ci
+
+      # Each workspace's test:coverage enforces 100% line/branch/function
+      # coverage (--test-coverage-*=100) and exits non-zero if anything is
+      # uncovered, printing the offending line ranges. --test-coverage-include-all
+      # counts source files no test loads too (at 0%), so an untested file
+      # fails the run instead of quietly dropping out of the report.
+      - run: npm run test:coverage --workspaces
+
+      # Each Meet the Council challenge played through on the real game
+      # data (client/src/challenge-tests/). Its own suite, outside the
+      # coverage gate, which only the unit tests count toward.
+      # The harness asks serve.py what it would serve, so it needs python3,
+      # which the runner image ships.
+      - run: npm run test:challenges -w client

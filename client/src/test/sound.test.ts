@@ -1,0 +1,363 @@
+import { test, afterEach, mock } from "node:test";
+import { deepEqual, equal, ok } from "node:assert/strict";
+
+import {
+  loadSoundSets,
+  parseSoundSets,
+  playSound,
+  preloadSounds,
+  type SoundSet,
+} from "../sound.js";
+import { mockFetch, xmlDoc } from "./test-utils.js";
+
+/** A source the fake context made: what it was set up to play, and how. */
+interface FakeSource {
+  buffer: { decodedFrom: string } | null;
+  playbackRate: { value: number };
+  loop: boolean;
+  gain: { gain: { value: number } } | null;
+  stopped: boolean;
+  connect(node: FakeSource["gain"]): FakeSource["gain"];
+  start(): void;
+  stop(): void;
+}
+
+/** Every source started, in order. */
+const started: FakeSource[] = [];
+let contextState: "running" | "suspended" = "running";
+let resumes = 0;
+
+// jsdom has no Web Audio. sound.ts makes its one AudioContext on first
+// use, so this is in place before it's ever asked for; the fake "decodes"
+// a file to the text it was served as, and refuses one served as garbage.
+class FakeAudioContext {
+  destination = {};
+  get state(): string {
+    return contextState;
+  }
+  resume(): Promise<void> {
+    resumes++;
+    return Promise.resolve();
+  }
+  async decodeAudioData(bytes: ArrayBuffer): Promise<{ decodedFrom: string }> {
+    const text = new TextDecoder().decode(bytes);
+    if (text === "garbage") throw new Error("EncodingError");
+    return { decodedFrom: text };
+  }
+  createGain() {
+    return { gain: { value: 1 }, connect: (node: unknown) => node };
+  }
+  createBufferSource(): FakeSource {
+    const source: FakeSource = {
+      buffer: null,
+      playbackRate: { value: 1 },
+      loop: false,
+      gain: null,
+      stopped: false,
+      connect(node) {
+        source.gain = node;
+        return node;
+      },
+      start() {
+        started.push(source);
+      },
+      stop() {
+        source.stopped = true;
+      },
+    };
+    return source;
+  }
+}
+Object.defineProperty(globalThis, "AudioContext", {
+  configurable: true,
+  writable: true,
+  value: FakeAudioContext,
+});
+
+let restoreFetch: (() => void) | null = null;
+afterEach(() => {
+  mock.restoreAll();
+  restoreFetch?.();
+  restoreFetch = null;
+  started.length = 0;
+});
+
+/**
+ * Serves `sets` as the sound set file and loads it, and serves every sound
+ * as its own url (what the fake decoder "decodes" it to) - except
+ * "missing.mp3", which 404s, and "garbage.mp3", which won't decode.
+ * Returns the sound urls fetched, in order.
+ */
+async function useSets(sets = "<SoundSets/>"): Promise<string[]> {
+  const fetched: string[] = [];
+  restoreFetch?.();
+  restoreFetch = mockFetch((url) => {
+    if (url === "sets.xml") return sets;
+    fetched.push(url);
+    if (url.endsWith("missing.mp3")) return { status: 404 };
+    return url.endsWith("garbage.mp3") ? "garbage" : url;
+  });
+  await loadSoundSets("sets.xml");
+  return fetched;
+}
+
+/** Lets pending loads settle. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Pins performance.now() to `ms` - the clock a set's minTimeBetweenPlays is measured on. */
+function atMs(ms: number): void {
+  mock.method(performance, "now", () => ms);
+}
+
+/** What each started source plays, at what volume and pitch, looping or not. */
+const playing = () =>
+  started.map((s) => [
+    s.buffer?.decodedFrom,
+    s.gain?.gain.value,
+    s.playbackRate.value,
+    s.loop,
+  ]);
+
+// --- parseSoundSets ---------------------------------------------------------
+
+test("parseSoundSets: reads each set's variants and minimum gap", () => {
+  const sets = parseSoundSets(
+    xmlDoc(`<SoundSets>
+      <SoundSet name="Game_Damage_Opponent" minTimeBetweenPlays="0.05">
+        <Sound filename="sound/a.mp3" weight="2" pitchMin="0.8" pitchMax="1.2" volumeMin="0.9" volumeMax="1.0"/>
+      </SoundSet>
+    </SoundSets>`).documentElement,
+  );
+  deepEqual(sets.get("Game_Damage_Opponent"), {
+    minTimeBetweenPlays: 0.05,
+    variants: [
+      {
+        filename: "sound/a.mp3",
+        weight: 2,
+        volumeMin: 0.9,
+        volumeMax: 1,
+        pitchMin: 0.8,
+        pitchMax: 1.2,
+      },
+    ],
+  } satisfies SoundSet);
+});
+
+test("parseSoundSets: the original's defaults - weight 1, volume and pitch 1, no minimum gap", () => {
+  const sets = parseSoundSets(
+    xmlDoc(`<SoundSets><SoundSet><Sound/></SoundSet></SoundSets>`)
+      .documentElement,
+  );
+  deepEqual(sets.get(""), {
+    minTimeBetweenPlays: 0,
+    variants: [
+      {
+        filename: "",
+        weight: 1,
+        volumeMin: 1,
+        volumeMax: 1,
+        pitchMin: 1,
+        pitchMax: 1,
+      },
+    ],
+  });
+});
+
+test("parseSoundSets: volume/pitch set both ends of a range, and Min/Max override either end", () => {
+  const sets = parseSoundSets(
+    xmlDoc(`<SoundSets><SoundSet name="s">
+      <Sound filename="sound/a.mp3" volume="0.5" pitch="5"/>
+      <Sound filename="sound/b.mp3" volume="0.5" volumeMax="0.8" pitch="1" pitchMin="0.7"/>
+    </SoundSet></SoundSets>`).documentElement,
+  );
+  const [a, b] = sets.get("s")!.variants;
+  deepEqual(
+    [a.volumeMin, a.volumeMax, a.pitchMin, a.pitchMax],
+    [0.5, 0.5, 5, 5],
+  );
+  deepEqual(
+    [b.volumeMin, b.volumeMax, b.pitchMin, b.pitchMax],
+    [0.5, 0.8, 0.7, 1],
+  );
+});
+
+// --- playSound: before and after the first press ------------------------------
+// These two run first: the unlock they test lasts for the rest of the file.
+
+test("playSound: before any press, nothing plays - a browser holds audio until then", async () => {
+  await useSets();
+  contextState = "suspended";
+  equal(playSound("sound/early.mp3"), null);
+  await settle();
+  equal(started.length, 0);
+  ok(resumes > 0); // asked to resume anyway
+});
+
+test("playSound: the first press lets audio start, even before the context says it's running", async () => {
+  await useSets();
+  window.dispatchEvent(new Event("pointerdown"));
+  ok(playSound("sound/first-press.mp3"));
+  await settle();
+  deepEqual(playing(), [
+    ["HeroAcademySteam/data/sound/first-press.mp3", 1, 1, false],
+  ]);
+  contextState = "running";
+});
+
+// --- playSound: files ---------------------------------------------------------
+
+test("playSound: a preloaded file starts at once, at full volume and normal pitch", async () => {
+  await useSets();
+  await preloadSounds(["sound/ready.mp3"]);
+  playSound("sound/ready.mp3");
+  deepEqual(playing(), [
+    ["HeroAcademySteam/data/sound/ready.mp3", 1, 1, false],
+  ]);
+});
+
+test("playSound: a file that wasn't preloaded plays as soon as it has loaded", async () => {
+  await useSets();
+  playSound("sound/late.mp3");
+  equal(started.length, 0);
+  await settle();
+  equal(started.length, 1);
+});
+
+test("playSound: every call is its own source, so overlapping plays don't cut each other off", async () => {
+  const fetched = await useSets();
+  await preloadSounds(["sound/twice.mp3"]);
+  playSound("sound/twice.mp3");
+  playSound("sound/twice.mp3");
+  equal(started.length, 2);
+  equal(fetched.length, 1); // loaded once
+});
+
+test("playSound: loop and a pitch override are applied to the source", async () => {
+  await useSets();
+  await preloadSounds(["sound/theme.mp3", "sound/tile.mp3"]);
+  playSound("sound/theme.mp3", { loop: true });
+  playSound("sound/tile.mp3", { pitch: 1.3 });
+  deepEqual(
+    started.map((s) => [s.loop, s.playbackRate.value]),
+    [
+      [true, 1],
+      [false, 1.3],
+    ],
+  );
+});
+
+test("playSound: stop() stops a playing sound, and keeps one still loading from ever starting", async () => {
+  await useSets();
+  await preloadSounds(["sound/loop.mp3"]);
+  const now = playSound("sound/loop.mp3", { loop: true })!;
+  now.stop();
+  now.stop(); // stopping again is harmless
+  equal(started[0]!.stopped, true);
+
+  const pending = playSound("sound/pending.mp3")!;
+  pending.stop();
+  await settle();
+  equal(started.length, 1);
+});
+
+test("playSound: a file that can't be had - missing or undecodable - warns once and plays nothing", async () => {
+  await useSets();
+  const warn = mock.fn();
+  mock.method(console, "warn", warn);
+  await preloadSounds(["sound/missing.mp3", "sound/garbage.mp3"]);
+  playSound("sound/missing.mp3");
+  playSound("sound/garbage.mp3");
+  await settle();
+  equal(started.length, 0);
+  equal(warn.mock.callCount(), 2);
+});
+
+// --- playSound: sets ----------------------------------------------------------
+
+const DAMAGE_SETS = `<SoundSets>
+  <SoundSet name="Game_Damage_Opponent" minTimeBetweenPlays="0.05">
+    <Sound filename="sound/one.mp3" weight="1" pitchMin="0.5" pitchMax="1.5" volumeMin="0.5" volumeMax="1.0"/>
+    <Sound filename="sound/three.mp3" weight="3" pitchMin="0.5" pitchMax="1.5" volumeMin="0.5" volumeMax="1.0"/>
+  </SoundSet>
+  <SoundSet name="Empty"/>
+  <SoundSet name="Loud"><Sound filename="sound/loud.mp3" volume="2"/></SoundSet>
+</SoundSets>`;
+
+test("preloadSounds: a set's name loads every file it can play", async () => {
+  const fetched = await useSets(DAMAGE_SETS);
+  await preloadSounds(["Game_Damage_Opponent", "Game_Damage_Opponent"]);
+  deepEqual(fetched, [
+    "HeroAcademySteam/data/sound/one.mp3",
+    "HeroAcademySteam/data/sound/three.mp3",
+  ]);
+});
+
+test("playSound: a set plays a variant picked by weight, at a rolled volume and pitch", async () => {
+  await useSets(DAMAGE_SETS);
+  await preloadSounds(["Game_Damage_Opponent"]);
+  // Rolls, in order: the pick (over 4 shares), the volume, the pitch.
+  const rolls = [0.2, 0, 1, 0.3, 0.5, 0.5];
+  mock.method(Math, "random", () => rolls.shift()!);
+  atMs(1000);
+  playSound("Game_Damage_Opponent"); // 0.8 of 4 shares: within "one"'s 1
+  atMs(2000);
+  playSound("Game_Damage_Opponent"); // 1.2 of 4: past "one", into "three"
+  deepEqual(playing(), [
+    ["HeroAcademySteam/data/sound/one.mp3", 0.5, 1.5, false],
+    ["HeroAcademySteam/data/sound/three.mp3", 0.75, 1, false],
+  ]);
+});
+
+test("playSound: a set asked for again inside its minimum gap plays nothing", async () => {
+  await useSets(DAMAGE_SETS);
+  await preloadSounds(["Game_Damage_Opponent"]);
+  atMs(1000);
+  playSound("Game_Damage_Opponent");
+  atMs(1040); // 0.04s later: too soon
+  equal(playSound("Game_Damage_Opponent"), null);
+  atMs(1050); // 0.05s after the last one that played: allowed
+  playSound("Game_Damage_Opponent");
+  equal(started.length, 2);
+});
+
+test("playSound: a pitch override replaces the set's rolled pitch", async () => {
+  await useSets(DAMAGE_SETS);
+  await preloadSounds(["Game_Damage_Opponent"]);
+  playSound("Game_Damage_Opponent", { pitch: 1.4 });
+  equal(started[0]!.playbackRate.value, 1.4);
+});
+
+test("playSound: a set with nothing to pick plays nothing", async () => {
+  await useSets(DAMAGE_SETS);
+  equal(playSound("Empty"), null);
+  await settle();
+  equal(started.length, 0);
+});
+
+test("playSound: a volume above what the original's source takes is held at 1", async () => {
+  await useSets(DAMAGE_SETS);
+  await preloadSounds(["Loud"]);
+  playSound("Loud");
+  equal(started[0]!.gain!.gain.value, 1);
+});
+
+test("loadSoundSets: a reload forgets the previous file's sets and when they last played", async () => {
+  await useSets(DAMAGE_SETS);
+  await preloadSounds(["Game_Damage_Opponent"]);
+  mock.method(Math, "random", () => 0);
+  atMs(1000);
+  playSound("Game_Damage_Opponent");
+  await useSets(DAMAGE_SETS);
+  playSound("Game_Damage_Opponent"); // same instant, but the gap was reset
+  await useSets("<SoundSets/>");
+  playSound("Game_Damage_Opponent"); // no longer a set: a file of that name
+  await settle();
+  deepEqual(
+    started.map((s) => s.buffer?.decodedFrom),
+    [
+      "HeroAcademySteam/data/sound/one.mp3",
+      "HeroAcademySteam/data/sound/one.mp3",
+      "HeroAcademySteam/data/Game_Damage_Opponent",
+    ],
+  );
+});

@@ -1,0 +1,961 @@
+import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
+import type { GameState, Unit } from "./state.js";
+import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
+import { mitigate, manhattanDistance } from "./queries.js";
+import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
+import { stompAt } from "./stomp.js";
+import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
+
+// The combat pipeline: turns one "unit A attacks unit B" intent into a
+// concrete list of what happens (damage per target, knockbacks, leech,
+// KOs) without touching the state, then a separate step writes that plan
+// into a state. Keeping resolve and apply split means the same core is
+// used by applyMove() (on a cloned state, for AI search) and by the
+// client's animation layer (which needs the event list to drive
+// reactions) - see game-controller.ts's #attack().
+//
+// Single-target and AoE (stats.aoeRadius) hits are modeled, with linear
+// or radial knockback, attacker leech, buff-aware stats (effectiveStat),
+// barrier absorption, and on-hit buff attach/consume (AttachProto,
+// ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
+// same way AoE does; the rest of the pipeline doesn't change when they
+// do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
+// damage bonuses (backstab, execute, cutdownBonus, assaultBoost, ...).
+
+/**
+ * A structured record of one thing that happened during a move, for
+ * consumers that can't re-derive it from a state diff: the client's
+ * animation layer (which hit landed, who got shoved where) and the puzzle
+ * engine's triggers (onKO). Positions are grid tiles.
+ */
+export type GameEvent =
+  | {
+      type: "damage";
+      unitId: number;
+      amount: number;
+      hpBefore: number;
+      hpAfter: number;
+    }
+  | {
+      type: "heal";
+      unitId: number;
+      amount: number;
+      hpBefore: number;
+      hpAfter: number;
+      /** `leech` - the attacker's own drain; `heal` - a healer's target; `binding` - the healer's cut of a heal it cast (paladin); `transfer` - an ally's share of a power's damage (Soul Harvest, see TransferToAllies). */
+      source: "leech" | "heal" | "binding" | "transfer";
+    }
+  /** A knocked-out unit stood back up at `hpAfter` (a revive). */
+  | { type: "revive"; unitId: number; hpAfter: number }
+  /** `unitId`'s max HP grew from `before` to `after`, ahead of the heal that comes with it: a wraith's consume, or a power's TransferToAllies. */
+  | { type: "maxHp"; unitId: number; before: number; after: number }
+  | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
+  /** `unitId` vanished from `from` and reappeared on `to` - one half of a TeleportSwap (see ally-ability.ts). */
+  | { type: "teleport"; unitId: number; from: GridPos; to: GridPos }
+  | { type: "ko"; unitId: number }
+  /** A knocked-out unit was stomped - off the board for good (see stomp.ts). */
+  | { type: "stomp"; unitId: number }
+  /** `unitId` was raised where the stomped body `bodyId` lay - see AttackResult.raised. */
+  | { type: "raise"; unitId: number; bodyId: number }
+  /**
+   * A unit whose type `<DiesOnKnockOut/>` (the phantom, the bamboo) was
+   * just knocked out, and so left the board for good on the spot, leaving no
+   * body to revive or stomp. Follows its `ko` event - see applyHits.
+   */
+  | { type: "death"; unitId: number }
+  /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
+  | { type: "blocked"; unitId: number }
+  | { type: "buffAttached"; unitId: number; buffName: string }
+  | { type: "buffConsumed"; unitId: number; buffName: string };
+
+/** What one attacked unit takes from a single attack. */
+export interface Hit {
+  unitId: number;
+  /** HP actually taken off - never more than the unit had left. */
+  damage: number;
+  hpBefore: number;
+  hpAfter: number;
+  /** True when this hit brought the unit to 0 (it wasn't already out). */
+  knockedOut: boolean;
+  /** Final tile if the hit shoved the unit; absent if it stayed put. */
+  knockbackTo?: GridPos;
+  /** True if a barrier buff ate the hit (damage forced to 0). */
+  blockedByBarrier: boolean;
+}
+
+/** A buff to staple onto `unitId` when the result is applied. */
+export interface BuffAttachment {
+  unitId: number;
+  spec: BuffSpec;
+  sourceUnitId: number;
+}
+
+/** A buff to drop from `unitId` (by name, first match) when applied. */
+export interface BuffRemoval {
+  unitId: number;
+  buffName: string;
+}
+
+/**
+ * The full plan for one attack: every unit it hits, how much the attacker
+ * heals back, the buffs to attach/remove, and the flat event list built
+ * from all of it. Pure data - call `applyAttackResult` to write it into a
+ * state.
+ */
+export interface AttackResult {
+  attackerId: number;
+  hits: Hit[];
+  /** Knocked-out bodies the attack was aimed at, stomped rather than hit - a wraith's Consume. */
+  stomped: number[];
+  /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
+  soulsGained: number;
+  /**
+   * The unit a `<RaiseDead>` attacker raises from the body it stomped, on
+   * the attacker's side, or null. Already a whole unit, id and all, so its
+   * `raise` event can name it; applyAttackResult puts a copy on the board.
+   */
+  raised: Unit | null;
+  /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises). */
+  leechHeal: number;
+  attackerHpBefore: number;
+  attackerHpAfter: number;
+  attached: BuffAttachment[];
+  consumed: BuffRemoval[];
+  events: GameEvent[];
+}
+
+/**
+ * A dock "power" tile's (inferno, typhoon, ...) area-of-effect stats - the
+ * bits of an `<entity Type="power">` that matter once it's dropped on a bare
+ * board tile with no attacking unit involved. `damageType`/`aoeRadius` play
+ * the same role `UnitStats.damageType`/`aoeRadius` do for a normal attack.
+ */
+export interface AreaCastSpec {
+  /** The player who cast it: the blast spares their own units unless `aoeFriendlyFire`. */
+  casterPlayer: number;
+  power: number;
+  damageType: string;
+  aoeRadius: number;
+  aoeUsesGridDistance: boolean;
+  /** From the power's `<AttackInfo AOEFriendlyFire="true">`, which no shipped power sets. */
+  aoeFriendlyFire: boolean;
+  knockback: number;
+  attachOnHit: BuffSpec[];
+  /**
+   * For a power aimed at a unit rather than a tile (the Pulverizer): that
+   * unit takes the full hit and the rest of the blast `aoeDamageConservation`
+   * of it, and with `aoeOnlyAgainstCrystals` there's no rest of the blast
+   * unless the target is a crystal. Absent for a power dropped on a tile,
+   * where everything in the blast takes the full hit.
+   */
+  primaryTarget?: {
+    unitId: number;
+    aoeDamageConservation: number;
+    aoeOnlyAgainstCrystals: boolean;
+  };
+  /** For a power that hands what its blast took to the caster's side (Soul Harvest). Absent for every other power. */
+  transferToAllies?: TransferToAllies;
+}
+
+/**
+ * A power's `<TransferToAllies>`: a share of the HP its blast took goes to
+ * every unit on the caster's side. Only Soul Harvest has one. The cast
+ * case of the action executor (FUN_0042bb40, 0x42c80f-0x42ca1f) works it
+ * out after the blast - see re/README.md "Soul Harvest".
+ */
+export interface TransferToAllies {
+  /** How much of the HP taken is shared out (EntityTypeInfo `+0x168`): 1.0 for Soul Harvest. */
+  fraction: number;
+  /** `<SoulLeech/>` on the power: each ally's max HP grows by its share first, so a unit at full HP still gains all of it. */
+  raisesMaxHp: boolean;
+  /** What a knocked-out ally's share is multiplied by to revive it: `<CanRevive hpMultiplier>` (`+0x174`), 0.2 for a power with no `<CanRevive>`. */
+  reviveMultiplier: number;
+}
+
+/** What one unit on the caster's side gets from a TransferToAllies. */
+export interface AllyTransfer {
+  unitId: number;
+  /** Max HP added: its share, or 0 when the power doesn't raise it. */
+  maxHpGain: number;
+  hpBefore: number;
+  hpAfter: number;
+  /** True when this brought a knocked-out unit back. */
+  revived: boolean;
+}
+
+/** The plan for one area cast - same shape as the attacker-less parts of `AttackResult`. */
+export interface AreaCastResult {
+  hits: Hit[];
+  attached: BuffAttachment[];
+  consumed: BuffRemoval[];
+  /** Each unit on the caster's side and its share, for a power with `transferToAllies`; empty otherwise. */
+  transfers: AllyTransfer[];
+  events: GameEvent[];
+}
+
+/**
+ * Where `unit` ends up after being shoved `distance` tiles relative to
+ * `origin`: `+distance` moves it directly away from `origin`, `-distance`
+ * pulls it toward `origin`. A unit sitting on `origin` has no direction
+ * and doesn't move. Walks one tile at a time, stopping before it leaves
+ * the board or enters an occupied tile, so the result is always a legal
+ * empty tile (possibly the starting one, meaning "couldn't move").
+ *
+ * `origin` is the attacker's tile for an ordinary knockback and the
+ * impact tile for a radial one (radialKnockback) - that's the only
+ * difference between "shoved away from whoever hit me" and "blasted
+ * outward from the explosion". Direction is diagonal when `unit` isn't
+ * row/column aligned with `origin`; exact ranged/arcing knockback pathing
+ * (arcingKnockback in the data) is a later refinement.
+ *
+ * Callers only ever pass a non-zero `distance` (they gate on
+ * `spec.knockback !== 0`); a zero would fall through the loop untouched
+ * and return the unit's own tile anyway.
+ */
+function resolveShove(
+  state: GameState,
+  origin: GridPos,
+  unit: Unit,
+  distance: number,
+): GridPos {
+  const sign = distance > 0 ? 1 : -1;
+  const step = {
+    x: Math.sign(unit.x - origin.x) * sign,
+    y: Math.sign(unit.y - origin.y) * sign,
+  };
+  if (step.x === 0 && step.y === 0) return { x: unit.x, y: unit.y };
+
+  let pos = { x: unit.x, y: unit.y };
+  for (let i = 0; i < Math.abs(distance); i++) {
+    const next = { x: pos.x + step.x, y: pos.y + step.y };
+    if (!inBounds(state.board, next.x, next.y)) break;
+    const blocker = unitAt(state, next.x, next.y);
+    if (blocker && blocker.id !== unit.id) break;
+    pos = next;
+  }
+  return pos;
+}
+
+/** A unit an attack or heal lands on, and its share of the base amount (1 = full). */
+export interface TargetShare {
+  unit: Unit;
+  damageFactor: number;
+}
+
+/**
+ * `a` within `radius` of `b`, by full-square distance or Manhattan diamond.
+ * Takes plain grid points (a `Unit` already satisfies `GridPos`) so it also
+ * serves area casts centered on a bare tile with no attacking unit.
+ */
+export function withinRadius(
+  a: GridPos,
+  b: GridPos,
+  radius: number,
+  useGridDistance: boolean,
+): boolean {
+  const dx = Math.abs(a.x - b.x);
+  const dy = Math.abs(a.y - b.y);
+  return useGridDistance ? dx + dy <= radius : Math.max(dx, dy) <= radius;
+}
+
+/**
+ * The AoE-splash neighbours of `target` (not `target` itself): every live
+ * unit within `aoeRadius`, a full square by default - diagonals included,
+ * so radius 1 is the whole 3x3 - or a Manhattan diamond when
+ * `aoeUsesGridDistance` is set (voidmonk). See re/README.md's
+ * FUN_00453320. The attacker is never included; allies only with
+ * `aoeFriendlyFire`.
+ */
+function blastNeighbours(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): Unit[] {
+  const spec = attacker.stats.attack;
+  return state.units.filter((u) => {
+    if (u.knockedOut || u.id === attacker.id || u.id === target.id)
+      return false;
+    if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
+    return withinRadius(
+      u,
+      target,
+      attacker.stats.aoeRadius,
+      spec.aoeUsesGridDistance,
+    );
+  });
+}
+
+/**
+ * The angle between two grid vectors, 0..pi - cocos2d's `ccpAngle`, which is
+ * what the original ranks chain hops with. Squared lengths stay integers, so
+ * two mirror-image hops come out exactly equal, as they do there.
+ */
+function angleBetween(a: GridPos, b: GridPos): number {
+  const cos =
+    (a.x * b.x + a.y * b.y) /
+    Math.sqrt((a.x ** 2 + a.y ** 2) * (b.x ** 2 + b.y ** 2));
+  return Math.acos(Math.max(-1, Math.min(1, cos)));
+}
+
+/** One possible next hop, with what the original ranks it by. */
+interface ChainHop {
+  unit: Unit;
+  dist: number;
+  angle: number;
+}
+
+/**
+ * Whether `a` is the better next hop than `b`, by FUN_0044f0e0: nearer the
+ * unit last struck; then the smaller angle off the attack's own heading;
+ * then whichever the board's radius gather (FUN_00453320) reaches last -
+ * it scans the box row by row, y then x ascending, and an exact tie is
+ * inserted ahead of what it ties with.
+ */
+function betterHop(a: ChainHop, b: ChainHop): boolean {
+  if (a.dist !== b.dist) return a.dist < b.dist;
+  if (a.angle !== b.angle) return a.angle < b.angle;
+  return a.unit.y !== b.unit.y ? a.unit.y > b.unit.y : a.unit.x > b.unit.x;
+}
+
+/**
+ * The chain arc after the primary target, as the original builds it
+ * (FUN_0044eb30 and its next-hop comparator FUN_0044f0e0 - see
+ * re/findings/steam_chain_gather.c). Each hop goes from the unit last struck
+ * to a not-yet-struck unit on the same side - the caster's enemies for an
+ * attack (wizard's lightning, `wantAllies` false), its allies for a heal
+ * (shaman's chain heal) - within `chain.radius` of it: a full square, or a
+ * Manhattan diamond with `aoeUsesGridDistance`. Of those it takes the
+ * nearest by Manhattan distance, and between equally near ones the hop that
+ * keeps closest to the way the attack was thrown - the smallest angle
+ * between caster -> target and last struck -> candidate - so the bolt
+ * carries on across the board rather than doubling back (see betterHop).
+ * Up to `chain.jumps` hops, each at `chain.falloff` times the previous
+ * one's factor. Line of sight isn't checked - the bolt arcs unit to unit.
+ */
+export function chainArc(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+  chain: ChainSpec,
+  wantAllies = false,
+): TargetShare[] {
+  const out: TargetShare[] = [];
+  const struck = new Set<number>([attacker.id, target.id]);
+  const useGrid = attacker.stats.attack.aoeUsesGridDistance;
+  const heading = { x: target.x - attacker.x, y: target.y - attacker.y };
+  let from = target;
+  let factor = 1;
+
+  for (let jump = 0; jump < chain.jumps; jump++) {
+    let best: ChainHop | null = null;
+    for (const unit of state.units) {
+      if (unit.knockedOut || struck.has(unit.id)) continue;
+      if ((unit.player === attacker.player) !== wantAllies) continue;
+      if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
+      const hop = {
+        unit,
+        dist: manhattanDistance(unit, from),
+        angle: angleBetween(heading, {
+          x: unit.x - from.x,
+          y: unit.y - from.y,
+        }),
+      };
+      if (best === null || betterHop(hop, best)) best = hop;
+    }
+    if (best === null) break;
+    factor *= chain.falloff;
+    out.push({ unit: best.unit, damageFactor: factor });
+    struck.add(best.unit.id);
+    from = best.unit;
+  }
+  return out;
+}
+
+/**
+ * Everyone this attack lands on, `target` first (so `hits[0]` is the unit
+ * directly hit) at full damage, then either its AoE-splash neighbours
+ * (each at `aoeDamageConservation`) or its chain arc (compounding
+ * `chainFalloff`). A unit has one or the other, never both.
+ */
+function attackTargets(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): TargetShare[] {
+  const spec = attacker.stats.attack;
+  const shares: TargetShare[] = [{ unit: target, damageFactor: 1 }];
+
+  if (attacker.stats.aoeRadius > 0) {
+    for (const u of blastNeighbours(state, attacker, target)) {
+      shares.push({ unit: u, damageFactor: spec.aoeDamageConservation });
+    }
+  } else if (spec.chain && !spec.chain.healOnly) {
+    shares.push(...chainArc(state, attacker, target, spec.chain));
+  }
+  return shares;
+}
+
+/** What `resolveHits` needs to resolve one blast's worth of targets, independent of who (or what) caused it. */
+interface HitResolutionParams {
+  /** The attacker's effective power (see effectiveStat), or a cast's raw `<Power>`. */
+  power: number;
+  /** Scales `power` for every target on top of its own damageFactor - an attack's melee/ranged multiplier. Defaults to 1. */
+  multiplier?: number;
+  damageType: string;
+  knockback: number;
+  /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
+  shoveOrigin: GridPos;
+  attachOnHit: BuffSpec[];
+  /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
+  attachSourceId?: number;
+}
+
+/**
+ * The shared core of both `resolveAttack` and `resolveAreaCast`: mitigate
+ * damage, absorb it with a barrier if the target has one, apply knockback,
+ * flag KOs, staple on-hit buffs, and build the matching `GameEvent`s - for
+ * every entry in `targets`. Doesn't know or care whether these came from an
+ * attacking unit's AoE/chain or a bare-tile area cast.
+ */
+function resolveHits(
+  state: GameState,
+  targets: TargetShare[],
+  params: HitResolutionParams,
+): {
+  hits: Hit[];
+  events: GameEvent[];
+  attached: BuffAttachment[];
+  consumed: BuffRemoval[];
+  /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
+  hpRemoved: number;
+} {
+  const {
+    power,
+    multiplier = 1,
+    damageType,
+    knockback,
+    shoveOrigin,
+    attachOnHit,
+    attachSourceId,
+  } = params;
+  const isPhysical = damageType.toLowerCase() !== "magic";
+  const events: GameEvent[] = [];
+  const attached: BuffAttachment[] = [];
+  const consumed: BuffRemoval[] = [];
+  // Tiles a shove has already sent someone to this blast, so two units
+  // don't get stacked onto the same one in a corner case.
+  const shoveClaimed = new Set<string>();
+  const hits: Hit[] = [];
+  let hpRemoved = 0;
+
+  for (const { unit, damageFactor } of targets) {
+    // The original multiplies every factor together (as a float32), scales
+    // power by that, and truncates - one whole number is what reaches
+    // mitigation (re/README.md "Damage formula").
+    const incoming = Math.trunc(power * Math.fround(multiplier * damageFactor));
+    // Like every HP change, it lands on a multiple of 5 (see roundToFive):
+    // the wizard's second chain hop, 112, takes 110.
+    let damage = roundToFive(mitigate(state, incoming, unit, damageType));
+
+    // A barrier buff (shield) eats the whole hit and is spent doing it -
+    // no damage, no knockback, no on-hit debuff.
+    let blockedByBarrier = false;
+    if (damage > 0 && barrierCharges(unit) > 0) {
+      const barrier = unit.buffs.find(
+        (b) =>
+          b.spec.consume === "triggered" &&
+          b.spec.effects.some((e) => e.kind === "barrier"),
+      );
+      if (barrier) {
+        damage = 0;
+        blockedByBarrier = true;
+        consumed.push({ unitId: unit.id, buffName: barrier.spec.name });
+        events.push({ type: "blocked", unitId: unit.id });
+        events.push({
+          type: "buffConsumed",
+          unitId: unit.id,
+          buffName: barrier.spec.name,
+        });
+      }
+    }
+
+    const hpBefore = unit.hp;
+    const hpAfter = Math.max(0, hpBefore - damage);
+    // A hit reports the HP it actually took off, not its full size: a
+    // 300 hit on a knight with 260 left shows 260. The original's damage
+    // function returns the pool's actual change too (FUN_00448a70).
+    damage = hpBefore - hpAfter;
+    const knockedOut = hpAfter <= 0 && !unit.knockedOut;
+    hpRemoved += damage;
+
+    const hit: Hit = {
+      unitId: unit.id,
+      damage,
+      hpBefore,
+      hpAfter,
+      knockedOut,
+      blockedByBarrier,
+    };
+
+    if (damage > 0) {
+      events.push({
+        type: "damage",
+        unitId: unit.id,
+        amount: damage,
+        hpBefore,
+        hpAfter,
+      });
+
+      // Taking damage burns the target's on-damage buffs
+      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
+      for (const buff of unit.buffs) {
+        const c = buff.spec.consume;
+        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
+          consumed.push({ unitId: unit.id, buffName: buff.spec.name });
+          events.push({
+            type: "buffConsumed",
+            unitId: unit.id,
+            buffName: buff.spec.name,
+          });
+        }
+      }
+      // ...and staples on whatever this hit carries (priestess ->
+      // weaken, bazooka -> physicalWeaknessDebuff).
+      for (const buffSpec of attachOnHit) {
+        attached.push({
+          unitId: unit.id,
+          spec: buffSpec,
+          sourceUnitId: attachSourceId ?? unit.id,
+        });
+        events.push({
+          type: "buffAttached",
+          unitId: unit.id,
+          buffName: buffSpec.name,
+        });
+      }
+    }
+
+    // Knockback applies whether or not the hit was lethal - a killed unit
+    // slides to the new tile as it falls (the client rides the KnockedOut
+    // clip over the same from/to). A barrier that ate the hit also stops
+    // the shove. Units already knocked out before this attack never reach
+    // here - attackTargets/resolveAreaCast exclude them.
+    if (knockback !== 0 && !blockedByBarrier) {
+      const to = resolveShove(state, shoveOrigin, unit, knockback);
+      const key = `${to.x},${to.y}`;
+      if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
+        shoveClaimed.add(key);
+        hit.knockbackTo = to;
+        events.push({
+          type: "knockback",
+          unitId: unit.id,
+          from: { x: unit.x, y: unit.y },
+          to,
+        });
+      }
+    }
+
+    if (knockedOut) {
+      events.push({ type: "ko", unitId: unit.id });
+      if (unit.stats.diesOnKnockOut) {
+        events.push({ type: "death", unitId: unit.id });
+      }
+    }
+    hits.push(hit);
+  }
+
+  return { hits, events, attached, consumed, hpRemoved };
+}
+
+/**
+ * Works out everything one attack does, without mutating `state`. Throws
+ * if either unit id is unknown - callers pass ids straight from a Move, so
+ * a miss is a bug, not a game condition.
+ */
+export function resolveAttack(
+  state: GameState,
+  attackerId: number,
+  targetId: number,
+): AttackResult {
+  const attacker = state.units.find((u) => u.id === attackerId);
+  const target = state.units.find((u) => u.id === targetId);
+  if (!attacker)
+    throw new Error(`resolveAttack: no unit with id ${attackerId}`);
+  if (!target) throw new Error(`resolveAttack: no unit with id ${targetId}`);
+
+  const spec = attacker.stats.attack;
+  const impact: GridPos = { x: target.x, y: target.y };
+
+  // A radial blast pushes everything away from the impact tile; an
+  // ordinary knockback pushes away from the attacker.
+  const shoveOrigin: GridPos = spec.radialKnockback
+    ? impact
+    : { x: attacker.x, y: attacker.y };
+
+  // A hit landing at melee range (adjacent - the only distance a pure
+  // melee unit ever attacks from) or beyond it can carry its own damage
+  // multiplier - see AttackSpec.meleeDamageMultiplier/rangedDamageMultiplier.
+  // Mirrors game-controller.ts's own melee/ranged check for which anim to
+  // play, computed independently there since the client picks that before
+  // calling this (the attack's animation starts before the hit resolves).
+  const isMelee = manhattanDistance(attacker, target) === 1;
+
+  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith or
+  // a <RaiseDead> necromancer can aim one (see computeAttackTargets) -
+  // doesn't hit it: the resolver (FUN_004460d0) stomps it instead, counts
+  // it for the soul leech below, and raises a unit on it for a raiser.
+  const stomped = target.knockedOut ? [target.id] : [];
+  const raised = target.knockedOut ? raiseFrom(attacker, target) : null;
+  const {
+    hits,
+    events: hitEvents,
+    attached,
+    consumed,
+    hpRemoved,
+  } = resolveHits(
+    state,
+    attackTargets(state, attacker, target).filter((s) => !s.unit.knockedOut),
+    {
+      power: effectiveStat(state, attacker, "power"),
+      multiplier: isMelee
+        ? spec.meleeDamageMultiplier
+        : spec.rangedDamageMultiplier,
+      damageType: attacker.stats.damageType,
+      knockback: spec.knockback,
+      shoveOrigin,
+      attachOnHit: spec.attachOnHit,
+      attachSourceId: attacker.id,
+    },
+  );
+  const events: GameEvent[] = [
+    ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
+    ...(raised
+      ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
+      : []),
+    ...hitEvents,
+  ];
+
+  // The attacker's own "spend on your next attack" buffs (weaken it's
+  // carrying, scroll, meat) fired for this hit's damage above and now
+  // wear off.
+  for (const buff of attacker.buffs) {
+    if (buff.spec.consume === "onPowerAction") {
+      consumed.push({ unitId: attacker.id, buffName: buff.spec.name });
+      events.push({
+        type: "buffConsumed",
+        unitId: attacker.id,
+        buffName: buff.spec.name,
+      });
+    }
+  }
+
+  const attackerHpBefore = attacker.hp;
+  let leechHeal = 0;
+  let gained = 0;
+  if (spec.leechPct > 0 && !attacker.knockedOut) {
+    // A wraith's consume only pays out here, inside the leech step
+    // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
+    // takes the same amount on top.
+    gained = soulsGained(attacker, stomped.length);
+    // Off the HP the hits actually took, truncated, then onto a multiple
+    // of 5 like any HP change (FUN_004460d0 at 0044768f), up to the max
+    // HP the consume just raised.
+    const wanted = roundToFive(
+      Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP,
+    );
+    leechHeal = Math.min(
+      wanted,
+      attacker.maxHp + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
+    );
+  }
+  const attackerHpAfter = attackerHpBefore + leechHeal;
+  if (gained > 0) {
+    events.push({
+      type: "maxHp",
+      unitId: attacker.id,
+      before: attacker.maxHp,
+      after: attacker.maxHp + gained * SOUL_LEECH_MAX_HP,
+    });
+  }
+  if (leechHeal > 0) {
+    events.push({
+      type: "heal",
+      unitId: attacker.id,
+      amount: leechHeal,
+      hpBefore: attackerHpBefore,
+      hpAfter: attackerHpAfter,
+      source: "leech",
+    });
+  }
+
+  return {
+    attackerId: attacker.id,
+    hits,
+    stomped,
+    soulsGained: gained,
+    raised,
+    leechHeal,
+    attackerHpBefore,
+    attackerHpAfter,
+    attached,
+    consumed,
+    events,
+  };
+}
+
+/**
+ * The HP a raised unit starts on: the resolver sets it with
+ * FUN_00449180(100) at 0x4466cc, which rounds to 5 and leaves a type whose
+ * max HP is below that at its full HP.
+ */
+export const RAISED_HP = 100;
+
+/**
+ * The unit `attacker` raises from the knocked-out `body` it stomps, or
+ * null if it raises nothing: FUN_00456b70 makes one of the raised type -
+ * the body's own with `PreserveTargetType` - for the attacker's side,
+ * standing where the body lay (FUN_004460d0 at 0x446624-0x4466cc).
+ */
+function raiseFrom(attacker: Unit, body: Unit): Unit | null {
+  const raiseDead = attacker.stats.raiseDead;
+  if (!raiseDead) return null;
+  const { typeName, stats } = raiseDead.raises ?? body;
+  const raised = createUnit(typeName, stats, attacker.player, body.x, body.y);
+  raised.hp = Math.min(raised.maxHp, RAISED_HP);
+  return raised;
+}
+
+/**
+ * Works out an AoE spell dropped straight onto a board tile with no
+ * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
+ * enemy of the caster within `cast.aoeRadius` of `impact` takes the same
+ * full hit (unlike an attacking unit's AoE, there's no single "primary"
+ * target getting more than its splash neighbours - that's how these spells
+ * actually read). The caster's own units are spared, as the action
+ * executor's CastPower case (FUN_0042bb40 case 8,
+ * re/findings/steam_ally_ability_big_0042bb40.c) skips any unit on the
+ * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`).
+ * Not ported: it also hits an `<AttackableByAll/>` unit (the bamboo) on
+ * the caster's side, a flag the rules don't model yet. With
+ * `cast.transferToAllies` the caster's side then shares out what the blast
+ * took - see transferToAllies.
+ */
+export function resolveAreaCast(
+  state: GameState,
+  impact: GridPos,
+  cast: AreaCastSpec,
+): AreaCastResult {
+  let radius = cast.aoeRadius;
+  let primary: Unit | undefined;
+  if (cast.primaryTarget) {
+    const { unitId, aoeOnlyAgainstCrystals } = cast.primaryTarget;
+    primary = state.units.find((u) => u.id === unitId);
+    if (!primary) throw new Error(`resolveAreaCast: no unit with id ${unitId}`);
+    if (aoeOnlyAgainstCrystals && !primary.stats.victoryUnit) radius = 0;
+  }
+  const targets: TargetShare[] = state.units
+    .filter(
+      (u) =>
+        !u.knockedOut &&
+        (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
+        withinRadius(u, impact, radius, cast.aoeUsesGridDistance),
+    )
+    .map((unit) => ({
+      unit,
+      damageFactor:
+        cast.primaryTarget && unit !== primary
+          ? cast.primaryTarget.aoeDamageConservation
+          : 1,
+    }));
+
+  const { hits, events, attached, consumed } = resolveHits(state, targets, {
+    power: cast.power,
+    damageType: cast.damageType,
+    knockback: cast.knockback,
+    shoveOrigin: impact,
+    attachOnHit: cast.attachOnHit,
+  });
+  const transfers = cast.transferToAllies
+    ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)
+    : [];
+  for (const t of transfers) {
+    if (t.maxHpGain > 0) {
+      const before = state.units.find((u) => u.id === t.unitId)!.maxHp;
+      events.push({
+        type: "maxHp",
+        unitId: t.unitId,
+        before,
+        after: before + t.maxHpGain,
+      });
+    }
+    if (t.revived) {
+      events.push({ type: "revive", unitId: t.unitId, hpAfter: t.hpAfter });
+    } else if (t.hpAfter > t.hpBefore) {
+      events.push({
+        type: "heal",
+        unitId: t.unitId,
+        amount: t.hpAfter - t.hpBefore,
+        hpBefore: t.hpBefore,
+        hpAfter: t.hpAfter,
+        source: "transfer",
+      });
+    }
+  }
+
+  return { hits, attached, consumed, transfers, events };
+}
+
+/**
+ * Soul Harvest's other half, from the cast case of the action executor
+ * (FUN_0042bb40, 0x42c80f-0x42ca1f). The pool is the HP the blast's
+ * `hits` took, crystals and other `<Inanimate/>` units not counted
+ * (0x42c5ef-0x42c60a), times `transfer.fraction`, truncated. It's split
+ * among every unit of `casterPlayer`'s on the board except its crystals,
+ * knocked-out ones included, as if there were three more of them: the
+ * share is pool / (allies + 3), truncated and then rounded to a multiple
+ * of 5. Each ally's max HP grows by the share first (with
+ * `raisesMaxHp`). A standing one then heals by it, up to that max, and a
+ * knocked-out one is revived (FUN_00448600) on share x
+ * `reviveMultiplier`, unless that comes to nothing. A pool or share of 0
+ * changes nobody. Assumes the blast didn't hit the caster's side: no
+ * shipped power with a transfer has `aoeFriendlyFire`.
+ */
+function transferToAllies(
+  state: GameState,
+  casterPlayer: number,
+  hits: Hit[],
+  transfer: TransferToAllies,
+): AllyTransfer[] {
+  const taken = hits.reduce((sum, hit) => {
+    const { stats } = state.units.find((u) => u.id === hit.unitId)!;
+    return stats.victoryUnit || stats.inanimate ? sum : sum + hit.damage;
+  }, 0);
+  const pool = Math.trunc(taken * Math.fround(transfer.fraction));
+  const allies = state.units.filter(
+    (u) => u.player === casterPlayer && !u.stats.victoryUnit,
+  );
+  const share = roundToFive(Math.trunc(pool / (allies.length + 3)));
+  if (share <= 0) return [];
+  return allies.map((ally) => {
+    const maxHpGain = transfer.raisesMaxHp ? share : 0;
+    const maxHp = ally.maxHp + maxHpGain;
+    const hpAfter = ally.knockedOut
+      ? Math.min(
+          maxHp,
+          roundToFive(
+            Math.trunc(share * Math.fround(transfer.reviveMultiplier)),
+          ),
+        )
+      : Math.min(maxHp, ally.hp + share);
+    return {
+      unitId: ally.id,
+      maxHpGain,
+      hpBefore: ally.hp,
+      hpAfter,
+      revived: ally.knockedOut && hpAfter > 0,
+    };
+  });
+}
+
+/**
+ * The part of applying a result that's common to a unit attack and a bare-
+ * tile area cast: HP changes, knockback moves, KO flips (+ `koCount`), spent
+ * buffs removed, new ones staples on. Consume runs before attach, so a
+ * debuff this same hit applies isn't immediately swept away by the hit's
+ * own on-damage consume.
+ *
+ * A unit knocked out whose type `<DiesOnKnockOut/>` still counts as a KO,
+ * but then leaves the board for good. The attack resolver (FUN_004460d0,
+ * re/findings/steam_attack_resolver_004460d0.c) sends any hit unit that's
+ * now knocked out and has that flag (EntityTypeInfo `+0x199 & 0x10`)
+ * straight to FUN_0044f810, the same routine a stomp uses. Returns those
+ * units, already removed, for the caller's visuals.
+ */
+function applyHits(
+  state: GameState,
+  result: Pick<AttackResult, "hits" | "attached" | "consumed">,
+): Unit[] {
+  const died: Unit[] = [];
+  for (const hit of result.hits) {
+    const unit = state.units.find((u) => u.id === hit.unitId);
+    if (!unit) continue;
+    unit.hp = hit.hpAfter;
+    if (hit.knockbackTo) {
+      unit.x = hit.knockbackTo.x;
+      unit.y = hit.knockbackTo.y;
+    }
+    if (hit.knockedOut && !unit.knockedOut) {
+      unit.knockedOut = true;
+      state.koCount++;
+      state.koCountByType[unit.typeName] =
+        (state.koCountByType[unit.typeName] ?? 0) + 1;
+      if (unit.stats.diesOnKnockOut) died.push(unit);
+    }
+  }
+  if (died.length > 0) {
+    state.units = state.units.filter((u) => !died.includes(u));
+  }
+
+  for (const { unitId, buffName } of result.consumed) {
+    const unit = state.units.find((u) => u.id === unitId);
+    if (!unit) continue;
+    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
+    if (i !== -1) unit.buffs.splice(i, 1);
+  }
+  for (const { unitId, spec, sourceUnitId } of result.attached) {
+    const unit = state.units.find((u) => u.id === unitId);
+    if (unit) attachBuff(unit, spec, sourceUnitId);
+  }
+  return died;
+}
+
+/**
+ * Writes an AttackResult into `state` (mutating it): everything `applyHits`
+ * does, plus stomping the body it was aimed at (see stomp.ts), growing a
+ * wraith that consumed it and healing the attacker for leech. Meant to run
+ * on a state the caller already owns/cloned. Returns the units the attack
+ * killed outright (`<DiesOnKnockOut/>`), which are no longer in
+ * `state.units`; a stomped body isn't one of them.
+ */
+export function applyAttackResult(
+  state: GameState,
+  result: AttackResult,
+): Unit[] {
+  const died = applyHits(state, result);
+  for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
+    stompAt(state, body.x, body.y);
+  }
+  // A copy, so a plan applied to two states never shares the unit.
+  if (result.raised) state.units.push({ ...result.raised, buffs: [] });
+  const attacker = state.units.find((u) => u.id === result.attackerId);
+  if (attacker) {
+    attacker.soulsConsumed += result.soulsGained;
+    attacker.maxHp += result.soulsGained * SOUL_LEECH_MAX_HP;
+    if (result.leechHeal > 0) attacker.hp = result.attackerHpAfter;
+  }
+  return died;
+}
+
+/**
+ * Writes an `AreaCastResult` into `state` (mutating it), returning the
+ * units it killed outright - see `applyHits`. Then the caster's side takes
+ * its transfers: max HP, HP, and a revived unit stood back up (and taken
+ * off `koCount`, as a healer's revive is).
+ */
+export function applyAreaCastResult(
+  state: GameState,
+  result: AreaCastResult,
+): Unit[] {
+  const died = applyHits(state, result);
+  for (const t of result.transfers) {
+    const ally = state.units.find((u) => u.id === t.unitId);
+    if (!ally) continue;
+    ally.maxHp += t.maxHpGain;
+    ally.hp = t.hpAfter;
+    if (t.revived) {
+      ally.knockedOut = false;
+      state.koCount--;
+    }
+  }
+  return died;
+}

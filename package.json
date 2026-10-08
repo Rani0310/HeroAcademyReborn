@@ -1,0 +1,16 @@
+{
+  "name": "hero-academy",
+  "private": true,
+  "workspaces": [
+    "rules",
+    "assets",
+    "client"
+  ],
+  "scripts": {
+    "test": "npm test --workspaces && npm run test:challenges -w client",
+    "test:coverage": "npm run test:coverage --workspaces"
+  },
+  "devDependencies": {
+    "prettier": "^3.9.6"
+  }
+}

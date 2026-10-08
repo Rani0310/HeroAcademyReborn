@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hero Academy</title>
+    <!-- The board is a screen of index.html now (see client/src/app.ts).
+         This page only forwards old challenge.html?id=... links to it,
+         keeping their query - a link that has no division, so the board's
+         back button goes to the list of divisions. -->
+    <script>
+      const params = new URLSearchParams(location.search);
+      params.set("screen", "board");
+      location.replace(`index.html?${params}`);
+    </script>
+  </head>
+</html>
