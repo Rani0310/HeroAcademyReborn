@@ -10,7 +10,13 @@ import {
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
-import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
+import {
+  createUnit,
+  unitStats,
+  gameState,
+  gameSettings,
+  buffSpec,
+} from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { BuffSpec } from "../types.js";
 
@@ -880,6 +886,125 @@ test("buff: cloneState gives each unit its own buff list", () => {
 });
 
 // --- area casts (dock "power" tiles: inferno, typhoon, ...) -----------------
+
+/** A board with settings.xml's crystal squares: Assault Boost +300, Crystal Boost -200. */
+const crystalBoard = (
+  units: ReturnType<typeof createUnit>[],
+  premiumTiles: { type: string; x: number; y: number }[],
+) =>
+  gameState(units, {
+    settings: gameSettings({
+      premiumTileAmounts: {
+        victorydamageadd: 300,
+        victorydamagesubtract: -200,
+      },
+    }),
+    premiumTiles,
+  });
+
+const crystal = (x: number, y: number, over = {}) =>
+  createUnit(
+    "Crystal",
+    unitStats({ hitpoints: 9000, victoryUnit: true, inanimate: true, ...over }),
+    1,
+    x,
+    y,
+  );
+
+test("crystal squares: an ally on an Assault Boost square adds to a hit on the enemy crystal, after the crystal's Defense", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 5, 2);
+  const target = crystal(6, 2, { defense: 20 });
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 5, 3);
+  const engineer = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 4, 0);
+  const state = crystalBoard(
+    [attacker, target, knight, engineer],
+    [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  );
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 660); // 300 less 20%, + 300 * 1.4
+  equal(result.hits[0].hpAfter, 8340);
+
+  // Any other target gets nothing extra.
+  equal(resolveAttack(state, attacker.id, knight.id).hits[0].damage, 300);
+});
+
+test("crystal squares: the bonus shares an AoE splash's cut but not the ranged multiplier", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      maxRange: 3,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5, rangedDamageMultiplier: 0.5 },
+    }),
+    0,
+    1,
+    2,
+  );
+  const target = crystal(3, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const ally = createUnit("b", unitStats(), 0, 0, 0);
+  const state = crystalBoard(
+    [attacker, target, knight, ally],
+    [{ type: "VictoryDamageAdd", x: 0, y: 0 }],
+  );
+
+  const direct = resolveAttack(state, attacker.id, target.id);
+  deepEqual(
+    direct.hits.map((h) => h.damage),
+    [450, 75], // crystal 300 * 0.5 + 300; knight's splash 300 * 0.25
+  );
+
+  const splashed = resolveAttack(state, attacker.id, knight.id);
+  deepEqual(
+    splashed.hits.map((h) => h.damage),
+    [150, 225], // knight 300 * 0.5; crystal's splash 75 + 300 * 0.5
+  );
+});
+
+test("crystal squares: an enemy on a Crystal Boost square can cancel a weak hit on its crystal", () => {
+  const attacker = createUnit("a", unitStats({ power: 100 }), 0, 5, 2);
+  const target = crystal(6, 2);
+  const guard = createUnit("g", unitStats(), 1, 7, 0);
+  const state = crystalBoard(
+    [attacker, target, guard],
+    [{ type: "VictoryDamageSubtract", x: 7, y: 0 }],
+  );
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0); // 100 - 200, floored at nothing
+  deepEqual(eventTypes(result.events), []);
+});
+
+test("crystal squares: a shield on the crystal blocks the bonus along with the hit", () => {
+  // Defense 100 stops the hit itself, so only the bonus reaches the shield.
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 5, 2);
+  const target = crystal(6, 2, { defense: 100 });
+  target.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const ally = createUnit("b", unitStats(), 0, 4, 0);
+  const state = crystalBoard(
+    [attacker, target, ally],
+    [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  );
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0);
+  equal(result.hits[0].blockedByBarrier, true);
+  deepEqual(eventTypes(result.events), ["blocked", "buffConsumed"]);
+});
+
+test("crystal squares: a hit with no Power behind it gets no bonus either", () => {
+  const attacker = createUnit("a", unitStats({ power: 0 }), 0, 5, 2);
+  const target = crystal(6, 2);
+  const ally = createUnit("b", unitStats(), 0, 4, 0);
+  const state = crystalBoard(
+    [attacker, target, ally],
+    [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  );
+
+  equal(resolveAttack(state, attacker.id, target.id).hits[0].damage, 0);
+});
 
 test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);

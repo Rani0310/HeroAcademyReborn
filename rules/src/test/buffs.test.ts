@@ -6,6 +6,7 @@ import {
   barrierCharges,
   consumeBuffs,
   attachBuff,
+  crystalDamageBonus,
 } from "../buffs.js";
 import {
   createUnit,
@@ -178,6 +179,61 @@ test("effectiveStat: a premium square only helps a unit actually standing on it,
   });
   equal(effectiveStat(state, unit, "power"), 200);
   equal(effectiveStat(state, unit, "defense"), 120); // 100 + 20
+});
+
+/** settings.xml's crystal squares: Assault Boost +300, Crystal Boost -200. */
+const CRYSTAL_SQUARES = gameSettings({
+  premiumTileAmounts: { victorydamageadd: 300, victorydamagesubtract: -200 },
+});
+
+test("crystalDamageBonus: each of the player's units on an Assault Boost square adds 300 times its PremiumBonus", () => {
+  const plain = createUnit("k", unitStats({ premiumBonus: 1 }), 0, 4, 0);
+  const engineer = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 4, 4);
+  const gunner = createUnit("g", unitStats({ premiumBonus: 1.2 }), 0, 3, 0);
+  const assault = (x: number, y: number) => ({
+    type: "VictoryDamageAdd",
+    x,
+    y,
+  });
+
+  const one = gameState([plain], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [assault(4, 0)],
+  });
+  equal(crystalDamageBonus(one, 0), 300);
+
+  // Two engineers' worth (challenge023): 420 each.
+  const both = gameState([plain, engineer, gunner], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [assault(4, 0), assault(4, 4), assault(3, 0)],
+  });
+  equal(crystalDamageBonus(both, 0), 300 + 420 + 360);
+});
+
+test("crystalDamageBonus: an enemy on a Crystal Boost square takes its 200 (times its PremiumBonus) off", () => {
+  const mine = createUnit("k", unitStats({ premiumBonus: 1 }), 0, 4, 0);
+  const theirs = createUnit("g", unitStats({ premiumBonus: 1.2 }), 1, 4, 4);
+  const state = gameState([mine, theirs], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [
+      { type: "VictoryDamageAdd", x: 4, y: 0 },
+      { type: "VictoryDamageSubtract", x: 4, y: 4 },
+    ],
+  });
+  equal(crystalDamageBonus(state, 0), 300 - 240);
+  // From the other side, each is on the wrong kind of square.
+  equal(crystalDamageBonus(state, 1), 0);
+});
+
+test("crystalDamageBonus: a knocked-out unit, or one off the squares, counts for nothing", () => {
+  const down = createUnit("k", unitStats({ premiumBonus: 1.4 }), 0, 4, 0);
+  down.knockedOut = true;
+  const beside = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 5, 0);
+  const state = gameState([down, beside], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  });
+  equal(crystalDamageBonus(state, 0), 0);
 });
 
 test("barrierCharges: sums barrier effect values, 0 when none", () => {

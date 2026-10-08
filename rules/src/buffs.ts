@@ -10,23 +10,43 @@ import { SOUL_LEECH_POWER } from "./soul-leech.js";
 // a later slice; when they land they get summed in here too.
 
 /**
- * What the premium/special square `unit` is standing on adds to `stat`, if
- * any - matched by the tile's type lowercased against the stat name
- * ("power"/"defense"/"resist"), worth `trunc(<amount> * premiumBonus)`
- * (the original's FUN_0048b1e0). Speed premium tiles boost move range, not
- * a StatKey - see queries.ts's effectiveMoveRange().
+ * What the premium/special square `unit` is standing on is worth to it, if
+ * it's of `type` - matched by the tile's type lowercased ("power"/
+ * "defense"/"resist" for a stat, "victorydamageadd"/"victorydamagesubtract"
+ * for the crystal squares), worth `trunc(<amount> * premiumBonus)` (the
+ * original's FUN_0048b1e0). Speed premium tiles boost move range instead -
+ * see queries.ts's effectiveMoveRange().
  */
-function premiumStatTileAmount(
-  state: GameState,
-  unit: Unit,
-  stat: StatKey,
-): number {
+function premiumTileAmount(state: GameState, unit: Unit, type: string): number {
   const tile = state.premiumTiles.find(
-    (t) => t.x === unit.x && t.y === unit.y && t.type.toLowerCase() === stat,
+    (t) => t.x === unit.x && t.y === unit.y && t.type.toLowerCase() === type,
   );
   if (!tile) return 0;
-  const amount = state.settings.premiumTileAmounts[stat] ?? 0;
+  const amount = state.settings.premiumTileAmounts[type] ?? 0;
   return Math.trunc(amount * unit.stats.premiumBonus);
+}
+
+/**
+ * The flat damage `player`'s hits on an enemy crystal get from the crystal
+ * squares (the original's FUN_0045bd10): each of `player`'s standing units
+ * on an Assault Boost (VictoryDamageAdd) square adds its 300, and each
+ * standing enemy on a Crystal Boost (VictoryDamageSubtract) square its
+ * -200, both scaled by that unit's own PremiumBonus - which is why an
+ * engineer (1.4) on the square is worth more than any other unit. A
+ * knocked-out unit counts for nothing. See combat.ts's resolveHits for
+ * where it lands.
+ */
+export function crystalDamageBonus(state: GameState, player: number): number {
+  let bonus = 0;
+  for (const unit of state.units) {
+    if (unit.knockedOut) continue;
+    bonus += premiumTileAmount(
+      state,
+      unit,
+      unit.player === player ? "victorydamageadd" : "victorydamagesubtract",
+    );
+  }
+  return bonus;
 }
 
 /**
@@ -46,7 +66,7 @@ export function effectiveStat(
   unit: Unit,
   stat: StatKey,
 ): number {
-  const premium = premiumStatTileAmount(state, unit, stat);
+  const premium = premiumTileAmount(state, unit, stat);
   let value =
     unit.stats[stat] +
     (stat === "power" ? unit.soulsConsumed * SOUL_LEECH_POWER + premium : 0);

@@ -403,6 +403,60 @@ hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
 cutdown, assault, pierce, repeated-attack, enrage, auras) are not yet.
 
+### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
+
+Read from raw disassembly. The engineer's ShortHelp says "Higher bonus
+from premium squares", and that's all its PremiumBonus (1.4) is. Every
+float load of it (`EntityTypeInfo+0x15c`: `0x44d1e2`, `0x44d76a`,
+`0x44d95a`, `0x44deb6`, `0x45bd89`/`0x45bdb3`, `0x47894b`) feeds the
+premium helper below. The one other load, `0x43d5ff`, only compares it
+with 1.0 to pick between two strings. The Assault Boost square
+(`VictoryDamageAdd`, "Increases the damage that ALL of your units do to
+enemy Crystals by 300") is what makes it matter in Meet the Dwarves 1/7
+(challenge023): two engineers on the two squares add 2 × 420, and the
+grenadier's 320 from the Power square then takes the 1125 crystal (1160).
+Two ordinary 1.2 dwarves would only reach 1040.
+
+- **The square helper** `FUN_0048b1e0(type, &sum, premiumBonus)`, with the
+  board's premium list in ecx and the position in eax: finds a premium
+  tile of `type` at the position (tile `+0x4` x, `+0x8` y, `+0xc` type),
+  then settings.xml's entry for that type (list at `0x5a0904`), and does
+  `sum += trunc(amount * premiumBonus)` (`fild`/`fmul dword`/`_ftol2_sse`
+  at `0x48b2b5`). It returns false only when there's no tile of that type
+  there. Speed (type 6) is different: `sum += amount`, plus, when
+  PremiumBonus > 1, `trunc((premiumBonus - 1) / 0.2 + 0.5)` more
+  (`0x48b277`; doubles `1.0`, `0.2`, `0.5` at `0x52c178`/`0x52c210`/
+  `0x52c130`), so a dwarf gets +1 move and an engineer +2. The remake
+  doesn't do that Speed part yet.
+- **The crystal bonus** `FUN_0045bd10(player)`: starts at 0 and walks the
+  board's units (`+0x40`..`+0x44`), skipping knocked-out (state `+0x30` 9)
+  and gone (10) ones. A unit of `player` (`+0x2c`) adds what it gets from
+  a `VictoryDamageAdd` (4) square under it; anyone else adds what they get
+  from a `VictoryDamageSubtract` (5) one (amount -200). Each uses its own
+  PremiumBonus (`EntityTypeInfo+0x15c`, a float32).
+- **Where it lands.** The attack resolver calls it with the acting player
+  only when the target is a crystal (`FUN_0044eae0`, `0x446a6e`-`0x446a8f`),
+  and passes `trunc(V * aoeShare * chainFactor * crystalMult)`
+  (`0x446eb7`-`0x446ed5`) as the damage function's 4th argument. Not the
+  melee/ranged multiplier, pierce or backstab. `FUN_00448a70` adds it after
+  Defense/Resist, before the shield check, and does nothing at all if the
+  incoming hit is below 1. A total of 0 or less does no damage. When V > 0
+  it also calls `FUN_00402b70(0)` with id 6, which only appends to a global
+  id list (bookkeeping, not gameplay).
+- **Spells too.** The cast path (`FUN_0042bb40`, `0x42c4f0`-`0x42c511`)
+  calls the same function for a crystal it hits. The remake doesn't do
+  that yet.
+- **Not settled: 419 or 420.** PremiumBonus is a float32, and 1.4 as a
+  float32 is 1.39999998. With the x87 at double precision (MSVC's default),
+  `trunc(300 * 1.4f)` is 419 and `trunc(20 * 1.4f)` is 27. At single
+  precision, or with float maths on iOS, they're 420 and 28. The remake
+  works in doubles and gets 420 and 28. Rounding to 5 hides the difference
+  in challenge023 (320 + 419 + 419 = 1158 and 320 + 840 = 1160 both land
+  on 1160), but an engineer on a Defense square would show it.
+
+Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
+`premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
+
 ### Chain lightning targeting (confirmed 2026-09-26)
 
 `re/findings/steam_chain_gather.c` / `steam_chain_helpers.c`, scripts

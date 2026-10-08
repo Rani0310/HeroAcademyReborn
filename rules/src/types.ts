@@ -373,9 +373,10 @@ export interface GameSettings {
    * ("power" 100, "defense" 20, "resist" 20, "speed" 2, ...). Power,
    * Defense and Resist squares add `amount * premiumBonus` to that stat
    * (see buffs.ts) - Defense/Resist being percentages already, that's the
-   * tooltip's "+20%". Speed is +amount move range. Types with no gameplay hook here
-   * (victorydamageadd/subtract, teleporter, crystalspikes, sendtrain) are
-   * still listed but unused.
+   * tooltip's "+20%". Speed is +amount move range. VictoryDamageAdd/
+   * Subtract add `amount * premiumBonus` to every hit on an enemy crystal
+   * (see buffs.ts's crystalDamageBonus). Types with no gameplay hook here
+   * (teleporter, crystalspikes, sendtrain) are still listed but unused.
    */
   premiumTileAmounts: Record<string, number>;
 }

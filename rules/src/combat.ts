@@ -2,7 +2,12 @@ import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
 import { mitigate, manhattanDistance } from "./queries.js";
-import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
+import {
+  effectiveStat,
+  barrierCharges,
+  attachBuff,
+  crystalDamageBonus,
+} from "./buffs.js";
 import { stompAt } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
@@ -408,6 +413,8 @@ interface HitResolutionParams {
   attachOnHit: BuffSpec[];
   /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
   attachSourceId?: number;
+  /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
+  crystalBonus?: number;
 }
 
 /**
@@ -437,6 +444,7 @@ function resolveHits(
     shoveOrigin,
     attachOnHit,
     attachSourceId,
+    crystalBonus = 0,
   } = params;
   const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
@@ -453,9 +461,19 @@ function resolveHits(
     // power by that, and truncates - one whole number is what reaches
     // mitigation (re/README.md "Damage formula").
     const incoming = Math.trunc(power * Math.fround(multiplier * damageFactor));
+    // A crystal takes the crystal squares' bonus on top, after its own
+    // Defense/Resist and scaled only by this hit's AoE/chain share - not
+    // the melee/ranged multiplier (FUN_004460d0 at 0x446eb7). A hit too
+    // weak to do anything gets none of it (FUN_00448a70 bails first).
+    const bonus =
+      unit.stats.victoryUnit && incoming >= 1
+        ? Math.trunc(crystalBonus * Math.fround(damageFactor))
+        : 0;
     // Like every HP change, it lands on a multiple of 5 (see roundToFive):
     // the wizard's second chain hop, 112, takes 110.
-    let damage = roundToFive(mitigate(state, incoming, unit, damageType));
+    let damage = roundToFive(
+      Math.max(0, mitigate(state, incoming, unit, damageType) + bonus),
+    );
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
     // no damage, no knockback, no on-hit debuff.
@@ -625,6 +643,7 @@ export function resolveAttack(
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
       attachSourceId: attacker.id,
+      crystalBonus: crystalDamageBonus(state, attacker.player),
     },
   );
   const events: GameEvent[] = [
