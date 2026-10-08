@@ -30,6 +30,7 @@ import {
   attachBuff,
   stompAt,
   resolveItemHeal,
+  assaultSquareCount,
 } from "@heroacademy/rules";
 import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
@@ -40,7 +41,7 @@ import {
 } from "./deploy-targets.js";
 import { updateTileGlow } from "./tile-glow.js";
 import type { TileGlowFade } from "./tile-glow.js";
-import { TILE_RACK_SLOT_COUNT } from "./render.js";
+import { AURA_EXTRA_LIFT, TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
   ArrowDraw,
@@ -689,6 +690,71 @@ const PREMIUM_SQUARE_AURA: Record<string, string> = {
  */
 const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
 
+/**
+ * The crystal debuff: the flames every crystal shows while the other side
+ * has units on Assault Boost squares - a puppet behind the crystal and one
+ * in front of it. Named in the binary, not the data: the original's
+ * puppet builder (FUN_0043e260, 0x43ea3c/0x43eb1d) adds both to any
+ * crystal, at ZOrder 10 and -10. See re/README.md "The crystal debuff".
+ */
+const CRYSTAL_DEBUFF_FRONT = "Effects/CrystalDebuffFront01";
+const CRYSTAL_DEBUFF_BACK = "Effects/CrystalDebuff01";
+const CRYSTAL_DEBUFF_FRONT_Z = 10;
+const CRYSTAL_DEBUFF_BACK_Z = -10;
+
+/** How long after an equip the crystal debuff changes (0x52c1cc, FUN_0042d720 at 0x42ffcd). */
+const CRYSTAL_DEBUFF_EQUIP_SECONDS = 0.25;
+/** How long after a cast the crystal debuff changes (0x51d360, FUN_0042d720 at 0x4309c0). */
+const CRYSTAL_DEBUFF_CAST_SECONDS = 0.7;
+
+/**
+ * What one crystal's debuff effect is playing: from `startMs`, the
+ * one-shot `clip` (none to go straight to the loop), then `loop` over and
+ * over - or, with no `loop`, nothing once the clip ends (the effect hides).
+ */
+interface CrystalDebuffShow {
+  startMs: number;
+  clip: AnimName | null;
+  loop: AnimName | null;
+}
+
+/**
+ * One crystal's debuff, as the original's FUN_0043f850 leaves it. `level`
+ * is the level it was last set to (the view's `+0xb4`), whether or not
+ * that changed what shows. `show` is what plays, null while hidden. Until
+ * `show` starts, `held` is the pose the change before it stopped on - the
+ * original stops every action on both puppets as it schedules a change -
+ * or null if nothing was showing.
+ */
+interface CrystalDebuff {
+  level: number;
+  show: CrystalDebuffShow | null;
+  held: { clip: AnimName; t: number } | null;
+}
+
+/**
+ * The clip and time `debuff` shows on `puppet` at `animMs`, or null when
+ * nothing shows.
+ */
+function crystalDebuffPose(
+  debuff: CrystalDebuff,
+  puppet: AnimatedPuppet,
+  animMs: number,
+): { clip: AnimName; t: number } | null {
+  const { show } = debuff;
+  if (!show) return null;
+  let t = (animMs - show.startMs) / 1000;
+  if (t < 0) return debuff.held;
+  if (show.clip) {
+    const dur = clipDuration(puppet, show.clip);
+    if (t < dur) return { clip: show.clip, t };
+    t -= dur;
+  }
+  if (!show.loop) return null;
+  const loopDur = clipDuration(puppet, show.loop);
+  return { clip: show.loop, t: loopDur > 0 ? t % loopDur : 0 };
+}
+
 /** Every real `<EquipAnim>` value database.xml uses (see puppet-loader.ts's AnimName) - narrows a powerup's `equipAnim: string | null` before it's played, rather than trusting the XML's string blindly. */
 const EQUIP_ANIM_NAMES = new Set<string>([
   "UpgradeWeapon",
@@ -1047,6 +1113,13 @@ export class GameController {
    * #playEventReactions.
    */
   #premiumRingHeldUntilMs: Map<number, number> = new Map();
+  /** The crystal debuff's two puppets, once loaded - see CRYSTAL_DEBUFF_FRONT and #loadCrystalDebuff. */
+  #crystalDebuffPuppets: {
+    front: AnimatedPuppet;
+    back: AnimatedPuppet;
+  } | null = null;
+  /** Per crystal's unit id: its debuff - see #setCrystalDebuff. */
+  #crystalDebuffs: Map<number, CrystalDebuff> = new Map();
   /** Per on-board unit id: which anim instance's PlaySound tags #triggerSounds has already fired up to, and how far into it - see #triggerSounds. */
   #soundState: Map<
     number,
@@ -1315,6 +1388,9 @@ export class GameController {
     await this.#preloadEffects();
     // Last: it reads the sound tags of every puppet loaded above.
     await this.#preloadSounds();
+    // As the board's set up (GameScene::setGame, 0x47d7bf): already lit,
+    // for a unit that starts on an Assault Boost square.
+    this.#syncCrystalDebuffs(null);
     this.engine.start();
     this.#refresh();
   }
@@ -1798,7 +1874,107 @@ export class GameController {
           console.warn(`Failed to load "${auraName}" aura puppet art:`, error);
         }
       }),
+      this.#loadCrystalDebuff(clips),
     ]);
+  }
+
+  /**
+   * The crystal debuff's two puppets, for a board where it can ever show:
+   * one with a crystal, and an Assault Boost square to light it.
+   */
+  async #loadCrystalDebuff(clips: ClipCache): Promise<void> {
+    const hasCrystal = this.game.units.some((u) => u.stats.victoryUnit);
+    const hasAssault = this.game.premiumTiles.some(
+      (t) => t.type.toLowerCase() === "victorydamageadd",
+    );
+    if (!hasCrystal || !hasAssault) return;
+    try {
+      const [front, back] = await Promise.all([
+        loadAnimatedPuppet(CRYSTAL_DEBUFF_FRONT, clips),
+        loadAnimatedPuppet(CRYSTAL_DEBUFF_BACK, clips),
+      ]);
+      this.#crystalDebuffPuppets = { front, back };
+    } catch (error) {
+      console.warn("Failed to load the crystal debuff art:", error);
+    }
+  }
+
+  /**
+   * The level `crystal`'s debuff should be at: how many of the other
+   * side's standing units are on Assault Boost squares (rules'
+   * assaultSquareCount), or 0 once it's knocked out (FUN_00481dd0).
+   */
+  #crystalDebuffLevel(crystal: Unit): number {
+    return crystal.knockedOut
+      ? 0
+      : assaultSquareCount(this.game, 1 - crystal.player);
+  }
+
+  /**
+   * Sets every crystal's debuff to the level the board gives it now (see
+   * #setCrystalDebuff), changing over `delaySeconds` from now - or at once
+   * for null.
+   */
+  #syncCrystalDebuffs(delaySeconds: number | null): void {
+    for (const unit of this.game.units) {
+      if (!unit.stats.victoryUnit) continue;
+      this.#setCrystalDebuff(
+        unit,
+        this.#crystalDebuffLevel(unit),
+        delaySeconds,
+      );
+    }
+  }
+
+  /**
+   * Sets `crystal`'s debuff to `level`, the way the original's FUN_0043f850
+   * does. At once (`delaySeconds` null - a board loading, an undo or reset,
+   * a turn starting): level 1 loops Idle, level 2 Idle2, anything else
+   * hides it. Otherwise only a real change plays, after `delaySeconds`:
+   * up to level 1 plays Play then loops Idle; down to it, Death2 then
+   * Idle; up to level 2, Play2 then Idle2; down to 0, Death and gone. More
+   * than two keeps the level-2 look. Whatever was showing stops where it
+   * is until then.
+   */
+  #setCrystalDebuff(
+    crystal: Unit,
+    level: number,
+    delaySeconds: number | null,
+  ): void {
+    // A board with no Assault Boost square never shows one.
+    const puppets = this.#crystalDebuffPuppets;
+    if (!puppets) return;
+    const debuff = this.#crystalDebuffs.get(crystal.id) ?? {
+      level: 0,
+      show: null,
+      held: null,
+    };
+    this.#crystalDebuffs.set(crystal.id, debuff);
+    const prev = debuff.level;
+    debuff.level = level;
+    if (delaySeconds === null) {
+      const loop: AnimName | null =
+        level === 1 ? "Idle" : level === 2 ? "Idle2" : null;
+      debuff.show = loop && { startMs: this.#animMs, clip: null, loop };
+      debuff.held = null;
+      return;
+    }
+    let change: { clip: AnimName; loop: AnimName | null } | null = null;
+    if (level === 1) {
+      if (prev > 1) change = { clip: "Death2", loop: "Idle" };
+      else if (prev < 1) change = { clip: "Play", loop: "Idle" };
+    } else if (level === 2) {
+      if (prev < 2) change = { clip: "Play2", loop: "Idle2" };
+    } else if (prev > level) {
+      change = { clip: "Death", loop: null };
+    }
+    if (!change) return;
+    // Stopped where it is - for a change still waiting, the pose it held.
+    debuff.held = crystalDebuffPose(debuff, puppets.back, this.#animMs);
+    debuff.show = {
+      startMs: this.#animMs + delaySeconds * 1000,
+      ...change,
+    };
   }
 
   /**
@@ -2212,6 +2388,28 @@ export class GameController {
           offsetY:
             name === premiumAura ? PREMIUM_SQUARE_AURA_OFFSET_Y : info.offsetY,
         });
+      }
+      // A crystal's debuff, behind it and in front of it, the two puppets
+      // playing the same clips. Both sit at the crystal node's anchor x on
+      // its bottom edge (0x43eac0-0x43eaee): the bottom of the crystal
+      // puppet's footprint, its CornerOffsetY below the puppet's origin -
+      // and, for every crystal, straight under it (0.5 x SizeX 100 + its
+      // CornerOffsetX -50). No made-up lift, unlike a settings aura.
+      const debuff = this.#crystalDebuffs.get(unit.id);
+      if (debuff && puppet) {
+        const effects = this.#crystalDebuffPuppets!;
+        for (const [effect, zOrder] of [
+          [effects.back, CRYSTAL_DEBUFF_BACK_Z],
+          [effects.front, CRYSTAL_DEBUFF_FRONT_Z],
+        ] as const) {
+          const at = crystalDebuffPose(debuff, effect, this.#animMs);
+          if (!at) continue;
+          draws.push({
+            pose: poseAt(effect, at.clip, at.t),
+            zOrder,
+            offsetY: puppet.cornerOffset.y - AURA_EXTRA_LIFT,
+          });
+        }
       }
       if (draws.length > 0) auraPoses.set(unit.id, draws);
     }
@@ -3682,6 +3880,9 @@ export class GameController {
     this.#premiumAuraTileKey.clear();
     this.#premiumAuraPlayStartMs.clear();
     this.#premiumAuraSoundT.clear();
+    // The crystal debuff snaps to the restored board with no entrance
+    // (FUN_0042af30 at 0x42baa6, and the undo/reset buttons at 0x47ebae).
+    this.#syncCrystalDebuffs(null);
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
@@ -3923,6 +4124,8 @@ export class GameController {
       }
       const sound = this.#unitSounds.get(typeName)?.deploySound;
       if (sound) playSound(sound);
+      // At once (FUN_0042d720 at 0x42db80).
+      this.#syncCrystalDebuffs(0);
       this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
     }
 
@@ -3992,6 +4195,7 @@ export class GameController {
       this.#playAnim(target, info.equipAnim);
     }
     if (healed) this.#playEventReactions(healed.events, () => 0);
+    this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_EQUIP_SECONDS);
     this.ui.log(
       revived
         ? `${typeName} revives ${target.typeName}. AP: ${this.game.ap}`
@@ -4087,6 +4291,7 @@ export class GameController {
         CAST_HEAL_SECONDS + HEAL_NUMBER_LAG_SECONDS,
       );
     }
+    this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
     void this.#spawnCastEffect(info.deployEffect, x, y);
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
@@ -4253,12 +4458,10 @@ export class GameController {
     // unit toward the direction it's walking, for as long as this Move is
     // active.
     this.#playAnim(unit, "Move", { from, to: { x, y } });
-    this.#stomp(
-      stomped,
-      x,
-      y,
-      tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE,
-    );
+    const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
+    this.#stomp(stomped, x, y, walkSeconds);
+    // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
+    this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
     // Re-select at the new position so the player can immediately follow
@@ -4527,6 +4730,9 @@ export class GameController {
         slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
+    // At the clip's last Attack tag, with no shot's travel (FUN_0042d720
+    // at 0x42f2cc; the time it stored at 0x42e6bf).
+    this.#syncCrystalDebuffs(tagTimes.at(-1) ?? 0);
     const clipSeconds = attackerPuppet
       ? clipDuration(attackerPuppet, animName)
       : 0;
@@ -4606,6 +4812,9 @@ export class GameController {
     }
     this.#playEventReactions(result.events, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
+    // As the heal lands: its clip's first Attack tag (FUN_0042d720 at
+    // 0x42f5d9).
+    this.#syncCrystalDebuffs(windupDelay);
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -5210,6 +5419,8 @@ export class GameController {
           "front",
           true,
         );
+        // Its debuff burns out as it breaks (FUN_00432490 at 0x4329b5).
+        this.#setCrystalDebuff(dead, 0, delayOf(id));
       }
       this.#slowDown(slowMotionDelayOf(id));
     }

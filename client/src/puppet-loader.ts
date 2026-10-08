@@ -182,7 +182,11 @@ export type AnimName =
   | "Defeated2"
   | "Defeated3"
   | "Defeated4"
-  | "Defeated5";
+  | "Defeated5"
+  /** A second set of entrance, loop and exit clips (anim types 36-38). The crystal debuff plays them at its second level - see game-controller.ts's CrystalDebuff. */
+  | "Play2"
+  | "Idle2"
+  | "Death2";
 
 /**
  * What a puppet part draws. Nearly always a loaded texture; a canvas for a
@@ -494,6 +498,9 @@ export async function loadAnimatedPuppet(
     "Defeated3",
     "Defeated4",
     "Defeated5",
+    "Play2",
+    "Idle2",
+    "Death2",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};

@@ -848,6 +848,24 @@ test("loadAnimatedPuppet: a Play-only puppet (no Idle at all) loads fine - a pur
   ok(!p.clips.Idle);
 });
 
+test("loadAnimatedPuppet: loads the second set of clips, Play2, Idle2 and Death2 (the crystal debuff's)", async () => {
+  restoreImg = mockImages({});
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/debuff.Puppet": `<Puppet>
+      <Anim type="Idle" name="d/Idle"/>
+      <Anim type="Play2" name="d/Play2"/>
+      <Anim type="Idle2" name="d/Idle2"/>
+      <Anim type="Death2" name="d/Death2"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/d/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/d/Play2.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/d/Idle2.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/d/Death2.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("debuff");
+  ok(p.clips.Play2 && p.clips.Idle2 && p.clips.Death2);
+});
+
 // --- loadEffect ----------------------------------------------------------
 
 test("loadEffect: follows an .EffectGroup wrapper's <Puppet Filename> to the real puppet", async () => {

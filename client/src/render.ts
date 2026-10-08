@@ -29,8 +29,10 @@ export const PUPPET_UNITS_PER_TILE = 100;
 // Extra puppet-space (+Y-up) lift applied to every aura effect on top of
 // its own settings.xml <OffsetY>, so head-height ones (KnockedOut's ring
 // at 15) clear the head instead of overlapping it. One shared nudge
-// rather than a per-aura fudge - tune if an effect sits wrong.
-const AURA_EXTRA_LIFT = 15;
+// rather than a per-aura fudge - tune if an effect sits wrong. Exported so
+// game-controller.ts can take it back off an effect whose place is known
+// (the crystal debuff).
+export const AURA_EXTRA_LIFT = 15;
 // Health bar's aspect ratio - matches the real Health-*.png art (154x18 hd/
 // 77x9 sd, same ratio either way) so the bar scales as one unit with `ts`
 // instead of a fixed pixel height that'd look right at only one distance.

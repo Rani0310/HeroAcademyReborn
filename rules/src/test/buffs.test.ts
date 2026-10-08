@@ -7,6 +7,7 @@ import {
   consumeBuffs,
   attachBuff,
   crystalDamageBonus,
+  assaultSquareCount,
 } from "../buffs.js";
 import {
   createUnit,
@@ -234,6 +235,26 @@ test("crystalDamageBonus: a knocked-out unit, or one off the squares, counts for
     premiumTiles: [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
   });
   equal(crystalDamageBonus(state, 0), 0);
+});
+
+test("assaultSquareCount: counts the player's standing units on Assault Boost squares", () => {
+  const onOne = createUnit("e", unitStats(), 0, 4, 0);
+  const onOther = createUnit("e", unitStats(), 0, 4, 4);
+  const down = createUnit("k", unitStats(), 0, 3, 0);
+  down.knockedOut = true;
+  const enemy = createUnit("w", unitStats(), 1, 5, 0);
+  const elsewhere = createUnit("g", unitStats(), 0, 4, 2);
+  const state = gameState([onOne, onOther, down, enemy, elsewhere], {
+    premiumTiles: [
+      { type: "VictoryDamageAdd", x: 4, y: 0 },
+      { type: "victorydamageadd", x: 4, y: 4 },
+      { type: "VictoryDamageAdd", x: 3, y: 0 },
+      { type: "VictoryDamageAdd", x: 5, y: 0 },
+      { type: "Power", x: 4, y: 2 },
+    ],
+  });
+  equal(assaultSquareCount(state, 0), 2);
+  equal(assaultSquareCount(state, 1), 1);
 });
 
 test("barrierCharges: sums barrier effect values, 0 when none", () => {

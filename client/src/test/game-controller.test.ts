@@ -1091,8 +1091,12 @@ const STILL_FX_XML = `<Puppet>
 const pictureOf = (pose: PuppetPose | undefined) =>
   pose && srcOf(pose[0]!.image).split("/").at(-1);
 // A crystal's puppet: whole, cracked under HealthMiddle and broken under
-// HealthWeak, the way the shipped crystals swap their parts.
+// HealthWeak, the way the shipped crystals swap their parts. Like every
+// shipped crystal, its footprint's bottom is 20 below its origin.
 const CRYSTAL_XML = TEST_PUPPET_XML.replace(
+  "<Puppet>",
+  "<Puppet>\n  <CornerOffsetY>-20</CornerOffsetY>",
+).replace(
   '<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>',
   `<Attachment name="cracked" textureName="test/cracked.png"/>
   <Attachment name="broken" textureName="test/broken.png"/>
@@ -1106,6 +1110,46 @@ const CRYSTAL_ART = {
   "test/cracked.png": { w: 10, h: 10 },
   "test/broken.png": { w: 10, h: 10 },
 };
+// The crystal debuff's two puppets ("back" behind the crystal, "front" over
+// it). Each clip shows a picture of its own name ("backPlay"), then a
+// "...Late" one from halfway through, so a frame shows which clip is up
+// and which half of it.
+const DEBUFF_SECONDS: Record<string, number> = {
+  Play: 0.5,
+  Idle: 1,
+  Death: 0.4,
+  Play2: 0.6,
+  Idle2: 1,
+  Death2: 0.3,
+};
+const debuffXml = (side: "back" | "front") => `<Puppet>
+  ${Object.keys(DEBUFF_SECONDS)
+    .flatMap((clip) => [clip, `${clip}Late`])
+    .map(
+      (look) =>
+        `<Attachment name="${look}" textureName="debuff/${side}${look}.png"/>`,
+    )
+    .join("\n  ")}
+  <Part type="Flames" bone="BoneRoot" defaultAttachment="Idle"/>
+  ${Object.entries(DEBUFF_SECONDS)
+    .map(
+      ([clip, seconds]) => `<Anim type="${clip}" name="debuff/${clip}">
+    <Tag Type="OverrideAttachment" Time="0" Part="Flames" Attachment="${clip}"/>
+    <Tag Type="OverrideAttachment" Time="${seconds / 2}" Part="Flames" Attachment="${clip}Late"/>
+  </Anim>`,
+    )
+    .join("\n  ")}
+</Puppet>`;
+const DEBUFF_ART = Object.fromEntries(
+  ["back", "front"].flatMap((side) =>
+    Object.keys(DEBUFF_SECONDS).flatMap((clip) =>
+      [clip, `${clip}Late`].map((look) => [
+        `debuff/${side}${look}.png`,
+        { w: 30, h: 40 },
+      ]),
+    ),
+  ),
+);
 // The impaler's throw: the test puppet's Attack, which lands at 0.5s, plus
 // her yank on the rope at 1.0s (an Ability tag).
 const HARPOONER_XML = TEST_PUPPET_XML.replace(
@@ -1223,6 +1267,14 @@ beforeEach(() => {
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
+      if (url.endsWith("/Effects/CrystalDebuff01.Puppet")) {
+        return debuffXml("back");
+      }
+      if (url.endsWith("/Effects/CrystalDebuffFront01.Puppet")) {
+        return debuffXml("front");
+      }
+      const debuffClip = /\/debuff\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (debuffClip) return clipXml(DEBUFF_SECONDS[debuffClip]!);
       if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
         return fxXml("crystalDestruction");
       }
@@ -4781,6 +4833,340 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
   game.handleHandClick(0);
   game.handleTileClick(2, 2);
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
+});
+
+// --- the crystal debuff ------------------------------------------------------
+
+/** What `crystal`'s debuff shows in `frame`: [draw order, height, picture] for the puppet behind it, then the one in front - nothing while it's hidden. */
+const debuffOn = (frame: RenderState, crystal: { id: number }) =>
+  (frame.auraPoses.get(crystal.id) ?? [])
+    .filter((a) => Math.abs(a.zOrder) === 10)
+    .map((a) => [a.zOrder, a.offsetY, lookOf(a.pose)]);
+/** Both puppets on `look`'s picture: behind the crystal and over it, at its footprint's bottom - its CornerOffsetY, -20, less the 15 the renderer lifts every aura by. */
+const lit = (look: string) => [
+  [-10, -35, `back${look}`],
+  [10, -35, `front${look}`],
+];
+const ASSAULT_SQUARES = [
+  { type: "VictoryDamageAdd", x: 4, y: 0 },
+  { type: "VictoryDamageAdd", x: 4, y: 4 },
+];
+/** A board with Assault Boost squares at 4,0 and 4,4 and `preplace` on it, every unit in `puppets` drawn. */
+const assaultBoard = (
+  preplace: PreplacedUnit[],
+  puzzleOver: Partial<PuzzleData> = {},
+  puppets = ["knight", "crystal"],
+  art = {},
+) =>
+  board(
+    preplace,
+    {},
+    { premiumTiles: ASSAULT_SQUARES, ...puzzleOver },
+    [],
+    { ...CRYSTAL_ART, ...DEBUFF_ART, ...art },
+    puppets,
+  );
+/** Two knights of yours, ready to walk onto the squares from 2,0 and 4,2; your crystal at 1,2 and the enemy's at 7,2. */
+const ASSAULT = [
+  placed("knight", 2, 0),
+  placed("knight", 4, 2),
+  placed("crystal", 1, 2),
+  placed("crystal", 7, 2, 1),
+];
+
+test("a unit walking onto an Assault Boost square lights the enemy crystal halfway there: Play, then Idle over and over, behind and in front", async () => {
+  const { game, advance } = await assaultBoard(ASSAULT);
+  const [, , ours, theirs] = game.game.units;
+  deepEqual(debuffOn(advance(0), theirs!), [], "dark to start with");
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0); // two tiles: 0.6s
+  deepEqual(debuffOn(advance(290), theirs!), []);
+  deepEqual(debuffOn(advance(20), theirs!), lit("Play"), "0.3s: halfway");
+  deepEqual(debuffOn(advance(310), theirs!), lit("PlayLate"));
+  deepEqual(debuffOn(advance(230), theirs!), lit("Idle"), "0.85s");
+  deepEqual(debuffOn(advance(550), theirs!), lit("IdleLate"));
+  deepEqual(debuffOn(advance(450), theirs!), lit("Idle"), "round again");
+  deepEqual(debuffOn(advance(0), ours!), [], "your own crystal stays dark");
+});
+
+test("a second unit on a square plays the second level, Play2 then Idle2; stepping off brings it down with Death2, and the last one off with Death", async () => {
+  const { game, advance } = await assaultBoard(ASSAULT);
+  const theirs = game.game.units[3]!;
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  advance(1500);
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 4); // 0.6s: the change at 0.3s
+  deepEqual(debuffOn(advance(310), theirs), lit("Play2"));
+  deepEqual(debuffOn(advance(340), theirs), lit("Play2Late"));
+  deepEqual(debuffOn(advance(300), theirs), lit("Idle2"), "0.95s");
+  advance(1000);
+  game.handleTileClick(4, 3); // one tile back: 0.3s, the change at 0.15s
+  deepEqual(debuffOn(advance(160), theirs), lit("Death2"));
+  deepEqual(debuffOn(advance(160), theirs), lit("Death2Late"));
+  deepEqual(debuffOn(advance(180), theirs), lit("Idle"), "0.5s");
+  advance(1000);
+  game.handleTileClick(4, 0);
+  game.handleTileClick(3, 0);
+  deepEqual(debuffOn(advance(160), theirs), lit("Death"));
+  deepEqual(debuffOn(advance(240), theirs), lit("DeathLate"));
+  deepEqual(debuffOn(advance(200), theirs), [], "burnt out at 0.55s");
+});
+
+test("an action that leaves the count as it was changes nothing: the loop runs on", async () => {
+  const { game, advance } = await assaultBoard([
+    placed("knight", 4, 0),
+    placed("knight", 4, 2),
+    placed("knight", 2, 2),
+    placed("crystal", 7, 2, 1),
+  ]);
+  const theirs = game.game.units[3]!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1); // nowhere near a square
+  deepEqual(debuffOn(advance(600), theirs), lit("IdleLate"), "level 1");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 4); // Play2 from 0.9s, Idle2 from 1.5s
+  deepEqual(debuffOn(advance(1500), theirs), lit("Idle2Late"));
+  game.handleTileClick(2, 1);
+  game.handleTileClick(2, 2);
+  deepEqual(debuffOn(advance(300), theirs), lit("Idle2Late"), "level 2");
+});
+
+test("while a change waits, the effect stops where it was; a change made before it starts takes its place", async () => {
+  const held = await assaultBoard(ASSAULT);
+  let theirs = held.game.game.units[3]!;
+  held.game.handleTileClick(2, 0);
+  held.game.handleTileClick(4, 0);
+  // Play from 0.3s, then Idle from 0.8s: 0.85s into it here.
+  held.advance(1650);
+  held.game.handleTileClick(4, 2);
+  held.game.handleTileClick(4, 4);
+  deepEqual(
+    debuffOn(held.advance(200), theirs),
+    lit("IdleLate"),
+    "still on the second half - running, Idle would have come round",
+  );
+  deepEqual(debuffOn(held.advance(110), theirs), lit("Play2"));
+
+  const replaced = await assaultBoard(ASSAULT);
+  theirs = replaced.game.game.units[3]!;
+  replaced.game.handleTileClick(2, 0);
+  replaced.game.handleTileClick(4, 0); // level 1 at 0.3s...
+  replaced.advance(100);
+  replaced.game.handleTileClick(4, 2);
+  replaced.game.handleTileClick(4, 4); // ...level 2 at 0.4s
+  deepEqual(debuffOn(replaced.advance(250), theirs), [], "no Play at 0.3s");
+  deepEqual(debuffOn(replaced.advance(60), theirs), lit("Play2"));
+});
+
+test("a unit already on a square as the board starts has the crystal lit from the first frame, with no entrance; undo and reset snap it back the same way", async () => {
+  const { game, frames, advance } = await assaultBoard([
+    placed("knight", 4, 0),
+    placed("knight", 4, 2),
+    placed("crystal", 7, 2, 1),
+  ]);
+  const theirs = game.game.units[2]!;
+  deepEqual(debuffOn(frames.at(-1)!, theirs), lit("Idle"));
+  game.handleTileClick(4, 0);
+  game.handleTileClick(3, 0);
+  advance(1000);
+  deepEqual(debuffOn(advance(0), theirs), [], "walked off: out");
+  game.undo();
+  deepEqual(debuffOn(advance(10), theirs), lit("Idle"), "back, no Play");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 4);
+  deepEqual(debuffOn(advance(1000), theirs), lit("Idle2"));
+  game.resetTurn();
+  deepEqual(debuffOn(advance(10), theirs), lit("Idle"), "no Death2");
+});
+
+test("a third unit on a square keeps the second level's look; three on them as the board starts show nothing", async () => {
+  const squares = [
+    ...ASSAULT_SQUARES,
+    { type: "VictoryDamageAdd", x: 5, y: 0 },
+  ];
+  const third = await assaultBoard(
+    [
+      placed("knight", 4, 0),
+      placed("knight", 4, 4),
+      placed("knight", 5, 2),
+      placed("crystal", 7, 2, 1),
+    ],
+    { premiumTiles: squares },
+  );
+  const theirs = third.game.game.units[3]!;
+  deepEqual(debuffOn(third.frames.at(-1)!, theirs), lit("Idle2"));
+  third.game.handleTileClick(5, 2);
+  third.game.handleTileClick(5, 0);
+  deepEqual(debuffOn(third.advance(400), theirs), lit("Idle2"));
+  deepEqual(debuffOn(third.advance(200), theirs), lit("Idle2Late"));
+
+  const three = await assaultBoard(
+    [
+      placed("knight", 4, 0),
+      placed("knight", 4, 4),
+      placed("knight", 5, 0),
+      placed("crystal", 7, 2, 1),
+    ],
+    { premiumTiles: squares },
+  );
+  deepEqual(debuffOn(three.frames.at(-1)!, three.game.game.units[3]!), []);
+});
+
+test("knocking out the unit on the square takes it down at the attacker's last Attack tag", async () => {
+  // The orc on the square lights your crystal. The volley hits at 0.1s
+  // and 0.9s.
+  const { game, frames, advance } = await assaultBoard(
+    [
+      placed("volley", 3, 0),
+      placed("orc", 4, 0, 1, { healthFraction: 0.1 }),
+      placed("crystal", 1, 2),
+    ],
+    {},
+    ["volley", "crystal"],
+  );
+  const ours = game.game.units[2]!;
+  deepEqual(debuffOn(frames.at(-1)!, ours), lit("Idle"));
+  game.handleTileClick(3, 0);
+  game.handleTileClick(4, 0);
+  ok(game.game.units[1]!.knockedOut);
+  deepEqual(debuffOn(advance(890), ours), lit("Idle"), "held where it was");
+  deepEqual(debuffOn(advance(20), ours), lit("Death"), "the last tag's 0.9s");
+  advance(1000); // the knockout's slow motion
+  deepEqual(debuffOn(advance(1000), ours), []);
+});
+
+test("a crystal knocked out burns out as the shot breaks it, not as it's loosed", async () => {
+  // Your knight on the square lights theirs; your archer finishes it.
+  const { game, frames, advance } = await assaultBoard(
+    [
+      placed("knight", 4, 0),
+      placed("archer", 5, 2),
+      placed("crystal", 7, 2, 1, { healthFraction: 0.1 }),
+    ],
+    {},
+    ["archer", "crystal"],
+    PROJECTILE_ART,
+  );
+  const theirs = game.game.units[2]!;
+  deepEqual(debuffOn(frames.at(-1)!, theirs), lit("Idle"));
+  game.handleTileClick(5, 2);
+  game.handleTileClick(7, 2); // looses at 0.5s, two tiles at ten a second
+  ok(theirs.knockedOut);
+  deepEqual(debuffOn(advance(600), theirs), lit("Idle"), "the arrow's flying");
+  deepEqual(debuffOn(advance(110), theirs), lit("Death"), "it lands: 0.7s");
+  advance(1000); // the knockout's slow motion
+  deepEqual(debuffOn(advance(1000), theirs), []);
+});
+
+test("a deploy onto a square lights it at once", async () => {
+  const { game, advance } = await assaultBoard([placed("crystal", 7, 2, 1)], {
+    hand: ["knight"],
+    deployZone: [{ x: 4, y: 0, player: 0 }],
+  });
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(10), game.game.units[0]!), lit("Play"));
+});
+
+test("a revive on a square lights it as the heal lands, at the healer's first Attack tag", async () => {
+  const { game, advance } = await assaultBoard(
+    [
+      placed("sorcerer", 2, 0),
+      placed("knight", 4, 0, 0, { knockedOut: true }),
+      placed("crystal", 7, 2, 1),
+    ],
+    {},
+    ["sorcerer", "crystal"],
+  );
+  const theirs = game.game.units[2]!;
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  ok(!game.game.units[1]!.knockedOut);
+  deepEqual(debuffOn(advance(290), theirs), []);
+  deepEqual(debuffOn(advance(20), theirs), lit("Play"), "its Ability's 0.3s");
+});
+
+test("a potion standing a unit up on a square lights it 0.25s after", async () => {
+  const { game, advance } = await assaultBoard(
+    [
+      placed("knight", 4, 0, 0, { knockedOut: true }),
+      placed("crystal", 7, 2, 1),
+    ],
+    { hand: ["potion"] },
+  );
+  const theirs = game.game.units[1]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(240), theirs), []);
+  deepEqual(debuffOn(advance(20), theirs), lit("Play"));
+});
+
+test("a spell knocking out the unit on a square takes it down 0.7s after the cast", async () => {
+  const { game, frames, advance } = await assaultBoard(
+    [placed("orc", 4, 0, 1, { healthFraction: 0.1 }), placed("crystal", 1, 2)],
+    { hand: ["inferno"] },
+  );
+  const ours = game.game.units[1]!;
+  deepEqual(debuffOn(frames.at(-1)!, ours), lit("Idle"));
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0);
+  ok(game.game.units[0]!.knockedOut);
+  deepEqual(debuffOn(advance(690), ours), lit("Idle"));
+  deepEqual(debuffOn(advance(20), ours), lit("Death"));
+});
+
+test("the crystal debuff's art is only loaded for a board with both a crystal and an Assault Boost square", async () => {
+  const debuffFetches = (urls: string[]) =>
+    urls.filter((url) =>
+      /\/Effects\/CrystalDebuff(Front)?01\.Puppet$/.test(url),
+    ).length;
+  let fetched = recordFetches();
+  await assaultBoard(ASSAULT);
+  equal(debuffFetches(fetched), 2, "both puppets");
+  fetched = recordFetches();
+  await assaultBoard(ASSAULT, {
+    premiumTiles: [{ type: "Power", x: 4, y: 0 }],
+  });
+  equal(debuffFetches(fetched), 0, "no Assault Boost square");
+  fetched = recordFetches();
+  await assaultBoard([placed("knight", 2, 0)]);
+  equal(debuffFetches(fetched), 0, "no crystal");
+});
+
+test("a crystal with no art of its own shows no debuff", async () => {
+  const { game, advance } = await assaultBoard(ASSAULT, {}, ["knight"]);
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(1000), game.game.units[3]!), []);
+});
+
+test("a debuff loop with no length holds its opening frame", async () => {
+  // Its Idle a single keyframe, so its "...Late" picture, at 0.5s, is past
+  // the end.
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) =>
+    String(input).endsWith("/debuff/Idle.PuppetAnim")
+      ? Promise.resolve(new Response(STILL_CLIP))
+      : ours(input as RequestInfo)) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+  const { game, advance } = await assaultBoard([
+    placed("knight", 4, 0),
+    placed("crystal", 7, 2, 1),
+  ]);
+  deepEqual(debuffOn(advance(700), game.game.units[1]!), lit("Idle"));
+});
+
+test("debuff art that won't load is warned about, and the board plays on without it", async () => {
+  breakFetch((url) => url.endsWith("/Effects/CrystalDebuff01.Puppet"));
+  const { game, advance } = await assaultBoard(ASSAULT);
+  ok(warned("Failed to load the crystal debuff art"));
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(1000), game.game.units[3]!), []);
+  equal(game.game.units[0]!.x, 4);
 });
 
 // --- the hint arrow ----------------------------------------------------------

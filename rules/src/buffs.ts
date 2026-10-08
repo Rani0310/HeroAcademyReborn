@@ -50,6 +50,26 @@ export function crystalDamageBonus(state: GameState, player: number): number {
 }
 
 /**
+ * How many of `player`'s standing units are on an Assault Boost
+ * (VictoryDamageAdd) square - the original's FUN_0045bdf0. The other
+ * side's crystals show it as the level of their debuff effect: one unit
+ * lights it, two or more light it harder (the client's crystal debuff).
+ */
+export function assaultSquareCount(state: GameState, player: number): number {
+  return state.units.filter(
+    (unit) =>
+      unit.player === player &&
+      !unit.knockedOut &&
+      state.premiumTiles.some(
+        (t) =>
+          t.x === unit.x &&
+          t.y === unit.y &&
+          t.type.toLowerCase() === "victorydamageadd",
+      ),
+  ).length;
+}
+
+/**
  * `unit`'s value for `stat` with any premium square it stands on and its
  * buffs applied, built the way the original's own stat getters build it
  * (re/README.md "Damage formula"): Power starts with SOUL_LEECH_POWER for

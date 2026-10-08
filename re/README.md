@@ -457,6 +457,63 @@ Two ordinary 1.2 dwarves would only reach 1040.
 Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
 `premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
 
+### The crystal debuff (confirmed 2026-10-07)
+
+The purple flames on a crystal while the other side holds Assault Boost
+squares. Read from raw disassembly.
+
+- **The puppets.** The unit-puppet builder `FUN_0043e260` gives any type
+  with the crystal flag (`+0x199 & 4`) two extra puppets, named in the
+  binary rather than the data: `Effects/CrystalDebuffFront01` (`0x51ed14`,
+  view `+0xac`, added at ZOrder 10) and `Effects/CrystalDebuff01`
+  (`0x51ed34`, view `+0xb0`, ZOrder -10). Both go at
+  `(contentWidth * anchorX, 0)` of the crystal's node (`0x43eabe`-`0x43eaee`),
+  its anchor x on its bottom edge. The pose composer draws a puppet's parts
+  at their position less its CornerOffset (see "Puppet scale"), so that's
+  CornerOffsetY (-20 for every crystal) below the crystal puppet's origin,
+  and straight under it (0.5 x SizeX 100 + CornerOffsetX -50 = 0). The
+  crystal's own `<ScaleX>`/`<ScaleY>` don't reach them. Then the builder
+  sets level 0 (3 for a dead crystal), instantly.
+- **The level.** `FUN_0045bdf0(player)` counts `player`'s units not in
+  state 9/10 standing on a `VictoryDamageAdd` (4) square. Each player's
+  crystals take the other player's count (`FUN_00481d20`: players[1]'s
+  get count(0), players[0]'s count(1)); `FUN_00481dd0` applies it to every
+  crystal in a player's victory list, 0 for one in state 9/10. Every
+  action record stores the counts before (`+0x7c`/`+0x80`) and after
+  (`+0x84`/`+0x88`) it runs (`FUN_0042bb40`, `0x42bcc0`/`0x42cde5`).
+- **Setting it**, `FUN_0043f850(level, animate, delay)`, which stores the
+  level at view `+0xb4` either way. Anim types: Idle 0, Death 0x15, Play
+  0x1e, Play2 0x24, Idle2 0x25, Death2 0x26 (`FUN_00404120`).
+  - Instant: stopAllActions on both, then level 1 loops Idle, level 2
+    loops Idle2, anything else `setVisible(false)`. So three or more units
+    on the squares at once show nothing.
+  - Animated, only on a change: up to 1 plays Play then loops Idle; down
+    to 1 (from more), Death2 then Idle; up to 2, Play2 then Idle2; down to
+    anything else (0), Death then CCHide. Going up to 3 or more changes
+    nothing (the level-2 look stays). The change runs as
+    `Sequence(DelayTime(delay), Show, clip [, Hide])` after stopAllActions
+    on both puppets, so whatever showed stops where it is for the delay.
+- **When.** `FUN_0042d720`'s cases (jump table `0x431360`, indexed by
+  action type - 2) apply the record's after-counts, animated:
+  Deploy at 0 (`0x42db94`); Move at half the walk, `trunc(sqrt(dx² + dy²))
+  - 0.3 / 2` (`0x42dd5e`-`0x42de97`); Attack at the attacker clip's last
+Attack tag, 0.4 if none, without a shot's travel (`0x42e6bf`,
+`0x42f2e2`); Heal at the clip's first Attack tag, 0.52 if none
+(`0x42f5dc`, `0x42f833`); Equip at 0.25 (`0x42ffe5`); CastPower at 0.7
+(`0x4309d8`). The ally-ability and swap cases never call it. A crystal
+knocked out sets 0, animated, at its hit's delay (`FUN_00432490`at`0x4329b5`). Instant refreshes: the board's setup (`GameScene::setGame`,
+`0x47d7bf`), the undo/reset buttons (`0x47ebae`), the undo snap
+(`FUN_0042af30`, `0x42baa6`) and turn start (`0x48413d`).
+- No sounds or spawned effects: none of its clips has a tag.
+
+Ported in `rules/src/buffs.ts` (`assaultSquareCount`) and
+`client/src/game-controller.ts` (`CrystalDebuff`, `#setCrystalDebuff`,
+`#syncCrystalDebuffs`, the two puppets drawn as auras at ZOrder ±10). Not
+ported: the turn-start refresh (the remake has no turn handover), the
+move's truncated distance (the remake walks `hypot * 0.3`, and the
+debuff follows its walk), and the 0.4/0.52 defaults (the remake times
+those hits at 0 when a clip has no tag).
+
 ### Chain lightning targeting (confirmed 2026-09-26)
 
 `re/findings/steam_chain_gather.c` / `steam_chain_helpers.c`, scripts
@@ -724,8 +781,8 @@ in the cast case of the action executor (`FUN_0042bb40`,
   - Otherwise it spawns three `HealingCross.png` sprites at the unit's
     position + (0,-10), (-15,0) and (15,10) points. Each starts at opacity
     0 and scale 0.1, then runs `Sequence(Delay(0.15 × i), Spawn(MoveBy(0.4,
-    (0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
-    Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
+(0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
+Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
     (`0x431b07`-`0x431e5a`). These are the green plus signs.
 
 Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
@@ -748,6 +805,7 @@ necromancer and two void monks; their crystal doesn't count). 800 / 6
 gives **+135** on each, the number the user saw in the original.
 
 Not ported:
+
 - the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech);
 - SoulLeech01 on a leeching attacker;
 - the crosses on any heal but a transfer;
@@ -759,6 +817,7 @@ original adds each to the board at its unit's z + 1.
 
 **The wraith's consume is +100, in both builds.** The user saw +150 on
 Nom Nom Nom (challenge005), and the wiki says 150. Checked:
+
 - Steam `FUN_00450d40`: `imul ecx, ecx, 0x64`.
 - iOS 1.4.7: the same function at `0x115b04` (`movs r1, #0x64; muls`, then
   the max-HP adder at `0x115d58`).
@@ -778,6 +837,7 @@ build we have shows +100 there. Where +150 comes from is still open.
 
 A unit's bar is its own node, built by `0x486770` with `FUN_004868a0`. It
 holds:
+
 - the main fill (`+0x108`), a CCProgressTimer;
 - the yellow trail (`+0x10c`, `UI/Health-EffectBar.png`);
 - the low-health warning, the background, and the `HP_Debuff.png` timer.
@@ -788,7 +848,7 @@ animate = 1, and the moment the change lands.
 
 - **How long it shows.** When animating, the bar node runs
   `Sequence(Delay(delay), Show, FadeTo(0.1, 255), Delay(1.0), FadeTo(0.1,
-  0), Hide)` (`0x486f43`-`0x486fcd`). It fades in as the change lands,
+0), Hide)` (`0x486f43`-`0x486fcd`). It fades in as the change lands,
   stays a second, and fades out: 1.2s in all. A new change stops it
   (`stopAllActions`) and starts over. The HUD's two player bars
   (`0x47ffd2`, flag `+0x11c` set at `0x480091`) run a plain `Show` in place
@@ -809,6 +869,7 @@ animate = 1, and the moment the change lands.
   `FUN_0043f690` sets a bar with animate = 0, which doesn't show it.
 
 Ported in `client/src/game-controller.ts`:
+
 - the 1.2s show with its fades (`HEALTH_BAR_SHOWN_SECONDS`,
   `#healthBarShownMs`, and the bar opacity in `render.ts`); a hit that
   changes no HP shows no bar;
@@ -1377,9 +1438,10 @@ stripped, so plain functions are named here by the log strings they print.
 It builds each selector's address from a `movw`/`movt` pair plus
 `add rX, pc`, which `otool -tV` doesn't resolve. Resolving those against
 `__objc_selrefs`/`__objc_classrefs`/`__cfstring` (file offset = address
+
 - 0x4000) shows which method makes each call. The menus and the board are
-screens on the app delegate's `mNavigationController`, a stock
-`UINavigationController`:
+  screens on the app delegate's `mNavigationController`, a stock
+  `UINavigationController`:
 
 - The main menu's buttons push their screens with `animated:YES`
   (`gamesButtonPressed` at `0x2afb06`; `challengesButtonPressed` pushes a
@@ -1442,7 +1504,7 @@ shows meanwhile. Same binary and method as "iOS screen navigation".
   minimum show time 0, and the label font from Robot's added
   `+getDefaultLabelFont`. `-[itacticsAppDelegate initGameComplete]` sets
   that to `[UIFont fontForHeightWithName:@"BlambotFXProHeavyLowerCapsBB"
-  height:40]` (`0x2a60a2`). `fontForHeightWithName:height:` is Robot's
+height:40]` (`0x2a60a2`). `fontForHeightWithName:height:` is Robot's
   `UIFont (RobotAdditions)` (`0x2d70f8`): with `autoScale` off it takes the
   largest size, stepping down from the height by 0.5, whose `lineHeight`
   fits. The font's hhea metrics (ascender 750, descender -250, no gap, 1000
@@ -1477,7 +1539,7 @@ as "iOS screen navigation". An iPhone screenshot of the original
   "Next Tutorial" when the division is the tutorials and "Next Challenge"
   otherwise (both through `0x27ffe8`); on a loss it's "Retry". Each goes
   through `0x336230` to the card's constructor `0x335868(label, won,
-  hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
+hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
   and `isLast` = index == length - 1 (a loss passes won 0, hasNext 1,
   isLast 0).
 - **The buttons.** The base popup (`0x171f90`) makes a large button,

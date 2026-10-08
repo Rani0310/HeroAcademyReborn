@@ -31,6 +31,7 @@ export {
   barrierCharges,
   consumeBuffs,
   attachBuff,
+  assaultSquareCount,
 } from "./buffs.js";
 export {
   manhattanDistance,
