@@ -595,6 +595,36 @@ export async function loadPuppetUpgrades(
   return byName;
 }
 
+/**
+ * A type's puppet anchor when database.xml gives it none: the middle of
+ * the puppet's box, which the original's EntityTypeInfo constructor sets
+ * (`+0x1f4`, 0x48eb5e) before `<AnchorPoint>` overrides it.
+ */
+export const DEFAULT_ANCHOR_POINT = { x: 0.5, y: 0.5 };
+
+/**
+ * Loads each entity's `<AnchorPoint x= y=>`, keyed by name: the fraction of
+ * its puppet's box that stands on the unit's position (see puppet-loader.ts's
+ * artOffset). The original reads it at 0x48fa56, and an attribute left out
+ * keeps DEFAULT_ANCHOR_POINT's value. An entity without one isn't in the map.
+ */
+export async function loadAnchorPoints(
+  url: string,
+): Promise<Map<string, { x: number; y: number }>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, { x: number; y: number }>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const anchorEl = entityEl.querySelector(":scope > AnchorPoint");
+    if (!anchorEl) continue;
+    byName.set(requiredAttr(entityEl, "name"), {
+      x: attrFloat(anchorEl, "x", DEFAULT_ANCHOR_POINT.x),
+      y: attrFloat(anchorEl, "y", DEFAULT_ANCHOR_POINT.y),
+    });
+  }
+  return byName;
+}
+
 const PROJECTILE_MOVE_TYPES: Record<string, ProjectileSpec["moveType"]> = {
   Direct: "direct",
   Arc: "arc",

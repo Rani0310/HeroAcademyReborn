@@ -248,12 +248,15 @@ interface AnimatedPart {
 export interface AnimatedPuppet {
   parts: AnimatedPart[];
   /**
-   * `<CornerOffsetX>`/`<CornerOffsetY>`, puppet units (+y up). Only read for
-   * an aimed effect: the pyro's PyroImpact flame is authored blowing from
-   * (150, 0) back toward -x, and that point is where it emits from - see
-   * render.ts's CastEffectDraw.aimOrigin.
+   * `<CornerOffsetX>`/`<CornerOffsetY>`, puppet units (+y up): the bottom-left
+   * corner of the puppet's `size` box, from its origin - see artOffset().
+   * An aimed effect reads it too: the pyro's PyroImpact flame is authored
+   * blowing from (150, 0) back toward -x, and that point is where it emits
+   * from - see render.ts's CastEffectDraw.aimOrigin.
    */
   cornerOffset: { x: number; y: number };
+  /** `<SizeX>`/`<SizeY>`, puppet units: the box a unit stands on its tile by - see artOffset(). */
+  size: { x: number; y: number };
   /** `<ScaleX>`/`<ScaleY>`: the whole puppet's size about its origin, `{x: 1, y: 1}` for most - see poseAt(). */
   scale: { x: number; y: number };
   /** Every attachment this puppet can show, keyed by attachment name - a part's default plus every name any loaded clip's OverrideAttachment tags can swap it to (e.g. a wince/grimace face during Damaged - see poseAt()). */
@@ -625,6 +628,7 @@ export async function loadAnimatedPuppet(
   return {
     parts,
     cornerOffset: { x: puppet.cornerOffsetX, y: puppet.cornerOffsetY },
+    size: { x: puppet.sizeX, y: puppet.sizeY },
     scale: { x: puppet.scaleX, y: puppet.scaleY },
     images,
     clips,
@@ -825,8 +829,8 @@ function scaledPoint(
 
 /**
  * Where `bone` is `t` seconds into `animName` (falling back to Idle, like
- * poseAt), in the space poseAt's ops draw in: puppet units from the feet
- * anchor, +x right, +y down, before render.ts applies facing and tile
+ * poseAt), in the space poseAt's ops draw in: puppet units from the
+ * puppet's origin, +x right, +y down, before render.ts applies facing and tile
  * scale. The rig is flat - every bone is keyed on its own and composed
  * only with BoneRoot (see attachmentTransformOps) - so this is that same
  * composition applied to the bone's own origin. Null if the clip has no
@@ -867,6 +871,32 @@ export function cornerPointAt(
     puppet,
     throughRoot(root, puppet.cornerOffset.x, puppet.cornerOffset.y),
   );
+}
+
+/**
+ * Where a unit's puppet origin stands from the unit's position on the
+ * board - its tile's centre (see render.ts's #unitPoint) - in puppet units,
+ * +x right, +y down, facing `facing`. The original moves the unit's node
+ * onto that position (a CCMoveTo, 0x4497f0) and hangs the puppet off it by
+ * its type's database.xml `<AnchorPoint>` (`anchor`): the node is the
+ * puppet's `size` box (setContentSize, 0x498ee2), the anchor is that
+ * fraction of the box (setAnchorPoint, 0x43e480), and the art's origin sits
+ * -cornerOffset into the box (every part is laid out at its bone point
+ * minus the corner offset, 0x499f50). Facing left (0x43e458) flips the
+ * node's x scale and leaves its anchor alone, so the art mirrors about the
+ * unit's position. (Only a type drawn as one flat sprite also moves its
+ * anchor to 1 - x, 0x43e5f3: a sprite's flip mirrors its texture in place.)
+ */
+export function artOffset(
+  puppet: AnimatedPuppet,
+  anchor: { x: number; y: number },
+  facing: 1 | -1,
+): { x: number; y: number } {
+  const { size, cornerOffset } = puppet;
+  return {
+    x: facing * (-cornerOffset.x - anchor.x * size.x),
+    y: cornerOffset.y + anchor.y * size.y,
+  };
 }
 
 /**

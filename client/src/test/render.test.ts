@@ -78,6 +78,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     tileGlow: new Map(),
     unitOpacity: new Map(),
     facings: new Map(),
+    artOffsets: new Map(),
     auraPoses: new Map(),
     boardImage: null,
     moveHighlightImage: null,
@@ -345,8 +346,8 @@ test("draw: board art puts the grid on the art's measured floor, in true perspec
     moveRange: new Set(["0,3", "8,3", "0,0", "8,0"]),
     units: [walker],
     poses: new Map([[walker.id, pose(body)]]),
-    // Standing so its feet land on the middle of the board.
-    visualPositions: new Map([[walker.id, { x: 4, y: 1.85 }]]),
+    // Standing so its tile's centre lands on the middle of the board.
+    visualPositions: new Map([[walker.id, { x: 4, y: 1.5 }]]),
   });
   const [farLeft, farRight, nearLeft, nearRight] = paths(calls, "fill");
   // Each quad is traced from its grid corner (x, y), then (x+1, y),
@@ -546,11 +547,12 @@ test("draw: the selected unit's tile is outlined in gold, wherever it is mid-wal
 
 // --- units -----------------------------------------------------------------
 
-test("draw: a unit's puppet stands on its tile's feet point, scaled to the tile and facing its way", () => {
+test("draw: a unit's puppet stands its art offset from its tile's centre, scaled to the tile and facing its way", () => {
   const { draw } = setup();
   const body = image("body");
   const u = unit(1, 2);
   const calls = draw({
+    artOffsets: new Map([[u.id, { x: 5, y: 6.4 }]]),
     units: [u],
     poses: new Map([
       [
@@ -567,7 +569,9 @@ test("draw: a unit's puppet stands on its tile's feet point, scaled to the tile 
     facings: new Map<number, 1 | -1>([[u.id, -1]]),
   });
   const [sprite] = puppetDraws(calls, body);
-  nearAll(sprite!.anchor, feet(1, 2));
+  // 5 units right of the centre and 6.4 below it, at 2px a unit.
+  const [cx, cy] = centre(1, 2) as [number, number];
+  nearAll(sprite!.anchor, [cx + 10, cy + 12.8]);
   nearAll(sprite!.scale, [-2, 2]);
   deepEqual(sprite!.ops, [
     { method: "translate", args: [3, 4] },
@@ -591,6 +595,7 @@ test("draw: a unit faces right and is fully opaque by default, and has no sprite
     ]),
   });
   nearAll(puppetDraws(calls, body)[0]!.scale, [2, 2]);
+  nearAll(puppetDraws(calls, body)[0]!.anchor, centre(1, 2), "no offset yet");
   deepEqual(sets(calls, "globalAlpha"), [1, 1, 1]);
   equal(calls.filter((c) => c.method === "drawImage").length, 1);
 });
@@ -634,6 +639,7 @@ test("draw: a unit's auras go behind or in front of it by zOrder, raised by thei
   const calls = draw({
     units: [u],
     poses: new Map([[u.id, pose(body)]]),
+    artOffsets: new Map([[u.id, { x: 5, y: 6.4 }]]),
     auraPoses: new Map([[u.id, auras]]),
     facings: new Map<number, 1 | -1>([[u.id, -1]]),
   });
@@ -642,8 +648,11 @@ test("draw: a unit's auras go behind or in front of it by zOrder, raised by thei
     order,
     [...order].sort((a, b) => a - b),
   );
-  const [x, y] = feet(1, 2) as [number, number];
-  // Raised by (offsetY + 15) puppet units, at 2px a unit.
+  // On the art's own origin, raised by (offsetY + 15) puppet units, at 2px
+  // a unit.
+  const [x, y] = puppetDraws(calls, body)[0]!.anchor as [number, number];
+  const [cx, cy] = centre(1, 2) as [number, number];
+  nearAll([x, y], [cx + 10, cy + 12.8], "the art");
   nearAll(puppetDraws(calls, behind)[0]!.anchor, [x, y - 50]);
   nearAll(puppetDraws(calls, front)[0]!.anchor, [x, y - 30]);
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
@@ -752,6 +761,8 @@ test("draw: a health bar floats over every unit while one is selected, filled to
   const u = unit(1, 2, { hp: 60 });
   const calls = draw({
     units: [u],
+    // Wherever its art stands, the bar keeps to the tile's feet point.
+    artOffsets: new Map([[u.id, { x: 30, y: -40 }]]),
     selectedUnit: unit(5, 0),
     healthBarImages: art,
   });
@@ -1035,6 +1046,7 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
   const { draw } = setup();
   const backFx = image("backFx");
   const frontFx = image("frontFx");
+  const unitFx = image("unitFx");
   const body = image("body");
   const u = unit(1, 2);
   const calls = draw({
@@ -1052,6 +1064,15 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
       },
       { layer: "back", pose: pose(backFx), x: 1, y: 2, scale: 0.5 },
       { layer: "front", pose: [], x: 0, y: 0, scale: 1 },
+      {
+        layer: "front",
+        pose: pose(unitFx),
+        x: 5,
+        y: 3,
+        scale: 1,
+        offsetUnits: { x: 10, y: -20 },
+        fromTileCentre: true,
+      },
     ],
   });
   ok(drawIndex(calls, backFx) < drawIndex(calls, body));
@@ -1063,7 +1084,9 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
   // Its bone is 10 units right and 20 up from the feet, at 2px a unit.
   nearAll(front!.anchor, [720, 730]);
   nearAll(front!.scale, [-2, 2]);
-  equal(calls.filter((c) => c.method === "drawImage").length, 3);
+  // A unit's bone counts from its tile's centre, (1100, 300), instead.
+  nearAll(puppetDraws(calls, unitFx)[0]!.anchor, [1120, 260]);
+  equal(calls.filter((c) => c.method === "drawImage").length, 4);
 });
 
 test("draw: an aimed launch effect is turned to face past its target, its emitting point on the launch point", () => {
@@ -1143,7 +1166,8 @@ test("draw: a spinning projectile uses its spin angle, and leaves from the attac
     ],
   });
   const at = drawIndex(calls, axe);
-  nearAll(calls[at - 3]!.args, [140, 890]);
+  // The bone is 20 units right of and 40 above the tile's centre, (100, 900).
+  nearAll(calls[at - 3]!.args, [140, 820]);
   deepEqual(calls[at - 2]!.args, [1.25]);
 });
 

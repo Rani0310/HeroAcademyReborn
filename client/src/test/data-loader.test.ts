@@ -11,6 +11,8 @@ import {
   loadPremiumTileInfo,
   loadPuppetPaths,
   loadPuppetUpgrades,
+  loadAnchorPoints,
+  DEFAULT_ANCHOR_POINT,
   loadProjectiles,
   loadSettings,
   loadPuzzle,
@@ -675,6 +677,28 @@ test("loadPuppetUpgrades: each entity's <Upgrade> paths in tier order, blank one
       ],
     ],
   );
+});
+
+test("loadAnchorPoints: each entity's <AnchorPoint>, an attribute left out keeping the default", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
+      <entity name="engineer"><AnchorPoint x="0.35" y="0.22"/></entity>
+      <entity name="lopsided"><AnchorPoint y="0.3"/></entity>
+      <entity name="unanchored"><Puppet>Civ/X</Puppet></entity>
+    </database>`,
+  });
+  const anchors = await loadAnchorPoints("db.xml");
+  deepEqual(
+    [...anchors],
+    [
+      ["crystal", { x: 0.5, y: 0.22 }],
+      ["engineer", { x: 0.35, y: 0.22 }],
+      ["lopsided", { x: 0.5, y: 0.3 }],
+    ],
+  );
+  // The original's EntityTypeInfo starts every type at the box's middle.
+  deepEqual(DEFAULT_ANCHOR_POINT, { x: 0.5, y: 0.5 });
 });
 
 test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls back on unknown move/orient types", async () => {

@@ -37,7 +37,9 @@ function boardScreen(): HTMLElement {
 // after it, challenge108 doesn't, and puzzle001 is a tutorial with one
 // after it.
 const FILES: Record<string, string | { bytes: Uint8Array }> = {
-  [PATHS.database]: "<database/>",
+  [PATHS.database]: `<database>
+    <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
+  </database>`,
   [PATHS.settings]: "<settings/>",
   [PATHS.civs]: "<civs/>",
   [PATHS.playerColors]: "<PlayerColors><home/><away/></PlayerColors>",
@@ -107,6 +109,7 @@ class FakeController {
   static built: FakeController[] = [];
   readonly calls: string[] = [];
   readonly canvas: HTMLCanvasElement;
+  readonly anchorPoints: Map<string, { x: number; y: number }>;
   readonly ui: DomUI;
   readonly challengeId: string;
   readonly options: { civName?: string; rng?: unknown; observer?: unknown };
@@ -127,9 +130,10 @@ class FakeController {
 
   constructor(...args: unknown[]) {
     this.canvas = args[0] as HTMLCanvasElement;
-    this.ui = args[6] as DomUI;
-    this.challengeId = args[7] as string;
-    this.options = args[14] as {
+    this.anchorPoints = args[5] as Map<string, { x: number; y: number }>;
+    this.ui = args[7] as DomUI;
+    this.challengeId = args[8] as string;
+    this.options = args[15] as {
       civName?: string;
       rng?: unknown;
       observer?: unknown;
@@ -348,6 +352,7 @@ test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the St
   ok(game.started);
   equal(game.canvas, canvas);
   equal(game.challengeId, "challenge100");
+  deepEqual(game.anchorPoints, new Map([["crystal", { x: 0.5, y: 0.22 }]]));
   equal(game.ui.overlay, document.getElementById("dialog-overlay"));
   equal(game.options.civName, "dwarves");
   equal(game.options.observer, observer);

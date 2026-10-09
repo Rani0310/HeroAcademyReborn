@@ -945,7 +945,14 @@ const wraithXml = (tier: number) => `<Puppet>
 // carries an untied tag and a sound too, neither of which must ever fire. The Attack clip keys
 // BoneHand at (20, 30) and BoneLaunchpoint at (40, 50), +y up - so (20, -30)
 // and (40, -50) in the game's +y-down puppet space.
+// The sorcerer's box is the wraith's: 100x120, its bottom-left corner 45
+// left of and 12 below the art's origin. Hung from its anchor (0.5, 0.35 -
+// ANCHOR_POINTS), its art stands 5 left of and 30 below its tile's centre.
 const SORCERER_XML = `<Puppet>
+  <SizeX>100</SizeX>
+  <SizeY>120</SizeY>
+  <CornerOffsetX>-45</CornerOffsetX>
+  <CornerOffsetY>-12</CornerOffsetY>
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Anim type="Idle" name="sorc/Idle"/>
@@ -993,6 +1000,12 @@ const fxXml = (name: string) => `<Puppet>
 </Puppet>`;
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
+]);
+// Every other type hangs from the default anchor, the middle of its box.
+const ANCHOR_POINTS = new Map([
+  ["crystal", { x: 0.5, y: 0.22 }],
+  ["sorcerer", { x: 0.5, y: 0.35 }],
+  ["knight", { x: 0.35, y: 0.5 }],
 ]);
 const WRAITH_ART = Object.fromEntries(
   [1, 2, 3, 4].map((tier) => [`wraith/w${tier}.png`, { w: 10, h: 10 }]),
@@ -1395,6 +1408,7 @@ async function board(
     DATABASE,
     new Map(puppets.map((typeName) => [typeName, `test/${typeName}`])),
     UPGRADES,
+    ANCHOR_POINTS,
     puzzle(preplace, puzzleOver),
     ui,
     "test",
@@ -5847,7 +5861,11 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   await settle();
   effects = advance(0).castEffects;
   equal(effects.length, 2, "and the spark, at 0.3s");
-  deepEqual(effects[1]!.offsetUnits, { x: 20, y: -30 }, "at the hand bone");
+  // The hand is 20 right of and 30 above the art, which stands 5 left of
+  // and 30 below the tile's centre.
+  deepEqual(effects[1]!.offsetUnits, { x: 15, y: 0 }, "at the hand bone");
+  equal(effects[1]!.fromTileCentre, true);
+  equal(effects[0]!.fromTileCentre, undefined, "the swish isn't on a bone");
 });
 
 test("an effect plays its own sounds, and spawns the effects it carries", async () => {
@@ -5863,9 +5881,13 @@ test("an effect plays its own sounds, and spawns the effects it carries", async 
   advance(110); // 0.2s in: its ember
   await settle();
   const atHand = advance(0).castEffects.filter(
-    (e) => e.offsetUnits?.x === 20 && e.offsetUnits.y === -30,
+    (e) => e.offsetUnits?.x === 15 && e.offsetUnits.y === 0,
   );
   equal(atHand.length, 2, "the spark and the ember it threw off");
+  ok(
+    atHand.every((e) => e.fromTileCentre),
+    "both from the tile's centre",
+  );
 });
 
 test("the shot leaves from the attacker's launch point, with a flame-style launch effect aimed at the target", async () => {
@@ -5875,10 +5897,12 @@ test("the shot leaves from the attacker's launch point, with a flame-style launc
   advance(510);
   await settle();
   const frame = advance(0);
-  deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 40, y: -50 });
+  // The bone is 40 right of and 50 above the art: (-5, 30) from the centre.
+  deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 35, y: -20 });
   const flame = frame.castEffects.find((e) => e.aimAt);
   deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
-  deepEqual(flame!.offsetUnits, { x: 40, y: -50 });
+  deepEqual(flame!.offsetUnits, { x: 35, y: -20 });
+  equal(flame!.fromTileCentre, true);
 });
 
 test("a resting animation's untied effect never spawns, and its sound never plays", async () => {
@@ -5943,12 +5967,43 @@ test("attacking to the left mirrors a bone's effects and the launch point", asyn
   game.handleTileClick(2, 2);
   advance(310);
   await settle();
+  // Facing left, the art is mirrored about the tile's centre: it stands 5 right of
+  // the centre, the hand 20 left of that.
   const spark = advance(0).castEffects.find((e) => e.offsetUnits);
-  deepEqual(spark!.offsetUnits, { x: -20, y: -30 });
+  deepEqual(spark!.offsetUnits, { x: -15, y: 0 });
   equal(spark!.facing, -1);
   advance(200);
   await settle();
-  deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -40, y: -50 });
+  deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -35, y: -20 });
+});
+
+test("a unit's art stands where its type's anchor hangs its puppet's box, mirrored about the tile's centre facing left", async () => {
+  const { game, advance } = await arcaneBoard(
+    [
+      placed("sorcerer", 2, 2),
+      placed("sorcerer", 6, 2, 1),
+      placed("orc", 4, 4, 1),
+      placed("archer", 0, 0),
+      placed("knight", 1, 0),
+      placed("knight", 7, 0, 1),
+    ],
+    ["sorcerer", "orc", "knight"],
+  );
+  const [ours, theirs, orc, archer, ourKnight, theirKnight] = game.game.units;
+  const offsets = advance(0).artOffsets;
+  deepEqual(offsets.get(ours!.id), { x: -5, y: 30 });
+  deepEqual(offsets.get(theirs!.id), { x: 5, y: 30 }, "the other side");
+  // The test puppet's box (100 wide, its corner 50 left of the art) hung
+  // 0.35 of the way across: the art 15 right of the centre, and facing
+  // left 15 left of it - mirrored about the centre, not within the box.
+  deepEqual(offsets.get(ourKnight!.id), { x: 15, y: 60 });
+  deepEqual(offsets.get(theirKnight!.id), { x: -15, y: 60 }, "theirs");
+  // The test puppet's box is the parser's default 100x120, its corner 50
+  // left of the art; with no <AnchorPoint> its middle sits on the centre.
+  const orcArt = offsets.get(orc!.id)!;
+  near(orcArt.x, 0);
+  equal(orcArt.y, 60);
+  equal(offsets.has(archer!.id), false, "no art loaded");
 });
 
 // --- more combat detail -------------------------------------------------------

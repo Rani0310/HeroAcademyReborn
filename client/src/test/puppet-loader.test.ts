@@ -11,6 +11,7 @@ import {
   poseAt,
   bonePointAt,
   cornerPointAt,
+  artOffset,
   crossedTags,
   clipDuration,
   tagsByClip,
@@ -83,6 +84,7 @@ const soundTag = (filename: string, time: number): Tag => ({
 function puppet(): AnimatedPuppet {
   return {
     cornerOffset: { x: -50, y: 0 },
+    size: { x: 100, y: 120 },
     scale: { x: 1, y: 1 },
     parts: [
       {
@@ -411,6 +413,47 @@ test("cornerPointAt: no root track, or no clip at all, leaves the offset as auth
   );
 });
 
+// --- artOffset ---------------------------------------------------------------
+
+function near(actual: number, expected: number, label = ""): void {
+  ok(Math.abs(actual - expected) < 1e-9, `${label} ${actual} != ${expected}`);
+}
+
+test("artOffset: the anchor's share of the box sits on the tile's centre, the art its corner offset in from the box", () => {
+  // The board crystal's: a 100x120 box whose corner is 50 left of and 20
+  // below the art, hung 0.22 of the way up.
+  const crystal = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -50, y: -20 },
+  };
+  const anchor = { x: 0.5, y: 0.22 };
+  const { x, y } = artOffset(crystal, anchor, 1);
+  near(x, 0);
+  // 26.4 of the box below the centre, the art 20 above the box's bottom.
+  near(y, 6.4);
+  near(
+    artOffset(crystal, anchor, -1).x,
+    0,
+    "centred, so facing changes nothing",
+  );
+});
+
+test("artOffset: facing left mirrors the art about the tile's centre, not within its box", () => {
+  // The engineer's: the box 35 left of the centre to 65 right of it, and
+  // the art 30 in from its left edge - 5 left of the centre.
+  const engineer = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 0 },
+  };
+  const anchor = { x: 0.35, y: 0.22 };
+  deepEqual(artOffset(engineer, anchor, 1), { x: -5, y: 26.4 });
+  // 5 right of it, as the mirrored art is - not 35, where mirroring within
+  // the box (a flat sprite's flip) would put it.
+  deepEqual(artOffset(engineer, anchor, -1), { x: 5, y: 26.4 });
+});
+
 // --- crossedTags ---------------------------------------------------------
 
 test("crossedTags: the crossed tags themselves, bone and all", () => {
@@ -608,11 +651,27 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   ]);
   equal(p.overrideTags.Attack?.length, 1);
   ok(p.clips.Idle && p.clips.Attack);
-  // No <CornerOffsetX>/<CornerOffsetY> in this puppet: the format's defaults.
+  // No <CornerOffsetX>/<CornerOffsetY> or <SizeX>/<SizeY> in this puppet:
+  // the format's defaults.
   deepEqual(p.cornerOffset, { x: -50, y: 0 });
+  deepEqual(p.size, { x: 100, y: 120 });
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
   ok(!p.images.has("brokentex"));
+});
+
+test("loadAnimatedPuppet: the puppet's box - its size, and its corner from the art's origin", async () => {
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/crystal.Puppet": `<Puppet>
+      <SizeX>90</SizeX><SizeY>130</SizeY>
+      <CornerOffsetX>-45</CornerOffsetX><CornerOffsetY>-20</CornerOffsetY>
+      <Anim type="Idle" name="c/Idle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/c/Idle.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("crystal");
+  deepEqual(p.size, { x: 90, y: 130 });
+  deepEqual(p.cornerOffset, { x: -45, y: -20 });
 });
 
 test("loadAnimatedPuppet: puppets sharing a clip cache fetch a clip they share once", async () => {

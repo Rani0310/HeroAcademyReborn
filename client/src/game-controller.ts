@@ -100,8 +100,10 @@ import {
   crossedTags,
   bonePointAt,
   cornerPointAt,
+  artOffset,
   tagsByClip,
 } from "./puppet-loader.js";
+import { DEFAULT_ANCHOR_POINT } from "./data-loader.js";
 import type {
   AnimatedPuppet,
   AnimName,
@@ -286,9 +288,10 @@ interface ActiveCastEffect {
   lastT?: number;
 }
 
-/** Where a cast effect sits relative to its tile's feet anchor - see render.ts's CastEffectDraw. */
+/** Where a cast effect sits on its tile - see render.ts's CastEffectDraw. */
 type EffectPlacement = {
   offsetUnits?: { x: number; y: number };
+  fromTileCentre?: boolean;
   facing?: 1 | -1;
   aimAt?: GridPos;
 };
@@ -896,6 +899,8 @@ export class GameController {
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
   #puppetUpgrades: Map<string, string[]>;
+  /** database.xml `<AnchorPoint>`s by type name - see #artOffset(). */
+  #anchorPoints: Map<string, { x: number; y: number }>;
   /** A type's `<Upgrade>` puppets in tier order, loaded by start() for the types that can climb them - see #unitPuppet(). */
   #upgradePuppets: Map<string, AnimatedPuppet[]> = new Map();
   /**
@@ -1255,6 +1260,8 @@ export class GameController {
     puppetPaths: Map<string, string>,
     /** database.xml `<Upgrade>` puppet paths by type name, from data-loader.ts's loadPuppetUpgrades() - see #unitPuppet(). */
     puppetUpgrades: Map<string, string[]>,
+    /** database.xml `<AnchorPoint>`s by type name, from data-loader.ts's loadAnchorPoints() - see #artOffset(). */
+    anchorPoints: Map<string, { x: number; y: number }>,
     puzzle: PuzzleData,
     ui: DomUI,
     /** used to remember completion - see progress.ts */
@@ -1297,6 +1304,7 @@ export class GameController {
     this.engine = new PuzzleEngine(this.game, puzzle, ui);
     this.#puppetPaths = puppetPaths;
     this.#puppetUpgrades = puppetUpgrades;
+    this.#anchorPoints = anchorPoints;
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     // A puzzle's tiles fill the rack first; any beyond it wait in the
@@ -2148,6 +2156,7 @@ export class GameController {
     const visualPositions = new Map<number, GridPos>();
     const unitOpacity = new Map<number, number>();
     const facings = new Map<number, 1 | -1>();
+    const artOffsets = new Map<number, { x: number; y: number }>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const healthBarOpacity = new Map<number, number>();
     const displayHp = new Map<number, number>();
@@ -2275,7 +2284,11 @@ export class GameController {
         if (this.#animMs >= appearsAtMs) this.#raisedAppearMs.delete(unit.id);
         else unitOpacity.set(unit.id, 0);
       }
-      facings.set(unit.id, this.#currentFacing(unit));
+      const facing = this.#currentFacing(unit);
+      facings.set(unit.id, facing);
+      if (puppet) {
+        artOffsets.set(unit.id, this.#artOffset(unit, puppet, facing));
+      }
 
       // Every status this unit is showing right now: one per buff aura it
       // carries, plus "KnockedOut" once its fall animation is actually
@@ -2753,6 +2766,7 @@ export class GameController {
       visualPositions,
       unitOpacity,
       facings,
+      artOffsets,
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
@@ -3499,6 +3513,7 @@ export class GameController {
         }
         continue;
       }
+      const point = this.#bonePoint(unit, anim.name, tag.time, tag.bone);
       void this.#loadAndPushCastEffect(
         tag.filename,
         at.x,
@@ -3508,8 +3523,8 @@ export class GameController {
         false,
         1,
         {
-          offsetUnits:
-            this.#bonePoint(unit, anim.name, tag.time, tag.bone) ?? undefined,
+          offsetUnits: point ?? undefined,
+          fromTileCentre: point !== null,
           facing: this.#currentFacing(unit),
         },
       );
@@ -3561,6 +3576,7 @@ export class GameController {
                 y: base.y + point.y * effect.scale,
               }
             : base,
+          fromTileCentre: effect.placement.fromTileCentre,
           facing,
         },
       );
@@ -3570,9 +3586,10 @@ export class GameController {
 
   /**
    * Where `bone` is on `unit`, `t` seconds into its `animName` clip: puppet
-   * units from its feet anchor, with its current facing applied - see
-   * puppet-loader.ts's bonePointAt. Null for a unit with no puppet loaded
-   * or a clip with no such bone.
+   * units from its tile's centre, with its current facing applied - the
+   * bone's place in the art (see puppet-loader.ts's bonePointAt) from where
+   * the art stands (#artOffset). Null for a unit with no puppet loaded or a
+   * clip with no such bone.
    */
   #bonePoint(
     unit: Unit,
@@ -3581,9 +3598,12 @@ export class GameController {
     bone: string,
   ): { x: number; y: number } | null {
     const puppet = this.#unitPuppet(unit);
-    const point = puppet ? bonePointAt(puppet, animName, t, bone) : null;
+    if (!puppet) return null;
+    const point = bonePointAt(puppet, animName, t, bone);
     if (!point) return null;
-    return { x: point.x * this.#currentFacing(unit), y: point.y };
+    const facing = this.#currentFacing(unit);
+    const art = this.#artOffset(unit, puppet, facing);
+    return { x: art.x + point.x * facing, y: art.y + point.y };
   }
 
   /**
@@ -5080,6 +5100,7 @@ export class GameController {
         1,
         {
           offsetUnits: launchOffsetUnits ?? undefined,
+          fromTileCentre: launchOffsetUnits !== null,
           aimAt: { x: target.x + 0.5, y: target.y + 0.5 },
         },
       );
@@ -5523,6 +5544,21 @@ export class GameController {
       upgrades[Math.min(tier, upgrades.length) - 1] ??
       this.#animatedPuppets.get(unit.typeName)
     );
+  }
+
+  /**
+   * Where `unit`'s art stands from its tile's centre, facing `facing` - see
+   * puppet-loader.ts's artOffset. A type with no `<AnchorPoint>` hangs from
+   * DEFAULT_ANCHOR_POINT, as in the original.
+   */
+  #artOffset(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    facing: 1 | -1,
+  ): { x: number; y: number } {
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    return artOffset(puppet, anchor, facing);
   }
 
   #unitById(id: number): Unit | undefined {

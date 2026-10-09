@@ -997,6 +997,70 @@ shipped puppets set them: the wraith's tiers, the small (0.6), medium
 consume puff at 2.0. The remake had never applied them. It now does, in
 `client/src/puppet-loader.ts` `poseAt()`/`bonePointAt()`/`cornerPointAt()`.
 
+### Where a unit stands on its tile (confirmed 2026-10-08)
+
+The user saw crystals sitting too low. Read from raw disassembly of the
+unit-view builder `FUN_0043e260` and the puppet node.
+
+- **The node's position** is the board's tile point, unchanged: the
+  entity asks the board for it (vtable slot 14, `FUN_00452880`, with the
+  x squeeze on, `0x44a6ce`) and moves the node there with an eased
+  `CCMoveTo(0.1s)` (`0x4497f0`); the builder sets it at `0x43ed5f`. That's
+  the tile's centre (see "Board tile→screen positioning").
+- **The node is the puppet's box**: `setContentSize(SizeX, SizeY)`
+  (`0x498ee2`), in points. The parser halves Size and CornerOffset
+  (`0x4938c1`-`0x493a21`) and the anim parser halves every bone translation
+  (`0x49c9f4`), so one puppet unit is half a point: one -hd pixel.
+- **The anchor** is the type's `+0x1f4` (`setAnchorPoint` at `0x43e480`):
+  database.xml's `<AnchorPoint>` (`0x48fa56`), over a default of (0.5, 0.5)
+  set by the type's constructor (`0x48eb5e`). Every shipped unit has one:
+  (0.5, 0.22) for most, x 0.3-0.43 for some, y 0.35 for the wraith and
+  shadow.
+- **The art inside the box**: the pose composer lays every part out at its
+  bone point minus the corner offset (`0x499f50`/`0x499f78`; the bone query
+  at `0x49aa4e` does the same), so the art's origin sits -CornerOffset into
+  the box.
+- **Facing.** A player 1 unit (`0x43e2ef`) drawn with a puppet gets
+  `setFlip(true)` (`0x43e458`), whose setScaleX override (`0x49a6d0`) makes
+  scaleX -|scaleX| (`0x52c160` = -1.0), and keeps its anchor
+  (`0x43e477`-`0x43e48c`). libcocos2d.dll's `nodeToParentTransform`
+  (`0x10004970`) scales about the node's scale anchor point (`+0xfc`, (0, 0)
+  unless set; the game sets it only on a puppet's part sprites, `0x499f8f`,
+  `0x49a0a6`), so the art mirrors about the unit's position. The builder's other branches, for a type
+  drawn as one flat sprite, also move the anchor to (1 - x, y)
+  (`0x43e5f3`-`0x43e63a`, `0x43e718`-`0x43e75c`): a sprite's flip mirrors its
+  texture in place. The remake first took that rule for puppets too, and
+  the user saw every unit on the other side standing off its tile. No
+  mid-game turn of a unit was found.
+
+So the art's origin stands (-CornerOffsetX - anchorX × SizeX, -CornerOffsetY -
+anchorY × SizeY) puppet units from the tile's centre, +y up; facing left,
+x is negated. A board crystal's is 6.4 below
+the centre (CornerOffsetY -20, 0.22 × 120 = 26.4); most units' 26.4 below,
+the knight's 30.8. The remake had stood every origin 0.85 of the way down
+the tile instead, by eye. Checked against the user's screenshot of the
+original (a crystal on the middle row): its pedestal ends 0.08 of a tile
+above the tile's front line and its gem tops out 0.22 above the back line.
+The remake now gives 0.085 and 0.21 on challenge003 (it gave 0.19 and 0.07
+below).
+
+Ported in `client/src/puppet-loader.ts` `artOffset()`, `data-loader.ts`
+`loadAnchorPoints()`, `game-controller.ts` `#artOffset()` (bone points now
+count from the tile's centre too, so muzzle flashes and launch points
+follow the art) and `render.ts` `#drawUnit`. Found, not ported:
+
+- **Scale.** The remake still draws a puppet at `ts / PUPPET_UNITS_PER_TILE`
+  pixels per unit, by eye, shrinking with depth. The original draws one -hd
+  pixel per unit on every row. Its depth factor (`0x452510`) is only used by
+  board geometry (every caller is in `0x451da0`-`0x453f6b`), and no unit-node
+  scale was found.
+- **The health bar** is a child of the puppet node at (anchor, +38 points)
+  (`0x43e876`, `0x52c420` = 38.0): 76 -hd pixels above the tile's centre for
+  every unit. The remake's by-eye bar lands within a few pixels of that.
+- **Parser defaults.** A puppet with no Size/CornerOffset tags gets 0 for
+  all four (`0x49328e`-`0x4932ab`), not `assets/src/parse.ts`'s 100/120/-50/0.
+  Of the units, only `TrainHazard` lacks them.
+
 ### Cast powers: who they hit, and when (confirmed 2026-09-26)
 
 **Who.** The action executor's CastPower case (`FUN_0042bb40` case 8,
