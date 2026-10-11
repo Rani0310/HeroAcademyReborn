@@ -880,6 +880,32 @@ export function artOffset(
   };
 }
 
+/**
+ * Where an aura's effect puppet (`aura`, a settings.xml `<Aura>` row's)
+ * stands on a unit drawn with `unit` hung by `anchor` - its origin from the
+ * unit's tile centre, in puppet units, +x right, +y down, facing `facing`,
+ * as artOffset(). The unit view adds every aura slot to the unit's puppet
+ * node (FUN_0043d5a0, at the aura's ZOrder) at (contentWidth x anchorX,
+ * `offsetY`) (0x43d7d1-0x43d81a): straight under the unit's position, on
+ * the bottom edge of its box, raised by settings.xml's `<OffsetY>`, which is
+ * in points (a plain strtod, FUN_00427420) - two puppet units each. The aura
+ * puppet's node keeps cocos's (0, 0) anchor (nothing sets one), so its art
+ * stands its own -cornerOffset from there. Being the unit node's child, it
+ * turns with the unit.
+ */
+export function auraOffset(
+  unit: AnimatedPuppet,
+  anchor: { x: number; y: number },
+  aura: AnimatedPuppet,
+  offsetY: number,
+  facing: 1 | -1,
+): { x: number; y: number } {
+  return {
+    x: facing * -aura.cornerOffset.x,
+    y: anchor.y * unit.size.y - 2 * offsetY + aura.cornerOffset.y,
+  };
+}
+
 /** `puppet.clips[animName]`'s duration in seconds, or 0 if that clip wasn't loaded. */
 export function clipDuration(
   puppet: AnimatedPuppet,

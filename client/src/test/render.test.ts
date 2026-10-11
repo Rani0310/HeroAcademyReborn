@@ -624,7 +624,7 @@ test("draw: a fading unit's parts multiply into its opacity, and a vanished one 
   deepEqual(rects(calls), []);
 });
 
-test("draw: a unit's auras go behind or in front of it by zOrder, raised by their offset", () => {
+test("draw: a unit's auras go behind or in front of it by zOrder, each where its own offset puts it", () => {
   const { draw } = setup();
   const body = image("body");
   const behind = image("behind");
@@ -632,10 +632,10 @@ test("draw: a unit's auras go behind or in front of it by zOrder, raised by thei
   const top = image("top");
   const u = unit(1, 2);
   const auras: AuraDraw[] = [
-    { pose: pose(top), zOrder: 2, offsetY: 0 },
-    { pose: [], zOrder: 1, offsetY: 0 },
-    { pose: pose(behind), zOrder: -1, offsetY: 10 },
-    { pose: pose(front), zOrder: 0, offsetY: 0 },
+    { pose: pose(top), zOrder: 2, at: { x: 0, y: 0 } },
+    { pose: [], zOrder: 1, at: { x: 0, y: 0 } },
+    { pose: pose(behind), zOrder: -1, at: { x: -3, y: 20 } },
+    { pose: pose(front), zOrder: 0, at: { x: 0, y: 0 } },
   ];
   const calls = draw({
     units: [u],
@@ -649,13 +649,11 @@ test("draw: a unit's auras go behind or in front of it by zOrder, raised by thei
     order,
     [...order].sort((a, b) => a - b),
   );
-  // On the art's own origin, raised by (offsetY + 15) puppet units, at 2px
-  // a unit.
-  const [x, y] = puppetDraws(calls, body)[0]!.anchor as [number, number];
+  // Each from the tile's centre, not from the art's origin, at 2px a unit.
   const [cx, cy] = centre(1, 2) as [number, number];
-  nearAll([x, y], [cx + 10, cy + 12.8], "the art");
-  nearAll(puppetDraws(calls, behind)[0]!.anchor, [x, y - 50]);
-  nearAll(puppetDraws(calls, front)[0]!.anchor, [x, y - 30]);
+  nearAll(puppetDraws(calls, body)[0]!.anchor, [cx + 10, cy + 12.8], "the art");
+  nearAll(puppetDraws(calls, behind)[0]!.anchor, [cx - 6, cy + 40]);
+  nearAll(puppetDraws(calls, front)[0]!.anchor, [cx, cy]);
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
 });
 
@@ -670,7 +668,9 @@ test("draw: a unit popping in is drawn bigger about its tile's centre, its auras
     poses: new Map([[u.id, pose(body)]]),
     artOffsets: new Map([[u.id, { x: 5, y: 6.4 }]]),
     unitScales: new Map([[u.id, 1.2]]),
-    auraPoses: new Map([[u.id, [{ pose: pose(ring), zOrder: 1, offsetY: 0 }]]]),
+    auraPoses: new Map([
+      [u.id, [{ pose: pose(ring), zOrder: 1, at: { x: 2, y: 30 } }]],
+    ]),
     selectedUnit: u,
     healthBarImages: art,
   });
@@ -680,7 +680,7 @@ test("draw: a unit popping in is drawn bigger about its tile's centre, its auras
   nearAll(sprite!.anchor, [cx + 5 * 2.4, cy + 6.4 * 2.4]);
   nearAll(sprite!.scale, [2.4, 2.4]);
   const [aura] = puppetDraws(calls, ring);
-  nearAll(aura!.anchor, [cx + 5 * 2.4, cy + 6.4 * 2.4 - 15 * 2.4]);
+  nearAll(aura!.anchor, [cx + 2 * 2.4, cy + 30 * 2.4]);
   nearAll(aura!.scale, [2.4, 2.4]);
   // The bar keeps to its usual place and size (see the health bar tests).
   nearAll(drawsOf(calls, art.background)[0]!, [230, 340, 140, BAR_HEIGHT]);

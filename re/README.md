@@ -1060,6 +1060,57 @@ plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
 that offset by the bone's scale; the remake scales it. On the explosions'
 bones (scale 2) their fireball puffs sit twice as far from their bones.
 
+### Where a unit's auras hang (confirmed 2026-10-11)
+
+The user saw the paladin's ring too big and in the wrong spot. Every
+settings.xml `<Aura>` gets a slot on each unit view: `FUN_0043eed0` loops
+the aura table and builds each with `FUN_0043d5a0`, which:
+
+- **Picks the art:** `<UpgradedEffect>` for a type whose PremiumBonus
+  (`+0x15c`) is over 1 (when the row has one), else `<Effect>`.
+- **Adds it to the unit's puppet node** at the row's ZOrder
+  (`addChild`, `0x43d7bc`), hidden.
+- **Places it** at (contentWidth × anchorX, OffsetY) of that node
+  (`0x43d7d1`-`0x43d81a`): on the bottom edge of the unit's box, straight
+  under its position. OffsetY is a plain `strtod` (`FUN_00427420`), so it's
+  in points, two puppet units each.
+- **Gives it no anchor of its own:** the puppet constructor (`FUN_0049a710`,
+  `FUN_00498a80`) never sets one, so the node keeps (0, 0), and the art
+  stands its own -CornerOffset from that point. As the unit node's child,
+  it turns with the unit.
+
+So an aura's art origin is (-CornerOffsetX, anchorY × SizeY - 2 × OffsetY +
+CornerOffsetY) from the tile's centre, +y down, x mirrored facing left. The
+crystal debuff follows the same rule with OffsetY 0. The remake had hung
+every aura off the unit's art origin, lifted by a by-eye 15 (and the premium
+rings dropped by a by-eye 20). That put the paladin's ring 30 px too high,
+around her knees instead of at her feet. Under the original's rule the KO
+ring and crystal debuff don't move:
+
+| Aura | Change |
+| --- | --- |
+| Premium-square rings | 5 lower |
+| Weaken / Power / Shields | 12–15 lower |
+| Beer | 72 higher |
+| Shaolin debuffs | 115 lower |
+
+Ported in `client/src/puppet-loader.ts` (`auraOffset`), `game-controller.ts`
+(`#auraOffset`, `AuraDraw.at`) and `render.ts`. A unit whose art didn't load
+now shows no auras.
+
+Found, not ported: **key tint.** The anim parser reads `tintRed/Green/Blue`
+(`0x49c99e`-`0x49c9f4`, /255, default 0). The pose composer adds them to the
+puppet's colour (black by default, `0x519e34`) and hands the result to
+`setTintColor` on each part sprite (vtable `+0x11c`, `0x49a2a2`), a method
+that only this build's libcocos2d has. `CCSprite::draw` (`0x10047da0`) then
+draws the sprite a second time additively (`glBlendFunc(GL_ONE, GL_ONE)`,
+`GL_COMBINE` modulating the texture's alpha by tint × opacity), so a tint
+lights the part up in that colour. PaladinAura01 keys a gold tint (132, 123,
+66) at rest, fading to black as the ring swells 4× over its last two
+seconds. 362 clips key a tint, among them every unit's Damaged, KO and
+Revived. The remake draws none of it, so its Defiance ring is a pale cream
+glow rather than a gold one.
+
 ### The paladin's aura (confirmed 2026-10-11)
 
 The paladin's entity carries its own `<BuffInfo Range="1">`: aura `Defiance`,

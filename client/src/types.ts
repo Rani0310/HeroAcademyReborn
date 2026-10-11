@@ -257,7 +257,7 @@ export interface AuraInfo {
   effect: string;
   /** draw order vs the unit sprite: < 0 behind it, >= 0 in front. */
   zOrder: number;
-  /** vertical offset from the unit's anchor, puppet-space (+Y up). */
+  /** how far above the bottom edge of the unit's box it hangs, in points - two puppet units each (see puppet-loader.ts's auraOffset). */
   offsetY: number;
 }
 

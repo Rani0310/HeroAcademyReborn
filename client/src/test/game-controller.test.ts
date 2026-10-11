@@ -1082,6 +1082,11 @@ const AURA_XML = `<Puppet>
   <Anim type="Idle" name="aura/FadeIn"/>
 </Puppet>`;
 const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+/** The paladin's aura: the same ring, its art 5 left of and 15 below its node, as PaladinAura01's. */
+const DEFIANCE_XML = AURA_XML.replace(
+  "<Puppet>",
+  "<Puppet>\n  <CornerOffsetX>5</CornerOffsetX>\n  <CornerOffsetY>15</CornerOffsetY>",
+);
 // Zero-length clips - a single keyframe at time 0, as some shipped ones
 // are. Each still clip below also carries a tag at 0.5s, past that one
 // keyframe, swapping in a "late" picture: a clip with no length holds its
@@ -1363,6 +1368,7 @@ beforeEach(() => {
         );
       }
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
+      if (url.endsWith("/aura/defiance.Puppet")) return DEFIANCE_XML;
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
       if (url.endsWith("/FadeIn.PuppetAnim")) return FADE_IN_CLIP;
       const clip = /\/(?:test|fx|proj|door|aura|sorc)\/(\w+)\.PuppetAnim$/.exec(
@@ -3949,14 +3955,15 @@ test("a heal that restores nothing but leaves a buff shields the ally, wearing t
     {},
     {},
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["archer"],
   );
   game.handleTileClick(2, 2);
   game.handleTileClick(2, 3);
   const archer = unit("archer");
   equal(archer.hp, 500);
   ok(log.includes("warden shields archer. AP: 4"));
-  deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 5]]);
+  deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 50]]);
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {
@@ -4714,11 +4721,16 @@ test("a puzzle that hides the tile chest has no door, so a tile can't be dropped
 
 // --- premium squares and auras ---------------------------------------------
 
-/** Each aura a unit is showing, as [draw order, height] - the power ring is [1000, -20], knocked out [1, 15], Weaken [-1, 30]. */
+/**
+ * Each aura a unit is showing, as [draw order, how far below its tile's
+ * centre it hangs]. On a test unit, whose box's bottom edge is 60 below
+ * (half its 120 height), with corner-less aura puppets: the power ring is
+ * [1000, 60], knocked out [1, 30] (OffsetY 15 points up), Weaken [-1, 0].
+ */
 const aurasOn = (frame: RenderState, u: { id: number }) =>
-  (frame.auraPoses.get(u.id) ?? []).map((a) => [a.zOrder, a.offsetY]);
-const POWER_RING = [1000, -20];
-const KO_RING = [1, 15];
+  (frame.auraPoses.get(u.id) ?? []).map((a) => [a.zOrder, a.at.y]);
+const POWER_RING = [1000, 60];
+const KO_RING = [1, 30];
 const CHIME = "sound/Test_Chime.mp3";
 
 test("a premium square shows its overlay art", async () => {
@@ -4752,7 +4764,8 @@ test("a unit already standing on a premium square wears its ring low at its feet
     {},
     { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
   );
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [POWER_RING]);
   advance(100); // past where its entrance would chime
@@ -4920,11 +4933,12 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
     {},
     { hand: ["scroll"] },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
   );
   game.handleHandClick(0);
   game.handleTileClick(2, 2);
-  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 0]]);
 });
 
 test("a paladin wears her own aura's ring under her while she stands - not her allies, not once she's down", async () => {
@@ -4933,6 +4947,7 @@ test("a paladin wears her own aura's ring under her while she stands - not her a
       placed("paladin", 2, 2),
       placed("knight", 3, 2),
       placed("paladin", 5, 2, 0, { knockedOut: true }),
+      placed("paladin", 7, 2, 1),
     ],
     {},
     {},
@@ -4940,11 +4955,27 @@ test("a paladin wears her own aura's ring under her while she stands - not her a
     { ...PUPPET_ART, ...AURA_ART },
     ["paladin", "knight"],
   );
-  const [standing, beside, down] = game.game.units;
+  const [standing, beside, down, enemy] = game.game.units;
   const frame = frames.at(-1)!;
-  deepEqual(aurasOn(frame, standing!), [[-10, 0]]);
+  // At her box's bottom edge, 60 below her tile's centre, and the ring's
+  // own art 5 left of and 15 below that.
+  deepEqual(aurasOn(frame, standing!), [[-10, 75]]);
+  deepEqual(frame.auraPoses.get(standing!.id)![0]!.at, { x: -5, y: 75 });
   deepEqual(aurasOn(frame, beside!), [], "the ring is hers alone");
   deepEqual(aurasOn(frame, down!), [KO_RING]);
+  // Facing left, the ring turns with her.
+  deepEqual(frame.auraPoses.get(enemy!.id)![0]!.at, { x: 5, y: 75 });
+});
+
+test("a unit whose art didn't load shows no auras: there's no box to hang them from", async () => {
+  const { frames, unit } = await board(
+    [placed("knight", 4, 2)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
+    [],
+    AURA_ART,
+  );
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), []);
 });
 
 // --- the crystal debuff ------------------------------------------------------
@@ -4953,11 +4984,11 @@ test("a paladin wears her own aura's ring under her while she stands - not her a
 const debuffOn = (frame: RenderState, crystal: { id: number }) =>
   (frame.auraPoses.get(crystal.id) ?? [])
     .filter((a) => Math.abs(a.zOrder) === 10)
-    .map((a) => [a.zOrder, a.offsetY, lookOf(a.pose)]);
-/** Both puppets on `look`'s picture: behind the crystal and over it, at its footprint's bottom - its CornerOffsetY, -20, less the 15 the renderer lifts every aura by. */
+    .map((a) => [a.zOrder, a.at.y, lookOf(a.pose)]);
+/** Both puppets on `look`'s picture: behind the crystal and over it, at its box's bottom edge - 0.22 of its 120 height below its tile's centre. */
 const lit = (look: string) => [
-  [-10, -35, `back${look}`],
-  [10, -35, `front${look}`],
+  [-10, 0.22 * 120, `back${look}`],
+  [10, 0.22 * 120, `front${look}`],
 ];
 const ASSAULT_SQUARES = [
   { type: "VictoryDamageAdd", x: 4, y: 0 },
@@ -6173,13 +6204,14 @@ test("a spell's hit can leave a debuff on what it hits, shown by its aura, and t
     {},
     { hand: ["hex"] },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
   );
   game.handleHandClick(0);
   game.handleTileClick(3, 2);
   deepEqual(buffNames(unit("orc")), ["hex"]);
   ok(log.includes("orc gains hex."));
-  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 30]]);
+  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 0]]);
 });
 
 test("an attack that hits twice makes its target flinch at the first hit, and resolves at the second", async () => {
@@ -6375,7 +6407,8 @@ test("a unit whose own hits leave a debuff shows its aura on what it strikes, ev
     {},
     { hand: ["hexer"], deployZone: ZONE },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
   );
   game.handleHandClick(0);
   game.handleTileClick(0, 2);
@@ -6383,7 +6416,7 @@ test("a unit whose own hits leave a debuff shows its aura on what it strikes, ev
   game.handleTileClick(1, 2);
   const orc = game.game.units.find((u) => u.typeName === "orc")!;
   ok(orc.hp < orc.maxHp, "the hexer hit it");
-  deepEqual(aurasOn(frames.at(-1)!, orc), [[-1, 30]]);
+  deepEqual(aurasOn(frames.at(-1)!, orc), [[-1, 0]]);
 });
 
 test("a hit that leeches says how much it drained", async () => {
@@ -6699,7 +6732,7 @@ test("a premium ring whose Idle has no length holds its opening frame, standing 
     },
     [],
     { ...PUPPET_ART, ...AURA_ART, ...STILL_ART },
-    ["knight"],
+    ["knight", "archer"],
   );
   const ring = (u: { id: number }) =>
     pictureOf(frames.at(-1)!.auraPoses.get(u.id)![0]!.pose);

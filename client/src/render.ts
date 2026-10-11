@@ -26,13 +26,6 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // arc-height (puppet-units) into board tiles for its own travel-time math
 // (projectile-motion.ts) without duplicating the constant.
 export const PUPPET_UNITS_PER_TILE = 100;
-// Extra puppet-space (+Y-up) lift applied to every aura effect on top of
-// its own settings.xml <OffsetY>, so head-height ones (KnockedOut's ring
-// at 15) clear the head instead of overlapping it. One shared nudge
-// rather than a per-aura fudge - tune if an effect sits wrong. Exported so
-// game-controller.ts can take it back off an effect whose place is known
-// (the crystal debuff).
-export const AURA_EXTRA_LIFT = 15;
 // Health bar's aspect ratio - matches the real Health-*.png art (154x18 hd/
 // 77x9 sd, same ratio either way) so the bar scales as one unit with `ts`
 // instead of a fixed pixel height that'd look right at only one distance.
@@ -512,15 +505,16 @@ export interface HealthBarImages {
 
 /**
  * One aura effect to draw on a unit this frame - its sampled pose plus
- * where it goes: `offsetY` in puppet space (+Y up) from the unit's
- * anchor, `zOrder` deciding whether it's painted behind the unit sprite
- * (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
+ * where it goes: `at`, its origin from the unit's tile centre in puppet
+ * units, +y down, the unit's facing already applied (see puppet-loader.ts's
+ * auraOffset), and `zOrder` deciding whether it's painted behind the unit
+ * sprite (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
  * game-controller.ts.
  */
 export interface AuraDraw {
   pose: PuppetPose;
   zOrder: number;
-  offsetY: number;
+  at: { x: number; y: number };
 }
 
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
@@ -2113,9 +2107,9 @@ export class Renderer {
     if (opacity <= 0) return;
     const ts = this.#localTileSize(pos.x, pos.y);
     // The art stands `art` from the tile's centre, the original's unit
-    // position - see puppet-loader.ts's artOffset. Its auras hang off the
-    // same origin. All of it is sized about that centre, the point the
-    // original's node scales about.
+    // position - see puppet-loader.ts's artOffset - and each aura its own
+    // `at`. All of it is sized about that centre, the point the original's
+    // node scales about.
     const origin = this.#fromTileCentre(pos, {
       x: art.x * size,
       y: art.y * size,
@@ -2131,16 +2125,13 @@ export class Renderer {
     // (correctly row-swapped) tile that now renders there, not 0.85.
     const feet = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
 
-    const scale = artTs / PUPPET_UNITS_PER_TILE;
     const drawAura = (aura: AuraDraw) => {
       if (aura.pose.length === 0) return;
-      this.#drawPuppet(
-        aura.pose,
-        origin.x,
-        origin.y - (aura.offsetY + AURA_EXTRA_LIFT) * scale,
-        facing,
-        artTs,
-      );
+      const at = this.#fromTileCentre(pos, {
+        x: aura.at.x * size,
+        y: aura.at.y * size,
+      });
+      this.#drawPuppet(aura.pose, at.x, at.y, facing, artTs);
     };
     // Painter's order within the unit: negative-zOrder auras behind the
     // sprite, then the sprite, then the rest on top - each group by

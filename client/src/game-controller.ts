@@ -41,7 +41,7 @@ import {
 } from "./deploy-targets.js";
 import { updateTileGlow } from "./tile-glow.js";
 import type { TileGlowFade } from "./tile-glow.js";
-import { AURA_EXTRA_LIFT, TILE_RACK_SLOT_COUNT } from "./render.js";
+import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
   ArrowDraw,
@@ -101,6 +101,7 @@ import {
   bonePointAt,
   cornerPoint,
   artOffset,
+  auraOffset,
   tagsByClip,
 } from "./puppet-loader.js";
 import { DEFAULT_ANCHOR_POINT } from "./data-loader.js";
@@ -684,17 +685,6 @@ const PREMIUM_SQUARE_AURA: Record<string, string> = {
   victorydamageadd: "PremiumSquareVictoryDamageAdd",
   crystalspikes: "PremiumSquareCrystalSpikes",
 };
-
-/**
- * Vertical offset (puppet units, +Y up) for the premium-square ring,
- * used instead of settings.xml's own `<OffsetY>0`: the ring art already
- * floats ~36 units up from its bone and render.ts adds a shared
- * AURA_EXTRA_LIFT (15) on top, which together park it around the unit's
- * waist. This negative value drops it back down to hug the feet/ground
- * where the ring belongs. Picked visually, not reverse-engineered - tune
- * to taste.
- */
-const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
 
 /**
  * The crystal debuff: the flames every crystal shows while the other side
@@ -2382,11 +2372,13 @@ export class GameController {
         : undefined;
       if (premiumAura) auraNames.add(premiumAura);
 
+      // Each hangs off the unit's own box (see #auraOffset), so a unit
+      // whose art didn't load shows none.
       const draws: AuraDraw[] = [];
       for (const name of auraNames) {
-        const puppet = this.#auraPuppets.get(name);
+        const auraPuppet = this.#auraPuppets.get(name);
         const info = this.#auras.get(name);
-        if (!puppet || !info) continue;
+        if (!puppet || !auraPuppet || !info) continue;
         // A premium-square ring plays its one-shot "Play" entrance for that
         // clip's own length once armed, then falls to the looping Idle;
         // every other aura just loops Idle.
@@ -2397,14 +2389,14 @@ export class GameController {
         let clip: AnimName = "Idle";
         let localT: number;
         if (playStart !== undefined) {
-          const playDur = clipDuration(puppet, "Play");
+          const playDur = clipDuration(auraPuppet, "Play");
           const elapsed = (this.#animMs - playStart) / 1000;
           if (playDur > 0 && elapsed < playDur) {
             clip = "Play";
             localT = elapsed;
             // Its landing chime (DWF_Premium_Square, Game_Land_Sword...).
             for (const sound of crossedSoundTags(
-              puppet.soundTags.Play,
+              auraPuppet.soundTags.Play,
               this.#premiumAuraSoundT.get(unit.id),
               localT,
             )) {
@@ -2413,26 +2405,23 @@ export class GameController {
             this.#premiumAuraSoundT.set(unit.id, localT);
           } else {
             this.#premiumAuraPlayStartMs.delete(unit.id);
-            const idleDur = clipDuration(puppet, "Idle");
+            const idleDur = clipDuration(auraPuppet, "Idle");
             localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
           }
         } else {
-          const idleDur = clipDuration(puppet, "Idle");
+          const idleDur = clipDuration(auraPuppet, "Idle");
           localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
         }
         draws.push({
-          pose: poseAt(puppet, clip, localT),
+          pose: poseAt(auraPuppet, clip, localT),
           zOrder: info.zOrder,
-          offsetY:
-            name === premiumAura ? PREMIUM_SQUARE_AURA_OFFSET_Y : info.offsetY,
+          at: this.#auraOffset(unit, puppet, auraPuppet, info.offsetY, facing),
         });
       }
       // A crystal's debuff, behind it and in front of it, the two puppets
       // playing the same clips. Both sit at the crystal node's anchor x on
-      // its bottom edge (0x43eac0-0x43eaee): the bottom of the crystal
-      // puppet's footprint, its CornerOffsetY below the puppet's origin -
-      // and, for every crystal, straight under it (0.5 x SizeX 100 + its
-      // CornerOffsetX -50). No made-up lift, unlike a settings aura.
+      // its bottom edge (0x43eac0-0x43eaee), where an aura with no OffsetY
+      // goes.
       const debuff = this.#crystalDebuffs.get(unit.id);
       if (debuff && puppet) {
         const effects = this.#crystalDebuffPuppets!;
@@ -2440,12 +2429,12 @@ export class GameController {
           [effects.back, CRYSTAL_DEBUFF_BACK_Z],
           [effects.front, CRYSTAL_DEBUFF_FRONT_Z],
         ] as const) {
-          const at = crystalDebuffPose(debuff, effect, this.#animMs);
-          if (!at) continue;
+          const shown = crystalDebuffPose(debuff, effect, this.#animMs);
+          if (!shown) continue;
           draws.push({
-            pose: poseAt(effect, at.clip, at.t),
+            pose: poseAt(effect, shown.clip, shown.t),
             zOrder,
-            offsetY: puppet.cornerOffset.y - AURA_EXTRA_LIFT,
+            at: this.#auraOffset(unit, puppet, effect, 0, facing),
           });
         }
       }
@@ -5595,6 +5584,19 @@ export class GameController {
     const anchor =
       this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
     return artOffset(puppet, anchor, facing);
+  }
+
+  /** Where `aura` stands on `unit`, drawn with `puppet`, `offsetY` points up - see puppet-loader.ts's auraOffset. */
+  #auraOffset(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    aura: AnimatedPuppet,
+    offsetY: number,
+    facing: 1 | -1,
+  ): { x: number; y: number } {
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    return auraOffset(puppet, anchor, aura, offsetY, facing);
   }
 
   #unitById(id: number): Unit | undefined {

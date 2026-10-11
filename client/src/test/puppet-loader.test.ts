@@ -12,6 +12,7 @@ import {
   bonePointAt,
   cornerPoint,
   artOffset,
+  auraOffset,
   crossedTags,
   clipDuration,
   tagsByClip,
@@ -473,6 +474,28 @@ test("artOffset: facing left mirrors the art about the tile's centre, not within
   // 5 right of it, as the mirrored art is - not 35, where mirroring within
   // the box (a flat sprite's flip) would put it.
   deepEqual(artOffset(engineer, anchor, -1), { x: 5, y: 26.4 });
+});
+
+// --- auraOffset --------------------------------------------------------------
+
+test("auraOffset: an aura hangs from the bottom edge of the unit's box under its position, raised OffsetY points, its art its own corner offset in", () => {
+  // The paladin's box: 120 high, hung 0.22 of the way up - its bottom
+  // edge 26.4 below the tile's centre. Her art's own corner offset plays
+  // no part.
+  const paladin = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 0 },
+  };
+  // PaladinAura01's: its art 5 left of and 15 below its node.
+  const defiance = { ...puppet(), cornerOffset: { x: 5, y: 15 } };
+  const anchor = { x: 0.35, y: 0.22 };
+  // Raised 10 points - 20 puppet units: 26.4 - 20 + 15.
+  const { x, y } = auraOffset(paladin, anchor, defiance, 10, 1);
+  near(x, -5);
+  near(y, 21.4);
+  // Facing left, it turns with her.
+  near(auraOffset(paladin, anchor, defiance, 10, -1).x, 5);
 });
 
 // --- crossedTags ---------------------------------------------------------
