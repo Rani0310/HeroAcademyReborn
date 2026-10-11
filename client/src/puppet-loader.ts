@@ -93,10 +93,9 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * these exact type strings, on every unit checked (voidmonk, Fighter) -
  * the full vocabulary is bigger (Deploy, Taunt, Defeated/Defeated2..5,
  * Death, upgrade reactions, ...), this is just what's used so far.
- * KnockedOut's clip (e.g. Death01) is the only one of these with real
- * BoneRoot translation in it - it's a fall, not an in-place reaction, and
- * that motion comes through automatically via poseAt()'s existing
- * rootKey handling, no special-casing needed.
+ * KnockedOut's clip (e.g. Death01) is a fall, not an in-place reaction:
+ * its motion is keyed into every bone, so it comes through poseAt() like
+ * any other clip, no special-casing needed.
  *
  * "Revived" is the one-shot get-up a knocked-out unit plays when a healer
  * raises it (e.g. Revived01) - present on all but a handful of the shipped
@@ -748,10 +747,7 @@ export function poseAt(
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
 
-  const rootKey = sampleClip(clip, "BoneRoot", t, false);
   const overrides = activeOverrides(puppet.overrideTags[animName], t);
-
-  const rootAlpha = (rootKey?.alpha ?? 256) / 256;
 
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
@@ -761,7 +757,7 @@ export function poseAt(
     // An alpha-0 keyframe is the format's other way of hiding a part (the
     // premium-square ring's Idle clip parks its icon/splashes at alpha 0
     // and only pulses the ring) - skip it like a ~0-scale part.
-    const alpha = (key.alpha / 256) * rootAlpha;
+    const alpha = key.alpha / 256;
     if (alpha < 4e-3) continue;
 
     // An animation-tag override (a wince/grimace face) always wins; failing
@@ -778,7 +774,6 @@ export function poseAt(
       puppet,
       attachmentTransformOps(
         key,
-        rootKey,
         loaded.attachment,
         loaded.image.width,
         loaded.image.height,
@@ -798,13 +793,7 @@ export function poseAt(
       image: tint,
       ops: scaledOps(
         puppet,
-        attachmentTransformOps(
-          key,
-          rootKey,
-          loaded.attachment,
-          tint.width,
-          tint.height,
-        ),
+        attachmentTransformOps(key, loaded.attachment, tint.width, tint.height),
       ),
       alpha,
     });
@@ -834,10 +823,9 @@ function scaledPoint(
  * Where `bone` is `t` seconds into `animName` (falling back to Idle, like
  * poseAt), in the space poseAt's ops draw in: puppet units from the
  * puppet's origin, +x right, +y down, before render.ts applies facing and tile
- * scale. The rig is flat - every bone is keyed on its own and composed
- * only with BoneRoot (see attachmentTransformOps) - so this is that same
- * composition applied to the bone's own origin. Null if the clip has no
- * track for `bone`.
+ * scale. The rig is flat - every bone is keyed on its own, BoneRoot
+ * included (see attachmentTransformOps) - so this is just the bone's own
+ * key. Null if the clip has no track for `bone`.
  */
 export function bonePointAt(
   puppet: AnimatedPuppet,
@@ -849,31 +837,21 @@ export function bonePointAt(
   if (!clip) return null;
   const key = sampleClip(clip, bone, t, false);
   if (!key) return null;
-  const root =
-    bone === "BoneRoot" ? null : sampleClip(clip, "BoneRoot", t, false);
-  return scaledPoint(puppet, throughRoot(root, key.tx, key.ty));
+  return scaledPoint(puppet, { x: key.tx, y: -key.ty });
 }
 
 /**
- * Where the puppet's `<CornerOffset>` point is `t` seconds into `animName`
- * (falling back to Idle, like poseAt), in the same space as bonePointAt: a
- * point in the puppet's own art, run through BoneRoot the way any bone's
- * origin is. It's the point the puppet is placed by - the end-of-challenge
+ * The puppet's `<CornerOffset>` point in the same space as bonePointAt: a
+ * point in the puppet's own art, whatever clip is playing (no bone moves
+ * it). It's the point the puppet is placed by - the end-of-challenge
  * celebration puts it on the middle of the screen (see render.ts's
- * #drawGameOverEffects). With no clip, or no root track, it's the offset
- * as authored.
+ * #drawGameOverEffects).
  */
-export function cornerPointAt(
-  puppet: AnimatedPuppet,
-  animName: AnimName,
-  t: number,
-): { x: number; y: number } {
-  const clip = puppet.clips[animName] ?? puppet.clips.Idle;
-  const root = clip ? sampleClip(clip, "BoneRoot", t, false) : null;
-  return scaledPoint(
-    puppet,
-    throughRoot(root, puppet.cornerOffset.x, puppet.cornerOffset.y),
-  );
+export function cornerPoint(puppet: AnimatedPuppet): { x: number; y: number } {
+  return scaledPoint(puppet, {
+    x: puppet.cornerOffset.x,
+    y: -puppet.cornerOffset.y,
+  });
 }
 
 /**
@@ -899,26 +877,6 @@ export function artOffset(
   return {
     x: facing * (-cornerOffset.x - anchor.x * size.x),
     y: cornerOffset.y + anchor.y * size.y,
-  };
-}
-
-/**
- * A point in a puppet's own art (puppet units, +y up) in the space poseAt's
- * ops draw in (+y down), after BoneRoot's scale, rotation and translation -
- * or just flipped to +y down when there's no root key.
- */
-function throughRoot(
-  root: ReturnType<typeof sampleClip>,
-  px: number,
-  py: number,
-): { x: number; y: number } {
-  if (!root) return { x: px, y: -py };
-  const x = px * root.sx;
-  const y = -py * root.sy;
-  const r = (root.rot * Math.PI) / 180;
-  return {
-    x: root.tx + x * Math.cos(r) - y * Math.sin(r),
-    y: -root.ty + x * Math.sin(r) + y * Math.cos(r),
   };
 }
 

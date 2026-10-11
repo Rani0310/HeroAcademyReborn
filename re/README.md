@@ -1023,6 +1023,68 @@ shipped puppets set them: the wraith's tiers, the small (0.6), medium
 consume puff at 2.0. The remake had never applied them. It now does, in
 `client/src/puppet-loader.ts` `poseAt()`/`bonePointAt()`/`cornerPointAt()`.
 
+### BoneRoot is just another bone (confirmed 2026-10-10)
+
+The user saw the annihilator's and grenadier's impact explosions drawn too
+big. The remake applied a clip's `BoneRoot` key to every part before the
+part's own bone (ported from PuppetViewerV3.java). The original doesn't:
+
+- The puppet's update (`FUN_004998b0`) samples each part's own bone only,
+  from the current clip and the one it's blending out of (`0x499c85`,
+  `0x499cdf`, both through `FUN_004961f0`, which samples one track and clamps
+  its scale), and lays the part sprite out from that key and its attachment
+  alone (`0x499ecf`-`0x499f78`; colour at `0x49a10d`). Nothing sets the
+  puppet node's own transform, and the clip action (`0x497870`, vtable
+  `0x523ec0`) only starts clips (`FUN_00499410`). A part on `BoneRoot` uses
+  `BoneRoot`'s key; every other part ignores it.
+- The data agrees: the authoring tool baked the root into every bone's keys.
+  A clip keying `BoneRoot` at scale 2 keys its other bones at 2 (every
+  shipped effect with a root of 2, `Annihilator01` among them); the knight's
+  `Select01` keys its root at 1.25 and its shadow at 1.25² = 1.563; the spy's
+  cloak and the wraith's `Birth01` fade the root and every bone together; and
+  `ChestIdleClosed01` keys its root at alpha 0 with the chest itself opaque.
+
+Applying the root on top drew 45 effects (root 2.0 and others) at the wrong
+size and the units' `Select` clips at 1.25² of their size, and squared every
+root fade. Two by-eye halvings had been compensating: `BOARD_EFFECT_SCALE`
+0.5 on power blasts and the wraith's spawn (the inferno's root is 2.0) and
+the celebration's half scale (its roots are all 2.0), and projectile puppets
+were flattened to one image for the same reason. Fixed in assets'
+`attachmentTransformOps` (no root argument), `client/src/puppet-loader.ts`
+`poseAt`/`bonePointAt`/`cornerPoint`; the halvings are gone (the spawner,
+`FUN_00434ff0`, never scales an effect), so the dragon power's and the TF2
+respawn's effects, whose roots aren't scaled, are now twice their old size.
+
+Found, not ported: the original places an attachment at the bone's position
+plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
+that offset by the bone's scale; the remake scales it. On the explosions'
+bones (scale 2) their fireball puffs sit twice as far from their bones.
+
+### Where an effect spawned at a bone stands (confirmed 2026-10-10)
+
+The user saw the annihilator's back-blast coming out the front. A clip's
+`SpawnEffectGroup` tag with a `Bone` is fired by the puppet itself
+(`FUN_004998b0`): it takes the bone's point in its own node space (the
+bone query `FUN_0049a910`, which subtracts the spawner's CornerOffset, at
+`0x49979b`), adds the tag's offset (`0x49b810`) and hands it to
+`FUN_0043c6d0` (`0x4997f3`), which builds the effect and adds it to the
+*spawning puppet* (`addChild`, z 1000, `0x43c777`) at that point. The effect is
+a plain CCNode (`0x498aaa`) whose anchor nothing sets, so (0, 0): its art
+stands its own CornerOffset back from the point, in the spawner's space, so
+it turns with the unit. `AnnihilatorBackBlast01` and `SoldierBackBlast01` set
+CornerOffsetX 150, so they land 150 units behind the launch point, out the
+back. Ported in `game-controller.ts` (`EffectPlacement.fromBone`, applied in
+`#loadAndPushCastEffect`).
+
+Puppets that leave out Size/CornerOffset get 0 for all four (`0x49328e`-
+`0x4932ab`); the parser defaulted to 100/120/-50/0, which would have pushed
+the TF2 muzzle effects (no CornerOffset tags) 50 units forward, and stood
+`TrainHazard` 26.4 below its tile's centre. Now 0 (`assets/src/parse.ts`).
+
+Not ported: effects spawned some other way (power blasts and impact effects
+through `FUN_00434ff0`, tags with no bone) still ignore CornerOffset and
+stand where they did; whether the same rule moves them hasn't been checked.
+
 ### Where a unit stands on its tile (confirmed 2026-10-08)
 
 The user saw crystals sitting too low. Read from raw disassembly of the

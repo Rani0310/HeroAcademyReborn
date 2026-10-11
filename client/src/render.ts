@@ -204,14 +204,13 @@ const ARROW_BOB_DISTANCE = 7;
 const ARROW_BOB_HZ = 1.1;
 
 // The victory/defeat celebration, drawn centred on the screen - see
-// game-controller.ts's #gameOverEffectDraws(). Half the scale a puppet
-// standing on the board gets: these are screen art rather than board art,
-// and their -hd textures are 2 pixels per design pixel, the same as the
-// menus' chrome (which is why challenges.html draws its -hd buttons at
-// their plain size). At this scale the banner lands at a bit over half the
-// screen's width, with the cheering units still visible around it; at the
-// board's own scale it covered them completely.
-const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE / 2;
+// game-controller.ts's #gameOverEffectDraws() - at a canvas pixel per
+// puppet unit: its -hd art at its own pixel size. The banner lands at a bit
+// over half the screen's width, with the cheering units still visible
+// around it. (It used to be drawn at half that, to undo the BoneRoot scale
+// of 2 these clips carry being applied on top of their bones - see
+// assets' attachmentTransformOps.)
+const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE;
 
 /** What a hint arrow points at, resolved by the renderer (which is what knows where any of these actually are) - see ArrowDraw. */
 export type ArrowTarget =
@@ -244,10 +243,10 @@ export interface GameOverEffectDraw {
   pose: PuppetPose;
   /**
    * The puppet's CornerOffset point this frame, in the pose's own space
-   * (puppet units, +y down) - see puppet-loader.ts's cornerPointAt. The
-   * challenge celebration's is 130 below its origin (doubled by its
-   * BoneRoot), which is what lifts "Victory!" above the middle to clear
-   * the end-of-challenge card's buttons; the defeat puppets' is (0, 0).
+   * (puppet units, +y down) - see puppet-loader.ts's cornerPoint. The
+   * challenge celebration's is 130 below its origin, which is what lifts
+   * "Victory!" above the middle to clear the end-of-challenge card's
+   * buttons; the defeat puppets' is (0, 0).
    */
   corner: { x: number; y: number };
 }
@@ -597,7 +596,7 @@ export interface CastEffectDraw {
   pose: PuppetPose;
   x: number;
   y: number;
-  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for an effect the original's spawner drops onto the board (see game-controller.ts's BOARD_EFFECT_SCALE). */
+  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets. 1 for every effect the game spawns today: the original's spawner (FUN_00434ff0) never scales one; an effect spawned at another's bone takes its parent's. */
   scale: number;
   /** Puppet units from the tile's feet anchor (+y down, the spawner's facing already applied) - an effect spawned at a bone (see puppet-loader.ts's bonePointAt). Absent: at the feet. */
   offsetUnits?: { x: number; y: number };

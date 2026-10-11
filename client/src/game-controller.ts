@@ -99,7 +99,7 @@ import {
   crossedSoundTags,
   crossedTags,
   bonePointAt,
-  cornerPointAt,
+  cornerPoint,
   artOffset,
   tagsByClip,
 } from "./puppet-loader.js";
@@ -292,6 +292,15 @@ interface ActiveCastEffect {
 type EffectPlacement = {
   offsetUnits?: { x: number; y: number };
   fromTileCentre?: boolean;
+  /**
+   * Spawned at a puppet's bone by a SpawnEffectGroup tag (`offsetUnits` is
+   * that bone point). The original adds such an effect to the spawning
+   * puppet as a child at that point (FUN_0043c6d0, from the tag at 0x4997f3),
+   * and a puppet node's anchor is (0, 0), so the effect's art stands its own
+   * CornerOffset back from the point, turned with its facing: the
+   * annihilator's back-blast (CornerOffsetX 150) behind its launch point.
+   */
+  fromBone?: boolean;
   facing?: 1 | -1;
   aimAt?: GridPos;
 };
@@ -615,22 +624,6 @@ const ABILITY_FOLLOW_THROUGH_SECONDS = 0.01;
  */
 const CAST_ACTION_SECONDS = 2;
 
-/**
- * How big an effect the original's spawner FUN_00434ff0 drops onto the
- * board is drawn - a power's `<DeployEffect>` (the inferno's fireball), a
- * wraith's WraithSpawn01 as it rises out of a body - relative to a unit's
- * puppet on the same tile. That spawner places the effect and sets its
- * facing and never a scale (its only node calls are setPosition and
- * setFlipX, CCNode vtable 0x48 and 0x3c), while unit puppets are drawn
- * enlarged: the remake draws units at
- * about one screen pixel per -hd texture pixel, twice the design scale the
- * game-over banners turned out to need (render.ts's GAME_OVER_EFFECT_SCALE).
- * At half, the inferno's shockwave ring peaks at about 4.4 tiles across as
- * it fades out around its 3x3 blast, instead of 8.7 - the whole board.
- * Inferred from that, not read directly: where the original enlarges unit
- * puppets hasn't been found in the binary yet.
- */
-const BOARD_EFFECT_SCALE = 0.5;
 const STOMP_SOUND = "sound/KO_Player_Stomp.mp3";
 /**
  * How long a unit leaving the board for good (a stomped body, or a
@@ -3063,7 +3056,7 @@ export class GameController {
       const clip = inPlay ? "Play" : "Idle";
       return {
         pose: poseAt(puppet, clip, localT),
-        corner: cornerPointAt(puppet, clip, localT),
+        corner: cornerPoint(puppet),
       };
     });
   }
@@ -3551,6 +3544,7 @@ export class GameController {
         {
           offsetUnits: point ?? undefined,
           fromTileCentre: point !== null,
+          fromBone: point !== null,
           facing: this.#currentFacing(unit),
         },
       );
@@ -3603,6 +3597,7 @@ export class GameController {
               }
             : base,
           fromTileCentre: effect.placement.fromTileCentre,
+          fromBone: point !== null,
           facing,
         },
       );
@@ -4170,7 +4165,6 @@ export class GameController {
           0,
           "front",
           true,
-          BOARD_EFFECT_SCALE,
         );
       }
       const sound = this.#unitSounds.get(typeName)?.deploySound;
@@ -4388,7 +4382,19 @@ export class GameController {
         startMs,
         layer,
         scale,
-        placement,
+        placement: placement.fromBone
+          ? {
+              ...placement,
+              // fromBone always comes with the bone's point and the
+              // spawner's facing - see #triggerBoneEffects.
+              offsetUnits: {
+                x:
+                  placement.offsetUnits!.x -
+                  placement.facing! * puppet.cornerOffset.x * scale,
+                y: placement.offsetUnits!.y + puppet.cornerOffset.y * scale,
+              },
+            }
+          : placement,
       });
     }
   }
@@ -4427,15 +4433,7 @@ export class GameController {
     x: number,
     y: number,
   ): Promise<void> {
-    await this.#loadAndPushCastEffect(
-      deployEffectPath,
-      x,
-      y,
-      0,
-      "front",
-      false,
-      BOARD_EFFECT_SCALE,
-    );
+    await this.#loadAndPushCastEffect(deployEffectPath, x, y);
     this.#refresh();
   }
 

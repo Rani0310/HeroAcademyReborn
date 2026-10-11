@@ -1790,7 +1790,7 @@ test("draw: the hint arrow can point at the wheel or a rack slot, but only while
   deepEqual(drawsOf(calls, arrow), []);
 });
 
-test("draw: the victory celebration is centred on the screen by its corner point, at half a board tile's scale", () => {
+test("draw: the victory celebration is centred on the screen by its corner point, a canvas pixel a unit", () => {
   const { draw } = setup();
   const [burst, banner] = [image("burst"), image("banner")];
   const calls = draw({
@@ -1801,8 +1801,9 @@ test("draw: the victory celebration is centred on the screen by its corner point
     ],
   });
   nearAll(puppetDraws(calls, burst)[0]!.anchor, [800, 500]);
-  nearAll(puppetDraws(calls, burst)[0]!.scale, [0.5, 0.5]);
-  nearAll(puppetDraws(calls, banner)[0]!.anchor, [790, 435]);
+  nearAll(puppetDraws(calls, burst)[0]!.scale, [1, 1]);
+  // Its corner, 20 right of and 130 below its origin, on the middle.
+  nearAll(puppetDraws(calls, banner)[0]!.anchor, [780, 370]);
   equal(calls.filter((c) => c.method === "drawImage").length, 2);
 });
 

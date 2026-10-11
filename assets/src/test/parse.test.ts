@@ -11,11 +11,11 @@ import { xmlRoot } from "./test-helpers.js";
 
 // --- parsePuppet -------------------------------------------------------
 
-test("parsePuppet: size/offset fall back to defaults when the elements are absent", () => {
+test("parsePuppet: size/offset are 0 when the elements are absent, as in the original", () => {
   const p = parsePuppet(xmlRoot("<Puppet/>"));
-  equal(p.sizeX, 100);
-  equal(p.sizeY, 120);
-  equal(p.cornerOffsetX, -50);
+  equal(p.sizeX, 0);
+  equal(p.sizeY, 0);
+  equal(p.cornerOffsetX, 0);
   equal(p.cornerOffsetY, 0);
   equal(p.scaleX, 1);
   equal(p.scaleY, 1);
@@ -134,7 +134,7 @@ test("parsePuppet: childNumber skips a non-numeric element and uses the next num
 
 test("parsePuppet: childNumber falls back when every candidate is non-numeric", () => {
   const p = parsePuppet(xmlRoot("<Puppet><SizeY>nope</SizeY></Puppet>"));
-  equal(p.sizeY, 120);
+  equal(p.sizeY, 0);
 });
 
 test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", () => {

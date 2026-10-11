@@ -10,7 +10,7 @@ import {
   loadBitmapFont,
   poseAt,
   bonePointAt,
-  cornerPointAt,
+  cornerPoint,
   artOffset,
   crossedTags,
   clipDuration,
@@ -168,6 +168,48 @@ test("poseAt: Idle pose drops hidden parts and parts whose attachment never load
   ok(pose[0].ops.length > 0);
   equal(pose[0].image, p.images.get("face")!.image);
   equal(pose[1].image, p.images.get("torso")!.image);
+});
+
+test("poseAt: BoneRoot is just another bone - it moves, scales and fades only the parts on it", () => {
+  const p = {
+    ...puppet(),
+    parts: [
+      {
+        type: "Head",
+        bone: "BoneHead",
+        defaultAttachment: "face",
+        replacements: [],
+      },
+      {
+        type: "Base",
+        bone: "BoneRoot",
+        defaultAttachment: "torso",
+        replacements: [],
+      },
+    ],
+    clips: {
+      Idle: clip({
+        // The authoring tool bakes the root into every bone's keys, so the
+        // head is keyed at the root's scale and alpha already.
+        BoneRoot: [k({ tx: 10, sx: 2, sy: 2, alpha: 128 })],
+        BoneHead: [k({ tx: 3, sx: 2, sy: 2, alpha: 128 })],
+      }),
+    },
+  };
+  const [head, base] = poseAt(p, "Idle", 0);
+  deepEqual(head!.ops.slice(0, 3), [
+    { op: "translate", x: 3, y: -0 },
+    { op: "rotate", radians: 0 },
+    { op: "scale", sx: 2, sy: 2 },
+  ]);
+  equal(head!.ops.length, 6, "nothing of the root's ahead of its own");
+  equal(head!.alpha, 0.5, "not halved twice");
+  deepEqual(base!.ops.slice(0, 3), [
+    { op: "translate", x: 10, y: -0 },
+    { op: "rotate", radians: 0 },
+    { op: "scale", sx: 2, sy: 2 },
+  ]);
+  equal(base!.alpha, 0.5);
 });
 
 test("poseAt: falls back to the Idle clip when the requested clip is missing", () => {
@@ -333,7 +375,7 @@ test("tagsByClip: each clip in a tag table with its tags, and none for an empty 
 
 // --- bonePointAt ---------------------------------------------------------
 
-test("bonePointAt: a bone's own offset, run through BoneRoot's scale, rotation and translation", () => {
+test("bonePointAt: a bone's own offset alone - BoneRoot moves no other bone", () => {
   const p = {
     ...puppet(),
     clips: {
@@ -344,14 +386,11 @@ test("bonePointAt: a bone's own offset, run through BoneRoot's scale, rotation a
       }),
     },
   };
-  // (3, 4 up) -> scaled (6, -4) -> rotated (4, 6) -> moved (14, 1).
-  const point = bonePointAt(p, "Idle", 0, "BoneLaunchpoint")!;
-  ok(Math.abs(point.x - 14) < 1e-9 && Math.abs(point.y - 1) < 1e-9);
-  // BoneRoot is only its own translation, not composed with itself.
+  deepEqual(bonePointAt(p, "Idle", 0, "BoneLaunchpoint"), { x: 3, y: -4 });
   deepEqual(bonePointAt(p, "Idle", 0, "BoneRoot"), { x: 10, y: -5 });
 });
 
-test("bonePointAt: no root track leaves the bone's offset as is; a missing clip falls back to Idle", () => {
+test("bonePointAt: a missing clip falls back to Idle", () => {
   const p = {
     ...puppet(),
     clips: { Idle: clip({ BoneLaunchpoint: [k({ tx: 72, ty: 74 })] }) },
@@ -362,7 +401,7 @@ test("bonePointAt: no root track leaves the bone's offset as is; a missing clip 
   });
 });
 
-test("bonePointAt/cornerPointAt: sized by the puppet's own scale, like what's drawn", () => {
+test("bonePointAt/cornerPoint: sized by the puppet's own scale, like what's drawn", () => {
   const p = {
     ...puppet(),
     scale: { x: 2, y: 0.5 },
@@ -370,7 +409,7 @@ test("bonePointAt/cornerPointAt: sized by the puppet's own scale, like what's dr
     clips: { Idle: clip({ BoneLaunchpoint: [k({ tx: 72, ty: 74 })] }) },
   };
   deepEqual(bonePointAt(p, "Idle", 0, "BoneLaunchpoint"), { x: 144, y: -37 });
-  deepEqual(cornerPointAt(p, "Idle", 0), { x: 20, y: -10 });
+  deepEqual(cornerPoint(p), { x: 20, y: -10 });
 });
 
 test("bonePointAt: null for a bone the clip doesn't track, or a puppet with no clip at all", () => {
@@ -378,39 +417,21 @@ test("bonePointAt: null for a bone the clip doesn't track, or a puppet with no c
   equal(bonePointAt({ ...puppet(), clips: {} }, "Idle", 0, "BoneRoot"), null);
 });
 
-// --- cornerPointAt -------------------------------------------------------
+// --- cornerPoint -------------------------------------------------------
 
-test("cornerPointAt: the puppet's CornerOffset, run through BoneRoot like a bone's origin", () => {
+test("cornerPoint: the puppet's CornerOffset as authored, whatever its clips' BoneRoot does", () => {
   const p = {
     ...puppet(),
-    // The challenge celebration's: 130 below its origin, under a root that
-    // doubles everything.
+    // The challenge celebration's: 130 below its origin, its clips keying
+    // BoneRoot at 2 and somewhere else.
     cornerOffset: { x: 0, y: -130 },
     clips: {
       Idle: clip({ BoneRoot: [k({ sx: 2, sy: 2 })] }),
       Play: clip({ BoneRoot: [k({ tx: 10, ty: 5, sx: 2, sy: 2 })] }),
     },
   };
-  // 130 down (+y down here), doubled.
-  deepEqual(cornerPointAt(p, "Idle", 0), { x: 0, y: 260 });
-  // Moved with the root too.
-  deepEqual(cornerPointAt(p, "Play", 0), { x: 10, y: 255 });
-});
-
-test("cornerPointAt: no root track, or no clip at all, leaves the offset as authored", () => {
-  const p = { ...puppet(), cornerOffset: { x: 150, y: 20 } };
-  deepEqual(cornerPointAt({ ...p, clips: {} }, "Play", 0), {
-    x: 150,
-    y: -20,
-  });
-  deepEqual(
-    cornerPointAt(
-      { ...p, clips: { Idle: clip({ BoneOther: [k({ tx: 1 })] }) } },
-      "Idle",
-      0,
-    ),
-    { x: 150, y: -20 },
-  );
+  // 130 down, +y down here.
+  deepEqual(cornerPoint(p), { x: 0, y: 130 });
 });
 
 // --- artOffset ---------------------------------------------------------------
@@ -652,9 +673,9 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   equal(p.overrideTags.Attack?.length, 1);
   ok(p.clips.Idle && p.clips.Attack);
   // No <CornerOffsetX>/<CornerOffsetY> or <SizeX>/<SizeY> in this puppet:
-  // the format's defaults.
-  deepEqual(p.cornerOffset, { x: -50, y: 0 });
-  deepEqual(p.size, { x: 100, y: 120 });
+  // the format's defaults, all 0.
+  deepEqual(p.cornerOffset, { x: 0, y: 0 });
+  deepEqual(p.size, { x: 0, y: 0 });
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
   ok(!p.images.has("brokentex"));

@@ -767,6 +767,10 @@ const heard = (file: string) => played.some((url) => url.endsWith(`/${file}`));
 // animation lasting as long as CLIP_SECONDS says. Its Attack lands at 0.5s,
 // with a swing sound there too.
 const TEST_PUPPET_XML = `<Puppet>
+  <SizeX>100</SizeX>
+  <SizeY>120</SizeY>
+  <CornerOffsetX>-50</CornerOffsetX>
+  <CornerOffsetY>0</CornerOffsetY>
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Anim type="Idle" name="test/Idle"/>
@@ -989,6 +993,13 @@ const SORCERER_ATTACK_CLIP =
 // spawns an ember from its own root at 0.2s. The flare spawns two: an
 // untied one at 0.1s, and one at 0.2s from a bone its clip doesn't have.
 const fxXml = (name: string) => `<Puppet>
+  ${
+    name === "spark"
+      ? "<CornerOffsetX>150</CornerOffsetX><CornerOffsetY>10</CornerOffsetY>"
+      : name === "ember"
+        ? "<CornerOffsetX>20</CornerOffsetX>"
+        : ""
+  }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Anim type="Play" name="fx/Play">${
@@ -2325,7 +2336,7 @@ test("a wraith can rise out of a body as well as the deploy zone, stomping the b
   ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
 });
 
-test("a wraith rising out of a body is drawn with its spawn effect at half a unit's scale, as the original's spawner leaves it", async () => {
+test("a wraith rising out of a body is drawn with its spawn effect at a unit's own scale, as the original's spawner leaves it", async () => {
   const { game, advance } = await board(
     [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
     {},
@@ -2337,7 +2348,7 @@ test("a wraith rising out of a body is drawn with its spawn effect at half a uni
   game.handleTileClick(4, 2);
   await new Promise((resolve) => setImmediate(resolve));
   const [spawn] = advance(10).castEffects;
-  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 0.5]);
+  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 1]);
 });
 
 test("readying a wraith, by tap or by drag, marks each body it can rise out of with the ability reticle", async () => {
@@ -5918,8 +5929,10 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   effects = advance(0).castEffects;
   equal(effects.length, 2, "and the spark, at 0.3s");
   // The hand is 20 right of and 30 above the art, which stands 5 left of
-  // and 30 below the tile's centre.
-  deepEqual(effects[1]!.offsetUnits, { x: 15, y: 0 }, "at the hand bone");
+  // and 30 below the tile's centre: (15, 0). The spark's own art stands its
+  // CornerOffset (150, 10) back from there, as the original's anchor-(0, 0)
+  // child of the sorcerer does.
+  deepEqual(effects[1]!.offsetUnits, { x: -135, y: 10 }, "off the hand bone");
   equal(effects[1]!.fromTileCentre, true);
   equal(effects[0]!.fromTileCentre, undefined, "the swish isn't on a bone");
 });
@@ -5936,10 +5949,14 @@ test("an effect plays its own sounds, and spawns the effects it carries", async 
   ok(heard("sound/Test_Spark.mp3"));
   advance(110); // 0.2s in: its ember
   await settle();
-  const atHand = advance(0).castEffects.filter(
-    (e) => e.offsetUnits?.x === 15 && e.offsetUnits.y === 0,
+  const atHand = advance(0).castEffects.filter((e) => e.offsetUnits?.y === 10);
+  // The ember comes off the spark's own art (its BoneRoot), and stands its
+  // own CornerOffset (20, 0) back from there.
+  deepEqual(
+    atHand.map((e) => e.offsetUnits!.x),
+    [-135, -155],
+    "the spark and the ember it threw off",
   );
-  equal(atHand.length, 2, "the spark and the ember it threw off");
   ok(
     atHand.every((e) => e.fromTileCentre),
     "both from the tile's centre",
@@ -6024,9 +6041,10 @@ test("attacking to the left mirrors a bone's effects and the launch point", asyn
   advance(310);
   await settle();
   // Facing left, the art is mirrored about the tile's centre: it stands 5 right of
-  // the centre, the hand 20 left of that.
+  // the centre, the hand 20 left of that, and the spark's art 150 back from
+  // the hand - to its right now.
   const spark = advance(0).castEffects.find((e) => e.offsetUnits);
-  deepEqual(spark!.offsetUnits, { x: -15, y: 0 });
+  deepEqual(spark!.offsetUnits, { x: 135, y: 10 });
   equal(spark!.facing, -1);
   advance(200);
   await settle();
@@ -6054,8 +6072,8 @@ test("a unit's art stands where its type's anchor hangs its puppet's box, mirror
   // left 15 left of it - mirrored about the centre, not within the box.
   deepEqual(offsets.get(ourKnight!.id), { x: 15, y: 60 });
   deepEqual(offsets.get(theirKnight!.id), { x: -15, y: 60 }, "theirs");
-  // The test puppet's box is the parser's default 100x120, its corner 50
-  // left of the art; with no <AnchorPoint> its middle sits on the centre.
+  // The test puppet's box is 100x120, its corner 50 left of the art; with
+  // no <AnchorPoint> its middle sits on the centre.
   const orcArt = offsets.get(orc!.id)!;
   near(orcArt.x, 0);
   equal(orcArt.y, 60);
@@ -6531,6 +6549,7 @@ test("a spell's cast effect plays its Play once at the tile it was cast on, then
   const { advance } = await cast("blast");
   const [effect] = advance(0).castEffects;
   deepEqual([effect!.x, effect!.y], [7, 0]);
+  equal(effect!.scale, 1, "unscaled, as the original's spawner leaves it");
   equal(advance(990).castEffects.length, 1);
   equal(advance(20).castEffects.length, 0, "its 1s Play is over");
 });
