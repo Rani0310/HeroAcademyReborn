@@ -1060,6 +1060,51 @@ plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
 that offset by the bone's scale; the remake scales it. On the explosions'
 bones (scale 2) their fireball puffs sit twice as far from their bones.
 
+### Hit impact effects (confirmed 2026-10-11, not ported)
+
+Found while checking the gunner's big attack (five shots) against the user's
+memory of it. The attack visuals (`FUN_0042d720`) call `FUN_004345b0` once
+per unit hit, not once per shot, except for an attacker that hit itself
+(`0x42efc3`-`0x42efea`):
+
+- **Delay:** `[esp+0x14]`, the same delay the damage number adds its 0.12s
+  to (`0x42f04b`). For a single hit that's the hit plus the shot's travel.
+  For several hits it's the last Attack tag without the travel, because
+  `0x42ecf2` adds the travel to the first gap instead.
+- **Which effect:** the category is `ImpactMagic` for a magic attacker,
+  `ImpactRanged` for a ranged hit and `Impact` otherwise, each `+1` when
+  the attack is big (enum from the parser `FUN_00487420`: Impact 0,
+  ImpactBig 1, ImpactMagic 2, ImpactMagicBig 3, ImpactRanged 4,
+  ImpactRangedBig 5). The attacker's type's `<EffectOverride
+  category=...>` for it wins (list at type `+0x298`, lookup
+  `FUN_00490e90`). Otherwise it's the default from `FUN_004874b0`:
+  `Effects/FX-Impact01`, `FX-ImpactBig01`, `FX-ImpactMagic01`,
+  `FX-ImpactMagicBig01`, `FX-ImpactRanged01` or `FX-ImpactRangedBig01`.
+- **Override attributes** (parser `0x490540`): `timeOffset` (`+0x20`, added
+  to the delay), `offsetZ` (`+0x24`, default 1), `rotate` (`+0x28`, default
+  true) and `damagedOnly` (`+0x29`, default true). The defaults behave as
+  damaged-only too.
+- **When it's skipped:** when the effect is damaged-only, unless the unit's
+  HP went down.
+- **Where:** a child of the hit unit's parent, at the unit's z + offsetZ,
+  8 points (`0x52c558`) above the unit's position.
+- **Rotation:** with `rotate`, every puppet in the group is turned to
+  180° - atan2(dy, dx) in degrees (`0x52c530`, `0x52c290`), from the
+  attacker to the hit unit, so it faces along the shot.
+
+So the gunner's big attack shows one `FX-ImpactShotgun01` on each unit it
+hurts, at its last shot (2.08s), not five. The remake spawns none of these
+for any attack; it only plays a `ProjectileInfo` `ImpactEffect` (the
+annihilator's and grenadier's explosions).
+
+The same check confirmed the multi-hit reactions (`FUN_0044af60`): its
+replays are `FUN_004979a0`, a zero-length `CCActionInterval` that only
+starts the clip. So each earlier flinch starts right at its own hit, tag
+plus travel, without waiting out the one before. A survivor flinches once
+per hit, the last time with its slide and bar. A unit knocked out or
+killed plays plain `Damaged` at each earlier hit, then its fall or death at
+the last. The remake does exactly this.
+
 ### The AoE builder and the gunner's shotgun (confirmed 2026-10-11)
 
 The user found challenge026 (Shotgun Fun) unwinnable. An attack's blast
