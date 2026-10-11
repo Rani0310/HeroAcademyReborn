@@ -1,7 +1,7 @@
 import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
-import { mitigate, manhattanDistance } from "./queries.js";
+import { blockerOf, mitigate, manhattanDistance } from "./queries.js";
 import {
   effectiveStat,
   barrierCharges,
@@ -269,7 +269,10 @@ export function withinRadius(
  * so radius 1 is the whole 3x3 - or a Manhattan diamond when
  * `aoeUsesGridDistance` is set (voidmonk). See re/README.md's
  * FUN_00453320. The attacker is never included; allies only with
- * `aoeFriendlyFire`.
+ * `aoeFriendlyFire`. The original's AoE builder FUN_00445cd0 also spreads
+ * no blast from a target right next to an `aoeOnlyAtRange` attacker, nor
+ * from a living one for a `corpseExplosion`, and swaps the enemies an
+ * `aoeReplaceWithBlockers` attacker can't see for their blockers.
  */
 function blastNeighbours(
   state: GameState,
@@ -277,7 +280,11 @@ function blastNeighbours(
   target: Unit,
 ): Unit[] {
   const spec = attacker.stats.attack;
-  return state.units.filter((u) => {
+  if (spec.aoeOnlyAtRange && manhattanDistance(attacker, target) <= 1) {
+    return [];
+  }
+  if (spec.corpseExplosion > 0 && !target.knockedOut) return [];
+  const caught = state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
     if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
@@ -288,6 +295,24 @@ function blastNeighbours(
       spec.aoeUsesGridDistance,
     );
   });
+  if (!spec.aoeReplaceWithBlockers) return caught;
+  // The shotgun's spread (0x445edb): an enemy behind someone else is
+  // spared, and the one in front of it takes the pellets instead - when
+  // that stands next to the target and isn't caught already, the target
+  // included. Each one added is looked at in turn too. The target itself
+  // always has a clear shot: the attack needed one.
+  const hit: (Unit | null)[] = [target, ...caught];
+  for (let i = 1; i < hit.length; i++) {
+    const unit = hit[i]!;
+    if (unit.player === attacker.player) continue;
+    const blocker = blockerOf(state, attacker, unit);
+    if (!blocker) continue;
+    if (withinRadius(blocker, target, 1, false) && !hit.includes(blocker)) {
+      hit.push(blocker);
+    }
+    hit[i] = null;
+  }
+  return hit.slice(1).filter((u): u is Unit => u !== null);
 }
 
 /**

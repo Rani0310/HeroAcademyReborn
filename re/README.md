@@ -1060,6 +1060,50 @@ plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
 that offset by the bone's scale; the remake scales it. On the explosions'
 bones (scale 2) their fireball puffs sit twice as far from their bones.
 
+### The AoE builder and the gunner's shotgun (confirmed 2026-10-11)
+
+The user found challenge026 (Shotgun Fun) unwinnable. An attack's blast
+comes from `FUN_00445cd0(out, attacker, targetIndex, flag)`:
+
+- **Centre:** the target, or the attacker for a whirlwind (`+0x75`).
+- **Radius:** the type's `AOERadius` (`+0x150`), then zeroed in four cases:
+  - `AOEOnlyAtRange` (AttackInfo `+0x50`) and the target within one square
+    of the attacker, Manhattan (`0x445d9c`, `0x445dde`). That's the gunner,
+    grenadier, TF2 demoman and heavy.
+  - `corpseExplosion` (`+0x5c`, the witch's 0.5) and a target that isn't a
+    body (`0x445de7`-`0x445e24`).
+  - the target wearing a `terminateAOE` buff (`FUN_0044bb70(.., 7)`).
+  - `RepeatedAOEBonus` (`+0xa8`) adds to it under the flag; no shipped unit
+    sets it.
+- **Gather:** the board gathers the area (vtable `+0x68`, with
+  `AOEUsesGridDistance` `+0x52`), and the target is swapped to the front.
+- **`AOEReplaceWithBlockers`** (`+0x51`, gunner and TF2 heavy,
+  `0x445edb`): every entry not on the attacker's side is put to the blocker
+  query `FUN_0044f440`. One it finds blocked is dropped, and the blocker is
+  added at the end when it's exactly one square (Chebyshev, `FUN_0044e6e0`
+  flag 0) from the target and not in the list already. The loop rereads the
+  list's size, so an added blocker is checked in turn.
+  - `FUN_0044f440` walks its box a row at a time and moves on to the next
+    row at a row's first blocker, so it returns the first blocker of the
+    last row that has one (`0x44f5cb`).
+  - In a radius-1 square every enemy next to the target is in the blast
+    already, so for the gunner and heavy it only ever drops units: an enemy
+    behind another is spared.
+- **Conservation:** the AttackInfo constructor (`FUN_0048dba0`) sets
+  `AOEDamageConservation` to 1.0. The gunner, heavy and witch leave it out,
+  and the remake's loader had used 0, so the gunner's splash did nothing.
+
+On challenge026 the gunner at 2,2 shooting the cleric at 4,2 hits it and
+the wizard at 4,1 for 200, sparing the archer at 5,2 behind the cleric.
+Walked round to 5,1, the same shot catches all three. The full search now
+finds 16 winning orders, every one of them through 5,1.
+
+Ported in `rules/src/combat.ts` `blastNeighbours`, `queries.ts`
+`blockerOf` and `client/src/data-loader.ts`. Not ported: the whirlwind
+centre, `terminateAOE` (the buff loader drops that effect),
+`RepeatedAOEBonus` and the corpse explosion itself. The witch still can't
+target a body, so her gate only stops her splash.
+
 ### Where a unit's auras hang (confirmed 2026-10-11)
 
 The user saw the paladin's ring too big and in the wrong spot. Every
@@ -1870,9 +1914,8 @@ Also in the data: settings.xml's `Highlight` aura is
 0.125s fade-out. When the original attaches it hasn't been traced yet.
 
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
-`AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
-assumes - worth checking against the AoE units that don't set it (gunner,
-witch, TF2 heavy).
+`AOEDamageConservation` (`0x4c`) to **1.0**. The client loader now does too
+(2026-10-11, see "The AoE builder and the gunner's shotgun").
 
 The "search function names" approach was a dead end (2 hits, both
 boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`

@@ -43,7 +43,9 @@ const DB = `<database>
                 AOEDamageConservation="0.25" ignoresBlockers=""
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
-                meleeAnim="AttackMelee" rangedAnim="AttackThrow">
+                meleeAnim="AttackMelee" rangedAnim="AttackThrow"
+                AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
+                corpseExplosion="0.5">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
     </AttackInfo>
@@ -321,6 +323,9 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeFriendlyFire: false,
     ignoresBlockers: true, // the tag's presence alone, value unread
     aoeOnlyAgainstCrystals: false,
+    aoeOnlyAtRange: true,
+    aoeReplaceWithBlockers: true,
+    corpseExplosion: 0.5,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
@@ -330,6 +335,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   });
 
   // chainJumps set, radius/falloff absent -> their fallbacks
+  // An AttackInfo that leaves them out: a splash at full strength, no
+  // corpse explosion.
+  equal(db.get("chainonly")!.attack.aoeDamageConservation, 1);
+  equal(db.get("chainonly")!.attack.corpseExplosion, 0);
   deepEqual(db.get("chainonly")!.attack.chain, {
     radius: 1,
     jumps: 2,
@@ -422,11 +431,14 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radialKnockback: false,
     arcingKnockback: false,
     magnetRange: 0,
-    aoeDamageConservation: 0,
+    aoeDamageConservation: 1, // the AttackInfo constructor's
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
     ignoresBlockers: false,
     aoeOnlyAgainstCrystals: false,
+    aoeOnlyAtRange: false,
+    aoeReplaceWithBlockers: false,
+    corpseExplosion: 0,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
     meleeDamageMultiplier: 1,

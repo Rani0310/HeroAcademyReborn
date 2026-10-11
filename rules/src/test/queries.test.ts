@@ -6,6 +6,7 @@ import {
   effectiveMoveRange,
   computeMoveRange,
   hasLineOfSight,
+  blockerOf,
   computeAttackTargets,
   isBigAttack,
 } from "../queries.js";
@@ -257,4 +258,15 @@ test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", (
   equal(isBigAttack(gameState([at160]), at160), false);
   const at165 = withPowerAdd(65);
   equal(isBigAttack(gameState([at165]), at165), true);
+});
+
+test("blockerOf: of several enemies in the way, the first one in the last row the box holds one", () => {
+  // From 0,0 to 4,1 every one of these bends the path 45° or less.
+  const shooter = createUnit("s", unitStats(), 0, 0, 0);
+  const front = createUnit("f", unitStats(), 1, 1, 0);
+  const left = createUnit("l", unitStats(), 1, 2, 1);
+  const right = createUnit("r", unitStats(), 1, 3, 1);
+  const state = gameState([shooter, front, left, right]);
+  equal(blockerOf(state, shooter, { x: 4, y: 1 }), left);
+  equal(blockerOf(gameState([shooter]), shooter, { x: 4, y: 1 }), null);
 });

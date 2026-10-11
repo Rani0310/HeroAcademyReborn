@@ -18,7 +18,7 @@ import {
   buffSpec,
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
-import type { BuffSpec } from "../types.js";
+import type { AttackSpec, BuffSpec } from "../types.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -2010,4 +2010,123 @@ test("applyAttackResult: the body is stomped and a copy of the raised unit stand
   ok(other !== raised);
   other.buffs.push({ spec: buffSpec(), sourceUnitId: necro.id });
   equal(raised.buffs.length, 0);
+});
+
+/** The gunner's shotgun: a radius-1 blast at the full shot, only at range, sparing whoever it can't see. */
+const shotgun = (over: Partial<AttackSpec> = {}) =>
+  unitStats({
+    power: 300,
+    maxRange: 2,
+    aoeRadius: 1,
+    attack: {
+      aoeDamageConservation: 1,
+      aoeOnlyAtRange: true,
+      aoeReplaceWithBlockers: true,
+      ...over,
+    },
+  });
+const hitIds = (result: { hits: { unitId: number }[] }) =>
+  result.hits.map((h) => h.unitId);
+
+test("AoE: aoeOnlyAtRange spreads no blast from a target right beside the attacker", () => {
+  const gunner = createUnit("g", shotgun(), 0, 3, 2);
+  const cleric = createUnit("c", unitStats(), 1, 4, 2);
+  const wizard = createUnit("w", unitStats(), 1, 4, 1);
+  const state = gameState([gunner, cleric, wizard]);
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [cleric.id]);
+  // Two away - diagonally too - it spreads.
+  gunner.x = 5;
+  gunner.y = 1;
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [
+    cleric.id,
+    wizard.id,
+  ]);
+});
+
+test("AoE: aoeReplaceWithBlockers spares an enemy the attacker can't see past the target", () => {
+  // Challenge026, Shotgun Fun: from 2,2 the archer stands behind the
+  // cleric and is spared; the wizard beside it isn't.
+  const gunner = createUnit("g", shotgun(), 0, 2, 2);
+  const cleric = createUnit("c", unitStats(), 1, 4, 2);
+  const archer = createUnit("a", unitStats(), 1, 5, 2);
+  const wizard = createUnit("w", unitStats(), 1, 4, 1);
+  const state = gameState([gunner, cleric, archer, wizard]);
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [
+    cleric.id,
+    wizard.id,
+  ]);
+  // Without the flag the whole blast is hit.
+  gunner.stats = shotgun({ aoeReplaceWithBlockers: false });
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [
+    cleric.id,
+    archer.id,
+    wizard.id,
+  ]);
+});
+
+test("AoE: aoeReplaceWithBlockers hits the blocker instead, when it stands next to the target outside the blast", () => {
+  // A diamond blast misses the corner at 1,1 - but that's what stands
+  // between the shooter and the unit at 2,1, so it takes the hit.
+  const shooter = createUnit(
+    "s",
+    shotgun({ aoeUsesGridDistance: true }),
+    0,
+    0,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 2, 2);
+  const hidden = createUnit("h", unitStats(), 1, 2, 1);
+  const corner = createUnit("c", unitStats(), 1, 1, 1);
+  const far = createUnit("f", unitStats(), 1, 3, 0);
+  const state = gameState([shooter, target, hidden, corner, far]);
+  deepEqual(hitIds(resolveAttack(state, shooter.id, target.id)), [
+    target.id,
+    corner.id,
+  ]);
+  // One two away from the target isn't: the unit it hides is just spared.
+  const far2 = createUnit("t2", unitStats(), 1, 3, 2);
+  const hidden2 = createUnit("h2", unitStats(), 1, 3, 1);
+  const blocker2 = createUnit("b2", unitStats(), 1, 1, 1);
+  const shooter2 = createUnit(
+    "s2",
+    shotgun({ aoeUsesGridDistance: true }),
+    0,
+    0,
+    1,
+  );
+  deepEqual(
+    hitIds(
+      resolveAttack(
+        gameState([shooter2, far2, hidden2, blocker2]),
+        shooter2.id,
+        far2.id,
+      ),
+    ),
+    [far2.id],
+  );
+  // Splashing an ally doesn't ask who's in the way.
+  shooter.stats = shotgun({ aoeUsesGridDistance: true, aoeFriendlyFire: true });
+  hidden.player = 0;
+  deepEqual(hitIds(resolveAttack(state, shooter.id, target.id)), [
+    target.id,
+    hidden.id,
+  ]);
+});
+
+test("AoE: a corpseExplosion spreads no blast from a living target, only from a body", () => {
+  const witch = createUnit(
+    "w",
+    unitStats({ aoeRadius: 1, attack: { corpseExplosion: 0.5 } }),
+    0,
+    3,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const state = gameState([witch, target, beside]);
+  deepEqual(hitIds(resolveAttack(state, witch.id, target.id)), [target.id]);
+  // A body's blast reaches the unit beside it (the body itself isn't
+  // struck again).
+  target.knockedOut = true;
+  deepEqual(hitIds(resolveAttack(state, witch.id, target.id)), [beside.id]);
 });

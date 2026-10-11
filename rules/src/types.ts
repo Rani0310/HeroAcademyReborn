@@ -174,8 +174,9 @@ export interface AttackSpec {
   /**
    * Damage multiplier for every AoE-splash target other than the one
    * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`
-   * (grenadier, voidmonk, bazooka). 0 (the default) means splashed units
-   * take no damage - only whatever knockback the blast carries.
+   * (grenadier, voidmonk, bazooka). 1 when it's left out, as the
+   * AttackInfo constructor sets it (FUN_0048dba0): the gunner's and the
+   * TF2 heavy's splash hits as hard as their shot.
    */
   aoeDamageConservation: number;
   /**
@@ -209,6 +210,30 @@ export interface AttackSpec {
    * (FUN_0042bb40 case 8).
    */
   aoeOnlyAgainstCrystals: boolean;
+  /**
+   * When true, the blast only spreads from a target the attacker isn't
+   * standing next to - up close it hits the target alone. From
+   * `<AttackInfo AOEOnlyAtRange="true">` (gunner, grenadier, TF2 demoman
+   * and heavy), AttackInfo `0x50`: the AoE builder FUN_00445cd0 zeroes
+   * the radius for a target within one square, Manhattan (0x445d9c,
+   * 0x445dde).
+   */
+  aoeOnlyAtRange: boolean;
+  /**
+   * When true, a splashed enemy the attacker has no clear shot at is
+   * spared, and whatever blocks it is hit instead - if that stands next to
+   * the target (diagonals too) and isn't caught already. From
+   * `<AttackInfo AOEReplaceWithBlockers="true">` (gunner, TF2 heavy),
+   * AttackInfo `0x51`: FUN_00445cd0 asks the blocker query (see
+   * queries.ts blockerOf) about every enemy in the blast (0x445edb).
+   */
+  aoeReplaceWithBlockers: boolean;
+  /**
+   * `<AttackInfo corpseExplosion="0.5">` (the witch), AttackInfo `0x5c`.
+   * Only its gate is used so far: an attack with one spreads no blast from
+   * a living target (FUN_00445cd0, 0x445de7). 0 for every other unit.
+   */
+  corpseExplosion: number;
   /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
