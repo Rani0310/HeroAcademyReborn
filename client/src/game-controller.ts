@@ -1769,8 +1769,9 @@ export class GameController {
    * Aura types any unit in this puzzle could end up showing: "KnockedOut"
    * (from the rules flag), the "PremiumSquare..." ring for each kind of
    * premium square on the board, plus every buff any type the board can
-   * show can inflict via its attack (`attachOnHit`) or heal, and each
-   * gear/buff tile's own. Only these get their effect puppet loaded.
+   * show can inflict via its attack (`attachOnHit`) or heal, each unit
+   * type's own aura (the paladin's Defiance), and each gear/buff tile's
+   * own. Only these get their effect puppet loaded.
    */
   #auraNamesInUse(): Set<string> {
     const names = new Set<string>([KO_AURA]);
@@ -1793,6 +1794,7 @@ export class GameController {
       ]) {
         names.add(buff.aura);
       }
+      names.add(stats?.aura?.spec.aura ?? "");
       const aura = item?.buff?.aura;
       if (aura) names.add(aura);
     }
@@ -2320,6 +2322,11 @@ export class GameController {
       }
       if (animName === "KnockedOut" || animName === "KnockedOutIdle") {
         auraNames.add(KO_AURA);
+      } else if (unit.stats.aura?.spec.aura) {
+        // Its own aura's ring while it's standing - the paladin's Defiance,
+        // under her: the unit view shows its type's own BuffInfo aura
+        // (0x43ec97), which only works while it isn't knocked out.
+        auraNames.add(unit.stats.aura.spec.aura);
       }
       // The coloured ring for a premium square the unit is standing on. Its
       // tile key is committed only once the unit has *stopped* moving there

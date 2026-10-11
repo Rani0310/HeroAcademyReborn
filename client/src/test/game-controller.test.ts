@@ -67,6 +67,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     inanimate: false,
     victoryUnit: false,
     notKnockbackable: false,
+    aura: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
@@ -123,6 +124,14 @@ const DATABASE = new Map<string, UnitStats>([
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   // A crystal: no Defense, so the knight's 300 lands whole.
   ["crystal", stats({ name: "crystal", victoryUnit: true })],
+  // Her Defiance reaches the squares around her.
+  [
+    "paladin",
+    stats({
+      name: "paladin",
+      aura: { spec: { ...buff("paladin"), aura: "Defiance" }, range: 1 },
+    }),
+  ],
   [
     "wraith",
     stats({
@@ -1209,6 +1218,7 @@ const AURAS = new Map<string, AuraInfo>([
   ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
   ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
   ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
+  ["Defiance", { effect: "aura/defiance", zOrder: -10, offsetY: 0 }],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -4915,6 +4925,26 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
   game.handleHandClick(0);
   game.handleTileClick(2, 2);
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
+});
+
+test("a paladin wears her own aura's ring under her while she stands - not her allies, not once she's down", async () => {
+  const { game, frames } = await board(
+    [
+      placed("paladin", 2, 2),
+      placed("knight", 3, 2),
+      placed("paladin", 5, 2, 0, { knockedOut: true }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["paladin", "knight"],
+  );
+  const [standing, beside, down] = game.game.units;
+  const frame = frames.at(-1)!;
+  deepEqual(aurasOn(frame, standing!), [[-10, 0]]);
+  deepEqual(aurasOn(frame, beside!), [], "the ring is hers alone");
+  deepEqual(aurasOn(frame, down!), [KO_RING]);
 });
 
 // --- the crystal debuff ------------------------------------------------------

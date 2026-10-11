@@ -90,6 +90,7 @@ export async function loadDatabase(
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
+      aura: parseUnitAura(entityEl, name),
       ignoresEquipClassRestrictions: hasChild(
         entityEl,
         "IgnoresEquipClassRestrictions",
@@ -179,6 +180,24 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     aura: info ? (childText(info, "Aura") ?? "") : "",
     effects: info ? parseBuffEffects(info) : [],
     consume: parseConsume(info && childText(info, "ConsumeType")),
+  };
+}
+
+/**
+ * A unit's own `<BuffInfo Range="n">` - its aura (the paladin's Defiance):
+ * the same buff fields an item's has, plus how far it reaches (`Range`,
+ * 0 when left out, as the original's BuffInfo starts - 0x48fb43). Null for
+ * an entity without one.
+ */
+function parseUnitAura(
+  entityEl: Element,
+  name: string,
+): { spec: BuffSpec; range: number } | null {
+  const info = entityEl.querySelector(":scope > BuffInfo");
+  if (!info) return null;
+  return {
+    spec: parseBuffSpec(entityEl, name),
+    range: attrInt(info, "Range", 0),
   };
 }
 

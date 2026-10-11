@@ -79,6 +79,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     inanimate: false,
     victoryUnit: false,
     notKnockbackable: false,
+    aura: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,

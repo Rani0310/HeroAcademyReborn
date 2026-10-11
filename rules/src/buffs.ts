@@ -76,8 +76,8 @@ export function assaultSquareCount(state: GameState, player: number): number {
  * each body a wraith has consumed (FUN_0044d140 at 0x44d1aa), the square's
  * bonus is added (to Power before buffs, to Defense/Resist after - those
  * buffs are all adds, so only Power cares), then each buff's effects apply in the order it was
- * attached, truncating to a whole number after every buff, and Power
- * finally rounds to the nearest 5. Defense and Resist aren't floored at 0:
+ * attached, truncating to a whole number after every buff, then each ally
+ * aura reaching it the same way, and Power finally rounds to the nearest 5. Defense and Resist aren't floored at 0:
  * a debuff that drives them negative (poisoner, jarate, physicalWeakness)
  * is how a unit takes extra damage - see mitigate() in queries.ts.
  */
@@ -92,17 +92,45 @@ export function effectiveStat(
     (stat === "power" ? unit.soulsConsumed * SOUL_LEECH_POWER + premium : 0);
 
   for (const { spec } of unit.buffs) {
-    for (const effect of spec.effects) {
-      if (effect.kind === "modifyStat" && effect.stat === stat) {
-        value =
-          effect.mode === "add" ? value + effect.value : value * effect.value;
-      }
+    value = Math.trunc(applyStatEffects(value, spec, stat));
+  }
+
+  // Then every ally aura reaching it, in board order: each living unit on
+  // its side but itself whose own <BuffInfo Range> covers it - the
+  // paladin's Defiance. The original's Power/Defense/Resist getters run
+  // this step (FUN_00447b90) right after the unit's own buffs.
+  for (const source of state.units) {
+    const aura = source.stats.aura;
+    if (
+      !aura ||
+      source.id === unit.id ||
+      source.player !== unit.player ||
+      source.knockedOut ||
+      Math.max(Math.abs(source.x - unit.x), Math.abs(source.y - unit.y)) >
+        aura.range
+    ) {
+      continue;
     }
-    value = Math.trunc(value);
+    value = Math.trunc(applyStatEffects(value, aura.spec, stat));
   }
 
   if (stat !== "power") return value + premium;
   return Math.max(0, roundToFive(value));
+}
+
+/** `value` with `spec`'s modifyStat effects on `stat` applied, in order. */
+function applyStatEffects(
+  value: number,
+  spec: BuffSpec,
+  stat: StatKey,
+): number {
+  for (const effect of spec.effects) {
+    if (effect.kind === "modifyStat" && effect.stat === stat) {
+      value =
+        effect.mode === "add" ? value + effect.value : value * effect.value;
+    }
+  }
+  return value;
 }
 
 /**

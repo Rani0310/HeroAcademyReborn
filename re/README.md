@@ -1060,6 +1060,36 @@ plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
 that offset by the bone's scale; the remake scales it. On the explosions'
 bones (scale 2) their fireball puffs sit twice as far from their bones.
 
+### The paladin's aura (confirmed 2026-10-11)
+
+The paladin's entity carries its own `<BuffInfo Range="1">`: aura `Defiance`,
+Defense +5 and Resist +5 (absolute), Power ×1.05. The Power, Defense and
+Resist getters apply the unit's own buffs, then call `FUN_00447b90`. It walks
+every unit in the game, and a unit's type BuffInfo (`+0x1fc`) counts when:
+
+- the unit is not the one being asked about, so she never buffs herself;
+- it's on the same player's side;
+- it isn't knocked out or dead (states 9 and 10);
+- its distance is within the BuffInfo's `+0x1c`, `Range` (0 when left out,
+  `0x48fb43`). The distance is `FUN_0044e6e0` with flag 0, the larger of
+  |dx| and |dy|, so diagonals count as 1 (flag 1 is the sum).
+
+Each one that counts applies its effects through `0x48ce00` with a 1.0
+multiplier, truncated after each. No RoleBonus, and two paladins stack. So
+an ally beside her gets +5 Defense, +5 Resist and 5% more Power (330 → 346,
+shown as 345); an ally with 50 Power gets 52.5, truncated to 52, so still 50.
+
+The unit view shows the type's own aura under it while it isn't knocked out
+(`0x43ec97`): `Defiance` in settings.xml is `Civ/Dwarf/Effects/PaladinAura01`,
+ZOrder -10, under the paladin herself, not on the allies she buffs.
+
+The only other unit with a type BuffInfo is the TF2 spy
+(`untargettableAtRangeIfAlive`, no `Range`, no aura), which reaches nobody.
+
+Ported in `rules/src/buffs.ts` `effectiveStat()` (`stats.aura`),
+`client/src/data-loader.ts` (`parseUnitAura`) and `game-controller.ts` (the
+ring, and loading its art).
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its

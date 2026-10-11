@@ -85,6 +85,14 @@ const DB = `<database>
 
   <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
+  <entity name="paladinlike">
+    <BuffInfo Range="1">
+      <Aura>Defiance</Aura>
+      <Effect type="modifyStat" target="Defense" relativity="absolute">5</Effect>
+    </BuffInfo>
+  </entity>
+  <entity name="spylike"><BuffInfo><Effect type="untargettableAtRangeIfAlive" /></BuffInfo></entity>
+
   <entity name="necrolike"><RaiseDead> archerlike </RaiseDead></entity>
   <entity name="monklike"><RaiseDead PreserveTargetType="true">wraithlike</RaiseDead></entity>
   <entity name="nameless"><RaiseDead>nosuchthing</RaiseDead></entity>
@@ -365,6 +373,18 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(crystal.notKnockbackable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
   equal(crystal.canDualWield, true);
+  // A unit's own <BuffInfo> is its aura, reaching Range squares - 0 when
+  // the attribute's left out.
+  deepEqual(db.get("paladinlike")!.aura, {
+    spec: {
+      name: "paladinlike",
+      aura: "Defiance",
+      effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 5 }],
+      consume: "never",
+    },
+    range: 1,
+  });
+  equal(db.get("spylike")!.aura!.range, 0);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
@@ -380,6 +400,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
+  equal(bare.aura, null);
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
