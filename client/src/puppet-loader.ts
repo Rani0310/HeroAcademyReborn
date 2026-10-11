@@ -155,6 +155,8 @@ export type AnimName =
   | "AttackUpgrade"
   /** The wraith's attack on a knocked-out body (anim type 34), in place of its usual swing - FUN_0042d720 picks it at 0x42e53c for a `<SoulLeech/>` attacker whose target was lying knocked out. See rules' soul-leech.ts. */
   | "Consume"
+  /** A unit's entrance as it's deployed onto the board (anim type 6) - FUN_0042d720 plays it at once (0x42db1b), with the 1.2 -> 1.0 pop every entrance gets (see game-controller.ts's DEPLOY_POP_SCALE). */
+  | "Deploy"
   /** A wraith deployed onto a body rises out of it with this (anim type 35) instead of the usual entrance - FUN_0042d720 at 0x42da9e. Only the wraith and the Shaolin shadow have one. */
   | "Birth"
   | "Damaged"
@@ -477,6 +479,7 @@ export async function loadAnimatedPuppet(
     "AttackBigMelee",
     "AttackUpgrade",
     "Consume",
+    "Deploy",
     "Birth",
     "Damaged",
     "DamagedMagic",

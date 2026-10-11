@@ -570,6 +570,16 @@ const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
 /**
+ * The pop every entrance (Deploy, and a wraith's Birth out of a body) gets:
+ * the original's entrance handler (FUN_00449820's Place/Deploy/Birth case,
+ * 0x449a83) sets the unit's node to this scale (0x449aa2, 0x52c288) and,
+ * alongside the clip, scales it back to 1 over DEPLOY_POP_SECONDS
+ * (CCScaleTo, 0x449bc2), linearly, about the unit's position.
+ */
+const DEPLOY_POP_SCALE = 1.2;
+/** See DEPLOY_POP_SCALE (0x519e90). */
+const DEPLOY_POP_SECONDS = 0.1;
+/**
  * What a crystal blows apart in as it's knocked out - a plain `.Puppet`,
  * spawned by the original's crystal-hit visuals (FUN_00432490 at 0x4329f2)
  * in front of it, from the hit's own time.
@@ -1065,6 +1075,8 @@ export class GameController {
    * the attack's hit shows it, it isn't drawn.
    */
   #raisedAppearMs: Map<number, number> = new Map();
+  /** Per unit just deployed: when its entrance pop started - see DEPLOY_POP_SCALE. Dropped once it's over. */
+  #deployPops: Map<number, number> = new Map();
   /** Per unit id: which celebration clip it plays and where in that loop it started (a 0..1 fraction of the clip) - drawn once per celebration, the first time the unit's pose is sampled (see #celebrationAnim/#loopT). */
   #celebrations: Map<number, { name: AnimName; phase: number }> = new Map();
   /** Each glowing tile's fade in or out - see tile-glow.ts. */
@@ -2157,6 +2169,7 @@ export class GameController {
     const unitOpacity = new Map<number, number>();
     const facings = new Map<number, 1 | -1>();
     const artOffsets = new Map<number, { x: number; y: number }>();
+    const unitScales = new Map<number, number>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const healthBarOpacity = new Map<number, number>();
     const displayHp = new Map<number, number>();
@@ -2288,6 +2301,18 @@ export class GameController {
       facings.set(unit.id, facing);
       if (puppet) {
         artOffsets.set(unit.id, this.#artOffset(unit, puppet, facing));
+      }
+      const popStartMs = this.#deployPops.get(unit.id);
+      if (popStartMs !== undefined) {
+        const t = (this.#animMs - popStartMs) / 1000 / DEPLOY_POP_SECONDS;
+        if (t >= 1) {
+          this.#deployPops.delete(unit.id);
+        } else {
+          unitScales.set(
+            unit.id,
+            DEPLOY_POP_SCALE + (1 - DEPLOY_POP_SCALE) * t,
+          );
+        }
       }
 
       // Every status this unit is showing right now: one per buff aura it
@@ -2767,6 +2792,7 @@ export class GameController {
       unitOpacity,
       facings,
       artOffsets,
+      unitScales,
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
@@ -3872,6 +3898,7 @@ export class GameController {
     this.#banners.length = 0;
     this.#pendingRevives.clear();
     this.#raisedAppearMs.clear();
+    this.#deployPops.clear();
     this.#premiumRingHeldUntilMs.clear();
     this.#tierSwaps.clear();
     this.#fadingBodies.length = 0;
@@ -4126,11 +4153,15 @@ export class GameController {
       this.#stomp(stomped, x, y, 0);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       this.game.units.push(unit);
-      // A wraith that lands on a body rises out of it: its Birth clip, with
-      // WraithSpawn01 in front of it (FUN_0042d720 at 0x42da06, which names
-      // the wraith outright). It gains nothing from the body - only an
-      // attack reaches the soul leech.
-      if (stomped.length > 0 && typeName === WRAITH) {
+      // Every unit makes its entrance at once with a pop (0x42db1b, and see
+      // DEPLOY_POP_SCALE). A wraith that lands on a body rises out of it
+      // instead: its Birth clip, with WraithSpawn01 in front of it
+      // (FUN_0042d720 at 0x42da06, which names the wraith outright). It
+      // gains nothing from the body - only an attack reaches the soul leech.
+      this.#deployPops.set(unit.id, this.#animMs);
+      if (stomped.length === 0 || typeName !== WRAITH) {
+        this.#playAnim(unit, "Deploy");
+      } else {
         this.#playAnim(unit, "Birth");
         void this.#loadAndPushCastEffect(
           WRAITH_SPAWN_EFFECT,

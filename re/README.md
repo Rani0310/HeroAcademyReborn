@@ -986,6 +986,32 @@ Ported in the client's `game-controller.ts` (`raiseTargets`,
 `render.ts` (`#drawTargetIcons`). Not ported: the frame-1 and frame-4
 cases beyond the raise and the deploy onto a body.
 
+### A unit's entrance as it's deployed (confirmed 2026-10-10)
+
+- **Which clip.** The Deploy case of the action visuals (`FUN_0042d720`, jump
+  table `0x431360` entry 0 at `0x42d82e`) moves the unit's node onto its tile
+  point, plays its `<DeploySound>`, stomps any body there, and then plays
+  anim type 6, `Deploy`, at once (`0x42db1b`, through `FUN_00449820`). A
+  wraith landing on a body plays type 35, `Birth`, instead, with
+  `Effects/WraithSpawn01` (`0x42da06`). A type whose `<DeployCost>` (`+0x180`,
+  default 1) is 0 also gets `Civ/TF2/Effects/APSpawn01` (`0x42db2c`).
+- **Anim type ids** come from `FUN_00404120`'s name table: Idle 0, IdleActive
+  2, IdleFull 3, Select 4, Place 5, Deploy 6, PickedUp 7, Move 8, Attack 9, ...
+  Birth 35 (decoded in full there). No shipped puppet declares `Place`.
+- **The pop.** `FUN_00449820` switches on the anim type (byte table
+  `0x44af28`, handlers `0x44aefc`). Place, Deploy and Birth share
+  `0x449a83`, which sets the node's scale to 1.2 (`0x449aa2`, `0x52c288`) and
+  runs the clip alongside `CCScaleTo(0.1, 1.0)` (`0x449bc2`, `0x519e90`),
+  which is linear, and an eased `CCMoveTo(0.075)` onto the tile point. The
+  node scales about its anchor, which sits on the unit's position.
+
+Ported in `client/src/puppet-loader.ts` (the `Deploy` clip),
+`game-controller.ts` `#deploy` and `DEPLOY_POP_SCALE`/`DEPLOY_POP_SECONDS`,
+and `render.ts` `#drawUnit` (`RenderState.unitScales`). Not ported:
+`<DeployCost>` at all. Two entities set it to 0, `tf2a-scout` and
+`tf2-RespawnToken`; the remake charges them the usual Deploy cost and shows
+no APSpawn01.
+
 ### Puppet scale (confirmed 2026-09-29)
 
 The puppet parser reads `<ScaleX>` and `<ScaleY>` into puppet `+0xf0`/`+0xf4`

@@ -773,6 +773,7 @@ const TEST_PUPPET_XML = `<Puppet>
   <Anim type="IdleFull" name="test/IdleFull"/>
   <Anim type="IdleActive" name="test/IdleActive"/>
   <Anim type="Move" name="test/Move"/>
+  <Anim type="Deploy" name="test/Deploy"/>
   <Anim type="Attack" name="test/Attack">
     <Tag Type="Attack" Time="0.5"/>
     <Tag Type="PlaySound" Time="0.5" Filename="sound/Test_Swing.mp3"/>
@@ -808,6 +809,8 @@ function near(actual: number, expected: number, message?: string): void {
   ok(Math.abs(actual - expected) < 1e-9, message ?? `${actual} != ${expected}`);
 }
 const CLIP_SECONDS: Record<string, number> = {
+  Deploy: 0.4,
+  Birth: 0.6,
   Revived: 0.5,
   Consume: 1,
   Play: 1,
@@ -937,6 +940,7 @@ const wraithXml = (tier: number) => `<Puppet>
   <Anim type="IdleActive" name="test/IdleActive"/>
   <Anim type="Attack" name="test/Attack"><Tag Type="Attack" Time="0.5"/></Anim>
   <Anim type="Consume" name="test/Consume"><Tag Type="Attack" Time="0.7"/></Anim>
+  <Anim type="Birth" name="test/Birth"/>
   <Anim type="Ability" name="test/Ability"/>
 </Puppet>`;
 // A unit whose animations spawn effects. Its Attack spawns an untied swish
@@ -2133,6 +2137,58 @@ test("clicking a lit tile deploys the unit there for 1 AP, and its slot stays em
   equal(game.deployTargets.size, 0);
   equal(game.selectedUnit, null);
   ok(game.canUndo());
+});
+
+test("a deployed unit makes its entrance with its Deploy clip, popping in from 1.2x its size over 0.1s", async () => {
+  const { game, advance, clips } = await board(
+    WITH_ARCHER_IN_ZONE,
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const knight = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  near(advance(0).unitScales.get(knight.id)!, 1.2, "1.2x as it lands");
+  near(advance(50).unitScales.get(knight.id)!, 1.1, "halfway back down");
+  equal(advance(50).unitScales.has(knight.id), false, "its own size again");
+  advance(400);
+  deepEqual(clips(knight), ["Deploy", "IdleFull"], "then it rests");
+});
+
+test("a unit with no Deploy clip goes straight to rest, but still pops in", async () => {
+  const { game, advance, clips } = await board(
+    WITH_ARCHER_IN_ZONE,
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    WRAITH_ART,
+    ["wraith"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const wraith = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  near(advance(0).unitScales.get(wraith.id)!, 1.2);
+  deepEqual(clips(wraith), ["IdleFull"]);
+});
+
+test("a wraith rising out of a body plays its Birth clip instead, with the same pop", async () => {
+  const { game, advance, clips } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    WRAITH_ART,
+    ["wraith"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  const wraith = game.game.units.find((u) => u.typeName === "wraith")!;
+  near(advance(0).unitScales.get(wraith.id)!, 1.2);
+  advance(700);
+  deepEqual(clips(wraith), ["Birth", "IdleFull"]);
 });
 
 test("undo takes a deploy back: the unit leaves and its tile returns to the rack", async () => {

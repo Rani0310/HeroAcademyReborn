@@ -700,6 +700,8 @@ export interface RenderState {
   facings: Map<number, 1 | -1>;
   /** Where each on-board unit id's art stands: puppet units from its tile's centre, +y down, its facing already applied - see puppet-loader.ts's artOffset. Falls back to the centre itself when absent (no art loaded yet). */
   artOffsets: Map<number, { x: number; y: number }>;
+  /** How much bigger than normal each unit id is drawn, about its tile's centre - only while it pops in as it's deployed (see game-controller.ts's DEPLOY_POP_SCALE). Falls back to 1 when absent. */
+  unitScales: Map<number, number>;
   /** Aura effects to draw on each on-board unit id this frame (buff auras + the knocked-out ring), back-to-front within the unit - see AuraDraw and game-controller.ts's render(). Absent / empty for a unit with no active status. */
   auraPoses: Map<number, AuraDraw[]>;
   /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
@@ -1008,6 +1010,7 @@ export class Renderer {
               pos,
               state.facings.get(unit.id) ?? 1,
               state.artOffsets.get(unit.id) ?? { x: 0, y: 0 },
+              state.unitScales.get(unit.id) ?? 1,
               state.selectedUnit !== null
                 ? 1
                 : (state.healthBarOpacity.get(unit.id) ?? 0),
@@ -2098,6 +2101,8 @@ export class Renderer {
     facing: 1 | -1,
     /** Where the art stands from the tile's centre - see RenderState.artOffsets. */
     art: { x: number; y: number },
+    /** See RenderState.unitScales. */
+    size: number,
     /** The health bar's opacity: 0 draws none. */
     healthBarOpacity: number,
     hp: number,
@@ -2110,8 +2115,13 @@ export class Renderer {
     const ts = this.#localTileSize(pos.x, pos.y);
     // The art stands `art` from the tile's centre, the original's unit
     // position - see puppet-loader.ts's artOffset. Its auras hang off the
-    // same origin.
-    const origin = this.#fromTileCentre(pos, art);
+    // same origin. All of it is sized about that centre, the point the
+    // original's node scales about.
+    const origin = this.#fromTileCentre(pos, {
+      x: art.x * size,
+      y: art.y * size,
+    });
+    const artTs = ts * size;
     // The health bar still floats off the feet anchor the art used to
     // stand on: horizontally centered on the tile, vertically near its
     // near/bottom edge (0.85 of the way down); expressed in continuous grid
@@ -2122,7 +2132,7 @@ export class Renderer {
     // (correctly row-swapped) tile that now renders there, not 0.85.
     const feet = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
 
-    const scale = ts / PUPPET_UNITS_PER_TILE;
+    const scale = artTs / PUPPET_UNITS_PER_TILE;
     const drawAura = (aura: AuraDraw) => {
       if (aura.pose.length === 0) return;
       this.#drawPuppet(
@@ -2130,7 +2140,7 @@ export class Renderer {
         origin.x,
         origin.y - (aura.offsetY + AURA_EXTRA_LIFT) * scale,
         facing,
-        ts,
+        artTs,
       );
     };
     // Painter's order within the unit: negative-zOrder auras behind the
@@ -2142,7 +2152,7 @@ export class Renderer {
     for (const aura of byZ) if (aura.zOrder < 0) drawAura(aura);
 
     if (pose && pose.length > 0) {
-      this.#drawPuppet(pose, origin.x, origin.y, facing, ts);
+      this.#drawPuppet(pose, origin.x, origin.y, facing, artTs);
     }
 
     for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);

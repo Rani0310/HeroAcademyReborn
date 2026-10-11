@@ -79,6 +79,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     unitOpacity: new Map(),
     facings: new Map(),
     artOffsets: new Map(),
+    unitScales: new Map(),
     auraPoses: new Map(),
     boardImage: null,
     moveHighlightImage: null,
@@ -656,6 +657,33 @@ test("draw: a unit's auras go behind or in front of it by zOrder, raised by thei
   nearAll(puppetDraws(calls, behind)[0]!.anchor, [x, y - 50]);
   nearAll(puppetDraws(calls, front)[0]!.anchor, [x, y - 30]);
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
+});
+
+test("draw: a unit popping in is drawn bigger about its tile's centre, its auras with it, its health bar not", () => {
+  const { draw } = setup();
+  const body = image("body");
+  const ring = image("ring");
+  const art = healthBarArt();
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    poses: new Map([[u.id, pose(body)]]),
+    artOffsets: new Map([[u.id, { x: 5, y: 6.4 }]]),
+    unitScales: new Map([[u.id, 1.2]]),
+    auraPoses: new Map([[u.id, [{ pose: pose(ring), zOrder: 1, offsetY: 0 }]]]),
+    selectedUnit: u,
+    healthBarImages: art,
+  });
+  // 2px a unit, 1.2x: the art's offset from the centre grows with it.
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const [sprite] = puppetDraws(calls, body);
+  nearAll(sprite!.anchor, [cx + 5 * 2.4, cy + 6.4 * 2.4]);
+  nearAll(sprite!.scale, [2.4, 2.4]);
+  const [aura] = puppetDraws(calls, ring);
+  nearAll(aura!.anchor, [cx + 5 * 2.4, cy + 6.4 * 2.4 - 15 * 2.4]);
+  nearAll(aura!.scale, [2.4, 2.4]);
+  // The bar keeps to its usual place and size (see the health bar tests).
+  nearAll(drawsOf(calls, art.background)[0]!, [230, 340, 140, BAR_HEIGHT]);
 });
 
 test("draw: units are painted back to front by where they're drawn, so nearer rows cover farther ones", () => {
