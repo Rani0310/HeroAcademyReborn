@@ -147,6 +147,7 @@ import type { TeleportSchedule } from "./teleport-swap.js";
 import {
   SHOVE_SECONDS,
   attackAnim,
+  arcingHop,
   damagedAnim,
   hitSchedule,
   isAttackAnim,
@@ -163,6 +164,8 @@ interface UnitAnim {
   to?: GridPos;
   /** A knockback only - how long it takes to get from `from` to `to`, see hit-reaction.ts's shoveSeconds. */
   shoveSeconds?: number;
+  /** A knockback only - whether it hops and spins there rather than sliding, see hit-reaction.ts's arcingHop. */
+  hop?: boolean;
   /** Attack/Ability only - the target's x, so #currentFacing() can turn the acting unit toward whoever it's hitting or healing. */
   facingTargetX?: number;
   /** A clip to play straight after this one finishes, still facing the same way - a wraith's Ability flourish after a Consume that climbed a tier. */
@@ -2155,6 +2158,7 @@ export class GameController {
     const facings = new Map<number, 1 | -1>();
     const artOffsets = new Map<number, { x: number; y: number }>();
     const unitScales = new Map<number, number>();
+    const unitHops = new Map<number, { lift: number; spin: number }>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const healthBarOpacity = new Map<number, number>();
     const displayHp = new Map<number, number>();
@@ -2216,6 +2220,7 @@ export class GameController {
         this.#triggerSounds(unit, puppet, anim);
         this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
+        if (anim.hop) unitHops.set(unit.id, anim.hop);
       }
       // The bar showing for an HP change: fading in, up, or fading out.
       const shownMs = this.#healthBarShownMs.get(unit.id);
@@ -2782,6 +2787,7 @@ export class GameController {
       facings,
       artOffsets,
       unitScales,
+      unitHops,
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
@@ -3229,6 +3235,8 @@ export class GameController {
     pos: GridPos | null;
     /** When the clip being shown started, if it isn't #animState's own - see #earlierFlinchAt. */
     startMs?: number;
+    /** Mid-hop only - how high the unit is and how far it has spun, see hit-reaction.ts's arcingHop. */
+    hop?: { lift: number; spin: number };
   } {
     const anim = this.#animState.get(unit.id);
     if (anim) {
@@ -3271,6 +3279,25 @@ export class GameController {
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
+          const localT =
+            isMove && clipLen > 0
+              ? elapsed % clipLen
+              : Math.min(elapsed, clipLen);
+          if (isShove && anim.hop) {
+            const from = anim.from as GridPos;
+            const to = anim.to as GridPos;
+            const { progress, lift, spin } = arcingHop(
+              elapsed,
+              shoveSecs,
+              to.x > from.x ? 1 : -1,
+            );
+            return {
+              name: anim.name,
+              localT,
+              pos: lerpPos(from, to, progress),
+              hop: { lift, spin },
+            };
+          }
           const pos = isMove
             ? lerpPos(
                 anim.from as GridPos,
@@ -3284,10 +3311,6 @@ export class GameController {
                   shoveProgress(elapsed, shoveSecs),
                 )
               : null;
-          const localT =
-            isMove && clipLen > 0
-              ? elapsed % clipLen
-              : Math.min(elapsed, clipLen);
           return { name: anim.name, localT, pos };
         }
         // Select has no dedicated "selected" rest clip, so keep looping the
@@ -3633,7 +3656,12 @@ export class GameController {
   #playAnim(
     unit: Unit,
     name: AnimName,
-    walk?: { from: GridPos; to: GridPos; shoveSeconds?: number },
+    walk?: {
+      from: GridPos;
+      to: GridPos;
+      shoveSeconds?: number;
+      hop?: boolean;
+    },
     delaySeconds = 0,
     facingTargetX?: number,
     then?: AnimName,
@@ -3644,6 +3672,7 @@ export class GameController {
       from: walk?.from,
       to: walk?.to,
       shoveSeconds: walk?.shoveSeconds,
+      hop: walk?.hop,
       facingTargetX,
       then,
     });
@@ -4767,6 +4796,9 @@ export class GameController {
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
         shoveSecs: shoveSeconds(spec),
+        // A single hit from an arcing attacker hops its survivors over;
+        // several take the eased move (FUN_0044af60).
+        hop: spec.arcingKnockback && tagTimes.length <= 1,
         // The impaler's yank on her rope: whoever the attack moves reacts
         // at her clip's Ability tag, not as the spear lands.
         shoveDelay: attackerPuppet?.abilityTagTimes[animName],
@@ -5244,7 +5276,8 @@ export class GameController {
    * heal's number shows, by default with it too. `shoveSecs` is how long a
    * knocked-back survivor takes to reach its new tile - the attacker's,
    * see hit-reaction.ts's shoveSeconds; a KO fall always takes
-   * SHOVE_SECONDS. `shoveDelay`, when given, is when every unit the hit
+   * SHOVE_SECONDS, and `hop` says whether a survivor hops and spins there
+   * instead (see hit-reaction.ts's arcingHop). `shoveDelay`, when given, is when every unit the hit
    * moves reacts instead - its flinch or fall and its slide, its look, and
    * a dying one's fade - though its number and bar still go with the hit: the
    * original does that for a moved unit when the attacker's clip has an
@@ -5260,6 +5293,7 @@ export class GameController {
       flyoutDelayOf = delayOf,
       healFlyoutDelayOf = delayOf,
       shoveSecs = SHOVE_SECONDS,
+      hop = false,
       shoveDelay,
       slowMotionDelayOf = delayOf,
     }: {
@@ -5269,6 +5303,7 @@ export class GameController {
       flyoutDelayOf?: (unitId: number) => number;
       healFlyoutDelayOf?: (unitId: number) => number;
       shoveSecs?: number;
+      hop?: boolean;
       shoveDelay?: number;
       slowMotionDelayOf?: (unitId: number) => number;
     } = {},
@@ -5479,7 +5514,7 @@ export class GameController {
         this.#playAnim(
           shoved,
           flinchOf!(id),
-          { ...slide, shoveSeconds: shoveSecs },
+          { ...slide, shoveSeconds: shoveSecs, hop },
           reactionDelayOf(id),
         );
       }

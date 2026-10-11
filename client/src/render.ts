@@ -695,6 +695,8 @@ export interface RenderState {
   artOffsets: Map<number, { x: number; y: number }>;
   /** How much bigger than normal each unit id is drawn, about its tile's centre - only while it pops in as it's deployed (see game-controller.ts's DEPLOY_POP_SCALE). Falls back to 1 when absent. */
   unitScales: Map<number, number>;
+  /** How far each on-board unit id an arcing knockback is hopping over is lifted (puppet units) and has spun (radians clockwise) about its position - see hit-reaction.ts's arcingHop. Its auras and health bar go with it. Absent when it isn't hopping. */
+  unitHops: Map<number, { lift: number; spin: number }>;
   /** Aura effects to draw on each on-board unit id this frame (buff auras + the knocked-out ring), back-to-front within the unit - see AuraDraw and game-controller.ts's render(). Absent / empty for a unit with no active status. */
   auraPoses: Map<number, AuraDraw[]>;
   /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
@@ -1004,6 +1006,7 @@ export class Renderer {
               state.facings.get(unit.id) ?? 1,
               state.artOffsets.get(unit.id) ?? { x: 0, y: 0 },
               state.unitScales.get(unit.id) ?? 1,
+              state.unitHops.get(unit.id),
               state.selectedUnit !== null
                 ? 1
                 : (state.healthBarOpacity.get(unit.id) ?? 0),
@@ -2096,6 +2099,8 @@ export class Renderer {
     art: { x: number; y: number },
     /** See RenderState.unitScales. */
     size: number,
+    /** See RenderState.unitHops. */
+    hop: { lift: number; spin: number } | undefined,
     /** The health bar's opacity: 0 draws none. */
     healthBarOpacity: number,
     hp: number,
@@ -2137,6 +2142,18 @@ export class Renderer {
     // sprite, then the sprite, then the rest on top - each group by
     // ascending zOrder. A fading unit takes its auras with it.
     const byZ = [...auraDraws].sort((a, b) => a.zOrder - b.zOrder);
+    // Mid-hop, the whole unit - its auras and health bar too, all children
+    // of its node in the original - is lifted and turned about its position.
+    this.ctx.save();
+    if (hop) {
+      const centre = this.#fromTileCentre(pos, { x: 0, y: 0 });
+      this.ctx.translate(
+        centre.x,
+        centre.y - (hop.lift * ts) / PUPPET_UNITS_PER_TILE,
+      );
+      this.ctx.rotate(hop.spin);
+      this.ctx.translate(-centre.x, -centre.y);
+    }
     this.ctx.save();
     this.ctx.globalAlpha = opacity;
     for (const aura of byZ) if (aura.zOrder < 0) drawAura(aura);
@@ -2162,6 +2179,7 @@ export class Renderer {
       );
       this.ctx.restore();
     }
+    this.ctx.restore();
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */

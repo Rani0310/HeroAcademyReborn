@@ -80,6 +80,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     facings: new Map(),
     artOffsets: new Map(),
     unitScales: new Map(),
+    unitHops: new Map(),
     auraPoses: new Map(),
     boardImage: null,
     moveHighlightImage: null,
@@ -655,6 +656,43 @@ test("draw: a unit's auras go behind or in front of it by zOrder, each where its
   nearAll(puppetDraws(calls, behind)[0]!.anchor, [cx - 6, cy + 40]);
   nearAll(puppetDraws(calls, front)[0]!.anchor, [cx, cy]);
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
+});
+
+test("draw: a hopping unit is lifted and turned about its position, its auras and health bar with it", () => {
+  const { draw } = setup();
+  const body = image("body");
+  const ring = image("ring");
+  const art = healthBarArt();
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    poses: new Map([[u.id, pose(body)]]),
+    auraPoses: new Map([
+      [u.id, [{ pose: pose(ring), zOrder: -1, at: { x: 0, y: 0 } }]],
+    ]),
+    unitHops: new Map([[u.id, { lift: 30, spin: 0.5 }]]),
+    selectedUnit: u,
+    healthBarImages: art,
+  });
+  // 30 puppet units at 2px a unit: 60px up, turned 0.5 about there.
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const turn = calls.findIndex((c) => c.method === "rotate");
+  equal(calls[turn - 2]!.method, "save");
+  nearAll(calls[turn - 1]!.args, [cx, cy - 60]);
+  deepEqual(calls[turn]!.args, [0.5]);
+  nearAll(calls[turn + 1]!.args, [-cx, -cy]);
+  // Everything of the unit's is drawn before that turn is restored.
+  let depth = 0;
+  let end = turn - 2;
+  do {
+    if (calls[end]!.method === "save") depth++;
+    if (calls[end]!.method === "restore") depth--;
+    end++;
+  } while (depth > 0);
+  for (const img of [ring, body, art.background]) {
+    const i = drawIndex(calls, img);
+    ok(i > turn && i < end, (img as { name: string }).name);
+  }
 });
 
 test("draw: a unit popping in is drawn bigger about its tile's centre, its auras with it, its health bar not", () => {

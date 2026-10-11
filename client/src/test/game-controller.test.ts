@@ -285,6 +285,14 @@ const DATABASE = new Map<string, UnitStats>([
       attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
     }),
   ],
+  // The slinger's knockback, landed in two hits (the volley's clip).
+  [
+    "twinslinger",
+    stats({
+      name: "twinslinger",
+      attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
+    }),
+  ],
   // The impaler: throws her harpoon two tiles and pulls the target in.
   [
     "harpooner",
@@ -1306,7 +1314,9 @@ beforeEach(() => {
       if (url.endsWith("/Effects/DoorTF201.Puppet")) return STILL_DOOR_XML;
       if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
-      if (/\/test\/(volley|volleyer)\.Puppet$/.test(url)) return VOLLEY_XML;
+      if (/\/test\/(volley|volleyer|twinslinger)\.Puppet$/.test(url)) {
+        return VOLLEY_XML;
+      }
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
@@ -4174,6 +4184,55 @@ test("with art, a knocked-back unit waits on its old tile for the hit, then slid
   equal(advance(600).visualPositions.has(orc.id), false, "settled on its tile");
 });
 
+test("an arcing knockback hops its unit over, evenly, and spins it once about itself - backwards toward a smaller x", async () => {
+  const { game, unit, advance } = await artBoard(
+    [placed("slinger", 4, 2), placed("orc", 3, 2, 1)],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(450).unitHops.has(orc.id), false, "not before the hit");
+  advance(50); // the hit lands
+  // A quarter of the way in time is a quarter of the way across, 90 up
+  // (120 x 4 x 0.25 x 0.75) and a quarter turn anticlockwise.
+  let frame = advance(150);
+  equal(frame.visualPositions.get(orc.id)!.x, 2.75);
+  deepEqual(frame.unitHops.get(orc.id), { lift: 90, spin: -Math.PI / 2 });
+  frame = advance(150);
+  deepEqual(frame.unitHops.get(orc.id), { lift: 120, spin: -Math.PI }, "top");
+  equal(advance(2000).unitHops.has(orc.id), false, "landed");
+});
+
+test("an arcing knockback toward a larger x spins clockwise", async () => {
+  const { game, unit, advance } = await artBoard(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1)],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500);
+  equal(advance(300).unitHops.get(orc.id)!.spin, Math.PI);
+});
+
+test("a plain knockback, or an arcing one landed in several hits, slides without a hop", async () => {
+  for (const attacker of ["brute", "twinslinger"]) {
+    const { game, unit, frames, advance } = await artBoard(
+      [placed(attacker, 2, 2), placed("orc", 3, 2, 1)],
+      [attacker, "orc"],
+    );
+    const orc = unit("orc");
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    for (let ms = 0; ms < 2000; ms += 50) {
+      equal(advance(50).unitHops.has(orc.id), false, attacker);
+    }
+    equal(frames.at(-1)!.visualPositions.has(orc.id), false, "it got there");
+    equal(orc.x, 4);
+  }
+});
+
 test("an arcing knockback takes 0.6s to land", async () => {
   const { game, unit, advance } = await artBoard(
     [placed("slinger", 2, 2), placed("orc", 3, 2, 1)],
@@ -4198,7 +4257,9 @@ test("a knockback that knocks the unit out carries it to its new tile as it fall
   advance(500);
   equal(clip(orc), "KnockedOut");
   // The knockout's slow motion runs the first 0.08s of it over 0.8s.
-  equal(advance(500).visualPositions.get(orc.id)!.x, 3.5);
+  const frame = advance(500);
+  equal(frame.visualPositions.get(orc.id)!.x, 3.5);
+  equal(frame.unitHops.has(orc.id), false, "a fall doesn't hop");
   advance(300);
   equal(advance(20).visualPositions.get(orc.id)!.x, 4);
 });

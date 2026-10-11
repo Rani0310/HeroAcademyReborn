@@ -1,11 +1,12 @@
 import { test } from "node:test";
-import { equal } from "node:assert/strict";
+import { deepEqual, equal } from "node:assert/strict";
 
 import {
   ARCING_SHOVE_SECONDS,
   DAMAGE_FLYOUT_DELAY_SECONDS,
   MAGNET_SHOVE_SECONDS,
   SHOVE_SECONDS,
+  arcingHop,
   attackAnim,
   damagedAnim,
   hitSchedule,
@@ -163,6 +164,23 @@ test("isAttackAnim: every swing, big or not, a consume, and nothing else", () =>
   }
   equal(isAttackAnim("Ability"), false);
   equal(isAttackAnim("Damaged"), false);
+});
+
+test("arcingHop: across evenly, up in a 120-unit arc and down, one turn - the other way when it's knocked toward a smaller x", () => {
+  deepEqual(arcingHop(0, 0.6, 1), { progress: 0, lift: 0, spin: 0 });
+  deepEqual(arcingHop(0.3, 0.6, 1), {
+    progress: 0.5,
+    lift: 120,
+    spin: Math.PI,
+  });
+  deepEqual(arcingHop(0.15, 0.6, -1), {
+    progress: 0.25,
+    lift: 90,
+    spin: -Math.PI / 2,
+  });
+  // Landed, however long its flinch plays on; and not up before it starts.
+  deepEqual(arcingHop(2, 0.6, 1), { progress: 1, lift: 0, spin: 2 * Math.PI });
+  deepEqual(arcingHop(-1, 0.6, 1), { progress: 0, lift: 0, spin: 0 });
 });
 
 test("shoveSeconds: 0.1s, or 0.3s for a magnet pull and 0.6s for an arcing knockback", () => {

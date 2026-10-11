@@ -1428,7 +1428,14 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   - A single-hit arcing knockback is instead a
     `Spawn(CCJumpTo(t, 60pt high, 1 jump), CCRotateBy(±360°))`: the unit
     hops and spins once (`0x44a588`). The multi-hit path (`FUN_0044af60`)
-    uses the eased move for every attacker.
+    uses the eased move for every attacker. The jump moves it across
+    evenly while lifting it 4·60·f·(1 - f) points. The turn is +360°
+    (clockwise) toward a tile with a larger x and -360° otherwise
+    (`0x44a558`), about the node's position (the custom
+    `nodeToParentTransform` rotates by -θ there, `0x10004ab1`), so its
+    health bar and auras, children of the node, go round with it. Ported
+    2026-10-11 (`hit-reaction.ts` `arcingHop`, `RenderState.unitHops`):
+    before, the remake only eased the annihilator's survivors across.
   - A KO fall (`0x13`/`0x14`, `0x44a6b8`) always moves in 0.1s. A death
     (`0x15`) doesn't move at all: it fades where it stood.
   - **When a moved unit reacts: the Ability tag** (confirmed 2026-10-04).
