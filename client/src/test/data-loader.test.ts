@@ -83,7 +83,7 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
   <entity name="necrolike"><RaiseDead> archerlike </RaiseDead></entity>
   <entity name="monklike"><RaiseDead PreserveTargetType="true">wraithlike</RaiseDead></entity>
@@ -362,6 +362,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(crystal.inanimate, true);
   equal(crystal.victoryUnit, true);
   equal(crystal.notEquippable, true);
+  equal(crystal.notKnockbackable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
   equal(crystal.canDualWield, true);
 
@@ -378,6 +379,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.inanimate, false);
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
+  equal(bare.notKnockbackable, false);
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);

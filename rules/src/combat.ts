@@ -411,6 +411,8 @@ interface HitResolutionParams {
   /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
   shoveOrigin: GridPos;
   attachOnHit: BuffSpec[];
+  /** The one unit `attachOnHit` goes on: an attack's own target. The original's resolver attaches an attack's AttachProto only to the unit it was aimed at (FUN_004460d0: 0x4465c7 flags it, 0x446f6c checks it), not to the rest of its blast or chain. Absent: every unit hit takes it (an area cast). */
+  attachTargetId?: number;
   /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
@@ -443,6 +445,7 @@ function resolveHits(
     knockback,
     shoveOrigin,
     attachOnHit,
+    attachTargetId,
     attachSourceId,
     crystalBonus = 0,
   } = params;
@@ -538,8 +541,13 @@ function resolveHits(
         }
       }
       // ...and staples on whatever this hit carries (priestess ->
-      // weaken, bazooka -> physicalWeaknessDebuff).
-      for (const buffSpec of attachOnHit) {
+      // weaken, bazooka -> physicalWeaknessDebuff) - an attack's only on
+      // the unit it was aimed at.
+      const attaches =
+        attachTargetId === undefined || unit.id === attachTargetId
+          ? attachOnHit
+          : [];
+      for (const buffSpec of attaches) {
         attached.push({
           unitId: unit.id,
           spec: buffSpec,
@@ -556,9 +564,10 @@ function resolveHits(
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
     // clip over the same from/to). A barrier that ate the hit also stops
-    // the shove. Units already knocked out before this attack never reach
-    // here - attackTargets/resolveAreaCast exclude them.
-    if (knockback !== 0 && !blockedByBarrier) {
+    // the shove, and a <NotKnockbackable/> unit (a crystal) never moves.
+    // Units already knocked out before this attack never reach here -
+    // attackTargets/resolveAreaCast exclude them.
+    if (knockback !== 0 && !blockedByBarrier && !unit.stats.notKnockbackable) {
       const to = resolveShove(state, shoveOrigin, unit, knockback);
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
@@ -642,6 +651,7 @@ export function resolveAttack(
       knockback: spec.knockback,
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
+      attachTargetId: target.id,
       attachSourceId: attacker.id,
       crystalBonus: crystalDamageBonus(state, attacker.player),
     },

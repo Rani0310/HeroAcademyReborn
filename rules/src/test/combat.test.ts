@@ -420,6 +420,71 @@ test("knockback: blocked by another unit - no move", () => {
   equal(result.hits[0].knockbackTo, undefined);
 });
 
+test("knockback: a <NotKnockbackable/> unit (a crystal) is never moved - no move, no event", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { knockback: 1 } }),
+    0,
+    2,
+    2,
+  );
+  const crystal = createUnit(
+    "c",
+    unitStats({ hitpoints: 9000, notKnockbackable: true }),
+    1,
+    3,
+    2,
+  );
+  const state = gameState([attacker, crystal]);
+
+  const result = resolveAttack(state, attacker.id, crystal.id);
+  equal(result.hits[0].knockbackTo, undefined);
+  ok(!result.events.some((e) => e.type === "knockback"));
+  applyAttackResult(state, result);
+  deepEqual(
+    { x: findUnit(state, crystal.id).x, y: findUnit(state, crystal.id).y },
+    { x: 3, y: 2 },
+  );
+});
+
+test("knockback: a radial blast scatters the units around a crystal, but not the crystal", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      aoeRadius: 1,
+      attack: {
+        knockback: 1,
+        radialKnockback: true,
+        aoeDamageConservation: 0.2,
+      },
+    }),
+    0,
+    0,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const crystal = createUnit(
+    "c",
+    unitStats({ hitpoints: 9000, notKnockbackable: true }),
+    1,
+    6,
+    2,
+  );
+  const north = createUnit("n", unitStats({ hitpoints: 2000 }), 1, 5, 1);
+  const state = gameState([attacker, target, crystal, north]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(
+    result.hits.find((h) => h.unitId === crystal.id)?.knockbackTo,
+    undefined,
+  );
+  deepEqual(result.hits.find((h) => h.unitId === north.id)?.knockbackTo, {
+    x: 5,
+    y: 0,
+  });
+});
+
 test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   const attacker = createUnit(
     "a",
@@ -726,7 +791,7 @@ test("buff: weaken on the attacker halves its damage, then is spent by the attac
   deepEqual(findUnit(state, attacker.id).buffs, []);
 });
 
-test("buff: attachOnHit staples a debuff onto every damaged target", () => {
+test("buff: attachOnHit staples a debuff onto the damaged target", () => {
   const attacker = createUnit(
     "a",
     unitStats({ power: 300, attack: { attachOnHit: [physicalWeakness()] } }),
@@ -757,6 +822,61 @@ test("buff: attachOnHit staples a debuff onto every damaged target", () => {
   deepEqual(
     findUnit(state, target.id).buffs.map((b) => b.spec.name),
     ["physicalWeaknessDebuff"],
+  );
+});
+
+test("buff: an attack's attachOnHit goes only on the unit it was aimed at, not the rest of its blast", () => {
+  // The annihilator: a radius-1 blast carrying physicalWeaknessDebuff.
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      aoeRadius: 1,
+      attack: {
+        aoeDamageConservation: 0.2,
+        attachOnHit: [physicalWeakness()],
+      },
+    }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 4, 3);
+  const state = gameState([attacker, target, beside]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  ok(result.hits.some((h) => h.unitId === beside.id && h.damage > 0));
+  deepEqual(
+    result.attached.map((a) => a.unitId),
+    [target.id],
+  );
+  deepEqual(
+    result.events.filter((e) => e.type === "buffAttached").map((e) => e.unitId),
+    [target.id],
+  );
+});
+
+test("chain: a jump hit takes no on-hit debuff - only the aimed unit does", () => {
+  const sword = createUnit(
+    "sw",
+    chainAttack({
+      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+      attachOnHit: [physicalWeakness()],
+    }),
+    0,
+    0,
+    2,
+  );
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const state = gameState([sword, a, b]);
+
+  const result = resolveAttack(state, sword.id, a.id);
+  ok(result.hits.some((h) => h.unitId === b.id && h.damage > 0));
+  deepEqual(
+    result.attached.map((x) => x.unitId),
+    [a.id],
   );
 });
 
@@ -1695,7 +1815,7 @@ test("chain: an exact tie goes to the hop the gather reaches last - the higher r
   );
 });
 
-test("chain: a jump hit still carries knockback and on-hit buffs", () => {
+test("chain: a jump hit still carries knockback", () => {
   const wiz = createUnit(
     "wiz",
     chainAttack({

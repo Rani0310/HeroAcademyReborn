@@ -1060,6 +1060,28 @@ plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
 that offset by the bone's scale; the remake scales it. On the explosions'
 bones (scale 2) their fireball puffs sit twice as far from their bones.
 
+### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
+
+The user saw the annihilator's debuff land on its whole blast and its
+knockback move a crystal.
+
+- **An attack's `<AttachProto>` goes only on the unit it was aimed at.** The
+  AttackInfo parser (`FUN_0048dd80`) keeps them as a list at `+0x60`. The
+  resolver (`FUN_004460d0`) flags each hit unit that is the attack's own
+  target (`0x4465c7`, against `[ebp-0xd4]`) and attaches the list only to
+  that one (`0x446f6c`), unless the AttackInfo's `+0x70` is set. The
+  constructor zeroes it (`0x48dca3`) and no tag sets it, so for every shipped
+  attack it's the target alone. That's the annihilator's blast and the
+  Shaolin swordsman's chain. Area casts (powers) go through a different path,
+  not checked, and still attach to everything they hit.
+- **`<NotKnockbackable/>` units are never shoved.** The tag clears the type's
+  `+0x198 & 0x80` (`0x490232`), which the knockback applier (`FUN_00450b20`)
+  needs (`0x450bb3`), for every attack and cast. That's the crystals, the TF2
+  dispenser and sentry, the train and the bamboo.
+
+Ported in `rules/src/combat.ts` `resolveHits()` (`attachTargetId`,
+`stats.notKnockbackable`) and `client/src/data-loader.ts`.
+
 ### Where an effect spawned at a bone stands (confirmed 2026-10-10)
 
 The user saw the annihilator's back-blast coming out the front. A clip's

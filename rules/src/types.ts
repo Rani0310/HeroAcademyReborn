@@ -350,6 +350,8 @@ export interface UnitStats {
   victoryUnit: boolean;
   /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
+  /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
+  notKnockbackable: boolean;
   /**
    * `<CanDualWield/>`: on a unit (the ninja, the gunner) and on a weapon
    * (`weapon`, `tf2-gun`). A unit that has it, carrying gear that has it,

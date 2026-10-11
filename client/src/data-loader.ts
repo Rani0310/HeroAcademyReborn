@@ -89,6 +89,7 @@ export async function loadDatabase(
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
+      notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
       ignoresEquipClassRestrictions: hasChild(
         entityEl,
         "IgnoresEquipClassRestrictions",

@@ -16,6 +16,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
   return {
     hitpoints: 1000,
     victoryUnit: false,
+    notKnockbackable: false,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     ...over,

@@ -66,6 +66,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
+    notKnockbackable: false,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
