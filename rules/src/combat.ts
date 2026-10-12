@@ -30,8 +30,8 @@ import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
 // do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
-// damage bonuses (backstab, execute, assaultBoost, ...); cutdownBonus is
-// done.
+// damage bonuses (backstab, assaultBoost, ...); cutdownBonus and execute
+// are done.
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -450,7 +450,16 @@ interface HitResolutionParams {
   crystalBonus?: number;
   /** The flat damage a hit on a unit that isn't Wounded gets on top - an attack's AttackSpec.cutdownBonus. Defaults to 0. */
   cutdownBonus?: number;
+  /** Whether a hit on a Wounded unit gets EXECUTE_BONUS on top - an attack's AttackSpec.execute. Defaults to false. */
+  execute?: boolean;
 }
+
+/**
+ * The flat damage the warrior's execute gives a hit on a Wounded unit
+ * (0xf4240, set at 0x446c90): enough to knock out anything Defense lets
+ * any of it through to.
+ */
+const EXECUTE_BONUS = 1_000_000;
 
 /**
  * The shared core of both `resolveAttack` and `resolveAreaCast`: mitigate
@@ -482,6 +491,7 @@ function resolveHits(
     attachSourceId,
     crystalBonus = 0,
     cutdownBonus = 0,
+    execute = false,
   } = params;
   const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
@@ -497,9 +507,10 @@ function resolveHits(
     // The original multiplies every factor together (as a float32), scales
     // power by that, adds the hit's flat bonus, and truncates - one whole
     // number is what reaches mitigation (re/README.md "Damage formula").
-    // The axe thrower's cut-down bonus is that flat add, for a unit that
-    // isn't Wounded yet (FUN_004460d0 at 0x446d20).
-    const flat = isWounded(unit) ? 0 : cutdownBonus;
+    // The warrior's execute makes it EXECUTE_BONUS for a Wounded unit
+    // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
+    // added for one that isn't Wounded yet (0x446d20).
+    const flat = isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus;
     const incoming = Math.trunc(
       power * Math.fround(multiplier * damageFactor) + flat,
     );
@@ -694,6 +705,7 @@ export function resolveAttack(
       attachSourceId: attacker.id,
       crystalBonus: crystalDamageBonus(state, attacker.player),
       cutdownBonus: spec.cutdownBonus,
+      execute: spec.execute,
     },
   );
   const events: GameEvent[] = [

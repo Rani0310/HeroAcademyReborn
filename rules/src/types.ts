@@ -135,7 +135,7 @@ export interface AllyAbilitySpec {
  * database.xml. Every unit has one of these; a plain melee attacker's is
  * all zeros/false. Only the mechanics wired into the combat pipeline so far are
  * modeled here - `re/README.md` has the full attribute vocabulary still
- * to be ported (AOE split/chain-heal, BackstabMultiplier, execute, ...).
+ * to be ported (AOE split/chain-heal, BackstabMultiplier, ...).
  */
 export interface AttackSpec {
   /**
@@ -245,6 +245,16 @@ export interface AttackSpec {
    * mitigate it with the rest. 0 for every other unit.
    */
   cutdownBonus: number;
+  /**
+   * Knocks out a Wounded unit outright (see queries.ts isWounded): "Can
+   * instantly K.O. any Wounded (at or below 50% health) enemy unit. (25%
+   * for crystals)". From `<AttackInfo execute=""/>` (the warrior),
+   * AttackInfo `0x74`, set by the tag's mere presence (0x48e439). The
+   * resolver sets the hit's flat bonus to EXECUTE_BONUS for such a target
+   * (0x446c90), before Defense/Resist, so only a shield or a 100% block
+   * stops it.
+   */
+  execute: boolean;
   /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`

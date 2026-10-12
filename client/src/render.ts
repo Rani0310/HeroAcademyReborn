@@ -676,7 +676,7 @@ export interface RenderState {
   healTargets: Unit[];
   /** Allies the selected unit's ally ability (the ninja's swap) reaches - see game-controller.ts's allyAbilityTargets. Drawn with the gold ally ring. */
   allyAbilityTargets: Unit[];
-  /** Attack targets the original marks with its second attack reticle (FUN_0044b530's frame 1): bodies the selected unit would raise a unit from (the necromancer's), and units its cut-down bonus would land on (the axe thrower's, against one that isn't Wounded). Drawn with raiseTargetRingImage, and left out of attackTargets. */
+  /** Attack targets the original marks with its second attack reticle (FUN_0044b530's frame 1): bodies the selected unit would raise a unit from (the necromancer's), and units its cut-down bonus or execute would land on (the axe thrower's against one that isn't Wounded, the warrior's against one that is). Drawn with raiseTargetRingImage, and left out of attackTargets. */
   raiseTargets: Unit[];
   /** Bodies a readied tile can be deployed onto (a wraith rising out of one) - the original marks them with the ability reticle (FUN_00477d10 at 0x477f4d), the gold ring the ninja's swap targets get. */
   bodyDeployTargets: Unit[];

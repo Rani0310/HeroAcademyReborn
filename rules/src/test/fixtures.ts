@@ -99,6 +99,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      execute: false,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,

@@ -86,6 +86,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      execute: false,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,
@@ -294,6 +295,16 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // Enough HP that even a raging axe leaves it above half.
   ["ogre", stats({ name: "ogre", hitpoints: 4000 })],
+  // The warrior: knocks out a Wounded unit outright.
+  [
+    "executioner",
+    stats({
+      name: "executioner",
+      attack: { ...stats().attack, execute: true },
+    }),
+  ],
+  // Blocks every bit of a physical hit.
+  ["wall", stats({ name: "wall", defense: 100 })],
   [
     "slinger",
     stats({
@@ -1346,7 +1357,9 @@ beforeEach(() => {
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
-      if (url.endsWith("/test/axethrower.Puppet")) return AXE_XML;
+      if (/\/test\/(axethrower|executioner)\.Puppet$/.test(url)) {
+        return AXE_XML;
+      }
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
       if (url.endsWith("/Effects/CrystalDebuff01.Puppet")) {
         return debuffXml("back");
@@ -5773,22 +5786,33 @@ test("an axe thrower's targets above half health take the second attack reticle,
 });
 
 /** An axe thrower at (1,2), with art, carrying `gear`, throws at `target` on (3,2). */
-async function axeThrow(target: PreplacedUnit, gear: string[] = []) {
+/** `attacker` at (1,2), with art, carrying `gear`, attacks `target`. */
+async function strike(
+  attacker: string,
+  target: PreplacedUnit,
+  gear: string[] = [],
+) {
   const b = await board(
-    [placed("axethrower", 1, 2), target],
+    [placed(attacker, 1, 2), target],
     {},
     { hand: gear },
     [],
     { ...PUPPET_ART, ...PROJECTILE_ART },
-    ["axethrower"],
+    [attacker],
   );
   gear.forEach((_, i) => {
     b.game.handleHandClick(i);
     b.game.handleTileClick(1, 2);
   });
   b.game.handleTileClick(1, 2);
-  b.game.handleTileClick(3, 2);
-  return { ...b, axe: b.unit("axethrower") };
+  b.game.handleTileClick(target.x, target.y);
+  return { ...b, striker: b.unit(attacker) };
+}
+
+/** An axe thrower at (1,2), with art, carrying `gear`, throws at `target` on (3,2). */
+async function axeThrow(target: PreplacedUnit, gear: string[] = []) {
+  const b = await strike("axethrower", target, gear);
+  return { ...b, axe: b.striker };
 }
 
 test("an axe thrower whose throw leaves its target above half throws with its Ability clip, and its axe still flies", async () => {
@@ -5843,6 +5867,81 @@ test("a raging axe thrower's cut-down throw is its AttackBig", async () => {
   const { clip, axe, game } = await axeThrow(placed("ogre", 3, 2, 1), ["rage"]);
   equal(game.game.units.find((u) => u.typeName === "ogre")!.hp, 3200);
   equal(clip(axe), "AttackBig");
+});
+
+test("a warrior's Wounded targets take the second attack reticle, a healthier one the first", async () => {
+  const { game, frames } = await board(
+    [
+      placed("executioner", 1, 2),
+      placed("orc", 2, 2, 1, { healthFraction: 0.5 }),
+      placed("orc", 1, 3, 1),
+    ],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@1,3"]);
+  deepEqual(at(frame.raiseTargets), ["orc@2,2"]);
+});
+
+test("a warrior executes a Wounded unit - knocked out whatever its HP - with its Ability clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("orc", 2, 2, 1, { healthFraction: 0.5 }),
+  );
+  equal(clip(striker), "Ability");
+  const orc = unit("orc");
+  deepEqual([orc.hp, orc.knockedOut], [0, true]);
+});
+
+test("a warrior's swing at a healthier unit is an ordinary hit with its plain clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("orc", 2, 2, 1),
+  );
+  equal(clip(striker), "Attack");
+  equal(unit("orc").hp, 700);
+});
+
+test("a warrior that knocks out a healthy unit with an ordinary hit swings its plain clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("phantom", 2, 2, 1),
+  );
+  equal(unit("phantom"), undefined, "gone: 300 into its 100");
+  equal(clip(striker), "Attack");
+});
+
+test("a raging warrior's execution is its AttackBig", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("orc", 2, 2, 1, { healthFraction: 0.5 }),
+    ["rage"],
+  );
+  equal(unit("orc").knockedOut, true);
+  equal(clip(striker), "AttackBig");
+});
+
+test("an execution a 100% block stops keeps the plain clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("wall", 2, 2, 1, { healthFraction: 0.5 }),
+  );
+  deepEqual([unit("wall").hp, unit("wall").knockedOut], [500, false]);
+  equal(clip(striker), "Attack");
+});
+
+test("an executing attacker's Ability clip effects load with the board", async () => {
+  const fetched = recordFetches();
+  await board([placed("executioner", 1, 2)], {}, {}, [], PUPPET_ART, [
+    "executioner",
+  ]);
+  ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
 });
 
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {

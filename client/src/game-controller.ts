@@ -1505,9 +1505,9 @@ export class GameController {
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
       if (deployEffect) paths.add(deployEffect);
       const stats = this.#database.get(typeName);
-      // A cut-down attack can play the Ability clip, effects and all (see
-      // #attack).
-      if ((stats?.attack.cutdownBonus ?? 0) > 0) {
+      // A cut-down or execute attack can play the Ability clip, effects and
+      // all (see #attack).
+      if ((stats?.attack.cutdownBonus ?? 0) > 0 || stats?.attack.execute) {
         for (const tag of clipPuppet?.spawnEffectTags.Ability ?? []) {
           paths.add(tag.filename);
         }
@@ -2759,12 +2759,16 @@ export class GameController {
 
     // FUN_0044b530 gives a target the second attack reticle (frame 1) when
     // the selected unit's cut-down bonus would land on it - it isn't
-    // Wounded (0x44b5e1) - or it's a body a raiser would raise from
-    // (0x44b64d). The rest take the first.
+    // Wounded (0x44b5e1) - or its execute would - it is (0x44b60d) - or
+    // it's a body a raiser would raise from (0x44b64d). The rest take the
+    // first.
     const cutsDown = (this.selectedUnit?.stats.attack.cutdownBonus ?? 0) > 0;
+    const executes = !!this.selectedUnit?.stats.attack.execute;
     const raises = !!this.selectedUnit?.stats.raiseDead;
     const secondRing = (t: Unit) =>
-      (cutsDown && !isWounded(t)) || (raises && t.knockedOut);
+      (cutsDown && !isWounded(t)) ||
+      (executes && isWounded(t)) ||
+      (raises && t.knockedOut);
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
     // ability reticle (FUN_00477d10 at 0x477f4d).
@@ -4635,10 +4639,20 @@ export class GameController {
     const cutsDown =
       spec.cutdownBonus > 0 &&
       result.hits.some((hit) => !isWounded(this.#unitById(hit.unitId)!));
+    // A warrior's execution - a hit that knocked out a standing unit that
+    // was Wounded before it - plays the same way (FUN_00435df0: a record
+    // going from state 2 to 9 or 10, on its saved pre-hit fraction): the
+    // warrior's Ability is its Execution01. A shield or a 100% block that
+    // keeps the unit up keeps the plain swing.
+    const executes =
+      spec.execute &&
+      result.hits.some(
+        (hit) => hit.knockedOut && isWounded(this.#unitById(hit.unitId)!),
+      );
     const attackerPuppet = this.#unitPuppet(attacker);
     const animName: AnimName = raising
       ? "Ability"
-      : cutsDown
+      : cutsDown || executes
         ? bigAttack
           ? "AttackBig"
           : "Ability"

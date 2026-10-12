@@ -395,14 +395,14 @@ shipped healer lacks the tag, so it doesn't bite yet).
 melee/rangedDamageMultiplier `0x4`/`0x8`, knockback `0x14`, pierceMultiplier
 `0x20`, chainRadius/Jumps/Falloff `0x2c`/`0x30`/`0x34`, leechPercentage
 `0x40`, assaultBoost `0x44`, cutdownBonus `0x48`, AOEDamageConservation
-`0x4c`, execute `0x74` (adds 1,000,000), whirlwind `0x75` (flat AoE falloff
+`0x4c`, execute `0x74` (sets the flat bonus to 1,000,000), whirlwind `0x75` (flat AoE falloff
 instead of conservation^distance), enragePowerBoost/Threshold `0x78`/`0x7c`,
 RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
 hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
-`combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
-assault, pierce, repeated-attack, enrage, auras) are not yet. Cutdown is
-(next section).
+`combat.ts` `resolveHits()`; the conditional bonuses (backstab, assault,
+pierce, repeated-attack, enrage, auras) are not yet. Cutdown and execute
+are (next two sections).
 
 ### The axe thrower's cut-down bonus (confirmed 2026-10-12)
 
@@ -430,11 +430,8 @@ product; fiadd flat; _ftol2_sse`. That is, `incoming = trunc(P ×
 float32(multipliers) + flat)`. Neither the ranged multiplier nor a
   splash's share scales it, and Defense/Resist then mitigate it with the
   rest.
-- **Other terms in the same flat bonus**, none ported yet:
-  - The warrior's `execute` (`0x446c5d`). If AttackInfo `+0x74` is set and
-    the same Wounded test says **yes**, the flat bonus is set (not added)
-    to 1,000,000, before cutdown. Its flag only bumps a counter for the type
-    named "warrior".
+- **Other terms in the same flat bonus**: the warrior's execute (next
+  section), and two not ported yet:
   - `FUN_0044bde0(attacker)`, which walks the attacker's buffs. Not read.
   - For a `<ComboCapable/>` attacker (type-info `0x19e` bit 1, the five
     Shaolin units): `trunc(float32(2^(n-2)) × 200)` with `n` from
@@ -476,8 +473,6 @@ float32(multipliers) + flat)`. Neither the ranged multiplier nor a
     An earlier reading said "after the hit". It came from checking only
     the instructions right after each record lookup (`FUN_004314e0`), which
     missed `FUN_00448870`'s write 16 instructions later.
-  - Execute's check (`FUN_00435df0`) also needs the record's after-state
-    to be 9 or 10 (knocked out or gone) and type 2.
   - Two things the README's "Hit reactions" notes left open turn out to be
     the attacker's own record. `[record+0x30]` is its effective Power
     before the attack (`0x4461c2`). Bit 4 of its bit set (`+0x80`) is set
@@ -502,6 +497,50 @@ in the shipped puzzles is a crystal (124 preplaces), and those are all
 Inanimate. Max HP is `Unit.maxHp`, which doesn't include the
 `MaxHitpoints` gear buffs (armour ×1.1 and others). The buff loader still
 drops those.
+
+### The warrior's execute (confirmed 2026-10-12)
+
+The warrior's ShortHelp says "Can instantly K.O. any Wounded (at or below
+50% health) enemy unit. (25% for crystals)". It's the cut-down bonus's
+mirror image, on the same Wounded test (`FUN_0044e610`), and the binary
+agrees with the text, "at or below" included:
+
+- **Data.** `<AttackInfo execute=""/>` sets AttackInfo `+0x74` to 1 by
+  the attribute's mere presence (`0x48e439`); the value is never read.
+  Only the warrior has it.
+- **Damage** (`FUN_004460d0` at `0x446c5d`). For each unit an attack hits:
+  if `+0x74` is set and the unit **is** Wounded, the hit's flat bonus
+  `[ebp-0xdc]` is set to 1,000,000 (`0xf4240`, `0x446c90`) before the
+  cut-down add. It joins `P × multipliers` before the trunc, so Defense
+  and Resist mitigate it like the rest. Only a shield (which eats a hit
+  whole) or a 100% block stops the knockout: even 99% Defense lets
+  10,001 through. The HP lost is capped at what the unit had, so the
+  number shows its remaining HP. The type-name check that follows
+  (`0x446ca6`, "warrior") only feeds stats counters and an achievement.
+- **The ring** (`FUN_0044b530` at `0x44b60d`): the second reticle on a
+  Wounded target.
+- **The clip** (`FUN_00435df0`, picked at `0x42e481` like cutdown's).
+  It's true when the attacker has `+0x74` and a hit record went from
+  state 2 (standing, `+0x8`) to 9 or 10 (knocked out or gone, `+0xc`) on
+  a unit whose saved pre-hit fraction (`+0x10`) is Wounded. That plays
+  Ability, or AttackBig for a big attack. So a hit a shield or 100%
+  Defense survives keeps the plain swing. So does a knockout by an
+  ordinary hit on a healthier unit.
+- **The warrior's Ability** is `Civ/Orcs/Warrior/Execution01`: 2.43s,
+  hits at 0.3s, 0.6s and 1.7s, `ORC_Warrior_Attack.mp3` at 0.2s, and no
+  effects. The usual multi-hit schedule applies: a flinch per hit, the
+  fall at the last.
+
+"He Stands Alone" (challenge043) needs it. Two axes take the knight to
+exactly 500/1000. The warrior then deploys at 2,1 or 2,3, steps next to
+the knight (3,2, 4,1 or 4,3), and executes it for 500. A search of every
+action order finds 24 winning orders, all this line.
+
+Ported in `rules/src/combat.ts` `resolveHits()` (its `execute` param and
+`EXECUTE_BONUS`, passed by `resolveAttack()` only) and
+`client/src/data-loader.ts`. The ring, the clip and the effect preload
+are in `client/src/game-controller.ts`, beside cutdown's (`executes` in
+`render()` and in `#attack`).
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 

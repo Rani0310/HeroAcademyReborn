@@ -1229,6 +1229,119 @@ test("cutdown: a unit without it gets nothing extra", () => {
   );
 });
 
+/** The warrior: 200 Power, melee, `<AttackInfo execute=""/>`. */
+const warrior = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "warrior",
+    unitStats({ power: 200, attack: { execute: true, ...attack } }),
+    0,
+    x,
+    y,
+  );
+
+test("execute: a Wounded unit is knocked out, whatever its Defense - He Stands Alone's knight at exactly half", () => {
+  // challenge043's finish: the knight on its Defense square (20 + 20),
+  // down to 500 of 1000 by two axes.
+  const attacker = warrior(4, 1);
+  const knight = createUnit(
+    "knight",
+    unitStats({ hitpoints: 1000, defense: 20 }),
+    1,
+    4,
+    2,
+  );
+  knight.hp = 500;
+  const state = gameState([attacker, knight], {
+    premiumTiles: [{ type: "Defense", x: 4, y: 2 }],
+  });
+
+  const result = resolveAttack(state, attacker.id, knight.id);
+  deepEqual(
+    [result.hits[0].damage, result.hits[0].hpAfter, result.hits[0].knockedOut],
+    [500, 0, true],
+  );
+  deepEqual(eventTypes(result.events), ["damage", "ko"]);
+});
+
+test("execute: a unit above half takes an ordinary hit", () => {
+  const attacker = warrior(4, 1);
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  target.hp = 505;
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  deepEqual([result.hits[0].damage, result.hits[0].knockedOut], [200, false]);
+});
+
+test("execute: a crystal only once it's down to a quarter", () => {
+  const attacker = warrior(5, 2);
+  const target = crystal(6, 2, { hitpoints: 4000 });
+  const state = gameState([attacker, target]);
+  const damageAt = (hp: number) => {
+    target.hp = hp;
+    return resolveAttack(state, attacker.id, target.id).hits[0].damage;
+  };
+  equal(damageAt(2000), 200, "half is nothing special for a crystal");
+  equal(damageAt(1005), 200);
+  equal(damageAt(1000), 1000);
+});
+
+test("execute: a shield still blocks it whole, and a 100% block stops it", () => {
+  const attacker = warrior(4, 1);
+  const shielded = createUnit("s", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  shielded.hp = 100;
+  shielded.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const walled = createUnit(
+    "w",
+    unitStats({ hitpoints: 1000, defense: 100 }),
+    1,
+    5,
+    1,
+  );
+  walled.hp = 100;
+  const state = gameState([attacker, shielded, walled]);
+
+  const blocked = resolveAttack(state, attacker.id, shielded.id).hits[0];
+  deepEqual(
+    [blocked.damage, blocked.blockedByBarrier, blocked.knockedOut],
+    [0, true, false],
+  );
+  const walledHit = resolveAttack(state, attacker.id, walled.id).hits[0];
+  deepEqual([walledHit.damage, walledHit.knockedOut], [0, false]);
+});
+
+test("execute: a million on top, so even a 99% block lets a knockout through", () => {
+  const attacker = warrior(4, 1);
+  const target = createUnit(
+    "t",
+    unitStats({ hitpoints: 20000, defense: 99 }),
+    1,
+    4,
+    2,
+  );
+  target.hp = 10000;
+  const hit = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  ).hits[0];
+  // (200 + 1,000,000) less 99% is 10,001: just enough.
+  deepEqual([hit.damage, hit.knockedOut], [10000, true]);
+});
+
+test("execute: a unit without it hits a Wounded unit as hard as any other", () => {
+  const attacker = warrior(4, 1, { execute: false });
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  target.hp = 500;
+  equal(
+    resolveAttack(gameState([attacker, target]), attacker.id, target.id).hits[0]
+      .damage,
+    200,
+  );
+});
+
 test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
   const neighbour = createUnit("n", unitStats({ hitpoints: 800 }), 1, 5, 2);
