@@ -196,7 +196,10 @@ screen. The board is a screen of the stack too - see below.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
-  slides in that division's challenges, each of which opens its board. Both the divisions and their
+  slides in that division's challenges, each of which opens its board. Only
+  the built divisions (Meet the Council, Meet the Dark Elves, Meet the
+  Dwarves - `BUILT_PACKS` in `challenges.ts`) open; the rest show a "not
+  built yet" toast, like the home screen's unbuilt buttons. Both the divisions and their
   contents come from `challengesCategories.xml` - the same file the original
   game groups its challenge menu with - so neither the grouping nor the
   ordering is hardcoded here.

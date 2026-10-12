@@ -217,14 +217,14 @@ test("coming back to the divisions: their tallies catch up, checking off one now
 
 test("the divisions: a plain click opens the division's screen; one asking for a new tab is left to the browser", async () => {
   const { screen, opened } = screenFor(null, await loaded());
-  const row = screen.element.querySelectorAll(".list .row")[1]!;
+  const row = screen.element.querySelectorAll(".list .row")[2]!; // the Council
   const click = (init: MouseEventInit) => {
     const event = new MouseEvent("click", { cancelable: true, ...init });
     row.dispatchEvent(event);
     return event.defaultPrevented;
   };
   ok(click({ button: 0 }));
-  deepEqual(opened, [{ screen: "challenges", pack: "meet-team-fortress" }]);
+  deepEqual(opened, [{ screen: "challenges", pack: "meet-the-council" }]);
   for (const init of [
     { button: 1 },
     { button: 0, metaKey: true },
@@ -235,6 +235,46 @@ test("the divisions: a plain click opens the division's screen; one asking for a
     ok(!click(init)); // the link does its own thing
   }
   equal(opened.length, 1);
+});
+
+test("the divisions: only the Council, Dark Elves and Dwarves open; a plain click on any other says it isn't built yet", async () => {
+  // Every division the shipped files list, by its real name.
+  restoreFetch = mockFetch({
+    ...ROUTES,
+    [CATEGORIES_URL]: `<category name="Challenges">
+      <category name="Meet the Council"><puzzle filename="challenge086"/></category>
+      <category name="Meet the Dark Elves"><puzzle filename="challenge006"/></category>
+      <category name="Meet the Dwarves"><puzzle filename="challenge023"/></category>
+      <category name="Meet the Tribe"><puzzle filename="challenge043"/></category>
+      <category name="Meet Team Fortress"><puzzle filename="challenge100"/></category>
+      <category name="Meet the Shaolin"><puzzle filename="challenge120"/></category>
+      <category name="Super Challenge Pack" SKU="HA_CHALLENGEPACK_1"><puzzle filename="challenge500"/></category>
+    </category>`,
+  });
+  const { screen, opened, find } = screenFor(null, await loadChallengesMenu());
+  const toast = find(".toast");
+  const results = [...screen.element.querySelectorAll(".list .row")].map(
+    (row) => {
+      const before = opened.length;
+      toast.textContent = "";
+      const event = new MouseEvent("click", { cancelable: true, button: 0 });
+      row.dispatchEvent(event);
+      ok(event.defaultPrevented); // never followed as a link
+      return opened.length > before ? opened.at(-1) : toast.textContent;
+    },
+  );
+  deepEqual(results, [
+    "Tutorials isn't built yet.",
+    { screen: "challenges", pack: "meet-the-council" },
+    { screen: "challenges", pack: "meet-the-dark-elves" },
+    { screen: "challenges", pack: "meet-the-dwarves" },
+    "Meet the Tribe isn't built yet.",
+    "Meet Team Fortress 2 isn't built yet.",
+    "Meet the Shaolin isn't built yet.",
+    "Challenge Collection isn't built yet.",
+  ]);
+  ok(toast.classList.contains("visible"));
+  screen.dispose!();
 });
 
 test("a division: its challenges in the file's order, each linking to its board", async () => {
