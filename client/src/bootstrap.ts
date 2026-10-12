@@ -8,6 +8,7 @@
 // imported here, so this can be tested against a stand-in for it without
 // loading the real one.
 import {
+  loadAnchorPoints,
   loadAuras,
   loadBuffs,
   loadCivs,
@@ -206,6 +207,7 @@ export async function startGame(
     projectiles,
     puppetPaths,
     puppetUpgrades,
+    anchorPoints,
     settings,
     auras,
     premiumTileInfo,
@@ -219,6 +221,7 @@ export async function startGame(
     loadProjectiles(PATHS.database),
     loadPuppetPaths(PATHS.database),
     loadPuppetUpgrades(PATHS.database),
+    loadAnchorPoints(PATHS.database),
     loadSettings(PATHS.settings),
     loadAuras(PATHS.settings),
     loadPremiumTileInfo(PATHS.settings),
@@ -253,6 +256,7 @@ export async function startGame(
     database,
     puppetPaths,
     puppetUpgrades,
+    anchorPoints,
     puzzle,
     ui,
     challengeId,

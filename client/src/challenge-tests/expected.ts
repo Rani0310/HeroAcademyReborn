@@ -1,8 +1,8 @@
-// What every challenge shares, Meet the Council's and Meet the Dark
-// Elves': the sounds and notes they all use, Step builders for the
-// ordinary cases, and the two stretches every one of them plays the same
-// way - running out of action points, and the ending after a win. Each
-// challenge's own file has the rest.
+// What every challenge shares, Meet the Council's, Meet the Dark Elves'
+// and Meet the Dwarves': the sounds and notes they all use, Step builders
+// for the ordinary cases, and the two stretches every one of them plays
+// the same way - running out of action points, and the ending after a
+// win. Each challenge's own file has the rest.
 //
 // Each file tests every way to win its board that a search through the
 // real controller found: every line of up to five actions, except that it
@@ -11,6 +11,12 @@
 // nothing but attacks and dock items with one action point left. Lines
 // that only reorder actions and pass through the same positions count
 // once.
+//
+// Meet the Dwarves' boards were searched without the first two of those
+// shortcuts - every move, every tile - and it found no more. There, a line
+// stands for every order of actions that reaches the same position before
+// its last one; where such an order shows numbers on the way that no line
+// does (another unit hit first, so other damage), it's tested as well.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
@@ -37,19 +43,25 @@ export const SCROLL_USED = "sound/Game_Use_Scroll.mp3";
 
 /** A knockout goal: "Challenge_Goal_TeamKill", which all but the first show. */
 export const TEAM_KILL = "Knock out all the enemy heroes to win!";
+/** A crystal goal: "Challenge_Goal_CrystalKill". */
+export const CRYSTAL_KILL = "Destroy the enemy crystal to win!";
 
 /** The note a challenge opens on: centred, tapped away. */
 export function goalNote(text: string) {
   return { text, top: false, tappable: true, bubble: "" };
 }
 
-const OUT_OF_AP = {
+/** The note running out of action points brings up, and the arrow it points at the wheel with. */
+export const OUT_OF_AP = {
   text: "You've run out of action points! Try again!",
   top: true,
   tappable: false,
   bubble: "bubble-TutorialBubble02",
 };
-const AT_THE_WHEEL = { target: { kind: "apWheel" }, orientation: "Down" };
+export const AT_THE_WHEEL = {
+  target: { kind: "apWheel" },
+  orientation: "Down",
+};
 
 /** The card after any win but the division's last. */
 export const NEXT_OR_BACK: EndChoice[] = [
@@ -75,6 +87,8 @@ export const CRYSTALS_CANT_CELEBRATE = [
 
 /** The Dark Elves' division, for nextBoard(). */
 export const DARK_ELVES = "meet-the-dark-elves";
+/** The Dwarves' division, for nextBoard(). */
+export const DWARVES = "meet-the-dwarves";
 
 /** Where "Next Challenge" goes: `puzzle`'s board, in the same division, `pack`. */
 export function nextBoard(puzzle: string, pack = "meet-the-council"): Route {

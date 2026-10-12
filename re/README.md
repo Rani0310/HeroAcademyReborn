@@ -403,6 +403,117 @@ hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
 cutdown, assault, pierce, repeated-attack, enrage, auras) are not yet.
 
+### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
+
+Read from raw disassembly. The engineer's ShortHelp says "Higher bonus
+from premium squares", and that's all its PremiumBonus (1.4) is. Every
+float load of it (`EntityTypeInfo+0x15c`: `0x44d1e2`, `0x44d76a`,
+`0x44d95a`, `0x44deb6`, `0x45bd89`/`0x45bdb3`, `0x47894b`) feeds the
+premium helper below. The one other load, `0x43d5ff`, only compares it
+with 1.0 to pick between two strings. The Assault Boost square
+(`VictoryDamageAdd`, "Increases the damage that ALL of your units do to
+enemy Crystals by 300") is what makes it matter in Meet the Dwarves 1/7
+(challenge023): two engineers on the two squares add 2 × 420, and the
+grenadier's 320 from the Power square then takes the 1125 crystal (1160).
+Two ordinary 1.2 dwarves would only reach 1040.
+
+- **The square helper** `FUN_0048b1e0(type, &sum, premiumBonus)`, with the
+  board's premium list in ecx and the position in eax: finds a premium
+  tile of `type` at the position (tile `+0x4` x, `+0x8` y, `+0xc` type),
+  then settings.xml's entry for that type (list at `0x5a0904`), and does
+  `sum += trunc(amount * premiumBonus)` (`fild`/`fmul dword`/`_ftol2_sse`
+  at `0x48b2b5`). It returns false only when there's no tile of that type
+  there. Speed (type 6) is different: `sum += amount`, plus, when
+  PremiumBonus > 1, `trunc((premiumBonus - 1) / 0.2 + 0.5)` more
+  (`0x48b277`; doubles `1.0`, `0.2`, `0.5` at `0x52c178`/`0x52c210`/
+  `0x52c130`), so a dwarf gets +1 move and an engineer +2. The remake
+  doesn't do that Speed part yet.
+- **The crystal bonus** `FUN_0045bd10(player)`: starts at 0 and walks the
+  board's units (`+0x40`..`+0x44`), skipping knocked-out (state `+0x30` 9)
+  and gone (10) ones. A unit of `player` (`+0x2c`) adds what it gets from
+  a `VictoryDamageAdd` (4) square under it; anyone else adds what they get
+  from a `VictoryDamageSubtract` (5) one (amount -200). Each uses its own
+  PremiumBonus (`EntityTypeInfo+0x15c`, a float32).
+- **Where it lands.** The attack resolver calls it with the acting player
+  only when the target is a crystal (`FUN_0044eae0`, `0x446a6e`-`0x446a8f`),
+  and passes `trunc(V * aoeShare * chainFactor * crystalMult)`
+  (`0x446eb7`-`0x446ed5`) as the damage function's 4th argument. Not the
+  melee/ranged multiplier, pierce or backstab. `FUN_00448a70` adds it after
+  Defense/Resist, before the shield check, and does nothing at all if the
+  incoming hit is below 1. A total of 0 or less does no damage. When V > 0
+  it also calls `FUN_00402b70(0)` with id 6, which only appends to a global
+  id list (bookkeeping, not gameplay).
+- **Spells too.** The cast path (`FUN_0042bb40`, `0x42c4f0`-`0x42c511`)
+  calls the same function for a crystal it hits. The remake doesn't do
+  that yet.
+- **Not settled: 419 or 420.** PremiumBonus is a float32, and 1.4 as a
+  float32 is 1.39999998. With the x87 at double precision (MSVC's default),
+  `trunc(300 * 1.4f)` is 419 and `trunc(20 * 1.4f)` is 27. At single
+  precision, or with float maths on iOS, they're 420 and 28. The remake
+  works in doubles and gets 420 and 28. Rounding to 5 hides the difference
+  in challenge023 (320 + 419 + 419 = 1158 and 320 + 840 = 1160 both land
+  on 1160), but an engineer on a Defense square would show it.
+
+Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
+`premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
+
+### The crystal debuff (confirmed 2026-10-07)
+
+The purple flames on a crystal while the other side holds Assault Boost
+squares. Read from raw disassembly.
+
+- **The puppets.** The unit-puppet builder `FUN_0043e260` gives any type
+  with the crystal flag (`+0x199 & 4`) two extra puppets, named in the
+  binary rather than the data: `Effects/CrystalDebuffFront01` (`0x51ed14`,
+  view `+0xac`, added at ZOrder 10) and `Effects/CrystalDebuff01`
+  (`0x51ed34`, view `+0xb0`, ZOrder -10). Both go at
+  `(contentWidth * anchorX, 0)` of the crystal's node (`0x43eabe`-`0x43eaee`),
+  its anchor x on its bottom edge. The pose composer draws a puppet's parts
+  at their position less its CornerOffset (see "Puppet scale"), so that's
+  CornerOffsetY (-20 for every crystal) below the crystal puppet's origin,
+  and straight under it (0.5 x SizeX 100 + CornerOffsetX -50 = 0). The
+  crystal's own `<ScaleX>`/`<ScaleY>` don't reach them. Then the builder
+  sets level 0 (3 for a dead crystal), instantly.
+- **The level.** `FUN_0045bdf0(player)` counts `player`'s units not in
+  state 9/10 standing on a `VictoryDamageAdd` (4) square. Each player's
+  crystals take the other player's count (`FUN_00481d20`: players[1]'s
+  get count(0), players[0]'s count(1)); `FUN_00481dd0` applies it to every
+  crystal in a player's victory list, 0 for one in state 9/10. Every
+  action record stores the counts before (`+0x7c`/`+0x80`) and after
+  (`+0x84`/`+0x88`) it runs (`FUN_0042bb40`, `0x42bcc0`/`0x42cde5`).
+- **Setting it**, `FUN_0043f850(level, animate, delay)`, which stores the
+  level at view `+0xb4` either way. Anim types: Idle 0, Death 0x15, Play
+  0x1e, Play2 0x24, Idle2 0x25, Death2 0x26 (`FUN_00404120`).
+  - Instant: stopAllActions on both, then level 1 loops Idle, level 2
+    loops Idle2, anything else `setVisible(false)`. So three or more units
+    on the squares at once show nothing.
+  - Animated, only on a change: up to 1 plays Play then loops Idle; down
+    to 1 (from more), Death2 then Idle; up to 2, Play2 then Idle2; down to
+    anything else (0), Death then CCHide. Going up to 3 or more changes
+    nothing (the level-2 look stays). The change runs as
+    `Sequence(DelayTime(delay), Show, clip [, Hide])` after stopAllActions
+    on both puppets, so whatever showed stops where it is for the delay.
+- **When.** `FUN_0042d720`'s cases (jump table `0x431360`, indexed by
+  action type - 2) apply the record's after-counts, animated:
+  Deploy at 0 (`0x42db94`); Move at half the walk, `trunc(sqrt(dx² + dy²))
+  - 0.3 / 2` (`0x42dd5e`-`0x42de97`); Attack at the attacker clip's last
+Attack tag, 0.4 if none, without a shot's travel (`0x42e6bf`,
+`0x42f2e2`); Heal at the clip's first Attack tag, 0.52 if none
+(`0x42f5dc`, `0x42f833`); Equip at 0.25 (`0x42ffe5`); CastPower at 0.7
+(`0x4309d8`). The ally-ability and swap cases never call it. A crystal
+knocked out sets 0, animated, at its hit's delay (`FUN_00432490`at`0x4329b5`). Instant refreshes: the board's setup (`GameScene::setGame`,
+`0x47d7bf`), the undo/reset buttons (`0x47ebae`), the undo snap
+(`FUN_0042af30`, `0x42baa6`) and turn start (`0x48413d`).
+- No sounds or spawned effects: none of its clips has a tag.
+
+Ported in `rules/src/buffs.ts` (`assaultSquareCount`) and
+`client/src/game-controller.ts` (`CrystalDebuff`, `#setCrystalDebuff`,
+`#syncCrystalDebuffs`, the two puppets drawn as auras at ZOrder ±10). Not
+ported: the turn-start refresh (the remake has no turn handover), the
+move's truncated distance (the remake walks `hypot * 0.3`, and the
+debuff follows its walk), and the 0.4/0.52 defaults (the remake times
+those hits at 0 when a clip has no tag).
+
 ### Chain lightning targeting (confirmed 2026-09-26)
 
 `re/findings/steam_chain_gather.c` / `steam_chain_helpers.c`, scripts
@@ -670,8 +781,8 @@ in the cast case of the action executor (`FUN_0042bb40`,
   - Otherwise it spawns three `HealingCross.png` sprites at the unit's
     position + (0,-10), (-15,0) and (15,10) points. Each starts at opacity
     0 and scale 0.1, then runs `Sequence(Delay(0.15 × i), Spawn(MoveBy(0.4,
-    (0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
-    Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
+(0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
+Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
     (`0x431b07`-`0x431e5a`). These are the green plus signs.
 
 Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
@@ -694,6 +805,7 @@ necromancer and two void monks; their crystal doesn't count). 800 / 6
 gives **+135** on each, the number the user saw in the original.
 
 Not ported:
+
 - the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech);
 - SoulLeech01 on a leeching attacker;
 - the crosses on any heal but a transfer;
@@ -705,6 +817,7 @@ original adds each to the board at its unit's z + 1.
 
 **The wraith's consume is +100, in both builds.** The user saw +150 on
 Nom Nom Nom (challenge005), and the wiki says 150. Checked:
+
 - Steam `FUN_00450d40`: `imul ecx, ecx, 0x64`.
 - iOS 1.4.7: the same function at `0x115b04` (`movs r1, #0x64; muls`, then
   the max-HP adder at `0x115d58`).
@@ -724,6 +837,7 @@ build we have shows +100 there. Where +150 comes from is still open.
 
 A unit's bar is its own node, built by `0x486770` with `FUN_004868a0`. It
 holds:
+
 - the main fill (`+0x108`), a CCProgressTimer;
 - the yellow trail (`+0x10c`, `UI/Health-EffectBar.png`);
 - the low-health warning, the background, and the `HP_Debuff.png` timer.
@@ -734,7 +848,7 @@ animate = 1, and the moment the change lands.
 
 - **How long it shows.** When animating, the bar node runs
   `Sequence(Delay(delay), Show, FadeTo(0.1, 255), Delay(1.0), FadeTo(0.1,
-  0), Hide)` (`0x486f43`-`0x486fcd`). It fades in as the change lands,
+0), Hide)` (`0x486f43`-`0x486fcd`). It fades in as the change lands,
   stays a second, and fades out: 1.2s in all. A new change stops it
   (`stopAllActions`) and starts over. The HUD's two player bars
   (`0x47ffd2`, flag `+0x11c` set at `0x480091`) run a plain `Show` in place
@@ -755,6 +869,7 @@ animate = 1, and the moment the change lands.
   `FUN_0043f690` sets a bar with animate = 0, which doesn't show it.
 
 Ported in `client/src/game-controller.ts`:
+
 - the 1.2s show with its fades (`HEALTH_BAR_SHOWN_SECONDS`,
   `#healthBarShownMs`, and the bar opacity in `render.ts`); a hit that
   changes no HP shows no bar;
@@ -871,6 +986,32 @@ Ported in the client's `game-controller.ts` (`raiseTargets`,
 `render.ts` (`#drawTargetIcons`). Not ported: the frame-1 and frame-4
 cases beyond the raise and the deploy onto a body.
 
+### A unit's entrance as it's deployed (confirmed 2026-10-10)
+
+- **Which clip.** The Deploy case of the action visuals (`FUN_0042d720`, jump
+  table `0x431360` entry 0 at `0x42d82e`) moves the unit's node onto its tile
+  point, plays its `<DeploySound>`, stomps any body there, and then plays
+  anim type 6, `Deploy`, at once (`0x42db1b`, through `FUN_00449820`). A
+  wraith landing on a body plays type 35, `Birth`, instead, with
+  `Effects/WraithSpawn01` (`0x42da06`). A type whose `<DeployCost>` (`+0x180`,
+  default 1) is 0 also gets `Civ/TF2/Effects/APSpawn01` (`0x42db2c`).
+- **Anim type ids** come from `FUN_00404120`'s name table: Idle 0, IdleActive
+  2, IdleFull 3, Select 4, Place 5, Deploy 6, PickedUp 7, Move 8, Attack 9, ...
+  Birth 35 (decoded in full there). No shipped puppet declares `Place`.
+- **The pop.** `FUN_00449820` switches on the anim type (byte table
+  `0x44af28`, handlers `0x44aefc`). Place, Deploy and Birth share
+  `0x449a83`, which sets the node's scale to 1.2 (`0x449aa2`, `0x52c288`) and
+  runs the clip alongside `CCScaleTo(0.1, 1.0)` (`0x449bc2`, `0x519e90`),
+  which is linear, and an eased `CCMoveTo(0.075)` onto the tile point. The
+  node scales about its anchor, which sits on the unit's position.
+
+Ported in `client/src/puppet-loader.ts` (the `Deploy` clip),
+`game-controller.ts` `#deploy` and `DEPLOY_POP_SCALE`/`DEPLOY_POP_SECONDS`,
+and `render.ts` `#drawUnit` (`RenderState.unitScales`). Not ported:
+`<DeployCost>` at all. Two entities set it to 0, `tf2a-scout` and
+`tf2-RespawnToken`; the remake charges them the usual Deploy cost and shows
+no APSpawn01.
+
 ### Puppet scale (confirmed 2026-09-29)
 
 The puppet parser reads `<ScaleX>` and `<ScaleY>` into puppet `+0xf0`/`+0xf4`
@@ -881,6 +1022,324 @@ shipped puppets set them: the wraith's tiers, the small (0.6), medium
 (0.8) and barbed (0.8) crystals, and six effects, including the wraith's
 consume puff at 2.0. The remake had never applied them. It now does, in
 `client/src/puppet-loader.ts` `poseAt()`/`bonePointAt()`/`cornerPointAt()`.
+
+### BoneRoot is just another bone (confirmed 2026-10-10)
+
+The user saw the annihilator's and grenadier's impact explosions drawn too
+big. The remake applied a clip's `BoneRoot` key to every part before the
+part's own bone (ported from PuppetViewerV3.java). The original doesn't:
+
+- The puppet's update (`FUN_004998b0`) samples each part's own bone only,
+  from the current clip and the one it's blending out of (`0x499c85`,
+  `0x499cdf`, both through `FUN_004961f0`, which samples one track and clamps
+  its scale), and lays the part sprite out from that key and its attachment
+  alone (`0x499ecf`-`0x499f78`; colour at `0x49a10d`). Nothing sets the
+  puppet node's own transform, and the clip action (`0x497870`, vtable
+  `0x523ec0`) only starts clips (`FUN_00499410`). A part on `BoneRoot` uses
+  `BoneRoot`'s key; every other part ignores it.
+- The data agrees: the authoring tool baked the root into every bone's keys.
+  A clip keying `BoneRoot` at scale 2 keys its other bones at 2 (every
+  shipped effect with a root of 2, `Annihilator01` among them); the knight's
+  `Select01` keys its root at 1.25 and its shadow at 1.25² = 1.563; the spy's
+  cloak and the wraith's `Birth01` fade the root and every bone together; and
+  `ChestIdleClosed01` keys its root at alpha 0 with the chest itself opaque.
+
+Applying the root on top drew 45 effects (root 2.0 and others) at the wrong
+size and the units' `Select` clips at 1.25² of their size, and squared every
+root fade. Two by-eye halvings had been compensating: `BOARD_EFFECT_SCALE`
+0.5 on power blasts and the wraith's spawn (the inferno's root is 2.0) and
+the celebration's half scale (its roots are all 2.0), and projectile puppets
+were flattened to one image for the same reason. Fixed in assets'
+`attachmentTransformOps` (no root argument), `client/src/puppet-loader.ts`
+`poseAt`/`bonePointAt`/`cornerPoint`; the halvings are gone (the spawner,
+`FUN_00434ff0`, never scales an effect), so the dragon power's and the TF2
+respawn's effects, whose roots aren't scaled, are now twice their old size.
+
+Found, not ported: the original places an attachment at the bone's position
+plus its offset rotated by the bone (`0x499f22`-`0x499f78`), without scaling
+that offset by the bone's scale; the remake scales it. On the explosions'
+bones (scale 2) their fireball puffs sit twice as far from their bones.
+
+### Hit impact effects (confirmed 2026-10-11, not ported)
+
+Found while checking the gunner's big attack (five shots) against the user's
+memory of it. The attack visuals (`FUN_0042d720`) call `FUN_004345b0` once
+per unit hit, not once per shot, except for an attacker that hit itself
+(`0x42efc3`-`0x42efea`):
+
+- **Delay:** `[esp+0x14]`, the same delay the damage number adds its 0.12s
+  to (`0x42f04b`). For a single hit that's the hit plus the shot's travel.
+  For several hits it's the last Attack tag without the travel, because
+  `0x42ecf2` adds the travel to the first gap instead.
+- **Which effect:** the category is `ImpactMagic` for a magic attacker,
+  `ImpactRanged` for a ranged hit and `Impact` otherwise, each `+1` when
+  the attack is big (enum from the parser `FUN_00487420`: Impact 0,
+  ImpactBig 1, ImpactMagic 2, ImpactMagicBig 3, ImpactRanged 4,
+  ImpactRangedBig 5). The attacker's type's `<EffectOverride
+  category=...>` for it wins (list at type `+0x298`, lookup
+  `FUN_00490e90`). Otherwise it's the default from `FUN_004874b0`:
+  `Effects/FX-Impact01`, `FX-ImpactBig01`, `FX-ImpactMagic01`,
+  `FX-ImpactMagicBig01`, `FX-ImpactRanged01` or `FX-ImpactRangedBig01`.
+- **Override attributes** (parser `0x490540`): `timeOffset` (`+0x20`, added
+  to the delay), `offsetZ` (`+0x24`, default 1), `rotate` (`+0x28`, default
+  true) and `damagedOnly` (`+0x29`, default true). The defaults behave as
+  damaged-only too.
+- **When it's skipped:** when the effect is damaged-only, unless the unit's
+  HP went down.
+- **Where:** a child of the hit unit's parent, at the unit's z + offsetZ,
+  8 points (`0x52c558`) above the unit's position.
+- **Rotation:** with `rotate`, every puppet in the group is turned to
+  180° - atan2(dy, dx) in degrees (`0x52c530`, `0x52c290`), from the
+  attacker to the hit unit, so it faces along the shot.
+
+So the gunner's big attack shows one `FX-ImpactShotgun01` on each unit it
+hurts, at its last shot (2.08s), not five. The remake spawns none of these
+for any attack; it only plays a `ProjectileInfo` `ImpactEffect` (the
+annihilator's and grenadier's explosions).
+
+The same check confirmed the multi-hit reactions (`FUN_0044af60`): its
+replays are `FUN_004979a0`, a zero-length `CCActionInterval` that only
+starts the clip. So each earlier flinch starts right at its own hit, tag
+plus travel, without waiting out the one before. A survivor flinches once
+per hit, the last time with its slide and bar. A unit knocked out or
+killed plays plain `Damaged` at each earlier hit, then its fall or death at
+the last. The remake does exactly this.
+
+### The AoE builder and the gunner's shotgun (confirmed 2026-10-11)
+
+The user found challenge026 (Shotgun Fun) unwinnable. An attack's blast
+comes from `FUN_00445cd0(out, attacker, targetIndex, flag)`:
+
+- **Centre:** the target, or the attacker for a whirlwind (`+0x75`).
+- **Radius:** the type's `AOERadius` (`+0x150`), then zeroed in four cases:
+  - `AOEOnlyAtRange` (AttackInfo `+0x50`) and the target within one square
+    of the attacker, Manhattan (`0x445d9c`, `0x445dde`). That's the gunner,
+    grenadier, TF2 demoman and heavy.
+  - `corpseExplosion` (`+0x5c`, the witch's 0.5) and a target that isn't a
+    body (`0x445de7`-`0x445e24`).
+  - the target wearing a `terminateAOE` buff (`FUN_0044bb70(.., 7)`).
+  - `RepeatedAOEBonus` (`+0xa8`) adds to it under the flag; no shipped unit
+    sets it.
+- **Gather:** the board gathers the area (vtable `+0x68`, with
+  `AOEUsesGridDistance` `+0x52`), and the target is swapped to the front.
+- **`AOEReplaceWithBlockers`** (`+0x51`, gunner and TF2 heavy,
+  `0x445edb`): every entry not on the attacker's side is put to the blocker
+  query `FUN_0044f440`. One it finds blocked is dropped, and the blocker is
+  added at the end when it's exactly one square (Chebyshev, `FUN_0044e6e0`
+  flag 0) from the target and not in the list already. The loop rereads the
+  list's size, so an added blocker is checked in turn.
+  - `FUN_0044f440` walks its box a row at a time and moves on to the next
+    row at a row's first blocker, so it returns the first blocker of the
+    last row that has one (`0x44f5cb`).
+  - In a radius-1 square every enemy next to the target is in the blast
+    already, so for the gunner and heavy it only ever drops units: an enemy
+    behind another is spared.
+- **Conservation:** the AttackInfo constructor (`FUN_0048dba0`) sets
+  `AOEDamageConservation` to 1.0. The gunner, heavy and witch leave it out,
+  and the remake's loader had used 0, so the gunner's splash did nothing.
+
+On challenge026 the gunner at 2,2 shooting the cleric at 4,2 hits it and
+the wizard at 4,1 for 200, sparing the archer at 5,2 behind the cleric.
+Walked round to 5,1, the same shot catches all three. The full search now
+finds 16 winning orders, every one of them through 5,1.
+
+Ported in `rules/src/combat.ts` `blastNeighbours`, `queries.ts`
+`blockerOf` and `client/src/data-loader.ts`. Not ported: the whirlwind
+centre, `terminateAOE` (the buff loader drops that effect),
+`RepeatedAOEBonus` and the corpse explosion itself. The witch still can't
+target a body, so her gate only stops her splash.
+
+### Where a unit's auras hang (confirmed 2026-10-11)
+
+The user saw the paladin's ring too big and in the wrong spot. Every
+settings.xml `<Aura>` gets a slot on each unit view: `FUN_0043eed0` loops
+the aura table and builds each with `FUN_0043d5a0`, which:
+
+- **Picks the art:** `<UpgradedEffect>` for a type whose PremiumBonus
+  (`+0x15c`) is over 1 (when the row has one), else `<Effect>`.
+- **Adds it to the unit's puppet node** at the row's ZOrder
+  (`addChild`, `0x43d7bc`), hidden.
+- **Places it** at (contentWidth × anchorX, OffsetY) of that node
+  (`0x43d7d1`-`0x43d81a`): on the bottom edge of the unit's box, straight
+  under its position. OffsetY is a plain `strtod` (`FUN_00427420`), so it's
+  in points, two puppet units each.
+- **Gives it no anchor of its own:** the puppet constructor (`FUN_0049a710`,
+  `FUN_00498a80`) never sets one, so the node keeps (0, 0), and the art
+  stands its own -CornerOffset from that point. As the unit node's child,
+  it turns with the unit.
+
+So an aura's art origin is (-CornerOffsetX, anchorY × SizeY - 2 × OffsetY +
+CornerOffsetY) from the tile's centre, +y down, x mirrored facing left. The
+crystal debuff follows the same rule with OffsetY 0. The remake had hung
+every aura off the unit's art origin, lifted by a by-eye 15 (and the premium
+rings dropped by a by-eye 20). That put the paladin's ring 30 px too high,
+around her knees instead of at her feet. Under the original's rule the KO
+ring and crystal debuff don't move:
+
+| Aura | Change |
+| --- | --- |
+| Premium-square rings | 5 lower |
+| Weaken / Power / Shields | 12–15 lower |
+| Beer | 72 higher |
+| Shaolin debuffs | 115 lower |
+
+Ported in `client/src/puppet-loader.ts` (`auraOffset`), `game-controller.ts`
+(`#auraOffset`, `AuraDraw.at`) and `render.ts`. A unit whose art didn't load
+now shows no auras.
+
+Found, not ported: **key tint.** The anim parser reads `tintRed/Green/Blue`
+(`0x49c99e`-`0x49c9f4`, /255, default 0). The pose composer adds them to the
+puppet's colour (black by default, `0x519e34`) and hands the result to
+`setTintColor` on each part sprite (vtable `+0x11c`, `0x49a2a2`), a method
+that only this build's libcocos2d has. `CCSprite::draw` (`0x10047da0`) then
+draws the sprite a second time additively (`glBlendFunc(GL_ONE, GL_ONE)`,
+`GL_COMBINE` modulating the texture's alpha by tint × opacity), so a tint
+lights the part up in that colour. PaladinAura01 keys a gold tint (132, 123,
+66) at rest, fading to black as the ring swells 4× over its last two
+seconds. 362 clips key a tint, among them every unit's Damaged, KO and
+Revived. The remake draws none of it, so its Defiance ring is a pale cream
+glow rather than a gold one.
+
+### The paladin's aura (confirmed 2026-10-11)
+
+The paladin's entity carries its own `<BuffInfo Range="1">`: aura `Defiance`,
+Defense +5 and Resist +5 (absolute), Power ×1.05. The Power, Defense and
+Resist getters apply the unit's own buffs, then call `FUN_00447b90`. It walks
+every unit in the game, and a unit's type BuffInfo (`+0x1fc`) counts when:
+
+- the unit is not the one being asked about, so she never buffs herself;
+- it's on the same player's side;
+- it isn't knocked out or dead (states 9 and 10);
+- its distance is within the BuffInfo's `+0x1c`, `Range` (0 when left out,
+  `0x48fb43`). The distance is `FUN_0044e6e0` with flag 0, the larger of
+  |dx| and |dy|, so diagonals count as 1 (flag 1 is the sum).
+
+Each one that counts applies its effects through `0x48ce00` with a 1.0
+multiplier, truncated after each. No RoleBonus, and two paladins stack. So
+an ally beside her gets +5 Defense, +5 Resist and 5% more Power (330 → 346,
+shown as 345); an ally with 50 Power gets 52.5, truncated to 52, so still 50.
+
+The unit view shows the type's own aura under it while it isn't knocked out
+(`0x43ec97`): `Defiance` in settings.xml is `Civ/Dwarf/Effects/PaladinAura01`,
+ZOrder -10, under the paladin herself, not on the allies she buffs.
+
+The only other unit with a type BuffInfo is the TF2 spy
+(`untargettableAtRangeIfAlive`, no `Range`, no aura), which reaches nobody.
+
+Ported in `rules/src/buffs.ts` `effectiveStat()` (`stats.aura`),
+`client/src/data-loader.ts` (`parseUnitAura`) and `game-controller.ts` (the
+ring, and loading its art).
+
+### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
+
+The user saw the annihilator's debuff land on its whole blast and its
+knockback move a crystal.
+
+- **An attack's `<AttachProto>` goes only on the unit it was aimed at.** The
+  AttackInfo parser (`FUN_0048dd80`) keeps them as a list at `+0x60`. The
+  resolver (`FUN_004460d0`) flags each hit unit that is the attack's own
+  target (`0x4465c7`, against `[ebp-0xd4]`) and attaches the list only to
+  that one (`0x446f6c`), unless the AttackInfo's `+0x70` is set. The
+  constructor zeroes it (`0x48dca3`) and no tag sets it, so for every shipped
+  attack it's the target alone. That's the annihilator's blast and the
+  Shaolin swordsman's chain. Area casts (powers) go through a different path,
+  not checked, and still attach to everything they hit.
+- **`<NotKnockbackable/>` units are never shoved.** The tag clears the type's
+  `+0x198 & 0x80` (`0x490232`), which the knockback applier (`FUN_00450b20`)
+  needs (`0x450bb3`), for every attack and cast. That's the crystals, the TF2
+  dispenser and sentry, the train and the bamboo.
+
+Ported in `rules/src/combat.ts` `resolveHits()` (`attachTargetId`,
+`stats.notKnockbackable`) and `client/src/data-loader.ts`.
+
+### Where an effect spawned at a bone stands (confirmed 2026-10-10)
+
+The user saw the annihilator's back-blast coming out the front. A clip's
+`SpawnEffectGroup` tag with a `Bone` is fired by the puppet itself
+(`FUN_004998b0`): it takes the bone's point in its own node space (the
+bone query `FUN_0049a910`, which subtracts the spawner's CornerOffset, at
+`0x49979b`), adds the tag's offset (`0x49b810`) and hands it to
+`FUN_0043c6d0` (`0x4997f3`), which builds the effect and adds it to the
+*spawning puppet* (`addChild`, z 1000, `0x43c777`) at that point. The effect is
+a plain CCNode (`0x498aaa`) whose anchor nothing sets, so (0, 0): its art
+stands its own CornerOffset back from the point, in the spawner's space, so
+it turns with the unit. `AnnihilatorBackBlast01` and `SoldierBackBlast01` set
+CornerOffsetX 150, so they land 150 units behind the launch point, out the
+back. Ported in `game-controller.ts` (`EffectPlacement.fromBone`, applied in
+`#loadAndPushCastEffect`).
+
+Puppets that leave out Size/CornerOffset get 0 for all four (`0x49328e`-
+`0x4932ab`); the parser defaulted to 100/120/-50/0, which would have pushed
+the TF2 muzzle effects (no CornerOffset tags) 50 units forward, and stood
+`TrainHazard` 26.4 below its tile's centre. Now 0 (`assets/src/parse.ts`).
+
+Not ported: effects spawned some other way (power blasts and impact effects
+through `FUN_00434ff0`, tags with no bone) still ignore CornerOffset and
+stand where they did; whether the same rule moves them hasn't been checked.
+
+### Where a unit stands on its tile (confirmed 2026-10-08)
+
+The user saw crystals sitting too low. Read from raw disassembly of the
+unit-view builder `FUN_0043e260` and the puppet node.
+
+- **The node's position** is the board's tile point, unchanged: the
+  entity asks the board for it (vtable slot 14, `FUN_00452880`, with the
+  x squeeze on, `0x44a6ce`) and moves the node there with an eased
+  `CCMoveTo(0.1s)` (`0x4497f0`); the builder sets it at `0x43ed5f`. That's
+  the tile's centre (see "Board tile→screen positioning").
+- **The node is the puppet's box**: `setContentSize(SizeX, SizeY)`
+  (`0x498ee2`), in points. The parser halves Size and CornerOffset
+  (`0x4938c1`-`0x493a21`) and the anim parser halves every bone translation
+  (`0x49c9f4`), so one puppet unit is half a point: one -hd pixel.
+- **The anchor** is the type's `+0x1f4` (`setAnchorPoint` at `0x43e480`):
+  database.xml's `<AnchorPoint>` (`0x48fa56`), over a default of (0.5, 0.5)
+  set by the type's constructor (`0x48eb5e`). Every shipped unit has one:
+  (0.5, 0.22) for most, x 0.3-0.43 for some, y 0.35 for the wraith and
+  shadow.
+- **The art inside the box**: the pose composer lays every part out at its
+  bone point minus the corner offset (`0x499f50`/`0x499f78`; the bone query
+  at `0x49aa4e` does the same), so the art's origin sits -CornerOffset into
+  the box.
+- **Facing.** A player 1 unit (`0x43e2ef`) drawn with a puppet gets
+  `setFlip(true)` (`0x43e458`), whose setScaleX override (`0x49a6d0`) makes
+  scaleX -|scaleX| (`0x52c160` = -1.0), and keeps its anchor
+  (`0x43e477`-`0x43e48c`). libcocos2d.dll's `nodeToParentTransform`
+  (`0x10004970`) scales about the node's scale anchor point (`+0xfc`, (0, 0)
+  unless set; the game sets it only on a puppet's part sprites, `0x499f8f`,
+  `0x49a0a6`), so the art mirrors about the unit's position. The builder's other branches, for a type
+  drawn as one flat sprite, also move the anchor to (1 - x, y)
+  (`0x43e5f3`-`0x43e63a`, `0x43e718`-`0x43e75c`): a sprite's flip mirrors its
+  texture in place. The remake first took that rule for puppets too, and
+  the user saw every unit on the other side standing off its tile. No
+  mid-game turn of a unit was found.
+
+So the art's origin stands (-CornerOffsetX - anchorX × SizeX, -CornerOffsetY -
+anchorY × SizeY) puppet units from the tile's centre, +y up; facing left,
+x is negated. A board crystal's is 6.4 below
+the centre (CornerOffsetY -20, 0.22 × 120 = 26.4); most units' 26.4 below,
+the knight's 30.8. The remake had stood every origin 0.85 of the way down
+the tile instead, by eye. Checked against the user's screenshot of the
+original (a crystal on the middle row): its pedestal ends 0.08 of a tile
+above the tile's front line and its gem tops out 0.22 above the back line.
+The remake now gives 0.085 and 0.21 on challenge003 (it gave 0.19 and 0.07
+below).
+
+Ported in `client/src/puppet-loader.ts` `artOffset()`, `data-loader.ts`
+`loadAnchorPoints()`, `game-controller.ts` `#artOffset()` (bone points now
+count from the tile's centre too, so muzzle flashes and launch points
+follow the art) and `render.ts` `#drawUnit`. Found, not ported:
+
+- **Scale.** The remake still draws a puppet at `ts / PUPPET_UNITS_PER_TILE`
+  pixels per unit, by eye, shrinking with depth. The original draws one -hd
+  pixel per unit on every row. Its depth factor (`0x452510`) is only used by
+  board geometry (every caller is in `0x451da0`-`0x453f6b`), and no unit-node
+  scale was found.
+- **The health bar** is a child of the puppet node at (anchor, +38 points)
+  (`0x43e876`, `0x52c420` = 38.0): 76 -hd pixels above the tile's centre for
+  every unit. The remake's by-eye bar lands within a few pixels of that.
+- **Parser defaults.** A puppet with no Size/CornerOffset tags gets 0 for
+  all four (`0x49328e`-`0x4932ab`), not `assets/src/parse.ts`'s 100/120/-50/0.
+  Of the units, only `TrainHazard` lacks them.
 
 ### Cast powers: who they hit, and when (confirmed 2026-09-26)
 
@@ -1058,7 +1517,14 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   - A single-hit arcing knockback is instead a
     `Spawn(CCJumpTo(t, 60pt high, 1 jump), CCRotateBy(±360°))`: the unit
     hops and spins once (`0x44a588`). The multi-hit path (`FUN_0044af60`)
-    uses the eased move for every attacker.
+    uses the eased move for every attacker. The jump moves it across
+    evenly while lifting it 4·60·f·(1 - f) points. The turn is +360°
+    (clockwise) toward a tile with a larger x and -360° otherwise
+    (`0x44a558`), about the node's position (the custom
+    `nodeToParentTransform` rotates by -θ there, `0x10004ab1`), so its
+    health bar and auras, children of the node, go round with it. Ported
+    2026-10-11 (`hit-reaction.ts` `arcingHop`, `RenderState.unitHops`):
+    before, the remake only eased the annihilator's survivors across.
   - A KO fall (`0x13`/`0x14`, `0x44a6b8`) always moves in 0.1s. A death
     (`0x15`) doesn't move at all: it fades where it stood.
   - **When a moved unit reacts: the Ability tag** (confirmed 2026-10-04).
@@ -1323,9 +1789,10 @@ stripped, so plain functions are named here by the log strings they print.
 It builds each selector's address from a `movw`/`movt` pair plus
 `add rX, pc`, which `otool -tV` doesn't resolve. Resolving those against
 `__objc_selrefs`/`__objc_classrefs`/`__cfstring` (file offset = address
+
 - 0x4000) shows which method makes each call. The menus and the board are
-screens on the app delegate's `mNavigationController`, a stock
-`UINavigationController`:
+  screens on the app delegate's `mNavigationController`, a stock
+  `UINavigationController`:
 
 - The main menu's buttons push their screens with `animated:YES`
   (`gamesButtonPressed` at `0x2afb06`; `challengesButtonPressed` pushes a
@@ -1388,7 +1855,7 @@ shows meanwhile. Same binary and method as "iOS screen navigation".
   minimum show time 0, and the label font from Robot's added
   `+getDefaultLabelFont`. `-[itacticsAppDelegate initGameComplete]` sets
   that to `[UIFont fontForHeightWithName:@"BlambotFXProHeavyLowerCapsBB"
-  height:40]` (`0x2a60a2`). `fontForHeightWithName:height:` is Robot's
+height:40]` (`0x2a60a2`). `fontForHeightWithName:height:` is Robot's
   `UIFont (RobotAdditions)` (`0x2d70f8`): with `autoScale` off it takes the
   largest size, stepping down from the height by 0.5, whose `lineHeight`
   fits. The font's hhea metrics (ascender 750, descender -250, no gap, 1000
@@ -1423,7 +1890,7 @@ as "iOS screen navigation". An iPhone screenshot of the original
   "Next Tutorial" when the division is the tutorials and "Next Challenge"
   otherwise (both through `0x27ffe8`); on a loss it's "Retry". Each goes
   through `0x336230` to the card's constructor `0x335868(label, won,
-  hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
+hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
   and `isLast` = index == length - 1 (a loss passes won 0, hasNext 1,
   isLast 0).
 - **The buttons.** The base popup (`0x171f90`) makes a large button,
@@ -1492,9 +1959,8 @@ Also in the data: settings.xml's `Highlight` aura is
 0.125s fade-out. When the original attaches it hasn't been traced yet.
 
 The AttackInfo constructor (`FUN_0048dba0`) also defaults
-`AOEDamageConservation` (`0x4c`) to **1.0**, not the 0 the client loader
-assumes - worth checking against the AoE units that don't set it (gunner,
-witch, TF2 heavy).
+`AOEDamageConservation` (`0x4c`) to **1.0**. The client loader now does too
+(2026-10-11, see "The AoE builder and the gunner's shotgun").
 
 The "search function names" approach was a dead end (2 hits, both
 boost-serialization boilerplate), and `ActionResultInfo`/`CandidateAction`

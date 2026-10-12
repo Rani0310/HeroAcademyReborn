@@ -115,9 +115,11 @@ function parseReplacement(el: Element): Replacement {
 
 export function parsePuppet(root: Element): Puppet {
   const puppet: Puppet = {
-    sizeX: childNumber(root, "SizeX", 100),
-    sizeY: childNumber(root, "SizeY", 120),
-    cornerOffsetX: childNumber(root, "CornerOffsetX", -50),
+    // A puppet that leaves these out gets 0 for all four, as the original's
+    // puppet constructor sets them (0x49328e-0x4932ab).
+    sizeX: childNumber(root, "SizeX", 0),
+    sizeY: childNumber(root, "SizeY", 0),
+    cornerOffsetX: childNumber(root, "CornerOffsetX", 0),
     cornerOffsetY: childNumber(root, "CornerOffsetY", 0),
     scaleX: childNumber(root, "ScaleX", 1),
     scaleY: childNumber(root, "ScaleY", 1),

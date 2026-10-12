@@ -66,6 +66,8 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
+    notKnockbackable: false,
+    aura: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
@@ -80,6 +82,9 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeFriendlyFire: false,
       ignoresBlockers: false,
       aoeOnlyAgainstCrystals: false,
+      aoeOnlyAtRange: false,
+      aoeReplaceWithBlockers: false,
+      corpseExplosion: 0,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,
@@ -122,6 +127,14 @@ const DATABASE = new Map<string, UnitStats>([
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   // A crystal: no Defense, so the knight's 300 lands whole.
   ["crystal", stats({ name: "crystal", victoryUnit: true })],
+  // Her Defiance reaches the squares around her.
+  [
+    "paladin",
+    stats({
+      name: "paladin",
+      aura: { spec: { ...buff("paladin"), aura: "Defiance" }, range: 1 },
+    }),
+  ],
   [
     "wraith",
     stats({
@@ -272,6 +285,14 @@ const DATABASE = new Map<string, UnitStats>([
     "slinger",
     stats({
       name: "slinger",
+      attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
+    }),
+  ],
+  // The slinger's knockback, landed in two hits (the volley's clip).
+  [
+    "twinslinger",
+    stats({
+      name: "twinslinger",
       attack: { ...stats().attack, knockback: 1, arcingKnockback: true },
     }),
   ],
@@ -767,12 +788,17 @@ const heard = (file: string) => played.some((url) => url.endsWith(`/${file}`));
 // animation lasting as long as CLIP_SECONDS says. Its Attack lands at 0.5s,
 // with a swing sound there too.
 const TEST_PUPPET_XML = `<Puppet>
+  <SizeX>100</SizeX>
+  <SizeY>120</SizeY>
+  <CornerOffsetX>-50</CornerOffsetX>
+  <CornerOffsetY>0</CornerOffsetY>
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Anim type="Idle" name="test/Idle"/>
   <Anim type="IdleFull" name="test/IdleFull"/>
   <Anim type="IdleActive" name="test/IdleActive"/>
   <Anim type="Move" name="test/Move"/>
+  <Anim type="Deploy" name="test/Deploy"/>
   <Anim type="Attack" name="test/Attack">
     <Tag Type="Attack" Time="0.5"/>
     <Tag Type="PlaySound" Time="0.5" Filename="sound/Test_Swing.mp3"/>
@@ -808,6 +834,8 @@ function near(actual: number, expected: number, message?: string): void {
   ok(Math.abs(actual - expected) < 1e-9, message ?? `${actual} != ${expected}`);
 }
 const CLIP_SECONDS: Record<string, number> = {
+  Deploy: 0.4,
+  Birth: 0.6,
   Revived: 0.5,
   Consume: 1,
   Play: 1,
@@ -937,6 +965,7 @@ const wraithXml = (tier: number) => `<Puppet>
   <Anim type="IdleActive" name="test/IdleActive"/>
   <Anim type="Attack" name="test/Attack"><Tag Type="Attack" Time="0.5"/></Anim>
   <Anim type="Consume" name="test/Consume"><Tag Type="Attack" Time="0.7"/></Anim>
+  <Anim type="Birth" name="test/Birth"/>
   <Anim type="Ability" name="test/Ability"/>
 </Puppet>`;
 // A unit whose animations spawn effects. Its Attack spawns an untied swish
@@ -945,7 +974,14 @@ const wraithXml = (tier: number) => `<Puppet>
 // carries an untied tag and a sound too, neither of which must ever fire. The Attack clip keys
 // BoneHand at (20, 30) and BoneLaunchpoint at (40, 50), +y up - so (20, -30)
 // and (40, -50) in the game's +y-down puppet space.
+// The sorcerer's box is the wraith's: 100x120, its bottom-left corner 45
+// left of and 12 below the art's origin. Hung from its anchor (0.5, 0.35 -
+// ANCHOR_POINTS), its art stands 5 left of and 30 below its tile's centre.
 const SORCERER_XML = `<Puppet>
+  <SizeX>100</SizeX>
+  <SizeY>120</SizeY>
+  <CornerOffsetX>-45</CornerOffsetX>
+  <CornerOffsetY>-12</CornerOffsetY>
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Anim type="Idle" name="sorc/Idle"/>
@@ -978,6 +1014,13 @@ const SORCERER_ATTACK_CLIP =
 // spawns an ember from its own root at 0.2s. The flare spawns two: an
 // untied one at 0.1s, and one at 0.2s from a bone its clip doesn't have.
 const fxXml = (name: string) => `<Puppet>
+  ${
+    name === "spark"
+      ? "<CornerOffsetX>150</CornerOffsetX><CornerOffsetY>10</CornerOffsetY>"
+      : name === "ember"
+        ? "<CornerOffsetX>20</CornerOffsetX>"
+        : ""
+  }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Anim type="Play" name="fx/Play">${
@@ -993,6 +1036,12 @@ const fxXml = (name: string) => `<Puppet>
 </Puppet>`;
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
+]);
+// Every other type hangs from the default anchor, the middle of its box.
+const ANCHOR_POINTS = new Map([
+  ["crystal", { x: 0.5, y: 0.22 }],
+  ["sorcerer", { x: 0.5, y: 0.35 }],
+  ["knight", { x: 0.35, y: 0.5 }],
 ]);
 const WRAITH_ART = Object.fromEntries(
   [1, 2, 3, 4].map((tier) => [`wraith/w${tier}.png`, { w: 10, h: 10 }]),
@@ -1044,6 +1093,11 @@ const AURA_XML = `<Puppet>
   <Anim type="Idle" name="aura/FadeIn"/>
 </Puppet>`;
 const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+/** The paladin's aura: the same ring, its art 5 left of and 15 below its node, as PaladinAura01's. */
+const DEFIANCE_XML = AURA_XML.replace(
+  "<Puppet>",
+  "<Puppet>\n  <CornerOffsetX>5</CornerOffsetX>\n  <CornerOffsetY>15</CornerOffsetY>",
+);
 // Zero-length clips - a single keyframe at time 0, as some shipped ones
 // are. Each still clip below also carries a tag at 0.5s, past that one
 // keyframe, swapping in a "late" picture: a clip with no length holds its
@@ -1091,8 +1145,12 @@ const STILL_FX_XML = `<Puppet>
 const pictureOf = (pose: PuppetPose | undefined) =>
   pose && srcOf(pose[0]!.image).split("/").at(-1);
 // A crystal's puppet: whole, cracked under HealthMiddle and broken under
-// HealthWeak, the way the shipped crystals swap their parts.
+// HealthWeak, the way the shipped crystals swap their parts. Like every
+// shipped crystal, its footprint's bottom is 20 below its origin.
 const CRYSTAL_XML = TEST_PUPPET_XML.replace(
+  "<Puppet>",
+  "<Puppet>\n  <CornerOffsetY>-20</CornerOffsetY>",
+).replace(
   '<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>',
   `<Attachment name="cracked" textureName="test/cracked.png"/>
   <Attachment name="broken" textureName="test/broken.png"/>
@@ -1106,6 +1164,46 @@ const CRYSTAL_ART = {
   "test/cracked.png": { w: 10, h: 10 },
   "test/broken.png": { w: 10, h: 10 },
 };
+// The crystal debuff's two puppets ("back" behind the crystal, "front" over
+// it). Each clip shows a picture of its own name ("backPlay"), then a
+// "...Late" one from halfway through, so a frame shows which clip is up
+// and which half of it.
+const DEBUFF_SECONDS: Record<string, number> = {
+  Play: 0.5,
+  Idle: 1,
+  Death: 0.4,
+  Play2: 0.6,
+  Idle2: 1,
+  Death2: 0.3,
+};
+const debuffXml = (side: "back" | "front") => `<Puppet>
+  ${Object.keys(DEBUFF_SECONDS)
+    .flatMap((clip) => [clip, `${clip}Late`])
+    .map(
+      (look) =>
+        `<Attachment name="${look}" textureName="debuff/${side}${look}.png"/>`,
+    )
+    .join("\n  ")}
+  <Part type="Flames" bone="BoneRoot" defaultAttachment="Idle"/>
+  ${Object.entries(DEBUFF_SECONDS)
+    .map(
+      ([clip, seconds]) => `<Anim type="${clip}" name="debuff/${clip}">
+    <Tag Type="OverrideAttachment" Time="0" Part="Flames" Attachment="${clip}"/>
+    <Tag Type="OverrideAttachment" Time="${seconds / 2}" Part="Flames" Attachment="${clip}Late"/>
+  </Anim>`,
+    )
+    .join("\n  ")}
+</Puppet>`;
+const DEBUFF_ART = Object.fromEntries(
+  ["back", "front"].flatMap((side) =>
+    Object.keys(DEBUFF_SECONDS).flatMap((clip) =>
+      [clip, `${clip}Late`].map((look) => [
+        `debuff/${side}${look}.png`,
+        { w: 30, h: 40 },
+      ]),
+    ),
+  ),
+);
 // The impaler's throw: the test puppet's Attack, which lands at 0.5s, plus
 // her yank on the rope at 1.0s (an Ability tag).
 const HARPOONER_XML = TEST_PUPPET_XML.replace(
@@ -1136,6 +1234,7 @@ const AURAS = new Map<string, AuraInfo>([
   ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
   ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
   ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
+  ["Defiance", { effect: "aura/defiance", zOrder: -10, offsetY: 0 }],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -1218,11 +1317,21 @@ beforeEach(() => {
       if (url.endsWith("/Effects/DoorTF201.Puppet")) return STILL_DOOR_XML;
       if (url.endsWith("/Effects/Defeated01.Puppet")) return DEFEAT_XML;
       if (url.endsWith("/fx/frozen.Puppet")) return STILL_FX_XML;
-      if (/\/test\/(volley|volleyer)\.Puppet$/.test(url)) return VOLLEY_XML;
+      if (/\/test\/(volley|volleyer|twinslinger)\.Puppet$/.test(url)) {
+        return VOLLEY_XML;
+      }
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
+      if (url.endsWith("/Effects/CrystalDebuff01.Puppet")) {
+        return debuffXml("back");
+      }
+      if (url.endsWith("/Effects/CrystalDebuffFront01.Puppet")) {
+        return debuffXml("front");
+      }
+      const debuffClip = /\/debuff\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (debuffClip) return clipXml(DEBUFF_SECONDS[debuffClip]!);
       if (url.endsWith("/Effects/CrystalDestruction01.Puppet")) {
         return fxXml("crystalDestruction");
       }
@@ -1272,6 +1381,7 @@ beforeEach(() => {
         );
       }
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
+      if (url.endsWith("/aura/defiance.Puppet")) return DEFIANCE_XML;
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
       if (url.endsWith("/FadeIn.PuppetAnim")) return FADE_IN_CLIP;
       const clip = /\/(?:test|fx|proj|door|aura|sorc)\/(\w+)\.PuppetAnim$/.exec(
@@ -1343,6 +1453,7 @@ async function board(
     DATABASE,
     new Map(puppets.map((typeName) => [typeName, `test/${typeName}`])),
     UPGRADES,
+    ANCHOR_POINTS,
     puzzle(preplace, puzzleOver),
     ui,
     "test",
@@ -2069,6 +2180,58 @@ test("clicking a lit tile deploys the unit there for 1 AP, and its slot stays em
   ok(game.canUndo());
 });
 
+test("a deployed unit makes its entrance with its Deploy clip, popping in from 1.2x its size over 0.1s", async () => {
+  const { game, advance, clips } = await board(
+    WITH_ARCHER_IN_ZONE,
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const knight = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  near(advance(0).unitScales.get(knight.id)!, 1.2, "1.2x as it lands");
+  near(advance(50).unitScales.get(knight.id)!, 1.1, "halfway back down");
+  equal(advance(50).unitScales.has(knight.id), false, "its own size again");
+  advance(400);
+  deepEqual(clips(knight), ["Deploy", "IdleFull"], "then it rests");
+});
+
+test("a unit with no Deploy clip goes straight to rest, but still pops in", async () => {
+  const { game, advance, clips } = await board(
+    WITH_ARCHER_IN_ZONE,
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    WRAITH_ART,
+    ["wraith"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const wraith = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  near(advance(0).unitScales.get(wraith.id)!, 1.2);
+  deepEqual(clips(wraith), ["IdleFull"]);
+});
+
+test("a wraith rising out of a body plays its Birth clip instead, with the same pop", async () => {
+  const { game, advance, clips } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    WRAITH_ART,
+    ["wraith"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  const wraith = game.game.units.find((u) => u.typeName === "wraith")!;
+  near(advance(0).unitScales.get(wraith.id)!, 1.2);
+  advance(700);
+  deepEqual(clips(wraith), ["Birth", "IdleFull"]);
+});
+
 test("undo takes a deploy back: the unit leaves and its tile returns to the rack", async () => {
   const { game } = await handBoard(["knight"]);
   game.handleHandClick(0);
@@ -2203,7 +2366,7 @@ test("a wraith can rise out of a body as well as the deploy zone, stomping the b
   ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
 });
 
-test("a wraith rising out of a body is drawn with its spawn effect at half a unit's scale, as the original's spawner leaves it", async () => {
+test("a wraith rising out of a body is drawn with its spawn effect at a unit's own scale, as the original's spawner leaves it", async () => {
   const { game, advance } = await board(
     [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
     {},
@@ -2215,7 +2378,7 @@ test("a wraith rising out of a body is drawn with its spawn effect at half a uni
   game.handleTileClick(4, 2);
   await new Promise((resolve) => setImmediate(resolve));
   const [spawn] = advance(10).castEffects;
-  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 0.5]);
+  deepEqual([spawn!.x, spawn!.y, spawn!.scale], [4, 2, 1]);
 });
 
 test("readying a wraith, by tap or by drag, marks each body it can rise out of with the ability reticle", async () => {
@@ -3805,14 +3968,15 @@ test("a heal that restores nothing but leaves a buff shields the ally, wearing t
     {},
     {},
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["archer"],
   );
   game.handleTileClick(2, 2);
   game.handleTileClick(2, 3);
   const archer = unit("archer");
   equal(archer.hp, 500);
   ok(log.includes("warden shields archer. AP: 4"));
-  deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 5]]);
+  deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 50]]);
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {
@@ -4023,6 +4187,55 @@ test("with art, a knocked-back unit waits on its old tile for the hit, then slid
   equal(advance(600).visualPositions.has(orc.id), false, "settled on its tile");
 });
 
+test("an arcing knockback hops its unit over, evenly, and spins it once about itself - backwards toward a smaller x", async () => {
+  const { game, unit, advance } = await artBoard(
+    [placed("slinger", 4, 2), placed("orc", 3, 2, 1)],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(3, 2);
+  equal(advance(450).unitHops.has(orc.id), false, "not before the hit");
+  advance(50); // the hit lands
+  // A quarter of the way in time is a quarter of the way across, 90 up
+  // (120 x 4 x 0.25 x 0.75) and a quarter turn anticlockwise.
+  let frame = advance(150);
+  equal(frame.visualPositions.get(orc.id)!.x, 2.75);
+  deepEqual(frame.unitHops.get(orc.id), { lift: 90, spin: -Math.PI / 2 });
+  frame = advance(150);
+  deepEqual(frame.unitHops.get(orc.id), { lift: 120, spin: -Math.PI }, "top");
+  equal(advance(2000).unitHops.has(orc.id), false, "landed");
+});
+
+test("an arcing knockback toward a larger x spins clockwise", async () => {
+  const { game, unit, advance } = await artBoard(
+    [placed("slinger", 2, 2), placed("orc", 3, 2, 1)],
+    ["slinger", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(500);
+  equal(advance(300).unitHops.get(orc.id)!.spin, Math.PI);
+});
+
+test("a plain knockback, or an arcing one landed in several hits, slides without a hop", async () => {
+  for (const attacker of ["brute", "twinslinger"]) {
+    const { game, unit, frames, advance } = await artBoard(
+      [placed(attacker, 2, 2), placed("orc", 3, 2, 1)],
+      [attacker, "orc"],
+    );
+    const orc = unit("orc");
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    for (let ms = 0; ms < 2000; ms += 50) {
+      equal(advance(50).unitHops.has(orc.id), false, attacker);
+    }
+    equal(frames.at(-1)!.visualPositions.has(orc.id), false, "it got there");
+    equal(orc.x, 4);
+  }
+});
+
 test("an arcing knockback takes 0.6s to land", async () => {
   const { game, unit, advance } = await artBoard(
     [placed("slinger", 2, 2), placed("orc", 3, 2, 1)],
@@ -4047,7 +4260,9 @@ test("a knockback that knocks the unit out carries it to its new tile as it fall
   advance(500);
   equal(clip(orc), "KnockedOut");
   // The knockout's slow motion runs the first 0.08s of it over 0.8s.
-  equal(advance(500).visualPositions.get(orc.id)!.x, 3.5);
+  const frame = advance(500);
+  equal(frame.visualPositions.get(orc.id)!.x, 3.5);
+  equal(frame.unitHops.has(orc.id), false, "a fall doesn't hop");
   advance(300);
   equal(advance(20).visualPositions.get(orc.id)!.x, 4);
 });
@@ -4570,11 +4785,16 @@ test("a puzzle that hides the tile chest has no door, so a tile can't be dropped
 
 // --- premium squares and auras ---------------------------------------------
 
-/** Each aura a unit is showing, as [draw order, height] - the power ring is [1000, -20], knocked out [1, 15], Weaken [-1, 30]. */
+/**
+ * Each aura a unit is showing, as [draw order, how far below its tile's
+ * centre it hangs]. On a test unit, whose box's bottom edge is 60 below
+ * (half its 120 height), with corner-less aura puppets: the power ring is
+ * [1000, 60], knocked out [1, 30] (OffsetY 15 points up), Weaken [-1, 0].
+ */
 const aurasOn = (frame: RenderState, u: { id: number }) =>
-  (frame.auraPoses.get(u.id) ?? []).map((a) => [a.zOrder, a.offsetY]);
-const POWER_RING = [1000, -20];
-const KO_RING = [1, 15];
+  (frame.auraPoses.get(u.id) ?? []).map((a) => [a.zOrder, a.at.y]);
+const POWER_RING = [1000, 60];
+const KO_RING = [1, 30];
 const CHIME = "sound/Test_Chime.mp3";
 
 test("a premium square shows its overlay art", async () => {
@@ -4608,7 +4828,8 @@ test("a unit already standing on a premium square wears its ring low at its feet
     {},
     { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
   );
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [POWER_RING]);
   advance(100); // past where its entrance would chime
@@ -4776,11 +4997,383 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
     {},
     { hand: ["scroll"] },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
   );
   game.handleHandClick(0);
   game.handleTileClick(2, 2);
-  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 30]]);
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 0]]);
+});
+
+test("a paladin wears her own aura's ring under her while she stands - not her allies, not once she's down", async () => {
+  const { game, frames } = await board(
+    [
+      placed("paladin", 2, 2),
+      placed("knight", 3, 2),
+      placed("paladin", 5, 2, 0, { knockedOut: true }),
+      placed("paladin", 7, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["paladin", "knight"],
+  );
+  const [standing, beside, down, enemy] = game.game.units;
+  const frame = frames.at(-1)!;
+  // At her box's bottom edge, 60 below her tile's centre, and the ring's
+  // own art 5 left of and 15 below that.
+  deepEqual(aurasOn(frame, standing!), [[-10, 75]]);
+  deepEqual(frame.auraPoses.get(standing!.id)![0]!.at, { x: -5, y: 75 });
+  deepEqual(aurasOn(frame, beside!), [], "the ring is hers alone");
+  deepEqual(aurasOn(frame, down!), [KO_RING]);
+  // Facing left, the ring turns with her.
+  deepEqual(frame.auraPoses.get(enemy!.id)![0]!.at, { x: 5, y: 75 });
+});
+
+test("a unit whose art didn't load shows no auras: there's no box to hang them from", async () => {
+  const { frames, unit } = await board(
+    [placed("knight", 4, 2)],
+    {},
+    { premiumTiles: [{ type: "Power", x: 4, y: 2 }] },
+    [],
+    AURA_ART,
+  );
+  deepEqual(aurasOn(frames.at(-1)!, unit("knight")), []);
+});
+
+// --- the crystal debuff ------------------------------------------------------
+
+/** What `crystal`'s debuff shows in `frame`: [draw order, height, picture] for the puppet behind it, then the one in front - nothing while it's hidden. */
+const debuffOn = (frame: RenderState, crystal: { id: number }) =>
+  (frame.auraPoses.get(crystal.id) ?? [])
+    .filter((a) => Math.abs(a.zOrder) === 10)
+    .map((a) => [a.zOrder, a.at.y, lookOf(a.pose)]);
+/** Both puppets on `look`'s picture: behind the crystal and over it, at its box's bottom edge - 0.22 of its 120 height below its tile's centre. */
+const lit = (look: string) => [
+  [-10, 0.22 * 120, `back${look}`],
+  [10, 0.22 * 120, `front${look}`],
+];
+const ASSAULT_SQUARES = [
+  { type: "VictoryDamageAdd", x: 4, y: 0 },
+  { type: "VictoryDamageAdd", x: 4, y: 4 },
+];
+/** A board with Assault Boost squares at 4,0 and 4,4 and `preplace` on it, every unit in `puppets` drawn. */
+const assaultBoard = (
+  preplace: PreplacedUnit[],
+  puzzleOver: Partial<PuzzleData> = {},
+  puppets = ["knight", "crystal"],
+  art = {},
+) =>
+  board(
+    preplace,
+    {},
+    { premiumTiles: ASSAULT_SQUARES, ...puzzleOver },
+    [],
+    { ...CRYSTAL_ART, ...DEBUFF_ART, ...art },
+    puppets,
+  );
+/** Two knights of yours, ready to walk onto the squares from 2,0 and 4,2; your crystal at 1,2 and the enemy's at 7,2. */
+const ASSAULT = [
+  placed("knight", 2, 0),
+  placed("knight", 4, 2),
+  placed("crystal", 1, 2),
+  placed("crystal", 7, 2, 1),
+];
+
+test("a unit walking onto an Assault Boost square lights the enemy crystal halfway there: Play, then Idle over and over, behind and in front", async () => {
+  const { game, advance } = await assaultBoard(ASSAULT);
+  const [, , ours, theirs] = game.game.units;
+  deepEqual(debuffOn(advance(0), theirs!), [], "dark to start with");
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0); // two tiles: 0.6s
+  deepEqual(debuffOn(advance(290), theirs!), []);
+  deepEqual(debuffOn(advance(20), theirs!), lit("Play"), "0.3s: halfway");
+  deepEqual(debuffOn(advance(310), theirs!), lit("PlayLate"));
+  deepEqual(debuffOn(advance(230), theirs!), lit("Idle"), "0.85s");
+  deepEqual(debuffOn(advance(550), theirs!), lit("IdleLate"));
+  deepEqual(debuffOn(advance(450), theirs!), lit("Idle"), "round again");
+  deepEqual(debuffOn(advance(0), ours!), [], "your own crystal stays dark");
+});
+
+test("a second unit on a square plays the second level, Play2 then Idle2; stepping off brings it down with Death2, and the last one off with Death", async () => {
+  const { game, advance } = await assaultBoard(ASSAULT);
+  const theirs = game.game.units[3]!;
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  advance(1500);
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 4); // 0.6s: the change at 0.3s
+  deepEqual(debuffOn(advance(310), theirs), lit("Play2"));
+  deepEqual(debuffOn(advance(340), theirs), lit("Play2Late"));
+  deepEqual(debuffOn(advance(300), theirs), lit("Idle2"), "0.95s");
+  advance(1000);
+  game.handleTileClick(4, 3); // one tile back: 0.3s, the change at 0.15s
+  deepEqual(debuffOn(advance(160), theirs), lit("Death2"));
+  deepEqual(debuffOn(advance(160), theirs), lit("Death2Late"));
+  deepEqual(debuffOn(advance(180), theirs), lit("Idle"), "0.5s");
+  advance(1000);
+  game.handleTileClick(4, 0);
+  game.handleTileClick(3, 0);
+  deepEqual(debuffOn(advance(160), theirs), lit("Death"));
+  deepEqual(debuffOn(advance(240), theirs), lit("DeathLate"));
+  deepEqual(debuffOn(advance(200), theirs), [], "burnt out at 0.55s");
+});
+
+test("an action that leaves the count as it was changes nothing: the loop runs on", async () => {
+  const { game, advance } = await assaultBoard([
+    placed("knight", 4, 0),
+    placed("knight", 4, 2),
+    placed("knight", 2, 2),
+    placed("crystal", 7, 2, 1),
+  ]);
+  const theirs = game.game.units[3]!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1); // nowhere near a square
+  deepEqual(debuffOn(advance(600), theirs), lit("IdleLate"), "level 1");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 4); // Play2 from 0.9s, Idle2 from 1.5s
+  deepEqual(debuffOn(advance(1500), theirs), lit("Idle2Late"));
+  game.handleTileClick(2, 1);
+  game.handleTileClick(2, 2);
+  deepEqual(debuffOn(advance(300), theirs), lit("Idle2Late"), "level 2");
+});
+
+test("while a change waits, the effect stops where it was; a change made before it starts takes its place", async () => {
+  const held = await assaultBoard(ASSAULT);
+  let theirs = held.game.game.units[3]!;
+  held.game.handleTileClick(2, 0);
+  held.game.handleTileClick(4, 0);
+  // Play from 0.3s, then Idle from 0.8s: 0.85s into it here.
+  held.advance(1650);
+  held.game.handleTileClick(4, 2);
+  held.game.handleTileClick(4, 4);
+  deepEqual(
+    debuffOn(held.advance(200), theirs),
+    lit("IdleLate"),
+    "still on the second half - running, Idle would have come round",
+  );
+  deepEqual(debuffOn(held.advance(110), theirs), lit("Play2"));
+
+  const replaced = await assaultBoard(ASSAULT);
+  theirs = replaced.game.game.units[3]!;
+  replaced.game.handleTileClick(2, 0);
+  replaced.game.handleTileClick(4, 0); // level 1 at 0.3s...
+  replaced.advance(100);
+  replaced.game.handleTileClick(4, 2);
+  replaced.game.handleTileClick(4, 4); // ...level 2 at 0.4s
+  deepEqual(debuffOn(replaced.advance(250), theirs), [], "no Play at 0.3s");
+  deepEqual(debuffOn(replaced.advance(60), theirs), lit("Play2"));
+});
+
+test("a unit already on a square as the board starts has the crystal lit from the first frame, with no entrance; undo and reset snap it back the same way", async () => {
+  const { game, frames, advance } = await assaultBoard([
+    placed("knight", 4, 0),
+    placed("knight", 4, 2),
+    placed("crystal", 7, 2, 1),
+  ]);
+  const theirs = game.game.units[2]!;
+  deepEqual(debuffOn(frames.at(-1)!, theirs), lit("Idle"));
+  game.handleTileClick(4, 0);
+  game.handleTileClick(3, 0);
+  advance(1000);
+  deepEqual(debuffOn(advance(0), theirs), [], "walked off: out");
+  game.undo();
+  deepEqual(debuffOn(advance(10), theirs), lit("Idle"), "back, no Play");
+  game.handleTileClick(4, 2);
+  game.handleTileClick(4, 4);
+  deepEqual(debuffOn(advance(1000), theirs), lit("Idle2"));
+  game.resetTurn();
+  deepEqual(debuffOn(advance(10), theirs), lit("Idle"), "no Death2");
+});
+
+test("a third unit on a square keeps the second level's look; three on them as the board starts show nothing", async () => {
+  const squares = [
+    ...ASSAULT_SQUARES,
+    { type: "VictoryDamageAdd", x: 5, y: 0 },
+  ];
+  const third = await assaultBoard(
+    [
+      placed("knight", 4, 0),
+      placed("knight", 4, 4),
+      placed("knight", 5, 2),
+      placed("crystal", 7, 2, 1),
+    ],
+    { premiumTiles: squares },
+  );
+  const theirs = third.game.game.units[3]!;
+  deepEqual(debuffOn(third.frames.at(-1)!, theirs), lit("Idle2"));
+  third.game.handleTileClick(5, 2);
+  third.game.handleTileClick(5, 0);
+  deepEqual(debuffOn(third.advance(400), theirs), lit("Idle2"));
+  deepEqual(debuffOn(third.advance(200), theirs), lit("Idle2Late"));
+
+  const three = await assaultBoard(
+    [
+      placed("knight", 4, 0),
+      placed("knight", 4, 4),
+      placed("knight", 5, 0),
+      placed("crystal", 7, 2, 1),
+    ],
+    { premiumTiles: squares },
+  );
+  deepEqual(debuffOn(three.frames.at(-1)!, three.game.game.units[3]!), []);
+});
+
+test("knocking out the unit on the square takes it down at the attacker's last Attack tag", async () => {
+  // The orc on the square lights your crystal. The volley hits at 0.1s
+  // and 0.9s.
+  const { game, frames, advance } = await assaultBoard(
+    [
+      placed("volley", 3, 0),
+      placed("orc", 4, 0, 1, { healthFraction: 0.1 }),
+      placed("crystal", 1, 2),
+    ],
+    {},
+    ["volley", "crystal"],
+  );
+  const ours = game.game.units[2]!;
+  deepEqual(debuffOn(frames.at(-1)!, ours), lit("Idle"));
+  game.handleTileClick(3, 0);
+  game.handleTileClick(4, 0);
+  ok(game.game.units[1]!.knockedOut);
+  deepEqual(debuffOn(advance(890), ours), lit("Idle"), "held where it was");
+  deepEqual(debuffOn(advance(20), ours), lit("Death"), "the last tag's 0.9s");
+  advance(1000); // the knockout's slow motion
+  deepEqual(debuffOn(advance(1000), ours), []);
+});
+
+test("a crystal knocked out burns out as the shot breaks it, not as it's loosed", async () => {
+  // Your knight on the square lights theirs; your archer finishes it.
+  const { game, frames, advance } = await assaultBoard(
+    [
+      placed("knight", 4, 0),
+      placed("archer", 5, 2),
+      placed("crystal", 7, 2, 1, { healthFraction: 0.1 }),
+    ],
+    {},
+    ["archer", "crystal"],
+    PROJECTILE_ART,
+  );
+  const theirs = game.game.units[2]!;
+  deepEqual(debuffOn(frames.at(-1)!, theirs), lit("Idle"));
+  game.handleTileClick(5, 2);
+  game.handleTileClick(7, 2); // looses at 0.5s, two tiles at ten a second
+  ok(theirs.knockedOut);
+  deepEqual(debuffOn(advance(600), theirs), lit("Idle"), "the arrow's flying");
+  deepEqual(debuffOn(advance(110), theirs), lit("Death"), "it lands: 0.7s");
+  advance(1000); // the knockout's slow motion
+  deepEqual(debuffOn(advance(1000), theirs), []);
+});
+
+test("a deploy onto a square lights it at once", async () => {
+  const { game, advance } = await assaultBoard([placed("crystal", 7, 2, 1)], {
+    hand: ["knight"],
+    deployZone: [{ x: 4, y: 0, player: 0 }],
+  });
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(10), game.game.units[0]!), lit("Play"));
+});
+
+test("a revive on a square lights it as the heal lands, at the healer's first Attack tag", async () => {
+  const { game, advance } = await assaultBoard(
+    [
+      placed("sorcerer", 2, 0),
+      placed("knight", 4, 0, 0, { knockedOut: true }),
+      placed("crystal", 7, 2, 1),
+    ],
+    {},
+    ["sorcerer", "crystal"],
+  );
+  const theirs = game.game.units[2]!;
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  ok(!game.game.units[1]!.knockedOut);
+  deepEqual(debuffOn(advance(290), theirs), []);
+  deepEqual(debuffOn(advance(20), theirs), lit("Play"), "its Ability's 0.3s");
+});
+
+test("a potion standing a unit up on a square lights it 0.25s after", async () => {
+  const { game, advance } = await assaultBoard(
+    [
+      placed("knight", 4, 0, 0, { knockedOut: true }),
+      placed("crystal", 7, 2, 1),
+    ],
+    { hand: ["potion"] },
+  );
+  const theirs = game.game.units[1]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(240), theirs), []);
+  deepEqual(debuffOn(advance(20), theirs), lit("Play"));
+});
+
+test("a spell knocking out the unit on a square takes it down 0.7s after the cast", async () => {
+  const { game, frames, advance } = await assaultBoard(
+    [placed("orc", 4, 0, 1, { healthFraction: 0.1 }), placed("crystal", 1, 2)],
+    { hand: ["inferno"] },
+  );
+  const ours = game.game.units[1]!;
+  deepEqual(debuffOn(frames.at(-1)!, ours), lit("Idle"));
+  game.handleHandClick(0);
+  game.handleTileClick(4, 0);
+  ok(game.game.units[0]!.knockedOut);
+  deepEqual(debuffOn(advance(690), ours), lit("Idle"));
+  deepEqual(debuffOn(advance(20), ours), lit("Death"));
+});
+
+test("the crystal debuff's art is only loaded for a board with both a crystal and an Assault Boost square", async () => {
+  const debuffFetches = (urls: string[]) =>
+    urls.filter((url) =>
+      /\/Effects\/CrystalDebuff(Front)?01\.Puppet$/.test(url),
+    ).length;
+  let fetched = recordFetches();
+  await assaultBoard(ASSAULT);
+  equal(debuffFetches(fetched), 2, "both puppets");
+  fetched = recordFetches();
+  await assaultBoard(ASSAULT, {
+    premiumTiles: [{ type: "Power", x: 4, y: 0 }],
+  });
+  equal(debuffFetches(fetched), 0, "no Assault Boost square");
+  fetched = recordFetches();
+  await assaultBoard([placed("knight", 2, 0)]);
+  equal(debuffFetches(fetched), 0, "no crystal");
+});
+
+test("a crystal with no art of its own shows no debuff", async () => {
+  const { game, advance } = await assaultBoard(ASSAULT, {}, ["knight"]);
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(1000), game.game.units[3]!), []);
+});
+
+test("a debuff loop with no length holds its opening frame", async () => {
+  // Its Idle a single keyframe, so its "...Late" picture, at 0.5s, is past
+  // the end.
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) =>
+    String(input).endsWith("/debuff/Idle.PuppetAnim")
+      ? Promise.resolve(new Response(STILL_CLIP))
+      : ours(input as RequestInfo)) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+  const { game, advance } = await assaultBoard([
+    placed("knight", 4, 0),
+    placed("crystal", 7, 2, 1),
+  ]);
+  deepEqual(debuffOn(advance(700), game.game.units[1]!), lit("Idle"));
+});
+
+test("debuff art that won't load is warned about, and the board plays on without it", async () => {
+  breakFetch((url) => url.endsWith("/Effects/CrystalDebuff01.Puppet"));
+  const { game, advance } = await assaultBoard(ASSAULT);
+  ok(warned("Failed to load the crystal debuff art"));
+  game.handleTileClick(2, 0);
+  game.handleTileClick(4, 0);
+  deepEqual(debuffOn(advance(1000), game.game.units[3]!), []);
+  equal(game.game.units[0]!.x, 4);
 });
 
 // --- the hint arrow ----------------------------------------------------------
@@ -5461,7 +6054,13 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   await settle();
   effects = advance(0).castEffects;
   equal(effects.length, 2, "and the spark, at 0.3s");
-  deepEqual(effects[1]!.offsetUnits, { x: 20, y: -30 }, "at the hand bone");
+  // The hand is 20 right of and 30 above the art, which stands 5 left of
+  // and 30 below the tile's centre: (15, 0). The spark's own art stands its
+  // CornerOffset (150, 10) back from there, as the original's anchor-(0, 0)
+  // child of the sorcerer does.
+  deepEqual(effects[1]!.offsetUnits, { x: -135, y: 10 }, "off the hand bone");
+  equal(effects[1]!.fromTileCentre, true);
+  equal(effects[0]!.fromTileCentre, undefined, "the swish isn't on a bone");
 });
 
 test("an effect plays its own sounds, and spawns the effects it carries", async () => {
@@ -5476,10 +6075,18 @@ test("an effect plays its own sounds, and spawns the effects it carries", async 
   ok(heard("sound/Test_Spark.mp3"));
   advance(110); // 0.2s in: its ember
   await settle();
-  const atHand = advance(0).castEffects.filter(
-    (e) => e.offsetUnits?.x === 20 && e.offsetUnits.y === -30,
+  const atHand = advance(0).castEffects.filter((e) => e.offsetUnits?.y === 10);
+  // The ember comes off the spark's own art (its BoneRoot), and stands its
+  // own CornerOffset (20, 0) back from there.
+  deepEqual(
+    atHand.map((e) => e.offsetUnits!.x),
+    [-135, -155],
+    "the spark and the ember it threw off",
   );
-  equal(atHand.length, 2, "the spark and the ember it threw off");
+  ok(
+    atHand.every((e) => e.fromTileCentre),
+    "both from the tile's centre",
+  );
 });
 
 test("the shot leaves from the attacker's launch point, with a flame-style launch effect aimed at the target", async () => {
@@ -5489,10 +6096,12 @@ test("the shot leaves from the attacker's launch point, with a flame-style launc
   advance(510);
   await settle();
   const frame = advance(0);
-  deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 40, y: -50 });
+  // The bone is 40 right of and 50 above the art: (-5, 30) from the centre.
+  deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 35, y: -20 });
   const flame = frame.castEffects.find((e) => e.aimAt);
   deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
-  deepEqual(flame!.offsetUnits, { x: 40, y: -50 });
+  deepEqual(flame!.offsetUnits, { x: 35, y: -20 });
+  equal(flame!.fromTileCentre, true);
 });
 
 test("a resting animation's untied effect never spawns, and its sound never plays", async () => {
@@ -5557,12 +6166,44 @@ test("attacking to the left mirrors a bone's effects and the launch point", asyn
   game.handleTileClick(2, 2);
   advance(310);
   await settle();
+  // Facing left, the art is mirrored about the tile's centre: it stands 5 right of
+  // the centre, the hand 20 left of that, and the spark's art 150 back from
+  // the hand - to its right now.
   const spark = advance(0).castEffects.find((e) => e.offsetUnits);
-  deepEqual(spark!.offsetUnits, { x: -20, y: -30 });
+  deepEqual(spark!.offsetUnits, { x: 135, y: 10 });
   equal(spark!.facing, -1);
   advance(200);
   await settle();
-  deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -40, y: -50 });
+  deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -35, y: -20 });
+});
+
+test("a unit's art stands where its type's anchor hangs its puppet's box, mirrored about the tile's centre facing left", async () => {
+  const { game, advance } = await arcaneBoard(
+    [
+      placed("sorcerer", 2, 2),
+      placed("sorcerer", 6, 2, 1),
+      placed("orc", 4, 4, 1),
+      placed("archer", 0, 0),
+      placed("knight", 1, 0),
+      placed("knight", 7, 0, 1),
+    ],
+    ["sorcerer", "orc", "knight"],
+  );
+  const [ours, theirs, orc, archer, ourKnight, theirKnight] = game.game.units;
+  const offsets = advance(0).artOffsets;
+  deepEqual(offsets.get(ours!.id), { x: -5, y: 30 });
+  deepEqual(offsets.get(theirs!.id), { x: 5, y: 30 }, "the other side");
+  // The test puppet's box (100 wide, its corner 50 left of the art) hung
+  // 0.35 of the way across: the art 15 right of the centre, and facing
+  // left 15 left of it - mirrored about the centre, not within the box.
+  deepEqual(offsets.get(ourKnight!.id), { x: 15, y: 60 });
+  deepEqual(offsets.get(theirKnight!.id), { x: -15, y: 60 }, "theirs");
+  // The test puppet's box is 100x120, its corner 50 left of the art; with
+  // no <AnchorPoint> its middle sits on the centre.
+  const orcArt = offsets.get(orc!.id)!;
+  near(orcArt.x, 0);
+  equal(orcArt.y, 60);
+  equal(offsets.has(archer!.id), false, "no art loaded");
 });
 
 // --- more combat detail -------------------------------------------------------
@@ -5627,13 +6268,14 @@ test("a spell's hit can leave a debuff on what it hits, shown by its aura, and t
     {},
     { hand: ["hex"] },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
   );
   game.handleHandClick(0);
   game.handleTileClick(3, 2);
   deepEqual(buffNames(unit("orc")), ["hex"]);
   ok(log.includes("orc gains hex."));
-  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 30]]);
+  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 0]]);
 });
 
 test("an attack that hits twice makes its target flinch at the first hit, and resolves at the second", async () => {
@@ -5829,7 +6471,8 @@ test("a unit whose own hits leave a debuff shows its aura on what it strikes, ev
     {},
     { hand: ["hexer"], deployZone: ZONE },
     [],
-    AURA_ART,
+    { ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
   );
   game.handleHandClick(0);
   game.handleTileClick(0, 2);
@@ -5837,7 +6480,7 @@ test("a unit whose own hits leave a debuff shows its aura on what it strikes, ev
   game.handleTileClick(1, 2);
   const orc = game.game.units.find((u) => u.typeName === "orc")!;
   ok(orc.hp < orc.maxHp, "the hexer hit it");
-  deepEqual(aurasOn(frames.at(-1)!, orc), [[-1, 30]]);
+  deepEqual(aurasOn(frames.at(-1)!, orc), [[-1, 0]]);
 });
 
 test("a hit that leeches says how much it drained", async () => {
@@ -6034,6 +6677,7 @@ test("a spell's cast effect plays its Play once at the tile it was cast on, then
   const { advance } = await cast("blast");
   const [effect] = advance(0).castEffects;
   deepEqual([effect!.x, effect!.y], [7, 0]);
+  equal(effect!.scale, 1, "unscaled, as the original's spawner leaves it");
   equal(advance(990).castEffects.length, 1);
   equal(advance(20).castEffects.length, 0, "its 1s Play is over");
 });
@@ -6152,7 +6796,7 @@ test("a premium ring whose Idle has no length holds its opening frame, standing 
     },
     [],
     { ...PUPPET_ART, ...AURA_ART, ...STILL_ART },
-    ["knight"],
+    ["knight", "archer"],
   );
   const ring = (u: { id: number }) =>
     pictureOf(frames.at(-1)!.auraPoses.get(u.id)![0]!.pose);

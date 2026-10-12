@@ -30,6 +30,7 @@ import {
   attachBuff,
   stompAt,
   resolveItemHeal,
+  assaultSquareCount,
 } from "@heroacademy/rules";
 import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
 import { Renderer } from "./render.js";
@@ -98,9 +99,12 @@ import {
   crossedSoundTags,
   crossedTags,
   bonePointAt,
-  cornerPointAt,
+  cornerPoint,
+  artOffset,
+  auraOffset,
   tagsByClip,
 } from "./puppet-loader.js";
+import { DEFAULT_ANCHOR_POINT } from "./data-loader.js";
 import type {
   AnimatedPuppet,
   AnimName,
@@ -143,6 +147,7 @@ import type { TeleportSchedule } from "./teleport-swap.js";
 import {
   SHOVE_SECONDS,
   attackAnim,
+  arcingHop,
   damagedAnim,
   hitSchedule,
   isAttackAnim,
@@ -159,6 +164,8 @@ interface UnitAnim {
   to?: GridPos;
   /** A knockback only - how long it takes to get from `from` to `to`, see hit-reaction.ts's shoveSeconds. */
   shoveSeconds?: number;
+  /** A knockback only - whether it hops and spins there rather than sliding, see hit-reaction.ts's arcingHop. */
+  hop?: boolean;
   /** Attack/Ability only - the target's x, so #currentFacing() can turn the acting unit toward whoever it's hitting or healing. */
   facingTargetX?: number;
   /** A clip to play straight after this one finishes, still facing the same way - a wraith's Ability flourish after a Consume that climbed a tier. */
@@ -285,9 +292,19 @@ interface ActiveCastEffect {
   lastT?: number;
 }
 
-/** Where a cast effect sits relative to its tile's feet anchor - see render.ts's CastEffectDraw. */
+/** Where a cast effect sits on its tile - see render.ts's CastEffectDraw. */
 type EffectPlacement = {
   offsetUnits?: { x: number; y: number };
+  fromTileCentre?: boolean;
+  /**
+   * Spawned at a puppet's bone by a SpawnEffectGroup tag (`offsetUnits` is
+   * that bone point). The original adds such an effect to the spawning
+   * puppet as a child at that point (FUN_0043c6d0, from the tag at 0x4997f3),
+   * and a puppet node's anchor is (0, 0), so the effect's art stands its own
+   * CornerOffset back from the point, turned with its facing: the
+   * annihilator's back-blast (CornerOffsetX 150) behind its launch point.
+   */
+  fromBone?: boolean;
   facing?: 1 | -1;
   aimAt?: GridPos;
 };
@@ -566,6 +583,16 @@ const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
 /**
+ * The pop every entrance (Deploy, and a wraith's Birth out of a body) gets:
+ * the original's entrance handler (FUN_00449820's Place/Deploy/Birth case,
+ * 0x449a83) sets the unit's node to this scale (0x449aa2, 0x52c288) and,
+ * alongside the clip, scales it back to 1 over DEPLOY_POP_SECONDS
+ * (CCScaleTo, 0x449bc2), linearly, about the unit's position.
+ */
+const DEPLOY_POP_SCALE = 1.2;
+/** See DEPLOY_POP_SCALE (0x519e90). */
+const DEPLOY_POP_SECONDS = 0.1;
+/**
  * What a crystal blows apart in as it's knocked out - a plain `.Puppet`,
  * spawned by the original's crystal-hit visuals (FUN_00432490 at 0x4329f2)
  * in front of it, from the hit's own time.
@@ -601,22 +628,6 @@ const ABILITY_FOLLOW_THROUGH_SECONDS = 0.01;
  */
 const CAST_ACTION_SECONDS = 2;
 
-/**
- * How big an effect the original's spawner FUN_00434ff0 drops onto the
- * board is drawn - a power's `<DeployEffect>` (the inferno's fireball), a
- * wraith's WraithSpawn01 as it rises out of a body - relative to a unit's
- * puppet on the same tile. That spawner places the effect and sets its
- * facing and never a scale (its only node calls are setPosition and
- * setFlipX, CCNode vtable 0x48 and 0x3c), while unit puppets are drawn
- * enlarged: the remake draws units at
- * about one screen pixel per -hd texture pixel, twice the design scale the
- * game-over banners turned out to need (render.ts's GAME_OVER_EFFECT_SCALE).
- * At half, the inferno's shockwave ring peaks at about 4.4 tiles across as
- * it fades out around its 3x3 blast, instead of 8.7 - the whole board.
- * Inferred from that, not read directly: where the original enlarges unit
- * puppets hasn't been found in the binary yet.
- */
-const BOARD_EFFECT_SCALE = 0.5;
 const STOMP_SOUND = "sound/KO_Player_Stomp.mp3";
 /**
  * How long a unit leaving the board for good (a stomped body, or a
@@ -679,15 +690,69 @@ const PREMIUM_SQUARE_AURA: Record<string, string> = {
 };
 
 /**
- * Vertical offset (puppet units, +Y up) for the premium-square ring,
- * used instead of settings.xml's own `<OffsetY>0`: the ring art already
- * floats ~36 units up from its bone and render.ts adds a shared
- * AURA_EXTRA_LIFT (15) on top, which together park it around the unit's
- * waist. This negative value drops it back down to hug the feet/ground
- * where the ring belongs. Picked visually, not reverse-engineered - tune
- * to taste.
+ * The crystal debuff: the flames every crystal shows while the other side
+ * has units on Assault Boost squares - a puppet behind the crystal and one
+ * in front of it. Named in the binary, not the data: the original's
+ * puppet builder (FUN_0043e260, 0x43ea3c/0x43eb1d) adds both to any
+ * crystal, at ZOrder 10 and -10. See re/README.md "The crystal debuff".
  */
-const PREMIUM_SQUARE_AURA_OFFSET_Y = -20;
+const CRYSTAL_DEBUFF_FRONT = "Effects/CrystalDebuffFront01";
+const CRYSTAL_DEBUFF_BACK = "Effects/CrystalDebuff01";
+const CRYSTAL_DEBUFF_FRONT_Z = 10;
+const CRYSTAL_DEBUFF_BACK_Z = -10;
+
+/** How long after an equip the crystal debuff changes (0x52c1cc, FUN_0042d720 at 0x42ffcd). */
+const CRYSTAL_DEBUFF_EQUIP_SECONDS = 0.25;
+/** How long after a cast the crystal debuff changes (0x51d360, FUN_0042d720 at 0x4309c0). */
+const CRYSTAL_DEBUFF_CAST_SECONDS = 0.7;
+
+/**
+ * What one crystal's debuff effect is playing: from `startMs`, the
+ * one-shot `clip` (none to go straight to the loop), then `loop` over and
+ * over - or, with no `loop`, nothing once the clip ends (the effect hides).
+ */
+interface CrystalDebuffShow {
+  startMs: number;
+  clip: AnimName | null;
+  loop: AnimName | null;
+}
+
+/**
+ * One crystal's debuff, as the original's FUN_0043f850 leaves it. `level`
+ * is the level it was last set to (the view's `+0xb4`), whether or not
+ * that changed what shows. `show` is what plays, null while hidden. Until
+ * `show` starts, `held` is the pose the change before it stopped on - the
+ * original stops every action on both puppets as it schedules a change -
+ * or null if nothing was showing.
+ */
+interface CrystalDebuff {
+  level: number;
+  show: CrystalDebuffShow | null;
+  held: { clip: AnimName; t: number } | null;
+}
+
+/**
+ * The clip and time `debuff` shows on `puppet` at `animMs`, or null when
+ * nothing shows.
+ */
+function crystalDebuffPose(
+  debuff: CrystalDebuff,
+  puppet: AnimatedPuppet,
+  animMs: number,
+): { clip: AnimName; t: number } | null {
+  const { show } = debuff;
+  if (!show) return null;
+  let t = (animMs - show.startMs) / 1000;
+  if (t < 0) return debuff.held;
+  if (show.clip) {
+    const dur = clipDuration(puppet, show.clip);
+    if (t < dur) return { clip: show.clip, t };
+    t -= dur;
+  }
+  if (!show.loop) return null;
+  const loopDur = clipDuration(puppet, show.loop);
+  return { clip: show.loop, t: loopDur > 0 ? t % loopDur : 0 };
+}
 
 /** Every real `<EquipAnim>` value database.xml uses (see puppet-loader.ts's AnimName) - narrows a powerup's `equipAnim: string | null` before it's played, rather than trusting the XML's string blindly. */
 const EQUIP_ANIM_NAMES = new Set<string>([
@@ -830,6 +895,8 @@ export class GameController {
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
   #puppetUpgrades: Map<string, string[]>;
+  /** database.xml `<AnchorPoint>`s by type name - see #artOffset(). */
+  #anchorPoints: Map<string, { x: number; y: number }>;
   /** A type's `<Upgrade>` puppets in tier order, loaded by start() for the types that can climb them - see #unitPuppet(). */
   #upgradePuppets: Map<string, AnimatedPuppet[]> = new Map();
   /**
@@ -994,6 +1061,8 @@ export class GameController {
    * the attack's hit shows it, it isn't drawn.
    */
   #raisedAppearMs: Map<number, number> = new Map();
+  /** Per unit just deployed: when its entrance pop started - see DEPLOY_POP_SCALE. Dropped once it's over. */
+  #deployPops: Map<number, number> = new Map();
   /** Per unit id: which celebration clip it plays and where in that loop it started (a 0..1 fraction of the clip) - drawn once per celebration, the first time the unit's pose is sampled (see #celebrationAnim/#loopT). */
   #celebrations: Map<number, { name: AnimName; phase: number }> = new Map();
   /** Each glowing tile's fade in or out - see tile-glow.ts. */
@@ -1047,6 +1116,13 @@ export class GameController {
    * #playEventReactions.
    */
   #premiumRingHeldUntilMs: Map<number, number> = new Map();
+  /** The crystal debuff's two puppets, once loaded - see CRYSTAL_DEBUFF_FRONT and #loadCrystalDebuff. */
+  #crystalDebuffPuppets: {
+    front: AnimatedPuppet;
+    back: AnimatedPuppet;
+  } | null = null;
+  /** Per crystal's unit id: its debuff - see #setCrystalDebuff. */
+  #crystalDebuffs: Map<number, CrystalDebuff> = new Map();
   /** Per on-board unit id: which anim instance's PlaySound tags #triggerSounds has already fired up to, and how far into it - see #triggerSounds. */
   #soundState: Map<
     number,
@@ -1182,6 +1258,8 @@ export class GameController {
     puppetPaths: Map<string, string>,
     /** database.xml `<Upgrade>` puppet paths by type name, from data-loader.ts's loadPuppetUpgrades() - see #unitPuppet(). */
     puppetUpgrades: Map<string, string[]>,
+    /** database.xml `<AnchorPoint>`s by type name, from data-loader.ts's loadAnchorPoints() - see #artOffset(). */
+    anchorPoints: Map<string, { x: number; y: number }>,
     puzzle: PuzzleData,
     ui: DomUI,
     /** used to remember completion - see progress.ts */
@@ -1224,6 +1302,7 @@ export class GameController {
     this.engine = new PuzzleEngine(this.game, puzzle, ui);
     this.#puppetPaths = puppetPaths;
     this.#puppetUpgrades = puppetUpgrades;
+    this.#anchorPoints = anchorPoints;
     this.#auras = auras;
     this.#boardArtFile = puzzle.boardArt?.file ?? null;
     // A puzzle's tiles fill the rack first; any beyond it wait in the
@@ -1315,6 +1394,9 @@ export class GameController {
     await this.#preloadEffects();
     // Last: it reads the sound tags of every puppet loaded above.
     await this.#preloadSounds();
+    // As the board's set up (GameScene::setGame, 0x47d7bf): already lit,
+    // for a unit that starts on an Assault Boost square.
+    this.#syncCrystalDebuffs(null);
     this.engine.start();
     this.#refresh();
   }
@@ -1680,8 +1762,9 @@ export class GameController {
    * Aura types any unit in this puzzle could end up showing: "KnockedOut"
    * (from the rules flag), the "PremiumSquare..." ring for each kind of
    * premium square on the board, plus every buff any type the board can
-   * show can inflict via its attack (`attachOnHit`) or heal, and each
-   * gear/buff tile's own. Only these get their effect puppet loaded.
+   * show can inflict via its attack (`attachOnHit`) or heal, each unit
+   * type's own aura (the paladin's Defiance), and each gear/buff tile's
+   * own. Only these get their effect puppet loaded.
    */
   #auraNamesInUse(): Set<string> {
     const names = new Set<string>([KO_AURA]);
@@ -1704,6 +1787,7 @@ export class GameController {
       ]) {
         names.add(buff.aura);
       }
+      names.add(stats?.aura?.spec.aura ?? "");
       const aura = item?.buff?.aura;
       if (aura) names.add(aura);
     }
@@ -1798,7 +1882,107 @@ export class GameController {
           console.warn(`Failed to load "${auraName}" aura puppet art:`, error);
         }
       }),
+      this.#loadCrystalDebuff(clips),
     ]);
+  }
+
+  /**
+   * The crystal debuff's two puppets, for a board where it can ever show:
+   * one with a crystal, and an Assault Boost square to light it.
+   */
+  async #loadCrystalDebuff(clips: ClipCache): Promise<void> {
+    const hasCrystal = this.game.units.some((u) => u.stats.victoryUnit);
+    const hasAssault = this.game.premiumTiles.some(
+      (t) => t.type.toLowerCase() === "victorydamageadd",
+    );
+    if (!hasCrystal || !hasAssault) return;
+    try {
+      const [front, back] = await Promise.all([
+        loadAnimatedPuppet(CRYSTAL_DEBUFF_FRONT, clips),
+        loadAnimatedPuppet(CRYSTAL_DEBUFF_BACK, clips),
+      ]);
+      this.#crystalDebuffPuppets = { front, back };
+    } catch (error) {
+      console.warn("Failed to load the crystal debuff art:", error);
+    }
+  }
+
+  /**
+   * The level `crystal`'s debuff should be at: how many of the other
+   * side's standing units are on Assault Boost squares (rules'
+   * assaultSquareCount), or 0 once it's knocked out (FUN_00481dd0).
+   */
+  #crystalDebuffLevel(crystal: Unit): number {
+    return crystal.knockedOut
+      ? 0
+      : assaultSquareCount(this.game, 1 - crystal.player);
+  }
+
+  /**
+   * Sets every crystal's debuff to the level the board gives it now (see
+   * #setCrystalDebuff), changing over `delaySeconds` from now - or at once
+   * for null.
+   */
+  #syncCrystalDebuffs(delaySeconds: number | null): void {
+    for (const unit of this.game.units) {
+      if (!unit.stats.victoryUnit) continue;
+      this.#setCrystalDebuff(
+        unit,
+        this.#crystalDebuffLevel(unit),
+        delaySeconds,
+      );
+    }
+  }
+
+  /**
+   * Sets `crystal`'s debuff to `level`, the way the original's FUN_0043f850
+   * does. At once (`delaySeconds` null - a board loading, an undo or reset,
+   * a turn starting): level 1 loops Idle, level 2 Idle2, anything else
+   * hides it. Otherwise only a real change plays, after `delaySeconds`:
+   * up to level 1 plays Play then loops Idle; down to it, Death2 then
+   * Idle; up to level 2, Play2 then Idle2; down to 0, Death and gone. More
+   * than two keeps the level-2 look. Whatever was showing stops where it
+   * is until then.
+   */
+  #setCrystalDebuff(
+    crystal: Unit,
+    level: number,
+    delaySeconds: number | null,
+  ): void {
+    // A board with no Assault Boost square never shows one.
+    const puppets = this.#crystalDebuffPuppets;
+    if (!puppets) return;
+    const debuff = this.#crystalDebuffs.get(crystal.id) ?? {
+      level: 0,
+      show: null,
+      held: null,
+    };
+    this.#crystalDebuffs.set(crystal.id, debuff);
+    const prev = debuff.level;
+    debuff.level = level;
+    if (delaySeconds === null) {
+      const loop: AnimName | null =
+        level === 1 ? "Idle" : level === 2 ? "Idle2" : null;
+      debuff.show = loop && { startMs: this.#animMs, clip: null, loop };
+      debuff.held = null;
+      return;
+    }
+    let change: { clip: AnimName; loop: AnimName | null } | null = null;
+    if (level === 1) {
+      if (prev > 1) change = { clip: "Death2", loop: "Idle" };
+      else if (prev < 1) change = { clip: "Play", loop: "Idle" };
+    } else if (level === 2) {
+      if (prev < 2) change = { clip: "Play2", loop: "Idle2" };
+    } else if (prev > level) {
+      change = { clip: "Death", loop: null };
+    }
+    if (!change) return;
+    // Stopped where it is - for a change still waiting, the pose it held.
+    debuff.held = crystalDebuffPose(debuff, puppets.back, this.#animMs);
+    debuff.show = {
+      startMs: this.#animMs + delaySeconds * 1000,
+      ...change,
+    };
   }
 
   /**
@@ -1972,6 +2156,9 @@ export class GameController {
     const visualPositions = new Map<number, GridPos>();
     const unitOpacity = new Map<number, number>();
     const facings = new Map<number, 1 | -1>();
+    const artOffsets = new Map<number, { x: number; y: number }>();
+    const unitScales = new Map<number, number>();
+    const unitHops = new Map<number, { lift: number; spin: number }>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const healthBarOpacity = new Map<number, number>();
     const displayHp = new Map<number, number>();
@@ -2033,6 +2220,7 @@ export class GameController {
         this.#triggerSounds(unit, puppet, anim);
         this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
+        if (anim.hop) unitHops.set(unit.id, anim.hop);
       }
       // The bar showing for an HP change: fading in, up, or fading out.
       const shownMs = this.#healthBarShownMs.get(unit.id);
@@ -2099,7 +2287,23 @@ export class GameController {
         if (this.#animMs >= appearsAtMs) this.#raisedAppearMs.delete(unit.id);
         else unitOpacity.set(unit.id, 0);
       }
-      facings.set(unit.id, this.#currentFacing(unit));
+      const facing = this.#currentFacing(unit);
+      facings.set(unit.id, facing);
+      if (puppet) {
+        artOffsets.set(unit.id, this.#artOffset(unit, puppet, facing));
+      }
+      const popStartMs = this.#deployPops.get(unit.id);
+      if (popStartMs !== undefined) {
+        const t = (this.#animMs - popStartMs) / 1000 / DEPLOY_POP_SECONDS;
+        if (t >= 1) {
+          this.#deployPops.delete(unit.id);
+        } else {
+          unitScales.set(
+            unit.id,
+            DEPLOY_POP_SCALE + (1 - DEPLOY_POP_SCALE) * t,
+          );
+        }
+      }
 
       // Every status this unit is showing right now: one per buff aura it
       // carries, plus "KnockedOut" once its fall animation is actually
@@ -2113,6 +2317,11 @@ export class GameController {
       }
       if (animName === "KnockedOut" || animName === "KnockedOutIdle") {
         auraNames.add(KO_AURA);
+      } else if (unit.stats.aura?.spec.aura) {
+        // Its own aura's ring while it's standing - the paladin's Defiance,
+        // under her: the unit view shows its type's own BuffInfo aura
+        // (0x43ec97), which only works while it isn't knocked out.
+        auraNames.add(unit.stats.aura.spec.aura);
       }
       // The coloured ring for a premium square the unit is standing on. Its
       // tile key is committed only once the unit has *stopped* moving there
@@ -2168,11 +2377,13 @@ export class GameController {
         : undefined;
       if (premiumAura) auraNames.add(premiumAura);
 
+      // Each hangs off the unit's own box (see #auraOffset), so a unit
+      // whose art didn't load shows none.
       const draws: AuraDraw[] = [];
       for (const name of auraNames) {
-        const puppet = this.#auraPuppets.get(name);
+        const auraPuppet = this.#auraPuppets.get(name);
         const info = this.#auras.get(name);
-        if (!puppet || !info) continue;
+        if (!puppet || !auraPuppet || !info) continue;
         // A premium-square ring plays its one-shot "Play" entrance for that
         // clip's own length once armed, then falls to the looping Idle;
         // every other aura just loops Idle.
@@ -2183,14 +2394,14 @@ export class GameController {
         let clip: AnimName = "Idle";
         let localT: number;
         if (playStart !== undefined) {
-          const playDur = clipDuration(puppet, "Play");
+          const playDur = clipDuration(auraPuppet, "Play");
           const elapsed = (this.#animMs - playStart) / 1000;
           if (playDur > 0 && elapsed < playDur) {
             clip = "Play";
             localT = elapsed;
             // Its landing chime (DWF_Premium_Square, Game_Land_Sword...).
             for (const sound of crossedSoundTags(
-              puppet.soundTags.Play,
+              auraPuppet.soundTags.Play,
               this.#premiumAuraSoundT.get(unit.id),
               localT,
             )) {
@@ -2199,19 +2410,38 @@ export class GameController {
             this.#premiumAuraSoundT.set(unit.id, localT);
           } else {
             this.#premiumAuraPlayStartMs.delete(unit.id);
-            const idleDur = clipDuration(puppet, "Idle");
+            const idleDur = clipDuration(auraPuppet, "Idle");
             localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
           }
         } else {
-          const idleDur = clipDuration(puppet, "Idle");
+          const idleDur = clipDuration(auraPuppet, "Idle");
           localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
         }
         draws.push({
-          pose: poseAt(puppet, clip, localT),
+          pose: poseAt(auraPuppet, clip, localT),
           zOrder: info.zOrder,
-          offsetY:
-            name === premiumAura ? PREMIUM_SQUARE_AURA_OFFSET_Y : info.offsetY,
+          at: this.#auraOffset(unit, puppet, auraPuppet, info.offsetY, facing),
         });
+      }
+      // A crystal's debuff, behind it and in front of it, the two puppets
+      // playing the same clips. Both sit at the crystal node's anchor x on
+      // its bottom edge (0x43eac0-0x43eaee), where an aura with no OffsetY
+      // goes.
+      const debuff = this.#crystalDebuffs.get(unit.id);
+      if (debuff && puppet) {
+        const effects = this.#crystalDebuffPuppets!;
+        for (const [effect, zOrder] of [
+          [effects.back, CRYSTAL_DEBUFF_BACK_Z],
+          [effects.front, CRYSTAL_DEBUFF_FRONT_Z],
+        ] as const) {
+          const shown = crystalDebuffPose(debuff, effect, this.#animMs);
+          if (!shown) continue;
+          draws.push({
+            pose: poseAt(effect, shown.clip, shown.t),
+            zOrder,
+            at: this.#auraOffset(unit, puppet, effect, 0, facing),
+          });
+        }
       }
       if (draws.length > 0) auraPoses.set(unit.id, draws);
     }
@@ -2555,6 +2785,9 @@ export class GameController {
       visualPositions,
       unitOpacity,
       facings,
+      artOffsets,
+      unitScales,
+      unitHops,
       auraPoses,
       boardImage: this.#boardImage,
       moveHighlightImage: this.#moveHighlightImage,
@@ -2825,7 +3058,7 @@ export class GameController {
       const clip = inPlay ? "Play" : "Idle";
       return {
         pose: poseAt(puppet, clip, localT),
-        corner: cornerPointAt(puppet, clip, localT),
+        corner: cornerPoint(puppet),
       };
     });
   }
@@ -3002,6 +3235,8 @@ export class GameController {
     pos: GridPos | null;
     /** When the clip being shown started, if it isn't #animState's own - see #earlierFlinchAt. */
     startMs?: number;
+    /** Mid-hop only - how high the unit is and how far it has spun, see hit-reaction.ts's arcingHop. */
+    hop?: { lift: number; spin: number };
   } {
     const anim = this.#animState.get(unit.id);
     if (anim) {
@@ -3044,6 +3279,25 @@ export class GameController {
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
+          const localT =
+            isMove && clipLen > 0
+              ? elapsed % clipLen
+              : Math.min(elapsed, clipLen);
+          if (isShove && anim.hop) {
+            const from = anim.from as GridPos;
+            const to = anim.to as GridPos;
+            const { progress, lift, spin } = arcingHop(
+              elapsed,
+              shoveSecs,
+              to.x > from.x ? 1 : -1,
+            );
+            return {
+              name: anim.name,
+              localT,
+              pos: lerpPos(from, to, progress),
+              hop: { lift, spin },
+            };
+          }
           const pos = isMove
             ? lerpPos(
                 anim.from as GridPos,
@@ -3057,10 +3311,6 @@ export class GameController {
                   shoveProgress(elapsed, shoveSecs),
                 )
               : null;
-          const localT =
-            isMove && clipLen > 0
-              ? elapsed % clipLen
-              : Math.min(elapsed, clipLen);
           return { name: anim.name, localT, pos };
         }
         // Select has no dedicated "selected" rest clip, so keep looping the
@@ -3301,6 +3551,7 @@ export class GameController {
         }
         continue;
       }
+      const point = this.#bonePoint(unit, anim.name, tag.time, tag.bone);
       void this.#loadAndPushCastEffect(
         tag.filename,
         at.x,
@@ -3310,8 +3561,9 @@ export class GameController {
         false,
         1,
         {
-          offsetUnits:
-            this.#bonePoint(unit, anim.name, tag.time, tag.bone) ?? undefined,
+          offsetUnits: point ?? undefined,
+          fromTileCentre: point !== null,
+          fromBone: point !== null,
           facing: this.#currentFacing(unit),
         },
       );
@@ -3363,6 +3615,8 @@ export class GameController {
                 y: base.y + point.y * effect.scale,
               }
             : base,
+          fromTileCentre: effect.placement.fromTileCentre,
+          fromBone: point !== null,
           facing,
         },
       );
@@ -3372,9 +3626,10 @@ export class GameController {
 
   /**
    * Where `bone` is on `unit`, `t` seconds into its `animName` clip: puppet
-   * units from its feet anchor, with its current facing applied - see
-   * puppet-loader.ts's bonePointAt. Null for a unit with no puppet loaded
-   * or a clip with no such bone.
+   * units from its tile's centre, with its current facing applied - the
+   * bone's place in the art (see puppet-loader.ts's bonePointAt) from where
+   * the art stands (#artOffset). Null for a unit with no puppet loaded or a
+   * clip with no such bone.
    */
   #bonePoint(
     unit: Unit,
@@ -3383,9 +3638,12 @@ export class GameController {
     bone: string,
   ): { x: number; y: number } | null {
     const puppet = this.#unitPuppet(unit);
-    const point = puppet ? bonePointAt(puppet, animName, t, bone) : null;
+    if (!puppet) return null;
+    const point = bonePointAt(puppet, animName, t, bone);
     if (!point) return null;
-    return { x: point.x * this.#currentFacing(unit), y: point.y };
+    const facing = this.#currentFacing(unit);
+    const art = this.#artOffset(unit, puppet, facing);
+    return { x: art.x + point.x * facing, y: art.y + point.y };
   }
 
   /**
@@ -3398,7 +3656,12 @@ export class GameController {
   #playAnim(
     unit: Unit,
     name: AnimName,
-    walk?: { from: GridPos; to: GridPos; shoveSeconds?: number },
+    walk?: {
+      from: GridPos;
+      to: GridPos;
+      shoveSeconds?: number;
+      hop?: boolean;
+    },
     delaySeconds = 0,
     facingTargetX?: number,
     then?: AnimName,
@@ -3409,6 +3672,7 @@ export class GameController {
       from: walk?.from,
       to: walk?.to,
       shoveSeconds: walk?.shoveSeconds,
+      hop: walk?.hop,
       facingTargetX,
       then,
     });
@@ -3654,6 +3918,7 @@ export class GameController {
     this.#banners.length = 0;
     this.#pendingRevives.clear();
     this.#raisedAppearMs.clear();
+    this.#deployPops.clear();
     this.#premiumRingHeldUntilMs.clear();
     this.#tierSwaps.clear();
     this.#fadingBodies.length = 0;
@@ -3682,6 +3947,9 @@ export class GameController {
     this.#premiumAuraTileKey.clear();
     this.#premiumAuraPlayStartMs.clear();
     this.#premiumAuraSoundT.clear();
+    // The crystal debuff snaps to the restored board with no entrance
+    // (FUN_0042af30 at 0x42baa6, and the undo/reset buttons at 0x47ebae).
+    this.#syncCrystalDebuffs(null);
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
@@ -3905,11 +4173,15 @@ export class GameController {
       this.#stomp(stomped, x, y, 0);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       this.game.units.push(unit);
-      // A wraith that lands on a body rises out of it: its Birth clip, with
-      // WraithSpawn01 in front of it (FUN_0042d720 at 0x42da06, which names
-      // the wraith outright). It gains nothing from the body - only an
-      // attack reaches the soul leech.
-      if (stomped.length > 0 && typeName === WRAITH) {
+      // Every unit makes its entrance at once with a pop (0x42db1b, and see
+      // DEPLOY_POP_SCALE). A wraith that lands on a body rises out of it
+      // instead: its Birth clip, with WraithSpawn01 in front of it
+      // (FUN_0042d720 at 0x42da06, which names the wraith outright). It
+      // gains nothing from the body - only an attack reaches the soul leech.
+      this.#deployPops.set(unit.id, this.#animMs);
+      if (stomped.length === 0 || typeName !== WRAITH) {
+        this.#playAnim(unit, "Deploy");
+      } else {
         this.#playAnim(unit, "Birth");
         void this.#loadAndPushCastEffect(
           WRAITH_SPAWN_EFFECT,
@@ -3918,11 +4190,12 @@ export class GameController {
           0,
           "front",
           true,
-          BOARD_EFFECT_SCALE,
         );
       }
       const sound = this.#unitSounds.get(typeName)?.deploySound;
       if (sound) playSound(sound);
+      // At once (FUN_0042d720 at 0x42db80).
+      this.#syncCrystalDebuffs(0);
       this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
     }
 
@@ -3992,6 +4265,7 @@ export class GameController {
       this.#playAnim(target, info.equipAnim);
     }
     if (healed) this.#playEventReactions(healed.events, () => 0);
+    this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_EQUIP_SECONDS);
     this.ui.log(
       revived
         ? `${typeName} revives ${target.typeName}. AP: ${this.game.ap}`
@@ -4087,6 +4361,7 @@ export class GameController {
         CAST_HEAL_SECONDS + HEAL_NUMBER_LAG_SECONDS,
       );
     }
+    this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
     void this.#spawnCastEffect(info.deployEffect, x, y);
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
@@ -4132,7 +4407,19 @@ export class GameController {
         startMs,
         layer,
         scale,
-        placement,
+        placement: placement.fromBone
+          ? {
+              ...placement,
+              // fromBone always comes with the bone's point and the
+              // spawner's facing - see #triggerBoneEffects.
+              offsetUnits: {
+                x:
+                  placement.offsetUnits!.x -
+                  placement.facing! * puppet.cornerOffset.x * scale,
+                y: placement.offsetUnits!.y + puppet.cornerOffset.y * scale,
+              },
+            }
+          : placement,
       });
     }
   }
@@ -4171,15 +4458,7 @@ export class GameController {
     x: number,
     y: number,
   ): Promise<void> {
-    await this.#loadAndPushCastEffect(
-      deployEffectPath,
-      x,
-      y,
-      0,
-      "front",
-      false,
-      BOARD_EFFECT_SCALE,
-    );
+    await this.#loadAndPushCastEffect(deployEffectPath, x, y);
     this.#refresh();
   }
 
@@ -4253,12 +4532,10 @@ export class GameController {
     // unit toward the direction it's walking, for as long as this Move is
     // active.
     this.#playAnim(unit, "Move", { from, to: { x, y } });
-    this.#stomp(
-      stomped,
-      x,
-      y,
-      tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE,
-    );
+    const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
+    this.#stomp(stomped, x, y, walkSeconds);
+    // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
+    this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
     // Re-select at the new position so the player can immediately follow
@@ -4519,6 +4796,9 @@ export class GameController {
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
         shoveSecs: shoveSeconds(spec),
+        // A single hit from an arcing attacker hops its survivors over;
+        // several take the eased move (FUN_0044af60).
+        hop: spec.arcingKnockback && tagTimes.length <= 1,
         // The impaler's yank on her rope: whoever the attack moves reacts
         // at her clip's Ability tag, not as the spear lands.
         shoveDelay: attackerPuppet?.abilityTagTimes[animName],
@@ -4527,6 +4807,9 @@ export class GameController {
         slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
+    // At the clip's last Attack tag, with no shot's travel (FUN_0042d720
+    // at 0x42f2cc; the time it stored at 0x42e6bf).
+    this.#syncCrystalDebuffs(tagTimes.at(-1) ?? 0);
     const clipSeconds = attackerPuppet
       ? clipDuration(attackerPuppet, animName)
       : 0;
@@ -4606,6 +4889,9 @@ export class GameController {
     }
     this.#playEventReactions(result.events, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
+    // As the heal lands: its clip's first Attack tag (FUN_0042d720 at
+    // 0x42f5d9).
+    this.#syncCrystalDebuffs(windupDelay);
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -4871,6 +5157,7 @@ export class GameController {
         1,
         {
           offsetUnits: launchOffsetUnits ?? undefined,
+          fromTileCentre: launchOffsetUnits !== null,
           aimAt: { x: target.x + 0.5, y: target.y + 0.5 },
         },
       );
@@ -4989,7 +5276,8 @@ export class GameController {
    * heal's number shows, by default with it too. `shoveSecs` is how long a
    * knocked-back survivor takes to reach its new tile - the attacker's,
    * see hit-reaction.ts's shoveSeconds; a KO fall always takes
-   * SHOVE_SECONDS. `shoveDelay`, when given, is when every unit the hit
+   * SHOVE_SECONDS, and `hop` says whether a survivor hops and spins there
+   * instead (see hit-reaction.ts's arcingHop). `shoveDelay`, when given, is when every unit the hit
    * moves reacts instead - its flinch or fall and its slide, its look, and
    * a dying one's fade - though its number and bar still go with the hit: the
    * original does that for a moved unit when the attacker's clip has an
@@ -5005,6 +5293,7 @@ export class GameController {
       flyoutDelayOf = delayOf,
       healFlyoutDelayOf = delayOf,
       shoveSecs = SHOVE_SECONDS,
+      hop = false,
       shoveDelay,
       slowMotionDelayOf = delayOf,
     }: {
@@ -5014,6 +5303,7 @@ export class GameController {
       flyoutDelayOf?: (unitId: number) => number;
       healFlyoutDelayOf?: (unitId: number) => number;
       shoveSecs?: number;
+      hop?: boolean;
       shoveDelay?: number;
       slowMotionDelayOf?: (unitId: number) => number;
     } = {},
@@ -5210,6 +5500,8 @@ export class GameController {
           "front",
           true,
         );
+        // Its debuff burns out as it breaks (FUN_00432490 at 0x4329b5).
+        this.#setCrystalDebuff(dead, 0, delayOf(id));
       }
       this.#slowDown(slowMotionDelayOf(id));
     }
@@ -5222,7 +5514,7 @@ export class GameController {
         this.#playAnim(
           shoved,
           flinchOf!(id),
-          { ...slide, shoveSeconds: shoveSecs },
+          { ...slide, shoveSeconds: shoveSecs, hop },
           reactionDelayOf(id),
         );
       }
@@ -5312,6 +5604,34 @@ export class GameController {
       upgrades[Math.min(tier, upgrades.length) - 1] ??
       this.#animatedPuppets.get(unit.typeName)
     );
+  }
+
+  /**
+   * Where `unit`'s art stands from its tile's centre, facing `facing` - see
+   * puppet-loader.ts's artOffset. A type with no `<AnchorPoint>` hangs from
+   * DEFAULT_ANCHOR_POINT, as in the original.
+   */
+  #artOffset(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    facing: 1 | -1,
+  ): { x: number; y: number } {
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    return artOffset(puppet, anchor, facing);
+  }
+
+  /** Where `aura` stands on `unit`, drawn with `puppet`, `offsetY` points up - see puppet-loader.ts's auraOffset. */
+  #auraOffset(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    aura: AnimatedPuppet,
+    offsetY: number,
+    facing: 1 | -1,
+  ): { x: number; y: number } {
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    return auraOffset(puppet, anchor, aura, offsetY, facing);
   }
 
   #unitById(id: number): Unit | undefined {

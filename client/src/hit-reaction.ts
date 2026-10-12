@@ -171,6 +171,33 @@ export const MAGNET_SHOVE_SECONDS = 0.3;
 /** An `arcingKnockback` (0x52c250), which in a single hit also hops 60 points and spins once. */
 export const ARCING_SHOVE_SECONDS = 0.6;
 
+/** How high an `arcingKnockback` hops its unit: a CCJumpTo 60 points high (0x52c4a8) - 120 puppet units. */
+export const ARCING_HOP_HEIGHT = 2 * 60;
+
+/**
+ * A unit a single `arcingKnockback` hit knocks back, `elapsed` seconds into
+ * its `seconds`-long hop toward a tile `direction` of it (1 = larger x):
+ * how far along its slide it is (evenly, not eased), how high above it, in
+ * puppet units, and how far it has spun, in radians clockwise. The original
+ * runs `Spawn(CCJumpTo(seconds, 60pt, 1 jump), CCRotateBy(seconds, ±360°))`
+ * on the unit's node instead of the eased move (FUN_00449820,
+ * 0x44a558-0x44a5bc): a jump lifts it 4·h·f·(1 - f) on its way across, and
+ * it turns once about its position, clockwise toward a larger x and the
+ * other way otherwise.
+ */
+export function arcingHop(
+  elapsed: number,
+  seconds: number,
+  direction: 1 | -1,
+): { progress: number; lift: number; spin: number } {
+  const f = Math.min(1, Math.max(0, elapsed / seconds));
+  return {
+    progress: f,
+    lift: ARCING_HOP_HEIGHT * 4 * f * (1 - f),
+    spin: direction * 2 * Math.PI * f,
+  };
+}
+
 /**
  * How long a unit the attacker knocked back takes to reach its new tile,
  * as it flinches (FUN_00431590): the arcing time for an

@@ -93,10 +93,9 @@ const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
  * these exact type strings, on every unit checked (voidmonk, Fighter) -
  * the full vocabulary is bigger (Deploy, Taunt, Defeated/Defeated2..5,
  * Death, upgrade reactions, ...), this is just what's used so far.
- * KnockedOut's clip (e.g. Death01) is the only one of these with real
- * BoneRoot translation in it - it's a fall, not an in-place reaction, and
- * that motion comes through automatically via poseAt()'s existing
- * rootKey handling, no special-casing needed.
+ * KnockedOut's clip (e.g. Death01) is a fall, not an in-place reaction:
+ * its motion is keyed into every bone, so it comes through poseAt() like
+ * any other clip, no special-casing needed.
  *
  * "Revived" is the one-shot get-up a knocked-out unit plays when a healer
  * raises it (e.g. Revived01) - present on all but a handful of the shipped
@@ -155,6 +154,8 @@ export type AnimName =
   | "AttackUpgrade"
   /** The wraith's attack on a knocked-out body (anim type 34), in place of its usual swing - FUN_0042d720 picks it at 0x42e53c for a `<SoulLeech/>` attacker whose target was lying knocked out. See rules' soul-leech.ts. */
   | "Consume"
+  /** A unit's entrance as it's deployed onto the board (anim type 6) - FUN_0042d720 plays it at once (0x42db1b), with the 1.2 -> 1.0 pop every entrance gets (see game-controller.ts's DEPLOY_POP_SCALE). */
+  | "Deploy"
   /** A wraith deployed onto a body rises out of it with this (anim type 35) instead of the usual entrance - FUN_0042d720 at 0x42da9e. Only the wraith and the Shaolin shadow have one. */
   | "Birth"
   | "Damaged"
@@ -182,7 +183,11 @@ export type AnimName =
   | "Defeated2"
   | "Defeated3"
   | "Defeated4"
-  | "Defeated5";
+  | "Defeated5"
+  /** A second set of entrance, loop and exit clips (anim types 36-38). The crystal debuff plays them at its second level - see game-controller.ts's CrystalDebuff. */
+  | "Play2"
+  | "Idle2"
+  | "Death2";
 
 /**
  * What a puppet part draws. Nearly always a loaded texture; a canvas for a
@@ -244,12 +249,15 @@ interface AnimatedPart {
 export interface AnimatedPuppet {
   parts: AnimatedPart[];
   /**
-   * `<CornerOffsetX>`/`<CornerOffsetY>`, puppet units (+y up). Only read for
-   * an aimed effect: the pyro's PyroImpact flame is authored blowing from
-   * (150, 0) back toward -x, and that point is where it emits from - see
-   * render.ts's CastEffectDraw.aimOrigin.
+   * `<CornerOffsetX>`/`<CornerOffsetY>`, puppet units (+y up): the bottom-left
+   * corner of the puppet's `size` box, from its origin - see artOffset().
+   * An aimed effect reads it too: the pyro's PyroImpact flame is authored
+   * blowing from (150, 0) back toward -x, and that point is where it emits
+   * from - see render.ts's CastEffectDraw.aimOrigin.
    */
   cornerOffset: { x: number; y: number };
+  /** `<SizeX>`/`<SizeY>`, puppet units: the box a unit stands on its tile by - see artOffset(). */
+  size: { x: number; y: number };
   /** `<ScaleX>`/`<ScaleY>`: the whole puppet's size about its origin, `{x: 1, y: 1}` for most - see poseAt(). */
   scale: { x: number; y: number };
   /** Every attachment this puppet can show, keyed by attachment name - a part's default plus every name any loaded clip's OverrideAttachment tags can swap it to (e.g. a wince/grimace face during Damaged - see poseAt()). */
@@ -470,6 +478,7 @@ export async function loadAnimatedPuppet(
     "AttackBigMelee",
     "AttackUpgrade",
     "Consume",
+    "Deploy",
     "Birth",
     "Damaged",
     "DamagedMagic",
@@ -494,6 +503,9 @@ export async function loadAnimatedPuppet(
     "Defeated3",
     "Defeated4",
     "Defeated5",
+    "Play2",
+    "Idle2",
+    "Death2",
   ];
   const clips: Partial<Record<AnimName, Clip>> = {};
   const overrideTags: Partial<Record<AnimName, Tag[]>> = {};
@@ -618,6 +630,7 @@ export async function loadAnimatedPuppet(
   return {
     parts,
     cornerOffset: { x: puppet.cornerOffsetX, y: puppet.cornerOffsetY },
+    size: { x: puppet.sizeX, y: puppet.sizeY },
     scale: { x: puppet.scaleX, y: puppet.scaleY },
     images,
     clips,
@@ -734,10 +747,7 @@ export function poseAt(
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
 
-  const rootKey = sampleClip(clip, "BoneRoot", t, false);
   const overrides = activeOverrides(puppet.overrideTags[animName], t);
-
-  const rootAlpha = (rootKey?.alpha ?? 256) / 256;
 
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
@@ -747,7 +757,7 @@ export function poseAt(
     // An alpha-0 keyframe is the format's other way of hiding a part (the
     // premium-square ring's Idle clip parks its icon/splashes at alpha 0
     // and only pulses the ring) - skip it like a ~0-scale part.
-    const alpha = (key.alpha / 256) * rootAlpha;
+    const alpha = key.alpha / 256;
     if (alpha < 4e-3) continue;
 
     // An animation-tag override (a wince/grimace face) always wins; failing
@@ -764,7 +774,6 @@ export function poseAt(
       puppet,
       attachmentTransformOps(
         key,
-        rootKey,
         loaded.attachment,
         loaded.image.width,
         loaded.image.height,
@@ -784,13 +793,7 @@ export function poseAt(
       image: tint,
       ops: scaledOps(
         puppet,
-        attachmentTransformOps(
-          key,
-          rootKey,
-          loaded.attachment,
-          tint.width,
-          tint.height,
-        ),
+        attachmentTransformOps(key, loaded.attachment, tint.width, tint.height),
       ),
       alpha,
     });
@@ -818,12 +821,11 @@ function scaledPoint(
 
 /**
  * Where `bone` is `t` seconds into `animName` (falling back to Idle, like
- * poseAt), in the space poseAt's ops draw in: puppet units from the feet
- * anchor, +x right, +y down, before render.ts applies facing and tile
- * scale. The rig is flat - every bone is keyed on its own and composed
- * only with BoneRoot (see attachmentTransformOps) - so this is that same
- * composition applied to the bone's own origin. Null if the clip has no
- * track for `bone`.
+ * poseAt), in the space poseAt's ops draw in: puppet units from the
+ * puppet's origin, +x right, +y down, before render.ts applies facing and tile
+ * scale. The rig is flat - every bone is keyed on its own, BoneRoot
+ * included (see attachmentTransformOps) - so this is just the bone's own
+ * key. Null if the clip has no track for `bone`.
  */
 export function bonePointAt(
   puppet: AnimatedPuppet,
@@ -835,50 +837,72 @@ export function bonePointAt(
   if (!clip) return null;
   const key = sampleClip(clip, bone, t, false);
   if (!key) return null;
-  const root =
-    bone === "BoneRoot" ? null : sampleClip(clip, "BoneRoot", t, false);
-  return scaledPoint(puppet, throughRoot(root, key.tx, key.ty));
+  return scaledPoint(puppet, { x: key.tx, y: -key.ty });
 }
 
 /**
- * Where the puppet's `<CornerOffset>` point is `t` seconds into `animName`
- * (falling back to Idle, like poseAt), in the same space as bonePointAt: a
- * point in the puppet's own art, run through BoneRoot the way any bone's
- * origin is. It's the point the puppet is placed by - the end-of-challenge
+ * The puppet's `<CornerOffset>` point in the same space as bonePointAt: a
+ * point in the puppet's own art, whatever clip is playing (no bone moves
+ * it). It's the point the puppet is placed by - the end-of-challenge
  * celebration puts it on the middle of the screen (see render.ts's
- * #drawGameOverEffects). With no clip, or no root track, it's the offset
- * as authored.
+ * #drawGameOverEffects).
  */
-export function cornerPointAt(
-  puppet: AnimatedPuppet,
-  animName: AnimName,
-  t: number,
-): { x: number; y: number } {
-  const clip = puppet.clips[animName] ?? puppet.clips.Idle;
-  const root = clip ? sampleClip(clip, "BoneRoot", t, false) : null;
-  return scaledPoint(
-    puppet,
-    throughRoot(root, puppet.cornerOffset.x, puppet.cornerOffset.y),
-  );
+export function cornerPoint(puppet: AnimatedPuppet): { x: number; y: number } {
+  return scaledPoint(puppet, {
+    x: puppet.cornerOffset.x,
+    y: -puppet.cornerOffset.y,
+  });
 }
 
 /**
- * A point in a puppet's own art (puppet units, +y up) in the space poseAt's
- * ops draw in (+y down), after BoneRoot's scale, rotation and translation -
- * or just flipped to +y down when there's no root key.
+ * Where a unit's puppet origin stands from the unit's position on the
+ * board - its tile's centre (see render.ts's #unitPoint) - in puppet units,
+ * +x right, +y down, facing `facing`. The original moves the unit's node
+ * onto that position (a CCMoveTo, 0x4497f0) and hangs the puppet off it by
+ * its type's database.xml `<AnchorPoint>` (`anchor`): the node is the
+ * puppet's `size` box (setContentSize, 0x498ee2), the anchor is that
+ * fraction of the box (setAnchorPoint, 0x43e480), and the art's origin sits
+ * -cornerOffset into the box (every part is laid out at its bone point
+ * minus the corner offset, 0x499f50). Facing left (0x43e458) flips the
+ * node's x scale and leaves its anchor alone, so the art mirrors about the
+ * unit's position. (Only a type drawn as one flat sprite also moves its
+ * anchor to 1 - x, 0x43e5f3: a sprite's flip mirrors its texture in place.)
  */
-function throughRoot(
-  root: ReturnType<typeof sampleClip>,
-  px: number,
-  py: number,
+export function artOffset(
+  puppet: AnimatedPuppet,
+  anchor: { x: number; y: number },
+  facing: 1 | -1,
 ): { x: number; y: number } {
-  if (!root) return { x: px, y: -py };
-  const x = px * root.sx;
-  const y = -py * root.sy;
-  const r = (root.rot * Math.PI) / 180;
+  const { size, cornerOffset } = puppet;
   return {
-    x: root.tx + x * Math.cos(r) - y * Math.sin(r),
-    y: -root.ty + x * Math.sin(r) + y * Math.cos(r),
+    x: facing * (-cornerOffset.x - anchor.x * size.x),
+    y: cornerOffset.y + anchor.y * size.y,
+  };
+}
+
+/**
+ * Where an aura's effect puppet (`aura`, a settings.xml `<Aura>` row's)
+ * stands on a unit drawn with `unit` hung by `anchor` - its origin from the
+ * unit's tile centre, in puppet units, +x right, +y down, facing `facing`,
+ * as artOffset(). The unit view adds every aura slot to the unit's puppet
+ * node (FUN_0043d5a0, at the aura's ZOrder) at (contentWidth x anchorX,
+ * `offsetY`) (0x43d7d1-0x43d81a): straight under the unit's position, on
+ * the bottom edge of its box, raised by settings.xml's `<OffsetY>`, which is
+ * in points (a plain strtod, FUN_00427420) - two puppet units each. The aura
+ * puppet's node keeps cocos's (0, 0) anchor (nothing sets one), so its art
+ * stands its own -cornerOffset from there. Being the unit node's child, it
+ * turns with the unit.
+ */
+export function auraOffset(
+  unit: AnimatedPuppet,
+  anchor: { x: number; y: number },
+  aura: AnimatedPuppet,
+  offsetY: number,
+  facing: 1 | -1,
+): { x: number; y: number } {
+  return {
+    x: facing * -aura.cornerOffset.x,
+    y: anchor.y * unit.size.y - 2 * offsetY + aura.cornerOffset.y,
   };
 }
 

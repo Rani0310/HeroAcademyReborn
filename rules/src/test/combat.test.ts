@@ -10,9 +10,15 @@ import {
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
-import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
+import {
+  createUnit,
+  unitStats,
+  gameState,
+  gameSettings,
+  buffSpec,
+} from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
-import type { BuffSpec } from "../types.js";
+import type { AttackSpec, BuffSpec } from "../types.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -414,6 +420,71 @@ test("knockback: blocked by another unit - no move", () => {
   equal(result.hits[0].knockbackTo, undefined);
 });
 
+test("knockback: a <NotKnockbackable/> unit (a crystal) is never moved - no move, no event", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 300, attack: { knockback: 1 } }),
+    0,
+    2,
+    2,
+  );
+  const crystal = createUnit(
+    "c",
+    unitStats({ hitpoints: 9000, notKnockbackable: true }),
+    1,
+    3,
+    2,
+  );
+  const state = gameState([attacker, crystal]);
+
+  const result = resolveAttack(state, attacker.id, crystal.id);
+  equal(result.hits[0].knockbackTo, undefined);
+  ok(!result.events.some((e) => e.type === "knockback"));
+  applyAttackResult(state, result);
+  deepEqual(
+    { x: findUnit(state, crystal.id).x, y: findUnit(state, crystal.id).y },
+    { x: 3, y: 2 },
+  );
+});
+
+test("knockback: a radial blast scatters the units around a crystal, but not the crystal", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      aoeRadius: 1,
+      attack: {
+        knockback: 1,
+        radialKnockback: true,
+        aoeDamageConservation: 0.2,
+      },
+    }),
+    0,
+    0,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const crystal = createUnit(
+    "c",
+    unitStats({ hitpoints: 9000, notKnockbackable: true }),
+    1,
+    6,
+    2,
+  );
+  const north = createUnit("n", unitStats({ hitpoints: 2000 }), 1, 5, 1);
+  const state = gameState([attacker, target, crystal, north]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(
+    result.hits.find((h) => h.unitId === crystal.id)?.knockbackTo,
+    undefined,
+  );
+  deepEqual(result.hits.find((h) => h.unitId === north.id)?.knockbackTo, {
+    x: 5,
+    y: 0,
+  });
+});
+
 test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   const attacker = createUnit(
     "a",
@@ -720,7 +791,7 @@ test("buff: weaken on the attacker halves its damage, then is spent by the attac
   deepEqual(findUnit(state, attacker.id).buffs, []);
 });
 
-test("buff: attachOnHit staples a debuff onto every damaged target", () => {
+test("buff: attachOnHit staples a debuff onto the damaged target", () => {
   const attacker = createUnit(
     "a",
     unitStats({ power: 300, attack: { attachOnHit: [physicalWeakness()] } }),
@@ -751,6 +822,61 @@ test("buff: attachOnHit staples a debuff onto every damaged target", () => {
   deepEqual(
     findUnit(state, target.id).buffs.map((b) => b.spec.name),
     ["physicalWeaknessDebuff"],
+  );
+});
+
+test("buff: an attack's attachOnHit goes only on the unit it was aimed at, not the rest of its blast", () => {
+  // The annihilator: a radius-1 blast carrying physicalWeaknessDebuff.
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      aoeRadius: 1,
+      attack: {
+        aoeDamageConservation: 0.2,
+        attachOnHit: [physicalWeakness()],
+      },
+    }),
+    0,
+    2,
+    2,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 4, 3);
+  const state = gameState([attacker, target, beside]);
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  ok(result.hits.some((h) => h.unitId === beside.id && h.damage > 0));
+  deepEqual(
+    result.attached.map((a) => a.unitId),
+    [target.id],
+  );
+  deepEqual(
+    result.events.filter((e) => e.type === "buffAttached").map((e) => e.unitId),
+    [target.id],
+  );
+});
+
+test("chain: a jump hit takes no on-hit debuff - only the aimed unit does", () => {
+  const sword = createUnit(
+    "sw",
+    chainAttack({
+      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+      attachOnHit: [physicalWeakness()],
+    }),
+    0,
+    0,
+    2,
+  );
+  const a = createUnit("a", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 2000 }), 1, 5, 2);
+  const state = gameState([sword, a, b]);
+
+  const result = resolveAttack(state, sword.id, a.id);
+  ok(result.hits.some((h) => h.unitId === b.id && h.damage > 0));
+  deepEqual(
+    result.attached.map((x) => x.unitId),
+    [a.id],
   );
 });
 
@@ -880,6 +1006,125 @@ test("buff: cloneState gives each unit its own buff list", () => {
 });
 
 // --- area casts (dock "power" tiles: inferno, typhoon, ...) -----------------
+
+/** A board with settings.xml's crystal squares: Assault Boost +300, Crystal Boost -200. */
+const crystalBoard = (
+  units: ReturnType<typeof createUnit>[],
+  premiumTiles: { type: string; x: number; y: number }[],
+) =>
+  gameState(units, {
+    settings: gameSettings({
+      premiumTileAmounts: {
+        victorydamageadd: 300,
+        victorydamagesubtract: -200,
+      },
+    }),
+    premiumTiles,
+  });
+
+const crystal = (x: number, y: number, over = {}) =>
+  createUnit(
+    "Crystal",
+    unitStats({ hitpoints: 9000, victoryUnit: true, inanimate: true, ...over }),
+    1,
+    x,
+    y,
+  );
+
+test("crystal squares: an ally on an Assault Boost square adds to a hit on the enemy crystal, after the crystal's Defense", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 5, 2);
+  const target = crystal(6, 2, { defense: 20 });
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 5, 3);
+  const engineer = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 4, 0);
+  const state = crystalBoard(
+    [attacker, target, knight, engineer],
+    [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  );
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 660); // 300 less 20%, + 300 * 1.4
+  equal(result.hits[0].hpAfter, 8340);
+
+  // Any other target gets nothing extra.
+  equal(resolveAttack(state, attacker.id, knight.id).hits[0].damage, 300);
+});
+
+test("crystal squares: the bonus shares an AoE splash's cut but not the ranged multiplier", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 300,
+      maxRange: 3,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5, rangedDamageMultiplier: 0.5 },
+    }),
+    0,
+    1,
+    2,
+  );
+  const target = crystal(3, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const ally = createUnit("b", unitStats(), 0, 0, 0);
+  const state = crystalBoard(
+    [attacker, target, knight, ally],
+    [{ type: "VictoryDamageAdd", x: 0, y: 0 }],
+  );
+
+  const direct = resolveAttack(state, attacker.id, target.id);
+  deepEqual(
+    direct.hits.map((h) => h.damage),
+    [450, 75], // crystal 300 * 0.5 + 300; knight's splash 300 * 0.25
+  );
+
+  const splashed = resolveAttack(state, attacker.id, knight.id);
+  deepEqual(
+    splashed.hits.map((h) => h.damage),
+    [150, 225], // knight 300 * 0.5; crystal's splash 75 + 300 * 0.5
+  );
+});
+
+test("crystal squares: an enemy on a Crystal Boost square can cancel a weak hit on its crystal", () => {
+  const attacker = createUnit("a", unitStats({ power: 100 }), 0, 5, 2);
+  const target = crystal(6, 2);
+  const guard = createUnit("g", unitStats(), 1, 7, 0);
+  const state = crystalBoard(
+    [attacker, target, guard],
+    [{ type: "VictoryDamageSubtract", x: 7, y: 0 }],
+  );
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0); // 100 - 200, floored at nothing
+  deepEqual(eventTypes(result.events), []);
+});
+
+test("crystal squares: a shield on the crystal blocks the bonus along with the hit", () => {
+  // Defense 100 stops the hit itself, so only the bonus reaches the shield.
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 5, 2);
+  const target = crystal(6, 2, { defense: 100 });
+  target.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const ally = createUnit("b", unitStats(), 0, 4, 0);
+  const state = crystalBoard(
+    [attacker, target, ally],
+    [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  );
+
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0].damage, 0);
+  equal(result.hits[0].blockedByBarrier, true);
+  deepEqual(eventTypes(result.events), ["blocked", "buffConsumed"]);
+});
+
+test("crystal squares: a hit with no Power behind it gets no bonus either", () => {
+  const attacker = createUnit("a", unitStats({ power: 0 }), 0, 5, 2);
+  const target = crystal(6, 2);
+  const ally = createUnit("b", unitStats(), 0, 4, 0);
+  const state = crystalBoard(
+    [attacker, target, ally],
+    [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  );
+
+  equal(resolveAttack(state, attacker.id, target.id).hits[0].damage, 0);
+});
 
 test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
@@ -1570,7 +1815,7 @@ test("chain: an exact tie goes to the hop the gather reaches last - the higher r
   );
 });
 
-test("chain: a jump hit still carries knockback and on-hit buffs", () => {
+test("chain: a jump hit still carries knockback", () => {
   const wiz = createUnit(
     "wiz",
     chainAttack({
@@ -1765,4 +2010,123 @@ test("applyAttackResult: the body is stomped and a copy of the raised unit stand
   ok(other !== raised);
   other.buffs.push({ spec: buffSpec(), sourceUnitId: necro.id });
   equal(raised.buffs.length, 0);
+});
+
+/** The gunner's shotgun: a radius-1 blast at the full shot, only at range, sparing whoever it can't see. */
+const shotgun = (over: Partial<AttackSpec> = {}) =>
+  unitStats({
+    power: 300,
+    maxRange: 2,
+    aoeRadius: 1,
+    attack: {
+      aoeDamageConservation: 1,
+      aoeOnlyAtRange: true,
+      aoeReplaceWithBlockers: true,
+      ...over,
+    },
+  });
+const hitIds = (result: { hits: { unitId: number }[] }) =>
+  result.hits.map((h) => h.unitId);
+
+test("AoE: aoeOnlyAtRange spreads no blast from a target right beside the attacker", () => {
+  const gunner = createUnit("g", shotgun(), 0, 3, 2);
+  const cleric = createUnit("c", unitStats(), 1, 4, 2);
+  const wizard = createUnit("w", unitStats(), 1, 4, 1);
+  const state = gameState([gunner, cleric, wizard]);
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [cleric.id]);
+  // Two away - diagonally too - it spreads.
+  gunner.x = 5;
+  gunner.y = 1;
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [
+    cleric.id,
+    wizard.id,
+  ]);
+});
+
+test("AoE: aoeReplaceWithBlockers spares an enemy the attacker can't see past the target", () => {
+  // Challenge026, Shotgun Fun: from 2,2 the archer stands behind the
+  // cleric and is spared; the wizard beside it isn't.
+  const gunner = createUnit("g", shotgun(), 0, 2, 2);
+  const cleric = createUnit("c", unitStats(), 1, 4, 2);
+  const archer = createUnit("a", unitStats(), 1, 5, 2);
+  const wizard = createUnit("w", unitStats(), 1, 4, 1);
+  const state = gameState([gunner, cleric, archer, wizard]);
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [
+    cleric.id,
+    wizard.id,
+  ]);
+  // Without the flag the whole blast is hit.
+  gunner.stats = shotgun({ aoeReplaceWithBlockers: false });
+  deepEqual(hitIds(resolveAttack(state, gunner.id, cleric.id)), [
+    cleric.id,
+    archer.id,
+    wizard.id,
+  ]);
+});
+
+test("AoE: aoeReplaceWithBlockers hits the blocker instead, when it stands next to the target outside the blast", () => {
+  // A diamond blast misses the corner at 1,1 - but that's what stands
+  // between the shooter and the unit at 2,1, so it takes the hit.
+  const shooter = createUnit(
+    "s",
+    shotgun({ aoeUsesGridDistance: true }),
+    0,
+    0,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 2, 2);
+  const hidden = createUnit("h", unitStats(), 1, 2, 1);
+  const corner = createUnit("c", unitStats(), 1, 1, 1);
+  const far = createUnit("f", unitStats(), 1, 3, 0);
+  const state = gameState([shooter, target, hidden, corner, far]);
+  deepEqual(hitIds(resolveAttack(state, shooter.id, target.id)), [
+    target.id,
+    corner.id,
+  ]);
+  // One two away from the target isn't: the unit it hides is just spared.
+  const far2 = createUnit("t2", unitStats(), 1, 3, 2);
+  const hidden2 = createUnit("h2", unitStats(), 1, 3, 1);
+  const blocker2 = createUnit("b2", unitStats(), 1, 1, 1);
+  const shooter2 = createUnit(
+    "s2",
+    shotgun({ aoeUsesGridDistance: true }),
+    0,
+    0,
+    1,
+  );
+  deepEqual(
+    hitIds(
+      resolveAttack(
+        gameState([shooter2, far2, hidden2, blocker2]),
+        shooter2.id,
+        far2.id,
+      ),
+    ),
+    [far2.id],
+  );
+  // Splashing an ally doesn't ask who's in the way.
+  shooter.stats = shotgun({ aoeUsesGridDistance: true, aoeFriendlyFire: true });
+  hidden.player = 0;
+  deepEqual(hitIds(resolveAttack(state, shooter.id, target.id)), [
+    target.id,
+    hidden.id,
+  ]);
+});
+
+test("AoE: a corpseExplosion spreads no blast from a living target, only from a body", () => {
+  const witch = createUnit(
+    "w",
+    unitStats({ aoeRadius: 1, attack: { corpseExplosion: 0.5 } }),
+    0,
+    3,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const state = gameState([witch, target, beside]);
+  deepEqual(hitIds(resolveAttack(state, witch.id, target.id)), [target.id]);
+  // A body's blast reaches the unit beside it (the body itself isn't
+  // struck again).
+  target.knockedOut = true;
+  deepEqual(hitIds(resolveAttack(state, witch.id, target.id)), [beside.id]);
 });

@@ -1,8 +1,13 @@
 import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
-import { mitigate, manhattanDistance } from "./queries.js";
-import { effectiveStat, barrierCharges, attachBuff } from "./buffs.js";
+import { blockerOf, mitigate, manhattanDistance } from "./queries.js";
+import {
+  effectiveStat,
+  barrierCharges,
+  attachBuff,
+  crystalDamageBonus,
+} from "./buffs.js";
 import { stompAt } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
@@ -264,7 +269,10 @@ export function withinRadius(
  * so radius 1 is the whole 3x3 - or a Manhattan diamond when
  * `aoeUsesGridDistance` is set (voidmonk). See re/README.md's
  * FUN_00453320. The attacker is never included; allies only with
- * `aoeFriendlyFire`.
+ * `aoeFriendlyFire`. The original's AoE builder FUN_00445cd0 also spreads
+ * no blast from a target right next to an `aoeOnlyAtRange` attacker, nor
+ * from a living one for a `corpseExplosion`, and swaps the enemies an
+ * `aoeReplaceWithBlockers` attacker can't see for their blockers.
  */
 function blastNeighbours(
   state: GameState,
@@ -272,7 +280,11 @@ function blastNeighbours(
   target: Unit,
 ): Unit[] {
   const spec = attacker.stats.attack;
-  return state.units.filter((u) => {
+  if (spec.aoeOnlyAtRange && manhattanDistance(attacker, target) <= 1) {
+    return [];
+  }
+  if (spec.corpseExplosion > 0 && !target.knockedOut) return [];
+  const caught = state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
     if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
@@ -283,6 +295,24 @@ function blastNeighbours(
       spec.aoeUsesGridDistance,
     );
   });
+  if (!spec.aoeReplaceWithBlockers) return caught;
+  // The shotgun's spread (0x445edb): an enemy behind someone else is
+  // spared, and the one in front of it takes the pellets instead - when
+  // that stands next to the target and isn't caught already, the target
+  // included. Each one added is looked at in turn too. The target itself
+  // always has a clear shot: the attack needed one.
+  const hit: (Unit | null)[] = [target, ...caught];
+  for (let i = 1; i < hit.length; i++) {
+    const unit = hit[i]!;
+    if (unit.player === attacker.player) continue;
+    const blocker = blockerOf(state, attacker, unit);
+    if (!blocker) continue;
+    if (withinRadius(blocker, target, 1, false) && !hit.includes(blocker)) {
+      hit.push(blocker);
+    }
+    hit[i] = null;
+  }
+  return hit.slice(1).filter((u): u is Unit => u !== null);
 }
 
 /**
@@ -406,8 +436,12 @@ interface HitResolutionParams {
   /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
   shoveOrigin: GridPos;
   attachOnHit: BuffSpec[];
+  /** The one unit `attachOnHit` goes on: an attack's own target. The original's resolver attaches an attack's AttachProto only to the unit it was aimed at (FUN_004460d0: 0x4465c7 flags it, 0x446f6c checks it), not to the rest of its blast or chain. Absent: every unit hit takes it (an area cast). */
+  attachTargetId?: number;
   /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
   attachSourceId?: number;
+  /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
+  crystalBonus?: number;
 }
 
 /**
@@ -436,7 +470,9 @@ function resolveHits(
     knockback,
     shoveOrigin,
     attachOnHit,
+    attachTargetId,
     attachSourceId,
+    crystalBonus = 0,
   } = params;
   const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
@@ -453,9 +489,19 @@ function resolveHits(
     // power by that, and truncates - one whole number is what reaches
     // mitigation (re/README.md "Damage formula").
     const incoming = Math.trunc(power * Math.fround(multiplier * damageFactor));
+    // A crystal takes the crystal squares' bonus on top, after its own
+    // Defense/Resist and scaled only by this hit's AoE/chain share - not
+    // the melee/ranged multiplier (FUN_004460d0 at 0x446eb7). A hit too
+    // weak to do anything gets none of it (FUN_00448a70 bails first).
+    const bonus =
+      unit.stats.victoryUnit && incoming >= 1
+        ? Math.trunc(crystalBonus * Math.fround(damageFactor))
+        : 0;
     // Like every HP change, it lands on a multiple of 5 (see roundToFive):
     // the wizard's second chain hop, 112, takes 110.
-    let damage = roundToFive(mitigate(state, incoming, unit, damageType));
+    let damage = roundToFive(
+      Math.max(0, mitigate(state, incoming, unit, damageType) + bonus),
+    );
 
     // A barrier buff (shield) eats the whole hit and is spent doing it -
     // no damage, no knockback, no on-hit debuff.
@@ -520,8 +566,13 @@ function resolveHits(
         }
       }
       // ...and staples on whatever this hit carries (priestess ->
-      // weaken, bazooka -> physicalWeaknessDebuff).
-      for (const buffSpec of attachOnHit) {
+      // weaken, bazooka -> physicalWeaknessDebuff) - an attack's only on
+      // the unit it was aimed at.
+      const attaches =
+        attachTargetId === undefined || unit.id === attachTargetId
+          ? attachOnHit
+          : [];
+      for (const buffSpec of attaches) {
         attached.push({
           unitId: unit.id,
           spec: buffSpec,
@@ -538,9 +589,10 @@ function resolveHits(
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
     // clip over the same from/to). A barrier that ate the hit also stops
-    // the shove. Units already knocked out before this attack never reach
-    // here - attackTargets/resolveAreaCast exclude them.
-    if (knockback !== 0 && !blockedByBarrier) {
+    // the shove, and a <NotKnockbackable/> unit (a crystal) never moves.
+    // Units already knocked out before this attack never reach here -
+    // attackTargets/resolveAreaCast exclude them.
+    if (knockback !== 0 && !blockedByBarrier && !unit.stats.notKnockbackable) {
       const to = resolveShove(state, shoveOrigin, unit, knockback);
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
@@ -624,7 +676,9 @@ export function resolveAttack(
       knockback: spec.knockback,
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
+      attachTargetId: target.id,
       attachSourceId: attacker.id,
+      crystalBonus: crystalDamageBonus(state, attacker.player),
     },
   );
   const events: GameEvent[] = [

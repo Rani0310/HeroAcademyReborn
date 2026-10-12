@@ -84,36 +84,53 @@ function bendsAtMost45(from: GridPos, via: GridPos, to: GridPos): boolean {
 }
 
 /**
- * Whether `unit` can reach `to` without an enemy standing in the way - the
- * original's `rangedAttackBlockingVersion2` blocker query (FUN_0044f440,
- * re/findings/steam_blocker_query.c), the only blocking mode shipped
- * settings.xml turns on. Every tile in the bounding box between the two,
- * both endpoints excluded, is a candidate; one blocks when an enemy of
+ * The enemy standing in the way of `unit` reaching `to`, or null when the
+ * way is clear - the original's `rangedAttackBlockingVersion2` blocker query
+ * (FUN_0044f440, re/findings/steam_blocker_query.c), the only blocking mode
+ * shipped settings.xml turns on. Every tile in the bounding box between the
+ * two, both endpoints excluded, is a candidate; one blocks when an enemy of
  * `unit` stands on it and the path bends by 45° or less there (see
  * bendsAtMost45). Allies never block, nor do knocked-out units, so a unit
- * can shoot past its own side. An attack with `ignoresBlockers` skips the
- * check (the original also skips it for `pierceMultiplier > 0`, which only
- * the TF2 pyro sets, and it carries `ignoresBlockers` too). Attacks and
- * heals share it, as they share the original's targeting check
- * FUN_00444aa0. Not ported: a blocker wearing an `untargettable` buff
- * doesn't block, but the buff loader drops that effect (TF2 spy only).
+ * can shoot past its own side. It walks the box a row at a time, top to
+ * bottom and each row left to right, moving on to the next row at a row's
+ * first blocker, and hands back the last one it found (0x44f5cb). Not
+ * ported: a blocker wearing an `untargettable` buff doesn't block, but the
+ * buff loader drops that effect (TF2 spy only).
  */
-export function hasLineOfSight(
+export function blockerOf(
   state: GameState,
   unit: Unit,
   to: GridPos,
-): boolean {
-  if (unit.stats.attack.ignoresBlockers) return true;
+): Unit | null {
+  let found: Unit | null = null;
   for (let y = Math.min(unit.y, to.y); y <= Math.max(unit.y, to.y); y++) {
     for (let x = Math.min(unit.x, to.x); x <= Math.max(unit.x, to.x); x++) {
       if ((x === unit.x && y === unit.y) || (x === to.x && y === to.y))
         continue;
       const blocker = unitAt(state, x, y);
       if (!blocker || blocker.player === unit.player) continue;
-      if (bendsAtMost45(unit, { x, y }, to)) return false;
+      if (bendsAtMost45(unit, { x, y }, to)) {
+        found = blocker;
+        break;
+      }
     }
   }
-  return true;
+  return found;
+}
+
+/**
+ * Whether `unit` can reach `to` without an enemy standing in the way (see
+ * blockerOf). An attack with `ignoresBlockers` skips the check (the original
+ * also skips it for `pierceMultiplier > 0`, which only the TF2 pyro sets,
+ * and it carries `ignoresBlockers` too). Attacks and heals share it, as they
+ * share the original's targeting check FUN_00444aa0.
+ */
+export function hasLineOfSight(
+  state: GameState,
+  unit: Unit,
+  to: GridPos,
+): boolean {
+  return unit.stats.attack.ignoresBlockers || !blockerOf(state, unit, to);
 }
 
 /**

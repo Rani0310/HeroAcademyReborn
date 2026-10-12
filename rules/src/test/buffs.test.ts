@@ -6,6 +6,8 @@ import {
   barrierCharges,
   consumeBuffs,
   attachBuff,
+  crystalDamageBonus,
+  assaultSquareCount,
 } from "../buffs.js";
 import {
   createUnit,
@@ -180,6 +182,81 @@ test("effectiveStat: a premium square only helps a unit actually standing on it,
   equal(effectiveStat(state, unit, "defense"), 120); // 100 + 20
 });
 
+/** settings.xml's crystal squares: Assault Boost +300, Crystal Boost -200. */
+const CRYSTAL_SQUARES = gameSettings({
+  premiumTileAmounts: { victorydamageadd: 300, victorydamagesubtract: -200 },
+});
+
+test("crystalDamageBonus: each of the player's units on an Assault Boost square adds 300 times its PremiumBonus", () => {
+  const plain = createUnit("k", unitStats({ premiumBonus: 1 }), 0, 4, 0);
+  const engineer = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 4, 4);
+  const gunner = createUnit("g", unitStats({ premiumBonus: 1.2 }), 0, 3, 0);
+  const assault = (x: number, y: number) => ({
+    type: "VictoryDamageAdd",
+    x,
+    y,
+  });
+
+  const one = gameState([plain], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [assault(4, 0)],
+  });
+  equal(crystalDamageBonus(one, 0), 300);
+
+  // Two engineers' worth (challenge023): 420 each.
+  const both = gameState([plain, engineer, gunner], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [assault(4, 0), assault(4, 4), assault(3, 0)],
+  });
+  equal(crystalDamageBonus(both, 0), 300 + 420 + 360);
+});
+
+test("crystalDamageBonus: an enemy on a Crystal Boost square takes its 200 (times its PremiumBonus) off", () => {
+  const mine = createUnit("k", unitStats({ premiumBonus: 1 }), 0, 4, 0);
+  const theirs = createUnit("g", unitStats({ premiumBonus: 1.2 }), 1, 4, 4);
+  const state = gameState([mine, theirs], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [
+      { type: "VictoryDamageAdd", x: 4, y: 0 },
+      { type: "VictoryDamageSubtract", x: 4, y: 4 },
+    ],
+  });
+  equal(crystalDamageBonus(state, 0), 300 - 240);
+  // From the other side, each is on the wrong kind of square.
+  equal(crystalDamageBonus(state, 1), 0);
+});
+
+test("crystalDamageBonus: a knocked-out unit, or one off the squares, counts for nothing", () => {
+  const down = createUnit("k", unitStats({ premiumBonus: 1.4 }), 0, 4, 0);
+  down.knockedOut = true;
+  const beside = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 5, 0);
+  const state = gameState([down, beside], {
+    settings: CRYSTAL_SQUARES,
+    premiumTiles: [{ type: "VictoryDamageAdd", x: 4, y: 0 }],
+  });
+  equal(crystalDamageBonus(state, 0), 0);
+});
+
+test("assaultSquareCount: counts the player's standing units on Assault Boost squares", () => {
+  const onOne = createUnit("e", unitStats(), 0, 4, 0);
+  const onOther = createUnit("e", unitStats(), 0, 4, 4);
+  const down = createUnit("k", unitStats(), 0, 3, 0);
+  down.knockedOut = true;
+  const enemy = createUnit("w", unitStats(), 1, 5, 0);
+  const elsewhere = createUnit("g", unitStats(), 0, 4, 2);
+  const state = gameState([onOne, onOther, down, enemy, elsewhere], {
+    premiumTiles: [
+      { type: "VictoryDamageAdd", x: 4, y: 0 },
+      { type: "victorydamageadd", x: 4, y: 4 },
+      { type: "VictoryDamageAdd", x: 3, y: 0 },
+      { type: "VictoryDamageAdd", x: 5, y: 0 },
+      { type: "Power", x: 4, y: 2 },
+    ],
+  });
+  equal(assaultSquareCount(state, 0), 2);
+  equal(assaultSquareCount(state, 1), 1);
+});
+
 test("barrierCharges: sums barrier effect values, 0 when none", () => {
   const none = withBuffs({}, []);
   equal(barrierCharges(none), 0);
@@ -222,4 +299,96 @@ test("attachBuff: pushes the spec onto the unit's buffs with its source", () => 
   const spec = buffSpec({ name: "weaponBuff" });
   attachBuff(unit, spec, unit.id);
   deepEqual(unit.buffs, [{ spec, sourceUnitId: unit.id }]);
+});
+
+// --- ally auras (the paladin's Defiance) -------------------------------------
+
+/** The paladin's Defiance: Defense +5, Resist +5, Power x1.05, one square around her. */
+const DEFIANCE = {
+  spec: buffSpec({
+    name: "paladin",
+    aura: "Defiance",
+    effects: [
+      { kind: "modifyStat", stat: "defense", mode: "add", value: 5 },
+      { kind: "modifyStat", stat: "resist", mode: "add", value: 5 },
+      { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.05 },
+    ],
+  }),
+  range: 1,
+};
+const paladin = (x: number, y: number, player = 0) =>
+  createUnit("paladin", unitStats({ aura: DEFIANCE }), player, x, y);
+const ally = (x: number, y: number, player = 0) =>
+  createUnit(
+    "ally",
+    unitStats({ power: 330, defense: 10, resist: 0 }),
+    player,
+    x,
+    y,
+  );
+
+test("effectiveStat: an ally beside a paladin - diagonals too - gets her Defiance", () => {
+  const p = paladin(2, 2);
+  const side = ally(3, 2);
+  const diagonal = ally(1, 3);
+  const state = gameState([p, side, diagonal]);
+  for (const u of [side, diagonal]) {
+    equal(effectiveStat(state, u, "defense"), 15);
+    equal(effectiveStat(state, u, "resist"), 5);
+    // 330 x 1.05 = 346.5, truncated to 346, then to the nearest 5.
+    equal(effectiveStat(state, u, "power"), 345);
+  }
+  // 50 x 1.05 = 52.5, truncated to 52 before the rounding: 50, not 55.
+  const weak = createUnit("weak", unitStats({ power: 50 }), 0, 2, 1);
+  equal(effectiveStat(gameState([p, weak]), weak, "power"), 50);
+});
+
+test("effectiveStat: Defiance misses the paladin herself, enemies, units two squares off, and stops while she's knocked out", () => {
+  const p = paladin(2, 2);
+  const far = ally(4, 2);
+  const enemy = ally(3, 2, 1);
+  const state = gameState([p, far, enemy]);
+  equal(effectiveStat(state, p, "defense"), 0, "herself");
+  equal(effectiveStat(state, far, "defense"), 10, "two squares off");
+  equal(effectiveStat(state, enemy, "defense"), 10, "the other side");
+
+  const near = ally(3, 3);
+  const down = paladin(2, 2);
+  down.knockedOut = true;
+  equal(
+    effectiveStat(gameState([down, near]), near, "defense"),
+    10,
+    "a knocked-out paladin",
+  );
+});
+
+test("effectiveStat: two paladins' auras stack, each truncated in turn", () => {
+  const between = ally(2, 2);
+  const state = gameState([paladin(1, 2), between, paladin(3, 2)]);
+  equal(effectiveStat(state, between, "defense"), 20);
+  // 330 x 1.05 = 346 (truncated), x 1.05 = 363.3 -> 363, then to 365.
+  equal(effectiveStat(state, between, "power"), 365);
+});
+
+test("effectiveStat: an aura applies after the unit's own buffs", () => {
+  const plus10 = {
+    spec: buffSpec({
+      effects: [{ kind: "modifyStat", stat: "power", mode: "add", value: 10 }],
+    }),
+    range: 1,
+  };
+  const source = createUnit("s", unitStats({ aura: plus10 }), 0, 0, 0);
+  const unit = createUnit("u", unitStats({ power: 100 }), 0, 1, 0);
+  unit.buffs = [
+    {
+      spec: buffSpec({
+        effects: [
+          { kind: "modifyStat", stat: "power", mode: "multiply", value: 2 },
+        ],
+      }),
+      sourceUnitId: 999,
+    },
+  ];
+  // (100 x 2) + 10, not (100 + 10) x 2.
+  equal(effectiveStat(gameState([source, unit]), unit, "power"), 210);
 });

@@ -174,8 +174,9 @@ export interface AttackSpec {
   /**
    * Damage multiplier for every AoE-splash target other than the one
    * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`
-   * (grenadier, voidmonk, bazooka). 0 (the default) means splashed units
-   * take no damage - only whatever knockback the blast carries.
+   * (grenadier, voidmonk, bazooka). 1 when it's left out, as the
+   * AttackInfo constructor sets it (FUN_0048dba0): the gunner's and the
+   * TF2 heavy's splash hits as hard as their shot.
    */
   aoeDamageConservation: number;
   /**
@@ -209,6 +210,30 @@ export interface AttackSpec {
    * (FUN_0042bb40 case 8).
    */
   aoeOnlyAgainstCrystals: boolean;
+  /**
+   * When true, the blast only spreads from a target the attacker isn't
+   * standing next to - up close it hits the target alone. From
+   * `<AttackInfo AOEOnlyAtRange="true">` (gunner, grenadier, TF2 demoman
+   * and heavy), AttackInfo `0x50`: the AoE builder FUN_00445cd0 zeroes
+   * the radius for a target within one square, Manhattan (0x445d9c,
+   * 0x445dde).
+   */
+  aoeOnlyAtRange: boolean;
+  /**
+   * When true, a splashed enemy the attacker has no clear shot at is
+   * spared, and whatever blocks it is hit instead - if that stands next to
+   * the target (diagonals too) and isn't caught already. From
+   * `<AttackInfo AOEReplaceWithBlockers="true">` (gunner, TF2 heavy),
+   * AttackInfo `0x51`: FUN_00445cd0 asks the blocker query (see
+   * queries.ts blockerOf) about every enemy in the blast (0x445edb).
+   */
+  aoeReplaceWithBlockers: boolean;
+  /**
+   * `<AttackInfo corpseExplosion="0.5">` (the witch), AttackInfo `0x5c`.
+   * Only its gate is used so far: an attack with one spreads no blast from
+   * a living target (FUN_00445cd0, 0x445de7). 0 for every other unit.
+   */
+  corpseExplosion: number;
   /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
@@ -351,6 +376,16 @@ export interface UnitStats {
   /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
   /**
+   * A `<BuffInfo Range="n">` on the unit's own entity: an aura its living
+   * allies within `range` squares - counted the long way, diagonals as 1 -
+   * get on their stats, the paladin's Defiance. It never reaches the unit
+   * itself, and stops while it's knocked out (FUN_00447b90). Null when the
+   * entity has no `<BuffInfo>`.
+   */
+  aura: { spec: BuffSpec; range: number } | null;
+  /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
+  notKnockbackable: boolean;
+  /**
    * `<CanDualWield/>`: on a unit (the ninja, the gunner) and on a weapon
    * (`weapon`, `tf2-gun`). A unit that has it, carrying gear that has it,
    * swings with its AttackUpgrade clip (see the client's hit-reaction.ts).
@@ -373,9 +408,10 @@ export interface GameSettings {
    * ("power" 100, "defense" 20, "resist" 20, "speed" 2, ...). Power,
    * Defense and Resist squares add `amount * premiumBonus` to that stat
    * (see buffs.ts) - Defense/Resist being percentages already, that's the
-   * tooltip's "+20%". Speed is +amount move range. Types with no gameplay hook here
-   * (victorydamageadd/subtract, teleporter, crystalspikes, sendtrain) are
-   * still listed but unused.
+   * tooltip's "+20%". Speed is +amount move range. VictoryDamageAdd/
+   * Subtract add `amount * premiumBonus` to every hit on an enemy crystal
+   * (see buffs.ts's crystalDamageBonus). Types with no gameplay hook here
+   * (teleporter, crystalspikes, sendtrain) are still listed but unused.
    */
   premiumTileAmounts: Record<string, number>;
 }

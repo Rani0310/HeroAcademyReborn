@@ -89,6 +89,8 @@ export async function loadDatabase(
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
+      notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
+      aura: parseUnitAura(entityEl, name),
       ignoresEquipClassRestrictions: hasChild(
         entityEl,
         "IgnoresEquipClassRestrictions",
@@ -178,6 +180,24 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     aura: info ? (childText(info, "Aura") ?? "") : "",
     effects: info ? parseBuffEffects(info) : [],
     consume: parseConsume(info && childText(info, "ConsumeType")),
+  };
+}
+
+/**
+ * A unit's own `<BuffInfo Range="n">` - its aura (the paladin's Defiance):
+ * the same buff fields an item's has, plus how far it reaches (`Range`,
+ * 0 when left out, as the original's BuffInfo starts - 0x48fb43). Null for
+ * an entity without one.
+ */
+function parseUnitAura(
+  entityEl: Element,
+  name: string,
+): { spec: BuffSpec; range: number } | null {
+  const info = entityEl.querySelector(":scope > BuffInfo");
+  if (!info) return null;
+  return {
+    spec: parseBuffSpec(entityEl, name),
+    range: attrInt(info, "Range", 0),
   };
 }
 
@@ -312,11 +332,14 @@ function parseAttackSpec(
     radialKnockback: flag("radialKnockback"),
     arcingKnockback: flag("arcingKnockback"),
     magnetRange: el ? attrInt(el, "MagnetRange", 0) : 0,
-    aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 0) : 0,
+    aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 1) : 1,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     ignoresBlockers: el?.hasAttribute("ignoresBlockers") ?? false,
     aoeOnlyAgainstCrystals: flag("AOEOnlyAgainstCrystals"),
+    aoeOnlyAtRange: flag("AOEOnlyAtRange"),
+    aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),
+    corpseExplosion: el ? attrFloat(el, "corpseExplosion", 0) : 0,
     attachOnHit,
     chain,
     meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,
@@ -591,6 +614,36 @@ export async function loadPuppetUpgrades(
     if (upgrades.length > 0) {
       byName.set(requiredAttr(entityEl, "name"), upgrades);
     }
+  }
+  return byName;
+}
+
+/**
+ * A type's puppet anchor when database.xml gives it none: the middle of
+ * the puppet's box, which the original's EntityTypeInfo constructor sets
+ * (`+0x1f4`, 0x48eb5e) before `<AnchorPoint>` overrides it.
+ */
+export const DEFAULT_ANCHOR_POINT = { x: 0.5, y: 0.5 };
+
+/**
+ * Loads each entity's `<AnchorPoint x= y=>`, keyed by name: the fraction of
+ * its puppet's box that stands on the unit's position (see puppet-loader.ts's
+ * artOffset). The original reads it at 0x48fa56, and an attribute left out
+ * keeps DEFAULT_ANCHOR_POINT's value. An entity without one isn't in the map.
+ */
+export async function loadAnchorPoints(
+  url: string,
+): Promise<Map<string, { x: number; y: number }>> {
+  const doc = await fetchXML(url);
+  const byName = new Map<string, { x: number; y: number }>();
+
+  for (const entityEl of children(doc.documentElement, "entity")) {
+    const anchorEl = entityEl.querySelector(":scope > AnchorPoint");
+    if (!anchorEl) continue;
+    byName.set(requiredAttr(entityEl, "name"), {
+      x: attrFloat(anchorEl, "x", DEFAULT_ANCHOR_POINT.x),
+      y: attrFloat(anchorEl, "y", DEFAULT_ANCHOR_POINT.y),
+    });
   }
   return byName;
 }

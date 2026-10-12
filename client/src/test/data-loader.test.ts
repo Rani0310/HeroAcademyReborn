@@ -11,6 +11,8 @@ import {
   loadPremiumTileInfo,
   loadPuppetPaths,
   loadPuppetUpgrades,
+  loadAnchorPoints,
+  DEFAULT_ANCHOR_POINT,
   loadProjectiles,
   loadSettings,
   loadPuzzle,
@@ -41,7 +43,9 @@ const DB = `<database>
                 AOEDamageConservation="0.25" ignoresBlockers=""
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
-                meleeAnim="AttackMelee" rangedAnim="AttackThrow">
+                meleeAnim="AttackMelee" rangedAnim="AttackThrow"
+                AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
+                corpseExplosion="0.5">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
     </AttackInfo>
@@ -81,7 +85,15 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+
+  <entity name="paladinlike">
+    <BuffInfo Range="1">
+      <Aura>Defiance</Aura>
+      <Effect type="modifyStat" target="Defense" relativity="absolute">5</Effect>
+    </BuffInfo>
+  </entity>
+  <entity name="spylike"><BuffInfo><Effect type="untargettableAtRangeIfAlive" /></BuffInfo></entity>
 
   <entity name="necrolike"><RaiseDead> archerlike </RaiseDead></entity>
   <entity name="monklike"><RaiseDead PreserveTargetType="true">wraithlike</RaiseDead></entity>
@@ -311,6 +323,9 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeFriendlyFire: false,
     ignoresBlockers: true, // the tag's presence alone, value unread
     aoeOnlyAgainstCrystals: false,
+    aoeOnlyAtRange: true,
+    aoeReplaceWithBlockers: true,
+    corpseExplosion: 0.5,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
@@ -320,6 +335,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   });
 
   // chainJumps set, radius/falloff absent -> their fallbacks
+  // An AttackInfo that leaves them out: a splash at full strength, no
+  // corpse explosion.
+  equal(db.get("chainonly")!.attack.aoeDamageConservation, 1);
+  equal(db.get("chainonly")!.attack.corpseExplosion, 0);
   deepEqual(db.get("chainonly")!.attack.chain, {
     radius: 1,
     jumps: 2,
@@ -360,8 +379,21 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(crystal.inanimate, true);
   equal(crystal.victoryUnit, true);
   equal(crystal.notEquippable, true);
+  equal(crystal.notKnockbackable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
   equal(crystal.canDualWield, true);
+  // A unit's own <BuffInfo> is its aura, reaching Range squares - 0 when
+  // the attribute's left out.
+  deepEqual(db.get("paladinlike")!.aura, {
+    spec: {
+      name: "paladinlike",
+      aura: "Defiance",
+      effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 5 }],
+      consume: "never",
+    },
+    range: 1,
+  });
+  equal(db.get("spylike")!.aura!.range, 0);
 
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
@@ -376,6 +408,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.inanimate, false);
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
+  equal(bare.notKnockbackable, false);
+  equal(bare.aura, null);
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
@@ -397,11 +431,14 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radialKnockback: false,
     arcingKnockback: false,
     magnetRange: 0,
-    aoeDamageConservation: 0,
+    aoeDamageConservation: 1, // the AttackInfo constructor's
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
     ignoresBlockers: false,
     aoeOnlyAgainstCrystals: false,
+    aoeOnlyAtRange: false,
+    aoeReplaceWithBlockers: false,
+    corpseExplosion: 0,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
     meleeDamageMultiplier: 1,
@@ -675,6 +712,28 @@ test("loadPuppetUpgrades: each entity's <Upgrade> paths in tier order, blank one
       ],
     ],
   );
+});
+
+test("loadAnchorPoints: each entity's <AnchorPoint>, an attribute left out keeping the default", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
+      <entity name="engineer"><AnchorPoint x="0.35" y="0.22"/></entity>
+      <entity name="lopsided"><AnchorPoint y="0.3"/></entity>
+      <entity name="unanchored"><Puppet>Civ/X</Puppet></entity>
+    </database>`,
+  });
+  const anchors = await loadAnchorPoints("db.xml");
+  deepEqual(
+    [...anchors],
+    [
+      ["crystal", { x: 0.5, y: 0.22 }],
+      ["engineer", { x: 0.35, y: 0.22 }],
+      ["lopsided", { x: 0.5, y: 0.3 }],
+    ],
+  );
+  // The original's EntityTypeInfo starts every type at the box's middle.
+  deepEqual(DEFAULT_ANCHOR_POINT, { x: 0.5, y: 0.5 });
 });
 
 test("loadProjectiles: reads <ProjectileInfo>, skips entities without one, falls back on unknown move/orient types", async () => {

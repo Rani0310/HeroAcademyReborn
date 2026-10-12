@@ -26,16 +26,11 @@ const SELECTED_OUTLINE_COLOR = "#ffd75e";
 // arc-height (puppet-units) into board tiles for its own travel-time math
 // (projectile-motion.ts) without duplicating the constant.
 export const PUPPET_UNITS_PER_TILE = 100;
-// Extra puppet-space (+Y-up) lift applied to every aura effect on top of
-// its own settings.xml <OffsetY>, so head-height ones (KnockedOut's ring
-// at 15) clear the head instead of overlapping it. One shared nudge
-// rather than a per-aura fudge - tune if an effect sits wrong.
-const AURA_EXTRA_LIFT = 15;
 // Health bar's aspect ratio - matches the real Health-*.png art (154x18 hd/
 // 77x9 sd, same ratio either way) so the bar scales as one unit with `ts`
 // instead of a fixed pixel height that'd look right at only one distance.
 const HEALTH_BAR_ASPECT = 154 / 18;
-// How far above a unit's own feet anchor (#drawUnit's `anchor`, see there)
+// How far above a unit's own feet anchor (#drawUnit's `feet`, see there)
 // its health bar sits, as a multiple of `ts` - the real game floats it
 // above the head, not the feet. Picked visually against a reference
 // screenshot, not reverse-engineered - tune to taste.
@@ -54,7 +49,7 @@ const ATTACK_TARGET_RING_SCALE = 1.5;
 // guessed; picked visually otherwise, see ATTACK_TARGET_RING_SCALE.
 const ATTACK_TARGET_RING_SPIN_SPEED = -0.6;
 const BLOCKED_TARGET_ICON_SCALE = 0.85;
-// How far above a target's own feet anchor (#drawUnit's `anchor`) both
+// How far above a target's own feet anchor (#drawUnit's `feet`) both
 // icons above are centered, as a multiple of `ts` - so the ring/icon sits
 // centered on the unit's body instead of down at its feet. Picked
 // visually, see ATTACK_TARGET_RING_SCALE.
@@ -202,14 +197,13 @@ const ARROW_BOB_DISTANCE = 7;
 const ARROW_BOB_HZ = 1.1;
 
 // The victory/defeat celebration, drawn centred on the screen - see
-// game-controller.ts's #gameOverEffectDraws(). Half the scale a puppet
-// standing on the board gets: these are screen art rather than board art,
-// and their -hd textures are 2 pixels per design pixel, the same as the
-// menus' chrome (which is why challenges.html draws its -hd buttons at
-// their plain size). At this scale the banner lands at a bit over half the
-// screen's width, with the cheering units still visible around it; at the
-// board's own scale it covered them completely.
-const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE / 2;
+// game-controller.ts's #gameOverEffectDraws() - at a canvas pixel per
+// puppet unit: its -hd art at its own pixel size. The banner lands at a bit
+// over half the screen's width, with the cheering units still visible
+// around it. (It used to be drawn at half that, to undo the BoneRoot scale
+// of 2 these clips carry being applied on top of their bones - see
+// assets' attachmentTransformOps.)
+const GAME_OVER_EFFECT_SCALE = PUPPET_UNITS_PER_TILE;
 
 /** What a hint arrow points at, resolved by the renderer (which is what knows where any of these actually are) - see ArrowDraw. */
 export type ArrowTarget =
@@ -242,10 +236,10 @@ export interface GameOverEffectDraw {
   pose: PuppetPose;
   /**
    * The puppet's CornerOffset point this frame, in the pose's own space
-   * (puppet units, +y down) - see puppet-loader.ts's cornerPointAt. The
-   * challenge celebration's is 130 below its origin (doubled by its
-   * BoneRoot), which is what lifts "Victory!" above the middle to clear
-   * the end-of-challenge card's buttons; the defeat puppets' is (0, 0).
+   * (puppet units, +y down) - see puppet-loader.ts's cornerPoint. The
+   * challenge celebration's is 130 below its origin, which is what lifts
+   * "Victory!" above the middle to clear the end-of-challenge card's
+   * buttons; the defeat puppets' is (0, 0).
    */
   corner: { x: number; y: number };
 }
@@ -511,15 +505,16 @@ export interface HealthBarImages {
 
 /**
  * One aura effect to draw on a unit this frame - its sampled pose plus
- * where it goes: `offsetY` in puppet space (+Y up) from the unit's
- * anchor, `zOrder` deciding whether it's painted behind the unit sprite
- * (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
+ * where it goes: `at`, its origin from the unit's tile centre in puppet
+ * units, +y down, the unit's facing already applied (see puppet-loader.ts's
+ * auraOffset), and `zOrder` deciding whether it's painted behind the unit
+ * sprite (< 0) or over it (>= 0). From settings.xml's `<Aura>` table via
  * game-controller.ts.
  */
 export interface AuraDraw {
   pose: PuppetPose;
   zOrder: number;
-  offsetY: number;
+  at: { x: number; y: number };
 }
 
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
@@ -595,10 +590,12 @@ export interface CastEffectDraw {
   pose: PuppetPose;
   x: number;
   y: number;
-  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets - below 1 for an effect the original's spawner drops onto the board (see game-controller.ts's BOARD_EFFECT_SCALE). */
+  /** Multiplies the tile-relative scale a unit's puppet on the same tile gets. 1 for every effect the game spawns today: the original's spawner (FUN_00434ff0) never scales one; an effect spawned at another's bone takes its parent's. */
   scale: number;
   /** Puppet units from the tile's feet anchor (+y down, the spawner's facing already applied) - an effect spawned at a bone (see puppet-loader.ts's bonePointAt). Absent: at the feet. */
   offsetUnits?: { x: number; y: number };
+  /** `offsetUnits` is from the tile's centre instead of its feet anchor: an effect spawned on a unit, whose bone points count from its tile's centre, as its art does (see game-controller.ts's #bonePoint). */
+  fromTileCentre?: boolean;
   /** -1 mirrors it: an effect a unit spawns at one of its bones faces the way the unit does. Absent: 1. */
   facing?: 1 | -1;
   /** Set for a puppet `<LaunchArt>` (the pyro's flame): turned to point at this spot (fractional tiles - where the shot lands) instead of mirrored. */
@@ -623,7 +620,7 @@ export interface ProjectileDraw {
   /** The attacker's and target's whole tiles. */
   from: GridPos;
   to: GridPos;
-  /** Where the attacker's BoneLaunchpoint was at launch: puppet units from its feet anchor, +y down, facing applied. Null for a clip with no such bone. */
+  /** Where the attacker's BoneLaunchpoint was at launch: puppet units from its tile's centre, +y down, facing applied (see game-controller.ts's #bonePoint). Null for a clip with no such bone. */
   launchOffsetUnits: { x: number; y: number } | null;
   /** How far along it is, 0 at launch to 1 on arrival. */
   fraction: number;
@@ -694,6 +691,12 @@ export interface RenderState {
   unitOpacity: Map<number, number>;
   /** Which way each on-board unit id is currently facing: 1 = right (+x, unflipped art), -1 = left (mirrored). Falls back to 1 when absent. */
   facings: Map<number, 1 | -1>;
+  /** Where each on-board unit id's art stands: puppet units from its tile's centre, +y down, its facing already applied - see puppet-loader.ts's artOffset. Falls back to the centre itself when absent (no art loaded yet). */
+  artOffsets: Map<number, { x: number; y: number }>;
+  /** How much bigger than normal each unit id is drawn, about its tile's centre - only while it pops in as it's deployed (see game-controller.ts's DEPLOY_POP_SCALE). Falls back to 1 when absent. */
+  unitScales: Map<number, number>;
+  /** How far each on-board unit id an arcing knockback is hopping over is lifted (puppet units) and has spun (radians clockwise) about its position - see hit-reaction.ts's arcingHop. Its auras and health bar go with it. Absent when it isn't hopping. */
+  unitHops: Map<number, { lift: number; spin: number }>;
   /** Aura effects to draw on each on-board unit id this frame (buff auras + the knocked-out ring), back-to-front within the unit - see AuraDraw and game-controller.ts's render(). Absent / empty for a unit with no active status. */
   auraPoses: Map<number, AuraDraw[]>;
   /** The puzzle's real board-art image (see game-controller.ts's board-art loading), or null if it failed to load / the puzzle has none - falls back to the flat checkerboard grid (FLAT_CALIBRATION) either way. */
@@ -1001,6 +1004,9 @@ export class Renderer {
               state.auraPoses.get(unit.id) ?? [],
               pos,
               state.facings.get(unit.id) ?? 1,
+              state.artOffsets.get(unit.id) ?? { x: 0, y: 0 },
+              state.unitScales.get(unit.id) ?? 1,
+              state.unitHops.get(unit.id),
               state.selectedUnit !== null
                 ? 1
                 : (state.healthBarOpacity.get(unit.id) ?? 0),
@@ -1441,7 +1447,10 @@ export class Renderer {
     for (const effect of state.castEffects) {
       if (effect.layer !== layer || effect.pose.length === 0) continue;
       const ts = this.#localTileSize(effect.x, effect.y);
-      const at = this.#feetPoint(effect, effect.offsetUnits);
+      // fromTileCentre only ever comes with an offset - a unit's bone point.
+      const at = effect.fromTileCentre
+        ? this.#fromTileCentre(effect, effect.offsetUnits!)
+        : this.#feetPoint(effect, effect.offsetUnits);
       if (!effect.aimAt) {
         this.#drawPuppet(
           effect.pose,
@@ -1474,10 +1483,10 @@ export class Renderer {
   }
 
   /**
-   * `tile`'s feet anchor on screen (the one #drawUnit stands a unit on -
-   * see its comment for why this is 1-0.85, not 0.85), moved by `offset`
-   * puppet units at that tile's scale - a bone's position, from
-   * puppet-loader.ts's bonePointAt.
+   * `tile`'s feet anchor on screen (the one #drawUnit floats a health bar
+   * off - see its comment for why this is 1-0.85, not 0.85), moved by
+   * `offset` puppet units at that tile's scale - a bone's position on an
+   * effect standing there, from puppet-loader.ts's bonePointAt.
    */
   #feetPoint(tile: GridPos, offset?: { x: number; y: number }): GridPos {
     const feet = this.#gridToCanvas(tile.x + 0.5, tile.y + (1 - 0.85));
@@ -1487,6 +1496,21 @@ export class Renderer {
     return {
       x: feet.x + offset.x * pxPerUnit,
       y: feet.y + offset.y * pxPerUnit,
+    };
+  }
+
+  /**
+   * `offset` puppet units from `tile`'s centre - the original's unit
+   * position (#unitPoint) - at that tile's scale: where a unit's art stands
+   * (#drawUnit), or one of its bones is.
+   */
+  #fromTileCentre(tile: GridPos, offset: { x: number; y: number }): GridPos {
+    const centre = this.#gridToCanvas(tile.x + 0.5, tile.y + 0.5);
+    const pxPerUnit =
+      this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
+    return {
+      x: centre.x + offset.x * pxPerUnit,
+      y: centre.y + offset.y * pxPerUnit,
     };
   }
 
@@ -1503,9 +1527,10 @@ export class Renderer {
   #drawProjectiles(state: RenderState): void {
     const { ctx } = this;
     for (const p of state.projectiles) {
-      const launch = p.launchOffsetUnits
-        ? this.#feetPoint(p.from, p.launchOffsetUnits)
-        : this.#gridToCanvas(p.from.x + 0.5, p.from.y + 0.5);
+      const launch = this.#fromTileCentre(
+        p.from,
+        p.launchOffsetUnits ?? { x: 0, y: 0 },
+      );
       const target = this.#unitPoint(p.to, SHOT_LANDING_LIFT_POINTS);
       const f = p.fraction;
       const scale =
@@ -1535,7 +1560,7 @@ export class Renderer {
    * points - the point its hits, chain bolts and launch flashes are
    * placed from. That's the tile's centre (FUN_00452880 adds half a tile
    * on both axes - see re/README.md's "Board tile->screen positioning"),
-   * above where the unit's feet are drawn (#drawUnit's 1-0.85 anchor).
+   * which the unit's art hangs from (#drawUnit).
    */
   #unitPoint(tile: GridPos, liftPoints: number): GridPos {
     const node = this.#gridToCanvas(tile.x + 0.5, tile.y + 0.5);
@@ -1638,7 +1663,7 @@ export class Renderer {
   #drawSmokePuff(puff: SmokePuffDraw): void {
     const ts = this.#localTileSize(puff.x, puff.y);
     const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
-    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
+    // See #drawUnit's feet comment for why this is 1-0.85, not 0.85.
     const feet = this.#gridToCanvas(puff.x + 0.5, puff.y + (1 - 0.85));
     const anchorY =
       feet.y + SMOKE_PUFF_DROP_POINTS * HD_PX_PER_POINT * pxPerUnit;
@@ -1987,7 +2012,7 @@ export class Renderer {
     if (!image) return;
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
+    // See #drawUnit's feet comment for why this is 1-0.85, not 0.85.
     const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
     const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
     // The original shows every reticle through one sprite, swapping its
@@ -2011,7 +2036,7 @@ export class Renderer {
   #drawBlockedTargetIcon(state: RenderState, target: Unit): void {
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    // See #drawUnit's anchor comment for why this is 1-0.85, not 0.85.
+    // See #drawUnit's feet comment for why this is 1-0.85, not 0.85.
     const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
     const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
     const pulse =
@@ -2070,6 +2095,12 @@ export class Renderer {
     auraDraws: AuraDraw[],
     pos: GridPos,
     facing: 1 | -1,
+    /** Where the art stands from the tile's centre - see RenderState.artOffsets. */
+    art: { x: number; y: number },
+    /** See RenderState.unitScales. */
+    size: number,
+    /** See RenderState.unitHops. */
+    hop: { lift: number; spin: number } | undefined,
     /** The health bar's opacity: 0 draws none. */
     healthBarOpacity: number,
     hp: number,
@@ -2080,38 +2111,55 @@ export class Renderer {
   ): void {
     if (opacity <= 0) return;
     const ts = this.#localTileSize(pos.x, pos.y);
-    // Feet anchor: horizontally centered on the tile, vertically near its
-    // near/bottom edge (0.85 of the way down) - nudged up from the old
-    // uniform-grid version's 0.92 so units sit higher on the tile instead
-    // of crowding its front edge; expressed in continuous grid coordinates
-    // so it still works mid-move and inside a perspective-warped tile.
-    // Passed as 1-0.85 (not 0.85) because #gridToCanvas mirrors its gy
+    // The art stands `art` from the tile's centre, the original's unit
+    // position - see puppet-loader.ts's artOffset - and each aura its own
+    // `at`. All of it is sized about that centre, the point the original's
+    // node scales about.
+    const origin = this.#fromTileCentre(pos, {
+      x: art.x * size,
+      y: art.y * size,
+    });
+    const artTs = ts * size;
+    // The health bar still floats off the feet anchor the art used to
+    // stand on: horizontally centered on the tile, vertically near its
+    // near/bottom edge (0.85 of the way down); expressed in continuous grid
+    // coordinates so it still works mid-move and inside a perspective-warped
+    // tile. Passed as 1-0.85 (not 0.85) because #gridToCanvas mirrors its gy
     // argument (see that method's own comment) - mirroring a point 0.85
     // of the way through a row lands it 0.15 of the way through the
     // (correctly row-swapped) tile that now renders there, not 0.85.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
+    const feet = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
 
-    const scale = ts / PUPPET_UNITS_PER_TILE;
     const drawAura = (aura: AuraDraw) => {
       if (aura.pose.length === 0) return;
-      this.#drawPuppet(
-        aura.pose,
-        anchor.x,
-        anchor.y - (aura.offsetY + AURA_EXTRA_LIFT) * scale,
-        facing,
-        ts,
-      );
+      const at = this.#fromTileCentre(pos, {
+        x: aura.at.x * size,
+        y: aura.at.y * size,
+      });
+      this.#drawPuppet(aura.pose, at.x, at.y, facing, artTs);
     };
     // Painter's order within the unit: negative-zOrder auras behind the
     // sprite, then the sprite, then the rest on top - each group by
     // ascending zOrder. A fading unit takes its auras with it.
     const byZ = [...auraDraws].sort((a, b) => a.zOrder - b.zOrder);
+    // Mid-hop, the whole unit - its auras and health bar too, all children
+    // of its node in the original - is lifted and turned about its position.
+    this.ctx.save();
+    if (hop) {
+      const centre = this.#fromTileCentre(pos, { x: 0, y: 0 });
+      this.ctx.translate(
+        centre.x,
+        centre.y - (hop.lift * ts) / PUPPET_UNITS_PER_TILE,
+      );
+      this.ctx.rotate(hop.spin);
+      this.ctx.translate(-centre.x, -centre.y);
+    }
     this.ctx.save();
     this.ctx.globalAlpha = opacity;
     for (const aura of byZ) if (aura.zOrder < 0) drawAura(aura);
 
     if (pose && pose.length > 0) {
-      this.#drawPuppet(pose, anchor.x, anchor.y, facing, ts);
+      this.#drawPuppet(pose, origin.x, origin.y, facing, artTs);
     }
 
     for (const aura of byZ) if (aura.zOrder >= 0) drawAura(aura);
@@ -2122,8 +2170,8 @@ export class Renderer {
       this.ctx.globalAlpha = healthBarOpacity;
       this.#drawHealthBar(
         unit,
-        anchor.x,
-        anchor.y,
+        feet.x,
+        feet.y,
         ts,
         hp,
         effectHp,
@@ -2131,6 +2179,7 @@ export class Renderer {
       );
       this.ctx.restore();
     }
+    this.ctx.restore();
   }
 
   /** Real unit art: each part is one sprite, positioned/rotated per its animation-sampled bone transform. `facing` mirrors the whole puppet left/right around its own anchor - the art is authored facing right (+x), so -1 flips it. `ts` is this unit's local tile size in pixels (see #localTileSize) - nearer tiles draw bigger, matching the board's own perspective. */
