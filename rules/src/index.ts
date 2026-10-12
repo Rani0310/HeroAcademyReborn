@@ -42,6 +42,7 @@ export {
   mitigate,
   resolveDamage,
   isBigAttack,
+  isWounded,
 } from "./queries.js";
 export type {
   GameEvent,

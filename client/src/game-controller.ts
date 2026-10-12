@@ -18,6 +18,7 @@ import {
   resolveAttack,
   applyAttackResult,
   isBigAttack,
+  isWounded,
   effectiveStat,
   computeHealTargets,
   resolveHeal,
@@ -1004,7 +1005,7 @@ export class GameController {
   #healTargetRingImage: HTMLImageElement | null = null;
   /** The real ally-ability reticle (AllyReticle01_OutsideRing.png/-hd.png, the binary's "abilityReticle") - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #allyTargetRingImage: HTMLImageElement | null = null;
-  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"), for a body a raiser would raise from - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
+  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"), for a body a raiser would raise from or a unit a cut-down bonus would land on - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #raiseTargetRingImage: HTMLImageElement | null = null;
   /** The TeleportSwap smoke puff's two halves (NinjaSmoke_Top/_Bottom.png) - see #loadSmokeArt(). Either can be null (load failed), and then that half just isn't drawn. */
   #smokeImages: {
@@ -1504,6 +1505,13 @@ export class GameController {
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
       if (deployEffect) paths.add(deployEffect);
       const stats = this.#database.get(typeName);
+      // A cut-down attack can play the Ability clip, effects and all (see
+      // #attack).
+      if ((stats?.attack.cutdownBonus ?? 0) > 0) {
+        for (const tag of clipPuppet?.spawnEffectTags.Ability ?? []) {
+          paths.add(tag.filename);
+        }
+      }
       const heal = stats?.heal;
       // A heal that can restore no HP (RoleBonus 0), revive nobody and
       // attach nothing isn't a usable ability - rules' computeHealTargets
@@ -2749,10 +2757,14 @@ export class GameController {
       nowMs,
     );
 
-    // A raiser's bodies take the second attack reticle (FUN_0044b530's
-    // frame 1, for an attacker with a raise type aimed at a knocked-out
-    // unit), the rest the first.
+    // FUN_0044b530 gives a target the second attack reticle (frame 1) when
+    // the selected unit's cut-down bonus would land on it - it isn't
+    // Wounded (0x44b5e1) - or it's a body a raiser would raise from
+    // (0x44b64d). The rest take the first.
+    const cutsDown = (this.selectedUnit?.stats.attack.cutdownBonus ?? 0) > 0;
     const raises = !!this.selectedUnit?.stats.raiseDead;
+    const secondRing = (t: Unit) =>
+      (cutsDown && !isWounded(t)) || (raises && t.knockedOut);
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
     // ability reticle (FUN_00477d10 at 0x477f4d).
@@ -2766,12 +2778,8 @@ export class GameController {
       units,
       tileGlow,
       moveRange: this.moveRange,
-      attackTargets: raises
-        ? this.attackTargets.filter((t) => !t.knockedOut)
-        : this.attackTargets,
-      raiseTargets: raises
-        ? this.attackTargets.filter((t) => t.knockedOut)
-        : [],
+      attackTargets: this.attackTargets.filter((t) => !secondRing(t)),
+      raiseTargets: this.attackTargets.filter(secondRing),
       bodyDeployTargets: ontoBodies
         ? this.game.units.filter(
             (u) => u.knockedOut && this.deployTargets.has(`${u.x},${u.y}`),
@@ -3512,7 +3520,8 @@ export class GameController {
    * case, not traced in the original's tag player). Only an attack clip's
    * unanchored tags, and a Revived clip's (a raised phantom's spawn burst),
    * are this method's: a heal's Ability clip plays its own through
-   * #spawnHealEffects.
+   * #spawnHealEffects, and an attack's (the axe thrower's cut-down throw)
+   * through #attack.
    */
   #triggerBoneEffects(
     unit: Unit,
@@ -4609,21 +4618,36 @@ export class GameController {
     // the attack resolves: it's the Power this hit is made with, and the
     // hit can use up the buff behind it (a scroll wears off on attack).
     const bigAttack = !raising && isBigAttack(this.game, attacker);
-    const attackerPuppet = this.#unitPuppet(attacker);
-    const animName: AnimName = raising
-      ? "Ability"
-      : attackAnim(
-          requestedAnim,
-          bigAttack,
-          this.#dualWielding(attacker),
-          (name) => !!attackerPuppet?.clips[name],
-        );
-
     // resolveAttack works out the whole exchange (damage, knockback,
     // leech, KOs) against the current state without touching it;
     // applyAttackResult then commits it. The returned event list is what
     // drives the reactions below - see rules/src/combat.ts.
     const result = resolveAttack(this.game, attacker.id, defender.id);
+    // An axe thrower's cut-down throw - one that hit a unit above half its
+    // health (a quarter, for a crystal) - plays its Ability clip, or its
+    // AttackBig if the attack is big, and still fires its axe
+    // (FUN_0042d720 at 0x42e481). FUN_00435eb0 asks the Wounded test about
+    // each unit the action hit (it skips the attacker's own record, which
+    // `hits` never holds), on the HP fraction its record saved before the
+    // hit - the same HP the bonus was judged on, so every throw that gets
+    // the bonus plays it, even one that takes a unit down to half. Read
+    // here, before the result is applied.
+    const cutsDown =
+      spec.cutdownBonus > 0 &&
+      result.hits.some((hit) => !isWounded(this.#unitById(hit.unitId)!));
+    const attackerPuppet = this.#unitPuppet(attacker);
+    const animName: AnimName = raising
+      ? "Ability"
+      : cutsDown
+        ? bigAttack
+          ? "AttackBig"
+          : "Ability"
+        : attackAnim(
+            requestedAnim,
+            bigAttack,
+            this.#dualWielding(attacker),
+            (name) => !!attackerPuppet?.clips[name],
+          );
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active. A consume that earns
     // the wraith a new tier then plays that look's Ability flourish, as
@@ -4644,6 +4668,25 @@ export class GameController {
         tier: attacker.soulsConsumed,
         atMs: this.#animMs + clipDuration(attackerPuppet, animName) * 1000,
       });
+    }
+    // An attack played with the Ability clip spawns that clip's effects
+    // with no bone itself - the axe thrower's FX-AxThrowerAbility01 at
+    // 0.208s - on its tile, facing its target: #triggerBoneEffects leaves
+    // an Ability clip's to the action that plays it, as a heal does.
+    if (animName === "Ability") {
+      for (const tag of attackerPuppet?.spawnEffectTags.Ability ?? []) {
+        if (tag.bone) continue;
+        void this.#loadAndPushCastEffect(
+          tag.filename,
+          attacker.x,
+          attacker.y,
+          tag.time,
+          "front",
+          false,
+          1,
+          { facing: this.#currentFacing(attacker) },
+        );
+      }
     }
     // Where everyone the attack strikes stands, in the order it strikes
     // them - a chain's links after the attacker. Taken before the result

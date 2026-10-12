@@ -426,8 +426,8 @@ agrees:
   (`[ebp-0xc9]`) only bumps a stats counter when the attacker's type is
   named "axethrower" (`0x447261`). It isn't gameplay.
 - **How much.** The flat bonus joins at `0x446ee8`: `fild P; fmul
-  product; fiadd flat; _ftol2_sse`. That is, `incoming = trunc(P ×
-  float32(multipliers) + flat)`. Neither the ranged multiplier nor a
+product; fiadd flat; _ftol2_sse`. That is, `incoming = trunc(P ×
+float32(multipliers) + flat)`. Neither the ranged multiplier nor a
   splash's share scales it, and Defense/Resist then mitigate it with the
   rest.
 - **Other terms in the same flat bonus**, none ported yet:
@@ -440,15 +440,63 @@ agrees:
     Shaolin units): `trunc(float32(2^(n-2)) × 200)` with `n` from
     `FUN_0044cf10`, when `n > 1`.
 
+- **The ring.** The attack-target ring picker `FUN_0044b530` gives a
+  target the second reticle (frame 1, `AttackReticle2`, red with gold
+  inside) when the attacker's `+0x48` is above 0 and `FUN_0044e610(-1)`
+  says the target is **not** Wounded (`0x44b5e1`). That's exactly when the
+  bonus would land. Execute (`0x44b60d`) gives it to a target that **is**
+  Wounded.
+- **The clip.** The action visuals (`FUN_0042d720`) run four record
+  checks at `0x42e0a1`: `FUN_00435d10` (a raise), `FUN_00435df0`
+  (execute), `FUN_00435eb0` (cutdown) and `FUN_00435f70`. `FUN_00435eb0`
+  is true when the attacker's `+0x48` is above 0 and any hit record other
+  than the attacker's own is for a unit `FUN_0044e610(record+0x10)` says
+  isn't Wounded. At `0x42e481`, cutdown or execute plays AttackBig (10) for
+  a big attack and **Ability** (22) otherwise. The ranged flag stays set,
+  so the axe still flies. The axe thrower's Ability01 hits at 1.0s, plays
+  `ORC_AxeThrower_Attack.mp3`, and spawns
+  `Civ/Orcs/Effects/FX-AxThrowerAbility01` (no bone) at 0.208s.
+  - **Whose HP: before the hit** (corrected 2026-10-12). Every throw that
+    gets the bonus plays Ability, including one that takes a unit down to
+    exactly half. The user saw this in the original. A record's `+0x10`
+    starts at -1.0 (constructor `FUN_00429eb0`, which means "measure the
+    HP live"). The visuals are built after the executor has changed the
+    board: `0x456d2d` executes, `FUN_00456d70` queues the action, then
+    `FUN_00457720` builds its visuals (`0x4577d8`). So a -1 would mean the
+    HP after the hit. But a target's record holds its HP fraction from
+    before the hit:
+    - The resolver's achievement check at `0x44716c` compares the target
+      record's `+0x10` with 1.0, which means nothing for a -1.
+    - `FUN_00448870` writes a unit's fraction (computed inline, not
+      through `FUN_0044dfb0`) and its position (`+0x18`/`+0x1c`) into its
+      record. The executor calls it for the actor (`0x42bf76`), and the
+      one-square mover calls it at `0x4489d7`. The call that fills a struck
+      target's record isn't traced yet.
+
+    An earlier reading said "after the hit". It came from checking only
+    the instructions right after each record lookup (`FUN_004314e0`), which
+    missed `FUN_00448870`'s write 16 instructions later.
+  - Execute's check (`FUN_00435df0`) also needs the record's after-state
+    to be 9 or 10 (knocked out or gone) and type 2.
+  - Two things the README's "Hit reactions" notes left open turn out to be
+    the attacker's own record. `[record+0x30]` is its effective Power
+    before the attack (`0x4461c2`). Bit 4 of its bit set (`+0x80`) is set
+    by the ComboCapable branch (`0x446deb`).
+
 Meet the Tribe 1/7, "He Stands Alone" (challenge043), shows it. The knight
 on a Defense square (stat 40) at 980/1000 takes 240 (400 less 40%), then
-240 again (740 is 74%), then 120 (500 is exactly half). Cutdown alone
-doesn't make the board winnable. After two throws the knight is Wounded at
-500, which is exactly when the warrior's execute can finish it.
+240 again (740 is 74%), then 120 (500 is exactly half). The first two
+throws play the Ability clip; the third, with no bonus, is the plain
+throw. Cutdown alone doesn't make the board winnable. After two throws the
+knight is Wounded at 500, which is exactly when the warrior's execute can
+finish it.
 
 Ported in `rules/src/queries.ts` `isWounded()` and `combat.ts`
 `resolveHits()` (its `cutdownBonus` param, passed by `resolveAttack()`
-only). `client/src/data-loader.ts` reads the attribute. The rules use
+only). `client/src/data-loader.ts` reads the attribute. The ring and the
+clip are in `client/src/game-controller.ts`: `render()`'s `secondRing`,
+and `#attack`'s `cutsDown`. `#attack` also spawns the Ability clip's
+bone-less effects, and `#preloadEffects` loads them. The rules use
 `<Inanimate/>` alone for the 0.25 limit: every `victoryHealthPool` unit
 in the shipped puzzles is a crystal (124 preplaces), and those are all
 Inanimate. Max HP is `Unit.maxHp`, which doesn't include the
@@ -1035,8 +1083,9 @@ The target highlighter (`FUN_00477d10`) sets each target's ring with
 
 Ported in the client's `game-controller.ts` (`raiseTargets`,
 `bodyDeployTargets`, `#raiseTargetRingImage`, `BOARD_EFFECT_SCALE`) and
-`render.ts` (`#drawTargetIcons`). Not ported: the frame-1 and frame-4
-cases beyond the raise and the deploy onto a body.
+`render.ts` (`#drawTargetIcons`). The cutdown frame-1 case is ported too
+(see "The axe thrower's cut-down bonus"). Not ported: the other frame-1
+and frame-4 cases beyond the raise and the deploy onto a body.
 
 ### A unit's entrance as it's deployed (confirmed 2026-10-10)
 
@@ -1128,7 +1177,7 @@ per unit hit, not once per shot, except for an attacker that hit itself
   the attack is big (enum from the parser `FUN_00487420`: Impact 0,
   ImpactBig 1, ImpactMagic 2, ImpactMagicBig 3, ImpactRanged 4,
   ImpactRangedBig 5). The attacker's type's `<EffectOverride
-  category=...>` for it wins (list at type `+0x298`, lookup
+category=...>` for it wins (list at type `+0x298`, lookup
   `FUN_00490e90`). Otherwise it's the default from `FUN_004874b0`:
   `Effects/FX-Impact01`, `FX-ImpactBig01`, `FX-ImpactMagic01`,
   `FX-ImpactMagicBig01`, `FX-ImpactRanged01` or `FX-ImpactRangedBig01`.
@@ -1228,12 +1277,12 @@ rings dropped by a by-eye 20). That put the paladin's ring 30 px too high,
 around her knees instead of at her feet. Under the original's rule the KO
 ring and crystal debuff don't move:
 
-| Aura | Change |
-| --- | --- |
-| Premium-square rings | 5 lower |
+| Aura                     | Change      |
+| ------------------------ | ----------- |
+| Premium-square rings     | 5 lower     |
 | Weaken / Power / Shields | 12–15 lower |
-| Beer | 72 higher |
-| Shaolin debuffs | 115 lower |
+| Beer                     | 72 higher   |
+| Shaolin debuffs          | 115 lower   |
 
 Ported in `client/src/puppet-loader.ts` (`auraOffset`), `game-controller.ts`
 (`#auraOffset`, `AuraDraw.at`) and `render.ts`. A unit whose art didn't load
@@ -1246,8 +1295,7 @@ puppet's colour (black by default, `0x519e34`) and hands the result to
 that only this build's libcocos2d has. `CCSprite::draw` (`0x10047da0`) then
 draws the sprite a second time additively (`glBlendFunc(GL_ONE, GL_ONE)`,
 `GL_COMBINE` modulating the texture's alpha by tint × opacity), so a tint
-lights the part up in that colour. PaladinAura01 keys a gold tint (132, 123,
-66) at rest, fading to black as the ring swells 4× over its last two
+lights the part up in that colour. PaladinAura01 keys a gold tint (132, 123, 66) at rest, fading to black as the ring swells 4× over its last two
 seconds. 362 clips key a tint, among them every unit's Damaged, KO and
 Revived. The remake draws none of it, so its Defiance ring is a pale cream
 glow rather than a gold one.
@@ -1312,7 +1360,7 @@ The user saw the annihilator's back-blast coming out the front. A clip's
 bone query `FUN_0049a910`, which subtracts the spawner's CornerOffset, at
 `0x49979b`), adds the tag's offset (`0x49b810`) and hands it to
 `FUN_0043c6d0` (`0x4997f3`), which builds the effect and adds it to the
-*spawning puppet* (`addChild`, z 1000, `0x43c777`) at that point. The effect is
+_spawning puppet_ (`addChild`, z 1000, `0x43c777`) at that point. The effect is
 a plain CCNode (`0x498aaa`) whose anchor nothing sets, so (0, 0): its art
 stands its own CornerOffset back from the point, in the spawner's space, so
 it turns with the unit. `AnnihilatorBackBlast01` and `SoldierBackBlast01` set
@@ -1506,8 +1554,10 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   1.6 on the nine TF2 units and 2.5 by default (`0x52c22c`, stored by the
   EntityTypeInfo constructor at `0x48eb08`). Bit 4 of a bit set on the
   action (words at `[action+0x80]`, size `[action+0x90]`) also forces a big
-  attack, and `[action+0x30] > 0` replaces effective Power. What sets
-  either is still unknown.
+  attack, and `[action+0x30] > 0` replaces effective Power. Both are on
+  the attacker's own hit record (2026-10-12, see "The axe thrower's
+  cut-down bonus"). `+0x30` is its Power before the attack, and bit 4 is
+  set by the Shaolin ComboCapable branch.
 - **Attacker's clip** (`0x42e546`): `rangedAnim` for a ranged hit,
   `meleeAnim` for a melee one, else Attack, then `FUN_004492a0`. When the
   attack is big, its Attack/AttackMelee case (`0x449422`) turns Attack into

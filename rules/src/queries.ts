@@ -197,7 +197,8 @@ const INANIMATE_WOUNDED_HP_FRACTION = 0.25;
  * FUN_0044e610(-1): float32 HP over max HP against 0.5, or 0.25 for an
  * Inanimate type or a puzzle unit placed with `victoryHealthPool="true"`
  * (every one of those shipped is a crystal, so Inanimate covers them).
- * The axe thrower's cutdownBonus skips a Wounded unit; the same test
+ * The axe thrower's cutdownBonus skips a Wounded unit, and the client
+ * uses the same test for its target ring and its Ability clip; it also
  * picks the IdleWeak rest pose (re/README.md "The axe thrower's cut-down
  * bonus").
  */

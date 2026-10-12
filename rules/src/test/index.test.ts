@@ -23,6 +23,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "mitigate",
     "resolveDamage",
     "isBigAttack",
+    "isWounded",
     "resolveAttack",
     "applyAttackResult",
     "resolveAreaCast",

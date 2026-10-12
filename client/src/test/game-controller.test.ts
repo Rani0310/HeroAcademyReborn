@@ -282,6 +282,18 @@ const DATABASE = new Map<string, UnitStats>([
     "brute",
     stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
   ],
+  // The axe thrower: 200 Power, two squares, 200 more on a unit above half.
+  [
+    "axethrower",
+    stats({
+      name: "axethrower",
+      power: 200,
+      maxRange: 2,
+      attack: { ...stats().attack, cutdownBonus: 200 },
+    }),
+  ],
+  // Enough HP that even a raging axe leaves it above half.
+  ["ogre", stats({ name: "ogre", hitpoints: 4000 })],
   [
     "slinger",
     stats({
@@ -682,6 +694,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["harpooner", projectile({ art: "test/arrow.png" })],
   // The necromancer's bolt.
   ["necromancer", projectile({ art: "test/arrow.png" })],
+  ["axethrower", projectile({ art: "test/axe.png" })],
   ["volleyer", projectile({ art: "test/arrow.png" })],
   // The grenade again, with no sound of its own...
   ["rocker", projectile({ puppetPath: "proj/rock" })],
@@ -1218,6 +1231,15 @@ const NECRO_XML = TEST_PUPPET_XML.replace(
     '<Anim type="Ability" name="test/Ability"><Tag Type="Attack" Time="0.2"/>' +
     '<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Raise.mp3"/></Anim>',
 );
+/** The test puppet, with the axe thrower's cut-down throw: an Ability clip (0.3s) that lands at 0.2s, spawning a loose charge-up at 0.1s and a spark on a bone at 0.15s, plus an AttackBig. */
+const AXE_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"/>' +
+    '<Anim type="Ability" name="test/Ability"><Tag Type="Attack" Time="0.2"/>' +
+    '<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/axeCharge"/>' +
+    '<Tag Type="SpawnEffectGroup" Time="0.15" Bone="BoneRoot" Filename="fx/axeSpark"/></Anim>' +
+    '<Anim type="AttackBig" name="test/AttackBig"><Tag Type="Attack" Time="0.5"/></Anim>',
+);
 /** The test puppet, with the phantom's spawn burst on its Revived clip - a tag with no bone. */
 const PHANTOM_XML = TEST_PUPPET_XML.replace(
   '<Anim type="Revived" name="test/Revived"/>',
@@ -1324,6 +1346,7 @@ beforeEach(() => {
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
+      if (url.endsWith("/test/axethrower.Puppet")) return AXE_XML;
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
       if (url.endsWith("/Effects/CrystalDebuff01.Puppet")) {
         return debuffXml("back");
@@ -5727,6 +5750,99 @@ test("a wraith's bodies keep the plain attack reticle: it consumes them, it does
   const frame = frames.at(-1)!;
   equal(frame.attackTargets.length, 2);
   deepEqual(frame.raiseTargets, []);
+});
+
+test("an axe thrower's targets above half health take the second attack reticle, a Wounded one the first", async () => {
+  const { game, frames } = await board(
+    [
+      placed("axethrower", 1, 2),
+      placed("orc", 3, 2, 1),
+      placed("orc", 1, 0, 1, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@1,0"]);
+  deepEqual(at(frame.raiseTargets), ["orc@3,2"]);
+});
+
+/** An axe thrower at (1,2), with art, carrying `gear`, throws at `target` on (3,2). */
+async function axeThrow(target: PreplacedUnit, gear: string[] = []) {
+  const b = await board(
+    [placed("axethrower", 1, 2), target],
+    {},
+    { hand: gear },
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART },
+    ["axethrower"],
+  );
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(1, 2);
+  });
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(3, 2);
+  return { ...b, axe: b.unit("axethrower") };
+}
+
+test("an axe thrower whose throw leaves its target above half throws with its Ability clip, and its axe still flies", async () => {
+  const { clip, axe, unit, frames, advance } = await axeThrow(
+    placed("orc", 3, 2, 1),
+  );
+  equal(clip(axe), "Ability");
+  equal(unit("orc").hp, 600, "the 200 bonus landed too");
+  advance(210); // past the Ability clip's 0.2s Attack tag
+  equal(frames.at(-1)!.projectiles.length, 1, "the axe in the air");
+});
+
+test("an axe thrower's Ability clip spawns its effects on its tile, facing its target, each once", async () => {
+  const { advance } = await axeThrow(placed("orc", 3, 2, 1));
+  await settle();
+  deepEqual(advance(90).castEffects, [], "not before 0.1s");
+  advance(20);
+  await settle();
+  const [charge, ...rest] = advance(0).castEffects;
+  deepEqual(rest, []);
+  deepEqual([charge!.x, charge!.y, charge!.facing], [1, 2, 1]);
+  advance(50); // 0.16s: the spark on its bone, from the clip itself
+  await settle();
+  equal(advance(0).castEffects.length, 2, "and the charge-up not again");
+});
+
+test("a cut-down attacker's Ability clip effects load with the board", async () => {
+  const fetched = recordFetches();
+  await board([placed("axethrower", 1, 2)], {}, {}, [], PUPPET_ART, [
+    "axethrower",
+  ]);
+  ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
+});
+
+test("a cut-down throw that takes its target down to half still plays the Ability clip", async () => {
+  const { clip, axe, unit } = await axeThrow(
+    placed("orc", 3, 2, 1, { healthFraction: 0.9 }),
+  );
+  equal(clip(axe), "Ability");
+  equal(unit("orc").hp, 500, "900 less 200 + 200");
+});
+
+test("a throw at a Wounded target gets no bonus and plays the plain clip", async () => {
+  const { clip, axe, unit } = await axeThrow(
+    placed("orc", 3, 2, 1, { healthFraction: 0.5 }),
+  );
+  equal(clip(axe), "Attack");
+  equal(unit("orc").hp, 300, "500 less 200");
+});
+
+test("a raging axe thrower's cut-down throw is its AttackBig", async () => {
+  const { clip, axe, game } = await axeThrow(placed("ogre", 3, 2, 1), ["rage"]);
+  equal(game.game.units.find((u) => u.typeName === "ogre")!.hp, 3200);
+  equal(clip(axe), "AttackBig");
 });
 
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {
