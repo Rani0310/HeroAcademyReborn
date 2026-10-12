@@ -304,6 +304,9 @@ type EffectPlacement = {
    * and a puppet node's anchor is (0, 0), so the effect's art stands its own
    * CornerOffset back from the point, turned with its facing: the
    * annihilator's back-blast (CornerOffsetX 150) behind its launch point.
+   * The plain spawner FUN_00434ff0 builds the same node (FUN_0049a710) and
+   * only moves it, so the typhoon's sweep stands the same way from its
+   * tile's centre.
    */
   fromBone?: boolean;
   facing?: 1 | -1;
@@ -4387,7 +4390,24 @@ export class GameController {
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
     void this.#spawnCastEffect(info.deployEffect, x, y);
     if (typeName === TYPHOON) {
-      void this.#loadAndPushCastEffect(TYPHOON_EFFECT, x, 0, 0, "front", true);
+      // At the tile's centre, the spot the spawner asks the board for (its
+      // vtable 0x38, the unit position call), with its art hung its own
+      // CornerOffset back from it: 75 units below for Typhoon01.
+      void this.#loadAndPushCastEffect(
+        TYPHOON_EFFECT,
+        x,
+        0,
+        0,
+        "front",
+        true,
+        1,
+        {
+          offsetUnits: { x: 0, y: 0 },
+          fromTileCentre: true,
+          fromBone: true,
+          facing: 1,
+        },
+      );
     }
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }

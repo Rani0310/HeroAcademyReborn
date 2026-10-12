@@ -473,6 +473,7 @@ float32(multipliers) + flat)`. Neither the ranged multiplier nor a
     An earlier reading said "after the hit". It came from checking only
     the instructions right after each record lookup (`FUN_004314e0`), which
     missed `FUN_00448870`'s write 16 instructions later.
+
   - Two things the README's "Hit reactions" notes left open turn out to be
     the attacker's own record. `[record+0x30]` is its effective Power
     before the attack (`0x4461c2`). Bit 4 of its bit set (`+0x80`) is set
@@ -1412,9 +1413,36 @@ Puppets that leave out Size/CornerOffset get 0 for all four (`0x49328e`-
 the TF2 muzzle effects (no CornerOffset tags) 50 units forward, and stood
 `TrainHazard` 26.4 below its tile's centre. Now 0 (`assets/src/parse.ts`).
 
-Not ported: effects spawned some other way (power blasts and impact effects
-through `FUN_00434ff0`, tags with no bone) still ignore CornerOffset and
-stand where they did; whether the same rule moves them hasn't been checked.
+**Every other effect hangs its CornerOffset the same way** (read
+2026-10-12). Only the point it hangs from differs:
+
+- **The plain spawner** `FUN_00434ff0` takes its point as an argument
+  (`[ebp+8]`), plus a delay and a flip. Its callers pass a unit node's
+  `getPosition()` (CCNode vtable `0x44`), which is the unit's tile centre.
+  That covers the stomp bursts (`0x434e2f`-`0x434edb`), the crystal's
+  destruction (`0x4329f7`) and the wraith's spawn (`0x42dadf`), plus the
+  TF2 AP spawn, witch corpse explosion, spike damage, gear upgrade, soul
+  leech, Shaolin cleanse and combo. The teleport and the typhoon ask the
+  board for a tile's centre instead (vtable `0x38`).
+- **A power's `<DeployEffect>`** goes through `FUN_0043c6d0` into a holder
+  node (`FUN_00434c90`, z 1000), at the cast tile's centre (vtable `0x38`,
+  `0x430852`, point handed over at `0x43096c`).
+- **A clip tag with no bone** goes through the same bone query as one with
+  a bone (`FUN_00499510` at `0x49979b`). But the query returns (0, 0) at
+  once for bone index -1 (`0x49a9e0` → `0x49aa77`), without the CornerOffset
+  subtraction a real bone gets. A child's (0, 0) is its parent's content-box
+  corner, so the effect hangs from the spawning unit's box corner: its
+  tile centre less (AnchorX × SizeX, AnchorY × SizeY), mirrored for a unit
+  facing left. The data agrees: these effects are drawn in a 100×120 box
+  with CornerOffsetX about -50 (Heal01 -50, AxThrowerAbility01 -45,
+  PhantomSpawn01 -48, WitchAbility01 -50, WhirlwindSwirl01 -35), which
+  brings them back to the middle of the unit's box.
+
+Ported only for the typhoon's sweep and for bone-tied tags. Every other
+effect still stands on the remake's by-eye feet point (0.85 of the way
+down the tile, `render.ts` `#feetPoint`) and ignores its CornerOffset.
+Not read yet: projectile impact bursts (`<ImpactEffect>`), the revive
+splashes, and launch art with no launch point.
 
 ### Where a unit stands on its tile (confirmed 2026-10-08)
 
@@ -1548,6 +1576,16 @@ disassembly:
   typhoon is commented out; this is its only visual. `Typhoon01` is a 1.2s
   Play (a spout plus eight waves) with no sound. The cast's sound is its
   `<DeploySound>`, `ORC_Horn_Deploy.mp3`.
+- **Where the sweep stands** (corrected 2026-10-12, after the user's
+  side-by-side showed it too high). `FUN_00433980` asks the board view for
+  the tile's point through vtable slot 14 (`+0x38`) with flag 1. That's
+  the unit-position call, `FUN_00452880` with the x squeeze, so it returns
+  the tile's centre. `FUN_00434ef0` builds the node with `FUN_0049a710`,
+  the same factory a bone-spawned effect uses (`0x43c75e`). Nothing sets
+  its anchor, so it's (0, 0), and the art hangs its own CornerOffset back
+  from the point: for `Typhoon01` (CornerOffset 0, 75), 75 units below the
+  centre of the bottom-row tile. The remake first drew it at its old by-eye
+  feet point (0.85 down the tile) with no CornerOffset.
 - **The units.** A typhoon does no damage. A pushed unit plays plain
   Damaged as it slides (a no-HP hit on a moved unit, `FUN_00429d90`), in
   0.1s, at its hit time. An unpushed one does nothing.

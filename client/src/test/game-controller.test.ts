@@ -1057,7 +1057,9 @@ const fxXml = (name: string) => `<Puppet>
       ? "<CornerOffsetX>150</CornerOffsetX><CornerOffsetY>10</CornerOffsetY>"
       : name === "ember"
         ? "<CornerOffsetX>20</CornerOffsetX>"
-        : ""
+        : name === "typhoon"
+          ? "<CornerOffsetX>10</CornerOffsetX><CornerOffsetY>75</CornerOffsetY>"
+          : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -6490,6 +6492,12 @@ test("a typhoon sweeps from row 0 of the column it's cast in, at once", async ()
   const [sweep, ...rest] = b.advance(0).castEffects;
   deepEqual(rest, []);
   deepEqual([sweep!.x, sweep!.y, sweep!.layer], [5, 0, "front"]);
+  // From the tile's centre, its art hung its own CornerOffset (10, 75)
+  // back from it, unturned: the spawner's node is anchored at (0, 0).
+  deepEqual(
+    [sweep!.fromTileCentre, sweep!.offsetUnits, sweep!.facing],
+    [true, { x: -10, y: 75 }, 1],
+  );
   equal(b.advance(1010).castEffects.length, 0, "its 1s Play is over");
 });
 
