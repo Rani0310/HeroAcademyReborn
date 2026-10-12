@@ -3,7 +3,8 @@
 //
 //   the divisions       - one row per division ("Meet the Dark Elves",
 //                         ...), each with how many of its challenges are
-//                         beaten; picking one opens it
+//                         beaten; picking one opens it, if it's
+//                         built (see BUILT_PACKS)
 //   one division        - its challenges, in the order the game ships them;
 //                         picking one opens its board
 //
@@ -27,7 +28,21 @@ const ASSET_ROOT = "HeroAcademySteam/data/UI";
 const MARKER = {
   checked: `${ASSET_ROOT}/PuzzleMarker-checked-hd.png`,
   unchecked: `${ASSET_ROOT}/PuzzleMarker-unchecked-hd.png`,
+  // The original's padlock for a pack you hadn't bought, here for one that
+  // isn't built.
+  locked: `${ASSET_ROOT}/PuzzleMarker-Locked-hd.png`,
 };
+
+/**
+ * The divisions whose challenges are built. Every other division is still
+ * listed, but its row has a padlock and says it isn't built yet instead of
+ * opening, the way the home screen's unbuilt buttons do.
+ */
+const BUILT_PACKS = new Set([
+  "meet-the-council",
+  "meet-the-dark-elves",
+  "meet-the-dwarves",
+]);
 
 /**
  * Loads what the menu shows: its divisions and their challenges, and the
@@ -112,6 +127,9 @@ export function createChallengesScreen(
    * PuzzleBar art for PuzzleBarPaid (the original's own gold-framed variant
    * for exactly this), which is the same row shape, so the completion
    * marker and tally sit where they do on every other row.
+   *
+   * `notBuilt` swaps the checkmark for a padlock, however much is beaten,
+   * and is what a plain click says instead of opening anything.
    */
   const addRow = (row: {
     href: string;
@@ -120,6 +138,7 @@ export function createChallengesScreen(
     tally?: boolean;
     bonus?: boolean;
     opens?: Route;
+    notBuilt?: string;
   }): void => {
     const link = rowTemplate.content.firstElementChild!.cloneNode(
       true,
@@ -134,16 +153,21 @@ export function createChallengesScreen(
       const all = row.puzzleIds.length;
       marker.setAttribute(
         "src",
-        beaten === all ? MARKER.checked : MARKER.unchecked,
+        row.notBuilt
+          ? MARKER.locked
+          : beaten === all
+            ? MARKER.checked
+            : MARKER.unchecked,
       );
       count.textContent = row.tally ? `${beaten}/${all}` : "";
     });
-    const opens = row.opens;
+    const { opens, notBuilt } = row;
     if (opens) {
       link.addEventListener("click", (event) => {
         if (!plainClick(event)) return;
         event.preventDefault();
-        actions.open(opens);
+        if (notBuilt) toast.show(notBuilt);
+        else actions.open(opens);
       });
     }
     list.append(link);
@@ -186,13 +210,17 @@ export function createChallengesScreen(
     title.textContent = lookupString("Super Challenges");
     for (const category of menu) {
       const opens: Route = { screen: "challenges", pack: category.id };
+      const label = lookupString(category.name, category.name);
       addRow({
         href: routeUrl(opens),
-        label: lookupString(category.name, category.name),
+        label,
         puzzleIds: category.puzzleIds,
         tally: true,
         bonus: category.bonus,
         opens,
+        notBuilt: BUILT_PACKS.has(category.id)
+          ? undefined
+          : `${label} isn't built yet.`,
       });
     }
   }

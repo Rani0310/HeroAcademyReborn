@@ -154,14 +154,14 @@ test("startApp: opens on the home screen, and slides through the menus and back"
   deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
   equal(location.search, "?screen=challenges");
 
-  (top().querySelector(".row") as HTMLElement).click(); // the tutorials
+  (top().querySelectorAll(".row")[1] as HTMLElement).click(); // the Council
   await settle();
   deepEqual(frame(), [
     "home (covered)",
     'menu "Challenges" (covered)',
-    'menu "Tutorials"',
+    'menu "Meet the Council"',
   ]);
-  equal(location.search, "?screen=challenges&pack=tutorials");
+  equal(location.search, "?screen=challenges&pack=meet-the-council");
 
   // The screen's own back is the browser's back, and its popstate pops it.
   (top().querySelector(".btn-back") as HTMLElement).click();

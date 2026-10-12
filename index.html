@@ -374,7 +374,7 @@
         width: calc(800 * var(--u));
         height: calc(76 * var(--u));
         box-sizing: border-box;
-        padding: 0 calc(22 * var(--u));
+        padding: 0 calc(22 * var(--u)) 0 calc(14 * var(--u));
         background-color: transparent;
         background-image: url("HeroAcademySteam/data/UI/PuzzleBar-hd.png");
         background-size: 100% 100%;
@@ -388,11 +388,19 @@
         background-image: url("HeroAcademySteam/data/UI/PuzzleBar_Pressed-hd.png");
       }
 
-      /* PuzzleMarker-*-hd.png are 54x54. */
+      /* PuzzleMarker-*-hd.png are 54x54, drawn at that size, centred on the
+         empty slot in PuzzleBar-hd.png: a 52x52 square at x 15-66, y 11-62,
+         so centred at (41, 37) - its corner lands at (14, 10). That's the
+         same centre the iOS row's nib (TutorialTableViewCell.nib) gives the
+         marker's view, (20.5, 18.5)pt. The bottom margin lifts it the 1px
+         above the row's middle; the right one keeps the label where it
+         already was. PuzzleBarPaid-hd.png has no slot; the marker sits at
+         the same place on it. */
       .row .marker {
         flex: none;
         width: calc(54 * var(--u));
         height: calc(54 * var(--u));
+        margin: 0 calc(8 * var(--u)) calc(2 * var(--u)) 0;
       }
 
       .row .label,

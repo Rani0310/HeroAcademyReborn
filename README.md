@@ -196,7 +196,11 @@ screen. The board is a screen of the stack too - see below.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
-  slides in that division's challenges, each of which opens its board. Both the divisions and their
+  slides in that division's challenges, each of which opens its board. Only
+  the built divisions (Meet the Council, Meet the Dark Elves, Meet the
+  Dwarves - `BUILT_PACKS` in `challenges.ts`) open; the rest have a
+  padlock in place of their checkmark and show a "not built yet" toast,
+  like the home screen's unbuilt buttons. Both the divisions and their
   contents come from `challengesCategories.xml` - the same file the original
   game groups its challenge menu with - so neither the grouping nor the
   ordering is hardcoded here.
@@ -219,8 +223,9 @@ screen. The board is a screen of the stack too - see below.
   for exactly this. It is the same row shape as the plain bar, so the
   completion marker and the tally stay where they are on every other row -
   only the frame and the lettering change. (`PuzzleMarker-Locked` exists
-  too, a padlock for a pack you haven't bought; unused here, since the Steam
-  build has no storefront and the pack is simply owned.)
+  too, the original's padlock for a pack you haven't bought. The Steam
+  build has no storefront and the pack is simply owned, so here it marks
+  the divisions that aren't built yet instead.)
 
 - The board - the actual playable board, a screen of `index.html` like
   the menus, at `index.html?screen=board&pack=<slug>&id=<puzzle>` (e.g.
