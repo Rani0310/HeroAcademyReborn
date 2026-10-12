@@ -15,6 +15,7 @@ import { TOAST_MS } from "../toast.js";
 
 const CHECKED = "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png";
 const UNCHECKED = "HeroAcademySteam/data/UI/PuzzleMarker-unchecked-hd.png";
+const LOCKED = "HeroAcademySteam/data/UI/PuzzleMarker-Locked-hd.png";
 
 const CATEGORIES_URL = "Payload/itactics.app/Puzzles/challengesCategories.xml";
 const TUTORIALS_URL = "HeroAcademySteam/data/Puzzles/tutorialsCategories.xml";
@@ -142,14 +143,14 @@ test("the divisions: one row per division, each opening its own screen", async (
       "index.html?screen=challenges&pack=tutorials",
       "Tutorials",
       "0/1",
-      UNCHECKED,
+      LOCKED, // not built
     ],
     [
       "index.html?screen=challenges&pack=meet-team-fortress",
       // renamed by its Localizable.strings entry
       "Meet Team Fortress 2",
       "0/2",
-      UNCHECKED,
+      LOCKED,
     ],
     [
       "index.html?screen=challenges&pack=meet-the-council",
@@ -162,7 +163,7 @@ test("the divisions: one row per division, each opening its own screen", async (
       // the pack's own name is a Localizable.strings key that renames it
       "Challenge Collection",
       "0/1",
-      UNCHECKED,
+      LOCKED,
     ],
   ]);
 });
@@ -177,18 +178,19 @@ test("the divisions: only the storefront pack gets the paid-bar art", async () =
   );
 });
 
-test("the divisions: the tally counts beaten challenges, checking off a finished division", async () => {
+test("the divisions: the tally counts beaten challenges, checking off a finished division; an unbuilt one keeps its padlock", async () => {
   markCompleted("challenge100");
   markCompleted("challenge108");
   markCompleted("puzzle001");
+  markCompleted("challenge999");
   const { rows } = screenFor(null, await loaded());
   deepEqual(
     rows().map(([, label, count, marker]) => [label, count, marker]),
     [
-      ["Tutorials", "1/1", CHECKED],
-      ["Meet Team Fortress 2", "2/2", CHECKED],
-      ["Meet the Council", "0/1", UNCHECKED],
-      ["Challenge Collection", "0/1", UNCHECKED],
+      ["Tutorials", "1/1", LOCKED],
+      ["Meet Team Fortress 2", "2/2", LOCKED],
+      ["Meet the Council", "1/1", CHECKED],
+      ["Challenge Collection", "0/1", LOCKED],
     ],
   );
 });
@@ -209,10 +211,9 @@ test("coming back to a division: a challenge beaten while it was covered is chec
 
 test("coming back to the divisions: their tallies catch up, checking off one now finished", async () => {
   const { screen, rows } = screenFor(null, await loaded());
-  markCompleted("challenge100");
-  markCompleted("challenge108");
+  markCompleted("challenge999");
   screen.onShow!();
-  deepEqual(rows()[1].slice(1), ["Meet Team Fortress 2", "2/2", CHECKED]);
+  deepEqual(rows()[2].slice(1), ["Meet the Council", "1/1", CHECKED]);
 });
 
 test("the divisions: a plain click opens the division's screen; one asking for a new tab is left to the browser", async () => {
@@ -237,7 +238,7 @@ test("the divisions: a plain click opens the division's screen; one asking for a
   equal(opened.length, 1);
 });
 
-test("the divisions: only the Council, Dark Elves and Dwarves open; a plain click on any other says it isn't built yet", async () => {
+test("the divisions: only the Council, Dark Elves and Dwarves open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
   // Every division the shipped files list, by its real name.
   restoreFetch = mockFetch({
     ...ROUTES,
@@ -251,7 +252,14 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; a plain clic
       <category name="Super Challenge Pack" SKU="HA_CHALLENGEPACK_1"><puzzle filename="challenge500"/></category>
     </category>`,
   });
-  const { screen, opened, find } = screenFor(null, await loadChallengesMenu());
+  const { screen, opened, find, rows } = screenFor(
+    null,
+    await loadChallengesMenu(),
+  );
+  deepEqual(
+    rows().map(([, , , marker]) => marker),
+    [LOCKED, UNCHECKED, UNCHECKED, UNCHECKED, LOCKED, LOCKED, LOCKED, LOCKED],
+  );
   const toast = find(".toast");
   const results = [...screen.element.querySelectorAll(".list .row")].map(
     (row) => {

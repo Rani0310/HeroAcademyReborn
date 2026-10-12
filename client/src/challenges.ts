@@ -28,12 +28,15 @@ const ASSET_ROOT = "HeroAcademySteam/data/UI";
 const MARKER = {
   checked: `${ASSET_ROOT}/PuzzleMarker-checked-hd.png`,
   unchecked: `${ASSET_ROOT}/PuzzleMarker-unchecked-hd.png`,
+  // The original's padlock for a pack you hadn't bought, here for one that
+  // isn't built.
+  locked: `${ASSET_ROOT}/PuzzleMarker-Locked-hd.png`,
 };
 
 /**
  * The divisions whose challenges are built. Every other division is still
- * listed, but its row says it isn't built yet instead of opening, the way
- * the home screen's unbuilt buttons do.
+ * listed, but its row has a padlock and says it isn't built yet instead of
+ * opening, the way the home screen's unbuilt buttons do.
  */
 const BUILT_PACKS = new Set([
   "meet-the-council",
@@ -125,7 +128,8 @@ export function createChallengesScreen(
    * for exactly this), which is the same row shape, so the completion
    * marker and tally sit where they do on every other row.
    *
-   * `notBuilt` is what a plain click says instead of opening anything.
+   * `notBuilt` swaps the checkmark for a padlock, however much is beaten,
+   * and is what a plain click says instead of opening anything.
    */
   const addRow = (row: {
     href: string;
@@ -149,7 +153,11 @@ export function createChallengesScreen(
       const all = row.puzzleIds.length;
       marker.setAttribute(
         "src",
-        beaten === all ? MARKER.checked : MARKER.unchecked,
+        row.notBuilt
+          ? MARKER.locked
+          : beaten === all
+            ? MARKER.checked
+            : MARKER.unchecked,
       );
       count.textContent = row.tally ? `${beaten}/${all}` : "";
     });

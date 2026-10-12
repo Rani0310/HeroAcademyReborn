@@ -86,6 +86,7 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/PuzzleBarPaid_Pressed-hd.png",
     "HeroAcademySteam/data/UI/PuzzleMarker-checked-hd.png",
     "HeroAcademySteam/data/UI/PuzzleMarker-unchecked-hd.png",
+    "HeroAcademySteam/data/UI/PuzzleMarker-Locked-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenuFancy-hd.png",
     "HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png",
     "HeroAcademySteam/data/UI_BackButton-hd.png",
