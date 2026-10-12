@@ -340,6 +340,7 @@ function parseAttackSpec(
     aoeOnlyAtRange: flag("AOEOnlyAtRange"),
     aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),
     corpseExplosion: el ? attrFloat(el, "corpseExplosion", 0) : 0,
+    cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
     attachOnHit,
     chain,
     meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,

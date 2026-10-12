@@ -1,7 +1,12 @@
 import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
-import { blockerOf, mitigate, manhattanDistance } from "./queries.js";
+import {
+  blockerOf,
+  mitigate,
+  manhattanDistance,
+  isWounded,
+} from "./queries.js";
 import {
   effectiveStat,
   barrierCharges,
@@ -25,7 +30,8 @@ import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
 // do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
-// damage bonuses (backstab, execute, cutdownBonus, assaultBoost, ...).
+// damage bonuses (backstab, execute, assaultBoost, ...); cutdownBonus is
+// done.
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -442,6 +448,8 @@ interface HitResolutionParams {
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
   crystalBonus?: number;
+  /** The flat damage a hit on a unit that isn't Wounded gets on top - an attack's AttackSpec.cutdownBonus. Defaults to 0. */
+  cutdownBonus?: number;
 }
 
 /**
@@ -473,6 +481,7 @@ function resolveHits(
     attachTargetId,
     attachSourceId,
     crystalBonus = 0,
+    cutdownBonus = 0,
   } = params;
   const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
@@ -486,9 +495,14 @@ function resolveHits(
 
   for (const { unit, damageFactor } of targets) {
     // The original multiplies every factor together (as a float32), scales
-    // power by that, and truncates - one whole number is what reaches
-    // mitigation (re/README.md "Damage formula").
-    const incoming = Math.trunc(power * Math.fround(multiplier * damageFactor));
+    // power by that, adds the hit's flat bonus, and truncates - one whole
+    // number is what reaches mitigation (re/README.md "Damage formula").
+    // The axe thrower's cut-down bonus is that flat add, for a unit that
+    // isn't Wounded yet (FUN_004460d0 at 0x446d20).
+    const flat = isWounded(unit) ? 0 : cutdownBonus;
+    const incoming = Math.trunc(
+      power * Math.fround(multiplier * damageFactor) + flat,
+    );
     // A crystal takes the crystal squares' bonus on top, after its own
     // Defense/Resist and scaled only by this hit's AoE/chain share - not
     // the melee/ranged multiplier (FUN_004460d0 at 0x446eb7). A hit too
@@ -679,6 +693,7 @@ export function resolveAttack(
       attachTargetId: target.id,
       attachSourceId: attacker.id,
       crystalBonus: crystalDamageBonus(state, attacker.player),
+      cutdownBonus: spec.cutdownBonus,
     },
   );
   const events: GameEvent[] = [

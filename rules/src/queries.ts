@@ -186,6 +186,28 @@ export function mitigate(
   return Math.trunc((1 - blocked) * incoming);
 }
 
+/** The HP fraction at or below which a unit is Wounded (0x51f190). */
+const WOUNDED_HP_FRACTION = 0.5;
+/** The same for an `<Inanimate/>` unit (0x52c1cc). */
+const INANIMATE_WOUNDED_HP_FRACTION = 0.25;
+
+/**
+ * Whether `unit` is Wounded: its HP at or below half its max HP, or a
+ * quarter for an `<Inanimate/>` unit (a crystal). The original's
+ * FUN_0044e610(-1): float32 HP over max HP against 0.5, or 0.25 for an
+ * Inanimate type or a puzzle unit placed with `victoryHealthPool="true"`
+ * (every one of those shipped is a crystal, so Inanimate covers them).
+ * The axe thrower's cutdownBonus skips a Wounded unit; the same test
+ * picks the IdleWeak rest pose (re/README.md "The axe thrower's cut-down
+ * bonus").
+ */
+export function isWounded(unit: Unit): boolean {
+  const limit = unit.stats.inanimate
+    ? INANIMATE_WOUNDED_HP_FRACTION
+    : WOUNDED_HP_FRACTION;
+  return Math.fround(unit.hp / unit.maxHp) <= limit;
+}
+
 /** Base attack damage of `attacker` against `defender`, no on-hit effects. */
 export function resolveDamage(
   state: GameState,

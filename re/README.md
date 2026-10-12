@@ -401,7 +401,59 @@ RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
 hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
 `combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
-cutdown, assault, pierce, repeated-attack, enrage, auras) are not yet.
+assault, pierce, repeated-attack, enrage, auras) are not yet. Cutdown is
+(next section).
+
+### The axe thrower's cut-down bonus (confirmed 2026-10-12)
+
+The axe thrower's ShortHelp says "Deals 200 extra damage to enemies above
+50% health. (25% for crystals)". Read from raw disassembly, the binary
+agrees:
+
+- **Data.** `<AttackInfo cutdownBonus="200"/>` is read with `strtol`
+  (`0x48e2bb`) into AttackInfo `+0x48`, an int. Only the axe thrower has one.
+- **When.** For each unit an attack hits, the resolver `FUN_004460d0` asks
+  `FUN_0044e610(-1.0)` about that unit (`[ebp-0xbc]`, the unit hit, not the
+  one aimed at) at `0x446d20`. That's the same Wounded test as the rest pose
+  (see "Hit reactions and big attacks"). It compares float32 HP over max HP
+  (`FUN_0044dbf0`: base Hitpoints plus Hitpoints buffs) with 0.5
+  (`0x51f190`). The limit is 0.25 (`0x52c1cc`) for an `<Inanimate/>` type
+  (type-info `0x19e` bit 3) or a puzzle unit placed with
+  `victoryHealthPool="true"`. The result is "Wounded" when the fraction is
+  at or below the limit. When the answer is **no**, `0x446d43` adds `+0x48`
+  to the hit's flat int bonus `[ebp-0xdc]`. So the bonus needs strictly
+  more than half: a unit at exactly 50% gets nothing. The flag it also sets
+  (`[ebp-0xc9]`) only bumps a stats counter when the attacker's type is
+  named "axethrower" (`0x447261`). It isn't gameplay.
+- **How much.** The flat bonus joins at `0x446ee8`: `fild P; fmul
+  product; fiadd flat; _ftol2_sse`. That is, `incoming = trunc(P ×
+  float32(multipliers) + flat)`. Neither the ranged multiplier nor a
+  splash's share scales it, and Defense/Resist then mitigate it with the
+  rest.
+- **Other terms in the same flat bonus**, none ported yet:
+  - The warrior's `execute` (`0x446c5d`). If AttackInfo `+0x74` is set and
+    the same Wounded test says **yes**, the flat bonus is set (not added)
+    to 1,000,000, before cutdown. Its flag only bumps a counter for the type
+    named "warrior".
+  - `FUN_0044bde0(attacker)`, which walks the attacker's buffs. Not read.
+  - For a `<ComboCapable/>` attacker (type-info `0x19e` bit 1, the five
+    Shaolin units): `trunc(float32(2^(n-2)) × 200)` with `n` from
+    `FUN_0044cf10`, when `n > 1`.
+
+Meet the Tribe 1/7, "He Stands Alone" (challenge043), shows it. The knight
+on a Defense square (stat 40) at 980/1000 takes 240 (400 less 40%), then
+240 again (740 is 74%), then 120 (500 is exactly half). Cutdown alone
+doesn't make the board winnable. After two throws the knight is Wounded at
+500, which is exactly when the warrior's execute can finish it.
+
+Ported in `rules/src/queries.ts` `isWounded()` and `combat.ts`
+`resolveHits()` (its `cutdownBonus` param, passed by `resolveAttack()`
+only). `client/src/data-loader.ts` reads the attribute. The rules use
+`<Inanimate/>` alone for the 0.25 limit: every `victoryHealthPool` unit
+in the shipped puzzles is a crystal (124 preplaces), and those are all
+Inanimate. Max HP is `Unit.maxHp`, which doesn't include the
+`MaxHitpoints` gear buffs (armour ×1.1 and others). The buff loader still
+drops those.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 

@@ -85,6 +85,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeOnlyAtRange: false,
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
+      cutdownBonus: 0,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,
