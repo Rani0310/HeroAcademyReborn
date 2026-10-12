@@ -45,7 +45,7 @@ const DB = `<database>
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
-                corpseExplosion="0.5">
+                corpseExplosion="0.5" cutdownBonus="200">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
     </AttackInfo>
@@ -326,6 +326,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeOnlyAtRange: true,
     aoeReplaceWithBlockers: true,
     corpseExplosion: 0.5,
+    cutdownBonus: 200,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
@@ -339,6 +340,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   // corpse explosion.
   equal(db.get("chainonly")!.attack.aoeDamageConservation, 1);
   equal(db.get("chainonly")!.attack.corpseExplosion, 0);
+  equal(db.get("chainonly")!.attack.cutdownBonus, 0);
   deepEqual(db.get("chainonly")!.attack.chain, {
     radius: 1,
     jumps: 2,
@@ -439,6 +441,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeOnlyAtRange: false,
     aoeReplaceWithBlockers: false,
     corpseExplosion: 0,
+    cutdownBonus: 0,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
     meleeDamageMultiplier: 1,

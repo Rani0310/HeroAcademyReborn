@@ -235,6 +235,17 @@ export interface AttackSpec {
    */
   corpseExplosion: number;
   /**
+   * Flat damage added to a hit on a unit that isn't Wounded (see
+   * queries.ts isWounded): "Deals 200 extra damage to enemies above 50%
+   * health. (25% for crystals)". From `<AttackInfo cutdownBonus="200"/>`
+   * (the axe thrower), AttackInfo `0x48`, read with strtol. The resolver
+   * FUN_004460d0 adds it to the hit's flat bonus at 0x446d43, which joins
+   * `power x multipliers` before the trunc - so neither the ranged
+   * multiplier nor a splash's share scales it, and Defense/Resist then
+   * mitigate it with the rest. 0 for every other unit.
+   */
+  cutdownBonus: number;
+  /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
    * (priestess applies weaken, bazooka applies physicalWeaknessDebuff).
@@ -366,9 +377,10 @@ export interface UnitStats {
    */
   cantTeleportWith: boolean;
   /**
-   * `<Inanimate/>`: a crystal, the TF2 dispenser/sentry, the bamboo. The
-   * client drops such a unit into its IdleWeak pose at a quarter of its HP
-   * rather than half (see game-controller.ts's IDLE_WEAK_HP_FRACTION).
+   * `<Inanimate/>`: a crystal, the TF2 dispenser/sentry, the bamboo. It
+   * counts as Wounded at a quarter of its HP rather than half (see
+   * queries.ts isWounded), so the client drops it into its IdleWeak pose
+   * there too (see game-controller.ts's IDLE_WEAK_HP_FRACTION).
    */
   inanimate: boolean;
   /** `<VictoryUnit/>`: a crystal. Dock items can't target one unless their `<DeployInfo victoryUnit="true">` allows it (the Pulverizer does). */

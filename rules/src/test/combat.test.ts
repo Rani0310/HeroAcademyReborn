@@ -1126,6 +1126,109 @@ test("crystal squares: a hit with no Power behind it gets no bonus either", () =
   equal(resolveAttack(state, attacker.id, target.id).hits[0].damage, 0);
 });
 
+/** The axe thrower: 200 Power, two squares' reach, `<AttackInfo cutdownBonus="200"/>`. */
+const axeThrower = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "axethrower",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      attack: { cutdownBonus: 200, ...attack },
+    }),
+    0,
+    x,
+    y,
+  );
+
+test("cutdown: a unit above half health takes the bonus on top, before its Defense - He Stands Alone's knight", () => {
+  // challenge043: a knight on a Defense square (20 + 20) at 98% of 1000.
+  const thrower = axeThrower(2, 2);
+  const knight = createUnit(
+    "knight",
+    unitStats({ hitpoints: 1000, defense: 20 }),
+    1,
+    4,
+    2,
+  );
+  knight.hp = 980;
+  const state = gameState([thrower, knight], {
+    premiumTiles: [{ type: "Defense", x: 4, y: 2 }],
+  });
+  const throwAxe = () => {
+    const result = resolveAttack(state, thrower.id, knight.id);
+    applyAttackResult(state, result);
+    return result.hits[0].hpAfter;
+  };
+
+  equal(throwAxe(), 740); // (200 + 200) less 40%
+  equal(throwAxe(), 500); // 74% is still above half
+  equal(throwAxe(), 380); // exactly half isn't: 200 less 40%
+  equal(throwAxe(), 260);
+});
+
+test("cutdown: no bonus at or below half health", () => {
+  const thrower = axeThrower(2, 2);
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const state = gameState([thrower, target]);
+  const damageAt = (hp: number) => {
+    target.hp = hp;
+    return resolveAttack(state, thrower.id, target.id).hits[0].damage;
+  };
+  equal(damageAt(1000), 400);
+  equal(damageAt(505), 400);
+  equal(damageAt(500), 200);
+  equal(damageAt(495), 200);
+});
+
+test("cutdown: a crystal keeps giving the bonus down to a quarter of its HP", () => {
+  const thrower = axeThrower(5, 2);
+  const target = crystal(6, 2, { hitpoints: 4000 });
+  const state = gameState([thrower, target]);
+  const damageAt = (hp: number) => {
+    target.hp = hp;
+    return resolveAttack(state, thrower.id, target.id).hits[0].damage;
+  };
+  equal(damageAt(2000), 400); // half is nothing special for a crystal
+  equal(damageAt(1005), 400);
+  equal(damageAt(1000), 200);
+});
+
+test("cutdown: the bonus is added whole - neither the ranged multiplier nor a splash's cut scales it", () => {
+  // A made-up thrower with a blast, to show each hit is judged on its own
+  // unit's health and gets all 200 regardless of its share.
+  const thrower = axeThrower(1, 2, {
+    rangedDamageMultiplier: 0.5,
+    aoeDamageConservation: 0.5,
+  });
+  thrower.stats.maxRange = 3;
+  thrower.stats.aoeRadius = 1;
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const healthy = createUnit("h", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const wounded = createUnit("w", unitStats({ hitpoints: 1000 }), 1, 3, 3);
+  wounded.hp = 500;
+  const state = gameState([thrower, target, healthy, wounded]);
+
+  const result = resolveAttack(state, thrower.id, target.id);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [target.id, 300], // 200 * 0.5 + 200
+      [healthy.id, 250], // 200 * 0.5 * 0.5 + 200
+      [wounded.id, 50], // 200 * 0.5 * 0.5
+    ],
+  );
+});
+
+test("cutdown: a unit without it gets nothing extra", () => {
+  const thrower = axeThrower(2, 2, { cutdownBonus: 0 });
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  equal(
+    resolveAttack(gameState([thrower, target]), thrower.id, target.id).hits[0]
+      .damage,
+    200,
+  );
+});
+
 test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
   const neighbour = createUnit("n", unitStats({ hitpoints: 800 }), 1, 5, 2);

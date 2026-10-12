@@ -9,6 +9,7 @@ import {
   blockerOf,
   computeAttackTargets,
   isBigAttack,
+  isWounded,
 } from "../queries.js";
 import {
   createUnit,
@@ -258,6 +259,48 @@ test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", (
   equal(isBigAttack(gameState([at160]), at160), false);
   const at165 = withPowerAdd(65);
   equal(isBigAttack(gameState([at165]), at165), true);
+});
+
+test("isWounded: at or below half its max HP", () => {
+  const unit = createUnit("u", unitStats({ hitpoints: 1000 }), 0, 0, 0);
+  const at = (hp: number) => {
+    unit.hp = hp;
+    return isWounded(unit);
+  };
+  equal(at(1000), false);
+  equal(at(505), false);
+  equal(at(500), true); // the original's test is <=, not <
+  equal(at(495), true);
+  equal(at(0), true);
+
+  // The max HP the unit has now, not its type's: a wraith grown to 1100.
+  unit.maxHp = 1100;
+  equal(at(555), false);
+  equal(at(550), true);
+});
+
+test("isWounded: the fraction is a float32, so a hair over half rounds down to it", () => {
+  // 2^24 + 1 over 2^25 is 0.5 + 2^-25, which a float32 can't hold.
+  const unit = createUnit("u", unitStats({ hitpoints: 2 ** 25 }), 0, 0, 0);
+  unit.hp = 2 ** 24 + 1;
+  equal(isWounded(unit), true);
+});
+
+test("isWounded: an <Inanimate/> unit (a crystal) only at or below a quarter", () => {
+  const crystal = createUnit(
+    "Crystal",
+    unitStats({ hitpoints: 1000, inanimate: true }),
+    1,
+    0,
+    0,
+  );
+  const at = (hp: number) => {
+    crystal.hp = hp;
+    return isWounded(crystal);
+  };
+  equal(at(500), false);
+  equal(at(255), false);
+  equal(at(250), true);
 });
 
 test("blockerOf: of several enemies in the way, the first one in the last row the box holds one", () => {
