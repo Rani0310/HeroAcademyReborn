@@ -1505,7 +1505,148 @@ test("resolveAreaCast: knockback shoves every hit unit away from the impact tile
   equal(result.hits[0].knockbackTo?.y, 2);
 });
 
-test("resolveAreaCast: a barrier absorbs the hit whole, no damage or knockback", () => {
+/** A typhoon-like cast at `impact`: no damage, a push of `knockback` squares, the whole board. */
+const typhoon = (
+  state: ReturnType<typeof gameState>,
+  impact: { x: number; y: number },
+  over: { knockback?: number; aoeFriendlyFire?: boolean } = {},
+) =>
+  resolveAreaCast(state, impact, {
+    casterPlayer: 0,
+    power: 0,
+    damageType: "Magic",
+    aoeRadius: 10,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: over.aoeFriendlyFire ?? false,
+    knockback: over.knockback ?? 2,
+    attachOnHit: [],
+  });
+/** Where each unit ends up after `result`, as "x,y" (unmoved ones stay put). */
+const landings = (
+  result: ReturnType<typeof resolveAreaCast>,
+  units: ReturnType<typeof createUnit>[],
+) =>
+  units.map((u) => {
+    const to = result.hits.find((h) => h.unitId === u.id)?.knockbackTo ?? u;
+    return `${to.x},${to.y}`;
+  });
+
+test("resolveAreaCast: a cast's push is straight left or right, away from its column - never diagonal", () => {
+  const right = createUnit("r", unitStats(), 1, 6, 1);
+  const left = createUnit("l", unitStats(), 1, 2, 3);
+  const result = typhoon(gameState([right, left]), { x: 4, y: 2 });
+  deepEqual(landings(result, [right, left]), ["8,1", "0,3"]);
+  deepEqual(
+    result.events.filter((e) => e.type === "knockback"),
+    [
+      {
+        type: "knockback",
+        unitId: right.id,
+        from: { x: 6, y: 1 },
+        to: { x: 8, y: 1 },
+      },
+      {
+        type: "knockback",
+        unitId: left.id,
+        from: { x: 2, y: 3 },
+        to: { x: 0, y: 3 },
+      },
+    ],
+  );
+});
+
+test("resolveAreaCast: a unit in the cast's column goes back toward its own side, or away from the edge it's on", () => {
+  // Friendly fire, so both sides are caught: player 0 starts on the left.
+  const theirs = createUnit("t", unitStats(), 1, 4, 0);
+  const ours = createUnit("o", unitStats(), 0, 4, 4);
+  const mid = typhoon(
+    gameState([theirs, ours]),
+    { x: 4, y: 2 },
+    { aoeFriendlyFire: true },
+  );
+  deepEqual(landings(mid, [theirs, ours]), ["6,0", "2,4"]);
+
+  const atLeft = createUnit("a", unitStats(), 0, 0, 1);
+  const leftEdge = typhoon(
+    gameState([atLeft]),
+    { x: 0, y: 2 },
+    { aoeFriendlyFire: true },
+  );
+  deepEqual(landings(leftEdge, [atLeft]), ["2,1"]);
+
+  const atRight = createUnit("b", unitStats(), 1, 8, 3);
+  const rightEdge = typhoon(gameState([atRight]), { x: 8, y: 2 });
+  deepEqual(landings(rightEdge, [atRight]), ["6,3"]);
+});
+
+test("resolveAreaCast: the farthest from the cast's column moves first, so the one behind can follow it", () => {
+  const near = createUnit("n", unitStats(), 1, 3, 2);
+  const far = createUnit("f", unitStats(), 1, 4, 2);
+  const result = typhoon(gameState([near, far]), { x: 2, y: 2 });
+  deepEqual(landings(result, [near, far]), ["5,2", "6,2"]);
+});
+
+test("resolveAreaCast: a cast's push stops at the edge, or before a unit that doesn't move", () => {
+  const edge = createUnit("e", unitStats(), 1, 7, 1);
+  const pushed = createUnit("p", unitStats(), 1, 5, 2);
+  const crystalInWay = crystal(7, 2, { notKnockbackable: true });
+  const result = typhoon(gameState([edge, pushed, crystalInWay]), {
+    x: 4,
+    y: 2,
+  });
+  deepEqual(landings(result, [edge, pushed, crystalInWay]), [
+    "8,1",
+    "6,2",
+    "7,2",
+  ]);
+});
+
+test("resolveAreaCast: a unit the cast kills outright is gone - it neither moves nor blocks - and one it knocks out is pushed as a body", () => {
+  // The bomb cart's kind: a push that hits hard.
+  const skeleton = createUnit(
+    "s",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    4,
+    2,
+  );
+  const behind = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const weakling = createUnit("w", unitStats({ hitpoints: 100 }), 1, 4, 1);
+  const result = resolveAreaCast(
+    gameState([skeleton, behind, weakling]),
+    { x: 2, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "Magic",
+      aoeRadius: 10,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 2,
+      attachOnHit: [],
+    },
+  );
+  deepEqual(landings(result, [skeleton, behind, weakling]), [
+    "4,2",
+    "5,2",
+    "6,1",
+  ]);
+  ok(result.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
+});
+
+test("resolveAreaCast: a cast with no push, or a pull, moves nobody", () => {
+  const unit = createUnit("u", unitStats(), 1, 6, 2);
+  for (const knockback of [0, -1]) {
+    const result = typhoon(gameState([unit]), { x: 4, y: 2 }, { knockback });
+    equal(result.hits[0].knockbackTo, undefined);
+    deepEqual(
+      result.events.filter((e) => e.type === "knockback"),
+      [],
+    );
+  }
+});
+
+test("resolveAreaCast: a barrier absorbs the hit whole, but not the push", () => {
   const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 5, 2);
   unit.buffs = [{ spec: shield(), sourceUnitId: unit.id }];
   const state = gameState([unit]);
@@ -1527,7 +1668,9 @@ test("resolveAreaCast: a barrier absorbs the hit whole, no damage or knockback",
 
   equal(result.hits[0].damage, 0);
   equal(result.hits[0].blockedByBarrier, true);
-  equal(result.hits[0].knockbackTo, undefined);
+  // The cast pushes every unit it lands on, after the damage (0x42c6fc,
+  // FUN_00436030), whatever a shield did with the hit.
+  deepEqual(result.hits[0].knockbackTo, { x: 7, y: 2 });
 });
 
 test("resolveAreaCast: does not mutate the input state", () => {

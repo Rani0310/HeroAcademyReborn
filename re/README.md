@@ -1497,7 +1497,9 @@ except `AttackableByAll`, which the rules don't model.
 from the cast (`004302a0`-`004303ae`), passed to the damage and reaction
 calls (`FUN_00435120`/`FUN_00435280`):
 
-- `typhoon`: 0.3 + 0.06 × |unit x − cast x|
+- `typhoon`: 0.3 + 0.06 × |unit x − cast x|, with the unit's x after its
+  push (`0x4302c5` reads it after the executor has moved everyone; see
+  "The typhoon" below)
 - `TrainHazard`: 0.8 + 0.1 × (cast y − unit y)
 - `dragon`: max(0, 0.9 − 0.25 × |dx|), plus 0.3 when dx = 0
 - any other power: 0.7 (`0x51d360`)
@@ -1507,6 +1509,59 @@ calls (`FUN_00435120`/`FUN_00435280`):
 Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
 train case, which no remake cast produces. The heal case is `#castPower`'s
 `CAST_HEAL_SECONDS` (see "Soul Harvest").
+
+### The typhoon: a cast's push, and its sweep (confirmed 2026-10-12)
+
+The Tribe's typhoon (`<Power>0</Power>`, `AOERadius` 10, `knockback="2"`,
+Magic) says "Knocks all enemies left or right two squares. The direction
+of knockback depends on where the spell is targeted." Read from raw
+disassembly:
+
+- **Any power with knockback above 0 pushes this way**, not just the
+  typhoon: the executor's CastPower case runs `FUN_00436030` after every
+  hit (`FUN_0042bb40` at `0x42c755`, gated on the power's AttackInfo
+  `+0x14` being above 0). The TF2 bomb cart (Power 100, knockback 2) is
+  the only other one. A cast never pushes radially.
+- **Who.** Every unit the cast landed on. The per-target loop adds each
+  one to a list (`0x5a31a8`, `0x42c70a`) after its damage, whatever a
+  shield did with the hit.
+- **Order.** An exchange sort on |x − cast x|, farthest first (`0x4360c7`).
+  Each push lands before the next, so a unit can slide into the square the
+  one ahead of it just left. Ties never interact: same distance means a
+  different row, or the other side.
+- **Direction** (`0x4361e1`-`0x43620d`): straight left or right, dy 0.
+  - Left of the cast column: left. Right of it: right.
+  - In the cast column: right if the cast is on column 0, left if on the
+    last column, otherwise toward the unit's own side (player 0 left,
+    anyone else right).
+- **How far** (`FUN_00450b20`): up to the power's knockback, a square at a
+  time, stopping before a square the unit can't enter (the move check,
+  vtable `0x8c`, not traced). A type without the knockbackable flag
+  (`+0x198 & 0x80`, cleared by `<NotKnockbackable/>`: the crystals) never
+  moves. The resolver then writes each unit's new square into its hit
+  record (`+0x20`/`+0x24`).
+- **The sweep.** The CastPower visuals compare the power's name with
+  "typhoon" (`0x43000c`). After the per-unit reactions they spawn
+  `Civ/Orcs/Effects/Typhoon01` through `FUN_00433980` (`0x430822`), at
+  the cast's column on **row 0**, z 500, no delay, no flip, through the
+  plain spawner `FUN_00434ff0`. The data's `<DeployEffect>` for the
+  typhoon is commented out; this is its only visual. `Typhoon01` is a 1.2s
+  Play (a spout plus eight waves) with no sound. The cast's sound is its
+  `<DeploySound>`, `ORC_Horn_Deploy.mp3`.
+- **The units.** A typhoon does no damage. A pushed unit plays plain
+  Damaged as it slides (a no-HP hit on a moved unit, `FUN_00429d90`), in
+  0.1s, at its hit time. An unpushed one does nothing.
+
+On "Pain Train" (challenge046) a typhoon cast at 2,3 pushes the four
+dwarves on row 3 from columns 3-6 to 5-8. The grenadier slides at about
+0.48s and the engineer at about 0.66s.
+
+Ported in `rules/src/combat.ts` (`sweepAside()`, called by
+`resolveAreaCast()` in place of the old radial push) and
+`client/src/game-controller.ts` (`TYPHOON_EFFECT`, spawned in
+`#castPower` and loaded in `#preloadEffects`; `#flinches` gives an unhurt
+pushed unit Damaged). Not confirmed: whether a body blocks a push. The
+port follows the attack shove's rule (it doesn't).
 
 ### Where dock items can be played (confirmed 2026-09-26)
 

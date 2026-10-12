@@ -258,7 +258,16 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; any other ha
   );
   deepEqual(
     rows().map(([, , , marker]) => marker),
-    [LOCKED, UNCHECKED, UNCHECKED, UNCHECKED, LOCKED, LOCKED, LOCKED, LOCKED],
+    [
+      LOCKED,
+      UNCHECKED,
+      UNCHECKED,
+      UNCHECKED,
+      UNCHECKED,
+      LOCKED,
+      LOCKED,
+      LOCKED,
+    ],
   );
   const toast = find(".toast");
   const results = [...screen.element.querySelectorAll(".list .row")].map(
@@ -276,7 +285,7 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; any other ha
     { screen: "challenges", pack: "meet-the-council" },
     { screen: "challenges", pack: "meet-the-dark-elves" },
     { screen: "challenges", pack: "meet-the-dwarves" },
-    "Meet the Tribe isn't built yet.",
+    { screen: "challenges", pack: "meet-the-tribe" },
     "Meet Team Fortress 2 isn't built yet.",
     "Meet the Shaolin isn't built yet.",
     "Challenge Collection isn't built yet.",

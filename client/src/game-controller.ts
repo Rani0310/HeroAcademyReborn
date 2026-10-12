@@ -583,6 +583,15 @@ const STOMP_EFFECT = "Effects/CorpseStomp01";
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
+/** The one power the CastPower visuals give an effect of their own, by name (0x51d344). */
+const TYPHOON = "typhoon";
+/**
+ * Its sweep: a plain `.Puppet` (a 1.2s Play, no sound) named in the binary
+ * at 0x51d57c - the typhoon's `<DeployEffect>` is commented out of the
+ * data. FUN_00433980 spawns it in the cast's column on row 0, at once
+ * (0x430822).
+ */
+const TYPHOON_EFFECT = "Civ/Orcs/Effects/Typhoon01";
 /**
  * The pop every entrance (Deploy, and a wraith's Birth out of a body) gets:
  * the original's entrance handler (FUN_00449820's Place/Deploy/Birth case,
@@ -822,7 +831,7 @@ const BOARD_SOUNDS = [
  */
 function castHitDelay(powerName: string, castX: number, unitX: number): number {
   const dx = Math.abs(unitX - castX);
-  if (powerName === "typhoon") return 0.3 + 0.06 * dx;
+  if (powerName === TYPHOON) return 0.3 + 0.06 * dx;
   if (powerName === "dragon") {
     return Math.max(0, 0.9 - 0.25 * dx) + (dx === 0 ? 0.3 : 0);
   }
@@ -1489,6 +1498,7 @@ export class GameController {
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      if (typeName === TYPHOON) directPaths.add(TYPHOON_EFFECT);
       if (this.#database.get(typeName)?.victoryUnit) {
         directPaths.add(CRYSTAL_DESTRUCTION_EFFECT);
       }
@@ -4376,6 +4386,9 @@ export class GameController {
     }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
     void this.#spawnCastEffect(info.deployEffect, x, y);
+    if (typeName === TYPHOON) {
+      void this.#loadAndPushCastEffect(TYPHOON_EFFECT, x, 0, 0, "front", true);
+    }
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
 
@@ -5614,7 +5627,9 @@ export class GameController {
    * Call it before the hits are applied, so each unit's Defense is the
    * one the hit was mitigated by: taking damage can use up a debuff on
    * it. A hit that took no HP off keeps plain Damaged. The original only
-   * picks between these for a real HP loss (FUN_0042d720 at 0x42edff).
+   * picks between these for a real HP loss (FUN_0042d720 at 0x42edff), and
+   * plays Damaged for one that took none but moved the unit (FUN_00429d90)
+   * - a typhoon's push, which does no damage at all.
    */
   #flinches(
     hits: Hit[],
@@ -5636,9 +5651,9 @@ export class GameController {
         ),
       );
     }
-    // Only asked about a unit with a damage event, and the rules send one
-    // only for a hit that took HP off.
-    return (unitId) => byUnit.get(unitId)!;
+    // Asked about a unit with a damage event (one for each hit that took HP
+    // off), or one a push moved without hurting it.
+    return (unitId) => byUnit.get(unitId) ?? "Damaged";
   }
 
   /** The unit with this id - on the board, or gone from it and still fading out (#fadingBodies). */

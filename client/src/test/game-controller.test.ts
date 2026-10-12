@@ -536,7 +536,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
   // The two powers whose hits land column by column (see castHitDelay),
-  // each reaching a tile either side of where it's cast.
+  // each reaching a tile either side of where it's cast; the typhoon also
+  // pushes what it hits two squares aside.
   ...["dragon", "typhoon"].map(
     (name) =>
       [
@@ -547,9 +548,21 @@ const POWERUPS = new Map<string, PowerupInfo>([
           deployRelation: null,
           power: 100,
           aoeRadius: 1,
+          attack: { ...stats().attack, knockback: name === "typhoon" ? 2 : 0 },
         }),
       ] as const,
   ),
+  // The real typhoon's kind: a push that does no damage.
+  [
+    "gust",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      aoeRadius: 10,
+      attack: { ...stats().attack, knockback: 2 },
+    }),
+  ],
   // A spell whose hit leaves a Weaken debuff on what it hits.
   [
     "hex",
@@ -1395,6 +1408,9 @@ beforeEach(() => {
       }
       const fx = /\/fx\/(\w+)\.Puppet$/.exec(url)?.[1];
       if (fx) return fxXml(fx);
+      if (url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet")) {
+        return fxXml("typhoon");
+      }
       if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
       const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
       if (tier !== undefined) return wraithXml(Number(tier || 1));
@@ -6451,14 +6467,69 @@ test("the dragon's breath lands 1.2s in on its own column and sooner a column of
   b.advance(20); // 1.21s: 0.9 + 0.3 on the cast's own column
   ok(b.hit(b.onColumn));
 
+  // The typhoon's two squares of push land first: its hits are timed by
+  // the column each unit ends up in (the visuals read the unit's x after
+  // the executor has moved it, 0x4302c5) - the orcs from 3,2 and 4,2 on
+  // 5,2 and 6,2.
   b = await cast("typhoon");
-  b.advance(290);
+  deepEqual([b.onColumn.x, b.oneOff.x], [5, 6]);
+  b.advance(410);
   equal(b.hit(b.onColumn), false);
-  b.advance(20); // 0.31s
+  b.advance(20); // 0.43s: 0.3 + 0.06 x 2 columns
   ok(b.hit(b.onColumn));
   equal(b.hit(b.oneOff), false);
-  b.advance(60); // 0.37s: 0.3 + 0.06 a column
+  b.advance(60); // 0.49s: 0.3 + 0.06 x 3
   ok(b.hit(b.oneOff));
+});
+
+test("a typhoon sweeps from row 0 of the column it's cast in, at once", async () => {
+  const b = await board([placed("knight", 0, 0)], {}, { hand: ["typhoon"] });
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(5, 3);
+  await settle();
+  const [sweep, ...rest] = b.advance(0).castEffects;
+  deepEqual(rest, []);
+  deepEqual([sweep!.x, sweep!.y, sweep!.layer], [5, 0, "front"]);
+  equal(b.advance(1010).castEffects.length, 0, "its 1s Play is over");
+});
+
+test("no other power gets the typhoon's sweep", async () => {
+  const b = await board([placed("knight", 0, 0)], {}, { hand: ["dragon"] });
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(5, 3);
+  await settle();
+  deepEqual(b.advance(0).castEffects, []);
+});
+
+test("the typhoon's sweep loads with the board when there's one in the hand", async () => {
+  const sweeps = async (hand: string[]) => {
+    const fetched = recordFetches();
+    await board([placed("knight", 0, 0)], {}, { hand });
+    return fetched.some((url) =>
+      url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet"),
+    );
+  };
+  equal(await sweeps(["typhoon"]), true);
+  equal(await sweeps(["dragon"]), false);
+});
+
+test("a unit a push moves without hurting it slides over a plain Damaged", async () => {
+  const { game, clip, unit, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1)],
+    {},
+    { hand: ["gust"] },
+    [],
+    PUPPET_ART,
+    ["orc"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  const orc = unit("orc");
+  deepEqual([orc.x, orc.y, orc.hp], [6, 2, 1000], "pushed two, unhurt");
+  advance(450); // its hit: 0.7s for any power but the typhoon and dragon
+  equal(clip(orc), "IdleFull", "not yet");
+  advance(260);
+  equal(clip(orc), "Damaged");
 });
 
 test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {

@@ -150,6 +150,7 @@ export interface AreaCastSpec {
   aoeUsesGridDistance: boolean;
   /** From the power's `<AttackInfo AOEFriendlyFire="true">`, which no shipped power sets. */
   aoeFriendlyFire: boolean;
+  /** The power's `<AttackInfo knockback>`: above 0, every unit the cast hits is pushed that many squares sideways (see sweepAside) - the typhoon's 2; 0 or below, nobody moves. */
   knockback: number;
   attachOnHit: BuffSpec[];
   /**
@@ -807,6 +808,81 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
 }
 
 /**
+ * Where a cast's push - a power with knockback above 0: the typhoon, the
+ * TF2 bomb cart - sends each unit it `hits`, by id; units it doesn't move
+ * are left out. The original's FUN_00436030, run after every hit is
+ * applied:
+ *
+ * - Farthest from the cast's column first (an exchange sort on
+ *   |x - cast x|), each move landing before the next, so a unit can slide
+ *   into the square the one ahead of it just left. Units the same distance
+ *   out never share a row on the same side, so their order doesn't matter.
+ * - Straight left or right, never diagonal: away from the cast's column,
+ *   and from within it back toward the unit's own side (player 0's is the
+ *   left) - or away from the board edge when the cast is on one
+ *   (0x4361e1-0x43620d).
+ * - Up to `distance` squares, one at a time, stopping before the edge or a
+ *   standing unit (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
+ *   never moves; one the cast killed outright is gone, so it neither moves
+ *   nor blocks (the sweep skips a unit no longer on the board), and a unit
+ *   it knocked out is a body, which is pushed. That a body doesn't block
+ *   follows the remake's rule for an attack's shove (unitAt); the
+ *   original's move check (vtable 0x8c) isn't traced.
+ *
+ * Every unit the cast landed on is pushed, whatever a shield did with its
+ * hit: the executor lists each one after its damage (0x42c6fc).
+ */
+function sweepAside(
+  state: GameState,
+  impact: GridPos,
+  hits: Hit[],
+  distance: number,
+): Map<number, GridPos> {
+  const moved = new Map<number, GridPos>();
+  const knockedOut = new Set(
+    hits.filter((h) => h.knockedOut).map((h) => h.unitId),
+  );
+  const unitOf = (id: number) => state.units.find((u) => u.id === id)!;
+  const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
+  const blocked = (x: number, y: number, mover: Unit) =>
+    state.units.some((u) => {
+      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+      const at = posOf(u);
+      return at.x === x && at.y === y;
+    });
+  const out = (u: Unit) => Math.abs(u.x - impact.x);
+  const order = hits
+    .map((h) => unitOf(h.unitId))
+    .sort((a, b) => out(b) - out(a));
+  const lastColumn = state.board.width - 1;
+  for (const unit of order) {
+    if (unit.stats.notKnockbackable) continue;
+    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
+    const step =
+      unit.x < impact.x
+        ? -1
+        : unit.x > impact.x
+          ? 1
+          : impact.x === 0
+            ? 1
+            : impact.x === lastColumn
+              ? -1
+              : unit.player === 0
+                ? -1
+                : 1;
+    let pos = { x: unit.x, y: unit.y };
+    for (let i = 0; i < distance; i++) {
+      const next = { x: pos.x + step, y: pos.y };
+      if (!inBounds(state.board, next.x, next.y)) break;
+      if (blocked(next.x, next.y, unit)) break;
+      pos = next;
+    }
+    if (pos.x !== unit.x) moved.set(unit.id, pos);
+  }
+  return moved;
+}
+
+/**
  * Works out an AoE spell dropped straight onto a board tile with no
  * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
  * enemy of the caster within `cast.aoeRadius` of `impact` takes the same
@@ -852,10 +928,25 @@ export function resolveAreaCast(
   const { hits, events, attached, consumed } = resolveHits(state, targets, {
     power: cast.power,
     damageType: cast.damageType,
-    knockback: cast.knockback,
+    // A cast's push isn't an attack's: it comes after every hit, sideways
+    // (see sweepAside below).
+    knockback: 0,
     shoveOrigin: impact,
     attachOnHit: cast.attachOnHit,
   });
+  // Only a push: the executor runs the sweep for a power whose knockback
+  // is above 0 (FUN_0042bb40 at 0x42c755), and nothing for a pull - which
+  // sweepAside's walk already gives, taking no step for 0 or below.
+  for (const [unitId, to] of sweepAside(state, impact, hits, cast.knockback)) {
+    const unit = state.units.find((u) => u.id === unitId)!;
+    hits.find((h) => h.unitId === unitId)!.knockbackTo = to;
+    events.push({
+      type: "knockback",
+      unitId,
+      from: { x: unit.x, y: unit.y },
+      to,
+    });
+  }
   const transfers = cast.transferToAllies
     ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)
     : [];
