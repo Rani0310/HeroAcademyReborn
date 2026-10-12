@@ -362,30 +362,24 @@ def lan_address() -> str:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("port", nargs="?", type=int, default=8420)
-    parser.add_argument(
-        "--lan",
-        action="store_true",
-        help="also accept connections from other devices on this network "
-        "(phone/tablet testing) - only do this on a network you trust",
-    )
-    args = parser.parse_args()
+    import os
 
-    host = "0.0.0.0" if args.lan else "127.0.0.1"
+    port = int(os.environ.get("PORT", 8420))
+    host = "0.0.0.0"
 
     # ThreadingHTTPServer, not HTTPServer: the browser opens several
     # connections at once for all the puzzle art/data, and a single-threaded
     # server makes them queue up one behind another. Handling them on
     # separate threads lets the assets download in parallel.
-    server = http.server.ThreadingHTTPServer((host, args.port), AllowlistHandler)
-    print(f"Serving the app (and only the data files it needs) at http://127.0.0.1:{args.port}/")
-    if args.lan:
-        print(f"On this network, open:  http://{lan_address()}:{args.port}/")
-        print("Reachable by other devices on this network - stop it when you're done.")
-    else:
-        print("Bound to localhost only - not reachable from other devices on the network.")
+    server = http.server.ThreadingHTTPServer(
+        (host, port), AllowlistHandler
+    )
+
+    print(f"Serving the app at http://{host}:{port}/")
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
+    finally:
+        server.server_close()
