@@ -1281,7 +1281,8 @@ comes from `FUN_00445cd0(out, attacker, targetIndex, flag)`:
     of the attacker, Manhattan (`0x445d9c`, `0x445dde`). That's the gunner,
     grenadier, TF2 demoman and heavy.
   - `corpseExplosion` (`+0x5c`, the witch's 0.5) and a target that isn't a
-    body (`0x445de7`-`0x445e24`).
+    body, or no `corpseExplosion` and a target that is
+    (`0x445de7`-`0x445e24`): only a corpse explosion blasts from a body.
   - the target wearing a `terminateAOE` buff (`FUN_0044bb70(.., 7)`).
   - `RepeatedAOEBonus` (`+0xa8`) adds to it under the flag; no shipped unit
     sets it.
@@ -1311,8 +1312,8 @@ finds 16 winning orders, every one of them through 5,1.
 Ported in `rules/src/combat.ts` `blastNeighbours`, `queries.ts`
 `blockerOf` and `client/src/data-loader.ts`. Not ported: the whirlwind
 centre, `terminateAOE` (the buff loader drops that effect),
-`RepeatedAOEBonus` and the corpse explosion itself. The witch still can't
-target a body, so her gate only stops her splash.
+`RepeatedAOEBonus`. The corpse explosion itself is ported too (see "The
+witch's corpse explosion").
 
 ### Where a unit's auras hang (confirmed 2026-10-11)
 
@@ -1393,6 +1394,52 @@ The only other unit with a type BuffInfo is the TF2 spy
 Ported in `rules/src/buffs.ts` `effectiveStat()` (`stats.aura`),
 `client/src/data-loader.ts` (`parseUnitAura`) and `game-controller.ts` (the
 ring, and loading its art).
+
+### The witch's corpse explosion (confirmed 2026-10-12)
+
+The witch's ShortHelp says "Explodes fallen heroes at range to damage
+nearby enemies". `<AttackInfo corpseExplosion="0.5"/>` is AttackInfo
+`+0x5c`, a float. Read from raw disassembly:
+
+- **Targets.** The targeting check `FUN_00444aa0` lets a body through for
+  three kinds of attacker: a raiser (`0x444b6c`), a SoulLeech unit
+  (`0x444b97`), and one with `+0x5c` above 0 (`0x444ba5`). They then share
+  the same path: either side's body, not a crystal's (`0x444c2e`), in
+  range and in sight.
+- **The ring** (`FUN_0044b530` at `0x44b62e`): frame 1, the yellow ring,
+  on a body.
+- **The body** is stomped like any body an attack is aimed at
+  (`0x4465ce`-`0x4465fa`, `FUN_0044f810`). Other bodies in the blast are
+  skipped.
+- **The blast** is centred on the body, `AOERadius` 1 (a full square),
+  the witch's enemies only, at full strength (`AOEDamageConservation`
+  1.0). Its Power is set at `0x4463f8`-`0x446467` when the aimed-at unit
+  is knocked out: `trunc(P × corpseExplosion × float32(body's max HP ÷
+  its type's Hitpoints))`, with P the witch's effective Power. So her 200
+  is 100 off an ordinary body, and more off one whose max HP had grown (a
+  wraith's). Resist then mitigates it as usual.
+- **The clip.** `FUN_00435f70` (`0x42e0c0`) is true when the attacker has
+  `+0x5c` and a record went from state 9 to 10 (a body gone). At
+  `0x42e45c` that takes the raise's branch: Ability (22), and the ranged
+  flag cleared, so no shot. The big-attack flag stays, and the banner
+  (`0x42f2fb`) only stops for a raise, so a big corpse explosion still
+  names itself ("Toil and Trouble") and big-flinches its victims. The
+  witch's `Ability01`: 1.46s, `Orc_Witch_Corpse.mp3` at 0, a bone-less
+  `FX-WitchAbility01` at 0.708s, the hit at 1.16s.
+- **The burst** (`0x42ef69`): in the reaction loop, for every record but
+  the stomped body's (`0x42ed00` skips that one, a missing view at
+  `0x42e9aa` skips others), the plain spawner `FUN_00434ff0` puts
+  `Civ/Orcs/Effects/WitchCorpseExplosion01` (`WitchCorpseExplosionBig01`
+  for a big attack, `0x42efa5`) at the body's node (the action's target,
+  `[action+0x44]`, `0x42dffa`). It goes 10 above the body's z-order, at
+  that record's delay. That's one burst for the witch's own record and one
+  for each unit the blast hit, stacked on the body. Both puppets are 1.17s
+  Plays with CornerOffsetY 40 and no sound.
+
+Ported in `rules/src/queries.ts` (`computeAttackTargets`) and
+`rules/src/combat.ts` (`resolveAttack`'s Power, `blastNeighbours`' gate),
+and `client/src/game-controller.ts` (`render()`'s `secondRing`; `#attack`'s
+`exploding`, the bursts, and the preload in `#preloadEffects`).
 
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 

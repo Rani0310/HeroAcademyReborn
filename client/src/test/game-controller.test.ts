@@ -305,6 +305,23 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // Blocks every bit of a physical hit.
   ["wall", stats({ name: "wall", defense: 100 })],
+  // The witch: blows up a body, for half her 300 Power on each enemy
+  // around it (drawn with the axe thrower's test puppet: an Ability that
+  // lands at 0.2s, and an AttackBig).
+  [
+    "witch",
+    stats({
+      name: "witch",
+      maxRange: 3,
+      aoeRadius: 1,
+      damageType: "Magic",
+      attack: {
+        ...stats().attack,
+        corpseExplosion: 0.5,
+        aoeDamageConservation: 1,
+      },
+    }),
+  ],
   [
     "slinger",
     stats({
@@ -721,6 +738,8 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   // The necromancer's bolt.
   ["necromancer", projectile({ art: "test/arrow.png" })],
   ["axethrower", projectile({ art: "test/axe.png" })],
+  // A bolt she'd throw at a living target, never at a body she blows up.
+  ["witch", projectile({ art: "test/arrow.png" })],
   ["volleyer", projectile({ art: "test/arrow.png" })],
   // The grenade again, with no sound of its own...
   ["rocker", projectile({ puppetPath: "proj/rock" })],
@@ -1061,13 +1080,17 @@ const fxXml = (name: string) => `<Puppet>
         ? "<CornerOffsetX>20</CornerOffsetX>"
         : name === "typhoon"
           ? "<CornerOffsetX>10</CornerOffsetX><CornerOffsetY>75</CornerOffsetY>"
-          : name === "flare"
-            ? "<CornerOffsetY>5</CornerOffsetY>"
-            : name === "flame"
-              ? "<CornerOffsetX>40</CornerOffsetX>"
-              : name === "tipped"
-                ? "<CornerOffsetX>30</CornerOffsetX>"
-                : ""
+          : name === "corpse"
+            ? "<CornerOffsetY>40</CornerOffsetY>"
+            : name === "corpseBig"
+              ? "<CornerOffsetY>60</CornerOffsetY>"
+              : name === "flare"
+                ? "<CornerOffsetY>5</CornerOffsetY>"
+                : name === "flame"
+                  ? "<CornerOffsetX>40</CornerOffsetX>"
+                  : name === "tipped"
+                    ? "<CornerOffsetX>30</CornerOffsetX>"
+                    : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -1383,7 +1406,7 @@ beforeEach(() => {
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
-      if (/\/test\/(axethrower|executioner)\.Puppet$/.test(url)) {
+      if (/\/test\/(axethrower|executioner|witch)\.Puppet$/.test(url)) {
         return AXE_XML;
       }
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
@@ -1423,6 +1446,12 @@ beforeEach(() => {
       if (fx) return fxXml(fx);
       if (url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet")) {
         return fxXml("typhoon");
+      }
+      if (url.endsWith("/Civ/Orcs/Effects/WitchCorpseExplosion01.Puppet")) {
+        return fxXml("corpse");
+      }
+      if (url.endsWith("/Civ/Orcs/Effects/WitchCorpseExplosionBig01.Puppet")) {
+        return fxXml("corpseBig");
       }
       if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
       const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
@@ -5974,6 +6003,117 @@ test("an executing attacker's Ability clip effects load with the board", async (
     "executioner",
   ]);
   ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
+});
+
+test("a witch's bodies take the second attack reticle, a standing enemy the first", async () => {
+  const { game, frames } = await board(
+    [
+      placed("witch", 1, 2),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("knight", 1, 4, 1),
+    ],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["knight@1,4"]);
+  deepEqual(at(frame.raiseTargets), ["orc@3,2"]);
+});
+
+/** A witch at (1,2), with art, carrying `gear`, blows up the orc's body on (3,2), with a knight beside it on (4,2) and an ogre on (3,3). */
+async function blowUp(gear: string[] = []) {
+  const b = await board(
+    [
+      placed("witch", 1, 2),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("knight", 4, 2, 1),
+      placed("ogre", 3, 3, 1),
+    ],
+    {},
+    { hand: gear },
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART, ...BANNER_ART },
+    ["witch"],
+  );
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(1, 2);
+  });
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(3, 2);
+  return { ...b, caster: b.unit("witch") };
+}
+/** The corpse explosions in `frame` - on the body's tile, `cornerY` units below its centre. */
+const explosionsIn = (frame: RenderState, cornerY: number) =>
+  frame.castEffects.filter(
+    (e) => e.x === 3 && e.y === 2 && e.offsetUnits.y === cornerY,
+  );
+
+test("a witch blows up a body with her Ability clip and no shot: the body is stomped and each enemy around it takes half her Power", async () => {
+  const { game, clip, caster, unit, advance } = await blowUp();
+  equal(clip(caster), "Ability");
+  equal(unit("orc"), undefined, "the body is gone");
+  equal(game.game.stompCount, 1);
+  deepEqual([unit("knight").hp, unit("ogre").hp], [850, 3850]);
+  advance(210); // past the Ability clip's 0.2s Attack tag
+  deepEqual(advance(0).projectiles, [], "no bolt");
+});
+
+test("the explosion bursts on the body as the hit lands, once for the witch and once for each unit it hit", async () => {
+  const { advance } = await blowUp();
+  await settle();
+  deepEqual(explosionsIn(advance(190), 40), [], "not before 0.2s");
+  advance(20);
+  await settle();
+  const bursts = explosionsIn(advance(0), 40);
+  equal(bursts.length, 3, "the witch's, the knight's and the ogre's");
+  deepEqual(
+    bursts.map((e) => [e.layer, e.offsetUnits.x, e.facing ?? 1]),
+    [
+      ["front", 0, 1],
+      ["front", 0, 1],
+      ["front", 0, 1],
+    ],
+  );
+});
+
+test("a raging witch's corpse explosion is the big one, with her banner, still on her Ability clip", async () => {
+  const { clip, caster, unit, advance, frames } = await blowUp(["rage"]);
+  equal(clip(caster), "Ability", "not AttackBig");
+  equal(unit("knight").hp, 550, "900 x 0.5");
+  equal(frames.at(-1)!.banners.length, 1);
+  advance(210);
+  await settle();
+  const frame = advance(0);
+  equal(explosionsIn(frame, 40).length, 0);
+  equal(explosionsIn(frame, 60).length, 3);
+});
+
+test("a witch's attack on a living unit is an ordinary one: her plain clip and her bolt, no explosion", async () => {
+  const { clip, striker, advance } = await strike(
+    "witch",
+    placed("orc", 3, 2, 1),
+  );
+  equal(clip(striker), "Attack");
+  advance(510); // the plain Attack lands at 0.5s
+  equal(advance(0).projectiles.length, 1, "her bolt in the air");
+  await settle();
+  equal(explosionsIn(advance(0), 40).length, 0);
+});
+
+test("a witch's explosions and Ability clip effects load with the board", async () => {
+  const fetched = recordFetches();
+  await board([placed("witch", 1, 2)], {}, {}, [], PUPPET_ART, ["witch"]);
+  const loaded = (path: string) =>
+    fetched.some((url) => url.endsWith(`/${path}.Puppet`));
+  ok(loaded("Civ/Orcs/Effects/WitchCorpseExplosion01"));
+  ok(loaded("Civ/Orcs/Effects/WitchCorpseExplosionBig01"));
+  ok(loaded("fx/axeCharge"));
 });
 
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {

@@ -524,7 +524,10 @@ const HEAL_CROSS_GROW_SECONDS = 0.15;
 /** When a unit a power heals reacts, rather than as the blast reaches it: the cast visuals give a record whose HP went up 1.0s (0x4302b7). */
 const CAST_HEAL_SECONDS = 1;
 /** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
-const IMPACT_EFFECT_AT = { x: 0, y: -SHOT_LANDING_LIFT_POINTS * HD_PX_PER_POINT };
+const IMPACT_EFFECT_AT = {
+  x: 0,
+  y: -SHOT_LANDING_LIFT_POINTS * HD_PX_PER_POINT,
+};
 // A floating number's life: it fades in while drifting up, overshoots its
 // resting height slightly, bounces back and settles - all ONE continuous
 // motion, not a rise that stops and a bounce that starts afterwards - then
@@ -600,6 +603,9 @@ const TYPHOON = "typhoon";
  * (0x430822).
  */
 const TYPHOON_EFFECT = "Civ/Orcs/Effects/Typhoon01";
+/** The witch's corpse explosion, on the body: plain `.Puppet`s named in the binary at 0x51d2fc, and 0x51d2d0 for a big attack (0x42efae). */
+const WITCH_CORPSE_EXPLOSION = "Civ/Orcs/Effects/WitchCorpseExplosion01";
+const WITCH_CORPSE_EXPLOSION_BIG = "Civ/Orcs/Effects/WitchCorpseExplosionBig01";
 /**
  * The pop every entrance (Deploy, and a wraith's Birth out of a body) gets:
  * the original's entrance handler (FUN_00449820's Place/Deploy/Birth case,
@@ -1523,9 +1529,19 @@ export class GameController {
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
       if (deployEffect) paths.add(deployEffect);
       const stats = this.#database.get(typeName);
-      // A cut-down or execute attack can play the Ability clip, effects and
-      // all (see #attack).
-      if ((stats?.attack.cutdownBonus ?? 0) > 0 || stats?.attack.execute) {
+      // A corpse explosion's burst, either size (see #attack).
+      const corpseExplodes = (stats?.attack.corpseExplosion ?? 0) > 0;
+      if (corpseExplodes) {
+        directPaths.add(WITCH_CORPSE_EXPLOSION);
+        directPaths.add(WITCH_CORPSE_EXPLOSION_BIG);
+      }
+      // A cut-down, execute or corpse-explosion attack can play the Ability
+      // clip, effects and all (see #attack).
+      if (
+        (stats?.attack.cutdownBonus ?? 0) > 0 ||
+        stats?.attack.execute ||
+        corpseExplodes
+      ) {
         for (const tag of clipPuppet?.spawnEffectTags.Ability ?? []) {
           paths.add(tag.filename);
         }
@@ -2788,10 +2804,12 @@ export class GameController {
     const cutsDown = (this.selectedUnit?.stats.attack.cutdownBonus ?? 0) > 0;
     const executes = !!this.selectedUnit?.stats.attack.execute;
     const raises = !!this.selectedUnit?.stats.raiseDead;
+    // A corpse explosion's body too (0x44b62e).
+    const explodes = (this.selectedUnit?.stats.attack.corpseExplosion ?? 0) > 0;
     const secondRing = (t: Unit) =>
       (cutsDown && !isWounded(t)) ||
       (executes && isWounded(t)) ||
-      (raises && t.knockedOut);
+      ((raises || explodes) && t.knockedOut);
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
     // ability reticle (FUN_00477d10 at 0x477f4d).
@@ -4647,6 +4665,11 @@ export class GameController {
     // ranged flag (FUN_0042d720 at 0x42e57c), which also keeps the big
     // attack's banner away (0x42f2fb).
     const raising = !!attacker.stats.raiseDead && defender.knockedOut;
+    // A witch aiming at one blows it up: Ability too, and no shot, from
+    // the same branch when the action's records show a body gone by a
+    // corpse explosion (FUN_00435f70, 0x42e45c) - but unlike a raise it can
+    // be a big attack, with its banner (0x42f2fb only asks about a raise).
+    const exploding = spec.corpseExplosion > 0 && defender.knockedOut;
     // A wraith aiming at a knocked-out body consumes it, with its Consume
     // clip in place of the swing (FUN_0042d720 at 0x42e525).
     const consuming = attacker.stats.soulLeech && defender.knockedOut;
@@ -4690,18 +4713,19 @@ export class GameController {
         (hit) => hit.knockedOut && isWounded(this.#unitById(hit.unitId)!),
       );
     const attackerPuppet = this.#unitPuppet(attacker);
-    const animName: AnimName = raising
-      ? "Ability"
-      : cutsDown || executes
-        ? bigAttack
-          ? "AttackBig"
-          : "Ability"
-        : attackAnim(
-            requestedAnim,
-            bigAttack,
-            this.#dualWielding(attacker),
-            (name) => !!attackerPuppet?.clips[name],
-          );
+    const animName: AnimName =
+      raising || exploding
+        ? "Ability"
+        : cutsDown || executes
+          ? bigAttack
+            ? "AttackBig"
+            : "Ability"
+          : attackAnim(
+              requestedAnim,
+              bigAttack,
+              this.#dualWielding(attacker),
+              (name) => !!attackerPuppet?.clips[name],
+            );
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active. A consume that earns
     // the wraith a new tier then plays that look's Ability flourish, as
@@ -4817,6 +4841,7 @@ export class GameController {
     // on it too, but every chain unit (wizard, shaman, sh-sword) passes it.
     const firesVisual =
       !raising &&
+      !exploding &&
       (!isMelee ||
         (spec.meleeAnim === undefined && attacker.stats.maxRange > 1));
     // A big attack names itself over the attacker as it starts - "Fists of
@@ -4882,6 +4907,31 @@ export class GameController {
     // 0x42ed00, for a hit record the stomp flagged that took no HP, at the
     // record's delay).
     this.#stomp(stomped, defender.x, defender.y, scheduleOf(defender.id).delay);
+    // ...and a corpse explosion bursts there: the reaction loop spawns the
+    // witch's explosion - Big for a big attack - once for every record it
+    // reacts, the witch's own and each unit's the blast hit (only the
+    // stomped body's skips it, 0x42ed00), so they stack on the body, each
+    // at its record's delay (FUN_0042d720 at 0x42ef69), from the body's
+    // node - its tile's centre - like any plain-spawner effect.
+    if (exploding) {
+      const path = bigAttack
+        ? WITCH_CORPSE_EXPLOSION_BIG
+        : WITCH_CORPSE_EXPLOSION;
+      const delays = [
+        scheduleOf(defender.id).delay,
+        ...result.hits.map((hit) => scheduleOf(hit.unitId).delay),
+      ];
+      for (const delay of delays) {
+        void this.#loadAndPushCastEffect(
+          path,
+          defender.x,
+          defender.y,
+          delay,
+          "front",
+          true,
+        );
+      }
+    }
     // What a raiser raises from it (the necromancer's phantom) appears
     // there at the clip's last Attack tag - its Ability clip's, with no
     // shot to wait for: the visuals hide its node and run

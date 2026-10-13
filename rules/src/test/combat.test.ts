@@ -2489,3 +2489,103 @@ test("AoE: a corpseExplosion spreads no blast from a living target, only from a 
   target.knockedOut = true;
   deepEqual(hitIds(resolveAttack(state, witch.id, target.id)), [beside.id]);
 });
+
+/** The witch: 200 magic Power, three squares' reach, a blast of 1 at full strength (no AOEDamageConservation of her own), `<AttackInfo corpseExplosion="0.5"/>`. */
+const witch = (x: number, y: number) =>
+  createUnit(
+    "witch",
+    unitStats({
+      power: 200,
+      maxRange: 3,
+      aoeRadius: 1,
+      damageType: "Magic",
+      attack: { corpseExplosion: 0.5, aoeDamageConservation: 1 },
+    }),
+    0,
+    x,
+    y,
+  );
+
+test("computeAttackTargets: a witch can aim at a knocked-out body in reach, either side's, not a crystal's", () => {
+  const caster = witch(2, 2);
+  const enemy = createUnit("enemy", unitStats(), 1, 4, 2);
+  const enemyBody = body(1, 2, 4);
+  const allyBody = body(0, 1, 2);
+  const crystalBody = body(1, 3, 2, unitStats({ victoryUnit: true }));
+  const farBody = body(1, 6, 2);
+  const state = gameState([
+    caster,
+    enemy,
+    enemyBody,
+    allyBody,
+    crystalBody,
+    farBody,
+  ]);
+  deepEqual(computeAttackTargets(state, caster), [enemy, enemyBody, allyBody]);
+});
+
+test("corpse explosion: the body is stomped and every enemy around it takes half the witch's Power, less its Resist", () => {
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2);
+  const beside = createUnit("b", unitStats({ resist: 20 }), 1, 5, 2);
+  const corner = createUnit("c", unitStats(), 1, 5, 3);
+  const ally = createUnit("a", unitStats(), 0, 4, 1);
+  const state = gameState([caster, fallen, beside, corner, ally]);
+
+  const result = resolveAttack(state, caster.id, fallen.id);
+  deepEqual(result.stomped, [fallen.id]);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [beside.id, 80], // 200 x 0.5, less 20%
+      [corner.id, 100], // a diagonal is in the blast too
+    ],
+  );
+  deepEqual(eventTypes(result.events), ["stomp", "damage", "damage"]);
+});
+
+test("corpse explosion: a body whose max HP had grown blows up that much harder", () => {
+  // A wraith's body: 800 grown to 1100 by souls.
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2, unitStats({ hitpoints: 800 }));
+  fallen.maxHp = 1100;
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const result = resolveAttack(
+    gameState([caster, fallen, beside]),
+    caster.id,
+    fallen.id,
+  );
+  // trunc(200 x 0.5 x 1100/800) = 137, onto a multiple of 5.
+  equal(result.hits[0].damage, 135);
+});
+
+test("corpse explosion: the witch's Power is her effective Power - a Power square's included", () => {
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2);
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const state = gameState([caster, fallen, beside], {
+    premiumTiles: [{ type: "Power", x: 2, y: 2 }],
+  });
+  equal(resolveAttack(state, caster.id, fallen.id).hits[0].damage, 150);
+});
+
+test("AoE: an attacker without a corpse explosion spreads no blast from a body", () => {
+  // A made-up wraith with a blast: its consume stomps the body and hits
+  // nothing else (FUN_00445cd0 at 0x445e18).
+  const eater = createUnit(
+    "e",
+    unitStats({ aoeRadius: 1, soulLeech: true }),
+    0,
+    3,
+    2,
+  );
+  const fallen = body(1, 4, 2);
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const result = resolveAttack(
+    gameState([eater, fallen, beside]),
+    eater.id,
+    fallen.id,
+  );
+  deepEqual(hitIds(result), []);
+  deepEqual(result.stomped, [fallen.id]);
+});

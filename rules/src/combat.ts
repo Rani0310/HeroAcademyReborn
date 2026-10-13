@@ -278,8 +278,10 @@ export function withinRadius(
  * FUN_00453320. The attacker is never included; allies only with
  * `aoeFriendlyFire`. The original's AoE builder FUN_00445cd0 also spreads
  * no blast from a target right next to an `aoeOnlyAtRange` attacker, nor
- * from a living one for a `corpseExplosion`, and swaps the enemies an
- * `aoeReplaceWithBlockers` attacker can't see for their blockers.
+ * from a living one for a `corpseExplosion`, nor from a body for anything
+ * else (0x445de7-0x445e24) - only a corpse explosion blows up a body - and
+ * swaps the enemies an `aoeReplaceWithBlockers` attacker can't see for
+ * their blockers.
  */
 function blastNeighbours(
   state: GameState,
@@ -290,7 +292,7 @@ function blastNeighbours(
   if (spec.aoeOnlyAtRange && manhattanDistance(attacker, target) <= 1) {
     return [];
   }
-  if (spec.corpseExplosion > 0 && !target.knockedOut) return [];
+  if (spec.corpseExplosion > 0 !== target.knockedOut) return [];
   const caught = state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
@@ -678,12 +680,24 @@ export function resolveAttack(
   // calling this (the attack's animation starts before the hit resolves).
   const isMelee = manhattanDistance(attacker, target) === 1;
 
-  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith or
-  // a <RaiseDead> necromancer can aim one (see computeAttackTargets) -
-  // doesn't hit it: the resolver (FUN_004460d0) stomps it instead, counts
-  // it for the soul leech below, and raises a unit on it for a raiser.
+  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith, a
+  // <RaiseDead> necromancer or a corpse-exploding witch can aim one (see
+  // computeAttackTargets) - doesn't hit it: the resolver (FUN_004460d0)
+  // stomps it instead, counts it for the soul leech below, and raises a
+  // unit on it for a raiser.
   const stomped = target.knockedOut ? [target.id] : [];
   const raised = target.knockedOut ? raiseFrom(attacker, target) : null;
+  // A witch's corpse explosion: the blast around the body hits with her
+  // Power x corpseExplosion, scaled by how far the body's max HP had grown
+  // past its type's (0x4463f8-0x446467): trunc(P x 0.5 x maxHP/Hitpoints).
+  let power = effectiveStat(state, attacker, "power");
+  if (target.knockedOut && spec.corpseExplosion > 0) {
+    power = Math.trunc(
+      power *
+        Math.fround(spec.corpseExplosion) *
+        Math.fround(target.maxHp / target.stats.hitpoints),
+    );
+  }
   const {
     hits,
     events: hitEvents,
@@ -694,7 +708,7 @@ export function resolveAttack(
     state,
     attackTargets(state, attacker, target).filter((s) => !s.unit.knockedOut),
     {
-      power: effectiveStat(state, attacker, "power"),
+      power,
       multiplier: isMelee
         ? spec.meleeDamageMultiplier
         : spec.rangedDamageMultiplier,
