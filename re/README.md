@@ -1127,6 +1127,30 @@ Ported in the client's `game-controller.ts` (`raiseTargets`,
 (see "The axe thrower's cut-down bonus"). Not ported: the other frame-1
 and frame-4 cases beyond the raise and the deploy onto a body.
 
+**Where the reticle sits, and how it moves** (read 2026-10-12). Every
+frame is one sprite, the unit view's `+0x30`. The view builder makes it
+from the attack reticle (`0x43e914`) and adds it to the unit's puppet node
+(z 1000), at the node's anchor point raised 10 points (`0x52c21c`,
+`0x43e92f`). So it's centred 10 points above the unit's position, its tile
+centre. The remake's by-eye height (0.55 of a tile above a feet point 0.35
+below the centre) happened to give the same 20 units. It's now the binary's
+constant (`render.ts` `TARGET_ICON_LIFT_POINTS`).
+
+`FUN_0043f210` also animates the reticle. Neither motion is ported: the
+remake's spin, pulse and sizes (`ATTACK_TARGET_RING_SCALE`,
+`_SPIN_SPEED`, `BLOCKED_TARGET_*`) are still by eye.
+
+- The blocked frame (2) gets a pulse, a `RepeatForever` of two 0.5s scale
+  steps, one of them to 1.1 (`0x52c228`).
+- Every other frame gets a `RepeatForever` turn of 90° every 3s
+  (`0x52c224`, `0x52c218`).
+
+**TeleportSwap smoke puffs.** Each puff is put 12 points (`0x52c268`)
+below the tile's position, as the board gives it for a unit standing there
+(vtable `0x38`, `0x430dd2`): the tile centre. The remake had read "the
+tile's position" as a by-eye feet point. It now uses the centre
+(`render.ts` `#drawSmokePuff`).
+
 ### A unit's entrance as it's deployed (confirmed 2026-10-10)
 
 - **Which clip.** The Deploy case of the action visuals (`FUN_0042d720`, jump
@@ -1438,11 +1462,36 @@ the TF2 muzzle effects (no CornerOffset tags) 50 units forward, and stood
   PhantomSpawn01 -48, WitchAbility01 -50, WhirlwindSwirl01 -35), which
   brings them back to the middle of the unit's box.
 
-Ported only for the typhoon's sweep and for bone-tied tags. Every other
-effect still stands on the remake's by-eye feet point (0.85 of the way
-down the tile, `render.ts` `#feetPoint`) and ignores its CornerOffset.
-Not read yet: projectile impact bursts (`<ImpactEffect>`), the revive
-splashes, and launch art with no launch point.
+- **A projectile's `<ImpactEffect>`** goes through the plain spawner at
+  the spot the shot lands on: the target's position + 8 points
+  (`0x52c558`, `0x432ced`). It plays after the launch delay plus the
+  flight, unflipped (`0x433350`).
+- **A revive's back and front splashes** (`FUN_00431e90`) both stand at
+  the revived unit's position + (anchor − 0.5) × its box:
+  `getAnchorPoint` (CCNode vtable `0x7c`), minus 0.5 (`0x52c130`), times
+  `getContentSize` (`0x88`), plus `getPosition`. With the usual anchor low
+  in the box, that's below the centre (33.6 units for (0.5, 0.22)). Facing
+  doesn't enter into it, and neither splash is flipped.
+- **A bone the clip has no track for** leaves the bone query at no offset:
+  the track sampler returns at once for -1 (`0x4961f6`), and then the
+  CornerOffset is taken off (`0x49aa4e`). So the effect starts at the
+  spawning puppet's art origin. That covers a unit's clip tag, an effect's
+  own spawn (the flare), and launch art from a clip with no
+  `BoneLaunchpoint` (no shipped unit's).
+
+Ported 2026-10-12. Every effect now hangs its CornerOffset from one of
+these points, measured from its tile's centre. The by-eye feet point
+(`render.ts` `#feetPoint`) is gone. In the remake:
+
+- `game-controller.ts` `#loadAndPushCastEffect` hangs every effect except
+  an aimed one;
+- `#tagPoint` gives the point for a clip tag (bone, box corner or art
+  origin);
+- `IMPACT_EFFECT_AT` is the impact point;
+- `puppet-loader.ts` has `boxCorner()` and `reviveSplashPoint()`.
+
+A puppet launch effect from a unit with no art of its own isn't shown;
+there's no box to place it from.
 
 ### Where a unit stands on its tile (confirmed 2026-10-08)
 

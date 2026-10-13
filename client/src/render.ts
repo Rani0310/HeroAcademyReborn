@@ -49,11 +49,11 @@ const ATTACK_TARGET_RING_SCALE = 1.5;
 // guessed; picked visually otherwise, see ATTACK_TARGET_RING_SCALE.
 const ATTACK_TARGET_RING_SPIN_SPEED = -0.6;
 const BLOCKED_TARGET_ICON_SCALE = 0.85;
-// How far above a target's own feet anchor (#drawUnit's `feet`) both
-// icons above are centered, as a multiple of `ts` - so the ring/icon sits
-// centered on the unit's body instead of down at its feet. Picked
-// visually, see ATTACK_TARGET_RING_SCALE.
-const TARGET_ICON_HEIGHT_ABOVE_FEET = 0.55;
+// Where both icons above are centred, in cocos points above the target's
+// position (its tile's centre, see #unitPoint): the original shows them
+// through one sprite, a child of the unit's puppet put at its anchor point
+// raised 10 points (0x52c21c, set at 0x43e92f in the unit-view builder).
+const TARGET_ICON_LIFT_POINTS = 10;
 // The blocked-target "no" icon pulses (grows/shrinks) at a steady rate
 // instead of sitting static - amplitude is a fraction of BLOCKED_TARGET_ICON_SCALE's
 // base size, speed in radians/second. Picked visually, see ATTACK_TARGET_RING_SCALE.
@@ -73,10 +73,10 @@ const FLYOUT_FONT_SCALE = 0.6;
 const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
 
 // Where a TeleportSwap smoke puff sits, read out of the original
-// (FUN_00432250 and its caller in FUN_0042d720): its sprite's anchor point
-// is (0.5, 0.1) - centred, with a tenth of it below the point - and the
-// point is 12 points below the tile's own screen position (y - 12.0, cocos
-// +y up). That position is taken to be where a unit's feet stand.
+// (FUN_00432250 and its three callers in FUN_0042d720): its sprite's anchor
+// point is (0.5, 0.1) - centred, with a tenth of it below the point - and
+// the point is 12 points (0x52c268) below the tile's position, the one the
+// board gives a unit standing there (vtable 0x38, 0x430dd2): its centre.
 const SMOKE_PUFF_ANCHOR_Y = 0.1;
 const SMOKE_PUFF_DROP_POINTS = 12;
 
@@ -118,9 +118,9 @@ const PREMIUM_TILE_ICON_SCALE = 0.92;
 // doubled. Checked against an iPhone screenshot of the real game: the
 // wheel sits just left of the dock, fully on screen, with the arrow
 // wrapping its left rim.
-const HD_PX_PER_POINT = 2;
+export const HD_PX_PER_POINT = 2;
 /** How far above its target's position - its tile's centre, see #unitPoint - a shot lands, in cocos points: the original aims every projectile at the target's position + 8 (0x432ced in FUN_00432a10), the same 0x52c558 constant a chain bolt's ends use. */
-const SHOT_LANDING_LIFT_POINTS = CHAIN_LIFT_POINTS;
+export const SHOT_LANDING_LIFT_POINTS = CHAIN_LIFT_POINTS;
 /** Wheel center, points from the left/bottom edge (_DAT_0052c6b0 / _DAT_0052c244). */
 const AP_WHEEL_CENTER_POINTS = { x: 75, y: 26 };
 /** The undo arrow's center relative to the wheel's, points, +y up (_DAT_0052c6ac / _DAT_0052c22c). */
@@ -592,10 +592,8 @@ export interface CastEffectDraw {
   y: number;
   /** Multiplies the tile-relative scale a unit's puppet on the same tile gets. 1 for every effect the game spawns today: the original's spawner (FUN_00434ff0) never scales one; an effect spawned at another's bone takes its parent's. */
   scale: number;
-  /** Puppet units from the tile's feet anchor (+y down, the spawner's facing already applied) - an effect spawned at a bone (see puppet-loader.ts's bonePointAt). Absent: at the feet. */
-  offsetUnits?: { x: number; y: number };
-  /** `offsetUnits` is from the tile's centre instead of its feet anchor: an effect spawned on a unit, whose bone points count from its tile's centre, as its art does (see game-controller.ts's #bonePoint). */
-  fromTileCentre?: boolean;
+  /** Where the effect's art origin stands, in puppet units from its tile's centre (+y down, the spawner's facing already applied): the point the original put its node on - a unit's position, one of its bones, ... - less the effect's own CornerOffset (see game-controller.ts's #loadAndPushCastEffect). An aimed one (`aimAt`) stands its node point here instead, and `aimOrigin` hangs its art from it. */
+  offsetUnits: { x: number; y: number };
   /** -1 mirrors it: an effect a unit spawns at one of its bones faces the way the unit does. Absent: 1. */
   facing?: 1 | -1;
   /** Set for a puppet `<LaunchArt>` (the pyro's flame): turned to point at this spot (fractional tiles - where the shot lands) instead of mirrored. */
@@ -1447,10 +1445,7 @@ export class Renderer {
     for (const effect of state.castEffects) {
       if (effect.layer !== layer || effect.pose.length === 0) continue;
       const ts = this.#localTileSize(effect.x, effect.y);
-      // fromTileCentre only ever comes with an offset - a unit's bone point.
-      const at = effect.fromTileCentre
-        ? this.#fromTileCentre(effect, effect.offsetUnits!)
-        : this.#feetPoint(effect, effect.offsetUnits);
+      const at = this.#fromTileCentre(effect, effect.offsetUnits);
       if (!effect.aimAt) {
         this.#drawPuppet(
           effect.pose,
@@ -1480,23 +1475,6 @@ export class Renderer {
       );
       this.ctx.restore();
     }
-  }
-
-  /**
-   * `tile`'s feet anchor on screen (the one #drawUnit floats a health bar
-   * off - see its comment for why this is 1-0.85, not 0.85), moved by
-   * `offset` puppet units at that tile's scale - a bone's position on an
-   * effect standing there, from puppet-loader.ts's bonePointAt.
-   */
-  #feetPoint(tile: GridPos, offset?: { x: number; y: number }): GridPos {
-    const feet = this.#gridToCanvas(tile.x + 0.5, tile.y + (1 - 0.85));
-    if (!offset) return feet;
-    const pxPerUnit =
-      this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
-    return {
-      x: feet.x + offset.x * pxPerUnit,
-      y: feet.y + offset.y * pxPerUnit,
-    };
   }
 
   /**
@@ -1663,10 +1641,7 @@ export class Renderer {
   #drawSmokePuff(puff: SmokePuffDraw): void {
     const ts = this.#localTileSize(puff.x, puff.y);
     const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
-    // See #drawUnit's feet comment for why this is 1-0.85, not 0.85.
-    const feet = this.#gridToCanvas(puff.x + 0.5, puff.y + (1 - 0.85));
-    const anchorY =
-      feet.y + SMOKE_PUFF_DROP_POINTS * HD_PX_PER_POINT * pxPerUnit;
+    const at = this.#unitPoint(puff, -SMOKE_PUFF_DROP_POINTS);
     const w = puff.image.naturalWidth * pxPerUnit * puff.scale;
     const h = puff.image.naturalHeight * pxPerUnit * puff.scale;
     const { ctx } = this;
@@ -1674,8 +1649,8 @@ export class Renderer {
     ctx.globalAlpha = puff.opacity;
     ctx.drawImage(
       puff.image,
-      feet.x - w / 2,
-      anchorY - h * (1 - SMOKE_PUFF_ANCHOR_Y),
+      at.x - w / 2,
+      at.y - h * (1 - SMOKE_PUFF_ANCHOR_Y),
       w,
       h,
     );
@@ -1993,9 +1968,8 @@ export class Renderer {
   }
 
   /**
-   * A slowly-spinning target reticle centered on `target`'s body (see
-   * TARGET_ICON_HEIGHT_ABOVE_FEET), so it reads as encircling the unit
-   * standing in it - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
+   * A slowly-spinning target reticle centred TARGET_ICON_LIFT_POINTS above
+   * `target`'s position - see ATTACK_TARGET_RING_SCALE/_SPIN_SPEED. `image` is
    * the red AttackReticle.png for an attack target, the green
    * HealReticle.png for a heal/revive one (identical shape and size, only
    * the colour differs), and the gold AllyReticle01_OutsideRing.png for an
@@ -2012,9 +1986,10 @@ export class Renderer {
     if (!image) return;
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    // See #drawUnit's feet comment for why this is 1-0.85, not 0.85.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
-    const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
+    const { x: centerX, y: centerY } = this.#unitPoint(
+      pos,
+      TARGET_ICON_LIFT_POINTS,
+    );
     // The original shows every reticle through one sprite, swapping its
     // frame (FUN_0043f210), so each draws at its own art's size - the gold
     // ally ring comes out a little wider than the attack/heal pair.
@@ -2026,7 +2001,7 @@ export class Renderer {
     const { ctx } = this;
 
     ctx.save();
-    ctx.translate(anchor.x, centerY);
+    ctx.translate(centerX, centerY);
     ctx.rotate((state.animMs / 1000) * ATTACK_TARGET_RING_SPIN_SPEED);
     ctx.drawImage(image, -size / 2, -size / 2, size, size);
     ctx.restore();
@@ -2036,9 +2011,10 @@ export class Renderer {
   #drawBlockedTargetIcon(state: RenderState, target: Unit): void {
     const pos = this.#visualPos(state, target);
     const ts = this.#localTileSize(pos.x, pos.y);
-    // See #drawUnit's feet comment for why this is 1-0.85, not 0.85.
-    const anchor = this.#gridToCanvas(pos.x + 0.5, pos.y + (1 - 0.85));
-    const centerY = anchor.y - ts * TARGET_ICON_HEIGHT_ABOVE_FEET;
+    const { x: centerX, y: centerY } = this.#unitPoint(
+      pos,
+      TARGET_ICON_LIFT_POINTS,
+    );
     const pulse =
       1 +
       BLOCKED_TARGET_PULSE_AMPLITUDE *
@@ -2049,7 +2025,7 @@ export class Renderer {
     if (state.blockedTargetImage) {
       ctx.drawImage(
         state.blockedTargetImage,
-        anchor.x - size / 2,
+        centerX - size / 2,
         centerY - size / 2,
         size,
         size,
@@ -2059,9 +2035,9 @@ export class Renderer {
       ctx.strokeStyle = "#e2493d";
       ctx.lineWidth = Math.max(2, ts * 0.04);
       ctx.beginPath();
-      ctx.arc(anchor.x, centerY, size / 2, 0, Math.PI * 2);
-      ctx.moveTo(anchor.x - size / 2, centerY + size / 2);
-      ctx.lineTo(anchor.x + size / 2, centerY - size / 2);
+      ctx.arc(centerX, centerY, size / 2, 0, Math.PI * 2);
+      ctx.moveTo(centerX - size / 2, centerY + size / 2);
+      ctx.lineTo(centerX + size / 2, centerY - size / 2);
       ctx.stroke();
       ctx.restore();
     }

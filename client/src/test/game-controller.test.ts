@@ -385,6 +385,8 @@ const DATABASE = new Map<string, UnitStats>([
   ["hero", stats({ name: "hero" })],
   ["villain", stats({ name: "villain" })],
   ["monk", stats({ name: "monk" })],
+  // Drawn like the sorcerer, but its spark names a bone its clip lacks.
+  ["stray", stats({ name: "stray" })],
   // A healer whose heal effect comes off a bone (like the medic's beam).
   [
     "medic",
@@ -1059,7 +1061,13 @@ const fxXml = (name: string) => `<Puppet>
         ? "<CornerOffsetX>20</CornerOffsetX>"
         : name === "typhoon"
           ? "<CornerOffsetX>10</CornerOffsetX><CornerOffsetY>75</CornerOffsetY>"
-          : ""
+          : name === "flare"
+            ? "<CornerOffsetY>5</CornerOffsetY>"
+            : name === "flame"
+              ? "<CornerOffsetX>40</CornerOffsetX>"
+              : name === "tipped"
+                ? "<CornerOffsetX>30</CornerOffsetX>"
+                : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -1360,6 +1368,9 @@ beforeEach(() => {
         return CHAMPION_XML;
       }
       if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/test/stray.Puppet")) {
+        return SORCERER_XML.replace('Bone="BoneHand"', 'Bone="BoneTail"');
+      }
       if (url.endsWith("/Still.PuppetAnim")) return STILL_CLIP;
       if (url.endsWith("/aura/still.Puppet")) return STILL_AURA_XML;
       if (url.endsWith("/test/stilltile.Puppet")) return STILL_TILE_XML;
@@ -4454,6 +4465,9 @@ test("a shot bursts its impact effect on the target when it lands", async () => 
   await new Promise((resolve) => setImmediate(resolve));
   const [burst] = advance(10).castEffects;
   deepEqual([burst!.x, burst!.y], [2, 2]);
+  // Where the shot lands, 8 points (16 units) above the target's tile
+  // centre, its art hung its CornerOffset (-50, 0) back from there.
+  deepEqual(burst!.offsetUnits, { x: 50, y: -16 });
 });
 
 test("a slow shot is sped up so it never takes more than half a second", async () => {
@@ -6272,7 +6286,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const arcaneBoard = (preplace = ARCANE, puppets = ["sorcerer"]) =>
   board(preplace, {}, {}, [], ARCANE_ART, puppets);
 
-test("an attack's effects spawn as its clip reaches them: an untied one at the attacker's feet, a bone's where that bone is", async () => {
+test("an attack's effects spawn as its clip reaches them: an untied one from the corner of the attacker's box, a bone's where that bone is", async () => {
   const { game, advance } = await arcaneBoard();
   game.handleTileClick(2, 2);
   game.handleTileClick(4, 2);
@@ -6280,9 +6294,12 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   await settle();
   let effects = advance(0).castEffects;
   equal(effects.length, 1, "the swish, at 0.2s");
+  // The sorcerer's 100x120 box hangs 0.5 across and 0.35 up from the
+  // tile's centre, so its corner is 50 left of and 42 below it; the swish
+  // has no CornerOffset of its own.
   deepEqual(
     [effects[0]!.x, effects[0]!.y, effects[0]!.offsetUnits, effects[0]!.facing],
-    [2, 2, undefined, 1],
+    [2, 2, { x: -50, y: 42 }, 1],
   );
   advance(100);
   await settle();
@@ -6293,8 +6310,6 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   // CornerOffset (150, 10) back from there, as the original's anchor-(0, 0)
   // child of the sorcerer does.
   deepEqual(effects[1]!.offsetUnits, { x: -135, y: 10 }, "off the hand bone");
-  equal(effects[1]!.fromTileCentre, true);
-  equal(effects[0]!.fromTileCentre, undefined, "the swish isn't on a bone");
 });
 
 test("an effect plays its own sounds, and spawns the effects it carries", async () => {
@@ -6309,17 +6324,13 @@ test("an effect plays its own sounds, and spawns the effects it carries", async 
   ok(heard("sound/Test_Spark.mp3"));
   advance(110); // 0.2s in: its ember
   await settle();
-  const atHand = advance(0).castEffects.filter((e) => e.offsetUnits?.y === 10);
+  const atHand = advance(0).castEffects.filter((e) => e.offsetUnits.y === 10);
   // The ember comes off the spark's own art (its BoneRoot), and stands its
   // own CornerOffset (20, 0) back from there.
   deepEqual(
-    atHand.map((e) => e.offsetUnits!.x),
+    atHand.map((e) => e.offsetUnits.x),
     [-135, -155],
     "the spark and the ember it threw off",
-  );
-  ok(
-    atHand.every((e) => e.fromTileCentre),
-    "both from the tile's centre",
   );
 });
 
@@ -6334,8 +6345,10 @@ test("the shot leaves from the attacker's launch point, with a flame-style launc
   deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 35, y: -20 });
   const flame = frame.castEffects.find((e) => e.aimAt);
   deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
+  // On the launch point itself: it's turned about it, so its CornerOffset
+  // (40, 0) hangs its art from there in render.ts, not here.
   deepEqual(flame!.offsetUnits, { x: 35, y: -20 });
-  equal(flame!.fromTileCentre, true);
+  deepEqual(flame!.aimOrigin, { x: 40, y: 0 });
 });
 
 test("a resting animation's untied effect never spawns, and its sound never plays", async () => {
@@ -6346,14 +6359,14 @@ test("a resting animation's untied effect never spawns, and its sound never play
   equal(heard("sound/Sorc_Hum.mp3"), false);
 });
 
-test("a heal shows the healer's glow at its tile, once its clip reaches it", async () => {
+test("a heal shows the healer's glow from the corner of its box, once its clip reaches it", async () => {
   const { game, advance } = await arcaneBoard();
   game.handleTileClick(2, 2);
   game.handleTileClick(2, 3);
   await settle();
   deepEqual(advance(50).castEffects, [], "not before 0.1s");
   const [glow] = advance(60).castEffects;
-  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, undefined]);
+  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, { x: -50, y: 42 }]);
   // The heal spawns it, and only the heal: the Ability clip passing its tag
   // doesn't spawn a second.
   await settle();
@@ -6389,6 +6402,51 @@ test("a revive splashes the raised unit from behind and in front", async () => {
     ["back", 2, 3],
     ["front", 2, 3],
   ]);
+  // The archer has no art, so no box: both on its tile's centre, each
+  // hung its CornerOffset (-50, 0) back from there.
+  deepEqual(
+    splashes.map((e) => e.offsetUnits),
+    [
+      { x: 50, y: 0 },
+      { x: 50, y: 0 },
+    ],
+  );
+});
+
+test("a revive's splashes stand (anchor - 0.5) of the revived unit's box from its tile's centre, unflipped", async () => {
+  const { game, advance } = await arcaneBoard(
+    [placed("sorcerer", 2, 2), placed("knight", 2, 3, 0, { knockedOut: true })],
+    ["sorcerer", "knight", "reviveBackEffect", "reviveFrontEffect"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  await settle();
+  const splashes = advance(310).castEffects.filter((e) => e.y === 3);
+  // The knight's 100x120 box hangs at (0.35, 0.5): (0.35 - 0.5) x 100 =
+  // 15 left of the centre, level with it, then the splash's own (-50, 0).
+  deepEqual(
+    splashes.map((e) => [e.offsetUnits, e.facing ?? 1]),
+    [
+      [{ x: 35, y: 0 }, 1],
+      [{ x: 35, y: 0 }, 1],
+    ],
+  );
+});
+
+test("a clip's effect off a bone the clip doesn't have starts at the unit's art origin", async () => {
+  const { game, advance } = await arcaneBoard(
+    [placed("stray", 2, 2), placed("orc", 3, 2, 1)],
+    ["stray"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(310);
+  await settle();
+  const spark = advance(0).castEffects.at(-1);
+  // Hung from the middle of its box (no anchor of its own), the art stands
+  // 45 - 50 = 5 left of and 60 - 12 = 48 below the centre; the spark
+  // hangs its CornerOffset (150, 10) back from there.
+  deepEqual(spark!.offsetUnits, { x: -155, y: 58 });
 });
 
 test("attacking to the left mirrors a bone's effects and the launch point", async () => {
@@ -6403,9 +6461,11 @@ test("attacking to the left mirrors a bone's effects and the launch point", asyn
   // Facing left, the art is mirrored about the tile's centre: it stands 5 right of
   // the centre, the hand 20 left of that, and the spark's art 150 back from
   // the hand - to its right now.
-  const spark = advance(0).castEffects.find((e) => e.offsetUnits);
+  const [swish, spark] = advance(0).castEffects;
   deepEqual(spark!.offsetUnits, { x: 135, y: 10 });
   equal(spark!.facing, -1);
+  // The swish, with no bone, from the corner of the mirrored box: 50 right.
+  deepEqual([swish!.offsetUnits, swish!.facing], [{ x: 50, y: 42 }, -1]);
   advance(200);
   await settle();
   deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -35, y: -20 });
@@ -6494,10 +6554,7 @@ test("a typhoon sweeps from row 0 of the column it's cast in, at once", async ()
   deepEqual([sweep!.x, sweep!.y, sweep!.layer], [5, 0, "front"]);
   // From the tile's centre, its art hung its own CornerOffset (10, 75)
   // back from it, unturned: the spawner's node is anchored at (0, 0).
-  deepEqual(
-    [sweep!.fromTileCentre, sweep!.offsetUnits, sweep!.facing],
-    [true, { x: -10, y: 75 }, 1],
-  );
+  deepEqual([sweep!.offsetUnits, sweep!.facing ?? 1], [{ x: -10, y: 75 }, 1]);
   equal(b.advance(1010).castEffects.length, 0, "its 1s Play is over");
 });
 
@@ -6972,6 +7029,7 @@ test("a spell's cast effect plays its Play once at the tile it was cast on, then
   const { advance } = await cast("blast");
   const [effect] = advance(0).castEffects;
   deepEqual([effect!.x, effect!.y], [7, 0]);
+  deepEqual(effect!.offsetUnits, { x: 0, y: 0 }, "on the tile's centre");
   equal(effect!.scale, 1, "unscaled, as the original's spawner leaves it");
   equal(advance(990).castEffects.length, 1);
   equal(advance(20).castEffects.length, 0, "its 1s Play is over");
@@ -6985,14 +7043,19 @@ test("a cast effect with no Play shows its Idle from the start, for a second", a
   equal(advance(20).castEffects.length, 0);
 });
 
-test("an effect's own spawns: one from a bone its clip lacks comes out at the effect's own spot, and an untied one never", async () => {
+test("an effect's own spawns: one from a bone its clip lacks comes out at the effect's art origin, and an untied one never", async () => {
   const { advance } = await cast("flare");
   advance(250);
   await settle();
   const effects = advance(0).castEffects;
   deepEqual(
     effects.map((e) => e.offsetUnits),
-    [undefined, { x: 0, y: 0 }],
+    // The flare hangs its CornerOffset (0, 5) from its tile's centre; the
+    // one off its missing bone hangs its own (30, 0) from the flare's art.
+    [
+      { x: 0, y: 5 },
+      { x: -30, y: 5 },
+    ],
     "the flare, and the one off its missing bone - not the untied one",
   );
 });
@@ -7221,7 +7284,7 @@ test("a body being walked onto lies still until its stomper arrives", async () =
   equal(clip(body), "Death");
 });
 
-test("a unit with no launch point fires its shot and its flame from its feet", async () => {
+test("a unit with no launch point fires its shot from its tile's centre and its flame from its art's origin", async () => {
   const { game, advance } = await board(
     [placed("flamer", 2, 2), placed("orc", 4, 2, 1)],
     {},
@@ -7237,7 +7300,25 @@ test("a unit with no launch point fires its shot and its flame from its feet", a
   const frame = advance(0);
   equal(frame.projectiles[0]!.launchOffsetUnits ?? null, null);
   const flame = frame.castEffects.find((e) => e.aimAt);
-  equal(flame!.offsetUnits, undefined);
+  // The test puppet's art, hung from the middle of its box: 60 below the
+  // tile's centre.
+  deepEqual(flame!.offsetUnits, { x: 0, y: 60 });
+});
+
+test("a unit with no art of its own shows no puppet launch effect, though its shot still flies", async () => {
+  const { game, advance } = await board(
+    [placed("flamer", 2, 2), placed("orc", 4, 2, 1)],
+    {},
+    {},
+    [],
+    ARCANE_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  await settle();
+  const frame = advance(10);
+  equal(frame.projectiles.length, 1);
+  deepEqual(frame.castEffects, []);
 });
 
 test("a shot whose launch flash has no art flies without one", async () => {

@@ -34,7 +34,11 @@ import {
   assaultSquareCount,
 } from "@heroacademy/rules";
 import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
-import { Renderer } from "./render.js";
+import {
+  Renderer,
+  HD_PX_PER_POINT,
+  SHOT_LANDING_LIFT_POINTS,
+} from "./render.js";
 import {
   itemTargetTiles,
   itemTargetAt,
@@ -102,6 +106,8 @@ import {
   bonePointAt,
   cornerPoint,
   artOffset,
+  boxCorner,
+  reviveSplashPoint,
   auraOffset,
   tagsByClip,
 } from "./puppet-loader.js";
@@ -287,28 +293,25 @@ interface ActiveCastEffect {
   layer: "back" | "front";
   /** See CastEffectDraw.scale. */
   scale: number;
-  /** See CastEffectDraw's offsetUnits/facing/aimAt. */
-  placement: EffectPlacement;
+  /** See CastEffectDraw's offsetUnits/facing/aimAt: its point, already hung by its CornerOffset (see #loadAndPushCastEffect). */
+  placement: EffectPlacement & { offsetUnits: { x: number; y: number } };
   /** How far into its Play clip its own sound and bone-anchored SpawnEffectGroup tags have been fired - see #triggerCastEffectTags. Undefined until first sampled. */
   lastT?: number;
 }
 
-/** Where a cast effect sits on its tile - see render.ts's CastEffectDraw. */
+/**
+ * Where a cast effect is put on its tile - see render.ts's CastEffectDraw.
+ * Every effect the original shows is a puppet node anchored at (0, 0)
+ * (FUN_0049a710), put on a point and only moved: by the plain spawner
+ * FUN_00434ff0, by FUN_0043c6d0 as the child of a puppet's clip tag
+ * (0x4997f3) or into a power's holder node. So its art always stands its
+ * own CornerOffset back from that point, mirrored with its facing: the
+ * annihilator's back-blast (CornerOffsetX 150) behind its launch point -
+ * see #loadAndPushCastEffect.
+ */
 type EffectPlacement = {
+  /** The point, in puppet units from the tile's centre (+y down). Absent: the centre itself, a unit's position - where the plain spawner puts a stomp, a crystal's destruction or a wraith's entrance (each caller hands it the unit node's getPosition, e.g. 0x434ec7), and a power its effect (the cast tile's centre, board vtable 0x38, 0x430852). */
   offsetUnits?: { x: number; y: number };
-  fromTileCentre?: boolean;
-  /**
-   * Spawned at a puppet's bone by a SpawnEffectGroup tag (`offsetUnits` is
-   * that bone point). The original adds such an effect to the spawning
-   * puppet as a child at that point (FUN_0043c6d0, from the tag at 0x4997f3),
-   * and a puppet node's anchor is (0, 0), so the effect's art stands its own
-   * CornerOffset back from the point, turned with its facing: the
-   * annihilator's back-blast (CornerOffsetX 150) behind its launch point.
-   * The plain spawner FUN_00434ff0 builds the same node (FUN_0049a710) and
-   * only moves it, so the typhoon's sweep stands the same way from its
-   * tile's centre.
-   */
-  fromBone?: boolean;
   facing?: 1 | -1;
   aimAt?: GridPos;
 };
@@ -520,6 +523,8 @@ const HEAL_CROSS_MIN_SCALE = 0.1;
 const HEAL_CROSS_GROW_SECONDS = 0.15;
 /** When a unit a power heals reacts, rather than as the blast reaches it: the cast visuals give a record whose HP went up 1.0s (0x4302b7). */
 const CAST_HEAL_SECONDS = 1;
+/** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
+const IMPACT_EFFECT_AT = { x: 0, y: -SHOT_LANDING_LIFT_POINTS * HD_PX_PER_POINT };
 // A floating number's life: it fades in while drifting up, overshoots its
 // resting height slightly, bounces back and settles - all ONE continuous
 // motion, not a rise that stops and a bounce that starts afterwards - then
@@ -2700,6 +2705,11 @@ export class GameController {
           p.impactEffect,
           p.impactTile.x,
           p.impactTile.y,
+          0,
+          "front",
+          false,
+          1,
+          { offsetUnits: IMPACT_EFFECT_AT },
         );
         return false;
       }
@@ -3532,13 +3542,12 @@ export class GameController {
    * shells at BoneRoot - appears where that bone is at that moment (see
    * #bonePoint), mirrored to face the way the unit does. One with no bone
    * is an attack's own visual - the impaler's big-attack javelin, the
-   * archer's charge-up, the chieftain's whirlwind - and appears on the
-   * unit's tile, facing the same way (inferred from the bone-anchored
-   * case, not traced in the original's tag player). Only an attack clip's
-   * unanchored tags, and a Revived clip's (a raised phantom's spawn burst),
-   * are this method's: a heal's Ability clip plays its own through
-   * #spawnHealEffects, and an attack's (the axe thrower's cut-down throw)
-   * through #attack.
+   * archer's charge-up, the chieftain's whirlwind - and hangs from the
+   * corner of the unit's box, facing the same way (see #tagPoint). Only an
+   * attack clip's unanchored tags, and a Revived clip's (a raised phantom's
+   * spawn burst), are this method's: a heal's Ability clip plays its own
+   * through #spawnHealEffects, and an attack's (the axe thrower's cut-down
+   * throw) through #attack.
    */
   #triggerBoneEffects(
     unit: Unit,
@@ -3562,22 +3571,7 @@ export class GameController {
         : undefined;
     const at = anim.pos ?? { x: unit.x, y: unit.y };
     for (const tag of crossedTags(tags, fromT, anim.localT)) {
-      if (!tag.bone) {
-        if (playsUnanchoredEffects(anim.name)) {
-          void this.#loadAndPushCastEffect(
-            tag.filename,
-            at.x,
-            at.y,
-            0,
-            "front",
-            false,
-            1,
-            { facing: this.#currentFacing(unit) },
-          );
-        }
-        continue;
-      }
-      const point = this.#bonePoint(unit, anim.name, tag.time, tag.bone);
+      if (!tag.bone && !playsUnanchoredEffects(anim.name)) continue;
       void this.#loadAndPushCastEffect(
         tag.filename,
         at.x,
@@ -3587,9 +3581,7 @@ export class GameController {
         false,
         1,
         {
-          offsetUnits: point ?? undefined,
-          fromTileCentre: point !== null,
-          fromBone: point !== null,
+          offsetUnits: this.#tagPoint(unit, puppet, anim.name, tag),
           facing: this.#currentFacing(unit),
         },
       );
@@ -3618,7 +3610,9 @@ export class GameController {
       playSound(name);
     }
     const facing = effect.placement.facing ?? 1;
-    const base = effect.placement.offsetUnits ?? { x: 0, y: 0 };
+    // The effect's own art origin: a bone it has no track for leaves its
+    // spawn there (see #tagPoint).
+    const base = effect.placement.offsetUnits;
     for (const tag of crossedTags(
       effect.puppet.spawnEffectTags.Play,
       effect.lastT,
@@ -3641,8 +3635,6 @@ export class GameController {
                 y: base.y + point.y * effect.scale,
               }
             : base,
-          fromTileCentre: effect.placement.fromTileCentre,
-          fromBone: point !== null,
           facing,
         },
       );
@@ -3670,6 +3662,34 @@ export class GameController {
     const facing = this.#currentFacing(unit);
     const art = this.#artOffset(unit, puppet, facing);
     return { x: art.x + point.x * facing, y: art.y + point.y };
+  }
+
+  /**
+   * Where a clip tag of `unit`'s (drawn with `puppet`) spawns its effect,
+   * in puppet units from its tile's centre, facing the way it does: its
+   * bone at the tag's time into `animName` (see #bonePoint) or, for a tag
+   * with no bone, the corner of its puppet box (puppet-loader.ts's
+   * boxCorner). A bone the clip has no track for leaves the bone query at
+   * no offset, so the effect starts at the art's origin (FUN_0049a910 at
+   * 0x49aa28: the track sampler returns at once for -1, and the corner
+   * offset is then taken off).
+   */
+  #tagPoint(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    animName: AnimName,
+    tag: { time: number; bone: string },
+  ): { x: number; y: number } {
+    const facing = this.#currentFacing(unit);
+    if (!tag.bone) {
+      const anchor =
+        this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+      return boxCorner(puppet, anchor, facing);
+    }
+    return (
+      this.#bonePoint(unit, animName, tag.time, tag.bone) ??
+      this.#artOffset(unit, puppet, facing)
+    );
   }
 
   /**
@@ -4393,21 +4413,7 @@ export class GameController {
       // At the tile's centre, the spot the spawner asks the board for (its
       // vtable 0x38, the unit position call), with its art hung its own
       // CornerOffset back from it: 75 units below for Typhoon01.
-      void this.#loadAndPushCastEffect(
-        TYPHOON_EFFECT,
-        x,
-        0,
-        0,
-        "front",
-        true,
-        1,
-        {
-          offsetUnits: { x: 0, y: 0 },
-          fromTileCentre: true,
-          fromBone: true,
-          facing: 1,
-        },
-      );
+      void this.#loadAndPushCastEffect(TYPHOON_EFFECT, x, 0, 0, "front", true);
     }
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
@@ -4446,6 +4452,8 @@ export class GameController {
     const startMs = this.#animMs + delaySeconds * 1000;
     const puppet = await this.#loadCastEffectPuppet(deployEffectPath, direct);
     if (puppet) {
+      const at = placement.offsetUnits ?? { x: 0, y: 0 };
+      const facing = placement.facing ?? 1;
       this.#castEffects.push({
         puppet,
         x,
@@ -4453,19 +4461,18 @@ export class GameController {
         startMs,
         layer,
         scale,
-        placement: placement.fromBone
-          ? {
-              ...placement,
-              // fromBone always comes with the bone's point and the
-              // spawner's facing - see #triggerBoneEffects.
-              offsetUnits: {
-                x:
-                  placement.offsetUnits!.x -
-                  placement.facing! * puppet.cornerOffset.x * scale,
-                y: placement.offsetUnits!.y + puppet.cornerOffset.y * scale,
+        placement: {
+          ...placement,
+          // Its art hangs its CornerOffset back from its point - except an
+          // aimed one, which render.ts turns about the point first (its
+          // aimOrigin).
+          offsetUnits: placement.aimAt
+            ? at
+            : {
+                x: at.x - facing * puppet.cornerOffset.x * scale,
+                y: at.y + puppet.cornerOffset.y * scale,
               },
-            }
-          : placement,
+        },
       });
     }
   }
@@ -4718,8 +4725,9 @@ export class GameController {
     }
     // An attack played with the Ability clip spawns that clip's effects
     // with no bone itself - the axe thrower's FX-AxThrowerAbility01 at
-    // 0.208s - on its tile, facing its target: #triggerBoneEffects leaves
-    // an Ability clip's to the action that plays it, as a heal does.
+    // 0.208s - from the corner of its box (see #tagPoint), facing its
+    // target: #triggerBoneEffects leaves an Ability clip's to the action
+    // that plays it, as a heal does.
     if (animName === "Ability") {
       for (const tag of attackerPuppet?.spawnEffectTags.Ability ?? []) {
         if (tag.bone) continue;
@@ -4731,7 +4739,16 @@ export class GameController {
           "front",
           false,
           1,
-          { facing: this.#currentFacing(attacker) },
+          {
+            // The attacker's own tags, so its puppet is there.
+            offsetUnits: this.#tagPoint(
+              attacker,
+              attackerPuppet!,
+              "Ability",
+              tag,
+            ),
+            facing: this.#currentFacing(attacker),
+          },
         );
       }
     }
@@ -5068,6 +5085,14 @@ export class GameController {
         healer.x,
         healer.y,
         tag.time,
+        "front",
+        false,
+        1,
+        {
+          // The healer's own tags, so its puppet is there.
+          offsetUnits: this.#tagPoint(healer, healerPuppet!, "Ability", tag),
+          facing: this.#currentFacing(healer),
+        },
       );
     }
 
@@ -5077,6 +5102,17 @@ export class GameController {
       const unit = this.game.units.find((u) => u.id === ev.unitId)!;
       const back = this.#puppetPaths.get(REVIVE_BACK_ENTITY) ?? null;
       const front = this.#puppetPaths.get(REVIVE_FRONT_ENTITY) ?? null;
+      // Both on one spot worked out from the unit's box (see
+      // reviveSplashPoint); a unit drawn with no puppet has none, so its
+      // position.
+      const puppet = this.#unitPuppet(unit);
+      const anchor =
+        this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+      const at = {
+        offsetUnits: puppet
+          ? reviveSplashPoint(puppet, anchor)
+          : { x: 0, y: 0 },
+      };
       void this.#loadAndPushCastEffect(
         back,
         unit.x,
@@ -5084,6 +5120,8 @@ export class GameController {
         impactDelay,
         "back",
         true,
+        1,
+        at,
       );
       void this.#loadAndPushCastEffect(
         front,
@@ -5092,6 +5130,8 @@ export class GameController {
         impactDelay,
         "front",
         true,
+        1,
+        at,
       );
     }
   }
@@ -5224,8 +5264,10 @@ export class GameController {
    * (FUN_00432a10, see chain-visuals.ts). A sprite (gunner's spray, heavy's
    * minigun fire) flashes at the attacker's position aimed at `target`; a
    * puppet (the pyro's flame) plays from the attacker's BoneLaunchpoint
-   * (`launchOffsetUnits`, where the shot leaves from - its feet for a clip
-   * with no such bone), turned toward `target`'s centre.
+   * (`launchOffsetUnits`, where the shot leaves from), turned toward
+   * `target`'s centre - from its art's origin for a clip with no such bone,
+   * as the bone query leaves it (see #tagPoint). With no art of its own,
+   * the attacker has nowhere to launch a puppet from, and shows none.
    */
   #spawnLaunchArt(
     spec: ProjectileSpec,
@@ -5237,6 +5279,8 @@ export class GameController {
     if (!spec.launchArt) return;
     const puppetPath = launchPuppetPath(spec.launchArt);
     if (puppetPath) {
+      const puppet = this.#unitPuppet(attacker);
+      if (!puppet) return;
       void this.#loadAndPushCastEffect(
         puppetPath,
         attacker.x,
@@ -5246,8 +5290,9 @@ export class GameController {
         true,
         1,
         {
-          offsetUnits: launchOffsetUnits ?? undefined,
-          fromTileCentre: launchOffsetUnits !== null,
+          offsetUnits:
+            launchOffsetUnits ??
+            this.#artOffset(attacker, puppet, this.#currentFacing(attacker)),
           aimAt: { x: target.x + 0.5, y: target.y + 0.5 },
         },
       );

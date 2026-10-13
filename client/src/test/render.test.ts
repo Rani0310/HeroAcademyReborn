@@ -145,8 +145,6 @@ function setup(opts: { width?: number; height?: number; board?: Board } = {}) {
 }
 
 // Where things land on the flat 8x5 grid.
-/** A unit's feet on tile (x, y): mid-tile, 0.15 of a tile up from its near edge. */
-const feet = (x: number, y: number) => [x * 200 + 100, 1000 - (y + 0.15) * 200];
 /** Tile (x, y)'s centre. */
 const centre = (x: number, y: number) => [
   x * 200 + 100,
@@ -769,9 +767,9 @@ test("draw: a smoke puff's back half goes just behind its row's unit, its front 
     order,
     [...order].sort((p, q) => p - q),
   );
-  // At the tile's feet point, 12 points (48px here) lower, its anchor a
+  // 12 points (48px here) below the tile's centre (300, 500), its anchor a
   // tenth of the way up the sprite, at the art's size x 2px a unit x scale.
-  nearAll(drawsOf(calls, back)[0]!, [240, 456, 120, 180]);
+  nearAll(drawsOf(calls, back)[0]!, [240, 386, 120, 180]);
   const at = drawIndex(calls, back);
   deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.7] });
 });
@@ -1108,7 +1106,7 @@ test("draw: without its art, a blocked target is marked with a red circle and sl
 
 // --- effects ---------------------------------------------------------------
 
-test("draw: cast effects go behind or in front of the units by layer, at their scale and bone offset", () => {
+test("draw: cast effects go behind or in front of the units by layer, at their scale and offset from their tile's centre", () => {
   const { draw } = setup();
   const backFx = image("backFx");
   const frontFx = image("frontFx");
@@ -1128,8 +1126,22 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
         offsetUnits: { x: 10, y: -20 },
         facing: -1,
       },
-      { layer: "back", pose: pose(backFx), x: 1, y: 2, scale: 0.5 },
-      { layer: "front", pose: [], x: 0, y: 0, scale: 1 },
+      {
+        layer: "back",
+        pose: pose(backFx),
+        x: 1,
+        y: 2,
+        scale: 0.5,
+        offsetUnits: { x: 0, y: 0 },
+      },
+      {
+        layer: "front",
+        pose: [],
+        x: 0,
+        y: 0,
+        scale: 1,
+        offsetUnits: { x: 0, y: 0 },
+      },
       {
         layer: "front",
         pose: pose(unitFx),
@@ -1137,20 +1149,20 @@ test("draw: cast effects go behind or in front of the units by layer, at their s
         y: 3,
         scale: 1,
         offsetUnits: { x: 10, y: -20 },
-        fromTileCentre: true,
       },
     ],
   });
   ok(drawIndex(calls, backFx) < drawIndex(calls, body));
   ok(drawIndex(calls, body) < drawIndex(calls, frontFx));
   const [back] = puppetDraws(calls, backFx);
-  nearAll(back!.anchor, feet(1, 2));
+  // On its tile's centre - no by-eye feet point.
+  nearAll(back!.anchor, [300, 500]);
   nearAll(back!.scale, [1, 1]);
   const [front] = puppetDraws(calls, frontFx);
-  // Its bone is 10 units right and 20 up from the feet, at 2px a unit.
-  nearAll(front!.anchor, [720, 730]);
+  // 10 units right of and 20 up from (3, 1)'s centre (700, 700), at 2px a
+  // unit.
+  nearAll(front!.anchor, [720, 660]);
   nearAll(front!.scale, [-2, 2]);
-  // A unit's bone counts from its tile's centre, (1100, 300), instead.
   nearAll(puppetDraws(calls, unitFx)[0]!.anchor, [1120, 260]);
   equal(calls.filter((c) => c.method === "drawImage").length, 4);
 });
@@ -1167,6 +1179,7 @@ test("draw: an aimed launch effect is turned to face past its target, its emitti
         x: 1,
         y: 2,
         scale: 1,
+        offsetUnits: { x: 10, y: -20 },
         aimAt: { x: 4, y: 2 },
         aimOrigin: { x: 150, y: 10 },
       },
@@ -1176,14 +1189,16 @@ test("draw: an aimed launch effect is turned to face past its target, its emitti
         x: 1,
         y: 2,
         scale: 1,
+        offsetUnits: { x: 10, y: -20 },
         aimAt: { x: 4, y: 2 },
       },
     ],
   });
   const [aimed] = puppetDraws(calls, flame);
-  nearAll(calls[aimed!.saveIndex - 2]!.args, feet(1, 2), "launch point");
-  // From (300, 570) toward (800, 600), plus half a turn.
-  nearAll(calls[aimed!.saveIndex - 1]!.args, [Math.atan2(30, 500) + Math.PI]);
+  // 10 right of and 20 up from (1, 2)'s centre (300, 500).
+  nearAll(calls[aimed!.saveIndex - 2]!.args, [320, 460], "launch point");
+  // From there toward (800, 600), plus half a turn.
+  nearAll(calls[aimed!.saveIndex - 1]!.args, [Math.atan2(140, 480) + Math.PI]);
   nearAll(aimed!.anchor, [-300, 20]);
   nearAll(aimed!.scale, [2, 2]);
   nearAll(puppetDraws(calls, plain)[0]!.anchor, [0, 0], "no origin given");
@@ -1887,8 +1902,22 @@ test("draw: every layer is painted in order, from the board up to the back butto
     hand: ["Knight"],
     handPoses: new Map([[0, pose(layers.handTile)]]),
     castEffects: [
-      { layer: "front", pose: pose(layers.frontFx), x: 3, y: 3, scale: 1 },
-      { layer: "back", pose: pose(layers.backFx), x: 3, y: 3, scale: 1 },
+      {
+        layer: "front",
+        pose: pose(layers.frontFx),
+        x: 3,
+        y: 3,
+        scale: 1,
+        offsetUnits: { x: 0, y: 0 },
+      },
+      {
+        layer: "back",
+        pose: pose(layers.backFx),
+        x: 3,
+        y: 3,
+        scale: 1,
+        offsetUnits: { x: 0, y: 0 },
+      },
     ],
     units: [u],
     poses: new Map([[u.id, pose(layers.body)]]),
