@@ -1655,6 +1655,38 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
   `+0xdc(type, -1, player)`, which removes every other instance of that
   type the player has. So the first Tribe unit to attack with it spends
   every Tribe unit's Bloodrage.
+- **It never wears off by itself.** No routine times it out. These are
+  the only things that remove a buff:
+  - **Turn end** (`FUN_00478d40`, then `FUN_0044c870(player)`) removes only
+    ConsumeType 10 (EndOfTurn) on that player's buffs and 11
+    (EndOfEnemyTurn) on the other side's. Bloodrage is 4,
+    PowerUsingAction.
+  - **Moves** burn 12 (Move), 7 and 9 (`0x44ea69`-`0x44ea85`).
+  - **Ally abilities** call the consume routine with (0, 0)
+    (`0x44884b`).
+  - **A knockout** (`0x449059`, board vtable `0x5211d4` `+0xe0` =
+    `FUN_00478bb0`) only removes buffs with DiesWithCaster that the fallen
+    unit put on others (`FUN_0044c7b0(board, -1, unit, 1)`, which checks
+    BuffInfo `+0x22`). The unit keeps its own buffs while down, and after
+    a revive. Bloodrage's source is the stomped body, but it has no
+    DiesWithCaster, so the body going doesn't take it.
+- **What does remove it:**
+  - **Spending it.** `FUN_0044e890(a, b)` burns PowerUsingAction only with
+    `a` set. The attack resolver sets that flag only once a hit's damage is
+    worked out (`[ebp-0x144]`, `0x446f0e`), so an attack that hits no unit
+    doesn't spend it. A heal sets it when it restores HP
+    (`[ebp-0x4c]` = amount ≠ 0, `0x4483e4`), so an enraged shaman's heal
+    spends it. Then ConsumesAllOthers takes the rest of the side's, as
+    above.
+  - **An enemy Taoist's hit** (`<AttackInfo ClearEnemyBuffs="">`,
+    AttackInfo `+0xb0`). If a barrier didn't stop it (`0x4469ea`),
+    `FUN_0044c980` removes every buff of kind 2 (`<Type>buff</Type>`, not
+    gear) on the target whose source is on the target's own side, or,
+    with no source, which belongs to that side (`FUN_0044ca20`). That
+    includes Bloodrage. It also sets before-flag bit 3, which is what
+    spawns `Civ/Shaolin/Effects/Cleanse`. This is the Taoist's turn, so
+    ConsumesAllOthers doesn't fire and only the hit unit loses it.
+  - **The carrier leaving the board for good.**
 - **The look.** Each Tribe unit's `<Puppet>` nests an `<Upgrade>`
   BloodRage puppet, with the same clips and an enraged face. The puppet
   level (`FUN_0044f650`) gets +1 while the unit carries `bloodrageBuff`
@@ -1719,7 +1751,9 @@ handles ConsumesAllOthers), and `applyMove`. Also the loader. In
   side's civ comes from its units, as the player's does (`inferCiv`).
 
 Not ported: a heal spending PowerUsingAction buffs, an open gap for every
-such buff (`FUN_0044e890(healed, 0)`); a dying `DiesOnKnockOut` unit
+such buff (`FUN_0044e890(healed, 0)`); the remake spending them on any
+attack, even one that hits no unit; the Taoist's ClearEnemyBuffs; a dying
+`DiesOnKnockOut` unit
 enraging its teammates, which never happens with shipped data; and TF2's
 `CorpseStompAP01`.
 
