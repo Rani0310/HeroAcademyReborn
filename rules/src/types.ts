@@ -172,6 +172,13 @@ export interface AttackSpec {
    */
   magnetRange: number;
   /**
+   * `<AttackInfo Intercept="4">` (the chieftain), AttackInfo `0x1c`: he can
+   * lunge at a standing enemy in his own row beyond his reach and up to
+   * this many squares away, landing beside it and attacking from there -
+   * see queries.ts lungeLanding. 0 for every other unit.
+   */
+  intercept: number;
+  /**
    * Damage multiplier for every AoE-splash target other than the one
    * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`
    * (grenadier, voidmonk, bazooka). 1 when it's left out, as the

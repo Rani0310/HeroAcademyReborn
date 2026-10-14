@@ -153,10 +153,42 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
       : [];
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
     const distance = manhattanDistance(unit, target);
-    if (distance < unit.stats.minRange || distance > unit.stats.maxRange)
-      return false;
+    const inReach =
+      distance >= unit.stats.minRange && distance <= unit.stats.maxRange;
+    // Beyond his reach, a chieftain can still lunge at it (0x444e94).
+    if (!inReach && !lungeLanding(state, unit, target)) return false;
     return hasLineOfSight(state, unit, target);
   });
+}
+
+/**
+ * Where `unit` lands to attack `target` with a lunge, or null if it can't
+ * lunge at it: the original's FUN_00445a70. A unit with
+ * `<AttackInfo Intercept>` (the chieftain's 4) can lunge at a unit in its
+ * own row beyond its MaxRange and no more than Intercept squares away
+ * (Manhattan), onto the square beside the target on its own side - as
+ * long as no standing unit holds that square. A body there is stomped as
+ * it lands (FUN_00448960). Nothing in between is checked here; the usual
+ * line of sight (see hasLineOfSight) still applies to the target.
+ */
+export function lungeLanding(
+  state: GameState,
+  unit: Unit,
+  target: Unit,
+): GridPos | null {
+  const distance = manhattanDistance(unit, target);
+  if (
+    target.y !== unit.y ||
+    distance <= unit.stats.maxRange ||
+    distance > unit.stats.attack.intercept
+  ) {
+    return null;
+  }
+  const landing = {
+    x: target.x > unit.x ? target.x - 1 : target.x + 1,
+    y: target.y,
+  };
+  return unitAt(state, landing.x, landing.y) ? null : landing;
 }
 
 /** The original's per-point mitigation constant: `0.01f` widened to a double (0x52c1a8 in the unpacked Steam build). */

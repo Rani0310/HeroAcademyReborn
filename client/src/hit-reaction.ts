@@ -156,6 +156,7 @@ const ATTACK_ANIM_NAMES = new Set<AnimName>([
   "AttackBig",
   "AttackBigMelee",
   "AttackUpgrade",
+  "AttackMove",
   "Consume",
 ]);
 
@@ -168,6 +169,8 @@ export function isAttackAnim(name: AnimName): boolean {
 export const SHOVE_SECONDS = 0.1;
 /** A pull by an attacker with a `MagnetRange` (0x519e50). */
 export const MAGNET_SHOVE_SECONDS = 0.3;
+/** ...stretched to a second when the attacker itself moved in the action - the chieftain's lunge (fld1 at 0x43160f, after FUN_00435c60). */
+export const MAGNET_LUNGE_SHOVE_SECONDS = 1;
 /** An `arcingKnockback` (0x52c250), which in a single hit also hops 60 points and spins once. */
 export const ARCING_SHOVE_SECONDS = 0.6;
 
@@ -203,16 +206,32 @@ export function arcingHop(
  * as it flinches (FUN_00431590): the arcing time for an
  * `arcingKnockback`, the magnet time for an attacker with a MagnetRange,
  * else the usual SHOVE_SECONDS. `attack` is null for a cast, which has
- * no attacker and takes the usual time. The original stretches a magnet
- * pull to 1s when the attacker itself moved in the same action
- * (FUN_00435c60, the chieftain's Intercept), which isn't modelled.
+ * no attacker and takes the usual time. A magnet pull takes a second when
+ * the attacker itself `moved` in the same action (FUN_00435c60): the
+ * chieftain's lunge.
  */
 export function shoveSeconds(
   attack: Pick<AttackSpec, "arcingKnockback" | "magnetRange"> | null,
+  moved = false,
 ): number {
   if (attack?.arcingKnockback) return ARCING_SHOVE_SECONDS;
-  if (attack && attack.magnetRange > 0) return MAGNET_SHOVE_SECONDS;
+  if (attack && attack.magnetRange > 0) {
+    return moved ? MAGNET_LUNGE_SHOVE_SECONDS : MAGNET_SHOVE_SECONDS;
+  }
   return SHOVE_SECONDS;
+}
+
+/**
+ * How far along his lunge (0 at the square he left, 1 at the one he lands
+ * on) a chieftain is `elapsed` seconds in: a CCMoveTo under CCEaseSineIn
+ * (FUN_00449820 at 0x44a196), 1 - cos(f·π/2), so he starts slowly and
+ * arrives at full speed. `seconds` is his AttackMove clip's first Attack
+ * tag (0x44a0e4); with none, he's there at once.
+ */
+export function lungeProgress(elapsed: number, seconds: number): number {
+  if (seconds <= 0) return 1;
+  const f = Math.min(1, Math.max(0, elapsed / seconds));
+  return 1 - Math.cos((f * Math.PI) / 2);
 }
 
 /**

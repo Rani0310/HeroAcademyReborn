@@ -1441,6 +1441,78 @@ Ported in `rules/src/queries.ts` (`computeAttackTargets`) and
 and `client/src/game-controller.ts` (`render()`'s `secondRing`; `#attack`'s
 `exploding`, the bursts, and the preload in `#preloadEffects`).
 
+### The chieftain's lunge (confirmed 2026-10-13)
+
+The chieftain's ShortHelp: "AOE fighter who can pull surrounding enemies
+close, or charge out to distant enemies"; his big attack's alternate name
+is "Charging Slash". The charge is `<AttackInfo Intercept="4"/>`. The
+parser (`FUN_0048dd80`) stores `knockback` at AttackInfo `+0x14`,
+`MagnetRange` `+0x18`, `Intercept` `+0x1c`, `pierceMultiplier` `+0x20`,
+`ignoresBlockers` `+0x24`, `piercesPast` `+0x25`, `usesSpotter` `+0x26`
+and a spotter's target range `+0x28`. Only the chieftain has an Intercept.
+Read from raw disassembly:
+
+- **Targets** (`FUN_00444aa0`). A target beyond the attacker's max range
+  (`FUN_0044dff0`, `0x444e1d`) is still taken if `FUN_00445a70` allows a
+  lunge (`0x444e94`). That needs:
+  - the target in the attacker's **row**;
+  - Manhattan distance above max range and at most `+0x1c`;
+  - the square beside the target on the attacker's side
+    (`target x ∓ 1`) holding no standing unit (`FUN_0044e5f0`). A standing
+    unit there is reported as a blocker.
+
+  Nothing in between is checked here. The usual blocker check still runs
+  after (`0x44505e`, on because settings.xml has
+  `<rangedAttackBlockingVersion2/>`; `restrictedTargeting` and
+  `rangedAttackBlocking`, `0x5a09e4`/`e5`, are off). So an enemy in the
+  way blocks a lunge and an ally doesn't. The other out-of-range reach,
+  `FUN_00445ba0`, is the TF2 spotter's (`+0x28`).
+- **The ring** (`FUN_0044b530`, `0x44b5bd`): frame 4, the gold ability
+  reticle, for a target beyond max range and within `+0x1c`. It's checked
+  before any other ring.
+- **The lunge** (`FUN_004460d0` at `0x4461e7`): with Intercept, a target
+  beyond max range and in his row, `FUN_00448960` moves him to the square
+  beside it. A body there is stomped first (`FUN_0044f810`), then
+  `FUN_00448870` moves him and records where he started. Everything after
+  works from the new square: his effective Power (`0x4463f3`, so a Power
+  square he lands on counts), the melee check (`0x44623b`), and the pull's
+  origin. The landing stomp isn't counted as a soul (that's `0x446611`,
+  only for an aimed-at body).
+- **Only the target is hit** (corrected 2026-10-13; the user saw it in the
+  original). After the chain check, the resolver tests the lunged flag
+  (`[ebp-0xbe]`, `0x446369`). When it's set, it clears the hit list and
+  puts the target in it alone (`0x446372`-`0x446385`), skipping the AoE
+  builder `FUN_00445cd0`. So a lunge never splashes, while the same
+  chieftain striking a unit in reach does. Since the one unit hit is beside
+  him in his row, a pull after a lunge is always blocked by himself.
+- **The clip** (`FUN_0042d720` at `0x42e49b`): an Intercept attacker whose
+  record shows he moved plays anim type 50, `AttackMove` (`0x40457d`), big
+  attack or not. A big lunge's banner uses `AltPowerAttackDisplayName`.
+  The reaction player (`FUN_00449820`, the attack case `0x44a019`) runs
+  `CCEaseSineIn(CCMoveTo(t, landing square))` on him. For `AttackMove`,
+  `t` is the clip's first Attack tag (`0x44a0e4`); otherwise it's an int
+  × 0.15. The chieftain's `AttackMove01` is 0.77s: `ORC_Chieftain_Dash.mp3`
+  at 0.1s, `ORC_Cheiftain_CloseAttack.mp3` at 0.45s, the hit at 0.5s. So
+  he slides for half a second, slow at first, and arrives as the blow
+  lands.
+- **What he knocks back** (`FUN_00431590`): a knockback from an attacker
+  with a MagnetRange takes 1s (`fld1`, `0x43160f`) when he moved in the
+  action (`FUN_00435c60`), else 0.3s. For the chieftain that can't show
+  after a lunge (his pull of the target beside him is blocked), but the
+  rule doesn't depend on it.
+
+On "Clear a Path" (challenge042) the chieftain on 2,0 lunges at the
+weakened knight on 4,0, landing on 3,0, for 160.
+
+Ported in `rules/src/queries.ts` (`lungeLanding()`, `computeAttackTargets`)
+and `rules/src/combat.ts` (`resolveAttack`'s `striker`/`view`,
+`AttackResult.lunge`, the `lunge` event, `applyAttackResult`), and the
+client: `puppet-loader.ts` (`AttackMove`), `hit-reaction.ts`
+(`lungeProgress`, `shoveSeconds`' `moved`), `render.ts` (`lungeTargets`),
+and `game-controller.ts` (`#attack`, `#currentAnim`). Not ported: the
+whirlwind (his blast centred on him, `+0x75`) and the MagnetRange pull's
+own reach.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its

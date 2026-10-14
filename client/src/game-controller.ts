@@ -160,6 +160,7 @@ import {
   isAttackAnim,
   isDamagedAnim,
   shoveProgress,
+  lungeProgress,
   shoveSeconds,
 } from "./hit-reaction.js";
 
@@ -2810,6 +2811,13 @@ export class GameController {
       (cutsDown && !isWounded(t)) ||
       (executes && isWounded(t)) ||
       ((raises || explodes) && t.knockedOut);
+    // Ahead of those, a target beyond the selected unit's reach - one it
+    // would lunge at, the chieftain's (see rules' lungeLanding) - takes the
+    // ability reticle (frame 4, 0x44b5bd). Attack targets only exist while
+    // a unit is selected.
+    const lunges = (t: Unit) =>
+      manhattanDistance(this.selectedUnit!, t) >
+      this.selectedUnit!.stats.maxRange;
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
     // ability reticle (FUN_00477d10 at 0x477f4d).
@@ -2823,8 +2831,13 @@ export class GameController {
       units,
       tileGlow,
       moveRange: this.moveRange,
-      attackTargets: this.attackTargets.filter((t) => !secondRing(t)),
-      raiseTargets: this.attackTargets.filter(secondRing),
+      attackTargets: this.attackTargets.filter(
+        (t) => !lunges(t) && !secondRing(t),
+      ),
+      raiseTargets: this.attackTargets.filter(
+        (t) => !lunges(t) && secondRing(t),
+      ),
+      lungeTargets: this.attackTargets.filter(lunges),
       bodyDeployTargets: ontoBodies
         ? this.game.units.filter(
             (u) => u.knockedOut && this.deployTargets.has(`${u.x},${u.y}`),
@@ -3312,12 +3325,15 @@ export class GameController {
             anim.name === "Death") &&
           !!anim.from &&
           !!anim.to;
+        // A chieftain's lunge rides his AttackMove the same way, eased in
+        // over its first Attack tag (see hit-reaction.ts's lungeProgress).
+        const isLunge = anim.name === "AttackMove" && !!anim.from;
         const shoveSecs = anim.shoveSeconds ?? SHOVE_SECONDS;
         const clipLen = clipDuration(puppet, anim.name);
         const activeDuration = isMove
           ? tileDistance(anim.from as GridPos, anim.to as GridPos) *
             MOVE_SECONDS_PER_TILE
-          : isShove
+          : isShove || isLunge
             ? Math.max(clipLen, shoveSecs)
             : clipLen;
 
@@ -3363,7 +3379,13 @@ export class GameController {
                   anim.to as GridPos,
                   shoveProgress(elapsed, shoveSecs),
                 )
-              : null;
+              : isLunge
+                ? lerpPos(
+                    anim.from as GridPos,
+                    anim.to as GridPos,
+                    lungeProgress(elapsed, shoveSecs),
+                  )
+                : null;
           return { name: anim.name, localT, pos };
         }
         // Select has no dedicated "selected" rest clip, so keep looping the
@@ -4713,6 +4735,11 @@ export class GameController {
         (hit) => hit.knockedOut && isWounded(this.#unitById(hit.unitId)!),
       );
     const attackerPuppet = this.#unitPuppet(attacker);
+    // A chieftain who lunged (see rules' lungeLanding) swings with his
+    // AttackMove, big attack or not, sliding from the square he left to
+    // the one he landed on over the clip's first Attack tag
+    // (FUN_0042d720 at 0x42e49b; FUN_00449820 at 0x44a0e4).
+    const lunge = result.lunge;
     const animName: AnimName =
       raising || exploding
         ? "Ability"
@@ -4720,12 +4747,14 @@ export class GameController {
           ? bigAttack
             ? "AttackBig"
             : "Ability"
-          : attackAnim(
-              requestedAnim,
-              bigAttack,
-              this.#dualWielding(attacker),
-              (name) => !!attackerPuppet?.clips[name],
-            );
+          : lunge
+            ? "AttackMove"
+            : attackAnim(
+                requestedAnim,
+                bigAttack,
+                this.#dualWielding(attacker),
+                (name) => !!attackerPuppet?.clips[name],
+              );
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active. A consume that earns
     // the wraith a new tier then plays that look's Ability flourish, as
@@ -4733,7 +4762,12 @@ export class GameController {
     this.#playAnim(
       attacker,
       animName,
-      undefined,
+      lunge
+        ? {
+            ...lunge,
+            shoveSeconds: attackerPuppet?.attackHitTimes.AttackMove?.[0] ?? 0,
+          }
+        : undefined,
       0,
       defender.x,
       result.soulsGained > 0 ? "Ability" : undefined,
@@ -4849,7 +4883,8 @@ export class GameController {
     // as above) from a unit with a meleeDamageMultiplier gets the unit's
     // alternate name: the archer's point-blank "Wasted Scroll".
     if (bigAttack) {
-      const alt = spec.meleeDamageMultiplier !== 1 && !firesVisual;
+      const alt =
+        (spec.meleeDamageMultiplier !== 1 && !firesVisual) || !!lunge;
       this.#banners.push({
         text: bannerText(
           lookupString(bannerNameKey(attacker.typeName, alt), ""),
@@ -4906,7 +4941,22 @@ export class GameController {
     // clip and fade, the stomp burst and its thud (FUN_0042d720 at
     // 0x42ed00, for a hit record the stomp flagged that took no HP, at the
     // record's delay).
-    this.#stomp(stomped, defender.x, defender.y, scheduleOf(defender.id).delay);
+    this.#stomp(
+      stomped.filter((u) => u === defender),
+      defender.x,
+      defender.y,
+      scheduleOf(defender.id).delay,
+    );
+    // A body on the square a lunge lands on goes as he lands there, at the
+    // hit (the stomp branch, 0x42ed00, at the body's record's delay).
+    if (lunge) {
+      this.#stomp(
+        stomped.filter((u) => u !== defender),
+        lunge.to.x,
+        lunge.to.y,
+        scheduleOf(defender.id).delay,
+      );
+    }
     // ...and a corpse explosion bursts there: the reaction loop spawns the
     // witch's explosion - Big for a big attack - once for every record it
     // reacts, the witch's own and each unit's the blast hit (only the
@@ -4952,7 +5002,7 @@ export class GameController {
         flinchOf,
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
-        shoveSecs: shoveSeconds(spec),
+        shoveSecs: shoveSeconds(spec, !!lunge),
         // A single hit from an arcing attacker hops its survivors over;
         // several take the eased move (FUN_0044af60).
         hop: spec.arcingKnockback && tagTimes.length <= 1,

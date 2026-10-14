@@ -152,6 +152,8 @@ export type AnimName =
   | "AttackBig"
   | "AttackBigMelee"
   | "AttackUpgrade"
+  /** The chieftain's lunge (anim type 50, 0x40457d): FUN_0042d720 plays it at 0x42e4b0 for an `<AttackInfo Intercept>` attacker that moved in the action, slid to its landing square over the clip's first Attack tag (FUN_00449820 at 0x44a0e4). See rules' queries.ts lungeLanding. */
+  | "AttackMove"
   /** The wraith's attack on a knocked-out body (anim type 34), in place of its usual swing - FUN_0042d720 picks it at 0x42e53c for a `<SoulLeech/>` attacker whose target was lying knocked out. See rules' soul-leech.ts. */
   | "Consume"
   /** A unit's entrance as it's deployed onto the board (anim type 6) - FUN_0042d720 plays it at once (0x42db1b), with the 1.2 -> 1.0 pop every entrance gets (see game-controller.ts's DEPLOY_POP_SCALE). */
@@ -477,6 +479,7 @@ export async function loadAnimatedPuppet(
     "AttackBig",
     "AttackBigMelee",
     "AttackUpgrade",
+    "AttackMove",
     "Consume",
     "Deploy",
     "Birth",

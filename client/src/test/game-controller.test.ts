@@ -77,6 +77,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       radialKnockback: false,
       arcingKnockback: false,
       magnetRange: 0,
+      intercept: 0,
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
@@ -305,6 +306,25 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // Blocks every bit of a physical hit.
   ["wall", stats({ name: "wall", defense: 100 })],
+  // The chieftain: lunges at an enemy in his row up to four squares off.
+  [
+    "chieftain",
+    stats({ name: "chieftain", attack: { ...stats().attack, intercept: 4 } }),
+  ],
+  // A made-up chieftain with a MagnetRange whose blow knocks its target a
+  // square back.
+  [
+    "lunger",
+    stats({
+      name: "lunger",
+      attack: {
+        ...stats().attack,
+        intercept: 4,
+        knockback: 1,
+        magnetRange: 2,
+      },
+    }),
+  ],
   // The witch: blows up a body, for half her 300 Power on each enemy
   // around it (drawn with the axe thrower's test puppet: an Ability that
   // lands at 0.2s, and an AttackBig).
@@ -894,6 +914,7 @@ function near(actual: number, expected: number, message?: string): void {
 }
 const CLIP_SECONDS: Record<string, number> = {
   Deploy: 0.4,
+  AttackMove: 0.8,
   Birth: 0.6,
   Revived: 0.5,
   Consume: 1,
@@ -1297,6 +1318,12 @@ const AXE_XML = TEST_PUPPET_XML.replace(
     '<Tag Type="SpawnEffectGroup" Time="0.15" Bone="BoneRoot" Filename="fx/axeSpark"/></Anim>' +
     '<Anim type="AttackBig" name="test/AttackBig"><Tag Type="Attack" Time="0.5"/></Anim>',
 );
+/** The test puppet, with the chieftain's lunge: an AttackMove (0.8s) that lands at 0.4s. */
+const CHIEF_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"/>' +
+    '<Anim type="AttackMove" name="test/AttackMove"><Tag Type="Attack" Time="0.4"/></Anim>',
+);
 /** The test puppet, with the phantom's spawn burst on its Revived clip - a tag with no bone. */
 const PHANTOM_XML = TEST_PUPPET_XML.replace(
   '<Anim type="Revived" name="test/Revived"/>',
@@ -1406,6 +1433,7 @@ beforeEach(() => {
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
+      if (/\/test\/(chieftain|lunger)\.Puppet$/.test(url)) return CHIEF_XML;
       if (/\/test\/(axethrower|executioner|witch)\.Puppet$/.test(url)) {
         return AXE_XML;
       }
@@ -6114,6 +6142,123 @@ test("a witch's explosions and Ability clip effects load with the board", async 
   ok(loaded("Civ/Orcs/Effects/WitchCorpseExplosion01"));
   ok(loaded("Civ/Orcs/Effects/WitchCorpseExplosionBig01"));
   ok(loaded("fx/axeCharge"));
+});
+
+test("a chieftain's lunge targets take the ability reticle, one in his reach the plain one", async () => {
+  const { game, frames } = await board([
+    placed("chieftain", 1, 2),
+    placed("orc", 4, 2, 1),
+    placed("knight", 1, 3, 1),
+  ]);
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["knight@1,3"]);
+  deepEqual(at(frame.lungeTargets), ["orc@4,2"]);
+  deepEqual(frame.raiseTargets, []);
+});
+
+/** A chieftain on (1,2), with art, lunges at the orc on (4,2) - landing on (3,2) - with `others` on the board too. */
+async function lungeAt(others: PreplacedUnit[] = [], puppets: string[] = []) {
+  const b = await board(
+    [placed("chieftain", 1, 2), placed("orc", 4, 2, 1), ...others],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["chieftain", ...puppets],
+  );
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(4, 2);
+  return { ...b, chief: b.unit("chieftain") };
+}
+
+test("a chieftain lunges with his AttackMove: easing in from the square he left to the one beside his target, there as the blow lands", async () => {
+  const { clip, chief, unit, frames, advance } = await lungeAt();
+  equal(clip(chief), "AttackMove");
+  deepEqual([chief.x, chief.y], [3, 2], "in the rules, there at once");
+  equal(unit("orc").hp, 700, "and his blow lands from there");
+  const xAt = (frame: RenderState) => frame.visualPositions.get(chief.id)!.x;
+  equal(xAt(frames.at(-1)!), 1, "drawn on the square he left");
+  near(xAt(advance(200)), 1 + 2 * (1 - Math.cos(Math.PI / 4)));
+  near(xAt(advance(200)), 3, "on the landing square at the 0.4s hit");
+});
+
+test("a chieftain with no art still lunges: beside the orc, his blow landing at once", async () => {
+  const { game, unit, log } = await board([
+    placed("chieftain", 1, 2),
+    placed("orc", 4, 2, 1),
+  ]);
+  game.handleTileClick(1, 2);
+  game.handleTileClick(4, 2);
+  const chief = unit("chieftain");
+  deepEqual([chief.x, chief.y, unit("orc").hp], [3, 2, 700]);
+  ok(log.some((line) => line.startsWith("chieftain attacks orc for 300")));
+});
+
+test("a body on the square he lands on is stomped as he lands", async () => {
+  const { game, advance, log } = await lungeAt([
+    placed("knight", 3, 2, 1, { knockedOut: true }),
+  ]);
+  equal(game.game.stompCount, 1);
+  equal(
+    game.game.units.some((u) => u.typeName === "knight"),
+    false,
+    "gone from the board",
+  );
+  ok(log.includes("knight is stomped!"));
+  advance(390);
+  equal(heard(STOMP), false);
+  advance(20);
+  ok(heard(STOMP), "the thud as he lands, at 0.4s");
+});
+
+test("a big lunge is still his AttackMove, under his other name for it", async () => {
+  await withStrings(
+    {
+      Entity_chieftain_PowerAttackDisplayName: "Windstorm",
+      Entity_chieftain_AltPowerAttackDisplayName: "Charging Slash",
+    },
+    async () => {
+      const { game, frames, clip, unit } = await board(
+        [placed("chieftain", 1, 2), placed("orc", 4, 2, 1)],
+        {},
+        { hand: ["rage"] },
+        [],
+        { ...PUPPET_ART, ...BANNER_ART },
+        ["chieftain"],
+      );
+      game.handleHandClick(0);
+      game.handleTileClick(1, 2);
+      game.handleTileClick(1, 2);
+      game.handleTileClick(4, 2);
+      equal(clip(unit("chieftain")), "AttackMove");
+      equal(frames.at(-1)!.banners[0]!.text, "Charging Slash!");
+    },
+  );
+});
+
+test("what a lunging magnet-wielder's blow moves takes a whole second to go", async () => {
+  // The made-up lunger lands on 3,2 and knocks the orc from 4,2 to 5,2:
+  // a MagnetRange knockback from an attacker that moved takes 1s
+  // (FUN_00431590), not the usual 0.3s.
+  const { game, unit, advance } = await board(
+    [placed("lunger", 1, 2), placed("orc", 4, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["lunger", "orc"],
+  );
+  game.handleTileClick(1, 2);
+  game.handleTileClick(4, 2);
+  const orc = unit("orc");
+  deepEqual([orc.x, orc.y], [5, 2]);
+  // From the 0.4s hit, eased in and out over a second: halfway at 0.9s.
+  const xAt = (frame: RenderState) => frame.visualPositions.get(orc.id)!.x;
+  advance(400);
+  near(xAt(advance(500)), 4.5);
 });
 
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {

@@ -70,6 +70,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     blockedTargets: [],
     healTargets: [],
     allyAbilityTargets: [],
+    lungeTargets: [],
     raiseTargets: [],
     bodyDeployTargets: [],
     selectedUnit: null,
@@ -1030,6 +1031,16 @@ test("draw: a raise target takes the second attack reticle, a body a tile can la
     allyTargetRingImage: ally,
   });
   deepEqual(drawsOf(calls, ally), [[-180, -180, 360, 360]]);
+
+  // A unit the chieftain would lunge at takes the same ability ring.
+  calls = draw({
+    units: [body],
+    lungeTargets: [body],
+    attackTargetRingImage: ring,
+    allyTargetRingImage: ally,
+  });
+  deepEqual(drawsOf(calls, ally), [[-180, -180, 360, 360]]);
+  deepEqual(drawsOf(calls, ring), []);
 });
 
 test("draw: a reticle whose art didn't load is not drawn at all", () => {

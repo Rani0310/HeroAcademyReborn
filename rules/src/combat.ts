@@ -6,6 +6,7 @@ import {
   mitigate,
   manhattanDistance,
   isWounded,
+  lungeLanding,
 } from "./queries.js";
 import {
   effectiveStat,
@@ -63,6 +64,8 @@ export type GameEvent =
   | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
   /** `unitId` vanished from `from` and reappeared on `to` - one half of a TeleportSwap (see ally-ability.ts). */
   | { type: "teleport"; unitId: number; from: GridPos; to: GridPos }
+  /** The attacker `unitId` lunged from `from` to `to`, beside its target, before striking - a chieftain's Intercept (see AttackResult.lunge). */
+  | { type: "lunge"; unitId: number; from: GridPos; to: GridPos }
   | { type: "ko"; unitId: number }
   /** A knocked-out unit was stomped - off the board for good (see stomp.ts). */
   | { type: "stomp"; unitId: number }
@@ -115,8 +118,10 @@ export interface BuffRemoval {
  */
 export interface AttackResult {
   attackerId: number;
+  /** A chieftain's lunge: the square he left and the one he landed on, beside his target, before he struck - see queries.ts lungeLanding. Null for any other attack. */
+  lunge: { from: GridPos; to: GridPos } | null;
   hits: Hit[];
-  /** Knocked-out bodies the attack was aimed at, stomped rather than hit - a wraith's Consume. */
+  /** Knocked-out bodies stomped rather than hit: the one the attack was aimed at (a wraith's Consume), and one on the square a lunge lands on. */
   stomped: number[];
   /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
   soulsGained: number;
@@ -666,11 +671,33 @@ export function resolveAttack(
   const spec = attacker.stats.attack;
   const impact: GridPos = { x: target.x, y: target.y };
 
+  // A chieftain lunging at a target out of his reach lands beside it
+  // first, stomping any body there, and the rest of the attack works from
+  // that square: the resolver moves him before it reads his Power or how
+  // far he is from his target (FUN_004460d0 at 0x4461e7, FUN_00448960).
+  // `striker` is him where he strikes from; `view` the board with him
+  // there and the body gone.
+  const landing = lungeLanding(state, attacker, target);
+  const landedOn = landing
+    ? state.units.filter(
+        (u) => u.knockedOut && u.x === landing.x && u.y === landing.y,
+      )
+    : [];
+  const striker: Unit = landing ? { ...attacker, ...landing } : attacker;
+  const view: GameState = landing
+    ? {
+        ...state,
+        units: state.units.flatMap((u) =>
+          u === attacker ? [striker] : landedOn.includes(u) ? [] : [u],
+        ),
+      }
+    : state;
+
   // A radial blast pushes everything away from the impact tile; an
   // ordinary knockback pushes away from the attacker.
   const shoveOrigin: GridPos = spec.radialKnockback
     ? impact
-    : { x: attacker.x, y: attacker.y };
+    : { x: striker.x, y: striker.y };
 
   // A hit landing at melee range (adjacent - the only distance a pure
   // melee unit ever attacks from) or beyond it can carry its own damage
@@ -678,19 +705,20 @@ export function resolveAttack(
   // Mirrors game-controller.ts's own melee/ranged check for which anim to
   // play, computed independently there since the client picks that before
   // calling this (the attack's animation starts before the hit resolves).
-  const isMelee = manhattanDistance(attacker, target) === 1;
+  const isMelee = manhattanDistance(striker, target) === 1;
 
   // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith, a
   // <RaiseDead> necromancer or a corpse-exploding witch can aim one (see
   // computeAttackTargets) - doesn't hit it: the resolver (FUN_004460d0)
   // stomps it instead, counts it for the soul leech below, and raises a
   // unit on it for a raiser.
-  const stomped = target.knockedOut ? [target.id] : [];
+  const aimedAtBody = target.knockedOut ? [target.id] : [];
+  const stomped = [...landedOn.map((u) => u.id), ...aimedAtBody];
   const raised = target.knockedOut ? raiseFrom(attacker, target) : null;
   // A witch's corpse explosion: the blast around the body hits with her
   // Power x corpseExplosion, scaled by how far the body's max HP had grown
   // past its type's (0x4463f8-0x446467): trunc(P x 0.5 x maxHP/Hitpoints).
-  let power = effectiveStat(state, attacker, "power");
+  let power = effectiveStat(view, striker, "power");
   if (target.knockedOut && spec.corpseExplosion > 0) {
     power = Math.trunc(
       power *
@@ -705,8 +733,13 @@ export function resolveAttack(
     consumed,
     hpRemoved,
   } = resolveHits(
-    state,
-    attackTargets(state, attacker, target).filter((s) => !s.unit.knockedOut),
+    view,
+    // A lunge strikes only the unit he lunged at: the resolver lists it
+    // alone rather than building his blast (FUN_004460d0 at 0x446369).
+    (landing
+      ? [{ unit: target, damageFactor: 1 }]
+      : attackTargets(view, striker, target)
+    ).filter((s) => !s.unit.knockedOut),
     {
       power,
       multiplier: isMelee
@@ -718,12 +751,18 @@ export function resolveAttack(
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
       attachSourceId: attacker.id,
-      crystalBonus: crystalDamageBonus(state, attacker.player),
+      crystalBonus: crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,
       execute: spec.execute,
     },
   );
+  const lunge = landing
+    ? { from: { x: attacker.x, y: attacker.y }, to: landing }
+    : null;
   const events: GameEvent[] = [
+    ...(lunge
+      ? [{ type: "lunge", unitId: attacker.id, ...lunge } as const]
+      : []),
     ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
     ...(raised
       ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
@@ -752,7 +791,7 @@ export function resolveAttack(
     // A wraith's consume only pays out here, inside the leech step
     // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
     // takes the same amount on top.
-    gained = soulsGained(attacker, stomped.length);
+    gained = soulsGained(attacker, aimedAtBody.length);
     // Off the HP the hits actually took, truncated, then onto a multiple
     // of 5 like any HP change (FUN_004460d0 at 0044768f), up to the max
     // HP the consume just raised.
@@ -786,6 +825,7 @@ export function resolveAttack(
 
   return {
     attackerId: attacker.id,
+    lunge,
     hits,
     stomped,
     soulsGained: gained,
@@ -1115,6 +1155,11 @@ export function applyAttackResult(
   if (result.raised) state.units.push({ ...result.raised, buffs: [] });
   const attacker = state.units.find((u) => u.id === result.attackerId);
   if (attacker) {
+    // A lunge's landing square, which the stomp above has just cleared.
+    if (result.lunge) {
+      attacker.x = result.lunge.to.x;
+      attacker.y = result.lunge.to.y;
+    }
     attacker.soulsConsumed += result.soulsGained;
     attacker.maxHp += result.soulsGained * SOUL_LEECH_MAX_HP;
     if (result.leechHeal > 0) attacker.hp = result.attackerHpAfter;

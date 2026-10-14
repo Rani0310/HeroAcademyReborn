@@ -678,6 +678,8 @@ export interface RenderState {
   raiseTargets: Unit[];
   /** Bodies a readied tile can be deployed onto (a wraith rising out of one) - the original marks them with the ability reticle (FUN_00477d10 at 0x477f4d), the gold ring the ninja's swap targets get. */
   bodyDeployTargets: Unit[];
+  /** Attack targets the selected unit would lunge at (the chieftain's Intercept): the original marks them with the ability reticle too (FUN_0044b530's frame 4, 0x44b5c2), and they're left out of attackTargets. */
+  lungeTargets: Unit[];
   selectedUnit: Unit | null;
   /** Current animation pose per on-board unit id - see puppet-loader.ts. A unit with no entry (its art failed to load - game-controller.ts warns) draws no sprite. */
   poses: Map<number, PuppetPose>;
@@ -1632,7 +1634,7 @@ export class Renderer {
     for (const target of state.raiseTargets) {
       this.#drawTargetRing(state, target, state.raiseTargetRingImage);
     }
-    for (const target of state.bodyDeployTargets) {
+    for (const target of [...state.bodyDeployTargets, ...state.lungeTargets]) {
       this.#drawTargetRing(state, target, state.allyTargetRingImage);
     }
   }

@@ -332,6 +332,7 @@ function parseAttackSpec(
     radialKnockback: flag("radialKnockback"),
     arcingKnockback: flag("arcingKnockback"),
     magnetRange: el ? attrInt(el, "MagnetRange", 0) : 0,
+    intercept: el ? attrInt(el, "Intercept", 0) : 0,
     aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 1) : 1,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),

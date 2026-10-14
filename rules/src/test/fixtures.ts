@@ -90,6 +90,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       radialKnockback: false,
       arcingKnockback: false,
       magnetRange: 0,
+      intercept: 0,
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,

@@ -39,7 +39,7 @@ const DB = `<database>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
-                arcingKnockback="true" MagnetRange="2"
+                arcingKnockback="true" MagnetRange="2" Intercept="4"
                 AOEDamageConservation="0.25" ignoresBlockers=""
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
@@ -318,6 +318,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radialKnockback: true,
     arcingKnockback: true,
     magnetRange: 2,
+    intercept: 4,
     aoeDamageConservation: 0.25,
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
@@ -435,6 +436,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radialKnockback: false,
     arcingKnockback: false,
     magnetRange: 0,
+    intercept: 0,
     aoeDamageConservation: 1, // the AttackInfo constructor's
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,

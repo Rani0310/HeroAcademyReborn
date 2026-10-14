@@ -2569,6 +2569,117 @@ test("corpse explosion: the witch's Power is her effective Power - a Power squar
   equal(resolveAttack(state, caster.id, fallen.id).hits[0].damage, 150);
 });
 
+/** The chieftain: 200 Power, reach 1, `<AttackInfo Intercept="4"/>`, and `attack` on top. */
+const chieftain = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "chieftain",
+    unitStats({ power: 200, attack: { intercept: 4, ...attack } }),
+    0,
+    x,
+    y,
+  );
+
+test("lunge: the chieftain moves beside a target out of his reach and hits it from there", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const state = gameState([chief, target]);
+
+  const result = resolveAttack(state, chief.id, target.id);
+  deepEqual(result.lunge, { from: { x: 1, y: 2 }, to: { x: 3, y: 2 } });
+  equal(result.hits[0].damage, 200);
+  deepEqual(eventTypes(result.events), ["lunge", "damage"]);
+  deepEqual(result.events[0], {
+    type: "lunge",
+    unitId: chief.id,
+    from: { x: 1, y: 2 },
+    to: { x: 3, y: 2 },
+  });
+
+  applyAttackResult(state, result);
+  deepEqual([chief.x, chief.y], [3, 2]);
+});
+
+test("lunge: a body on the square he lands on is stomped first", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const fallen = body(1, 3, 2);
+  const state = gameState([chief, target, fallen]);
+
+  const result = resolveAttack(state, chief.id, target.id);
+  deepEqual(result.stomped, [fallen.id]);
+  deepEqual(eventTypes(result.events), ["lunge", "stomp", "damage"]);
+  applyAttackResult(state, result);
+  equal(state.units.includes(fallen), false);
+  equal(state.stompCount, 1);
+  deepEqual([chief.x, chief.y], [3, 2]);
+});
+
+test("lunge: a body stomped on the landing square feeds no soul - only one an attack is aimed at does", () => {
+  // A made-up lunging wraith: the resolver counts souls only in its hit
+  // loop (0x446611), never for the lunge's own stomp (FUN_00448960).
+  const eater = createUnit(
+    "e",
+    unitStats({ soulLeech: true, attack: { intercept: 4, leechPct: 0.5 } }),
+    0,
+    1,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const fallen = body(1, 3, 2);
+  const result = resolveAttack(
+    gameState([eater, target, fallen]),
+    eater.id,
+    target.id,
+  );
+  deepEqual(result.stomped, [fallen.id]);
+  equal(result.soulsGained, 0);
+});
+
+test("lunge: his Power is taken where he lands - a Power square there counts", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const state = gameState([chief, target], {
+    premiumTiles: [{ type: "Power", x: 3, y: 2 }],
+  });
+  equal(resolveAttack(state, chief.id, target.id).hits[0].damage, 300);
+});
+
+test("lunge: a target in his reach is just hit - he doesn't move", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 2, 2);
+  const state = gameState([chief, target]);
+  const result = resolveAttack(state, chief.id, target.id);
+  equal(result.lunge, null);
+  deepEqual(eventTypes(result.events), ["damage"]);
+  applyAttackResult(state, result);
+  deepEqual([chief.x, chief.y], [1, 2]);
+});
+
+test("lunge: only the unit he lunges at is hit - his blast doesn't spread, though it does when he strikes in reach", () => {
+  // A chieftain with a blast at full strength around his target.
+  const chief = chieftain(1, 2, { aoeDamageConservation: 1 });
+  chief.stats.aoeRadius = 1;
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const below = createUnit("b", unitStats(), 1, 4, 3);
+  const behind = createUnit("h", unitStats(), 1, 5, 2);
+  const lunged = resolveAttack(
+    gameState([chief, target, below, behind]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(hitIds(lunged), [target.id]);
+
+  // In reach, his blast spreads as usual.
+  const near = chieftain(3, 2, { aoeDamageConservation: 1 });
+  near.stats.aoeRadius = 1;
+  const struck = resolveAttack(
+    gameState([near, target, below, behind]),
+    near.id,
+    target.id,
+  );
+  deepEqual(hitIds(struck), [target.id, below.id, behind.id]);
+});
+
 test("AoE: an attacker without a corpse explosion spreads no blast from a body", () => {
   // A made-up wraith with a blast: its consume stomps the body and hits
   // nothing else (FUN_00445cd0 at 0x445e18).

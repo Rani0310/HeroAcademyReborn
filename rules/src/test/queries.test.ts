@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { equal, ok } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
   manhattanDistance,
@@ -10,6 +10,7 @@ import {
   computeAttackTargets,
   isBigAttack,
   isWounded,
+  lungeLanding,
 } from "../queries.js";
 import {
   createUnit,
@@ -259,6 +260,78 @@ test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", (
   equal(isBigAttack(gameState([at160]), at160), false);
   const at165 = withPowerAdd(65);
   equal(isBigAttack(gameState([at165]), at165), true);
+});
+
+/** The chieftain: reach 1, `<AttackInfo Intercept="4"/>`. */
+const chieftain = (x: number, y: number) =>
+  createUnit("chieftain", unitStats({ attack: { intercept: 4 } }), 0, x, y);
+
+test("computeAttackTargets: a chieftain lunges at an enemy in his row beyond his reach, up to his Intercept away", () => {
+  const chief = chieftain(1, 2);
+  const beside = createUnit("b", unitStats(), 1, 1, 1);
+  const inRow = createUnit("r", unitStats(), 1, 5, 2);
+  const tooFar = createUnit("f", unitStats(), 1, 6, 2);
+  const offRow = createUnit("o", unitStats(), 1, 3, 3);
+  const inColumn = createUnit("c", unitStats(), 1, 1, 4);
+  const state = gameState([chief, beside, inRow, tooFar, offRow, inColumn]);
+  deepEqual(
+    computeAttackTargets(state, chief).map((u) => u.id),
+    [beside.id, inRow.id],
+  );
+  // Five squares off with nothing in the way: still too far.
+  equal(computeAttackTargets(gameState([chief, tooFar]), chief).length, 0);
+});
+
+test("computeAttackTargets: a lunge needs the square beside the target free of standing units - a body there is fine - and a clear shot", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const ally = createUnit("a", unitStats(), 0, 3, 2);
+  equal(
+    computeAttackTargets(gameState([chief, target, ally]), chief).length,
+    0,
+  );
+  ally.knockedOut = true;
+  equal(
+    computeAttackTargets(gameState([chief, target, ally]), chief).length,
+    1,
+  );
+
+  // An enemy in the way blocks the one behind it, as any shot.
+  const front = createUnit("f", unitStats(), 1, 3, 2);
+  const back = createUnit("b", unitStats(), 1, 5, 2);
+  deepEqual(
+    computeAttackTargets(gameState([chief, front, back]), chief).map(
+      (u) => u.id,
+    ),
+    [front.id],
+  );
+});
+
+test("lungeLanding: the square beside the target on the chieftain's side, or null when he can't lunge", () => {
+  const chief = chieftain(6, 2);
+  const left = createUnit("l", unitStats(), 1, 3, 2);
+  const near = createUnit("n", unitStats(), 1, 5, 2);
+  const state = gameState([chief, left, near]);
+  // The squares in between aren't its business: that's line of sight's.
+  deepEqual(lungeLanding(state, chief, left), { x: 4, y: 2 });
+  equal(lungeLanding(state, chief, near), null, "in reach: no lunge");
+  const other = chieftain(0, 2);
+  deepEqual(lungeLanding(gameState([other, left]), other, left), {
+    x: 2,
+    y: 2,
+  });
+  const onLanding = createUnit("o", unitStats(), 1, 4, 2);
+  equal(
+    lungeLanding(gameState([chief, left, onLanding]), chief, left),
+    null,
+    "a standing unit on the landing square",
+  );
+  const plain = createUnit("p", unitStats(), 0, 0, 2);
+  equal(
+    lungeLanding(gameState([plain, left]), plain, left),
+    null,
+    "no Intercept",
+  );
 });
 
 test("isWounded: at or below half its max HP", () => {
