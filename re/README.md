@@ -742,7 +742,8 @@ that's gone for good.
   `victoryDamageOnCorpseStomp` (`0x5a095c`). Shipped `settings.xml` doesn't
   set that, so the damage is 0. It also puts `bloodrageBuff` on the body's
   standing teammates whose type has `Bloodrage` (`+0x19c & 0x10`, the orcs'
-  team bonus).
+  team bonus), but only when the stomper is on the other side (see
+  "Bloodrage").
 - **Visuals** (`0042df0e`). If the record is flagged stomped, the body plays
   anim type 21, `Death` (`FUN_004496e0`; for every civ but JiangHu that's the
   same pose as `KnockedOutIdle`). The anim player's Death case (`0044a90c`,
@@ -1415,7 +1416,7 @@ nearby enemies". `<AttackInfo corpseExplosion="0.5"/>` is AttackInfo
   the witch's enemies only, at full strength (`AOEDamageConservation`
   1.0). Its Power is set at `0x4463f8`-`0x446467` when the aimed-at unit
   is knocked out: `trunc(P × corpseExplosion × float32(body's max HP ÷
-  its type's Hitpoints))`, with P the witch's effective Power. So her 200
+its type's Hitpoints))`, with P the witch's effective Power. So her 200
   is 100 off an ordinary body, and more off one whose max HP had grown (a
   wraith's). Resist then mitigates it as usual.
 - **The clip.** `FUN_00435f70` (`0x42e0c0`) is true when the attacker has
@@ -1467,6 +1468,7 @@ Read from raw disassembly:
   `rangedAttackBlocking`, `0x5a09e4`/`e5`, are off). So an enemy in the
   way blocks a lunge and an ally doesn't. The other out-of-range reach,
   `FUN_00445ba0`, is the TF2 spotter's (`+0x28`).
+
 - **The ring** (`FUN_0044b530`, `0x44b5bd`): frame 4, the gold ability
   reticle, for a target beyond max range and within `+0x1c`. It's checked
   before any other ring.
@@ -1619,6 +1621,107 @@ Ported in `rules/src` (`UnitStats.maxCharge`, `AttackSpec.chargeCost`,
 the loader, and `game-controller.ts` (`#poseCategories`' `Charge`,
 `endTurn`'s refill). The `charge` dock item ("Charge Up": `<Effect
 type="heal" target="Charge">`) isn't in any shipped deck and isn't ported.
+
+### Bloodrage (confirmed 2026-10-14)
+
+The orcs' team bonus. Its help text: "After a Tribe unit is stomped, the
+next attack by any single Tribe unit is increased by 50%. This consumes the
+bonus." Every Tribe unit but the crystals has `<Bloodrage>` (type
+`+0x19c & 0x10`). `bloodrageBuff` is Power ×1.5 with `ConsumeType
+PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
+
+- **Who gets it** (the stomp routine `FUN_0044f810`, `0x44f953`-`0x44fb84`).
+  It needs a stomper. Every caller passes one: the actor of a Deploy or
+  Move, the attacker for an attack on a body, a phantom dying, or a lunge's
+  landing. The stomper must be on the **other** side from the body
+  (`0x44f99e`), so stomping your own side's fallen sets nothing off. A body
+  in its player's crystal list sets nothing off either (`0x44f97a`). Then
+  every board entity on the body's side whose type has Bloodrage, standing
+  (not state 9 or 10) and not a crystal (`FUN_0044eae0`) gets a new
+  instance. The instance's source (`+0x58`) is the body. Nothing checks for
+  one already there, so they stack.
+- **Which buff.** It's `bloodrageBuff`, looked up by name (`0x51f214`).
+  When the body's type has `<TriggersStrongerBloodrage/>` (`+0x19d & 1`,
+  `0x49011f`) it's `bloodrageStrongBuff` instead, but no shipped entity has
+  that tag. Before attaching, a buff with BuffInfo `+0x20` (OnePerCaster)
+  first has every instance on the board removed (board vtable `+0xdc`).
+  Neither bloodrage buff sets it.
+- **BuffInfo flags** (parser at `0x48cd31`-`0x48cdab`): `+0x20`
+  OnePerCaster, `+0x21` OnePerCasterPerUnit, `+0x22` DiesWithCaster,
+  `+0x23` ConsumesAllOthers, `+0x24` UpgradesPuppet.
+- **Using it up.** The buff-removal routine (`0x44c630`-`0x44c7a4`) checks
+  each buff it takes off. If the buff's type has ConsumesAllOthers and it
+  belongs to the player whose turn it is, it calls board vtable
+  `+0xdc(type, -1, player)`, which removes every other instance of that
+  type the player has. So the first Tribe unit to attack with it spends
+  every Tribe unit's Bloodrage.
+- **The look.** Each Tribe unit's `<Puppet>` nests an `<Upgrade>`
+  BloodRage puppet, with the same clips and an enraged face. The puppet
+  level (`FUN_0044f650`) gets +1 while the unit carries `bloodrageBuff`
+  (`FUN_0044fe60`); `FUN_00434af0(view, level)` shows upgrade `level - 1`.
+- **Records.** Every unit an action touches gets a record. A Bloodrage
+  teammate's is made in the stomp routine (`0x44fa33`), before its buff
+  goes on. Two snapshots fill it. Before (`0x42a27c`-`0x42a2b9`):
+  `+0x60` souls, `+0x6c` flags with bit 0 meaning it carries Bloodrage,
+  and `+0xac` level. After (`0x42d68d`-`0x42d6c7`): `+0x64`, `+0x80` bit 0
+  and `+0xb0`.
+- **GainBloodRage.** `FUN_00435280(record, delay)` plays anim `0x2f`,
+  GainBloodRage, on a unit whose flags went from not carrying to carrying
+  (`0x43530e`-`0x43534f`). The action visuals call it for each record at
+  that record's delay (it also spawns `Civ/Shaolin/Effects/Cleanse` for
+  before-bit 3):
+  - Deploy: 0 (`0x42d953`).
+  - Move: the walk, trunc(distance) × 0.3 (`0x42dd78`, `0x42df09`), the
+    same delay as the stomp.
+  - Attack: the record's hit delay (`0x42edad`), the same as the body's
+    stomp.
+
+  Every unit's `GainBloodRage01` (1.25s; the axe thrower's 1.42s) spawns
+  `Civ/Orcs/Effects/FX-GainBloodRage` with no bone, and plays `ORC_Rage`.
+- **The swap.** When an action finishes (its actor's "done" call,
+  `FUN_0042a920`, sets state 6), `FUN_0042ab20` checks every record. Where
+  `+0xac` differs from `+0xb0`, it puts the unit back to Idle (or
+  KnockedOutIdle) with a 0.15s blend (`FUN_00499410`) and swaps in the
+  puppet for the new level. So the look changes as the action finishes,
+  for a unit enraged or calmed, and a GainBloodRage still playing is cut.
+  - **A Move finishes** after its sequence (the reaction player's Move
+    case, `0x449c9d`): an eased 0.075s step (`0x52c538`); the walk at 0.3s
+    a tile, with a ±5° wobble every 0.15s; a 0.01s turn back
+    (`0x519ee4`); the prologue's `CCDelayTime` (0, or 0.2s under an
+    untraced flag); then the done call. That's 0.085s after the walk ends,
+    so the clip shows for about that long.
+  - **A Deploy** (`0x449a83`): the 0.5s Deploy clip, or a 0.5s delay
+    (`0x51f190`), with the 0.1s pop, then the eased 0.075s step, then done.
+    The order of its last few actions wasn't fully resolved.
+  - **An attack** finishes as `#actionEndsMs` already says.
+- **The stomp burst.** `FUN_00434d60` uses
+  `Civ/Orcs/Effects/CorpseStompBR01` when the body's owner's civ (player
+  `+0x10`) is the one named `orcs` (`0x51d698`, `0x434e7b`-`0x434ea5`).
+  Otherwise it uses `Effects/CorpseStomp01`, after the TF2 APForStomp case.
+- **Open question.** The same snap would also seem to cut the wraith's
+  Ability flourish after a Consume that climbed a tier: the attack's done
+  call follows the Consume clip by about 0.02s. The remake plays the
+  flourish in full and leaves the wraith out of the snap. That needs
+  checking against the original.
+
+Ported in `rules/src`: `BuffSpec.consumesAllOthers`, `UnitStats.bloodrage`,
+`stomp.ts` (`bloodrageFor`, and `stompUnder` for moves and deploys),
+`resolveAttack` (an attack's stomp sets it off, and `consumedAlongside`
+handles ConsumesAllOthers), and `applyMove`. Also the loader. In
+`game-controller.ts`:
+- `#puppetLevel` and `#unitPuppet`, plus loading the upgrade puppets for
+  `<Bloodrage>` types;
+- `#showBloodrage`, called from `#move`, `#deploy` and `#attack`, with
+  `MOVE_LEAD_IN_SECONDS`, `MOVE_FOLLOW_THROUGH_SECONDS` and
+  `DEPLOY_ACTION_SECONDS`;
+- `UnitAnim.endMs` for the cut, `playsUnanchoredEffects` for
+  GainBloodRage's burst, and `#stomp`'s `ORC_STOMP_EFFECT`. The other
+  side's civ comes from its units, as the player's does (`inferCiv`).
+
+Not ported: a heal spending PowerUsingAction buffs, an open gap for every
+such buff (`FUN_0044e890(healed, 0)`); a dying `DiesOnKnockOut` unit
+enraging its teammates, which never happens with shipped data; and TF2's
+`CorpseStompAP01`.
 
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 

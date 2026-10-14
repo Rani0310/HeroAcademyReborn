@@ -14,7 +14,7 @@ import {
   attachBuff,
   crystalDamageBonus,
 } from "./buffs.js";
-import { stompAt } from "./stomp.js";
+import { stompAt, bloodrageFor } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
@@ -831,11 +831,26 @@ export function resolveAttack(
   // he lunged (0x44758b).
   const pulled =
     spec.magnetRange > 0 && !landing ? magnetPull(view, striker, hits) : [];
+  // Stomping a body of the other side's sets off its Bloodrage before
+  // anything is hit (FUN_0044f810, called at 0x4465fa for the aimed-at body
+  // and from FUN_00448960 for a lunge's landing).
+  const enraged = bloodrageFor(
+    state,
+    state.units.filter((u) => stomped.includes(u.id)),
+    attacker,
+  );
   const events: GameEvent[] = [
     ...(lunge
       ? [{ type: "lunge", unitId: attacker.id, ...lunge } as const]
       : []),
     ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
+    ...enraged.map(
+      (a): GameEvent => ({
+        type: "buffAttached",
+        unitId: a.unitId,
+        buffName: a.spec.name,
+      }),
+    ),
     ...(raised
       ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
       : []),
@@ -855,6 +870,10 @@ export function resolveAttack(
         buffName: buff.spec.name,
       });
     }
+  }
+  for (const removal of consumedAlongside(state, consumed)) {
+    consumed.push(removal);
+    events.push({ type: "buffConsumed", ...removal });
   }
 
   const attackerHpBefore = attacker.hp;
@@ -907,10 +926,49 @@ export function resolveAttack(
     leechHeal,
     attackerHpBefore,
     attackerHpAfter,
-    attached,
+    attached: [...enraged, ...attached],
     consumed,
     events,
   };
+}
+
+/**
+ * The buffs that go along with `removals` because of `<ConsumesAllOthers/>`
+ * (see BuffSpec.consumesAllOthers): the original's buff-removal routine,
+ * once it has taken one off (0x44c77f), removes every other instance of
+ * that buff its side carries, on any of its units, when that side is the
+ * one whose turn it is. One removal per instance, leaving out those
+ * `removals` already takes.
+ */
+function consumedAlongside(
+  state: GameState,
+  removals: readonly BuffRemoval[],
+): BuffRemoval[] {
+  const out: BuffRemoval[] = [];
+  const spread = new Set<string>();
+  for (const { unitId, buffName } of removals) {
+    const owner = state.units.find((u) => u.id === unitId)!;
+    const { spec } = owner.buffs.find((b) => b.spec.name === buffName)!;
+    if (
+      !spec.consumesAllOthers ||
+      owner.player !== state.activePlayer ||
+      spread.has(buffName)
+    ) {
+      continue;
+    }
+    spread.add(buffName);
+    for (const unit of state.units) {
+      if (unit.player !== owner.player) continue;
+      const carried = unit.buffs.filter((b) => b.spec.name === buffName);
+      const taken = removals.filter(
+        (r) => r.unitId === unit.id && r.buffName === buffName,
+      );
+      for (let i = taken.length; i < carried.length; i++) {
+        out.push({ unitId: unit.id, buffName });
+      }
+    }
+  }
+  return out;
 }
 
 /**

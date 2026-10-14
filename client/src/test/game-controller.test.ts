@@ -7,7 +7,12 @@ import {
   resolveHeal,
   resolveItemHeal,
 } from "@heroacademy/rules";
-import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
+import type {
+  BuffSpec,
+  GameSettings,
+  Unit,
+  UnitStats,
+} from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { PuppetPose } from "../puppet-loader.js";
@@ -69,6 +74,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     victoryUnit: false,
     notKnockbackable: false,
     aura: null,
+    bloodrage: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
@@ -107,6 +113,7 @@ const buff = (name: string): BuffSpec => ({
   aura: "",
   effects: [],
   consume: "never",
+  consumesAllOthers: false,
 });
 
 /** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
@@ -130,6 +137,21 @@ const DATABASE = new Map<string, UnitStats>([
   ["knight", stats({ name: "knight", moveRange: 2 })],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
+  // A Tribe warrior: enraged when the other side stomps a teammate's body.
+  [
+    "warrior",
+    stats({
+      name: "warrior",
+      bloodrage: {
+        ...buff("bloodrageBuff"),
+        effects: [
+          { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+        ],
+        consume: "onPowerAction",
+        consumesAllOthers: true,
+      },
+    }),
+  ],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   // A crystal: no Defense, so the knight's 300 lands whole.
   ["crystal", stats({ name: "crystal", victoryUnit: true })],
@@ -972,6 +994,7 @@ const CLIP_SECONDS: Record<string, number> = {
   Sleep: 1,
   AttackMelee: 1,
   AttackThrow: 1,
+  GainBloodRage: 1.25,
   AttackBig: 1,
   AttackBigMelee: 1,
   AttackUpgrade: 1,
@@ -1167,7 +1190,36 @@ const fxXml = (name: string) => `<Puppet>
 </Puppet>`;
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
+  ["warrior", ["test/warriorRage"]],
 ]);
+/**
+ * A Tribe warrior's puppet, in its calm look or its BloodRage upgrade's
+ * angry one (a picture of that name): the test puppet, plus a 1.25s
+ * GainBloodRage clip that spawns "fx/rageBurst" at once, with no bone, the
+ * way every shipped one spawns FX-GainBloodRage.
+ */
+const ragerXml = (look: "calm" | "angry") =>
+  TEST_PUPPET_XML.replace(
+    '<Attachment name="body" textureName="test/body.png"/>',
+    `<Attachment name="body" textureName="rage/${look}.png"/>`,
+  ).replace(
+    '<Anim type="Revived" name="test/Revived"/>',
+    '<Anim type="Revived" name="test/Revived"/>' +
+      '<Anim type="GainBloodRage" name="test/GainBloodRage">' +
+      '<Tag Type="SpawnEffectGroup" Time="0" Filename="fx/rageBurst"/></Anim>',
+  );
+const RAGE_ART = {
+  ...PUPPET_ART,
+  "rage/calm.png": { w: 10, h: 10 },
+  "rage/angry.png": { w: 10, h: 10 },
+};
+/** The orcs, recognised by their warrior. */
+const ORCS: CivInfo = {
+  name: "orcs",
+  id: 3,
+  actionsPerTurn: 5,
+  deck: ["warrior"],
+};
 // Every other type hangs from the default anchor, the middle of its box.
 const ANCHOR_POINTS = new Map([
   ["crystal", { x: 0.5, y: 0.22 }],
@@ -1559,6 +1611,11 @@ beforeEach(() => {
       if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
       const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
       if (tier !== undefined) return wraithXml(Number(tier || 1));
+      if (url.endsWith("/test/warrior.Puppet")) return ragerXml("calm");
+      if (url.endsWith("/test/warriorRage.Puppet")) return ragerXml("angry");
+      if (url.endsWith("/Civ/Orcs/Effects/CorpseStompBR01.Puppet")) {
+        return fxXml("stompBR");
+      }
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
@@ -2064,6 +2121,7 @@ test("a hit that changes no health shows no health bar", async () => {
       aura: "",
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
+      consumesAllOthers: false,
     },
     sourceUnitId: orc.id,
   });
@@ -2562,6 +2620,214 @@ test("a wraith can rise out of a body as well as the deploy zone, stomping the b
   ok(log.includes("orc is stomped!"));
   ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud");
   ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
+});
+
+/** Bloodrage buffs `unit` carries, by the body each came from. */
+const ragesOf = (unit: Unit) =>
+  unit.buffs
+    .filter((b) => b.spec.name === "bloodrageBuff")
+    .map((b) => b.sourceUnitId);
+
+test("walking onto a fallen Tribe unit enrages each of its standing teammates", async () => {
+  const { game, log, unit } = await board([
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 1, { knockedOut: true }),
+    placed("warrior", 6, 2, 1),
+    placed("warrior", 6, 4, 1, { knockedOut: true }),
+  ]);
+  const [, body, standing, down] = game.game.units;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("knight").x, 3, "walked on");
+  deepEqual(ragesOf(standing!), [body!.id]);
+  deepEqual(ragesOf(down!), [], "a knocked-out one gets none");
+  ok(log.includes("warrior gains bloodrageBuff."));
+});
+
+test("a unit deployed onto a fallen Tribe unit enrages its teammates too", async () => {
+  const { game, log } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("warrior", 4, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+  );
+  const [, body, standing] = game.game.units;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  deepEqual(ragesOf(standing!), [body!.id]);
+  ok(log.includes("warrior gains bloodrageBuff."));
+});
+
+test("stomping your own side's fallen Tribe unit enrages nobody", async () => {
+  const { game, log } = await board([
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 0, { knockedOut: true }),
+    placed("warrior", 1, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.stompCount, 1);
+  deepEqual(ragesOf(game.game.units.find((u) => u.typeName === "warrior")!), []);
+  ok(!log.some((line) => line.includes("bloodrageBuff")));
+});
+
+/** Which look `unit`'s warrior puppet is drawn in - "calm" or "angry" (its BloodRage upgrade). */
+const rageLook = (frame: RenderState, unit: { id: number }) =>
+  /rage\/(\w+)-hd\.png$/.exec(srcOf(frame.poses.get(unit.id)![0]!.image))?.[1];
+/** A Tribe warrior's Bloodrage buff, as the rules engine puts it on. */
+const enrage = (unit: Unit) =>
+  unit.buffs.push({
+    spec: DATABASE.get("warrior")!.bloodrage!,
+    sourceUnitId: 99,
+  });
+/** The knight at (2,2) beside a fallen enemy warrior at (3,2), with that warrior's teammate at (6,2); both warriors drawn. */
+const fallenTribe = (civs: CivInfo[] = []) =>
+  board(
+    [
+      placed("knight", 2, 2),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    {},
+    civs,
+    RAGE_ART,
+    ["knight", "warrior"],
+  );
+test("the other side's Tribe units play GainBloodRage as the walker lands on their fallen, then turn angry, cut back to rest, as its move finishes", async () => {
+  const { game, frames, advance, clip } = await fallenTribe();
+  const teammate = game.game.units[2]!;
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(290);
+  ok(clip(teammate) !== "GainBloodRage", "not before the walker lands");
+  advance(20); // 0.31s: landed, one tile at 0.3s
+  equal(clip(teammate), "GainBloodRage");
+  equal(rageLook(frames.at(-1)!, teammate), "calm", "the move isn't done");
+  advance(70); // 0.38s
+  equal(clip(teammate), "GainBloodRage");
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  advance(10); // 0.39s: done at 0.075 + 0.3 + 0.01
+  equal(rageLook(frames.at(-1)!, teammate), "angry");
+  ok(clip(teammate) !== "GainBloodRage", "cut short");
+});
+
+test("GainBloodRage spawns its own burst on the enraged unit", async () => {
+  const { game, advance } = await fallenTribe();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(310);
+  await settle();
+  ok(advance(0).castEffects.some((e) => e.x === 6 && e.y === 2));
+});
+
+test("a stomped body bursts with the orcs' own effect when its side fields the orcs, whichever side that is", async () => {
+  const stompedAt = async (
+    preplace: PreplacedUnit[],
+    civs: CivInfo[],
+  ): Promise<boolean> => {
+    const { game, advance } = await board(preplace, {}, {}, civs, RAGE_ART, [
+      "knight",
+      "warrior",
+    ]);
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    advance(310);
+    await settle();
+    return advance(0).castEffects.some((e) => e.x === 3 && e.y === 2);
+  };
+  const enemyBody = [
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 1, { knockedOut: true }),
+  ];
+  const ownBody = [
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 0, { knockedOut: true }),
+  ];
+  equal(await stompedAt(enemyBody, [ORCS]), true, "the other side's");
+  equal(await stompedAt(ownBody, [ORCS]), true, "the player's own");
+  equal(await stompedAt(enemyBody, []), false, "a side that isn't the orcs");
+});
+
+test("the orcs' stomp burst is loaded before play starts, but only on a board where a side fields the orcs", async () => {
+  const fetched = recordFetches();
+  await fallenTribe([ORCS]);
+  const burst = "/Civ/Orcs/Effects/CorpseStompBR01.Puppet";
+  equal(fetched.filter((url) => url.endsWith(burst)).length, 1);
+  fetched.length = 0;
+  await fallenTribe();
+  equal(fetched.filter((url) => url.endsWith(burst)).length, 0);
+});
+
+test("an enraged unit's attack calms it and every teammate it spends the rage of, as the attack finishes", async () => {
+  const { game, frames, advance, unit } = await board(
+    [
+      placed("warrior", 2, 2),
+      placed("warrior", 0, 0),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+  );
+  const [attacker, teammate] = game.game.units;
+  enrage(attacker!);
+  enrage(teammate!);
+  advance(0);
+  equal(rageLook(frames.at(-1)!, attacker!), "angry");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").hp, 550, "300 x 1.5 = 450");
+  advance(1070);
+  equal(rageLook(frames.at(-1)!, attacker!), "angry");
+  equal(rageLook(frames.at(-1)!, teammate!), "angry");
+  advance(20); // 1.09s: done at 0.06 + the 1s clip + 0.02
+  equal(rageLook(frames.at(-1)!, attacker!), "calm");
+  equal(rageLook(frames.at(-1)!, teammate!), "calm");
+});
+
+test("a unit deployed onto a fallen Tribe unit sets its teammates raging at once, and angry as the deploy finishes", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("warrior", 4, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    RAGE_ART,
+    ["warrior"],
+  );
+  const teammate = game.game.units[2]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  advance(10);
+  equal(clip(teammate), "GainBloodRage");
+  advance(560); // 0.57s
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  advance(10); // 0.58s: done at 0.5 + 0.075
+  equal(rageLook(frames.at(-1)!, teammate), "angry");
+});
+
+test("undoing the stomp takes the rage and its look away again", async () => {
+  const { game, frames, advance } = await fallenTribe();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(1000);
+  const enraged = game.game.units.find((u) => u.x === 6)!;
+  equal(rageLook(frames.at(-1)!, enraged), "angry");
+  game.undo();
+  advance(0);
+  const teammate = game.game.units.find((u) => u.x === 6)!;
+  deepEqual(teammate.buffs, []);
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
 });
 
 test("a wraith rising out of a body is drawn with its spawn effect at a unit's own scale, as the original's spawner leaves it", async () => {
@@ -4202,6 +4468,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       aura: "",
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
+      consumesAllOthers: false,
     },
     sourceUnitId: orc.id,
   });

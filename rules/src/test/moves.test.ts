@@ -15,6 +15,7 @@ import {
   gameSettings,
   healSpec,
   allyAbilitySpec,
+  buffSpec,
 } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
@@ -362,4 +363,27 @@ test("refillCharges: only the given side's standing units, each back to its own 
     state.units.map((u) => u.charge),
     [1, 2, 0, 0],
   );
+});
+
+test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reported after the stomp", () => {
+  const rage = buffSpec({
+    name: "bloodrageBuff",
+    consume: "onPowerAction",
+    consumesAllOthers: true,
+  });
+  const body = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 2, 2);
+  body.knockedOut = true;
+  const teammate = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 5, 2);
+  const knight = createUnit("knight", unitStats({ moveRange: 2 }), 0, 1, 2);
+  const { state, events } = applyMoveVerbose(
+    gameState([body, teammate, knight], { ap: 5 }),
+    { kind: "move", unitId: knight.id, x: 2, y: 2 },
+  );
+  deepEqual(events, [
+    { type: "stomp", unitId: body.id },
+    { type: "buffAttached", unitId: teammate.id, buffName: "bloodrageBuff" },
+  ]);
+  deepEqual(state.units.find((u) => u.id === teammate.id)!.buffs, [
+    { spec: rage, sourceUnitId: body.id },
+  ]);
 });

@@ -33,7 +33,7 @@ const DB = `<database>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
@@ -177,6 +177,7 @@ const DB = `<database>
   <entity name="b_pua"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType></BuffInfo></entity>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
+  <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
 
   <entity name="weapon">
     <Type>gear</Type>
@@ -274,6 +275,7 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
       // non-numeric text -> parseFloat NaN -> the `|| 0` fallback
       { kind: "modifyStat", stat: "power", mode: "multiply", value: 0 },
     ],
+    consumesAllOthers: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -281,6 +283,7 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
     aura: "",
     effects: [],
     consume: "never",
+    consumesAllOthers: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -288,6 +291,14 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
   equal(buffs.get("b_pua")!.consume, "onPowerAction");
   equal(buffs.get("b_dmg")!.consume, "onDamaged");
   equal(buffs.get("b_dmgp")!.consume, "onDamagedPhysical");
+  // <ConsumesAllOthers/> (only bloodrageBuff has it)
+  equal(buffs.get("bloodrageBuff")!.consumesAllOthers, true);
+});
+
+test("loadDatabase: a <Bloodrage> unit gets nothing when there's no bloodrageBuff to give it", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const db = await loadDatabase("db.xml", new Map());
+  equal(db.get("knight")!.bloodrage, null);
 });
 
 test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
@@ -307,6 +318,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.actionCost, 2);
   equal(knight.diesOnKnockOut, true);
   equal(knight.soulLeech, true);
+  // <Bloodrage> means the bloodrageBuff spec itself.
+  equal(knight.bloodrage, buffs.get("bloodrageBuff"));
   deepEqual(knight.heal, {
     reviveFraction: 0.25,
     bindingHeal: 0.5,
@@ -400,6 +413,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       aura: "Defiance",
       effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 5 }],
       consume: "never",
+      consumesAllOthers: false,
     },
     range: 1,
   });
@@ -421,6 +435,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
   equal(bare.aura, null);
+  equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
@@ -567,6 +582,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     aura: "",
     effects: [],
     consume: "never",
+    consumesAllOthers: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some

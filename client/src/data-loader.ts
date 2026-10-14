@@ -40,6 +40,9 @@ import type {
   UnitSounds,
 } from "./types.js";
 
+/** The buff a `<Bloodrage>` unit gets when the other side stomps a teammate's body - see rules' UnitStats.bloodrage. */
+const BLOODRAGE_BUFF = "bloodrageBuff";
+
 /**
  * Loads database.xml: every unit/item type's base stats, keyed by name
  * (e.g. "knight", "wraith"). Field meanings are documented in
@@ -92,6 +95,10 @@ export async function loadDatabase(
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
       aura: parseUnitAura(entityEl, name),
+      // The original looks the buff up by this literal name (0x51f214).
+      bloodrage: hasChild(entityEl, "Bloodrage")
+        ? (buffs.get(BLOODRAGE_BUFF) ?? null)
+        : null,
       ignoresEquipClassRestrictions: hasChild(
         entityEl,
         "IgnoresEquipClassRestrictions",
@@ -181,6 +188,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     aura: info ? (childText(info, "Aura") ?? "") : "",
     effects: info ? parseBuffEffects(info) : [],
     consume: parseConsume(info && childText(info, "ConsumeType")),
+    consumesAllOthers: info ? hasChild(info, "ConsumesAllOthers") : false,
   };
 }
 

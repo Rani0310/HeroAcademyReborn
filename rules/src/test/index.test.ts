@@ -34,6 +34,8 @@ test("index: re-exports the rules engine's public functions", () => {
     "resolveAllyAbility",
     "applyAllyAbilityResult",
     "stompAt",
+    "stompUnder",
+    "bloodrageFor",
     "soulsGained",
     "generateMoves",
     "applyMove",

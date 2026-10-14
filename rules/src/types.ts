@@ -45,6 +45,13 @@ export interface BuffSpec {
   aura: string;
   effects: BuffEffect[];
   consume: BuffConsume;
+  /**
+   * `<ConsumesAllOthers/>` (BuffInfo `+0x23`, only `bloodrageBuff`): once
+   * one is used up on the side whose turn it is, every other one that side
+   * carries goes with it - the buff-removal routine at 0x44c77f. So one
+   * Tribe unit's enraged attack spends the whole team's Bloodrage.
+   */
+  consumesAllOthers: boolean;
 }
 
 /**
@@ -439,6 +446,13 @@ export interface UnitStats {
    * entity has no `<BuffInfo>`.
    */
   aura: { spec: BuffSpec; range: number } | null;
+  /**
+   * The buff this unit gets when the other side stomps a teammate's body
+   * (see stomp.ts bloodrageFor): `bloodrageBuff`, for a type with
+   * `<Bloodrage>` (`+0x19c & 0x10`, every Tribe unit but the crystals) -
+   * the orcs' team bonus. Null for every other type.
+   */
+  bloodrage: BuffSpec | null;
   /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
   notKnockbackable: boolean;
   /**

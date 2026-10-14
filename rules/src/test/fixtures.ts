@@ -23,6 +23,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     aura: "",
     effects: [],
     consume: "never",
+    consumesAllOthers: false,
     ...over,
   };
 }
@@ -81,6 +82,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     victoryUnit: false,
     notKnockbackable: false,
     aura: null,
+    bloodrage: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,

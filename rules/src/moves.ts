@@ -9,7 +9,7 @@ import {
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
-import { stompAt } from "./stomp.js";
+import { stompUnder } from "./stomp.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -72,7 +72,8 @@ export function applyMove(state: GameState, move: Move): GameState {
 
 /**
  * `applyMove` plus the flat list of what happened (damage, knockback,
- * leech, KOs, heals, revives, teleports, stomps). `events` is empty for
+ * leech, KOs, heals, revives, teleports, stomps, the Bloodrage a stomp sets
+ * off). `events` is empty for
  * `endTurn`, and for a `move` unless it stomps someone. The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
@@ -87,10 +88,17 @@ export function applyMoveVerbose(
   if (move.kind === "move") {
     const unit = next.units.find((u) => u.id === move.unitId);
     if (!unit) throw new Error(`applyMove: no unit with id ${move.unitId}`);
-    events = stompAt(next, move.x, move.y).map((u) => ({
-      type: "stomp",
-      unitId: u.id,
-    }));
+    const { stomped, enraged } = stompUnder(next, unit, move.x, move.y);
+    events = [
+      ...stomped.map((u): GameEvent => ({ type: "stomp", unitId: u.id })),
+      ...enraged.map(
+        (a): GameEvent => ({
+          type: "buffAttached",
+          unitId: a.unitId,
+          buffName: a.spec.name,
+        }),
+      ),
+    ];
     unit.x = move.x;
     unit.y = move.y;
     next.ap -= next.settings.actionCosts.Move ?? 1;

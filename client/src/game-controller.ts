@@ -29,12 +29,18 @@ import {
   resolveAreaCast,
   applyAreaCastResult,
   attachBuff,
-  stompAt,
+  stompUnder,
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
 } from "@heroacademy/rules";
-import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
+import type {
+  BuffAttachment,
+  GameEvent,
+  Hit,
+  Rack,
+  Rng,
+} from "@heroacademy/rules";
 import {
   Renderer,
   HD_PX_PER_POINT,
@@ -179,6 +185,8 @@ interface UnitAnim {
   facingTargetX?: number;
   /** A clip to play straight after this one finishes, still facing the same way - a wraith's Ability flourish after a Consume that climbed a tier. */
   then?: AnimName;
+  /** When the clip is cut short, back to the rest pose, however far it has got - a GainBloodRage as its action finishes (see #showBloodrage). */
+  endMs?: number;
 }
 
 /**
@@ -268,12 +276,41 @@ const CHARGE_CATEGORY = "Charge";
 
 /**
  * Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no
- * bone - see #triggerBoneEffects: an attack's, and a Revived clip's. Only
- * the phantom's Revived clip has one, its FX-PhantomSpawn01, and a phantom
- * dies when knocked out, so a heal never revives one.
+ * bone - see #triggerBoneEffects: an attack's, a Revived clip's and a
+ * GainBloodRage clip's. Only the phantom's Revived clip has one, its
+ * FX-PhantomSpawn01, and a phantom dies when knocked out, so a heal never
+ * revives one; every Tribe unit's GainBloodRage spawns FX-GainBloodRage.
  */
 function playsUnanchoredEffects(anim: AnimName): boolean {
-  return isAttackAnim(anim) || anim === "Revived";
+  return isAttackAnim(anim) || anim === "Revived" || anim === "GainBloodRage";
+}
+
+/**
+ * What a Move's sequence runs before and after the walk, in game seconds -
+ * the reaction player's Move case (FUN_00449820 at 0x449c9d): a 0.075s
+ * eased step (0x52c538), then the walk, a 0.01s turn back (0x519ee4) and
+ * the prologue's CCDelayTime (0, see ABILITY_FOLLOW_THROUGH_SECONDS), and
+ * only then the "done" call that finishes the action - which is when the
+ * units whose look it changed take their new one (see #showBloodrage).
+ */
+const MOVE_LEAD_IN_SECONDS = 0.075;
+const MOVE_FOLLOW_THROUGH_SECONDS = 0.01;
+/**
+ * How long a deploy's action takes to finish, in game seconds: the
+ * reaction player's Deploy case (FUN_00449820 at 0x449a83) runs the
+ * unit's 0.5s Deploy (0x51f190) - a CCDelayTime of it when there's no
+ * clip - alongside the 0.1s pop, then a 0.075s eased step (0x52c538)
+ * before its "done" call. Read from the actions it builds; the order of
+ * the last few wasn't fully traced.
+ */
+const DEPLOY_ACTION_SECONDS = 0.5 + 0.075;
+
+/**
+ * Whether `unit` carries its Bloodrage buff - the original's FUN_0044fe60,
+ * which raises its puppet level by one (see #puppetLevel).
+ */
+function carriesBloodrage(unit: Unit): boolean {
+  return unit.buffs.some((b) => b.spec === unit.stats.bloodrage);
 }
 
 /** Straight-line distance between two tiles, in tiles - see MOVE_SECONDS_PER_TILE. */
@@ -591,10 +628,17 @@ const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 
 // A stomp's burst (Blam, dust, shockwave) and its thud, both named in the
 // binary: the effect spawner FUN_00434d60 picks `Effects/CorpseStomp01` for
-// every civ but two (the orcs' and TF2's own variants carry their team
-// bonuses, not ported), and a separate callback plays the sound. The
-// effect's clip has no PlaySound tag of its own.
+// every civ but two, and a separate callback plays the sound. The effect's
+// clip has no PlaySound tag of its own.
 const STOMP_EFFECT = "Effects/CorpseStomp01";
+/**
+ * The burst instead when the body's owner fields the orcs: the spawner
+ * compares the owner's civ with the one it looks up by this name (0x51d698)
+ * and picks `Civ/Orcs/Effects/CorpseStompBR01` (0x434e7b-0x434ea5). TF2's
+ * own, for an `<APForStomp/>` unit's stomp, isn't ported.
+ */
+const ORCS = "orcs";
+const ORC_STOMP_EFFECT = "Civ/Orcs/Effects/CorpseStompBR01";
 /** The one type the original gives a special entrance onto a body, by name (0x42da06). */
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
@@ -935,6 +979,8 @@ export class GameController {
    * after it in one CCSequence, FUN_0042d720 at 0x42e3dd) - see #attack().
    */
   #tierSwaps: Map<number, { tier: number; atMs: number }> = new Map();
+  // ...and for a unit an action enraged or calmed, until that action
+  // finishes - see #showBloodrage.
   /** settings.xml's `<Aura>` table (effect puppet + z-order + offset per status). */
   #auras: Map<string, AuraInfo>;
   /** Loaded aura effect puppet per aura type ("KnockedOut", "Weaken", ...) - shared across every unit carrying that status, populated by start(). */
@@ -1240,6 +1286,8 @@ export class GameController {
   #resetFlashStartMs: number | null = null;
   /** Which team the player is fielding, recognised from their own units/dock tiles - see civ.ts's inferCiv. Null if nothing matched, in which case the non-TF2 door and dock art are used. */
   #civ: CivInfo | null;
+  /** Which team the other side fields, recognised the same way from its preplaced units - for a stomp's burst (ORC_STOMP_EFFECT). Null if nothing matched. */
+  #enemyCiv: CivInfo | null;
   /**
    * The tile chest (the binary's own `TileChest`, which the door is the
    * on-screen form of): tiles this player owns that aren't dealt out yet.
@@ -1366,6 +1414,12 @@ export class GameController {
             .map((p) => p.name),
           ...puzzle.hand,
         ]);
+    this.#enemyCiv = inferCiv(
+      civs.values(),
+      puzzle.preplace
+        .filter((p) => p.player !== HUMAN_PLAYER)
+        .map((p) => p.name),
+    );
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -1513,6 +1567,9 @@ export class GameController {
     const directPaths = new Set<string>([
       // Any unit can stomp, and a deploy onto a body stomps it.
       STOMP_EFFECT,
+      ...([this.#civ, this.#enemyCiv].some((civ) => civ?.name === ORCS)
+        ? [ORC_STOMP_EFFECT]
+        : []),
       ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
     ]);
     for (const typeName of this.#boardTypeNames()) {
@@ -1913,11 +1970,14 @@ export class GameController {
         }
       }),
       // Only a type whose tier can actually climb needs its upgrades: a
-      // wraith's, by consuming (#unitPuppet). The orcs' bloodrage and TF2's
-      // UpgradesPuppet buffs also raise the tier in the original, but
-      // neither is ported, so their upgrade art would never show.
+      // wraith's, by consuming, and a Tribe unit's, enraged (#puppetLevel).
+      // TF2's UpgradesPuppet buffs also raise it in the original, but
+      // aren't ported, so their upgrade art would never show.
       ...Array.from(typeNames)
-        .filter((typeName) => this.#database.get(typeName)?.soulLeech)
+        .filter((typeName) => {
+          const stats = this.#database.get(typeName);
+          return stats?.soulLeech || stats?.bloodrage;
+        })
         .map(async (typeName) => {
           const paths = this.#puppetUpgrades.get(typeName) ?? [];
           try {
@@ -3358,9 +3418,11 @@ export class GameController {
         // normal one-shot - deselecting should snap back to Idle right away.
         const isStaleIdleActive =
           anim.name === "IdleActive" && unit !== this.selectedUnit;
+        const isCutShort = anim.endMs !== undefined && animMs >= anim.endMs;
 
         if (
           !isStaleIdleActive &&
+          !isCutShort &&
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
@@ -4274,9 +4336,12 @@ export class GameController {
         return;
       }
       this.#consumeHandSlot(handIndex, cost);
-      const stomped = stompAt(this.game, x, y);
-      this.#stomp(stomped, x, y, 0);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+      const raging = this.#ragingIds();
+      const { stomped, enraged } = stompUnder(this.game, unit, x, y);
+      this.#stomp(stomped, x, y, 0);
+      this.#narrateBloodrage(enraged);
+      this.#showBloodrage(raging, 0, DEPLOY_ACTION_SECONDS);
       this.game.units.push(unit);
       // Every unit makes its entrance at once with a pop (0x42db1b, and see
       // DEPLOY_POP_SCALE). A wraith that lands on a body rises out of it
@@ -4617,6 +4682,55 @@ export class GameController {
     );
   }
 
+  /** Logs each unit a stomp enraged (rules' stompUnder). */
+  #narrateBloodrage(enraged: readonly BuffAttachment[]): void {
+    for (const { unitId, spec } of enraged) {
+      this.ui.log(`${this.#unitById(unitId)!.typeName} gains ${spec.name}.`);
+    }
+  }
+
+  /** The original's puppet level (FUN_0044f650): the wraith's consumes, plus one while the unit is enraged (carriesBloodrage) - see #unitPuppet. */
+  #puppetLevel(unit: Unit): number {
+    return unit.soulsConsumed + (carriesBloodrage(unit) ? 1 : 0);
+  }
+
+  /** The units enraged right now, taken before an action for #showBloodrage. */
+  #ragingIds(): Set<number> {
+    return new Set(this.game.units.filter(carriesBloodrage).map((u) => u.id));
+  }
+
+  /**
+   * Shows what an action just did to the side's Bloodrage, given who was
+   * enraged before it (`before`, from #ragingIds). Each unit it enraged
+   * plays GainBloodRage (anim 0x2f) `gainSeconds` in, at its record's
+   * delay - FUN_00435280 compares the record's before/after flags (`+0x6c`
+   * and `+0x80` bit 0); the Move case passes the walk, the Deploy case 0,
+   * the Attack case the record's hit time. Every unit it enraged or calmed
+   * keeps its old look until `lookSeconds`, when the action finishes and
+   * FUN_0042ab20 swaps in the puppet for its new level (`+0xac` vs `+0xb0`)
+   * - putting it back to rest as it does (FUN_00499410 with Idle, or
+   * KnockedOutIdle), so a GainBloodRage still playing then is cut short.
+   */
+  #showBloodrage(
+    before: ReadonlySet<number>,
+    gainSeconds: number,
+    lookSeconds: number,
+  ): void {
+    for (const unit of this.game.units) {
+      const was = before.has(unit.id);
+      if (carriesBloodrage(unit) === was) continue;
+      const atMs = this.#animMs + lookSeconds * 1000;
+      if (!was) {
+        this.#playAnim(unit, "GainBloodRage", undefined, gainSeconds);
+        this.#animState.get(unit.id)!.endMs = atMs;
+      }
+      this.#tierSwaps.set(unit.id, {
+        tier: unit.soulsConsumed + (was ? 1 : 0),
+        atMs,
+      });
+    }
+  }
+
   #deselect(): void {
     this.selectedUnit = null;
     this.moveRange = new Set();
@@ -4631,7 +4745,9 @@ export class GameController {
     const from = { x: unit.x, y: unit.y };
     // A body on the tile is stomped the moment the move resolves; its
     // visuals wait for the walker to arrive.
-    const stomped = stompAt(this.game, x, y);
+    const raging = this.#ragingIds();
+    const { stomped, enraged } = stompUnder(this.game, unit, x, y);
+    this.#narrateBloodrage(enraged);
     unit.x = x;
     unit.y = y;
     // The Move clip itself doesn't move the puppet - BoneRoot has no
@@ -4646,6 +4762,11 @@ export class GameController {
     this.#playAnim(unit, "Move", { from, to: { x, y } });
     const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
     this.#stomp(stomped, x, y, walkSeconds);
+    this.#showBloodrage(
+      raging,
+      walkSeconds,
+      MOVE_LEAD_IN_SECONDS + walkSeconds + MOVE_FOLLOW_THROUGH_SECONDS,
+    );
     // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
@@ -4675,8 +4796,9 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
+    const owner = bodies[0]!.player === HUMAN_PLAYER ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
-      STOMP_EFFECT,
+      owner?.name === ORCS ? ORC_STOMP_EFFECT : STOMP_EFFECT,
       x,
       y,
       delaySeconds,
@@ -4869,6 +4991,7 @@ export class GameController {
     // The body an attack on one stomps, taken before the result is
     // applied: that takes it off the board.
     const stomped = result.stomped.map((id) => this.#unitById(id)!);
+    const raging = this.#ragingIds();
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
@@ -5069,6 +5192,14 @@ export class GameController {
             ? ARCING_ATTACK_FOLLOW_THROUGH_SECONDS
             : ATTACK_FOLLOW_THROUGH_SECONDS)) *
         1000;
+    // A body the attack stomped enrages its side at the stomp's own time;
+    // an enraged attacker calms, with every teammate its attack calmed,
+    // as the attack finishes.
+    this.#showBloodrage(
+      raging,
+      scheduleOf(defender.id).delay,
+      (this.#actionEndsMs - this.#animMs) / 1000,
+    );
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -5864,17 +5995,16 @@ export class GameController {
   /**
    * The puppet `unit` is drawn and timed with: its type's, or the
    * `<Upgrade>` puppet for its tier - upgrade `n - 1` at tier `n`
-   * (FUN_00434af0). The original's tier (FUN_0044f650) is the consume count,
-   * plus a bloodrage buff and any UpgradesPuppet buff, neither ported, so
-   * here it's just the wraith's consumes: DE-Wraith2..4 after one, two and
-   * three. A tier just earned waits out the Consume clip (#tierSwaps). The
+   * (FUN_00434af0), the tier being #puppetLevel: the wraith's DE-Wraith2..4
+   * after one, two and three consumes, a Tribe unit's BloodRage look while
+   * it's enraged. A tier just changed can wait a while (#tierSwaps). The
    * tiers share every clip and tag, so timing lookups agree whichever one
    * answers.
    */
   #unitPuppet(unit: Unit): AnimatedPuppet | undefined {
     const swap = this.#tierSwaps.get(unit.id);
     const tier =
-      swap && this.#animMs < swap.atMs ? swap.tier : unit.soulsConsumed;
+      swap && this.#animMs < swap.atMs ? swap.tier : this.#puppetLevel(unit);
     const upgrades = this.#upgradePuppets.get(unit.typeName) ?? [];
     return (
       upgrades[Math.min(tier, upgrades.length) - 1] ??

@@ -2930,3 +2930,97 @@ test("applyAttackResult: an attack with no ChargeCost leaves the attacker's char
   applyAttackResult(state, resolveAttack(state, unit.id, enemy.id));
   equal(findUnit(state, unit.id).charge, 2);
 });
+
+/** The orcs' bloodrageBuff: Power x1.5, spent by the next attack, and every other one with it. */
+const BLOODRAGE = buffSpec({
+  name: "bloodrageBuff",
+  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  consume: "onPowerAction",
+  consumesAllOthers: true,
+});
+/** A Tribe warrior: 200 Power, carrying `rages` Bloodrage buffs. */
+function enraged(x: number, y: number, rages = 1, player = 0) {
+  const unit = createUnit(
+    "warrior",
+    unitStats({ power: 200, bloodrage: BLOODRAGE }),
+    player,
+    x,
+    y,
+  );
+  for (let i = 0; i < rages; i++) {
+    unit.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  }
+  return unit;
+}
+const rages = (s: ReturnType<typeof gameState>, id: number) =>
+  findUnit(s, id).buffs.filter((b) => b.spec.name === "bloodrageBuff").length;
+
+test("Bloodrage: an enraged attack hits half again as hard, and spends every Bloodrage its side carries", () => {
+  const attacker = enraged(2, 2);
+  const teammate = enraged(0, 4);
+  const target = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([attacker, teammate, target], { activePlayer: 0 });
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0]!.damage, 300);
+  deepEqual(
+    result.events.filter((e) => e.type === "buffConsumed"),
+    [
+      { type: "buffConsumed", unitId: attacker.id, buffName: "bloodrageBuff" },
+      { type: "buffConsumed", unitId: teammate.id, buffName: "bloodrageBuff" },
+    ],
+  );
+  applyAttackResult(state, result);
+  equal(rages(state, attacker.id), 0);
+  equal(rages(state, teammate.id), 0);
+});
+
+test("Bloodrage: off its own side's turn, spending one leaves the rest", () => {
+  const attacker = enraged(2, 2, 1, 1);
+  const teammate = enraged(0, 4, 1, 1);
+  const target = createUnit("e", unitStats(), 0, 3, 2);
+  const state = gameState([attacker, teammate, target], { activePlayer: 0 });
+  applyAttackResult(state, resolveAttack(state, attacker.id, target.id));
+  equal(rages(state, attacker.id), 0);
+  equal(rages(state, teammate.id), 1);
+});
+
+test("Bloodrage: stacked copies all go, each once, and a buff without ConsumesAllOthers takes only its own", () => {
+  const attacker = enraged(2, 2, 2);
+  const teammate = enraged(0, 4, 2);
+  const scroll = buffSpec({ name: "scroll", consume: "onPowerAction" });
+  attacker.buffs.push({ spec: scroll, sourceUnitId: 99 });
+  teammate.buffs.push({ spec: scroll, sourceUnitId: 99 });
+  const target = createUnit("e", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  const state = gameState([attacker, teammate, target], { activePlayer: 0 });
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0]!.damage, 450, "x1.5 twice");
+  equal(
+    result.consumed.filter((c) => c.unitId === teammate.id).length,
+    2,
+    "the teammate's two, once each",
+  );
+  applyAttackResult(state, result);
+  equal(rages(state, attacker.id), 0);
+  equal(rages(state, teammate.id), 0);
+  deepEqual(
+    findUnit(state, teammate.id).buffs.map((b) => b.spec.name),
+    ["scroll"],
+  );
+});
+
+test("Bloodrage: an attack that stomps a Tribe body enrages its teammates once, after the stomp", () => {
+  const wraith = createUnit("wraith", unitStats({ soulLeech: true }), 0, 2, 2);
+  const body = enraged(3, 2, 0, 1);
+  body.knockedOut = true;
+  const teammate = enraged(6, 2, 0, 1);
+  const state = gameState([wraith, body, teammate]);
+  const result = resolveAttack(state, wraith.id, body.id);
+  deepEqual(result.events.slice(0, 2), [
+    { type: "stomp", unitId: body.id },
+    { type: "buffAttached", unitId: teammate.id, buffName: "bloodrageBuff" },
+  ]);
+  applyAttackResult(state, result);
+  deepEqual(findUnit(state, teammate.id).buffs, [
+    { spec: BLOODRAGE, sourceUnitId: body.id },
+  ]);
+});
