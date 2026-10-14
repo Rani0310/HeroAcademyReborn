@@ -147,6 +147,8 @@ const DATABASE = new Map<string, UnitStats>([
   ["orc", stats({ name: "orc" })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
   ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
+  // Another, with no BloodRage art to climb to.
+  ["grunt", stats({ name: "grunt", bloodrage: RAGE })],
   // A Tribe healer, enraged the same way.
   [
     "mystic",
@@ -2663,6 +2665,20 @@ test("walking onto a fallen Tribe unit enrages each of its standing teammates", 
   ok(log.includes("warrior gains bloodrageBuff."));
 });
 
+test("a Tribe unit with no art at all is still enraged by the stomp, and plays nothing", async () => {
+  const { game, log, advance } = await board([
+    placed("knight", 2, 2),
+    placed("grunt", 3, 2, 1, { knockedOut: true }),
+    placed("grunt", 6, 2, 1),
+  ]);
+  const [, body, grunt] = game.game.units;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(2000);
+  deepEqual(ragesOf(grunt!), [body!.id]);
+  ok(log.includes("grunt gains bloodrageBuff."));
+});
+
 test("a unit deployed onto a fallen Tribe unit enrages its teammates too", async () => {
   const { game, log } = await board(
     [
@@ -2716,7 +2732,7 @@ const fallenTribe = (civs: CivInfo[] = []) =>
     RAGE_ART,
     ["knight", "warrior"],
   );
-test("the other side's Tribe units play GainBloodRage as the walker lands on their fallen, then turn angry, cut back to rest, as its move finishes", async () => {
+test("the other side's Tribe units play GainBloodRage through as the walker lands on their fallen, then rest in their angry look", async () => {
   const { game, frames, advance, clip } = await fallenTribe();
   const teammate = game.game.units[2]!;
   equal(rageLook(frames.at(-1)!, teammate), "calm");
@@ -2726,13 +2742,39 @@ test("the other side's Tribe units play GainBloodRage as the walker lands on the
   ok(clip(teammate) !== "GainBloodRage", "not before the walker lands");
   advance(20); // 0.31s: landed, one tile at 0.3s
   equal(clip(teammate), "GainBloodRage");
-  equal(rageLook(frames.at(-1)!, teammate), "calm", "the move isn't done");
-  advance(70); // 0.38s
-  equal(clip(teammate), "GainBloodRage");
-  equal(rageLook(frames.at(-1)!, teammate), "calm");
-  advance(10); // 0.39s: done at 0.075 + 0.3 + 0.01
+  advance(1230); // 1.54s, just short of the 1.25s clip's end
+  equal(clip(teammate), "GainBloodRage", "played through, not cut");
+  equal(rageLook(frames.at(-1)!, teammate), "calm", "its old look meanwhile");
+  advance(20); // 1.56s
   equal(rageLook(frames.at(-1)!, teammate), "angry");
-  ok(clip(teammate) !== "GainBloodRage", "cut short");
+  ok(clip(teammate) !== "GainBloodRage", "and at rest");
+});
+
+test("a wraith eating a fallen Tribe unit sets its teammates raging at the bite, and they play GainBloodRage through", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("wraith", 2, 2),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...WRAITH_ART, ...RAGE_ART },
+    ["wraith", "warrior"],
+  );
+  const teammate = game.game.units[2]!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(690);
+  ok(clip(teammate) !== "GainBloodRage", "not before the Consume's bite");
+  advance(20); // 0.71s: the bite, the Consume's Attack tag at 0.7s
+  equal(clip(teammate), "GainBloodRage");
+  advance(1230); // 1.94s
+  equal(clip(teammate), "GainBloodRage", "past the attack's end, still playing");
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  advance(20); // 1.96s: 0.7 + 1.25
+  equal(rageLook(frames.at(-1)!, teammate), "angry");
 });
 
 test("GainBloodRage spawns its own burst on the enraged unit", async () => {
@@ -2862,7 +2904,7 @@ test("an enraged healer's heal spends its rage, and its side's, calming them as 
   equal(rageLook(frames.at(-1)!, warrior!), "calm");
 });
 
-test("a unit deployed onto a fallen Tribe unit sets its teammates raging at once, and angry as the deploy finishes", async () => {
+test("a unit deployed onto a fallen Tribe unit sets its teammates raging at once, and angry once GainBloodRage has played", async () => {
   const { game, frames, advance, clip } = await board(
     [
       placed("knight", 2, 2),
@@ -2880,9 +2922,9 @@ test("a unit deployed onto a fallen Tribe unit sets its teammates raging at once
   game.handleTileClick(4, 2);
   advance(10);
   equal(clip(teammate), "GainBloodRage");
-  advance(560); // 0.57s
+  advance(1230); // 1.24s
   equal(rageLook(frames.at(-1)!, teammate), "calm");
-  advance(10); // 0.58s: done at 0.5 + 0.075
+  advance(20); // 1.26s: the 1.25s clip's end
   equal(rageLook(frames.at(-1)!, teammate), "angry");
 });
 
@@ -2890,7 +2932,7 @@ test("undoing the stomp takes the rage and its look away again", async () => {
   const { game, frames, advance } = await fallenTribe();
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
-  advance(1000);
+  advance(1600);
   const enraged = game.game.units.find((u) => u.x === 6)!;
   equal(rageLook(frames.at(-1)!, enraged), "angry");
   game.undo();

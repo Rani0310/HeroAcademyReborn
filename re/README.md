@@ -1716,27 +1716,34 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
   `FUN_0042a920`, sets state 6), `FUN_0042ab20` checks every record. Where
   `+0xac` differs from `+0xb0`, it puts the unit back to Idle (or
   KnockedOutIdle) with a 0.15s blend (`FUN_00499410`) and swaps in the
-  puppet for the new level. So the look changes as the action finishes,
-  for a unit enraged or calmed, and a GainBloodRage still playing is cut.
-  - **A Move finishes** after its sequence (the reaction player's Move
-    case, `0x449c9d`): an eased 0.075s step (`0x52c538`); the walk at 0.3s
-    a tile, with a ±5° wobble every 0.15s; a 0.01s turn back
-    (`0x519ee4`); the prologue's `CCDelayTime` (0, or 0.2s under an
-    untraced flag); then the done call. That's 0.085s after the walk ends,
-    so the clip shows for about that long.
-  - **A Deploy** (`0x449a83`): the 0.5s Deploy clip, or a 0.5s delay
-    (`0x51f190`), with the 0.1s pop, then the eased 0.075s step, then done.
-    The order of its last few actions wasn't fully resolved.
-  - **An attack** finishes as `#actionEndsMs` already says.
+  puppet for the new level. Read literally, that cuts a GainBloodRage still
+  playing. A Move finishes 0.085s after its walk ends (the reaction
+  player's Move case, `0x449c9d`: an eased 0.075s step, the walk at 0.3s a
+  tile with a ±5° wobble, a 0.01s turn back, the prologue's
+  `CCDelayTime`), and a Deploy about 0.575s in (`0x449a83`). So the clip
+  would barely show.
+  - **The remake plays GainBloodRage through instead** (the user's call,
+    2026-10-14, after seeing it cut short), keeping the old look until the
+    clip ends. The art backs that: each normal Tribe puppet's
+    GainBloodRage turns its own face to the Enrage pictures with
+    OverrideAttachment tags at 0.25s (the warrior's `EyesEnrage` and
+    `HeadEnrage`), so playing it through on the old puppet hands over
+    seamlessly to the BloodRage one.
+  - **Calming has no clip of its own.** No Tribe puppet has one (the
+    game's anim-name list ends at `Idle2`, with GainBloodRage the only
+    rage clip), and `bloodrageBuff` has no `<UnequipAnim>` (`+0x290`, which
+    `FUN_00440010` would play at the action's finish). A calmed unit just
+    goes back to its normal puppet as the action finishes: an attack's
+    `#actionEndsMs`, or a heal's lead-in + Ability clip +
+    `ABILITY_FOLLOW_THROUGH_SECONDS`.
 - **The stomp burst.** `FUN_00434d60` uses
   `Civ/Orcs/Effects/CorpseStompBR01` when the body's owner's civ (player
   `+0x10`) is the one named `orcs` (`0x51d698`, `0x434e7b`-`0x434ea5`).
   Otherwise it uses `Effects/CorpseStomp01`, after the TF2 APForStomp case.
-- **Open question.** The same snap would also seem to cut the wraith's
-  Ability flourish after a Consume that climbed a tier: the attack's done
-  call follows the Consume clip by about 0.02s. The remake plays the
-  flourish in full and leaves the wraith out of the snap. That needs
-  checking against the original.
+- **Open question.** Read the same way, the snap would also cut the
+  wraith's Ability flourish after a Consume that climbed a tier: the
+  attack's done call follows the Consume clip by about 0.02s. The remake
+  plays the flourish in full, and now GainBloodRage too.
 
 Ported in `rules/src`: `BuffSpec.consumesAllOthers`, `UnitStats.bloodrage`,
 `stomp.ts` (`bloodrageFor`, and `stompUnder` for moves and deploys),
@@ -1745,12 +1752,11 @@ handles ConsumesAllOthers), and `applyMove`. Also the loader. In
 `game-controller.ts`:
 - `#puppetLevel` and `#unitPuppet`, plus loading the upgrade puppets for
   `<Bloodrage>` types;
-- `#showBloodrage`, called from `#move`, `#deploy` and `#attack`, with
-  `MOVE_LEAD_IN_SECONDS`, `MOVE_FOLLOW_THROUGH_SECONDS` and
-  `DEPLOY_ACTION_SECONDS`;
-- `UnitAnim.endMs` for the cut, `playsUnanchoredEffects` for
-  GainBloodRage's burst, and `#stomp`'s `ORC_STOMP_EFFECT`. The other
-  side's civ comes from its units, as the player's does (`inferCiv`).
+- `#showBloodrage`, called from `#move`, `#deploy`, `#attack` and
+  `#heal`;
+- `playsUnanchoredEffects` for GainBloodRage's burst, and `#stomp`'s
+  `ORC_STOMP_EFFECT`. The other side's civ comes from its units, as the
+  player's does (`inferCiv`).
 
 Spending (ported 2026-10-14): `combat.ts` `powerActionBuffs` and
 `dropBuffs`, with `resolveAttack` spending only when `hits` isn't empty.

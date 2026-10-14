@@ -185,8 +185,6 @@ interface UnitAnim {
   facingTargetX?: number;
   /** A clip to play straight after this one finishes, still facing the same way - a wraith's Ability flourish after a Consume that climbed a tier. */
   then?: AnimName;
-  /** When the clip is cut short, back to the rest pose, however far it has got - a GainBloodRage as its action finishes (see #showBloodrage). */
-  endMs?: number;
 }
 
 /**
@@ -284,26 +282,6 @@ const CHARGE_CATEGORY = "Charge";
 function playsUnanchoredEffects(anim: AnimName): boolean {
   return isAttackAnim(anim) || anim === "Revived" || anim === "GainBloodRage";
 }
-
-/**
- * What a Move's sequence runs before and after the walk, in game seconds -
- * the reaction player's Move case (FUN_00449820 at 0x449c9d): a 0.075s
- * eased step (0x52c538), then the walk, a 0.01s turn back (0x519ee4) and
- * the prologue's CCDelayTime (0, see ABILITY_FOLLOW_THROUGH_SECONDS), and
- * only then the "done" call that finishes the action - which is when the
- * units whose look it changed take their new one (see #showBloodrage).
- */
-const MOVE_LEAD_IN_SECONDS = 0.075;
-const MOVE_FOLLOW_THROUGH_SECONDS = 0.01;
-/**
- * How long a deploy's action takes to finish, in game seconds: the
- * reaction player's Deploy case (FUN_00449820 at 0x449a83) runs the
- * unit's 0.5s Deploy (0x51f190) - a CCDelayTime of it when there's no
- * clip - alongside the 0.1s pop, then a 0.075s eased step (0x52c538)
- * before its "done" call. Read from the actions it builds; the order of
- * the last few wasn't fully traced.
- */
-const DEPLOY_ACTION_SECONDS = 0.5 + 0.075;
 
 /**
  * Whether `unit` carries its Bloodrage buff - the original's FUN_0044fe60,
@@ -3422,11 +3400,9 @@ export class GameController {
         // normal one-shot - deselecting should snap back to Idle right away.
         const isStaleIdleActive =
           anim.name === "IdleActive" && unit !== this.selectedUnit;
-        const isCutShort = anim.endMs !== undefined && animMs >= anim.endMs;
 
         if (
           !isStaleIdleActive &&
-          !isCutShort &&
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
@@ -4345,7 +4321,8 @@ export class GameController {
       const { stomped, enraged } = stompUnder(this.game, unit, x, y);
       this.#stomp(stomped, x, y, 0);
       this.#narrateBloodrage(enraged);
-      this.#showBloodrage(raging, 0, DEPLOY_ACTION_SECONDS);
+      // A deploy never calms anyone.
+      this.#showBloodrage(raging, 0, 0);
       this.game.units.push(unit);
       // Every unit makes its entrance at once with a pop (0x42db1b, and see
       // DEPLOY_POP_SCALE). A wraith that lands on a body rises out of it
@@ -4705,32 +4682,41 @@ export class GameController {
 
   /**
    * Shows what an action just did to the side's Bloodrage, given who was
-   * enraged before it (`before`, from #ragingIds). Each unit it enraged
-   * plays GainBloodRage (anim 0x2f) `gainSeconds` in, at its record's
-   * delay - FUN_00435280 compares the record's before/after flags (`+0x6c`
-   * and `+0x80` bit 0); the Move case passes the walk, the Deploy case 0,
-   * the Attack case the record's hit time. Every unit it enraged or calmed
-   * keeps its old look until `lookSeconds`, when the action finishes and
-   * FUN_0042ab20 swaps in the puppet for its new level (`+0xac` vs `+0xb0`)
-   * - putting it back to rest as it does (FUN_00499410 with Idle, or
-   * KnockedOutIdle), so a GainBloodRage still playing then is cut short.
+   * enraged before it (`before`, from #ragingIds).
+   *
+   * Each unit it enraged plays GainBloodRage (anim 0x2f) `gainSeconds` in,
+   * at its record's delay - FUN_00435280 compares the record's before/after
+   * flags (`+0x6c` and `+0x80` bit 0); the Move case passes the walk, the
+   * Deploy case 0, the Attack case the record's hit time. It plays it
+   * through, keeping its old look, and takes its BloodRage one as the clip
+   * ends - our call (the user's, 2026-10-14). The original swaps the look
+   * as the action finishes (FUN_0042ab20, `+0xac` vs `+0xb0`), putting the
+   * unit back to rest as it does, which reads as cutting the clip short;
+   * see re/README.md "Bloodrage".
+   *
+   * Each unit it calmed - spending its rage, or the side's - keeps its
+   * BloodRage look until `calmSeconds`, as the action finishes. There's no
+   * clip for that: no Tribe puppet has one, and the buff has no
+   * UnequipAnim.
    */
   #showBloodrage(
     before: ReadonlySet<number>,
     gainSeconds: number,
-    lookSeconds: number,
+    calmSeconds: number,
   ): void {
     for (const unit of this.game.units) {
       const was = before.has(unit.id);
       if (carriesBloodrage(unit) === was) continue;
-      const atMs = this.#animMs + lookSeconds * 1000;
+      let lookSeconds = calmSeconds;
       if (!was) {
         this.#playAnim(unit, "GainBloodRage", undefined, gainSeconds);
-        this.#animState.get(unit.id)!.endMs = atMs;
+        const puppet = this.#unitPuppet(unit);
+        lookSeconds =
+          gainSeconds + (puppet ? clipDuration(puppet, "GainBloodRage") : 0);
       }
       this.#tierSwaps.set(unit.id, {
         tier: unit.soulsConsumed + (was ? 1 : 0),
-        atMs,
+        atMs: this.#animMs + lookSeconds * 1000,
       });
     }
   }
@@ -4766,11 +4752,8 @@ export class GameController {
     this.#playAnim(unit, "Move", { from, to: { x, y } });
     const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
     this.#stomp(stomped, x, y, walkSeconds);
-    this.#showBloodrage(
-      raging,
-      walkSeconds,
-      MOVE_LEAD_IN_SECONDS + walkSeconds + MOVE_FOLLOW_THROUGH_SECONDS,
-    );
+    // A move never calms anyone.
+    this.#showBloodrage(raging, walkSeconds, 0);
     // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
