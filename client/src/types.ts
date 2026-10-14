@@ -272,6 +272,14 @@ export interface PreplacedUnit {
   healthFraction: number;
   /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
   knockedOut: boolean;
+  /**
+   * `enraged="true"`: starts carrying its type's Bloodrage, as if the other
+   * side had already stomped a teammate's body - nothing for a type
+   * without one. Ours, not the original's: only the sandbox-bloodrage test
+   * board uses it, since with no opponent playing, nothing in the client
+   * can enrage the player's own side.
+   */
+  enraged: boolean;
   /** `victoryHealthPool="true"`: its HP counts toward its side's victory pool - every one in the shipped puzzles is a crystal. The client only uses it for the unit's IdleWeak threshold (see game-controller.ts's INANIMATE_IDLE_WEAK_HP_FRACTION). */
   victoryHealthPool: boolean;
 }

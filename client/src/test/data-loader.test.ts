@@ -880,7 +880,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       <board>
         <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
         <preplace name="knight" x="4" y="0" player="1"/>
-        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true"/>
+        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
         <deployZone>
@@ -920,6 +920,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 1,
       healthFraction: 1,
       knockedOut: false,
+      enraged: false,
       victoryHealthPool: false,
     },
     {
@@ -929,6 +930,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 0,
       healthFraction: 0.2,
       knockedOut: true,
+      enraged: true,
       victoryHealthPool: false,
     },
     {
@@ -938,6 +940,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 0,
       healthFraction: 1,
       knockedOut: false,
+      enraged: false,
       victoryHealthPool: true,
     },
   ]);

@@ -771,6 +771,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     player: attrInt(el, "player"),
     healthFraction: attrFloat(el, "healthFraction", 1.0),
     knockedOut: el.getAttribute("knockedOut") === "true",
+    enraged: el.getAttribute("enraged") === "true",
     victoryHealthPool: el.getAttribute("victoryHealthPool") === "true",
   }));
 

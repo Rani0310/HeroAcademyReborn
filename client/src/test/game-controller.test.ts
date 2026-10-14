@@ -865,6 +865,7 @@ function placed(
     player,
     healthFraction: 1,
     knockedOut: false,
+    enraged: false,
     victoryHealthPool: false,
     ...over,
   };
@@ -2808,6 +2809,27 @@ test("an enraged unit's attack calms it and every teammate it spends the rage of
   advance(20); // 1.09s: done at 0.06 + the 1s clip + 0.02
   equal(rageLook(frames.at(-1)!, attacker!), "calm");
   equal(rageLook(frames.at(-1)!, teammate!), "calm");
+});
+
+test("a unit placed enraged starts with its Bloodrage, and its angry look; a type without Bloodrage ignores it", async () => {
+  const { game, frames } = await board(
+    [
+      placed("warrior", 2, 2, 0, { enraged: true }),
+      placed("warrior", 3, 2),
+      placed("knight", 4, 2, 0, { enraged: true }),
+    ],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+  );
+  const [enragedOne, calm, knight] = game.game.units;
+  deepEqual(enragedOne!.buffs, [{ spec: RAGE, sourceUnitId: -1 }]);
+  deepEqual(calm!.buffs, []);
+  deepEqual(knight!.buffs, []);
+  equal(rageLook(frames.at(-1)!, enragedOne!), "angry");
+  equal(rageLook(frames.at(-1)!, calm!), "calm");
 });
 
 test("an enraged healer's heal spends its rage, and its side's, calming them as the heal finishes", async () => {

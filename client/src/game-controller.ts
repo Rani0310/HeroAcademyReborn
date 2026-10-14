@@ -1440,6 +1440,10 @@ export class GameController {
         unit.knockedOut = true;
         this.game.koCount++;
       }
+      // No body set this rage off, so it has no source.
+      if (placement.enraged && stats.bloodrage) {
+        attachBuff(unit, stats.bloodrage, -1);
+      }
       if (placement.victoryHealthPool) this.#victoryPoolUnitIds.add(unit.id);
       this.game.units.push(unit);
     }

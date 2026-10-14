@@ -1768,6 +1768,13 @@ aimed at one. Where the original's heal-mode gather (`FUN_0044eb30`) puts
 a full-health first target isn't settled on this branch (the heal-mode
 port from 2026-09-26 isn't here). Not fixed.
 
+Test board: `sandbox.html` → "Bloodrage" (`Puzzles/sandbox-bloodrage.xml`)
+has one setup for each way to enrage the enemy (walk, attack, deploy onto
+a body) and to spend your own (attack, heal, and a no-hit corpse explosion
+that keeps it). Your side starts enraged through `<preplace
+enraged="true">`. That attribute is ours, not the original's: with no
+opponent playing, nothing else can enrage the player's side.
+
 Not ported: the Taoist's ClearEnemyBuffs; a dying `DiesOnKnockOut` unit
 enraging its teammates, which never happens with shipped data; and TF2's
 `CorpseStompAP01`.
