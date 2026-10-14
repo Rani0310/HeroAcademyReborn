@@ -5,7 +5,9 @@
 // to watch it refill, and swap tiles through the door (drag one into it, or
 // use the buttons for a repeatable run). Every deal runs off a seeded random
 // source, so a given seed always produces the same sequence and a suspicious
-// result can be reproduced exactly.
+// result can be reproduced exactly. The page can also put it on a board with
+// something to try out over several turns - sandbox-crystals' Barbed
+// Crystals, which grow their thorns back as a turn ends.
 //
 // The mechanics themselves live where the real game will use them -
 // @heroacademy/rules' deck.ts and GameController - so this page only drives
@@ -17,8 +19,8 @@ import { startGame } from "./bootstrap.js";
 import { GameController } from "./game-controller.js";
 import { mustGetElement } from "./dom-ui.js";
 
-/** The rig's own puzzle file: a bare board, no units, no starting tiles. */
-const PUZZLE_ID = "sandbox-deck";
+/** The rig's own puzzle file, unless the page names another: a bare board, no units, no starting tiles. */
+const DEFAULT_PUZZLE_ID = "sandbox-deck";
 
 /** Tile-name counts, most numerous first - how a pile of 20-odd tiles reads at a glance. */
 function tally(tiles: readonly string[]): string {
@@ -34,16 +36,18 @@ function tally(tiles: readonly string[]): string {
 
 /**
  * Starts the rig on its page: `?civ=` picks the team (humans by default),
- * `?seed=` the random source (1 by default). `start` is bootstrap.ts's
+ * `?seed=` the random source (1 by default), `?board=` the puzzle file it
+ * plays on (DEFAULT_PUZZLE_ID by default). `start` is bootstrap.ts's
  * startGame.
  */
 export async function startDeckSandbox(start = startGame): Promise<void> {
   const params = new URLSearchParams(location.search);
   const civName = params.get("civ") ?? "humans";
   const seed = Number(params.get("seed") ?? "1") || 1;
+  const puzzleId = params.get("board") ?? DEFAULT_PUZZLE_ID;
 
   const { game } = await start(GameController, {
-    puzzleId: PUZZLE_ID,
+    puzzleId,
     civName,
     rng: makeRng(seed),
   });

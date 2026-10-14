@@ -57,7 +57,8 @@
         flex: none;
         align-items: center;
       }
-      #team-picker {
+      #team-picker,
+      #board-picker {
         background: #333a48;
         color: #e8e8ea;
         border: 1px solid #4a5163;
@@ -197,6 +198,11 @@
           <option value="shaolin">Shaolin</option>
           <option value="tf2a">TF2</option>
         </select>
+        <label for="board-picker">Board:</label>
+        <select id="board-picker">
+          <option value="sandbox-deck">Bare</option>
+          <option value="sandbox-crystals">Barbed Crystals</option>
+        </select>
       </div>
       <div id="rig">
         <label for="seed">Seed:</label>
@@ -243,19 +249,24 @@
       }
     </script>
     <script>
-      // Deck/hand test rig. Team and seed both live in the URL so any run
-      // can be reproduced exactly - the seed drives every deal (see
+      // Deck/hand test rig. Team, board and seed all live in the URL so any
+      // run can be reproduced exactly - the seed drives every deal (see
       // deck-sandbox.ts). Tiles can also be dragged into the door on the
       // canvas to swap them, which is the real interaction this is testing.
+      // The Barbed Crystals board (sandbox-crystals.xml) is for watching
+      // the crystals throw their thorns and grow them back at End turn.
       const params = new URLSearchParams(location.search);
       const picker = document.getElementById("team-picker");
+      const boardPicker = document.getElementById("board-picker");
       const seedBox = document.getElementById("seed");
       picker.value = params.get("civ") ?? "humans";
+      boardPicker.value = params.get("board") ?? "sandbox-deck";
       seedBox.value = params.get("seed") ?? "1";
       const reload = () => {
-        location.href = `deck-sandbox.html?civ=${picker.value}&seed=${seedBox.value}`;
+        location.href = `deck-sandbox.html?civ=${picker.value}&board=${boardPicker.value}&seed=${seedBox.value}`;
       };
       picker.addEventListener("change", reload);
+      boardPicker.addEventListener("change", reload);
       seedBox.addEventListener("change", reload);
     </script>
     <script type="module">

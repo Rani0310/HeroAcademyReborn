@@ -82,6 +82,14 @@ test("the rig starts the real game on its own bare puzzle, fielding the team and
   deepEqual(draws(started!.options.rng!), draws(makeRng(7)));
 });
 
+test("the rig plays on the board its address names: the Barbed Crystals' sandbox", async () => {
+  setSearch("civ=orcs&board=sandbox-crystals&seed=3");
+  await startRig();
+  equal(started!.options.puzzleId, "sandbox-crystals");
+  equal(started!.options.civName, "orcs");
+  deepEqual(draws(started!.options.rng!), draws(makeRng(3)));
+});
+
 test("with no team or seed named it plays the humans off seed 1, as it does for a seed that isn't a usable number", async () => {
   for (const search of ["", "seed=nonsense", "seed=0"]) {
     setSearch(search);
