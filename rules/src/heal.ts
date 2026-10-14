@@ -2,8 +2,18 @@ import type { GameState, Unit } from "./state.js";
 import { unitAt, roundToFive } from "./state.js";
 import { manhattanDistance, hasLineOfSight } from "./queries.js";
 import { effectiveStat, attachBuff } from "./buffs.js";
-import type { BuffAttachment, GameEvent, TargetShare } from "./combat.js";
-import { chainArc } from "./combat.js";
+import type {
+  BuffAttachment,
+  BuffRemoval,
+  GameEvent,
+  TargetShare,
+} from "./combat.js";
+import {
+  chainArc,
+  consumedAlongside,
+  dropBuffs,
+  powerActionBuffs,
+} from "./combat.js";
 
 // Healing and reviving - the support half of <CanHeal>/<CanRevive>. A heal
 // is its own action (the `heal` move), separate from an attack, aimed at an
@@ -114,6 +124,8 @@ export interface HealResult {
   healerHpBefore: number;
   healerHpAfter: number;
   attached: BuffAttachment[];
+  /** The healer's buffs the heal spends, and whatever goes with them - see resolveHeal. */
+  consumed: BuffRemoval[];
   events: GameEvent[];
 }
 
@@ -231,6 +243,22 @@ export function resolveHeal(
     });
   }
 
+  // A heal is a power-using action too: it spends the healer's
+  // PowerUsingAction buffs (an enraged shaman's Bloodrage), and whatever
+  // goes with them, when it restored HP to each unit it reached. The heal
+  // (FUN_00447cd0) hands the consume routine FUN_0044e890 a flag it sets
+  // per unit as "this one's heal wasn't 0" (0x4483e4), and a 0 ends the
+  // chain there - so one that restores nothing (an engineer's shield on a
+  // unit at full health) spends nothing.
+  const consumed =
+    hits.length > 0 && hits.every((h) => h.amount > 0)
+      ? powerActionBuffs(healer)
+      : [];
+  consumed.push(...consumedAlongside(state, consumed));
+  for (const removal of consumed) {
+    events.push({ type: "buffConsumed", ...removal });
+  }
+
   return {
     healerId: healer.id,
     hits,
@@ -238,6 +266,7 @@ export function resolveHeal(
     healerHpBefore,
     healerHpAfter,
     attached,
+    consumed,
     events,
   };
 }
@@ -307,15 +336,16 @@ export function resolveItemHeal(
     healerHpBefore: 0,
     healerHpAfter: 0,
     attached: [],
+    consumed: [],
     events,
   };
 }
 
 /**
  * Writes a HealResult into `state` (mutating it): HP restored, knocked-out
- * units stood back up (and taken off `koCount`), buffs stapled on, the
- * healer's binding heal. Meant to run on a state the caller already
- * owns/cloned.
+ * units stood back up (and taken off `koCount`), the healer's spent buffs
+ * dropped, buffs stapled on, the healer's binding heal. Meant to run on a
+ * state the caller already owns/cloned.
  */
 export function applyHealResult(state: GameState, result: HealResult): void {
   for (const hit of result.hits) {
@@ -327,6 +357,7 @@ export function applyHealResult(state: GameState, result: HealResult): void {
       state.koCount--;
     }
   }
+  dropBuffs(state, result.consumed);
   for (const { unitId, spec, sourceUnitId } of result.attached) {
     const unit = state.units.find((u) => u.id === unitId);
     if (unit) attachBuff(unit, spec, sourceUnitId);

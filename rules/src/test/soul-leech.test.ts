@@ -175,7 +175,7 @@ test("resolveAttack: a wraith hitting a standing enemy leeches as usual and cons
   );
 });
 
-test("resolveAttack: a consume is still an attack - it spends the wraith's weaken", () => {
+test("resolveAttack: a consume hits no unit, so the wraith keeps the buffs its next power-using action would spend", () => {
   const wraith = createUnit("wraith", wraithStats(), 0, 4, 2);
   wraith.buffs.push({
     spec: buffSpec({ name: "weakenBuff", consume: "onPowerAction" }),
@@ -185,7 +185,9 @@ test("resolveAttack: a consume is still an attack - it spends the wraith's weake
   const state = gameState([wraith, fallen]);
 
   const result = resolveAttack(state, wraith.id, fallen.id);
-  deepEqual(result.consumed, [{ unitId: wraith.id, buffName: "weakenBuff" }]);
+  deepEqual(result.consumed, []);
+  applyAttackResult(state, result);
+  equal(state.units.find((u) => u.id === wraith.id)!.buffs.length, 1);
 });
 
 test("effectiveStat: a consume's Power goes in before buffs multiply it", () => {

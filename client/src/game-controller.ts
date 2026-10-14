@@ -5217,6 +5217,7 @@ export class GameController {
     this.#playAnim(healer, "Ability", undefined, 0, target.x);
 
     const result = resolveHeal(this.game, healer.id, target.id);
+    const raging = this.#ragingIds();
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
 
@@ -5266,6 +5267,17 @@ export class GameController {
     }
     this.#playEventReactions(result.events, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
+    // A heal that spent an enraged healer's Bloodrage calms it, and the
+    // side, as its action finishes: the reaction player's Ability case runs
+    // the attack's lead-in, the clip and its follow-through before the
+    // "done" call (0x44aa27, see ABILITY_FOLLOW_THROUGH_SECONDS).
+    this.#showBloodrage(
+      raging,
+      0,
+      ATTACK_LEAD_IN_SECONDS +
+        (healerPuppet ? clipDuration(healerPuppet, "Ability") : 0) +
+        ABILITY_FOLLOW_THROUGH_SECONDS,
+    );
     // As the heal lands: its clip's first Attack tag (FUN_0042d720 at
     // 0x42f5d9).
     this.#syncCrystalDebuffs(windupDelay);

@@ -809,9 +809,11 @@ different effect: see "Soul Harvest" below).
   the HP pool mutator `FUN_004490e0`, which rounds to 5 and caps at max HP.
   The max-HP getter `FUN_0044dbf0` returns round5(base + gear + `+0x60`), so
   the cap already includes the new 100. The resolver's closing buff burn
-  (`FUN_0044e890(local_148, 1)`) runs unconditionally, so a consume spends
-  the attacker's buffs like any attack. The rules engine burns weaken on a
-  consume on that basis; `local_148`'s value wasn't traced.
+  (`FUN_0044e890(local_148, 1)`) always runs, but `local_148`
+  (`[ebp-0x144]`) is only set as a hit's damage is worked out
+  (`0x446f0e`), and only that flag burns PowerUsingAction buffs. So a
+  consume, which hits no unit, keeps them (traced 2026-10-14; see
+  "Bloodrage").
 - **Power** (`FUN_0044d140` at `0x44d1aa`). Base Power + 50 × counter,
   then the premium square, then buffs. The big-attack test still compares
   against the type's bare Power.
@@ -1750,10 +1752,23 @@ handles ConsumesAllOthers), and `applyMove`. Also the loader. In
   GainBloodRage's burst, and `#stomp`'s `ORC_STOMP_EFFECT`. The other
   side's civ comes from its units, as the player's does (`inferCiv`).
 
-Not ported: a heal spending PowerUsingAction buffs, an open gap for every
-such buff (`FUN_0044e890(healed, 0)`); the remake spending them on any
-attack, even one that hits no unit; the Taoist's ClearEnemyBuffs; a dying
-`DiesOnKnockOut` unit
+Spending (ported 2026-10-14): `combat.ts` `powerActionBuffs` and
+`dropBuffs`, with `resolveAttack` spending only when `hits` isn't empty.
+`heal.ts` `resolveHeal` spends only when every unit it lists restored HP
+(`HealResult.consumed`), and `applyHealResult` drops them. The client's
+`#heal` shows the calming at the heal's finish (lead-in, Ability clip,
+`ABILITY_FOLLOW_THROUGH_SECONDS`). Bloodrage multiplies the heal too, since
+a heal's size is effective Power.
+
+The heal loop (`FUN_00447cd0`, `0x447fc4`-`0x4484d6`) also stops at the
+first unit it restores nothing to (`je 0x4484de`, past the loop). The
+remake's chain heal instead skips a full-health link and carries on past a
+full-health first target. The shaman (`AllowFullHealthTarget`) can be
+aimed at one. Where the original's heal-mode gather (`FUN_0044eb30`) puts
+a full-health first target isn't settled on this branch (the heal-mode
+port from 2026-09-26 isn't here). Not fixed.
+
+Not ported: the Taoist's ClearEnemyBuffs; a dying `DiesOnKnockOut` unit
 enraging its teammates, which never happens with shipped data; and TF2's
 `CorpseStompAP01`.
 

@@ -859,16 +859,16 @@ export function resolveAttack(
   ];
 
   // The attacker's own "spend on your next attack" buffs (weaken it's
-  // carrying, scroll, meat) fired for this hit's damage above and now
-  // wear off.
-  for (const buff of attacker.buffs) {
-    if (buff.spec.consume === "onPowerAction") {
-      consumed.push({ unitId: attacker.id, buffName: buff.spec.name });
-      events.push({
-        type: "buffConsumed",
-        unitId: attacker.id,
-        buffName: buff.spec.name,
-      });
+  // carrying, scroll, meat, Bloodrage) fired for this hit's damage above
+  // and now wear off - once it has hit a unit: the resolver sets the flag
+  // that spends them (`[ebp-0x144]`, 0x446f0e) as it works out a hit's
+  // damage, and only then hands it to the consume routine (FUN_0044e890 at
+  // 0x447b19). An attack that hits nobody - a wraith's consume, a raise, a
+  // corpse explosion with no one beside the body - keeps them.
+  if (hits.length > 0) {
+    for (const removal of powerActionBuffs(attacker)) {
+      consumed.push(removal);
+      events.push({ type: "buffConsumed", ...removal });
     }
   }
   for (const removal of consumedAlongside(state, consumed)) {
@@ -933,6 +933,18 @@ export function resolveAttack(
 }
 
 /**
+ * `unit`'s own buffs a power-using action spends, one removal each: those
+ * with ConsumeType PowerUsingAction, which the consume routine FUN_0044e890
+ * burns when its first argument is set - by an attack that hit a unit (see
+ * resolveAttack) and a heal that restored HP (heal.ts resolveHeal).
+ */
+export function powerActionBuffs(unit: Unit): BuffRemoval[] {
+  return unit.buffs
+    .filter((b) => b.spec.consume === "onPowerAction")
+    .map((b) => ({ unitId: unit.id, buffName: b.spec.name }));
+}
+
+/**
  * The buffs that go along with `removals` because of `<ConsumesAllOthers/>`
  * (see BuffSpec.consumesAllOthers): the original's buff-removal routine,
  * once it has taken one off (0x44c77f), removes every other instance of
@@ -940,7 +952,7 @@ export function resolveAttack(
  * one whose turn it is. One removal per instance, leaving out those
  * `removals` already takes.
  */
-function consumedAlongside(
+export function consumedAlongside(
   state: GameState,
   removals: readonly BuffRemoval[],
 ): BuffRemoval[] {
@@ -1254,17 +1266,25 @@ function applyHits(
     state.units = state.units.filter((u) => !died.includes(u));
   }
 
-  for (const { unitId, buffName } of result.consumed) {
-    const unit = state.units.find((u) => u.id === unitId);
-    if (!unit) continue;
-    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
-    if (i !== -1) unit.buffs.splice(i, 1);
-  }
+  dropBuffs(state, result.consumed);
   for (const { unitId, spec, sourceUnitId } of result.attached) {
     const unit = state.units.find((u) => u.id === unitId);
     if (unit) attachBuff(unit, spec, sourceUnitId);
   }
   return died;
+}
+
+/** Takes each of `removals` off its unit (mutating `state`): one buff of that name, the first it finds, for each. */
+export function dropBuffs(
+  state: GameState,
+  removals: readonly BuffRemoval[],
+): void {
+  for (const { unitId, buffName } of removals) {
+    const unit = state.units.find((u) => u.id === unitId);
+    if (!unit) continue;
+    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
+    if (i !== -1) unit.buffs.splice(i, 1);
+  }
 }
 
 /**

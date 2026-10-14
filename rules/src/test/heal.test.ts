@@ -582,3 +582,120 @@ test("resolveItemHeal: revives a knocked-out target at amount x reviveFraction (
   equal(resolveItemHeal(gameState([down2]), down2.id, 1000, 0).hits.length, 0);
   throws(() => resolveItemHeal(state, 9999, 1000, 0));
 });
+
+/** A buff spent by the bearer's next power-using action, with or without ConsumesAllOthers. */
+const powerBuff = (name: string, consumesAllOthers = false) =>
+  buffSpec({ name, consume: "onPowerAction", consumesAllOthers });
+const BLOODRAGE = powerBuff("bloodrageBuff", true);
+
+test("resolveHeal: a heal that restores HP spends the healer's power-action buffs, and its side's Bloodrage with them", () => {
+  const healer = createUnit("shaman", healerStats(), 0, 0, 0);
+  const teammate = createUnit("warrior", unitStats(), 0, 4, 4);
+  const hurt = createUnit("ally", unitStats(), 0, 1, 0, 0.5);
+  healer.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  teammate.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  const state = gameState([healer, teammate, hurt], { activePlayer: 0 });
+  const result = resolveHeal(state, healer.id, hurt.id);
+  deepEqual(result.consumed, [
+    { unitId: healer.id, buffName: "bloodrageBuff" },
+    { unitId: healer.id, buffName: "meat" },
+    { unitId: teammate.id, buffName: "bloodrageBuff" },
+  ]);
+  deepEqual(
+    result.events.filter((e) => e.type === "buffConsumed").length,
+    3,
+  );
+  applyHealResult(state, result);
+  deepEqual(healer.buffs, []);
+  deepEqual(teammate.buffs, []);
+});
+
+test("resolveHeal: a revive spends them too", () => {
+  const healer = createUnit(
+    "cleric",
+    healerStats({ reviveFraction: 0.5 }),
+    0,
+    0,
+    0,
+  );
+  const down = createUnit("ally", unitStats(), 0, 1, 0);
+  down.knockedOut = true;
+  down.hp = 0;
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(gameState([healer, down]), healer.id, down.id);
+  deepEqual(result.consumed, [{ unitId: healer.id, buffName: "meat" }]);
+});
+
+test("resolveHeal: a heal that restores nothing - a shield on a unit at full health - spends nothing", () => {
+  const shield = buffSpec({ name: "shield" });
+  const engineer = createUnit(
+    "engineer",
+    healerStats({ attachOnHeal: [shield], allowFullHealthTarget: true }),
+    0,
+    0,
+    0,
+  );
+  const full = createUnit("ally", unitStats(), 0, 1, 0);
+  engineer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const state = gameState([engineer, full]);
+  const result = resolveHeal(state, engineer.id, full.id);
+  deepEqual(result.consumed, []);
+  applyHealResult(state, result);
+  equal(engineer.buffs.length, 1);
+});
+
+test("resolveHeal: a chain heal aimed at a unit at full health spends nothing, even though the chain heals on past it", () => {
+  const shaman = createUnit(
+    "shaman",
+    healerStats(
+      { allowFullHealthTarget: true },
+      {
+        attack: {
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    2,
+  );
+  const full = createUnit("a", unitStats(), 0, 1, 2);
+  const hurt = createUnit("b", unitStats(), 0, 3, 2, 0.5);
+  shaman.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(
+    gameState([shaman, full, hurt]),
+    shaman.id,
+    full.id,
+  );
+  ok(result.hits.some((h) => h.unitId === hurt.id && h.amount > 0));
+  deepEqual(result.consumed, []);
+});
+
+test("resolveItemHeal: an item's heal has no healer to spend anything", () => {
+  const hurt = createUnit("ally", unitStats(), 0, 1, 0, 0.5);
+  deepEqual(resolveItemHeal(gameState([hurt]), hurt.id, 200, 0).consumed, []);
+});
+
+test("resolveHeal: it spends only the healer's power-action buffs, not one that wears off another way", () => {
+  const healer = createUnit("shaman", healerStats(), 0, 0, 0);
+  const hurt = createUnit("ally", unitStats(), 0, 1, 0, 0.5);
+  healer.buffs.push({
+    spec: buffSpec({ name: "armorUp", consume: "onDamaged" }),
+    sourceUnitId: 99,
+  });
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(gameState([healer, hurt]), healer.id, hurt.id);
+  deepEqual(result.consumed, [{ unitId: healer.id, buffName: "meat" }]);
+});
+
+test("resolveHeal: a revive that brings nobody back spends nothing", () => {
+  const healer = createUnit("healer", healerStats(), 0, 0, 0);
+  const down = createUnit("ally", unitStats(), 0, 1, 0);
+  down.knockedOut = true;
+  down.hp = 0;
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(gameState([healer, down]), healer.id, down.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.consumed, []);
+});

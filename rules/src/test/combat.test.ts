@@ -6,6 +6,7 @@ import {
   applyAttackResult,
   resolveAreaCast,
   applyAreaCastResult,
+  dropBuffs,
   RAISED_HP,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
@@ -3023,4 +3024,45 @@ test("Bloodrage: an attack that stomps a Tribe body enrages its teammates once, 
   deepEqual(findUnit(state, teammate.id).buffs, [
     { spec: BLOODRAGE, sourceUnitId: body.id },
   ]);
+});
+
+test("Bloodrage: an attack that hits nobody - a corpse explosion with no one beside the body - keeps the witch's rage, and her side's", () => {
+  const witch = createUnit(
+    "witch",
+    unitStats({
+      power: 200,
+      maxRange: 3,
+      aoeRadius: 1,
+      bloodrage: BLOODRAGE,
+      attack: { corpseExplosion: 0.5 },
+    }),
+    0,
+    2,
+    2,
+  );
+  witch.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  const teammate = enraged(0, 4);
+  const body = createUnit("e", unitStats(), 1, 4, 2);
+  body.knockedOut = true;
+  body.hp = 0;
+  const state = gameState([witch, teammate, body], { activePlayer: 0 });
+  const result = resolveAttack(state, witch.id, body.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.consumed, []);
+  applyAttackResult(state, result);
+  equal(rages(state, witch.id), 1);
+  equal(rages(state, teammate.id), 1);
+});
+
+test("dropBuffs: each removal takes one copy of its buff - the first - and a unit that's gone is passed over", () => {
+  const unit = createUnit("u", unitStats(), 0, 0, 0);
+  const a = buffSpec({ name: "rage" });
+  const b = buffSpec({ name: "rage" });
+  unit.buffs.push({ spec: a, sourceUnitId: 1 }, { spec: b, sourceUnitId: 2 });
+  const state = gameState([unit]);
+  dropBuffs(state, [
+    { unitId: unit.id, buffName: "rage" },
+    { unitId: 999, buffName: "rage" },
+  ]);
+  deepEqual(unit.buffs, [{ spec: b, sourceUnitId: 2 }]);
 });

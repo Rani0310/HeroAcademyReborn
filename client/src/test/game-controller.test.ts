@@ -116,6 +116,14 @@ const buff = (name: string): BuffSpec => ({
   consumesAllOthers: false,
 });
 
+/** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
+const RAGE: BuffSpec = {
+  ...buff("bloodrageBuff"),
+  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  consume: "onPowerAction",
+  consumesAllOthers: true,
+};
+
 /** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
 const PHANTOM = stats({
   name: "phantom",
@@ -138,18 +146,21 @@ const DATABASE = new Map<string, UnitStats>([
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
+  ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
+  // A Tribe healer, enraged the same way.
   [
-    "warrior",
+    "mystic",
     stats({
-      name: "warrior",
-      bloodrage: {
-        ...buff("bloodrageBuff"),
-        effects: [
-          { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
-        ],
-        consume: "onPowerAction",
-        consumesAllOthers: true,
+      name: "mystic",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
       },
+      bloodrage: RAGE,
     }),
   ],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
@@ -1191,12 +1202,14 @@ const fxXml = (name: string) => `<Puppet>
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
   ["warrior", ["test/warriorRage"]],
+  ["mystic", ["test/mysticRage"]],
 ]);
 /**
- * A Tribe warrior's puppet, in its calm look or its BloodRage upgrade's
- * angry one (a picture of that name): the test puppet, plus a 1.25s
+ * A Tribe unit's puppet, in its calm look or its BloodRage upgrade's angry
+ * one (a picture of that name): the test puppet, plus a 1.25s
  * GainBloodRage clip that spawns "fx/rageBurst" at once, with no bone, the
- * way every shipped one spawns FX-GainBloodRage.
+ * way every shipped one spawns FX-GainBloodRage, and a 0.3s Ability clip
+ * for a heal.
  */
 const ragerXml = (look: "calm" | "angry") =>
   TEST_PUPPET_XML.replace(
@@ -1206,7 +1219,8 @@ const ragerXml = (look: "calm" | "angry") =>
     '<Anim type="Revived" name="test/Revived"/>',
     '<Anim type="Revived" name="test/Revived"/>' +
       '<Anim type="GainBloodRage" name="test/GainBloodRage">' +
-      '<Tag Type="SpawnEffectGroup" Time="0" Filename="fx/rageBurst"/></Anim>',
+      '<Tag Type="SpawnEffectGroup" Time="0" Filename="fx/rageBurst"/></Anim>' +
+      '<Anim type="Ability" name="test/Ability"/>',
   );
 const RAGE_ART = {
   ...PUPPET_ART,
@@ -1611,8 +1625,12 @@ beforeEach(() => {
       if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
       const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
       if (tier !== undefined) return wraithXml(Number(tier || 1));
-      if (url.endsWith("/test/warrior.Puppet")) return ragerXml("calm");
-      if (url.endsWith("/test/warriorRage.Puppet")) return ragerXml("angry");
+      if (/\/test\/(warrior|mystic)\.Puppet$/.test(url)) {
+        return ragerXml("calm");
+      }
+      if (/\/test\/(warrior|mystic)Rage\.Puppet$/.test(url)) {
+        return ragerXml("angry");
+      }
       if (url.endsWith("/Civ/Orcs/Effects/CorpseStompBR01.Puppet")) {
         return fxXml("stompBR");
       }
@@ -2790,6 +2808,36 @@ test("an enraged unit's attack calms it and every teammate it spends the rage of
   advance(20); // 1.09s: done at 0.06 + the 1s clip + 0.02
   equal(rageLook(frames.at(-1)!, attacker!), "calm");
   equal(rageLook(frames.at(-1)!, teammate!), "calm");
+});
+
+test("an enraged healer's heal spends its rage, and its side's, calming them as the heal finishes", async () => {
+  const { game, frames, advance, unit } = await board(
+    [
+      placed("mystic", 2, 2),
+      placed("warrior", 0, 0),
+      placed("knight", 3, 2, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["mystic", "warrior"],
+  );
+  const [mystic, warrior] = game.game.units;
+  enrage(mystic!);
+  enrage(warrior!);
+  advance(0);
+  equal(rageLook(frames.at(-1)!, mystic!), "angry");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("knight").hp, 950, "healed for 300 x 1.5 - the rage lifts the heal too");
+  deepEqual([mystic!.buffs, warrior!.buffs], [[], []], "spent in the rules");
+  advance(360); // done at 0.06 + the 0.3s Ability + 0.01
+  equal(rageLook(frames.at(-1)!, mystic!), "angry");
+  equal(rageLook(frames.at(-1)!, warrior!), "angry");
+  advance(20);
+  equal(rageLook(frames.at(-1)!, mystic!), "calm");
+  equal(rageLook(frames.at(-1)!, warrior!), "calm");
 });
 
 test("a unit deployed onto a fallen Tribe unit sets its teammates raging at once, and angry as the deploy finishes", async () => {
