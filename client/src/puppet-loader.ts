@@ -175,6 +175,10 @@ export type AnimName =
   | "UpgradeTrinket"
   | "UpgradeScroll"
   | "Ability"
+  /** The chieftain's whirlwind when it hurts four or more enemies (anim type 48, 0x404551) - see game-controller.ts's #attack. */
+  | "Ability2"
+  /** ...and when it's a big attack (type 49): his three-hit AtkWhirlwind03. */
+  | "AbilityBig"
   | "DamagedUpgrade"
   | "GainBloodRage"
   | "Taunt"
@@ -497,6 +501,8 @@ export async function loadAnimatedPuppet(
     "UpgradeTrinket",
     "UpgradeScroll",
     "Ability",
+    "Ability2",
+    "AbilityBig",
     "DamagedUpgrade",
     "GainBloodRage",
     "Taunt",

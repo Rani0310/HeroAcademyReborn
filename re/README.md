@@ -1310,10 +1310,10 @@ Walked round to 5,1, the same shot catches all three. The full search now
 finds 16 winning orders, every one of them through 5,1.
 
 Ported in `rules/src/combat.ts` `blastNeighbours`, `queries.ts`
-`blockerOf` and `client/src/data-loader.ts`. Not ported: the whirlwind
-centre, `terminateAOE` (the buff loader drops that effect),
-`RepeatedAOEBonus`. The corpse explosion itself is ported too (see "The
-witch's corpse explosion").
+`blockerOf` and `client/src/data-loader.ts`. Not ported: `terminateAOE`
+(the buff loader drops that effect), `RepeatedAOEBonus`. The corpse
+explosion and the whirlwind centre are ported too (see "The witch's corpse
+explosion" and "The chieftain's spin").
 
 ### Where a unit's auras hang (confirmed 2026-10-11)
 
@@ -1483,8 +1483,8 @@ Read from raw disassembly:
   (`[ebp-0xbe]`, `0x446369`). When it's set, it clears the hit list and
   puts the target in it alone (`0x446372`-`0x446385`), skipping the AoE
   builder `FUN_00445cd0`. So a lunge never splashes, while the same
-  chieftain striking a unit in reach does. Since the one unit hit is beside
-  him in his row, a pull after a lunge is always blocked by himself.
+  chieftain striking a unit in reach does. The same flag skips his pull
+  after a lunge (`0x44758b`, see the spin below).
 - **The clip** (`FUN_0042d720` at `0x42e49b`): an Intercept attacker whose
   record shows he moved plays anim type 50, `AttackMove` (`0x40457d`), big
   attack or not. A big lunge's banner uses `AltPowerAttackDisplayName`.
@@ -1497,9 +1497,9 @@ Read from raw disassembly:
   lands.
 - **What he knocks back** (`FUN_00431590`): a knockback from an attacker
   with a MagnetRange takes 1s (`fld1`, `0x43160f`) when he moved in the
-  action (`FUN_00435c60`), else 0.3s. For the chieftain that can't show
-  after a lunge (his pull of the target beside him is blocked), but the
-  rule doesn't depend on it.
+  action (`FUN_00435c60`), else 0.3s. The 1s can't show: a MagnetRange
+  attacker's blow moves only AutoKnockback units (a TF2 type), and he
+  doesn't pull after a lunge. So it isn't ported.
 
 On "Clear a Path" (challenge042) the chieftain on 2,0 lunges at the
 weakened knight on 4,0, landing on 3,0, for 160.
@@ -1508,10 +1508,66 @@ Ported in `rules/src/queries.ts` (`lungeLanding()`, `computeAttackTargets`)
 and `rules/src/combat.ts` (`resolveAttack`'s `striker`/`view`,
 `AttackResult.lunge`, the `lunge` event, `applyAttackResult`), and the
 client: `puppet-loader.ts` (`AttackMove`), `hit-reaction.ts`
-(`lungeProgress`, `shoveSeconds`' `moved`), `render.ts` (`lungeTargets`),
-and `game-controller.ts` (`#attack`, `#currentAnim`). Not ported: the
-whirlwind (his blast centred on him, `+0x75`) and the MagnetRange pull's
-own reach.
+(`lungeProgress`), `render.ts` (`lungeTargets`), and `game-controller.ts`
+(`#attack`, `#currentAnim`).
+
+### The chieftain's spin (confirmed 2026-10-13)
+
+The user saw the original's chieftain hurt only the eight squares around
+him, and draw enemies in toward him. His `<AttackInfo>` has `aoeRadius="1"`,
+`whirlwind` (`+0x75`), `AOEDamageConservation="0.66667"` (`+0x4c`),
+`knockback="-1"` (`+0x14`) and `MagnetRange="2"` (`+0x18`). Read from raw
+disassembly:
+
+- **The blast is centred on him** (`FUN_00445cd0` at `0x445d24`): with the
+  whirlwind flag, the AoE builder gathers around the attacker's square, not
+  the target's. With radius 1 that's the eight squares around him, so
+  nobody two squares off is hit.
+- **The damage share** (`FUN_0044e760`): the aimed-at unit takes 1.0. With
+  the whirlwind flag (`0x44e795`) every other unit takes the flat
+  conservation (`+0x4c`, two-thirds), however far it stands. Without it the
+  share falls off with distance.
+- **His blow shoves nobody itself** (`0x44738c`). Each hit's knockback
+  call (`FUN_00450a60`, then `FUN_00450b20`) gets a flag set when the
+  attacker's MagnetRange is above 0. With it set, only AutoKnockback types
+  (`0x19d` bit 2, a TF2 unit) are moved.
+- **Then the pull** (`FUN_0044fd00`, called at `0x447596` after every hit
+  has landed). It's skipped when he lunged (`[ebp-0xbe]`, `0x44758b`).
+  - It gathers the enemies within MagnetRange of him through board vtable
+    `0x68`, using the `+0x52` grid-distance flag, as the AoE builder does.
+    The gather order is y ascending, then x.
+  - It moves each one by his knockback, one at a time. A negative knockback
+    is toward him and a positive one away, on each axis by the sign of the
+    offset, so diagonals move diagonally.
+  - A unit stops at the board's edge or at a standing unit, including one
+    an earlier pull just moved. KO'd bodies don't block.
+  - Crystals (NotKnockbackable) never move, and a unit his hits killed
+    outright is skipped.
+- **The clip** (`FUN_0042d720` at `0x42e4c1`-`0x42e516`). It counts the
+  other side's records that took damage (`0x42e10f`) and that moved
+  (`0x42e128`).
+  - With the whirlwind flag and more than one hurt, he plays `AbilityBig`
+    (anim id `0x31`) for a big attack. Otherwise he plays `Ability` for
+    fewer than four hurt, or `Ability2` (`0x30`) for four or more.
+  - Otherwise, with a MagnetRange and anyone moved, it's `AbilityBig` if
+    big, else `Ability`.
+  - Otherwise it's his usual melee clip.
+- **His clips**:
+  - `AtkWhirlwind01` (1.42s): the hit at 0.70s, the Ability tag at 0.6s,
+    `FX-Whirlwind01`/`02` at 0.45s, `ORC_Cheiftain_Whirlwind.mp3` and
+    `Orc_Cheiftain_Whirlwind_2.mp3`.
+  - `AtkWhirlwind03` (2.0s): hits at 0.70, 0.90 and 1.10s,
+    `FX-WhirlwindAbilityBig01` at 0s and `FX-Whirlwind03` at 0.45s.
+
+  The pulled units react at the clip's Ability tag, sliding over 0.3s with
+  a `Damaged` flinch.
+
+Ported in `rules/src/combat.ts` (`blastNeighbours`' centre, `resolveHits`'
+knockback off for a MagnetRange attacker, `magnetPull()`,
+`AttackResult.pulled`, the `knockback` events, `applyAttackResult`), the
+loader's `whirlwind`, and the client: `puppet-loader.ts` (`Ability2`,
+`AbilityBig`), and `game-controller.ts` (`#attack`'s clip choice and its
+effects, `#preloadEffects`).
 
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 

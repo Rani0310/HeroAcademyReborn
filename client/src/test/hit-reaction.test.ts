@@ -196,10 +196,6 @@ test("shoveSeconds: 0.1s, or 0.3s for a magnet pull and 0.6s for an arcing knock
   // The bazooka; arcing is checked first.
   equal(shoveSeconds({ arcingKnockback: true, magnetRange: 0 }), 0.6);
   equal(shoveSeconds({ arcingKnockback: true, magnetRange: 2 }), 0.6);
-  // A magnet pull from an attacker that lunged in the same action: 1s.
-  equal(shoveSeconds({ arcingKnockback: false, magnetRange: 2 }, true), 1);
-  equal(shoveSeconds({ arcingKnockback: false, magnetRange: 0 }, true), 0.1);
-  equal(shoveSeconds({ arcingKnockback: true, magnetRange: 2 }, true), 0.6);
 });
 
 test("lungeProgress: a sine ease-in over the lunge - slow off the mark, full speed on arrival - held at either end", () => {

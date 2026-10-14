@@ -78,6 +78,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       arcingKnockback: false,
       magnetRange: 0,
       intercept: 0,
+      whirlwind: false,
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
@@ -306,25 +307,47 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // Blocks every bit of a physical hit.
   ["wall", stats({ name: "wall", defense: 100 })],
-  // The chieftain: lunges at an enemy in his row up to four squares off.
+  // The chieftain: spins round himself, hurting the squares around him
+  // (a flat 0.66667 past his target), then draws every enemy within two a
+  // square closer; and lunges at an enemy in his row up to four squares off.
   [
     "chieftain",
-    stats({ name: "chieftain", attack: { ...stats().attack, intercept: 4 } }),
-  ],
-  // A made-up chieftain with a MagnetRange whose blow knocks its target a
-  // square back.
-  [
-    "lunger",
     stats({
-      name: "lunger",
+      name: "chieftain",
+      aoeRadius: 1,
       attack: {
         ...stats().attack,
         intercept: 4,
-        knockback: 1,
+        whirlwind: true,
+        aoeDamageConservation: 0.66667,
+        knockback: -1,
         magnetRange: 2,
       },
     }),
   ],
+  // Made up: one who only draws enemies in, with no spin.
+  [
+    "puller",
+    stats({
+      name: "puller",
+      attack: { ...stats().attack, knockback: -1, magnetRange: 2 },
+    }),
+  ],
+  // Made up: a chieftain whose spin catches his own side too.
+  [
+    "reckless",
+    stats({
+      name: "reckless",
+      aoeRadius: 1,
+      attack: {
+        ...stats().attack,
+        whirlwind: true,
+        aoeDamageConservation: 0.66667,
+        aoeFriendlyFire: true,
+      },
+    }),
+  ],
+
   // The witch: blows up a body, for half her 300 Power on each enemy
   // around it (drawn with the axe thrower's test puppet: an Ability that
   // lands at 0.2s, and an AttackBig).
@@ -915,6 +938,8 @@ function near(actual: number, expected: number, message?: string): void {
 const CLIP_SECONDS: Record<string, number> = {
   Deploy: 0.4,
   AttackMove: 0.8,
+  Ability2: 0.3,
+  AbilityBig: 0.3,
   Birth: 0.6,
   Revived: 0.5,
   Consume: 1,
@@ -1318,11 +1343,28 @@ const AXE_XML = TEST_PUPPET_XML.replace(
     '<Tag Type="SpawnEffectGroup" Time="0.15" Bone="BoneRoot" Filename="fx/axeSpark"/></Anim>' +
     '<Anim type="AttackBig" name="test/AttackBig"><Tag Type="Attack" Time="0.5"/></Anim>',
 );
-/** The test puppet, with the chieftain's lunge: an AttackMove (0.8s) that lands at 0.4s. */
+/**
+ * The test puppet, with the chieftain's lunge - an AttackMove (0.8s) that
+ * lands at 0.4s - and his three spins (0.3s each), each landing at 0.2s,
+ * drawing units in at 0.25s (an Ability tag) and spawning its own effect
+ * at 0.1s.
+ */
 const CHIEF_XML = TEST_PUPPET_XML.replace(
   '<Anim type="Revived" name="test/Revived"/>',
   '<Anim type="Revived" name="test/Revived"/>' +
-    '<Anim type="AttackMove" name="test/AttackMove"><Tag Type="Attack" Time="0.4"/></Anim>',
+    '<Anim type="AttackMove" name="test/AttackMove"><Tag Type="Attack" Time="0.4"/></Anim>' +
+    [
+      ["Ability", "spin"],
+      ["Ability2", "spin2"],
+      ["AbilityBig", "spinBig"],
+    ]
+      .map(
+        ([clip, fx]) =>
+          `<Anim type="${clip}" name="test/${clip}"><Tag Type="Attack" Time="0.2"/>` +
+          `<Tag Type="Ability" Time="0.25"/>` +
+          `<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/${fx}"/></Anim>`,
+      )
+      .join(""),
 );
 /** The test puppet, with the phantom's spawn burst on its Revived clip - a tag with no bone. */
 const PHANTOM_XML = TEST_PUPPET_XML.replace(
@@ -1433,7 +1475,9 @@ beforeEach(() => {
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
-      if (/\/test\/(chieftain|lunger)\.Puppet$/.test(url)) return CHIEF_XML;
+      if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
+        return CHIEF_XML;
+      }
       if (/\/test\/(axethrower|executioner|witch)\.Puppet$/.test(url)) {
         return AXE_XML;
       }
@@ -6239,26 +6283,146 @@ test("a big lunge is still his AttackMove, under his other name for it", async (
   );
 });
 
-test("what a lunging magnet-wielder's blow moves takes a whole second to go", async () => {
-  // The made-up lunger lands on 3,2 and knocks the orc from 4,2 to 5,2:
-  // a MagnetRange knockback from an attacker that moved takes 1s
-  // (FUN_00431590), not the usual 0.3s.
-  const { game, unit, advance } = await board(
-    [placed("lunger", 1, 2), placed("orc", 4, 2, 1)],
+/** A chieftain on (4,2), with art, carrying `gear`, spins at the orc beside him on (5,2), with `others` about. */
+async function spinAt(
+  others: PreplacedUnit[] = [],
+  gear: string[] = [],
+  puppets: string[] = [],
+) {
+  const b = await board(
+    [placed("chieftain", 4, 2), placed("orc", 5, 2, 1), ...others],
+    {},
+    { hand: gear },
+    [],
+    { ...PUPPET_ART, ...BANNER_ART },
+    ["chieftain", ...puppets],
+  );
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(4, 2);
+  });
+  b.game.handleTileClick(4, 2);
+  b.game.handleTileClick(5, 2);
+  return { ...b, chief: b.unit("chieftain") };
+}
+
+test("the chieftain's spin hurts the squares around him - his target in full, the rest by two-thirds - and nobody two squares off", async () => {
+  const { unit, clip, chief } = await spinAt([
+    placed("knight", 3, 3, 1),
+    placed("ogre", 6, 2, 1),
+  ]);
+  deepEqual(
+    [unit("orc").hp, unit("knight").hp, unit("ogre").hp],
+    [700, 800, 4000],
+  );
+  equal(clip(chief), "Ability", "two hurt: he spins");
+});
+
+test("then he draws every enemy within two squares a square in, flinching as his spin's Ability tag comes", async () => {
+  const { unit, clip, frames, advance } = await spinAt(
+    [placed("knight", 3, 3, 1), placed("ogre", 6, 0, 1)],
+    [],
+    ["ogre"],
+  );
+  const ogre = unit("ogre");
+  deepEqual([ogre.x, ogre.y, ogre.hp], [5, 1, 4000], "in the rules, unhurt");
+  const at = (frame: RenderState) => frame.visualPositions.get(ogre.id)!;
+  deepEqual(at(frames.at(-1)!), { x: 6, y: 0 }, "drawn where it stood");
+  advance(240);
+  deepEqual(at(advance(0)), { x: 6, y: 0 }, "still, until 0.25s");
+  advance(160); // 0.4s: halfway through its 0.3s magnet move
+  const mid = at(advance(0));
+  near(mid.x, 5.5);
+  near(mid.y, 0.5);
+  equal(clip(ogre), "Damaged");
+});
+
+test("which spin he plays: his plain swing for one hurt and none drawn in, his Ability when he draws one in too, Ability2 for four hurt, AbilityBig when big", async () => {
+  let { clip, chief } = await spinAt();
+  equal(clip(chief), "Attack", "just the orc");
+
+  ({ clip, chief } = await spinAt([placed("ogre", 6, 0, 1)]));
+  equal(clip(chief), "Ability", "one hurt, one drawn in");
+
+  ({ clip, chief } = await spinAt([
+    placed("knight", 3, 3, 1),
+    placed("archer", 3, 1, 1),
+    placed("ogre", 4, 3, 1),
+  ]));
+  equal(clip(chief), "Ability2", "four hurt");
+
+  ({ clip, chief } = await spinAt([placed("knight", 3, 3, 1)], ["rage"]));
+  equal(clip(chief), "AbilityBig");
+});
+
+test("only the other side counts as hurt: a spin that catches an ally of his too is still his plain swing", async () => {
+  const { game, unit, clip } = await board(
+    [placed("reckless", 4, 2), placed("orc", 5, 2, 1), placed("knight", 3, 2)],
     {},
     {},
     [],
     PUPPET_ART,
-    ["lunger", "orc"],
+    ["reckless"],
   );
-  game.handleTileClick(1, 2);
   game.handleTileClick(4, 2);
-  const orc = unit("orc");
-  deepEqual([orc.x, orc.y], [5, 2]);
-  // From the 0.4s hit, eased in and out over a second: halfway at 0.9s.
-  const xAt = (frame: RenderState) => frame.visualPositions.get(orc.id)!.x;
-  advance(400);
-  near(xAt(advance(500)), 4.5);
+  game.handleTileClick(5, 2);
+  deepEqual([unit("orc").hp, unit("knight").hp], [700, 800]);
+  equal(clip(unit("reckless")), "Attack");
+});
+
+test("one who only draws enemies in plays his Ability when he draws one, and loads every spin's effects with the board", async () => {
+  const fetched = recordFetches();
+  const { game, unit, clip } = await board(
+    [placed("puller", 4, 2), placed("orc", 5, 2, 1), placed("ogre", 6, 0, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["puller"],
+  );
+  for (const fx of ["spin", "spin2", "spinBig"]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/fx/${fx}.Puppet`)),
+      `fx/${fx} loaded`,
+    );
+  }
+  game.handleTileClick(4, 2);
+  game.handleTileClick(5, 2);
+  deepEqual([unit("ogre").x, unit("ogre").y], [5, 1]);
+  equal(clip(unit("puller")), "Ability");
+});
+
+test("a spin's own effect bursts on his tile, and every spin's loads with the board", async () => {
+  const fetched = recordFetches();
+  const { advance } = await spinAt([placed("knight", 3, 3, 1)]);
+  for (const fx of ["spin", "spin2", "spinBig"]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/fx/${fx}.Puppet`)),
+      `fx/${fx} loaded`,
+    );
+  }
+  await settle();
+  deepEqual(advance(90).castEffects, [], "not before 0.1s");
+  advance(20);
+  await settle();
+  const [burst] = advance(0).castEffects;
+  deepEqual([burst!.x, burst!.y], [4, 2]);
+
+  // Four hurt: his Ability2's.
+  const four = await spinAt([
+    placed("knight", 3, 3, 1),
+    placed("archer", 3, 1, 1),
+    placed("ogre", 4, 3, 1),
+  ]);
+  four.advance(110);
+  await settle();
+  equal(four.advance(0).castEffects.length, 1);
+
+  // A big spin's own, from its AbilityBig.
+  const big = await spinAt([placed("knight", 3, 3, 1)], ["rage"]);
+  big.advance(110);
+  await settle();
+  equal(big.advance(0).castEffects.length, 1);
 });
 
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {

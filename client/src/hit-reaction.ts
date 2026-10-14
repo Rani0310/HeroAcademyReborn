@@ -169,8 +169,6 @@ export function isAttackAnim(name: AnimName): boolean {
 export const SHOVE_SECONDS = 0.1;
 /** A pull by an attacker with a `MagnetRange` (0x519e50). */
 export const MAGNET_SHOVE_SECONDS = 0.3;
-/** ...stretched to a second when the attacker itself moved in the action - the chieftain's lunge (fld1 at 0x43160f, after FUN_00435c60). */
-export const MAGNET_LUNGE_SHOVE_SECONDS = 1;
 /** An `arcingKnockback` (0x52c250), which in a single hit also hops 60 points and spins once. */
 export const ARCING_SHOVE_SECONDS = 0.6;
 
@@ -206,18 +204,17 @@ export function arcingHop(
  * as it flinches (FUN_00431590): the arcing time for an
  * `arcingKnockback`, the magnet time for an attacker with a MagnetRange,
  * else the usual SHOVE_SECONDS. `attack` is null for a cast, which has
- * no attacker and takes the usual time. A magnet pull takes a second when
- * the attacker itself `moved` in the same action (FUN_00435c60): the
- * chieftain's lunge.
+ * no attacker and takes the usual time. The original stretches a magnet
+ * move to a second when the attacker itself moved in the action
+ * (FUN_00435c60), but no such move happens to a unit the remake models: a
+ * MagnetRange attacker's blow shoves only an `<AutoKnockback/>` type (a
+ * TF2 one), and its pull doesn't follow a lunge (see rules' magnetPull).
  */
 export function shoveSeconds(
   attack: Pick<AttackSpec, "arcingKnockback" | "magnetRange"> | null,
-  moved = false,
 ): number {
   if (attack?.arcingKnockback) return ARCING_SHOVE_SECONDS;
-  if (attack && attack.magnetRange > 0) {
-    return moved ? MAGNET_LUNGE_SHOVE_SECONDS : MAGNET_SHOVE_SECONDS;
-  }
+  if (attack && attack.magnetRange > 0) return MAGNET_SHOVE_SECONDS;
   return SHOVE_SECONDS;
 }
 

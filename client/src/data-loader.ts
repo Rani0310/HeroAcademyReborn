@@ -333,6 +333,8 @@ function parseAttackSpec(
     arcingKnockback: flag("arcingKnockback"),
     magnetRange: el ? attrInt(el, "MagnetRange", 0) : 0,
     intercept: el ? attrInt(el, "Intercept", 0) : 0,
+    // Set by the attribute's mere presence (0x48e455): whirlwind="".
+    whirlwind: el?.hasAttribute("whirlwind") ?? false,
     aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 1) : 1,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),

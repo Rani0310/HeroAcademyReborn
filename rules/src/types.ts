@@ -166,9 +166,11 @@ export interface AttackSpec {
    */
   arcingKnockback: boolean;
   /**
-   * `<AttackInfo MagnetRange="2">` (chieftain), AttackInfo `0x18`. Only its
-   * effect on how long a pulled target takes to travel (0.3s, see
-   * FUN_00431590) is used so far.
+   * `<AttackInfo MagnetRange="2">` (chieftain), AttackInfo `0x18`. After
+   * his hits land, every enemy within this many squares of him is moved by
+   * his `knockback` (-1: a square toward him) - see combat.ts magnetPull -
+   * and his blow itself moves nobody. The client times the move at 0.3s
+   * (FUN_00431590).
    */
   magnetRange: number;
   /**
@@ -178,6 +180,14 @@ export interface AttackSpec {
    * see queries.ts lungeLanding. 0 for every other unit.
    */
   intercept: number;
+  /**
+   * `<AttackInfo whirlwind=""/>` (the chieftain), AttackInfo `0x75`, set by
+   * the attribute's presence (0x48e455): his blast is centred on him rather
+   * than his target (FUN_00445cd0 at 0x445d24), the target taking the full
+   * hit and every other unit a flat `aoeDamageConservation`
+   * (FUN_0044e760 at 0x44e795).
+   */
+  whirlwind: boolean;
   /**
    * Damage multiplier for every AoE-splash target other than the one
    * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`

@@ -2680,6 +2680,213 @@ test("lunge: only the unit he lunges at is hit - his blast doesn't spread, thoug
   deepEqual(hitIds(struck), [target.id, below.id, behind.id]);
 });
 
+/** The chieftain's spin: 300 Power, a whirlwind of 1 at a flat 0.66667, a pull of 1 for every enemy within 2. */
+const spinner = (x: number, y: number) =>
+  createUnit(
+    "chieftain",
+    unitStats({
+      aoeRadius: 1,
+      attack: {
+        whirlwind: true,
+        aoeDamageConservation: 0.66667,
+        knockback: -1,
+        magnetRange: 2,
+      },
+    }),
+    0,
+    x,
+    y,
+  );
+
+test("whirlwind: his blast is the eight squares around him - his target at full, the rest at a flat share - not around his target", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 5, 2);
+  const corner = createUnit("c", unitStats(), 1, 3, 1); // beside him, 2 from the target
+  const below = createUnit("b", unitStats(), 1, 4, 3);
+  const pastTarget = createUnit("p", unitStats(), 1, 6, 2); // beside the target, 2 from him
+  const ally = createUnit("a", unitStats(), 0, 3, 2);
+  const result = resolveAttack(
+    gameState([chief, target, corner, below, pastTarget, ally]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [target.id, 300],
+      [corner.id, 200], // trunc(300 x 0.66667)
+      [below.id, 200],
+    ],
+  );
+});
+
+test("magnet pull: after the hits, every enemy within his MagnetRange comes a square toward him - not one beside him, an ally, a crystal or one out of range", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 3);
+  const beside = createUnit("b", unitStats(), 1, 3, 2);
+  const inRow = createUnit("r", unitStats(), 1, 6, 2);
+  const corner = createUnit("c", unitStats(), 1, 6, 0);
+  const lowLeft = createUnit("l", unitStats(), 1, 2, 4);
+  const fallen = body(1, 6, 4);
+  const ally = createUnit("a", unitStats(), 0, 4, 0);
+  const gem = crystal(2, 0, { notKnockbackable: true });
+  const far = createUnit("f", unitStats(), 1, 7, 2);
+  const state = gameState([
+    chief,
+    target,
+    beside,
+    inRow,
+    corner,
+    lowLeft,
+    fallen,
+    ally,
+    gem,
+    far,
+  ]);
+  const result = resolveAttack(state, chief.id, target.id);
+  const moves = result.events.flatMap((e) =>
+    e.type === "knockback" ? [[e.unitId, e.to.x, e.to.y]] : [],
+  );
+  // Row by row, lowest first, as the board gathers them.
+  deepEqual(moves, [
+    [corner.id, 5, 1],
+    [inRow.id, 5, 2],
+    [lowLeft.id, 3, 3],
+    [fallen.id, 5, 3],
+  ]);
+  deepEqual(
+    eventTypes(result.events).slice(0, 2),
+    ["damage", "damage"],
+    "after the hits",
+  );
+  applyAttackResult(state, result);
+  deepEqual([inRow.x, inRow.y, fallen.x, fallen.y], [5, 2, 5, 3]);
+});
+
+test("magnet pull: units after one square go one at a time, in the board's order - the first takes it", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 3, 2);
+  const up = createUnit("u", unitStats(), 1, 6, 1);
+  const level = createUnit("l", unitStats(), 1, 6, 2);
+  const down = createUnit("d", unitStats(), 1, 6, 3);
+  const result = resolveAttack(
+    gameState([chief, target, down, level, up]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.events.flatMap((e) => (e.type === "knockback" ? [e.unitId] : [])),
+    [up.id],
+  );
+});
+
+test("magnet pull: a unit the spin knocked out lies in the way of nobody, and one it killed outright is gone", () => {
+  // A made-up spin two squares wide.
+  const chief = spinner(4, 2);
+  chief.stats.aoeRadius = 2;
+  const target = createUnit("t", unitStats({ hitpoints: 100 }), 1, 5, 2);
+  const behind = createUnit("b", unitStats(), 1, 6, 2);
+  const skeleton = createUnit(
+    "s",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    6,
+    1,
+  );
+  const result = resolveAttack(
+    gameState([chief, target, behind, skeleton]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.knockedOut]),
+    [
+      [target.id, true],
+      [behind.id, false],
+      [skeleton.id, true],
+    ],
+  );
+  // The fallen target's square is free to be pulled onto; the skeleton
+  // isn't pulled at all.
+  deepEqual(
+    result.pulled.map((p) => [p.unitId, p.to.x, p.to.y]),
+    [[behind.id, 5, 2]],
+  );
+});
+
+test("magnet pull: a magnet attacker whose blow pushes sends them away from him instead, as far as the edge", () => {
+  const pusher = createUnit(
+    "p",
+    unitStats({ attack: { knockback: 2, magnetRange: 2 } }),
+    0,
+    6,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 7, 2);
+  const result = resolveAttack(
+    gameState([pusher, target]),
+    pusher.id,
+    target.id,
+  );
+  deepEqual(result.pulled, [
+    { unitId: target.id, from: { x: 7, y: 2 }, to: { x: 8, y: 2 } },
+  ]);
+});
+
+test("applyAttackResult: a pull for a unit gone from the state is skipped", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 3, 2);
+  const far = createUnit("f", unitStats(), 1, 6, 2);
+  const state = gameState([chief, target, far]);
+  const result = resolveAttack(state, chief.id, target.id);
+  equal(result.pulled.length, 1);
+  const without = gameState([chief, target]);
+  applyAttackResult(without, result);
+  deepEqual([far.x, far.y], [6, 2], "untouched");
+});
+
+test("magnet pull: none after a lunge, and a magnet attacker's blow shoves nothing itself", () => {
+  // Lunging: no pull for the unit two squares below where he lands.
+  const lunger = spinner(1, 2);
+  lunger.stats.attack.intercept = 4;
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const near = createUnit("n", unitStats(), 1, 3, 4);
+  const lunged = resolveAttack(
+    gameState([lunger, target, near]),
+    lunger.id,
+    target.id,
+  );
+  deepEqual(
+    lunged.events.filter((e) => e.type === "knockback"),
+    [],
+  );
+
+  // A wide blast round the target: a unit three squares from him would be
+  // pulled by the blow itself, but a magnet attacker's blow moves nobody.
+  const wide = createUnit(
+    "w",
+    unitStats({
+      aoeRadius: 2,
+      attack: { aoeDamageConservation: 1, knockback: -1, magnetRange: 2 },
+    }),
+    0,
+    2,
+    2,
+  );
+  const front = createUnit("f", unitStats(), 1, 3, 2);
+  const far = createUnit("r", unitStats(), 1, 5, 3);
+  const struck = resolveAttack(
+    gameState([wide, front, far]),
+    wide.id,
+    front.id,
+  );
+  deepEqual(hitIds(struck), [front.id, far.id]);
+  deepEqual(
+    struck.events.filter((e) => e.type === "knockback"),
+    [],
+  );
+});
+
 test("AoE: an attacker without a corpse explosion spreads no blast from a body", () => {
   // A made-up wraith with a blast: its consume stomps the body and hits
   // nothing else (FUN_00445cd0 at 0x445e18).

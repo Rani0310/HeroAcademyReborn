@@ -121,6 +121,8 @@ export interface AttackResult {
   /** A chieftain's lunge: the square he left and the one he landed on, beside his target, before he struck - see queries.ts lungeLanding. Null for any other attack. */
   lunge: { from: GridPos; to: GridPos } | null;
   hits: Hit[];
+  /** Units a MagnetRange attacker's pull moved after the hits, in the order it moved them - see magnetPull. */
+  pulled: { unitId: number; from: GridPos; to: GridPos }[];
   /** Knocked-out bodies stomped rather than hit: the one the attack was aimed at (a wraith's Consume), and one on the square a lunge lands on. */
   stomped: number[];
   /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
@@ -298,13 +300,15 @@ function blastNeighbours(
     return [];
   }
   if (spec.corpseExplosion > 0 !== target.knockedOut) return [];
+  // A whirlwind spins round the attacker himself (0x445d24).
+  const centre = spec.whirlwind ? attacker : target;
   const caught = state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
     if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
     return withinRadius(
       u,
-      target,
+      centre,
       attacker.stats.aoeRadius,
       spec.aoeUsesGridDistance,
     );
@@ -653,6 +657,67 @@ function resolveHits(
 }
 
 /**
+ * The pull an attacker with a MagnetRange (the chieftain's 2) gives once
+ * his hits have landed: the original's FUN_0044fd00, run at 0x447596.
+ * Every enemy within MagnetRange of him (a full square, or a diamond with
+ * `aoeUsesGridDistance`) - a body too - is moved his `knockback` squares
+ * (-1: one toward him) along the line to him, diagonals included
+ * (FUN_00450a60/FUN_00450b20 with the attacker as the impact). They go in
+ * the board's gather order, row by row from the lowest (vtable 0x68 - the
+ * same order chainArc's ties follow), each landing before the next, so the
+ * first to a square takes it; a unit beside him has nowhere to go. A
+ * `<NotKnockbackable/>` unit (a crystal) never moves, and one the hits
+ * killed outright is gone. Standing units block, as for any shove.
+ */
+function magnetPull(
+  state: GameState,
+  attacker: Unit,
+  hits: Hit[],
+): { unitId: number; from: GridPos; to: GridPos }[] {
+  const spec = attacker.stats.attack;
+  const knockedOut = new Set(
+    hits.filter((h) => h.knockedOut).map((h) => h.unitId),
+  );
+  const moved = new Map<number, GridPos>();
+  const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
+  const blocked = (x: number, y: number, mover: Unit) =>
+    state.units.some((u) => {
+      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+      const at = posOf(u);
+      return at.x === x && at.y === y;
+    });
+  const caught = state.units
+    .filter(
+      (u) =>
+        u.player !== attacker.player &&
+        withinRadius(u, attacker, spec.magnetRange, spec.aoeUsesGridDistance),
+    )
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const out: { unitId: number; from: GridPos; to: GridPos }[] = [];
+  const toward = Math.sign(spec.knockback);
+  for (const unit of caught) {
+    if (unit.stats.notKnockbackable) continue;
+    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
+    const step = {
+      x: Math.sign(unit.x - attacker.x) * toward,
+      y: Math.sign(unit.y - attacker.y) * toward,
+    };
+    let pos = { x: unit.x, y: unit.y };
+    for (let i = 0; i < Math.abs(spec.knockback); i++) {
+      const next = { x: pos.x + step.x, y: pos.y + step.y };
+      if (!inBounds(state.board, next.x, next.y)) break;
+      if (blocked(next.x, next.y, unit)) break;
+      pos = next;
+    }
+    if (pos.x !== unit.x || pos.y !== unit.y) {
+      moved.set(unit.id, pos);
+      out.push({ unitId: unit.id, from: { x: unit.x, y: unit.y }, to: pos });
+    }
+  }
+  return out;
+}
+
+/**
  * Works out everything one attack does, without mutating `state`. Throws
  * if either unit id is unknown - callers pass ids straight from a Move, so
  * a miss is a bug, not a game condition.
@@ -746,7 +811,10 @@ export function resolveAttack(
         ? spec.meleeDamageMultiplier
         : spec.rangedDamageMultiplier,
       damageType: attacker.stats.damageType,
-      knockback: spec.knockback,
+      // A magnet attacker's blow moves nobody itself (FUN_004460d0 passes
+      // MagnetRange > 0 at 0x44738c, which FUN_00450b20 takes as "don't");
+      // its pull comes after, below.
+      knockback: spec.magnetRange > 0 ? 0 : spec.knockback,
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
@@ -759,6 +827,10 @@ export function resolveAttack(
   const lunge = landing
     ? { from: { x: attacker.x, y: attacker.y }, to: landing }
     : null;
+  // A MagnetRange attacker then draws in every enemy around him - unless
+  // he lunged (0x44758b).
+  const pulled =
+    spec.magnetRange > 0 && !landing ? magnetPull(view, striker, hits) : [];
   const events: GameEvent[] = [
     ...(lunge
       ? [{ type: "lunge", unitId: attacker.id, ...lunge } as const]
@@ -768,6 +840,7 @@ export function resolveAttack(
       ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
       : []),
     ...hitEvents,
+    ...pulled.map((p): GameEvent => ({ type: "knockback", ...p })),
   ];
 
   // The attacker's own "spend on your next attack" buffs (weaken it's
@@ -827,6 +900,7 @@ export function resolveAttack(
     attackerId: attacker.id,
     lunge,
     hits,
+    pulled,
     stomped,
     soulsGained: gained,
     raised,
@@ -1153,6 +1227,13 @@ export function applyAttackResult(
   }
   // A copy, so a plan applied to two states never shares the unit.
   if (result.raised) state.units.push({ ...result.raised, buffs: [] });
+  for (const pull of result.pulled) {
+    const unit = state.units.find((u) => u.id === pull.unitId);
+    if (unit) {
+      unit.x = pull.to.x;
+      unit.y = pull.to.y;
+    }
+  }
   const attacker = state.units.find((u) => u.id === result.attackerId);
   if (attacker) {
     // A lunge's landing square, which the stomp above has just cleared.

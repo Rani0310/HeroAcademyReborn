@@ -1537,13 +1537,17 @@ export class GameController {
         directPaths.add(WITCH_CORPSE_EXPLOSION_BIG);
       }
       // A cut-down, execute or corpse-explosion attack can play the Ability
-      // clip, effects and all (see #attack).
-      if (
-        (stats?.attack.cutdownBonus ?? 0) > 0 ||
-        stats?.attack.execute ||
-        corpseExplodes
-      ) {
-        for (const tag of clipPuppet?.spawnEffectTags.Ability ?? []) {
+      // clip, effects and all, and a spin any of the three (see #attack).
+      const abilityClips: AnimName[] =
+        stats?.attack.whirlwind || (stats?.attack.magnetRange ?? 0) > 0
+          ? ["Ability", "Ability2", "AbilityBig"]
+          : (stats?.attack.cutdownBonus ?? 0) > 0 ||
+              stats?.attack.execute ||
+              corpseExplodes
+            ? ["Ability"]
+            : [];
+      for (const clip of abilityClips) {
+        for (const tag of clipPuppet?.spawnEffectTags[clip] ?? []) {
           paths.add(tag.filename);
         }
       }
@@ -4740,6 +4744,17 @@ export class GameController {
     // the one he landed on over the clip's first Attack tag
     // (FUN_0042d720 at 0x42e49b; FUN_00449820 at 0x44a0e4).
     const lunge = result.lunge;
+    // The chieftain's spin: a whirlwind that hurt two or more of the other
+    // side spins with his Ability - Ability2 for four or more, AbilityBig
+    // for a big attack - and so does a MagnetRange attack that drew one of
+    // them in (FUN_0042d720 at 0x42e4c1-0x42e516, counting hurt and moved
+    // records of the other side at 0x42e10f/0x42e128).
+    const hurt = result.hits.filter(
+      (h) =>
+        h.damage > 0 && this.#unitById(h.unitId)!.player !== attacker.player,
+    ).length;
+    const spins = spec.whirlwind && hurt > 1;
+    const draws = spec.magnetRange > 0 && result.pulled.length > 0;
     const animName: AnimName =
       raising || exploding
         ? "Ability"
@@ -4749,12 +4764,18 @@ export class GameController {
             : "Ability"
           : lunge
             ? "AttackMove"
-            : attackAnim(
-                requestedAnim,
-                bigAttack,
-                this.#dualWielding(attacker),
-                (name) => !!attackerPuppet?.clips[name],
-              );
+            : spins || draws
+              ? bigAttack
+                ? "AbilityBig"
+                : spins && hurt >= 4
+                  ? "Ability2"
+                  : "Ability"
+              : attackAnim(
+                  requestedAnim,
+                  bigAttack,
+                  this.#dualWielding(attacker),
+                  (name) => !!attackerPuppet?.clips[name],
+                );
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active. A consume that earns
     // the wraith a new tier then plays that look's Ability flourish, as
@@ -4786,8 +4807,12 @@ export class GameController {
     // 0.208s - from the corner of its box (see #tagPoint), facing its
     // target: #triggerBoneEffects leaves an Ability clip's to the action
     // that plays it, as a heal does.
-    if (animName === "Ability") {
-      for (const tag of attackerPuppet?.spawnEffectTags.Ability ?? []) {
+    if (
+      animName === "Ability" ||
+      animName === "Ability2" ||
+      animName === "AbilityBig"
+    ) {
+      for (const tag of attackerPuppet?.spawnEffectTags[animName] ?? []) {
         if (tag.bone) continue;
         void this.#loadAndPushCastEffect(
           tag.filename,
@@ -4883,8 +4908,7 @@ export class GameController {
     // as above) from a unit with a meleeDamageMultiplier gets the unit's
     // alternate name: the archer's point-blank "Wasted Scroll".
     if (bigAttack) {
-      const alt =
-        (spec.meleeDamageMultiplier !== 1 && !firesVisual) || !!lunge;
+      const alt = (spec.meleeDamageMultiplier !== 1 && !firesVisual) || !!lunge;
       this.#banners.push({
         text: bannerText(
           lookupString(bannerNameKey(attacker.typeName, alt), ""),
@@ -5002,7 +5026,7 @@ export class GameController {
         flinchOf,
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
-        shoveSecs: shoveSeconds(spec, !!lunge),
+        shoveSecs: shoveSeconds(spec),
         // A single hit from an arcing attacker hops its survivors over;
         // several take the eased move (FUN_0044af60).
         hop: spec.arcingKnockback && tagTimes.length <= 1,
