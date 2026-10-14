@@ -1569,6 +1569,57 @@ loader's `whirlwind`, and the client: `puppet-loader.ts` (`Ability2`,
 `AbilityBig`), and `game-controller.ts` (`#attack`'s clip choice and its
 effects, `#preloadEffects`).
 
+### The Barbed Crystal's charge (confirmed 2026-10-13)
+
+The Barbed Crystal (`SpikyMediumCrystal`, in challenge040 and the orc
+board in `gameboards.xml`) has `<MaxCharge>1</MaxCharge>` and
+`<AttackInfo ChargeCost="1"/>`. The game's own help text is "You can attack
+once per turn with this crystal". Its puppet shows its thorns and bright
+vines only under the `Charge` category: each part's default is the gray
+vine or nothing. Read from raw disassembly:
+
+- **Where it lives.** MaxCharge is EntityTypeInfo `+0x17c`, default 0
+  (`0x48eaf6`). ChargeCost is AttackInfo `+0xa0`, default 0 (constructor
+  `FUN_0048dba0`, `0x48dcbd`). A unit's charges are entity `+0x54`, set to
+  MaxCharge when it's made (`FUN_00443300`, `0x443365`).
+- **Attacking.** The targeting check `FUN_00444aa0` refuses every target
+  while ChargeCost is more than the unit's charges (`0x444af4`). The
+  resolver `FUN_004460d0` bails on the same test and otherwise subtracts
+  the cost (`0x4461c5`-`0x4461e4`), before anything else happens. A unit
+  with no ChargeCost never needs a charge. The TF2 dispenser has
+  `ChargeCost="1"` but no MaxCharge, so it can never attack.
+- **Growing back.** `FUN_0045a700` sets every entity of player `+0x28` that
+  is on the board and not in state 9 or 10 (KO'd, gone) back to its type's
+  MaxCharge (`0x45a743`). Its only caller is `FUN_0045a030`, the routine
+  that ends a turn. Its only caller is `0x47dc90`, the callback behind the
+  Submit confirmation ("You have unspent action points!",
+  `Game_Submit_Round.mp3` / `Game_Cancel_Submission.mp3`). That routine also
+  ages that player's own bodies against `knockoutDeathThreshold`
+  (`FUN_0045a160`) and deals that player's tiles (`FUN_004592c0`). So a
+  crystal's thorns come back as its own side's turn ends. A challenge
+  hides Submit, so within one there's no regrowth.
+- **The look.** `FUN_0043f740(n)` turns the puppet's `Charge` category on
+  for `n > 0` and off otherwise. The category is looked up by name
+  (`0x51ed4c`, cached at `0x5a3200`). It has three callers:
+  - the unit view builder (`0x43ea21`), from the entity's charges;
+  - the undo snap (`0x42b643`);
+  - the Attack case of the action visuals (`0x42edd1`), called at once with
+    no delay, from the charges the attacker's record saved after the action
+    (`+0x9c`, filled from `+0x54` at `0x42d6c4`).
+
+  The refill itself doesn't call it. The view only picks the new charge up
+  when it's next built, which in the original is the next time the game is
+  opened. So as the throw starts, the crystal loses `Charge`. Its `Atk01`
+  clip's thirteen time-0 OverrideAttachment tags put the bright vines and
+  thorns back on for the clip, and they're gone when the clip ends.
+
+Ported in `rules/src` (`UnitStats.maxCharge`, `AttackSpec.chargeCost`,
+`Unit.charge` from `createUnit`, `computeAttackTargets`' check,
+`applyAttackResult`'s spend, `moves.ts` `refillCharges` at a turn's end),
+the loader, and `game-controller.ts` (`#poseCategories`' `Charge`,
+`endTurn`'s refill). The `charge` dock item ("Charge Up": `<Effect
+type="heal" target="Charge">`) isn't in any shipped deck and isn't ported.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its

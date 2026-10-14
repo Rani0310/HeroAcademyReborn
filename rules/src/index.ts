@@ -93,4 +93,9 @@ export {
   returnTileToChest,
 } from "./deck.js";
 export type { Move } from "./moves.js";
-export { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";
+export {
+  generateMoves,
+  applyMove,
+  applyMoveVerbose,
+  refillCharges,
+} from "./moves.js";

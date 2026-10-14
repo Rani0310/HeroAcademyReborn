@@ -142,9 +142,12 @@ export function hasLineOfSight(
  * the original's targeting check FUN_00444aa0 lets a raiser through at
  * 0x444b6c, a wraith at 0x444b97 and a witch at 0x444ba5, and turns a
  * crystal away at 0x444c2e. The bodies come last, so a caller matching
- * targets by tile prefers a standing unit.
+ * targets by tile prefers a standing unit. Nothing at all while its attack
+ * costs more charges than it holds (0x444af4): a Barbed Crystal that has
+ * thrown its thorns this turn.
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
+  if (unit.stats.attack.chargeCost > unit.charge) return [];
   const bodies =
     unit.stats.soulLeech ||
     unit.stats.raiseDead ||

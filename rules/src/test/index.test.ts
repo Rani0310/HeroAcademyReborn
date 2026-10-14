@@ -38,6 +38,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "generateMoves",
     "applyMove",
     "applyMoveVerbose",
+    "refillCharges",
   ] as const;
   for (const name of names) {
     equal(typeof api[name], "function", `missing export: ${name}`);

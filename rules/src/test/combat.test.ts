@@ -2907,3 +2907,26 @@ test("AoE: an attacker without a corpse explosion spreads no blast from a body",
   deepEqual(hitIds(result), []);
   deepEqual(result.stomped, [fallen.id]);
 });
+
+test("applyAttackResult: an attack takes its ChargeCost off the attacker's charges", () => {
+  const crystal = createUnit(
+    "barbed",
+    unitStats({ maxRange: 3, maxCharge: 1, attack: { chargeCost: 1 } }),
+    0,
+    2,
+    2,
+  );
+  const enemy = createUnit("e", unitStats(), 1, 4, 2);
+  const state = gameState([crystal, enemy]);
+  applyAttackResult(state, resolveAttack(state, crystal.id, enemy.id));
+  equal(findUnit(state, crystal.id).charge, 0);
+  equal(findUnit(state, enemy.id).hp, 700, "and still hits");
+});
+
+test("applyAttackResult: an attack with no ChargeCost leaves the attacker's charges as they are", () => {
+  const unit = createUnit("u", unitStats({ maxCharge: 2 }), 0, 2, 2);
+  const enemy = createUnit("e", unitStats(), 1, 3, 2);
+  const state = gameState([unit, enemy]);
+  applyAttackResult(state, resolveAttack(state, unit.id, enemy.id));
+  equal(findUnit(state, unit.id).charge, 2);
+});

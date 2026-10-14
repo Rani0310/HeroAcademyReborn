@@ -48,6 +48,14 @@ export interface Unit {
    * original's KO routine never resets it.
    */
   soulsConsumed: number;
+  /**
+   * The charges the unit holds, the original's entity `+0x54`: its type's
+   * `maxCharge` from the start (0x443365), less each attack's `chargeCost`
+   * (see AttackSpec.chargeCost), and topped back up to `maxCharge` as its
+   * side's turn ends, unless it's knocked out (see moves.ts
+   * refillCharges). The Barbed Crystal's one charge is its thorns.
+   */
+  charge: number;
 }
 
 /**
@@ -119,6 +127,7 @@ export function createUnit(
     knockedOut: false,
     buffs: [],
     soulsConsumed: 0,
+    charge: stats.maxCharge,
   };
 }
 

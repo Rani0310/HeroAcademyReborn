@@ -74,6 +74,7 @@ export async function loadDatabase(
         "BigAttackMultiplierThreshold",
         2.5,
       ),
+      maxCharge: childInt(entityEl, "MaxCharge", 0),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),
@@ -346,6 +347,7 @@ function parseAttackSpec(
     cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
     // Set by the attribute's mere presence (0x48e439): execute="".
     execute: el?.hasAttribute("execute") ?? false,
+    chargeCost: el ? attrInt(el, "ChargeCost", 0) : 0,
     attachOnHit,
     chain,
     meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,

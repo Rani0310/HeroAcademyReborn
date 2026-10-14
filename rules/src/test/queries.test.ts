@@ -386,3 +386,43 @@ test("blockerOf: of several enemies in the way, the first one in the last row th
   equal(blockerOf(state, shooter, { x: 4, y: 1 }), left);
   equal(blockerOf(gameState([shooter]), shooter, { x: 4, y: 1 }), null);
 });
+
+/** The Barbed Crystal: 3 squares' reach, one charge, and an attack that costs it. */
+const barbed = unitStats({
+  moveRange: 0,
+  maxRange: 3,
+  maxCharge: 1,
+  victoryUnit: true,
+  attack: { chargeCost: 1 },
+});
+
+test("computeAttackTargets: a Barbed Crystal aims while it holds its charge, and at nothing once it's spent", () => {
+  const crystal = createUnit("barbed", barbed, 0, 2, 2);
+  const enemy = createUnit("e", unitStats(), 1, 4, 2);
+  const state = gameState([crystal, enemy]);
+  deepEqual(
+    computeAttackTargets(state, crystal).map((u) => u.id),
+    [enemy.id],
+  );
+  crystal.charge = 0;
+  deepEqual(computeAttackTargets(state, crystal), []);
+});
+
+test("computeAttackTargets: an attack that costs a charge never aims from a unit that holds none (the TF2 dispenser)", () => {
+  const dispenser = createUnit(
+    "dispenser",
+    unitStats({ maxRange: 3, attack: { chargeCost: 1 } }),
+    0,
+    2,
+    2,
+  );
+  const enemy = createUnit("e", unitStats(), 1, 3, 2);
+  deepEqual(computeAttackTargets(gameState([dispenser, enemy]), dispenser), []);
+});
+
+test("computeAttackTargets: a unit with charges to spare still aims", () => {
+  const crystal = createUnit("barbed", barbed, 0, 2, 2);
+  crystal.charge = 2;
+  const enemy = createUnit("e", unitStats(), 1, 3, 2);
+  equal(computeAttackTargets(gameState([crystal, enemy]), crystal).length, 1);
+});

@@ -114,9 +114,25 @@ export function applyMoveVerbose(
   }
 
   if (next.ap <= 0) {
+    refillCharges(next, next.activePlayer);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
     next.ap = next.settings.actionPointsPerTurn;
   }
 
   return { state: next, events };
+}
+
+/**
+ * Tops `player`'s standing units back up to their full charges (see
+ * state.ts Unit.charge), mutating `state`: what the original does as that
+ * player's turn ends (FUN_0045a700, run by the turn-end routine
+ * FUN_0045a030 for the player whose turn it was). A knocked-out unit is
+ * left as it is. This is how a Barbed Crystal grows its thorns back.
+ */
+export function refillCharges(state: GameState, player: number): void {
+  for (const unit of state.units) {
+    if (unit.player === player && !unit.knockedOut) {
+      unit.charge = unit.stats.maxCharge;
+    }
+  }
 }

@@ -58,6 +58,7 @@ function unit(x: number, y: number, over: Partial<Unit> = {}): Unit {
     knockedOut: false,
     buffs: [],
     soulsConsumed: 0,
+    charge: 0,
     ...over,
   } as unknown as Unit;
 }

@@ -55,6 +55,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     roleBonus: 1,
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
+    maxCharge: 0,
     damageType: "physical",
     actionCost: 1,
     heal: null,
@@ -89,6 +90,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       corpseExplosion: 0,
       cutdownBonus: 0,
       execute: false,
+      chargeCost: 0,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,
@@ -131,6 +133,18 @@ const DATABASE = new Map<string, UnitStats>([
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   // A crystal: no Defense, so the knight's 300 lands whole.
   ["crystal", stats({ name: "crystal", victoryUnit: true })],
+  // The Barbed Crystal: one charge, which its throw costs.
+  [
+    "barbed",
+    stats({
+      name: "barbed",
+      victoryUnit: true,
+      moveRange: 0,
+      maxRange: 3,
+      maxCharge: 1,
+      attack: { ...stats().attack, chargeCost: 1 },
+    }),
+  ],
   // Her Defiance reaches the squares around her.
   [
     "paladin",
@@ -1281,6 +1295,22 @@ const CRYSTAL_ART = {
   "test/cracked.png": { w: 10, h: 10 },
   "test/broken.png": { w: 10, h: 10 },
 };
+// The Barbed Crystal's puppet: thorns only under the Charge category, and
+// an Attack clip that puts them on show from its first frame, the way the
+// shipped one's OverrideAttachment tags do.
+const BARBED_XML = TEST_PUPPET_XML.replace(
+  '<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>',
+  `<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Attachment name="thorns" textureName="test/thorns.png"/>
+  <Part type="Thorns" bone="BoneRoot" defaultAttachment="">
+    <Replacement category="Charge" attachment="thorns"/>
+  </Part>`,
+).replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.5"/>' +
+    '<Tag Type="OverrideAttachment" Time="0" Part="Thorns" Attachment="thorns"/>',
+);
+const BARBED_ART = { ...PUPPET_ART, "test/thorns.png": { w: 10, h: 10 } };
 // The crystal debuff's two puppets ("back" behind the crystal, "front" over
 // it). Each clip shows a picture of its own name ("backPlay"), then a
 // "...Late" one from halfway through, so a frame shows which clip is up
@@ -1482,6 +1512,7 @@ beforeEach(() => {
         return AXE_XML;
       }
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
+      if (url.endsWith("/test/barbed.Puppet")) return BARBED_XML;
       if (url.endsWith("/Effects/CrystalDebuff01.Puppet")) {
         return debuffXml("back");
       }
@@ -3539,6 +3570,74 @@ test("a crystal's look changes as its bar does, when the hit lands", async () =>
   game.handleTileClick(3, 2); // 400: broken up
   advance(500);
   equal(look(), "broken-hd.png");
+});
+
+/** A board with the human's Barbed Crystal at (1,2) and an orc in its reach at (3,2), and whether the crystal is showing its thorns. */
+async function barbedBoard() {
+  const b = await board(
+    [placed("barbed", 1, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    BARBED_ART,
+    ["barbed"],
+  );
+  const crystal = b.unit("barbed");
+  const thorny = () =>
+    b.frames
+      .at(-1)!
+      .poses.get(crystal.id)!
+      .some((part) => srcOf(part.image).endsWith("/thorns-hd.png"));
+  return { ...b, crystal, thorny };
+}
+
+test("a Barbed Crystal shows its thorns while it holds its charge, keeps them through its throw, and loses them as the throw ends", async () => {
+  const { game, unit, advance, crystal, thorny } = await barbedBoard();
+  equal(thorny(), true, "charged");
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(crystal.charge, 0, "spent in the rules at once");
+  equal(thorny(), true, "the Attack clip puts them on show");
+  advance(999);
+  equal(thorny(), true, "to the clip's last frame");
+  equal(unit("orc").hp, 700, "and the throw hit");
+  advance(100);
+  equal(thorny(), false, "gone once the clip ends");
+});
+
+test("a thrown Barbed Crystal has nothing to aim at for the rest of the turn", async () => {
+  const { game, unit } = await barbedBoard();
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets, [unit("orc")]);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets, []);
+});
+
+test("a Barbed Crystal grows its thorns back as the turn ends, and can throw again", async () => {
+  const { game, unit, advance, thorny } = await barbedBoard();
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  equal(thorny(), false);
+  game.endTurn();
+  advance(0);
+  equal(thorny(), true);
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets, [unit("orc")]);
+});
+
+test("undoing a Barbed Crystal's throw gives it its thorns and its throw back", async () => {
+  const { game, advance, thorny } = await barbedBoard();
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  equal(thorny(), false);
+  game.undo();
+  advance(0);
+  equal(thorny(), true);
+  game.handleTileClick(1, 2);
+  equal(game.attackTargets.length, 1);
 });
 
 test("a unit with art gets a pose to draw; one without art doesn't", async () => {

@@ -32,6 +32,7 @@ import {
   stompAt,
   resolveItemHeal,
   assaultSquareCount,
+  refillCharges,
 } from "@heroacademy/rules";
 import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
 import {
@@ -261,6 +262,9 @@ function healthCategory(hp: number, maxHp: number): string {
   if (percent >= 100) return "HealthFull";
   return percent > 50 ? "HealthMiddle" : "HealthWeak";
 }
+
+/** The category a puppet wears while its unit holds a charge, by the name the original looks up (0x51ed4c) - see #poseCategories. */
+const CHARGE_CATEGORY = "Charge";
 
 /**
  * Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no
@@ -1868,12 +1872,20 @@ export class GameController {
    * at HealthMiddle and breaking up at HealthWeak. Read off the HP its bar
    * is showing (#poseHp), since the original sets it whenever the bar
    * updates (FUN_0043d580) and when the puppet is made (FUN_0043e260).
+   * Plus CHARGE_CATEGORY while it holds a charge (rules' Unit.charge):
+   * the Barbed Crystal's thorns and bright vines. The original sets that
+   * one (FUN_0043f740) when the puppet is made (0x43ea21), on an undo
+   * (0x42b643) and at once as an attack starts (0x42edd1), from the charges
+   * left after it - so a thrown crystal loses its thorns as the throw
+   * begins, and only its Attack clip's own OverrideAttachment tags keep
+   * them on show until the clip ends.
    */
   #poseCategories(unit: Unit): Set<string> {
     const categories = this.#equipCategories(unit);
     categories.add(
       healthCategory(this.#poseHp(unit, this.#animMs), unit.maxHp),
     );
+    if (unit.charge > 0) categories.add(CHARGE_CATEGORY);
     return categories;
   }
 
@@ -3850,8 +3862,10 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP and
-   * drops the undo history (a finished turn can't be taken back).
+   * Ends the turn: tops the rack back up from the chest, refreshes AP, tops
+   * the side's units back up to full charges (rules' refillCharges - a
+   * Barbed Crystal grows its thorns back) and drops the undo history (a
+   * finished turn can't be taken back).
    *
    * This is only the tile/AP half of a turn - handing play to an opponent
    * needs a second player, which this prototype has no flow for. The deck
@@ -3869,6 +3883,7 @@ export class GameController {
     this.#deck = filled.deck;
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
+    refillCharges(this.game, this.game.activePlayer);
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();

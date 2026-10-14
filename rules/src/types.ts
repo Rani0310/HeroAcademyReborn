@@ -273,6 +273,17 @@ export interface AttackSpec {
    */
   execute: boolean;
   /**
+   * Charges an attack spends from the unit's own (see state.ts
+   * Unit.charge), from `<AttackInfo ChargeCost="1"/>` (the Barbed Crystal
+   * and the TF2 dispenser), AttackInfo `+0xa0`. The targeting check
+   * FUN_00444aa0 turns every target away while it's more than the unit
+   * holds (0x444af4), and the resolver takes it off (0x4461e2). 0 for
+   * every other unit (the AttackInfo constructor's default, 0x48dcbd), so
+   * they never need one. The dispenser holds none (no `<MaxCharge>`), so it
+   * never attacks.
+   */
+  chargeCost: number;
+  /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
    * (priestess applies weaken, bazooka applies physicalWeaknessDebuff).
@@ -369,6 +380,12 @@ export interface UnitStats {
    * stored at 0x48eb08).
    */
   bigAttackMultiplierThreshold: number;
+  /**
+   * The charges this unit holds when full (see state.ts Unit.charge), from
+   * `<MaxCharge>`: 1 for the Barbed Crystal, which "can attack once per
+   * turn". EntityTypeInfo `+0x17c`; 0 when absent (0x48eaf6).
+   */
+  maxCharge: number;
   damageType: string;
   attack: AttackSpec;
   actionCost: number;

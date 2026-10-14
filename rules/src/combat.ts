@@ -1212,7 +1212,8 @@ function applyHits(
 /**
  * Writes an AttackResult into `state` (mutating it): everything `applyHits`
  * does, plus stomping the body it was aimed at (see stomp.ts), growing a
- * wraith that consumed it and healing the attacker for leech. Meant to run
+ * wraith that consumed it, healing the attacker for leech and taking the
+ * attack's `chargeCost` off its charges (0x4461e2). Meant to run
  * on a state the caller already owns/cloned. Returns the units the attack
  * killed outright (`<DiesOnKnockOut/>`), which are no longer in
  * `state.units`; a stomped body isn't one of them.
@@ -1244,6 +1245,7 @@ export function applyAttackResult(
     attacker.soulsConsumed += result.soulsGained;
     attacker.maxHp += result.soulsGained * SOUL_LEECH_MAX_HP;
     if (result.leechHeal > 0) attacker.hp = result.attackerHpAfter;
+    attacker.charge -= attacker.stats.attack.chargeCost;
   }
   return died;
 }
