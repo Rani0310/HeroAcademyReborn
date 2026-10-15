@@ -5295,6 +5295,39 @@ test("its bolt flickers across each hop as it goes, a burst flashing on each uni
   deepEqual(frame.effectFlashes, []);
 });
 
+test("a chain heal stands a fallen ally back up on the way, and says so", async () => {
+  const { game, log, advance } = await board(
+    [
+      placed("shaman", 0, 2),
+      placed("archer", 1, 2, 0, { healthFraction: 0.5 }),
+      placed("knight", 2, 2, 0, { knockedOut: true }),
+    ],
+    {},
+    {},
+    [],
+    CHAIN_ART,
+  );
+  const [shaman, archer, knight] = game.game.units;
+  const hits = resolveHeal(game.game, shaman!.id, archer!.id).hits;
+  deepEqual(
+    hits.map((h) => [h.unitId, h.revived]),
+    [
+      [archer!.id, false],
+      [knight!.id, true],
+    ],
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  advance(2000);
+  equal(knight!.knockedOut, false);
+  equal(knight!.hp, hits[1]!.hpAfter);
+  ok(
+    log.includes(
+      `The heal chains on to revive knight with ${hits[1]!.hpAfter} HP.`,
+    ),
+  );
+});
+
 test("a chain heal reaches the next hurt ally too, all of it at once, and says who it chained to", async () => {
   const { game, log, advance } = await board(
     [

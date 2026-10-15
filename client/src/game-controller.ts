@@ -5230,7 +5230,9 @@ export class GameController {
       const chained = this.game.units.find((u) => u.id === extra.unitId);
       if (chained) {
         this.ui.log(
-          `The heal chains to ${chained.typeName} for ${extra.amount}.`,
+          extra.revived
+            ? `The heal chains on to revive ${chained.typeName} with ${extra.hpAfter} HP.`
+            : `The heal chains to ${chained.typeName} for ${extra.amount}.`,
         );
       }
     }

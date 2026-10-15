@@ -20,7 +20,10 @@
        - Attack: your warrior (1,1) hits the enemy knight (2,1) for 240
          rather than 160 (Power 200 x1.5, through its 20% Defense).
        - Heal:   your shaman (0,3) heals your hurt axe thrower (1,3), from
-         320 back to full - the rage makes a heal half as big again too.
+         320 back to full - the rage makes a heal half as big again too -
+         and its chain goes on to revive your fallen warrior (0,4) at 75.
+         Aim it at that warrior instead and it revives it at 150 and chains
+         on to heal the axe thrower +300.
      And one that keeps it: your witch (0,1) blowing up your own fallen
      warrior (0,4), with no enemy beside it, hits nobody, so nobody calms -
      and as it's your own side's body, nobody is enraged either. -->

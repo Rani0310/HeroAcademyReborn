@@ -348,18 +348,34 @@ function angleBetween(a: GridPos, b: GridPos): number {
 /** One possible next hop, with what the original ranks it by. */
 interface ChainHop {
   unit: Unit;
+  /** A heal's preference, ahead of distance - see healRank. 0 for every hop of an attack. */
+  rank: number;
   dist: number;
   angle: number;
 }
 
 /**
- * Whether `a` is the better next hop than `b`, by FUN_0044f0e0: nearer the
- * unit last struck; then the smaller angle off the attack's own heading;
- * then whichever the board's radius gather (FUN_00453320) reaches last -
- * it scans the box row by row, y then x ascending, and an exact tie is
- * inserted ahead of what it ties with.
+ * How much a heal's chain wants `unit` as its next link, lowest first: a
+ * knocked-out ally, then a hurt one, then one at full health - the
+ * comparator FUN_0044f0e0's heal mode, which settles these before distance
+ * (the HP fraction against 1.0 at 0x44f1f4-0x44f245, then the knocked-out
+ * state).
+ */
+function healRank(unit: Unit): number {
+  if (unit.knockedOut) return 0;
+  return unit.hp < unit.maxHp ? 1 : 2;
+}
+
+/**
+ * Whether `a` is the better next hop than `b`, by FUN_0044f0e0: for a heal,
+ * the one it wants more (healRank); then nearer the unit last struck; then
+ * the smaller angle off the attack's own heading; then whichever the
+ * board's radius gather (FUN_00453320) reaches last - it scans the box row
+ * by row, y then x ascending, and an exact tie is inserted ahead of what it
+ * ties with.
  */
 function betterHop(a: ChainHop, b: ChainHop): boolean {
+  if (a.rank !== b.rank) return a.rank < b.rank;
   if (a.dist !== b.dist) return a.dist < b.dist;
   if (a.angle !== b.angle) return a.angle < b.angle;
   return a.unit.y !== b.unit.y ? a.unit.y > b.unit.y : a.unit.x > b.unit.x;
@@ -369,12 +385,18 @@ function betterHop(a: ChainHop, b: ChainHop): boolean {
  * The chain arc after the primary target, as the original builds it
  * (FUN_0044eb30 and its next-hop comparator FUN_0044f0e0 - see
  * re/findings/steam_chain_gather.c). Each hop goes from the unit last struck
- * to a not-yet-struck unit on the same side - the caster's enemies for an
- * attack (wizard's lightning, `wantAllies` false), its allies for a heal
- * (shaman's chain heal) - within `chain.radius` of it: a full square, or a
- * Manhattan diamond with `aoeUsesGridDistance`. Of those it takes the
- * nearest by Manhattan distance, and between equally near ones the hop that
- * keeps closest to the way the attack was thrown - the smallest angle
+ * to a not-yet-struck unit within `chain.radius` of it - a full square, or
+ * a Manhattan diamond with `aoeUsesGridDistance`:
+ * - for an attack (the wizard's lightning), a standing enemy of the
+ *   caster's;
+ * - for a heal (the shaman's), an ally `canHeal` says the heal could reach
+ *   (FUN_004450d0, the healer's own targeting check, range aside): a
+ *   knocked-out one too, for a healer that can revive, and the chain goes
+ *   on from it. Never the healer itself.
+ *
+ * Of those it takes, for a heal, the one it wants most (healRank); then the
+ * nearest by Manhattan distance; then, between equally near ones, the hop
+ * that keeps closest to the way the attack was thrown - the smallest angle
  * between caster -> target and last struck -> candidate - so the bolt
  * carries on across the board rather than doubling back (see betterHop).
  * Up to `chain.jumps` hops, each at `chain.falloff` times the previous
@@ -385,7 +407,7 @@ export function chainArc(
   attacker: Unit,
   target: Unit,
   chain: ChainSpec,
-  wantAllies = false,
+  canHeal?: (unit: Unit) => boolean,
 ): TargetShare[] {
   const out: TargetShare[] = [];
   const struck = new Set<number>([attacker.id, target.id]);
@@ -397,11 +419,16 @@ export function chainArc(
   for (let jump = 0; jump < chain.jumps; jump++) {
     let best: ChainHop | null = null;
     for (const unit of state.units) {
-      if (unit.knockedOut || struck.has(unit.id)) continue;
-      if ((unit.player === attacker.player) !== wantAllies) continue;
+      if (struck.has(unit.id)) continue;
+      if (canHeal) {
+        if (unit.player !== attacker.player || !canHeal(unit)) continue;
+      } else if (unit.knockedOut || unit.player === attacker.player) {
+        continue;
+      }
       if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
       const hop = {
         unit,
+        rank: canHeal ? healRank(unit) : 0,
         dist: manhattanDistance(unit, from),
         angle: angleBetween(heading, {
           x: unit.x - from.x,

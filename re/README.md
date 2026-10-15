@@ -681,8 +681,8 @@ Shaolin sword sets it) with one jump fewer. The comparator:
 4. an exact tie is inserted ahead of what it ties with, so the gather's
    later tile wins (higher y, then higher x).
 
-Heal mode (the shaman; read in full 2026-10-14, not ported on this
-branch). The comparator is in heal mode when the unit last struck is on the
+Heal mode (the shaman; read in full and ported 2026-10-14). The
+comparator is in heal mode when the unit last struck is on the
 caster's side and not `AttackableByAll`. Then:
 - **Who can be a link.** Instead of rejecting knocked-out units, it asks the
   can-heal check `FUN_004450d0(candidate, 0, 0)`. That needs the caster's
@@ -695,28 +695,44 @@ caster's side and not `AttackableByAll`. Then:
   standing one, then a hurt one (HP fraction < 1.0, `0x52c140`) beats a
   full-health one (`0x44f1f4`-`0x44f245`).
 - **The gather** carries on from a knocked-out ally (`LAB_0044ecb9`: only an
-  enemy has to be standing).
+  enemy has to be standing). As it unwinds, each level drops a full-health
+  unit left at the end of the list (after the recursion, and
+  `FUN_0044f3e0` at the last link), the target included. So the list
+  never ends on one.
 - **The heal** (`FUN_00447cd0`). With `chainRadius` and `chainJumps` both
   above 0, it gathers from the target, knocked out or not (`0x447e50`-
-  `0x447efc`). It keeps the list in that order, with no trimming. For each
-  unit it then:
+  `0x447efc`), and keeps that order. For every unit it then:
   - skips one that fails `FUN_004450d0`;
-  - revives a knocked-out one (`FUN_00448600`) or heals the rest, at the
-    heal × falloff^index;
-  - stops at the first that gets 0 (`je 0x4484de`).
+  - puts on the AttachHealProto before working out the amount;
+  - computes trunc(effective Power × RoleBonus × falloff^index), with the
+    falloff multiplied in float32;
+  - revives a knocked-out unit on that × hpMultiplier (`FUN_00448600`), or
+    heals the rest by it.
 
-  The spend flag (see "Bloodrage") is whether the last unit handled got
-  anything, so a chain that ends on a full-health link spends nothing.
+  Nothing stops it early. The `je 0x4484de` after `0x4483e4` follows a
+  `sub [ebp-0x68], eax`, so it fires when a HealingDrain budget runs out,
+  and that budget is -1 for every shipped healer (`0x447f19`). An earlier
+  note here read it as stopping at the first 0; that was wrong. The spend
+  flag (see "Bloodrage") is whether the **last** unit handled got
+  anything. The binding heal is trunc(total × BindingHeal), and the total
+  (`[ebp-0x48]`) includes revives.
 
 On `sandbox-bloodrage`, an enraged shaman (heal 600, radius 2 by grid
 distance, 2 jumps, falloff 0.5):
 - **Aimed at the hurt axe thrower:** the list is [axe thrower, the fallen
   warrior at (0,4)]. It heals +480 and revives the warrior at
   600 × 0.5 × 0.25 = 75. The remake heals the axe thrower only.
-- **Aimed at the fallen warrior:** the list is [warrior, axe thrower,
-  warrior (1,1) at full health]. It revives at 150, heals the axe thrower
-  +300, then stops at the full warrior, so it spends no Bloodrage. The
-  remake only revives.
+- **Aimed at the fallen warrior:** the gather finds [warrior, axe thrower,
+  warrior (1,1) at full health] and drops the full one off the end. It
+  revives at 150 and heals the axe thrower +300.
+- **The witch at (0,1), at full health,** is a target too. Her chain
+  reaches the axe thrower through the full warrior, which heals it +150.
+
+Ported in `combat.ts` `chainArc` (heal mode through a `canHeal` predicate,
+`healRank`) and `heal.ts` `resolveHeal` (the chain from any target, the
+trim, revives along it, `lastAmount` for the spend, the binding total). The
+client logs a chained revive. Not ported: `AttackableByAll` crossing over,
+cleanse as a reason to heal, and putting AttachHealProto on a revived unit.
 
 Damage falls off by list position: the
 per-hop factor above raised to the target's index in the hit list (the
@@ -1711,9 +1727,9 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
   - **Spending it.** `FUN_0044e890(a, b)` burns PowerUsingAction only with
     `a` set. The attack resolver sets that flag only once a hit's damage is
     worked out (`[ebp-0x144]`, `0x446f0e`), so an attack that hits no unit
-    doesn't spend it. A heal sets it when it restores HP
-    (`[ebp-0x4c]` = amount ≠ 0, `0x4483e4`), so an enraged shaman's heal
-    spends it. Then ConsumesAllOthers takes the rest of the side's, as
+    doesn't spend it. A heal sets it per unit (`[ebp-0x4c]` = amount ≠ 0,
+    `0x4483e4`), each overwriting the last, so it spends when the last unit
+    it handled got something. Then ConsumesAllOthers takes the rest of the side's, as
     above.
   - **An enemy Taoist's hit** (`<AttackInfo ClearEnemyBuffs="">`,
     AttackInfo `+0xb0`). If a barrier didn't stop it (`0x4469ea`),
@@ -1795,19 +1811,11 @@ handles ConsumesAllOthers), and `applyMove`. Also the loader. In
 
 Spending (ported 2026-10-14): `combat.ts` `powerActionBuffs` and
 `dropBuffs`, with `resolveAttack` spending only when `hits` isn't empty.
-`heal.ts` `resolveHeal` spends only when every unit it lists restored HP
+`heal.ts` `resolveHeal` spends when the last unit it handled got something
 (`HealResult.consumed`), and `applyHealResult` drops them. The client's
 `#heal` shows the calming at the heal's finish (lead-in, Ability clip,
 `ABILITY_FOLLOW_THROUGH_SECONDS`). Bloodrage multiplies the heal too, since
 a heal's size is effective Power.
-
-The heal loop (`FUN_00447cd0`, `0x447fc4`-`0x4484d6`) also stops at the
-first unit it restores nothing to (`je 0x4484de`, past the loop). The
-remake's chain heal instead skips a full-health link and carries on past a
-full-health first target. The shaman (`AllowFullHealthTarget`) can be
-aimed at one. Where the original's heal-mode gather (`FUN_0044eb30`) puts
-a full-health first target isn't settled on this branch (the heal-mode
-port from 2026-09-26 isn't here). Not fixed.
 
 Test board: `sandbox.html` → "Bloodrage" (`Puzzles/sandbox-bloodrage.xml`)
 has one setup for each way to enrage the enemy (walk, attack, deploy onto
