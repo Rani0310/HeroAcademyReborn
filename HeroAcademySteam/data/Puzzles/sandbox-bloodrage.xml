@@ -48,6 +48,7 @@
 
    <tileAllocation randomize="false">
       <tile name="wraith">1</tile>
+      <tile name="meat">2</tile>
    </tileAllocation>
    <script>
       <onStart/>
