@@ -1,5 +1,6 @@
-// What every challenge shares, Meet the Council's, Meet the Dark Elves'
-// and Meet the Dwarves': the sounds and notes they all use, Step builders
+// What every challenge shares, Meet the Council's, Meet the Dark Elves',
+// Meet the Dwarves' and Meet the Tribe's: the sounds and notes they all
+// use, Step builders
 // for the ordinary cases, and the two stretches every one of them plays
 // the same way - running out of action points, and the ending after a
 // win. Each challenge's own file has the rest.
@@ -17,6 +18,14 @@
 // stands for every order of actions that reaches the same position before
 // its last one; where such an order shows numbers on the way that no line
 // does (another unit hit first, so other damage), it's tested as well.
+//
+// Meet the Tribe's boards were searched with nothing pruned at all: every
+// action any unit or dock item was offered, at every action point. Lines
+// and the orders to test are picked as for the Dwarves, comparing
+// everything each step shows - clips, sounds, numbers - not just HP. A
+// typhoon can be cast on any of several squares to the same effect, so
+// rather than a line per square, a board with one casts it on each of them
+// in turn and takes it back with the wheel.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
@@ -89,6 +98,8 @@ export const CRYSTALS_CANT_CELEBRATE = [
 export const DARK_ELVES = "meet-the-dark-elves";
 /** The Dwarves' division, for nextBoard(). */
 export const DWARVES = "meet-the-dwarves";
+/** The Tribe's division, for nextBoard(). */
+export const TRIBE = "meet-the-tribe";
 
 /** Where "Next Challenge" goes: `puzzle`'s board, in the same division, `pack`. */
 export function nextBoard(puzzle: string, pack = "meet-the-council"): Route {
