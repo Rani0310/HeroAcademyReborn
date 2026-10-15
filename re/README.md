@@ -681,9 +681,44 @@ Shaolin sword sets it) with one jump fewer. The comparator:
 4. an exact tie is inserted ahead of what it ties with, so the gather's
    later tile wins (higher y, then higher x).
 
-Heal mode (the shaman) adds preferences ahead of distance - a hurt ally
-over a full-health one, and knocked-out handling through the can-heal check
-`FUN_004450d0` - not ported yet. Damage falls off by list position: the
+Heal mode (the shaman; read in full 2026-10-14, not ported on this
+branch). The comparator is in heal mode when the unit last struck is on the
+caster's side and not `AttackableByAll`. Then:
+- **Who can be a link.** Instead of rejecting knocked-out units, it asks the
+  can-heal check `FUN_004450d0(candidate, 0, 0)`. That needs the caster's
+  side, not the caster itself, and one of: CanRevive (`+0x198 & 4`) for a
+  knocked-out unit; missing HP; or something else to give (AllowFullHealth
+  `+0x19a & 4`, an AttachHealProto it hasn't got, or a cleanse). So a
+  fallen ally is a link, and so is a full-health one for the shaman, which
+  has AllowFullHealthTarget.
+- **Ranking, ahead of distance and angle.** A knocked-out link beats a
+  standing one, then a hurt one (HP fraction < 1.0, `0x52c140`) beats a
+  full-health one (`0x44f1f4`-`0x44f245`).
+- **The gather** carries on from a knocked-out ally (`LAB_0044ecb9`: only an
+  enemy has to be standing).
+- **The heal** (`FUN_00447cd0`). With `chainRadius` and `chainJumps` both
+  above 0, it gathers from the target, knocked out or not (`0x447e50`-
+  `0x447efc`). It keeps the list in that order, with no trimming. For each
+  unit it then:
+  - skips one that fails `FUN_004450d0`;
+  - revives a knocked-out one (`FUN_00448600`) or heals the rest, at the
+    heal × falloff^index;
+  - stops at the first that gets 0 (`je 0x4484de`).
+
+  The spend flag (see "Bloodrage") is whether the last unit handled got
+  anything, so a chain that ends on a full-health link spends nothing.
+
+On `sandbox-bloodrage`, an enraged shaman (heal 600, radius 2 by grid
+distance, 2 jumps, falloff 0.5):
+- **Aimed at the hurt axe thrower:** the list is [axe thrower, the fallen
+  warrior at (0,4)]. It heals +480 and revives the warrior at
+  600 × 0.5 × 0.25 = 75. The remake heals the axe thrower only.
+- **Aimed at the fallen warrior:** the list is [warrior, axe thrower,
+  warrior (1,1) at full health]. It revives at 150, heals the axe thrower
+  +300, then stops at the full warrior, so it spends no Bloodrage. The
+  remake only revives.
+
+Damage falls off by list position: the
 per-hop factor above raised to the target's index in the hit list (the
 resolver's `local_f8`), which for the wizard is just `0.75^n`. Found because
 challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
