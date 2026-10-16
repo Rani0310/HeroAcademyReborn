@@ -2625,6 +2625,16 @@ hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
   same thing (`0x335dac`); the last flag, when set, swaps in a different
   action (`0x3361c0`, which clears the board off the stack and calls on to
   `0x25df60`/`0x25dea4`), not yet traced.
+- **Sounds (confirmed 2026-10-16).** The button class plays the press sound
+  stored at its `+0x164` on release, if one is set (`0xfb4b8`-`0xfb4d8`,
+  through the player `0x19ce0c`); `0xfac08` sets it. The base popup sets
+  its large button's from its 7th argument and Cancel's from its 8th, when
+  they're non-null (`0x172b58`, `0x172b78`). The card passes
+  `sound/Game_Submit_Round.mp3` for the large button (`0x3358e4`) and null
+  for Cancel. So Next Challenge, Next Tutorial and Retry all play
+  Game_Submit_Round. The small Back/Continue buttons are built by
+  `0xfa614` with no call to `0xfac08`, and nothing on their path plays
+  anything, so they're silent.
 - **Placement.** The card is screen-sized and centred. The large button
   goes at the middle of the screen less 50 points in y (`0x335a34`,
   cocos2d's y is up, so below the middle), the small one at less 100

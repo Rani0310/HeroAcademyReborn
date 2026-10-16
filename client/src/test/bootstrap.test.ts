@@ -615,7 +615,7 @@ test("the card needs nothing loaded as it comes up: its art and where it leads c
   running.stop();
 });
 
-test("a win: on the app's board, Next Challenge has the next board put in its place", async () => {
+test("a win: on the app's board, Next Challenge has the next board put in its place, with its own press sound", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const element = boardScreen();
   const replacedWith: unknown[] = [];
@@ -637,6 +637,8 @@ test("a win: on the app's board, Next Challenge has the next board put in its pl
       { screen: "board", pack: "meet-team-fortress", puzzle: "challenge108" },
     ]);
     equal(nav.sentTo(), ""); // no page load
+    // Heard the moment it's pressed: decoded along with the board too.
+    deepEqual(played, ["HeroAcademySteam/data/sound/Game_Submit_Round.mp3"]);
   } finally {
     nav.restore();
     running.stop();

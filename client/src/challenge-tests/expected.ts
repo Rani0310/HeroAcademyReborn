@@ -42,7 +42,11 @@ export const KO_PUNCH = "sound/KO_Slow_Mo_Punch.mp3";
 export const WIN_THEME = "sound/Mx_Win_Theme_v3.mp3";
 /** The celebration's one-off sting, 2.5s after its theme starts. */
 export const WIN_STING = "sound/Game_Win_SFX_01.mp3";
-export const CARD_PRESS = "sound/UI_Front_End_Select.mp3";
+/** The end card's presses, by button: Next Challenge's, and Back's or Continue's. */
+export const CARD_PRESS = {
+  large: "sound/Game_Submit_Round.mp3",
+  small: "sound/UI_Front_End_Select.mp3",
+};
 /** Tapping an inferno on the dock, and it going off. */
 export const INFERNO_PICKED_UP = "sound/Game_FireBomb_Grab_Tile.mp3";
 export const INFERNO_CAST = "sound/Game_FireBomb_Activate.mp3";
@@ -308,7 +312,9 @@ export async function endsInVictory(
   }
   equal(board.gameOvers.length, 1);
   deepEqual(await board.endCard(), card);
-  deepEqual(await board.pressEndChoice(card[0].label), [CARD_PRESS]);
+  deepEqual(await board.pressEndChoice(card[0].label), [
+    CARD_PRESS[card[0].size],
+  ]);
   deepEqual(board.exits, [exit]);
   board.stop();
   ok(theme!.stopped);
