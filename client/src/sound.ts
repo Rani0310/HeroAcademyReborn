@@ -112,39 +112,57 @@ function between(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
-/** The page's one AudioContext, made on first use - see audioContext(). */
+/** The page's one AudioContext, made on first use or first press - see audioContext(). */
 let context: AudioContext | null = null;
-/** Whether the player has pressed anything yet: a browser won't start audio before that. */
+/** Whether the player has pressed anything since listenForPresses: a browser won't start audio before that. */
 let unlocked = false;
+/** Whether listenForPresses has put its listeners on the page. */
+let listening = false;
 /** Each file's decoded audio, once it's in. */
 const decoded = new Map<string, AudioBuffer>();
 /** Each file's fetch-and-decode, started once; null when it can't be had. */
 const loading = new Map<string, Promise<AudioBuffer | null>>();
 
 /**
- * The AudioContext every sound plays through. A browser starts one
- * suspended until the page gets a press, so a press anywhere (in the
- * capture phase, ahead of whatever it presses) resumes it. Every kind of
- * press is listened for, and for good: which of them may start audio
- * differs between browsers (iOS Safari holds out for the end of a touch).
+ * Lets audio start on the page's next press. A browser keeps an
+ * AudioContext suspended until the page gets a press, and Safari only
+ * lets one start from inside the press itself, so a press anywhere (in
+ * the capture phase, ahead of whatever it presses) makes the context if
+ * there isn't one yet and resumes it. Every kind of press is listened
+ * for, and for good: which of them may start audio differs between
+ * browsers (iOS Safari holds out for the end of a touch).
+ *
+ * The app calls this as the page opens (app.ts), so the press that opens a
+ * board counts: the board's sounds load long after it. Calling it again
+ * does nothing.
+ */
+export function listenForPresses(): void {
+  if (listening) return;
+  listening = true;
+  const unlock = (): void => {
+    unlocked = true;
+    void audioContext().resume();
+  };
+  for (const type of [
+    "pointerdown",
+    "pointerup",
+    "touchend",
+    "click",
+    "keydown",
+  ]) {
+    window.addEventListener(type, unlock, { capture: true });
+  }
+}
+
+/**
+ * The AudioContext every sound plays through, made the first time it's
+ * needed - for a page that never called listenForPresses (the dev rigs),
+ * that's also when it starts listening.
  */
 function audioContext(): AudioContext {
   if (!context) {
-    const created = new AudioContext();
-    context = created;
-    const unlock = (): void => {
-      unlocked = true;
-      void created.resume();
-    };
-    for (const type of [
-      "pointerdown",
-      "pointerup",
-      "touchend",
-      "click",
-      "keydown",
-    ]) {
-      window.addEventListener(type, unlock, { capture: true });
-    }
+    context = new AudioContext();
+    listenForPresses();
   }
   return context;
 }
@@ -203,7 +221,8 @@ export interface SoundHandle {
 /**
  * Plays `name` - a SoundSets.xml set, else a file - and returns a handle to
  * stop it with, or null when nothing will play: a set asked for again too
- * soon, or no press on the page yet to let audio start. A set's variant
+ * soon, or no press on the page yet to let audio start (see
+ * listenForPresses). A set's variant
  * plays at a volume and pitch rolled from its ranges; pitch is playback
  * rate, as it is for the original's OpenAL source, so a higher pitch also
  * plays faster. Volume is held to 1 at most, OpenAL's default ceiling.

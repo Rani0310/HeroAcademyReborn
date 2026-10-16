@@ -11,6 +11,7 @@ import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
 import { loadingHud } from "./loading-hud.js";
+import { listenForPresses } from "./sound.js";
 
 /**
  * Wires up index.html and shows the screen its address names, with
@@ -23,6 +24,9 @@ export function startApp(startBoard: StartGame): ScreenStack {
   // share - by the time Challenges is pressed it's usually in.
   const menu = loadChallengesMenu().catch((error: Error) => error);
   const music = menuMusic(mustGetElement("menu-music") as HTMLAudioElement);
+  // Safari only lets the board's sounds start inside a press, and the
+  // presses that open a board come long before its sounds have loaded.
+  listenForPresses();
   const hud = loadingHud(mustGetElement("loading-hud"));
 
   const create = async (route: Route): Promise<Screen> => {

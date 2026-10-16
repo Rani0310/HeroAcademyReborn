@@ -114,6 +114,26 @@ const loadingShown = () =>
 /** How many animations the page has run - two for each slide. */
 let animations = 0;
 
+/** How many AudioContexts the page has made, and how often they were resumed. */
+const audio = { made: 0, resumes: 0 };
+
+// jsdom has no Web Audio, and every press on the app reaches sound.ts's
+// listener (see the first test). In place for the whole file: the page's
+// one context, once made, stays made.
+Object.defineProperty(globalThis, "AudioContext", {
+  configurable: true,
+  writable: true,
+  value: class {
+    constructor() {
+      audio.made++;
+    }
+    resume() {
+      audio.resumes++;
+      return Promise.resolve();
+    }
+  },
+});
+
 let restoreFetch: () => void;
 before(() => {
   restoreFetch = mockFetch(ROUTES);
@@ -138,6 +158,24 @@ after(() => {
   delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
   delete (document as Partial<Document> & { fonts?: unknown }).fonts;
   setSearch("");
+});
+
+// Runs first: no press before it has made the page's AudioContext.
+test("startApp: the first press on the menus makes and resumes the board's AudioContext, before any board loads - Safari only starts audio inside a press", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  equal(audio.made, 0);
+
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  // Inside the click itself, not some time after it.
+  equal(audio.made, 1);
+  equal(audio.resumes, 1);
+  equal(games.length, 0);
+  await settle();
 });
 
 test("startApp: opens on the home screen, and slides through the menus and back", async () => {
