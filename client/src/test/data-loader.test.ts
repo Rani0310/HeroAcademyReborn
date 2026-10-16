@@ -31,21 +31,22 @@ const DB = `<database>
     <Type>unit</Type><Class>melee</Class>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
-    <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><DamageType>magical</DamageType><ActionCost>2</ActionCost>
+    <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
-                arcingKnockback="true" MagnetRange="2"
+                arcingKnockback="true" MagnetRange="2" Intercept="4" whirlwind=""
                 AOEDamageConservation="0.25" ignoresBlockers=""
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
-                corpseExplosion="0.5" cutdownBonus="200">
+                corpseExplosion="0.5" cutdownBonus="200" execute=""
+                ChargeCost="2">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
     </AttackInfo>
@@ -176,6 +177,7 @@ const DB = `<database>
   <entity name="b_pua"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType></BuffInfo></entity>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
+  <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
 
   <entity name="weapon">
     <Type>gear</Type>
@@ -273,6 +275,7 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
       // non-numeric text -> parseFloat NaN -> the `|| 0` fallback
       { kind: "modifyStat", stat: "power", mode: "multiply", value: 0 },
     ],
+    consumesAllOthers: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -280,6 +283,7 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
     aura: "",
     effects: [],
     consume: "never",
+    consumesAllOthers: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -287,6 +291,14 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
   equal(buffs.get("b_pua")!.consume, "onPowerAction");
   equal(buffs.get("b_dmg")!.consume, "onDamaged");
   equal(buffs.get("b_dmgp")!.consume, "onDamagedPhysical");
+  // <ConsumesAllOthers/> (only bloodrageBuff has it)
+  equal(buffs.get("bloodrageBuff")!.consumesAllOthers, true);
+});
+
+test("loadDatabase: a <Bloodrage> unit gets nothing when there's no bloodrageBuff to give it", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const db = await loadDatabase("db.xml", new Map());
+  equal(db.get("knight")!.bloodrage, null);
 });
 
 test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
@@ -301,10 +313,13 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.minRange, 2);
   equal(knight.premiumBonus, 1.2);
   equal(knight.bigAttackMultiplierThreshold, 1.6);
+  equal(knight.maxCharge, 3);
   equal(knight.damageType, "magical");
   equal(knight.actionCost, 2);
   equal(knight.diesOnKnockOut, true);
   equal(knight.soulLeech, true);
+  // <Bloodrage> means the bloodrageBuff spec itself.
+  equal(knight.bloodrage, buffs.get("bloodrageBuff"));
   deepEqual(knight.heal, {
     reviveFraction: 0.25,
     bindingHeal: 0.5,
@@ -318,6 +333,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radialKnockback: true,
     arcingKnockback: true,
     magnetRange: 2,
+    intercept: 4,
+    whirlwind: true,
     aoeDamageConservation: 0.25,
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
@@ -327,6 +344,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeReplaceWithBlockers: true,
     corpseExplosion: 0.5,
     cutdownBonus: 200,
+    execute: true, // the attribute's presence alone, value unread
+    chargeCost: 2,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
     meleeDamageMultiplier: 0.5,
@@ -341,6 +360,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("chainonly")!.attack.aoeDamageConservation, 1);
   equal(db.get("chainonly")!.attack.corpseExplosion, 0);
   equal(db.get("chainonly")!.attack.cutdownBonus, 0);
+  equal(db.get("chainonly")!.attack.execute, false);
+  equal(db.get("chainonly")!.attack.chargeCost, 0);
   deepEqual(db.get("chainonly")!.attack.chain, {
     radius: 1,
     jumps: 2,
@@ -392,6 +413,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       aura: "Defiance",
       effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 5 }],
       consume: "never",
+      consumesAllOthers: false,
     },
     range: 1,
   });
@@ -404,6 +426,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.minRange, 1); // childInt fallback
   equal(bare.premiumBonus, 1); // <PremiumBonus> missing -> x1
   equal(bare.bigAttackMultiplierThreshold, 2.5); // missing -> the constructor's 2.5
+  equal(bare.maxCharge, 0); // missing -> the constructor's 0
   equal(bare.heal, null);
   equal(bare.allyAbility, null);
   equal(bare.cantTeleportWith, false);
@@ -412,6 +435,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
   equal(bare.aura, null);
+  equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);
   equal(bare.ignoresEquipClassRestrictions, false);
   equal(bare.soulLeech, false);
@@ -433,6 +457,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     radialKnockback: false,
     arcingKnockback: false,
     magnetRange: 0,
+    intercept: 0,
+    whirlwind: false,
     aoeDamageConservation: 1, // the AttackInfo constructor's
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
@@ -442,6 +468,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeReplaceWithBlockers: false,
     corpseExplosion: 0,
     cutdownBonus: 0,
+    execute: false,
+    chargeCost: 0,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
     meleeDamageMultiplier: 1,
@@ -554,6 +582,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     aura: "",
     effects: [],
     consume: "never",
+    consumesAllOthers: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
@@ -851,7 +880,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       <board>
         <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
         <preplace name="knight" x="4" y="0" player="1"/>
-        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true"/>
+        <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
         <deployZone>
@@ -891,6 +920,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 1,
       healthFraction: 1,
       knockedOut: false,
+      enraged: false,
       victoryHealthPool: false,
     },
     {
@@ -900,6 +930,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 0,
       healthFraction: 0.2,
       knockedOut: true,
+      enraged: true,
       victoryHealthPool: false,
     },
     {
@@ -909,6 +940,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       player: 0,
       healthFraction: 1,
       knockedOut: false,
+      enraged: false,
       victoryHealthPool: true,
     },
   ]);

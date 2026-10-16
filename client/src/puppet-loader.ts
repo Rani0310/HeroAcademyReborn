@@ -152,6 +152,8 @@ export type AnimName =
   | "AttackBig"
   | "AttackBigMelee"
   | "AttackUpgrade"
+  /** The chieftain's lunge (anim type 50, 0x40457d): FUN_0042d720 plays it at 0x42e4b0 for an `<AttackInfo Intercept>` attacker that moved in the action, slid to its landing square over the clip's first Attack tag (FUN_00449820 at 0x44a0e4). See rules' queries.ts lungeLanding. */
+  | "AttackMove"
   /** The wraith's attack on a knocked-out body (anim type 34), in place of its usual swing - FUN_0042d720 picks it at 0x42e53c for a `<SoulLeech/>` attacker whose target was lying knocked out. See rules' soul-leech.ts. */
   | "Consume"
   /** A unit's entrance as it's deployed onto the board (anim type 6) - FUN_0042d720 plays it at once (0x42db1b), with the 1.2 -> 1.0 pop every entrance gets (see game-controller.ts's DEPLOY_POP_SCALE). */
@@ -173,6 +175,10 @@ export type AnimName =
   | "UpgradeTrinket"
   | "UpgradeScroll"
   | "Ability"
+  /** The chieftain's whirlwind when it hurts four or more enemies (anim type 48, 0x404551) - see game-controller.ts's #attack. */
+  | "Ability2"
+  /** ...and when it's a big attack (type 49): his three-hit AtkWhirlwind03. */
+  | "AbilityBig"
   | "DamagedUpgrade"
   | "GainBloodRage"
   | "Taunt"
@@ -477,6 +483,7 @@ export async function loadAnimatedPuppet(
     "AttackBig",
     "AttackBigMelee",
     "AttackUpgrade",
+    "AttackMove",
     "Consume",
     "Deploy",
     "Birth",
@@ -494,6 +501,8 @@ export async function loadAnimatedPuppet(
     "UpgradeTrinket",
     "UpgradeScroll",
     "Ability",
+    "Ability2",
+    "AbilityBig",
     "DamagedUpgrade",
     "GainBloodRage",
     "Taunt",
@@ -873,10 +882,50 @@ export function artOffset(
   anchor: { x: number; y: number },
   facing: 1 | -1,
 ): { x: number; y: number } {
-  const { size, cornerOffset } = puppet;
+  const corner = boxCorner(puppet, anchor, facing);
   return {
-    x: facing * (-cornerOffset.x - anchor.x * size.x),
-    y: cornerOffset.y + anchor.y * size.y,
+    x: corner.x - facing * puppet.cornerOffset.x,
+    y: corner.y + puppet.cornerOffset.y,
+  };
+}
+
+/**
+ * The corner of a unit's puppet box - its node's (0, 0), from which a
+ * child hangs - from the unit's tile centre, in puppet units, +x right,
+ * +y down, facing `facing`: the anchor's share of the box (see artOffset)
+ * back from the centre. A clip's SpawnEffectGroup tag with no bone spawns
+ * its effect here: the tag player asks the bone query (FUN_0049a910) for
+ * bone -1, which answers (0, 0) at once (0x49a9e0), without the corner
+ * offset a real bone has taken off.
+ */
+export function boxCorner(
+  puppet: AnimatedPuppet,
+  anchor: { x: number; y: number },
+  facing: 1 | -1,
+): { x: number; y: number } {
+  return {
+    x: facing * -anchor.x * puppet.size.x,
+    y: anchor.y * puppet.size.y,
+  };
+}
+
+/**
+ * Where a revive's back and front splashes (database.xml's
+ * reviveBackEffect/reviveFrontEffect) are put on a unit drawn with
+ * `puppet` hung by `anchor`, from its tile centre, in puppet units, +x
+ * right, +y down: the unit's position plus (anchor - 0.5) times its box
+ * (FUN_00431e90: getAnchorPoint, minus 0.5 at 0x52c130, times
+ * getContentSize, plus getPosition). With the usual anchor low in the box
+ * that's below the centre, not up in the box. Facing doesn't enter into
+ * it, and the splashes aren't flipped.
+ */
+export function reviveSplashPoint(
+  puppet: AnimatedPuppet,
+  anchor: { x: number; y: number },
+): { x: number; y: number } {
+  return {
+    x: (anchor.x - 0.5) * puppet.size.x,
+    y: (0.5 - anchor.y) * puppet.size.y,
   };
 }
 

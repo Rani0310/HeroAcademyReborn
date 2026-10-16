@@ -381,7 +381,7 @@ test("resolveHeal: chain heal jumps to nearby allies at falloff, skipping full-h
   );
 });
 
-test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amount, no chain or binding", () => {
+test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amount, its chain carries on from it, and the binding heal counts both", () => {
   const paladin = createUnit(
     "pal",
     healerStats(
@@ -406,7 +406,8 @@ test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amo
 
   const result = resolveHeal(state, paladin.id, downed.id);
   // healPower is 200 power x 2 roleBonus = 400; revive is 400 x 0.25 = 100
-  // (a fraction of the heal, not of the target's own 1000 max HP).
+  // (a fraction of the heal, not of the target's own 1000 max HP). The
+  // chain goes on from the body to the hurt bystander at 400 x 0.5.
   deepEqual(result.hits, [
     {
       unitId: downed.id,
@@ -415,17 +416,41 @@ test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amo
       hpAfter: 100,
       revived: true,
     },
+    {
+      unitId: bystander.id,
+      amount: 200,
+      hpBefore: 100,
+      hpAfter: 300,
+      revived: false,
+    },
   ]);
+  // (100 + 200) x 0.5, onto the paladin's missing 450.
+  equal(result.bindingHeal, 150);
   deepEqual(result.events, [
     { type: "revive", unitId: downed.id, hpAfter: 100 },
+    {
+      type: "heal",
+      unitId: bystander.id,
+      amount: 200,
+      hpBefore: 100,
+      hpAfter: 300,
+      source: "heal",
+    },
+    {
+      type: "heal",
+      unitId: paladin.id,
+      amount: 150,
+      hpBefore: 450,
+      hpAfter: 600,
+      source: "binding",
+    },
   ]);
-  equal(result.bindingHeal, 0);
 
   applyHealResult(state, result);
   equal(downed.knockedOut, false);
   equal(downed.hp, 100);
   equal(state.koCount, 0);
-  equal(bystander.hp, 100); // untouched
+  equal(bystander.hp, 300);
 });
 
 test("resolveHeal: a revive is capped at the target's max HP, and a 0 revive leaves it down", () => {
@@ -581,4 +606,300 @@ test("resolveItemHeal: revives a knocked-out target at amount x reviveFraction (
   down2.knockedOut = true;
   equal(resolveItemHeal(gameState([down2]), down2.id, 1000, 0).hits.length, 0);
   throws(() => resolveItemHeal(state, 9999, 1000, 0));
+});
+
+/** A buff spent by the bearer's next power-using action, with or without ConsumesAllOthers. */
+const powerBuff = (name: string, consumesAllOthers = false) =>
+  buffSpec({ name, consume: "onPowerAction", consumesAllOthers });
+const BLOODRAGE = powerBuff("bloodrageBuff", true);
+
+test("resolveHeal: a heal that restores HP spends the healer's power-action buffs, and its side's Bloodrage with them", () => {
+  const healer = createUnit("shaman", healerStats(), 0, 0, 0);
+  const teammate = createUnit("warrior", unitStats(), 0, 4, 4);
+  const hurt = createUnit("ally", unitStats(), 0, 1, 0, 0.5);
+  healer.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  teammate.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  const state = gameState([healer, teammate, hurt], { activePlayer: 0 });
+  const result = resolveHeal(state, healer.id, hurt.id);
+  deepEqual(result.consumed, [
+    { unitId: healer.id, buffName: "bloodrageBuff" },
+    { unitId: healer.id, buffName: "meat" },
+    { unitId: teammate.id, buffName: "bloodrageBuff" },
+  ]);
+  deepEqual(
+    result.events.filter((e) => e.type === "buffConsumed").length,
+    3,
+  );
+  applyHealResult(state, result);
+  deepEqual(healer.buffs, []);
+  deepEqual(teammate.buffs, []);
+});
+
+test("resolveHeal: a revive spends them too", () => {
+  const healer = createUnit(
+    "cleric",
+    healerStats({ reviveFraction: 0.5 }),
+    0,
+    0,
+    0,
+  );
+  const down = createUnit("ally", unitStats(), 0, 1, 0);
+  down.knockedOut = true;
+  down.hp = 0;
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(gameState([healer, down]), healer.id, down.id);
+  deepEqual(result.consumed, [{ unitId: healer.id, buffName: "meat" }]);
+});
+
+test("resolveHeal: a heal that restores nothing - a shield on a unit at full health - spends nothing", () => {
+  const shield = buffSpec({ name: "shield" });
+  const engineer = createUnit(
+    "engineer",
+    healerStats({ attachOnHeal: [shield], allowFullHealthTarget: true }),
+    0,
+    0,
+    0,
+  );
+  const full = createUnit("ally", unitStats(), 0, 1, 0);
+  engineer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const state = gameState([engineer, full]);
+  const result = resolveHeal(state, engineer.id, full.id);
+  deepEqual(result.consumed, []);
+  applyHealResult(state, result);
+  equal(engineer.buffs.length, 1);
+});
+
+test("resolveHeal: a chain heal aimed at a unit at full health heals on past it, and spends the healer's buffs", () => {
+  const shaman = createUnit(
+    "shaman",
+    healerStats(
+      { allowFullHealthTarget: true },
+      {
+        attack: {
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    2,
+  );
+  const full = createUnit("a", unitStats(), 0, 1, 2);
+  const hurt = createUnit("b", unitStats(), 0, 3, 2, 0.5);
+  shaman.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(
+    gameState([shaman, full, hurt]),
+    shaman.id,
+    full.id,
+  );
+  ok(result.hits.some((h) => h.unitId === hurt.id && h.amount > 0));
+  deepEqual(result.consumed, [{ unitId: shaman.id, buffName: "meat" }]);
+});
+
+test("resolveItemHeal: an item's heal has no healer to spend anything", () => {
+  const hurt = createUnit("ally", unitStats(), 0, 1, 0, 0.5);
+  deepEqual(resolveItemHeal(gameState([hurt]), hurt.id, 200, 0).consumed, []);
+});
+
+test("resolveHeal: it spends only the healer's power-action buffs, not one that wears off another way", () => {
+  const healer = createUnit("shaman", healerStats(), 0, 0, 0);
+  const hurt = createUnit("ally", unitStats(), 0, 1, 0, 0.5);
+  healer.buffs.push({
+    spec: buffSpec({ name: "armorUp", consume: "onDamaged" }),
+    sourceUnitId: 99,
+  });
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(gameState([healer, hurt]), healer.id, hurt.id);
+  deepEqual(result.consumed, [{ unitId: healer.id, buffName: "meat" }]);
+});
+
+test("resolveHeal: a revive that brings nobody back spends nothing", () => {
+  const healer = createUnit("healer", healerStats(), 0, 0, 0);
+  const down = createUnit("ally", unitStats(), 0, 1, 0);
+  down.knockedOut = true;
+  down.hp = 0;
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(gameState([healer, down]), healer.id, down.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.consumed, []);
+});
+
+/** A shaman: 200 Power x RoleBonus 2, a chain of two links within 2 squares (Manhattan) at half each time, reviving at a quarter, aimable at full health. */
+const shaman = (x: number, y: number) =>
+  createUnit(
+    "shaman",
+    healerStats(
+      { reviveFraction: 0.25, allowFullHealthTarget: true },
+      {
+        attack: {
+          aoeUsesGridDistance: true,
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    x,
+    y,
+  );
+const fallen = (x: number, y: number) => {
+  const unit = createUnit("fallen", unitStats(), 0, x, y);
+  unit.knockedOut = true;
+  unit.hp = 0;
+  return unit;
+};
+const healedIds = (result: ReturnType<typeof resolveHeal>) =>
+  result.hits.map((h) => [h.unitId, h.amount, h.revived]);
+
+test("resolveHeal: a chain heal wants a fallen ally first, then a hurt one, then one at full health - nearer only breaks a tie", () => {
+  const healer = shaman(0, 0);
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const full = createUnit("full", unitStats(), 0, 2, 0);
+  const hurt = createUnit("hurt", unitStats(), 0, 1, 2, 0.5);
+  const down = fallen(3, 0);
+  const state = gameState([healer, target, full, hurt, down]);
+  // The full ally is nearest (1), the hurt one and the body 2 away: the body
+  // comes first, then from it (3,0) the hurt one is out of reach (4) and
+  // the full one is next door, but a full-health link at the end is
+  // dropped.
+  deepEqual(healedIds(resolveHeal(state, healer.id, target.id)), [
+    [target.id, 400, false],
+    [down.id, 50, true], // 400 x 0.5 x 0.25
+  ]);
+});
+
+test("resolveHeal: a hurt link beats a nearer one at full health", () => {
+  const healer = shaman(0, 0);
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const full = createUnit("full", unitStats(), 0, 2, 0);
+  const hurt = createUnit("hurt", unitStats(), 0, 1, 2, 0.5);
+  const state = gameState([healer, target, full, hurt]);
+  deepEqual(healedIds(resolveHeal(state, healer.id, target.id)), [
+    [target.id, 400, false],
+    [hurt.id, 200, false],
+  ]);
+});
+
+test("resolveHeal: a full-health link partway down the chain passes the heal on, and isn't listed", () => {
+  const healer = shaman(0, 0);
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const full = createUnit("full", unitStats(), 0, 3, 0);
+  const far = createUnit("far", unitStats(), 0, 5, 0, 0.5);
+  const state = gameState([healer, target, full, far]);
+  // From the target only the full ally is in reach; from it, the hurt one.
+  deepEqual(healedIds(resolveHeal(state, healer.id, target.id)), [
+    [target.id, 400, false],
+    [far.id, 100, false], // 400 x 0.5 x 0.5
+  ]);
+});
+
+test("resolveHeal: the chain never links back to the healer, nor revives a body someone is standing on", () => {
+  const healer = createUnit(
+    "shaman",
+    healerStats(
+      { reviveFraction: 0.25 },
+      {
+        hitpoints: 1000,
+        attack: {
+          aoeUsesGridDistance: true,
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    0,
+    0.5,
+  );
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const covered = fallen(2, 0);
+  const stander = createUnit("s", unitStats(), 1, 2, 0);
+  const state = gameState([healer, target, covered, stander]);
+  deepEqual(healedIds(resolveHeal(state, healer.id, target.id)), [
+    [target.id, 400, false],
+  ]);
+});
+
+test("computeHealTargets: a full-health ally is worth aiming at when its chain reaches a body to revive", () => {
+  const healer = shaman(0, 2);
+  const full = createUnit("full", unitStats(), 0, 1, 2);
+  const down = fallen(3, 2);
+  const state = gameState([healer, full, down]);
+  ok(computeHealTargets(state, healer).some((u) => u.id === full.id));
+  deepEqual(healedIds(resolveHeal(state, healer.id, full.id)), [
+    [full.id, 0, false],
+    [down.id, 50, true],
+  ]);
+});
+
+test("resolveHeal: a revive at the end of the chain that brings nobody back spends nothing", () => {
+  const healer = createUnit(
+    "shaman",
+    healerStats(
+      { reviveFraction: 0.01 },
+      {
+        attack: {
+          aoeUsesGridDistance: true,
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const down = fallen(2, 0);
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(
+    gameState([healer, target, down]),
+    healer.id,
+    target.id,
+  );
+  // 400 x 0.5 x 0.01 = 2, which lands on 0.
+  deepEqual(healedIds(result), [[target.id, 400, false]]);
+  deepEqual(result.consumed, []);
+});
+
+test("resolveHeal: a fallen ally is wanted over a hurt one even when it's further off", () => {
+  const healer = shaman(0, 0);
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const hurt = createUnit("hurt", unitStats(), 0, 2, 0, 0.5);
+  const down = fallen(1, 2);
+  const state = gameState([healer, target, hurt, down]);
+  // The hurt ally is 1 away and straight on; the body 2 away, off to the
+  // side. From the body the hurt ally is 3 away, out of the chain's reach.
+  deepEqual(
+    healedIds(resolveHeal(state, healer.id, target.id)).map(([id]) => id),
+    [target.id, down.id],
+  );
+});
+
+test("resolveHeal: full-health links left at the end of the chain are dropped, all of them, so the heal still spends what the healer carries", () => {
+  const healer = createUnit(
+    "shaman",
+    healerStats(
+      { allowFullHealthTarget: true },
+      {
+        attack: {
+          aoeUsesGridDistance: true,
+          chain: { radius: 1, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const fullA = createUnit("a", unitStats(), 0, 2, 0);
+  const fullB = createUnit("b", unitStats(), 0, 3, 0);
+  healer.buffs.push({ spec: powerBuff("meat"), sourceUnitId: 99 });
+  const result = resolveHeal(
+    gameState([healer, target, fullA, fullB]),
+    healer.id,
+    target.id,
+  );
+  deepEqual(healedIds(result), [[target.id, 400, false]]);
+  deepEqual(result.consumed, [{ unitId: healer.id, buffName: "meat" }]);
 });

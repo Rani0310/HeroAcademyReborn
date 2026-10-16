@@ -40,6 +40,9 @@ import type {
   UnitSounds,
 } from "./types.js";
 
+/** The buff a `<Bloodrage>` unit gets when the other side stomps a teammate's body - see rules' UnitStats.bloodrage. */
+const BLOODRAGE_BUFF = "bloodrageBuff";
+
 /**
  * Loads database.xml: every unit/item type's base stats, keyed by name
  * (e.g. "knight", "wraith"). Field meanings are documented in
@@ -74,6 +77,7 @@ export async function loadDatabase(
         "BigAttackMultiplierThreshold",
         2.5,
       ),
+      maxCharge: childInt(entityEl, "MaxCharge", 0),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),
@@ -91,6 +95,10 @@ export async function loadDatabase(
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
       aura: parseUnitAura(entityEl, name),
+      // The original looks the buff up by this literal name (0x51f214).
+      bloodrage: hasChild(entityEl, "Bloodrage")
+        ? (buffs.get(BLOODRAGE_BUFF) ?? null)
+        : null,
       ignoresEquipClassRestrictions: hasChild(
         entityEl,
         "IgnoresEquipClassRestrictions",
@@ -180,6 +188,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     aura: info ? (childText(info, "Aura") ?? "") : "",
     effects: info ? parseBuffEffects(info) : [],
     consume: parseConsume(info && childText(info, "ConsumeType")),
+    consumesAllOthers: info ? hasChild(info, "ConsumesAllOthers") : false,
   };
 }
 
@@ -332,6 +341,9 @@ function parseAttackSpec(
     radialKnockback: flag("radialKnockback"),
     arcingKnockback: flag("arcingKnockback"),
     magnetRange: el ? attrInt(el, "MagnetRange", 0) : 0,
+    intercept: el ? attrInt(el, "Intercept", 0) : 0,
+    // Set by the attribute's mere presence (0x48e455): whirlwind="".
+    whirlwind: el?.hasAttribute("whirlwind") ?? false,
     aoeDamageConservation: el ? attrFloat(el, "AOEDamageConservation", 1) : 1,
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
@@ -341,6 +353,9 @@ function parseAttackSpec(
     aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),
     corpseExplosion: el ? attrFloat(el, "corpseExplosion", 0) : 0,
     cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
+    // Set by the attribute's mere presence (0x48e439): execute="".
+    execute: el?.hasAttribute("execute") ?? false,
+    chargeCost: el ? attrInt(el, "ChargeCost", 0) : 0,
     attachOnHit,
     chain,
     meleeDamageMultiplier: el ? attrFloat(el, "meleeDamageMultiplier", 1) : 1,
@@ -756,6 +771,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     player: attrInt(el, "player"),
     healthFraction: attrFloat(el, "healthFraction", 1.0),
     knockedOut: el.getAttribute("knockedOut") === "true",
+    enraged: el.getAttribute("enraged") === "true",
     victoryHealthPool: el.getAttribute("victoryHealthPool") === "true",
   }));
 

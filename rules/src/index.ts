@@ -42,6 +42,7 @@ export {
   mitigate,
   resolveDamage,
   isBigAttack,
+  isWounded,
 } from "./queries.js";
 export type {
   GameEvent,
@@ -76,7 +77,7 @@ export {
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
-export { stompAt } from "./stomp.js";
+export { stompAt, stompUnder, bloodrageFor } from "./stomp.js";
 export {
   SOUL_LEECH_MAX_CONSUMES,
   SOUL_LEECH_MAX_HP,
@@ -92,4 +93,9 @@ export {
   returnTileToChest,
 } from "./deck.js";
 export type { Move } from "./moves.js";
-export { generateMoves, applyMove, applyMoveVerbose } from "./moves.js";
+export {
+  generateMoves,
+  applyMove,
+  applyMoveVerbose,
+  refillCharges,
+} from "./moves.js";

@@ -23,6 +23,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "mitigate",
     "resolveDamage",
     "isBigAttack",
+    "isWounded",
     "resolveAttack",
     "applyAttackResult",
     "resolveAreaCast",
@@ -33,10 +34,13 @@ test("index: re-exports the rules engine's public functions", () => {
     "resolveAllyAbility",
     "applyAllyAbilityResult",
     "stompAt",
+    "stompUnder",
+    "bloodrageFor",
     "soulsGained",
     "generateMoves",
     "applyMove",
     "applyMoveVerbose",
+    "refillCharges",
   ] as const;
   for (const name of names) {
     equal(typeof api[name], "function", `missing export: ${name}`);

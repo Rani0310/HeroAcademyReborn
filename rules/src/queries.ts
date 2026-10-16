@@ -137,23 +137,61 @@ export function hasLineOfSight(
  * Every unit `unit` could attack right now: within its MinRange..MaxRange
  * (Manhattan distance) and not blocked by another enemy (see
  * hasLineOfSight). That's every standing enemy, plus, for a
- * `<SoulLeech/>` wraith or a `<RaiseDead>` necromancer, every knocked-out
- * body of either side that isn't a crystal's - the original's targeting
- * check FUN_00444aa0 lets a raiser through at 0x444b6c and a wraith at
- * 0x444b97, and turns a crystal away at 0x444c2e. The bodies come last, so
- * a caller matching targets by tile prefers a standing unit.
+ * `<SoulLeech/>` wraith, a `<RaiseDead>` necromancer or a corpse-exploding
+ * witch, every knocked-out body of either side that isn't a crystal's -
+ * the original's targeting check FUN_00444aa0 lets a raiser through at
+ * 0x444b6c, a wraith at 0x444b97 and a witch at 0x444ba5, and turns a
+ * crystal away at 0x444c2e. The bodies come last, so a caller matching
+ * targets by tile prefers a standing unit. Nothing at all while its attack
+ * costs more charges than it holds (0x444af4): a Barbed Crystal that has
+ * thrown its thorns this turn.
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
+  if (unit.stats.attack.chargeCost > unit.charge) return [];
   const bodies =
-    unit.stats.soulLeech || unit.stats.raiseDead
+    unit.stats.soulLeech ||
+    unit.stats.raiseDead ||
+    unit.stats.attack.corpseExplosion > 0
       ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
       : [];
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
     const distance = manhattanDistance(unit, target);
-    if (distance < unit.stats.minRange || distance > unit.stats.maxRange)
-      return false;
+    const inReach =
+      distance >= unit.stats.minRange && distance <= unit.stats.maxRange;
+    // Beyond his reach, a chieftain can still lunge at it (0x444e94).
+    if (!inReach && !lungeLanding(state, unit, target)) return false;
     return hasLineOfSight(state, unit, target);
   });
+}
+
+/**
+ * Where `unit` lands to attack `target` with a lunge, or null if it can't
+ * lunge at it: the original's FUN_00445a70. A unit with
+ * `<AttackInfo Intercept>` (the chieftain's 4) can lunge at a unit in its
+ * own row beyond its MaxRange and no more than Intercept squares away
+ * (Manhattan), onto the square beside the target on its own side - as
+ * long as no standing unit holds that square. A body there is stomped as
+ * it lands (FUN_00448960). Nothing in between is checked here; the usual
+ * line of sight (see hasLineOfSight) still applies to the target.
+ */
+export function lungeLanding(
+  state: GameState,
+  unit: Unit,
+  target: Unit,
+): GridPos | null {
+  const distance = manhattanDistance(unit, target);
+  if (
+    target.y !== unit.y ||
+    distance <= unit.stats.maxRange ||
+    distance > unit.stats.attack.intercept
+  ) {
+    return null;
+  }
+  const landing = {
+    x: target.x > unit.x ? target.x - 1 : target.x + 1,
+    y: target.y,
+  };
+  return unitAt(state, landing.x, landing.y) ? null : landing;
 }
 
 /** The original's per-point mitigation constant: `0.01f` widened to a double (0x52c1a8 in the unpacked Steam build). */
@@ -197,7 +235,8 @@ const INANIMATE_WOUNDED_HP_FRACTION = 0.25;
  * FUN_0044e610(-1): float32 HP over max HP against 0.5, or 0.25 for an
  * Inanimate type or a puzzle unit placed with `victoryHealthPool="true"`
  * (every one of those shipped is a crystal, so Inanimate covers them).
- * The axe thrower's cutdownBonus skips a Wounded unit; the same test
+ * The axe thrower's cutdownBonus skips a Wounded unit, and the client
+ * uses the same test for its target ring and its Ability clip; it also
  * picks the IdleWeak rest pose (re/README.md "The axe thrower's cut-down
  * bonus").
  */

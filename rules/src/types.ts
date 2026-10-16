@@ -45,6 +45,13 @@ export interface BuffSpec {
   aura: string;
   effects: BuffEffect[];
   consume: BuffConsume;
+  /**
+   * `<ConsumesAllOthers/>` (BuffInfo `+0x23`, only `bloodrageBuff`): once
+   * one is used up on the side whose turn it is, every other one that side
+   * carries goes with it - the buff-removal routine at 0x44c77f. So one
+   * Tribe unit's enraged attack spends the whole team's Bloodrage.
+   */
+  consumesAllOthers: boolean;
 }
 
 /**
@@ -135,7 +142,7 @@ export interface AllyAbilitySpec {
  * database.xml. Every unit has one of these; a plain melee attacker's is
  * all zeros/false. Only the mechanics wired into the combat pipeline so far are
  * modeled here - `re/README.md` has the full attribute vocabulary still
- * to be ported (AOE split/chain-heal, BackstabMultiplier, execute, ...).
+ * to be ported (AOE split/chain-heal, BackstabMultiplier, ...).
  */
 export interface AttackSpec {
   /**
@@ -166,11 +173,28 @@ export interface AttackSpec {
    */
   arcingKnockback: boolean;
   /**
-   * `<AttackInfo MagnetRange="2">` (chieftain), AttackInfo `0x18`. Only its
-   * effect on how long a pulled target takes to travel (0.3s, see
-   * FUN_00431590) is used so far.
+   * `<AttackInfo MagnetRange="2">` (chieftain), AttackInfo `0x18`. After
+   * his hits land, every enemy within this many squares of him is moved by
+   * his `knockback` (-1: a square toward him) - see combat.ts magnetPull -
+   * and his blow itself moves nobody. The client times the move at 0.3s
+   * (FUN_00431590).
    */
   magnetRange: number;
+  /**
+   * `<AttackInfo Intercept="4">` (the chieftain), AttackInfo `0x1c`: he can
+   * lunge at a standing enemy in his own row beyond his reach and up to
+   * this many squares away, landing beside it and attacking from there -
+   * see queries.ts lungeLanding. 0 for every other unit.
+   */
+  intercept: number;
+  /**
+   * `<AttackInfo whirlwind=""/>` (the chieftain), AttackInfo `0x75`, set by
+   * the attribute's presence (0x48e455): his blast is centred on him rather
+   * than his target (FUN_00445cd0 at 0x445d24), the target taking the full
+   * hit and every other unit a flat `aoeDamageConservation`
+   * (FUN_0044e760 at 0x44e795).
+   */
+  whirlwind: boolean;
   /**
    * Damage multiplier for every AoE-splash target other than the one
    * directly hit, `0..1`. From `<AttackInfo AOEDamageConservation="0.5">`
@@ -245,6 +269,27 @@ export interface AttackSpec {
    * mitigate it with the rest. 0 for every other unit.
    */
   cutdownBonus: number;
+  /**
+   * Knocks out a Wounded unit outright (see queries.ts isWounded): "Can
+   * instantly K.O. any Wounded (at or below 50% health) enemy unit. (25%
+   * for crystals)". From `<AttackInfo execute=""/>` (the warrior),
+   * AttackInfo `0x74`, set by the tag's mere presence (0x48e439). The
+   * resolver sets the hit's flat bonus to EXECUTE_BONUS for such a target
+   * (0x446c90), before Defense/Resist, so only a shield or a 100% block
+   * stops it.
+   */
+  execute: boolean;
+  /**
+   * Charges an attack spends from the unit's own (see state.ts
+   * Unit.charge), from `<AttackInfo ChargeCost="1"/>` (the Barbed Crystal
+   * and the TF2 dispenser), AttackInfo `+0xa0`. The targeting check
+   * FUN_00444aa0 turns every target away while it's more than the unit
+   * holds (0x444af4), and the resolver takes it off (0x4461e2). 0 for
+   * every other unit (the AttackInfo constructor's default, 0x48dcbd), so
+   * they never need one. The dispenser holds none (no `<MaxCharge>`), so it
+   * never attacks.
+   */
+  chargeCost: number;
   /**
    * Buffs stapled onto every unit this attack damages, from
    * `<AttackInfo><AttachProto>weakenBuff</AttachProto></AttackInfo>`
@@ -342,6 +387,12 @@ export interface UnitStats {
    * stored at 0x48eb08).
    */
   bigAttackMultiplierThreshold: number;
+  /**
+   * The charges this unit holds when full (see state.ts Unit.charge), from
+   * `<MaxCharge>`: 1 for the Barbed Crystal, which "can attack once per
+   * turn". EntityTypeInfo `+0x17c`; 0 when absent (0x48eaf6).
+   */
+  maxCharge: number;
   damageType: string;
   attack: AttackSpec;
   actionCost: number;
@@ -395,6 +446,13 @@ export interface UnitStats {
    * entity has no `<BuffInfo>`.
    */
   aura: { spec: BuffSpec; range: number } | null;
+  /**
+   * The buff this unit gets when the other side stomps a teammate's body
+   * (see stomp.ts bloodrageFor): `bloodrageBuff`, for a type with
+   * `<Bloodrage>` (`+0x19c & 0x10`, every Tribe unit but the crystals) -
+   * the orcs' team bonus. Null for every other type.
+   */
+  bloodrage: BuffSpec | null;
   /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
   notKnockbackable: boolean;
   /**

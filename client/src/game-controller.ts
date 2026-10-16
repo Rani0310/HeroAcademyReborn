@@ -18,6 +18,7 @@ import {
   resolveAttack,
   applyAttackResult,
   isBigAttack,
+  isWounded,
   effectiveStat,
   computeHealTargets,
   resolveHeal,
@@ -28,12 +29,23 @@ import {
   resolveAreaCast,
   applyAreaCastResult,
   attachBuff,
-  stompAt,
+  stompUnder,
   resolveItemHeal,
   assaultSquareCount,
+  refillCharges,
 } from "@heroacademy/rules";
-import type { GameEvent, Hit, Rack, Rng } from "@heroacademy/rules";
-import { Renderer } from "./render.js";
+import type {
+  BuffAttachment,
+  GameEvent,
+  Hit,
+  Rack,
+  Rng,
+} from "@heroacademy/rules";
+import {
+  Renderer,
+  HD_PX_PER_POINT,
+  SHOT_LANDING_LIFT_POINTS,
+} from "./render.js";
 import {
   itemTargetTiles,
   itemTargetAt,
@@ -101,6 +113,8 @@ import {
   bonePointAt,
   cornerPoint,
   artOffset,
+  boxCorner,
+  reviveSplashPoint,
   auraOffset,
   tagsByClip,
 } from "./puppet-loader.js";
@@ -153,6 +167,7 @@ import {
   isAttackAnim,
   isDamagedAnim,
   shoveProgress,
+  lungeProgress,
   shoveSeconds,
 } from "./hit-reaction.js";
 
@@ -254,14 +269,26 @@ function healthCategory(hp: number, maxHp: number): string {
   return percent > 50 ? "HealthMiddle" : "HealthWeak";
 }
 
+/** The category a puppet wears while its unit holds a charge, by the name the original looks up (0x51ed4c) - see #poseCategories. */
+const CHARGE_CATEGORY = "Charge";
+
 /**
  * Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no
- * bone - see #triggerBoneEffects: an attack's, and a Revived clip's. Only
- * the phantom's Revived clip has one, its FX-PhantomSpawn01, and a phantom
- * dies when knocked out, so a heal never revives one.
+ * bone - see #triggerBoneEffects: an attack's, a Revived clip's and a
+ * GainBloodRage clip's. Only the phantom's Revived clip has one, its
+ * FX-PhantomSpawn01, and a phantom dies when knocked out, so a heal never
+ * revives one; every Tribe unit's GainBloodRage spawns FX-GainBloodRage.
  */
 function playsUnanchoredEffects(anim: AnimName): boolean {
-  return isAttackAnim(anim) || anim === "Revived";
+  return isAttackAnim(anim) || anim === "Revived" || anim === "GainBloodRage";
+}
+
+/**
+ * Whether `unit` carries its Bloodrage buff - the original's FUN_0044fe60,
+ * which raises its puppet level by one (see #puppetLevel).
+ */
+function carriesBloodrage(unit: Unit): boolean {
+  return unit.buffs.some((b) => b.spec === unit.stats.bloodrage);
 }
 
 /** Straight-line distance between two tiles, in tiles - see MOVE_SECONDS_PER_TILE. */
@@ -286,25 +313,25 @@ interface ActiveCastEffect {
   layer: "back" | "front";
   /** See CastEffectDraw.scale. */
   scale: number;
-  /** See CastEffectDraw's offsetUnits/facing/aimAt. */
-  placement: EffectPlacement;
+  /** See CastEffectDraw's offsetUnits/facing/aimAt: its point, already hung by its CornerOffset (see #loadAndPushCastEffect). */
+  placement: EffectPlacement & { offsetUnits: { x: number; y: number } };
   /** How far into its Play clip its own sound and bone-anchored SpawnEffectGroup tags have been fired - see #triggerCastEffectTags. Undefined until first sampled. */
   lastT?: number;
 }
 
-/** Where a cast effect sits on its tile - see render.ts's CastEffectDraw. */
+/**
+ * Where a cast effect is put on its tile - see render.ts's CastEffectDraw.
+ * Every effect the original shows is a puppet node anchored at (0, 0)
+ * (FUN_0049a710), put on a point and only moved: by the plain spawner
+ * FUN_00434ff0, by FUN_0043c6d0 as the child of a puppet's clip tag
+ * (0x4997f3) or into a power's holder node. So its art always stands its
+ * own CornerOffset back from that point, mirrored with its facing: the
+ * annihilator's back-blast (CornerOffsetX 150) behind its launch point -
+ * see #loadAndPushCastEffect.
+ */
 type EffectPlacement = {
+  /** The point, in puppet units from the tile's centre (+y down). Absent: the centre itself, a unit's position - where the plain spawner puts a stomp, a crystal's destruction or a wraith's entrance (each caller hands it the unit node's getPosition, e.g. 0x434ec7), and a power its effect (the cast tile's centre, board vtable 0x38, 0x430852). */
   offsetUnits?: { x: number; y: number };
-  fromTileCentre?: boolean;
-  /**
-   * Spawned at a puppet's bone by a SpawnEffectGroup tag (`offsetUnits` is
-   * that bone point). The original adds such an effect to the spawning
-   * puppet as a child at that point (FUN_0043c6d0, from the tag at 0x4997f3),
-   * and a puppet node's anchor is (0, 0), so the effect's art stands its own
-   * CornerOffset back from the point, turned with its facing: the
-   * annihilator's back-blast (CornerOffsetX 150) behind its launch point.
-   */
-  fromBone?: boolean;
   facing?: 1 | -1;
   aimAt?: GridPos;
 };
@@ -516,6 +543,11 @@ const HEAL_CROSS_MIN_SCALE = 0.1;
 const HEAL_CROSS_GROW_SECONDS = 0.15;
 /** When a unit a power heals reacts, rather than as the blast reaches it: the cast visuals give a record whose HP went up 1.0s (0x4302b7). */
 const CAST_HEAL_SECONDS = 1;
+/** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
+const IMPACT_EFFECT_AT = {
+  x: 0,
+  y: -SHOT_LANDING_LIFT_POINTS * HD_PX_PER_POINT,
+};
 // A floating number's life: it fades in while drifting up, overshoots its
 // resting height slightly, bounces back and settles - all ONE continuous
 // motion, not a rise that stops and a bounce that starts afterwards - then
@@ -574,14 +606,33 @@ const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 
 // A stomp's burst (Blam, dust, shockwave) and its thud, both named in the
 // binary: the effect spawner FUN_00434d60 picks `Effects/CorpseStomp01` for
-// every civ but two (the orcs' and TF2's own variants carry their team
-// bonuses, not ported), and a separate callback plays the sound. The
-// effect's clip has no PlaySound tag of its own.
+// every civ but two, and a separate callback plays the sound. The effect's
+// clip has no PlaySound tag of its own.
 const STOMP_EFFECT = "Effects/CorpseStomp01";
+/**
+ * The burst instead when the body's owner fields the orcs: the spawner
+ * compares the owner's civ with the one it looks up by this name (0x51d698)
+ * and picks `Civ/Orcs/Effects/CorpseStompBR01` (0x434e7b-0x434ea5). TF2's
+ * own, for an `<APForStomp/>` unit's stomp, isn't ported.
+ */
+const ORCS = "orcs";
+const ORC_STOMP_EFFECT = "Civ/Orcs/Effects/CorpseStompBR01";
 /** The one type the original gives a special entrance onto a body, by name (0x42da06). */
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
+/** The one power the CastPower visuals give an effect of their own, by name (0x51d344). */
+const TYPHOON = "typhoon";
+/**
+ * Its sweep: a plain `.Puppet` (a 1.2s Play, no sound) named in the binary
+ * at 0x51d57c - the typhoon's `<DeployEffect>` is commented out of the
+ * data. FUN_00433980 spawns it in the cast's column on row 0, at once
+ * (0x430822).
+ */
+const TYPHOON_EFFECT = "Civ/Orcs/Effects/Typhoon01";
+/** The witch's corpse explosion, on the body: plain `.Puppet`s named in the binary at 0x51d2fc, and 0x51d2d0 for a big attack (0x42efae). */
+const WITCH_CORPSE_EXPLOSION = "Civ/Orcs/Effects/WitchCorpseExplosion01";
+const WITCH_CORPSE_EXPLOSION_BIG = "Civ/Orcs/Effects/WitchCorpseExplosionBig01";
 /**
  * The pop every entrance (Deploy, and a wraith's Birth out of a body) gets:
  * the original's entrance handler (FUN_00449820's Place/Deploy/Birth case,
@@ -821,7 +872,7 @@ const BOARD_SOUNDS = [
  */
 function castHitDelay(powerName: string, castX: number, unitX: number): number {
   const dx = Math.abs(unitX - castX);
-  if (powerName === "typhoon") return 0.3 + 0.06 * dx;
+  if (powerName === TYPHOON) return 0.3 + 0.06 * dx;
   if (powerName === "dragon") {
     return Math.max(0, 0.9 - 0.25 * dx) + (dx === 0 ? 0.3 : 0);
   }
@@ -906,6 +957,8 @@ export class GameController {
    * after it in one CCSequence, FUN_0042d720 at 0x42e3dd) - see #attack().
    */
   #tierSwaps: Map<number, { tier: number; atMs: number }> = new Map();
+  // ...and for a unit an action enraged or calmed, until that action
+  // finishes - see #showBloodrage.
   /** settings.xml's `<Aura>` table (effect puppet + z-order + offset per status). */
   #auras: Map<string, AuraInfo>;
   /** Loaded aura effect puppet per aura type ("KnockedOut", "Weaken", ...) - shared across every unit carrying that status, populated by start(). */
@@ -1004,7 +1057,7 @@ export class GameController {
   #healTargetRingImage: HTMLImageElement | null = null;
   /** The real ally-ability reticle (AllyReticle01_OutsideRing.png/-hd.png, the binary's "abilityReticle") - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #allyTargetRingImage: HTMLImageElement | null = null;
-  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"), for a body a raiser would raise from - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
+  /** The second attack reticle (AttackReticle2.png, the binary's "attackReticle2"), for a body a raiser would raise from or a unit a cut-down bonus would land on - see #loadAttackTargetRing(). render.ts draws no reticle at all if this is still null (load failed). */
   #raiseTargetRingImage: HTMLImageElement | null = null;
   /** The TeleportSwap smoke puff's two halves (NinjaSmoke_Top/_Bottom.png) - see #loadSmokeArt(). Either can be null (load failed), and then that half just isn't drawn. */
   #smokeImages: {
@@ -1211,6 +1264,8 @@ export class GameController {
   #resetFlashStartMs: number | null = null;
   /** Which team the player is fielding, recognised from their own units/dock tiles - see civ.ts's inferCiv. Null if nothing matched, in which case the non-TF2 door and dock art are used. */
   #civ: CivInfo | null;
+  /** Which team the other side fields, recognised the same way from its preplaced units - for a stomp's burst (ORC_STOMP_EFFECT). Null if nothing matched. */
+  #enemyCiv: CivInfo | null;
   /**
    * The tile chest (the binary's own `TileChest`, which the door is the
    * on-screen form of): tiles this player owns that aren't dealt out yet.
@@ -1337,6 +1392,12 @@ export class GameController {
             .map((p) => p.name),
           ...puzzle.hand,
         ]);
+    this.#enemyCiv = inferCiv(
+      civs.values(),
+      puzzle.preplace
+        .filter((p) => p.player !== HUMAN_PLAYER)
+        .map((p) => p.name),
+    );
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -1356,6 +1417,10 @@ export class GameController {
         unit.hp = 0;
         unit.knockedOut = true;
         this.game.koCount++;
+      }
+      // No body set this rage off, so it has no source.
+      if (placement.enraged && stats.bloodrage) {
+        attachBuff(unit, stats.bloodrage, -1);
       }
       if (placement.victoryHealthPool) this.#victoryPoolUnitIds.add(unit.id);
       this.game.units.push(unit);
@@ -1484,10 +1549,14 @@ export class GameController {
     const directPaths = new Set<string>([
       // Any unit can stomp, and a deploy onto a body stomps it.
       STOMP_EFFECT,
+      ...([this.#civ, this.#enemyCiv].some((civ) => civ?.name === ORCS)
+        ? [ORC_STOMP_EFFECT]
+        : []),
       ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      if (typeName === TYPHOON) directPaths.add(TYPHOON_EFFECT);
       if (this.#database.get(typeName)?.victoryUnit) {
         directPaths.add(CRYSTAL_DESTRUCTION_EFFECT);
       }
@@ -1504,6 +1573,27 @@ export class GameController {
       const deployEffect = this.#powerups.get(typeName)?.deployEffect;
       if (deployEffect) paths.add(deployEffect);
       const stats = this.#database.get(typeName);
+      // A corpse explosion's burst, either size (see #attack).
+      const corpseExplodes = (stats?.attack.corpseExplosion ?? 0) > 0;
+      if (corpseExplodes) {
+        directPaths.add(WITCH_CORPSE_EXPLOSION);
+        directPaths.add(WITCH_CORPSE_EXPLOSION_BIG);
+      }
+      // A cut-down, execute or corpse-explosion attack can play the Ability
+      // clip, effects and all, and a spin any of the three (see #attack).
+      const abilityClips: AnimName[] =
+        stats?.attack.whirlwind || (stats?.attack.magnetRange ?? 0) > 0
+          ? ["Ability", "Ability2", "AbilityBig"]
+          : (stats?.attack.cutdownBonus ?? 0) > 0 ||
+              stats?.attack.execute ||
+              corpseExplodes
+            ? ["Ability"]
+            : [];
+      for (const clip of abilityClips) {
+        for (const tag of clipPuppet?.spawnEffectTags[clip] ?? []) {
+          paths.add(tag.filename);
+        }
+      }
       const heal = stats?.heal;
       // A heal that can restore no HP (RoleBonus 0), revive nobody and
       // attach nothing isn't a usable ability - rules' computeHealTargets
@@ -1821,12 +1911,20 @@ export class GameController {
    * at HealthMiddle and breaking up at HealthWeak. Read off the HP its bar
    * is showing (#poseHp), since the original sets it whenever the bar
    * updates (FUN_0043d580) and when the puppet is made (FUN_0043e260).
+   * Plus CHARGE_CATEGORY while it holds a charge (rules' Unit.charge):
+   * the Barbed Crystal's thorns and bright vines. The original sets that
+   * one (FUN_0043f740) when the puppet is made (0x43ea21), on an undo
+   * (0x42b643) and at once as an attack starts (0x42edd1), from the charges
+   * left after it - so a thrown crystal loses its thorns as the throw
+   * begins, and only its Attack clip's own OverrideAttachment tags keep
+   * them on show until the clip ends.
    */
   #poseCategories(unit: Unit): Set<string> {
     const categories = this.#equipCategories(unit);
     categories.add(
       healthCategory(this.#poseHp(unit, this.#animMs), unit.maxHp),
     );
+    if (unit.charge > 0) categories.add(CHARGE_CATEGORY);
     return categories;
   }
 
@@ -1854,11 +1952,14 @@ export class GameController {
         }
       }),
       // Only a type whose tier can actually climb needs its upgrades: a
-      // wraith's, by consuming (#unitPuppet). The orcs' bloodrage and TF2's
-      // UpgradesPuppet buffs also raise the tier in the original, but
-      // neither is ported, so their upgrade art would never show.
+      // wraith's, by consuming, and a Tribe unit's, enraged (#puppetLevel).
+      // TF2's UpgradesPuppet buffs also raise it in the original, but
+      // aren't ported, so their upgrade art would never show.
       ...Array.from(typeNames)
-        .filter((typeName) => this.#database.get(typeName)?.soulLeech)
+        .filter((typeName) => {
+          const stats = this.#database.get(typeName);
+          return stats?.soulLeech || stats?.bloodrage;
+        })
         .map(async (typeName) => {
           const paths = this.#puppetUpgrades.get(typeName) ?? [];
           try {
@@ -2679,6 +2780,11 @@ export class GameController {
           p.impactEffect,
           p.impactTile.x,
           p.impactTile.y,
+          0,
+          "front",
+          false,
+          1,
+          { offsetUnits: IMPACT_EFFECT_AT },
         );
         return false;
       }
@@ -2749,10 +2855,27 @@ export class GameController {
       nowMs,
     );
 
-    // A raiser's bodies take the second attack reticle (FUN_0044b530's
-    // frame 1, for an attacker with a raise type aimed at a knocked-out
-    // unit), the rest the first.
+    // FUN_0044b530 gives a target the second attack reticle (frame 1) when
+    // the selected unit's cut-down bonus would land on it - it isn't
+    // Wounded (0x44b5e1) - or its execute would - it is (0x44b60d) - or
+    // it's a body a raiser would raise from (0x44b64d). The rest take the
+    // first.
+    const cutsDown = (this.selectedUnit?.stats.attack.cutdownBonus ?? 0) > 0;
+    const executes = !!this.selectedUnit?.stats.attack.execute;
     const raises = !!this.selectedUnit?.stats.raiseDead;
+    // A corpse explosion's body too (0x44b62e).
+    const explodes = (this.selectedUnit?.stats.attack.corpseExplosion ?? 0) > 0;
+    const secondRing = (t: Unit) =>
+      (cutsDown && !isWounded(t)) ||
+      (executes && isWounded(t)) ||
+      ((raises || explodes) && t.knockedOut);
+    // Ahead of those, a target beyond the selected unit's reach - one it
+    // would lunge at, the chieftain's (see rules' lungeLanding) - takes the
+    // ability reticle (frame 4, 0x44b5bd). Attack targets only exist while
+    // a unit is selected.
+    const lunges = (t: Unit) =>
+      manhattanDistance(this.selectedUnit!, t) >
+      this.selectedUnit!.stats.maxRange;
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
     // ability reticle (FUN_00477d10 at 0x477f4d).
@@ -2766,12 +2889,13 @@ export class GameController {
       units,
       tileGlow,
       moveRange: this.moveRange,
-      attackTargets: raises
-        ? this.attackTargets.filter((t) => !t.knockedOut)
-        : this.attackTargets,
-      raiseTargets: raises
-        ? this.attackTargets.filter((t) => t.knockedOut)
-        : [],
+      attackTargets: this.attackTargets.filter(
+        (t) => !lunges(t) && !secondRing(t),
+      ),
+      raiseTargets: this.attackTargets.filter(
+        (t) => !lunges(t) && secondRing(t),
+      ),
+      lungeTargets: this.attackTargets.filter(lunges),
       bodyDeployTargets: ontoBodies
         ? this.game.units.filter(
             (u) => u.knockedOut && this.deployTargets.has(`${u.x},${u.y}`),
@@ -3259,12 +3383,15 @@ export class GameController {
             anim.name === "Death") &&
           !!anim.from &&
           !!anim.to;
+        // A chieftain's lunge rides his AttackMove the same way, eased in
+        // over its first Attack tag (see hit-reaction.ts's lungeProgress).
+        const isLunge = anim.name === "AttackMove" && !!anim.from;
         const shoveSecs = anim.shoveSeconds ?? SHOVE_SECONDS;
         const clipLen = clipDuration(puppet, anim.name);
         const activeDuration = isMove
           ? tileDistance(anim.from as GridPos, anim.to as GridPos) *
             MOVE_SECONDS_PER_TILE
-          : isShove
+          : isShove || isLunge
             ? Math.max(clipLen, shoveSecs)
             : clipLen;
 
@@ -3310,7 +3437,13 @@ export class GameController {
                   anim.to as GridPos,
                   shoveProgress(elapsed, shoveSecs),
                 )
-              : null;
+              : isLunge
+                ? lerpPos(
+                    anim.from as GridPos,
+                    anim.to as GridPos,
+                    lungeProgress(elapsed, shoveSecs),
+                  )
+                : null;
           return { name: anim.name, localT, pos };
         }
         // Select has no dedicated "selected" rest clip, so keep looping the
@@ -3507,12 +3640,12 @@ export class GameController {
    * shells at BoneRoot - appears where that bone is at that moment (see
    * #bonePoint), mirrored to face the way the unit does. One with no bone
    * is an attack's own visual - the impaler's big-attack javelin, the
-   * archer's charge-up, the chieftain's whirlwind - and appears on the
-   * unit's tile, facing the same way (inferred from the bone-anchored
-   * case, not traced in the original's tag player). Only an attack clip's
-   * unanchored tags, and a Revived clip's (a raised phantom's spawn burst),
-   * are this method's: a heal's Ability clip plays its own through
-   * #spawnHealEffects.
+   * archer's charge-up, the chieftain's whirlwind - and hangs from the
+   * corner of the unit's box, facing the same way (see #tagPoint). Only an
+   * attack clip's unanchored tags, and a Revived clip's (a raised phantom's
+   * spawn burst), are this method's: a heal's Ability clip plays its own
+   * through #spawnHealEffects, and an attack's (the axe thrower's cut-down
+   * throw) through #attack.
    */
   #triggerBoneEffects(
     unit: Unit,
@@ -3536,22 +3669,7 @@ export class GameController {
         : undefined;
     const at = anim.pos ?? { x: unit.x, y: unit.y };
     for (const tag of crossedTags(tags, fromT, anim.localT)) {
-      if (!tag.bone) {
-        if (playsUnanchoredEffects(anim.name)) {
-          void this.#loadAndPushCastEffect(
-            tag.filename,
-            at.x,
-            at.y,
-            0,
-            "front",
-            false,
-            1,
-            { facing: this.#currentFacing(unit) },
-          );
-        }
-        continue;
-      }
-      const point = this.#bonePoint(unit, anim.name, tag.time, tag.bone);
+      if (!tag.bone && !playsUnanchoredEffects(anim.name)) continue;
       void this.#loadAndPushCastEffect(
         tag.filename,
         at.x,
@@ -3561,9 +3679,7 @@ export class GameController {
         false,
         1,
         {
-          offsetUnits: point ?? undefined,
-          fromTileCentre: point !== null,
-          fromBone: point !== null,
+          offsetUnits: this.#tagPoint(unit, puppet, anim.name, tag),
           facing: this.#currentFacing(unit),
         },
       );
@@ -3592,7 +3708,9 @@ export class GameController {
       playSound(name);
     }
     const facing = effect.placement.facing ?? 1;
-    const base = effect.placement.offsetUnits ?? { x: 0, y: 0 };
+    // The effect's own art origin: a bone it has no track for leaves its
+    // spawn there (see #tagPoint).
+    const base = effect.placement.offsetUnits;
     for (const tag of crossedTags(
       effect.puppet.spawnEffectTags.Play,
       effect.lastT,
@@ -3615,8 +3733,6 @@ export class GameController {
                 y: base.y + point.y * effect.scale,
               }
             : base,
-          fromTileCentre: effect.placement.fromTileCentre,
-          fromBone: point !== null,
           facing,
         },
       );
@@ -3644,6 +3760,34 @@ export class GameController {
     const facing = this.#currentFacing(unit);
     const art = this.#artOffset(unit, puppet, facing);
     return { x: art.x + point.x * facing, y: art.y + point.y };
+  }
+
+  /**
+   * Where a clip tag of `unit`'s (drawn with `puppet`) spawns its effect,
+   * in puppet units from its tile's centre, facing the way it does: its
+   * bone at the tag's time into `animName` (see #bonePoint) or, for a tag
+   * with no bone, the corner of its puppet box (puppet-loader.ts's
+   * boxCorner). A bone the clip has no track for leaves the bone query at
+   * no offset, so the effect starts at the art's origin (FUN_0049a910 at
+   * 0x49aa28: the track sampler returns at once for -1, and the corner
+   * offset is then taken off).
+   */
+  #tagPoint(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    animName: AnimName,
+    tag: { time: number; bone: string },
+  ): { x: number; y: number } {
+    const facing = this.#currentFacing(unit);
+    if (!tag.bone) {
+      const anchor =
+        this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+      return boxCorner(puppet, anchor, facing);
+    }
+    return (
+      this.#bonePoint(unit, animName, tag.time, tag.bone) ??
+      this.#artOffset(unit, puppet, facing)
+    );
   }
 
   /**
@@ -3760,8 +3904,10 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP and
-   * drops the undo history (a finished turn can't be taken back).
+   * Ends the turn: tops the rack back up from the chest, refreshes AP, tops
+   * the side's units back up to full charges (rules' refillCharges - a
+   * Barbed Crystal grows its thorns back) and drops the undo history (a
+   * finished turn can't be taken back).
    *
    * This is only the tile/AP half of a turn - handing play to an opponent
    * needs a second player, which this prototype has no flow for. The deck
@@ -3779,6 +3925,7 @@ export class GameController {
     this.#deck = filled.deck;
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
+    refillCharges(this.game, this.game.activePlayer);
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
@@ -4169,9 +4316,13 @@ export class GameController {
         return;
       }
       this.#consumeHandSlot(handIndex, cost);
-      const stomped = stompAt(this.game, x, y);
-      this.#stomp(stomped, x, y, 0);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+      const raging = this.#ragingIds();
+      const { stomped, enraged } = stompUnder(this.game, unit, x, y);
+      this.#stomp(stomped, x, y, 0);
+      this.#narrateBloodrage(enraged);
+      // A deploy never calms anyone.
+      this.#showBloodrage(raging, 0, 0);
       this.game.units.push(unit);
       // Every unit makes its entrance at once with a pop (0x42db1b, and see
       // DEPLOY_POP_SCALE). A wraith that lands on a body rises out of it
@@ -4363,6 +4514,12 @@ export class GameController {
     }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_CAST_SECONDS);
     void this.#spawnCastEffect(info.deployEffect, x, y);
+    if (typeName === TYPHOON) {
+      // At the tile's centre, the spot the spawner asks the board for (its
+      // vtable 0x38, the unit position call), with its art hung its own
+      // CornerOffset back from it: 75 units below for Typhoon01.
+      void this.#loadAndPushCastEffect(TYPHOON_EFFECT, x, 0, 0, "front", true);
+    }
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
   }
 
@@ -4400,6 +4557,8 @@ export class GameController {
     const startMs = this.#animMs + delaySeconds * 1000;
     const puppet = await this.#loadCastEffectPuppet(deployEffectPath, direct);
     if (puppet) {
+      const at = placement.offsetUnits ?? { x: 0, y: 0 };
+      const facing = placement.facing ?? 1;
       this.#castEffects.push({
         puppet,
         x,
@@ -4407,19 +4566,18 @@ export class GameController {
         startMs,
         layer,
         scale,
-        placement: placement.fromBone
-          ? {
-              ...placement,
-              // fromBone always comes with the bone's point and the
-              // spawner's facing - see #triggerBoneEffects.
-              offsetUnits: {
-                x:
-                  placement.offsetUnits!.x -
-                  placement.facing! * puppet.cornerOffset.x * scale,
-                y: placement.offsetUnits!.y + puppet.cornerOffset.y * scale,
+        placement: {
+          ...placement,
+          // Its art hangs its CornerOffset back from its point - except an
+          // aimed one, which render.ts turns about the point first (its
+          // aimOrigin).
+          offsetUnits: placement.aimAt
+            ? at
+            : {
+                x: at.x - facing * puppet.cornerOffset.x * scale,
+                y: at.y + puppet.cornerOffset.y * scale,
               },
-            }
-          : placement,
+        },
       });
     }
   }
@@ -4505,6 +4663,64 @@ export class GameController {
     );
   }
 
+  /** Logs each unit a stomp enraged (rules' stompUnder). */
+  #narrateBloodrage(enraged: readonly BuffAttachment[]): void {
+    for (const { unitId, spec } of enraged) {
+      this.ui.log(`${this.#unitById(unitId)!.typeName} gains ${spec.name}.`);
+    }
+  }
+
+  /** The original's puppet level (FUN_0044f650): the wraith's consumes, plus one while the unit is enraged (carriesBloodrage) - see #unitPuppet. */
+  #puppetLevel(unit: Unit): number {
+    return unit.soulsConsumed + (carriesBloodrage(unit) ? 1 : 0);
+  }
+
+  /** The units enraged right now, taken before an action for #showBloodrage. */
+  #ragingIds(): Set<number> {
+    return new Set(this.game.units.filter(carriesBloodrage).map((u) => u.id));
+  }
+
+  /**
+   * Shows what an action just did to the side's Bloodrage, given who was
+   * enraged before it (`before`, from #ragingIds).
+   *
+   * Each unit it enraged plays GainBloodRage (anim 0x2f) `gainSeconds` in,
+   * at its record's delay - FUN_00435280 compares the record's before/after
+   * flags (`+0x6c` and `+0x80` bit 0); the Move case passes the walk, the
+   * Deploy case 0, the Attack case the record's hit time. It plays it
+   * through, keeping its old look, and takes its BloodRage one as the clip
+   * ends - our call (the user's, 2026-10-14). The original swaps the look
+   * as the action finishes (FUN_0042ab20, `+0xac` vs `+0xb0`), putting the
+   * unit back to rest as it does, which reads as cutting the clip short;
+   * see re/README.md "Bloodrage".
+   *
+   * Each unit it calmed - spending its rage, or the side's - keeps its
+   * BloodRage look until `calmSeconds`, as the action finishes. There's no
+   * clip for that: no Tribe puppet has one, and the buff has no
+   * UnequipAnim.
+   */
+  #showBloodrage(
+    before: ReadonlySet<number>,
+    gainSeconds: number,
+    calmSeconds: number,
+  ): void {
+    for (const unit of this.game.units) {
+      const was = before.has(unit.id);
+      if (carriesBloodrage(unit) === was) continue;
+      let lookSeconds = calmSeconds;
+      if (!was) {
+        this.#playAnim(unit, "GainBloodRage", undefined, gainSeconds);
+        const puppet = this.#unitPuppet(unit);
+        lookSeconds =
+          gainSeconds + (puppet ? clipDuration(puppet, "GainBloodRage") : 0);
+      }
+      this.#tierSwaps.set(unit.id, {
+        tier: unit.soulsConsumed + (was ? 1 : 0),
+        atMs: this.#animMs + lookSeconds * 1000,
+      });
+    }
+  }
+
   #deselect(): void {
     this.selectedUnit = null;
     this.moveRange = new Set();
@@ -4519,7 +4735,9 @@ export class GameController {
     const from = { x: unit.x, y: unit.y };
     // A body on the tile is stomped the moment the move resolves; its
     // visuals wait for the walker to arrive.
-    const stomped = stompAt(this.game, x, y);
+    const raging = this.#ragingIds();
+    const { stomped, enraged } = stompUnder(this.game, unit, x, y);
+    this.#narrateBloodrage(enraged);
     unit.x = x;
     unit.y = y;
     // The Move clip itself doesn't move the puppet - BoneRoot has no
@@ -4534,6 +4752,8 @@ export class GameController {
     this.#playAnim(unit, "Move", { from, to: { x, y } });
     const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
     this.#stomp(stomped, x, y, walkSeconds);
+    // A move never calms anyone.
+    this.#showBloodrage(raging, walkSeconds, 0);
     // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
@@ -4563,8 +4783,9 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
+    const owner = bodies[0]!.player === HUMAN_PLAYER ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
-      STOMP_EFFECT,
+      owner?.name === ORCS ? ORC_STOMP_EFFECT : STOMP_EFFECT,
       x,
       y,
       delaySeconds,
@@ -4594,6 +4815,11 @@ export class GameController {
     // ranged flag (FUN_0042d720 at 0x42e57c), which also keeps the big
     // attack's banner away (0x42f2fb).
     const raising = !!attacker.stats.raiseDead && defender.knockedOut;
+    // A witch aiming at one blows it up: Ability too, and no shot, from
+    // the same branch when the action's records show a body gone by a
+    // corpse explosion (FUN_00435f70, 0x42e45c) - but unlike a raise it can
+    // be a big attack, with its banner (0x42f2fb only asks about a raise).
+    const exploding = spec.corpseExplosion > 0 && defender.knockedOut;
     // A wraith aiming at a knocked-out body consumes it, with its Consume
     // clip in place of the swing (FUN_0042d720 at 0x42e525).
     const consuming = attacker.stats.soulLeech && defender.knockedOut;
@@ -4609,21 +4835,71 @@ export class GameController {
     // the attack resolves: it's the Power this hit is made with, and the
     // hit can use up the buff behind it (a scroll wears off on attack).
     const bigAttack = !raising && isBigAttack(this.game, attacker);
-    const attackerPuppet = this.#unitPuppet(attacker);
-    const animName: AnimName = raising
-      ? "Ability"
-      : attackAnim(
-          requestedAnim,
-          bigAttack,
-          this.#dualWielding(attacker),
-          (name) => !!attackerPuppet?.clips[name],
-        );
-
     // resolveAttack works out the whole exchange (damage, knockback,
     // leech, KOs) against the current state without touching it;
     // applyAttackResult then commits it. The returned event list is what
     // drives the reactions below - see rules/src/combat.ts.
     const result = resolveAttack(this.game, attacker.id, defender.id);
+    // An axe thrower's cut-down throw - one that hit a unit above half its
+    // health (a quarter, for a crystal) - plays its Ability clip, or its
+    // AttackBig if the attack is big, and still fires its axe
+    // (FUN_0042d720 at 0x42e481). FUN_00435eb0 asks the Wounded test about
+    // each unit the action hit (it skips the attacker's own record, which
+    // `hits` never holds), on the HP fraction its record saved before the
+    // hit - the same HP the bonus was judged on, so every throw that gets
+    // the bonus plays it, even one that takes a unit down to half. Read
+    // here, before the result is applied.
+    const cutsDown =
+      spec.cutdownBonus > 0 &&
+      result.hits.some((hit) => !isWounded(this.#unitById(hit.unitId)!));
+    // A warrior's execution - a hit that knocked out a standing unit that
+    // was Wounded before it - plays the same way (FUN_00435df0: a record
+    // going from state 2 to 9 or 10, on its saved pre-hit fraction): the
+    // warrior's Ability is its Execution01. A shield or a 100% block that
+    // keeps the unit up keeps the plain swing.
+    const executes =
+      spec.execute &&
+      result.hits.some(
+        (hit) => hit.knockedOut && isWounded(this.#unitById(hit.unitId)!),
+      );
+    const attackerPuppet = this.#unitPuppet(attacker);
+    // A chieftain who lunged (see rules' lungeLanding) swings with his
+    // AttackMove, big attack or not, sliding from the square he left to
+    // the one he landed on over the clip's first Attack tag
+    // (FUN_0042d720 at 0x42e49b; FUN_00449820 at 0x44a0e4).
+    const lunge = result.lunge;
+    // The chieftain's spin: a whirlwind that hurt two or more of the other
+    // side spins with his Ability - Ability2 for four or more, AbilityBig
+    // for a big attack - and so does a MagnetRange attack that drew one of
+    // them in (FUN_0042d720 at 0x42e4c1-0x42e516, counting hurt and moved
+    // records of the other side at 0x42e10f/0x42e128).
+    const hurt = result.hits.filter(
+      (h) =>
+        h.damage > 0 && this.#unitById(h.unitId)!.player !== attacker.player,
+    ).length;
+    const spins = spec.whirlwind && hurt > 1;
+    const draws = spec.magnetRange > 0 && result.pulled.length > 0;
+    const animName: AnimName =
+      raising || exploding
+        ? "Ability"
+        : cutsDown || executes
+          ? bigAttack
+            ? "AttackBig"
+            : "Ability"
+          : lunge
+            ? "AttackMove"
+            : spins || draws
+              ? bigAttack
+                ? "AbilityBig"
+                : spins && hurt >= 4
+                  ? "Ability2"
+                  : "Ability"
+              : attackAnim(
+                  requestedAnim,
+                  bigAttack,
+                  this.#dualWielding(attacker),
+                  (name) => !!attackerPuppet?.clips[name],
+                );
     // #currentFacing() reads facingTargetX to turn the attacker toward the
     // defender for as long as this Attack is active. A consume that earns
     // the wraith a new tier then plays that look's Ability flourish, as
@@ -4631,7 +4907,12 @@ export class GameController {
     this.#playAnim(
       attacker,
       animName,
-      undefined,
+      lunge
+        ? {
+            ...lunge,
+            shoveSeconds: attackerPuppet?.attackHitTimes.AttackMove?.[0] ?? 0,
+          }
+        : undefined,
       0,
       defender.x,
       result.soulsGained > 0 ? "Ability" : undefined,
@@ -4644,6 +4925,39 @@ export class GameController {
         tier: attacker.soulsConsumed,
         atMs: this.#animMs + clipDuration(attackerPuppet, animName) * 1000,
       });
+    }
+    // An attack played with the Ability clip spawns that clip's effects
+    // with no bone itself - the axe thrower's FX-AxThrowerAbility01 at
+    // 0.208s - from the corner of its box (see #tagPoint), facing its
+    // target: #triggerBoneEffects leaves an Ability clip's to the action
+    // that plays it, as a heal does.
+    if (
+      animName === "Ability" ||
+      animName === "Ability2" ||
+      animName === "AbilityBig"
+    ) {
+      for (const tag of attackerPuppet?.spawnEffectTags[animName] ?? []) {
+        if (tag.bone) continue;
+        void this.#loadAndPushCastEffect(
+          tag.filename,
+          attacker.x,
+          attacker.y,
+          tag.time,
+          "front",
+          false,
+          1,
+          {
+            // The attacker's own tags, so its puppet is there.
+            offsetUnits: this.#tagPoint(
+              attacker,
+              attackerPuppet!,
+              "Ability",
+              tag,
+            ),
+            facing: this.#currentFacing(attacker),
+          },
+        );
+      }
     }
     // Where everyone the attack strikes stands, in the order it strikes
     // them - a chain's links after the attacker. Taken before the result
@@ -4664,6 +4978,7 @@ export class GameController {
     // The body an attack on one stomps, taken before the result is
     // applied: that takes it off the board.
     const stomped = result.stomped.map((id) => this.#unitById(id)!);
+    const raging = this.#ragingIds();
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
 
@@ -4710,6 +5025,7 @@ export class GameController {
     // on it too, but every chain unit (wizard, shaman, sh-sword) passes it.
     const firesVisual =
       !raising &&
+      !exploding &&
       (!isMelee ||
         (spec.meleeAnim === undefined && attacker.stats.maxRange > 1));
     // A big attack names itself over the attacker as it starts - "Fists of
@@ -4717,7 +5033,7 @@ export class GameController {
     // as above) from a unit with a meleeDamageMultiplier gets the unit's
     // alternate name: the archer's point-blank "Wasted Scroll".
     if (bigAttack) {
-      const alt = spec.meleeDamageMultiplier !== 1 && !firesVisual;
+      const alt = (spec.meleeDamageMultiplier !== 1 && !firesVisual) || !!lunge;
       this.#banners.push({
         text: bannerText(
           lookupString(bannerNameKey(attacker.typeName, alt), ""),
@@ -4774,7 +5090,47 @@ export class GameController {
     // clip and fade, the stomp burst and its thud (FUN_0042d720 at
     // 0x42ed00, for a hit record the stomp flagged that took no HP, at the
     // record's delay).
-    this.#stomp(stomped, defender.x, defender.y, scheduleOf(defender.id).delay);
+    this.#stomp(
+      stomped.filter((u) => u === defender),
+      defender.x,
+      defender.y,
+      scheduleOf(defender.id).delay,
+    );
+    // A body on the square a lunge lands on goes as he lands there, at the
+    // hit (the stomp branch, 0x42ed00, at the body's record's delay).
+    if (lunge) {
+      this.#stomp(
+        stomped.filter((u) => u !== defender),
+        lunge.to.x,
+        lunge.to.y,
+        scheduleOf(defender.id).delay,
+      );
+    }
+    // ...and a corpse explosion bursts there: the reaction loop spawns the
+    // witch's explosion - Big for a big attack - once for every record it
+    // reacts, the witch's own and each unit's the blast hit (only the
+    // stomped body's skips it, 0x42ed00), so they stack on the body, each
+    // at its record's delay (FUN_0042d720 at 0x42ef69), from the body's
+    // node - its tile's centre - like any plain-spawner effect.
+    if (exploding) {
+      const path = bigAttack
+        ? WITCH_CORPSE_EXPLOSION_BIG
+        : WITCH_CORPSE_EXPLOSION;
+      const delays = [
+        scheduleOf(defender.id).delay,
+        ...result.hits.map((hit) => scheduleOf(hit.unitId).delay),
+      ];
+      for (const delay of delays) {
+        void this.#loadAndPushCastEffect(
+          path,
+          defender.x,
+          defender.y,
+          delay,
+          "front",
+          true,
+        );
+      }
+    }
     // What a raiser raises from it (the necromancer's phantom) appears
     // there at the clip's last Attack tag - its Ability clip's, with no
     // shot to wait for: the visuals hide its node and run
@@ -4823,6 +5179,14 @@ export class GameController {
             ? ARCING_ATTACK_FOLLOW_THROUGH_SECONDS
             : ATTACK_FOLLOW_THROUGH_SECONDS)) *
         1000;
+    // A body the attack stomped enrages its side at the stomp's own time;
+    // an enraged attacker calms, with every teammate its attack calmed,
+    // as the attack finishes.
+    this.#showBloodrage(
+      raging,
+      scheduleOf(defender.id).delay,
+      (this.#actionEndsMs - this.#animMs) / 1000,
+    );
 
     this.#deselect();
     this.engine.checkSectionTriggers();
@@ -4840,6 +5204,7 @@ export class GameController {
     this.#playAnim(healer, "Ability", undefined, 0, target.x);
 
     const result = resolveHeal(this.game, healer.id, target.id);
+    const raging = this.#ragingIds();
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
 
@@ -4865,7 +5230,9 @@ export class GameController {
       const chained = this.game.units.find((u) => u.id === extra.unitId);
       if (chained) {
         this.ui.log(
-          `The heal chains to ${chained.typeName} for ${extra.amount}.`,
+          extra.revived
+            ? `The heal chains on to revive ${chained.typeName} with ${extra.hpAfter} HP.`
+            : `The heal chains to ${chained.typeName} for ${extra.amount}.`,
         );
       }
     }
@@ -4889,6 +5256,17 @@ export class GameController {
     }
     this.#playEventReactions(result.events, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
+    // A heal that spent an enraged healer's Bloodrage calms it, and the
+    // side, as its action finishes: the reaction player's Ability case runs
+    // the attack's lead-in, the clip and its follow-through before the
+    // "done" call (0x44aa27, see ABILITY_FOLLOW_THROUGH_SECONDS).
+    this.#showBloodrage(
+      raging,
+      0,
+      ATTACK_LEAD_IN_SECONDS +
+        (healerPuppet ? clipDuration(healerPuppet, "Ability") : 0) +
+        ABILITY_FOLLOW_THROUGH_SECONDS,
+    );
     // As the heal lands: its clip's first Attack tag (FUN_0042d720 at
     // 0x42f5d9).
     this.#syncCrystalDebuffs(windupDelay);
@@ -4978,6 +5356,14 @@ export class GameController {
         healer.x,
         healer.y,
         tag.time,
+        "front",
+        false,
+        1,
+        {
+          // The healer's own tags, so its puppet is there.
+          offsetUnits: this.#tagPoint(healer, healerPuppet!, "Ability", tag),
+          facing: this.#currentFacing(healer),
+        },
       );
     }
 
@@ -4987,6 +5373,17 @@ export class GameController {
       const unit = this.game.units.find((u) => u.id === ev.unitId)!;
       const back = this.#puppetPaths.get(REVIVE_BACK_ENTITY) ?? null;
       const front = this.#puppetPaths.get(REVIVE_FRONT_ENTITY) ?? null;
+      // Both on one spot worked out from the unit's box (see
+      // reviveSplashPoint); a unit drawn with no puppet has none, so its
+      // position.
+      const puppet = this.#unitPuppet(unit);
+      const anchor =
+        this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+      const at = {
+        offsetUnits: puppet
+          ? reviveSplashPoint(puppet, anchor)
+          : { x: 0, y: 0 },
+      };
       void this.#loadAndPushCastEffect(
         back,
         unit.x,
@@ -4994,6 +5391,8 @@ export class GameController {
         impactDelay,
         "back",
         true,
+        1,
+        at,
       );
       void this.#loadAndPushCastEffect(
         front,
@@ -5002,6 +5401,8 @@ export class GameController {
         impactDelay,
         "front",
         true,
+        1,
+        at,
       );
     }
   }
@@ -5134,8 +5535,10 @@ export class GameController {
    * (FUN_00432a10, see chain-visuals.ts). A sprite (gunner's spray, heavy's
    * minigun fire) flashes at the attacker's position aimed at `target`; a
    * puppet (the pyro's flame) plays from the attacker's BoneLaunchpoint
-   * (`launchOffsetUnits`, where the shot leaves from - its feet for a clip
-   * with no such bone), turned toward `target`'s centre.
+   * (`launchOffsetUnits`, where the shot leaves from), turned toward
+   * `target`'s centre - from its art's origin for a clip with no such bone,
+   * as the bone query leaves it (see #tagPoint). With no art of its own,
+   * the attacker has nowhere to launch a puppet from, and shows none.
    */
   #spawnLaunchArt(
     spec: ProjectileSpec,
@@ -5147,6 +5550,8 @@ export class GameController {
     if (!spec.launchArt) return;
     const puppetPath = launchPuppetPath(spec.launchArt);
     if (puppetPath) {
+      const puppet = this.#unitPuppet(attacker);
+      if (!puppet) return;
       void this.#loadAndPushCastEffect(
         puppetPath,
         attacker.x,
@@ -5156,8 +5561,9 @@ export class GameController {
         true,
         1,
         {
-          offsetUnits: launchOffsetUnits ?? undefined,
-          fromTileCentre: launchOffsetUnits !== null,
+          offsetUnits:
+            launchOffsetUnits ??
+            this.#artOffset(attacker, puppet, this.#currentFacing(attacker)),
           aimAt: { x: target.x + 0.5, y: target.y + 0.5 },
         },
       );
@@ -5557,7 +5963,9 @@ export class GameController {
    * Call it before the hits are applied, so each unit's Defense is the
    * one the hit was mitigated by: taking damage can use up a debuff on
    * it. A hit that took no HP off keeps plain Damaged. The original only
-   * picks between these for a real HP loss (FUN_0042d720 at 0x42edff).
+   * picks between these for a real HP loss (FUN_0042d720 at 0x42edff), and
+   * plays Damaged for one that took none but moved the unit (FUN_00429d90)
+   * - a typhoon's push, which does no damage at all.
    */
   #flinches(
     hits: Hit[],
@@ -5579,26 +5987,25 @@ export class GameController {
         ),
       );
     }
-    // Only asked about a unit with a damage event, and the rules send one
-    // only for a hit that took HP off.
-    return (unitId) => byUnit.get(unitId)!;
+    // Asked about a unit with a damage event (one for each hit that took HP
+    // off), or one a push moved without hurting it.
+    return (unitId) => byUnit.get(unitId) ?? "Damaged";
   }
 
   /** The unit with this id - on the board, or gone from it and still fading out (#fadingBodies). */
   /**
    * The puppet `unit` is drawn and timed with: its type's, or the
    * `<Upgrade>` puppet for its tier - upgrade `n - 1` at tier `n`
-   * (FUN_00434af0). The original's tier (FUN_0044f650) is the consume count,
-   * plus a bloodrage buff and any UpgradesPuppet buff, neither ported, so
-   * here it's just the wraith's consumes: DE-Wraith2..4 after one, two and
-   * three. A tier just earned waits out the Consume clip (#tierSwaps). The
+   * (FUN_00434af0), the tier being #puppetLevel: the wraith's DE-Wraith2..4
+   * after one, two and three consumes, a Tribe unit's BloodRage look while
+   * it's enraged. A tier just changed can wait a while (#tierSwaps). The
    * tiers share every clip and tag, so timing lookups agree whichever one
    * answers.
    */
   #unitPuppet(unit: Unit): AnimatedPuppet | undefined {
     const swap = this.#tierSwaps.get(unit.id);
     const tier =
-      swap && this.#animMs < swap.atMs ? swap.tier : unit.soulsConsumed;
+      swap && this.#animMs < swap.atMs ? swap.tier : this.#puppetLevel(unit);
     const upgrades = this.#upgradePuppets.get(unit.typeName) ?? [];
     return (
       upgrades[Math.min(tier, upgrades.length) - 1] ??

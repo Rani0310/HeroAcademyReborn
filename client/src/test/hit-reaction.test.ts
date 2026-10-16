@@ -14,6 +14,7 @@ import {
   isDamagedAnim,
   shoveProgress,
   shoveSeconds,
+  lungeProgress,
 } from "../hit-reaction.js";
 import type { AnimName } from "../puppet-loader.js";
 
@@ -195,6 +196,14 @@ test("shoveSeconds: 0.1s, or 0.3s for a magnet pull and 0.6s for an arcing knock
   // The bazooka; arcing is checked first.
   equal(shoveSeconds({ arcingKnockback: true, magnetRange: 0 }), 0.6);
   equal(shoveSeconds({ arcingKnockback: true, magnetRange: 2 }), 0.6);
+});
+
+test("lungeProgress: a sine ease-in over the lunge - slow off the mark, full speed on arrival - held at either end", () => {
+  equal(lungeProgress(-0.1, 0.5), 0);
+  near(lungeProgress(0.25, 0.5), 1 - Math.cos(Math.PI / 4));
+  near(lungeProgress(0.5, 0.5), 1);
+  near(lungeProgress(0.8, 0.5), 1);
+  equal(lungeProgress(0, 0), 1, "no Attack tag: there at once");
 });
 
 test("shoveProgress: eases in and out over the shove, held at either end", () => {

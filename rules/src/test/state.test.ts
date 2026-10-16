@@ -21,3 +21,9 @@ test("createUnit: a partial starting HP is truncated, then rounded to a multiple
   equal(start(650, 0.35), 225); // 227.49 -> 227
   equal(start(800, 0), 1); // the original knocks this one out
 });
+
+test("createUnit: a unit starts with its type's full charges", () => {
+  equal(createUnit("u", unitStats({ maxCharge: 1 }), 0, 0, 0).charge, 1);
+  equal(createUnit("u", unitStats({ maxCharge: 3 }), 0, 0, 0).charge, 3);
+  equal(createUnit("u", unitStats(), 0, 0, 0).charge, 0);
+});

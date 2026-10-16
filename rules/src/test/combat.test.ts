@@ -6,6 +6,7 @@ import {
   applyAttackResult,
   resolveAreaCast,
   applyAreaCastResult,
+  dropBuffs,
   RAISED_HP,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
@@ -1229,6 +1230,119 @@ test("cutdown: a unit without it gets nothing extra", () => {
   );
 });
 
+/** The warrior: 200 Power, melee, `<AttackInfo execute=""/>`. */
+const warrior = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "warrior",
+    unitStats({ power: 200, attack: { execute: true, ...attack } }),
+    0,
+    x,
+    y,
+  );
+
+test("execute: a Wounded unit is knocked out, whatever its Defense - He Stands Alone's knight at exactly half", () => {
+  // challenge043's finish: the knight on its Defense square (20 + 20),
+  // down to 500 of 1000 by two axes.
+  const attacker = warrior(4, 1);
+  const knight = createUnit(
+    "knight",
+    unitStats({ hitpoints: 1000, defense: 20 }),
+    1,
+    4,
+    2,
+  );
+  knight.hp = 500;
+  const state = gameState([attacker, knight], {
+    premiumTiles: [{ type: "Defense", x: 4, y: 2 }],
+  });
+
+  const result = resolveAttack(state, attacker.id, knight.id);
+  deepEqual(
+    [result.hits[0].damage, result.hits[0].hpAfter, result.hits[0].knockedOut],
+    [500, 0, true],
+  );
+  deepEqual(eventTypes(result.events), ["damage", "ko"]);
+});
+
+test("execute: a unit above half takes an ordinary hit", () => {
+  const attacker = warrior(4, 1);
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  target.hp = 505;
+  const result = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  );
+  deepEqual([result.hits[0].damage, result.hits[0].knockedOut], [200, false]);
+});
+
+test("execute: a crystal only once it's down to a quarter", () => {
+  const attacker = warrior(5, 2);
+  const target = crystal(6, 2, { hitpoints: 4000 });
+  const state = gameState([attacker, target]);
+  const damageAt = (hp: number) => {
+    target.hp = hp;
+    return resolveAttack(state, attacker.id, target.id).hits[0].damage;
+  };
+  equal(damageAt(2000), 200, "half is nothing special for a crystal");
+  equal(damageAt(1005), 200);
+  equal(damageAt(1000), 1000);
+});
+
+test("execute: a shield still blocks it whole, and a 100% block stops it", () => {
+  const attacker = warrior(4, 1);
+  const shielded = createUnit("s", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  shielded.hp = 100;
+  shielded.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const walled = createUnit(
+    "w",
+    unitStats({ hitpoints: 1000, defense: 100 }),
+    1,
+    5,
+    1,
+  );
+  walled.hp = 100;
+  const state = gameState([attacker, shielded, walled]);
+
+  const blocked = resolveAttack(state, attacker.id, shielded.id).hits[0];
+  deepEqual(
+    [blocked.damage, blocked.blockedByBarrier, blocked.knockedOut],
+    [0, true, false],
+  );
+  const walledHit = resolveAttack(state, attacker.id, walled.id).hits[0];
+  deepEqual([walledHit.damage, walledHit.knockedOut], [0, false]);
+});
+
+test("execute: a million on top, so even a 99% block lets a knockout through", () => {
+  const attacker = warrior(4, 1);
+  const target = createUnit(
+    "t",
+    unitStats({ hitpoints: 20000, defense: 99 }),
+    1,
+    4,
+    2,
+  );
+  target.hp = 10000;
+  const hit = resolveAttack(
+    gameState([attacker, target]),
+    attacker.id,
+    target.id,
+  ).hits[0];
+  // (200 + 1,000,000) less 99% is 10,001: just enough.
+  deepEqual([hit.damage, hit.knockedOut], [10000, true]);
+});
+
+test("execute: a unit without it hits a Wounded unit as hard as any other", () => {
+  const attacker = warrior(4, 1, { execute: false });
+  const target = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  target.hp = 500;
+  equal(
+    resolveAttack(gameState([attacker, target]), attacker.id, target.id).hits[0]
+      .damage,
+    200,
+  );
+});
+
 test("resolveAreaCast: every unit within radius takes the full hit - no conserved-splash primary", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
   const neighbour = createUnit("n", unitStats({ hitpoints: 800 }), 1, 5, 2);
@@ -1392,7 +1506,148 @@ test("resolveAreaCast: knockback shoves every hit unit away from the impact tile
   equal(result.hits[0].knockbackTo?.y, 2);
 });
 
-test("resolveAreaCast: a barrier absorbs the hit whole, no damage or knockback", () => {
+/** A typhoon-like cast at `impact`: no damage, a push of `knockback` squares, the whole board. */
+const typhoon = (
+  state: ReturnType<typeof gameState>,
+  impact: { x: number; y: number },
+  over: { knockback?: number; aoeFriendlyFire?: boolean } = {},
+) =>
+  resolveAreaCast(state, impact, {
+    casterPlayer: 0,
+    power: 0,
+    damageType: "Magic",
+    aoeRadius: 10,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: over.aoeFriendlyFire ?? false,
+    knockback: over.knockback ?? 2,
+    attachOnHit: [],
+  });
+/** Where each unit ends up after `result`, as "x,y" (unmoved ones stay put). */
+const landings = (
+  result: ReturnType<typeof resolveAreaCast>,
+  units: ReturnType<typeof createUnit>[],
+) =>
+  units.map((u) => {
+    const to = result.hits.find((h) => h.unitId === u.id)?.knockbackTo ?? u;
+    return `${to.x},${to.y}`;
+  });
+
+test("resolveAreaCast: a cast's push is straight left or right, away from its column - never diagonal", () => {
+  const right = createUnit("r", unitStats(), 1, 6, 1);
+  const left = createUnit("l", unitStats(), 1, 2, 3);
+  const result = typhoon(gameState([right, left]), { x: 4, y: 2 });
+  deepEqual(landings(result, [right, left]), ["8,1", "0,3"]);
+  deepEqual(
+    result.events.filter((e) => e.type === "knockback"),
+    [
+      {
+        type: "knockback",
+        unitId: right.id,
+        from: { x: 6, y: 1 },
+        to: { x: 8, y: 1 },
+      },
+      {
+        type: "knockback",
+        unitId: left.id,
+        from: { x: 2, y: 3 },
+        to: { x: 0, y: 3 },
+      },
+    ],
+  );
+});
+
+test("resolveAreaCast: a unit in the cast's column goes back toward its own side, or away from the edge it's on", () => {
+  // Friendly fire, so both sides are caught: player 0 starts on the left.
+  const theirs = createUnit("t", unitStats(), 1, 4, 0);
+  const ours = createUnit("o", unitStats(), 0, 4, 4);
+  const mid = typhoon(
+    gameState([theirs, ours]),
+    { x: 4, y: 2 },
+    { aoeFriendlyFire: true },
+  );
+  deepEqual(landings(mid, [theirs, ours]), ["6,0", "2,4"]);
+
+  const atLeft = createUnit("a", unitStats(), 0, 0, 1);
+  const leftEdge = typhoon(
+    gameState([atLeft]),
+    { x: 0, y: 2 },
+    { aoeFriendlyFire: true },
+  );
+  deepEqual(landings(leftEdge, [atLeft]), ["2,1"]);
+
+  const atRight = createUnit("b", unitStats(), 1, 8, 3);
+  const rightEdge = typhoon(gameState([atRight]), { x: 8, y: 2 });
+  deepEqual(landings(rightEdge, [atRight]), ["6,3"]);
+});
+
+test("resolveAreaCast: the farthest from the cast's column moves first, so the one behind can follow it", () => {
+  const near = createUnit("n", unitStats(), 1, 3, 2);
+  const far = createUnit("f", unitStats(), 1, 4, 2);
+  const result = typhoon(gameState([near, far]), { x: 2, y: 2 });
+  deepEqual(landings(result, [near, far]), ["5,2", "6,2"]);
+});
+
+test("resolveAreaCast: a cast's push stops at the edge, or before a unit that doesn't move", () => {
+  const edge = createUnit("e", unitStats(), 1, 7, 1);
+  const pushed = createUnit("p", unitStats(), 1, 5, 2);
+  const crystalInWay = crystal(7, 2, { notKnockbackable: true });
+  const result = typhoon(gameState([edge, pushed, crystalInWay]), {
+    x: 4,
+    y: 2,
+  });
+  deepEqual(landings(result, [edge, pushed, crystalInWay]), [
+    "8,1",
+    "6,2",
+    "7,2",
+  ]);
+});
+
+test("resolveAreaCast: a unit the cast kills outright is gone - it neither moves nor blocks - and one it knocks out is pushed as a body", () => {
+  // The bomb cart's kind: a push that hits hard.
+  const skeleton = createUnit(
+    "s",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    4,
+    2,
+  );
+  const behind = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const weakling = createUnit("w", unitStats({ hitpoints: 100 }), 1, 4, 1);
+  const result = resolveAreaCast(
+    gameState([skeleton, behind, weakling]),
+    { x: 2, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "Magic",
+      aoeRadius: 10,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 2,
+      attachOnHit: [],
+    },
+  );
+  deepEqual(landings(result, [skeleton, behind, weakling]), [
+    "4,2",
+    "5,2",
+    "6,1",
+  ]);
+  ok(result.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
+});
+
+test("resolveAreaCast: a cast with no push, or a pull, moves nobody", () => {
+  const unit = createUnit("u", unitStats(), 1, 6, 2);
+  for (const knockback of [0, -1]) {
+    const result = typhoon(gameState([unit]), { x: 4, y: 2 }, { knockback });
+    equal(result.hits[0].knockbackTo, undefined);
+    deepEqual(
+      result.events.filter((e) => e.type === "knockback"),
+      [],
+    );
+  }
+});
+
+test("resolveAreaCast: a barrier absorbs the hit whole, but not the push", () => {
   const unit = createUnit("u", unitStats({ hitpoints: 800 }), 1, 5, 2);
   unit.buffs = [{ spec: shield(), sourceUnitId: unit.id }];
   const state = gameState([unit]);
@@ -1414,7 +1669,9 @@ test("resolveAreaCast: a barrier absorbs the hit whole, no damage or knockback",
 
   equal(result.hits[0].damage, 0);
   equal(result.hits[0].blockedByBarrier, true);
-  equal(result.hits[0].knockbackTo, undefined);
+  // The cast pushes every unit it lands on, after the damage (0x42c6fc,
+  // FUN_00436030), whatever a shield did with the hit.
+  deepEqual(result.hits[0].knockbackTo, { x: 7, y: 2 });
 });
 
 test("resolveAreaCast: does not mutate the input state", () => {
@@ -2232,4 +2489,580 @@ test("AoE: a corpseExplosion spreads no blast from a living target, only from a 
   // struck again).
   target.knockedOut = true;
   deepEqual(hitIds(resolveAttack(state, witch.id, target.id)), [beside.id]);
+});
+
+/** The witch: 200 magic Power, three squares' reach, a blast of 1 at full strength (no AOEDamageConservation of her own), `<AttackInfo corpseExplosion="0.5"/>`. */
+const witch = (x: number, y: number) =>
+  createUnit(
+    "witch",
+    unitStats({
+      power: 200,
+      maxRange: 3,
+      aoeRadius: 1,
+      damageType: "Magic",
+      attack: { corpseExplosion: 0.5, aoeDamageConservation: 1 },
+    }),
+    0,
+    x,
+    y,
+  );
+
+test("computeAttackTargets: a witch can aim at a knocked-out body in reach, either side's, not a crystal's", () => {
+  const caster = witch(2, 2);
+  const enemy = createUnit("enemy", unitStats(), 1, 4, 2);
+  const enemyBody = body(1, 2, 4);
+  const allyBody = body(0, 1, 2);
+  const crystalBody = body(1, 3, 2, unitStats({ victoryUnit: true }));
+  const farBody = body(1, 6, 2);
+  const state = gameState([
+    caster,
+    enemy,
+    enemyBody,
+    allyBody,
+    crystalBody,
+    farBody,
+  ]);
+  deepEqual(computeAttackTargets(state, caster), [enemy, enemyBody, allyBody]);
+});
+
+test("corpse explosion: the body is stomped and every enemy around it takes half the witch's Power, less its Resist", () => {
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2);
+  const beside = createUnit("b", unitStats({ resist: 20 }), 1, 5, 2);
+  const corner = createUnit("c", unitStats(), 1, 5, 3);
+  const ally = createUnit("a", unitStats(), 0, 4, 1);
+  const state = gameState([caster, fallen, beside, corner, ally]);
+
+  const result = resolveAttack(state, caster.id, fallen.id);
+  deepEqual(result.stomped, [fallen.id]);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [beside.id, 80], // 200 x 0.5, less 20%
+      [corner.id, 100], // a diagonal is in the blast too
+    ],
+  );
+  deepEqual(eventTypes(result.events), ["stomp", "damage", "damage"]);
+});
+
+test("corpse explosion: a body whose max HP had grown blows up that much harder", () => {
+  // A wraith's body: 800 grown to 1100 by souls.
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2, unitStats({ hitpoints: 800 }));
+  fallen.maxHp = 1100;
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const result = resolveAttack(
+    gameState([caster, fallen, beside]),
+    caster.id,
+    fallen.id,
+  );
+  // trunc(200 x 0.5 x 1100/800) = 137, onto a multiple of 5.
+  equal(result.hits[0].damage, 135);
+});
+
+test("corpse explosion: the witch's Power is her effective Power - a Power square's included", () => {
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2);
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const state = gameState([caster, fallen, beside], {
+    premiumTiles: [{ type: "Power", x: 2, y: 2 }],
+  });
+  equal(resolveAttack(state, caster.id, fallen.id).hits[0].damage, 150);
+});
+
+/** The chieftain: 200 Power, reach 1, `<AttackInfo Intercept="4"/>`, and `attack` on top. */
+const chieftain = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "chieftain",
+    unitStats({ power: 200, attack: { intercept: 4, ...attack } }),
+    0,
+    x,
+    y,
+  );
+
+test("lunge: the chieftain moves beside a target out of his reach and hits it from there", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const state = gameState([chief, target]);
+
+  const result = resolveAttack(state, chief.id, target.id);
+  deepEqual(result.lunge, { from: { x: 1, y: 2 }, to: { x: 3, y: 2 } });
+  equal(result.hits[0].damage, 200);
+  deepEqual(eventTypes(result.events), ["lunge", "damage"]);
+  deepEqual(result.events[0], {
+    type: "lunge",
+    unitId: chief.id,
+    from: { x: 1, y: 2 },
+    to: { x: 3, y: 2 },
+  });
+
+  applyAttackResult(state, result);
+  deepEqual([chief.x, chief.y], [3, 2]);
+});
+
+test("lunge: a body on the square he lands on is stomped first", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const fallen = body(1, 3, 2);
+  const state = gameState([chief, target, fallen]);
+
+  const result = resolveAttack(state, chief.id, target.id);
+  deepEqual(result.stomped, [fallen.id]);
+  deepEqual(eventTypes(result.events), ["lunge", "stomp", "damage"]);
+  applyAttackResult(state, result);
+  equal(state.units.includes(fallen), false);
+  equal(state.stompCount, 1);
+  deepEqual([chief.x, chief.y], [3, 2]);
+});
+
+test("lunge: a body stomped on the landing square feeds no soul - only one an attack is aimed at does", () => {
+  // A made-up lunging wraith: the resolver counts souls only in its hit
+  // loop (0x446611), never for the lunge's own stomp (FUN_00448960).
+  const eater = createUnit(
+    "e",
+    unitStats({ soulLeech: true, attack: { intercept: 4, leechPct: 0.5 } }),
+    0,
+    1,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const fallen = body(1, 3, 2);
+  const result = resolveAttack(
+    gameState([eater, target, fallen]),
+    eater.id,
+    target.id,
+  );
+  deepEqual(result.stomped, [fallen.id]);
+  equal(result.soulsGained, 0);
+});
+
+test("lunge: his Power is taken where he lands - a Power square there counts", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const state = gameState([chief, target], {
+    premiumTiles: [{ type: "Power", x: 3, y: 2 }],
+  });
+  equal(resolveAttack(state, chief.id, target.id).hits[0].damage, 300);
+});
+
+test("lunge: a target in his reach is just hit - he doesn't move", () => {
+  const chief = chieftain(1, 2);
+  const target = createUnit("t", unitStats(), 1, 2, 2);
+  const state = gameState([chief, target]);
+  const result = resolveAttack(state, chief.id, target.id);
+  equal(result.lunge, null);
+  deepEqual(eventTypes(result.events), ["damage"]);
+  applyAttackResult(state, result);
+  deepEqual([chief.x, chief.y], [1, 2]);
+});
+
+test("lunge: only the unit he lunges at is hit - his blast doesn't spread, though it does when he strikes in reach", () => {
+  // A chieftain with a blast at full strength around his target.
+  const chief = chieftain(1, 2, { aoeDamageConservation: 1 });
+  chief.stats.aoeRadius = 1;
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const below = createUnit("b", unitStats(), 1, 4, 3);
+  const behind = createUnit("h", unitStats(), 1, 5, 2);
+  const lunged = resolveAttack(
+    gameState([chief, target, below, behind]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(hitIds(lunged), [target.id]);
+
+  // In reach, his blast spreads as usual.
+  const near = chieftain(3, 2, { aoeDamageConservation: 1 });
+  near.stats.aoeRadius = 1;
+  const struck = resolveAttack(
+    gameState([near, target, below, behind]),
+    near.id,
+    target.id,
+  );
+  deepEqual(hitIds(struck), [target.id, below.id, behind.id]);
+});
+
+/** The chieftain's spin: 300 Power, a whirlwind of 1 at a flat 0.66667, a pull of 1 for every enemy within 2. */
+const spinner = (x: number, y: number) =>
+  createUnit(
+    "chieftain",
+    unitStats({
+      aoeRadius: 1,
+      attack: {
+        whirlwind: true,
+        aoeDamageConservation: 0.66667,
+        knockback: -1,
+        magnetRange: 2,
+      },
+    }),
+    0,
+    x,
+    y,
+  );
+
+test("whirlwind: his blast is the eight squares around him - his target at full, the rest at a flat share - not around his target", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 5, 2);
+  const corner = createUnit("c", unitStats(), 1, 3, 1); // beside him, 2 from the target
+  const below = createUnit("b", unitStats(), 1, 4, 3);
+  const pastTarget = createUnit("p", unitStats(), 1, 6, 2); // beside the target, 2 from him
+  const ally = createUnit("a", unitStats(), 0, 3, 2);
+  const result = resolveAttack(
+    gameState([chief, target, corner, below, pastTarget, ally]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [target.id, 300],
+      [corner.id, 200], // trunc(300 x 0.66667)
+      [below.id, 200],
+    ],
+  );
+});
+
+test("magnet pull: after the hits, every enemy within his MagnetRange comes a square toward him - not one beside him, an ally, a crystal or one out of range", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 3);
+  const beside = createUnit("b", unitStats(), 1, 3, 2);
+  const inRow = createUnit("r", unitStats(), 1, 6, 2);
+  const corner = createUnit("c", unitStats(), 1, 6, 0);
+  const lowLeft = createUnit("l", unitStats(), 1, 2, 4);
+  const fallen = body(1, 6, 4);
+  const ally = createUnit("a", unitStats(), 0, 4, 0);
+  const gem = crystal(2, 0, { notKnockbackable: true });
+  const far = createUnit("f", unitStats(), 1, 7, 2);
+  const state = gameState([
+    chief,
+    target,
+    beside,
+    inRow,
+    corner,
+    lowLeft,
+    fallen,
+    ally,
+    gem,
+    far,
+  ]);
+  const result = resolveAttack(state, chief.id, target.id);
+  const moves = result.events.flatMap((e) =>
+    e.type === "knockback" ? [[e.unitId, e.to.x, e.to.y]] : [],
+  );
+  // Row by row, lowest first, as the board gathers them.
+  deepEqual(moves, [
+    [corner.id, 5, 1],
+    [inRow.id, 5, 2],
+    [lowLeft.id, 3, 3],
+    [fallen.id, 5, 3],
+  ]);
+  deepEqual(
+    eventTypes(result.events).slice(0, 2),
+    ["damage", "damage"],
+    "after the hits",
+  );
+  applyAttackResult(state, result);
+  deepEqual([inRow.x, inRow.y, fallen.x, fallen.y], [5, 2, 5, 3]);
+});
+
+test("magnet pull: units after one square go one at a time, in the board's order - the first takes it", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 3, 2);
+  const up = createUnit("u", unitStats(), 1, 6, 1);
+  const level = createUnit("l", unitStats(), 1, 6, 2);
+  const down = createUnit("d", unitStats(), 1, 6, 3);
+  const result = resolveAttack(
+    gameState([chief, target, down, level, up]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.events.flatMap((e) => (e.type === "knockback" ? [e.unitId] : [])),
+    [up.id],
+  );
+});
+
+test("magnet pull: a unit the spin knocked out lies in the way of nobody, and one it killed outright is gone", () => {
+  // A made-up spin two squares wide.
+  const chief = spinner(4, 2);
+  chief.stats.aoeRadius = 2;
+  const target = createUnit("t", unitStats({ hitpoints: 100 }), 1, 5, 2);
+  const behind = createUnit("b", unitStats(), 1, 6, 2);
+  const skeleton = createUnit(
+    "s",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    6,
+    1,
+  );
+  const result = resolveAttack(
+    gameState([chief, target, behind, skeleton]),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.knockedOut]),
+    [
+      [target.id, true],
+      [behind.id, false],
+      [skeleton.id, true],
+    ],
+  );
+  // The fallen target's square is free to be pulled onto; the skeleton
+  // isn't pulled at all.
+  deepEqual(
+    result.pulled.map((p) => [p.unitId, p.to.x, p.to.y]),
+    [[behind.id, 5, 2]],
+  );
+});
+
+test("magnet pull: a magnet attacker whose blow pushes sends them away from him instead, as far as the edge", () => {
+  const pusher = createUnit(
+    "p",
+    unitStats({ attack: { knockback: 2, magnetRange: 2 } }),
+    0,
+    6,
+    2,
+  );
+  const target = createUnit("t", unitStats(), 1, 7, 2);
+  const result = resolveAttack(
+    gameState([pusher, target]),
+    pusher.id,
+    target.id,
+  );
+  deepEqual(result.pulled, [
+    { unitId: target.id, from: { x: 7, y: 2 }, to: { x: 8, y: 2 } },
+  ]);
+});
+
+test("applyAttackResult: a pull for a unit gone from the state is skipped", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 3, 2);
+  const far = createUnit("f", unitStats(), 1, 6, 2);
+  const state = gameState([chief, target, far]);
+  const result = resolveAttack(state, chief.id, target.id);
+  equal(result.pulled.length, 1);
+  const without = gameState([chief, target]);
+  applyAttackResult(without, result);
+  deepEqual([far.x, far.y], [6, 2], "untouched");
+});
+
+test("magnet pull: none after a lunge, and a magnet attacker's blow shoves nothing itself", () => {
+  // Lunging: no pull for the unit two squares below where he lands.
+  const lunger = spinner(1, 2);
+  lunger.stats.attack.intercept = 4;
+  const target = createUnit("t", unitStats(), 1, 4, 2);
+  const near = createUnit("n", unitStats(), 1, 3, 4);
+  const lunged = resolveAttack(
+    gameState([lunger, target, near]),
+    lunger.id,
+    target.id,
+  );
+  deepEqual(
+    lunged.events.filter((e) => e.type === "knockback"),
+    [],
+  );
+
+  // A wide blast round the target: a unit three squares from him would be
+  // pulled by the blow itself, but a magnet attacker's blow moves nobody.
+  const wide = createUnit(
+    "w",
+    unitStats({
+      aoeRadius: 2,
+      attack: { aoeDamageConservation: 1, knockback: -1, magnetRange: 2 },
+    }),
+    0,
+    2,
+    2,
+  );
+  const front = createUnit("f", unitStats(), 1, 3, 2);
+  const far = createUnit("r", unitStats(), 1, 5, 3);
+  const struck = resolveAttack(
+    gameState([wide, front, far]),
+    wide.id,
+    front.id,
+  );
+  deepEqual(hitIds(struck), [front.id, far.id]);
+  deepEqual(
+    struck.events.filter((e) => e.type === "knockback"),
+    [],
+  );
+});
+
+test("AoE: an attacker without a corpse explosion spreads no blast from a body", () => {
+  // A made-up wraith with a blast: its consume stomps the body and hits
+  // nothing else (FUN_00445cd0 at 0x445e18).
+  const eater = createUnit(
+    "e",
+    unitStats({ aoeRadius: 1, soulLeech: true }),
+    0,
+    3,
+    2,
+  );
+  const fallen = body(1, 4, 2);
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const result = resolveAttack(
+    gameState([eater, fallen, beside]),
+    eater.id,
+    fallen.id,
+  );
+  deepEqual(hitIds(result), []);
+  deepEqual(result.stomped, [fallen.id]);
+});
+
+test("applyAttackResult: an attack takes its ChargeCost off the attacker's charges", () => {
+  const crystal = createUnit(
+    "barbed",
+    unitStats({ maxRange: 3, maxCharge: 1, attack: { chargeCost: 1 } }),
+    0,
+    2,
+    2,
+  );
+  const enemy = createUnit("e", unitStats(), 1, 4, 2);
+  const state = gameState([crystal, enemy]);
+  applyAttackResult(state, resolveAttack(state, crystal.id, enemy.id));
+  equal(findUnit(state, crystal.id).charge, 0);
+  equal(findUnit(state, enemy.id).hp, 700, "and still hits");
+});
+
+test("applyAttackResult: an attack with no ChargeCost leaves the attacker's charges as they are", () => {
+  const unit = createUnit("u", unitStats({ maxCharge: 2 }), 0, 2, 2);
+  const enemy = createUnit("e", unitStats(), 1, 3, 2);
+  const state = gameState([unit, enemy]);
+  applyAttackResult(state, resolveAttack(state, unit.id, enemy.id));
+  equal(findUnit(state, unit.id).charge, 2);
+});
+
+/** The orcs' bloodrageBuff: Power x1.5, spent by the next attack, and every other one with it. */
+const BLOODRAGE = buffSpec({
+  name: "bloodrageBuff",
+  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  consume: "onPowerAction",
+  consumesAllOthers: true,
+});
+/** A Tribe warrior: 200 Power, carrying `rages` Bloodrage buffs. */
+function enraged(x: number, y: number, rages = 1, player = 0) {
+  const unit = createUnit(
+    "warrior",
+    unitStats({ power: 200, bloodrage: BLOODRAGE }),
+    player,
+    x,
+    y,
+  );
+  for (let i = 0; i < rages; i++) {
+    unit.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  }
+  return unit;
+}
+const rages = (s: ReturnType<typeof gameState>, id: number) =>
+  findUnit(s, id).buffs.filter((b) => b.spec.name === "bloodrageBuff").length;
+
+test("Bloodrage: an enraged attack hits half again as hard, and spends every Bloodrage its side carries", () => {
+  const attacker = enraged(2, 2);
+  const teammate = enraged(0, 4);
+  const target = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([attacker, teammate, target], { activePlayer: 0 });
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0]!.damage, 300);
+  deepEqual(
+    result.events.filter((e) => e.type === "buffConsumed"),
+    [
+      { type: "buffConsumed", unitId: attacker.id, buffName: "bloodrageBuff" },
+      { type: "buffConsumed", unitId: teammate.id, buffName: "bloodrageBuff" },
+    ],
+  );
+  applyAttackResult(state, result);
+  equal(rages(state, attacker.id), 0);
+  equal(rages(state, teammate.id), 0);
+});
+
+test("Bloodrage: off its own side's turn, spending one leaves the rest", () => {
+  const attacker = enraged(2, 2, 1, 1);
+  const teammate = enraged(0, 4, 1, 1);
+  const target = createUnit("e", unitStats(), 0, 3, 2);
+  const state = gameState([attacker, teammate, target], { activePlayer: 0 });
+  applyAttackResult(state, resolveAttack(state, attacker.id, target.id));
+  equal(rages(state, attacker.id), 0);
+  equal(rages(state, teammate.id), 1);
+});
+
+test("Bloodrage: stacked copies all go, each once, and a buff without ConsumesAllOthers takes only its own", () => {
+  const attacker = enraged(2, 2, 2);
+  const teammate = enraged(0, 4, 2);
+  const scroll = buffSpec({ name: "scroll", consume: "onPowerAction" });
+  attacker.buffs.push({ spec: scroll, sourceUnitId: 99 });
+  teammate.buffs.push({ spec: scroll, sourceUnitId: 99 });
+  const target = createUnit("e", unitStats({ hitpoints: 2000 }), 1, 3, 2);
+  const state = gameState([attacker, teammate, target], { activePlayer: 0 });
+  const result = resolveAttack(state, attacker.id, target.id);
+  equal(result.hits[0]!.damage, 450, "x1.5 twice");
+  equal(
+    result.consumed.filter((c) => c.unitId === teammate.id).length,
+    2,
+    "the teammate's two, once each",
+  );
+  applyAttackResult(state, result);
+  equal(rages(state, attacker.id), 0);
+  equal(rages(state, teammate.id), 0);
+  deepEqual(
+    findUnit(state, teammate.id).buffs.map((b) => b.spec.name),
+    ["scroll"],
+  );
+});
+
+test("Bloodrage: an attack that stomps a Tribe body enrages its teammates once, after the stomp", () => {
+  const wraith = createUnit("wraith", unitStats({ soulLeech: true }), 0, 2, 2);
+  const body = enraged(3, 2, 0, 1);
+  body.knockedOut = true;
+  const teammate = enraged(6, 2, 0, 1);
+  const state = gameState([wraith, body, teammate]);
+  const result = resolveAttack(state, wraith.id, body.id);
+  deepEqual(result.events.slice(0, 2), [
+    { type: "stomp", unitId: body.id },
+    { type: "buffAttached", unitId: teammate.id, buffName: "bloodrageBuff" },
+  ]);
+  applyAttackResult(state, result);
+  deepEqual(findUnit(state, teammate.id).buffs, [
+    { spec: BLOODRAGE, sourceUnitId: body.id },
+  ]);
+});
+
+test("Bloodrage: an attack that hits nobody - a corpse explosion with no one beside the body - keeps the witch's rage, and her side's", () => {
+  const witch = createUnit(
+    "witch",
+    unitStats({
+      power: 200,
+      maxRange: 3,
+      aoeRadius: 1,
+      bloodrage: BLOODRAGE,
+      attack: { corpseExplosion: 0.5 },
+    }),
+    0,
+    2,
+    2,
+  );
+  witch.buffs.push({ spec: BLOODRAGE, sourceUnitId: 99 });
+  const teammate = enraged(0, 4);
+  const body = createUnit("e", unitStats(), 1, 4, 2);
+  body.knockedOut = true;
+  body.hp = 0;
+  const state = gameState([witch, teammate, body], { activePlayer: 0 });
+  const result = resolveAttack(state, witch.id, body.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.consumed, []);
+  applyAttackResult(state, result);
+  equal(rages(state, witch.id), 1);
+  equal(rages(state, teammate.id), 1);
+});
+
+test("dropBuffs: each removal takes one copy of its buff - the first - and a unit that's gone is passed over", () => {
+  const unit = createUnit("u", unitStats(), 0, 0, 0);
+  const a = buffSpec({ name: "rage" });
+  const b = buffSpec({ name: "rage" });
+  unit.buffs.push({ spec: a, sourceUnitId: 1 }, { spec: b, sourceUnitId: 2 });
+  const state = gameState([unit]);
+  dropBuffs(state, [
+    { unitId: unit.id, buffName: "rage" },
+    { unitId: 999, buffName: "rage" },
+  ]);
+  deepEqual(unit.buffs, [{ spec: b, sourceUnitId: 2 }]);
 });

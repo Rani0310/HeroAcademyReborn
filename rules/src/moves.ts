@@ -9,7 +9,7 @@ import {
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
-import { stompAt } from "./stomp.js";
+import { stompUnder } from "./stomp.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -72,7 +72,8 @@ export function applyMove(state: GameState, move: Move): GameState {
 
 /**
  * `applyMove` plus the flat list of what happened (damage, knockback,
- * leech, KOs, heals, revives, teleports, stomps). `events` is empty for
+ * leech, KOs, heals, revives, teleports, stomps, the Bloodrage a stomp sets
+ * off). `events` is empty for
  * `endTurn`, and for a `move` unless it stomps someone. The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
@@ -87,10 +88,17 @@ export function applyMoveVerbose(
   if (move.kind === "move") {
     const unit = next.units.find((u) => u.id === move.unitId);
     if (!unit) throw new Error(`applyMove: no unit with id ${move.unitId}`);
-    events = stompAt(next, move.x, move.y).map((u) => ({
-      type: "stomp",
-      unitId: u.id,
-    }));
+    const { stomped, enraged } = stompUnder(next, unit, move.x, move.y);
+    events = [
+      ...stomped.map((u): GameEvent => ({ type: "stomp", unitId: u.id })),
+      ...enraged.map(
+        (a): GameEvent => ({
+          type: "buffAttached",
+          unitId: a.unitId,
+          buffName: a.spec.name,
+        }),
+      ),
+    ];
     unit.x = move.x;
     unit.y = move.y;
     next.ap -= next.settings.actionCosts.Move ?? 1;
@@ -114,9 +122,25 @@ export function applyMoveVerbose(
   }
 
   if (next.ap <= 0) {
+    refillCharges(next, next.activePlayer);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
     next.ap = next.settings.actionPointsPerTurn;
   }
 
   return { state: next, events };
+}
+
+/**
+ * Tops `player`'s standing units back up to their full charges (see
+ * state.ts Unit.charge), mutating `state`: what the original does as that
+ * player's turn ends (FUN_0045a700, run by the turn-end routine
+ * FUN_0045a030 for the player whose turn it was). A knocked-out unit is
+ * left as it is. This is how a Barbed Crystal grows its thorns back.
+ */
+export function refillCharges(state: GameState, player: number): void {
+  for (const unit of state.units) {
+    if (unit.player === player && !unit.knockedOut) {
+      unit.charge = unit.stats.maxCharge;
+    }
+  }
 }

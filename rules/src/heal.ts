@@ -2,8 +2,18 @@ import type { GameState, Unit } from "./state.js";
 import { unitAt, roundToFive } from "./state.js";
 import { manhattanDistance, hasLineOfSight } from "./queries.js";
 import { effectiveStat, attachBuff } from "./buffs.js";
-import type { BuffAttachment, GameEvent, TargetShare } from "./combat.js";
-import { chainArc } from "./combat.js";
+import type {
+  BuffAttachment,
+  BuffRemoval,
+  GameEvent,
+  TargetShare,
+} from "./combat.js";
+import {
+  chainArc,
+  consumedAlongside,
+  dropBuffs,
+  powerActionBuffs,
+} from "./combat.js";
 
 // Healing and reviving - the support half of <CanHeal>/<CanRevive>. A heal
 // is its own action (the `heal` move), separate from an attack, aimed at an
@@ -43,7 +53,12 @@ export function healPower(state: GameState, unit: Unit): number {
   return Math.trunc(effectiveStat(state, unit, "power") * unit.stats.roleBonus);
 }
 
-/** Whether `ally` is a legal target for `healer`'s heal, ignoring range and line of sight. */
+/** Whether `unit` is standing at full health - what a heal's chain drops off its end (FUN_0044eb30: HP over max HP == 1.0). */
+function isFullHealth(unit: Unit): boolean {
+  return !unit.knockedOut && unit.hp >= unit.maxHp;
+}
+
+/** Whether `ally` is a legal target for `healer`'s heal, ignoring range and line of sight - the original's FUN_004450d0, which also picks a heal chain's links (see combat.ts chainArc). */
 function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   const heal = healer.stats.heal;
   if (!heal || ally.id === healer.id || ally.player !== healer.player) {
@@ -114,18 +129,21 @@ export interface HealResult {
   healerHpBefore: number;
   healerHpAfter: number;
   attached: BuffAttachment[];
+  /** The healer's buffs the heal spends, and whatever goes with them - see resolveHeal. */
+  consumed: BuffRemoval[];
   events: GameEvent[];
 }
 
 /**
- * Works out everything one heal does, without mutating `state`. Aimed at a
- * knocked-out ally it revives them at `reviveFraction` of max HP (and does
- * nothing else); aimed at a hurt one it restores `healPower` HP, chaining
- * on through nearby allies at a falloff when the healer has a chain (shaman),
- * staples on `attachOnHeal` buffs (engineer's shield), and gives the healer
- * its `bindingHeal` cut back. Throws on an unknown id or a healer with no
- * heal - callers pass ids straight from a Move, so that's a bug, not a
- * game condition.
+ * Works out everything one heal does, without mutating `state`. It reaches
+ * the target and, for a healer with a chain (the shaman), every link of
+ * its chain (see chainArc's heal mode), knocked-out allies included - from
+ * a target it's reviving too. Each gets the heal at its chain falloff: a
+ * knocked-out one is revived at `reviveFraction` of that, the rest healed
+ * by it. Every unit healed gets the `attachOnHeal` buffs (the engineer's
+ * shield), and the healer gets its `bindingHeal` cut of what it restored.
+ * Throws on an unknown id or a healer with no heal - callers pass ids
+ * straight from a Move, so that's a bug, not a game condition.
  */
 export function resolveHeal(
   state: GameState,
@@ -143,77 +161,103 @@ export function resolveHeal(
   const attached: BuffAttachment[] = [];
   const events: GameEvent[] = [];
 
-  if (target.knockedOut) {
-    // A revive brings the unit back with a fraction of what this healer's
-    // heal would have restored - NOT a fraction of the target's own max HP.
-    // Confirmed from the original: FUN_00448600 does
-    //   FILD <the heal amount>; FMUL <CanRevive hpMultiplier>
-    // and applies that through the same clamped HP pool mutator an ordinary
-    // heal uses. So a cleric (600 x 0.66667) raises a unit at 400 while
-    // every other healer (400 x 0.25) manages 100 - which is exactly the
-    // gap the Council team bonus ("Clerics have stronger healing and
-    // revive") describes. A revive that works out to 0 leaves the unit
-    // down: the original skips its state change when the applied delta
-    // isn't positive.
-    const hpAfter = Math.min(
-      target.maxHp,
-      roundToFive(Math.trunc(healPower(state, healer) * heal.reviveFraction)),
+  // The units the heal reaches, in order: the target, then - for a healer
+  // with a chain (the shaman) - its chain, knocked-out allies and all (see
+  // chainArc's heal mode). The original gathers it even from a target it's
+  // reviving (FUN_00447cd0 at 0x447e50-0x447efc), and drops full-health
+  // units off the end as the gather unwinds (FUN_0044eb30 after its
+  // recursion, FUN_0044f3e0 at its last link), the target too if it comes
+  // to that - so the list never ends on one.
+  const reached: TargetShare[] = [{ unit: target, damageFactor: 1 }];
+  const chain = healer.stats.attack.chain;
+  if (chain) {
+    reached.push(
+      ...chainArc(state, healer, target, chain, (unit) =>
+        canHealTarget(state, healer, unit),
+      ),
     );
-    if (hpAfter > 0) {
-      hits.push({
-        unitId: target.id,
-        amount: hpAfter,
-        hpBefore: 0,
-        hpAfter,
-        revived: true,
-      });
-      events.push({ type: "revive", unitId: target.id, hpAfter });
+    while (reached.length > 0 && isFullHealth(reached.at(-1)!.unit)) {
+      reached.pop();
     }
-  } else {
-    const shares: TargetShare[] = [{ unit: target, damageFactor: 1 }];
-    const chain = healer.stats.attack.chain;
-    if (chain) shares.push(...chainArc(state, healer, target, chain, true));
+  }
 
-    const full = healPower(state, healer);
-    for (const { unit, damageFactor } of shares) {
-      const wanted = roundToFive(Math.trunc(full * damageFactor));
-      const amount = Math.min(wanted, unit.maxHp - unit.hp);
-      const hpAfter = unit.hp + amount;
-      // A full-health chain link takes nothing; skip the no-op entirely
-      // (the primary target always stays, for its attach buffs).
-      if (amount <= 0 && unit.id !== target.id) continue;
-      hits.push({
+  // Each in turn, at the heal x falloff^position - every one: the loop's
+  // early stop (`je 0x4484de`) waits on a HealingDrain budget no shipped
+  // healer has.
+  const full = healPower(state, healer);
+  /** What the last unit handled got - what decides whether the heal spends the healer's buffs (below). */
+  let lastAmount = 0;
+  for (const { unit, damageFactor } of reached) {
+    if (unit.knockedOut) {
+      // A revive brings the unit back with a fraction of what this healer's
+      // heal would have restored there - NOT a fraction of the target's own
+      // max HP. Confirmed from the original: FUN_00448600 does
+      //   FILD <the heal amount>; FMUL <CanRevive hpMultiplier>
+      // and applies that through the same clamped HP pool mutator an
+      // ordinary heal uses. So a cleric (600 x 0.66667) raises a unit at 400
+      // while every other healer (400 x 0.25) manages 100 - which is exactly
+      // the gap the Council team bonus ("Clerics have stronger healing and
+      // revive") describes. A revive that works out to 0 leaves the unit
+      // down: the original skips its state change when the applied delta
+      // isn't positive.
+      const hpAfter = Math.min(
+        unit.maxHp,
+        roundToFive(
+          Math.trunc(Math.trunc(full * damageFactor) * heal.reviveFraction),
+        ),
+      );
+      lastAmount = hpAfter;
+      if (hpAfter > 0) {
+        hits.push({
+          unitId: unit.id,
+          amount: hpAfter,
+          hpBefore: 0,
+          hpAfter,
+          revived: true,
+        });
+        events.push({ type: "revive", unitId: unit.id, hpAfter });
+      }
+      continue;
+    }
+    const wanted = roundToFive(Math.trunc(full * damageFactor));
+    const amount = Math.min(wanted, unit.maxHp - unit.hp);
+    const hpAfter = unit.hp + amount;
+    lastAmount = amount;
+    // A full-health chain link takes nothing; skip the no-op entirely
+    // (the primary target always stays, for its attach buffs).
+    if (amount <= 0 && unit.id !== target.id) continue;
+    hits.push({
+      unitId: unit.id,
+      amount,
+      hpBefore: unit.hp,
+      hpAfter,
+      revived: false,
+    });
+    if (amount > 0) {
+      events.push({
+        type: "heal",
         unitId: unit.id,
         amount,
         hpBefore: unit.hp,
         hpAfter,
-        revived: false,
+        source: "heal",
       });
-      if (amount > 0) {
-        events.push({
-          type: "heal",
-          unitId: unit.id,
-          amount,
-          hpBefore: unit.hp,
-          hpAfter,
-          source: "heal",
-        });
-      }
-      for (const spec of heal.attachOnHeal) {
-        attached.push({ unitId: unit.id, spec, sourceUnitId: healer.id });
-        events.push({
-          type: "buffAttached",
-          unitId: unit.id,
-          buffName: spec.name,
-        });
-      }
+    }
+    for (const spec of heal.attachOnHeal) {
+      attached.push({ unitId: unit.id, spec, sourceUnitId: healer.id });
+      events.push({
+        type: "buffAttached",
+        unitId: unit.id,
+        buffName: spec.name,
+      });
     }
   }
 
-  const restored = hits.reduce(
-    (sum, h) => (h.revived ? sum : sum + h.amount),
-    0,
-  );
+  // The binding heal is a share of everything the heal handed out,
+  // revives included: the loop adds every unit's amount to one total
+  // (`[ebp-0x48]`, 0x4483de) and binds trunc(total x BindingHeal) onto the
+  // healer (0x448557-0x448565).
+  const restored = hits.reduce((sum, h) => sum + h.amount, 0);
   const healerHpBefore = healer.hp;
   const bindingHeal = Math.min(
     roundToFive(Math.trunc(restored * heal.bindingHeal)),
@@ -231,6 +275,19 @@ export function resolveHeal(
     });
   }
 
+  // A heal is a power-using action too: it spends the healer's
+  // PowerUsingAction buffs (an enraged shaman's Bloodrage), and whatever
+  // goes with them, when the last unit it handled got something. The heal
+  // (FUN_00447cd0) hands the consume routine FUN_0044e890 a flag it sets
+  // per unit as "this one's heal wasn't 0" (0x4483e4), each overwriting
+  // the last - so one that restores nothing (an engineer's shield on a
+  // unit at full health) spends nothing.
+  const consumed = lastAmount > 0 ? powerActionBuffs(healer) : [];
+  consumed.push(...consumedAlongside(state, consumed));
+  for (const removal of consumed) {
+    events.push({ type: "buffConsumed", ...removal });
+  }
+
   return {
     healerId: healer.id,
     hits,
@@ -238,6 +295,7 @@ export function resolveHeal(
     healerHpBefore,
     healerHpAfter,
     attached,
+    consumed,
     events,
   };
 }
@@ -307,15 +365,16 @@ export function resolveItemHeal(
     healerHpBefore: 0,
     healerHpAfter: 0,
     attached: [],
+    consumed: [],
     events,
   };
 }
 
 /**
  * Writes a HealResult into `state` (mutating it): HP restored, knocked-out
- * units stood back up (and taken off `koCount`), buffs stapled on, the
- * healer's binding heal. Meant to run on a state the caller already
- * owns/cloned.
+ * units stood back up (and taken off `koCount`), the healer's spent buffs
+ * dropped, buffs stapled on, the healer's binding heal. Meant to run on a
+ * state the caller already owns/cloned.
  */
 export function applyHealResult(state: GameState, result: HealResult): void {
   for (const hit of result.hits) {
@@ -327,6 +386,7 @@ export function applyHealResult(state: GameState, result: HealResult): void {
       state.koCount--;
     }
   }
+  dropBuffs(state, result.consumed);
   for (const { unitId, spec, sourceUnitId } of result.attached) {
     const unit = state.units.find((u) => u.id === unitId);
     if (unit) attachBuff(unit, spec, sourceUnitId);

@@ -395,14 +395,14 @@ shipped healer lacks the tag, so it doesn't bite yet).
 melee/rangedDamageMultiplier `0x4`/`0x8`, knockback `0x14`, pierceMultiplier
 `0x20`, chainRadius/Jumps/Falloff `0x2c`/`0x30`/`0x34`, leechPercentage
 `0x40`, assaultBoost `0x44`, cutdownBonus `0x48`, AOEDamageConservation
-`0x4c`, execute `0x74` (adds 1,000,000), whirlwind `0x75` (flat AoE falloff
+`0x4c`, execute `0x74` (sets the flat bonus to 1,000,000), whirlwind `0x75` (flat AoE falloff
 instead of conservation^distance), enragePowerBoost/Threshold `0x78`/`0x7c`,
 RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
 hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
-`combat.ts` `resolveHits()`; the conditional bonuses (backstab, execute,
-assault, pierce, repeated-attack, enrage, auras) are not yet. Cutdown is
-(next section).
+`combat.ts` `resolveHits()`; the conditional bonuses (backstab, assault,
+pierce, repeated-attack, enrage, auras) are not yet. Cutdown and execute
+are (next two sections).
 
 ### The axe thrower's cut-down bonus (confirmed 2026-10-12)
 
@@ -426,34 +426,122 @@ agrees:
   (`[ebp-0xc9]`) only bumps a stats counter when the attacker's type is
   named "axethrower" (`0x447261`). It isn't gameplay.
 - **How much.** The flat bonus joins at `0x446ee8`: `fild P; fmul
-  product; fiadd flat; _ftol2_sse`. That is, `incoming = trunc(P ×
-  float32(multipliers) + flat)`. Neither the ranged multiplier nor a
+product; fiadd flat; _ftol2_sse`. That is, `incoming = trunc(P ×
+float32(multipliers) + flat)`. Neither the ranged multiplier nor a
   splash's share scales it, and Defense/Resist then mitigate it with the
   rest.
-- **Other terms in the same flat bonus**, none ported yet:
-  - The warrior's `execute` (`0x446c5d`). If AttackInfo `+0x74` is set and
-    the same Wounded test says **yes**, the flat bonus is set (not added)
-    to 1,000,000, before cutdown. Its flag only bumps a counter for the type
-    named "warrior".
+- **Other terms in the same flat bonus**: the warrior's execute (next
+  section), and two not ported yet:
   - `FUN_0044bde0(attacker)`, which walks the attacker's buffs. Not read.
   - For a `<ComboCapable/>` attacker (type-info `0x19e` bit 1, the five
     Shaolin units): `trunc(float32(2^(n-2)) × 200)` with `n` from
     `FUN_0044cf10`, when `n > 1`.
 
+- **The ring.** The attack-target ring picker `FUN_0044b530` gives a
+  target the second reticle (frame 1, `AttackReticle2`, red with gold
+  inside) when the attacker's `+0x48` is above 0 and `FUN_0044e610(-1)`
+  says the target is **not** Wounded (`0x44b5e1`). That's exactly when the
+  bonus would land. Execute (`0x44b60d`) gives it to a target that **is**
+  Wounded.
+- **The clip.** The action visuals (`FUN_0042d720`) run four record
+  checks at `0x42e0a1`: `FUN_00435d10` (a raise), `FUN_00435df0`
+  (execute), `FUN_00435eb0` (cutdown) and `FUN_00435f70`. `FUN_00435eb0`
+  is true when the attacker's `+0x48` is above 0 and any hit record other
+  than the attacker's own is for a unit `FUN_0044e610(record+0x10)` says
+  isn't Wounded. At `0x42e481`, cutdown or execute plays AttackBig (10) for
+  a big attack and **Ability** (22) otherwise. The ranged flag stays set,
+  so the axe still flies. The axe thrower's Ability01 hits at 1.0s, plays
+  `ORC_AxeThrower_Attack.mp3`, and spawns
+  `Civ/Orcs/Effects/FX-AxThrowerAbility01` (no bone) at 0.208s.
+  - **Whose HP: before the hit** (corrected 2026-10-12). Every throw that
+    gets the bonus plays Ability, including one that takes a unit down to
+    exactly half. The user saw this in the original. A record's `+0x10`
+    starts at -1.0 (constructor `FUN_00429eb0`, which means "measure the
+    HP live"). The visuals are built after the executor has changed the
+    board: `0x456d2d` executes, `FUN_00456d70` queues the action, then
+    `FUN_00457720` builds its visuals (`0x4577d8`). So a -1 would mean the
+    HP after the hit. But a target's record holds its HP fraction from
+    before the hit:
+    - The resolver's achievement check at `0x44716c` compares the target
+      record's `+0x10` with 1.0, which means nothing for a -1.
+    - `FUN_00448870` writes a unit's fraction (computed inline, not
+      through `FUN_0044dfb0`) and its position (`+0x18`/`+0x1c`) into its
+      record. The executor calls it for the actor (`0x42bf76`), and the
+      one-square mover calls it at `0x4489d7`. The call that fills a struck
+      target's record isn't traced yet.
+
+    An earlier reading said "after the hit". It came from checking only
+    the instructions right after each record lookup (`FUN_004314e0`), which
+    missed `FUN_00448870`'s write 16 instructions later.
+
+  - Two things the README's "Hit reactions" notes left open turn out to be
+    the attacker's own record. `[record+0x30]` is its effective Power
+    before the attack (`0x4461c2`). Bit 4 of its bit set (`+0x80`) is set
+    by the ComboCapable branch (`0x446deb`).
+
 Meet the Tribe 1/7, "He Stands Alone" (challenge043), shows it. The knight
 on a Defense square (stat 40) at 980/1000 takes 240 (400 less 40%), then
-240 again (740 is 74%), then 120 (500 is exactly half). Cutdown alone
-doesn't make the board winnable. After two throws the knight is Wounded at
-500, which is exactly when the warrior's execute can finish it.
+240 again (740 is 74%), then 120 (500 is exactly half). The first two
+throws play the Ability clip; the third, with no bonus, is the plain
+throw. Cutdown alone doesn't make the board winnable. After two throws the
+knight is Wounded at 500, which is exactly when the warrior's execute can
+finish it.
 
 Ported in `rules/src/queries.ts` `isWounded()` and `combat.ts`
 `resolveHits()` (its `cutdownBonus` param, passed by `resolveAttack()`
-only). `client/src/data-loader.ts` reads the attribute. The rules use
+only). `client/src/data-loader.ts` reads the attribute. The ring and the
+clip are in `client/src/game-controller.ts`: `render()`'s `secondRing`,
+and `#attack`'s `cutsDown`. `#attack` also spawns the Ability clip's
+bone-less effects, and `#preloadEffects` loads them. The rules use
 `<Inanimate/>` alone for the 0.25 limit: every `victoryHealthPool` unit
 in the shipped puzzles is a crystal (124 preplaces), and those are all
 Inanimate. Max HP is `Unit.maxHp`, which doesn't include the
 `MaxHitpoints` gear buffs (armour ×1.1 and others). The buff loader still
 drops those.
+
+### The warrior's execute (confirmed 2026-10-12)
+
+The warrior's ShortHelp says "Can instantly K.O. any Wounded (at or below
+50% health) enemy unit. (25% for crystals)". It's the cut-down bonus's
+mirror image, on the same Wounded test (`FUN_0044e610`), and the binary
+agrees with the text, "at or below" included:
+
+- **Data.** `<AttackInfo execute=""/>` sets AttackInfo `+0x74` to 1 by
+  the attribute's mere presence (`0x48e439`); the value is never read.
+  Only the warrior has it.
+- **Damage** (`FUN_004460d0` at `0x446c5d`). For each unit an attack hits:
+  if `+0x74` is set and the unit **is** Wounded, the hit's flat bonus
+  `[ebp-0xdc]` is set to 1,000,000 (`0xf4240`, `0x446c90`) before the
+  cut-down add. It joins `P × multipliers` before the trunc, so Defense
+  and Resist mitigate it like the rest. Only a shield (which eats a hit
+  whole) or a 100% block stops the knockout: even 99% Defense lets
+  10,001 through. The HP lost is capped at what the unit had, so the
+  number shows its remaining HP. The type-name check that follows
+  (`0x446ca6`, "warrior") only feeds stats counters and an achievement.
+- **The ring** (`FUN_0044b530` at `0x44b60d`): the second reticle on a
+  Wounded target.
+- **The clip** (`FUN_00435df0`, picked at `0x42e481` like cutdown's).
+  It's true when the attacker has `+0x74` and a hit record went from
+  state 2 (standing, `+0x8`) to 9 or 10 (knocked out or gone, `+0xc`) on
+  a unit whose saved pre-hit fraction (`+0x10`) is Wounded. That plays
+  Ability, or AttackBig for a big attack. So a hit a shield or 100%
+  Defense survives keeps the plain swing. So does a knockout by an
+  ordinary hit on a healthier unit.
+- **The warrior's Ability** is `Civ/Orcs/Warrior/Execution01`: 2.43s,
+  hits at 0.3s, 0.6s and 1.7s, `ORC_Warrior_Attack.mp3` at 0.2s, and no
+  effects. The usual multi-hit schedule applies: a flinch per hit, the
+  fall at the last.
+
+"He Stands Alone" (challenge043) needs it. Two axes take the knight to
+exactly 500/1000. The warrior then deploys at 2,1 or 2,3, steps next to
+the knight (3,2, 4,1 or 4,3), and executes it for 500. A search of every
+action order finds 24 winning orders, all this line.
+
+Ported in `rules/src/combat.ts` `resolveHits()` (its `execute` param and
+`EXECUTE_BONUS`, passed by `resolveAttack()` only) and
+`client/src/data-loader.ts`. The ring, the clip and the effect preload
+are in `client/src/game-controller.ts`, beside cutdown's (`executes` in
+`render()` and in `#attack`).
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 
@@ -593,9 +681,60 @@ Shaolin sword sets it) with one jump fewer. The comparator:
 4. an exact tie is inserted ahead of what it ties with, so the gather's
    later tile wins (higher y, then higher x).
 
-Heal mode (the shaman) adds preferences ahead of distance - a hurt ally
-over a full-health one, and knocked-out handling through the can-heal check
-`FUN_004450d0` - not ported yet. Damage falls off by list position: the
+Heal mode (the shaman; read in full and ported 2026-10-14). The
+comparator is in heal mode when the unit last struck is on the
+caster's side and not `AttackableByAll`. Then:
+- **Who can be a link.** Instead of rejecting knocked-out units, it asks the
+  can-heal check `FUN_004450d0(candidate, 0, 0)`. That needs the caster's
+  side, not the caster itself, and one of: CanRevive (`+0x198 & 4`) for a
+  knocked-out unit; missing HP; or something else to give (AllowFullHealth
+  `+0x19a & 4`, an AttachHealProto it hasn't got, or a cleanse). So a
+  fallen ally is a link, and so is a full-health one for the shaman, which
+  has AllowFullHealthTarget.
+- **Ranking, ahead of distance and angle.** A knocked-out link beats a
+  standing one, then a hurt one (HP fraction < 1.0, `0x52c140`) beats a
+  full-health one (`0x44f1f4`-`0x44f245`).
+- **The gather** carries on from a knocked-out ally (`LAB_0044ecb9`: only an
+  enemy has to be standing). As it unwinds, each level drops a full-health
+  unit left at the end of the list (after the recursion, and
+  `FUN_0044f3e0` at the last link), the target included. So the list
+  never ends on one.
+- **The heal** (`FUN_00447cd0`). With `chainRadius` and `chainJumps` both
+  above 0, it gathers from the target, knocked out or not (`0x447e50`-
+  `0x447efc`), and keeps that order. For every unit it then:
+  - skips one that fails `FUN_004450d0`;
+  - puts on the AttachHealProto before working out the amount;
+  - computes trunc(effective Power × RoleBonus × falloff^index), with the
+    falloff multiplied in float32;
+  - revives a knocked-out unit on that × hpMultiplier (`FUN_00448600`), or
+    heals the rest by it.
+
+  Nothing stops it early. The `je 0x4484de` after `0x4483e4` follows a
+  `sub [ebp-0x68], eax`, so it fires when a HealingDrain budget runs out,
+  and that budget is -1 for every shipped healer (`0x447f19`). An earlier
+  note here read it as stopping at the first 0; that was wrong. The spend
+  flag (see "Bloodrage") is whether the **last** unit handled got
+  anything. The binding heal is trunc(total × BindingHeal), and the total
+  (`[ebp-0x48]`) includes revives.
+
+On `sandbox-bloodrage`, an enraged shaman (heal 600, radius 2 by grid
+distance, 2 jumps, falloff 0.5):
+- **Aimed at the hurt axe thrower:** the list is [axe thrower, the fallen
+  warrior at (0,4)]. It heals +480 and revives the warrior at
+  600 × 0.5 × 0.25 = 75. The remake heals the axe thrower only.
+- **Aimed at the fallen warrior:** the gather finds [warrior, axe thrower,
+  warrior (1,1) at full health] and drops the full one off the end. It
+  revives at 150 and heals the axe thrower +300.
+- **The witch at (0,1), at full health,** is a target too. Her chain
+  reaches the axe thrower through the full warrior, which heals it +150.
+
+Ported in `combat.ts` `chainArc` (heal mode through a `canHeal` predicate,
+`healRank`) and `heal.ts` `resolveHeal` (the chain from any target, the
+trim, revives along it, `lastAmount` for the spend, the binding total). The
+client logs a chained revive. Not ported: `AttackableByAll` crossing over,
+cleanse as a reason to heal, and putting AttachHealProto on a revived unit.
+
+Damage falls off by list position: the
 per-hop factor above raised to the target's index in the hit list (the
 resolver's `local_f8`), which for the wizard is just `0.75^n`. Found because
 challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
@@ -654,7 +793,8 @@ that's gone for good.
   `victoryDamageOnCorpseStomp` (`0x5a095c`). Shipped `settings.xml` doesn't
   set that, so the damage is 0. It also puts `bloodrageBuff` on the body's
   standing teammates whose type has `Bloodrage` (`+0x19c & 0x10`, the orcs'
-  team bonus).
+  team bonus), but only when the stomper is on the other side (see
+  "Bloodrage").
 - **Visuals** (`0042df0e`). If the record is flagged stomped, the body plays
   anim type 21, `Death` (`FUN_004496e0`; for every civ but JiangHu that's the
   same pose as `KnockedOutIdle`). The anim player's Death case (`0044a90c`,
@@ -720,9 +860,11 @@ different effect: see "Soul Harvest" below).
   the HP pool mutator `FUN_004490e0`, which rounds to 5 and caps at max HP.
   The max-HP getter `FUN_0044dbf0` returns round5(base + gear + `+0x60`), so
   the cap already includes the new 100. The resolver's closing buff burn
-  (`FUN_0044e890(local_148, 1)`) runs unconditionally, so a consume spends
-  the attacker's buffs like any attack. The rules engine burns weaken on a
-  consume on that basis; `local_148`'s value wasn't traced.
+  (`FUN_0044e890(local_148, 1)`) always runs, but `local_148`
+  (`[ebp-0x144]`) is only set as a hit's damage is worked out
+  (`0x446f0e`), and only that flag burns PowerUsingAction buffs. So a
+  consume, which hits no unit, keeps them (traced 2026-10-14; see
+  "Bloodrage").
 - **Power** (`FUN_0044d140` at `0x44d1aa`). Base Power + 50 × counter,
   then the premium square, then buffs. The big-attack test still compares
   against the type's bare Power.
@@ -1035,8 +1177,33 @@ The target highlighter (`FUN_00477d10`) sets each target's ring with
 
 Ported in the client's `game-controller.ts` (`raiseTargets`,
 `bodyDeployTargets`, `#raiseTargetRingImage`, `BOARD_EFFECT_SCALE`) and
-`render.ts` (`#drawTargetIcons`). Not ported: the frame-1 and frame-4
-cases beyond the raise and the deploy onto a body.
+`render.ts` (`#drawTargetIcons`). The cutdown frame-1 case is ported too
+(see "The axe thrower's cut-down bonus"). Not ported: the other frame-1
+and frame-4 cases beyond the raise and the deploy onto a body.
+
+**Where the reticle sits, and how it moves** (read 2026-10-12). Every
+frame is one sprite, the unit view's `+0x30`. The view builder makes it
+from the attack reticle (`0x43e914`) and adds it to the unit's puppet node
+(z 1000), at the node's anchor point raised 10 points (`0x52c21c`,
+`0x43e92f`). So it's centred 10 points above the unit's position, its tile
+centre. The remake's by-eye height (0.55 of a tile above a feet point 0.35
+below the centre) happened to give the same 20 units. It's now the binary's
+constant (`render.ts` `TARGET_ICON_LIFT_POINTS`).
+
+`FUN_0043f210` also animates the reticle. Neither motion is ported: the
+remake's spin, pulse and sizes (`ATTACK_TARGET_RING_SCALE`,
+`_SPIN_SPEED`, `BLOCKED_TARGET_*`) are still by eye.
+
+- The blocked frame (2) gets a pulse, a `RepeatForever` of two 0.5s scale
+  steps, one of them to 1.1 (`0x52c228`).
+- Every other frame gets a `RepeatForever` turn of 90° every 3s
+  (`0x52c224`, `0x52c218`).
+
+**TeleportSwap smoke puffs.** Each puff is put 12 points (`0x52c268`)
+below the tile's position, as the board gives it for a unit standing there
+(vtable `0x38`, `0x430dd2`): the tile centre. The remake had read "the
+tile's position" as a by-eye feet point. It now uses the centre
+(`render.ts` `#drawSmokePuff`).
 
 ### A unit's entrance as it's deployed (confirmed 2026-10-10)
 
@@ -1128,7 +1295,7 @@ per unit hit, not once per shot, except for an attacker that hit itself
   the attack is big (enum from the parser `FUN_00487420`: Impact 0,
   ImpactBig 1, ImpactMagic 2, ImpactMagicBig 3, ImpactRanged 4,
   ImpactRangedBig 5). The attacker's type's `<EffectOverride
-  category=...>` for it wins (list at type `+0x298`, lookup
+category=...>` for it wins (list at type `+0x298`, lookup
   `FUN_00490e90`). Otherwise it's the default from `FUN_004874b0`:
   `Effects/FX-Impact01`, `FX-ImpactBig01`, `FX-ImpactMagic01`,
   `FX-ImpactMagicBig01`, `FX-ImpactRanged01` or `FX-ImpactRangedBig01`.
@@ -1168,7 +1335,8 @@ comes from `FUN_00445cd0(out, attacker, targetIndex, flag)`:
     of the attacker, Manhattan (`0x445d9c`, `0x445dde`). That's the gunner,
     grenadier, TF2 demoman and heavy.
   - `corpseExplosion` (`+0x5c`, the witch's 0.5) and a target that isn't a
-    body (`0x445de7`-`0x445e24`).
+    body, or no `corpseExplosion` and a target that is
+    (`0x445de7`-`0x445e24`): only a corpse explosion blasts from a body.
   - the target wearing a `terminateAOE` buff (`FUN_0044bb70(.., 7)`).
   - `RepeatedAOEBonus` (`+0xa8`) adds to it under the flag; no shipped unit
     sets it.
@@ -1196,10 +1364,10 @@ Walked round to 5,1, the same shot catches all three. The full search now
 finds 16 winning orders, every one of them through 5,1.
 
 Ported in `rules/src/combat.ts` `blastNeighbours`, `queries.ts`
-`blockerOf` and `client/src/data-loader.ts`. Not ported: the whirlwind
-centre, `terminateAOE` (the buff loader drops that effect),
-`RepeatedAOEBonus` and the corpse explosion itself. The witch still can't
-target a body, so her gate only stops her splash.
+`blockerOf` and `client/src/data-loader.ts`. Not ported: `terminateAOE`
+(the buff loader drops that effect), `RepeatedAOEBonus`. The corpse
+explosion and the whirlwind centre are ported too (see "The witch's corpse
+explosion" and "The chieftain's spin").
 
 ### Where a unit's auras hang (confirmed 2026-10-11)
 
@@ -1228,12 +1396,12 @@ rings dropped by a by-eye 20). That put the paladin's ring 30 px too high,
 around her knees instead of at her feet. Under the original's rule the KO
 ring and crystal debuff don't move:
 
-| Aura | Change |
-| --- | --- |
-| Premium-square rings | 5 lower |
+| Aura                     | Change      |
+| ------------------------ | ----------- |
+| Premium-square rings     | 5 lower     |
 | Weaken / Power / Shields | 12–15 lower |
-| Beer | 72 higher |
-| Shaolin debuffs | 115 lower |
+| Beer                     | 72 higher   |
+| Shaolin debuffs          | 115 lower   |
 
 Ported in `client/src/puppet-loader.ts` (`auraOffset`), `game-controller.ts`
 (`#auraOffset`, `AuraDraw.at`) and `render.ts`. A unit whose art didn't load
@@ -1246,8 +1414,7 @@ puppet's colour (black by default, `0x519e34`) and hands the result to
 that only this build's libcocos2d has. `CCSprite::draw` (`0x10047da0`) then
 draws the sprite a second time additively (`glBlendFunc(GL_ONE, GL_ONE)`,
 `GL_COMBINE` modulating the texture's alpha by tint × opacity), so a tint
-lights the part up in that colour. PaladinAura01 keys a gold tint (132, 123,
-66) at rest, fading to black as the ring swells 4× over its last two
+lights the part up in that colour. PaladinAura01 keys a gold tint (132, 123, 66) at rest, fading to black as the ring swells 4× over its last two
 seconds. 362 clips key a tint, among them every unit's Damaged, KO and
 Revived. The remake draws none of it, so its Defiance ring is a pale cream
 glow rather than a gold one.
@@ -1282,6 +1449,385 @@ Ported in `rules/src/buffs.ts` `effectiveStat()` (`stats.aura`),
 `client/src/data-loader.ts` (`parseUnitAura`) and `game-controller.ts` (the
 ring, and loading its art).
 
+### The witch's corpse explosion (confirmed 2026-10-12)
+
+The witch's ShortHelp says "Explodes fallen heroes at range to damage
+nearby enemies". `<AttackInfo corpseExplosion="0.5"/>` is AttackInfo
+`+0x5c`, a float. Read from raw disassembly:
+
+- **Targets.** The targeting check `FUN_00444aa0` lets a body through for
+  three kinds of attacker: a raiser (`0x444b6c`), a SoulLeech unit
+  (`0x444b97`), and one with `+0x5c` above 0 (`0x444ba5`). They then share
+  the same path: either side's body, not a crystal's (`0x444c2e`), in
+  range and in sight.
+- **The ring** (`FUN_0044b530` at `0x44b62e`): frame 1, the yellow ring,
+  on a body.
+- **The body** is stomped like any body an attack is aimed at
+  (`0x4465ce`-`0x4465fa`, `FUN_0044f810`). Other bodies in the blast are
+  skipped.
+- **The blast** is centred on the body, `AOERadius` 1 (a full square),
+  the witch's enemies only, at full strength (`AOEDamageConservation`
+  1.0). Its Power is set at `0x4463f8`-`0x446467` when the aimed-at unit
+  is knocked out: `trunc(P × corpseExplosion × float32(body's max HP ÷
+its type's Hitpoints))`, with P the witch's effective Power. So her 200
+  is 100 off an ordinary body, and more off one whose max HP had grown (a
+  wraith's). Resist then mitigates it as usual.
+- **The clip.** `FUN_00435f70` (`0x42e0c0`) is true when the attacker has
+  `+0x5c` and a record went from state 9 to 10 (a body gone). At
+  `0x42e45c` that takes the raise's branch: Ability (22), and the ranged
+  flag cleared, so no shot. The big-attack flag stays, and the banner
+  (`0x42f2fb`) only stops for a raise, so a big corpse explosion still
+  names itself ("Toil and Trouble") and big-flinches its victims. The
+  witch's `Ability01`: 1.46s, `Orc_Witch_Corpse.mp3` at 0, a bone-less
+  `FX-WitchAbility01` at 0.708s, the hit at 1.16s.
+- **The burst** (`0x42ef69`): in the reaction loop, for every record but
+  the stomped body's (`0x42ed00` skips that one, a missing view at
+  `0x42e9aa` skips others), the plain spawner `FUN_00434ff0` puts
+  `Civ/Orcs/Effects/WitchCorpseExplosion01` (`WitchCorpseExplosionBig01`
+  for a big attack, `0x42efa5`) at the body's node (the action's target,
+  `[action+0x44]`, `0x42dffa`). It goes 10 above the body's z-order, at
+  that record's delay. That's one burst for the witch's own record and one
+  for each unit the blast hit, stacked on the body. Both puppets are 1.17s
+  Plays with CornerOffsetY 40 and no sound.
+
+Ported in `rules/src/queries.ts` (`computeAttackTargets`) and
+`rules/src/combat.ts` (`resolveAttack`'s Power, `blastNeighbours`' gate),
+and `client/src/game-controller.ts` (`render()`'s `secondRing`; `#attack`'s
+`exploding`, the bursts, and the preload in `#preloadEffects`).
+
+### The chieftain's lunge (confirmed 2026-10-13)
+
+The chieftain's ShortHelp: "AOE fighter who can pull surrounding enemies
+close, or charge out to distant enemies"; his big attack's alternate name
+is "Charging Slash". The charge is `<AttackInfo Intercept="4"/>`. The
+parser (`FUN_0048dd80`) stores `knockback` at AttackInfo `+0x14`,
+`MagnetRange` `+0x18`, `Intercept` `+0x1c`, `pierceMultiplier` `+0x20`,
+`ignoresBlockers` `+0x24`, `piercesPast` `+0x25`, `usesSpotter` `+0x26`
+and a spotter's target range `+0x28`. Only the chieftain has an Intercept.
+Read from raw disassembly:
+
+- **Targets** (`FUN_00444aa0`). A target beyond the attacker's max range
+  (`FUN_0044dff0`, `0x444e1d`) is still taken if `FUN_00445a70` allows a
+  lunge (`0x444e94`). That needs:
+  - the target in the attacker's **row**;
+  - Manhattan distance above max range and at most `+0x1c`;
+  - the square beside the target on the attacker's side
+    (`target x ∓ 1`) holding no standing unit (`FUN_0044e5f0`). A standing
+    unit there is reported as a blocker.
+
+  Nothing in between is checked here. The usual blocker check still runs
+  after (`0x44505e`, on because settings.xml has
+  `<rangedAttackBlockingVersion2/>`; `restrictedTargeting` and
+  `rangedAttackBlocking`, `0x5a09e4`/`e5`, are off). So an enemy in the
+  way blocks a lunge and an ally doesn't. The other out-of-range reach,
+  `FUN_00445ba0`, is the TF2 spotter's (`+0x28`).
+
+- **The ring** (`FUN_0044b530`, `0x44b5bd`): frame 4, the gold ability
+  reticle, for a target beyond max range and within `+0x1c`. It's checked
+  before any other ring.
+- **The lunge** (`FUN_004460d0` at `0x4461e7`): with Intercept, a target
+  beyond max range and in his row, `FUN_00448960` moves him to the square
+  beside it. A body there is stomped first (`FUN_0044f810`), then
+  `FUN_00448870` moves him and records where he started. Everything after
+  works from the new square: his effective Power (`0x4463f3`, so a Power
+  square he lands on counts), the melee check (`0x44623b`), and the pull's
+  origin. The landing stomp isn't counted as a soul (that's `0x446611`,
+  only for an aimed-at body).
+- **Only the target is hit** (corrected 2026-10-13; the user saw it in the
+  original). After the chain check, the resolver tests the lunged flag
+  (`[ebp-0xbe]`, `0x446369`). When it's set, it clears the hit list and
+  puts the target in it alone (`0x446372`-`0x446385`), skipping the AoE
+  builder `FUN_00445cd0`. So a lunge never splashes, while the same
+  chieftain striking a unit in reach does. The same flag skips his pull
+  after a lunge (`0x44758b`, see the spin below).
+- **The clip** (`FUN_0042d720` at `0x42e49b`): an Intercept attacker whose
+  record shows he moved plays anim type 50, `AttackMove` (`0x40457d`), big
+  attack or not. A big lunge's banner uses `AltPowerAttackDisplayName`.
+  The reaction player (`FUN_00449820`, the attack case `0x44a019`) runs
+  `CCEaseSineIn(CCMoveTo(t, landing square))` on him. For `AttackMove`,
+  `t` is the clip's first Attack tag (`0x44a0e4`); otherwise it's an int
+  × 0.15. The chieftain's `AttackMove01` is 0.77s: `ORC_Chieftain_Dash.mp3`
+  at 0.1s, `ORC_Cheiftain_CloseAttack.mp3` at 0.45s, the hit at 0.5s. So
+  he slides for half a second, slow at first, and arrives as the blow
+  lands.
+- **What he knocks back** (`FUN_00431590`): a knockback from an attacker
+  with a MagnetRange takes 1s (`fld1`, `0x43160f`) when he moved in the
+  action (`FUN_00435c60`), else 0.3s. The 1s can't show: a MagnetRange
+  attacker's blow moves only AutoKnockback units (a TF2 type), and he
+  doesn't pull after a lunge. So it isn't ported.
+
+On "Clear a Path" (challenge042) the chieftain on 2,0 lunges at the
+weakened knight on 4,0, landing on 3,0, for 160.
+
+Ported in `rules/src/queries.ts` (`lungeLanding()`, `computeAttackTargets`)
+and `rules/src/combat.ts` (`resolveAttack`'s `striker`/`view`,
+`AttackResult.lunge`, the `lunge` event, `applyAttackResult`), and the
+client: `puppet-loader.ts` (`AttackMove`), `hit-reaction.ts`
+(`lungeProgress`), `render.ts` (`lungeTargets`), and `game-controller.ts`
+(`#attack`, `#currentAnim`).
+
+### The chieftain's spin (confirmed 2026-10-13)
+
+The user saw the original's chieftain hurt only the eight squares around
+him, and draw enemies in toward him. His `<AttackInfo>` has `aoeRadius="1"`,
+`whirlwind` (`+0x75`), `AOEDamageConservation="0.66667"` (`+0x4c`),
+`knockback="-1"` (`+0x14`) and `MagnetRange="2"` (`+0x18`). Read from raw
+disassembly:
+
+- **The blast is centred on him** (`FUN_00445cd0` at `0x445d24`): with the
+  whirlwind flag, the AoE builder gathers around the attacker's square, not
+  the target's. With radius 1 that's the eight squares around him, so
+  nobody two squares off is hit.
+- **The damage share** (`FUN_0044e760`): the aimed-at unit takes 1.0. With
+  the whirlwind flag (`0x44e795`) every other unit takes the flat
+  conservation (`+0x4c`, two-thirds), however far it stands. Without it the
+  share falls off with distance.
+- **His blow shoves nobody itself** (`0x44738c`). Each hit's knockback
+  call (`FUN_00450a60`, then `FUN_00450b20`) gets a flag set when the
+  attacker's MagnetRange is above 0. With it set, only AutoKnockback types
+  (`0x19d` bit 2, a TF2 unit) are moved.
+- **Then the pull** (`FUN_0044fd00`, called at `0x447596` after every hit
+  has landed). It's skipped when he lunged (`[ebp-0xbe]`, `0x44758b`).
+  - It gathers the enemies within MagnetRange of him through board vtable
+    `0x68`, using the `+0x52` grid-distance flag, as the AoE builder does.
+    The gather order is y ascending, then x.
+  - It moves each one by his knockback, one at a time. A negative knockback
+    is toward him and a positive one away, on each axis by the sign of the
+    offset, so diagonals move diagonally.
+  - A unit stops at the board's edge or at a standing unit, including one
+    an earlier pull just moved. KO'd bodies don't block.
+  - Crystals (NotKnockbackable) never move, and a unit his hits killed
+    outright is skipped.
+- **The clip** (`FUN_0042d720` at `0x42e4c1`-`0x42e516`). It counts the
+  other side's records that took damage (`0x42e10f`) and that moved
+  (`0x42e128`).
+  - With the whirlwind flag and more than one hurt, he plays `AbilityBig`
+    (anim id `0x31`) for a big attack. Otherwise he plays `Ability` for
+    fewer than four hurt, or `Ability2` (`0x30`) for four or more.
+  - Otherwise, with a MagnetRange and anyone moved, it's `AbilityBig` if
+    big, else `Ability`.
+  - Otherwise it's his usual melee clip.
+- **His clips**:
+  - `AtkWhirlwind01` (1.42s): the hit at 0.70s, the Ability tag at 0.6s,
+    `FX-Whirlwind01`/`02` at 0.45s, `ORC_Cheiftain_Whirlwind.mp3` and
+    `Orc_Cheiftain_Whirlwind_2.mp3`.
+  - `AtkWhirlwind03` (2.0s): hits at 0.70, 0.90 and 1.10s,
+    `FX-WhirlwindAbilityBig01` at 0s and `FX-Whirlwind03` at 0.45s.
+
+  The pulled units react at the clip's Ability tag, sliding over 0.3s with
+  a `Damaged` flinch.
+
+Ported in `rules/src/combat.ts` (`blastNeighbours`' centre, `resolveHits`'
+knockback off for a MagnetRange attacker, `magnetPull()`,
+`AttackResult.pulled`, the `knockback` events, `applyAttackResult`), the
+loader's `whirlwind`, and the client: `puppet-loader.ts` (`Ability2`,
+`AbilityBig`), and `game-controller.ts` (`#attack`'s clip choice and its
+effects, `#preloadEffects`).
+
+### The Barbed Crystal's charge (confirmed 2026-10-13)
+
+The Barbed Crystal (`SpikyMediumCrystal`, in challenge040 and the orc
+board in `gameboards.xml`) has `<MaxCharge>1</MaxCharge>` and
+`<AttackInfo ChargeCost="1"/>`. The game's own help text is "You can attack
+once per turn with this crystal". Its puppet shows its thorns and bright
+vines only under the `Charge` category: each part's default is the gray
+vine or nothing. Read from raw disassembly:
+
+- **Where it lives.** MaxCharge is EntityTypeInfo `+0x17c`, default 0
+  (`0x48eaf6`). ChargeCost is AttackInfo `+0xa0`, default 0 (constructor
+  `FUN_0048dba0`, `0x48dcbd`). A unit's charges are entity `+0x54`, set to
+  MaxCharge when it's made (`FUN_00443300`, `0x443365`).
+- **Attacking.** The targeting check `FUN_00444aa0` refuses every target
+  while ChargeCost is more than the unit's charges (`0x444af4`). The
+  resolver `FUN_004460d0` bails on the same test and otherwise subtracts
+  the cost (`0x4461c5`-`0x4461e4`), before anything else happens. A unit
+  with no ChargeCost never needs a charge. The TF2 dispenser has
+  `ChargeCost="1"` but no MaxCharge, so it can never attack.
+- **Growing back.** `FUN_0045a700` sets every entity of player `+0x28` that
+  is on the board and not in state 9 or 10 (KO'd, gone) back to its type's
+  MaxCharge (`0x45a743`). Its only caller is `FUN_0045a030`, the routine
+  that ends a turn. Its only caller is `0x47dc90`, the callback behind the
+  Submit confirmation ("You have unspent action points!",
+  `Game_Submit_Round.mp3` / `Game_Cancel_Submission.mp3`). That routine also
+  ages that player's own bodies against `knockoutDeathThreshold`
+  (`FUN_0045a160`) and deals that player's tiles (`FUN_004592c0`). So a
+  crystal's thorns come back as its own side's turn ends. A challenge
+  hides Submit, so within one there's no regrowth.
+- **The look.** `FUN_0043f740(n)` turns the puppet's `Charge` category on
+  for `n > 0` and off otherwise. The category is looked up by name
+  (`0x51ed4c`, cached at `0x5a3200`). It has three callers:
+  - the unit view builder (`0x43ea21`), from the entity's charges;
+  - the undo snap (`0x42b643`);
+  - the Attack case of the action visuals (`0x42edd1`), called at once with
+    no delay, from the charges the attacker's record saved after the action
+    (`+0x9c`, filled from `+0x54` at `0x42d6c4`).
+
+  The refill itself doesn't call it. The view only picks the new charge up
+  when it's next built, which in the original is the next time the game is
+  opened. So as the throw starts, the crystal loses `Charge`. Its `Atk01`
+  clip's thirteen time-0 OverrideAttachment tags put the bright vines and
+  thorns back on for the clip, and they're gone when the clip ends.
+
+Ported in `rules/src` (`UnitStats.maxCharge`, `AttackSpec.chargeCost`,
+`Unit.charge` from `createUnit`, `computeAttackTargets`' check,
+`applyAttackResult`'s spend, `moves.ts` `refillCharges` at a turn's end),
+the loader, and `game-controller.ts` (`#poseCategories`' `Charge`,
+`endTurn`'s refill). The `charge` dock item ("Charge Up": `<Effect
+type="heal" target="Charge">`) isn't in any shipped deck and isn't ported.
+
+### Bloodrage (confirmed 2026-10-14)
+
+The orcs' team bonus. Its help text: "After a Tribe unit is stomped, the
+next attack by any single Tribe unit is increased by 50%. This consumes the
+bonus." Every Tribe unit but the crystals has `<Bloodrage>` (type
+`+0x19c & 0x10`). `bloodrageBuff` is Power ×1.5 with `ConsumeType
+PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
+
+- **Who gets it** (the stomp routine `FUN_0044f810`, `0x44f953`-`0x44fb84`).
+  It needs a stomper. Every caller passes one: the actor of a Deploy or
+  Move, the attacker for an attack on a body, a phantom dying, or a lunge's
+  landing. The stomper must be on the **other** side from the body
+  (`0x44f99e`), so stomping your own side's fallen sets nothing off. A body
+  in its player's crystal list sets nothing off either (`0x44f97a`). Then
+  every board entity on the body's side whose type has Bloodrage, standing
+  (not state 9 or 10) and not a crystal (`FUN_0044eae0`) gets a new
+  instance. The instance's source (`+0x58`) is the body. Nothing checks for
+  one already there, so they stack.
+- **Which buff.** It's `bloodrageBuff`, looked up by name (`0x51f214`).
+  When the body's type has `<TriggersStrongerBloodrage/>` (`+0x19d & 1`,
+  `0x49011f`) it's `bloodrageStrongBuff` instead, but no shipped entity has
+  that tag. Before attaching, a buff with BuffInfo `+0x20` (OnePerCaster)
+  first has every instance on the board removed (board vtable `+0xdc`).
+  Neither bloodrage buff sets it.
+- **BuffInfo flags** (parser at `0x48cd31`-`0x48cdab`): `+0x20`
+  OnePerCaster, `+0x21` OnePerCasterPerUnit, `+0x22` DiesWithCaster,
+  `+0x23` ConsumesAllOthers, `+0x24` UpgradesPuppet.
+- **Using it up.** The buff-removal routine (`0x44c630`-`0x44c7a4`) checks
+  each buff it takes off. If the buff's type has ConsumesAllOthers and it
+  belongs to the player whose turn it is, it calls board vtable
+  `+0xdc(type, -1, player)`, which removes every other instance of that
+  type the player has. So the first Tribe unit to attack with it spends
+  every Tribe unit's Bloodrage.
+- **It never wears off by itself.** No routine times it out. These are
+  the only things that remove a buff:
+  - **Turn end** (`FUN_00478d40`, then `FUN_0044c870(player)`) removes only
+    ConsumeType 10 (EndOfTurn) on that player's buffs and 11
+    (EndOfEnemyTurn) on the other side's. Bloodrage is 4,
+    PowerUsingAction.
+  - **Moves** burn 12 (Move), 7 and 9 (`0x44ea69`-`0x44ea85`).
+  - **Ally abilities** call the consume routine with (0, 0)
+    (`0x44884b`).
+  - **A knockout** (`0x449059`, board vtable `0x5211d4` `+0xe0` =
+    `FUN_00478bb0`) only removes buffs with DiesWithCaster that the fallen
+    unit put on others (`FUN_0044c7b0(board, -1, unit, 1)`, which checks
+    BuffInfo `+0x22`). The unit keeps its own buffs while down, and after
+    a revive. Bloodrage's source is the stomped body, but it has no
+    DiesWithCaster, so the body going doesn't take it.
+- **What does remove it:**
+  - **Spending it.** `FUN_0044e890(a, b)` burns PowerUsingAction only with
+    `a` set. The attack resolver sets that flag only once a hit's damage is
+    worked out (`[ebp-0x144]`, `0x446f0e`), so an attack that hits no unit
+    doesn't spend it. A heal sets it per unit (`[ebp-0x4c]` = amount ≠ 0,
+    `0x4483e4`), each overwriting the last, so it spends when the last unit
+    it handled got something. Then ConsumesAllOthers takes the rest of the side's, as
+    above.
+  - **An enemy Taoist's hit** (`<AttackInfo ClearEnemyBuffs="">`,
+    AttackInfo `+0xb0`). If a barrier didn't stop it (`0x4469ea`),
+    `FUN_0044c980` removes every buff of kind 2 (`<Type>buff</Type>`, not
+    gear) on the target whose source is on the target's own side, or,
+    with no source, which belongs to that side (`FUN_0044ca20`). That
+    includes Bloodrage. It also sets before-flag bit 3, which is what
+    spawns `Civ/Shaolin/Effects/Cleanse`. This is the Taoist's turn, so
+    ConsumesAllOthers doesn't fire and only the hit unit loses it.
+  - **The carrier leaving the board for good.**
+- **The look.** Each Tribe unit's `<Puppet>` nests an `<Upgrade>`
+  BloodRage puppet, with the same clips and an enraged face. The puppet
+  level (`FUN_0044f650`) gets +1 while the unit carries `bloodrageBuff`
+  (`FUN_0044fe60`); `FUN_00434af0(view, level)` shows upgrade `level - 1`.
+- **Records.** Every unit an action touches gets a record. A Bloodrage
+  teammate's is made in the stomp routine (`0x44fa33`), before its buff
+  goes on. Two snapshots fill it. Before (`0x42a27c`-`0x42a2b9`):
+  `+0x60` souls, `+0x6c` flags with bit 0 meaning it carries Bloodrage,
+  and `+0xac` level. After (`0x42d68d`-`0x42d6c7`): `+0x64`, `+0x80` bit 0
+  and `+0xb0`.
+- **GainBloodRage.** `FUN_00435280(record, delay)` plays anim `0x2f`,
+  GainBloodRage, on a unit whose flags went from not carrying to carrying
+  (`0x43530e`-`0x43534f`). The action visuals call it for each record at
+  that record's delay (it also spawns `Civ/Shaolin/Effects/Cleanse` for
+  before-bit 3):
+  - Deploy: 0 (`0x42d953`).
+  - Move: the walk, trunc(distance) × 0.3 (`0x42dd78`, `0x42df09`), the
+    same delay as the stomp.
+  - Attack: the record's hit delay (`0x42edad`), the same as the body's
+    stomp.
+
+  Every unit's `GainBloodRage01` (1.25s; the axe thrower's 1.42s) spawns
+  `Civ/Orcs/Effects/FX-GainBloodRage` with no bone, and plays `ORC_Rage`.
+- **The swap.** When an action finishes (its actor's "done" call,
+  `FUN_0042a920`, sets state 6), `FUN_0042ab20` checks every record. Where
+  `+0xac` differs from `+0xb0`, it puts the unit back to Idle (or
+  KnockedOutIdle) with a 0.15s blend (`FUN_00499410`) and swaps in the
+  puppet for the new level. Read literally, that cuts a GainBloodRage still
+  playing. A Move finishes 0.085s after its walk ends (the reaction
+  player's Move case, `0x449c9d`: an eased 0.075s step, the walk at 0.3s a
+  tile with a ±5° wobble, a 0.01s turn back, the prologue's
+  `CCDelayTime`), and a Deploy about 0.575s in (`0x449a83`). So the clip
+  would barely show.
+  - **The remake plays GainBloodRage through instead** (the user's call,
+    2026-10-14, after seeing it cut short), keeping the old look until the
+    clip ends. The art backs that: each normal Tribe puppet's
+    GainBloodRage turns its own face to the Enrage pictures with
+    OverrideAttachment tags at 0.25s (the warrior's `EyesEnrage` and
+    `HeadEnrage`), so playing it through on the old puppet hands over
+    seamlessly to the BloodRage one.
+  - **Calming has no clip of its own.** No Tribe puppet has one (the
+    game's anim-name list ends at `Idle2`, with GainBloodRage the only
+    rage clip), and `bloodrageBuff` has no `<UnequipAnim>` (`+0x290`, which
+    `FUN_00440010` would play at the action's finish). A calmed unit just
+    goes back to its normal puppet as the action finishes: an attack's
+    `#actionEndsMs`, or a heal's lead-in + Ability clip +
+    `ABILITY_FOLLOW_THROUGH_SECONDS`.
+- **The stomp burst.** `FUN_00434d60` uses
+  `Civ/Orcs/Effects/CorpseStompBR01` when the body's owner's civ (player
+  `+0x10`) is the one named `orcs` (`0x51d698`, `0x434e7b`-`0x434ea5`).
+  Otherwise it uses `Effects/CorpseStomp01`, after the TF2 APForStomp case.
+- **Open question.** Read the same way, the snap would also cut the
+  wraith's Ability flourish after a Consume that climbed a tier: the
+  attack's done call follows the Consume clip by about 0.02s. The remake
+  plays the flourish in full, and now GainBloodRage too.
+
+Ported in `rules/src`: `BuffSpec.consumesAllOthers`, `UnitStats.bloodrage`,
+`stomp.ts` (`bloodrageFor`, and `stompUnder` for moves and deploys),
+`resolveAttack` (an attack's stomp sets it off, and `consumedAlongside`
+handles ConsumesAllOthers), and `applyMove`. Also the loader. In
+`game-controller.ts`:
+- `#puppetLevel` and `#unitPuppet`, plus loading the upgrade puppets for
+  `<Bloodrage>` types;
+- `#showBloodrage`, called from `#move`, `#deploy`, `#attack` and
+  `#heal`;
+- `playsUnanchoredEffects` for GainBloodRage's burst, and `#stomp`'s
+  `ORC_STOMP_EFFECT`. The other side's civ comes from its units, as the
+  player's does (`inferCiv`).
+
+Spending (ported 2026-10-14): `combat.ts` `powerActionBuffs` and
+`dropBuffs`, with `resolveAttack` spending only when `hits` isn't empty.
+`heal.ts` `resolveHeal` spends when the last unit it handled got something
+(`HealResult.consumed`), and `applyHealResult` drops them. The client's
+`#heal` shows the calming at the heal's finish (lead-in, Ability clip,
+`ABILITY_FOLLOW_THROUGH_SECONDS`). Bloodrage multiplies the heal too, since
+a heal's size is effective Power.
+
+Test board: `sandbox.html` → "Bloodrage" (`Puzzles/sandbox-bloodrage.xml`)
+has one setup for each way to enrage the enemy (walk, attack, deploy onto
+a body) and to spend your own (attack, heal, and a no-hit corpse explosion
+that keeps it). Your side starts enraged through `<preplace
+enraged="true">`. That attribute is ours, not the original's: with no
+opponent playing, nothing else can enrage the player's side.
+
+Not ported: the Taoist's ClearEnemyBuffs; a dying `DiesOnKnockOut` unit
+enraging its teammates, which never happens with shipped data; and TF2's
+`CorpseStompAP01`.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its
@@ -1312,7 +1858,7 @@ The user saw the annihilator's back-blast coming out the front. A clip's
 bone query `FUN_0049a910`, which subtracts the spawner's CornerOffset, at
 `0x49979b`), adds the tag's offset (`0x49b810`) and hands it to
 `FUN_0043c6d0` (`0x4997f3`), which builds the effect and adds it to the
-*spawning puppet* (`addChild`, z 1000, `0x43c777`) at that point. The effect is
+_spawning puppet_ (`addChild`, z 1000, `0x43c777`) at that point. The effect is
 a plain CCNode (`0x498aaa`) whose anchor nothing sets, so (0, 0): its art
 stands its own CornerOffset back from the point, in the spawner's space, so
 it turns with the unit. `AnnihilatorBackBlast01` and `SoldierBackBlast01` set
@@ -1325,9 +1871,61 @@ Puppets that leave out Size/CornerOffset get 0 for all four (`0x49328e`-
 the TF2 muzzle effects (no CornerOffset tags) 50 units forward, and stood
 `TrainHazard` 26.4 below its tile's centre. Now 0 (`assets/src/parse.ts`).
 
-Not ported: effects spawned some other way (power blasts and impact effects
-through `FUN_00434ff0`, tags with no bone) still ignore CornerOffset and
-stand where they did; whether the same rule moves them hasn't been checked.
+**Every other effect hangs its CornerOffset the same way** (read
+2026-10-12). Only the point it hangs from differs:
+
+- **The plain spawner** `FUN_00434ff0` takes its point as an argument
+  (`[ebp+8]`), plus a delay and a flip. Its callers pass a unit node's
+  `getPosition()` (CCNode vtable `0x44`), which is the unit's tile centre.
+  That covers the stomp bursts (`0x434e2f`-`0x434edb`), the crystal's
+  destruction (`0x4329f7`) and the wraith's spawn (`0x42dadf`), plus the
+  TF2 AP spawn, witch corpse explosion, spike damage, gear upgrade, soul
+  leech, Shaolin cleanse and combo. The teleport and the typhoon ask the
+  board for a tile's centre instead (vtable `0x38`).
+- **A power's `<DeployEffect>`** goes through `FUN_0043c6d0` into a holder
+  node (`FUN_00434c90`, z 1000), at the cast tile's centre (vtable `0x38`,
+  `0x430852`, point handed over at `0x43096c`).
+- **A clip tag with no bone** goes through the same bone query as one with
+  a bone (`FUN_00499510` at `0x49979b`). But the query returns (0, 0) at
+  once for bone index -1 (`0x49a9e0` → `0x49aa77`), without the CornerOffset
+  subtraction a real bone gets. A child's (0, 0) is its parent's content-box
+  corner, so the effect hangs from the spawning unit's box corner: its
+  tile centre less (AnchorX × SizeX, AnchorY × SizeY), mirrored for a unit
+  facing left. The data agrees: these effects are drawn in a 100×120 box
+  with CornerOffsetX about -50 (Heal01 -50, AxThrowerAbility01 -45,
+  PhantomSpawn01 -48, WitchAbility01 -50, WhirlwindSwirl01 -35), which
+  brings them back to the middle of the unit's box.
+
+- **A projectile's `<ImpactEffect>`** goes through the plain spawner at
+  the spot the shot lands on: the target's position + 8 points
+  (`0x52c558`, `0x432ced`). It plays after the launch delay plus the
+  flight, unflipped (`0x433350`).
+- **A revive's back and front splashes** (`FUN_00431e90`) both stand at
+  the revived unit's position + (anchor − 0.5) × its box:
+  `getAnchorPoint` (CCNode vtable `0x7c`), minus 0.5 (`0x52c130`), times
+  `getContentSize` (`0x88`), plus `getPosition`. With the usual anchor low
+  in the box, that's below the centre (33.6 units for (0.5, 0.22)). Facing
+  doesn't enter into it, and neither splash is flipped.
+- **A bone the clip has no track for** leaves the bone query at no offset:
+  the track sampler returns at once for -1 (`0x4961f6`), and then the
+  CornerOffset is taken off (`0x49aa4e`). So the effect starts at the
+  spawning puppet's art origin. That covers a unit's clip tag, an effect's
+  own spawn (the flare), and launch art from a clip with no
+  `BoneLaunchpoint` (no shipped unit's).
+
+Ported 2026-10-12. Every effect now hangs its CornerOffset from one of
+these points, measured from its tile's centre. The by-eye feet point
+(`render.ts` `#feetPoint`) is gone. In the remake:
+
+- `game-controller.ts` `#loadAndPushCastEffect` hangs every effect except
+  an aimed one;
+- `#tagPoint` gives the point for a clip tag (bone, box corner or art
+  origin);
+- `IMPACT_EFFECT_AT` is the impact point;
+- `puppet-loader.ts` has `boxCorner()` and `reviveSplashPoint()`.
+
+A puppet launch effect from a unit with no art of its own isn't shown;
+there's no box to place it from.
 
 ### Where a unit stands on its tile (confirmed 2026-10-08)
 
@@ -1410,7 +2008,9 @@ except `AttackableByAll`, which the rules don't model.
 from the cast (`004302a0`-`004303ae`), passed to the damage and reaction
 calls (`FUN_00435120`/`FUN_00435280`):
 
-- `typhoon`: 0.3 + 0.06 × |unit x − cast x|
+- `typhoon`: 0.3 + 0.06 × |unit x − cast x|, with the unit's x after its
+  push (`0x4302c5` reads it after the executor has moved everyone; see
+  "The typhoon" below)
 - `TrainHazard`: 0.8 + 0.1 × (cast y − unit y)
 - `dragon`: max(0, 0.9 − 0.25 × |dx|), plus 0.3 when dx = 0
 - any other power: 0.7 (`0x51d360`)
@@ -1420,6 +2020,69 @@ calls (`FUN_00435120`/`FUN_00435280`):
 Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
 train case, which no remake cast produces. The heal case is `#castPower`'s
 `CAST_HEAL_SECONDS` (see "Soul Harvest").
+
+### The typhoon: a cast's push, and its sweep (confirmed 2026-10-12)
+
+The Tribe's typhoon (`<Power>0</Power>`, `AOERadius` 10, `knockback="2"`,
+Magic) says "Knocks all enemies left or right two squares. The direction
+of knockback depends on where the spell is targeted." Read from raw
+disassembly:
+
+- **Any power with knockback above 0 pushes this way**, not just the
+  typhoon: the executor's CastPower case runs `FUN_00436030` after every
+  hit (`FUN_0042bb40` at `0x42c755`, gated on the power's AttackInfo
+  `+0x14` being above 0). The TF2 bomb cart (Power 100, knockback 2) is
+  the only other one. A cast never pushes radially.
+- **Who.** Every unit the cast landed on. The per-target loop adds each
+  one to a list (`0x5a31a8`, `0x42c70a`) after its damage, whatever a
+  shield did with the hit.
+- **Order.** An exchange sort on |x − cast x|, farthest first (`0x4360c7`).
+  Each push lands before the next, so a unit can slide into the square the
+  one ahead of it just left. Ties never interact: same distance means a
+  different row, or the other side.
+- **Direction** (`0x4361e1`-`0x43620d`): straight left or right, dy 0.
+  - Left of the cast column: left. Right of it: right.
+  - In the cast column: right if the cast is on column 0, left if on the
+    last column, otherwise toward the unit's own side (player 0 left,
+    anyone else right).
+- **How far** (`FUN_00450b20`): up to the power's knockback, a square at a
+  time, stopping before a square the unit can't enter (the move check,
+  vtable `0x8c`, not traced). A type without the knockbackable flag
+  (`+0x198 & 0x80`, cleared by `<NotKnockbackable/>`: the crystals) never
+  moves. The resolver then writes each unit's new square into its hit
+  record (`+0x20`/`+0x24`).
+- **The sweep.** The CastPower visuals compare the power's name with
+  "typhoon" (`0x43000c`). After the per-unit reactions they spawn
+  `Civ/Orcs/Effects/Typhoon01` through `FUN_00433980` (`0x430822`), at
+  the cast's column on **row 0**, z 500, no delay, no flip, through the
+  plain spawner `FUN_00434ff0`. The data's `<DeployEffect>` for the
+  typhoon is commented out; this is its only visual. `Typhoon01` is a 1.2s
+  Play (a spout plus eight waves) with no sound. The cast's sound is its
+  `<DeploySound>`, `ORC_Horn_Deploy.mp3`.
+- **Where the sweep stands** (corrected 2026-10-12, after the user's
+  side-by-side showed it too high). `FUN_00433980` asks the board view for
+  the tile's point through vtable slot 14 (`+0x38`) with flag 1. That's
+  the unit-position call, `FUN_00452880` with the x squeeze, so it returns
+  the tile's centre. `FUN_00434ef0` builds the node with `FUN_0049a710`,
+  the same factory a bone-spawned effect uses (`0x43c75e`). Nothing sets
+  its anchor, so it's (0, 0), and the art hangs its own CornerOffset back
+  from the point: for `Typhoon01` (CornerOffset 0, 75), 75 units below the
+  centre of the bottom-row tile. The remake first drew it at its old by-eye
+  feet point (0.85 down the tile) with no CornerOffset.
+- **The units.** A typhoon does no damage. A pushed unit plays plain
+  Damaged as it slides (a no-HP hit on a moved unit, `FUN_00429d90`), in
+  0.1s, at its hit time. An unpushed one does nothing.
+
+On "Pain Train" (challenge046) a typhoon cast at 2,3 pushes the four
+dwarves on row 3 from columns 3-6 to 5-8. The grenadier slides at about
+0.48s and the engineer at about 0.66s.
+
+Ported in `rules/src/combat.ts` (`sweepAside()`, called by
+`resolveAreaCast()` in place of the old radial push) and
+`client/src/game-controller.ts` (`TYPHOON_EFFECT`, spawned in
+`#castPower` and loaded in `#preloadEffects`; `#flinches` gives an unhurt
+pushed unit Damaged). Not confirmed: whether a body blocks a push. The
+port follows the attack shove's rule (it doesn't).
 
 ### Where dock items can be played (confirmed 2026-09-26)
 
@@ -1506,8 +2169,10 @@ physical "DamagedBig", and the choice never looks at the target's HP.
   1.6 on the nine TF2 units and 2.5 by default (`0x52c22c`, stored by the
   EntityTypeInfo constructor at `0x48eb08`). Bit 4 of a bit set on the
   action (words at `[action+0x80]`, size `[action+0x90]`) also forces a big
-  attack, and `[action+0x30] > 0` replaces effective Power. What sets
-  either is still unknown.
+  attack, and `[action+0x30] > 0` replaces effective Power. Both are on
+  the attacker's own hit record (2026-10-12, see "The axe thrower's
+  cut-down bonus"). `+0x30` is its Power before the attack, and bit 4 is
+  set by the Shaolin ComboCapable branch.
 - **Attacker's clip** (`0x42e546`): `rangedAnim` for a ranged hit,
   `meleeAnim` for a melee one, else Attack, then `FUN_004492a0`. When the
   attack is big, its Attack/AttackMelee case (`0x449422`) turns Attack into

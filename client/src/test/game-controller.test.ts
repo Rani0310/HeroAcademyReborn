@@ -7,7 +7,12 @@ import {
   resolveHeal,
   resolveItemHeal,
 } from "@heroacademy/rules";
-import type { BuffSpec, GameSettings, UnitStats } from "@heroacademy/rules";
+import type {
+  BuffSpec,
+  GameSettings,
+  Unit,
+  UnitStats,
+} from "@heroacademy/rules";
 import { GameController } from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { PuppetPose } from "../puppet-loader.js";
@@ -55,6 +60,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     roleBonus: 1,
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
+    maxCharge: 0,
     damageType: "physical",
     actionCost: 1,
     heal: null,
@@ -68,6 +74,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     victoryUnit: false,
     notKnockbackable: false,
     aura: null,
+    bloodrage: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
@@ -77,6 +84,8 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       radialKnockback: false,
       arcingKnockback: false,
       magnetRange: 0,
+      intercept: 0,
+      whirlwind: false,
       aoeDamageConservation: 0,
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
@@ -86,6 +95,8 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      execute: false,
+      chargeCost: 0,
       attachOnHit: [],
       chain: null,
       meleeDamageMultiplier: 1,
@@ -102,7 +113,16 @@ const buff = (name: string): BuffSpec => ({
   aura: "",
   effects: [],
   consume: "never",
+  consumesAllOthers: false,
 });
+
+/** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
+const RAGE: BuffSpec = {
+  ...buff("bloodrageBuff"),
+  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  consume: "onPowerAction",
+  consumesAllOthers: true,
+};
 
 /** The phantom a necromancer raises: 100 HP, and gone for good when knocked out. */
 const PHANTOM = stats({
@@ -125,9 +145,41 @@ const DATABASE = new Map<string, UnitStats>([
   ["knight", stats({ name: "knight", moveRange: 2 })],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
+  // A Tribe warrior: enraged when the other side stomps a teammate's body.
+  ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
+  // Another, with no BloodRage art to climb to.
+  ["grunt", stats({ name: "grunt", bloodrage: RAGE })],
+  // A Tribe healer, enraged the same way.
+  [
+    "mystic",
+    stats({
+      name: "mystic",
+      maxRange: 2,
+      heal: {
+        reviveFraction: 0,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: false,
+        attachOnHeal: [],
+      },
+      bloodrage: RAGE,
+    }),
+  ],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   // A crystal: no Defense, so the knight's 300 lands whole.
   ["crystal", stats({ name: "crystal", victoryUnit: true })],
+  // The Barbed Crystal: one charge, which its throw costs.
+  [
+    "barbed",
+    stats({
+      name: "barbed",
+      victoryUnit: true,
+      moveRange: 0,
+      maxRange: 3,
+      maxCharge: 1,
+      attack: { ...stats().attack, chargeCost: 1 },
+    }),
+  ],
   // Her Defiance reaches the squares around her.
   [
     "paladin",
@@ -282,6 +334,86 @@ const DATABASE = new Map<string, UnitStats>([
     "brute",
     stats({ name: "brute", attack: { ...stats().attack, knockback: 1 } }),
   ],
+  // The axe thrower: 200 Power, two squares, 200 more on a unit above half.
+  [
+    "axethrower",
+    stats({
+      name: "axethrower",
+      power: 200,
+      maxRange: 2,
+      attack: { ...stats().attack, cutdownBonus: 200 },
+    }),
+  ],
+  // Enough HP that even a raging axe leaves it above half.
+  ["ogre", stats({ name: "ogre", hitpoints: 4000 })],
+  // The warrior: knocks out a Wounded unit outright.
+  [
+    "executioner",
+    stats({
+      name: "executioner",
+      attack: { ...stats().attack, execute: true },
+    }),
+  ],
+  // Blocks every bit of a physical hit.
+  ["wall", stats({ name: "wall", defense: 100 })],
+  // The chieftain: spins round himself, hurting the squares around him
+  // (a flat 0.66667 past his target), then draws every enemy within two a
+  // square closer; and lunges at an enemy in his row up to four squares off.
+  [
+    "chieftain",
+    stats({
+      name: "chieftain",
+      aoeRadius: 1,
+      attack: {
+        ...stats().attack,
+        intercept: 4,
+        whirlwind: true,
+        aoeDamageConservation: 0.66667,
+        knockback: -1,
+        magnetRange: 2,
+      },
+    }),
+  ],
+  // Made up: one who only draws enemies in, with no spin.
+  [
+    "puller",
+    stats({
+      name: "puller",
+      attack: { ...stats().attack, knockback: -1, magnetRange: 2 },
+    }),
+  ],
+  // Made up: a chieftain whose spin catches his own side too.
+  [
+    "reckless",
+    stats({
+      name: "reckless",
+      aoeRadius: 1,
+      attack: {
+        ...stats().attack,
+        whirlwind: true,
+        aoeDamageConservation: 0.66667,
+        aoeFriendlyFire: true,
+      },
+    }),
+  ],
+
+  // The witch: blows up a body, for half her 300 Power on each enemy
+  // around it (drawn with the axe thrower's test puppet: an Ability that
+  // lands at 0.2s, and an AttackBig).
+  [
+    "witch",
+    stats({
+      name: "witch",
+      maxRange: 3,
+      aoeRadius: 1,
+      damageType: "Magic",
+      attack: {
+        ...stats().attack,
+        corpseExplosion: 0.5,
+        aoeDamageConservation: 1,
+      },
+    }),
+  ],
   [
     "slinger",
     stats({
@@ -362,6 +494,8 @@ const DATABASE = new Map<string, UnitStats>([
   ["hero", stats({ name: "hero" })],
   ["villain", stats({ name: "villain" })],
   ["monk", stats({ name: "monk" })],
+  // Drawn like the sorcerer, but its spark names a bone its clip lacks.
+  ["stray", stats({ name: "stray" })],
   // A healer whose heal effect comes off a bone (like the medic's beam).
   [
     "medic",
@@ -513,7 +647,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
   // The two powers whose hits land column by column (see castHitDelay),
-  // each reaching a tile either side of where it's cast.
+  // each reaching a tile either side of where it's cast; the typhoon also
+  // pushes what it hits two squares aside.
   ...["dragon", "typhoon"].map(
     (name) =>
       [
@@ -524,9 +659,21 @@ const POWERUPS = new Map<string, PowerupInfo>([
           deployRelation: null,
           power: 100,
           aoeRadius: 1,
+          attack: { ...stats().attack, knockback: name === "typhoon" ? 2 : 0 },
         }),
       ] as const,
   ),
+  // The real typhoon's kind: a push that does no damage.
+  [
+    "gust",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      aoeRadius: 10,
+      attack: { ...stats().attack, knockback: 2 },
+    }),
+  ],
   // A spell whose hit leaves a Weaken debuff on what it hits.
   [
     "hex",
@@ -682,6 +829,9 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["harpooner", projectile({ art: "test/arrow.png" })],
   // The necromancer's bolt.
   ["necromancer", projectile({ art: "test/arrow.png" })],
+  ["axethrower", projectile({ art: "test/axe.png" })],
+  // A bolt she'd throw at a living target, never at a body she blows up.
+  ["witch", projectile({ art: "test/arrow.png" })],
   ["volleyer", projectile({ art: "test/arrow.png" })],
   // The grenade again, with no sound of its own...
   ["rocker", projectile({ puppetPath: "proj/rock" })],
@@ -717,6 +867,7 @@ function placed(
     player,
     healthFraction: 1,
     knockedOut: false,
+    enraged: false,
     victoryHealthPool: false,
     ...over,
   };
@@ -836,6 +987,9 @@ function near(actual: number, expected: number, message?: string): void {
 }
 const CLIP_SECONDS: Record<string, number> = {
   Deploy: 0.4,
+  AttackMove: 0.8,
+  Ability2: 0.3,
+  AbilityBig: 0.3,
   Birth: 0.6,
   Revived: 0.5,
   Consume: 1,
@@ -854,6 +1008,7 @@ const CLIP_SECONDS: Record<string, number> = {
   Sleep: 1,
   AttackMelee: 1,
   AttackThrow: 1,
+  GainBloodRage: 1.25,
   AttackBig: 1,
   AttackBigMelee: 1,
   AttackUpgrade: 1,
@@ -1020,7 +1175,19 @@ const fxXml = (name: string) => `<Puppet>
       ? "<CornerOffsetX>150</CornerOffsetX><CornerOffsetY>10</CornerOffsetY>"
       : name === "ember"
         ? "<CornerOffsetX>20</CornerOffsetX>"
-        : ""
+        : name === "typhoon"
+          ? "<CornerOffsetX>10</CornerOffsetX><CornerOffsetY>75</CornerOffsetY>"
+          : name === "corpse"
+            ? "<CornerOffsetY>40</CornerOffsetY>"
+            : name === "corpseBig"
+              ? "<CornerOffsetY>60</CornerOffsetY>"
+              : name === "flare"
+                ? "<CornerOffsetY>5</CornerOffsetY>"
+                : name === "flame"
+                  ? "<CornerOffsetX>40</CornerOffsetX>"
+                  : name === "tipped"
+                    ? "<CornerOffsetX>30</CornerOffsetX>"
+                    : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -1037,7 +1204,39 @@ const fxXml = (name: string) => `<Puppet>
 </Puppet>`;
 const UPGRADES = new Map([
   ["wraith", ["test/wraith2", "test/wraith3", "test/wraith4"]],
+  ["warrior", ["test/warriorRage"]],
+  ["mystic", ["test/mysticRage"]],
 ]);
+/**
+ * A Tribe unit's puppet, in its calm look or its BloodRage upgrade's angry
+ * one (a picture of that name): the test puppet, plus a 1.25s
+ * GainBloodRage clip that spawns "fx/rageBurst" at once, with no bone, the
+ * way every shipped one spawns FX-GainBloodRage, and a 0.3s Ability clip
+ * for a heal.
+ */
+const ragerXml = (look: "calm" | "angry") =>
+  TEST_PUPPET_XML.replace(
+    '<Attachment name="body" textureName="test/body.png"/>',
+    `<Attachment name="body" textureName="rage/${look}.png"/>`,
+  ).replace(
+    '<Anim type="Revived" name="test/Revived"/>',
+    '<Anim type="Revived" name="test/Revived"/>' +
+      '<Anim type="GainBloodRage" name="test/GainBloodRage">' +
+      '<Tag Type="SpawnEffectGroup" Time="0" Filename="fx/rageBurst"/></Anim>' +
+      '<Anim type="Ability" name="test/Ability"/>',
+  );
+const RAGE_ART = {
+  ...PUPPET_ART,
+  "rage/calm.png": { w: 10, h: 10 },
+  "rage/angry.png": { w: 10, h: 10 },
+};
+/** The orcs, recognised by their warrior. */
+const ORCS: CivInfo = {
+  name: "orcs",
+  id: 3,
+  actionsPerTurn: 5,
+  deck: ["warrior"],
+};
 // Every other type hangs from the default anchor, the middle of its box.
 const ANCHOR_POINTS = new Map([
   ["crystal", { x: 0.5, y: 0.22 }],
@@ -1165,6 +1364,22 @@ const CRYSTAL_ART = {
   "test/cracked.png": { w: 10, h: 10 },
   "test/broken.png": { w: 10, h: 10 },
 };
+// The Barbed Crystal's puppet: thorns only under the Charge category, and
+// an Attack clip that puts them on show from its first frame, the way the
+// shipped one's OverrideAttachment tags do.
+const BARBED_XML = TEST_PUPPET_XML.replace(
+  '<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>',
+  `<Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Attachment name="thorns" textureName="test/thorns.png"/>
+  <Part type="Thorns" bone="BoneRoot" defaultAttachment="">
+    <Replacement category="Charge" attachment="thorns"/>
+  </Part>`,
+).replace(
+  '<Tag Type="Attack" Time="0.5"/>',
+  '<Tag Type="Attack" Time="0.5"/>' +
+    '<Tag Type="OverrideAttachment" Time="0" Part="Thorns" Attachment="thorns"/>',
+);
+const BARBED_ART = { ...PUPPET_ART, "test/thorns.png": { w: 10, h: 10 } };
 // The crystal debuff's two puppets ("back" behind the crystal, "front" over
 // it). Each clip shows a picture of its own name ("backPlay"), then a
 // "...Late" one from halfway through, so a frame shows which clip is up
@@ -1217,6 +1432,38 @@ const NECRO_XML = TEST_PUPPET_XML.replace(
   '<Anim type="Revived" name="test/Revived"/>' +
     '<Anim type="Ability" name="test/Ability"><Tag Type="Attack" Time="0.2"/>' +
     '<Tag Type="PlaySound" Time="0.1" Filename="sound/Test_Raise.mp3"/></Anim>',
+);
+/** The test puppet, with the axe thrower's cut-down throw: an Ability clip (0.3s) that lands at 0.2s, spawning a loose charge-up at 0.1s and a spark on a bone at 0.15s, plus an AttackBig. */
+const AXE_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"/>' +
+    '<Anim type="Ability" name="test/Ability"><Tag Type="Attack" Time="0.2"/>' +
+    '<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/axeCharge"/>' +
+    '<Tag Type="SpawnEffectGroup" Time="0.15" Bone="BoneRoot" Filename="fx/axeSpark"/></Anim>' +
+    '<Anim type="AttackBig" name="test/AttackBig"><Tag Type="Attack" Time="0.5"/></Anim>',
+);
+/**
+ * The test puppet, with the chieftain's lunge - an AttackMove (0.8s) that
+ * lands at 0.4s - and his three spins (0.3s each), each landing at 0.2s,
+ * drawing units in at 0.25s (an Ability tag) and spawning its own effect
+ * at 0.1s.
+ */
+const CHIEF_XML = TEST_PUPPET_XML.replace(
+  '<Anim type="Revived" name="test/Revived"/>',
+  '<Anim type="Revived" name="test/Revived"/>' +
+    '<Anim type="AttackMove" name="test/AttackMove"><Tag Type="Attack" Time="0.4"/></Anim>' +
+    [
+      ["Ability", "spin"],
+      ["Ability2", "spin2"],
+      ["AbilityBig", "spinBig"],
+    ]
+      .map(
+        ([clip, fx]) =>
+          `<Anim type="${clip}" name="test/${clip}"><Tag Type="Attack" Time="0.2"/>` +
+          `<Tag Type="Ability" Time="0.25"/>` +
+          `<Tag Type="SpawnEffectGroup" Time="0.1" Filename="fx/${fx}"/></Anim>`,
+      )
+      .join(""),
 );
 /** The test puppet, with the phantom's spawn burst on its Revived clip - a tag with no bone. */
 const PHANTOM_XML = TEST_PUPPET_XML.replace(
@@ -1312,6 +1559,9 @@ beforeEach(() => {
         return CHAMPION_XML;
       }
       if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/test/stray.Puppet")) {
+        return SORCERER_XML.replace('Bone="BoneHand"', 'Bone="BoneTail"');
+      }
       if (url.endsWith("/Still.PuppetAnim")) return STILL_CLIP;
       if (url.endsWith("/aura/still.Puppet")) return STILL_AURA_XML;
       if (url.endsWith("/test/stilltile.Puppet")) return STILL_TILE_XML;
@@ -1324,7 +1574,14 @@ beforeEach(() => {
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
       if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
+      if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
+        return CHIEF_XML;
+      }
+      if (/\/test\/(axethrower|executioner|witch)\.Puppet$/.test(url)) {
+        return AXE_XML;
+      }
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
+      if (url.endsWith("/test/barbed.Puppet")) return BARBED_XML;
       if (url.endsWith("/Effects/CrystalDebuff01.Puppet")) {
         return debuffXml("back");
       }
@@ -1359,9 +1616,27 @@ beforeEach(() => {
       }
       const fx = /\/fx\/(\w+)\.Puppet$/.exec(url)?.[1];
       if (fx) return fxXml(fx);
+      if (url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet")) {
+        return fxXml("typhoon");
+      }
+      if (url.endsWith("/Civ/Orcs/Effects/WitchCorpseExplosion01.Puppet")) {
+        return fxXml("corpse");
+      }
+      if (url.endsWith("/Civ/Orcs/Effects/WitchCorpseExplosionBig01.Puppet")) {
+        return fxXml("corpseBig");
+      }
       if (url.endsWith("/sorc/Attack.PuppetAnim")) return SORCERER_ATTACK_CLIP;
       const tier = /\/test\/wraith(\d?)\.Puppet$/.exec(url)?.[1];
       if (tier !== undefined) return wraithXml(Number(tier || 1));
+      if (/\/test\/(warrior|mystic)\.Puppet$/.test(url)) {
+        return ragerXml("calm");
+      }
+      if (/\/test\/(warrior|mystic)Rage\.Puppet$/.test(url)) {
+        return ragerXml("angry");
+      }
+      if (url.endsWith("/Civ/Orcs/Effects/CorpseStompBR01.Puppet")) {
+        return fxXml("stompBR");
+      }
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
@@ -1867,6 +2142,7 @@ test("a hit that changes no health shows no health bar", async () => {
       aura: "",
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
+      consumesAllOthers: false,
     },
     sourceUnitId: orc.id,
   });
@@ -2365,6 +2641,305 @@ test("a wraith can rise out of a body as well as the deploy zone, stomping the b
   ok(log.includes("orc is stomped!"));
   ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud");
   ok(frames.at(-1)!.units.includes(body), "still drawn while it fades");
+});
+
+/** Bloodrage buffs `unit` carries, by the body each came from. */
+const ragesOf = (unit: Unit) =>
+  unit.buffs
+    .filter((b) => b.spec.name === "bloodrageBuff")
+    .map((b) => b.sourceUnitId);
+
+test("walking onto a fallen Tribe unit enrages each of its standing teammates", async () => {
+  const { game, log, unit } = await board([
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 1, { knockedOut: true }),
+    placed("warrior", 6, 2, 1),
+    placed("warrior", 6, 4, 1, { knockedOut: true }),
+  ]);
+  const [, body, standing, down] = game.game.units;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("knight").x, 3, "walked on");
+  deepEqual(ragesOf(standing!), [body!.id]);
+  deepEqual(ragesOf(down!), [], "a knocked-out one gets none");
+  ok(log.includes("warrior gains bloodrageBuff."));
+});
+
+test("a Tribe unit with no art at all is still enraged by the stomp, and plays nothing", async () => {
+  const { game, log, advance } = await board([
+    placed("knight", 2, 2),
+    placed("grunt", 3, 2, 1, { knockedOut: true }),
+    placed("grunt", 6, 2, 1),
+  ]);
+  const [, body, grunt] = game.game.units;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(2000);
+  deepEqual(ragesOf(grunt!), [body!.id]);
+  ok(log.includes("grunt gains bloodrageBuff."));
+});
+
+test("a unit deployed onto a fallen Tribe unit enrages its teammates too", async () => {
+  const { game, log } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("warrior", 4, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+  );
+  const [, body, standing] = game.game.units;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  deepEqual(ragesOf(standing!), [body!.id]);
+  ok(log.includes("warrior gains bloodrageBuff."));
+});
+
+test("stomping your own side's fallen Tribe unit enrages nobody", async () => {
+  const { game, log } = await board([
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 0, { knockedOut: true }),
+    placed("warrior", 1, 1),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(game.game.stompCount, 1);
+  deepEqual(ragesOf(game.game.units.find((u) => u.typeName === "warrior")!), []);
+  ok(!log.some((line) => line.includes("bloodrageBuff")));
+});
+
+/** Which look `unit`'s warrior puppet is drawn in - "calm" or "angry" (its BloodRage upgrade). */
+const rageLook = (frame: RenderState, unit: { id: number }) =>
+  /rage\/(\w+)-hd\.png$/.exec(srcOf(frame.poses.get(unit.id)![0]!.image))?.[1];
+/** A Tribe warrior's Bloodrage buff, as the rules engine puts it on. */
+const enrage = (unit: Unit) =>
+  unit.buffs.push({
+    spec: DATABASE.get("warrior")!.bloodrage!,
+    sourceUnitId: 99,
+  });
+/** The knight at (2,2) beside a fallen enemy warrior at (3,2), with that warrior's teammate at (6,2); both warriors drawn. */
+const fallenTribe = (civs: CivInfo[] = []) =>
+  board(
+    [
+      placed("knight", 2, 2),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    {},
+    civs,
+    RAGE_ART,
+    ["knight", "warrior"],
+  );
+test("the other side's Tribe units play GainBloodRage through as the walker lands on their fallen, then rest in their angry look", async () => {
+  const { game, frames, advance, clip } = await fallenTribe();
+  const teammate = game.game.units[2]!;
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(290);
+  ok(clip(teammate) !== "GainBloodRage", "not before the walker lands");
+  advance(20); // 0.31s: landed, one tile at 0.3s
+  equal(clip(teammate), "GainBloodRage");
+  advance(1230); // 1.54s, just short of the 1.25s clip's end
+  equal(clip(teammate), "GainBloodRage", "played through, not cut");
+  equal(rageLook(frames.at(-1)!, teammate), "calm", "its old look meanwhile");
+  advance(20); // 1.56s
+  equal(rageLook(frames.at(-1)!, teammate), "angry");
+  ok(clip(teammate) !== "GainBloodRage", "and at rest");
+});
+
+test("a wraith eating a fallen Tribe unit sets its teammates raging at the bite, and they play GainBloodRage through", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("wraith", 2, 2),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...WRAITH_ART, ...RAGE_ART },
+    ["wraith", "warrior"],
+  );
+  const teammate = game.game.units[2]!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(690);
+  ok(clip(teammate) !== "GainBloodRage", "not before the Consume's bite");
+  advance(20); // 0.71s: the bite, the Consume's Attack tag at 0.7s
+  equal(clip(teammate), "GainBloodRage");
+  advance(1230); // 1.94s
+  equal(clip(teammate), "GainBloodRage", "past the attack's end, still playing");
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  advance(20); // 1.96s: 0.7 + 1.25
+  equal(rageLook(frames.at(-1)!, teammate), "angry");
+});
+
+test("GainBloodRage spawns its own burst on the enraged unit", async () => {
+  const { game, advance } = await fallenTribe();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(310);
+  await settle();
+  ok(advance(0).castEffects.some((e) => e.x === 6 && e.y === 2));
+});
+
+test("a stomped body bursts with the orcs' own effect when its side fields the orcs, whichever side that is", async () => {
+  const stompedAt = async (
+    preplace: PreplacedUnit[],
+    civs: CivInfo[],
+  ): Promise<boolean> => {
+    const { game, advance } = await board(preplace, {}, {}, civs, RAGE_ART, [
+      "knight",
+      "warrior",
+    ]);
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    advance(310);
+    await settle();
+    return advance(0).castEffects.some((e) => e.x === 3 && e.y === 2);
+  };
+  const enemyBody = [
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 1, { knockedOut: true }),
+  ];
+  const ownBody = [
+    placed("knight", 2, 2),
+    placed("warrior", 3, 2, 0, { knockedOut: true }),
+  ];
+  equal(await stompedAt(enemyBody, [ORCS]), true, "the other side's");
+  equal(await stompedAt(ownBody, [ORCS]), true, "the player's own");
+  equal(await stompedAt(enemyBody, []), false, "a side that isn't the orcs");
+});
+
+test("the orcs' stomp burst is loaded before play starts, but only on a board where a side fields the orcs", async () => {
+  const fetched = recordFetches();
+  await fallenTribe([ORCS]);
+  const burst = "/Civ/Orcs/Effects/CorpseStompBR01.Puppet";
+  equal(fetched.filter((url) => url.endsWith(burst)).length, 1);
+  fetched.length = 0;
+  await fallenTribe();
+  equal(fetched.filter((url) => url.endsWith(burst)).length, 0);
+});
+
+test("an enraged unit's attack calms it and every teammate it spends the rage of, as the attack finishes", async () => {
+  const { game, frames, advance, unit } = await board(
+    [
+      placed("warrior", 2, 2),
+      placed("warrior", 0, 0),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+  );
+  const [attacker, teammate] = game.game.units;
+  enrage(attacker!);
+  enrage(teammate!);
+  advance(0);
+  equal(rageLook(frames.at(-1)!, attacker!), "angry");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").hp, 550, "300 x 1.5 = 450");
+  advance(1070);
+  equal(rageLook(frames.at(-1)!, attacker!), "angry");
+  equal(rageLook(frames.at(-1)!, teammate!), "angry");
+  advance(20); // 1.09s: done at 0.06 + the 1s clip + 0.02
+  equal(rageLook(frames.at(-1)!, attacker!), "calm");
+  equal(rageLook(frames.at(-1)!, teammate!), "calm");
+});
+
+test("a unit placed enraged starts with its Bloodrage, and its angry look; a type without Bloodrage ignores it", async () => {
+  const { game, frames } = await board(
+    [
+      placed("warrior", 2, 2, 0, { enraged: true }),
+      placed("warrior", 3, 2),
+      placed("knight", 4, 2, 0, { enraged: true }),
+    ],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+  );
+  const [enragedOne, calm, knight] = game.game.units;
+  deepEqual(enragedOne!.buffs, [{ spec: RAGE, sourceUnitId: -1 }]);
+  deepEqual(calm!.buffs, []);
+  deepEqual(knight!.buffs, []);
+  equal(rageLook(frames.at(-1)!, enragedOne!), "angry");
+  equal(rageLook(frames.at(-1)!, calm!), "calm");
+});
+
+test("an enraged healer's heal spends its rage, and its side's, calming them as the heal finishes", async () => {
+  const { game, frames, advance, unit } = await board(
+    [
+      placed("mystic", 2, 2),
+      placed("warrior", 0, 0),
+      placed("knight", 3, 2, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["mystic", "warrior"],
+  );
+  const [mystic, warrior] = game.game.units;
+  enrage(mystic!);
+  enrage(warrior!);
+  advance(0);
+  equal(rageLook(frames.at(-1)!, mystic!), "angry");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("knight").hp, 950, "healed for 300 x 1.5 - the rage lifts the heal too");
+  deepEqual([mystic!.buffs, warrior!.buffs], [[], []], "spent in the rules");
+  advance(360); // done at 0.06 + the 0.3s Ability + 0.01
+  equal(rageLook(frames.at(-1)!, mystic!), "angry");
+  equal(rageLook(frames.at(-1)!, warrior!), "angry");
+  advance(20);
+  equal(rageLook(frames.at(-1)!, mystic!), "calm");
+  equal(rageLook(frames.at(-1)!, warrior!), "calm");
+});
+
+test("a unit deployed onto a fallen Tribe unit sets its teammates raging at once, and angry once GainBloodRage has played", async () => {
+  const { game, frames, advance, clip } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("warrior", 4, 2, 1, { knockedOut: true }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+    [],
+    RAGE_ART,
+    ["warrior"],
+  );
+  const teammate = game.game.units[2]!;
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  advance(10);
+  equal(clip(teammate), "GainBloodRage");
+  advance(1230); // 1.24s
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
+  advance(20); // 1.26s: the 1.25s clip's end
+  equal(rageLook(frames.at(-1)!, teammate), "angry");
+});
+
+test("undoing the stomp takes the rage and its look away again", async () => {
+  const { game, frames, advance } = await fallenTribe();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(1600);
+  const enraged = game.game.units.find((u) => u.x === 6)!;
+  equal(rageLook(frames.at(-1)!, enraged), "angry");
+  game.undo();
+  advance(0);
+  const teammate = game.game.units.find((u) => u.x === 6)!;
+  deepEqual(teammate.buffs, []);
+  equal(rageLook(frames.at(-1)!, teammate), "calm");
 });
 
 test("a wraith rising out of a body is drawn with its spawn effect at a unit's own scale, as the original's spawner leaves it", async () => {
@@ -3375,6 +3950,74 @@ test("a crystal's look changes as its bar does, when the hit lands", async () =>
   equal(look(), "broken-hd.png");
 });
 
+/** A board with the human's Barbed Crystal at (1,2) and an orc in its reach at (3,2), and whether the crystal is showing its thorns. */
+async function barbedBoard() {
+  const b = await board(
+    [placed("barbed", 1, 2), placed("orc", 3, 2, 1)],
+    {},
+    {},
+    [],
+    BARBED_ART,
+    ["barbed"],
+  );
+  const crystal = b.unit("barbed");
+  const thorny = () =>
+    b.frames
+      .at(-1)!
+      .poses.get(crystal.id)!
+      .some((part) => srcOf(part.image).endsWith("/thorns-hd.png"));
+  return { ...b, crystal, thorny };
+}
+
+test("a Barbed Crystal shows its thorns while it holds its charge, keeps them through its throw, and loses them as the throw ends", async () => {
+  const { game, unit, advance, crystal, thorny } = await barbedBoard();
+  equal(thorny(), true, "charged");
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  equal(crystal.charge, 0, "spent in the rules at once");
+  equal(thorny(), true, "the Attack clip puts them on show");
+  advance(999);
+  equal(thorny(), true, "to the clip's last frame");
+  equal(unit("orc").hp, 700, "and the throw hit");
+  advance(100);
+  equal(thorny(), false, "gone once the clip ends");
+});
+
+test("a thrown Barbed Crystal has nothing to aim at for the rest of the turn", async () => {
+  const { game, unit } = await barbedBoard();
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets, [unit("orc")]);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets, []);
+});
+
+test("a Barbed Crystal grows its thorns back as the turn ends, and can throw again", async () => {
+  const { game, unit, advance, thorny } = await barbedBoard();
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  equal(thorny(), false);
+  game.endTurn();
+  advance(0);
+  equal(thorny(), true);
+  game.handleTileClick(1, 2);
+  deepEqual(game.attackTargets, [unit("orc")]);
+});
+
+test("undoing a Barbed Crystal's throw gives it its thorns and its throw back", async () => {
+  const { game, advance, thorny } = await barbedBoard();
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  advance(1100);
+  equal(thorny(), false);
+  game.undo();
+  advance(0);
+  equal(thorny(), true);
+  game.handleTileClick(1, 2);
+  equal(game.attackTargets.length, 1);
+});
+
 test("a unit with art gets a pose to draw; one without art doesn't", async () => {
   const { frames, unit } = await artBoard(STANDARD, ["knight"]);
   const poses = frames.at(-1)!.poses;
@@ -3937,6 +4580,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       aura: "",
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
+      consumesAllOthers: false,
     },
     sourceUnitId: orc.id,
   });
@@ -4400,6 +5044,9 @@ test("a shot bursts its impact effect on the target when it lands", async () => 
   await new Promise((resolve) => setImmediate(resolve));
   const [burst] = advance(10).castEffects;
   deepEqual([burst!.x, burst!.y], [2, 2]);
+  // Where the shot lands, 8 points (16 units) above the target's tile
+  // centre, its art hung its CornerOffset (-50, 0) back from there.
+  deepEqual(burst!.offsetUnits, { x: 50, y: -16 });
 });
 
 test("a slow shot is sped up so it never takes more than half a second", async () => {
@@ -4646,6 +5293,39 @@ test("its bolt flickers across each hop as it goes, a burst flashing on each uni
   frame = advance(800);
   deepEqual(frame.chainBolts, [], "all faded");
   deepEqual(frame.effectFlashes, []);
+});
+
+test("a chain heal stands a fallen ally back up on the way, and says so", async () => {
+  const { game, log, advance } = await board(
+    [
+      placed("shaman", 0, 2),
+      placed("archer", 1, 2, 0, { healthFraction: 0.5 }),
+      placed("knight", 2, 2, 0, { knockedOut: true }),
+    ],
+    {},
+    {},
+    [],
+    CHAIN_ART,
+  );
+  const [shaman, archer, knight] = game.game.units;
+  const hits = resolveHeal(game.game, shaman!.id, archer!.id).hits;
+  deepEqual(
+    hits.map((h) => [h.unitId, h.revived]),
+    [
+      [archer!.id, false],
+      [knight!.id, true],
+    ],
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  advance(2000);
+  equal(knight!.knockedOut, false);
+  equal(knight!.hp, hits[1]!.hpAfter);
+  ok(
+    log.includes(
+      `The heal chains on to revive knight with ${hits[1]!.hpAfter} HP.`,
+    ),
+  );
 });
 
 test("a chain heal reaches the next hurt ally too, all of it at once, and says who it chained to", async () => {
@@ -5729,6 +6409,533 @@ test("a wraith's bodies keep the plain attack reticle: it consumes them, it does
   deepEqual(frame.raiseTargets, []);
 });
 
+test("an axe thrower's targets above half health take the second attack reticle, a Wounded one the first", async () => {
+  const { game, frames } = await board(
+    [
+      placed("axethrower", 1, 2),
+      placed("orc", 3, 2, 1),
+      placed("orc", 1, 0, 1, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@1,0"]);
+  deepEqual(at(frame.raiseTargets), ["orc@3,2"]);
+});
+
+/** An axe thrower at (1,2), with art, carrying `gear`, throws at `target` on (3,2). */
+/** `attacker` at (1,2), with art, carrying `gear`, attacks `target`. */
+async function strike(
+  attacker: string,
+  target: PreplacedUnit,
+  gear: string[] = [],
+) {
+  const b = await board(
+    [placed(attacker, 1, 2), target],
+    {},
+    { hand: gear },
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART },
+    [attacker],
+  );
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(1, 2);
+  });
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(target.x, target.y);
+  return { ...b, striker: b.unit(attacker) };
+}
+
+/** An axe thrower at (1,2), with art, carrying `gear`, throws at `target` on (3,2). */
+async function axeThrow(target: PreplacedUnit, gear: string[] = []) {
+  const b = await strike("axethrower", target, gear);
+  return { ...b, axe: b.striker };
+}
+
+test("an axe thrower whose throw leaves its target above half throws with its Ability clip, and its axe still flies", async () => {
+  const { clip, axe, unit, frames, advance } = await axeThrow(
+    placed("orc", 3, 2, 1),
+  );
+  equal(clip(axe), "Ability");
+  equal(unit("orc").hp, 600, "the 200 bonus landed too");
+  advance(210); // past the Ability clip's 0.2s Attack tag
+  equal(frames.at(-1)!.projectiles.length, 1, "the axe in the air");
+});
+
+test("an axe thrower's Ability clip spawns its effects on its tile, facing its target, each once", async () => {
+  const { advance } = await axeThrow(placed("orc", 3, 2, 1));
+  await settle();
+  deepEqual(advance(90).castEffects, [], "not before 0.1s");
+  advance(20);
+  await settle();
+  const [charge, ...rest] = advance(0).castEffects;
+  deepEqual(rest, []);
+  deepEqual([charge!.x, charge!.y, charge!.facing], [1, 2, 1]);
+  advance(50); // 0.16s: the spark on its bone, from the clip itself
+  await settle();
+  equal(advance(0).castEffects.length, 2, "and the charge-up not again");
+});
+
+test("a cut-down attacker's Ability clip effects load with the board", async () => {
+  const fetched = recordFetches();
+  await board([placed("axethrower", 1, 2)], {}, {}, [], PUPPET_ART, [
+    "axethrower",
+  ]);
+  ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
+});
+
+test("a cut-down throw that takes its target down to half still plays the Ability clip", async () => {
+  const { clip, axe, unit } = await axeThrow(
+    placed("orc", 3, 2, 1, { healthFraction: 0.9 }),
+  );
+  equal(clip(axe), "Ability");
+  equal(unit("orc").hp, 500, "900 less 200 + 200");
+});
+
+test("a throw at a Wounded target gets no bonus and plays the plain clip", async () => {
+  const { clip, axe, unit } = await axeThrow(
+    placed("orc", 3, 2, 1, { healthFraction: 0.5 }),
+  );
+  equal(clip(axe), "Attack");
+  equal(unit("orc").hp, 300, "500 less 200");
+});
+
+test("a raging axe thrower's cut-down throw is its AttackBig", async () => {
+  const { clip, axe, game } = await axeThrow(placed("ogre", 3, 2, 1), ["rage"]);
+  equal(game.game.units.find((u) => u.typeName === "ogre")!.hp, 3200);
+  equal(clip(axe), "AttackBig");
+});
+
+test("a warrior's Wounded targets take the second attack reticle, a healthier one the first", async () => {
+  const { game, frames } = await board(
+    [
+      placed("executioner", 1, 2),
+      placed("orc", 2, 2, 1, { healthFraction: 0.5 }),
+      placed("orc", 1, 3, 1),
+    ],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@1,3"]);
+  deepEqual(at(frame.raiseTargets), ["orc@2,2"]);
+});
+
+test("a warrior executes a Wounded unit - knocked out whatever its HP - with its Ability clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("orc", 2, 2, 1, { healthFraction: 0.5 }),
+  );
+  equal(clip(striker), "Ability");
+  const orc = unit("orc");
+  deepEqual([orc.hp, orc.knockedOut], [0, true]);
+});
+
+test("a warrior's swing at a healthier unit is an ordinary hit with its plain clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("orc", 2, 2, 1),
+  );
+  equal(clip(striker), "Attack");
+  equal(unit("orc").hp, 700);
+});
+
+test("a warrior that knocks out a healthy unit with an ordinary hit swings its plain clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("phantom", 2, 2, 1),
+  );
+  equal(unit("phantom"), undefined, "gone: 300 into its 100");
+  equal(clip(striker), "Attack");
+});
+
+test("a raging warrior's execution is its AttackBig", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("orc", 2, 2, 1, { healthFraction: 0.5 }),
+    ["rage"],
+  );
+  equal(unit("orc").knockedOut, true);
+  equal(clip(striker), "AttackBig");
+});
+
+test("an execution a 100% block stops keeps the plain clip", async () => {
+  const { clip, striker, unit } = await strike(
+    "executioner",
+    placed("wall", 2, 2, 1, { healthFraction: 0.5 }),
+  );
+  deepEqual([unit("wall").hp, unit("wall").knockedOut], [500, false]);
+  equal(clip(striker), "Attack");
+});
+
+test("an executing attacker's Ability clip effects load with the board", async () => {
+  const fetched = recordFetches();
+  await board([placed("executioner", 1, 2)], {}, {}, [], PUPPET_ART, [
+    "executioner",
+  ]);
+  ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
+});
+
+test("a witch's bodies take the second attack reticle, a standing enemy the first", async () => {
+  const { game, frames } = await board(
+    [
+      placed("witch", 1, 2),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("knight", 1, 4, 1),
+    ],
+    {},
+    {},
+    [],
+    { "AttackReticle2.png": { w: 143, h: 147 } },
+  );
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["knight@1,4"]);
+  deepEqual(at(frame.raiseTargets), ["orc@3,2"]);
+});
+
+/** A witch at (1,2), with art, carrying `gear`, blows up the orc's body on (3,2), with a knight beside it on (4,2) and an ogre on (3,3). */
+async function blowUp(gear: string[] = []) {
+  const b = await board(
+    [
+      placed("witch", 1, 2),
+      placed("orc", 3, 2, 1, { knockedOut: true }),
+      placed("knight", 4, 2, 1),
+      placed("ogre", 3, 3, 1),
+    ],
+    {},
+    { hand: gear },
+    [],
+    { ...PUPPET_ART, ...PROJECTILE_ART, ...BANNER_ART },
+    ["witch"],
+  );
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(1, 2);
+  });
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(3, 2);
+  return { ...b, caster: b.unit("witch") };
+}
+/** The corpse explosions in `frame` - on the body's tile, `cornerY` units below its centre. */
+const explosionsIn = (frame: RenderState, cornerY: number) =>
+  frame.castEffects.filter(
+    (e) => e.x === 3 && e.y === 2 && e.offsetUnits.y === cornerY,
+  );
+
+test("a witch blows up a body with her Ability clip and no shot: the body is stomped and each enemy around it takes half her Power", async () => {
+  const { game, clip, caster, unit, advance } = await blowUp();
+  equal(clip(caster), "Ability");
+  equal(unit("orc"), undefined, "the body is gone");
+  equal(game.game.stompCount, 1);
+  deepEqual([unit("knight").hp, unit("ogre").hp], [850, 3850]);
+  advance(210); // past the Ability clip's 0.2s Attack tag
+  deepEqual(advance(0).projectiles, [], "no bolt");
+});
+
+test("the explosion bursts on the body as the hit lands, once for the witch and once for each unit it hit", async () => {
+  const { advance } = await blowUp();
+  await settle();
+  deepEqual(explosionsIn(advance(190), 40), [], "not before 0.2s");
+  advance(20);
+  await settle();
+  const bursts = explosionsIn(advance(0), 40);
+  equal(bursts.length, 3, "the witch's, the knight's and the ogre's");
+  deepEqual(
+    bursts.map((e) => [e.layer, e.offsetUnits.x, e.facing ?? 1]),
+    [
+      ["front", 0, 1],
+      ["front", 0, 1],
+      ["front", 0, 1],
+    ],
+  );
+});
+
+test("a raging witch's corpse explosion is the big one, with her banner, still on her Ability clip", async () => {
+  const { clip, caster, unit, advance, frames } = await blowUp(["rage"]);
+  equal(clip(caster), "Ability", "not AttackBig");
+  equal(unit("knight").hp, 550, "900 x 0.5");
+  equal(frames.at(-1)!.banners.length, 1);
+  advance(210);
+  await settle();
+  const frame = advance(0);
+  equal(explosionsIn(frame, 40).length, 0);
+  equal(explosionsIn(frame, 60).length, 3);
+});
+
+test("a witch's attack on a living unit is an ordinary one: her plain clip and her bolt, no explosion", async () => {
+  const { clip, striker, advance } = await strike(
+    "witch",
+    placed("orc", 3, 2, 1),
+  );
+  equal(clip(striker), "Attack");
+  advance(510); // the plain Attack lands at 0.5s
+  equal(advance(0).projectiles.length, 1, "her bolt in the air");
+  await settle();
+  equal(explosionsIn(advance(0), 40).length, 0);
+});
+
+test("a witch's explosions and Ability clip effects load with the board", async () => {
+  const fetched = recordFetches();
+  await board([placed("witch", 1, 2)], {}, {}, [], PUPPET_ART, ["witch"]);
+  const loaded = (path: string) =>
+    fetched.some((url) => url.endsWith(`/${path}.Puppet`));
+  ok(loaded("Civ/Orcs/Effects/WitchCorpseExplosion01"));
+  ok(loaded("Civ/Orcs/Effects/WitchCorpseExplosionBig01"));
+  ok(loaded("fx/axeCharge"));
+});
+
+test("a chieftain's lunge targets take the ability reticle, one in his reach the plain one", async () => {
+  const { game, frames } = await board([
+    placed("chieftain", 1, 2),
+    placed("orc", 4, 2, 1),
+    placed("knight", 1, 3, 1),
+  ]);
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(1, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["knight@1,3"]);
+  deepEqual(at(frame.lungeTargets), ["orc@4,2"]);
+  deepEqual(frame.raiseTargets, []);
+});
+
+/** A chieftain on (1,2), with art, lunges at the orc on (4,2) - landing on (3,2) - with `others` on the board too. */
+async function lungeAt(others: PreplacedUnit[] = [], puppets: string[] = []) {
+  const b = await board(
+    [placed("chieftain", 1, 2), placed("orc", 4, 2, 1), ...others],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["chieftain", ...puppets],
+  );
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(4, 2);
+  return { ...b, chief: b.unit("chieftain") };
+}
+
+test("a chieftain lunges with his AttackMove: easing in from the square he left to the one beside his target, there as the blow lands", async () => {
+  const { clip, chief, unit, frames, advance } = await lungeAt();
+  equal(clip(chief), "AttackMove");
+  deepEqual([chief.x, chief.y], [3, 2], "in the rules, there at once");
+  equal(unit("orc").hp, 700, "and his blow lands from there");
+  const xAt = (frame: RenderState) => frame.visualPositions.get(chief.id)!.x;
+  equal(xAt(frames.at(-1)!), 1, "drawn on the square he left");
+  near(xAt(advance(200)), 1 + 2 * (1 - Math.cos(Math.PI / 4)));
+  near(xAt(advance(200)), 3, "on the landing square at the 0.4s hit");
+});
+
+test("a chieftain with no art still lunges: beside the orc, his blow landing at once", async () => {
+  const { game, unit, log } = await board([
+    placed("chieftain", 1, 2),
+    placed("orc", 4, 2, 1),
+  ]);
+  game.handleTileClick(1, 2);
+  game.handleTileClick(4, 2);
+  const chief = unit("chieftain");
+  deepEqual([chief.x, chief.y, unit("orc").hp], [3, 2, 700]);
+  ok(log.some((line) => line.startsWith("chieftain attacks orc for 300")));
+});
+
+test("a body on the square he lands on is stomped as he lands", async () => {
+  const { game, advance, log } = await lungeAt([
+    placed("knight", 3, 2, 1, { knockedOut: true }),
+  ]);
+  equal(game.game.stompCount, 1);
+  equal(
+    game.game.units.some((u) => u.typeName === "knight"),
+    false,
+    "gone from the board",
+  );
+  ok(log.includes("knight is stomped!"));
+  advance(390);
+  equal(heard(STOMP), false);
+  advance(20);
+  ok(heard(STOMP), "the thud as he lands, at 0.4s");
+});
+
+test("a big lunge is still his AttackMove, under his other name for it", async () => {
+  await withStrings(
+    {
+      Entity_chieftain_PowerAttackDisplayName: "Windstorm",
+      Entity_chieftain_AltPowerAttackDisplayName: "Charging Slash",
+    },
+    async () => {
+      const { game, frames, clip, unit } = await board(
+        [placed("chieftain", 1, 2), placed("orc", 4, 2, 1)],
+        {},
+        { hand: ["rage"] },
+        [],
+        { ...PUPPET_ART, ...BANNER_ART },
+        ["chieftain"],
+      );
+      game.handleHandClick(0);
+      game.handleTileClick(1, 2);
+      game.handleTileClick(1, 2);
+      game.handleTileClick(4, 2);
+      equal(clip(unit("chieftain")), "AttackMove");
+      equal(frames.at(-1)!.banners[0]!.text, "Charging Slash!");
+    },
+  );
+});
+
+/** A chieftain on (4,2), with art, carrying `gear`, spins at the orc beside him on (5,2), with `others` about. */
+async function spinAt(
+  others: PreplacedUnit[] = [],
+  gear: string[] = [],
+  puppets: string[] = [],
+) {
+  const b = await board(
+    [placed("chieftain", 4, 2), placed("orc", 5, 2, 1), ...others],
+    {},
+    { hand: gear },
+    [],
+    { ...PUPPET_ART, ...BANNER_ART },
+    ["chieftain", ...puppets],
+  );
+  gear.forEach((_, i) => {
+    b.game.handleHandClick(i);
+    b.game.handleTileClick(4, 2);
+  });
+  b.game.handleTileClick(4, 2);
+  b.game.handleTileClick(5, 2);
+  return { ...b, chief: b.unit("chieftain") };
+}
+
+test("the chieftain's spin hurts the squares around him - his target in full, the rest by two-thirds - and nobody two squares off", async () => {
+  const { unit, clip, chief } = await spinAt([
+    placed("knight", 3, 3, 1),
+    placed("ogre", 6, 2, 1),
+  ]);
+  deepEqual(
+    [unit("orc").hp, unit("knight").hp, unit("ogre").hp],
+    [700, 800, 4000],
+  );
+  equal(clip(chief), "Ability", "two hurt: he spins");
+});
+
+test("then he draws every enemy within two squares a square in, flinching as his spin's Ability tag comes", async () => {
+  const { unit, clip, frames, advance } = await spinAt(
+    [placed("knight", 3, 3, 1), placed("ogre", 6, 0, 1)],
+    [],
+    ["ogre"],
+  );
+  const ogre = unit("ogre");
+  deepEqual([ogre.x, ogre.y, ogre.hp], [5, 1, 4000], "in the rules, unhurt");
+  const at = (frame: RenderState) => frame.visualPositions.get(ogre.id)!;
+  deepEqual(at(frames.at(-1)!), { x: 6, y: 0 }, "drawn where it stood");
+  advance(240);
+  deepEqual(at(advance(0)), { x: 6, y: 0 }, "still, until 0.25s");
+  advance(160); // 0.4s: halfway through its 0.3s magnet move
+  const mid = at(advance(0));
+  near(mid.x, 5.5);
+  near(mid.y, 0.5);
+  equal(clip(ogre), "Damaged");
+});
+
+test("which spin he plays: his plain swing for one hurt and none drawn in, his Ability when he draws one in too, Ability2 for four hurt, AbilityBig when big", async () => {
+  let { clip, chief } = await spinAt();
+  equal(clip(chief), "Attack", "just the orc");
+
+  ({ clip, chief } = await spinAt([placed("ogre", 6, 0, 1)]));
+  equal(clip(chief), "Ability", "one hurt, one drawn in");
+
+  ({ clip, chief } = await spinAt([
+    placed("knight", 3, 3, 1),
+    placed("archer", 3, 1, 1),
+    placed("ogre", 4, 3, 1),
+  ]));
+  equal(clip(chief), "Ability2", "four hurt");
+
+  ({ clip, chief } = await spinAt([placed("knight", 3, 3, 1)], ["rage"]));
+  equal(clip(chief), "AbilityBig");
+});
+
+test("only the other side counts as hurt: a spin that catches an ally of his too is still his plain swing", async () => {
+  const { game, unit, clip } = await board(
+    [placed("reckless", 4, 2), placed("orc", 5, 2, 1), placed("knight", 3, 2)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["reckless"],
+  );
+  game.handleTileClick(4, 2);
+  game.handleTileClick(5, 2);
+  deepEqual([unit("orc").hp, unit("knight").hp], [700, 800]);
+  equal(clip(unit("reckless")), "Attack");
+});
+
+test("one who only draws enemies in plays his Ability when he draws one, and loads every spin's effects with the board", async () => {
+  const fetched = recordFetches();
+  const { game, unit, clip } = await board(
+    [placed("puller", 4, 2), placed("orc", 5, 2, 1), placed("ogre", 6, 0, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["puller"],
+  );
+  for (const fx of ["spin", "spin2", "spinBig"]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/fx/${fx}.Puppet`)),
+      `fx/${fx} loaded`,
+    );
+  }
+  game.handleTileClick(4, 2);
+  game.handleTileClick(5, 2);
+  deepEqual([unit("ogre").x, unit("ogre").y], [5, 1]);
+  equal(clip(unit("puller")), "Ability");
+});
+
+test("a spin's own effect bursts on his tile, and every spin's loads with the board", async () => {
+  const fetched = recordFetches();
+  const { advance } = await spinAt([placed("knight", 3, 3, 1)]);
+  for (const fx of ["spin", "spin2", "spinBig"]) {
+    ok(
+      fetched.some((url) => url.endsWith(`/fx/${fx}.Puppet`)),
+      `fx/${fx} loaded`,
+    );
+  }
+  await settle();
+  deepEqual(advance(90).castEffects, [], "not before 0.1s");
+  advance(20);
+  await settle();
+  const [burst] = advance(0).castEffects;
+  deepEqual([burst!.x, burst!.y], [4, 2]);
+
+  // Four hurt: his Ability2's.
+  const four = await spinAt([
+    placed("knight", 3, 3, 1),
+    placed("archer", 3, 1, 1),
+    placed("ogre", 4, 3, 1),
+  ]);
+  four.advance(110);
+  await settle();
+  equal(four.advance(0).castEffects.length, 1);
+
+  // A big spin's own, from its AbilityBig.
+  const big = await spinAt([placed("knight", 3, 3, 1)], ["rage"]);
+  big.advance(110);
+  await settle();
+  equal(big.advance(0).castEffects.length, 1);
+});
+
 test("a necromancer's phantom, its clips and its spawn burst load with the board, before any is raised", async () => {
   const fetched = recordFetches();
   await necroBoard();
@@ -6039,7 +7246,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 const arcaneBoard = (preplace = ARCANE, puppets = ["sorcerer"]) =>
   board(preplace, {}, {}, [], ARCANE_ART, puppets);
 
-test("an attack's effects spawn as its clip reaches them: an untied one at the attacker's feet, a bone's where that bone is", async () => {
+test("an attack's effects spawn as its clip reaches them: an untied one from the corner of the attacker's box, a bone's where that bone is", async () => {
   const { game, advance } = await arcaneBoard();
   game.handleTileClick(2, 2);
   game.handleTileClick(4, 2);
@@ -6047,9 +7254,12 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   await settle();
   let effects = advance(0).castEffects;
   equal(effects.length, 1, "the swish, at 0.2s");
+  // The sorcerer's 100x120 box hangs 0.5 across and 0.35 up from the
+  // tile's centre, so its corner is 50 left of and 42 below it; the swish
+  // has no CornerOffset of its own.
   deepEqual(
     [effects[0]!.x, effects[0]!.y, effects[0]!.offsetUnits, effects[0]!.facing],
-    [2, 2, undefined, 1],
+    [2, 2, { x: -50, y: 42 }, 1],
   );
   advance(100);
   await settle();
@@ -6060,8 +7270,6 @@ test("an attack's effects spawn as its clip reaches them: an untied one at the a
   // CornerOffset (150, 10) back from there, as the original's anchor-(0, 0)
   // child of the sorcerer does.
   deepEqual(effects[1]!.offsetUnits, { x: -135, y: 10 }, "off the hand bone");
-  equal(effects[1]!.fromTileCentre, true);
-  equal(effects[0]!.fromTileCentre, undefined, "the swish isn't on a bone");
 });
 
 test("an effect plays its own sounds, and spawns the effects it carries", async () => {
@@ -6076,17 +7284,13 @@ test("an effect plays its own sounds, and spawns the effects it carries", async 
   ok(heard("sound/Test_Spark.mp3"));
   advance(110); // 0.2s in: its ember
   await settle();
-  const atHand = advance(0).castEffects.filter((e) => e.offsetUnits?.y === 10);
+  const atHand = advance(0).castEffects.filter((e) => e.offsetUnits.y === 10);
   // The ember comes off the spark's own art (its BoneRoot), and stands its
   // own CornerOffset (20, 0) back from there.
   deepEqual(
-    atHand.map((e) => e.offsetUnits!.x),
+    atHand.map((e) => e.offsetUnits.x),
     [-135, -155],
     "the spark and the ember it threw off",
-  );
-  ok(
-    atHand.every((e) => e.fromTileCentre),
-    "both from the tile's centre",
   );
 });
 
@@ -6101,8 +7305,10 @@ test("the shot leaves from the attacker's launch point, with a flame-style launc
   deepEqual(frame.projectiles[0]!.launchOffsetUnits, { x: 35, y: -20 });
   const flame = frame.castEffects.find((e) => e.aimAt);
   deepEqual(flame!.aimAt, { x: 4.5, y: 2.5 }, "the middle of the orc's tile");
+  // On the launch point itself: it's turned about it, so its CornerOffset
+  // (40, 0) hangs its art from there in render.ts, not here.
   deepEqual(flame!.offsetUnits, { x: 35, y: -20 });
-  equal(flame!.fromTileCentre, true);
+  deepEqual(flame!.aimOrigin, { x: 40, y: 0 });
 });
 
 test("a resting animation's untied effect never spawns, and its sound never plays", async () => {
@@ -6113,14 +7319,14 @@ test("a resting animation's untied effect never spawns, and its sound never play
   equal(heard("sound/Sorc_Hum.mp3"), false);
 });
 
-test("a heal shows the healer's glow at its tile, once its clip reaches it", async () => {
+test("a heal shows the healer's glow from the corner of its box, once its clip reaches it", async () => {
   const { game, advance } = await arcaneBoard();
   game.handleTileClick(2, 2);
   game.handleTileClick(2, 3);
   await settle();
   deepEqual(advance(50).castEffects, [], "not before 0.1s");
   const [glow] = advance(60).castEffects;
-  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, undefined]);
+  deepEqual([glow!.x, glow!.y, glow!.offsetUnits], [2, 2, { x: -50, y: 42 }]);
   // The heal spawns it, and only the heal: the Ability clip passing its tag
   // doesn't spawn a second.
   await settle();
@@ -6156,6 +7362,51 @@ test("a revive splashes the raised unit from behind and in front", async () => {
     ["back", 2, 3],
     ["front", 2, 3],
   ]);
+  // The archer has no art, so no box: both on its tile's centre, each
+  // hung its CornerOffset (-50, 0) back from there.
+  deepEqual(
+    splashes.map((e) => e.offsetUnits),
+    [
+      { x: 50, y: 0 },
+      { x: 50, y: 0 },
+    ],
+  );
+});
+
+test("a revive's splashes stand (anchor - 0.5) of the revived unit's box from its tile's centre, unflipped", async () => {
+  const { game, advance } = await arcaneBoard(
+    [placed("sorcerer", 2, 2), placed("knight", 2, 3, 0, { knockedOut: true })],
+    ["sorcerer", "knight", "reviveBackEffect", "reviveFrontEffect"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  await settle();
+  const splashes = advance(310).castEffects.filter((e) => e.y === 3);
+  // The knight's 100x120 box hangs at (0.35, 0.5): (0.35 - 0.5) x 100 =
+  // 15 left of the centre, level with it, then the splash's own (-50, 0).
+  deepEqual(
+    splashes.map((e) => [e.offsetUnits, e.facing ?? 1]),
+    [
+      [{ x: 35, y: 0 }, 1],
+      [{ x: 35, y: 0 }, 1],
+    ],
+  );
+});
+
+test("a clip's effect off a bone the clip doesn't have starts at the unit's art origin", async () => {
+  const { game, advance } = await arcaneBoard(
+    [placed("stray", 2, 2), placed("orc", 3, 2, 1)],
+    ["stray"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(310);
+  await settle();
+  const spark = advance(0).castEffects.at(-1);
+  // Hung from the middle of its box (no anchor of its own), the art stands
+  // 45 - 50 = 5 left of and 60 - 12 = 48 below the centre; the spark
+  // hangs its CornerOffset (150, 10) back from there.
+  deepEqual(spark!.offsetUnits, { x: -155, y: 58 });
 });
 
 test("attacking to the left mirrors a bone's effects and the launch point", async () => {
@@ -6170,9 +7421,11 @@ test("attacking to the left mirrors a bone's effects and the launch point", asyn
   // Facing left, the art is mirrored about the tile's centre: it stands 5 right of
   // the centre, the hand 20 left of that, and the spark's art 150 back from
   // the hand - to its right now.
-  const spark = advance(0).castEffects.find((e) => e.offsetUnits);
+  const [swish, spark] = advance(0).castEffects;
   deepEqual(spark!.offsetUnits, { x: 135, y: 10 });
   equal(spark!.facing, -1);
+  // The swish, with no bone, from the corner of the mirrored box: 50 right.
+  deepEqual([swish!.offsetUnits, swish!.facing], [{ x: 50, y: 42 }, -1]);
   advance(200);
   await settle();
   deepEqual(advance(0).projectiles[0]!.launchOffsetUnits, { x: -35, y: -20 });
@@ -6236,14 +7489,72 @@ test("the dragon's breath lands 1.2s in on its own column and sooner a column of
   b.advance(20); // 1.21s: 0.9 + 0.3 on the cast's own column
   ok(b.hit(b.onColumn));
 
+  // The typhoon's two squares of push land first: its hits are timed by
+  // the column each unit ends up in (the visuals read the unit's x after
+  // the executor has moved it, 0x4302c5) - the orcs from 3,2 and 4,2 on
+  // 5,2 and 6,2.
   b = await cast("typhoon");
-  b.advance(290);
+  deepEqual([b.onColumn.x, b.oneOff.x], [5, 6]);
+  b.advance(410);
   equal(b.hit(b.onColumn), false);
-  b.advance(20); // 0.31s
+  b.advance(20); // 0.43s: 0.3 + 0.06 x 2 columns
   ok(b.hit(b.onColumn));
   equal(b.hit(b.oneOff), false);
-  b.advance(60); // 0.37s: 0.3 + 0.06 a column
+  b.advance(60); // 0.49s: 0.3 + 0.06 x 3
   ok(b.hit(b.oneOff));
+});
+
+test("a typhoon sweeps from row 0 of the column it's cast in, at once", async () => {
+  const b = await board([placed("knight", 0, 0)], {}, { hand: ["typhoon"] });
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(5, 3);
+  await settle();
+  const [sweep, ...rest] = b.advance(0).castEffects;
+  deepEqual(rest, []);
+  deepEqual([sweep!.x, sweep!.y, sweep!.layer], [5, 0, "front"]);
+  // From the tile's centre, its art hung its own CornerOffset (10, 75)
+  // back from it, unturned: the spawner's node is anchored at (0, 0).
+  deepEqual([sweep!.offsetUnits, sweep!.facing ?? 1], [{ x: -10, y: 75 }, 1]);
+  equal(b.advance(1010).castEffects.length, 0, "its 1s Play is over");
+});
+
+test("no other power gets the typhoon's sweep", async () => {
+  const b = await board([placed("knight", 0, 0)], {}, { hand: ["dragon"] });
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(5, 3);
+  await settle();
+  deepEqual(b.advance(0).castEffects, []);
+});
+
+test("the typhoon's sweep loads with the board when there's one in the hand", async () => {
+  const sweeps = async (hand: string[]) => {
+    const fetched = recordFetches();
+    await board([placed("knight", 0, 0)], {}, { hand });
+    return fetched.some((url) =>
+      url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet"),
+    );
+  };
+  equal(await sweeps(["typhoon"]), true);
+  equal(await sweeps(["dragon"]), false);
+});
+
+test("a unit a push moves without hurting it slides over a plain Damaged", async () => {
+  const { game, clip, unit, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1)],
+    {},
+    { hand: ["gust"] },
+    [],
+    PUPPET_ART,
+    ["orc"],
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  const orc = unit("orc");
+  deepEqual([orc.x, orc.y, orc.hp], [6, 2, 1000], "pushed two, unhurt");
+  advance(450); // its hit: 0.7s for any power but the typhoon and dragon
+  equal(clip(orc), "IdleFull", "not yet");
+  advance(260);
+  equal(clip(orc), "Damaged");
 });
 
 test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {
@@ -6678,6 +7989,7 @@ test("a spell's cast effect plays its Play once at the tile it was cast on, then
   const { advance } = await cast("blast");
   const [effect] = advance(0).castEffects;
   deepEqual([effect!.x, effect!.y], [7, 0]);
+  deepEqual(effect!.offsetUnits, { x: 0, y: 0 }, "on the tile's centre");
   equal(effect!.scale, 1, "unscaled, as the original's spawner leaves it");
   equal(advance(990).castEffects.length, 1);
   equal(advance(20).castEffects.length, 0, "its 1s Play is over");
@@ -6691,14 +8003,19 @@ test("a cast effect with no Play shows its Idle from the start, for a second", a
   equal(advance(20).castEffects.length, 0);
 });
 
-test("an effect's own spawns: one from a bone its clip lacks comes out at the effect's own spot, and an untied one never", async () => {
+test("an effect's own spawns: one from a bone its clip lacks comes out at the effect's art origin, and an untied one never", async () => {
   const { advance } = await cast("flare");
   advance(250);
   await settle();
   const effects = advance(0).castEffects;
   deepEqual(
     effects.map((e) => e.offsetUnits),
-    [undefined, { x: 0, y: 0 }],
+    // The flare hangs its CornerOffset (0, 5) from its tile's centre; the
+    // one off its missing bone hangs its own (30, 0) from the flare's art.
+    [
+      { x: 0, y: 5 },
+      { x: -30, y: 5 },
+    ],
     "the flare, and the one off its missing bone - not the untied one",
   );
 });
@@ -6927,7 +8244,7 @@ test("a body being walked onto lies still until its stomper arrives", async () =
   equal(clip(body), "Death");
 });
 
-test("a unit with no launch point fires its shot and its flame from its feet", async () => {
+test("a unit with no launch point fires its shot from its tile's centre and its flame from its art's origin", async () => {
   const { game, advance } = await board(
     [placed("flamer", 2, 2), placed("orc", 4, 2, 1)],
     {},
@@ -6943,7 +8260,25 @@ test("a unit with no launch point fires its shot and its flame from its feet", a
   const frame = advance(0);
   equal(frame.projectiles[0]!.launchOffsetUnits ?? null, null);
   const flame = frame.castEffects.find((e) => e.aimAt);
-  equal(flame!.offsetUnits, undefined);
+  // The test puppet's art, hung from the middle of its box: 60 below the
+  // tile's centre.
+  deepEqual(flame!.offsetUnits, { x: 0, y: 60 });
+});
+
+test("a unit with no art of its own shows no puppet launch effect, though its shot still flies", async () => {
+  const { game, advance } = await board(
+    [placed("flamer", 2, 2), placed("orc", 4, 2, 1)],
+    {},
+    {},
+    [],
+    ARCANE_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  await settle();
+  const frame = advance(10);
+  equal(frame.projectiles.length, 1);
+  deepEqual(frame.castEffects, []);
 });
 
 test("a shot whose launch flash has no art flies without one", async () => {

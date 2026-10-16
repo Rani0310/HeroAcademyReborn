@@ -75,7 +75,13 @@ function knockOut(unit: Unit): Unit {
 function carrying(unit: Unit, ...names: string[]): Unit {
   for (const name of names) {
     unit.buffs.push({
-      spec: { name, aura: "", effects: [], consume: "never" },
+      spec: {
+        name,
+        aura: "",
+        effects: [],
+        consume: "never",
+        consumesAllOthers: false,
+      },
       sourceUnitId: unit.id,
     });
   }

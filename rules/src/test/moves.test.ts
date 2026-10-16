@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import { equal, ok, deepEqual, throws } from "node:assert/strict";
 
-import { generateMoves, applyMove, applyMoveVerbose } from "../moves.js";
+import {
+  generateMoves,
+  applyMove,
+  applyMoveVerbose,
+  refillCharges,
+} from "../moves.js";
+import type { Move } from "../moves.js";
 import {
   createUnit,
   unitStats,
@@ -9,6 +15,7 @@ import {
   gameSettings,
   healSpec,
   allyAbilitySpec,
+  buffSpec,
 } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
@@ -289,4 +296,94 @@ test("applyMove: AllyAbility cost falls back to 1 when settings omit it", () => 
     }).ap,
     4,
   );
+});
+
+/** The Barbed Crystal: 3 squares' reach, one charge, and an attack that costs it. */
+const barbed = unitStats({
+  moveRange: 0,
+  maxRange: 3,
+  maxCharge: 1,
+  victoryUnit: true,
+  attack: { chargeCost: 1 },
+});
+
+test("applyMove: a Barbed Crystal throws once, then has no attack until its side's turn comes round again", () => {
+  const crystal = createUnit("barbed", barbed, 0, 2, 2);
+  const enemy = createUnit("e", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const throwAt: Move = {
+    kind: "attack",
+    unitId: crystal.id,
+    targetId: enemy.id,
+  };
+  const attacks = (s: ReturnType<typeof gameState>) =>
+    generateMoves(s).filter((m) => m.kind === "attack");
+
+  let state = gameState([crystal, enemy], { ap: 5, activePlayer: 0 });
+  deepEqual(attacks(state), [throwAt]);
+  state = applyMove(state, throwAt);
+  deepEqual(attacks(state), [], "thrown");
+  equal(state.ap, 4, "with AP to spare");
+
+  state = applyMove(state, { kind: "endTurn" });
+  equal(state.units[0]!.charge, 1, "grown back as its own turn ends");
+  state = applyMove(state, { kind: "endTurn" });
+  deepEqual(attacks(state), [throwAt], "so it throws again next turn");
+});
+
+test("applyMove: a turn running out of AP tops the ending side back up too", () => {
+  const crystal = createUnit("barbed", barbed, 0, 2, 2);
+  const enemy = createUnit("e", unitStats({ hitpoints: 2000 }), 1, 4, 2);
+  const state = gameState([crystal, enemy], { ap: 1, activePlayer: 0 });
+  const next = applyMove(state, {
+    kind: "attack",
+    unitId: crystal.id,
+    targetId: enemy.id,
+  });
+  equal(next.activePlayer, 1);
+  equal(next.units[0]!.charge, 1);
+});
+
+test("refillCharges: only the given side's standing units, each back to its own full charges", () => {
+  const spent = createUnit("barbed", barbed, 0, 2, 2);
+  const twoCharges = createUnit(
+    "two",
+    unitStats({ maxCharge: 2 }),
+    0,
+    3,
+    3,
+  );
+  const knockedOut = createUnit("barbed", barbed, 0, 2, 0);
+  const enemy = createUnit("barbed", barbed, 1, 6, 2);
+  for (const u of [spent, twoCharges, knockedOut, enemy]) u.charge = 0;
+  knockedOut.knockedOut = true;
+  const state = gameState([spent, twoCharges, knockedOut, enemy]);
+
+  refillCharges(state, 0);
+  deepEqual(
+    state.units.map((u) => u.charge),
+    [1, 2, 0, 0],
+  );
+});
+
+test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reported after the stomp", () => {
+  const rage = buffSpec({
+    name: "bloodrageBuff",
+    consume: "onPowerAction",
+    consumesAllOthers: true,
+  });
+  const body = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 2, 2);
+  body.knockedOut = true;
+  const teammate = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 5, 2);
+  const knight = createUnit("knight", unitStats({ moveRange: 2 }), 0, 1, 2);
+  const { state, events } = applyMoveVerbose(
+    gameState([body, teammate, knight], { ap: 5 }),
+    { kind: "move", unitId: knight.id, x: 2, y: 2 },
+  );
+  deepEqual(events, [
+    { type: "stomp", unitId: body.id },
+    { type: "buffAttached", unitId: teammate.id, buffName: "bloodrageBuff" },
+  ]);
+  deepEqual(state.units.find((u) => u.id === teammate.id)!.buffs, [
+    { spec: rage, sourceUnitId: body.id },
+  ]);
 });

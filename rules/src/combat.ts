@@ -6,6 +6,7 @@ import {
   mitigate,
   manhattanDistance,
   isWounded,
+  lungeLanding,
 } from "./queries.js";
 import {
   effectiveStat,
@@ -13,7 +14,7 @@ import {
   attachBuff,
   crystalDamageBonus,
 } from "./buffs.js";
-import { stompAt } from "./stomp.js";
+import { stompAt, bloodrageFor } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
@@ -30,8 +31,8 @@ import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
 // do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
-// damage bonuses (backstab, execute, assaultBoost, ...); cutdownBonus is
-// done.
+// damage bonuses (backstab, assaultBoost, ...); cutdownBonus and execute
+// are done.
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -63,6 +64,8 @@ export type GameEvent =
   | { type: "knockback"; unitId: number; from: GridPos; to: GridPos }
   /** `unitId` vanished from `from` and reappeared on `to` - one half of a TeleportSwap (see ally-ability.ts). */
   | { type: "teleport"; unitId: number; from: GridPos; to: GridPos }
+  /** The attacker `unitId` lunged from `from` to `to`, beside its target, before striking - a chieftain's Intercept (see AttackResult.lunge). */
+  | { type: "lunge"; unitId: number; from: GridPos; to: GridPos }
   | { type: "ko"; unitId: number }
   /** A knocked-out unit was stomped - off the board for good (see stomp.ts). */
   | { type: "stomp"; unitId: number }
@@ -115,8 +118,12 @@ export interface BuffRemoval {
  */
 export interface AttackResult {
   attackerId: number;
+  /** A chieftain's lunge: the square he left and the one he landed on, beside his target, before he struck - see queries.ts lungeLanding. Null for any other attack. */
+  lunge: { from: GridPos; to: GridPos } | null;
   hits: Hit[];
-  /** Knocked-out bodies the attack was aimed at, stomped rather than hit - a wraith's Consume. */
+  /** Units a MagnetRange attacker's pull moved after the hits, in the order it moved them - see magnetPull. */
+  pulled: { unitId: number; from: GridPos; to: GridPos }[];
+  /** Knocked-out bodies stomped rather than hit: the one the attack was aimed at (a wraith's Consume), and one on the square a lunge lands on. */
   stomped: number[];
   /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
   soulsGained: number;
@@ -150,6 +157,7 @@ export interface AreaCastSpec {
   aoeUsesGridDistance: boolean;
   /** From the power's `<AttackInfo AOEFriendlyFire="true">`, which no shipped power sets. */
   aoeFriendlyFire: boolean;
+  /** The power's `<AttackInfo knockback>`: above 0, every unit the cast hits is pushed that many squares sideways (see sweepAside) - the typhoon's 2; 0 or below, nobody moves. */
   knockback: number;
   attachOnHit: BuffSpec[];
   /**
@@ -277,8 +285,10 @@ export function withinRadius(
  * FUN_00453320. The attacker is never included; allies only with
  * `aoeFriendlyFire`. The original's AoE builder FUN_00445cd0 also spreads
  * no blast from a target right next to an `aoeOnlyAtRange` attacker, nor
- * from a living one for a `corpseExplosion`, and swaps the enemies an
- * `aoeReplaceWithBlockers` attacker can't see for their blockers.
+ * from a living one for a `corpseExplosion`, nor from a body for anything
+ * else (0x445de7-0x445e24) - only a corpse explosion blows up a body - and
+ * swaps the enemies an `aoeReplaceWithBlockers` attacker can't see for
+ * their blockers.
  */
 function blastNeighbours(
   state: GameState,
@@ -289,14 +299,16 @@ function blastNeighbours(
   if (spec.aoeOnlyAtRange && manhattanDistance(attacker, target) <= 1) {
     return [];
   }
-  if (spec.corpseExplosion > 0 && !target.knockedOut) return [];
+  if (spec.corpseExplosion > 0 !== target.knockedOut) return [];
+  // A whirlwind spins round the attacker himself (0x445d24).
+  const centre = spec.whirlwind ? attacker : target;
   const caught = state.units.filter((u) => {
     if (u.knockedOut || u.id === attacker.id || u.id === target.id)
       return false;
     if (u.player === attacker.player && !spec.aoeFriendlyFire) return false;
     return withinRadius(
       u,
-      target,
+      centre,
       attacker.stats.aoeRadius,
       spec.aoeUsesGridDistance,
     );
@@ -336,18 +348,34 @@ function angleBetween(a: GridPos, b: GridPos): number {
 /** One possible next hop, with what the original ranks it by. */
 interface ChainHop {
   unit: Unit;
+  /** A heal's preference, ahead of distance - see healRank. 0 for every hop of an attack. */
+  rank: number;
   dist: number;
   angle: number;
 }
 
 /**
- * Whether `a` is the better next hop than `b`, by FUN_0044f0e0: nearer the
- * unit last struck; then the smaller angle off the attack's own heading;
- * then whichever the board's radius gather (FUN_00453320) reaches last -
- * it scans the box row by row, y then x ascending, and an exact tie is
- * inserted ahead of what it ties with.
+ * How much a heal's chain wants `unit` as its next link, lowest first: a
+ * knocked-out ally, then a hurt one, then one at full health - the
+ * comparator FUN_0044f0e0's heal mode, which settles these before distance
+ * (the HP fraction against 1.0 at 0x44f1f4-0x44f245, then the knocked-out
+ * state).
+ */
+function healRank(unit: Unit): number {
+  if (unit.knockedOut) return 0;
+  return unit.hp < unit.maxHp ? 1 : 2;
+}
+
+/**
+ * Whether `a` is the better next hop than `b`, by FUN_0044f0e0: for a heal,
+ * the one it wants more (healRank); then nearer the unit last struck; then
+ * the smaller angle off the attack's own heading; then whichever the
+ * board's radius gather (FUN_00453320) reaches last - it scans the box row
+ * by row, y then x ascending, and an exact tie is inserted ahead of what it
+ * ties with.
  */
 function betterHop(a: ChainHop, b: ChainHop): boolean {
+  if (a.rank !== b.rank) return a.rank < b.rank;
   if (a.dist !== b.dist) return a.dist < b.dist;
   if (a.angle !== b.angle) return a.angle < b.angle;
   return a.unit.y !== b.unit.y ? a.unit.y > b.unit.y : a.unit.x > b.unit.x;
@@ -357,12 +385,18 @@ function betterHop(a: ChainHop, b: ChainHop): boolean {
  * The chain arc after the primary target, as the original builds it
  * (FUN_0044eb30 and its next-hop comparator FUN_0044f0e0 - see
  * re/findings/steam_chain_gather.c). Each hop goes from the unit last struck
- * to a not-yet-struck unit on the same side - the caster's enemies for an
- * attack (wizard's lightning, `wantAllies` false), its allies for a heal
- * (shaman's chain heal) - within `chain.radius` of it: a full square, or a
- * Manhattan diamond with `aoeUsesGridDistance`. Of those it takes the
- * nearest by Manhattan distance, and between equally near ones the hop that
- * keeps closest to the way the attack was thrown - the smallest angle
+ * to a not-yet-struck unit within `chain.radius` of it - a full square, or
+ * a Manhattan diamond with `aoeUsesGridDistance`:
+ * - for an attack (the wizard's lightning), a standing enemy of the
+ *   caster's;
+ * - for a heal (the shaman's), an ally `canHeal` says the heal could reach
+ *   (FUN_004450d0, the healer's own targeting check, range aside): a
+ *   knocked-out one too, for a healer that can revive, and the chain goes
+ *   on from it. Never the healer itself.
+ *
+ * Of those it takes, for a heal, the one it wants most (healRank); then the
+ * nearest by Manhattan distance; then, between equally near ones, the hop
+ * that keeps closest to the way the attack was thrown - the smallest angle
  * between caster -> target and last struck -> candidate - so the bolt
  * carries on across the board rather than doubling back (see betterHop).
  * Up to `chain.jumps` hops, each at `chain.falloff` times the previous
@@ -373,7 +407,7 @@ export function chainArc(
   attacker: Unit,
   target: Unit,
   chain: ChainSpec,
-  wantAllies = false,
+  canHeal?: (unit: Unit) => boolean,
 ): TargetShare[] {
   const out: TargetShare[] = [];
   const struck = new Set<number>([attacker.id, target.id]);
@@ -385,11 +419,16 @@ export function chainArc(
   for (let jump = 0; jump < chain.jumps; jump++) {
     let best: ChainHop | null = null;
     for (const unit of state.units) {
-      if (unit.knockedOut || struck.has(unit.id)) continue;
-      if ((unit.player === attacker.player) !== wantAllies) continue;
+      if (struck.has(unit.id)) continue;
+      if (canHeal) {
+        if (unit.player !== attacker.player || !canHeal(unit)) continue;
+      } else if (unit.knockedOut || unit.player === attacker.player) {
+        continue;
+      }
       if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
       const hop = {
         unit,
+        rank: canHeal ? healRank(unit) : 0,
         dist: manhattanDistance(unit, from),
         angle: angleBetween(heading, {
           x: unit.x - from.x,
@@ -450,7 +489,16 @@ interface HitResolutionParams {
   crystalBonus?: number;
   /** The flat damage a hit on a unit that isn't Wounded gets on top - an attack's AttackSpec.cutdownBonus. Defaults to 0. */
   cutdownBonus?: number;
+  /** Whether a hit on a Wounded unit gets EXECUTE_BONUS on top - an attack's AttackSpec.execute. Defaults to false. */
+  execute?: boolean;
 }
+
+/**
+ * The flat damage the warrior's execute gives a hit on a Wounded unit
+ * (0xf4240, set at 0x446c90): enough to knock out anything Defense lets
+ * any of it through to.
+ */
+const EXECUTE_BONUS = 1_000_000;
 
 /**
  * The shared core of both `resolveAttack` and `resolveAreaCast`: mitigate
@@ -482,6 +530,7 @@ function resolveHits(
     attachSourceId,
     crystalBonus = 0,
     cutdownBonus = 0,
+    execute = false,
   } = params;
   const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
@@ -497,9 +546,10 @@ function resolveHits(
     // The original multiplies every factor together (as a float32), scales
     // power by that, adds the hit's flat bonus, and truncates - one whole
     // number is what reaches mitigation (re/README.md "Damage formula").
-    // The axe thrower's cut-down bonus is that flat add, for a unit that
-    // isn't Wounded yet (FUN_004460d0 at 0x446d20).
-    const flat = isWounded(unit) ? 0 : cutdownBonus;
+    // The warrior's execute makes it EXECUTE_BONUS for a Wounded unit
+    // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
+    // added for one that isn't Wounded yet (0x446d20).
+    const flat = isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus;
     const incoming = Math.trunc(
       power * Math.fround(multiplier * damageFactor) + flat,
     );
@@ -634,6 +684,67 @@ function resolveHits(
 }
 
 /**
+ * The pull an attacker with a MagnetRange (the chieftain's 2) gives once
+ * his hits have landed: the original's FUN_0044fd00, run at 0x447596.
+ * Every enemy within MagnetRange of him (a full square, or a diamond with
+ * `aoeUsesGridDistance`) - a body too - is moved his `knockback` squares
+ * (-1: one toward him) along the line to him, diagonals included
+ * (FUN_00450a60/FUN_00450b20 with the attacker as the impact). They go in
+ * the board's gather order, row by row from the lowest (vtable 0x68 - the
+ * same order chainArc's ties follow), each landing before the next, so the
+ * first to a square takes it; a unit beside him has nowhere to go. A
+ * `<NotKnockbackable/>` unit (a crystal) never moves, and one the hits
+ * killed outright is gone. Standing units block, as for any shove.
+ */
+function magnetPull(
+  state: GameState,
+  attacker: Unit,
+  hits: Hit[],
+): { unitId: number; from: GridPos; to: GridPos }[] {
+  const spec = attacker.stats.attack;
+  const knockedOut = new Set(
+    hits.filter((h) => h.knockedOut).map((h) => h.unitId),
+  );
+  const moved = new Map<number, GridPos>();
+  const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
+  const blocked = (x: number, y: number, mover: Unit) =>
+    state.units.some((u) => {
+      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+      const at = posOf(u);
+      return at.x === x && at.y === y;
+    });
+  const caught = state.units
+    .filter(
+      (u) =>
+        u.player !== attacker.player &&
+        withinRadius(u, attacker, spec.magnetRange, spec.aoeUsesGridDistance),
+    )
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const out: { unitId: number; from: GridPos; to: GridPos }[] = [];
+  const toward = Math.sign(spec.knockback);
+  for (const unit of caught) {
+    if (unit.stats.notKnockbackable) continue;
+    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
+    const step = {
+      x: Math.sign(unit.x - attacker.x) * toward,
+      y: Math.sign(unit.y - attacker.y) * toward,
+    };
+    let pos = { x: unit.x, y: unit.y };
+    for (let i = 0; i < Math.abs(spec.knockback); i++) {
+      const next = { x: pos.x + step.x, y: pos.y + step.y };
+      if (!inBounds(state.board, next.x, next.y)) break;
+      if (blocked(next.x, next.y, unit)) break;
+      pos = next;
+    }
+    if (pos.x !== unit.x || pos.y !== unit.y) {
+      moved.set(unit.id, pos);
+      out.push({ unitId: unit.id, from: { x: unit.x, y: unit.y }, to: pos });
+    }
+  }
+  return out;
+}
+
+/**
  * Works out everything one attack does, without mutating `state`. Throws
  * if either unit id is unknown - callers pass ids straight from a Move, so
  * a miss is a bug, not a game condition.
@@ -652,11 +763,33 @@ export function resolveAttack(
   const spec = attacker.stats.attack;
   const impact: GridPos = { x: target.x, y: target.y };
 
+  // A chieftain lunging at a target out of his reach lands beside it
+  // first, stomping any body there, and the rest of the attack works from
+  // that square: the resolver moves him before it reads his Power or how
+  // far he is from his target (FUN_004460d0 at 0x4461e7, FUN_00448960).
+  // `striker` is him where he strikes from; `view` the board with him
+  // there and the body gone.
+  const landing = lungeLanding(state, attacker, target);
+  const landedOn = landing
+    ? state.units.filter(
+        (u) => u.knockedOut && u.x === landing.x && u.y === landing.y,
+      )
+    : [];
+  const striker: Unit = landing ? { ...attacker, ...landing } : attacker;
+  const view: GameState = landing
+    ? {
+        ...state,
+        units: state.units.flatMap((u) =>
+          u === attacker ? [striker] : landedOn.includes(u) ? [] : [u],
+        ),
+      }
+    : state;
+
   // A radial blast pushes everything away from the impact tile; an
   // ordinary knockback pushes away from the attacker.
   const shoveOrigin: GridPos = spec.radialKnockback
     ? impact
-    : { x: attacker.x, y: attacker.y };
+    : { x: striker.x, y: striker.y };
 
   // A hit landing at melee range (adjacent - the only distance a pure
   // melee unit ever attacks from) or beyond it can carry its own damage
@@ -664,14 +797,27 @@ export function resolveAttack(
   // Mirrors game-controller.ts's own melee/ranged check for which anim to
   // play, computed independently there since the client picks that before
   // calling this (the attack's animation starts before the hit resolves).
-  const isMelee = manhattanDistance(attacker, target) === 1;
+  const isMelee = manhattanDistance(striker, target) === 1;
 
-  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith or
-  // a <RaiseDead> necromancer can aim one (see computeAttackTargets) -
-  // doesn't hit it: the resolver (FUN_004460d0) stomps it instead, counts
-  // it for the soul leech below, and raises a unit on it for a raiser.
-  const stomped = target.knockedOut ? [target.id] : [];
+  // An attack aimed at a knocked-out body - only a <SoulLeech/> wraith, a
+  // <RaiseDead> necromancer or a corpse-exploding witch can aim one (see
+  // computeAttackTargets) - doesn't hit it: the resolver (FUN_004460d0)
+  // stomps it instead, counts it for the soul leech below, and raises a
+  // unit on it for a raiser.
+  const aimedAtBody = target.knockedOut ? [target.id] : [];
+  const stomped = [...landedOn.map((u) => u.id), ...aimedAtBody];
   const raised = target.knockedOut ? raiseFrom(attacker, target) : null;
+  // A witch's corpse explosion: the blast around the body hits with her
+  // Power x corpseExplosion, scaled by how far the body's max HP had grown
+  // past its type's (0x4463f8-0x446467): trunc(P x 0.5 x maxHP/Hitpoints).
+  let power = effectiveStat(view, striker, "power");
+  if (target.knockedOut && spec.corpseExplosion > 0) {
+    power = Math.trunc(
+      power *
+        Math.fround(spec.corpseExplosion) *
+        Math.fround(target.maxHp / target.stats.hitpoints),
+    );
+  }
   const {
     hits,
     events: hitEvents,
@@ -679,43 +825,82 @@ export function resolveAttack(
     consumed,
     hpRemoved,
   } = resolveHits(
-    state,
-    attackTargets(state, attacker, target).filter((s) => !s.unit.knockedOut),
+    view,
+    // A lunge strikes only the unit he lunged at: the resolver lists it
+    // alone rather than building his blast (FUN_004460d0 at 0x446369).
+    (landing
+      ? [{ unit: target, damageFactor: 1 }]
+      : attackTargets(view, striker, target)
+    ).filter((s) => !s.unit.knockedOut),
     {
-      power: effectiveStat(state, attacker, "power"),
+      power,
       multiplier: isMelee
         ? spec.meleeDamageMultiplier
         : spec.rangedDamageMultiplier,
       damageType: attacker.stats.damageType,
-      knockback: spec.knockback,
+      // A magnet attacker's blow moves nobody itself (FUN_004460d0 passes
+      // MagnetRange > 0 at 0x44738c, which FUN_00450b20 takes as "don't");
+      // its pull comes after, below.
+      knockback: spec.magnetRange > 0 ? 0 : spec.knockback,
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
       attachSourceId: attacker.id,
-      crystalBonus: crystalDamageBonus(state, attacker.player),
+      crystalBonus: crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,
+      execute: spec.execute,
     },
   );
+  const lunge = landing
+    ? { from: { x: attacker.x, y: attacker.y }, to: landing }
+    : null;
+  // A MagnetRange attacker then draws in every enemy around him - unless
+  // he lunged (0x44758b).
+  const pulled =
+    spec.magnetRange > 0 && !landing ? magnetPull(view, striker, hits) : [];
+  // Stomping a body of the other side's sets off its Bloodrage before
+  // anything is hit (FUN_0044f810, called at 0x4465fa for the aimed-at body
+  // and from FUN_00448960 for a lunge's landing).
+  const enraged = bloodrageFor(
+    state,
+    state.units.filter((u) => stomped.includes(u.id)),
+    attacker,
+  );
   const events: GameEvent[] = [
+    ...(lunge
+      ? [{ type: "lunge", unitId: attacker.id, ...lunge } as const]
+      : []),
     ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
+    ...enraged.map(
+      (a): GameEvent => ({
+        type: "buffAttached",
+        unitId: a.unitId,
+        buffName: a.spec.name,
+      }),
+    ),
     ...(raised
       ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
       : []),
     ...hitEvents,
+    ...pulled.map((p): GameEvent => ({ type: "knockback", ...p })),
   ];
 
   // The attacker's own "spend on your next attack" buffs (weaken it's
-  // carrying, scroll, meat) fired for this hit's damage above and now
-  // wear off.
-  for (const buff of attacker.buffs) {
-    if (buff.spec.consume === "onPowerAction") {
-      consumed.push({ unitId: attacker.id, buffName: buff.spec.name });
-      events.push({
-        type: "buffConsumed",
-        unitId: attacker.id,
-        buffName: buff.spec.name,
-      });
+  // carrying, scroll, meat, Bloodrage) fired for this hit's damage above
+  // and now wear off - once it has hit a unit: the resolver sets the flag
+  // that spends them (`[ebp-0x144]`, 0x446f0e) as it works out a hit's
+  // damage, and only then hands it to the consume routine (FUN_0044e890 at
+  // 0x447b19). An attack that hits nobody - a wraith's consume, a raise, a
+  // corpse explosion with no one beside the body - keeps them.
+  if (hits.length > 0) {
+    for (const removal of powerActionBuffs(attacker)) {
+      consumed.push(removal);
+      events.push({ type: "buffConsumed", ...removal });
     }
+  }
+  for (const removal of consumedAlongside(state, consumed)) {
+    consumed.push(removal);
+    events.push({ type: "buffConsumed", ...removal });
   }
 
   const attackerHpBefore = attacker.hp;
@@ -725,7 +910,7 @@ export function resolveAttack(
     // A wraith's consume only pays out here, inside the leech step
     // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
     // takes the same amount on top.
-    gained = soulsGained(attacker, stomped.length);
+    gained = soulsGained(attacker, aimedAtBody.length);
     // Off the HP the hits actually took, truncated, then onto a multiple
     // of 5 like any HP change (FUN_004460d0 at 0044768f), up to the max
     // HP the consume just raised.
@@ -759,17 +944,70 @@ export function resolveAttack(
 
   return {
     attackerId: attacker.id,
+    lunge,
     hits,
+    pulled,
     stomped,
     soulsGained: gained,
     raised,
     leechHeal,
     attackerHpBefore,
     attackerHpAfter,
-    attached,
+    attached: [...enraged, ...attached],
     consumed,
     events,
   };
+}
+
+/**
+ * `unit`'s own buffs a power-using action spends, one removal each: those
+ * with ConsumeType PowerUsingAction, which the consume routine FUN_0044e890
+ * burns when its first argument is set - by an attack that hit a unit (see
+ * resolveAttack) and a heal that restored HP (heal.ts resolveHeal).
+ */
+export function powerActionBuffs(unit: Unit): BuffRemoval[] {
+  return unit.buffs
+    .filter((b) => b.spec.consume === "onPowerAction")
+    .map((b) => ({ unitId: unit.id, buffName: b.spec.name }));
+}
+
+/**
+ * The buffs that go along with `removals` because of `<ConsumesAllOthers/>`
+ * (see BuffSpec.consumesAllOthers): the original's buff-removal routine,
+ * once it has taken one off (0x44c77f), removes every other instance of
+ * that buff its side carries, on any of its units, when that side is the
+ * one whose turn it is. One removal per instance, leaving out those
+ * `removals` already takes.
+ */
+export function consumedAlongside(
+  state: GameState,
+  removals: readonly BuffRemoval[],
+): BuffRemoval[] {
+  const out: BuffRemoval[] = [];
+  const spread = new Set<string>();
+  for (const { unitId, buffName } of removals) {
+    const owner = state.units.find((u) => u.id === unitId)!;
+    const { spec } = owner.buffs.find((b) => b.spec.name === buffName)!;
+    if (
+      !spec.consumesAllOthers ||
+      owner.player !== state.activePlayer ||
+      spread.has(buffName)
+    ) {
+      continue;
+    }
+    spread.add(buffName);
+    for (const unit of state.units) {
+      if (unit.player !== owner.player) continue;
+      const carried = unit.buffs.filter((b) => b.spec.name === buffName);
+      const taken = removals.filter(
+        (r) => r.unitId === unit.id && r.buffName === buffName,
+      );
+      for (let i = taken.length; i < carried.length; i++) {
+        out.push({ unitId: unit.id, buffName });
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -792,6 +1030,81 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
   const raised = createUnit(typeName, stats, attacker.player, body.x, body.y);
   raised.hp = Math.min(raised.maxHp, RAISED_HP);
   return raised;
+}
+
+/**
+ * Where a cast's push - a power with knockback above 0: the typhoon, the
+ * TF2 bomb cart - sends each unit it `hits`, by id; units it doesn't move
+ * are left out. The original's FUN_00436030, run after every hit is
+ * applied:
+ *
+ * - Farthest from the cast's column first (an exchange sort on
+ *   |x - cast x|), each move landing before the next, so a unit can slide
+ *   into the square the one ahead of it just left. Units the same distance
+ *   out never share a row on the same side, so their order doesn't matter.
+ * - Straight left or right, never diagonal: away from the cast's column,
+ *   and from within it back toward the unit's own side (player 0's is the
+ *   left) - or away from the board edge when the cast is on one
+ *   (0x4361e1-0x43620d).
+ * - Up to `distance` squares, one at a time, stopping before the edge or a
+ *   standing unit (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
+ *   never moves; one the cast killed outright is gone, so it neither moves
+ *   nor blocks (the sweep skips a unit no longer on the board), and a unit
+ *   it knocked out is a body, which is pushed. That a body doesn't block
+ *   follows the remake's rule for an attack's shove (unitAt); the
+ *   original's move check (vtable 0x8c) isn't traced.
+ *
+ * Every unit the cast landed on is pushed, whatever a shield did with its
+ * hit: the executor lists each one after its damage (0x42c6fc).
+ */
+function sweepAside(
+  state: GameState,
+  impact: GridPos,
+  hits: Hit[],
+  distance: number,
+): Map<number, GridPos> {
+  const moved = new Map<number, GridPos>();
+  const knockedOut = new Set(
+    hits.filter((h) => h.knockedOut).map((h) => h.unitId),
+  );
+  const unitOf = (id: number) => state.units.find((u) => u.id === id)!;
+  const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
+  const blocked = (x: number, y: number, mover: Unit) =>
+    state.units.some((u) => {
+      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+      const at = posOf(u);
+      return at.x === x && at.y === y;
+    });
+  const out = (u: Unit) => Math.abs(u.x - impact.x);
+  const order = hits
+    .map((h) => unitOf(h.unitId))
+    .sort((a, b) => out(b) - out(a));
+  const lastColumn = state.board.width - 1;
+  for (const unit of order) {
+    if (unit.stats.notKnockbackable) continue;
+    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
+    const step =
+      unit.x < impact.x
+        ? -1
+        : unit.x > impact.x
+          ? 1
+          : impact.x === 0
+            ? 1
+            : impact.x === lastColumn
+              ? -1
+              : unit.player === 0
+                ? -1
+                : 1;
+    let pos = { x: unit.x, y: unit.y };
+    for (let i = 0; i < distance; i++) {
+      const next = { x: pos.x + step, y: pos.y };
+      if (!inBounds(state.board, next.x, next.y)) break;
+      if (blocked(next.x, next.y, unit)) break;
+      pos = next;
+    }
+    if (pos.x !== unit.x) moved.set(unit.id, pos);
+  }
+  return moved;
 }
 
 /**
@@ -840,10 +1153,25 @@ export function resolveAreaCast(
   const { hits, events, attached, consumed } = resolveHits(state, targets, {
     power: cast.power,
     damageType: cast.damageType,
-    knockback: cast.knockback,
+    // A cast's push isn't an attack's: it comes after every hit, sideways
+    // (see sweepAside below).
+    knockback: 0,
     shoveOrigin: impact,
     attachOnHit: cast.attachOnHit,
   });
+  // Only a push: the executor runs the sweep for a power whose knockback
+  // is above 0 (FUN_0042bb40 at 0x42c755), and nothing for a pull - which
+  // sweepAside's walk already gives, taking no step for 0 or below.
+  for (const [unitId, to] of sweepAside(state, impact, hits, cast.knockback)) {
+    const unit = state.units.find((u) => u.id === unitId)!;
+    hits.find((h) => h.unitId === unitId)!.knockbackTo = to;
+    events.push({
+      type: "knockback",
+      unitId,
+      from: { x: unit.x, y: unit.y },
+      to,
+    });
+  }
   const transfers = cast.transferToAllies
     ? transferToAllies(state, cast.casterPlayer, hits, cast.transferToAllies)
     : [];
@@ -965,12 +1293,7 @@ function applyHits(
     state.units = state.units.filter((u) => !died.includes(u));
   }
 
-  for (const { unitId, buffName } of result.consumed) {
-    const unit = state.units.find((u) => u.id === unitId);
-    if (!unit) continue;
-    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
-    if (i !== -1) unit.buffs.splice(i, 1);
-  }
+  dropBuffs(state, result.consumed);
   for (const { unitId, spec, sourceUnitId } of result.attached) {
     const unit = state.units.find((u) => u.id === unitId);
     if (unit) attachBuff(unit, spec, sourceUnitId);
@@ -978,10 +1301,24 @@ function applyHits(
   return died;
 }
 
+/** Takes each of `removals` off its unit (mutating `state`): one buff of that name, the first it finds, for each. */
+export function dropBuffs(
+  state: GameState,
+  removals: readonly BuffRemoval[],
+): void {
+  for (const { unitId, buffName } of removals) {
+    const unit = state.units.find((u) => u.id === unitId);
+    if (!unit) continue;
+    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
+    if (i !== -1) unit.buffs.splice(i, 1);
+  }
+}
+
 /**
  * Writes an AttackResult into `state` (mutating it): everything `applyHits`
  * does, plus stomping the body it was aimed at (see stomp.ts), growing a
- * wraith that consumed it and healing the attacker for leech. Meant to run
+ * wraith that consumed it, healing the attacker for leech and taking the
+ * attack's `chargeCost` off its charges (0x4461e2). Meant to run
  * on a state the caller already owns/cloned. Returns the units the attack
  * killed outright (`<DiesOnKnockOut/>`), which are no longer in
  * `state.units`; a stomped body isn't one of them.
@@ -996,11 +1333,24 @@ export function applyAttackResult(
   }
   // A copy, so a plan applied to two states never shares the unit.
   if (result.raised) state.units.push({ ...result.raised, buffs: [] });
+  for (const pull of result.pulled) {
+    const unit = state.units.find((u) => u.id === pull.unitId);
+    if (unit) {
+      unit.x = pull.to.x;
+      unit.y = pull.to.y;
+    }
+  }
   const attacker = state.units.find((u) => u.id === result.attackerId);
   if (attacker) {
+    // A lunge's landing square, which the stomp above has just cleared.
+    if (result.lunge) {
+      attacker.x = result.lunge.to.x;
+      attacker.y = result.lunge.to.y;
+    }
     attacker.soulsConsumed += result.soulsGained;
     attacker.maxHp += result.soulsGained * SOUL_LEECH_MAX_HP;
     if (result.leechHeal > 0) attacker.hp = result.attackerHpAfter;
+    attacker.charge -= attacker.stats.attack.chargeCost;
   }
   return died;
 }

@@ -12,6 +12,8 @@ import {
   bonePointAt,
   cornerPoint,
   artOffset,
+  boxCorner,
+  reviveSplashPoint,
   auraOffset,
   crossedTags,
   clipDuration,
@@ -474,6 +476,31 @@ test("artOffset: facing left mirrors the art about the tile's centre, not within
   // 5 right of it, as the mirrored art is - not 35, where mirroring within
   // the box (a flat sprite's flip) would put it.
   deepEqual(artOffset(engineer, anchor, -1), { x: 5, y: 26.4 });
+});
+
+test("boxCorner: the anchor's share of the box back from the tile's centre, mirrored facing left, whatever the corner offset", () => {
+  const engineer = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 7 },
+  };
+  const anchor = { x: 0.35, y: 0.22 };
+  const corner = boxCorner(engineer, anchor, 1);
+  near(corner.x, -35);
+  near(corner.y, 26.4);
+  near(boxCorner(engineer, anchor, -1).x, 35);
+});
+
+test("reviveSplashPoint: (anchor - 0.5) of the box from the tile's centre, the same either way the unit faces", () => {
+  const chieftain = {
+    ...puppet(),
+    size: { x: 100, y: 120 },
+    cornerOffset: { x: -30, y: 0 },
+  };
+  const point = reviveSplashPoint(chieftain, { x: 0.3, y: 0.22 });
+  near(point.x, -20);
+  // 0.28 of the box below the centre (+y down).
+  near(point.y, 33.6);
 });
 
 // --- auraOffset --------------------------------------------------------------

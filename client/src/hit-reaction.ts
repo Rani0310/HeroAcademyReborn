@@ -156,6 +156,7 @@ const ATTACK_ANIM_NAMES = new Set<AnimName>([
   "AttackBig",
   "AttackBigMelee",
   "AttackUpgrade",
+  "AttackMove",
   "Consume",
 ]);
 
@@ -204,8 +205,10 @@ export function arcingHop(
  * `arcingKnockback`, the magnet time for an attacker with a MagnetRange,
  * else the usual SHOVE_SECONDS. `attack` is null for a cast, which has
  * no attacker and takes the usual time. The original stretches a magnet
- * pull to 1s when the attacker itself moved in the same action
- * (FUN_00435c60, the chieftain's Intercept), which isn't modelled.
+ * move to a second when the attacker itself moved in the action
+ * (FUN_00435c60), but no such move happens to a unit the remake models: a
+ * MagnetRange attacker's blow shoves only an `<AutoKnockback/>` type (a
+ * TF2 one), and its pull doesn't follow a lunge (see rules' magnetPull).
  */
 export function shoveSeconds(
   attack: Pick<AttackSpec, "arcingKnockback" | "magnetRange"> | null,
@@ -213,6 +216,19 @@ export function shoveSeconds(
   if (attack?.arcingKnockback) return ARCING_SHOVE_SECONDS;
   if (attack && attack.magnetRange > 0) return MAGNET_SHOVE_SECONDS;
   return SHOVE_SECONDS;
+}
+
+/**
+ * How far along his lunge (0 at the square he left, 1 at the one he lands
+ * on) a chieftain is `elapsed` seconds in: a CCMoveTo under CCEaseSineIn
+ * (FUN_00449820 at 0x44a196), 1 - cos(f·π/2), so he starts slowly and
+ * arrives at full speed. `seconds` is his AttackMove clip's first Attack
+ * tag (0x44a0e4); with none, he's there at once.
+ */
+export function lungeProgress(elapsed: number, seconds: number): number {
+  if (seconds <= 0) return 1;
+  const f = Math.min(1, Math.max(0, elapsed / seconds));
+  return 1 - Math.cos((f * Math.PI) / 2);
 }
 
 /**
