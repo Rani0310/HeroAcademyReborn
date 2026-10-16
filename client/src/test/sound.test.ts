@@ -4,6 +4,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import {
   loadSoundSets,
   parseSoundSets,
+  playPressSound,
   playSound,
   preloadSounds,
   type SoundSet,
@@ -258,6 +259,28 @@ test("playSound: stop() stops a playing sound, and keeps one still loading from 
   pending.stop();
   await settle();
   equal(started.length, 1);
+});
+
+test("playPressSound: each press cuts off the last press's sound, and nothing else", async () => {
+  await useSets();
+  await preloadSounds([
+    "sound/theme.mp3",
+    "sound/select.mp3",
+    "sound/back.mp3",
+  ]);
+  playSound("sound/theme.mp3", { loop: true });
+  playPressSound("sound/select.mp3");
+  playPressSound("sound/back.mp3"); // pressed before the first has finished
+  playPressSound("sound/back.mp3"); // and the same button again
+  deepEqual(
+    started.map((s) => [s.buffer?.decodedFrom, s.stopped]),
+    [
+      ["HeroAcademySteam/data/sound/theme.mp3", false],
+      ["HeroAcademySteam/data/sound/select.mp3", true],
+      ["HeroAcademySteam/data/sound/back.mp3", true],
+      ["HeroAcademySteam/data/sound/back.mp3", false],
+    ],
+  );
 });
 
 test("playSound: a file that can't be had - missing or undecodable - warns once and plays nothing", async () => {

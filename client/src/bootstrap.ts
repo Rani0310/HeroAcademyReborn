@@ -47,9 +47,9 @@ import type { Rng } from "@heroacademy/rules";
 const ENDING_CHOICES_DELAY_MS = 2500;
 
 /**
- * The end card's press. The menus play the same sound, but through their
- * own <audio> (home.ts), so nothing decodes it for sound.ts unless the
- * board does - see startGame.
+ * The end card's press. The home menu plays the same sound (home.ts), but a
+ * board can open before that ever has, so the board preloads it itself -
+ * see startGame.
  */
 const ENDING_CHOICE_SOUND = "sound/UI_Front_End_Select.mp3";
 

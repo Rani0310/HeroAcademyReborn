@@ -11,7 +11,7 @@ import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
 import { loadingHud } from "./loading-hud.js";
-import { listenForPresses } from "./sound.js";
+import { listenForPresses, playPressSound } from "./sound.js";
 
 /**
  * Wires up index.html and shows the screen its address names, with
@@ -39,6 +39,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
               void stack.push({ screen: "challenges", pack: null }),
           },
           music,
+          playPressSound,
         );
       case "challenges":
         return createChallengesScreen(
@@ -49,6 +50,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
             open: (next) => void stack.push(next),
             back: () => void stack.back(),
           },
+          playPressSound,
         );
       case "board":
         // The indicator's label comes out of the string table, which loads

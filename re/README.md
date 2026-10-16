@@ -684,6 +684,7 @@ Shaolin sword sets it) with one jump fewer. The comparator:
 Heal mode (the shaman; read in full and ported 2026-10-14). The
 comparator is in heal mode when the unit last struck is on the
 caster's side and not `AttackableByAll`. Then:
+
 - **Who can be a link.** Instead of rejecting knocked-out units, it asks the
   can-heal check `FUN_004450d0(candidate, 0, 0)`. That needs the caster's
   side, not the caster itself, and one of: CanRevive (`+0x198 & 4`) for a
@@ -719,6 +720,7 @@ caster's side and not `AttackableByAll`. Then:
 
 On `sandbox-bloodrage`, an enraged shaman (heal 600, radius 2 by grid
 distance, 2 jumps, falloff 0.5):
+
 - **Aimed at the hurt axe thrower:** the list is [axe thrower, the fallen
   warrior at (0,4)]. It heals +480 and revives the warrior at
   600 × 0.5 × 0.25 = 75. The remake heals the axe thrower only.
@@ -1763,6 +1765,7 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
 
   Every unit's `GainBloodRage01` (1.25s; the axe thrower's 1.42s) spawns
   `Civ/Orcs/Effects/FX-GainBloodRage` with no bone, and plays `ORC_Rage`.
+
 - **The swap.** When an action finishes (its actor's "done" call,
   `FUN_0042a920`, sets state 6), `FUN_0042ab20` checks every record. Where
   `+0xac` differs from `+0xb0`, it puts the unit back to Idle (or
@@ -1801,6 +1804,7 @@ Ported in `rules/src`: `BuffSpec.consumesAllOthers`, `UnitStats.bloodrage`,
 `resolveAttack` (an attack's stomp sets it off, and `consumedAlongside`
 handles ConsumesAllOthers), and `applyMove`. Also the loader. In
 `game-controller.ts`:
+
 - `#puppetLevel` and `#unitPuppet`, plus loading the upgrade puppets for
   `<Bloodrage>` types;
 - `#showBloodrage`, called from `#move`, `#deploy`, `#attack` and
@@ -2650,6 +2654,27 @@ hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
   offset (it's parsed at `0x13ad7c`/`0x13adb2` into the puppet data's
   +228/+232) isn't traced; the root-scaled reading is the one that fits,
   and without the root scale it would sit only half as high.
+
+### iOS challenge-list press sounds (confirmed 2026-10-15)
+
+Which sound each press on the challenge list plays, from the same binary
+and method as "iOS screen navigation". Every one goes through the same
+player, `0x19ce0c(filename, 0)`.
+
+- **Back.** The list's `NavBar` makes its back button a `BackButton2`
+  (classref at `0x2b7c4c`, in `-[NavBar setup]`). `-[BackButton2 setup]`
+  stores `sound/UI_Front_End_Back_Option.mp3` as its pressed sound
+  (`0x26e3a2`) and hooks `playPressedSound` to control event `0x40`,
+  touch-up-inside (`0x26e3c4`), so it plays on release. `BackButton`'s
+  setup stores the same file (`0x26dbfa`).
+- **The bar's other button.** Where the remake has Help, the original's bar
+  has News (`data/UI_NewsButton-hd.png`, `0x2b8278`); `-[NavBar
+newsButtonPressed]` plays `sound/Generic_Push_Button.mp3` (`0x2b8dc8`).
+- **Rows.** `-[TutorialViewController tableView:didSelectRowAtIndexPath:]`
+  plays `sound/Generic_Push_Button.mp3` before anything else (`0x31c046`),
+  so every row sounds the same: a division, a puzzle, or a locked pack.
+- For comparison, `-[MainMenuButton setup]` stores
+  `sound/UI_Front_End_Select.mp3` (`0x2aacce`), the home menu's press.
 
 ### Highlight fades (2026-09-26, partly inferred)
 

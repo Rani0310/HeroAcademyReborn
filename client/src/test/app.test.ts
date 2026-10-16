@@ -22,6 +22,18 @@ const ROUTES = {
   "HeroAcademySteam/itactics/en.lproj/Localizable.strings": {
     bytes: utf16leBytes(`"Super Challenges" = "Challenges";\n`),
   },
+  // The menus' press sounds, each served as its own address - what the
+  // fake AudioContext below "decodes" it to.
+  ...Object.fromEntries(
+    [
+      "UI_Front_End_Select",
+      "UI_Front_End_Back_Option",
+      "Generic_Push_Button",
+    ].map((name) => {
+      const url = `HeroAcademySteam/data/sound/${name}.mp3`;
+      return [url, url];
+    }),
+  ),
 };
 
 // Shaped like index.html: the frame with the loading indicator in it, the
@@ -117,19 +129,49 @@ let animations = 0;
 /** How many AudioContexts the page has made, and how often they were resumed. */
 const audio = { made: 0, resumes: 0 };
 
+/** Every sound started, by the file it was decoded from, and whether it has been stopped since. */
+const sounds: { file: string; stopped: boolean }[] = [];
+
 // jsdom has no Web Audio, and every press on the app reaches sound.ts's
 // listener (see the first test). In place for the whole file: the page's
-// one context, once made, stays made.
+// one context, once made, stays made. It "decodes" a file to the text it
+// was served as, and its sounds play until they're stopped.
 Object.defineProperty(globalThis, "AudioContext", {
   configurable: true,
   writable: true,
   value: class {
+    state = "suspended";
+    destination = {};
     constructor() {
       audio.made++;
     }
     resume() {
       audio.resumes++;
+      this.state = "running";
       return Promise.resolve();
+    }
+    async decodeAudioData(bytes: ArrayBuffer) {
+      return new TextDecoder().decode(bytes);
+    }
+    createGain() {
+      return { gain: { value: 1 }, connect: (node: unknown) => node };
+    }
+    createBufferSource() {
+      const sound = { file: "", stopped: false };
+      const source = {
+        buffer: null as string | null,
+        playbackRate: { value: 1 },
+        loop: false,
+        connect: (node: unknown) => node,
+        start() {
+          sound.file = source.buffer!;
+          sounds.push(sound);
+        },
+        stop() {
+          sound.stopped = true;
+        },
+      };
+      return source;
     }
   },
 });
@@ -206,6 +248,38 @@ test("startApp: opens on the home screen, and slides through the menus and back"
   await settle();
   deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
   equal(location.search, "?screen=challenges");
+});
+
+test("startApp: pressing quickly through the menus, each press sounds, cutting off the one before", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  sounds.length = 0;
+
+  // None of these sounds has finished by the next press.
+  (top().querySelector("[data-action=challenges]") as HTMLElement).click();
+  await settle();
+  (top().querySelectorAll(".row")[1] as HTMLElement).click(); // the Council
+  await settle();
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(sounds, [
+    {
+      file: "HeroAcademySteam/data/sound/UI_Front_End_Select.mp3",
+      stopped: true,
+    },
+    {
+      file: "HeroAcademySteam/data/sound/Generic_Push_Button.mp3",
+      stopped: true,
+    },
+    {
+      file: "HeroAcademySteam/data/sound/UI_Front_End_Back_Option.mp3",
+      stopped: false,
+    },
+  ]);
 });
 
 test("startApp: opened straight onto a division, back goes up to the divisions", async () => {

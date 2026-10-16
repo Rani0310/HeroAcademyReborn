@@ -92,9 +92,13 @@ async function loaded(): Promise<ChallengeCategory[]> {
   return loadChallengesMenu();
 }
 
-/** A menu screen for `pack`, and every route its rows and back button asked for. */
+const BACK_SOUND = "sound/UI_Front_End_Back_Option.mp3";
+const PRESS_SOUND = "sound/Generic_Push_Button.mp3";
+
+/** A menu screen for `pack`, every route its rows and back button asked for, and the press sounds it asked for. */
 function screenFor(pack: string | null, menu: ChallengeCategory[] | Error) {
   setBody(TEMPLATE);
+  const played: string[] = [];
   const opened: Route[] = [];
   let backs = 0;
   const screen = createChallengesScreen(
@@ -102,6 +106,7 @@ function screenFor(pack: string | null, menu: ChallengeCategory[] | Error) {
     pack,
     menu,
     { open: (route) => opened.push(route), back: () => backs++ },
+    (name) => played.push(name),
   );
   const find = (selector: string) =>
     screen.element.querySelector(selector) as HTMLElement;
@@ -113,7 +118,7 @@ function screenFor(pack: string | null, menu: ChallengeCategory[] | Error) {
       row.querySelector("[data-count]")!.textContent!,
       row.querySelector("[data-marker]")!.getAttribute("src")!,
     ]);
-  return { screen, opened, backs: () => backs, find, rows };
+  return { screen, opened, backs: () => backs, find, rows, played };
 }
 
 test("loadChallengesMenu: the divisions and their challenges, named from the string table", async () => {
@@ -216,8 +221,8 @@ test("coming back to the divisions: their tallies catch up, checking off one now
   deepEqual(rows()[2].slice(1), ["Meet the Council", "1/1", CHECKED]);
 });
 
-test("the divisions: a plain click opens the division's screen; one asking for a new tab is left to the browser", async () => {
-  const { screen, opened } = screenFor(null, await loaded());
+test("the divisions: a plain click opens the division's screen, with the press sound; one asking for a new tab is left to the browser", async () => {
+  const { screen, opened, played } = screenFor(null, await loaded());
   const row = screen.element.querySelectorAll(".list .row")[2]!; // the Council
   const click = (init: MouseEventInit) => {
     const event = new MouseEvent("click", { cancelable: true, ...init });
@@ -236,6 +241,7 @@ test("the divisions: a plain click opens the division's screen; one asking for a
     ok(!click(init)); // the link does its own thing
   }
   equal(opened.length, 1);
+  deepEqual(played, [PRESS_SOUND]); // and only the plain click sounds
 });
 
 test("the divisions: only the Council, Dark Elves and Dwarves open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
@@ -252,7 +258,7 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; any other ha
       <category name="Super Challenge Pack" SKU="HA_CHALLENGEPACK_1"><puzzle filename="challenge500"/></category>
     </category>`,
   });
-  const { screen, opened, find, rows } = screenFor(
+  const { screen, opened, find, rows, played } = screenFor(
     null,
     await loadChallengesMenu(),
   );
@@ -291,6 +297,8 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; any other ha
     "Challenge Collection isn't built yet.",
   ]);
   ok(toast.classList.contains("visible"));
+  // Every row sounds the same, built or not.
+  deepEqual(played, Array(8).fill(PRESS_SOUND));
   screen.dispose!();
 });
 
@@ -314,14 +322,18 @@ test("a division: its challenges in the file's order, each linking to its board"
   ]);
 });
 
-test("a division: a plain click on a challenge opens its board, knowing its division", async () => {
-  const { screen, opened } = screenFor("meet-team-fortress", await loaded());
+test("a division: a plain click on a challenge opens its board, knowing its division, with the press sound", async () => {
+  const { screen, opened, played } = screenFor(
+    "meet-team-fortress",
+    await loaded(),
+  );
   const event = new MouseEvent("click", { cancelable: true, button: 0 });
   screen.element.querySelectorAll(".list .row")[1]!.dispatchEvent(event);
   ok(event.defaultPrevented);
   deepEqual(opened, [
     { screen: "board", pack: "meet-team-fortress", puzzle: "challenge108" },
   ]);
+  deepEqual(played, [PRESS_SOUND]);
 });
 
 test("a division: a challenge with no display name is labelled with its filename", async () => {
@@ -352,14 +364,16 @@ test("an unknown pack falls back to the list of divisions", async () => {
   equal(rows().length, 4);
 });
 
-test("back asks to go back; help explains each level's rows, and fades", async () => {
+test("back asks to go back, with its own sound; help explains each level's rows, with the press sound, and fades", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const menu = await loaded();
 
   const top = screenFor(null, menu);
   top.find(".btn-back").click();
   equal(top.backs(), 1);
+  deepEqual(top.played, [BACK_SOUND]);
   top.find(".btn-help").click();
+  deepEqual(top.played, [BACK_SOUND, PRESS_SOUND]);
   const toast = top.find(".toast");
   equal(
     toast.textContent,

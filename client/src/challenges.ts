@@ -34,6 +34,17 @@ const MARKER = {
 };
 
 /**
+ * What the original's presses on this menu play (see re/README.md "iOS
+ * challenge-list press sounds"): its back button its own sound, and every
+ * row - and the bar's other button, News there, Help here - the generic
+ * push. The home menu's buttons have a third, in home.ts.
+ */
+const SOUNDS = {
+  back: "sound/UI_Front_End_Back_Option.mp3",
+  press: "sound/Generic_Push_Button.mp3",
+};
+
+/**
  * The divisions whose challenges are built. Every other division is still
  * listed, but its row has a padlock and says it isn't built yet instead of
  * opening, the way the home screen's unbuilt buttons do.
@@ -82,13 +93,15 @@ function plainClick(event: MouseEvent): boolean {
  * #challenges-template): the divisions when `pack` is null (or names none -
  * a stale bookmark falls back to them rather than an empty screen), else
  * that division's challenges. `menu` is what loadChallengesMenu loaded, or
- * the error it failed with, which the screen then shows.
+ * the error it failed with, which the screen then shows. Presses sound
+ * through `pressSound` (app.ts hands in sound.ts's playPressSound).
  */
 export function createChallengesScreen(
   template: HTMLTemplateElement,
   pack: string | null,
   menu: ChallengeCategory[] | Error,
   actions: ChallengesActions,
+  pressSound: (name: string) => void,
 ): Screen {
   const element = template.content.firstElementChild!.cloneNode(
     true,
@@ -101,8 +114,14 @@ export function createChallengesScreen(
   const rowTemplate = find<HTMLTemplateElement>("template.row-template");
   let help = "Pick a challenge pack to see the challenges inside it.";
 
-  find(".btn-back").addEventListener("click", () => actions.back());
-  find(".btn-help").addEventListener("click", () => toast.show(help));
+  find(".btn-back").addEventListener("click", () => {
+    pressSound(SOUNDS.back);
+    actions.back();
+  });
+  find(".btn-help").addEventListener("click", () => {
+    pressSound(SOUNDS.press);
+    toast.show(help);
+  });
 
   /**
    * Each row's checkmark and tally, drawn from the saved progress. Drawn
@@ -131,6 +150,9 @@ export function createChallengesScreen(
    *
    * `notBuilt` swaps the checkmark for a padlock, however much is beaten,
    * and is what a plain click says instead of opening anything.
+   *
+   * A plain click sounds the same on every row, built or not, as any row
+   * the original's list picks does.
    */
   const addRow = (row: {
     href: string;
@@ -167,6 +189,7 @@ export function createChallengesScreen(
       link.addEventListener("click", (event) => {
         if (!plainClick(event)) return;
         event.preventDefault();
+        pressSound(SOUNDS.press);
         if (notBuilt) toast.show(notBuilt);
         else actions.open(opens);
       });

@@ -279,3 +279,18 @@ export function playSound(
     },
   };
 }
+
+/** The last menu press's sound, for the next press to cut off. */
+let lastPress: SoundHandle | null = null;
+
+/**
+ * Plays a menu button's press sound (`name` as for {@link playSound}),
+ * cutting off the last press's if it's still sounding, so pressing quickly
+ * through the menus sounds every press, each in place of the one before.
+ * Only press sounds cut each other off - nothing else playSound plays is
+ * touched.
+ */
+export function playPressSound(name: string): void {
+  lastPress?.stop();
+  lastPress = playSound(name);
+}
