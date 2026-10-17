@@ -11,8 +11,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   downed,
@@ -48,9 +50,7 @@ type Hit = [knight: string, from: number, to: number];
  * make - a damage sound each, a punch for each knockout, and a knight's
  * death cry a moment into its fall. The archer's arrows are physical (a
  * DamagedUpgrade flinch), the wizards' lightning magic. Every knight hit
- * here is left at or under half, so it settles into IdleWeak. A wizard
- * `held` from the move just before is still picked up: no pick-up clip
- * or sound.
+ * here is left at or under half, so it settles into IdleWeak.
  */
 function strike(
   attacker: string,
@@ -58,12 +58,11 @@ function strike(
   koCount: [number, number],
   hits: Hit[],
   impacts: string[],
-  held = false,
 ): Step {
   const archer = attacker.startsWith("archer");
   const units: Step["units"] = {};
   const clips: Step["clips"] = {
-    [attacker]: held ? ["Attack", "IdleFull"] : ATTACKS,
+    [attacker]: ATTACKS,
   };
   for (const [knight, from, to] of hits) {
     units[knight] =
@@ -78,7 +77,8 @@ function strike(
       units,
       clips,
       sounds: [
-        ...(held ? [] : [SELECT]),
+        SELECT,
+        PONDER,
         archer ? ARCHER_ATTACK : WIZARD_ATTACK,
         ...impacts,
       ],
@@ -159,7 +159,6 @@ const ARMED_FIRST_CHAIN = strike(
     ["knight@6,1", 300, 130],
   ],
   [DAMAGE, DAMAGE, DAMAGE],
-  true,
 );
 
 /** And its second: two fall, knight@5,2 is left on 200. */
@@ -192,7 +191,6 @@ const UNARMED_CHAINS: [Step, Step, Step] = [
       ["knight@6,1", 300, 190],
     ],
     [DAMAGE, DAMAGE, DAMAGE],
-    true,
   ),
   strike(
     "wizard@4,4",
@@ -256,7 +254,6 @@ const FIRST_HIT_ON_5_2 = strike(
     ["knight@6,1", 300, 150],
   ],
   [DAMAGE, DAMAGE],
-  true,
 );
 
 /**
@@ -272,7 +269,6 @@ const OTHER_WIZARD_OPENS = strike(
     ["knight@6,3", 600, 375],
   ],
   [DAMAGE, DAMAGE],
-  true,
 );
 
 /**
@@ -329,7 +325,10 @@ describe("challenge081 Knight Fight", () => {
       deepEqual(board.game.rack, ["weapon", null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();
@@ -425,7 +424,6 @@ describe("challenge081 Knight Fight", () => {
                 ["knight@6,1", 300, 130],
               ],
               [DAMAGE, DAMAGE, DAMAGE],
-              true,
             ),
           );
           deepEqual(
@@ -495,7 +493,6 @@ describe("challenge081 Knight Fight", () => {
                 ["knight@6,1", 300, 190],
               ],
               [DAMAGE, DAMAGE, DAMAGE],
-              true,
             ),
           );
           deepEqual(
@@ -592,7 +589,6 @@ describe("challenge081 Knight Fight", () => {
                 ["knight@6,1", 300, 75],
               ],
               [DAMAGE, DAMAGE],
-              true,
             ),
           );
           deepEqual(

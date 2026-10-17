@@ -19,7 +19,9 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   CONTINUE_ONLY,
+  FIELD_LOOP,
   KO_PUNCH,
+  PONDER,
   SELECT,
   TEAM_KILL,
   WHEEL,
@@ -61,6 +63,7 @@ const LUNGE: Step = step(4, {
   },
   sounds: [
     SELECT,
+    PONDER,
     "sound/ORC_Chieftain_Dash.mp3",
     "sound/ORC_Cheiftain_CloseAttack.mp3",
     DWARF_DAMAGE,
@@ -94,13 +97,12 @@ const SWEEP: Step = step(3, {
  * The chieftain's blow at the gunner from beside it: 200 more, and the
  * grenadier and the engineer, two squares off, are pulled a square toward
  * him (`pulls`, from and to), each flinching with plain Damaged - which
- * sounds before the blow lands. It plays his Ability clip. Still `held`
- * from his walk, he goes without the pick-up.
+ * sounds before the blow lands. It plays his Ability clip.
  */
-function pullsIn(
-  pulls: { grenadier: [string, string]; engineer: [string, string] },
-  held: boolean,
-): Step {
+function pullsIn(pulls: {
+  grenadier: [string, string];
+  engineer: [string, string];
+}): Step {
   return step(2, {
     units: {
       [GUNNER]: { hp: [520, 320] },
@@ -108,16 +110,12 @@ function pullsIn(
       [ENGINEER]: { at: pulls.engineer },
     },
     clips: {
-      [CHIEFTAIN]: [
-        ...(held ? [] : ["IdleActive" as AnimName]),
-        "Ability",
-        "IdleFull",
-      ],
+      [CHIEFTAIN]: ["IdleActive", "Ability", "IdleFull"],
       [GUNNER]: ["Damaged", "IdleWeak"],
       [GRENADIER]: ["Damaged", "Idle"],
       [ENGINEER]: ["Damaged", "IdleWeak"],
     },
-    sounds: [...(held ? [] : [SELECT]), WHIRLWIND, DWARF_DAMAGE, DWARF_DAMAGE],
+    sounds: [SELECT, PONDER, WHIRLWIND, DWARF_DAMAGE, DWARF_DAMAGE],
     flyouts: [`200 over ${GUNNER}`],
   });
 }
@@ -154,6 +152,7 @@ const WINDSTORM: Step = winning(
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/Orc_Cheiftain_Whirlwind_2.mp3",
         DWARF_DAMAGE,
         DWARF_DAMAGE,
@@ -223,7 +222,10 @@ describe("challenge044 Warrior Time", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -260,7 +262,7 @@ describe("challenge044 Warrior Time", () => {
       );
       deepEqual(
         await board.act(`${CHIEFTAIN} attacks ${GUNNER}`),
-        pullsIn({ grenadier: ["6,0", "6,1"], engineer: ["6,4", "6,3"] }, true),
+        pullsIn({ grenadier: ["6,0", "6,1"], engineer: ["6,4", "6,3"] }),
       );
       deepEqual(await board.act(`meat on ${CHIEFTAIN}`), MEAT);
       deepEqual(
@@ -306,10 +308,7 @@ describe("challenge044 Warrior Time", () => {
         deepEqual(await board.act("typhoon at 7,0"), SWEEP);
         deepEqual(
           await board.act(`${CHIEFTAIN} attacks ${GUNNER}`),
-          pullsIn(
-            { grenadier: ["4,0", "4,1"], engineer: ["4,4", "4,3"] },
-            false,
-          ),
+          pullsIn({ grenadier: ["4,0", "4,1"], engineer: ["4,4", "4,3"] }),
         );
         deepEqual(await board.act(`meat on ${CHIEFTAIN}`), MEAT);
         deepEqual(

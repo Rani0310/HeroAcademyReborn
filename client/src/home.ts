@@ -10,7 +10,9 @@ import { toaster } from "./toast.js";
 // Only BlambotFXProHeavyLowerCapsBB.ttf (index.html's menu font) has no
 // Steam copy at all and stays on Payload/itactics.app.
 const ASSET_ROOT = "HeroAcademySteam/data/UI";
-const SOUND_ROOT = "HeroAcademySteam/data/sound";
+
+/** The menu's button press (MainMenuButton's, see re/README.md "iOS challenge-list press sounds"). */
+const SELECT_SOUND = "sound/UI_Front_End_Select.mp3";
 
 // One background art variant per civ - see re/README.md for where the
 // civ roster comes from. There's no JiangHu variant in the extracted
@@ -31,15 +33,6 @@ const NOT_BUILT = new Map([
   ["training", "Training isn't built yet."],
 ]);
 
-let selectSound: HTMLAudioElement | null = null;
-
-/** The menu's button press, played from the start each time. */
-function playSelectSound(): void {
-  selectSound ??= new Audio(`${SOUND_ROOT}/UI_Front_End_Select.mp3`);
-  selectSound.currentTime = 0;
-  selectSound.play().catch(() => {});
-}
-
 /** What the home screen's buttons lead to. */
 export interface HomeActions {
   openChallenges(): void;
@@ -54,14 +47,16 @@ export interface MenuMusic {
 /**
  * Builds the home screen from `template` (index.html's #home-template), over
  * a team's splash art picked at random - afresh each time it's shown. Every
- * button plays the menu's press sound; "Challenges" opens the challenge
- * menu, and the rest say they aren't built yet. The title theme plays while
- * it's the screen showing, and only then.
+ * button plays the menu's press sound through `pressSound` (app.ts hands in
+ * sound.ts's playPressSound); "Challenges" opens the challenge menu, and
+ * the rest say they aren't built yet. The title theme plays while it's the
+ * screen showing, and only then.
  */
 export function createHomeScreen(
   template: HTMLTemplateElement,
   actions: HomeActions,
   music: MenuMusic,
+  pressSound: (name: string) => void,
 ): Screen {
   const element = template.content.firstElementChild!.cloneNode(
     true,
@@ -82,7 +77,7 @@ export function createHomeScreen(
     // Matched on [data-action], so it's always there.
     const action = button.dataset.action as string;
     button.addEventListener("click", () => {
-      playSelectSound();
+      pressSound(SELECT_SOUND);
       if (action === "challenges") {
         actions.openChallenges();
         return;

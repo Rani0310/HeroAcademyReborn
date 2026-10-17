@@ -21,8 +21,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   TRIBE,
@@ -68,6 +70,7 @@ const AXE_THROW: Step = step(4, {
   },
   sounds: [
     SELECT,
+    PONDER,
     "sound/ORC_AxeThrower_Attack.mp3",
     "sound/ORC_AxeThrower_Axe_Thrown.mp3",
     DAMAGE,
@@ -123,6 +126,7 @@ function executes(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_Warrior_Attack.mp3",
         DAMAGE,
         DAMAGE,
@@ -150,6 +154,7 @@ function lunge(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_Chieftain_Dash.mp3",
         "sound/ORC_Cheiftain_CloseAttack.mp3",
         DAMAGE,
@@ -181,6 +186,7 @@ function spin(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_Cheiftain_Whirlwind.mp3",
         DAMAGE,
         KO_PUNCH,
@@ -274,7 +280,10 @@ describe("challenge041 Think Carefully", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

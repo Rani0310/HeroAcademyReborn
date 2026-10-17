@@ -10,10 +10,12 @@ import { withBoard } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   CRYSTALS_CANT_CELEBRATE,
+  FIELD_LOOP,
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -65,7 +67,10 @@ describe("challenge083 Wizard Dance", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();
@@ -161,6 +166,7 @@ describe("challenge083 Wizard Dance", () => {
             },
             sounds: [
               SELECT,
+              PONDER,
               WIZARD_BIG_ATTACK,
               ORC_DAMAGE,
               KO_PUNCH,
@@ -202,6 +208,7 @@ describe("challenge083 Wizard Dance", () => {
             },
             sounds: [
               SELECT,
+              PONDER,
               WIZARD_BIG_ATTACK,
               ORC_DAMAGE,
               KO_PUNCH,

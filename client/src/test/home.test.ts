@@ -29,24 +29,17 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-/** A home screen, the times Challenges was pressed, the menu sounds played, and its theme's starts and stops. */
+/** A home screen, the times Challenges was pressed, the press sounds it asked for, and its theme's starts and stops. */
 function home() {
   setBody(TEMPLATE);
   const played: string[] = [];
-  mock.method(
-    HTMLMediaElement.prototype,
-    "play",
-    function (this: HTMLMediaElement) {
-      played.push(this.src.split("/").pop()!);
-      return Promise.reject(new Error("autoplay blocked")); // swallowed
-    },
-  );
   let opened = 0;
   const music: string[] = [];
   const screen = createHomeScreen(
     document.getElementById("home-template") as HTMLTemplateElement,
     { openChallenges: () => opened++ },
     { start: () => music.push("start"), stop: () => music.push("stop") },
+    (name) => played.push(name),
   );
   const click = (action: string) =>
     (
@@ -74,12 +67,11 @@ test("createHomeScreen: a team's splash art, picked at random afresh each time i
   equal(shows(), "HeroAcademySteam/data/UI/MainMenuScreen_Orcs.png");
 });
 
-test("createHomeScreen: Challenges opens the challenge menu, with the menu's press sound", async () => {
+test("createHomeScreen: Challenges opens the challenge menu, with the menu's press sound", () => {
   const { played, opened, click } = home();
   click("challenges");
   equal(opened(), 1);
-  equal(played.at(-1), "UI_Front_End_Select.mp3");
-  await flush(); // the refused play() is swallowed, not left unhandled
+  deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 
 test("createHomeScreen: the buttons with nothing behind them yet say so, and the message fades", () => {

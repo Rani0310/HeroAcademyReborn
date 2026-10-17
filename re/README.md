@@ -684,6 +684,7 @@ Shaolin sword sets it) with one jump fewer. The comparator:
 Heal mode (the shaman; read in full and ported 2026-10-14). The
 comparator is in heal mode when the unit last struck is on the
 caster's side and not `AttackableByAll`. Then:
+
 - **Who can be a link.** Instead of rejecting knocked-out units, it asks the
   can-heal check `FUN_004450d0(candidate, 0, 0)`. That needs the caster's
   side, not the caster itself, and one of: CanRevive (`+0x198 & 4`) for a
@@ -719,6 +720,7 @@ caster's side and not `AttackableByAll`. Then:
 
 On `sandbox-bloodrage`, an enraged shaman (heal 600, radius 2 by grid
 distance, 2 jumps, falloff 0.5):
+
 - **Aimed at the hurt axe thrower:** the list is [axe thrower, the fallen
   warrior at (0,4)]. It heals +480 and revives the warrior at
   600 × 0.5 × 0.25 = 75. The remake heals the axe thrower only.
@@ -1763,6 +1765,7 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
 
   Every unit's `GainBloodRage01` (1.25s; the axe thrower's 1.42s) spawns
   `Civ/Orcs/Effects/FX-GainBloodRage` with no bone, and plays `ORC_Rage`.
+
 - **The swap.** When an action finishes (its actor's "done" call,
   `FUN_0042a920`, sets state 6), `FUN_0042ab20` checks every record. Where
   `+0xac` differs from `+0xb0`, it puts the unit back to Idle (or
@@ -1801,6 +1804,7 @@ Ported in `rules/src`: `BuffSpec.consumesAllOthers`, `UnitStats.bloodrage`,
 `resolveAttack` (an attack's stomp sets it off, and `consumedAlongside`
 handles ConsumesAllOthers), and `applyMove`. Also the loader. In
 `game-controller.ts`:
+
 - `#puppetLevel` and `#unitPuppet`, plus loading the upgrade puppets for
   `<Bloodrage>` types;
 - `#showBloodrage`, called from `#move`, `#deploy`, `#attack` and
@@ -2621,6 +2625,16 @@ hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
   same thing (`0x335dac`); the last flag, when set, swaps in a different
   action (`0x3361c0`, which clears the board off the stack and calls on to
   `0x25df60`/`0x25dea4`), not yet traced.
+- **Sounds (confirmed 2026-10-16).** The button class plays the press sound
+  stored at its `+0x164` on release, if one is set (`0xfb4b8`-`0xfb4d8`,
+  through the player `0x19ce0c`); `0xfac08` sets it. The base popup sets
+  its large button's from its 7th argument and Cancel's from its 8th, when
+  they're non-null (`0x172b58`, `0x172b78`). The card passes
+  `sound/Game_Submit_Round.mp3` for the large button (`0x3358e4`) and null
+  for Cancel. So Next Challenge, Next Tutorial and Retry all play
+  Game_Submit_Round. The small Back/Continue buttons are built by
+  `0xfa614` with no call to `0xfac08`, and nothing on their path plays
+  anything, so they're silent.
 - **Placement.** The card is screen-sized and centred. The large button
   goes at the middle of the screen less 50 points in y (`0x335a34`,
   cocos2d's y is up, so below the middle), the small one at less 100
@@ -2650,6 +2664,70 @@ hasNext, showBack, isLast, flag)`, with `hasNext` = index < length - 1
   offset (it's parsed at `0x13ad7c`/`0x13adb2` into the puppet data's
   +228/+232) isn't traced; the root-scaled reading is the one that fits,
   and without the root scale it would sit only half as high.
+
+### iOS challenge-list press sounds (confirmed 2026-10-15)
+
+Which sound each press on the challenge list plays, from the same binary
+and method as "iOS screen navigation". Every one goes through the same
+player, `0x19ce0c(filename, 0)`.
+
+- **Back.** The list's `NavBar` makes its back button a `BackButton2`
+  (classref at `0x2b7c4c`, in `-[NavBar setup]`). `-[BackButton2 setup]`
+  stores `sound/UI_Front_End_Back_Option.mp3` as its pressed sound
+  (`0x26e3a2`) and hooks `playPressedSound` to control event `0x40`,
+  touch-up-inside (`0x26e3c4`), so it plays on release. `BackButton`'s
+  setup stores the same file (`0x26dbfa`).
+- **The bar's other button.** Where the remake has Help, the original's bar
+  has News (`data/UI_NewsButton-hd.png`, `0x2b8278`); `-[NavBar
+newsButtonPressed]` plays `sound/Generic_Push_Button.mp3` (`0x2b8dc8`).
+- **Rows.** `-[TutorialViewController tableView:didSelectRowAtIndexPath:]`
+  plays `sound/Generic_Push_Button.mp3` before anything else (`0x31c046`),
+  so every row sounds the same: a division, a puzzle, or a locked pack.
+- For comparison, `-[MainMenuButton setup]` stores
+  `sound/UI_Front_End_Select.mp3` (`0x2aacce`), the home menu's press.
+
+### iOS board music (confirmed 2026-10-16)
+
+The board's two loops, from the same binary and method as "iOS screen
+navigation". The sound manager is the singleton `0x1e5f00`; `0xc1c88` is
+its "sound on" check, which gates everything here.
+
+- **Background: `sound/Amb_Field_LP.mp3`.** The board layer's `onEnter`
+  (`0xd53b4`, vtable slot `0x74e338`, next to its `onExit` `0xd545c`)
+  plays it through `0x1e60a4`, which is `SimpleAudioEngine
+playBackgroundMusic:loop:` with loop on (`0xd544e`), if the layer has a
+  game (`+0x118`) and the game isn't already over (`0xe2708` reads the
+  game's `+0xa50`, which `0x40dd8` sets from the end-of-challenge builder
+  `0x322e4c`). Nothing sets the music volume below 1 while sound is on
+  (`0x19d598`/`0x19d610` are the sound preference's on and off, at 1.0 and
+  0).
+- **It stops as the game ends.** `0x322e4c` marks the game over, calls
+  `0xd9014`, then `0xdb334`, which stops the background music outright
+  (`0xdb46a`, through `0x1e6170`, `stopBackgroundMusic`). Leaving a board
+  mid-game doesn't stop it: `-[CocosViewController goBack]` only pops, and
+  `viewDidDisappear:` calls `0xc0a0c`, which ends in `unloadAllSounds`
+  (`0x19d6dc` → `0x1e65d8`), effects only. So in the original it may play
+  on over the challenge list until something else replaces it - not
+  confirmed on a device.
+- **Ponder: `sound/Game_Ponder_LP.mp3`.** A unit's `setSelected`
+  (`0x1086dc`: `+0x34` is the flag, `+0x30` the entity's kind, `+0x20` its
+  game, `+0x74` "this one started the loop") plays the kind's definition
+  sound - `+0x140` for kind 2, `+0x144` otherwise, through `0x1088c4` -
+  and, for kind 2, starts the loop through the game's `0x41104`. That
+  plays its select sound and the others their pick-up sound, so kind 2 is
+  a unit on the board. `0x41104` counts starts (`+0xa80`); on the first it
+  plays the file looped (`0x19ce3c`, handle in `+0xa7c`), sets its volume
+  to 0 (`0x1e6d6c`), cancels any fade on it (`0x1e6ef4`) and fades it to
+  1.0 over 1.0s (`0x1e7020`). Deselecting a unit that started it calls
+  `0x411c4`, which counts down and, at zero, fades it to 0 over 0.5s
+  (`0x1e6fc4`, its stop-at-the-end flag 0, so the source is left playing
+  silently) and forgets the handle. Which comes first when selection goes
+  straight from one unit to another isn't traced.
+- **Fades.** `0x1e69e4(sound, seconds, target, stopAtEnd)` makes the
+  record: rate = (target - current volume) / seconds (`0x1e6ab4`). The
+  update (`0x1e6c18`) adds rate x dt each frame; past the target it either
+  stops the sound (`stopAtEnd`, `0x1e663c`, `stopEffect:`) or holds it at
+  the target.
 
 ### Highlight fades (2026-09-26, partly inferred)
 

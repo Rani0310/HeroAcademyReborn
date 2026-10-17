@@ -13,8 +13,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   STEPS,
   TEAM_KILL,
@@ -34,8 +36,7 @@ const FALLS: AnimName[] = ["KnockedOut", "KnockedOutIdle"];
 /**
  * The void monk's punch on the knight from the Power square: 200 Power,
  * +100 for the square, 300 through the knight's 20% Defense; the wizard
- * and the archer beside it take two-thirds, 200, through their 0. `held`
- * when it's still picked up from its move.
+ * and the archer beside it take two-thirds, 200, through their 0.
  */
 function punch(
   hp: {
@@ -44,7 +45,6 @@ function punch(
     archer: [number, number];
   },
   ap: number,
-  held: boolean,
 ): Step {
   return step(ap, {
     units: {
@@ -53,14 +53,12 @@ function punch(
       "archer@5,3": { hp: hp.archer },
     },
     clips: {
-      "voidmonk@3,2": held
-        ? ["Attack", "IdleFull"]
-        : ["IdleActive", "Attack", "IdleFull"],
+      "voidmonk@3,2": ["IdleActive", "Attack", "IdleFull"],
       "wizard@5,1": ["Damaged", "IdleWeak"],
       "knight@5,2": ["DamagedUpgrade", "IdleWeak"],
       "archer@5,3": ["Damaged", "IdleWeak"],
     },
-    sounds: [...(held ? [] : [SELECT]), VOIDMONK_PUNCH, DAMAGE],
+    sounds: [SELECT, PONDER, VOIDMONK_PUNCH, DAMAGE],
     flyouts: [
       `${hp.knight[0] - hp.knight[1]} over knight@5,2`,
       "200 over wizard@5,1",
@@ -91,7 +89,10 @@ describe("challenge000 Choices, Choices", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -134,6 +135,7 @@ describe("challenge000 Choices, Choices", () => {
           },
           sounds: [
             SELECT,
+            PONDER,
             "sound/DE-Necro_Attack.mp3",
             DAMAGE,
             KO_PUNCH,
@@ -154,6 +156,7 @@ describe("challenge000 Choices, Choices", () => {
           clips: { "voidmonk@3,2": ["IdleActive", "Move", "IdleFull"] },
           sounds: [
             SELECT,
+            PONDER,
             STEPS,
             "sound/Game_Land_Sword.mp3",
             "sound/KO_Player_Stomp.mp3",
@@ -165,7 +168,6 @@ describe("challenge000 Choices, Choices", () => {
         ...punch(
           { wizard: [600, 400], knight: [650, 410], archer: [600, 400] },
           2,
-          true,
         ),
         koCount: [1, 1],
       });
@@ -173,7 +175,6 @@ describe("challenge000 Choices, Choices", () => {
         ...punch(
           { wizard: [400, 200], knight: [410, 170], archer: [400, 200] },
           1,
-          false,
         ),
         koCount: [1, 1],
       });
@@ -197,6 +198,7 @@ describe("challenge000 Choices, Choices", () => {
           },
           sounds: [
             SELECT,
+            PONDER,
             VOIDMONK_PUNCH,
             DAMAGE,
             KO_PUNCH,

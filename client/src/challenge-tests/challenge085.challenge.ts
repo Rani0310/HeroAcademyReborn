@@ -11,8 +11,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   downed,
@@ -50,8 +52,7 @@ type Hit = [unit: string, from: number, to: number, knockedTo?: string];
  * make. The necromancers have no Defense, so a physical hit is a plain
  * Damaged flinch; the wizard's lightning is magic. Every one hit here is
  * left at or under half, so it settles into IdleWeak. The phantom dies
- * outright and leaves the board. A wizard `held` from the move just
- * before is still picked up: no pick-up clip or sound.
+ * outright and leaves the board.
  */
 function strike(
   attacker: string,
@@ -59,14 +60,11 @@ function strike(
   koCount: [number, number],
   hits: Hit[],
   impacts: string[],
-  held = false,
 ): Step {
   const type = attacker.split("@")[0];
   const units: Step["units"] = {};
   const clips: Step["clips"] = {
-    [attacker]: held
-      ? ["Attack", "IdleFull"]
-      : ["IdleActive", "Attack", "IdleFull"],
+    [attacker]: ["IdleActive", "Attack", "IdleFull"],
   };
   for (const [unit, from, to, knockedTo] of hits) {
     if (unit.startsWith("phantom")) {
@@ -88,7 +86,7 @@ function strike(
     ...step(ap, {
       units,
       clips,
-      sounds: [...(held ? [] : [SELECT]), ATTACK_SOUNDS[type], ...impacts],
+      sounds: [SELECT, PONDER, ATTACK_SOUNDS[type], ...impacts],
       flyouts: hits.map(([unit, from, to]) => `${from - to} over ${unit}`),
     }),
     koCount,
@@ -110,7 +108,7 @@ function swapsWithArcher(ap: number, koCount: [number, number]): Step {
       clips: {
         "ninja@2,2": ["IdleActive", "IdleFull", "Ability", "IdleFull"],
       },
-      sounds: [SELECT, ...SMOKE, "sound/Game_Land_Sword.mp3"],
+      sounds: [SELECT, PONDER, ...SMOKE, "sound/Game_Land_Sword.mp3"],
     }),
     koCount,
   };
@@ -150,7 +148,6 @@ const CHAIN_AFTER_ARROW = strike(
     NECROMANCER_DEATH,
     PHANTOM_DEATH,
   ],
-  true,
 );
 
 /** The wizard's chain with no arrow first: 200 leaves necromancer@5,2 on 280. */
@@ -164,7 +161,6 @@ const FIRST_CHAIN = strike(
     ["necromancer@5,4", 480, 370],
   ],
   [DAMAGE, DAMAGE, KO_PUNCH, DAMAGE, PHANTOM_DEATH],
-  true,
 );
 
 /**
@@ -261,7 +257,7 @@ function swapsWithWizard(ap: number): Step {
     clips: {
       "ninja@2,2": ["IdleActive", "IdleFull", "Ability", "IdleFull"],
     },
-    sounds: [SELECT, ...SMOKE],
+    sounds: [SELECT, PONDER, ...SMOKE],
   });
 }
 
@@ -304,7 +300,10 @@ describe("challenge085 Switcheroo", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();

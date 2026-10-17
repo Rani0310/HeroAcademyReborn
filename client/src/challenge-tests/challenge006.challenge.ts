@@ -10,8 +10,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -42,7 +44,7 @@ function pull(impaler: string, shaman: string, to: string, ap: number): Step {
   return step(ap, {
     units: { [shaman]: { hp: [800, 500], at: [shaman.split("@")[1], to] } },
     clips: { [impaler]: ATTACKS, [shaman]: ["Damaged", "Idle"] },
-    sounds: [SELECT, IMPALER_THROW, ORC_DAMAGE],
+    sounds: [SELECT, PONDER, IMPALER_THROW, ORC_DAMAGE],
     flyouts: [`300 over ${shaman}`],
   });
 }
@@ -105,6 +107,7 @@ function fistsFinish(middle: number, sides: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         FISTS,
         ...TEN_HITS,
         KO_PUNCH,
@@ -165,7 +168,10 @@ describe("challenge006 Pull Me Around", () => {
       deepEqual(board.game.rack, ["scroll", "weapon", null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -243,7 +249,7 @@ describe("challenge006 Pull Me Around", () => {
                 ]),
               ),
             },
-            sounds: [SELECT, FISTS, ...TEN_HITS],
+            sounds: [SELECT, PONDER, FISTS, ...TEN_HITS],
             flyouts: [
               "600 over shaman@4,2",
               "400 over shaman@5,1",
@@ -270,6 +276,7 @@ describe("challenge006 Pull Me Around", () => {
             },
             sounds: [
               SELECT,
+              PONDER,
               PUNCH,
               ORC_DAMAGE,
               KO_PUNCH,
@@ -314,7 +321,7 @@ describe("challenge006 Pull Me Around", () => {
               "shaman@4,2": ["Damaged", "Idle"],
               "shaman@5,3": ["Damaged", "IdleWeak"],
             },
-            sounds: [SELECT, PUNCH, ORC_DAMAGE],
+            sounds: [SELECT, PONDER, PUNCH, ORC_DAMAGE],
             flyouts: [
               "200 over shaman@4,2",
               "135 over shaman@5,1",

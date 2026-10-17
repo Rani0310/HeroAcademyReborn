@@ -16,8 +16,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TRIBE,
   endsInVictory,
@@ -52,6 +54,7 @@ function throws(hp: number, ap: number): Step {
     },
     sounds: [
       SELECT,
+      PONDER,
       "sound/ORC_AxeThrower_Attack.mp3",
       "sound/ORC_AxeThrower_Axe_Thrown.mp3",
       DAMAGE,
@@ -78,20 +81,15 @@ function deploysWarrior(at: string, ap: number): Step {
  * execute's flat 1,000,000 goes through any Defense, and the number shows
  * the 500 it had left. Its Ability clip (Execution01) lands three hits, so
  * the knight flinches twice - plain Damaged, ahead of a fall - rests, and
- * falls at the third, before the ending starts. Still `held` from its
- * walk, the warrior goes without the pick-up.
+ * falls at the third, before the ending starts.
  */
-function executes(warrior: string, held: boolean): Step {
+function executes(warrior: string): Step {
   return winning(
     {
       ...step(0, {
         units: { [KNIGHT]: { hp: [500, 0], knockedOut: true } },
         clips: {
-          [warrior]: [
-            ...(held ? [] : ["IdleActive" as AnimName]),
-            "Ability",
-            "IdleFull",
-          ],
+          [warrior]: ["IdleActive", "Ability", "IdleFull"],
           [KNIGHT]: [
             "Damaged",
             "Damaged",
@@ -101,7 +99,8 @@ function executes(warrior: string, held: boolean): Step {
           ],
         },
         sounds: [
-          ...(held ? [] : [SELECT]),
+          SELECT,
+          PONDER,
           "sound/ORC_Warrior_Attack.mp3",
           DAMAGE,
           DAMAGE,
@@ -149,7 +148,10 @@ describe("challenge043 He Stands Alone", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -187,7 +189,7 @@ describe("challenge043 He Stands Alone", () => {
       );
       deepEqual(
         await board.act(`warrior@2,1 attacks ${KNIGHT}`),
-        executes("warrior@2,1", true),
+        executes("warrior@2,1"),
       );
       await endsInWin(board, "warrior@2,1");
     }));
@@ -219,7 +221,7 @@ describe("challenge043 He Stands Alone", () => {
           );
           deepEqual(
             await board.act(`${warrior} attacks ${KNIGHT}`),
-            executes(warrior, true),
+            executes(warrior),
           );
           await endsInWin(board, warrior);
         }));
@@ -235,10 +237,9 @@ describe("challenge043 He Stands Alone", () => {
         );
         deepEqual(await board.act(`${AXE} attacks ${KNIGHT}`), throws(980, 2));
         deepEqual(await board.act(`${AXE} attacks ${KNIGHT}`), throws(740, 1));
-        // The throws put the warrior down: it's picked up again.
         deepEqual(
           await board.act(`warrior@2,3 attacks ${KNIGHT}`),
-          executes("warrior@2,3", false),
+          executes("warrior@2,3"),
         );
         await endsInWin(board, "warrior@2,3");
       }));

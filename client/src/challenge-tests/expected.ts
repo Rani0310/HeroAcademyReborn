@@ -33,6 +33,10 @@ import type { Route } from "../routes.js";
 import type { Board, EndChoice, Step, UnitView } from "./harness.js";
 
 export const SELECT = "sound/Game_Select_Character.mp3";
+/** The board's background loop, playing from its first frame - the one sound a board has made by the time it's up. */
+export const FIELD_LOOP = "sound/Amb_Field_LP.mp3";
+/** The loop picking a unit starts - see moved(). */
+export const PONDER = "sound/Game_Ponder_LP.mp3";
 export const STEPS = "sound/Character_Movement_Steps.mp3";
 export const WHEEL = "sound/Generic_Push_Button.mp3";
 // The Game_Damage_Opponent set's first variant - the harness pins
@@ -42,7 +46,11 @@ export const KO_PUNCH = "sound/KO_Slow_Mo_Punch.mp3";
 export const WIN_THEME = "sound/Mx_Win_Theme_v3.mp3";
 /** The celebration's one-off sting, 2.5s after its theme starts. */
 export const WIN_STING = "sound/Game_Win_SFX_01.mp3";
-export const CARD_PRESS = "sound/UI_Front_End_Select.mp3";
+/** The end card's presses, by button: Next Challenge's, and Back's or Continue's. */
+export const CARD_PRESS = {
+  large: "sound/Game_Submit_Round.mp3",
+  small: "sound/UI_Front_End_Select.mp3",
+};
 /** Tapping an inferno on the dock, and it going off. */
 export const INFERNO_PICKED_UP = "sound/Game_FireBomb_Grab_Tile.mp3";
 export const INFERNO_CAST = "sound/Game_FireBomb_Activate.mp3";
@@ -178,29 +186,20 @@ const MOVE_SOUNDS: Record<string, string[]> = {
 };
 
 /**
- * A plain move: picked up, walks (see MOVE_SOUNDS), back to rest. `from`
- * defaults to where the unit started. A unit stays picked up after it
- * acts, so one that `wasHeld` (it made the last move too) goes without the
- * pick-up.
+ * A plain move: picked up (starting the ponder loop), walks (see
+ * MOVE_SOUNDS), back to rest. `from` defaults to where the unit started.
+ * Every move is picked up afresh: a move puts its unit down.
  */
 export function moved(
   unit: string,
   to: string,
   ap: number,
   from = startOf(unit),
-  wasHeld = false,
 ): Step {
   return step(ap, {
     units: { [unit]: { at: [from, to] } },
-    clips: {
-      [unit]: wasHeld
-        ? ["Move", "IdleFull"]
-        : ["IdleActive", "Move", "IdleFull"],
-    },
-    sounds: [
-      ...(wasHeld ? [] : [SELECT]),
-      ...(MOVE_SOUNDS[unit.split("@")[0]] ?? [STEPS]),
-    ],
+    clips: { [unit]: ["IdleActive", "Move", "IdleFull"] },
+    sounds: [SELECT, PONDER, ...(MOVE_SOUNDS[unit.split("@")[0]] ?? [STEPS])],
   });
 }
 
@@ -221,7 +220,7 @@ export async function runsOutOfActionPoints(
   let last = { unit: "", from: "", to: "" };
   for (const [i, [unit, to]] of moves.entries()) {
     const from = tileOf(unit);
-    const expected = moved(unit, to, 4 - i, from, unit === last.unit);
+    const expected = moved(unit, to, 4 - i, from);
     deepEqual(
       await board.act(`${unit} moves to ${to}`),
       i < 4 ? expected : { ...expected, note: OUT_OF_AP, arrow: AT_THE_WHEEL },
@@ -308,7 +307,9 @@ export async function endsInVictory(
   }
   equal(board.gameOvers.length, 1);
   deepEqual(await board.endCard(), card);
-  deepEqual(await board.pressEndChoice(card[0].label), [CARD_PRESS]);
+  deepEqual(await board.pressEndChoice(card[0].label), [
+    CARD_PRESS[card[0].size],
+  ]);
   deepEqual(board.exits, [exit]);
   board.stop();
   ok(theme!.stopped);

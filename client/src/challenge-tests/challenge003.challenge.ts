@@ -12,8 +12,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   downed,
   endsInVictory,
@@ -131,7 +133,7 @@ function harvest(at: string): Step {
 }
 
 /**
- * Still held from its move, so no pick-up: the necromancer's Ability
+ * Picked up again after its move, the necromancer's Ability
  * raises a phantom from the knight's body on the Power square at 7,2. The
  * phantom stands unseen in its rest pose until it rises.
  */
@@ -142,15 +144,20 @@ const RAISE: Step = {
       "knight@7,2": { removed: true },
     },
     clips: {
-      "necromancer@2,2": ["Ability", "IdleFull"],
+      "necromancer@2,2": ["IdleActive", "Ability", "IdleFull"],
       "phantom@7,2": ["IdleFull", "Revived", "IdleFull"],
     },
-    sounds: ["sound/DE-Phantom_Spawn.mp3", "sound/KO_Player_Stomp.mp3"],
+    sounds: [
+      SELECT,
+      PONDER,
+      "sound/DE-Phantom_Spawn.mp3",
+      "sound/KO_Player_Stomp.mp3",
+    ],
   }),
   koCount: [4, 4],
 };
 
-/** A hit on the crystal at 350 that leaves it 150: the phantom's 100 Power, +100 for its Power square, or the necromancer's 200 - held from its move, without the pick-up. */
+/** A hit on the crystal at 350 that leaves it 150: the phantom's 100 Power, +100 for its Power square, or the necromancer's 200. */
 function crystalHit(by: "phantom" | "necromancer"): Step {
   return {
     ...step(1, {
@@ -158,11 +165,13 @@ function crystalHit(by: "phantom" | "necromancer"): Step {
       clips: {
         ...(by === "phantom"
           ? { "phantom@7,2": ATTACKS }
-          : { "necromancer@2,2": ["Attack", "IdleFull"] as AnimName[] }),
+          : { "necromancer@2,2": ATTACKS }),
         "Crystal@8,2": ["Damaged", "IdleWeak"],
       },
       sounds: [
-        ...(by === "phantom" ? [SELECT, SPELL] : [NECRO_ATTACK]),
+        SELECT,
+        PONDER,
+        by === "phantom" ? SPELL : NECRO_ATTACK,
         CRYSTAL_DAMAGE,
       ],
       flyouts: ["200 over Crystal@8,2"],
@@ -197,6 +206,7 @@ function breaksCrystal(by: "phantom" | "necromancer", at: string): Step {
         },
         sounds: [
           SELECT,
+          PONDER,
           by === "phantom" ? SPELL : NECRO_ATTACK,
           "sound/Game_Crystal_Destroy.mp3",
         ],
@@ -285,7 +295,7 @@ async function walksUp(board: Board, at: string, via: string): Promise<void> {
     koCount: [4, 4],
   });
   deepEqual(await board.act("necromancer@2,2 moves to 5,2"), {
-    ...moved("necromancer@2,2", "5,2", 2, via, true),
+    ...moved("necromancer@2,2", "5,2", 2, via),
     koCount: [4, 4],
   });
   deepEqual(
@@ -334,7 +344,10 @@ describe("challenge003 Hard Target", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

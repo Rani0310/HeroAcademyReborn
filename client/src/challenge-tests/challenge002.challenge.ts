@@ -12,8 +12,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -60,6 +62,7 @@ function burnsCleric(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/DE-Necro_AttackBig.mp3",
         DAMAGE,
         KO_PUNCH,
@@ -87,34 +90,38 @@ const RAISE: Step = {
       "necromancer@3,2": ["IdleActive", "Ability", "IdleFull"],
       "phantom@6,2": ["IdleFull", "Revived", "IdleFull"],
     },
-    sounds: [SELECT, "sound/DE-Phantom_Spawn.mp3", "sound/KO_Player_Stomp.mp3"],
+    sounds: [
+      SELECT,
+      PONDER,
+      "sound/DE-Phantom_Spawn.mp3",
+      "sound/KO_Player_Stomp.mp3",
+    ],
   }),
   koCount: [1, 1],
 };
 
 /**
  * A shot that knocks out an archer, all 200 of it: the phantom's 100
- * Power, +100 for the Power square it rose on, or the necromancer's 200 -
- * without the pick-up when it's still `held` from its move. Takes the
- * knockouts to `ko`.
+ * Power, +100 for the Power square it rose on, or the necromancer's 200.
+ * Takes the knockouts to `ko`.
  */
 function shootsArcher(
   by: "phantom" | "necromancer",
   archer: string,
   ap: number,
   ko: number,
-  held = false,
 ): Step {
   const shooter = by === "phantom" ? "phantom@6,2" : "necromancer@3,2";
   return {
     ...step(ap, {
       units: { [archer]: { hp: [200, 0], knockedOut: true } },
       clips: {
-        [shooter]: held ? ["Attack", "IdleFull"] : ATTACKS,
+        [shooter]: ATTACKS,
         [archer]: FALLS,
       },
       sounds: [
-        ...(held ? [] : [SELECT]),
+        SELECT,
+        PONDER,
         by === "phantom" ? SPELL : NECRO_ATTACK,
         DAMAGE,
         KO_PUNCH,
@@ -183,7 +190,10 @@ describe("challenge002 Three vs. Three", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -265,7 +275,7 @@ describe("challenge002 Three vs. Three", () => {
       }));
 
     // No phantom: after the burn the necromancer walks in reach of both
-    // archers and shoots them itself, the first still held from its walk.
+    // archers and shoots them itself.
     // From 4,2 its bolt has three tiles to fly to the last, and the board
     // is still busy 1.5s into the ending, so that step runs on past the
     // celebration's sting; from 5,2 it isn't.
@@ -288,7 +298,7 @@ describe("challenge002 Three vs. Three", () => {
             });
             deepEqual(
               await board.act(`necromancer@3,2 attacks ${first}`),
-              shootsArcher("necromancer", first, 1, 2, true),
+              shootsArcher("necromancer", first, 1, 2),
             );
             deepEqual(
               await board.act(`necromancer@3,2 attacks ${last}`),
@@ -315,7 +325,7 @@ describe("challenge002 Three vs. Three", () => {
           );
           deepEqual(
             await board.act("necromancer@3,2 attacks archer@6,1"),
-            shootsArcher("necromancer", "archer@6,1", 3, 1, true),
+            shootsArcher("necromancer", "archer@6,1", 3, 1),
           );
           deepEqual(
             await board.act("necromancer@3,2 attacks archer@6,3"),

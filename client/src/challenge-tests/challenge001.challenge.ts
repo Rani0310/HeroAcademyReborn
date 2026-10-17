@@ -12,8 +12,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   downed,
   endsInVictory,
@@ -46,7 +48,7 @@ function bolt(
       "necromancer@6,2": ATTACKS,
       "knight@4,2": ["DamagedMagic", rest],
     },
-    sounds: [SELECT, NECRO_ATTACK, DAMAGE],
+    sounds: [SELECT, PONDER, NECRO_ATTACK, DAMAGE],
     flyouts: ["200 over knight@4,2"],
   });
 }
@@ -64,6 +66,7 @@ const PULL = step(4, {
   },
   sounds: [
     SELECT,
+    PONDER,
     "sound/DE-Impaler_Attack_Throw_Spear.mp3",
     "sound/Game_Land_Shield.mp3",
     DAMAGE,
@@ -83,7 +86,7 @@ function stab(hp: number, ap: number): Step {
       "impaler@4,0": STABS,
       "knight@4,2": ["DamagedUpgrade", "IdleWeak"],
     },
-    sounds: [SELECT, IMPALER_STAB, DAMAGE],
+    sounds: [SELECT, PONDER, IMPALER_STAB, DAMAGE],
     flyouts: ["180 over knight@4,2"],
   });
 }
@@ -115,6 +118,7 @@ function finishes(by: keyof typeof FINISHERS, hp: number): Step {
         },
         sounds: [
           SELECT,
+          PONDER,
           sound,
           DAMAGE,
           KO_PUNCH,
@@ -158,7 +162,10 @@ describe("challenge001 Knight Crossing", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

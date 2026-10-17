@@ -21,8 +21,10 @@ import { withBoard } from "./harness.js";
 import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   TRIBE,
@@ -156,22 +158,18 @@ function knocksOut(
   hp: number,
   ap: number,
   ko: number,
-  held = false,
 ): Act {
   return [
     `${attacker} attacks ${target}`,
     acted(ap, ko, 1, {
       units: { [target]: { hp: [hp, 0], knockedOut: true } },
       clips: {
-        [attacker]: [
-          ...(held ? [] : ["IdleActive" as AnimName]),
-          clip,
-          "IdleFull",
-        ],
+        [attacker]: ["IdleActive", clip, "IdleFull"],
         [target]: FALLS,
       },
       sounds: [
-        ...(held ? [] : [SELECT]),
+        SELECT,
+        PONDER,
         ...sounds,
         DWARF_DAMAGE,
         KO_PUNCH,
@@ -182,8 +180,8 @@ function knocksOut(
   ];
 }
 
-/** The shaman's 200 on the engineer's 200, as magic it doesn't resist. Still `held` from its walk, it goes without the pick-up. */
-function shamanTakesEngineer(ap: number, ko: number, held: boolean): Act {
+/** The shaman's 200 on the engineer's 200, as magic it doesn't resist. */
+function shamanTakesEngineer(ap: number, ko: number): Act {
   return knocksOut(
     SHAMAN,
     "Attack",
@@ -192,7 +190,6 @@ function shamanTakesEngineer(ap: number, ko: number, held: boolean): Act {
     200,
     ap,
     ko,
-    held,
   );
 }
 
@@ -288,6 +285,7 @@ function axeCutsGunner(ap: number, ko: number): Act {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_AxeThrower_Attack.mp3",
         "sound/ORC_AxeThrower_Axe_Thrown.mp3",
         DWARF_DAMAGE,
@@ -319,6 +317,7 @@ function explodesGunner(ap: number, ko: number): Act {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/Orc_Witch_Corpse.mp3",
         DWARF_DAMAGE,
         KO_PUNCH,
@@ -436,7 +435,7 @@ const OTHER_WINS: Line[] = [
       name: `the shaman walks to ${to} and takes the engineer, and the witch, fed a meat, knocks out the gunner and explodes its body`,
       acts: [
         walk(SHAMAN, to, 4, 0),
-        shamanTakesEngineer(3, 0, true),
+        shamanTakesEngineer(3, 0),
         meatOn(WITCH, 2, 1),
         bigOnGunner(WITCH, 1, 1),
         explodesGunner(0, 2),
@@ -451,7 +450,7 @@ const OTHER_WINS: Line[] = [
         meatOn(WITCH, 3, 0),
         bigOnGunner(WITCH, 2, 0),
         explodesGunner(1, 1),
-        shamanTakesEngineer(0, 3, false),
+        shamanTakesEngineer(0, 3),
       ],
       rack: TYPHOONS_LEFT,
       falling: LAST_ENGINEER,
@@ -464,7 +463,7 @@ const OTHER_WINS: Line[] = [
       bigOnGunner(WITCH, 3, 0),
       explodesGunner(2, 1),
       walk(SHAMAN, "5,3", 1, 3),
-      shamanTakesEngineer(0, 3, true),
+      shamanTakesEngineer(0, 3),
     ],
     rack: TYPHOONS_LEFT,
     falling: LAST_ENGINEER,
@@ -501,7 +500,7 @@ const OTHER_WINS: Line[] = [
     name: "the shaman walks to 5,2, takes the engineer, and, fed a meat, knocks out the gunner, and the witch explodes its body",
     acts: [
       walk(SHAMAN, "5,2", 4, 0),
-      shamanTakesEngineer(3, 0, true),
+      shamanTakesEngineer(3, 0),
       meatOn(SHAMAN, 2, 1),
       bigOnGunner(SHAMAN, 1, 1),
       explodesGunner(0, 2),
@@ -516,7 +515,7 @@ const OTHER_WINS: Line[] = [
       meatOn(SHAMAN, 3, 0),
       bigOnGunner(SHAMAN, 2, 0),
       explodesGunner(1, 1),
-      shamanTakesEngineer(0, 3, false),
+      shamanTakesEngineer(0, 3),
     ],
     rack: TYPHOONS_LEFT,
     falling: LAST_ENGINEER,
@@ -550,7 +549,10 @@ describe("challenge046 Pain Train", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

@@ -16,7 +16,9 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   CRYSTAL_KILL,
   DWARVES,
+  FIELD_LOOP,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   endsInVictory,
   goalNote,
@@ -82,7 +84,7 @@ function grenadierTo(to: string, ap: number): Step {
  * The grenadier's lob at the crystal with `crystal` HP left: the crystal
  * takes `hit`, and the warriors around it half the lob's Power, as magic
  * their Defense doesn't stop - `splash` each, from `warriors` (6,1 and 6,3,
- * 6,2). Still held from its move the first time, so no pick-up.
+ * 6,2).
  */
 function lob(
   crystal: number,
@@ -90,7 +92,6 @@ function lob(
   splash: number,
   warriors: [number, number],
   ap: number,
-  held: boolean,
 ): Step {
   const [weak, full] = warriors;
   return step(ap, {
@@ -101,23 +102,13 @@ function lob(
       "warrior@6,3": { hp: [weak, weak - splash] },
     },
     clips: {
-      "grenadier@3,2": [
-        ...(held ? [] : ["IdleActive" as AnimName]),
-        "Attack",
-        "IdleFull",
-      ],
+      "grenadier@3,2": ["IdleActive", "Attack", "IdleFull"],
       "Crystal@7,2": ["Damaged", "IdleWeak"],
       "warrior@6,1": ["DamagedMagic", "IdleWeak"],
       "warrior@6,2": ["DamagedMagic", "Idle"],
       "warrior@6,3": ["DamagedMagic", "IdleWeak"],
     },
-    sounds: [
-      ...(held ? [] : [SELECT]),
-      THROW,
-      CRYSTAL_DAMAGE,
-      ORC_DAMAGE,
-      EXPLOSION,
-    ],
+    sounds: [SELECT, PONDER, THROW, CRYSTAL_DAMAGE, ORC_DAMAGE, EXPLOSION],
     flyouts: [
       `${hit} over Crystal@7,2`,
       ...WARRIORS.map((w) => `${splash} over ${w}`),
@@ -144,7 +135,6 @@ function breaksCrystal(
   crystal: number,
   splash: number,
   warriors: [number, number],
-  held: boolean,
 ): Step {
   const [weak, full] = warriors;
   return winning(
@@ -157,23 +147,13 @@ function breaksCrystal(
           "warrior@6,3": { hp: [weak, weak - splash] },
         },
         clips: {
-          "grenadier@3,2": [
-            ...(held ? [] : ["IdleActive" as AnimName]),
-            "Attack",
-            "IdleFull",
-          ],
+          "grenadier@3,2": ["IdleActive", "Attack", "IdleFull"],
           "Crystal@7,2": ["KnockedOut", "KnockedOutIdle"],
           ...Object.fromEntries(
             WARRIORS.map((w) => [w, ["DamagedMagic", "Defeated"]]),
           ),
         },
-        sounds: [
-          ...(held ? [] : [SELECT]),
-          THROW,
-          CRYSTAL_DESTROY,
-          ORC_DAMAGE,
-          EXPLOSION,
-        ],
+        sounds: [SELECT, PONDER, THROW, CRYSTAL_DESTROY, ORC_DAMAGE, EXPLOSION],
         flyouts: [
           `${crystal} over Crystal@7,2`,
           ...WARRIORS.map((w) => `${splash} over ${w}`),
@@ -243,7 +223,10 @@ describe("challenge023 Surprise Attack", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -293,7 +276,7 @@ describe("challenge023 Surprise Attack", () => {
         // 1125. The warriors take half the 320, 160.
         deepEqual(
           await board.act("grenadier@3,2 attacks Crystal@7,2"),
-          breaksCrystal(1125, 160, [400, 800], true),
+          breaksCrystal(1125, 160, [400, 800]),
         );
         await endsInWin(board, true);
       },
@@ -330,16 +313,11 @@ describe("challenge023 Surprise Attack", () => {
               );
               deepEqual(
                 await board.act("grenadier@3,2 attacks Crystal@7,2"),
-                lob(1125, hit, splash, [400, 800], 1, true),
+                lob(1125, hit, splash, [400, 800], 1),
               );
               deepEqual(
                 await board.act("grenadier@3,2 attacks Crystal@7,2"),
-                breaksCrystal(
-                  1125 - hit,
-                  splash,
-                  [400 - splash, 800 - splash],
-                  false,
-                ),
+                breaksCrystal(1125 - hit, splash, [400 - splash, 800 - splash]),
               );
               await endsInWin(board, true);
             },
@@ -359,7 +337,7 @@ describe("challenge023 Surprise Attack", () => {
           );
           deepEqual(
             await board.act("engineer@3,3 moves to 7,3"),
-            moved("engineer@3,3", "7,3", 3, "5,3", true),
+            moved("engineer@3,3", "7,3", 3, "5,3"),
           );
           deepEqual(
             await board.act("engineer@2,0 moves to 4,0"),
@@ -377,6 +355,7 @@ describe("challenge023 Surprise Attack", () => {
               },
               sounds: [
                 SELECT,
+                PONDER,
                 "sound/DWF_Engineer_Attack_Melee.mp3",
                 CRYSTAL_DAMAGE,
               ],
@@ -399,6 +378,7 @@ describe("challenge023 Surprise Attack", () => {
                   },
                   sounds: [
                     SELECT,
+                    PONDER,
                     "sound/DWF_Engineer_Attack_Melee.mp3",
                     CRYSTAL_DESTROY,
                   ],

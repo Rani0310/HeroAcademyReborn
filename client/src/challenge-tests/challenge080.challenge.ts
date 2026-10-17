@@ -10,10 +10,12 @@ import { withBoard } from "./harness.js";
 import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
+  FIELD_LOOP,
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   WIN_STING,
@@ -45,7 +47,7 @@ const ARCHER_OPENS = step(4, {
     "archer@0,1": ATTACKS,
     "warrior@2,1": ["DamagedUpgrade", "IdleWeak"],
   },
-  sounds: [SELECT, ARCHER_ATTACK, ORC_DAMAGE],
+  sounds: [SELECT, PONDER, ARCHER_ATTACK, ORC_DAMAGE],
   flyouts: ["240 over warrior@2,1"],
 });
 
@@ -62,7 +64,13 @@ function bashOntoPowerSquare(ap: number): Step {
       "knight@6,2": ATTACKS,
       "warrior@5,2": ["DamagedUpgrade", "Idle"],
     },
-    sounds: [SELECT, KNIGHT_ATTACK, ORC_DAMAGE, "sound/Game_Land_Sword.mp3"],
+    sounds: [
+      SELECT,
+      PONDER,
+      KNIGHT_ATTACK,
+      ORC_DAMAGE,
+      "sound/Game_Land_Sword.mp3",
+    ],
     flyouts: ["160 over warrior@5,2"],
   });
 }
@@ -74,7 +82,7 @@ const SECOND_BASH = step(2, {
     "knight@3,4": ATTACKS,
     "warrior@3,3": ["DamagedUpgrade", "Idle"],
   },
-  sounds: [SELECT, KNIGHT_ATTACK, ORC_DAMAGE],
+  sounds: [SELECT, PONDER, KNIGHT_ATTACK, ORC_DAMAGE],
   flyouts: ["160 over warrior@3,3"],
 });
 
@@ -95,7 +103,7 @@ const CHAIN = step(1, {
     "warrior@5,2": ["DamagedMagic", "IdleWeak"],
     "warrior@2,1": ["DamagedMagic", "IdleWeak"],
   },
-  sounds: [SELECT, WIZARD_ATTACK, ORC_DAMAGE, ORC_DAMAGE, ORC_DAMAGE],
+  sounds: [SELECT, PONDER, WIZARD_ATTACK, ORC_DAMAGE, ORC_DAMAGE, ORC_DAMAGE],
   flyouts: [
     "200 over warrior@5,2",
     "150 over warrior@3,3",
@@ -198,7 +206,10 @@ describe("challenge080 Warrior Bash", () => {
       deepEqual(board.game.rack, ["weapon", "inferno", null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();
@@ -301,6 +312,7 @@ describe("challenge080 Warrior Bash", () => {
             },
             sounds: [
               SELECT,
+              PONDER,
               WIZARD_ATTACK,
               ORC_DAMAGE,
               KO_PUNCH,
@@ -386,7 +398,7 @@ describe("challenge080 Warrior Bash", () => {
               "knight@3,4": ATTACKS,
               "warrior@3,3": ["DamagedUpgrade", "IdleWeak"],
             },
-            sounds: [SELECT, KNIGHT_ATTACK, ORC_DAMAGE],
+            sounds: [SELECT, PONDER, KNIGHT_ATTACK, ORC_DAMAGE],
             flyouts: ["160 over warrior@3,3"],
           }),
         );
@@ -410,6 +422,7 @@ describe("challenge080 Warrior Bash", () => {
             },
             sounds: [
               SELECT,
+              PONDER,
               WIZARD_ATTACK,
               ORC_DAMAGE,
               KO_PUNCH,
@@ -437,6 +450,7 @@ describe("challenge080 Warrior Bash", () => {
             },
             sounds: [
               SELECT,
+              PONDER,
               ARCHER_ATTACK,
               ORC_DAMAGE,
               KO_PUNCH,

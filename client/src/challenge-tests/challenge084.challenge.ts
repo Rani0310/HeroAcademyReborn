@@ -11,10 +11,12 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   downed,
@@ -87,6 +89,7 @@ function arrow(
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/Civ_Archer_Attack_Arrow.mp3",
         DAMAGE,
         ...(falls ? [KO_PUNCH, VOIDMONK_DEATH] : []),
@@ -352,7 +355,10 @@ describe("challenge084 Firestorm", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();

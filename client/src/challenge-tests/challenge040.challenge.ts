@@ -19,9 +19,11 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   AT_THE_WHEEL,
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
   OUT_OF_AP,
+  PONDER,
   SELECT,
   TEAM_KILL,
   TRIBE,
@@ -102,6 +104,7 @@ function executesWizard(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_Warrior_Attack.mp3",
         DAMAGE,
         DAMAGE,
@@ -136,6 +139,7 @@ const EXPLODES_WIZARD: Step = {
     },
     sounds: [
       SELECT,
+      PONDER,
       CORPSE,
       DAMAGE,
       KO_PUNCH,
@@ -179,6 +183,7 @@ const EXPLODES_ARCHER: Step = winning(
       },
       sounds: [
         SELECT,
+        PONDER,
         CORPSE,
         "sound/Game_Crystal_Damage_1.mp3",
         DAMAGE,
@@ -253,7 +258,10 @@ describe("challenge040 Options Galore", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -279,14 +287,14 @@ describe("challenge040 Options Galore", () => {
       );
       deepEqual(
         await board.act("warrior@2,1 moves to 0,1"),
-        moved("warrior@2,1", "0,1", 2, "1,1", true),
+        moved("warrior@2,1", "0,1", 2, "1,1"),
       );
       deepEqual(
         await board.act("warrior@2,1 moves to 0,2"),
-        moved("warrior@2,1", "0,2", 1, "0,1", true),
+        moved("warrior@2,1", "0,2", 1, "0,1"),
       );
       deepEqual(await board.act("warrior@2,1 moves to 0,3"), {
-        ...moved("warrior@2,1", "0,3", 0, "0,2", true),
+        ...moved("warrior@2,1", "0,3", 0, "0,2"),
         note: OUT_OF_AP,
         arrow: AT_THE_WHEEL,
       });

@@ -19,8 +19,10 @@ import { withBoard } from "./harness.js";
 import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   TRIBE,
@@ -96,7 +98,13 @@ function knocksOut(row: Row, ap: number, ko: number): Step {
         [WITCH]: ["IdleActive", "Attack", "IdleFull"],
         [aimed]: FALLS,
       },
-      sounds: [SELECT, "sound/Orc_Witch_Attack.mp3", DWARF_DAMAGE, KO_PUNCH],
+      sounds: [
+        SELECT,
+        PONDER,
+        "sound/Orc_Witch_Attack.mp3",
+        DWARF_DAMAGE,
+        KO_PUNCH,
+      ],
       flyouts: [`200 over ${aimed}`],
     }),
     koCount: [ko, ko + 1],
@@ -125,6 +133,7 @@ function explodes(row: Row, ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/Orc_Witch_Corpse.mp3",
         DWARF_DAMAGE,
         KO_PUNCH,
@@ -201,7 +210,10 @@ describe("challenge045 Dwarf Go Boom", () => {
       deepEqual(board.game.rack, ["typhoon", null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

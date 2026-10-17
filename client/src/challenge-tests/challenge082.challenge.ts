@@ -14,9 +14,11 @@ import {
   CONTINUE_ONLY,
   CRYSTALS_CANT_CELEBRATE,
   DAMAGE,
+  FIELD_LOOP,
   INFERNO_CAST,
   INFERNO_PICKED_UP,
   KO_PUNCH,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -68,7 +70,15 @@ function chainToPhantom(ap: number): Step {
         "voidmonk@4,1": ["DamagedMagic", "Idle"],
         "phantom@5,1": ["Death"],
       },
-      sounds: [SELECT, WIZARD_ATTACK, DAMAGE, DAMAGE, KO_PUNCH, PHANTOM_DEATH],
+      sounds: [
+        SELECT,
+        PONDER,
+        WIZARD_ATTACK,
+        DAMAGE,
+        DAMAGE,
+        KO_PUNCH,
+        PHANTOM_DEATH,
+      ],
       flyouts: ["160 over voidmonk@4,1", "100 over phantom@5,1"],
     }),
     koCount: [0, 1],
@@ -88,7 +98,7 @@ function heavySlam(ap: number): Step {
         "knight@3,1": ["IdleActive", "AttackBig", "IdleFull"],
         "voidmonk@4,1": ["DamagedUpgrade", "IdleWeak"],
       },
-      sounds: [SELECT, "sound/Civ_Human_Fighter_BigAttack.mp3", DAMAGE],
+      sounds: [SELECT, PONDER, "sound/Civ_Human_Fighter_BigAttack.mp3", DAMAGE],
       flyouts: ["480 over voidmonk@4,1"],
       banners: ["Heavy Slam! over knight@3,1"],
     }),
@@ -107,7 +117,7 @@ const BASH_ON_IMPALER = step(3, {
     "knight@5,4": ATTACKS,
     "impaler@5,3": ["Damaged", "IdleWeak"],
   },
-  sounds: [SELECT, KNIGHT_ATTACK, DAMAGE],
+  sounds: [SELECT, PONDER, KNIGHT_ATTACK, DAMAGE],
   flyouts: ["200 over impaler@5,3"],
 });
 
@@ -231,7 +241,10 @@ describe("challenge082 Cluster Bomb", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();
@@ -271,7 +284,7 @@ describe("challenge082 Cluster Bomb", () => {
               "archer@2,3": ATTACKS,
               "impaler@5,3": ["Damaged", "IdleWeak"],
             },
-            sounds: [SELECT, ARCHER_ATTACK, DAMAGE],
+            sounds: [SELECT, PONDER, ARCHER_ATTACK, DAMAGE],
             flyouts: ["300 over impaler@5,3"],
           }),
         );
@@ -358,6 +371,7 @@ describe("challenge082 Cluster Bomb", () => {
               },
               sounds: [
                 SELECT,
+                PONDER,
                 ARCHER_ATTACK,
                 DAMAGE,
                 KO_PUNCH,
@@ -402,6 +416,7 @@ describe("challenge082 Cluster Bomb", () => {
               },
               sounds: [
                 SELECT,
+                PONDER,
                 WIZARD_ATTACK,
                 DAMAGE,
                 DAMAGE,
@@ -463,6 +478,7 @@ describe("challenge082 Cluster Bomb", () => {
               },
               sounds: [
                 SELECT,
+                PONDER,
                 "sound/Civ_Human_Wizard_BigAttack.mp3",
                 DAMAGE,
                 DAMAGE,
@@ -488,7 +504,7 @@ describe("challenge082 Cluster Bomb", () => {
                 "knight@3,1": ATTACKS,
                 "voidmonk@4,1": ["DamagedUpgrade", "IdleWeak"],
               },
-              sounds: [SELECT, KNIGHT_ATTACK, DAMAGE],
+              sounds: [SELECT, PONDER, KNIGHT_ATTACK, DAMAGE],
               flyouts: ["160 over voidmonk@4,1"],
             }),
             koCount: [1, 1],

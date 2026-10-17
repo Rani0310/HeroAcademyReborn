@@ -112,8 +112,10 @@ function between(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
-/** The page's one AudioContext, made on first use or first press - see audioContext(). */
+/** The AudioContext sounds play through, made on first use or first press - see audioContext() and listenForPresses(). */
 let context: AudioContext | null = null;
+/** Whether `context` was made inside a press - the only kind Safari will start. */
+let madeInPress = false;
 /** Whether the player has pressed anything since listenForPresses: a browser won't start audio before that. */
 let unlocked = false;
 /** Whether listenForPresses has put its listeners on the page. */
@@ -128,9 +130,9 @@ const loading = new Map<string, Promise<AudioBuffer | null>>();
  * AudioContext suspended until the page gets a press, and Safari only
  * lets one start from inside the press itself, so a press anywhere (in
  * the capture phase, ahead of whatever it presses) makes the context if
- * there isn't one yet and resumes it. Every kind of press is listened
- * for, and for good: which of them may start audio differs between
- * browsers (iOS Safari holds out for the end of a touch).
+ * there isn't one Safari will start yet, and resumes it. Every kind of
+ * press is listened for, and for good: which of them may start audio
+ * differs between browsers (iOS Safari holds out for the end of a touch).
  *
  * The app calls this as the page opens (app.ts), so the press that opens a
  * board counts: the board's sounds load long after it. Calling it again
@@ -141,7 +143,15 @@ export function listenForPresses(): void {
   listening = true;
   const unlock = (): void => {
     unlocked = true;
-    void audioContext().resume();
+    // A context made outside a press (a page opened straight onto a board
+    // makes one as its sounds load) that isn't running is one Safari won't
+    // start, press or no press. Leave it be - what it has decoded plays
+    // through any context - and make another, inside this press.
+    if (!context || (!madeInPress && context.state !== "running")) {
+      context = new AudioContext();
+      madeInPress = true;
+    }
+    void context.resume();
   };
   for (const type of [
     "pointerdown",
@@ -157,7 +167,8 @@ export function listenForPresses(): void {
 /**
  * The AudioContext every sound plays through, made the first time it's
  * needed - for a page that never called listenForPresses (the dev rigs),
- * that's also when it starts listening.
+ * that's also when it starts listening. Made before any press, it's one
+ * Safari won't start, so the first press swaps it for one made then.
  */
 function audioContext(): AudioContext {
   if (!context) {
@@ -211,11 +222,20 @@ export interface PlaySoundOptions {
   loop?: boolean;
   /** Replaces the pitch a set would roll, the way the original re-pitches a sound after starting it (the tile throw's rising `1 + 0.1n`). */
   pitch?: number;
+  /**
+   * Seconds to rise from silence to its volume as it starts, in a straight
+   * line, as the original's sound manager fades one (its fades step the
+   * volume by a fixed amount per second, worked out from where it starts -
+   * see re/README.md "iOS board music").
+   */
+  fadeIn?: number;
 }
 
 /** A sound that has been asked to play, for a loop to be stopped later. */
 export interface SoundHandle {
   stop(): void;
+  /** Fades it to silence over `seconds`, in a straight line, then stops it; one that hasn't started yet never will. */
+  fadeOut(seconds: number): void;
 }
 
 /**
@@ -254,7 +274,9 @@ export function playSound(
     // Before any press it would only start later, out of place - drop it.
     if (!unlocked) return null;
   }
-  let source: AudioBufferSourceNode | null = null;
+  /** The source once it has started, and the volume it plays at. */
+  let playing: { source: AudioBufferSourceNode; level: AudioParam } | null =
+    null;
   let stopped = false;
   const start = (buffer: AudioBuffer | null): void => {
     if (!buffer || stopped) return;
@@ -263,10 +285,16 @@ export function playSound(
     node.playbackRate.value = options.pitch ?? pitch;
     node.loop = options.loop ?? false;
     const gain = ctx.createGain();
-    gain.gain.value = Math.min(1, Math.max(0, volume));
+    const full = Math.min(1, Math.max(0, volume));
+    if (options.fadeIn) {
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(full, ctx.currentTime + options.fadeIn);
+    } else {
+      gain.gain.value = full;
+    }
     node.connect(gain).connect(ctx.destination);
     node.start();
-    source = node;
+    playing = { source: node, level: gain.gain };
   };
   const ready = decoded.get(filename);
   if (ready) start(ready);
@@ -274,8 +302,35 @@ export function playSound(
   return {
     stop() {
       stopped = true;
-      source?.stop();
-      source = null;
+      playing?.source.stop();
+      playing = null;
+    },
+    fadeOut(seconds) {
+      stopped = true;
+      if (!playing) return;
+      // From wherever it is now - partway through its fade-in, say.
+      const { source, level } = playing;
+      const now = ctx.currentTime;
+      level.cancelScheduledValues(now);
+      level.setValueAtTime(level.value, now);
+      level.linearRampToValueAtTime(0, now + seconds);
+      // Still kept, so stop() can cut the fade short.
+      source.stop(now + seconds);
     },
   };
+}
+
+/** The last menu press's sound, for the next press to cut off. */
+let lastPress: SoundHandle | null = null;
+
+/**
+ * Plays a menu button's press sound (`name` as for {@link playSound}),
+ * cutting off the last press's if it's still sounding, so pressing quickly
+ * through the menus sounds every press, each in place of the one before.
+ * Only press sounds cut each other off - nothing else playSound plays is
+ * touched.
+ */
+export function playPressSound(name: string): void {
+  lastPress?.stop();
+  lastPress = playSound(name);
 }

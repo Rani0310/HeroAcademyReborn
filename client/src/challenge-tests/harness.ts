@@ -201,12 +201,19 @@ function asked<T>(act: () => T): T {
 class FakeAudioContext {
   destination = {};
   state = "running";
+  currentTime = 0;
   async resume(): Promise<void> {}
   async decodeAudioData(bytes: ArrayBuffer): Promise<{ from: string }> {
     return { from: new TextDecoder().decode(bytes) };
   }
   createGain() {
-    return { gain: { value: 1 }, connect: (node: unknown) => node };
+    const gain = {
+      value: 1,
+      setValueAtTime: (value: number) => (gain.value = value),
+      linearRampToValueAtTime: () => {},
+      cancelScheduledValues: () => {},
+    };
+    return { gain, connect: (node: unknown) => node };
   }
   createBufferSource() {
     let started: SoundStart | null = null;

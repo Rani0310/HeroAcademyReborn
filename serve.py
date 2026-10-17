@@ -183,9 +183,9 @@ ALLOWED_HEALTH_BAR_PATTERN = re.compile(
     r"^HeroAcademySteam/data/UI/Health-(Background|MainBar|EffectBar|LowWarning)(-hd)?\.png$"
 )
 
-# Every sound effect (attack/move/damage/KO cues, menu music/select, etc.) -
-# puppet-loader.ts's <Tag Type="PlaySound" Filename="sound/..."> and home.ts's
-# SOUND_ROOT both point here. Flat under data/sound/, .mp3 only - the same
+# Every sound effect (attack/move/damage/KO cues, menu music/presses, etc.) -
+# puppet-loader.ts's <Tag Type="PlaySound" Filename="sound/..."> and the
+# menus' press sounds (home.ts, challenges.ts) both point here. Flat under data/sound/, .mp3 only - the same
 # directory also holds a handful of .m4a/.caf variants that nothing in the
 # client reads, so this doesn't open those up. Its SoundSets.xml is listed
 # in ALLOWED_STEAM_DATA_FILES above.

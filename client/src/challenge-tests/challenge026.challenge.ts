@@ -19,8 +19,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DWARVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -50,7 +52,7 @@ const DEATHS = [
   "sound/Civ_Death_Archer_Element.mp3",
 ];
 
-/** The gunner's two walks: to 3,1, picked up, and on round to 5,1, still held. */
+/** The gunner's two walks, to 3,1 and on round to 5,1, each picked up afresh. */
 async function walksRound(board: Board, ap: number): Promise<void> {
   deepEqual(
     await board.act("gunner@2,2 moves to 3,1"),
@@ -58,7 +60,7 @@ async function walksRound(board: Board, ap: number): Promise<void> {
   );
   deepEqual(
     await board.act("gunner@2,2 moves to 5,1"),
-    moved("gunner@2,2", "5,1", ap - 1, "3,1", true),
+    moved("gunner@2,2", "5,1", ap - 1, "3,1"),
   );
 }
 
@@ -85,12 +87,7 @@ function hits(from: number, to: number): Step["units"] {
  * cleric, `damage` to each of the three from `hp`. Each flinches at every
  * one of its five shots, or at four and falls at the last.
  */
-function shrapnelBlast(
-  hp: number,
-  damage: number,
-  ap: number,
-  held: boolean,
-): Step {
+function shrapnelBlast(hp: number, damage: number, ap: number): Step {
   const left = Math.max(hp - damage, 0);
   const clips: AnimName[] = left
     ? [...Array<AnimName>(5).fill("Damaged"), "IdleWeak"]
@@ -99,15 +96,12 @@ function shrapnelBlast(
     ...step(ap, {
       units: hits(hp, left),
       clips: {
-        "gunner@2,2": [
-          ...(held ? [] : ["IdleActive" as AnimName]),
-          "AttackBig",
-          "IdleFull",
-        ],
+        "gunner@2,2": ["IdleActive", "AttackBig", "IdleFull"],
         ...Object.fromEntries(TARGETS.map((t) => [t, clips])),
       },
       sounds: [
-        ...(held ? [] : [SELECT]),
+        SELECT,
+        PONDER,
         BLAST_LEAP,
         ...Array<string[]>(5).fill([BLAST_SHOT, DAMAGE]).flat(),
         ...(left ? [] : [KO_PUNCH, KO_PUNCH, KO_PUNCH, ...DEATHS]),
@@ -155,7 +149,10 @@ describe("challenge026 Shotgun Fun", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -197,7 +194,7 @@ describe("challenge026 Shotgun Fun", () => {
       // third less at range: 900 each, more than their 800.
       deepEqual(
         await board.act("gunner@2,2 attacks cleric@4,2"),
-        winning(shrapnelBlast(800, 900, 0, true), ["gunner@2,2"]),
+        winning(shrapnelBlast(800, 900, 0), ["gunner@2,2"]),
       );
       await endsInWin(board, [null, null, "shatter", null, null, null]);
     }));
@@ -213,7 +210,7 @@ describe("challenge026 Shotgun Fun", () => {
         // 300 x3, a third less at range: 600 each, leaving 200.
         deepEqual(
           await board.act("gunner@2,2 attacks cleric@4,2"),
-          shrapnelBlast(800, 600, 1, true),
+          shrapnelBlast(800, 600, 1),
         );
         // The scroll's spent: a plain 200, all each has left.
         deepEqual(
@@ -228,6 +225,7 @@ describe("challenge026 Shotgun Fun", () => {
                 },
                 sounds: [
                   SELECT,
+                  PONDER,
                   SHOT,
                   DAMAGE,
                   KO_PUNCH,
@@ -249,25 +247,25 @@ describe("challenge026 Shotgun Fun", () => {
       withBoard("challenge026", async (board) => {
         await board.tapNote();
         await walksRound(board, 4);
-        // Still held from its walk, so no pick-up: 200 each, leaving 600.
+        // Picked up again after its walk: 200 each, leaving 600.
         deepEqual(
           await board.act("gunner@2,2 attacks cleric@4,2"),
           step(2, {
             units: hits(800, 600),
             clips: {
-              "gunner@2,2": ["Attack", "IdleFull"],
+              "gunner@2,2": ["IdleActive", "Attack", "IdleFull"],
               ...Object.fromEntries(
                 TARGETS.map((t) => [t, ["Damaged", "Idle"]]),
               ),
             },
-            sounds: [SHOT, DAMAGE],
+            sounds: [SELECT, PONDER, SHOT, DAMAGE],
             flyouts: TARGETS.map((t) => `200 over ${t}`),
           }),
         );
         deepEqual(await board.act("scroll on gunner@2,2"), scrollOnGunner(1));
         deepEqual(
           await board.act("gunner@2,2 attacks cleric@4,2"),
-          winning(shrapnelBlast(600, 600, 0, false), ["gunner@2,2"]),
+          winning(shrapnelBlast(600, 600, 0), ["gunner@2,2"]),
         );
         await endsInWin(board, [null, "weapon", "shatter", null, null, null]);
       }));

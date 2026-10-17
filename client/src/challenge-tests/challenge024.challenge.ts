@@ -13,8 +13,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DWARVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   endsInVictory,
@@ -64,6 +66,7 @@ function rocket(ap: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/DWF_Bazooka_Fire.mp3",
         DAMAGE,
         "sound/Tile_Resist_Magic.mp3",
@@ -96,22 +99,17 @@ function engineerUp(ap: number, ko: number): Step {
  * engineer@1,3's blow on the void monk: 200 Power, +140 on the Power
  * square (100 x its PremiumBonus of 1.4), x1.05 for paladin@4,4's aura
  * beside it - 357, shown to the nearest 5 as 355 - through 20% Defense:
- * 285. Its Resist square doesn't stop a physical blow. Still held from its
- * move, it goes without the pick-up.
+ * 285. Its Resist square doesn't stop a physical blow.
  */
-function engineerHits(ap: number, ko: number, held: boolean): Step {
+function engineerHits(ap: number, ko: number): Step {
   return {
     ...step(ap, {
       units: { "voidmonk@5,2": { hp: [550, 265] } },
       clips: {
-        "engineer@1,3": [
-          ...(held ? [] : ["IdleActive" as AnimName]),
-          "Attack",
-          "IdleFull",
-        ],
+        "engineer@1,3": ["IdleActive", "Attack", "IdleFull"],
         "voidmonk@5,2": ["DamagedUpgrade", "IdleWeak"],
       },
-      sounds: [...(held ? [] : [SELECT]), ENGINEER_ATTACK, DAMAGE],
+      sounds: [SELECT, PONDER, ENGINEER_ATTACK, DAMAGE],
       flyouts: ["285 over voidmonk@5,2"],
     }),
     koCount: [ko, ko],
@@ -129,6 +127,7 @@ function engineerFinishes(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         ENGINEER_ATTACK,
         DAMAGE,
         KO_PUNCH,
@@ -151,6 +150,7 @@ function paladinFinishes(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/DWF_Paladin_Melee.mp3",
         DAMAGE,
         KO_PUNCH,
@@ -204,7 +204,10 @@ describe("challenge024 Team Effort", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -241,7 +244,7 @@ describe("challenge024 Team Effort", () => {
       deepEqual(await board.act("engineer@1,3 moves to 3,3"), engineerUp(3, 1));
       deepEqual(
         await board.act("engineer@1,3 attacks voidmonk@5,2"),
-        engineerHits(2, 1, true),
+        engineerHits(2, 1),
       );
       deepEqual(
         await board.act("engineer@1,3 attacks voidmonk@5,2"),
@@ -269,7 +272,7 @@ describe("challenge024 Team Effort", () => {
         );
         deepEqual(
           await board.act("engineer@1,3 attacks voidmonk@5,2"),
-          engineerHits(2, 1, false),
+          engineerHits(2, 1),
         );
         deepEqual(
           await board.act("paladin@3,1 attacks impaler@5,1"),

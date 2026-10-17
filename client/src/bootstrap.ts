@@ -47,11 +47,16 @@ import type { Rng } from "@heroacademy/rules";
 const ENDING_CHOICES_DELAY_MS = 2500;
 
 /**
- * The end card's press. The menus play the same sound, but through their
- * own <audio> (home.ts), so nothing decodes it for sound.ts unless the
- * board does - see startGame.
+ * The end card's presses, by button, preloaded with the board - see
+ * startGame. The large one's is what the original's card hands its popup
+ * for its main button (see re/README.md "iOS end-of-challenge card"). The
+ * original gives the small one no sound at all; it keeps the home menu's
+ * press here for now.
  */
-const ENDING_CHOICE_SOUND = "sound/UI_Front_End_Select.mp3";
+const ENDING_CHOICE_SOUNDS: Record<EndingChoice["size"], string> = {
+  large: "sound/Game_Submit_Round.mp3",
+  small: "sound/UI_Front_End_Select.mp3",
+};
 
 /** The board's back button's press, preloaded the same way - see startGame. */
 const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
@@ -76,7 +81,7 @@ const ENDING_CARD_ART = [
  * Tutorial" in the tutorials) over a small "Back" to the list it came from;
  * after the division's last, just the small button, saying "Continue" and
  * still going back to the list. All labelled with the game's own strings,
- * all playing the menu's press sound. An undo takes the card away again
+ * each sounding as its size says (ENDING_CHOICE_SOUNDS). An undo takes the card away again
  * with the rest of the celebration. On the app's board (startGame's
  * `screen`), the next challenge swaps its board in for this one and the
  * small button leaves; on a dev rig's page, each loads its screen's
@@ -103,7 +108,7 @@ function wireEndingChoices(
     label: lookupString(label),
     size,
     choose: () => {
-      playSound(ENDING_CHOICE_SOUND);
+      playSound(ENDING_CHOICE_SOUNDS[size]);
       if (screen) inApp(screen);
       else location.href = routeUrl(route);
     },
@@ -246,7 +251,7 @@ export async function startGame(
     // presses are heard the moment they're pressed, rather than once they
     // have loaded. GameController.start() preloads the board's own sounds;
     // these are the buttons this file wires up.
-    preloadSounds([BACK_BUTTON_SOUND, ENDING_CHOICE_SOUND]),
+    preloadSounds([BACK_BUTTON_SOUND, ...Object.values(ENDING_CHOICE_SOUNDS)]),
     Promise.all(ENDING_CARD_ART.map(loadTexture)),
   ]);
 

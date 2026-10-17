@@ -16,8 +16,10 @@ import {
   AT_THE_WHEEL,
   CRYSTAL_KILL,
   DWARVES,
+  FIELD_LOOP,
   NEXT_OR_BACK,
   OUT_OF_AP,
+  PONDER,
   SELECT,
   WHEEL,
   endsInVictory,
@@ -63,7 +65,7 @@ function rocket(crystal: number, hit: number, ap: number): Step {
       "bazooka@3,2": ["IdleActive", "Attack", "IdleFull"],
       "Crystal@6,2": ["Damaged", "IdleWeak"],
     },
-    sounds: [SELECT, FIRE, CRYSTAL_DAMAGE, EXPLOSION],
+    sounds: [SELECT, PONDER, FIRE, CRYSTAL_DAMAGE, EXPLOSION],
     flyouts: [`${hit} over Crystal@6,2`],
   });
 }
@@ -78,7 +80,7 @@ function breaksCrystal(crystal: number, team: string[]): Step {
           "bazooka@3,2": ["IdleActive", "Attack", "IdleFull"],
           "Crystal@6,2": ["KnockedOut", "KnockedOutIdle"],
         },
-        sounds: [SELECT, FIRE, CRYSTAL_DESTROY, EXPLOSION],
+        sounds: [SELECT, PONDER, FIRE, CRYSTAL_DESTROY, EXPLOSION],
         flyouts: [`${crystal} over Crystal@6,2`],
       }),
       koCount: [0, 1],
@@ -152,7 +154,10 @@ describe("challenge021 Pick Me, Pick Me!", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -176,14 +181,14 @@ describe("challenge021 Pick Me, Pick Me!", () => {
       );
       deepEqual(
         await board.act("engineer@3,2 moves to 2,1"),
-        moved("engineer@3,2", "2,1", 2, "3,1", true),
+        moved("engineer@3,2", "2,1", 2, "3,1"),
       );
       deepEqual(
         await board.act("engineer@3,2 moves to 2,0"),
-        moved("engineer@3,2", "2,0", 1, "2,1", true),
+        moved("engineer@3,2", "2,0", 1, "2,1"),
       );
       deepEqual(await board.act("engineer@3,2 moves to 1,1"), {
-        ...moved("engineer@3,2", "1,1", 0, "2,0", true),
+        ...moved("engineer@3,2", "1,1", 0, "2,0"),
         note: OUT_OF_AP,
         arrow: AT_THE_WHEEL,
       });
