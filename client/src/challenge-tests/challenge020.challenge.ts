@@ -90,15 +90,14 @@ function hitUnits(hits: Hit[]): { units: Step["units"]; knockedOut: string[] } {
  * standing is at or under half health, so rests in IdleWeak. The sounds:
  * the throw, one damage sound for the whole blast, a punch for each
  * knockout, the explosion, then the death cries - the archers', then the
- * knight's, a moment further into its fall. Still `held` from its walk,
- * the grenadier goes without the pick-up.
+ * knight's, a moment further into its fall.
  */
 function lob(
   target: string,
   ap: number,
   ko: number,
   hits: Hit[],
-  { held = false, big = false } = {},
+  { big = false } = {},
 ): Act {
   const { units, knockedOut } = hitUnits(hits);
   const archers = knockedOut.filter((u) => u.startsWith("archer"));
@@ -108,11 +107,7 @@ function lob(
       ...step(ap, {
         units,
         clips: {
-          [GRENADIER]: [
-            ...(held ? [] : ["IdleActive" as AnimName]),
-            big ? "AttackBig" : "Attack",
-            "IdleFull",
-          ],
+          [GRENADIER]: ["IdleActive", big ? "AttackBig" : "Attack", "IdleFull"],
           ...Object.fromEntries(
             hits.map(([unit, , to]) => [
               unit,
@@ -123,7 +118,8 @@ function lob(
           ),
         },
         sounds: [
-          ...(held ? [] : [SELECT, PONDER]),
+          SELECT,
+          PONDER,
           ...(big ? [DETONATION] : []),
           THROW,
           DAMAGE,
@@ -220,9 +216,9 @@ function weaponOn(ap: number, ko: number): Act {
 }
 
 /**
- * `unit` walking to `to`, from `from` - where it started, unless given -
- * `held` if it walked last. 5,1 is where archer@5,1 lay when it's walked
- * onto: the walk stomps its body off the board.
+ * `unit` walking to `to`, from `from` - where it started, unless given.
+ * 5,1 is where archer@5,1 lay when it's walked onto: the walk stomps its
+ * body off the board.
  */
 function walk(
   unit: string,
@@ -230,9 +226,8 @@ function walk(
   ap: number,
   ko: number,
   from?: string,
-  held = false,
 ): Act {
-  const walked = moved(unit, to, ap, from, held);
+  const walked = moved(unit, to, ap, from);
   const stomps = to === "5,1";
   return [
     `${unit} moves to ${to}`,
@@ -250,7 +245,7 @@ function walk(
 }
 
 /**
- * Still held from its walk, so no pick-up: the bazooka's rocket on the
+ * Picked up again after its walk, the bazooka's rocket on the
  * knight three tiles off, 300 of magic for its 250, and 60 on the three
  * archers beside it, two of whom it shoves a tile away - archer@4,3's way
  * out is the gunner's tile, so it stays.
@@ -267,13 +262,15 @@ function rocket(ap: number): Act {
           "archer@4,3": { hp: [200, 140] },
         },
         clips: {
-          [BAZOOKA]: ["Attack", "IdleFull"],
+          [BAZOOKA]: ["IdleActive", "Attack", "IdleFull"],
           "knight@5,2": FALLS,
           "archer@5,3": ["DamagedMagic", "IdleWeak"],
           "archer@5,1": ["DamagedMagic", "IdleWeak"],
           "archer@4,3": ["DamagedMagic", "IdleWeak"],
         },
         sounds: [
+          SELECT,
+          PONDER,
           "sound/DWF_Bazooka_Fire.mp3",
           DAMAGE,
           KO_PUNCH,
@@ -504,7 +501,7 @@ const OTHER_WINS: Line[] = [
           ["archer@5,1", 200, 0],
           ["archer@4,3", 200, 0],
         ],
-        { held: true, big: true },
+        { big: true },
       ),
       // The scroll's spent, the weapon isn't: 300.
       lob("archer@6,0", 0, 4, [["archer@6,0", 80, 0]]),
@@ -527,7 +524,7 @@ const OTHER_WINS: Line[] = [
           ["knight@5,2", 250, 0],
           ["archer@5,3", 400, 0],
         ],
-        { held: true, big: true },
+        { big: true },
       ),
       lob("archer@5,1", 0, 3, [
         ["archer@5,1", 200, 0],
@@ -546,7 +543,7 @@ const OTHER_WINS: Line[] = [
     acts: [
       scrollOn(GRENADIER, 4, 0),
       walk(GRENADIER, via!, 3, 0),
-      walk(GRENADIER, to!, 2, 0, via, true),
+      walk(GRENADIER, to!, 2, 0, via),
       lob(
         "archer@5,3",
         1,
@@ -556,7 +553,7 @@ const OTHER_WINS: Line[] = [
           ["knight@5,2", 250, 0],
           ["archer@4,3", 200, 0],
         ],
-        { held: true, big: true },
+        { big: true },
       ),
       lob("archer@5,1", 0, 3, [
         ["archer@5,1", 200, 0],
@@ -573,17 +570,11 @@ const OTHER_WINS: Line[] = [
       acts: [
         weaponOn(4, 0),
         walk(GRENADIER, to, 3, 0),
-        lob(
-          "archer@5,1",
-          2,
-          0,
-          [
-            ["archer@5,1", 200, 0],
-            ["knight@5,2", 250, 100],
-            ["archer@6,0", 80, 0],
-          ],
-          { held: true },
-        ),
+        lob("archer@5,1", 2, 0, [
+          ["archer@5,1", 200, 0],
+          ["knight@5,2", 250, 100],
+          ["archer@6,0", 80, 0],
+        ]),
         scrollOn(GRENADIER, 1, 2),
         lob(
           target,
@@ -612,16 +603,10 @@ const OTHER_WINS: Line[] = [
     acts: [
       weaponOn(4, 0),
       walk(GRENADIER, "4,0", 3, 0),
-      lob(
-        "archer@6,0",
-        2,
-        0,
-        [
-          ["archer@6,0", 80, 0],
-          ["archer@5,1", 200, 50],
-        ],
-        { held: true },
-      ),
+      lob("archer@6,0", 2, 0, [
+        ["archer@6,0", 80, 0],
+        ["archer@5,1", 200, 50],
+      ]),
       scrollOn(GRENADIER, 1, 1),
       lob(
         "knight@5,2",
@@ -654,7 +639,7 @@ const OTHER_WINS: Line[] = [
     name: `the grenadier walks to ${via} and lobs at archer@5,1, then, scrolled, to ${to} for Detonation on archer@5,3`,
     acts: [
       walk(GRENADIER, via!, 4, 0),
-      lob("archer@5,1", 3, 0, PLAIN_ON_51, { held: true }),
+      lob("archer@5,1", 3, 0, PLAIN_ON_51),
       scrollOn(GRENADIER, 2, 2),
       walk(GRENADIER, to!, 1, 2, via),
       lob(
@@ -666,7 +651,7 @@ const OTHER_WINS: Line[] = [
           ["knight@5,2", 150, 0],
           ["archer@4,3", 200, 0],
         ],
-        { held: true, big: true },
+        { big: true },
       ),
     ],
     rack: WEAPON_LEFT,
@@ -685,19 +670,13 @@ const OTHER_WINS: Line[] = [
     name: `the grenadier walks to ${via} and lobs at archer@5,1, then to ${to} for two lobs at archer@5,3`,
     acts: [
       walk(GRENADIER, via!, 4, 0),
-      lob("archer@5,1", 3, 0, PLAIN_ON_51, { held: true }),
+      lob("archer@5,1", 3, 0, PLAIN_ON_51),
       walk(GRENADIER, to!, 2, 2, via),
-      lob(
-        "archer@5,3",
-        1,
-        2,
-        [
-          ["archer@5,3", 400, 200],
-          ["knight@5,2", 150, 50],
-          ["archer@4,3", 200, 100],
-        ],
-        { held: true },
-      ),
+      lob("archer@5,3", 1, 2, [
+        ["archer@5,3", 400, 200],
+        ["knight@5,2", 150, 50],
+        ["archer@4,3", 200, 100],
+      ]),
       lob("archer@5,3", 0, 2, [
         ["archer@5,3", 200, 0],
         ["knight@5,2", 50, 0],
@@ -713,8 +692,8 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks by 3,0 to 3,2 and lobs at archer@5,3, archer@5,1 and archer@5,3",
     acts: [
       walk(GRENADIER, "3,0", 4, 0),
-      walk(GRENADIER, "3,2", 3, 0, "3,0", true),
-      lob("archer@5,3", 2, 0, PLAIN_ON_53, { held: true }),
+      walk(GRENADIER, "3,2", 3, 0, "3,0"),
+      lob("archer@5,3", 2, 0, PLAIN_ON_53),
       lob("archer@5,1", 1, 0, [
         ["archer@5,1", 200, 0],
         ["knight@5,2", 150, 50],
@@ -736,8 +715,8 @@ const OTHER_WINS: Line[] = [
     name: `the grenadier walks by ${via} to ${to} and lobs at archer@5,3 twice, then archer@5,1`,
     acts: [
       walk(GRENADIER, via!, 4, 0),
-      walk(GRENADIER, to!, 3, 0, via, true),
-      lob("archer@5,3", 2, 0, PLAIN_ON_53, { held: true }),
+      walk(GRENADIER, to!, 3, 0, via),
+      lob("archer@5,3", 2, 0, PLAIN_ON_53),
       lob("archer@5,3", 1, 0, [
         ["archer@5,3", 200, 0],
         ["knight@5,2", 150, 50],
@@ -759,7 +738,7 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at the knight, then Detonation on it, and a lob at archer@6,0",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT, { held: true }),
+      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT),
       scrollOn(GRENADIER, 2, 0),
       lob(
         "knight@5,2",
@@ -785,17 +764,11 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at archer@4,3, then Detonation on the knight, and a lob at archer@6,0",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob(
-        "archer@4,3",
-        3,
-        0,
-        [
-          ["archer@4,3", 200, 0],
-          ["knight@5,2", 250, 150],
-          ["archer@5,3", 400, 300],
-        ],
-        { held: true },
-      ),
+      lob("archer@4,3", 3, 0, [
+        ["archer@4,3", 200, 0],
+        ["knight@5,2", 250, 150],
+        ["archer@5,3", 400, 300],
+      ]),
       scrollOn(GRENADIER, 2, 1),
       lob(
         "knight@5,2",
@@ -821,7 +794,7 @@ const OTHER_WINS: Line[] = [
     name: `the grenadier walks to ${to} and lobs at the knight, then Detonation on archer@4,3, and a lob at ${last}`,
     acts: [
       walk(GRENADIER, to!, 4, 0),
-      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT, { held: true }),
+      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT),
       scrollOn(GRENADIER, 2, 0),
       lob(
         "archer@4,3",
@@ -856,7 +829,7 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at the knight and archer@5,1, then Detonation on archer@4,3",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT, { held: true }),
+      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT),
       lob("archer@5,1", 2, 0, [
         ["archer@5,1", 100, 0],
         ["knight@5,2", 50, 0],
@@ -881,7 +854,7 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at the knight and archer@6,0, then Detonation on archer@4,3",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT, { held: true }),
+      lob("knight@5,2", 3, 0, PLAIN_ON_KNIGHT),
       lob("archer@6,0", 2, 0, [
         ["archer@6,0", 80, 0],
         ["archer@5,1", 100, 0],
@@ -906,16 +879,10 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at archer@6,0 and the knight, then Detonation on the knight",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob(
-        "archer@6,0",
-        3,
-        0,
-        [
-          ["archer@6,0", 80, 0],
-          ["archer@5,1", 200, 100],
-        ],
-        { held: true },
-      ),
+      lob("archer@6,0", 3, 0, [
+        ["archer@6,0", 80, 0],
+        ["archer@5,1", 200, 100],
+      ]),
       lob("knight@5,2", 2, 1, [
         ["knight@5,2", 250, 50],
         ["archer@5,3", 400, 300],
@@ -945,7 +912,7 @@ const OTHER_WINS: Line[] = [
       name: `the grenadier walks to ${to} and lobs at archer@5,1, then, scrolled and armed, Detonation on ${target === "knight@5,2" ? "the knight" : target}`,
       acts: [
         walk(GRENADIER, to, 4, 0),
-        lob("archer@5,1", 3, 0, PLAIN_ON_51, { held: true }),
+        lob("archer@5,1", 3, 0, PLAIN_ON_51),
         scrollOn(GRENADIER, 2, 2),
         weaponOn(1, 2),
         lob(
@@ -974,16 +941,10 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at archer@6,0, then, scrolled and armed, Detonation on the knight",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob(
-        "archer@6,0",
-        3,
-        0,
-        [
-          ["archer@6,0", 80, 0],
-          ["archer@5,1", 200, 100],
-        ],
-        { held: true },
-      ),
+      lob("archer@6,0", 3, 0, [
+        ["archer@6,0", 80, 0],
+        ["archer@5,1", 200, 100],
+      ]),
       scrollOn(GRENADIER, 2, 1),
       weaponOn(1, 1),
       lob(
@@ -1008,7 +969,7 @@ const OTHER_WINS: Line[] = [
     name: `the grenadier walks to ${to} and lobs at archer@5,1 and archer@4,3, then Detonation on the knight`,
     acts: [
       walk(GRENADIER, to, 4, 0),
-      lob("archer@5,1", 3, 0, PLAIN_ON_51, { held: true }),
+      lob("archer@5,1", 3, 0, PLAIN_ON_51),
       lob("archer@4,3", 2, 2, [
         ["archer@4,3", 200, 0],
         ["knight@5,2", 150, 50],
@@ -1033,17 +994,11 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 4,0 and lobs at archer@4,3 and archer@6,0, then Detonation on the knight",
     acts: [
       walk(GRENADIER, "4,0", 4, 0),
-      lob(
-        "archer@4,3",
-        3,
-        0,
-        [
-          ["archer@4,3", 200, 0],
-          ["knight@5,2", 250, 150],
-          ["archer@5,3", 400, 300],
-        ],
-        { held: true },
-      ),
+      lob("archer@4,3", 3, 0, [
+        ["archer@4,3", 200, 0],
+        ["knight@5,2", 250, 150],
+        ["archer@5,3", 400, 300],
+      ]),
       lob("archer@6,0", 2, 1, [
         ["archer@6,0", 80, 0],
         ["archer@5,1", 200, 100],
@@ -1068,7 +1023,7 @@ const OTHER_WINS: Line[] = [
     name: "the grenadier walks to 3,1 and lobs at archer@5,1 and the knight, then Detonation on archer@4,3",
     acts: [
       walk(GRENADIER, "3,1", 4, 0),
-      lob("archer@5,1", 3, 0, PLAIN_ON_51, { held: true }),
+      lob("archer@5,1", 3, 0, PLAIN_ON_51),
       lob("knight@5,2", 2, 2, [
         ["knight@5,2", 150, 0],
         ["archer@5,3", 400, 300],

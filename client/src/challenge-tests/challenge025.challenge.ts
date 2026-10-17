@@ -69,16 +69,9 @@ function scrollOnGrenadier(ap: number): Step {
  * A lob at the knight, plain or scrolled (`big`): its Power x1.05 for the
  * paladin's aura - 210, or 630 scrolled - on the knight, and half that on
  * the four around it, all of it magic, which none of them resists: the
- * knight from `knight` and the rest from `around`. Unless it was still
- * held from its walk, the grenadier is picked up first.
+ * knight from `knight` and the rest from `around`.
  */
-function lob(
-  knight: number,
-  around: number,
-  big: boolean,
-  ap: number,
-  held: boolean,
-): Step {
+function lob(knight: number, around: number, big: boolean, ap: number): Step {
   const hit = big ? 630 : 210;
   const left = { knight: knight - hit, around: around - hit / 2 };
   const rest = (hp: number, max: number): AnimName =>
@@ -92,18 +85,15 @@ function lob(
       ),
     },
     clips: {
-      "grenadier@2,0": [
-        ...(held ? [] : ["IdleActive" as AnimName]),
-        big ? "AttackBig" : "Attack",
-        "IdleFull",
-      ],
+      "grenadier@2,0": ["IdleActive", big ? "AttackBig" : "Attack", "IdleFull"],
       [KNIGHT]: [flinch, rest(left.knight, 1000)],
       ...Object.fromEntries(
         AROUND.map((u) => [u, [flinch, rest(left.around, 800)]]),
       ),
     },
     sounds: [
-      ...(held ? [] : [SELECT, PONDER]),
+      SELECT,
+      PONDER,
       ...(big ? [DETONATION] : []),
       THROW,
       DAMAGE,
@@ -117,7 +107,7 @@ function lob(
   });
 }
 
-/** The lob that knocks out all five, the knight from `knight` and the rest from `around` - never held, after an attack or the scroll. */
+/** The lob that knocks out all five, the knight from `knight` and the rest from `around`. */
 function lobFinishes(knight: number, around: number, big: boolean): Step {
   return winning(
     {
@@ -239,11 +229,11 @@ describe("challenge025 Decisions", () => {
       deepEqual(await board.act("grenadier@2,0 moves to 2,2"), walksUp(3));
       deepEqual(
         await board.act("grenadier@2,0 attacks knight@4,2"),
-        lob(1000, 520, true, 2, true),
+        lob(1000, 520, true, 2),
       );
       deepEqual(
         await board.act("grenadier@2,0 attacks knight@4,2"),
-        lob(370, 205, false, 1, false),
+        lob(370, 205, false, 1),
       );
       // 210 and 105, more than the 160 and 100 left.
       deepEqual(
@@ -261,11 +251,11 @@ describe("challenge025 Decisions", () => {
         deepEqual(await board.act("grenadier@2,0 moves to 2,2"), walksUp(4));
         deepEqual(
           await board.act("grenadier@2,0 attacks knight@4,2"),
-          lob(1000, 520, false, 3, true),
+          lob(1000, 520, false, 3),
         );
         deepEqual(
           await board.act("grenadier@2,0 attacks knight@4,2"),
-          lob(790, 415, false, 2, false),
+          lob(790, 415, false, 2),
         );
         deepEqual(
           await board.act("scroll on grenadier@2,0"),
@@ -287,7 +277,7 @@ describe("challenge025 Decisions", () => {
         deepEqual(await board.act("grenadier@2,0 moves to 2,2"), walksUp(4));
         deepEqual(
           await board.act("grenadier@2,0 attacks knight@4,2"),
-          lob(1000, 520, false, 3, true),
+          lob(1000, 520, false, 3),
         );
         deepEqual(
           await board.act("scroll on grenadier@2,0"),
@@ -295,7 +285,7 @@ describe("challenge025 Decisions", () => {
         );
         deepEqual(
           await board.act("grenadier@2,0 attacks knight@4,2"),
-          lob(790, 415, true, 1, false),
+          lob(790, 415, true, 1),
         );
         deepEqual(
           await board.act("grenadier@2,0 attacks knight@4,2"),

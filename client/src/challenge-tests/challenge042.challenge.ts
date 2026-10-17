@@ -130,16 +130,11 @@ function lunge(
  * less its Defense, 105 - and pulling knight@6,2 a square toward him, to
  * 5,1, where it flinches with plain Damaged. It plays his Ability clip;
  * the pulled knight's flinch, at its Ability tag, sounds before the blow.
- * `held` from his walk to 5,0, he goes without the pick-up.
  */
-function spin(hits: Hit[], held: boolean, ap: number, ko: number): Step {
+function spin(hits: Hit[], ap: number, ko: number): Step {
   const units: Step["units"] = { "knight@6,2": { at: ["6,2", "5,1"] } };
   const clips: Step["clips"] = {
-    [CHIEFTAIN]: [
-      ...(held ? [] : ["IdleActive" as AnimName]),
-      "Ability",
-      "IdleFull",
-    ],
+    [CHIEFTAIN]: ["IdleActive", "Ability", "IdleFull"],
     "knight@6,2": ["Damaged", "IdleFull"],
   };
   for (const [unit, from, to] of hits) {
@@ -153,7 +148,8 @@ function spin(hits: Hit[], held: boolean, ap: number, ko: number): Step {
       units,
       clips,
       sounds: [
-        ...(held ? [] : [SELECT, PONDER]),
+        SELECT,
+        PONDER,
         "sound/ORC_Cheiftain_Whirlwind.mp3",
         DAMAGE,
         DAMAGE,
@@ -166,19 +162,13 @@ function spin(hits: Hit[], held: boolean, ap: number, ko: number): Step {
   };
 }
 
-/** The warrior's walk, still held if it walked last. */
-function warriorTo(
-  to: string,
-  ap: number,
-  ko: number,
-  from = "4,2",
-  held = false,
-): Step {
-  return { ...moved(WARRIOR, to, ap, from, held), koCount: [ko, ko] };
+/** The warrior's walk. */
+function warriorTo(to: string, ap: number, ko: number, from = "4,2"): Step {
+  return { ...moved(WARRIOR, to, ap, from), koCount: [ko, ko] };
 }
 
 /**
- * Still held from its walk, the warrior executes the crystal, Wounded at
+ * Picked up again after its walk, the warrior executes the crystal, Wounded at
  * 900/9000: the execute's flat 1,000,000 takes the 900 it has left. Its
  * three hits make the crystal flinch twice, rest and break at the third.
  * The knights still standing (all but knight@4,0 unless it's `down`) are
@@ -192,11 +182,13 @@ function breaksCrystal(ko: number, down: boolean): Step {
       ...step(0, {
         units: { "Crystal@7,2": { hp: [900, 0], knockedOut: true } },
         clips: {
-          [WARRIOR]: ["Ability", "IdleFull"],
+          [WARRIOR]: ["IdleActive", "Ability", "IdleFull"],
           "Crystal@7,2": ["Damaged", "Damaged", "IdleWeak", ...FALLS],
           ...Object.fromEntries(standingKnights.map((k) => [k, ["Defeated"]])),
         },
         sounds: [
+          SELECT,
+          PONDER,
           "sound/ORC_Warrior_Attack.mp3",
           "sound/Game_Crystal_Damage_1.mp3",
           "sound/Game_Crystal_Damage_1.mp3",
@@ -305,7 +297,7 @@ describe("challenge042 Clear a Path", () => {
         // Now beside it: knight@4,0's body takes nothing.
         deepEqual(
           await board.act(`${CHIEFTAIN} attacks knight@6,0`),
-          spin([["knight@6,0", 840, 680]], false, 2, 1),
+          spin([["knight@6,0", 840, 680]], 2, 1),
         );
         deepEqual(
           await board.act(`${WARRIOR} moves to 6,2`),
@@ -352,7 +344,6 @@ describe("challenge042 Clear a Path", () => {
                       ["knight@6,0", 1000, 840],
                       ["knight@4,0", 40, 0],
                     ],
-                true,
                 2,
                 0,
               ),
@@ -385,7 +376,7 @@ describe("challenge042 Clear a Path", () => {
             );
             deepEqual(
               await board.act(`${CHIEFTAIN} moves to 5,0`),
-              moved(CHIEFTAIN, "5,0", 3, "3,0", true),
+              moved(CHIEFTAIN, "5,0", 3, "3,0"),
             );
             deepEqual(
               await board.act(`${CHIEFTAIN} attacks ${target}`),
@@ -399,7 +390,6 @@ describe("challenge042 Clear a Path", () => {
                       ["knight@6,0", 1000, 840],
                       ["knight@4,0", 200, 95],
                     ],
-                true,
                 2,
                 0,
               ),
@@ -434,15 +424,15 @@ describe("challenge042 Clear a Path", () => {
             );
             deepEqual(
               await board.act(`${WARRIOR} moves to 6,1`),
-              warriorTo("6,1", 3, 0, first, true),
+              warriorTo("6,1", 3, 0, first),
             );
             deepEqual(
               await board.act(`${WARRIOR} moves to 8,1`),
-              warriorTo("8,1", 2, 0, "6,1", true),
+              warriorTo("8,1", 2, 0, "6,1"),
             );
             deepEqual(
               await board.act(`${WARRIOR} moves to 8,2`),
-              warriorTo("8,2", 1, 0, "8,1", true),
+              warriorTo("8,2", 1, 0, "8,1"),
             );
             deepEqual(
               await board.act(`${WARRIOR} attacks Crystal@7,2`),

@@ -102,27 +102,26 @@ const RAISE: Step = {
 
 /**
  * A shot that knocks out an archer, all 200 of it: the phantom's 100
- * Power, +100 for the Power square it rose on, or the necromancer's 200 -
- * without the pick-up when it's still `held` from its move. Takes the
- * knockouts to `ko`.
+ * Power, +100 for the Power square it rose on, or the necromancer's 200.
+ * Takes the knockouts to `ko`.
  */
 function shootsArcher(
   by: "phantom" | "necromancer",
   archer: string,
   ap: number,
   ko: number,
-  held = false,
 ): Step {
   const shooter = by === "phantom" ? "phantom@6,2" : "necromancer@3,2";
   return {
     ...step(ap, {
       units: { [archer]: { hp: [200, 0], knockedOut: true } },
       clips: {
-        [shooter]: held ? ["Attack", "IdleFull"] : ATTACKS,
+        [shooter]: ATTACKS,
         [archer]: FALLS,
       },
       sounds: [
-        ...(held ? [] : [SELECT, PONDER]),
+        SELECT,
+        PONDER,
         by === "phantom" ? SPELL : NECRO_ATTACK,
         DAMAGE,
         KO_PUNCH,
@@ -276,7 +275,7 @@ describe("challenge002 Three vs. Three", () => {
       }));
 
     // No phantom: after the burn the necromancer walks in reach of both
-    // archers and shoots them itself, the first still held from its walk.
+    // archers and shoots them itself.
     // From 4,2 its bolt has three tiles to fly to the last, and the board
     // is still busy 1.5s into the ending, so that step runs on past the
     // celebration's sting; from 5,2 it isn't.
@@ -299,7 +298,7 @@ describe("challenge002 Three vs. Three", () => {
             });
             deepEqual(
               await board.act(`necromancer@3,2 attacks ${first}`),
-              shootsArcher("necromancer", first, 1, 2, true),
+              shootsArcher("necromancer", first, 1, 2),
             );
             deepEqual(
               await board.act(`necromancer@3,2 attacks ${last}`),
@@ -326,7 +325,7 @@ describe("challenge002 Three vs. Three", () => {
           );
           deepEqual(
             await board.act("necromancer@3,2 attacks archer@6,1"),
-            shootsArcher("necromancer", "archer@6,1", 3, 1, true),
+            shootsArcher("necromancer", "archer@6,1", 3, 1),
           );
           deepEqual(
             await board.act("necromancer@3,2 attacks archer@6,3"),

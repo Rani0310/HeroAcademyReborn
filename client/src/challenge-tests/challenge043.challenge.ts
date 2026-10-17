@@ -44,7 +44,7 @@ const KNIGHT = "knight@4,2";
  * and IdleWeak at or below it. An attack puts the thrower down, so it's
  * picked up again each time.
  */
-function throws(hp: number, ap: number, anotherHeld = false): Step {
+function throws(hp: number, ap: number): Step {
   const left = hp - 240;
   return step(ap, {
     units: { [KNIGHT]: { hp: [hp, left] } },
@@ -54,7 +54,7 @@ function throws(hp: number, ap: number, anotherHeld = false): Step {
     },
     sounds: [
       SELECT,
-      ...(anotherHeld ? [] : [PONDER]),
+      PONDER,
       "sound/ORC_AxeThrower_Attack.mp3",
       "sound/ORC_AxeThrower_Axe_Thrown.mp3",
       DAMAGE,
@@ -81,20 +81,15 @@ function deploysWarrior(at: string, ap: number): Step {
  * execute's flat 1,000,000 goes through any Defense, and the number shows
  * the 500 it had left. Its Ability clip (Execution01) lands three hits, so
  * the knight flinches twice - plain Damaged, ahead of a fall - rests, and
- * falls at the third, before the ending starts. Still `held` from its
- * walk, the warrior goes without the pick-up.
+ * falls at the third, before the ending starts.
  */
-function executes(warrior: string, held: boolean): Step {
+function executes(warrior: string): Step {
   return winning(
     {
       ...step(0, {
         units: { [KNIGHT]: { hp: [500, 0], knockedOut: true } },
         clips: {
-          [warrior]: [
-            ...(held ? [] : ["IdleActive" as AnimName]),
-            "Ability",
-            "IdleFull",
-          ],
+          [warrior]: ["IdleActive", "Ability", "IdleFull"],
           [KNIGHT]: [
             "Damaged",
             "Damaged",
@@ -104,7 +99,8 @@ function executes(warrior: string, held: boolean): Step {
           ],
         },
         sounds: [
-          ...(held ? [] : [SELECT, PONDER]),
+          SELECT,
+          PONDER,
           "sound/ORC_Warrior_Attack.mp3",
           DAMAGE,
           DAMAGE,
@@ -193,7 +189,7 @@ describe("challenge043 He Stands Alone", () => {
       );
       deepEqual(
         await board.act(`warrior@2,1 attacks ${KNIGHT}`),
-        executes("warrior@2,1", true),
+        executes("warrior@2,1"),
       );
       await endsInWin(board, "warrior@2,1");
     }));
@@ -225,7 +221,7 @@ describe("challenge043 He Stands Alone", () => {
           );
           deepEqual(
             await board.act(`${warrior} attacks ${KNIGHT}`),
-            executes(warrior, true),
+            executes(warrior),
           );
           await endsInWin(board, warrior);
         }));
@@ -239,16 +235,11 @@ describe("challenge043 He Stands Alone", () => {
           await board.act("warrior@2,3 moves to 3,2"),
           moved("warrior@2,3", "3,2", 3),
         );
-        // The warrior is still picked up from its walk.
-        deepEqual(
-          await board.act(`${AXE} attacks ${KNIGHT}`),
-          throws(980, 2, true),
-        );
+        deepEqual(await board.act(`${AXE} attacks ${KNIGHT}`), throws(980, 2));
         deepEqual(await board.act(`${AXE} attacks ${KNIGHT}`), throws(740, 1));
-        // The throws put the warrior down: it's picked up again.
         deepEqual(
           await board.act(`warrior@2,3 attacks ${KNIGHT}`),
-          executes("warrior@2,3", false),
+          executes("warrior@2,3"),
         );
         await endsInWin(board, "warrior@2,3");
       }));

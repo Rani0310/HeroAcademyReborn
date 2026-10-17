@@ -181,14 +181,14 @@ describe("challenge021 Pick Me, Pick Me!", () => {
       );
       deepEqual(
         await board.act("engineer@3,2 moves to 2,1"),
-        moved("engineer@3,2", "2,1", 2, "3,1", true),
+        moved("engineer@3,2", "2,1", 2, "3,1"),
       );
       deepEqual(
         await board.act("engineer@3,2 moves to 2,0"),
-        moved("engineer@3,2", "2,0", 1, "2,1", true),
+        moved("engineer@3,2", "2,0", 1, "2,1"),
       );
       deepEqual(await board.act("engineer@3,2 moves to 1,1"), {
-        ...moved("engineer@3,2", "1,1", 0, "2,0", true),
+        ...moved("engineer@3,2", "1,1", 0, "2,0"),
         note: OUT_OF_AP,
         arrow: AT_THE_WHEEL,
       });

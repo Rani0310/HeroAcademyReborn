@@ -50,7 +50,7 @@ const TEAM = [
  * from her, onto the Resist squares at 4,1 and 4,3, which ring as they
  * land - into reach of the paladin on the Power square at 3,1 and of 3,3.
  */
-function rocket(ap: number, anotherHeld = false): Step {
+function rocket(ap: number): Step {
   return {
     ...step(ap, {
       units: {
@@ -66,7 +66,7 @@ function rocket(ap: number, anotherHeld = false): Step {
       },
       sounds: [
         SELECT,
-        ...(anotherHeld ? [] : [PONDER]),
+        PONDER,
         "sound/DWF_Bazooka_Fire.mp3",
         DAMAGE,
         "sound/Tile_Resist_Magic.mp3",
@@ -99,22 +99,17 @@ function engineerUp(ap: number, ko: number): Step {
  * engineer@1,3's blow on the void monk: 200 Power, +140 on the Power
  * square (100 x its PremiumBonus of 1.4), x1.05 for paladin@4,4's aura
  * beside it - 357, shown to the nearest 5 as 355 - through 20% Defense:
- * 285. Its Resist square doesn't stop a physical blow. Still held from its
- * move, it goes without the pick-up.
+ * 285. Its Resist square doesn't stop a physical blow.
  */
-function engineerHits(ap: number, ko: number, held: boolean): Step {
+function engineerHits(ap: number, ko: number): Step {
   return {
     ...step(ap, {
       units: { "voidmonk@5,2": { hp: [550, 265] } },
       clips: {
-        "engineer@1,3": [
-          ...(held ? [] : ["IdleActive" as AnimName]),
-          "Attack",
-          "IdleFull",
-        ],
+        "engineer@1,3": ["IdleActive", "Attack", "IdleFull"],
         "voidmonk@5,2": ["DamagedUpgrade", "IdleWeak"],
       },
-      sounds: [...(held ? [] : [SELECT, PONDER]), ENGINEER_ATTACK, DAMAGE],
+      sounds: [SELECT, PONDER, ENGINEER_ATTACK, DAMAGE],
       flyouts: ["285 over voidmonk@5,2"],
     }),
     koCount: [ko, ko],
@@ -249,7 +244,7 @@ describe("challenge024 Team Effort", () => {
       deepEqual(await board.act("engineer@1,3 moves to 3,3"), engineerUp(3, 1));
       deepEqual(
         await board.act("engineer@1,3 attacks voidmonk@5,2"),
-        engineerHits(2, 1, true),
+        engineerHits(2, 1),
       );
       deepEqual(
         await board.act("engineer@1,3 attacks voidmonk@5,2"),
@@ -273,11 +268,11 @@ describe("challenge024 Team Effort", () => {
         );
         deepEqual(
           await board.act("bazooka@8,1 attacks priestess@6,1"),
-          rocket(3, true), // the engineer still picked up
+          rocket(3),
         );
         deepEqual(
           await board.act("engineer@1,3 attacks voidmonk@5,2"),
-          engineerHits(2, 1, false),
+          engineerHits(2, 1),
         );
         deepEqual(
           await board.act("paladin@3,1 attacks impaler@5,1"),

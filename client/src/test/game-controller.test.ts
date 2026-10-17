@@ -2007,7 +2007,7 @@ test("touching a unit plays its own select sound, even out of AP, when it can't 
 
 // --- moving --------------------------------------------------------------
 
-test("clicking a reachable tile moves the unit there for 1 AP, and it stays selected to act again", async () => {
+test("clicking a reachable tile moves the unit there for 1 AP, and puts it down", async () => {
   const { game, log, unit } = await board();
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
@@ -2015,8 +2015,11 @@ test("clicking a reachable tile moves the unit there for 1 AP, and it stays sele
   deepEqual([knight.x, knight.y], [1, 1]);
   equal(game.game.ap, 4);
   ok(log.includes("knight moves to (1,1). AP: 4"));
+  equal(game.selectedUnit, null);
+  deepEqual(keys(game.moveRange), []);
+  // Picked up again, where it can walk is worked out from its new tile.
+  game.handleTileClick(1, 1);
   equal(game.selectedUnit, knight);
-  // Where it can walk now is worked out again from its new tile.
   deepEqual(
     keys(game.moveRange),
     keys([
@@ -3503,6 +3506,7 @@ test("ending the turn drops any selection and readied tile, and the turn behind 
   game.handleTileClick(2, 2);
   game.handleTileClick(1, 1);
   ok(game.canUndo());
+  game.handleTileClick(1, 1); // picked up again after its move
   equal(game.selectedUnit, unit("knight"));
   game.endTurn();
   equal(game.selectedUnit, null);
@@ -3758,6 +3762,7 @@ async function wheelBoard(puzzleOver: Partial<PuzzleData> = {}) {
   const b = await board(STANDARD, {}, puzzleOver, [], WHEEL_ART);
   b.game.handleTileClick(2, 2);
   b.game.handleTileClick(2, 1);
+  b.game.handleTileClick(2, 1); // a move puts it down: picked up again
   b.game.handleTileClick(1, 1);
   return b;
 }
@@ -4544,6 +4549,17 @@ test("selecting a unit fades the ponder loop in over 1s, and letting it go fades
   // Picked again, even with the last one still fading: a fresh play.
   game.handleTileClick(2, 2);
   equal(timesHeard(PONDER), 2);
+});
+
+test("a move puts the unit down, so the ponder loop fades out with it", async () => {
+  const { game } = await board();
+  game.handleTileClick(2, 2); // the knight
+  game.handleTileClick(1, 1); // walks
+  equal(game.selectedUnit, null);
+  deepEqual(fadesOf(PONDER), [
+    [1, 1],
+    [0, 0.5],
+  ]);
 });
 
 test("going straight from one unit to another keeps the same ponder loop going", async () => {
@@ -5917,6 +5933,7 @@ test("a second unit on a square plays the second level, Play2 then Idle2; steppi
   deepEqual(debuffOn(advance(340), theirs), lit("Play2Late"));
   deepEqual(debuffOn(advance(300), theirs), lit("Idle2"), "0.95s");
   advance(1000);
+  game.handleTileClick(4, 4); // picked up again after its move
   game.handleTileClick(4, 3); // one tile back: 0.3s, the change at 0.15s
   deepEqual(debuffOn(advance(160), theirs), lit("Death2"));
   deepEqual(debuffOn(advance(160), theirs), lit("Death2Late"));

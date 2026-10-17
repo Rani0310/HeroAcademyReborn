@@ -104,7 +104,7 @@ const OPENING_ROCKET: Record<string, Step> = {
 };
 
 /**
- * Still held from its move, so no pick-up: the rocket on the crystal, 300
+ * Picked up again after its move: the rocket on the crystal, 300
  * of its 1350, and 60 on the three knights now around it, shoved clear of
  * it - so the next blast there finds nobody. Which knights stood where
  * depends on which the opening rocket hit.
@@ -125,13 +125,13 @@ function crystalRocket(first: string): Step {
         : { hp: [940, 880], at: ["7,3", "7,4"] },
     },
     clips: {
-      "bazooka@3,2": ["Attack", "IdleFull"],
+      "bazooka@3,2": ["IdleActive", "Attack", "IdleFull"],
       "Crystal@7,2": ["Damaged", "IdleWeak"],
       "knight@6,1": ["DamagedMagic", "Idle"],
       "knight@6,2": ["DamagedMagic", "Idle"],
       "knight@6,3": ["DamagedMagic", "Idle"],
     },
-    sounds: [FIRE, CRYSTAL_DAMAGE, DAMAGE, EXPLOSION],
+    sounds: [SELECT, PONDER, FIRE, CRYSTAL_DAMAGE, DAMAGE, EXPLOSION],
     flyouts: [
       "300 over Crystal@7,2",
       "60 over knight@6,1",

@@ -4162,7 +4162,7 @@ export class GameController {
     return this.history.length > 0 && this.game.gameOver !== "victory";
   }
 
-  /** A genuine new selection (as opposed to move()'s internal re-select) - also plays the IdleActive clip and the unit's own `<SelectSound>`. */
+  /** A unit picked up - also plays the IdleActive clip and the unit's own `<SelectSound>`. */
   #select(unit: Unit): void {
     const sound = this.#unitSounds.get(unit.typeName)?.selectSound;
     if (sound) playSound(sound);
@@ -4812,13 +4812,11 @@ export class GameController {
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
-    // Re-select at the new position so the player can immediately follow
-    // up with an attack - matches the original's AP-pool design, where
-    // moving and attacking are independent 1-AP actions, not a single
-    // per-unit turn (see re/README.md). Uses #setSelection, not #select -
-    // #select would immediately overwrite the Move animation just started
-    // above with a Select one.
-    this.#setSelection(unit);
+    // A move puts the unit down, as the original's does: its attack
+    // tutorial (puzzle003) answers a move with the same "Select either the
+    // knight or the archer" it gives a deselect. Attacking after it means
+    // picking it up again.
+    this.#deselect();
     this.engine.checkSectionTriggers();
   }
 
@@ -6118,9 +6116,8 @@ export class GameController {
   }
 
   #refresh(): void {
-    // Spending the last AP drops whatever was selected - a move re-selects
-    // its unit for a follow-up attack, which there's now no AP for. Every
-    // action ends here, so this is the one place that has to check.
+    // Spending the last AP drops whatever was selected. Every action ends
+    // here, so this is the one place that has to check.
     if (!this.#canActWithUnits()) this.#deselect();
     if (!this.#canAfford("Deploy")) this.#clearHandSelection();
     // Redraw immediately rather than waiting for the next animation frame,

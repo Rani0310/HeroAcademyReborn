@@ -97,13 +97,12 @@ const SWEEP: Step = step(3, {
  * The chieftain's blow at the gunner from beside it: 200 more, and the
  * grenadier and the engineer, two squares off, are pulled a square toward
  * him (`pulls`, from and to), each flinching with plain Damaged - which
- * sounds before the blow lands. It plays his Ability clip. Still `held`
- * from his walk, he goes without the pick-up.
+ * sounds before the blow lands. It plays his Ability clip.
  */
-function pullsIn(
-  pulls: { grenadier: [string, string]; engineer: [string, string] },
-  held: boolean,
-): Step {
+function pullsIn(pulls: {
+  grenadier: [string, string];
+  engineer: [string, string];
+}): Step {
   return step(2, {
     units: {
       [GUNNER]: { hp: [520, 320] },
@@ -111,21 +110,12 @@ function pullsIn(
       [ENGINEER]: { at: pulls.engineer },
     },
     clips: {
-      [CHIEFTAIN]: [
-        ...(held ? [] : ["IdleActive" as AnimName]),
-        "Ability",
-        "IdleFull",
-      ],
+      [CHIEFTAIN]: ["IdleActive", "Ability", "IdleFull"],
       [GUNNER]: ["Damaged", "IdleWeak"],
       [GRENADIER]: ["Damaged", "Idle"],
       [ENGINEER]: ["Damaged", "IdleWeak"],
     },
-    sounds: [
-      ...(held ? [] : [SELECT, PONDER]),
-      WHIRLWIND,
-      DWARF_DAMAGE,
-      DWARF_DAMAGE,
-    ],
+    sounds: [SELECT, PONDER, WHIRLWIND, DWARF_DAMAGE, DWARF_DAMAGE],
     flyouts: [`200 over ${GUNNER}`],
   });
 }
@@ -272,7 +262,7 @@ describe("challenge044 Warrior Time", () => {
       );
       deepEqual(
         await board.act(`${CHIEFTAIN} attacks ${GUNNER}`),
-        pullsIn({ grenadier: ["6,0", "6,1"], engineer: ["6,4", "6,3"] }, true),
+        pullsIn({ grenadier: ["6,0", "6,1"], engineer: ["6,4", "6,3"] }),
       );
       deepEqual(await board.act(`meat on ${CHIEFTAIN}`), MEAT);
       deepEqual(
@@ -318,10 +308,7 @@ describe("challenge044 Warrior Time", () => {
         deepEqual(await board.act("typhoon at 7,0"), SWEEP);
         deepEqual(
           await board.act(`${CHIEFTAIN} attacks ${GUNNER}`),
-          pullsIn(
-            { grenadier: ["4,0", "4,1"], engineer: ["4,4", "4,3"] },
-            false,
-          ),
+          pullsIn({ grenadier: ["4,0", "4,1"], engineer: ["4,4", "4,3"] }),
         );
         deepEqual(await board.act(`meat on ${CHIEFTAIN}`), MEAT);
         deepEqual(

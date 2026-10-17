@@ -35,7 +35,7 @@ import type { Board, EndChoice, Step, UnitView } from "./harness.js";
 export const SELECT = "sound/Game_Select_Character.mp3";
 /** The board's background loop, playing from its first frame - the one sound a board has made by the time it's up. */
 export const FIELD_LOOP = "sound/Amb_Field_LP.mp3";
-/** The loop picking a unit starts, when none was picked already - picking another keeps it going. */
+/** The loop picking a unit starts - see moved(). */
 export const PONDER = "sound/Game_Ponder_LP.mp3";
 export const STEPS = "sound/Character_Movement_Steps.mp3";
 export const WHEEL = "sound/Generic_Push_Button.mp3";
@@ -186,31 +186,20 @@ const MOVE_SOUNDS: Record<string, string[]> = {
 };
 
 /**
- * A plain move: picked up, walks (see MOVE_SOUNDS), back to rest. `from`
- * defaults to where the unit started. A unit stays picked up after it
- * acts, so one that `wasHeld` (it made the last move too) goes without the
- * pick-up. Picking it up starts the ponder loop - unless `anotherHeld`,
- * another unit still picked up from moving last, which keeps it going.
+ * A plain move: picked up (starting the ponder loop), walks (see
+ * MOVE_SOUNDS), back to rest. `from` defaults to where the unit started.
+ * Every move is picked up afresh: a move puts its unit down.
  */
 export function moved(
   unit: string,
   to: string,
   ap: number,
   from = startOf(unit),
-  wasHeld = false,
-  anotherHeld = false,
 ): Step {
   return step(ap, {
     units: { [unit]: { at: [from, to] } },
-    clips: {
-      [unit]: wasHeld
-        ? ["Move", "IdleFull"]
-        : ["IdleActive", "Move", "IdleFull"],
-    },
-    sounds: [
-      ...(wasHeld ? [] : anotherHeld ? [SELECT] : [SELECT, PONDER]),
-      ...(MOVE_SOUNDS[unit.split("@")[0]] ?? [STEPS]),
-    ],
+    clips: { [unit]: ["IdleActive", "Move", "IdleFull"] },
+    sounds: [SELECT, PONDER, ...(MOVE_SOUNDS[unit.split("@")[0]] ?? [STEPS])],
   });
 }
 
@@ -228,35 +217,10 @@ export async function runsOutOfActionPoints(
 ): Promise<void> {
   const at = new Map<string, string>();
   const tileOf = (unit: string) => at.get(unit) ?? startOf(unit);
-  /**
-   * Whether picking `unit` up keeps the ponder loop going: another unit is
-   * still picked up from its move, and a tap on this one just picks it up.
-   * Where the tap would act on it instead (an ally ability, a heal, an
-   * attack), the player puts the held one down first, letting the loop go.
-   */
-  const anotherHeld = (unit: string): boolean => {
-    const { selectedUnit: held, attackTargets, healTargets } = board.game;
-    if (!held || board.label(held) === unit) return false;
-    const next = board.game.game.units.find((u) => board.label(u) === unit)!;
-    const onIt = (u: { x: number; y: number }) =>
-      u.x === next.x && u.y === next.y;
-    return !(
-      attackTargets.some(onIt) ||
-      healTargets.some(onIt) ||
-      board.game.allyAbilityTargets.includes(next)
-    );
-  };
   let last = { unit: "", from: "", to: "" };
   for (const [i, [unit, to]] of moves.entries()) {
     const from = tileOf(unit);
-    const expected = moved(
-      unit,
-      to,
-      4 - i,
-      from,
-      unit === last.unit,
-      anotherHeld(unit),
-    );
+    const expected = moved(unit, to, 4 - i, from);
     deepEqual(
       await board.act(`${unit} moves to ${to}`),
       i < 4 ? expected : { ...expected, note: OUT_OF_AP, arrow: AT_THE_WHEEL },

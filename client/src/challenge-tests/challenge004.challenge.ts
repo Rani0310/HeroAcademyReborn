@@ -34,15 +34,17 @@ const ATTACKS: AnimName[] = ["IdleActive", "Attack", "IdleFull"];
 /** The necromancer's walk to 3,2, in reach of the archer. */
 const WALK_IN = moved("necromancer@1,2", "3,2", 4);
 
-/** Still held from its move, so no pick-up: 200 of magic, all the archer has. */
+/** Picked up again after its move: 200 of magic, all the archer has. */
 const ARCHER_FALLS: Step = {
   ...step(3, {
     units: { "archer@6,2": { hp: [200, 0], knockedOut: true } },
     clips: {
-      "necromancer@1,2": ["Attack", "IdleFull"],
+      "necromancer@1,2": ["IdleActive", "Attack", "IdleFull"],
       "archer@6,2": FALLS,
     },
     sounds: [
+      SELECT,
+      PONDER,
       "sound/DE-Necro_Attack.mp3",
       DAMAGE,
       KO_PUNCH,

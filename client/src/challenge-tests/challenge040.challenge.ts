@@ -287,14 +287,14 @@ describe("challenge040 Options Galore", () => {
       );
       deepEqual(
         await board.act("warrior@2,1 moves to 0,1"),
-        moved("warrior@2,1", "0,1", 2, "1,1", true),
+        moved("warrior@2,1", "0,1", 2, "1,1"),
       );
       deepEqual(
         await board.act("warrior@2,1 moves to 0,2"),
-        moved("warrior@2,1", "0,2", 1, "0,1", true),
+        moved("warrior@2,1", "0,2", 1, "0,1"),
       );
       deepEqual(await board.act("warrior@2,1 moves to 0,3"), {
-        ...moved("warrior@2,1", "0,3", 0, "0,2", true),
+        ...moved("warrior@2,1", "0,3", 0, "0,2"),
         note: OUT_OF_AP,
         arrow: AT_THE_WHEEL,
       });
