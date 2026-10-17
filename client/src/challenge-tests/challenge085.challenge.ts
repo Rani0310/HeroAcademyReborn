@@ -11,8 +11,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   downed,
@@ -88,7 +90,11 @@ function strike(
     ...step(ap, {
       units,
       clips,
-      sounds: [...(held ? [] : [SELECT]), ATTACK_SOUNDS[type], ...impacts],
+      sounds: [
+        ...(held ? [] : [SELECT, PONDER]),
+        ATTACK_SOUNDS[type],
+        ...impacts,
+      ],
       flyouts: hits.map(([unit, from, to]) => `${from - to} over ${unit}`),
     }),
     koCount,
@@ -100,7 +106,12 @@ function strike(
  * lands on the Power square at 2,2, which rings - its arrows are 400
  * from there.
  */
-function swapsWithArcher(ap: number, koCount: [number, number]): Step {
+function swapsWithArcher(
+  ap: number,
+  koCount: [number, number],
+  /** The wizard still picked up from its walk - see moved(). */
+  anotherHeld = false,
+): Step {
   return {
     ...step(ap, {
       units: {
@@ -110,7 +121,12 @@ function swapsWithArcher(ap: number, koCount: [number, number]): Step {
       clips: {
         "ninja@2,2": ["IdleActive", "IdleFull", "Ability", "IdleFull"],
       },
-      sounds: [SELECT, ...SMOKE, "sound/Game_Land_Sword.mp3"],
+      sounds: [
+        SELECT,
+        ...(anotherHeld ? [] : [PONDER]),
+        ...SMOKE,
+        "sound/Game_Land_Sword.mp3",
+      ],
     }),
     koCount,
   };
@@ -261,7 +277,7 @@ function swapsWithWizard(ap: number): Step {
     clips: {
       "ninja@2,2": ["IdleActive", "IdleFull", "Ability", "IdleFull"],
     },
-    sounds: [SELECT, ...SMOKE],
+    sounds: [SELECT, PONDER, ...SMOKE],
   });
 }
 
@@ -304,7 +320,10 @@ describe("challenge085 Switcheroo", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();
@@ -403,7 +422,7 @@ describe("challenge085 Switcheroo", () => {
           );
           deepEqual(
             await board.act("ninja@2,2 swaps with archer@4,4"),
-            swapsWithArcher(2, [0, 0]),
+            swapsWithArcher(2, [0, 0], true),
           );
           deepEqual(
             await board.act("ninja@2,2 attacks necromancer@5,4"),
@@ -465,7 +484,7 @@ describe("challenge085 Switcheroo", () => {
           );
           deepEqual(
             await board.act("ninja@2,2 swaps with archer@4,4"),
-            swapsWithArcher(3, [0, 0]),
+            swapsWithArcher(3, [0, 0], true),
           );
           deepEqual(
             await board.act("archer@4,4 attacks necromancer@5,2"),

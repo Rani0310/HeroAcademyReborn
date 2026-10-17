@@ -9,8 +9,10 @@ import { withBoard } from "./harness.js";
 import type { Step } from "./harness.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   WIN_THEME,
   endsInVictory,
@@ -40,7 +42,7 @@ function knightHit(
       [knight]: ["IdleActive", "Attack", "IdleFull"],
       "knight@2,1": ["DamagedUpgrade", rest],
     },
-    sounds: [SELECT, "sound/Civ_Knight_Attack.mp3", DAMAGE],
+    sounds: [SELECT, PONDER, "sound/Civ_Knight_Attack.mp3", DAMAGE],
     flyouts: ["160 over knight@2,1"],
   });
 }
@@ -62,7 +64,10 @@ describe("challenge086 Ladder Climb", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -123,6 +128,7 @@ describe("challenge086 Ladder Climb", () => {
           },
           sounds: [
             SELECT,
+            PONDER,
             "sound/Civ_Human_Cleric_Attack_CloseRange.mp3",
             DAMAGE,
             KO_PUNCH,

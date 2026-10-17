@@ -21,8 +21,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   CRYSTAL_KILL,
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TRIBE,
   endsInVictory,
@@ -75,6 +77,7 @@ const WITCH_KNOCKS_OUT_KNIGHT: Step = {
     },
     sounds: [
       SELECT,
+      PONDER,
       "sound/Orc_Witch_Attack.mp3",
       DAMAGE,
       KO_PUNCH,
@@ -110,6 +113,7 @@ function lunge(
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_Chieftain_Dash.mp3",
         "sound/ORC_Cheiftain_CloseAttack.mp3",
         DAMAGE,
@@ -149,7 +153,7 @@ function spin(hits: Hit[], held: boolean, ap: number, ko: number): Step {
       units,
       clips,
       sounds: [
-        ...(held ? [] : [SELECT]),
+        ...(held ? [] : [SELECT, PONDER]),
         "sound/ORC_Cheiftain_Whirlwind.mp3",
         DAMAGE,
         DAMAGE,
@@ -253,7 +257,10 @@ describe("challenge042 Clear a Path", () => {
       deepEqual(board.game.rack, ["weapon", null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

@@ -12,8 +12,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -60,6 +62,7 @@ function burnsCleric(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/DE-Necro_AttackBig.mp3",
         DAMAGE,
         KO_PUNCH,
@@ -87,7 +90,12 @@ const RAISE: Step = {
       "necromancer@3,2": ["IdleActive", "Ability", "IdleFull"],
       "phantom@6,2": ["IdleFull", "Revived", "IdleFull"],
     },
-    sounds: [SELECT, "sound/DE-Phantom_Spawn.mp3", "sound/KO_Player_Stomp.mp3"],
+    sounds: [
+      SELECT,
+      PONDER,
+      "sound/DE-Phantom_Spawn.mp3",
+      "sound/KO_Player_Stomp.mp3",
+    ],
   }),
   koCount: [1, 1],
 };
@@ -114,7 +122,7 @@ function shootsArcher(
         [archer]: FALLS,
       },
       sounds: [
-        ...(held ? [] : [SELECT]),
+        ...(held ? [] : [SELECT, PONDER]),
         by === "phantom" ? SPELL : NECRO_ATTACK,
         DAMAGE,
         KO_PUNCH,
@@ -183,7 +191,10 @@ describe("challenge002 Three vs. Three", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

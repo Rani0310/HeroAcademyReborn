@@ -11,22 +11,35 @@ import {
 } from "../sound.js";
 import { mockFetch, xmlDoc } from "./test-utils.js";
 
+/** A volume the fake context made: where it is, and every change scheduled on it, in order. */
+interface FakeParam {
+  value: number;
+  events: (string | number)[][];
+  setValueAtTime(value: number, at: number): void;
+  linearRampToValueAtTime(value: number, at: number): void;
+  cancelScheduledValues(from: number): void;
+}
+
 /** A source the fake context made: what it was set up to play, and how. */
 interface FakeSource {
   buffer: { decodedFrom: string } | null;
   playbackRate: { value: number };
   loop: boolean;
-  gain: { gain: { value: number } } | null;
+  gain: { gain: FakeParam } | null;
   stopped: boolean;
+  /** When stop() asked it to stop: undefined for "now". */
+  stopAt: number | undefined;
   connect(node: FakeSource["gain"]): FakeSource["gain"];
   start(): void;
-  stop(): void;
+  stop(at?: number): void;
 }
 
 /** Every source started, in order. */
 const started: FakeSource[] = [];
 let contextState: "running" | "suspended" = "running";
 let resumes = 0;
+/** The fake context's clock, in seconds. */
+let audioClock = 0;
 
 // jsdom has no Web Audio. sound.ts makes its one AudioContext on first
 // use, so this is in place before it's ever asked for; the fake "decodes"
@@ -35,6 +48,9 @@ class FakeAudioContext {
   destination = {};
   get state(): string {
     return contextState;
+  }
+  get currentTime(): number {
+    return audioClock;
   }
   resume(): Promise<void> {
     resumes++;
@@ -46,7 +62,21 @@ class FakeAudioContext {
     return { decodedFrom: text };
   }
   createGain() {
-    return { gain: { value: 1 }, connect: (node: unknown) => node };
+    const gain: FakeParam = {
+      value: 1,
+      events: [],
+      setValueAtTime(value, at) {
+        gain.events.push(["set", value, at]);
+        gain.value = value;
+      },
+      linearRampToValueAtTime(value, at) {
+        gain.events.push(["ramp", value, at]);
+      },
+      cancelScheduledValues(from) {
+        gain.events.push(["cancel", from]);
+      },
+    };
+    return { gain, connect: (node: unknown) => node };
   }
   createBufferSource(): FakeSource {
     const source: FakeSource = {
@@ -55,6 +85,7 @@ class FakeAudioContext {
       loop: false,
       gain: null,
       stopped: false,
+      stopAt: undefined,
       connect(node) {
         source.gain = node;
         return node;
@@ -62,8 +93,9 @@ class FakeAudioContext {
       start() {
         started.push(source);
       },
-      stop() {
+      stop(at) {
         source.stopped = true;
+        source.stopAt = at;
       },
     };
     return source;
@@ -259,6 +291,49 @@ test("playSound: stop() stops a playing sound, and keeps one still loading from 
   pending.stop();
   await settle();
   equal(started.length, 1);
+});
+
+test("playSound: a fade-in rises from silence to the sound's volume, in a straight line over its seconds", async () => {
+  await useSets(
+    `<SoundSets><SoundSet name="Soft"><Sound filename="sound/soft.mp3" volume="0.5"/></SoundSet></SoundSets>`,
+  );
+  await preloadSounds(["Soft", "sound/plain.mp3"]);
+  audioClock = 3;
+  playSound("Soft", { fadeIn: 1 });
+  playSound("sound/plain.mp3");
+  deepEqual(started[0]!.gain!.gain.events, [
+    ["set", 0, 3],
+    ["ramp", 0.5, 4],
+  ]);
+  deepEqual(started[1]!.gain!.gain.events, []); // straight in at full
+});
+
+test("fadeOut: from wherever the volume is, down to silence in a straight line, then it stops", async () => {
+  await useSets();
+  await preloadSounds(["sound/loop.mp3"]);
+  audioClock = 10;
+  const loop = playSound("sound/loop.mp3", { loop: true, fadeIn: 1 })!;
+  const gain = started[0]!.gain!.gain;
+  audioClock = 10.4; // partway into its fade-in
+  gain.value = 0.4;
+  loop.fadeOut(0.5);
+  deepEqual(gain.events.slice(2), [
+    ["cancel", 10.4],
+    ["set", 0.4, 10.4],
+    ["ramp", 0, 10.9],
+  ]);
+  equal(started[0]!.stopAt, 10.9);
+
+  loop.stop(); // still cuts it short
+  equal(started[0]!.stopAt, undefined);
+});
+
+test("fadeOut: a sound still loading never starts", async () => {
+  await useSets();
+  const pending = playSound("sound/still-loading.mp3")!;
+  pending.fadeOut(0.5);
+  await settle();
+  equal(started.length, 0);
 });
 
 test("playPressSound: each press cuts off the last press's sound, and nothing else", async () => {

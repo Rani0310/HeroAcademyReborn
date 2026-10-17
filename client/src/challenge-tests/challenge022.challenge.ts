@@ -20,7 +20,9 @@ import {
   CRYSTAL_KILL,
   DAMAGE,
   DWARVES,
+  FIELD_LOOP,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   endsInVictory,
   goalNote,
@@ -73,7 +75,7 @@ const OPENING_ROCKET: Record<string, Step> = {
       "knight@6,2": ["DamagedMagic", "Idle"],
       "knight@5,1": ["DamagedMagic", "Idle"],
     },
-    sounds: [SELECT, FIRE, DAMAGE, EXPLOSION],
+    sounds: [SELECT, PONDER, FIRE, DAMAGE, EXPLOSION],
     flyouts: [
       "300 over knight@5,1",
       "60 over knight@6,1",
@@ -92,7 +94,7 @@ const OPENING_ROCKET: Record<string, Step> = {
       "knight@6,3": ["DamagedMagic", "Idle"],
       "knight@5,3": ["DamagedMagic", "Idle"],
     },
-    sounds: [SELECT, FIRE, DAMAGE, EXPLOSION],
+    sounds: [SELECT, PONDER, FIRE, DAMAGE, EXPLOSION],
     flyouts: [
       "300 over knight@5,3",
       "60 over knight@6,2",
@@ -179,7 +181,7 @@ const SECOND_ROCKET = step(1, {
     "bazooka@3,2": ATTACKS,
     "Crystal@7,2": ["Damaged", "IdleWeak"],
   },
-  sounds: [SELECT, FIRE, CRYSTAL_DAMAGE, EXPLOSION],
+  sounds: [SELECT, PONDER, FIRE, CRYSTAL_DAMAGE, EXPLOSION],
   flyouts: ["300 over Crystal@7,2"],
 });
 /** The rocket that breaks the crystal's last 150, after the shatter. */
@@ -192,7 +194,7 @@ const ROCKET_BREAKS = winning(
         "Crystal@7,2": ["KnockedOut", "KnockedOutIdle"],
         ...KNIGHTS_DEFEATED,
       },
-      sounds: [SELECT, FIRE, CRYSTAL_DESTROY, EXPLOSION],
+      sounds: [SELECT, PONDER, FIRE, CRYSTAL_DESTROY, EXPLOSION],
       flyouts: ["150 over Crystal@7,2"],
     }),
     koCount: [0, 1],
@@ -277,7 +279,10 @@ describe("challenge022 Outnumbered", () => {
       deepEqual(board.game.rack, ["shatter", null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

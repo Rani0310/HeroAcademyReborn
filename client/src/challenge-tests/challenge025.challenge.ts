@@ -16,7 +16,9 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   CONTINUE_ONLY,
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -101,7 +103,7 @@ function lob(
       ),
     },
     sounds: [
-      ...(held ? [] : [SELECT]),
+      ...(held ? [] : [SELECT, PONDER]),
       ...(big ? [DETONATION] : []),
       THROW,
       DAMAGE,
@@ -137,6 +139,7 @@ function lobFinishes(knight: number, around: number, big: boolean): Step {
         },
         sounds: [
           SELECT,
+          PONDER,
           ...(big ? [DETONATION] : []),
           THROW,
           DAMAGE,
@@ -197,7 +200,10 @@ describe("challenge025 Decisions", () => {
       deepEqual(board.game.rack, ["scroll", "bazooka", null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

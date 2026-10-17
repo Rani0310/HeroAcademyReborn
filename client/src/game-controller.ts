@@ -847,6 +847,13 @@ const TILE_LAND_SOUNDS = [
 ];
 /** The action-point wheel's press - see activateApWheel. */
 const AP_WHEEL_SOUND = "sound/Generic_Push_Button.mp3";
+/** The board's background music while the game is on - see #syncBoardMusic. */
+const FIELD_LOOP_SOUND = "sound/Amb_Field_LP.mp3";
+/** The loop that plays while a unit is selected, deciding where to move or what to attack - see #syncBoardMusic. */
+const PONDER_LOOP_SOUND = "sound/Game_Ponder_LP.mp3";
+/** How long the ponder loop takes to fade in from silence, and to fade out (re/README.md "iOS board music"). */
+const PONDER_FADE_IN_SECONDS = 1;
+const PONDER_FADE_OUT_SECONDS = 0.5;
 /** The sounds the board itself makes, whatever's on it - preloaded with the rest, see #preloadSounds. */
 const BOARD_SOUNDS = [
   STOMP_SOUND,
@@ -856,6 +863,8 @@ const BOARD_SOUNDS = [
   AP_WHEEL_SOUND,
   VANISH_SOUND,
   REAPPEAR_SOUND,
+  FIELD_LOOP_SOUND,
+  PONDER_LOOP_SOUND,
 ];
 /**
  * Seconds after a power is cast that its hit lands on a unit standing in
@@ -1228,6 +1237,9 @@ export class GameController {
   #gameOverSoundT = new Map<number, number>();
   /** The celebration's looping sounds (the win/lose theme) still playing - stopped when the celebration is taken down, see #stopGameOverLoops. */
   #gameOverLoops: SoundHandle[] = [];
+  /** The board's background music while it's playing, and the ponder loop while it's playing - see #syncBoardMusic. */
+  #fieldLoop: SoundHandle | null = null;
+  #ponderLoop: SoundHandle | null = null;
   /** The back button's two textures (normal / held), loaded by start() - see #loadBackButtonArt(). Null if the art failed to load, in which case no button is drawn or hit-tested. */
   #backButtonImages: {
     normal: HTMLImageElement | null;
@@ -2252,6 +2264,7 @@ export class GameController {
     // through #refresh() at all - and this is the one place everything
     // passes through.
     this.#syncGameOverEffects();
+    this.#syncBoardMusic();
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
@@ -3216,11 +3229,52 @@ export class GameController {
    * silences the celebration's looping theme, which would otherwise play
    * on over whatever screen comes next - and pile up, one more for every
    * board beaten after it. It goes with its puppets, as in the original
-   * (see #triggerGameOverSounds). One-shot sounds already started just
-   * finish.
+   * (see #triggerGameOverSounds). The board's own music goes too (see
+   * #syncBoardMusic), the ponder loop without its fade. One-shot sounds
+   * already started just finish.
    */
   dispose(): void {
     this.#stopGameOverLoops();
+    this.#fieldLoop?.stop();
+    this.#fieldLoop = null;
+    this.#ponderLoop?.stop();
+    this.#ponderLoop = null;
+  }
+
+  /**
+   * Keeps the board's two music loops in step with the game, every frame
+   * (from render(), so nothing that changes either has to remember to), as
+   * the original plays them (re/README.md "iOS board music"):
+   *
+   *   - the background loop, while the game is on: from start()'s first
+   *     frame (its sounds all loaded by then) until the ending starts, when
+   *     it stops outright - and, here, again if an undo takes the ending
+   *     back down, which the original never does
+   *   - the ponder loop, while a unit is selected: faded in from silence
+   *     as it's picked, and out as it's let go - each pick its own play,
+   *     from the top, while the last one may still be fading
+   *
+   * One asked for before the page has had a press (see sound.ts's
+   * listenForPresses) doesn't play, and is asked for again the next frame.
+   */
+  #syncBoardMusic(): void {
+    const inPlay = this.#gameOverStartMs === null;
+    if (inPlay && !this.#fieldLoop) {
+      this.#fieldLoop = playSound(FIELD_LOOP_SOUND, { loop: true });
+    } else if (!inPlay && this.#fieldLoop) {
+      this.#fieldLoop.stop();
+      this.#fieldLoop = null;
+    }
+    const pondering = this.selectedUnit !== null;
+    if (pondering && !this.#ponderLoop) {
+      this.#ponderLoop = playSound(PONDER_LOOP_SOUND, {
+        loop: true,
+        fadeIn: PONDER_FADE_IN_SECONDS,
+      });
+    } else if (!pondering && this.#ponderLoop) {
+      this.#ponderLoop.fadeOut(PONDER_FADE_OUT_SECONDS);
+      this.#ponderLoop = null;
+    }
   }
 
   /** Silences the celebration's looping theme - its puppets are going away. */
@@ -4783,7 +4837,8 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
-    const owner = bodies[0]!.player === HUMAN_PLAYER ? this.#civ : this.#enemyCiv;
+    const owner =
+      bodies[0]!.player === HUMAN_PLAYER ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
       owner?.name === ORCS ? ORC_STOMP_EFFECT : STOMP_EFFECT,
       x,

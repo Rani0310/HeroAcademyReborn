@@ -19,8 +19,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DWARVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -107,7 +109,7 @@ function shrapnelBlast(
         ...Object.fromEntries(TARGETS.map((t) => [t, clips])),
       },
       sounds: [
-        ...(held ? [] : [SELECT]),
+        ...(held ? [] : [SELECT, PONDER]),
         BLAST_LEAP,
         ...Array<string[]>(5).fill([BLAST_SHOT, DAMAGE]).flat(),
         ...(left ? [] : [KO_PUNCH, KO_PUNCH, KO_PUNCH, ...DEATHS]),
@@ -155,7 +157,10 @@ describe("challenge026 Shotgun Fun", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -228,6 +233,7 @@ describe("challenge026 Shotgun Fun", () => {
                 },
                 sounds: [
                   SELECT,
+                  PONDER,
                   SHOT,
                   DAMAGE,
                   KO_PUNCH,

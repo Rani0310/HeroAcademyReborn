@@ -19,7 +19,9 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   CONTINUE_ONLY,
+  FIELD_LOOP,
   KO_PUNCH,
+  PONDER,
   SELECT,
   TEAM_KILL,
   WHEEL,
@@ -61,6 +63,7 @@ const LUNGE: Step = step(4, {
   },
   sounds: [
     SELECT,
+    PONDER,
     "sound/ORC_Chieftain_Dash.mp3",
     "sound/ORC_Cheiftain_CloseAttack.mp3",
     DWARF_DAMAGE,
@@ -117,7 +120,12 @@ function pullsIn(
       [GRENADIER]: ["Damaged", "Idle"],
       [ENGINEER]: ["Damaged", "IdleWeak"],
     },
-    sounds: [...(held ? [] : [SELECT]), WHIRLWIND, DWARF_DAMAGE, DWARF_DAMAGE],
+    sounds: [
+      ...(held ? [] : [SELECT, PONDER]),
+      WHIRLWIND,
+      DWARF_DAMAGE,
+      DWARF_DAMAGE,
+    ],
     flyouts: [`200 over ${GUNNER}`],
   });
 }
@@ -154,6 +162,7 @@ const WINDSTORM: Step = winning(
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/Orc_Cheiftain_Whirlwind_2.mp3",
         DWARF_DAMAGE,
         DWARF_DAMAGE,
@@ -223,7 +232,10 @@ describe("challenge044 Warrior Time", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

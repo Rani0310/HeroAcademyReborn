@@ -119,7 +119,9 @@ const buff = (name: string): BuffSpec => ({
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
 const RAGE: BuffSpec = {
   ...buff("bloodrageBuff"),
-  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  effects: [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ],
   consume: "onPowerAction",
   consumesAllOthers: true,
 };
@@ -900,27 +902,51 @@ const STANDARD = [
 const played: string[] = [];
 /** Every sound file stopped while playing, in order. */
 const stopped: string[] = [];
+/** Every sound file started looping, in order. */
+const looped: string[] = [];
+/**
+ * Every fade a sound's volume was given, in order: whose volume it is (its
+ * file is filled in once its source is wired to it, after a fade-in has been
+ * set), the volume it heads for, and over how many seconds.
+ */
+const fades: [{ file: string }, number, number][] = [];
 
 // jsdom has no Web Audio. This stands in for the AudioContext sound.ts
 // makes on first use: a served sound "decodes" to its own URL, and each one
-// started is noted in `played`.
+// started is noted in `played`. Its clock stands still at 0, so a fade's
+// end time is its length.
 class FakeAudioContext {
   destination = {};
   state = "running";
+  currentTime = 0;
   async resume(): Promise<void> {}
   async decodeAudioData(bytes: ArrayBuffer): Promise<{ url: string }> {
     return { url: new TextDecoder().decode(bytes) };
   }
   createGain() {
-    return { gain: { value: 1 }, connect: (node: unknown) => node };
+    const gain = {
+      value: 1,
+      file: "",
+      setValueAtTime: (value: number) => (gain.value = value),
+      linearRampToValueAtTime: (value: number, at: number) =>
+        fades.push([gain, value, at]),
+      cancelScheduledValues: () => {},
+    };
+    return { gain, connect: (node: unknown) => node };
   }
   createBufferSource() {
     const source = {
       buffer: null as { url: string } | null,
       playbackRate: { value: 1 },
       loop: false,
-      connect: (node: unknown) => node,
-      start: () => played.push(source.buffer!.url),
+      connect: (node: ReturnType<FakeAudioContext["createGain"]>) => {
+        node.gain.file = source.buffer!.url;
+        return node;
+      },
+      start: () => {
+        played.push(source.buffer!.url);
+        if (source.loop) looped.push(source.buffer!.url);
+      },
       stop: () => stopped.push(source.buffer!.url),
     };
     return source;
@@ -1542,6 +1568,8 @@ function breakFetch(breaks: (url: string) => boolean) {
 beforeEach(() => {
   played.length = 0;
   stopped.length = 0;
+  looped.length = 0;
+  fades.length = 0;
   clearStorage(); // a won challenge is remembered there
   restore = [
     // Sounds and the test puppet load; every other file - art, fonts -
@@ -1966,8 +1994,9 @@ test("touching a unit plays its own select sound, even out of AP, when it can't 
   let { game } = await board();
   game.handleTileClick(2, 2);
   equal(timesHeard(KNIGHT_SELECT), 1);
+  const before = played.length;
   game.handleTileClick(3, 2); // the orc, which has none
-  equal(played.length, 1);
+  equal(played.length, before);
 
   played.length = 0;
   ({ game } = await board(STANDARD, { actionPointsPerTurn: 0 }));
@@ -2705,7 +2734,10 @@ test("stomping your own side's fallen Tribe unit enrages nobody", async () => {
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   equal(game.game.stompCount, 1);
-  deepEqual(ragesOf(game.game.units.find((u) => u.typeName === "warrior")!), []);
+  deepEqual(
+    ragesOf(game.game.units.find((u) => u.typeName === "warrior")!),
+    [],
+  );
   ok(!log.some((line) => line.includes("bloodrageBuff")));
 });
 
@@ -2771,7 +2803,11 @@ test("a wraith eating a fallen Tribe unit sets its teammates raging at the bite,
   advance(20); // 0.71s: the bite, the Consume's Attack tag at 0.7s
   equal(clip(teammate), "GainBloodRage");
   advance(1230); // 1.94s
-  equal(clip(teammate), "GainBloodRage", "past the attack's end, still playing");
+  equal(
+    clip(teammate),
+    "GainBloodRage",
+    "past the attack's end, still playing",
+  );
   equal(rageLook(frames.at(-1)!, teammate), "calm");
   advance(20); // 1.96s: 0.7 + 1.25
   equal(rageLook(frames.at(-1)!, teammate), "angry");
@@ -2826,11 +2862,7 @@ test("the orcs' stomp burst is loaded before play starts, but only on a board wh
 
 test("an enraged unit's attack calms it and every teammate it spends the rage of, as the attack finishes", async () => {
   const { game, frames, advance, unit } = await board(
-    [
-      placed("warrior", 2, 2),
-      placed("warrior", 0, 0),
-      placed("orc", 3, 2, 1),
-    ],
+    [placed("warrior", 2, 2), placed("warrior", 0, 0), placed("orc", 3, 2, 1)],
     {},
     {},
     [],
@@ -2894,7 +2926,11 @@ test("an enraged healer's heal spends its rage, and its side's, calming them as 
   equal(rageLook(frames.at(-1)!, mystic!), "angry");
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
-  equal(unit("knight").hp, 950, "healed for 300 x 1.5 - the rage lifts the heal too");
+  equal(
+    unit("knight").hp,
+    950,
+    "healed for 300 x 1.5 - the rage lifts the heal too",
+  );
   deepEqual([mystic!.buffs, warrior!.buffs], [[], []], "spent in the rules");
   advance(360); // done at 0.06 + the 0.3s Ability + 0.01
   equal(rageLook(frames.at(-1)!, mystic!), "angry");
@@ -4397,10 +4433,11 @@ test("a win shows its celebration and starts its looping theme, which stops when
   advance(10);
   equal(frames.at(-1)!.gameOverEffects.length, 1);
   ok(heard(THEME));
-  equal(stopped.length, 0);
+  const themeStopped = () => stopped.some((url) => url.endsWith(`/${THEME}`));
+  ok(!themeStopped());
 
   game.dispose();
-  ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
+  ok(themeStopped());
 });
 
 test("a celebration settles into its looping Idle once its Play has run", async () => {
@@ -4441,6 +4478,97 @@ test("undoing a lost challenge takes its ending away, theme and all", async () =
   game.undo();
   equal(advance(10).gameOverEffects.length, 0);
   ok(stopped.some((url) => url.endsWith(`/${THEME}`)));
+});
+
+// --- the board's music ---------------------------------------------------------
+
+const FIELD = "sound/Amb_Field_LP.mp3";
+const PONDER = "sound/Game_Ponder_LP.mp3";
+/** Whether a served address is `file`'s. */
+const isFile = (file: string) => (url: string) => url.endsWith(`/${file}`);
+/** Each fade `file` was given, in order: the volume it heads for, and over how many seconds. */
+const fadesOf = (file: string) =>
+  fades
+    .filter(([volume]) => isFile(file)(volume.file))
+    .map(([, to, over]) => [to, over]);
+
+test("the board's background music loops from its first frame, once, however many frames follow", async () => {
+  const { advance } = await board();
+  ok(looped.some(isFile(FIELD)));
+  advance(16);
+  advance(16);
+  equal(timesHeard(FIELD), 1);
+  deepEqual(fadesOf(FIELD), []); // no fade in
+});
+
+test("the background music stops outright as a win's ending starts", async () => {
+  const { game, advance } = await board(WINNABLE, {}, { script: WIN_ON_KO });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2); // the knockout that wins it
+  ok(!stopped.some(isFile(FIELD)), "not while the attack plays out");
+  advance(800); // the attack's end, at the knockout's slow motion
+  ok(stopped.some(isFile(FIELD)));
+  deepEqual(fadesOf(FIELD), []); // no fade out
+  advance(1000);
+  equal(timesHeard(FIELD), 1);
+});
+
+test("an undo that takes a lost challenge's ending back down starts the background music again", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    { actionPointsPerTurn: 1 },
+    { script: LOSE_ON_NO_AP },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  advance(10);
+  ok(stopped.some(isFile(FIELD)));
+  game.undo();
+  advance(10);
+  equal(timesHeard(FIELD), 2);
+  equal(looped.filter(isFile(FIELD)).length, 2);
+});
+
+test("selecting a unit fades the ponder loop in over 1s, and letting it go fades it out over 0.5s", async () => {
+  const { game } = await board();
+  game.handleTileClick(2, 2); // the knight
+  ok(looped.some(isFile(PONDER)));
+  deepEqual(fadesOf(PONDER), [[1, 1]]);
+  game.handleTileClick(8, 0); // nowhere it can go: lets it go
+  deepEqual(fadesOf(PONDER), [
+    [1, 1],
+    [0, 0.5],
+  ]);
+  ok(stopped.some(isFile(PONDER)), "stopped as its fade ends");
+
+  // Picked again, even with the last one still fading: a fresh play.
+  game.handleTileClick(2, 2);
+  equal(timesHeard(PONDER), 2);
+});
+
+test("going straight from one unit to another keeps the same ponder loop going", async () => {
+  const { game } = await board();
+  game.handleTileClick(2, 2); // the knight
+  game.handleTileClick(2, 3); // the archer
+  equal(game.selectedUnit?.typeName, "archer");
+  equal(timesHeard(PONDER), 1);
+  deepEqual(fadesOf(PONDER), [[1, 1]]);
+});
+
+test("out of AP, a touched unit isn't selected, so there's no ponder loop", async () => {
+  const { game } = await board(STANDARD, { actionPointsPerTurn: 0 });
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, null);
+  ok(!played.some(isFile(PONDER)));
+});
+
+test("leaving the board stops both loops at once, the ponder loop without its fade", async () => {
+  const { game } = await board();
+  game.handleTileClick(2, 2);
+  game.dispose();
+  ok(stopped.some(isFile(FIELD)));
+  ok(stopped.some(isFile(PONDER)));
+  deepEqual(fadesOf(PONDER), [[1, 1]]);
 });
 
 // --- floating damage and heal numbers ---------------------------------------

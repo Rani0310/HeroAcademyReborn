@@ -11,8 +11,10 @@ import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   downed,
@@ -78,7 +80,7 @@ function strike(
       units,
       clips,
       sounds: [
-        ...(held ? [] : [SELECT]),
+        ...(held ? [] : [SELECT, PONDER]),
         archer ? ARCHER_ATTACK : WIZARD_ATTACK,
         ...impacts,
       ],
@@ -329,7 +331,10 @@ describe("challenge081 Knight Fight", () => {
       deepEqual(board.game.rack, ["weapon", null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       equal(board.game.engine.activeSection, null);
 
       const tapped = await board.tapNote();

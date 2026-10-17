@@ -12,8 +12,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   downed,
   endsInVictory,
@@ -162,7 +164,7 @@ function crystalHit(by: "phantom" | "necromancer"): Step {
         "Crystal@8,2": ["Damaged", "IdleWeak"],
       },
       sounds: [
-        ...(by === "phantom" ? [SELECT, SPELL] : [NECRO_ATTACK]),
+        ...(by === "phantom" ? [SELECT, PONDER, SPELL] : [NECRO_ATTACK]),
         CRYSTAL_DAMAGE,
       ],
       flyouts: ["200 over Crystal@8,2"],
@@ -197,6 +199,7 @@ function breaksCrystal(by: "phantom" | "necromancer", at: string): Step {
         },
         sounds: [
           SELECT,
+          PONDER,
           by === "phantom" ? SPELL : NECRO_ATTACK,
           "sound/Game_Crystal_Destroy.mp3",
         ],
@@ -334,7 +337,10 @@ describe("challenge003 Hard Target", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

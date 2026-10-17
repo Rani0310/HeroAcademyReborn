@@ -2686,6 +2686,49 @@ newsButtonPressed]` plays `sound/Generic_Push_Button.mp3` (`0x2b8dc8`).
 - For comparison, `-[MainMenuButton setup]` stores
   `sound/UI_Front_End_Select.mp3` (`0x2aacce`), the home menu's press.
 
+### iOS board music (confirmed 2026-10-16)
+
+The board's two loops, from the same binary and method as "iOS screen
+navigation". The sound manager is the singleton `0x1e5f00`; `0xc1c88` is
+its "sound on" check, which gates everything here.
+
+- **Background: `sound/Amb_Field_LP.mp3`.** The board layer's `onEnter`
+  (`0xd53b4`, vtable slot `0x74e338`, next to its `onExit` `0xd545c`)
+  plays it through `0x1e60a4`, which is `SimpleAudioEngine
+playBackgroundMusic:loop:` with loop on (`0xd544e`), if the layer has a
+  game (`+0x118`) and the game isn't already over (`0xe2708` reads the
+  game's `+0xa50`, which `0x40dd8` sets from the end-of-challenge builder
+  `0x322e4c`). Nothing sets the music volume below 1 while sound is on
+  (`0x19d598`/`0x19d610` are the sound preference's on and off, at 1.0 and
+  0).
+- **It stops as the game ends.** `0x322e4c` marks the game over, calls
+  `0xd9014`, then `0xdb334`, which stops the background music outright
+  (`0xdb46a`, through `0x1e6170`, `stopBackgroundMusic`). Leaving a board
+  mid-game doesn't stop it: `-[CocosViewController goBack]` only pops, and
+  `viewDidDisappear:` calls `0xc0a0c`, which ends in `unloadAllSounds`
+  (`0x19d6dc` → `0x1e65d8`), effects only. So in the original it may play
+  on over the challenge list until something else replaces it - not
+  confirmed on a device.
+- **Ponder: `sound/Game_Ponder_LP.mp3`.** A unit's `setSelected`
+  (`0x1086dc`: `+0x34` is the flag, `+0x30` the entity's kind, `+0x20` its
+  game, `+0x74` "this one started the loop") plays the kind's definition
+  sound - `+0x140` for kind 2, `+0x144` otherwise, through `0x1088c4` -
+  and, for kind 2, starts the loop through the game's `0x41104`. That
+  plays its select sound and the others their pick-up sound, so kind 2 is
+  a unit on the board. `0x41104` counts starts (`+0xa80`); on the first it
+  plays the file looped (`0x19ce3c`, handle in `+0xa7c`), sets its volume
+  to 0 (`0x1e6d6c`), cancels any fade on it (`0x1e6ef4`) and fades it to
+  1.0 over 1.0s (`0x1e7020`). Deselecting a unit that started it calls
+  `0x411c4`, which counts down and, at zero, fades it to 0 over 0.5s
+  (`0x1e6fc4`, its stop-at-the-end flag 0, so the source is left playing
+  silently) and forgets the handle. Which comes first when selection goes
+  straight from one unit to another isn't traced.
+- **Fades.** `0x1e69e4(sound, seconds, target, stopAtEnd)` makes the
+  record: rate = (target - current volume) / seconds (`0x1e6ab4`). The
+  update (`0x1e6c18`) adds rate x dt each frame; past the target it either
+  stops the sound (`stopAtEnd`, `0x1e663c`, `stopEffect:`) or holds it at
+  the target.
+
 ### Highlight fades (2026-09-26, partly inferred)
 
 The playable-tile glow is `MovementGrid.png`, loaded once in `FUN_00475a40`

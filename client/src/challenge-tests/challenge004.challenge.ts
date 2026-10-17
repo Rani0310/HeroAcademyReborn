@@ -12,7 +12,9 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   CONTINUE_ONLY,
   DAMAGE,
+  FIELD_LOOP,
   KO_PUNCH,
+  PONDER,
   SELECT,
   TEAM_KILL,
   downed,
@@ -99,6 +101,7 @@ function wraithTakes(
       clips: { "wraith@6,2": ATTACKS, [target]: FALLS },
       sounds: [
         SELECT,
+        PONDER,
         SPELL,
         DAMAGE,
         KO_PUNCH,
@@ -155,7 +158,10 @@ describe("challenge004 Let's Be Bad", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

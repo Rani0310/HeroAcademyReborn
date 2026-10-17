@@ -21,8 +21,10 @@ import { withBoard } from "./harness.js";
 import type { Board, Step } from "./harness.js";
 import type { AnimName } from "../puppet-loader.js";
 import {
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   TRIBE,
@@ -171,7 +173,7 @@ function knocksOut(
         [target]: FALLS,
       },
       sounds: [
-        ...(held ? [] : [SELECT]),
+        ...(held ? [] : [SELECT, PONDER]),
         ...sounds,
         DWARF_DAMAGE,
         KO_PUNCH,
@@ -288,6 +290,7 @@ function axeCutsGunner(ap: number, ko: number): Act {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/ORC_AxeThrower_Attack.mp3",
         "sound/ORC_AxeThrower_Axe_Thrown.mp3",
         DWARF_DAMAGE,
@@ -319,6 +322,7 @@ function explodesGunner(ap: number, ko: number): Act {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/Orc_Witch_Corpse.mp3",
         DWARF_DAMAGE,
         KO_PUNCH,
@@ -550,7 +554,10 @@ describe("challenge046 Pain Train", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

@@ -22,8 +22,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DWARVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SCROLL_PICKED_UP,
   SCROLL_USED,
   SELECT,
@@ -121,7 +123,7 @@ function lob(
           ),
         },
         sounds: [
-          ...(held ? [] : [SELECT]),
+          ...(held ? [] : [SELECT, PONDER]),
           ...(big ? [DETONATION] : []),
           THROW,
           DAMAGE,
@@ -171,6 +173,7 @@ function shot(
         },
         sounds: [
           SELECT,
+          PONDER,
           ...(big
             ? [
                 BLAST_LEAP,
@@ -1109,7 +1112,10 @@ describe("challenge020 Weakened Foes", () => {
       deepEqual(board.game.rack, BOTH_LEFT);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

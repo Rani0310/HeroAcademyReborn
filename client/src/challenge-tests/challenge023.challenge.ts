@@ -16,7 +16,9 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   CRYSTAL_KILL,
   DWARVES,
+  FIELD_LOOP,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   endsInVictory,
   goalNote,
@@ -45,9 +47,14 @@ const CRYSTAL_CANT_CHEER = [
 
 const WARRIORS = ["warrior@6,1", "warrior@6,2", "warrior@6,3"];
 
-/** An engineer's walk onto an Assault Boost square, which rings as it lands. */
-function ontoAssaultSquare(engineer: string, to: string, ap: number): Step {
-  const walk = moved(engineer, to, ap);
+/** An engineer's walk onto an Assault Boost square, which rings as it lands. `anotherHeld`: see moved(). */
+function ontoAssaultSquare(
+  engineer: string,
+  to: string,
+  ap: number,
+  anotherHeld = false,
+): Step {
+  const walk = moved(engineer, to, ap, undefined, false, anotherHeld);
   return { ...walk, sounds: [...walk.sounds, LANDS_ON_ASSAULT] };
 }
 
@@ -112,7 +119,7 @@ function lob(
       "warrior@6,3": ["DamagedMagic", "IdleWeak"],
     },
     sounds: [
-      ...(held ? [] : [SELECT]),
+      ...(held ? [] : [SELECT, PONDER]),
       THROW,
       CRYSTAL_DAMAGE,
       ORC_DAMAGE,
@@ -168,7 +175,7 @@ function breaksCrystal(
           ),
         },
         sounds: [
-          ...(held ? [] : [SELECT]),
+          ...(held ? [] : [SELECT, PONDER]),
           THROW,
           CRYSTAL_DESTROY,
           ORC_DAMAGE,
@@ -243,7 +250,10 @@ describe("challenge023 Surprise Attack", () => {
       ]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -281,7 +291,7 @@ describe("challenge023 Surprise Attack", () => {
         );
         deepEqual(
           await board.act("engineer@3,3 moves to 4,4"),
-          ontoAssaultSquare("engineer@3,3", "4,4", 3),
+          ontoAssaultSquare("engineer@3,3", "4,4", 3, true),
         );
         deepEqual(await board.act("grenadier at 3,2"), deploysGrenadier(2));
         deepEqual(
@@ -363,7 +373,7 @@ describe("challenge023 Surprise Attack", () => {
           );
           deepEqual(
             await board.act("engineer@2,0 moves to 4,0"),
-            ontoAssaultSquare("engineer@2,0", "4,0", 2),
+            ontoAssaultSquare("engineer@2,0", "4,0", 2, true),
           );
           // 200 Power, which the crystal doesn't resist, and 420 from
           // engineer@2,0's square: 620.
@@ -399,6 +409,7 @@ describe("challenge023 Surprise Attack", () => {
                   },
                   sounds: [
                     SELECT,
+                    PONDER,
                     "sound/DWF_Engineer_Attack_Melee.mp3",
                     CRYSTAL_DESTROY,
                   ],

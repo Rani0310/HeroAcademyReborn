@@ -222,11 +222,20 @@ export interface PlaySoundOptions {
   loop?: boolean;
   /** Replaces the pitch a set would roll, the way the original re-pitches a sound after starting it (the tile throw's rising `1 + 0.1n`). */
   pitch?: number;
+  /**
+   * Seconds to rise from silence to its volume as it starts, in a straight
+   * line, as the original's sound manager fades one (its fades step the
+   * volume by a fixed amount per second, worked out from where it starts -
+   * see re/README.md "iOS board music").
+   */
+  fadeIn?: number;
 }
 
 /** A sound that has been asked to play, for a loop to be stopped later. */
 export interface SoundHandle {
   stop(): void;
+  /** Fades it to silence over `seconds`, in a straight line, then stops it; one that hasn't started yet never will. */
+  fadeOut(seconds: number): void;
 }
 
 /**
@@ -265,7 +274,9 @@ export function playSound(
     // Before any press it would only start later, out of place - drop it.
     if (!unlocked) return null;
   }
-  let source: AudioBufferSourceNode | null = null;
+  /** The source once it has started, and the volume it plays at. */
+  let playing: { source: AudioBufferSourceNode; level: AudioParam } | null =
+    null;
   let stopped = false;
   const start = (buffer: AudioBuffer | null): void => {
     if (!buffer || stopped) return;
@@ -274,10 +285,16 @@ export function playSound(
     node.playbackRate.value = options.pitch ?? pitch;
     node.loop = options.loop ?? false;
     const gain = ctx.createGain();
-    gain.gain.value = Math.min(1, Math.max(0, volume));
+    const full = Math.min(1, Math.max(0, volume));
+    if (options.fadeIn) {
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(full, ctx.currentTime + options.fadeIn);
+    } else {
+      gain.gain.value = full;
+    }
     node.connect(gain).connect(ctx.destination);
     node.start();
-    source = node;
+    playing = { source: node, level: gain.gain };
   };
   const ready = decoded.get(filename);
   if (ready) start(ready);
@@ -285,8 +302,20 @@ export function playSound(
   return {
     stop() {
       stopped = true;
-      source?.stop();
-      source = null;
+      playing?.source.stop();
+      playing = null;
+    },
+    fadeOut(seconds) {
+      stopped = true;
+      if (!playing) return;
+      // From wherever it is now - partway through its fade-in, say.
+      const { source, level } = playing;
+      const now = ctx.currentTime;
+      level.cancelScheduledValues(now);
+      level.setValueAtTime(level.value, now);
+      level.linearRampToValueAtTime(0, now + seconds);
+      // Still kept, so stop() can cut the fade short.
+      source.stop(now + seconds);
     },
   };
 }

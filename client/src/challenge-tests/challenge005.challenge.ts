@@ -11,8 +11,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DARK_ELVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   endsInVictory,
@@ -38,7 +40,7 @@ function knocksOut(knight: string, hp: number, ap: number, ko: number): Step {
     ...step(ap, {
       units: { [knight]: { hp: [hp, 0], knockedOut: true } },
       clips: { "wraith@4,2": ATTACKS, [knight]: FALLS },
-      sounds: [SELECT, WRAITH_ATTACK, DAMAGE, KO_PUNCH, KNIGHT_DEATH],
+      sounds: [SELECT, PONDER, WRAITH_ATTACK, DAMAGE, KO_PUNCH, KNIGHT_DEATH],
       flyouts: [`${hp} over ${knight}`],
     }),
     koCount: [ko - 1, ko],
@@ -66,6 +68,7 @@ const CONSUME: Step = {
     clips: { "wraith@4,2": ["IdleActive", "Consume", "Ability", "IdleFull"] },
     sounds: [
       SELECT,
+      PONDER,
       "sound/DE-Wraith_Consume.mp3",
       "sound/KO_Player_Stomp.mp3",
     ],
@@ -83,7 +86,7 @@ function halvesKnight(ap: number, ko: number): Step {
         "wraith@4,2": ATTACKS,
         "knight@5,2": ["DamagedMagic", "IdleWeak"],
       },
-      sounds: [SELECT, WRAITH_ATTACK, DAMAGE],
+      sounds: [SELECT, PONDER, WRAITH_ATTACK, DAMAGE],
       flyouts: ["300 over knight@5,2"],
     }),
     koCount: [ko, ko],
@@ -122,7 +125,10 @@ describe("challenge005 Nom Nom Nom", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 

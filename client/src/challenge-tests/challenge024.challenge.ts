@@ -13,8 +13,10 @@ import type { AnimName } from "../puppet-loader.js";
 import {
   DAMAGE,
   DWARVES,
+  FIELD_LOOP,
   KO_PUNCH,
   NEXT_OR_BACK,
+  PONDER,
   SELECT,
   TEAM_KILL,
   endsInVictory,
@@ -48,7 +50,7 @@ const TEAM = [
  * from her, onto the Resist squares at 4,1 and 4,3, which ring as they
  * land - into reach of the paladin on the Power square at 3,1 and of 3,3.
  */
-function rocket(ap: number): Step {
+function rocket(ap: number, anotherHeld = false): Step {
   return {
     ...step(ap, {
       units: {
@@ -64,6 +66,7 @@ function rocket(ap: number): Step {
       },
       sounds: [
         SELECT,
+        ...(anotherHeld ? [] : [PONDER]),
         "sound/DWF_Bazooka_Fire.mp3",
         DAMAGE,
         "sound/Tile_Resist_Magic.mp3",
@@ -111,7 +114,7 @@ function engineerHits(ap: number, ko: number, held: boolean): Step {
         ],
         "voidmonk@5,2": ["DamagedUpgrade", "IdleWeak"],
       },
-      sounds: [...(held ? [] : [SELECT]), ENGINEER_ATTACK, DAMAGE],
+      sounds: [...(held ? [] : [SELECT, PONDER]), ENGINEER_ATTACK, DAMAGE],
       flyouts: ["285 over voidmonk@5,2"],
     }),
     koCount: [ko, ko],
@@ -129,6 +132,7 @@ function engineerFinishes(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         ENGINEER_ATTACK,
         DAMAGE,
         KO_PUNCH,
@@ -151,6 +155,7 @@ function paladinFinishes(ap: number, ko: number): Step {
       },
       sounds: [
         SELECT,
+        PONDER,
         "sound/DWF_Paladin_Melee.mp3",
         DAMAGE,
         KO_PUNCH,
@@ -204,7 +209,10 @@ describe("challenge024 Team Effort", () => {
       deepEqual(board.game.rack, [null, null, null, null, null, null]);
       equal(board.game.game.ap, 5);
       equal(board.arrow(), null);
-      deepEqual(board.sounds(), []);
+      deepEqual(
+        board.sounds().map((s) => s.file),
+        [FIELD_LOOP],
+      );
       // The script's win condition isn't armed until the note goes.
       equal(board.game.engine.activeSection, null);
 
@@ -265,7 +273,7 @@ describe("challenge024 Team Effort", () => {
         );
         deepEqual(
           await board.act("bazooka@8,1 attacks priestess@6,1"),
-          rocket(3),
+          rocket(3, true), // the engineer still picked up
         );
         deepEqual(
           await board.act("engineer@1,3 attacks voidmonk@5,2"),
