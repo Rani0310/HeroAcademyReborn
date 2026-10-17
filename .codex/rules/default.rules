@@ -1,0 +1,29 @@
+# --- Block outright ---
+prefix_rule(pattern = ["git"], decision = "forbidden")
+prefix_rule(pattern = ["rm"], decision = "forbidden")
+prefix_rule(pattern = ["sudo"], decision = "forbidden")
+prefix_rule(pattern = ["chmod"], decision = "forbidden")
+prefix_rule(pattern = ["shutdown"], decision = "forbidden")
+prefix_rule(pattern = ["reboot"], decision = "forbidden")
+prefix_rule(pattern = ["kill", "-9"], decision = "forbidden")
+
+prefix_rule(pattern = ["terraform", "destroy"], decision = "forbidden")
+prefix_rule(pattern = ["terraform", "apply"], decision = "forbidden")
+prefix_rule(pattern = ["kubectl", "delete"], decision = "forbidden")
+
+prefix_rule(pattern = ["npm", "publish"], decision = "forbidden")
+prefix_rule(pattern = ["npm", "install", "-g"], decision = "forbidden")
+
+# --- Require approval ---
+prefix_rule(pattern = ["npm", "install"], decision = "prompt")
+prefix_rule(pattern = ["pip", "install"], decision = "prompt")
+prefix_rule(pattern = ["yarn", "add"], decision = "prompt")
+
+prefix_rule(pattern = ["terraform", "plan"], decision = "prompt")
+prefix_rule(pattern = ["aws"], decision = "prompt")
+prefix_rule(pattern = ["gcloud"], decision = "prompt")
+prefix_rule(pattern = ["az"], decision = "prompt")
+prefix_rule(pattern = ["kubectl"], decision = "prompt")
+
+prefix_rule(pattern = ["curl"], decision = "prompt")
+prefix_rule(pattern = ["wget"], decision = "prompt")
