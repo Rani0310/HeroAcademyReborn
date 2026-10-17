@@ -112,8 +112,10 @@ function between(min: number, max: number): number {
   return min + Math.random() * (max - min);
 }
 
-/** The page's one AudioContext, made on first use or first press - see audioContext(). */
+/** The AudioContext sounds play through, made on first use or first press - see audioContext() and listenForPresses(). */
 let context: AudioContext | null = null;
+/** Whether `context` was made inside a press - the only kind Safari will start. */
+let madeInPress = false;
 /** Whether the player has pressed anything since listenForPresses: a browser won't start audio before that. */
 let unlocked = false;
 /** Whether listenForPresses has put its listeners on the page. */
@@ -128,9 +130,9 @@ const loading = new Map<string, Promise<AudioBuffer | null>>();
  * AudioContext suspended until the page gets a press, and Safari only
  * lets one start from inside the press itself, so a press anywhere (in
  * the capture phase, ahead of whatever it presses) makes the context if
- * there isn't one yet and resumes it. Every kind of press is listened
- * for, and for good: which of them may start audio differs between
- * browsers (iOS Safari holds out for the end of a touch).
+ * there isn't one Safari will start yet, and resumes it. Every kind of
+ * press is listened for, and for good: which of them may start audio
+ * differs between browsers (iOS Safari holds out for the end of a touch).
  *
  * The app calls this as the page opens (app.ts), so the press that opens a
  * board counts: the board's sounds load long after it. Calling it again
@@ -141,7 +143,15 @@ export function listenForPresses(): void {
   listening = true;
   const unlock = (): void => {
     unlocked = true;
-    void audioContext().resume();
+    // A context made outside a press (a page opened straight onto a board
+    // makes one as its sounds load) that isn't running is one Safari won't
+    // start, press or no press. Leave it be - what it has decoded plays
+    // through any context - and make another, inside this press.
+    if (!context || (!madeInPress && context.state !== "running")) {
+      context = new AudioContext();
+      madeInPress = true;
+    }
+    void context.resume();
   };
   for (const type of [
     "pointerdown",
@@ -157,7 +167,8 @@ export function listenForPresses(): void {
 /**
  * The AudioContext every sound plays through, made the first time it's
  * needed - for a page that never called listenForPresses (the dev rigs),
- * that's also when it starts listening.
+ * that's also when it starts listening. Made before any press, it's one
+ * Safari won't start, so the first press swaps it for one made then.
  */
 function audioContext(): AudioContext {
   if (!context) {
