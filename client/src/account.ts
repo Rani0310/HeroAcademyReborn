@@ -1,0 +1,206 @@
+// Signing in to a Hero Academy account, over OAuth 2.0 with PKCE against
+// the sign-in server (server/ in this repo). Connect! opens the server's
+// sign-in page in a window of its own; when the player is done, that window
+// lands on signed-in.html, which hands the result back here (signed-in.ts)
+// and closes. The game then trades the one-time code for tokens and asks
+// who the player is. Nothing in the game waits on this: it only ever starts
+// from a press of Connect!, so playing offline is never affected.
+import { ACCOUNTS_SERVER, SIGN_IN_RETURN_PAGE } from "./config.js";
+
+/** The game's name with the sign-in server (its GAME_CLIENT_ID). */
+export const CLIENT_ID = "hero-academy";
+/** What the game asks to learn about the player: who they are, and their nickname. */
+export const SCOPE = "openid profile";
+/** Where signed-in.html posts the result, for the game's window to hear. */
+export const SIGN_IN_CHANNEL = "hero-academy-sign-in";
+/** How often the game checks whether the player closed the sign-in window. */
+export const WINDOW_CHECK_MS = 500;
+
+export interface Player {
+  /** Never changes, unlike the nickname. */
+  id: string;
+  nickname: string;
+}
+
+export type SignInResult =
+  | { ok: true; player: Player }
+  | {
+      ok: false;
+      /**
+       * blocked: the browser wouldn't open the sign-in window.
+       * cancelled: the player closed it, or pressed Cancel.
+       * unreachable: the sign-in server couldn't be reached.
+       * failed: the server refused, or answered strangely.
+       */
+      reason: "blocked" | "cancelled" | "unreachable" | "failed";
+    };
+
+/** What signed-in.html passes back: the address's own parameters. */
+export interface SignInReply {
+  state: string | null;
+  code: string | null;
+  error: string | null;
+}
+
+/** The sign-in window, as far as the game needs it. */
+export interface SignInWindow {
+  location: { href: string };
+  readonly closed: boolean;
+}
+
+/** Where replies from signed-in.html arrive (a BroadcastChannel). */
+export interface ReplyChannel {
+  onmessage: ((event: MessageEvent) => void) | null;
+  close(): void;
+}
+
+/** The browser features a sign-in uses, passed in so tests can stand in for them. */
+export interface SignInDeps {
+  /** Opens the sign-in window, blank; null if the browser blocked it. */
+  openWindow(): SignInWindow | null;
+  listen(): ReplyChannel;
+  fetch: typeof fetch;
+  /** The sign-in server's address. */
+  server: string;
+  /** signed-in.html's full address, which must be one the server allows. */
+  returnAddress: string;
+}
+
+/** The real browser's. */
+export function browserSignInDeps(): SignInDeps {
+  return {
+    openWindow: () =>
+      window.open("", "hero-academy-sign-in", "popup,width=480,height=720"),
+    listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
+    fetch: (input, init) => fetch(input, init),
+    server: ACCOUNTS_SERVER,
+    returnAddress: new URL(SIGN_IN_RETURN_PAGE, location.href).href,
+  };
+}
+
+/**
+ * Signs a player in, starting from `email` (they can change it on the
+ * sign-in page, or sign up). Call it straight from the press: browsers only
+ * open a window for a press, so the window opens before anything is awaited.
+ */
+export async function signIn(
+  email: string,
+  deps: SignInDeps,
+): Promise<SignInResult> {
+  const signInWindow = deps.openWindow();
+  if (!signInWindow) return { ok: false, reason: "blocked" };
+
+  // PKCE: the server only hands out tokens to whoever proves they made this
+  // request, by knowing `verifier`. `state` ties the reply to this request.
+  const verifier = randomText(32);
+  const state = randomText(16);
+  const reply = waitForReply(deps.listen(), signInWindow, state);
+  signInWindow.location.href = `${deps.server}/auth?${new URLSearchParams({
+    client_id: CLIENT_ID,
+    redirect_uri: deps.returnAddress,
+    response_type: "code",
+    scope: SCOPE,
+    state,
+    code_challenge: await sha256Text(verifier),
+    code_challenge_method: "S256",
+    login_hint: email,
+  })}`;
+
+  const answer = await reply;
+  if (!answer?.code) {
+    // No answer means the window was closed; access_denied is Cancel.
+    const cancelled = !answer || answer.error === "access_denied";
+    return { ok: false, reason: cancelled ? "cancelled" : "failed" };
+  }
+
+  const tokens = await call(deps, `${deps.server}/token`, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: answer.code,
+      redirect_uri: deps.returnAddress,
+      client_id: CLIENT_ID,
+      code_verifier: verifier,
+    }),
+  });
+  if (!tokens.ok) return { ok: false, reason: tokens.reason };
+  const { access_token } = (await tokens.response.json()) as {
+    access_token: string;
+  };
+
+  const details = await call(deps, `${deps.server}/me`, {
+    headers: { authorization: `Bearer ${access_token}` },
+  });
+  if (!details.ok) return { ok: false, reason: details.reason };
+  const { sub, nickname } = (await details.response.json()) as {
+    sub: string;
+    nickname: string;
+  };
+  return { ok: true, player: { id: sub, nickname } };
+}
+
+/**
+ * The reply carrying `state`, or undefined once the sign-in window has been
+ * closed without one. A closed window gets one more check, as its reply
+ * can still be on its way.
+ */
+function waitForReply(
+  channel: ReplyChannel,
+  signInWindow: SignInWindow,
+  state: string,
+): Promise<SignInReply | undefined> {
+  return new Promise((resolve) => {
+    let closedChecks = 0;
+    const finish = (reply?: SignInReply) => {
+      clearInterval(timer);
+      channel.close();
+      resolve(reply);
+    };
+    channel.onmessage = (event) => {
+      // Replies to an earlier attempt, from a window left open, don't count.
+      if ((event.data as SignInReply).state === state) finish(event.data);
+    };
+    const timer = setInterval(() => {
+      if (signInWindow.closed && ++closedChecks > 1) finish();
+    }, WINDOW_CHECK_MS);
+  });
+}
+
+/** Fetches `url`: a failure to reach the server and a refusal are told apart. */
+async function call(
+  deps: SignInDeps,
+  url: string,
+  init: RequestInit,
+): Promise<
+  | { ok: true; response: Response }
+  | { ok: false; reason: "unreachable" | "failed" }
+> {
+  let response: Response;
+  try {
+    response = await deps.fetch(url, init);
+  } catch {
+    return { ok: false, reason: "unreachable" };
+  }
+  return response.ok ? { ok: true, response } : { ok: false, reason: "failed" };
+}
+
+/** `bytes` random bytes, as URL-safe base64 text. */
+function randomText(bytes: number): string {
+  return base64Url(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+
+/** The SHA-256 of `text`, as URL-safe base64: PKCE's S256 challenge. */
+async function sha256Text(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return base64Url(new Uint8Array(digest));
+}
+
+function base64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}

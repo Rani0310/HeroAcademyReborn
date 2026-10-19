@@ -77,3 +77,10 @@ export function activePuzzleId(): string {
 // the dark elf side as player 0 - see re/README.md for the DSL this
 // comes from).
 export const HUMAN_PLAYER = 0;
+
+// The sign-in server (server/ in this repo), and the page it sends players
+// back to, next to index.html. Local for now: deploying the server will set
+// its real address (its own domain, https://auth.<domain>). The server only
+// accepts return addresses listed in its GAME_REDIRECT_URIS.
+export const ACCOUNTS_SERVER = "http://localhost:8430";
+export const SIGN_IN_RETURN_PAGE = "signed-in.html";

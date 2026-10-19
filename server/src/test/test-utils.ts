@@ -39,7 +39,7 @@ export async function startTestDatabase(): Promise<TestDatabase> {
 export const TEST_KEYS = generateKeys();
 
 export const TEST_ISSUER = "http://localhost:8430";
-export const TEST_REDIRECT_URI = "http://localhost:8420/index.html";
+export const TEST_REDIRECT_URI = "http://localhost:8420/signed-in.html";
 
 /** A complete, valid set of server settings, with `overrides` on top. */
 export function testEnv(

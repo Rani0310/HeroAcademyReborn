@@ -529,6 +529,73 @@ describe("signing in", () => {
     );
   });
 
+  describe("from a browser (CORS)", () => {
+    const GAME_SITE = new URL(TEST_REDIRECT_URI).origin;
+
+    /** A fresh code, traded at /token by a page on `origin`. */
+    async function tradeFrom(origin: string) {
+      const browser = new Browser(base);
+      const { verifier, address } = await signInPage(browser);
+      const submitted = await browser.post(`${address}/sign-in`, {
+        email: ADA.email,
+        password: ADA.password,
+      });
+      const { leftFor } = await browser.follow(submitted);
+      return fetch(`${base}/token`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin,
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: leftFor!.searchParams.get("code")!,
+          redirect_uri: TEST_REDIRECT_URI,
+          client_id: GAME_CLIENT_ID,
+          code_verifier: verifier,
+        }),
+      });
+    }
+
+    it("lets the game's own pages trade a code and read the player's details", async () => {
+      const traded = await tradeFrom(GAME_SITE);
+      assert.equal(traded.status, 200);
+      assert.equal(
+        traded.headers.get("access-control-allow-origin"),
+        GAME_SITE,
+      );
+      const { access_token } = (await traded.json()) as {
+        access_token: string;
+      };
+      const me = await fetch(`${base}/me`, {
+        headers: { authorization: `Bearer ${access_token}`, origin: GAME_SITE },
+      });
+      assert.equal(me.status, 200);
+      assert.equal(me.headers.get("access-control-allow-origin"), GAME_SITE);
+    });
+
+    it("refuses any other site, and a page that reports no site at all", async () => {
+      for (const origin of [
+        "https://evil.example.com",
+        "http://localhost:9999",
+        "null",
+      ]) {
+        const traded = await tradeFrom(origin);
+        assert.equal(traded.status, 400, origin);
+        assert.equal(
+          traded.headers.get("access-control-allow-origin"),
+          null,
+          origin,
+        );
+        assert.match(
+          ((await traded.json()) as { error_description: string })
+            .error_description,
+          /not allowed/,
+        );
+      }
+    });
+  });
+
   it("won't trade a code for tokens without the PKCE verifier", async () => {
     const browser = new Browser(base);
     const { address } = await signInPage(browser);

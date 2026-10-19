@@ -376,7 +376,7 @@ along with:
 ```
 AUTH_ISSUER=http://localhost:8430
 DATABASE_URL=postgres://postgres@127.0.0.1:5433/postgres
-GAME_REDIRECT_URIS=http://localhost:8420/index.html
+GAME_REDIRECT_URIS=http://localhost:8420/signed-in.html
 ```
 
 Then, in two terminals:
@@ -389,17 +389,23 @@ npm start -w server
 http://localhost:8430/.well-known/openid-configuration describes the
 server, and http://localhost:8430/health answers `{"ok":true}`.
 
-To try signing in before the game's Connect! button exists, open this
-(it's a sign-in request like the game will make, with the example PKCE
-challenge from the PKCE standard, RFC 7636):
+Then, with `python3 serve.py` running too, open the game, press Play, type
+an email and press Connect!. The sign-in server's page opens in a window
+of its own; sign up or sign in there, and it closes and the game says
+"Signed in as <nickname>". Because that browser now stays signed in to
+the sign-in server, the next Connect! closes its window again straight
+away (a private window starts afresh).
 
-```
-http://localhost:8430/auth?client_id=hero-academy&redirect_uri=http://localhost:8420/index.html&response_type=code&scope=openid%20profile&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&login_hint=you@example.com
-```
-
-Sign up or sign in, and the browser lands back on
-`http://localhost:8420/index.html?code=...`: the code the game will trade
-for tokens.
+How Connect! works (`client/src/account.ts`): the game opens the window
+inside the press (browsers only allow a window for a press) and sends it
+to the server's `/auth` with a PKCE challenge, a random `state` and the
+typed email. The server sends the window back to `signed-in.html`, which
+hands the code to the game over a `BroadcastChannel` and closes. The game
+checks the `state`, trades the code at `/token` with the PKCE verifier,
+and asks `/me` for the nickname. Only the game's own site can call those
+two from a browser (CORS: the sites in `GAME_REDIRECT_URIS`). Who's signed
+in isn't remembered across a reload yet, and nothing in the game needs the
+tokens yet, so they aren't kept.
 
 ### Settings
 

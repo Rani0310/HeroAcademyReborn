@@ -284,6 +284,39 @@ test("startApp: Play opens the account welcome screen, whose back button returns
   equal(location.search, "");
 });
 
+test("startApp: Connect! on the welcome screen asks the browser for the sign-in window, and says if it's blocked", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("?screen=login");
+  window.history.replaceState(null, "", location.href);
+  // Swapped by hand: this file's mock.restoreAll() would also undo the
+  // media stub every test here shares.
+  const realOpen = window.open;
+  const opened: unknown[][] = [];
+  window.open = (...args: unknown[]) => {
+    opened.push(args);
+    return null;
+  };
+  startApp(startBoard);
+  await settle();
+
+  (top().querySelector(".login-email") as HTMLInputElement).value =
+    "hero@example.com";
+  top()
+    .querySelector(".login-form")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await settle();
+  deepEqual(opened, [
+    ["", "hero-academy-sign-in", "popup,width=480,height=720"],
+  ]);
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.",
+  );
+  window.open = realOpen;
+  setSearch("");
+});
+
 test("startApp: pressing quickly through the menus, each press sounds, cutting off the one before", async () => {
   const { startApp } = await import("../app.js");
   setBody(PAGE);

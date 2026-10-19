@@ -59,6 +59,14 @@ export function providerConfiguration(
       // anyone. Our own pages (interactions.ts) replace it.
       devInteractions: { enabled: false },
     },
+    // Only the game's own pages (the sites its return addresses are on)
+    // may call the token and player-info endpoints from a browser. (The
+    // game's client only takes http(s) return addresses, so none is on the
+    // "null" site a sandboxed page reports. Native apps, with their own
+    // address schemes, will need a client of their own.)
+    clientBasedCORS(_ctx, origin, client) {
+      return client.redirectUris!.some((uri) => new URL(uri).origin === origin);
+    },
     // What each scope lets the game learn about the player.
     claims: {
       openid: ["sub"],

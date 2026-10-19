@@ -1,6 +1,9 @@
 // The welcome/login screen reached from the home screen's Play button. Its
 // layout follows UserLoginGetEmailViewController.nib and uses the page art
 // the original game shipped (the styling and template live in index.html).
+// Unlike the original, the password and nickname aren't asked for here:
+// Connect! hands the email to the sign-in server's own pages (account.ts).
+import type { SignInResult } from "./account.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -9,16 +12,29 @@ const SOUNDS = {
   press: "sound/Generic_Push_Button.mp3",
 };
 
-/** What the welcome screen can ask the app's navigation stack to do. */
+/** What the welcome screen can ask the rest of the app to do. */
 export interface LoginActions {
   back(): void;
+  /** Signs in from `email` (account.ts's signIn). */
+  signIn(email: string): Promise<SignInResult>;
 }
 
-/**
- * Builds the first account screen from index.html's #login-template. An
- * account service does not exist in this prototype yet, so a valid email
- * gives an honest in-app status instead of pretending it has signed in.
- */
+/** What the player is told once a sign-in has finished, either way. */
+export function signInMessage(result: SignInResult): string {
+  if (result.ok) return `Signed in as ${result.player.nickname}.`;
+  switch (result.reason) {
+    case "blocked":
+      return "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.";
+    case "cancelled":
+      return "Sign-in cancelled.";
+    case "unreachable":
+      return "Can't reach the Hero Academy servers right now. You can still play offline.";
+    case "failed":
+      return "Signing in didn't work. Please try again.";
+  }
+}
+
+/** Builds the first account screen from index.html's #login-template. */
 export function createLoginScreen(
   template: HTMLTemplateElement,
   actions: LoginActions,
@@ -30,7 +46,11 @@ export function createLoginScreen(
   const find = <T extends HTMLElement>(selector: string) =>
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
+  const form = find<HTMLFormElement>(".login-form");
   const email = find<HTMLInputElement>(".login-email");
+  const connect = form.querySelector<HTMLButtonElement>(
+    'button[type="submit"]',
+  )!;
 
   find(".btn-back").addEventListener("click", () => {
     pressSound(SOUNDS.back);
@@ -38,17 +58,25 @@ export function createLoginScreen(
   });
   find(".btn-help").addEventListener("click", () => {
     pressSound(SOUNDS.press);
-    toast.show("Enter your email to create or connect your Hero Academy account.");
+    toast.show(
+      "Enter your email to create or connect your Hero Academy account.",
+    );
   });
-  find<HTMLFormElement>(".login-form").addEventListener("submit", (event) => {
+  form.addEventListener("submit", (event) => {
     event.preventDefault();
+    // One sign-in at a time: Connect! is off until this one finishes.
+    if (connect.disabled) return;
     pressSound(SOUNDS.press);
     if (!email.checkValidity()) {
       email.focus();
       toast.show("Enter a valid Hero Academy email.");
       return;
     }
-    toast.show("Online account sign-in isn't connected yet.");
+    // Started inside the press, so the browser lets it open its window.
+    void actions.signIn(email.value.trim()).then((result) => {
+      connect.disabled = false;
+      toast.show(signInMessage(result));
+    });
   });
 
   return { element, dispose: () => toast.dispose() };

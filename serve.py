@@ -205,6 +205,8 @@ ALLOWED_TOP_LEVEL_FILES = {
     "sandbox.html",
     "heal-sandbox.html",
     "deck-sandbox.html",
+    # Where the sign-in server sends a player back to (client/src/signed-in.ts).
+    "signed-in.html",
 }
 
 # Puzzle XML files actually present, one dir up from

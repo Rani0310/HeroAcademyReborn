@@ -8,6 +8,7 @@ import { routeFromSearch } from "./routes.js";
 import type { Route } from "./routes.js";
 import { createHomeScreen, menuMusic } from "./home.js";
 import { createLoginScreen } from "./login.js";
+import { browserSignInDeps, signIn } from "./account.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
@@ -46,7 +47,10 @@ export function startApp(startBoard: StartGame): ScreenStack {
       case "login":
         return createLoginScreen(
           template("login-template"),
-          { back: () => void stack.back() },
+          {
+            back: () => void stack.back(),
+            signIn: (email) => signIn(email, browserSignInDeps()),
+          },
           playPressSound,
         );
       case "challenges":

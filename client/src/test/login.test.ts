@@ -1,7 +1,8 @@
 import { test, afterEach, mock } from "node:test";
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal } from "node:assert/strict";
 
-import { createLoginScreen } from "../login.js";
+import type { SignInResult } from "../account.js";
+import { createLoginScreen, signInMessage } from "../login.js";
 import { setBody } from "./test-utils.js";
 
 const TEMPLATE = `
@@ -17,49 +18,120 @@ const TEMPLATE = `
     </div>
   </template>`;
 
+const PRESS = "sound/Generic_Push_Button.mp3";
+
 afterEach(() => {
   mock.restoreAll();
   mock.timers.reset();
 });
 
-test("createLoginScreen: Back, Help, and Connect use their game actions and give clear account status", () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
+/** The login screen, with a sign-in each test settles itself. */
+function loginScreen() {
   setBody(TEMPLATE);
   const sounds: string[] = [];
+  const signIns: string[] = [];
+  let finish: (result: SignInResult) => void = () => {};
   let backed = 0;
   const screen = createLoginScreen(
     document.getElementById("login-template") as HTMLTemplateElement,
-    { back: () => backed++ },
+    {
+      back: () => backed++,
+      signIn: (email) => {
+        signIns.push(email);
+        return new Promise((resolve) => (finish = resolve));
+      },
+    },
     (sound) => sounds.push(sound),
   );
   const find = <T extends HTMLElement>(selector: string) =>
     screen.element.querySelector<T>(selector)!;
-  const toast = find(".toast");
-  const form = find<HTMLFormElement>(".login-form");
-  const email = find<HTMLInputElement>(".login-email");
+  return {
+    screen,
+    sounds,
+    signIns,
+    backed: () => backed,
+    toast: find(".toast"),
+    email: find<HTMLInputElement>(".login-email"),
+    connect: find<HTMLButtonElement>('button[type="submit"]'),
+    find,
+    submit: () =>
+      find<HTMLFormElement>(".login-form").dispatchEvent(
+        new Event("submit", { cancelable: true }),
+      ),
+    finish: (result: SignInResult) => finish(result),
+  };
+}
 
-  find(".btn-back").click();
-  equal(backed, 1);
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-  find(".btn-help").click();
+test("createLoginScreen: Back and Help do their game actions, with their sounds", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const login = loginScreen();
+  login.find(".btn-back").click();
+  equal(login.backed(), 1);
+  login.find(".btn-help").click();
   equal(
-    toast.textContent,
+    login.toast.textContent,
     "Enter your email to create or connect your Hero Academy account.",
   );
+  deepEqual(login.sounds, ["sound/UI_Front_End_Back_Option.mp3", PRESS]);
+  login.screen.dispose!();
+});
 
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
-  equal(toast.textContent, "Enter a valid Hero Academy email.");
+test("createLoginScreen: Connect! asks for a valid email before signing in", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const login = loginScreen();
+  login.submit();
+  equal(login.toast.textContent, "Enter a valid Hero Academy email.");
+  deepEqual(login.signIns, []);
+  equal(login.connect.disabled, false);
+  deepEqual(login.sounds, [PRESS]);
+  login.screen.dispose!();
+});
 
-  email.value = "hero@example.com";
-  form.dispatchEvent(new Event("submit", { cancelable: true }));
-  equal(toast.textContent, "Online account sign-in isn't connected yet.");
-  ok(toast.classList.contains("visible"));
-  deepEqual(sounds, [
-    "sound/UI_Front_End_Back_Option.mp3",
-    "sound/Generic_Push_Button.mp3",
-    "sound/Generic_Push_Button.mp3",
-    "sound/Generic_Push_Button.mp3",
-  ]);
+test("createLoginScreen: Connect! signs in from the email, one sign-in at a time, and says how it went", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const login = loginScreen();
+  login.email.value = "  hero@example.com ";
+  login.submit();
+  deepEqual(login.signIns, ["hero@example.com"]);
+  equal(login.connect.disabled, true);
 
-  screen.dispose!();
+  // A second press while the first is still going does nothing at all.
+  login.submit();
+  deepEqual(login.signIns, ["hero@example.com"]);
+  deepEqual(login.sounds, [PRESS]);
+
+  login.finish({ ok: true, player: { id: "id-1", nickname: "Ada_99" } });
+  await settle();
+  equal(login.connect.disabled, false);
+  equal(login.toast.textContent, "Signed in as Ada_99.");
+  equal(login.toast.classList.contains("visible"), true);
+
+  login.submit();
+  deepEqual(login.signIns, ["hero@example.com", "hero@example.com"]);
+  login.screen.dispose!();
+});
+
+test("signInMessage: tells the player how a sign-in went", () => {
+  equal(
+    signInMessage({ ok: true, player: { id: "id-1", nickname: "Ada_99" } }),
+    "Signed in as Ada_99.",
+  );
+  equal(
+    signInMessage({ ok: false, reason: "blocked" }),
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.",
+  );
+  equal(
+    signInMessage({ ok: false, reason: "cancelled" }),
+    "Sign-in cancelled.",
+  );
+  equal(
+    signInMessage({ ok: false, reason: "unreachable" }),
+    "Can't reach the Hero Academy servers right now. You can still play offline.",
+  );
+  equal(
+    signInMessage({ ok: false, reason: "failed" }),
+    "Signing in didn't work. Please try again.",
+  );
 });

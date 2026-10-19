@@ -15,6 +15,7 @@ const PAGES = [
     entry: "deck-sandbox",
     start: "startDeckSandbox",
   },
+  { page: "signed-in.html", entry: "signed-in", start: "relaySignIn" },
 ];
 
 for (const { page, entry, start } of PAGES) {
