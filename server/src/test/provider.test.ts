@@ -186,9 +186,14 @@ describe("the sign-in server", () => {
     assert.equal(response.headers.get("location"), null);
   });
 
-  it("has no development login that would sign anyone in", async () => {
-    const location = (await signIn()).headers.get("location")!;
-    assert.equal((await fetch(`${base}${location}`)).status, 404);
+  it("has oidc-provider's development login (which signs anyone in as anyone) off", () => {
+    // Our router answers /interaction/... before the provider sees it, so
+    // this pins the setting itself, in case that ever changes.
+    const configuration = providerConfiguration(
+      readConfig(testEnv(database.url)),
+      db,
+    );
+    assert.equal(configuration.features?.devInteractions?.enabled, false);
   });
 
   it("marks its cookies Secure when Render's proxy says the player used HTTPS", async () => {
@@ -203,7 +208,7 @@ describe("the sign-in server", () => {
       assert.doesNotMatch(cookie, /; secure/i, cookie);
   });
 
-  it("finds no accounts yet (the default would invent one for any id)", async () => {
+  it("finds no account for an id that isn't one (the default would invent one)", async () => {
     const configuration = providerConfiguration(
       readConfig(testEnv(database.url)),
       db,

@@ -23,6 +23,18 @@ export const MIGRATIONS: readonly string[] = [
    CREATE INDEX oidc_payloads_grant_id ON oidc_payloads (grant_id);
    CREATE INDEX oidc_payloads_user_code ON oidc_payloads (model, user_code);
    CREATE INDEX oidc_payloads_uid ON oidc_payloads (model, uid);`,
+
+  // 2: players' accounts. Emails and nicknames are unique ignoring case,
+  // but kept as the player typed them.
+  `CREATE TABLE accounts (
+     id text PRIMARY KEY,
+     email text NOT NULL,
+     nickname text NOT NULL,
+     password_hash text NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now()
+   );
+   CREATE UNIQUE INDEX accounts_email ON accounts (lower(email));
+   CREATE UNIQUE INDEX accounts_nickname ON accounts (lower(nickname));`,
 ];
 
 /**

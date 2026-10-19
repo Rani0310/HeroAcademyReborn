@@ -329,23 +329,35 @@ everything in Postgres. Players sign in on its pages and the game gets
 tokens back, so the game never sees a password. Playing offline never
 needs it.
 
-So far it's the foundation: the provider running on Postgres, the game
-registered as its one client (a public client, so PKCE is required),
-signing and cookie keys from settings, a `/health` check, and numbered
-database migrations run at startup. **No one can sign in yet:**
-oidc-provider's development login (which signs anyone in as anyone) is
-switched off, and the real sign-in and sign-up pages are the next step.
+Players can sign up (email, nickname, password) and sign in on the
+server's own pages, and the game gets back a one-time code it trades for
+signed tokens. The game is registered as the server's one client: a
+public client, so PKCE is required. Because the game is our own app,
+players are never asked to approve what it gets. Passwords are stored
+only as Argon2id hashes (built into Node, OWASP's settings), and a wrong
+email gets the same answer, in the same time, as a wrong password, so
+the pages don't reveal who has an account. Nicknames follow the
+original's rule: 4-16 letters, numbers, hyphens and underscores.
 
-| File            | Owns                                                                        |
-| --------------- | --------------------------------------------------------------------------- |
-| `config.ts`     | Reads and checks every setting from environment variables                   |
-| `database.ts`   | The Postgres connection pool and transactions                               |
-| `migrations.ts` | The database's tables, as numbered steps that each run once                 |
-| `adapter.ts`    | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory) |
-| `provider.ts`   | The oidc-provider settings: the game's client, keys, cookies                |
-| `app.ts`        | The HTTP server: `/health`, everything else to the provider                 |
-| `main.ts`       | Startup and shutdown (`npm start` calls `main(process.env)`)                |
-| `keys.ts`       | `npm run keys`: fresh signing and cookie keys                               |
+Not yet: limits on repeated wrong passwords, email verification (emails
+show as unverified), password reset, 2FA, and the game's Connect! button
+itself. oidc-provider's development login (which signs anyone in as
+anyone) is switched off.
+
+| File              | Owns                                                                           |
+| ----------------- | ------------------------------------------------------------------------------ |
+| `config.ts`       | Reads and checks every setting from environment variables                      |
+| `database.ts`     | The Postgres connection pool and transactions                                  |
+| `migrations.ts`   | The database's tables, as numbered steps that each run once                    |
+| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)    |
+| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes        |
+| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up               |
+| `passwords.ts`    | Argon2id password hashing                                                      |
+| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider   |
+| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script)                 |
+| `app.ts`          | The HTTP server: `/health`, the sign-in pages, everything else to the provider |
+| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                   |
+| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                  |
 
 ### Running it locally
 
@@ -376,6 +388,18 @@ npm start -w server
 
 http://localhost:8430/.well-known/openid-configuration describes the
 server, and http://localhost:8430/health answers `{"ok":true}`.
+
+To try signing in before the game's Connect! button exists, open this
+(it's a sign-in request like the game will make, with the example PKCE
+challenge from the PKCE standard, RFC 7636):
+
+```
+http://localhost:8430/auth?client_id=hero-academy&redirect_uri=http://localhost:8420/index.html&response_type=code&scope=openid%20profile&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&login_hint=you@example.com
+```
+
+Sign up or sign in, and the browser lands back on
+`http://localhost:8420/index.html?code=...`: the code the game will trade
+for tokens.
 
 ### Settings
 

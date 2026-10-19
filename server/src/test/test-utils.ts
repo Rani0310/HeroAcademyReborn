@@ -68,3 +68,74 @@ export async function eventually(
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
+
+/**
+ * Just enough of a web browser for walking through a sign-in: it keeps
+ * the cookies servers set (sending them all back, whatever their path)
+ * and leaves redirects for the test to follow.
+ */
+export class Browser {
+  readonly #cookies = new Map<string, string>();
+
+  constructor(readonly base: string) {}
+
+  async go(path: string, init: RequestInit = {}): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (this.#cookies.size > 0) {
+      headers.set(
+        "cookie",
+        [...this.#cookies]
+          .map(([name, value]) => `${name}=${value}`)
+          .join("; "),
+      );
+    }
+    const response = await fetch(new URL(path, this.base), {
+      ...init,
+      headers,
+      redirect: "manual",
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair, ...attributes] = cookie.split(";");
+      const at = pair.indexOf("=");
+      const name = pair.slice(0, at).trim();
+      const value = pair.slice(at + 1);
+      const expired = attributes.some((attribute) => {
+        const [key, date] = attribute.trim().split("=");
+        return key.toLowerCase() === "expires" && new Date(date) < new Date();
+      });
+      if (expired || value === "") this.#cookies.delete(name);
+      else this.#cookies.set(name, value);
+    }
+    return response;
+  }
+
+  /** Submits a form, as a browser does. */
+  post(path: string, fields: Record<string, string>): Promise<Response> {
+    return this.go(path, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields),
+    });
+  }
+
+  /**
+   * Follows `response`'s redirects while they stay on this server, and
+   * returns where it finally sends the browser, or the page it stops on.
+   */
+  async follow(
+    response: Response,
+  ): Promise<{ leftFor?: URL; page?: Response }> {
+    for (let hops = 0; hops < 10; hops++) {
+      const location = response.headers.get("location");
+      if (!location) return { page: response };
+      const next = new URL(location, this.base);
+      if (next.origin !== new URL(this.base).origin) return { leftFor: next };
+      response = await this.go(next.pathname + next.search);
+    }
+    throw new Error("Too many redirects");
+  }
+
+  cookie(name: string): string | undefined {
+    return this.#cookies.get(name);
+  }
+}

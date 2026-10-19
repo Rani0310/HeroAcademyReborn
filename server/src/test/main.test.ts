@@ -6,10 +6,12 @@ import {
   describe,
   it,
   mock,
+  type TestContext,
 } from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase } from "../database.js";
-import { main } from "../main.js";
+import { main, type RunningServer } from "../main.js";
+import { MIGRATIONS } from "../migrations.js";
 import {
   eventually,
   startTestDatabase,
@@ -39,48 +41,61 @@ describe("main", () => {
     await database.stop();
   });
 
+  /** Starts a server that's shut down after the test, even if the test fails. */
+  async function start(
+    t: TestContext,
+    env = testEnv(database.url),
+  ): Promise<RunningServer> {
+    const running = await main(env);
+    t.after(() => running.close());
+    return running;
+  }
+
   const listening = (port: number) =>
     fetch(`http://127.0.0.1:${port}/health`).then(
       (response) => response.ok,
       () => false,
     );
 
-  it("brings the database up to date, then serves", async () => {
-    const running = await main(testEnv(database.url));
+  it("brings the database up to date, then serves", async (t) => {
+    const running = await start(t);
     assert.ok(await listening(running.port));
+    const steps = MIGRATIONS.map((_, index) => index + 1).join(", ");
     assert.deepEqual(logged, [
-      "Database updated (steps 1).",
+      `Database updated (steps ${steps}).`,
       `Sign-in server listening on port ${running.port} as ${TEST_ISSUER}`,
     ]);
     const db = openDatabase(database.url);
     const { rows } = await db.query(
-      "SELECT to_regclass('oidc_payloads')::text AS found",
+      "SELECT to_regclass('oidc_payloads')::text AS sign_ins, to_regclass('accounts')::text AS accounts",
     );
-    assert.deepEqual(rows, [{ found: "oidc_payloads" }]);
+    assert.deepEqual(rows, [
+      { sign_ins: "oidc_payloads", accounts: "accounts" },
+    ]);
     await db.close();
-    await running.close();
   });
 
-  it("says nothing about the database when it's already up to date", async () => {
-    const running = await main(testEnv(database.url));
+  it("says nothing about the database when it's already up to date", async (t) => {
+    const running = await start(t);
     assert.deepEqual(logged, [
       `Sign-in server listening on port ${running.port} as ${TEST_ISSUER}`,
     ]);
-    await running.close();
   });
 
-  it("listens on PORT", async () => {
-    const probe = await main(testEnv(database.url));
+  it("listens on PORT", async (t) => {
+    const probe = await start(t);
     const free = probe.port;
     await probe.close();
-    const running = await main(testEnv(database.url, { PORT: String(free) }));
+    const running = await start(
+      t,
+      testEnv(database.url, { PORT: String(free) }),
+    );
     assert.equal(running.port, free);
-    await running.close();
   });
 
   describe("close", () => {
-    it("stops serving and disconnects from the database", async () => {
-      const running = await main(testEnv(database.url));
+    it("stops serving and disconnects from the database", async (t) => {
+      const running = await start(t);
       await fetch(`http://127.0.0.1:${running.port}/health`);
       assert.ok(database.connections() > 0);
       await running.close();
@@ -88,17 +103,17 @@ describe("main", () => {
       await eventually(() => database.connections() === 0);
     });
 
-    it("can be called again safely", async () => {
-      const running = await main(testEnv(database.url));
+    it("can be called again safely", async (t) => {
+      const running = await start(t);
       const first = running.close();
       assert.equal(running.close(), first);
       await first;
     });
 
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
-      it(`happens on ${signal} (Render sends SIGTERM before a deploy replaces the server)`, async () => {
+      it(`happens on ${signal} (Render sends SIGTERM before a deploy replaces the server)`, async (t) => {
         const before = process.listenerCount(signal);
-        const running = await main(testEnv(database.url));
+        const running = await start(t);
         assert.equal(process.listenerCount(signal), before + 1);
         process.emit(signal, signal);
         await eventually(() => database.connections() === 0);
@@ -107,12 +122,12 @@ describe("main", () => {
       });
     }
 
-    it("stops listening for signals", async () => {
+    it("stops listening for signals", async (t) => {
       const before = [
         process.listenerCount("SIGTERM"),
         process.listenerCount("SIGINT"),
       ];
-      const running = await main(testEnv(database.url));
+      const running = await start(t);
       await running.close();
       assert.deepEqual(
         [process.listenerCount("SIGTERM"), process.listenerCount("SIGINT")],

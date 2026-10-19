@@ -1,20 +1,40 @@
-// The server's HTTP front door: a health check for Render, and everything
-// else to the sign-in server.
+// The server's HTTP front door: a health check for Render, the sign-in
+// pages, and everything else to the sign-in server.
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
 import type { Database } from "./database.js";
+import { createInteractions } from "./interactions.js";
+import { messagePage, PAGE_HEADERS } from "./pages.js";
 
 /**
  * Render calls this before sending players to a newly deployed server,
  * and keeps the old one running until it answers 200.
  */
 export const HEALTH_PATH = "/health";
+const INTERACTIONS = "/interaction/";
 
 export function createApp(provider: Provider, db: Database): Server {
   const signIn = provider.callback();
+  const interactions = createInteractions(provider, db);
   return createServer((request, response) => {
     if (request.url === HEALTH_PATH) {
       void reportHealth(db, response);
+      return;
+    }
+    if (request.url!.startsWith(INTERACTIONS)) {
+      interactions(request, response).catch((error: unknown) => {
+        // Something unexpected (the database went away, the player closed
+        // the page mid-upload): log it and say so. Every sign-in step sends
+        // its response as its very last act, so nothing has been sent yet.
+        console.error("Sign-in page failed:", error);
+        response.writeHead(500, PAGE_HEADERS);
+        response.end(
+          messagePage(
+            "Something went wrong",
+            "Please go back to the game and try again.",
+          ),
+        );
+      });
       return;
     }
     signIn(request, response);
