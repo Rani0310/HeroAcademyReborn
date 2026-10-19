@@ -29,15 +29,16 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-/** A home screen, the times Challenges was pressed, the press sounds it asked for, and its theme's starts and stops. */
+/** A home screen, its opened destinations, the press sounds it asked for, and its theme's starts and stops. */
 function home() {
   setBody(TEMPLATE);
   const played: string[] = [];
+  let loginOpened = 0;
   let opened = 0;
   const music: string[] = [];
   const screen = createHomeScreen(
     document.getElementById("home-template") as HTMLTemplateElement,
-    { openChallenges: () => opened++ },
+    { openLogin: () => loginOpened++, openChallenges: () => opened++ },
     { start: () => music.push("start"), stop: () => music.push("stop") },
     (name) => played.push(name),
   );
@@ -47,7 +48,14 @@ function home() {
         `[data-action="${action}"]`,
       ) as HTMLButtonElement
     ).click();
-  return { screen, played, music, opened: () => opened, click };
+  return {
+    screen,
+    played,
+    music,
+    loginOpened: () => loginOpened,
+    opened: () => opened,
+    click,
+  };
 }
 
 test("createHomeScreen: a team's splash art, picked at random afresh each time it's shown", () => {
@@ -74,28 +82,29 @@ test("createHomeScreen: Challenges opens the challenge menu, with the menu's pre
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 
+test("createHomeScreen: Play opens the account welcome screen, with the menu's press sound", () => {
+  const { played, loginOpened, click } = home();
+  click("play");
+  equal(loginOpened(), 1);
+  deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
+});
+
 test("createHomeScreen: the buttons with nothing behind them yet say so, and the message fades", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, played, opened, click } = home();
   const toast = screen.element.querySelector(".toast")!;
-  click("play");
-  equal(
-    toast.textContent,
-    "Play (live matches) isn't built yet - try Challenges!",
-  );
-  ok(toast.classList.contains("visible"));
   click("customize");
   equal(toast.textContent, "Customize isn't built yet.");
   click("training");
   equal(toast.textContent, "Training isn't built yet.");
   click("bogus"); // no message of its own: the last one stays
   equal(toast.textContent, "Training isn't built yet.");
-  equal(played.length, 4); // every press still sounds
+  equal(played.length, 3); // every press still sounds
   // A button that isn't one of the menu's does nothing at all.
   (
     screen.element.querySelector("button:not([data-action])") as HTMLElement
   ).click();
-  equal(played.length, 4);
+  equal(played.length, 3);
   equal(opened(), 0);
 
   mock.timers.tick(TOAST_MS);

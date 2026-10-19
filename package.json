@@ -4,7 +4,8 @@
   "workspaces": [
     "rules",
     "assets",
-    "client"
+    "client",
+    "server"
   ],
   "scripts": {
     "test": "npm test --workspaces && npm run test:challenges -w client",

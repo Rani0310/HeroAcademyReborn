@@ -7,6 +7,7 @@ import type { Screen } from "./screen-stack.js";
 import { routeFromSearch } from "./routes.js";
 import type { Route } from "./routes.js";
 import { createHomeScreen, menuMusic } from "./home.js";
+import { createLoginScreen } from "./login.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
@@ -35,10 +36,17 @@ export function startApp(startBoard: StartGame): ScreenStack {
         return createHomeScreen(
           template("home-template"),
           {
+            openLogin: () => void stack.push({ screen: "login" }),
             openChallenges: () =>
               void stack.push({ screen: "challenges", pack: null }),
           },
           music,
+          playPressSound,
+        );
+      case "login":
+        return createLoginScreen(
+          template("login-template"),
+          { back: () => void stack.back() },
           playPressSound,
         );
       case "challenges":

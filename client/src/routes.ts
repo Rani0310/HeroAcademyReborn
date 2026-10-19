@@ -7,6 +7,8 @@ import { DEFAULT_PUZZLE } from "./config.js";
 /** A screen of the app, and what it shows. */
 export type Route =
   | { screen: "home" }
+  /** The account welcome/sign-in screen, reached from the home screen's Play button. */
+  | { screen: "login" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
   | { screen: "challenges"; pack: string | null }
   /**
@@ -21,6 +23,7 @@ export type Route =
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search);
   const screen = params.get("screen");
+  if (screen === "login") return { screen: "login" };
   if (screen === "challenges") {
     return { screen: "challenges", pack: params.get("pack") };
   }
@@ -39,6 +42,7 @@ export function routeFromSearch(search: string): Route {
 /** The address of `route`'s screen. */
 export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
+  if (route.screen === "login") return "index.html?screen=login";
   const pack =
     route.pack === null ? "" : `&pack=${encodeURIComponent(route.pack)}`;
   if (route.screen === "board") {
@@ -54,6 +58,7 @@ export function routeUrl(route: Route): string {
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
+  if (route.screen === "login") return { screen: "home" };
   if (route.screen === "board") {
     return { screen: "challenges", pack: route.pack };
   }

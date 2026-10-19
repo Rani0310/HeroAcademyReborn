@@ -451,6 +451,121 @@
           0 3px 4px rgba(0, 0, 0, 0.5);
       }
 
+      /* --- Account welcome / sign-in ---------------------------------- */
+
+      /* These are the same background and title-bar images used by the
+         original UserLoginGetEmailViewController. Its 480-point landscape
+         layout is scaled into this app's 1024-pixel design space below. */
+      .login-screen {
+        background-image: url("HeroAcademySteam/data/UI/WelcomePageBg_Lge.jpg");
+        background-size: 100% 100%;
+      }
+
+      .login-titlebar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: calc(69 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/WelcomePage_TitleBar_Med.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+
+      .login-screen .topbar-title {
+        left: calc(168 * var(--u));
+        right: calc(168 * var(--u));
+        font-size: calc(38 * var(--u));
+      }
+
+      /* The welcome page keeps Help beside Back, rather than at the far
+         edge like the challenge menu does. */
+      .login-screen .btn-help {
+        left: calc(96 * var(--u));
+        right: auto;
+      }
+
+      .login-form {
+        position: absolute;
+        z-index: 1;
+        left: calc(64 * var(--u));
+        top: calc(106 * var(--u));
+        width: calc(408 * var(--u));
+      }
+
+      .login-email {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        height: calc(72 * var(--u));
+        padding: 0 calc(12 * var(--u));
+        border: calc(1 * var(--u)) solid #d3d3d3;
+        border-radius: calc(14 * var(--u));
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background: #fff;
+        box-shadow:
+          inset 0 calc(1 * var(--u)) calc(1 * var(--u)) rgba(0, 0, 0, 0.08),
+          0 calc(1 * var(--u)) calc(2 * var(--u)) rgba(0, 0, 0, 0.38);
+        color: #111;
+        font-family: Helvetica, Arial, sans-serif;
+        font-size: calc(24 * var(--u));
+      }
+      .login-email::placeholder {
+        color: #aaa;
+        opacity: 1;
+      }
+      .login-email:focus {
+        border-color: #7d9eae;
+        box-shadow:
+          0 0 0 calc(2 * var(--u)) rgba(126, 174, 202, 0.45),
+          0 calc(1 * var(--u)) calc(2 * var(--u)) rgba(0, 0, 0, 0.38);
+      }
+
+      .login-connect {
+        display: block;
+        box-sizing: border-box;
+        width: calc(382 * var(--u));
+        height: calc(80 * var(--u));
+        margin: calc(34 * var(--u)) 0 0 calc(8 * var(--u));
+        padding: 0;
+        border: none;
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/WelcomePage_AccountButton-Up.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        color: #f5f7f8;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(32 * var(--u));
+        letter-spacing: 0.015em;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #344651,
+          0 calc(3 * var(--u)) calc(3 * var(--u)) rgba(0, 0, 0, 0.5);
+      }
+      .login-connect:active {
+        background-image: url("HeroAcademySteam/data/UI/WelcomePage_AccountButton-Dn.png");
+      }
+
+      .login-explanation {
+        position: absolute;
+        z-index: 1;
+        left: calc(488 * var(--u));
+        top: calc(88 * var(--u));
+        width: calc(364 * var(--u));
+        margin: 0;
+        color: #fff;
+        font-family: Helvetica, Arial, sans-serif;
+        font-size: calc(24 * var(--u));
+        line-height: 1.32;
+        text-align: center;
+        text-shadow: 0 calc(-1 * var(--u)) 0 rgba(0, 0, 0, 0.45);
+      }
+
       /* --- The board --------------------------------------------------- */
 
       /* The board fills the screen. Its drawing buffer stays 960x720 - the
@@ -809,6 +924,42 @@
         </nav>
 
         <div class="toast"></div>
+      </div>
+    </template>
+
+    <template id="login-template">
+      <div class="screen login-screen">
+        <div class="login-titlebar">
+          <button class="icon-button btn-back" aria-label="Back"></button>
+          <div class="topbar-title">Welcome to Hero Academy</div>
+          <button class="icon-button btn-help" aria-label="Help"></button>
+        </div>
+
+        <form class="login-form" novalidate>
+          <input
+            class="login-email"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            autocapitalize="none"
+            autocorrect="off"
+            placeholder="Enter Your Hero Academy Email"
+            aria-label="Hero Academy email"
+            required
+          />
+          <button class="login-connect" type="submit">Connect!</button>
+        </form>
+
+        <p class="login-explanation">
+          Don't have a Hero Academy<br />
+          Account?&nbsp; Enter your email<br />
+          and we'll create one for you.<br />
+          Don't worry, we won't share<br />
+          it with anyone else or spam<br />
+          you!
+        </p>
+
+        <div class="toast" role="status" aria-live="polite"></div>
       </div>
     </template>
 

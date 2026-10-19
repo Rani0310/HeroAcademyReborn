@@ -1,0 +1,69 @@
+// The database's shape, built up one numbered step at a time. Each step
+// runs exactly once per database, and steps are only ever added to the end
+// of the list, never edited or removed: a deployed database has already
+// run them. To change a table, add a new step that changes it.
+import type { Database } from "./database.js";
+
+export const MIGRATIONS: readonly string[] = [
+  // 1: what the sign-in server keeps between requests: sign-in sessions,
+  // half-finished sign-ins, one-time codes, tokens and grants. Each row is
+  // one of oidc-provider's records (`model` names which kind), stored as
+  // the JSON it hands over, with the fields it looks records up by copied
+  // into columns.
+  `CREATE TABLE oidc_payloads (
+     model text NOT NULL,
+     id text NOT NULL,
+     payload jsonb NOT NULL,
+     grant_id text,
+     user_code text,
+     uid text,
+     expires_at timestamptz,
+     PRIMARY KEY (model, id)
+   );
+   CREATE INDEX oidc_payloads_grant_id ON oidc_payloads (grant_id);
+   CREATE INDEX oidc_payloads_user_code ON oidc_payloads (model, user_code);
+   CREATE INDEX oidc_payloads_uid ON oidc_payloads (model, uid);`,
+];
+
+/**
+ * An arbitrary number every copy of the server agrees on: whoever holds
+ * this lock is the only one migrating. During a deploy the new server
+ * starts while the old one is still running.
+ */
+const MIGRATION_LOCK = 8_430_001;
+
+/**
+ * Brings the database up to date with `migrations`, returning the step
+ * numbers it ran (1-based). It's all one transaction, so if any step
+ * fails, nothing is applied.
+ */
+export async function migrate(
+  db: Database,
+  migrations: readonly string[] = MIGRATIONS,
+): Promise<number[]> {
+  return db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
+    await tx.query(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (
+         version integer PRIMARY KEY,
+         applied_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    );
+    const { rows } = await tx.query<{ version: number }>(
+      "SELECT version FROM schema_migrations",
+    );
+    const done = new Set(rows.map((row) => row.version));
+
+    const applied: number[] = [];
+    for (const [index, sql] of migrations.entries()) {
+      const version = index + 1;
+      if (done.has(version)) continue;
+      await tx.query(sql);
+      await tx.query("INSERT INTO schema_migrations (version) VALUES ($1)", [
+        version,
+      ]);
+      applied.push(version);
+    }
+    return applied;
+  });
+}

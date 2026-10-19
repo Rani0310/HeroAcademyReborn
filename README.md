@@ -8,7 +8,8 @@ script. See `re/README.md` for the reverse-engineering this is built on.
 ## Run it
 
 TypeScript across three npm workspaces (`rules/`, `assets/`, `client/`),
-compiled with `tsc` - no bundler; the browser resolves `@heroacademy/rules`
+plus a fourth, `server/`, for accounts (see "Sign-in server" below; the
+game never needs it to play). Compiled with `tsc` - no bundler; the browser resolves `@heroacademy/rules`
 and `@heroacademy/assets` via a native import map in `index.html`,
 everything else is plain relative ES module imports.
 
@@ -178,8 +179,8 @@ The iPad app never defines its own animation - the look is iOS's, so its
 timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
 while the home screen is showing, stops as it's left, and starts from the
 beginning again on coming back. Each screen has its
-own address (`routes.ts`): `index.html`, `index.html?screen=challenges`,
-`index.html?screen=challenges&pack=<slug>`,
+own address (`routes.ts`): `index.html`, `index.html?screen=login`,
+`index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
 `index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
 own back buttons do, and a reload or a bookmark opens the same screen.
@@ -190,9 +191,10 @@ screen. The board is a screen of the stack too - see below.
 - The home screen - recreated from the original's actual art
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
   button graphics, etc. - all fetched straight from `Payload/itactics.app/`,
-  same no-duplication approach as the data files). Only "Challenges" is
-  wired to anything; "Play!"/"Customize"/"Training" show a "not built
-  yet" toast.
+  same no-duplication approach as the data files). "Challenges" opens the
+  challenge menu; "Play!" opens the original-style account welcome screen.
+  It accepts and validates an email, but account sign-in itself still needs
+  a server. "Customize"/"Training" show a "not built yet" toast.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -318,6 +320,86 @@ for everything combat-related and `assets/` for unit art.
 
 `main.ts` is deliberately short - if you want to see how the whole app
 fits together, start there and follow the imports outward.
+
+## Sign-in server (`server/`)
+
+Player accounts: an OAuth 2.0 / OpenID Connect sign-in server built on
+[`oidc-provider`](https://github.com/panva/node-oidc-provider), keeping
+everything in Postgres. Players sign in on its pages and the game gets
+tokens back, so the game never sees a password. Playing offline never
+needs it.
+
+So far it's the foundation: the provider running on Postgres, the game
+registered as its one client (a public client, so PKCE is required),
+signing and cookie keys from settings, a `/health` check, and numbered
+database migrations run at startup. **No one can sign in yet:**
+oidc-provider's development login (which signs anyone in as anyone) is
+switched off, and the real sign-in and sign-up pages are the next step.
+
+| File            | Owns                                                                        |
+| --------------- | --------------------------------------------------------------------------- |
+| `config.ts`     | Reads and checks every setting from environment variables                   |
+| `database.ts`   | The Postgres connection pool and transactions                               |
+| `migrations.ts` | The database's tables, as numbered steps that each run once                 |
+| `adapter.ts`    | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory) |
+| `provider.ts`   | The oidc-provider settings: the game's client, keys, cookies                |
+| `app.ts`        | The HTTP server: `/health`, everything else to the provider                 |
+| `main.ts`       | Startup and shutdown (`npm start` calls `main(process.env)`)                |
+| `keys.ts`       | `npm run keys`: fresh signing and cookie keys                               |
+
+### Running it locally
+
+No Postgres install needed: `npm run db -w server` runs
+[PGlite](https://pglite.dev/) (real Postgres compiled to WebAssembly) as a
+local database server on port 5433, keeping its data in `server/.data/`.
+
+```
+npm run build -w server
+npm run keys -w server     # prints AUTH_SIGNING_KEYS=... and AUTH_COOKIE_KEYS=...
+```
+
+Put those two lines in `server/.env` (git-ignored; never commit keys),
+along with:
+
+```
+AUTH_ISSUER=http://localhost:8430
+DATABASE_URL=postgres://postgres@127.0.0.1:5433/postgres
+GAME_REDIRECT_URIS=http://localhost:8420/index.html
+```
+
+Then, in two terminals:
+
+```
+npm run db -w server
+npm start -w server
+```
+
+http://localhost:8430/.well-known/openid-configuration describes the
+server, and http://localhost:8430/health answers `{"ok":true}`.
+
+### Settings
+
+All from environment variables (`server/.env` locally). Nothing has a
+production default: a missing or malformed setting stops the server at
+startup with a list of everything that's wrong.
+
+| Variable             | What it is                                                                                                                                                                       |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_ISSUER`        | The server's public address. Every token names it, so once players rely on it, it can never change: use your own domain (`https://auth.<domain>`). `http://` only for localhost. |
+| `DATABASE_URL`       | A `postgres://` connection string.                                                                                                                                               |
+| `AUTH_SIGNING_KEYS`  | The private keys tokens are signed with, as a JWKS (`npm run keys`). Only their public halves are published, at `/jwks`. New keys sign every player out.                         |
+| `AUTH_COOKIE_KEYS`   | Comma-separated keys of 32+ characters for signing cookies. The first signs and all of them verify, so a new key goes first.                                                     |
+| `GAME_REDIRECT_URIS` | Comma-separated addresses the game may ask to be sent back to after signing in. Any other address is refused.                                                                    |
+| `PORT`               | Where to listen. Defaults to 8430; Render sets it.                                                                                                                               |
+
+Everything that must outlive a restart is in the database, never in
+memory or on disk: a deploy wipes both. On SIGTERM (what Render sends
+before replacing a server) it stops taking requests, lets those in flight
+finish, then disconnects.
+
+Its tests start a fresh in-memory PGlite per test file, served over a
+real socket, so the code under test goes through the same `pg` driver it
+uses in production. No Postgres or Docker is needed, locally or in CI.
 
 ## Tests
 

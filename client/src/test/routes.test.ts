@@ -3,7 +3,8 @@ import { deepEqual, equal } from "node:assert/strict";
 
 import { parentRoute, routeFromSearch, routeUrl } from "../routes.js";
 
-test("routeFromSearch: the challenge menu, a division of it, a board, or else home", () => {
+test("routeFromSearch: login, the challenge menu, a division of it, a board, or else home", () => {
+  deepEqual(routeFromSearch("?screen=login"), { screen: "login" });
   deepEqual(routeFromSearch("?screen=challenges"), {
     screen: "challenges",
     pack: null,
@@ -22,6 +23,7 @@ test("routeFromSearch: the challenge menu, a division of it, a board, or else ho
 
 test("routeUrl: each screen's address, which routeFromSearch reads back", () => {
   equal(routeUrl({ screen: "home" }), "index.html");
+  equal(routeUrl({ screen: "login" }), "index.html?screen=login");
   equal(
     routeUrl({ screen: "challenges", pack: null }),
     "index.html?screen=challenges",
@@ -78,7 +80,8 @@ test("parentRoute: a board goes back to its division, or to the divisions when i
   );
 });
 
-test("parentRoute: a division goes up to the divisions, those to home, home nowhere", () => {
+test("parentRoute: login and a division go home, and home goes nowhere", () => {
+  deepEqual(parentRoute({ screen: "login" }), { screen: "home" });
   deepEqual(parentRoute({ screen: "challenges", pack: "tutorials" }), {
     screen: "challenges",
     pack: null,

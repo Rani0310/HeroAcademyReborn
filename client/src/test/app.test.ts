@@ -48,7 +48,20 @@ const PAGE = `
   <template id="home-template">
     <div class="screen home-screen">
       <img class="cast" alt="">
+      <button data-action="play">Play</button>
       <button data-action="challenges">Challenges</button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="login-template">
+    <div class="screen login-screen">
+      <button class="btn-back"></button>
+      <button class="btn-help"></button>
+      <div class="topbar-title">Welcome to Hero Academy</div>
+      <form class="login-form">
+        <input class="login-email" type="email" required>
+        <button type="submit">Connect!</button>
+      </form>
       <div class="toast"></div>
     </div>
   </template>
@@ -111,7 +124,9 @@ const frame = () =>
       ? "home"
       : screen.classList.contains("board-screen")
         ? "board"
-        : "menu";
+        : screen.classList.contains("login-screen")
+          ? "login"
+          : "menu";
     const title = screen.querySelector(".topbar-title")?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -248,6 +263,25 @@ test("startApp: opens on the home screen, and slides through the menus and back"
   await settle();
   deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
   equal(location.search, "?screen=challenges");
+});
+
+test("startApp: Play opens the account welcome screen, whose back button returns home", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
+  equal(location.search, "?screen=login");
+
+  (top().querySelector(".btn-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home"]);
+  equal(location.search, "");
 });
 
 test("startApp: pressing quickly through the menus, each press sounds, cutting off the one before", async () => {
