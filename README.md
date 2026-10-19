@@ -339,25 +339,33 @@ email gets the same answer, in the same time, as a wrong password, so
 the pages don't reveal who has an account. Nicknames follow the
 original's rule: 4-16 letters, numbers, hyphens and underscores.
 
+The pages look like the game's welcome screen: the challenge menu's
+background and header bar, the welcome screen's Connect! button art, and
+the original's title font and cursor. The server serves just those files
+itself (`art.ts`, a fixed list, read straight from the repo's
+`HeroAcademySteam/` and `Payload/`), so a deploy needs the whole repo,
+not only `server/`.
+
 Not yet: limits on repeated wrong passwords, email verification (emails
 show as unverified), password reset, 2FA, and the game's Connect! button
 itself. oidc-provider's development login (which signs anyone in as
 anyone) is switched off.
 
-| File              | Owns                                                                           |
-| ----------------- | ------------------------------------------------------------------------------ |
-| `config.ts`       | Reads and checks every setting from environment variables                      |
-| `database.ts`     | The Postgres connection pool and transactions                                  |
-| `migrations.ts`   | The database's tables, as numbered steps that each run once                    |
-| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)    |
-| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes        |
-| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up               |
-| `passwords.ts`    | Argon2id password hashing                                                      |
-| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider   |
-| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script)                 |
-| `app.ts`          | The HTTP server: `/health`, the sign-in pages, everything else to the provider |
-| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                   |
-| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                  |
+| File              | Owns                                                                                    |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `config.ts`       | Reads and checks every setting from environment variables                               |
+| `database.ts`     | The Postgres connection pool and transactions                                           |
+| `migrations.ts`   | The database's tables, as numbered steps that each run once                             |
+| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)             |
+| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes                 |
+| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up                        |
+| `passwords.ts`    | Argon2id password hashing                                                               |
+| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider            |
+| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look      |
+| `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                   |
+| `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, everything else to the provider |
+| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                            |
+| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                           |
 
 ### Running it locally
 

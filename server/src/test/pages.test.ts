@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { ART, ART_PATH } from "../art.js";
 import {
   escapeHtml,
   messagePage,
@@ -40,16 +41,39 @@ describe("the pages", () => {
     for (const html of pages) assert.doesNotMatch(html, /<script/i);
   });
 
-  it("are sent uncached, unframeable, and unable to load anything but their own styles", () => {
+  it("are sent uncached, unframeable, and unable to load anything but their styles and this server's art", () => {
     assert.deepEqual(PAGE_HEADERS, {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
       "x-frame-options": "DENY",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
     });
+  });
+
+  it("use the game's art, all of it, and only art this server serves", () => {
+    for (const html of pages) {
+      const used = [...html.matchAll(/url\("([^"]+)"\)/g)].map(
+        ([, address]) => address,
+      );
+      assert.deepEqual(
+        [...new Set(used)].sort(),
+        Object.keys(ART)
+          .map((name) => `${ART_PATH}${name}`)
+          .sort(),
+      );
+    }
+  });
+
+  it("put a short heading on the header bar's plate, and the full title in the browser's", () => {
+    const signIn = signInPage({ uid: "u", email: "" });
+    assert.match(signIn, /<title>Sign in to Hero Academy<\/title>/);
+    assert.match(signIn, /<header><h1>Sign In<\/h1><\/header>/);
+    const signUp = signUpPage({ uid: "u", email: "", nickname: "" });
+    assert.match(signUp, /<title>Create your Hero Academy account<\/title>/);
+    assert.match(signUp, /<header><h1>Create Account<\/h1><\/header>/);
   });
 });
 

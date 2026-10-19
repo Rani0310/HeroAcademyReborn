@@ -92,6 +92,7 @@ test("createLoginScreen: Connect! asks for a valid email before signing in", () 
 test("createLoginScreen: Connect! signs in from the email, one sign-in at a time, and says how it went", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const login = loginScreen();
+  // An email field strips spaces itself, as browsers' do.
   login.email.value = "  hero@example.com ";
   login.submit();
   deepEqual(login.signIns, ["hero@example.com"]);

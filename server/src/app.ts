@@ -1,8 +1,10 @@
-// The server's HTTP front door: a health check for Render, the sign-in
-// pages, and everything else to the sign-in server.
+// The server's HTTP front door: a health check for Render, the game art
+// the sign-in pages use, the sign-in pages, and everything else to the
+// sign-in server.
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
 import type { Database } from "./database.js";
+import { ART_PATH, createArt } from "./art.js";
 import { createInteractions } from "./interactions.js";
 import { messagePage, PAGE_HEADERS } from "./pages.js";
 
@@ -16,9 +18,14 @@ const INTERACTIONS = "/interaction/";
 export function createApp(provider: Provider, db: Database): Server {
   const signIn = provider.callback();
   const interactions = createInteractions(provider, db);
+  const art = createArt();
   return createServer((request, response) => {
     if (request.url === HEALTH_PATH) {
       void reportHealth(db, response);
+      return;
+    }
+    if (request.url!.startsWith(ART_PATH)) {
+      void art(request.url!, response);
       return;
     }
     if (request.url!.startsWith(INTERACTIONS)) {

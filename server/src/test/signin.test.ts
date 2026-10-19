@@ -171,6 +171,13 @@ describe("signing in", () => {
     );
   });
 
+  it("serves the game art its pages use", async () => {
+    const response = await fetch(`${base}/art/HeaderBar-hd.png`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.equal((await fetch(`${base}/art/nope.png`)).status, 404);
+  });
+
   it("escapes whatever the sign-in request put in the email", async () => {
     const { page } = await signInPage(new Browser(base), {
       email: `"><script>alert(1)</script>`,

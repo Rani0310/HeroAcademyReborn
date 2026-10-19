@@ -3,17 +3,19 @@
 // or a request supplied goes through escapeHtml before it's written in.
 import type { SignUpProblems } from "./accounts.js";
 import { MIN_PASSWORD_LENGTH } from "./accounts.js";
+import { ART, ART_PATH } from "./art.js";
 
 /**
  * Sent with every page. Nothing is cached (a page can hold an email), no
  * other site can frame it (so a fake page can't trick a player into
- * clicking through it), and nothing but its own inline styles may load.
+ * clicking through it), and nothing loads but its own inline styles and
+ * the game art and font this server serves (art.ts). No script at all.
  */
 export const PAGE_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
   "content-security-policy":
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
@@ -32,21 +34,60 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (character) => ESCAPES[character]);
 }
 
+/** The address of one of the game's art files (art.ts). */
+const art = (name: keyof typeof ART) => `${ART_PATH}${name}`;
+
+// The look of the game's own welcome screen (index.html's .login-screen):
+// the challenge menu's background and header bar, its white email field,
+// its Connect! button art, and the original's title font and cursor. Its
+// sizes are taken at 1 unit = 1 pixel, the form column being its 408
+// units. The -hd art is drawn at its own pixel size, never scaled to the
+// window (the background 1024x768, the bar 1024x98), centred so a narrow
+// window crops its edges; below the art is the game's flat surround.
 const STYLE = `
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-    background: #3b2e27; color: #f4ece4; font: 16px/1.4 system-ui, sans-serif; }
-  main { width: min(360px, 100% - 32px); padding: 24px; border-radius: 12px; background: #5a463b; }
-  h1 { margin: 0 0 16px; font-size: 22px; }
-  label { display: block; margin: 12px 0 4px; }
-  input { box-sizing: border-box; width: 100%; padding: 10px; border: 0; border-radius: 6px; font: inherit; }
-  button { margin-top: 16px; width: 100%; padding: 10px; border: 0; border-radius: 6px;
-    background: #6f97ad; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
-  form.cancel button { background: transparent; color: #f4ece4; text-decoration: underline; }
-  .problem { margin: 4px 0 0; color: #ffc4b0; }
-  a { color: #bfe0f2; }
+  @font-face { font-family: "Blambot Heavy";
+    src: url("${art("BlambotFXProHeavyLowerCapsBB.ttf")}") format("truetype"); }
+  html { cursor: url("${art("Cursor.png")}") 0 0, auto; }
+  *, *::before, *::after { cursor: inherit; }
+  body { margin: 0; min-height: 100vh; color: #fff;
+    background: url("${art("UIBackground-hd.jpg")}") center top / 1024px 768px no-repeat,
+      rgb(70, 69, 63);
+    font: 24px/1.32 Helvetica, Arial, sans-serif;
+    text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.45); }
+  header { height: 98px;
+    background: url("${art("HeaderBar-hd.png")}") center top / 1024px 98px no-repeat; }
+  h1 { width: min(824px, 100%); height: 66px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    font: 38px "Blambot Heavy", sans-serif; letter-spacing: 0.03em;
+    color: #333; text-shadow: none; white-space: nowrap; }
+  main { width: min(408px, 100% - 32px); margin: 12px auto 32px; }
+  label { display: block; margin: 20px 0 8px; }
+  input { display: block; box-sizing: border-box; width: 100%; height: 72px; padding: 0 12px;
+    border: 1px solid #d3d3d3; border-radius: 14px; outline: none; appearance: none;
+    background: #fff; color: #111; font: 24px Helvetica, Arial, sans-serif;
+    box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.38); }
+  input:focus { border-color: #7d9eae;
+    box-shadow: 0 0 0 2px rgba(126, 174, 202, 0.45), 0 1px 2px rgba(0, 0, 0, 0.38); }
+  form:not(.cancel) button { display: block; width: 100%; max-width: 382px; aspect-ratio: 382 / 80;
+    margin: 34px auto 0; padding: 0; border: none; outline: none; appearance: none;
+    background: url("${art("WelcomePage_AccountButton-Up.png")}") 0 0 / 100% 100% no-repeat;
+    color: #f5f7f8; font: 32px "Blambot Heavy", sans-serif; letter-spacing: 0.015em;
+    text-shadow: 0 2px 0 #344651, 0 3px 3px rgba(0, 0, 0, 0.5); }
+  form:not(.cancel) button:active {
+    background-image: url("${art("WelcomePage_AccountButton-Dn.png")}"); }
+  form.cancel { text-align: center; }
+  form.cancel button { padding: 0; border: none; background: none; color: #fff;
+    font: inherit; text-shadow: inherit; text-decoration: underline; }
+  p { text-align: center; }
+  .problem { margin: 8px 0 0; color: #ffc4b0; text-align: left; }
+  a { color: #fff; }
 `;
 
-function page(title: string, body: string): string {
+/**
+ * A whole page: `title` in the browser's title bar, and `heading` (short
+ * enough for the header's plate) on the page.
+ */
+function page(title: string, heading: string, body: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -55,10 +96,12 @@ function page(title: string, body: string): string {
 <title>${escapeHtml(title)}</title>
 <style>${STYLE}</style>
 </head>
-<body><main>
-<h1>${escapeHtml(title)}</h1>
+<body>
+<header><h1>${escapeHtml(heading)}</h1></header>
+<main>
 ${body}
-</main></body>
+</main>
+</body>
 </html>`;
 }
 
@@ -81,6 +124,7 @@ export function signInPage(options: {
   const uid = escapeHtml(options.uid);
   return page(
     "Sign in to Hero Academy",
+    "Sign In",
     `<form method="post" action="/interaction/${uid}/sign-in">
 <label for="email">Email</label>
 <input id="email" name="email" type="email" autocomplete="username" required value="${escapeHtml(options.email)}">
@@ -104,6 +148,7 @@ export function signUpPage(options: {
   const problems = options.problems ?? {};
   return page(
     "Create your Hero Academy account",
+    "Create Account",
     `<form method="post" action="/interaction/${uid}/sign-up">
 <label for="email">Email</label>
 <input id="email" name="email" type="email" autocomplete="username" required value="${escapeHtml(options.email)}">
@@ -123,5 +168,5 @@ ${cancelForm(options.uid)}`,
 
 /** A page that only says something: when a sign-in has expired or failed. */
 export function messagePage(title: string, message: string): string {
-  return page(title, `<p>${escapeHtml(message)}</p>`);
+  return page(title, title, `<p>${escapeHtml(message)}</p>`);
 }

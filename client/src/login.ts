@@ -72,8 +72,10 @@ export function createLoginScreen(
       toast.show("Enter a valid Hero Academy email.");
       return;
     }
+    connect.disabled = true;
     // Started inside the press, so the browser lets it open its window.
-    void actions.signIn(email.value.trim()).then((result) => {
+    // (An email field trims its own value, so there are no spaces to strip.)
+    void actions.signIn(email.value).then((result) => {
       connect.disabled = false;
       toast.show(signInMessage(result));
     });

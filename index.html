@@ -453,11 +453,16 @@
 
       /* --- Account welcome / sign-in ---------------------------------- */
 
-      /* These are the same background and title-bar images used by the
-         original UserLoginGetEmailViewController. Its 480-point landscape
-         layout is scaled into this app's 1024-pixel design space below. */
+      /* The welcome page uses the same background and title-bar art as the
+         challenge menu (UIBackground-hd.jpg, HeaderBar-hd.png, both drawn
+         as they are there). Its form and text follow the original
+         UserLoginGetEmailViewController's 480-point landscape layout, scaled
+         into this app's 1024-pixel design space - laid out under that
+         page's own 69-high title bar, so they're moved down by how much
+         taller the 98-high HeaderBar is, keeping the same gap below it. */
       .login-screen {
-        background-image: url("HeroAcademySteam/data/UI/WelcomePageBg_Lge.jpg");
+        --below-bar: calc((98 - 69) * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
         background-size: 100% 100%;
       }
 
@@ -467,10 +472,9 @@
         top: 0;
         left: 0;
         width: 100%;
-        height: calc(69 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/WelcomePage_TitleBar_Med.png");
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
         background-size: 100% 100%;
-        background-repeat: no-repeat;
       }
 
       .login-screen .topbar-title {
@@ -490,7 +494,7 @@
         position: absolute;
         z-index: 1;
         left: calc(64 * var(--u));
-        top: calc(106 * var(--u));
+        top: calc(106 * var(--u) + var(--below-bar));
         width: calc(408 * var(--u));
       }
 
@@ -555,7 +559,7 @@
         position: absolute;
         z-index: 1;
         left: calc(488 * var(--u));
-        top: calc(88 * var(--u));
+        top: calc(88 * var(--u) + var(--below-bar));
         width: calc(364 * var(--u));
         margin: 0;
         color: #fff;
