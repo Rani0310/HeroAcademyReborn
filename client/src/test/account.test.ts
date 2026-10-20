@@ -6,6 +6,7 @@ import {
   CLIENT_ID,
   forgetPlayer,
   PLAYER_KEY,
+  signInFailedMessage,
   rememberedPlayer,
   rememberPlayer,
   SIGN_IN_CHANNEL,
@@ -378,4 +379,27 @@ test("forgetPlayer: a browser that won't let us touch storage doesn't make it fa
   } finally {
     restore();
   }
+});
+
+test("signInFailedMessage: tells the player why a sign-in didn't work", () => {
+  equal(
+    signInFailedMessage("blocked"),
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
+  );
+  equal(signInFailedMessage("cancelled"), "Sign-in cancelled.");
+  equal(
+    signInFailedMessage("unreachable"),
+    "Can't reach the Hero Academy servers right now. You can still play offline.",
+  );
+  equal(
+    signInFailedMessage("failed"),
+    "Signing in didn't work. Please try again.",
+  );
+});
+test("signIn without an email fills nothing in", async () => {
+  const browser = fakeBrowser();
+  void signIn(undefined, browser.deps);
+  const params = await browser.request();
+  equal(params.get("login_hint"), null);
+  equal(params.get("prompt"), "login");
 });

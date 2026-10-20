@@ -34,8 +34,12 @@ const NOT_BUILT = new Map([
 
 /** What the home screen's buttons lead to. */
 export interface HomeActions {
-  /** "Play!": the player's games, or sign-in first if they aren't signed in. */
-  play(): void;
+  /**
+   * "Play!": the player's games, signing in first if they aren't signed in.
+   * Answers with anything the player should be told (a sign-in that didn't
+   * work out).
+   */
+  play(): Promise<string | undefined>;
   openChallenges(): void;
   /** The gear: settings. */
   openSettings(): void;
@@ -83,7 +87,9 @@ export function createHomeScreen(
     button.addEventListener("click", () => {
       pressSound(SELECT_SOUND);
       if (action === "play") {
-        actions.play();
+        void actions.play().then((message) => {
+          if (message !== undefined) toast.show(message);
+        });
         return;
       }
       if (action === "challenges") {

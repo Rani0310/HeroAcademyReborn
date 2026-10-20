@@ -11,6 +11,7 @@ import { createLoginScreen } from "./login.js";
 import {
   browserSignInDeps,
   forgetPlayer,
+  signInFailedMessage,
   rememberedPlayer,
   rememberPlayer,
   signIn,
@@ -41,6 +42,24 @@ export function startApp(startBoard: StartGame): ScreenStack {
   // Who's signed in, kept here too: a browser that won't store it still
   // gets to its games after signing in, until the page closes.
   let player = rememberedPlayer();
+  let signingIn = false;
+
+  /**
+   * Signs in on the sign-in server's page, straight from the press (Play,
+   * or settings' Login and Create Account), and remembers who it was.
+   * Answers with what to tell the player if it didn't work out - and does
+   * nothing while a sign-in's window is already open.
+   */
+  const signInHere = async (): Promise<string | undefined> => {
+    if (signingIn) return undefined;
+    signingIn = true;
+    const result = await signIn(undefined, browserSignInDeps());
+    signingIn = false;
+    if (!result.ok) return signInFailedMessage(result.reason);
+    player = result.player;
+    rememberPlayer(result.player);
+    return undefined;
+  };
 
   const createLogin = () =>
     createLoginScreen(
@@ -65,7 +84,12 @@ export function startApp(startBoard: StartGame): ScreenStack {
         return createHomeScreen(
           template("home-template"),
           {
-            play: () => void stack.push({ screen: player ? "games" : "login" }),
+            // Signed out, signing in comes first.
+            play: async () => {
+              const problem = player ? undefined : await signInHere();
+              if (player) void stack.push({ screen: "games" });
+              return problem;
+            },
             openChallenges: () =>
               void stack.push({ screen: "challenges", pack: null }),
             openSettings: () => void stack.push({ screen: "settings" }),
@@ -81,7 +105,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
           {
             back: () => void stack.back(),
             player: () => player,
-            openLogin: () => void stack.push({ screen: "login" }),
+            signIn: signInHere,
             logOut: () => {
               player = null;
               forgetPlayer();

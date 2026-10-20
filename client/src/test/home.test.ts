@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 /** A home screen, its opened destinations, the press sounds it asked for, and its theme's starts and stops. */
-function home() {
+function home(playAnswer?: string) {
   setBody(TEMPLATE);
   const played: string[] = [];
   let plays = 0;
@@ -41,7 +41,10 @@ function home() {
   const screen = createHomeScreen(
     document.getElementById("home-template") as HTMLTemplateElement,
     {
-      play: () => plays++,
+      play: () => {
+        plays++;
+        return Promise.resolve(playAnswer);
+      },
       openChallenges: () => opened++,
       openSettings: () => settings++,
     },
@@ -94,6 +97,27 @@ test("createHomeScreen: Play asks the app to play (your games, or sign-in first)
   click("play");
   equal(playPressed(), 1);
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
+});
+
+test("createHomeScreen: Play shows whatever the app says about it - a sign-in that didn't work out", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, click } = home("Sign-in cancelled.");
+  click("play");
+  await new Promise((resolve) => setImmediate(resolve));
+  const toast = screen.element.querySelector(".toast")!;
+  equal(toast.textContent, "Sign-in cancelled.");
+  equal(toast.classList.contains("visible"), true);
+  mock.timers.reset();
+});
+
+test("createHomeScreen: Play with nothing to say shows nothing", async () => {
+  const { screen, click } = home();
+  click("play");
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(
+    screen.element.querySelector(".toast")!.classList.contains("visible"),
+    false,
+  );
 });
 
 test("createHomeScreen: the gear opens settings, with the menu's press sound", () => {

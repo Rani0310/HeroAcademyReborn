@@ -3,6 +3,7 @@
 // the original game shipped (the styling and template live in index.html).
 // Unlike the original, the password and nickname aren't asked for here:
 // Connect! hands the email to the sign-in server's own pages (account.ts).
+import { signInFailedMessage } from "./account.js";
 import type { Player, SignInResult } from "./account.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
@@ -19,22 +20,6 @@ export interface LoginActions {
   signIn(email: string): Promise<SignInResult>;
   /** Once they're signed in: on to their games, as the original does. */
   signedIn(player: Player): void;
-}
-
-/** What the player is told when a sign-in didn't work out. */
-export function signInFailedMessage(
-  reason: Extract<SignInResult, { ok: false }>["reason"],
-): string {
-  switch (reason) {
-    case "blocked":
-      return "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.";
-    case "cancelled":
-      return "Sign-in cancelled.";
-    case "unreachable":
-      return "Can't reach the Hero Academy servers right now. You can still play offline.";
-    case "failed":
-      return "Signing in didn't work. Please try again.";
-  }
 }
 
 /** Builds the first account screen from index.html's #login-template. */

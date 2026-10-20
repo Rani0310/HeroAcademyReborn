@@ -198,14 +198,16 @@
       }
 
       /* The gear: the original's account button (MainMenuViewController.nib's
-         mAccountButton), 68x75 points centred at (158, 298.5) and held to
-         the bottom-left, fitted to the iPad as hackyIpadScale does - so
-         (124, 261 + 64) points doubled - and drawn at its -hd art's own
-         136x150. */
+         mAccountButton), fitted to the iPad as hackyIpadScale does and drawn
+         at its -hd art's own 136x150. It sits in the corner slot of the
+         original's row of 68x75-point buttons along the bottom-left, the
+         one its rate button (the heart) has, centred at (28, 298.5) - the
+         rest of that row (leaderboard, achievements) isn't built - so
+         (-6, 261 + 64) points doubled. */
       .home-settings {
         position: absolute;
         z-index: 2;
-        left: calc(124 * 2 * var(--u));
+        left: calc(-6 * 2 * var(--u));
         top: calc((261 + 64) * 2 * var(--u));
         width: calc(136 * var(--u));
         height: calc(150 * var(--u));

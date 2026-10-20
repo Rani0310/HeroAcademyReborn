@@ -76,6 +76,22 @@ export type SignInResult =
       reason: "blocked" | "cancelled" | "unreachable" | "failed";
     };
 
+/** What the player is told when a sign-in didn't work out. */
+export function signInFailedMessage(
+  reason: Extract<SignInResult, { ok: false }>["reason"],
+): string {
+  switch (reason) {
+    case "blocked":
+      return "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.";
+    case "cancelled":
+      return "Sign-in cancelled.";
+    case "unreachable":
+      return "Can't reach the Hero Academy servers right now. You can still play offline.";
+    case "failed":
+      return "Signing in didn't work. Please try again.";
+  }
+}
+
 /** What signed-in.html passes back: the address's own parameters. */
 export interface SignInReply {
   state: string | null;
@@ -120,12 +136,13 @@ export function browserSignInDeps(): SignInDeps {
 }
 
 /**
- * Signs a player in, starting from `email` (they can change it on the
- * sign-in page, or sign up). Call it straight from the press: browsers only
- * open a window for a press, so the window opens before anything is awaited.
+ * Signs a player in on the sign-in server's own page, with `email` filled
+ * in if there is one (they can change it there, or sign up). Call it
+ * straight from the press: browsers only open a window for a press, so the
+ * window opens before anything is awaited.
  */
 export async function signIn(
-  email: string,
+  email: string | undefined,
   deps: SignInDeps,
 ): Promise<SignInResult> {
   const signInWindow = deps.openWindow();
@@ -144,11 +161,12 @@ export async function signIn(
     state,
     code_challenge: await sha256Text(verifier),
     code_challenge_method: "S256",
-    login_hint: email,
     // Always ask: the sign-in server may still remember a player who has
-    // since logged out here, and pressing Connect! means signing in afresh,
+    // since logged out here, and signing in here means signing in afresh,
     // perhaps as someone else.
     prompt: "login",
+    // The email to fill in, when the player has given one.
+    ...(email === undefined ? {} : { login_hint: email }),
   })}`;
 
   const answer = await reply;

@@ -2,7 +2,7 @@ import { test, afterEach, mock } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
 
 import type { Player, SignInResult } from "../account.js";
-import { createLoginScreen, signInFailedMessage } from "../login.js";
+import { createLoginScreen } from "../login.js";
 import { setBody } from "./test-utils.js";
 
 const TEMPLATE = `
@@ -130,20 +130,4 @@ test("createLoginScreen: a sign-in that didn't work says why, and lets the playe
   deepEqual(login.signedIn, []);
   equal(login.connect.disabled, false);
   login.screen.dispose!();
-});
-
-test("signInFailedMessage: tells the player why a sign-in didn't work", () => {
-  equal(
-    signInFailedMessage("blocked"),
-    "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.",
-  );
-  equal(signInFailedMessage("cancelled"), "Sign-in cancelled.");
-  equal(
-    signInFailedMessage("unreachable"),
-    "Can't reach the Hero Academy servers right now. You can still play offline.",
-  );
-  equal(
-    signInFailedMessage("failed"),
-    "Signing in didn't work. Please try again.",
-  );
 });

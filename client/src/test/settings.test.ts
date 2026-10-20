@@ -33,8 +33,11 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-/** A settings screen, with `player` signed in to begin with. */
-function settingsScreen(player: Player | null) {
+/**
+ * A settings screen, with `player` signed in to begin with. Its sign-in
+ * signs Ada_99 in, or with `signInProblem`, says that instead.
+ */
+function settingsScreen(player: Player | null, signInProblem?: string) {
   setBody(TEMPLATE);
   const sounds: string[] = [];
   const asked: string[] = [];
@@ -44,7 +47,12 @@ function settingsScreen(player: Player | null) {
     {
       back: () => asked.push("back"),
       player: () => state.player,
-      openLogin: () => asked.push("login"),
+      signIn: async () => {
+        asked.push("sign in");
+        if (signInProblem !== undefined) return signInProblem;
+        state.player = ADA;
+        return undefined;
+      },
       logOut: () => {
         asked.push("log out");
         state.player = null;
@@ -77,15 +85,35 @@ test("createSettingsScreen: signed in, it's \"<nickname>'s Settings\", with Set 
   screen.dispose!();
 });
 
-test("createSettingsScreen: Create Account and Login both open the welcome screen", () => {
-  const { screen, sounds, asked, click } = settingsScreen(null);
-  click("create-account");
-  click("login");
-  deepEqual(asked, ["login", "login"]);
-  deepEqual(sounds, [PRESS, PRESS]);
-  screen.dispose!();
+test("createSettingsScreen: Create Account and Login sign in on the sign-in server's page, then show you signed in", async () => {
+  for (const action of ["create-account", "login"]) {
+    const { screen, sounds, asked, find, showing, click } =
+      settingsScreen(null);
+    click(action);
+    deepEqual(asked, ["sign in"], action);
+    deepEqual(sounds, [PRESS]);
+    await new Promise((resolve) => setImmediate(resolve));
+    equal(find(".settings-title").textContent, "Ada_99's Settings");
+    deepEqual(showing(), ["set-password", "log-out"]);
+    equal(find(".toast").classList.contains("visible"), false);
+    screen.dispose!();
+  }
 });
 
+test("createSettingsScreen: a sign-in that didn't work out says why, and stays signed out", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, find, showing, click } = settingsScreen(
+    null,
+    "Sign-in cancelled.",
+  );
+  click("login");
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(find(".toast").textContent, "Sign-in cancelled.");
+  equal(find(".toast").classList.contains("visible"), true);
+  equal(find(".settings-title").textContent, "Settings");
+  deepEqual(showing(), ["create-account", "login"]);
+  screen.dispose!();
+});
 test("createSettingsScreen: Log Out signs this browser out, and the screen shows it at once", () => {
   const { screen, sounds, asked, find, showing, click } = settingsScreen(ADA);
   click("log-out");

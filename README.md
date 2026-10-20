@@ -180,6 +180,7 @@ timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
 while the home screen is showing, stops as it's left, and starts from the
 beginning again on coming back. Each screen has its
 own address (`routes.ts`): `index.html`, `index.html?screen=login`,
+`index.html?screen=games`, `index.html?screen=settings`,
 `index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
 `index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
@@ -192,9 +193,14 @@ screen. The board is a screen of the stack too - see below.
   assets (`MainMenuScreen_TF2.png`, `HeroAcademyLogo.png`, the menu
   button graphics, etc. - all fetched straight from `Payload/itactics.app/`,
   same no-duplication approach as the data files). "Challenges" opens the
-  challenge menu; "Play!" opens the original-style account welcome screen.
-  It accepts and validates an email, but account sign-in itself still needs
-  a server. "Customize"/"Training" show a "not built yet" toast.
+  challenge menu (no account needed). "Play!" opens your games, signed in;
+  signed out, it brings up the sign-in server's page first, with no screen
+  in between, and opens your games once you've signed in. The gear in the
+  bottom-left corner opens settings: Create Account and Login (both the
+  sign-in server's page), or Log Out once signed in. "Customize"/"Training"
+  show a "not built yet" toast. The original-style welcome screen (an email
+  and Connect!) is still at its own address, `?screen=login`, but nothing
+  leads to it.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -347,8 +353,7 @@ itself (`art.ts`, a fixed list, read straight from the repo's
 not only `server/`.
 
 Not yet: limits on repeated wrong passwords, email verification (emails
-show as unverified), password reset, 2FA, and the game's Connect! button
-itself. oidc-provider's development login (which signs anyone in as
+show as unverified), password reset and 2FA. oidc-provider's development login (which signs anyone in as
 anyone) is switched off.
 
 | File              | Owns                                                                                    |
@@ -397,23 +402,23 @@ npm start -w server
 http://localhost:8430/.well-known/openid-configuration describes the
 server, and http://localhost:8430/health answers `{"ok":true}`.
 
-Then, with `python3 serve.py` running too, open the game, press Play, type
-an email and press Connect!. The sign-in server's page opens in a window
-of its own; sign up or sign in there, and it closes and the game says
-"Signed in as <nickname>". Because that browser now stays signed in to
-the sign-in server, the next Connect! closes its window again straight
-away (a private window starts afresh).
+Then, with `python3 serve.py` running too, open the game and press Play.
+The sign-in server's page opens in a window of its own; sign up or sign
+in there, and it closes and the game opens your games. It asks every
+time (`prompt=login`), so after Log Out the next sign-in can be someone
+else.
 
-How Connect! works (`client/src/account.ts`): the game opens the window
+How signing in works (`client/src/account.ts`): the game opens the window
 inside the press (browsers only allow a window for a press) and sends it
-to the server's `/auth` with a PKCE challenge, a random `state` and the
-typed email. The server sends the window back to `signed-in.html`, which
-hands the code to the game over a `BroadcastChannel` and closes. The game
-checks the `state`, trades the code at `/token` with the PKCE verifier,
-and asks `/me` for the nickname. Only the game's own site can call those
-two from a browser (CORS: the sites in `GAME_REDIRECT_URIS`). Who's signed
-in isn't remembered across a reload yet, and nothing in the game needs the
-tokens yet, so they aren't kept.
+to the server's `/auth` with a PKCE challenge, a random `state` and, from
+the welcome screen, the typed email. The server sends the window back to
+`signed-in.html`, which hands the code to the game over a
+`BroadcastChannel` and closes. The game checks the `state`, trades the
+code at `/token` with the PKCE verifier, and asks `/me` for the nickname.
+Only the game's own site can call those two from a browser (CORS: the
+sites in `GAME_REDIRECT_URIS`). The game remembers who signed in (their id
+and nickname, in `localStorage`) until Log Out; nothing in the game needs
+the tokens yet, so they aren't kept.
 
 ### Settings
 

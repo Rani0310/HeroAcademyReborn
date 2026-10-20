@@ -28,8 +28,11 @@ export interface SettingsActions {
   back(): void;
   /** Who's signed in right now (asked each time the screen shows). */
   player(): Player | null;
-  /** Create Account and Login: the welcome screen. */
-  openLogin(): void;
+  /**
+   * Create Account and Login: signs in on the sign-in server's page (which
+   * also signs up). Answers with anything the player should be told.
+   */
+  signIn(): Promise<string | undefined>;
   /** Log Out: this browser forgets who was signed in. */
   logOut(): void;
 }
@@ -70,7 +73,10 @@ export function createSettingsScreen(
     button.addEventListener("click", () => {
       pressSound(SOUNDS.press);
       if (action === "create-account" || action === "login") {
-        actions.openLogin();
+        void actions.signIn().then((message) => {
+          if (message !== undefined) toast.show(message);
+          showAccount();
+        });
       } else if (action === "log-out") {
         actions.logOut();
         showAccount();

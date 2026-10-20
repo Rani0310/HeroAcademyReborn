@@ -292,19 +292,9 @@ test("startApp: opens on the home screen, and slides through the menus and back"
   equal(location.search, "?screen=challenges");
 });
 
-test("startApp: Play opens the account welcome screen, whose back button returns home", async () => {
-  const { startApp } = await import("../app.js");
-  setBody(PAGE);
-  setSearch("");
-  window.history.replaceState(null, "", location.href);
-  startApp(startBoard);
-  await settle();
-
-  (top().querySelector("[data-action=play]") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
-  equal(location.search, "?screen=login");
-
+test("startApp: the welcome screen, opened at its address, goes back home", async () => {
+  await startSignedIn("?screen=login", null);
+  deepEqual(frame(), ['login "Welcome to Hero Academy"']);
   (top().querySelector(".btn-back") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home"]);
@@ -338,11 +328,57 @@ test("startApp: Connect! on the welcome screen asks the browser for the sign-in 
   ]);
   equal(
     top().querySelector(".toast")!.textContent,
-    "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.",
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
   );
   window.open = realOpen;
   setSearch("");
 });
+
+/**
+ * Stands in for the sign-in window, the sign-in server and signed-in.html:
+ * the window opens (unless `blocked`), and `finish` sends the code back on
+ * the channel as signed-in.html does, with the server answering the token
+ * and player-details requests for Ada_99. Call `restore` when done.
+ */
+function fakeSignIn(options: { blocked?: boolean } = {}) {
+  const realOpen = window.open;
+  const realFetch = globalThis.fetch;
+  const opened = { location: { href: "" }, closed: false };
+  let opens = 0;
+  window.open = () => {
+    opens++;
+    return options.blocked ? null : (opened as unknown as Window);
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === `${ACCOUNTS_SERVER}/token`) {
+      return Response.json({ access_token: "at-1" });
+    }
+    if (url === `${ACCOUNTS_SERVER}/me`) {
+      return Response.json({ sub: "id-1", nickname: "Ada_99" });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const request = () => new URL(opened.location.href).searchParams;
+  return {
+    opens: () => opens,
+    request,
+    async finish() {
+      while (opened.location.href === "") await settle();
+      const signedInPage = new BroadcastChannel(SIGN_IN_CHANNEL);
+      signedInPage.postMessage({
+        state: request().get("state"),
+        code: "code-1",
+        error: null,
+      });
+      signedInPage.close();
+    },
+    restore() {
+      window.open = realOpen;
+      globalThis.fetch = realFetch;
+    },
+  };
+}
 
 /** Starts the app at `search`, with `player` (or nobody) signed in on this browser. */
 async function startSignedIn(
@@ -360,12 +396,7 @@ async function startSignedIn(
   return stack;
 }
 
-test("startApp: Play opens the welcome screen signed out, and your games signed in; back from them goes home", async () => {
-  await startSignedIn("", null);
-  (top().querySelector("[data-action=play]") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
-
+test("startApp: Play, signed in, opens your games; back from them goes home", async () => {
   await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
   (top().querySelector("[data-action=play]") as HTMLElement).click();
   await settle();
@@ -379,57 +410,100 @@ test("startApp: Play opens the welcome screen signed out, and your games signed 
   setSearch("");
 });
 
-test("startApp: signing in on the welcome screen puts your games in its place, and remembers you", async () => {
+test("startApp: Play, signed out, brings up the sign-in window straight away, then opens your games", async () => {
   await startSignedIn("", null);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    equal(signIn.opens(), 1, "the window opens in the press itself");
+    await signIn.finish();
+    equal(signIn.request().get("login_hint"), null, "no email to fill in");
+    while (!top().classList.contains("games-screen")) await settle();
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+
+  // Remembered: back home, Play goes straight to the games.
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  const again = fakeSignIn();
   (top().querySelector("[data-action=play]") as HTMLElement).click();
   await settle();
+  again.restore();
+  equal(again.opens(), 0);
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
 
-  // The sign-in window, the sign-in server and signed-in.html, stood in
-  // for: the window opens, the code comes back on the channel, and the
-  // server answers the token and player-details requests.
-  const realOpen = window.open;
-  const realFetch = globalThis.fetch;
-  const opened = { location: { href: "" }, closed: false };
-  window.open = () => opened as unknown as Window;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url === `${ACCOUNTS_SERVER}/token`)
-      return Response.json({ access_token: "at-1" });
-    if (url === `${ACCOUNTS_SERVER}/me`)
-      return Response.json({ sub: "id-1", nickname: "Ada_99" });
-    return realFetch(input, init);
-  }) as typeof fetch;
+test("startApp: Play, signed out, says so on the home screen when the sign-in window is blocked, and the next press tries again", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  deepEqual(frame(), ["home"]);
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
+  );
+
+  const again = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  again.restore();
+  equal(again.opens(), 1, "a sign-in that's over doesn't hold up the next");
+  setSearch("");
+});
+
+test("startApp: pressing again while the sign-in window is open opens no second one", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    equal(signIn.opens(), 1);
+    await signIn.finish();
+    while (!top().classList.contains("games-screen")) await settle();
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: signing in on the welcome screen puts your games in its place, and remembers you", async () => {
+  await startSignedIn("?screen=login", null);
+  const signIn = fakeSignIn();
   try {
     (top().querySelector(".login-email") as HTMLInputElement).value =
       "ada@example.com";
     top()
       .querySelector(".login-form")!
       .dispatchEvent(new Event("submit", { cancelable: true }));
-    while (opened.location.href === "") await settle();
-    const state = new URL(opened.location.href).searchParams.get("state");
-    const signedInPage = new BroadcastChannel(SIGN_IN_CHANNEL);
-    signedInPage.postMessage({ state, code: "code-1", error: null });
-    signedInPage.close();
+    await signIn.finish();
+    equal(signIn.request().get("login_hint"), "ada@example.com");
     while (!top().classList.contains("games-screen")) await settle();
   } finally {
-    window.open = realOpen;
-    globalThis.fetch = realFetch;
+    signIn.restore();
   }
 
   // In the welcome screen's place, in its history entry.
-  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
   equal(location.search, "?screen=games");
   deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
     id: "id-1",
     nickname: "Ada_99",
   });
-
   (top().querySelector(".games-back") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home"]);
-  (top().querySelector("[data-action=play]") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
   clearStorage();
   setSearch("");
 });
@@ -455,24 +529,30 @@ test("startApp: a games entry in the history, with nobody remembered, shows the 
   setSearch("");
 });
 
-test("startApp: the gear opens settings, whose Login opens the welcome screen", async () => {
+test("startApp: the gear opens settings, whose Login signs in straight away and shows you signed in", async () => {
   await startSignedIn("", null);
   (top().querySelector("[data-action=settings]") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
   equal(location.search, "?screen=settings");
 
-  (top().querySelector("[data-action=login]") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), [
-    "home (covered)",
-    'settings "Settings" (covered)',
-    'login "Welcome to Hero Academy"',
-  ]);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=login]") as HTMLElement).click();
+    equal(signIn.opens(), 1);
+    await signIn.finish();
+    while (top().querySelector(".settings-title")!.textContent === "Settings") {
+      await settle();
+    }
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+  clearStorage();
   setSearch("");
 });
 
-test("startApp: Log Out in settings signs this browser out, so Play asks you to sign in again", async () => {
+test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again", async () => {
   await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
   (top().querySelector("[data-action=settings]") as HTMLElement).click();
   await settle();
@@ -485,9 +565,12 @@ test("startApp: Log Out in settings signs this browser out, so Play asks you to 
 
   (top().querySelector(".settings-back") as HTMLElement).click();
   await settle();
+  const signIn = fakeSignIn({ blocked: true });
   (top().querySelector("[data-action=play]") as HTMLElement).click();
   await settle();
-  deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  deepEqual(frame(), ["home"]);
   setSearch("");
 });
 
