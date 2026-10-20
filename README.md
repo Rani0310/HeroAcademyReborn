@@ -353,8 +353,9 @@ the pages don't reveal who has an account. Nicknames follow the
 original's rule: 4-16 letters, numbers, hyphens and underscores.
 
 The pages look like the original's account screens: the menus'
-background, NavBar's header bar (`Header-hd.png`, the games screen's, whose
-shadow is cut away at the edges for the rails), the side rails as the
+background, the challenge menu's header bar (`HeaderBar-hd.png`: NavBar's
+`Header-hd.png` has its shadow cut away for the iPad's wider rails, and
+doesn't meet these thin ones), the side rails as the
 phones draw them (the inner 32 pixels of `HeaderSiderBar-hd.png`, at its
 own size), the welcome page's account button art
 (`WelcomePage_AccountButton`), the original's cursor, and its lettering
