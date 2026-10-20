@@ -34,6 +34,8 @@ describe("art", () => {
       {
         "UIBackground-hd.jpg": "HeroAcademySteam/data/UI/UIBackground-hd.jpg",
         "HeaderBar-hd.png": "HeroAcademySteam/data/UI/HeaderBar-hd.png",
+        "HeaderSiderBar-hd.png":
+          "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
         "WelcomePage_AccountButton-Up.png":
           "HeroAcademySteam/data/UI/WelcomePage_AccountButton-Up.png",
         "WelcomePage_AccountButton-Dn.png":

@@ -37,13 +37,24 @@ export function escapeHtml(text: string): string {
 /** The address of one of the game's art files (art.ts). */
 const art = (name: keyof typeof ART) => `${ART_PATH}${name}`;
 
-// The look of the original's account welcome page: the challenge menu's
-// background and header bar, a white email field, the welcome page's
-// account button art (WelcomePage_AccountButton), and the original's
-// cursor. Its sizes are taken at 1 unit = 1 pixel, the form column being
+// The look of the original's account screens (UserLoginGetEmailViewController
+// and the rest): the menus' background, a header bar, the side rails, a
+// white email field, the welcome page's account button art
+// (WelcomePage_AccountButton), and the original's cursor. The header bar is
+// the challenge menu's (HeaderBar-hd.png), not NavBar's Header-hd.png that
+// the original's account screens have: that one's shadow is cut away at its
+// ends for the iPad's wider rails, and doesn't meet these thin ones. Its sizes are taken at 1 unit = 1 pixel, the form column being
 // 408 units. The -hd art is drawn at its own pixel size, never scaled to
 // the window (the background 1024x768, the bar 1024x98), centred so a
 // narrow window crops its edges; below the art is the game's flat surround.
+//
+// The side rails are addSideRails's: HeaderSiderBar-hd.png down each edge
+// of the 1024x768 the background and bar are drawn in, from y 74, under
+// the header bar's shadow. A window narrower than that has them at its own edges instead, framing
+// what it shows of it. As on the phones, each is 16 points (32 here) wide,
+// showing the inner 32 of the 64-pixel art at its own size (content mode
+// Right, clipped); the right one is mirrored. The form scrolls between
+// them.
 //
 // As on the challenge menu, the background and header stay where they are
 // and only the form scrolls (.scroll), so a form taller than the window
@@ -70,10 +81,15 @@ const STYLE = `
       rgb(70, 69, 63);
     font: 36px/1 "Blambot Light", sans-serif;
     text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.45); }
-  header { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 98px;
+  header { position: fixed; z-index: 3; top: 0; left: 0; right: 0; height: 98px;
     background: url("${art("HeaderBar-hd.png")}") center top / 1024px 98px no-repeat; }
-  .scroll { position: fixed; z-index: 1; inset: 0; overflow-y: auto; padding-top: 98px;
-    box-sizing: border-box; scrollbar-width: thin;
+  body::before, body::after { content: ""; position: fixed; z-index: 2; top: 74px;
+    width: 32px; height: 694px;
+    background: url("${art("HeaderSiderBar-hd.png")}") right top / 64px 694px no-repeat; }
+  body::before { left: max(0px, 50% - 512px); }
+  body::after { right: max(0px, 50% - 512px); transform: scaleX(-1); }
+  .scroll { position: fixed; z-index: 1; inset: 0 max(32px, 50% - 480px); overflow-y: auto;
+    padding-top: 98px; box-sizing: border-box; scrollbar-width: thin;
     scrollbar-color: rgba(0, 0, 0, 0.35) transparent; }
   h1 { width: min(824px, 100%); height: 66px; margin: 0 auto;
     display: flex; align-items: center; justify-content: center;

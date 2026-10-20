@@ -352,8 +352,11 @@ email gets the same answer, in the same time, as a wrong password, so
 the pages don't reveal who has an account. Nicknames follow the
 original's rule: 4-16 letters, numbers, hyphens and underscores.
 
-The pages look like the original's account welcome page: the challenge
-menu's background and header bar, its account button art
+The pages look like the original's account screens: the menus'
+background, NavBar's header bar (`Header-hd.png`, the games screen's, whose
+shadow is cut away at the edges for the rails), the side rails as the
+phones draw them (the inner 32 pixels of `HeaderSiderBar-hd.png`, at its
+own size), the welcome page's account button art
 (`WelcomePage_AccountButton`), the original's cursor, and its lettering
 (Blambot Heavy for headings and buttons, Blambot Light for everything
 else, as the original's account screens use it). As on the challenge

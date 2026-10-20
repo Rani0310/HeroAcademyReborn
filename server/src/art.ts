@@ -18,6 +18,10 @@ export const ART: Readonly<Record<string, { file: string; type: string }>> = {
     file: "HeroAcademySteam/data/UI/HeaderBar-hd.png",
     type: "image/png",
   },
+  "HeaderSiderBar-hd.png": {
+    file: "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
+    type: "image/png",
+  },
   "WelcomePage_AccountButton-Up.png": {
     file: "HeroAcademySteam/data/UI/WelcomePage_AccountButton-Up.png",
     type: "image/png",

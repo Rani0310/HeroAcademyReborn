@@ -70,19 +70,35 @@ describe("the pages", () => {
   it("keep the background and header still, the form scrolling behind the header", () => {
     for (const html of pages) {
       assert.match(html, /body \{ margin: 0; height: 100%; overflow: hidden;/);
-      // The bar over the form, which fills the window and scrolls behind
-      // it, starting clear of it.
+      // The bar over the form, which fills the height between the rails'
+      // inner edges and scrolls behind the bar, starting clear of it.
       assert.match(
         html,
-        /header \{ position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 98px;/,
+        /header \{ position: fixed; z-index: 3; top: 0; left: 0; right: 0; height: 98px;\n    background: url\("\/art\/HeaderBar-hd\.png"\) center top \/ 1024px 98px no-repeat; \}/,
       );
       assert.match(
         html,
-        /\.scroll \{ position: fixed; z-index: 1; inset: 0; overflow-y: auto; padding-top: 98px;/,
+        /\.scroll \{ position: fixed; z-index: 1; inset: 0 max\(32px, 50% - 480px\); overflow-y: auto;\n    padding-top: 98px; box-sizing: border-box;/,
       );
       assert.match(
         html,
         /<\/header>\n<div class="scroll">\n<main>[\s\S]*<\/main>\n<\/div>\n<\/body>/,
+      );
+    }
+  });
+
+  it("frame the form with the original's side rails, as the phones draw them, at the edges of the game's 1024 (or a narrower window's), under the header", () => {
+    for (const html of pages) {
+      // 32 wide from y 74, over the form and under the bar, showing the
+      // inner 32 of the 64-pixel art at its own size.
+      assert.match(
+        html,
+        /body::before, body::after \{ content: ""; position: fixed; z-index: 2; top: 74px;\n    width: 32px; height: 694px;\n    background: url\("\/art\/HeaderSiderBar-hd\.png"\) right top \/ 64px 694px no-repeat; \}/,
+      );
+      assert.match(html, /body::before \{ left: max\(0px, 50% - 512px\); \}/);
+      assert.match(
+        html,
+        /body::after \{ right: max\(0px, 50% - 512px\); transform: scaleX\(-1\); \}/,
       );
     }
   });
