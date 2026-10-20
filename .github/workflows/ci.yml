@@ -1,8 +1,8 @@
 name: CI
 
-# Every push to every branch, plus pull requests.
+# Pull requests only (opened, reopened, and each push to an open PR's
+# branch). Plain branch pushes don't run it, to save Actions minutes.
 on:
-  push:
   pull_request:
 
 jobs:
