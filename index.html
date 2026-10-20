@@ -542,41 +542,63 @@
          is one step of the right-hand pair (825 to 910, 85) from back. */
       .games-button {
         position: absolute;
-        top: calc(-38 * var(--u));
-        width: calc(136 * var(--u));
-        height: calc(150 * var(--u));
+        top: calc((-38 + 42) * var(--u));
+        width: calc(65 * var(--u));
+        height: calc(65 * var(--u));
+        margin-left: calc(36 * var(--u));
         border: none;
         padding: 0;
         background-color: transparent;
+      }
+      /* Only a button's plate - x 36 to 100, y 42 to 106 of every one's
+         art - takes a press: the whole 136x150 would reach over its
+         neighbour's plate. The art is drawn round it, and presses on the
+         art's edges pass straight through. */
+      .games-button::before {
+        content: "";
+        position: absolute;
+        left: calc(-36 * var(--u));
+        top: calc(-42 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
         background-size: 100% 100%;
         background-repeat: no-repeat;
+        pointer-events: none;
       }
       .games-back {
         left: calc(-4 * var(--u));
+      }
+      .games-back::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
       }
-      .games-back:active {
+      .games-back:active::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
       }
       .games-news {
         left: calc((-4 + 85) * var(--u));
+      }
+      .games-news::before {
         background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
       }
-      .games-news:active {
+      .games-news:active::before {
         background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
       }
       .games-create {
         left: calc(825 * var(--u));
+      }
+      .games-create::before {
         background-image: url("HeroAcademySteam/data/UI_CreateGameButton-hd.png");
       }
-      .games-create:active {
+      .games-create:active::before {
         background-image: url("HeroAcademySteam/data/UI_CreateGameButton_Pressed-hd.png");
       }
       .games-quick {
         left: calc(910 * var(--u));
+      }
+      .games-quick::before {
         background-image: url("HeroAcademySteam/data/UI_QuickGameButton-hd.png");
       }
-      .games-quick:active {
+      .games-quick:active::before {
         background-image: url("HeroAcademySteam/data/UI_QuickGameButton_Pressed-hd.png");
       }
 
@@ -915,27 +937,43 @@
          spaced evenly from back as on the games screen (.games-news). */
       .settings-icon {
         position: absolute;
-        top: calc(-38 * var(--u));
-        width: calc(136 * var(--u));
-        height: calc(150 * var(--u));
+        top: calc((-38 + 42) * var(--u));
+        width: calc(65 * var(--u));
+        height: calc(65 * var(--u));
+        margin-left: calc(36 * var(--u));
         border: none;
         padding: 0;
         background-color: transparent;
+      }
+      /* Only a button's plate takes a press, as on the games screen
+         (.games-button). */
+      .settings-icon::before {
+        content: "";
+        position: absolute;
+        left: calc(-36 * var(--u));
+        top: calc(-42 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
         background-size: 100% 100%;
         background-repeat: no-repeat;
+        pointer-events: none;
       }
       .settings-back {
         left: calc(-4 * var(--u));
+      }
+      .settings-back::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
       }
-      .settings-back:active {
+      .settings-back:active::before {
         background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
       }
       .settings-news {
         left: calc((-4 + 85) * var(--u));
+      }
+      .settings-news::before {
         background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
       }
-      .settings-news:active {
+      .settings-news:active::before {
         background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
       }
 
