@@ -1,8 +1,7 @@
 // The game's own art, for the sign-in pages: a fixed few files served
-// straight out of the repo's copy of the original game, the same files
-// serve.py hands the game (index.html's welcome screen uses them). Only
-// these are served, and only by name: nothing a request says is ever
-// turned into a path.
+// straight out of the repo's copy of the original game. Only these are
+// served, and only by name: nothing a request says is ever turned into a
+// path.
 import { readFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 

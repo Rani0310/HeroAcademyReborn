@@ -7,7 +7,6 @@ import type { Screen } from "./screen-stack.js";
 import { routeFromSearch } from "./routes.js";
 import type { Route } from "./routes.js";
 import { createHomeScreen, menuMusic } from "./home.js";
-import { createLoginScreen } from "./login.js";
 import {
   browserSignInDeps,
   forgetPlayer,
@@ -53,7 +52,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
   const signInHere = async (): Promise<string | undefined> => {
     if (signingIn) return undefined;
     signingIn = true;
-    const result = await signIn(undefined, browserSignInDeps());
+    const result = await signIn(browserSignInDeps());
     signingIn = false;
     if (!result.ok) return signInFailedMessage(result.reason);
     player = result.player;
@@ -61,44 +60,28 @@ export function startApp(startBoard: StartGame): ScreenStack {
     return undefined;
   };
 
-  const createLogin = () =>
-    createLoginScreen(
-      template("login-template"),
+  const createHome = () =>
+    createHomeScreen(
+      template("home-template"),
       {
-        back: () => void stack.back(),
-        signIn: (email) => signIn(email, browserSignInDeps()),
-        // On to their games, in the welcome screen's place: back from them
-        // goes home, not to signing in again.
-        signedIn: (signedIn) => {
-          player = signedIn;
-          rememberPlayer(signedIn);
-          void stack.replace({ screen: "games" });
+        // Signed out, signing in comes first.
+        play: async () => {
+          const problem = player ? undefined : await signInHere();
+          if (player) void stack.push({ screen: "games" });
+          return problem;
         },
+        openChallenges: () =>
+          void stack.push({ screen: "challenges", pack: null }),
+        openSettings: () => void stack.push({ screen: "settings" }),
       },
+      music,
       playPressSound,
     );
 
   const create = async (route: Route): Promise<Screen> => {
     switch (route.screen) {
       case "home":
-        return createHomeScreen(
-          template("home-template"),
-          {
-            // Signed out, signing in comes first.
-            play: async () => {
-              const problem = player ? undefined : await signInHere();
-              if (player) void stack.push({ screen: "games" });
-              return problem;
-            },
-            openChallenges: () =>
-              void stack.push({ screen: "challenges", pack: null }),
-            openSettings: () => void stack.push({ screen: "settings" }),
-          },
-          music,
-          playPressSound,
-        );
-      case "login":
-        return createLogin();
+        return createHome();
       case "settings":
         return createSettingsScreen(
           template("settings-template"),
@@ -115,7 +98,8 @@ export function startApp(startBoard: StartGame): ScreenStack {
         );
       case "games":
         // Signed out, a games entry in the history (from a page that
-        // couldn't remember who signed in) shows the welcome screen.
+        // couldn't remember who signed in) shows the home screen in its
+        // place, where Play signs in.
         return player
           ? createGamesScreen(
               template("games-template"),
@@ -123,7 +107,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
               { back: () => void stack.back() },
               playPressSound,
             )
-          : createLogin();
+          : createHome();
       case "challenges":
         return createChallengesScreen(
           template("challenges-template"),
@@ -167,8 +151,10 @@ export function startApp(startBoard: StartGame): ScreenStack {
     (event) => void stack.popState(event.state),
   );
   const first = routeFromSearch(location.search);
+  // Signed out, your games' address opens the home screen, whose Play
+  // signs in: the sign-in window can only open for a press.
   void stack.start(
-    first.screen === "games" && !player ? { screen: "login" } : first,
+    first.screen === "games" && !player ? { screen: "home" } : first,
   );
   return stack;
 }

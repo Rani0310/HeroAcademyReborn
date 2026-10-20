@@ -179,8 +179,8 @@ The iPad app never defines its own animation - the look is iOS's, so its
 timing (`SLIDE_SECONDS`, 0.5s) is matched by eye. The title theme plays
 while the home screen is showing, stops as it's left, and starts from the
 beginning again on coming back. Each screen has its
-own address (`routes.ts`): `index.html`, `index.html?screen=login`,
-`index.html?screen=games`, `index.html?screen=settings`,
+own address (`routes.ts`): `index.html`, `index.html?screen=games`,
+`index.html?screen=settings`,
 `index.html?screen=challenges`, `index.html?screen=challenges&pack=<slug>`,
 `index.html?screen=board&pack=<slug>&id=<puzzle>`. Each is a history entry, so
 the browser's back and forward move through the stack like the screens'
@@ -198,9 +198,8 @@ screen. The board is a screen of the stack too - see below.
   in between, and opens your games once you've signed in. The gear in the
   bottom-left corner opens settings: Create Account and Login (both the
   sign-in server's page), or Log Out once signed in. "Customize"/"Training"
-  show a "not built yet" toast. The original-style welcome screen (an email
-  and Connect!) is still at its own address, `?screen=login`, but nothing
-  leads to it.
+  show a "not built yet" toast. Signed out, your games' address opens the
+  home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
   its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
   header, and the games list as a player with no games yet sees it - the
@@ -352,9 +351,9 @@ email gets the same answer, in the same time, as a wrong password, so
 the pages don't reveal who has an account. Nicknames follow the
 original's rule: 4-16 letters, numbers, hyphens and underscores.
 
-The pages look like the game's welcome screen: the challenge menu's
-background and header bar, the welcome screen's Connect! button art, and
-the original's title font and cursor. The server serves just those files
+The pages look like the original's account welcome page: the challenge
+menu's background and header bar, its account button art
+(`WelcomePage_AccountButton`), and the original's title font and cursor. The server serves just those files
 itself (`art.ts`, a fixed list, read straight from the repo's
 `HeroAcademySteam/` and `Payload/`), so a deploy needs the whole repo,
 not only `server/`.
@@ -417,8 +416,8 @@ else.
 
 How signing in works (`client/src/account.ts`): the game opens the window
 inside the press (browsers only allow a window for a press) and sends it
-to the server's `/auth` with a PKCE challenge, a random `state` and, from
-the welcome screen, the typed email. The server sends the window back to
+to the server's `/auth` with a PKCE challenge and a random `state`. The
+server sends the window back to
 `signed-in.html`, which hands the code to the game over a
 `BroadcastChannel` and closes. The game checks the `state`, trades the
 code at `/token` with the PKCE verifier, and asks `/me` for the nickname.

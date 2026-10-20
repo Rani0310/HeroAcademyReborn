@@ -136,15 +136,11 @@ export function browserSignInDeps(): SignInDeps {
 }
 
 /**
- * Signs a player in on the sign-in server's own page, with `email` filled
- * in if there is one (they can change it there, or sign up). Call it
- * straight from the press: browsers only open a window for a press, so the
- * window opens before anything is awaited.
+ * Signs a player in on the sign-in server's own page (which also signs
+ * them up). Call it straight from the press: browsers only open a window
+ * for a press, so the window opens before anything is awaited.
  */
-export async function signIn(
-  email: string | undefined,
-  deps: SignInDeps,
-): Promise<SignInResult> {
+export async function signIn(deps: SignInDeps): Promise<SignInResult> {
   const signInWindow = deps.openWindow();
   if (!signInWindow) return { ok: false, reason: "blocked" };
 
@@ -165,8 +161,6 @@ export async function signIn(
     // since logged out here, and signing in here means signing in afresh,
     // perhaps as someone else.
     prompt: "login",
-    // The email to fill in, when the player has given one.
-    ...(email === undefined ? {} : { login_hint: email }),
   })}`;
 
   const answer = await reply;

@@ -115,14 +115,14 @@ function fakeBrowser(
 
 test("signIn opens the sign-in window straight away, inside the press, before anything is awaited", () => {
   const browser = fakeBrowser();
-  void signIn("ada@example.com", browser.deps);
+  void signIn(browser.deps);
   equal(browser.windowsOpened(), 1);
 });
 
 test("signIn says the window was blocked when the browser wouldn't open it, and goes no further", async () => {
   const browser = fakeBrowser();
   let listened = false;
-  const result = await signIn("ada@example.com", {
+  const result = await signIn({
     ...browser.deps,
     openWindow: () => null,
     listen: () => {
@@ -135,9 +135,9 @@ test("signIn says the window was blocked when the browser wouldn't open it, and 
   deepEqual(browser.requests, []);
 });
 
-test("signIn sends the window to the server's sign-in page: email, return address, PKCE and a state", async () => {
+test("signIn sends the window to the server's sign-in page: return address, PKCE and a state", async () => {
   const browser = fakeBrowser();
-  void signIn("ada@example.com", browser.deps);
+  void signIn(browser.deps);
   const params = await browser.request();
   const url = new URL(browser.opened.location.href);
   equal(`${url.origin}${url.pathname}`, `${SERVER}/auth`);
@@ -145,7 +145,6 @@ test("signIn sends the window to the server's sign-in page: email, return addres
   equal(params.get("redirect_uri"), RETURN);
   equal(params.get("response_type"), "code");
   equal(params.get("scope"), "openid profile");
-  equal(params.get("login_hint"), "ada@example.com");
   // Always asks for the password, even if the sign-in server still
   // remembers a player who has since logged out here.
   equal(params.get("prompt"), "login");
@@ -158,8 +157,8 @@ test("signIn sends the window to the server's sign-in page: email, return addres
 test("signIn makes a fresh state and challenge every time", async () => {
   const first = fakeBrowser();
   const second = fakeBrowser();
-  void signIn("ada@example.com", first.deps);
-  void signIn("ada@example.com", second.deps);
+  void signIn(first.deps);
+  void signIn(second.deps);
   const [a, b] = [await first.request(), await second.request()];
   ok(a.get("state") !== b.get("state"));
   ok(a.get("code_challenge") !== b.get("code_challenge"));
@@ -167,7 +166,7 @@ test("signIn makes a fresh state and challenge every time", async () => {
 
 test("signIn trades the code with the verifier its challenge was made from, then asks who the player is", async () => {
   const browser = fakeBrowser();
-  const pending = signIn("ada@example.com", browser.deps);
+  const pending = signIn(browser.deps);
   const params = await browser.request();
   browser.reply({ state: params.get("state"), code: "code-1" });
 
@@ -198,7 +197,7 @@ test("signIn trades the code with the verifier its challenge was made from, then
 test("signIn ignores replies meant for another sign-in", async () => {
   const browser = fakeBrowser();
   let result: SignInResult | undefined;
-  void signIn("ada@example.com", browser.deps).then((r) => (result = r));
+  void signIn(browser.deps).then((r) => (result = r));
   const params = await browser.request();
   browser.reply({ state: "someone-elses", code: "not-ours" });
   await new Promise((resolve) => setImmediate(resolve));
@@ -213,7 +212,7 @@ test("signIn ignores replies meant for another sign-in", async () => {
 test("signIn counts the window being closed without a reply as cancelled, after one more check", async () => {
   const browser = fakeBrowser();
   let result: SignInResult | undefined;
-  void signIn("ada@example.com", browser.deps).then((r) => (result = r));
+  void signIn(browser.deps).then((r) => (result = r));
   await browser.request();
 
   mock.timers.tick(WINDOW_CHECK_MS);
@@ -231,7 +230,7 @@ test("signIn counts the window being closed without a reply as cancelled, after 
 
 test("signIn takes a reply that arrives just after the window closed", async () => {
   const browser = fakeBrowser();
-  const pending = signIn("ada@example.com", browser.deps);
+  const pending = signIn(browser.deps);
   const params = await browser.request();
   browser.opened.closed = true;
   mock.timers.tick(WINDOW_CHECK_MS);
@@ -249,7 +248,7 @@ test("signIn counts the sign-in page's Cancel as cancelled, and any other refusa
     ["invalid_request", "failed"],
   ]) {
     const browser = fakeBrowser();
-    const pending = signIn("ada@example.com", browser.deps);
+    const pending = signIn(browser.deps);
     const params = await browser.request();
     browser.reply({ state: params.get("state"), error });
     deepEqual(await pending, { ok: false, reason }, error);
@@ -276,7 +275,7 @@ test("signIn tells an unreachable server apart from one that refuses", async () 
     ],
   ] as const) {
     const browser = fakeBrowser(answers);
-    const pending = signIn("ada@example.com", browser.deps);
+    const pending = signIn(browser.deps);
     const params = await browser.request();
     browser.reply({ state: params.get("state"), code: "code-1" });
     deepEqual(await pending, { ok: false, reason }, reason);
@@ -395,11 +394,4 @@ test("signInFailedMessage: tells the player why a sign-in didn't work", () => {
     signInFailedMessage("failed"),
     "Signing in didn't work. Please try again.",
   );
-});
-test("signIn without an email fills nothing in", async () => {
-  const browser = fakeBrowser();
-  void signIn(undefined, browser.deps);
-  const params = await browser.request();
-  equal(params.get("login_hint"), null);
-  equal(params.get("prompt"), "login");
 });

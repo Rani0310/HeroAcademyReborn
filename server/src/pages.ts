@@ -37,11 +37,11 @@ export function escapeHtml(text: string): string {
 /** The address of one of the game's art files (art.ts). */
 const art = (name: keyof typeof ART) => `${ART_PATH}${name}`;
 
-// The look of the game's own welcome screen (index.html's .login-screen):
-// the challenge menu's background and header bar, its white email field,
-// its Connect! button art, and the original's title font and cursor. Its
-// sizes are taken at 1 unit = 1 pixel, the form column being its 408
-// units. The -hd art is drawn at its own pixel size, never scaled to the
+// The look of the original's account welcome page: the challenge menu's
+// background and header bar, a white email field, the welcome page's
+// account button art (WelcomePage_AccountButton), and the original's title
+// font and cursor. Its sizes are taken at 1 unit = 1 pixel, the form column
+// being 408 units. The -hd art is drawn at its own pixel size, never scaled to the
 // window (the background 1024x768, the bar 1024x98), centred so a narrow
 // window crops its edges; below the art is the game's flat surround.
 const STYLE = `

@@ -26,7 +26,7 @@ async function get(handle: ReturnType<typeof createArt>, path: string) {
 }
 
 describe("art", () => {
-  it("is the game's welcome-screen art, title font and cursor", () => {
+  it("is the original's account welcome-page art, title font and cursor", () => {
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(ART).map(([name, { file }]) => [name, file]),

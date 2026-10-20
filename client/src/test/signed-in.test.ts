@@ -34,7 +34,7 @@ test("relaySignIn passes on the server's error, such as the player pressing Canc
 
 test("a reply relayed from signed-in.html reaches the game's waiting sign-in over a real BroadcastChannel", async () => {
   const opened = { location: { href: "" }, closed: false };
-  const pending = signIn("ada@example.com", {
+  const pending = signIn({
     openWindow: () => opened,
     listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
     fetch: (async (url: string) =>

@@ -56,18 +56,6 @@ const PAGE = `
       <div class="toast"></div>
     </div>
   </template>
-  <template id="login-template">
-    <div class="screen login-screen">
-      <button class="btn-back"></button>
-      <button class="btn-help"></button>
-      <div class="topbar-title">Welcome to Hero Academy</div>
-      <form class="login-form">
-        <input class="login-email" type="email" required>
-        <button type="submit">Connect!</button>
-      </form>
-      <div class="toast"></div>
-    </div>
-  </template>
   <template id="settings-template">
     <div class="screen settings-screen">
       <div class="settings-title"></div>
@@ -145,13 +133,11 @@ const frame = () =>
       ? "home"
       : screen.classList.contains("board-screen")
         ? "board"
-        : screen.classList.contains("login-screen")
-          ? "login"
-          : screen.classList.contains("games-screen")
-            ? "games"
-            : screen.classList.contains("settings-screen")
-              ? "settings"
-              : "menu";
+        : screen.classList.contains("games-screen")
+          ? "games"
+          : screen.classList.contains("settings-screen")
+            ? "settings"
+            : "menu";
     const title = screen.querySelector(
       ".topbar-title, .games-title, .settings-title",
     )?.textContent;
@@ -292,48 +278,6 @@ test("startApp: opens on the home screen, and slides through the menus and back"
   equal(location.search, "?screen=challenges");
 });
 
-test("startApp: the welcome screen, opened at its address, goes back home", async () => {
-  await startSignedIn("?screen=login", null);
-  deepEqual(frame(), ['login "Welcome to Hero Academy"']);
-  (top().querySelector(".btn-back") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), ["home"]);
-  equal(location.search, "");
-});
-
-test("startApp: Connect! on the welcome screen asks the browser for the sign-in window, and says if it's blocked", async () => {
-  const { startApp } = await import("../app.js");
-  setBody(PAGE);
-  setSearch("?screen=login");
-  window.history.replaceState(null, "", location.href);
-  // Swapped by hand: this file's mock.restoreAll() would also undo the
-  // media stub every test here shares.
-  const realOpen = window.open;
-  const opened: unknown[][] = [];
-  window.open = (...args: unknown[]) => {
-    opened.push(args);
-    return null;
-  };
-  startApp(startBoard);
-  await settle();
-
-  (top().querySelector(".login-email") as HTMLInputElement).value =
-    "hero@example.com";
-  top()
-    .querySelector(".login-form")!
-    .dispatchEvent(new Event("submit", { cancelable: true }));
-  await settle();
-  deepEqual(opened, [
-    ["", "hero-academy-sign-in", "popup,width=480,height=720"],
-  ]);
-  equal(
-    top().querySelector(".toast")!.textContent,
-    "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
-  );
-  window.open = realOpen;
-  setSearch("");
-});
-
 /**
  * Stands in for the sign-in window, the sign-in server and signed-in.html:
  * the window opens (unless `blocked`), and `finish` sends the code back on
@@ -417,7 +361,6 @@ test("startApp: Play, signed out, brings up the sign-in window straight away, th
     (top().querySelector("[data-action=play]") as HTMLElement).click();
     equal(signIn.opens(), 1, "the window opens in the press itself");
     await signIn.finish();
-    equal(signIn.request().get("login_hint"), null, "no email to fill in");
     while (!top().classList.contains("games-screen")) await settle();
   } finally {
     signIn.restore();
@@ -478,40 +421,10 @@ test("startApp: pressing again while the sign-in window is open opens no second 
   setSearch("");
 });
 
-test("startApp: signing in on the welcome screen puts your games in its place, and remembers you", async () => {
-  await startSignedIn("?screen=login", null);
-  const signIn = fakeSignIn();
-  try {
-    (top().querySelector(".login-email") as HTMLInputElement).value =
-      "ada@example.com";
-    top()
-      .querySelector(".login-form")!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
-    await signIn.finish();
-    equal(signIn.request().get("login_hint"), "ada@example.com");
-    while (!top().classList.contains("games-screen")) await settle();
-  } finally {
-    signIn.restore();
-  }
-
-  // In the welcome screen's place, in its history entry.
-  deepEqual(frame(), [`games "Ada_99's Games"`]);
-  equal(location.search, "?screen=games");
-  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
-    id: "id-1",
-    nickname: "Ada_99",
-  });
-  (top().querySelector(".games-back") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), ["home"]);
-  clearStorage();
-  setSearch("");
-});
-
-test("startApp: your games' address, signed out, opens the welcome screen there instead", async () => {
+test("startApp: your games' address, signed out, opens the home screen instead, whose Play signs in", async () => {
   await startSignedIn("?screen=games", null);
-  deepEqual(frame(), ['login "Welcome to Hero Academy"']);
-  equal(location.search, "?screen=login");
+  deepEqual(frame(), ["home"]);
+  equal(location.search, "");
 
   await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
   deepEqual(frame(), [`games "Ada_99's Games"`]);
@@ -519,13 +432,13 @@ test("startApp: your games' address, signed out, opens the welcome screen there 
   setSearch("");
 });
 
-test("startApp: a games entry in the history, with nobody remembered, shows the welcome screen", async () => {
+test("startApp: a games entry in the history, with nobody remembered, shows the home screen in its place", async () => {
   // As after signing in on a browser that wouldn't store it, then
   // reloading and going back and forward.
   const stack = await startSignedIn("", null);
   await stack.popState({ depth: 1, route: { screen: "games" } });
   await settle();
-  deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
+  deepEqual(frame(), ["home (covered)", "home"]);
   setSearch("");
 });
 

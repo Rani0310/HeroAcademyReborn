@@ -123,10 +123,6 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/GamesListTab-hd.png",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
-    # The welcome screen's Connect! button, up and pressed (index.html's
-    # .login-connect).
-    "HeroAcademySteam/data/UI/WelcomePage_AccountButton-Up.png",
-    "HeroAcademySteam/data/UI/WelcomePage_AccountButton-Dn.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).

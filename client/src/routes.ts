@@ -7,8 +7,6 @@ import { DEFAULT_PUZZLE } from "./config.js";
 /** A screen of the app, and what it shows. */
 export type Route =
   | { screen: "home" }
-  /** The account welcome/sign-in screen, reached from the home screen's Play button. */
-  | { screen: "login" }
   /** The signed-in player's games: where Play leads once they're signed in. */
   | { screen: "games" }
   /** Settings, behind the home screen's gear: the account, and the game's options. */
@@ -27,7 +25,6 @@ export type Route =
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search);
   const screen = params.get("screen");
-  if (screen === "login") return { screen: "login" };
   if (screen === "games") return { screen: "games" };
   if (screen === "settings") return { screen: "settings" };
   if (screen === "challenges") {
@@ -48,7 +45,6 @@ export function routeFromSearch(search: string): Route {
 /** The address of `route`'s screen. */
 export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
-  if (route.screen === "login") return "index.html?screen=login";
   if (route.screen === "games") return "index.html?screen=games";
   if (route.screen === "settings") return "index.html?screen=settings";
   const pack =
@@ -62,16 +58,12 @@ export function routeUrl(route: Route): string {
 /**
  * The screen `route`'s back button leads to: a board goes back to the
  * division it's in, a division up to the list of divisions, that list (and
- * the welcome, games and settings screens) to the home screen, and the home
- * screen has none.
+ * the games and settings screens) to the home screen, and the home screen
+ * has none.
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
-  if (
-    route.screen === "login" ||
-    route.screen === "games" ||
-    route.screen === "settings"
-  ) {
+  if (route.screen === "games" || route.screen === "settings") {
     return { screen: "home" };
   }
   if (route.screen === "board") {
