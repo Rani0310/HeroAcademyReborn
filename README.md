@@ -354,7 +354,10 @@ original's rule: 4-16 letters, numbers, hyphens and underscores.
 
 The pages look like the original's account welcome page: the challenge
 menu's background and header bar, its account button art
-(`WelcomePage_AccountButton`), and the original's title font and cursor. The server serves just those files
+(`WelcomePage_AccountButton`), the original's cursor, and its lettering
+(Blambot Heavy for headings and buttons, Blambot Light for everything
+else, as the original's account screens use it). As on the challenge
+menu, the background and header stay put and only the form scrolls. The server serves just those files
 itself (`art.ts`, a fixed list, read straight from the repo's
 `HeroAcademySteam/` and `Payload/`), so a deploy needs the whole repo,
 not only `server/`.

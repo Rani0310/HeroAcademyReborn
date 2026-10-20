@@ -26,7 +26,7 @@ async function get(handle: ReturnType<typeof createArt>, path: string) {
 }
 
 describe("art", () => {
-  it("is the original's account welcome-page art, title font and cursor", () => {
+  it("is the original's account welcome-page art, its two fonts and cursor", () => {
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(ART).map(([name, { file }]) => [name, file]),
@@ -41,6 +41,8 @@ describe("art", () => {
         "Cursor.png": "HeroAcademySteam/data/Extracted/Cursor.png",
         "BlambotFXProHeavyLowerCapsBB.ttf":
           "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+        "BlambotFXProLightBB.ttf":
+          "Payload/itactics.app/BlambotFXProLightBB.ttf",
       },
     );
   });

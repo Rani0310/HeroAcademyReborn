@@ -67,6 +67,42 @@ describe("the pages", () => {
     }
   });
 
+  it("keep the background and header still, the form scrolling behind the header", () => {
+    for (const html of pages) {
+      assert.match(html, /body \{ margin: 0; height: 100%; overflow: hidden;/);
+      // The bar over the form, which fills the window and scrolls behind
+      // it, starting clear of it.
+      assert.match(
+        html,
+        /header \{ position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 98px;/,
+      );
+      assert.match(
+        html,
+        /\.scroll \{ position: fixed; z-index: 1; inset: 0; overflow-y: auto; padding-top: 98px;/,
+      );
+      assert.match(
+        html,
+        /<\/header>\n<div class="scroll">\n<main>[\s\S]*<\/main>\n<\/div>\n<\/body>/,
+      );
+    }
+  });
+
+  it("letter everything in the game's fonts: Blambot Heavy for headings and buttons, Blambot Light at 36 for the rest", () => {
+    for (const html of pages) {
+      const fonts = [...html.matchAll(/font: ([^;]+);/g)].map(
+        ([, font]) => font,
+      );
+      assert.deepEqual(fonts, [
+        '36px/1 "Blambot Light", sans-serif',
+        '38px "Blambot Heavy", sans-serif',
+        '36px "Blambot Light", sans-serif',
+        '32px "Blambot Heavy", sans-serif',
+        "inherit",
+      ]);
+      assert.doesNotMatch(html, /Helvetica|Arial/);
+    }
+  });
+
   it("put a short heading on the header bar's plate, and the full title in the browser's", () => {
     const signIn = signInPage({ uid: "u", email: "" });
     assert.match(signIn, /<title>Sign in to Hero Academy<\/title>/);

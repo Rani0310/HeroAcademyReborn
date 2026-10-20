@@ -39,23 +39,42 @@ const art = (name: keyof typeof ART) => `${ART_PATH}${name}`;
 
 // The look of the original's account welcome page: the challenge menu's
 // background and header bar, a white email field, the welcome page's
-// account button art (WelcomePage_AccountButton), and the original's title
-// font and cursor. Its sizes are taken at 1 unit = 1 pixel, the form column
-// being 408 units. The -hd art is drawn at its own pixel size, never scaled to the
-// window (the background 1024x768, the bar 1024x98), centred so a narrow
-// window crops its edges; below the art is the game's flat surround.
+// account button art (WelcomePage_AccountButton), and the original's
+// cursor. Its sizes are taken at 1 unit = 1 pixel, the form column being
+// 408 units. The -hd art is drawn at its own pixel size, never scaled to
+// the window (the background 1024x768, the bar 1024x98), centred so a
+// narrow window crops its edges; below the art is the game's flat surround.
+//
+// As on the challenge menu, the background and header stay where they are
+// and only the form scrolls (.scroll), so a form taller than the window
+// never runs off the art. The header sits over the form, not above it: the
+// bar art is opaque down to y 75, then a drop shadow fading out by y 98, so
+// the form scrolls behind it and dims into the shadow rather than being cut
+// off at a hard edge. The scrolling area fills the window, its top padding
+// keeping the form clear of the bar at rest.
+//
+// The lettering is the game's: the heading and buttons in Blambot Heavy,
+// and everything else in Blambot Light at 18 points (36 here), the font
+// the original's account screens give their text and their email field
+// (-[UserLoginGetEmailViewController viewDidLoad]'s fontForHeightWithName:
+// BlambotFXProLightBB height:18 autoScale:YES, doubled on the iPad).
 const STYLE = `
   @font-face { font-family: "Blambot Heavy";
     src: url("${art("BlambotFXProHeavyLowerCapsBB.ttf")}") format("truetype"); }
-  html { cursor: url("${art("Cursor.png")}") 0 0, auto; }
+  @font-face { font-family: "Blambot Light";
+    src: url("${art("BlambotFXProLightBB.ttf")}") format("truetype"); }
+  html { height: 100%; cursor: url("${art("Cursor.png")}") 0 0, auto; }
   *, *::before, *::after { cursor: inherit; }
-  body { margin: 0; min-height: 100vh; color: #fff;
+  body { margin: 0; height: 100%; overflow: hidden; color: #fff;
     background: url("${art("UIBackground-hd.jpg")}") center top / 1024px 768px no-repeat,
       rgb(70, 69, 63);
-    font: 24px/1.32 Helvetica, Arial, sans-serif;
+    font: 36px/1 "Blambot Light", sans-serif;
     text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.45); }
-  header { height: 98px;
+  header { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 98px;
     background: url("${art("HeaderBar-hd.png")}") center top / 1024px 98px no-repeat; }
+  .scroll { position: fixed; z-index: 1; inset: 0; overflow-y: auto; padding-top: 98px;
+    box-sizing: border-box; scrollbar-width: thin;
+    scrollbar-color: rgba(0, 0, 0, 0.35) transparent; }
   h1 { width: min(824px, 100%); height: 66px; margin: 0 auto;
     display: flex; align-items: center; justify-content: center;
     font: 38px "Blambot Heavy", sans-serif; letter-spacing: 0.03em;
@@ -64,7 +83,7 @@ const STYLE = `
   label { display: block; margin: 20px 0 8px; }
   input { display: block; box-sizing: border-box; width: 100%; height: 72px; padding: 0 12px;
     border: 1px solid #d3d3d3; border-radius: 14px; outline: none; appearance: none;
-    background: #fff; color: #111; font: 24px Helvetica, Arial, sans-serif;
+    background: #fff; color: #111; font: 36px "Blambot Light", sans-serif;
     box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.38); }
   input:focus { border-color: #7d9eae;
     box-shadow: 0 0 0 2px rgba(126, 174, 202, 0.45), 0 1px 2px rgba(0, 0, 0, 0.38); }
@@ -98,9 +117,11 @@ function page(title: string, heading: string, body: string): string {
 </head>
 <body>
 <header><h1>${escapeHtml(heading)}</h1></header>
+<div class="scroll">
 <main>
 ${body}
 </main>
+</div>
 </body>
 </html>`;
 }

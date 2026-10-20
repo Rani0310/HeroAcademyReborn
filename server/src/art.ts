@@ -34,6 +34,10 @@ export const ART: Readonly<Record<string, { file: string; type: string }>> = {
     file: "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
     type: "font/ttf",
   },
+  "BlambotFXProLightBB.ttf": {
+    file: "Payload/itactics.app/BlambotFXProLightBB.ttf",
+    type: "font/ttf",
+  },
 };
 
 /** The repo's root, from server/dist/ (the deploy has the whole repo). */
