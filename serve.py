@@ -108,9 +108,8 @@ ALLOWED_STEAM_DATA_FILES = {
     # .settings-button).
     "HeroAcademySteam/data/UI/Button-215-hd.png",
     "HeroAcademySteam/data/UI/Button-215-Glow-hd.png",
-    # The games and settings screens' header and side rails (index.html's
-    # .games-navbar, .settings-navbar and their rails).
-    "HeroAcademySteam/data/UI/Header-hd.png",
+    # The games and settings screens' side rails (index.html's .games-rail
+    # and .settings-rail). Their header is HeaderBar-hd.png, above.
     "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
     # The games list (index.html's .games-list): its rows, their pressed
     # glows and dividers, the section's tab, and the knight avatar every

@@ -498,8 +498,11 @@
         background-size: 100% 100%;
       }
 
-      /* NavBar's own header art (Header-hd.png - the challenge menu's
-         HeaderBar-hd.png is its near twin), 1024x98, along the top. */
+      /* The header art, 1024x98, along the top: the challenge menu's
+         HeaderBar-hd.png rather than NavBar's own Header-hd.png, whose
+         shadow is cut away at its ends for the iPad's 64-wide rails and
+         doesn't meet the thin ones below (the user's choice, as on the
+         sign-in pages). */
       .games-navbar {
         position: absolute;
         z-index: 2;
@@ -507,7 +510,7 @@
         left: 0;
         width: calc(1024 * var(--u));
         height: calc(98 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/Header-hd.png");
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
         background-size: 100% 100%;
       }
 
@@ -577,19 +580,24 @@
         background-image: url("HeroAcademySteam/data/UI_QuickGameButton_Pressed-hd.png");
       }
 
-      /* addSideRails: HeaderSiderBar-hd.png, 64x694, from y 74 down each
-         edge (0 and 960), the right one mirrored. */
+      /* addSideRails: HeaderSiderBar-hd.png (64x694) from y 74 down each
+         edge, the right one mirrored - as the phones draw them (the user's
+         choice, as on the sign-in pages): 16 points (32 here) wide, showing
+         the inner 32 of the art at its own size (content mode Right,
+         clipped). */
       .games-rail {
         position: absolute;
         z-index: 1;
         top: calc(74 * var(--u));
-        width: calc(64 * var(--u));
+        width: calc(32 * var(--u));
         height: calc(694 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
-        background-size: 100% 100%;
+        background-position: right top;
+        background-size: calc(64 * var(--u)) calc(694 * var(--u));
+        background-repeat: no-repeat;
       }
       .games-rail.right {
-        left: calc(960 * var(--u));
+        left: calc((1024 - 32) * var(--u));
         transform: scaleX(-1);
       }
 
@@ -872,6 +880,8 @@
         background-size: 100% 100%;
       }
 
+      /* The challenge menu's header art (HeaderBar-hd.png), as on the
+         games screen (.games-navbar). */
       .settings-navbar {
         position: absolute;
         z-index: 2;
@@ -879,7 +889,7 @@
         left: 0;
         width: calc(1024 * var(--u));
         height: calc(98 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/Header-hd.png");
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
         background-size: 100% 100%;
       }
 
@@ -929,17 +939,21 @@
         background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
       }
 
+      /* The thin side rails, as on the games screen (.games-rail): the
+         inner 32 of HeaderSiderBar-hd.png at its own size. */
       .settings-rail {
         position: absolute;
         z-index: 1;
         top: calc(74 * var(--u));
-        width: calc(64 * var(--u));
+        width: calc(32 * var(--u));
         height: calc(694 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
-        background-size: 100% 100%;
+        background-position: right top;
+        background-size: calc(64 * var(--u)) calc(694 * var(--u));
+        background-repeat: no-repeat;
       }
       .settings-rail.right {
-        left: calc(960 * var(--u));
+        left: calc((1024 - 32) * var(--u));
         transform: scaleX(-1);
       }
 
