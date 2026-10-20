@@ -135,12 +135,19 @@ export function browserSignInDeps(): SignInDeps {
   };
 }
 
+/** Which of the sign-in server's pages a sign-in opens on. */
+export type SignInStart = "sign-in" | "sign-up";
+
 /**
- * Signs a player in on the sign-in server's own page (which also signs
- * them up). Call it straight from the press: browsers only open a window
- * for a press, so the window opens before anything is awaited.
+ * Signs a player in on the sign-in server's own page, opening on signing
+ * in or, for Create Account, signing up (each page links to the other).
+ * Call it straight from the press: browsers only open a window for a
+ * press, so the window opens before anything is awaited.
  */
-export async function signIn(deps: SignInDeps): Promise<SignInResult> {
+export async function signIn(
+  deps: SignInDeps,
+  start: SignInStart,
+): Promise<SignInResult> {
   const signInWindow = deps.openWindow();
   if (!signInWindow) return { ok: false, reason: "blocked" };
 
@@ -159,8 +166,9 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
     code_challenge_method: "S256",
     // Always ask: the sign-in server may still remember a player who has
     // since logged out here, and signing in here means signing in afresh,
-    // perhaps as someone else.
-    prompt: "login",
+    // perhaps as someone else. Signing up is OpenID's prompt=create, which
+    // always asks too.
+    prompt: start === "sign-up" ? "create" : "login",
   })}`;
 
   const answer = await reply;

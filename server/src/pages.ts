@@ -164,7 +164,7 @@ ${problem(problems.password)}
 ${problem(problems.confirmPassword)}
 <button type="submit">Create account</button>
 </form>
-<p>Already have an account? <a href="/interaction/${uid}">Sign in</a></p>
+<p>Already have an account? <a href="/interaction/${uid}/sign-in">Sign in</a></p>
 ${cancelForm(options.uid)}`,
   );
 }

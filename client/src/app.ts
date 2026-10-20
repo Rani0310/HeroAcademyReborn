@@ -11,6 +11,7 @@ import {
   browserSignInDeps,
   forgetPlayer,
   signInFailedMessage,
+  type SignInStart,
   rememberedPlayer,
   rememberPlayer,
   signIn,
@@ -49,10 +50,12 @@ export function startApp(startBoard: StartGame): ScreenStack {
    * Answers with what to tell the player if it didn't work out - and does
    * nothing while a sign-in's window is already open.
    */
-  const signInHere = async (): Promise<string | undefined> => {
+  const signInHere = async (
+    start: SignInStart,
+  ): Promise<string | undefined> => {
     if (signingIn) return undefined;
     signingIn = true;
-    const result = await signIn(browserSignInDeps());
+    const result = await signIn(browserSignInDeps(), start);
     signingIn = false;
     if (!result.ok) return signInFailedMessage(result.reason);
     player = result.player;
@@ -66,7 +69,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
       {
         // Signed out, signing in comes first.
         play: async () => {
-          const problem = player ? undefined : await signInHere();
+          const problem = player ? undefined : await signInHere("sign-in");
           if (player) void stack.push({ screen: "games" });
           return problem;
         },

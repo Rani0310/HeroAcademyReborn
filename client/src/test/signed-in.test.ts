@@ -34,16 +34,19 @@ test("relaySignIn passes on the server's error, such as the player pressing Canc
 
 test("a reply relayed from signed-in.html reaches the game's waiting sign-in over a real BroadcastChannel", async () => {
   const opened = { location: { href: "" }, closed: false };
-  const pending = signIn({
-    openWindow: () => opened,
-    listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
-    fetch: (async (url: string) =>
-      url.endsWith("/token")
-        ? Response.json({ access_token: "at-1" })
-        : Response.json({ sub: "id-1", nickname: "Ada_99" })) as typeof fetch,
-    server: "https://auth.example.com",
-    returnAddress: "https://play.example.com/signed-in.html",
-  });
+  const pending = signIn(
+    {
+      openWindow: () => opened,
+      listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
+      fetch: (async (url: string) =>
+        url.endsWith("/token")
+          ? Response.json({ access_token: "at-1" })
+          : Response.json({ sub: "id-1", nickname: "Ada_99" })) as typeof fetch,
+      server: "https://auth.example.com",
+      returnAddress: "https://play.example.com/signed-in.html",
+    },
+    "sign-in",
+  );
   while (opened.location.href === "") {
     await new Promise((resolve) => setImmediate(resolve));
   }

@@ -2,7 +2,7 @@
 // The game is its one client. It signs players in on this server's own
 // pages and gets tokens back; the player's password never passes through
 // the game.
-import Provider, { type Configuration } from "oidc-provider";
+import Provider, { interactionPolicy, type Configuration } from "oidc-provider";
 import { postgresAdapter } from "./adapter.js";
 import { findAccount } from "./accounts.js";
 import type { Config } from "./config.js";
@@ -59,6 +59,7 @@ export function providerConfiguration(
       // anyone. Our own pages (interactions.ts) replace it.
       devInteractions: { enabled: false },
     },
+    interactions: { policy: signInSteps() },
     // Only the game's own pages (the sites its return addresses are on)
     // may call the token and player-info endpoints from a browser. (The
     // game's client only takes http(s) return addresses, so none is on the
@@ -111,6 +112,21 @@ export function providerConfiguration(
       );
     },
   };
+}
+
+/**
+ * The steps of a sign-in: oidc-provider's own (sign in, then consent), with
+ * a "create" step ahead of them that the game can ask for - prompt=create,
+ * OpenID's way to start a sign-in at signing up (its Create Account). Asked
+ * for, it's always shown, as the sign-up page (interactions.ts).
+ */
+function signInSteps() {
+  const steps = interactionPolicy.base();
+  steps.add(
+    new interactionPolicy.Prompt({ name: "create", requestable: true }),
+    0,
+  );
+  return steps;
 }
 
 const HOUR = 60 * 60;

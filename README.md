@@ -196,8 +196,9 @@ screen. The board is a screen of the stack too - see below.
   challenge menu (no account needed). "Play!" opens your games, signed in;
   signed out, it brings up the sign-in server's page first, with no screen
   in between, and opens your games once you've signed in. The gear in the
-  bottom-left corner opens settings: Create Account and Login (both the
-  sign-in server's page), or Log Out once signed in. "Customize"/"Training"
+  bottom-left corner opens settings: Create Account and Login (the
+  sign-in server's page, opening on signing up and signing in), or Log
+  Out once signed in. "Customize"/"Training"
   show a "not built yet" toast. Signed out, your games' address opens the
   home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
@@ -412,7 +413,10 @@ Then, with `python3 serve.py` running too, open the game and press Play.
 The sign-in server's page opens in a window of its own; sign up or sign
 in there, and it closes and the game opens your games. It asks every
 time (`prompt=login`), so after Log Out the next sign-in can be someone
-else.
+else. Settings' Create Account opens the window on signing up instead,
+with OpenID's `prompt=create` (`provider.ts` adds that step ahead of
+oidc-provider's own; signing in instead, from the sign-up page's link,
+answers it too).
 
 How signing in works (`client/src/account.ts`): the game opens the window
 inside the press (browsers only allow a window for a press) and sends it

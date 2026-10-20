@@ -115,21 +115,24 @@ function fakeBrowser(
 
 test("signIn opens the sign-in window straight away, inside the press, before anything is awaited", () => {
   const browser = fakeBrowser();
-  void signIn(browser.deps);
+  void signIn(browser.deps, "sign-in");
   equal(browser.windowsOpened(), 1);
 });
 
 test("signIn says the window was blocked when the browser wouldn't open it, and goes no further", async () => {
   const browser = fakeBrowser();
   let listened = false;
-  const result = await signIn({
-    ...browser.deps,
-    openWindow: () => null,
-    listen: () => {
-      listened = true;
-      return browser.channel;
+  const result = await signIn(
+    {
+      ...browser.deps,
+      openWindow: () => null,
+      listen: () => {
+        listened = true;
+        return browser.channel;
+      },
     },
-  });
+    "sign-in",
+  );
   deepEqual(result, { ok: false, reason: "blocked" });
   equal(listened, false);
   deepEqual(browser.requests, []);
@@ -137,7 +140,7 @@ test("signIn says the window was blocked when the browser wouldn't open it, and 
 
 test("signIn sends the window to the server's sign-in page: return address, PKCE and a state", async () => {
   const browser = fakeBrowser();
-  void signIn(browser.deps);
+  void signIn(browser.deps, "sign-in");
   const params = await browser.request();
   const url = new URL(browser.opened.location.href);
   equal(`${url.origin}${url.pathname}`, `${SERVER}/auth`);
@@ -154,11 +157,18 @@ test("signIn sends the window to the server's sign-in page: return address, PKCE
   match(params.get("state")!, /^[\w-]{22}$/);
 });
 
+test("signIn for Create Account opens on signing up: OpenID's prompt=create", async () => {
+  const browser = fakeBrowser();
+  void signIn(browser.deps, "sign-up");
+  const params = await browser.request();
+  equal(params.get("prompt"), "create");
+});
+
 test("signIn makes a fresh state and challenge every time", async () => {
   const first = fakeBrowser();
   const second = fakeBrowser();
-  void signIn(first.deps);
-  void signIn(second.deps);
+  void signIn(first.deps, "sign-in");
+  void signIn(second.deps, "sign-in");
   const [a, b] = [await first.request(), await second.request()];
   ok(a.get("state") !== b.get("state"));
   ok(a.get("code_challenge") !== b.get("code_challenge"));
@@ -166,7 +176,7 @@ test("signIn makes a fresh state and challenge every time", async () => {
 
 test("signIn trades the code with the verifier its challenge was made from, then asks who the player is", async () => {
   const browser = fakeBrowser();
-  const pending = signIn(browser.deps);
+  const pending = signIn(browser.deps, "sign-in");
   const params = await browser.request();
   browser.reply({ state: params.get("state"), code: "code-1" });
 
@@ -197,7 +207,7 @@ test("signIn trades the code with the verifier its challenge was made from, then
 test("signIn ignores replies meant for another sign-in", async () => {
   const browser = fakeBrowser();
   let result: SignInResult | undefined;
-  void signIn(browser.deps).then((r) => (result = r));
+  void signIn(browser.deps, "sign-in").then((r) => (result = r));
   const params = await browser.request();
   browser.reply({ state: "someone-elses", code: "not-ours" });
   await new Promise((resolve) => setImmediate(resolve));
@@ -212,7 +222,7 @@ test("signIn ignores replies meant for another sign-in", async () => {
 test("signIn counts the window being closed without a reply as cancelled, after one more check", async () => {
   const browser = fakeBrowser();
   let result: SignInResult | undefined;
-  void signIn(browser.deps).then((r) => (result = r));
+  void signIn(browser.deps, "sign-in").then((r) => (result = r));
   await browser.request();
 
   mock.timers.tick(WINDOW_CHECK_MS);
@@ -230,7 +240,7 @@ test("signIn counts the window being closed without a reply as cancelled, after 
 
 test("signIn takes a reply that arrives just after the window closed", async () => {
   const browser = fakeBrowser();
-  const pending = signIn(browser.deps);
+  const pending = signIn(browser.deps, "sign-in");
   const params = await browser.request();
   browser.opened.closed = true;
   mock.timers.tick(WINDOW_CHECK_MS);
@@ -248,7 +258,7 @@ test("signIn counts the sign-in page's Cancel as cancelled, and any other refusa
     ["invalid_request", "failed"],
   ]) {
     const browser = fakeBrowser();
-    const pending = signIn(browser.deps);
+    const pending = signIn(browser.deps, "sign-in");
     const params = await browser.request();
     browser.reply({ state: params.get("state"), error });
     deepEqual(await pending, { ok: false, reason }, error);
@@ -275,7 +285,7 @@ test("signIn tells an unreachable server apart from one that refuses", async () 
     ],
   ] as const) {
     const browser = fakeBrowser(answers);
-    const pending = signIn(browser.deps);
+    const pending = signIn(browser.deps, "sign-in");
     const params = await browser.request();
     browser.reply({ state: params.get("state"), code: "code-1" });
     deepEqual(await pending, { ok: false, reason }, reason);

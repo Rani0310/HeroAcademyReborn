@@ -361,6 +361,7 @@ test("startApp: Play, signed out, brings up the sign-in window straight away, th
     (top().querySelector("[data-action=play]") as HTMLElement).click();
     equal(signIn.opens(), 1, "the window opens in the press itself");
     await signIn.finish();
+    equal(signIn.request().get("prompt"), "login", "on signing in");
     while (!top().classList.contains("games-screen")) await settle();
   } finally {
     signIn.restore();
@@ -442,27 +443,35 @@ test("startApp: a games entry in the history, with nobody remembered, shows the 
   setSearch("");
 });
 
-test("startApp: the gear opens settings, whose Login signs in straight away and shows you signed in", async () => {
-  await startSignedIn("", null);
-  (top().querySelector("[data-action=settings]") as HTMLElement).click();
-  await settle();
-  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
-  equal(location.search, "?screen=settings");
+test("startApp: the gear opens settings, whose Login and Create Account open the sign-in server's page on signing in and signing up, then show you signed in", async () => {
+  for (const [action, prompt] of [
+    ["login", "login"],
+    ["create-account", "create"],
+  ]) {
+    await startSignedIn("", null);
+    (top().querySelector("[data-action=settings]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+    equal(location.search, "?screen=settings");
 
-  const signIn = fakeSignIn();
-  try {
-    (top().querySelector("[data-action=login]") as HTMLElement).click();
-    equal(signIn.opens(), 1);
-    await signIn.finish();
-    while (top().querySelector(".settings-title")!.textContent === "Settings") {
-      await settle();
+    const signIn = fakeSignIn();
+    try {
+      (top().querySelector(`[data-action=${action}]`) as HTMLElement).click();
+      equal(signIn.opens(), 1, action);
+      await signIn.finish();
+      equal(signIn.request().get("prompt"), prompt, action);
+      while (
+        top().querySelector(".settings-title")!.textContent === "Settings"
+      ) {
+        await settle();
+      }
+    } finally {
+      signIn.restore();
     }
-  } finally {
-    signIn.restore();
+    deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+    clearStorage();
+    setSearch("");
   }
-  deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
-  clearStorage();
-  setSearch("");
 });
 
 test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again", async () => {

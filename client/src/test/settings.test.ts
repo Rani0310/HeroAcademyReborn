@@ -47,8 +47,8 @@ function settingsScreen(player: Player | null, signInProblem?: string) {
     {
       back: () => asked.push("back"),
       player: () => state.player,
-      signIn: async () => {
-        asked.push("sign in");
+      signIn: async (start) => {
+        asked.push(start);
         if (signInProblem !== undefined) return signInProblem;
         state.player = ADA;
         return undefined;
@@ -85,12 +85,15 @@ test("createSettingsScreen: signed in, it's \"<nickname>'s Settings\", with Set 
   screen.dispose!();
 });
 
-test("createSettingsScreen: Create Account and Login sign in on the sign-in server's page, then show you signed in", async () => {
-  for (const action of ["create-account", "login"]) {
+test("createSettingsScreen: Create Account and Login open the sign-in server's page on signing up and signing in, then show you signed in", async () => {
+  for (const [action, start] of [
+    ["create-account", "sign-up"],
+    ["login", "sign-in"],
+  ]) {
     const { screen, sounds, asked, find, showing, click } =
       settingsScreen(null);
     click(action);
-    deepEqual(asked, ["sign in"], action);
+    deepEqual(asked, [start], action);
     deepEqual(sounds, [PRESS]);
     await new Promise((resolve) => setImmediate(resolve));
     equal(find(".settings-title").textContent, "Ada_99's Settings");

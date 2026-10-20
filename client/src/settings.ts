@@ -3,7 +3,7 @@
 // Account and Login when signed out, Set Password and Log Out when signed in
 // - with Credits and About below it; its right column is the game's options.
 // The layout is index.html's (#settings-template, .settings-* styles).
-import type { Player } from "./account.js";
+import type { Player, SignInStart } from "./account.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -29,10 +29,11 @@ export interface SettingsActions {
   /** Who's signed in right now (asked each time the screen shows). */
   player(): Player | null;
   /**
-   * Create Account and Login: signs in on the sign-in server's page (which
-   * also signs up). Answers with anything the player should be told.
+   * Create Account and Login: signs in on the sign-in server's page,
+   * opening on signing up or signing in. Answers with anything the player
+   * should be told.
    */
-  signIn(): Promise<string | undefined>;
+  signIn(start: SignInStart): Promise<string | undefined>;
   /** Log Out: this browser forgets who was signed in. */
   logOut(): void;
 }
@@ -73,7 +74,8 @@ export function createSettingsScreen(
     button.addEventListener("click", () => {
       pressSound(SOUNDS.press);
       if (action === "create-account" || action === "login") {
-        void actions.signIn().then((message) => {
+        const start = action === "create-account" ? "sign-up" : "sign-in";
+        void actions.signIn(start).then((message) => {
           if (message !== undefined) toast.show(message);
           showAccount();
         });

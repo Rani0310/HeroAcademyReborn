@@ -60,7 +60,7 @@ describe("signing in", () => {
     mock.restoreAll();
   });
 
-  /** Starts the game's sign-in in `browser`, as Connect! will. */
+  /** Starts the game's sign-in in `browser`, as the game does. */
   async function connect(
     browser: Browser,
     options: { email?: string; scope?: string; prompt?: string } = {},
@@ -155,7 +155,7 @@ describe("signing in", () => {
     return (await response.json()) as Record<string, unknown>;
   }
 
-  it("Connect! opens the sign-in page with the player's email filled in", async () => {
+  it("opens the sign-in page, with the email filled in when the sign-in starts with one (login_hint)", async () => {
     const { page } = await signInPage(new Browser(base), {
       email: "ada@example.com",
     });
@@ -348,8 +348,9 @@ describe("signing in", () => {
   });
 
   it("asks for the password again when the game says to (prompt=login), even signed in on this browser", async () => {
-    // The game always does, so Connect! after logging out of the game can't
-    // quietly sign back in as whoever the sign-in server still remembers.
+    // The game always does, so signing in after logging out of the game
+    // can't quietly sign back in as whoever the sign-in server still
+    // remembers.
     const browser = new Browser(base);
     const first = await signInPage(browser);
     const submitted = await browser.post(`${first.address}/sign-in`, {
@@ -363,6 +364,55 @@ describe("signing in", () => {
     assert.ok(page, "a page is shown");
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>Sign in to Hero Academy<\/title>/);
+  });
+
+  it("starts at the sign-up page when the game asks to (prompt=create), and signing up finishes the sign-in", async () => {
+    const browser = new Browser(base);
+    const { verifier, response } = await connect(browser, {
+      prompt: "create",
+    });
+    const address = response.headers.get("location")!;
+    const page = await browser.go(address);
+    assert.equal(page.status, 200);
+    assert.match(
+      await page.text(),
+      /<title>Create your Hero Academy account<\/title>/,
+    );
+
+    const submitted = await browser.post(`${address}/sign-up`, {
+      email: "created@example.com",
+      nickname: "Created_1",
+      password: "brand new horse",
+      "confirm-password": "brand new horse",
+    });
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    assert.equal((await userinfo(tokens.access_token)).nickname, "Created_1");
+  });
+
+  it("lets a player sent to sign up sign in instead, with the account they have", async () => {
+    const browser = new Browser(base);
+    const { verifier, response } = await connect(browser, {
+      prompt: "create",
+    });
+    const address = response.headers.get("location")!;
+    // The sign-up page's "Sign in" link.
+    const page = await browser.go(`${address}/sign-in`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<title>Sign in to Hero Academy<\/title>/);
+
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    // Back to the game, not round to the sign-up page again.
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    assert.equal((await verifiedClaims(tokens.id_token)).sub, ada.id);
   });
 
   it("gives the game more than it had before without asking the player", async () => {
@@ -469,7 +519,7 @@ describe("signing in", () => {
     const { address } = await signInPage(browser);
     for (const [method, path] of [
       ["POST", address],
-      ["GET", `${address}/sign-in`],
+      ["DELETE", `${address}/sign-in`],
       ["GET", `${address}/cancel`],
       ["PUT", `${address}/sign-up`],
     ]) {

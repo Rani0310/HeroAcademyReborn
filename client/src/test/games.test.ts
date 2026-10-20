@@ -81,7 +81,10 @@ test("createGamesScreen: the header's and the list's buttons say they aren't bui
     equal(find(".toast").textContent, message, selector);
     equal(find(".toast").classList.contains("visible"), true);
   }
-  deepEqual(sounds, Array(expected.length).fill("sound/Generic_Push_Button.mp3"));
+  deepEqual(
+    sounds,
+    Array(expected.length).fill("sound/Generic_Push_Button.mp3"),
+  );
   equal(backed(), 0);
   deepEqual(
     [...NOT_BUILT.values()],
@@ -90,7 +93,7 @@ test("createGamesScreen: the header's and the list's buttons say they aren't bui
   screen.dispose!();
 });
 
-test("createGamesScreen: \"Create Your First Game\" and \"Start a Game!\"'s Create Game are the header's Create Game", () => {
+test('createGamesScreen: "Create Your First Game" and "Start a Game!"\'s Create Game are the header\'s Create Game', () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, sounds, find } = gamesScreen();
   for (const selector of [".games-first-game", ".games-start-button.create"]) {

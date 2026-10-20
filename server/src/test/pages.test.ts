@@ -151,7 +151,7 @@ describe("signUpPage", () => {
       "confirmed below the password",
     );
     assert.match(html, /at least 8 characters/);
-    assert.match(html, /<a href="\/interaction\/abc">Sign in<\/a>/);
+    assert.match(html, /<a href="\/interaction\/abc\/sign-in">Sign in<\/a>/);
     assert.match(html, /action="\/interaction\/abc\/cancel"/);
     assert.doesNotMatch(html, /class="problem"/);
   });

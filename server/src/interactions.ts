@@ -18,6 +18,7 @@ const ROUTE = /^\/interaction\/([\w-]+)(?:\/(sign-in|sign-up|cancel))?$/;
 /** Each "METHOD action" the sign-in addresses answer ("GET " is the sign-in itself). */
 const STEPS = new Set([
   "GET ",
+  "GET sign-in",
   "GET sign-up",
   "POST sign-in",
   "POST sign-up",
@@ -25,7 +26,7 @@ const STEPS = new Set([
 ]);
 
 const EXPIRED =
-  "This sign-in has expired, or was started in a different browser. Go back to the game and press Connect! again.";
+  "This sign-in has expired, or was started in a different browser. Go back to the game and try again.";
 
 class FormTooLarge extends Error {}
 
@@ -38,7 +39,11 @@ export function createInteractions(
   provider: Provider,
   db: Database,
 ): InteractionHandler {
-  /** Finishes the provider's login step as `accountId`. */
+  /**
+   * Finishes the provider's login step as `accountId`. That answers a
+   * request to sign up (prompt=create) too, whether the player signed up
+   * or, having an account already, signed in instead.
+   */
   const signInAs = (
     request: IncomingMessage,
     response: ServerResponse,
@@ -47,7 +52,7 @@ export function createInteractions(
     provider.interactionFinished(
       request,
       response,
-      { login: { accountId } },
+      { login: { accountId }, create: {} },
       { mergeWithLastSubmission: false },
     );
 
@@ -113,18 +118,25 @@ export function createInteractions(
       sendPage(response, 400, messagePage("Sign-in expired", EXPIRED));
       return;
     }
-    // The email the player typed into the game before pressing Connect!.
+    // An email to fill in, when the sign-in was started with one.
     const hint =
       typeof details.params.login_hint === "string"
         ? details.params.login_hint
         : "";
 
     if (step === "GET ") {
-      if (details.prompt.name === "login") {
+      // Where the provider sends the player: whichever step is next.
+      if (details.prompt.name === "create") {
+        sendPage(response, 200, signUpPage({ uid, email: hint, nickname: "" }));
+      } else if (details.prompt.name === "login") {
         sendPage(response, 200, signInPage({ uid, email: hint }));
       } else {
         await approve(request, response, details);
       }
+      return;
+    }
+    if (step === "GET sign-in") {
+      sendPage(response, 200, signInPage({ uid, email: hint }));
       return;
     }
     if (step === "GET sign-up") {
