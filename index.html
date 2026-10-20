@@ -645,7 +645,10 @@
       }
 
       /* Each button is 136x150 -hd art, at y -38 in the bar: back and news
-         on the left, Create Game and Quick Game on the right. */
+         on the left, Create Game and Quick Game on the right. The iPad
+         build puts news at 64 (NavBar's (32, -19) doubled), only 3px from
+         back's plate; spaced evenly instead, as the Android build is, news
+         is one step of the right-hand pair (825 to 910, 85) from back. */
       .games-button {
         position: absolute;
         top: calc(-38 * var(--u));
@@ -665,7 +668,7 @@
         background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
       }
       .games-news {
-        left: calc(64 * var(--u));
+        left: calc((-4 + 85) * var(--u));
         background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
       }
       .games-news:active {
@@ -752,7 +755,8 @@
         text-overflow: ellipsis;
       }
 
-      /* NavBar's back and news buttons at their iPad rects. */
+      /* NavBar's back and news buttons at their iPad rects, but with news
+         spaced evenly from back as on the games screen (.games-news). */
       .settings-icon {
         position: absolute;
         top: calc(-38 * var(--u));
@@ -772,7 +776,7 @@
         background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
       }
       .settings-news {
-        left: calc(64 * var(--u));
+        left: calc((-4 + 85) * var(--u));
         background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
       }
       .settings-news:active {

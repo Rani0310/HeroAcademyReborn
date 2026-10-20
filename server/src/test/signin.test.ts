@@ -31,6 +31,7 @@ const ADA = {
   email: "ada@example.com",
   nickname: "Ada_99",
   password: "correct horse",
+  confirmPassword: "correct horse",
 };
 const WRONG = "That email and password don't match an account.";
 
@@ -253,6 +254,7 @@ describe("signing in", () => {
       email: "new@example.com",
       nickname: "Newbie",
       password: "brand new horse",
+      "confirm-password": "brand new horse",
     });
     assert.equal(submitted.status, 303);
     const tokens = await tokensFor(
@@ -294,6 +296,7 @@ describe("signing in", () => {
       email: "someone@example.com",
       nickname: "ada_99",
       password: "secret horse",
+      "confirm-password": "secret horse",
     });
     assert.equal(page.status, 400);
     const html = await page.text();
@@ -301,6 +304,25 @@ describe("signing in", () => {
     assert.ok(html.includes('value="someone@example.com"'));
     assert.ok(html.includes('value="ada_99"'));
     assert.ok(!html.includes("secret horse"));
+  });
+
+  it("makes no account when the two passwords don't match, and says so", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const page = await browser.post(`${address}/sign-up`, {
+      email: "typo@example.com",
+      nickname: "Typo_99",
+      password: "brand new horse",
+      "confirm-password": "brand new hose",
+    });
+    assert.equal(page.status, 400);
+    const html = await page.text();
+    assert.ok(html.includes(escapeHtml("The two passwords don't match.")));
+    assert.ok(!html.includes("brand new ho"), "never echoes either password");
+    const { rows } = await db.query(
+      "SELECT id FROM accounts WHERE email = 'typo@example.com'",
+    );
+    assert.equal(rows.length, 0);
   });
 
   it("sends a player already signed in on this browser straight back to the game", async () => {

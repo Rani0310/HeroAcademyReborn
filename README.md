@@ -335,7 +335,7 @@ everything in Postgres. Players sign in on its pages and the game gets
 tokens back, so the game never sees a password. Playing offline never
 needs it.
 
-Players can sign up (email, nickname, password) and sign in on the
+Players can sign up (email, nickname, and a password typed twice) and sign in on the
 server's own pages, and the game gets back a one-time code it trades for
 signed tokens. The game is registered as the server's one client: a
 public client, so PKCE is required. Because the game is our own app,

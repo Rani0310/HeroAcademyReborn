@@ -120,7 +120,7 @@ describe("signInPage", () => {
 });
 
 describe("signUpPage", () => {
-  it("asks for an email, a nickname and a new password", () => {
+  it("asks for an email, a nickname and a new password, typed twice", () => {
     const html = signUpPage({
       uid: "abc",
       email: "ada@example.com",
@@ -142,6 +142,14 @@ describe("signUpPage", () => {
       html,
       /name="password" type="password" autocomplete="new-password" required minlength="8">/,
     );
+    assert.match(
+      html,
+      /<label for="confirm-password">Confirm password<\/label>\n<input id="confirm-password" name="confirm-password" type="password" autocomplete="new-password" required minlength="8">/,
+    );
+    assert.ok(
+      html.indexOf('name="password"') < html.indexOf('name="confirm-password"'),
+      "confirmed below the password",
+    );
     assert.match(html, /at least 8 characters/);
     assert.match(html, /<a href="\/interaction\/abc">Sign in<\/a>/);
     assert.match(html, /action="\/interaction\/abc\/cancel"/);
@@ -153,7 +161,12 @@ describe("signUpPage", () => {
       uid: "u",
       email: "",
       nickname: "",
-      problems: { email: "E!", nickname: "N!", password: "P!" },
+      problems: {
+        email: "E!",
+        nickname: "N!",
+        password: "P!",
+        confirmPassword: "C!",
+      },
     });
     const order = [
       'name="email"',
@@ -162,6 +175,8 @@ describe("signUpPage", () => {
       "N!",
       'name="password"',
       "P!",
+      'name="confirm-password"',
+      "C!",
     ].map((text) => html.indexOf(text));
     assert.ok(order.every((at) => at >= 0));
     assert.deepEqual(
@@ -175,7 +190,12 @@ describe("signUpPage", () => {
       uid: NASTY,
       email: NASTY,
       nickname: NASTY,
-      problems: { email: NASTY, nickname: NASTY, password: NASTY },
+      problems: {
+        email: NASTY,
+        nickname: NASTY,
+        password: NASTY,
+        confirmPassword: NASTY,
+      },
     });
     assert.doesNotMatch(html, /<script/);
   });

@@ -182,7 +182,13 @@ export function createInteractions(
 
     // POST sign-up
     const nickname = form.get("nickname") ?? "";
-    const result = await createAccount(db, { email, nickname, password });
+    const confirmPassword = form.get("confirm-password") ?? "";
+    const result = await createAccount(db, {
+      email,
+      nickname,
+      password,
+      confirmPassword,
+    });
     if (result.ok) {
       await signInAs(request, response, result.account.id);
     } else {

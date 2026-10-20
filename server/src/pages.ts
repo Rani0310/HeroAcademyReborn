@@ -159,6 +159,9 @@ ${problem(problems.nickname)}
 <label for="password">Password (at least ${MIN_PASSWORD_LENGTH} characters)</label>
 <input id="password" name="password" type="password" autocomplete="new-password" required minlength="${MIN_PASSWORD_LENGTH}">
 ${problem(problems.password)}
+<label for="confirm-password">Confirm password</label>
+<input id="confirm-password" name="confirm-password" type="password" autocomplete="new-password" required minlength="${MIN_PASSWORD_LENGTH}">
+${problem(problems.confirmPassword)}
 <button type="submit">Create account</button>
 </form>
 <p>Already have an account? <a href="/interaction/${uid}">Sign in</a></p>

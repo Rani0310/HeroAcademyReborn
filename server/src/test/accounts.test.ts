@@ -16,6 +16,7 @@ const GOOD = {
   email: "ada@example.com",
   nickname: "Ada_99",
   password: "correct horse",
+  confirmPassword: "correct horse",
 };
 
 describe("accounts", () => {
@@ -90,13 +91,18 @@ describe("accounts", () => {
 
     it(`wants passwords of 8 to ${MAX_PASSWORD_LENGTH} characters, any characters at all`, () => {
       assert.match(
-        checkNewAccount({ ...GOOD, password: "1234567" }).password ?? "",
+        checkNewAccount({
+          ...GOOD,
+          password: "1234567",
+          confirmPassword: "1234567",
+        }).password ?? "",
         /at least 8/,
       );
       assert.match(
         checkNewAccount({
           ...GOOD,
           password: "x".repeat(MAX_PASSWORD_LENGTH + 1),
+          confirmPassword: "x".repeat(MAX_PASSWORD_LENGTH + 1),
         }).password ?? "",
         /at most 256/,
       );
@@ -106,16 +112,40 @@ describe("accounts", () => {
         "x".repeat(MAX_PASSWORD_LENGTH),
         "pässwörd 🐉",
       ]) {
-        assert.deepEqual(checkNewAccount({ ...GOOD, password }), {}, password);
+        assert.deepEqual(
+          checkNewAccount({ ...GOOD, password, confirmPassword: password }),
+          {},
+          password,
+        );
+      }
+    });
+
+    it("wants the password typed exactly the same twice", () => {
+      for (const confirmPassword of [
+        "",
+        "correct hors",
+        "correct horse ",
+        "Correct horse",
+      ]) {
+        assert.deepEqual(
+          checkNewAccount({ ...GOOD, confirmPassword }),
+          { confirmPassword: "The two passwords don't match." },
+          confirmPassword,
+        );
       }
     });
 
     it("reports every field's problem at once", () => {
       assert.deepEqual(
         Object.keys(
-          checkNewAccount({ email: "x", nickname: "x", password: "x" }),
+          checkNewAccount({
+            email: "x",
+            nickname: "x",
+            password: "x",
+            confirmPassword: "y",
+          }),
         ).sort(),
-        ["email", "nickname", "password"],
+        ["confirmPassword", "email", "nickname", "password"],
       );
     });
   });
@@ -142,6 +172,7 @@ describe("accounts", () => {
         email: "  ada@example.com ",
         nickname: " Ada_99  ",
         password: " spaced out ",
+        confirmPassword: " spaced out ",
       });
       assert.ok(result.ok);
       assert.equal(result.account.email, "ada@example.com");
@@ -160,6 +191,18 @@ describe("accounts", () => {
         problems: {
           nickname: checkNewAccount({ ...GOOD, nickname: "no" }).nickname,
         },
+      });
+      assert.equal(await count(), 0);
+    });
+
+    it("stores nothing when the passwords don't match", async () => {
+      const result = await createAccount(db, {
+        ...GOOD,
+        confirmPassword: "correct hose",
+      });
+      assert.deepEqual(result, {
+        ok: false,
+        problems: { confirmPassword: "The two passwords don't match." },
       });
       assert.equal(await count(), 0);
     });

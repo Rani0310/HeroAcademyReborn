@@ -25,6 +25,8 @@ export interface NewAccount {
   email: string;
   nickname: string;
   password: string;
+  /** The password typed again, so a typo can't become the only way in. */
+  confirmPassword: string;
 }
 
 /** What's wrong with each field of a sign-up, in words for the player. */
@@ -38,6 +40,7 @@ export function checkNewAccount({
   email,
   nickname,
   password,
+  confirmPassword,
 }: NewAccount): SignUpProblems {
   const problems: SignUpProblems = {};
   if (email.length > MAX_EMAIL_LENGTH || !EMAIL.test(email)) {
@@ -51,6 +54,9 @@ export function checkNewAccount({
     problems.password = `Passwords need at least ${MIN_PASSWORD_LENGTH} characters.`;
   } else if (password.length > MAX_PASSWORD_LENGTH) {
     problems.password = `Passwords can be at most ${MAX_PASSWORD_LENGTH} characters.`;
+  }
+  if (confirmPassword !== password) {
+    problems.confirmPassword = "The two passwords don't match.";
   }
   return problems;
 }
@@ -69,6 +75,7 @@ export async function createAccount(
     email,
     nickname,
     password: fields.password,
+    confirmPassword: fields.confirmPassword,
   });
   if (Object.keys(problems).length > 0) return { ok: false, problems };
 
