@@ -52,6 +52,7 @@ const PAGE = `
       <img class="cast" alt="">
       <button data-action="play">Play</button>
       <button data-action="challenges">Challenges</button>
+      <button class="home-settings" data-action="settings"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -64,6 +65,16 @@ const PAGE = `
         <input class="login-email" type="email" required>
         <button type="submit">Connect!</button>
       </form>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="settings-template">
+    <div class="screen settings-screen">
+      <div class="settings-title"></div>
+      <button class="settings-back"></button>
+      <button data-action="create-account" data-when="signed-out"></button>
+      <button data-action="login" data-when="signed-out"></button>
+      <button data-action="log-out" data-when="signed-in"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -138,9 +149,11 @@ const frame = () =>
           ? "login"
           : screen.classList.contains("games-screen")
             ? "games"
-            : "menu";
+            : screen.classList.contains("settings-screen")
+              ? "settings"
+              : "menu";
     const title = screen.querySelector(
-      ".topbar-title, .games-title",
+      ".topbar-title, .games-title, .settings-title",
     )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -437,6 +450,42 @@ test("startApp: a games entry in the history, with nobody remembered, shows the 
   // reloading and going back and forward.
   const stack = await startSignedIn("", null);
   await stack.popState({ depth: 1, route: { screen: "games" } });
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
+  setSearch("");
+});
+
+test("startApp: the gear opens settings, whose Login opens the welcome screen", async () => {
+  await startSignedIn("", null);
+  (top().querySelector("[data-action=settings]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  equal(location.search, "?screen=settings");
+
+  (top().querySelector("[data-action=login]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), [
+    "home (covered)",
+    'settings "Settings" (covered)',
+    'login "Welcome to Hero Academy"',
+  ]);
+  setSearch("");
+});
+
+test("startApp: Log Out in settings signs this browser out, so Play asks you to sign in again", async () => {
+  await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=settings]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+
+  (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  equal(localStorage.getItem(PLAYER_KEY), null);
+
+  (top().querySelector(".settings-back") as HTMLElement).click();
+  await settle();
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home (covered)", 'login "Welcome to Hero Academy"']);
   setSearch("");

@@ -42,6 +42,15 @@ export function rememberedPlayer(): Player | null {
     : null;
 }
 
+/** Forgets who's signed in on this browser (Log Out), if it can. */
+export function forgetPlayer(): void {
+  try {
+    localStorage.removeItem(PLAYER_KEY);
+  } catch {
+    // No storage, so nothing was remembered.
+  }
+}
+
 /** Remembers `player` as signed in on this browser, if it can. */
 export function rememberPlayer(player: Player): void {
   try {
@@ -136,6 +145,10 @@ export async function signIn(
     code_challenge: await sha256Text(verifier),
     code_challenge_method: "S256",
     login_hint: email,
+    // Always ask: the sign-in server may still remember a player who has
+    // since logged out here, and pressing Connect! means signing in afresh,
+    // perhaps as someone else.
+    prompt: "login",
   })}`;
 
   const answer = await reply;

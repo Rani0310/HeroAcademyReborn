@@ -37,6 +37,8 @@ export interface HomeActions {
   /** "Play!": the player's games, or sign-in first if they aren't signed in. */
   play(): void;
   openChallenges(): void;
+  /** The gear: settings. */
+  openSettings(): void;
 }
 
 /** The title theme, started and stopped with the home screen. */
@@ -50,7 +52,7 @@ export interface MenuMusic {
  * a team's splash art picked at random - afresh each time it's shown. Every
  * button plays the menu's press sound through `pressSound` (app.ts hands in
  * sound.ts's playPressSound); "Play!" leads to the player's games (or to
- * sign-in first), "Challenges"
+ * sign-in first), the gear to settings, "Challenges"
  * opens the challenge menu, and the rest say they aren't built yet. The
  * title theme plays while it's the screen showing, and only then.
  */
@@ -86,6 +88,10 @@ export function createHomeScreen(
       }
       if (action === "challenges") {
         actions.openChallenges();
+        return;
+      }
+      if (action === "settings") {
+        actions.openSettings();
         return;
       }
       const message = NOT_BUILT.get(action);

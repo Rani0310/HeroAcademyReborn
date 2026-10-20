@@ -197,6 +197,29 @@
         );
       }
 
+      /* The gear: the original's account button (MainMenuViewController.nib's
+         mAccountButton), 68x75 points centred at (158, 298.5) and held to
+         the bottom-left, fitted to the iPad as hackyIpadScale does - so
+         (124, 261 + 64) points doubled - and drawn at its -hd art's own
+         136x150. */
+      .home-settings {
+        position: absolute;
+        z-index: 2;
+        left: calc(124 * 2 * var(--u));
+        top: calc((261 + 64) * 2 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI_SettingsButton-hd.png");
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+      .home-settings:active {
+        background-image: url("HeroAcademySteam/data/UI_SettingsButton_Pressed-hd.png");
+      }
+
       .home-screen .menu {
         position: absolute;
         top: calc(307 * var(--u));
@@ -677,6 +700,149 @@
         transform: scaleX(-1);
       }
 
+      /* --- Settings ---------------------------------------------------- */
+
+      /* The original's AccountLandingViewController, as its iPad build lays
+         it out (iPad points are this app's design pixels). Its background,
+         side rails and NavBar are the games screen's, titled "Settings" (or
+         "<nickname>'s Settings"). Its nib's 215x43-point buttons are fitted
+         to the iPad as hackyIpadScale does: autoresized from the nib's
+         480x320 points to 512x384 by each one's autoresizing mask, then
+         doubled, then moved 35 apart from the middle (viewDidLoad's
+         moveHorizontally: +35 on the left column, -35 on the right). The
+         left column keeps its left edge (15 points), the right column its
+         right edge, so it moves over by the 32 extra points (251 + 32).
+         Neither changes size, and each shares out the 64 extra points of
+         height in proportion to its top and bottom margins, so a button
+         --t points down (its nib centre less 21.5) ends up
+         (t + 64t / 277) x 2 pixels down. */
+      .settings-screen {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
+      }
+
+      .settings-navbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: calc(1024 * var(--u));
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Header-hd.png");
+        background-size: 100% 100%;
+      }
+
+      .settings-title {
+        position: absolute;
+        left: calc((1024 - 568) / 2 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(568 * var(--u));
+        height: calc(50 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* NavBar's back and news buttons at their iPad rects. */
+      .settings-icon {
+        position: absolute;
+        top: calc(-38 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+      .settings-back {
+        left: calc(-4 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      .settings-back:active {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      .settings-news {
+        left: calc(64 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
+      }
+      .settings-news:active {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
+      }
+
+      .settings-rail {
+        position: absolute;
+        z-index: 1;
+        top: calc(74 * var(--u));
+        width: calc(64 * var(--u));
+        height: calc(694 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .settings-rail.right {
+        left: calc(960 * var(--u));
+        transform: scaleX(-1);
+      }
+
+      /* Button215: Button-215-hd.png (430x86, its own size), lit by
+         Button-215-Glow-hd.png while pressed. Its title is white
+         BlambotFXProHeavyLowerCapsBB, the size whose line is 29 points
+         high, doubled on the iPad (58 pixels: the font's line height is
+         its size), with a black shadow 1 point down and right, inside
+         20-point side insets. */
+      .settings-button {
+        position: absolute;
+        z-index: 1;
+        top: calc((var(--t) + 64 * var(--t) / 277) * 2 * var(--u));
+        width: calc(430 * var(--u));
+        height: calc(86 * var(--u));
+        padding: 0 calc(20 * var(--u));
+        border: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-215-hd.png");
+        background-size: 100% 100%;
+        color: #fff;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(58 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        text-shadow: calc(1 * var(--u)) calc(1 * var(--u)) 0 #000;
+      }
+      .settings-button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-215-Glow-hd.png");
+      }
+      .settings-button[hidden] {
+        display: none;
+      }
+      .settings-button.left {
+        left: calc((15 * 2 + 35) * var(--u));
+      }
+      .settings-button.right {
+        left: calc(((251 + 32) * 2 - 35) * var(--u));
+      }
+      .settings-button.at-42 {
+        --t: 42;
+      }
+      .settings-button.at-86 {
+        --t: 86;
+      }
+      .settings-button.at-130 {
+        --t: 130;
+      }
+      .settings-button.at-227 {
+        --t: 227;
+      }
+      .settings-button.at-271 {
+        --t: 271;
+      }
+
       /* --- The board --------------------------------------------------- */
 
       /* The board fills the screen. Its drawing buffer stays 960x720 - the
@@ -1034,6 +1200,12 @@
           </button>
         </nav>
 
+        <button
+          class="home-settings"
+          data-action="settings"
+          aria-label="Settings"
+        ></button>
+
         <div class="toast"></div>
       </div>
     </template>
@@ -1070,6 +1242,32 @@
           you!
         </p>
 
+        <div class="toast" role="status" aria-live="polite"></div>
+      </div>
+    </template>
+
+    <template id="settings-template">
+      <div class="screen settings-screen">
+        <div class="settings-rail"></div>
+        <div class="settings-rail right"></div>
+        <div class="settings-navbar">
+          <div class="settings-title"></div>
+          <button class="settings-icon settings-back" aria-label="Back"></button>
+          <button
+            class="settings-icon settings-news"
+            data-action="news"
+            aria-label="News"
+          ></button>
+        </div>
+        <button class="settings-button left at-42" data-action="create-account" data-when="signed-out">Create Account</button>
+        <button class="settings-button left at-42" data-action="set-password" data-when="signed-in">Set Password</button>
+        <button class="settings-button left at-86" data-action="login" data-when="signed-out">Login</button>
+        <button class="settings-button left at-86" data-action="log-out" data-when="signed-in">Log Out</button>
+        <button class="settings-button left at-227" data-action="credits">Credits</button>
+        <button class="settings-button left at-271" data-action="about">About</button>
+        <button class="settings-button right at-42" data-action="sound">Sound: ON</button>
+        <button class="settings-button right at-86" data-action="partial-undo">Partial Undo: OFF</button>
+        <button class="settings-button right at-130" data-action="first-turn-ap">First Turn AP: 5</button>
         <div class="toast" role="status" aria-live="polite"></div>
       </div>
     </template>

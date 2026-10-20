@@ -10,11 +10,13 @@ import { createHomeScreen, menuMusic } from "./home.js";
 import { createLoginScreen } from "./login.js";
 import {
   browserSignInDeps,
+  forgetPlayer,
   rememberedPlayer,
   rememberPlayer,
   signIn,
 } from "./account.js";
 import { createGamesScreen } from "./games.js";
+import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
@@ -66,12 +68,27 @@ export function startApp(startBoard: StartGame): ScreenStack {
             play: () => void stack.push({ screen: player ? "games" : "login" }),
             openChallenges: () =>
               void stack.push({ screen: "challenges", pack: null }),
+            openSettings: () => void stack.push({ screen: "settings" }),
           },
           music,
           playPressSound,
         );
       case "login":
         return createLogin();
+      case "settings":
+        return createSettingsScreen(
+          template("settings-template"),
+          {
+            back: () => void stack.back(),
+            player: () => player,
+            openLogin: () => void stack.push({ screen: "login" }),
+            logOut: () => {
+              player = null;
+              forgetPlayer();
+            },
+          },
+          playPressSound,
+        );
       case "games":
         // Signed out, a games entry in the history (from a page that
         // couldn't remember who signed in) shows the welcome screen.

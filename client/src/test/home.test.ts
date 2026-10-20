@@ -15,6 +15,7 @@ const TEMPLATE = `
         <button data-action="challenges">C</button>
         <button data-action="customize">U</button>
         <button data-action="training">T</button>
+        <button class="home-settings" data-action="settings"></button>
         <button data-action="bogus">B</button>
         <button>unwired</button>
       </nav>
@@ -34,11 +35,16 @@ function home() {
   setBody(TEMPLATE);
   const played: string[] = [];
   let plays = 0;
+  let settings = 0;
   let opened = 0;
   const music: string[] = [];
   const screen = createHomeScreen(
     document.getElementById("home-template") as HTMLTemplateElement,
-    { play: () => plays++, openChallenges: () => opened++ },
+    {
+      play: () => plays++,
+      openChallenges: () => opened++,
+      openSettings: () => settings++,
+    },
     { start: () => music.push("start"), stop: () => music.push("stop") },
     (name) => played.push(name),
   );
@@ -53,6 +59,7 @@ function home() {
     played,
     music,
     playPressed: () => plays,
+    settingsOpened: () => settings,
     opened: () => opened,
     click,
   };
@@ -86,6 +93,14 @@ test("createHomeScreen: Play asks the app to play (your games, or sign-in first)
   const { played, playPressed, click } = home();
   click("play");
   equal(playPressed(), 1);
+  deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
+});
+
+test("createHomeScreen: the gear opens settings, with the menu's press sound", () => {
+  const { played, settingsOpened, playPressed, click } = home();
+  click("settings");
+  equal(settingsOpened(), 1);
+  equal(playPressed(), 0);
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 

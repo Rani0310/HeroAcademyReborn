@@ -25,7 +25,9 @@ const NEXT: Route = { screen: "board", pack: "tutorials", puzzle: "puzzle002" };
 const nameOf = (route: Route) =>
   route.screen === "home"
     ? "home"
-    : route.screen === "login" || route.screen === "games"
+    : route.screen === "login" ||
+        route.screen === "games" ||
+        route.screen === "settings"
       ? route.screen
       : route.screen === "board"
         ? route.puzzle

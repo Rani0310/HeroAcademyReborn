@@ -103,8 +103,12 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/Button-186-Glow-hd.png",
     # The "Loading Game..." indicator's box (index.html's #loading-hud).
     "HeroAcademySteam/data/UI/LoadingBarParchment.png",
-    # The games screen's header and side rails (index.html's .games-navbar
-    # and .games-rail).
+    # The settings screen's buttons, and their pressed glow (index.html's
+    # .settings-button).
+    "HeroAcademySteam/data/UI/Button-215-hd.png",
+    "HeroAcademySteam/data/UI/Button-215-Glow-hd.png",
+    # The games and settings screens' header and side rails (index.html's
+    # .games-navbar, .settings-navbar and their rails).
     "HeroAcademySteam/data/UI/Header-hd.png",
     "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
     # The welcome screen's Connect! button, up and pressed (index.html's

@@ -62,7 +62,7 @@ describe("signing in", () => {
   /** Starts the game's sign-in in `browser`, as Connect! will. */
   async function connect(
     browser: Browser,
-    options: { email?: string; scope?: string } = {},
+    options: { email?: string; scope?: string; prompt?: string } = {},
   ) {
     const verifier = randomBytes(32).toString("base64url");
     const query = new URLSearchParams({
@@ -74,6 +74,7 @@ describe("signing in", () => {
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
       ...(options.email === undefined ? {} : { login_hint: options.email }),
+      ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
     });
     return { verifier, response: await browser.go(`/auth?${query}`) };
   }
@@ -322,6 +323,24 @@ describe("signing in", () => {
       ).sub,
       ada.id,
     );
+  });
+
+  it("asks for the password again when the game says to (prompt=login), even signed in on this browser", async () => {
+    // The game always does, so Connect! after logging out of the game can't
+    // quietly sign back in as whoever the sign-in server still remembers.
+    const browser = new Browser(base);
+    const first = await signInPage(browser);
+    const submitted = await browser.post(`${first.address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    await tokensFor((await browser.follow(submitted)).leftFor, first.verifier);
+
+    const again = await connect(browser, { prompt: "login" });
+    const { page } = await browser.follow(again.response);
+    assert.ok(page, "a page is shown");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<title>Sign in to Hero Academy<\/title>/);
   });
 
   it("gives the game more than it had before without asking the player", async () => {

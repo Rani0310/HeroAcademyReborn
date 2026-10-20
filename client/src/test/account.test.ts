@@ -4,6 +4,7 @@ import { deepEqual, equal, match, ok } from "node:assert/strict";
 import {
   browserSignInDeps,
   CLIENT_ID,
+  forgetPlayer,
   PLAYER_KEY,
   rememberedPlayer,
   rememberPlayer,
@@ -144,6 +145,9 @@ test("signIn sends the window to the server's sign-in page: email, return addres
   equal(params.get("response_type"), "code");
   equal(params.get("scope"), "openid profile");
   equal(params.get("login_hint"), "ada@example.com");
+  // Always asks for the password, even if the sign-in server still
+  // remembers a player who has since logged out here.
+  equal(params.get("prompt"), "login");
   equal(params.get("code_challenge_method"), "S256");
   // 32 bytes of SHA-256, and 16 random bytes, as URL-safe base64.
   match(params.get("code_challenge")!, /^[\w-]{43}$/);
@@ -351,6 +355,25 @@ test("rememberPlayer and rememberedPlayer: a browser that won't let us store any
   const restore = breakStorage();
   try {
     rememberPlayer({ id: "id-1", nickname: "Ada_99" });
+    equal(rememberedPlayer(), null);
+  } finally {
+    restore();
+  }
+});
+
+test("forgetPlayer: Log Out - this browser forgets who was signed in", () => {
+  rememberPlayer({ id: "id-1", nickname: "Ada_99" });
+  forgetPlayer();
+  equal(rememberedPlayer(), null);
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  forgetPlayer();
+  equal(rememberedPlayer(), null);
+});
+
+test("forgetPlayer: a browser that won't let us touch storage doesn't make it fail", () => {
+  const restore = breakStorage();
+  try {
+    forgetPlayer();
     equal(rememberedPlayer(), null);
   } finally {
     restore();
