@@ -14,6 +14,13 @@ const TEMPLATE = `
         <button class="games-button games-create" data-action="create-game"></button>
         <button class="games-button games-quick" data-action="quick-game"></button>
       </div>
+      <div class="games-list">
+        <button class="games-cell games-first-game" data-action="create-game"></button>
+        <button class="games-start-button facebook" data-action="challenge-friends"></button>
+        <button class="games-start-button create" data-action="create-game"></button>
+        <button class="games-start-button twitter" data-action="invite-followers"></button>
+        <button class="games-avatar" data-action="avatar"></button>
+      </div>
       <div class="toast"></div>
     </div>
   </template>`;
@@ -52,21 +59,50 @@ test("createGamesScreen: Back goes back, with the back sound", () => {
   screen.dispose!();
 });
 
-test("createGamesScreen: news, Create Game and Quick Game say they aren't built yet, each with the press sound", () => {
+test("createGamesScreen: the header's and the list's buttons say they aren't built yet, each with the press sound", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, sounds, backed, find } = gamesScreen();
-  for (const [action, message] of [
-    ["news", "News isn't built yet."],
-    ["create-game", "Creating a game isn't built yet."],
-    ["quick-game", "Quick games aren't built yet."],
-  ]) {
-    find(`[data-action="${action}"]`).click();
-    equal(find(".toast").textContent, message, action);
+  const expected = [
+    [".games-news", "News isn't built yet."],
+    [".games-create", "Creating a game isn't built yet."],
+    [".games-quick", "Quick games aren't built yet."],
+    [
+      ".games-start-button.facebook",
+      "Challenging Facebook friends isn't built yet.",
+    ],
+    [
+      ".games-start-button.twitter",
+      "Inviting Twitter followers isn't built yet.",
+    ],
+    [".games-avatar", "Changing your avatar isn't built yet."],
+  ];
+  for (const [selector, message] of expected) {
+    find(selector).click();
+    equal(find(".toast").textContent, message, selector);
     equal(find(".toast").classList.contains("visible"), true);
   }
-  deepEqual(sounds, Array(3).fill("sound/Generic_Push_Button.mp3"));
+  deepEqual(sounds, Array(expected.length).fill("sound/Generic_Push_Button.mp3"));
   equal(backed(), 0);
-  deepEqual([...NOT_BUILT.keys()], ["news", "create-game", "quick-game"]);
+  deepEqual(
+    [...NOT_BUILT.values()],
+    expected.map(([, message]) => message),
+  );
+  screen.dispose!();
+});
+
+test("createGamesScreen: \"Create Your First Game\" and \"Start a Game!\"'s Create Game are the header's Create Game", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, sounds, find } = gamesScreen();
+  for (const selector of [".games-first-game", ".games-start-button.create"]) {
+    find(".toast").textContent = "";
+    find(selector).click();
+    equal(
+      find(".toast").textContent,
+      "Creating a game isn't built yet.",
+      selector,
+    );
+  }
+  deepEqual(sounds, Array(2).fill("sound/Generic_Push_Button.mp3"));
   screen.dispose!();
 });
 

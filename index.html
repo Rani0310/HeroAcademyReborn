@@ -57,6 +57,13 @@
         src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
           format("truetype");
       }
+      /* The game's lighter lettering (BlambotFXProLightBB), for the small
+         print: the games list's details and its tab labels. */
+      @font-face {
+        font-family: "Blambot Light";
+        src: url("Payload/itactics.app/BlambotFXProLightBB.ttf")
+          format("truetype");
+      }
 
       html,
       body {
@@ -603,8 +610,8 @@
          NavBar - the header art, the title, and four buttons at the
          iPad rects NavBar hands out (+[NavBar leftSideButton1Rect],
          leftSideButton2Rect, rightSideButton1Rect, rightSideButton2Rect).
-         Every piece is -hd art drawn at its own size. The list of games,
-         which needs a game server, isn't here yet. */
+         Every piece is -hd art drawn at its own size. Below it is the
+         games list (.games-list), as a player with no games yet sees it. */
       .games-screen {
         background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
         background-size: 100% 100%;
@@ -703,6 +710,264 @@
       .games-rail.right {
         left: calc(960 * var(--u));
         transform: scaleX(-1);
+      }
+
+      /* The games list: GamesViewController.nib's GamesListTableView, 460x290
+         points centred on (240, 176), fitted to the iPad as hackyIpadScale
+         does - autoresized from 480x320 to 512x384 by its mask (side
+         margins, top margin and height flexible), then doubled - so x 52,
+         920 wide, and the 64 extra points of height shared between its 31
+         top and 290 height. viewDidLoad insets its contents 8 points from
+         the top. Everything inside it is in iPhone points doubled, as the
+         original's own rect helpers double them on the iPad.
+
+         What a player with no games sees (GamesViewModel refresh): one
+         section, "Your turn", holding "Create Your First Game" and "Start
+         a Game!", with the section's tab beside them. */
+      .games-list {
+        position: absolute;
+        left: calc(52 * var(--u));
+        top: calc((31 + (64 * 31) / 321) * 2 * var(--u));
+        width: calc(920 * var(--u));
+        height: calc((290 + (64 * 290) / 321) * 2 * var(--u));
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+      .games-section {
+        position: relative;
+        padding-top: calc(16 * var(--u));
+      }
+
+      /* Each row is as tall as the original's heightForRowAtIndexPath says
+         for its place in the section (top 69 points, bottom 76); its art,
+         a point taller, overlaps the row below. */
+      .games-row {
+        position: relative;
+      }
+      .games-row.top {
+        height: calc(138 * var(--u));
+      }
+      .games-row.bottom {
+        height: calc(152 * var(--u));
+      }
+
+      /* A row's content view: 355 points wide, 93 points in (the tab's
+         side), its art filling it at the art's own size. */
+      .games-cell {
+        position: absolute;
+        left: calc(186 * var(--u));
+        top: 0;
+        width: calc(710 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-size: 100% 100%;
+        font: inherit;
+        color: inherit;
+      }
+      .games-first-game {
+        height: calc(140 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png");
+      }
+      .games-start-game {
+        height: calc(154 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png");
+      }
+
+      /* A pressed row glows: GamesList-Glow-hd.png at (2, yOffset - 2),
+         its yOffset being -1 for a top row. */
+      .games-first-game:active::after {
+        content: "";
+        position: absolute;
+        left: calc(4 * var(--u));
+        top: calc(-6 * var(--u));
+        width: calc(700 * var(--u));
+        height: calc(148 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/GamesList-Glow-hd.png");
+        background-size: 100% 100%;
+      }
+
+      /* A row's title (GameListCellContentView drawRect): white Blambot at
+         22 points with a black (1, 1) shadow, centred in a 155-point box at
+         93 points in, 21 points down, moved per kind of row. The original
+         shrinks a title too long for its box; both of these fit (the
+         longer, "Create Your First Game", is 309.5 of its 310). */
+      .games-cell-title {
+        position: absolute;
+        width: calc(310 * var(--u));
+        height: calc(44 * var(--u));
+        line-height: calc(44 * var(--u));
+        text-align: center;
+        white-space: nowrap;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(44 * var(--u));
+        color: #fff;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
+      }
+      /* "Create Your First Game": 6 right and 5 down, in a top row (yOffset
+         -1). */
+      .games-first-game .games-cell-title {
+        left: calc((93 + 6) * 2 * var(--u));
+        top: calc((-1 + 5 + 21) * 2 * var(--u));
+      }
+      /* "Start a Game!": 17 up, near the top of its row. */
+      .games-start-game .games-cell-title {
+        left: calc(93 * 2 * var(--u));
+        top: calc((-17 + 21) * 2 * var(--u));
+      }
+
+      /* "Start a Game!"'s three ways in, each an icon and a two-line label,
+         split by dividers: the dividers 4x31 points at x 114 and 233, the
+         icons 34x34 at x 14, 126 and 245, 29 down, the labels 52x28 at x
+         59, 164 and 283, 33 down, in the light lettering at 14 points,
+         25% grey. */
+      .games-divider {
+        position: absolute;
+        top: calc(30 * 2 * var(--u));
+        width: calc(8 * var(--u));
+        height: calc(62 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/GamesList-Divider-hd.png");
+        background-size: 100% 100%;
+      }
+      .games-divider.first {
+        left: calc(114 * 2 * var(--u));
+      }
+      .games-divider.second {
+        left: calc(233 * 2 * var(--u));
+      }
+      .games-start-icon {
+        position: absolute;
+        top: calc(29 * 2 * var(--u));
+        width: calc(68 * var(--u));
+        height: calc(68 * var(--u));
+        background-size: 100% 100%;
+      }
+      .games-start-icon.facebook {
+        left: calc(14 * 2 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_FacebookButton-hd.png");
+      }
+      /* The one icon a pixel smaller (67x67): drawn at its own size,
+         centred in its box. */
+      .games-start-icon.create {
+        left: calc((126 * 2 + 0.5) * var(--u));
+        top: calc((29 * 2 + 0.5) * var(--u));
+        width: calc(67 * var(--u));
+        height: calc(67 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_CreateGameButtonTrim-hd.png");
+      }
+      .games-start-icon.twitter {
+        left: calc(245 * 2 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_TwitterButton-hd.png");
+      }
+      .games-start-label {
+        position: absolute;
+        top: calc(33 * 2 * var(--u));
+        width: calc(104 * var(--u));
+        height: calc(56 * var(--u));
+        font-family: "Blambot Light", sans-serif;
+        font-size: calc(28 * var(--u));
+        line-height: calc(28 * var(--u));
+        text-align: left;
+        color: rgb(64, 64, 64);
+      }
+      .games-start-label.facebook {
+        left: calc(59 * 2 * var(--u));
+      }
+      .games-start-label.create {
+        left: calc(164 * 2 * var(--u));
+      }
+      .games-start-label.twitter {
+        left: calc(283 * 2 * var(--u));
+      }
+
+      /* Over each icon and its label, a 110x50-point button at x 98, 210
+         and 329 of the row, 21 down, that glows while pressed
+         (Button-GamesList-Glow-hd.png). */
+      .games-start-button {
+        position: absolute;
+        top: calc(21 * 2 * var(--u));
+        width: calc(220 * var(--u));
+        height: calc(100 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-size: 100% 100%;
+      }
+      .games-start-button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-GamesList-Glow-hd.png");
+      }
+      .games-start-button.facebook {
+        left: calc(98 * 2 * var(--u));
+      }
+      .games-start-button.create {
+        left: calc(210 * 2 * var(--u));
+      }
+      .games-start-button.twitter {
+        left: calc(329 * 2 * var(--u));
+      }
+
+      /* The section's tab (GamesListTableView reloadData): GamesListTab-hd
+         at 7 points in, 20 below the section's top (10 when the section has
+         one row, whose tab is GamesListTab-1Row-hd), over the rows. */
+      .games-tab {
+        position: absolute;
+        left: calc(7 * 2 * var(--u));
+        top: calc((16 + 20 * 2) * var(--u));
+        width: calc(182 * var(--u));
+        height: calc(212 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/GamesListTab-hd.png");
+        background-size: 100% 100%;
+      }
+
+      /* The player's avatar, a 67-point button at (10, 10) in the tab:
+         the avatar picture, then its _Color companion over it, tinted in
+         the player's colour (autoColorizedImageNamed:color: - the
+         companion multiplied by the colour, keeping its own alpha). The
+         256-pixel art is shrunk to the button, as the original shrinks
+         it. Until avatars and colours can be picked, everyone is the
+         Council Basic Pack's knight (AvatarPacks.xml's always-unlocked
+         pack) in the home side's first colour, PlayerColors.xml's Blue. */
+      .games-avatar {
+        position: absolute;
+        left: calc(10 * 2 * var(--u));
+        top: calc(10 * 2 * var(--u));
+        width: calc(134 * var(--u));
+        height: calc(134 * var(--u));
+        border: none;
+        padding: 0;
+        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-size: 100% 100%;
+      }
+      .games-avatar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
+            100% 100%,
+          rgb(45, 130, 200);
+        background-blend-mode: multiply;
+        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
+          0 0 / 100% 100%;
+        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
+          100% 100%;
+      }
+
+      /* The tab's label: 67x16 points at (9, 85), black, centred, in the
+         light lettering at 16 points. */
+      .games-tab-label {
+        position: absolute;
+        left: calc(9 * 2 * var(--u));
+        top: calc(85 * 2 * var(--u));
+        width: calc(134 * var(--u));
+        height: calc(32 * var(--u));
+        line-height: calc(32 * var(--u));
+        text-align: center;
+        white-space: nowrap;
+        font-family: "Blambot Light", sans-serif;
+        font-size: calc(32 * var(--u));
+        color: #000;
       }
 
       /* --- Settings ---------------------------------------------------- */
@@ -1280,6 +1545,47 @@
 
     <template id="games-template">
       <div class="screen games-screen">
+        <div class="games-list">
+          <div class="games-section">
+            <div class="games-row top">
+              <button class="games-cell games-first-game" data-action="create-game">
+                <span class="games-cell-title">Create Your First Game</span>
+              </button>
+            </div>
+            <div class="games-row bottom">
+              <div class="games-cell games-start-game">
+                <span class="games-cell-title">Start a Game!</span>
+                <span class="games-divider first"></span>
+                <span class="games-divider second"></span>
+                <span class="games-start-icon facebook"></span>
+                <span class="games-start-icon create"></span>
+                <span class="games-start-icon twitter"></span>
+                <span class="games-start-label facebook">Challenge Friends</span>
+                <span class="games-start-label create">Create Game</span>
+                <span class="games-start-label twitter">Invite Followers</span>
+              </div>
+              <button
+                class="games-start-button facebook"
+                data-action="challenge-friends"
+                aria-label="Challenge Friends"
+              ></button>
+              <button
+                class="games-start-button create"
+                data-action="create-game"
+                aria-label="Create Game"
+              ></button>
+              <button
+                class="games-start-button twitter"
+                data-action="invite-followers"
+                aria-label="Invite Followers"
+              ></button>
+            </div>
+            <div class="games-tab">
+              <button class="games-avatar" data-action="avatar" aria-label="Your avatar"></button>
+              <span class="games-tab-label">Your turn</span>
+            </div>
+          </div>
+        </div>
         <div class="games-rail"></div>
         <div class="games-rail right"></div>
         <div class="games-navbar">

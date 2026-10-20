@@ -1,8 +1,10 @@
 // The signed-in player's games: the original's GamesViewController, which
-// is where Play leads once they're signed in. For now it's the screen's
-// frame - the header with "<nickname>'s Games" and its four buttons, the
-// side rails and the background (index.html's #games-template and .games-*
-// styles) - as the games list itself needs a game server to fill it.
+// is where Play leads once they're signed in - the header with
+// "<nickname>'s Games" and its four buttons, the side rails, the background,
+// and the games list as a player with no games yet sees it: the "Your
+// turn" tab with their avatar, "Create Your First Game" and "Start a Game!"
+// (index.html's #games-template and .games-* styles). Games themselves need
+// a game server to fill the list.
 import type { Player } from "./account.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
@@ -12,11 +14,18 @@ const SOUNDS = {
   press: "sound/Generic_Push_Button.mp3",
 };
 
-/** What the header's buttons that need a game server say for now. */
+/**
+ * What the buttons with nothing behind them yet say. "Create Your First
+ * Game" and "Start a Game!"'s Create Game are the header's Create Game
+ * (the original's createGameButtonPressed), so they say the same.
+ */
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
   ["create-game", "Creating a game isn't built yet."],
   ["quick-game", "Quick games aren't built yet."],
+  ["challenge-friends", "Challenging Facebook friends isn't built yet."],
+  ["invite-followers", "Inviting Twitter followers isn't built yet."],
+  ["avatar", "Changing your avatar isn't built yet."],
 ]);
 
 /** What the games screen can ask the app's navigation stack to do. */

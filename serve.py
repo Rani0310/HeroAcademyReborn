@@ -40,10 +40,11 @@ REPO_ROOT = Path(__file__).resolve().parent
 # every other bit of iOS-exclusive home/challenge-select chrome turned out
 # to exist byte-identically on the Steam side too (just one level deeper,
 # under UI/ - see ALLOWED_STEAM_DATA_FILES below), so it moved there with
-# the rest of the game data. BlambotFXProHeavyLowerCapsBB.ttf is the one
-# file with no Steam copy anywhere in the extraction.
+# the rest of the game data. The fonts stay here: BlambotFXProHeavyLowerCapsBB
+# for the menus, and BlambotFXProLightBB for the games list's small print.
 ALLOWED_DATA_FILES = {
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+    "Payload/itactics.app/BlambotFXProLightBB.ttf",
     # The dev rigs' loading screen - the one file read from the Steam
     # build's html/ UI folder rather than data/ (see client/src/config.ts).
     "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
@@ -111,6 +112,17 @@ ALLOWED_STEAM_DATA_FILES = {
     # .games-navbar, .settings-navbar and their rails).
     "HeroAcademySteam/data/UI/Header-hd.png",
     "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
+    # The games list (index.html's .games-list): its rows, their pressed
+    # glows and dividers, the section's tab, and the knight avatar every
+    # player has for now, with its team-colour companion.
+    "HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-Glow-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-Divider-hd.png",
+    "HeroAcademySteam/data/UI/Button-GamesList-Glow-hd.png",
+    "HeroAcademySteam/data/UI/GamesListTab-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
     # The welcome screen's Connect! button, up and pressed (index.html's
     # .login-connect).
     "HeroAcademySteam/data/UI/WelcomePage_AccountButton-Up.png",

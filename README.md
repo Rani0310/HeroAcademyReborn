@@ -201,6 +201,13 @@ screen. The board is a screen of the stack too - see below.
   show a "not built yet" toast. The original-style welcome screen (an email
   and Connect!) is still at its own address, `?screen=login`, but nothing
   leads to it.
+- The games screen (`games.ts`) - the original's GamesViewController at
+  its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
+  header, and the games list as a player with no games yet sees it - the
+  "Your turn" tab with their avatar, "Create Your First Game" and "Start a
+  Game!". Until avatars and colours can be picked, every player is the
+  Council knight in the home side's Blue. Its buttons show a "not built
+  yet" toast; games themselves need a game server.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
