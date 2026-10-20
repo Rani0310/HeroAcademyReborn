@@ -33,12 +33,12 @@ afterEach(() => {
 function home() {
   setBody(TEMPLATE);
   const played: string[] = [];
-  let loginOpened = 0;
+  let plays = 0;
   let opened = 0;
   const music: string[] = [];
   const screen = createHomeScreen(
     document.getElementById("home-template") as HTMLTemplateElement,
-    { openLogin: () => loginOpened++, openChallenges: () => opened++ },
+    { play: () => plays++, openChallenges: () => opened++ },
     { start: () => music.push("start"), stop: () => music.push("stop") },
     (name) => played.push(name),
   );
@@ -52,7 +52,7 @@ function home() {
     screen,
     played,
     music,
-    loginOpened: () => loginOpened,
+    playPressed: () => plays,
     opened: () => opened,
     click,
   };
@@ -82,10 +82,10 @@ test("createHomeScreen: Challenges opens the challenge menu, with the menu's pre
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 
-test("createHomeScreen: Play opens the account welcome screen, with the menu's press sound", () => {
-  const { played, loginOpened, click } = home();
+test("createHomeScreen: Play asks the app to play (your games, or sign-in first), with the menu's press sound", () => {
+  const { played, playPressed, click } = home();
   click("play");
-  equal(loginOpened(), 1);
+  equal(playPressed(), 1);
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 

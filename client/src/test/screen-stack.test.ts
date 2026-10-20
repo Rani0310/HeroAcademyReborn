@@ -25,11 +25,11 @@ const NEXT: Route = { screen: "board", pack: "tutorials", puzzle: "puzzle002" };
 const nameOf = (route: Route) =>
   route.screen === "home"
     ? "home"
-    : route.screen === "login"
-      ? "login"
-    : route.screen === "board"
-      ? route.puzzle
-      : (route.pack ?? "menu");
+    : route.screen === "login" || route.screen === "games"
+      ? route.screen
+      : route.screen === "board"
+        ? route.puzzle
+        : (route.pack ?? "menu");
 
 /** Records what the stack asks of the browser's history. */
 class FakeHistory implements StackHistory {

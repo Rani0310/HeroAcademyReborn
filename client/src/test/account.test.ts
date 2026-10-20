@@ -4,6 +4,9 @@ import { deepEqual, equal, match, ok } from "node:assert/strict";
 import {
   browserSignInDeps,
   CLIENT_ID,
+  PLAYER_KEY,
+  rememberedPlayer,
+  rememberPlayer,
   SIGN_IN_CHANNEL,
   signIn,
   WINDOW_CHECK_MS,
@@ -12,7 +15,7 @@ import {
   type SignInResult,
 } from "../account.js";
 import { ACCOUNTS_SERVER } from "../config.js";
-import { mockFetch } from "./test-utils.js";
+import { breakStorage, clearStorage, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://auth.example.com";
 const RETURN = "https://play.example.com/signed-in.html";
@@ -301,4 +304,55 @@ test("browserSignInDeps uses the browser's window, a BroadcastChannel, fetch, an
 
   equal(deps.server, ACCOUNTS_SERVER);
   equal(deps.returnAddress, new URL("signed-in.html", location.href).href);
+});
+
+test("rememberPlayer and rememberedPlayer: this browser remembers who's signed in (who, not tokens)", () => {
+  clearStorage();
+  equal(rememberedPlayer(), null);
+  rememberPlayer({ id: "id-1", nickname: "Ada_99" });
+  deepEqual(rememberedPlayer(), { id: "id-1", nickname: "Ada_99" });
+  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+  rememberPlayer({ id: "id-2", nickname: "Bea" });
+  deepEqual(rememberedPlayer(), { id: "id-2", nickname: "Bea" });
+  clearStorage();
+});
+
+test("rememberedPlayer: anything stored that isn't a player counts as nobody", () => {
+  for (const stored of [
+    "not json",
+    "5",
+    "null",
+    '"Ada"',
+    "{}",
+    '{"id":"id-1"}',
+    '{"nickname":"Ada_99"}',
+    '{"id":1,"nickname":"Ada_99"}',
+    '{"id":"id-1","nickname":["Ada_99"]}',
+  ]) {
+    localStorage.setItem(PLAYER_KEY, stored);
+    equal(rememberedPlayer(), null, stored);
+  }
+  localStorage.setItem(
+    PLAYER_KEY,
+    '{"id":"id-1","nickname":"Ada_99","token":"x"}',
+  );
+  deepEqual(
+    rememberedPlayer(),
+    { id: "id-1", nickname: "Ada_99" },
+    "only who, nothing more",
+  );
+  clearStorage();
+});
+
+test("rememberPlayer and rememberedPlayer: a browser that won't let us store anything means nobody, without failing", () => {
+  const restore = breakStorage();
+  try {
+    rememberPlayer({ id: "id-1", nickname: "Ada_99" });
+    equal(rememberedPlayer(), null);
+  } finally {
+    restore();
+  }
 });

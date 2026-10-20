@@ -34,7 +34,8 @@ const NOT_BUILT = new Map([
 
 /** What the home screen's buttons lead to. */
 export interface HomeActions {
-  openLogin(): void;
+  /** "Play!": the player's games, or sign-in first if they aren't signed in. */
+  play(): void;
   openChallenges(): void;
 }
 
@@ -48,7 +49,8 @@ export interface MenuMusic {
  * Builds the home screen from `template` (index.html's #home-template), over
  * a team's splash art picked at random - afresh each time it's shown. Every
  * button plays the menu's press sound through `pressSound` (app.ts hands in
- * sound.ts's playPressSound); "Play!" opens account sign-in, "Challenges"
+ * sound.ts's playPressSound); "Play!" leads to the player's games (or to
+ * sign-in first), "Challenges"
  * opens the challenge menu, and the rest say they aren't built yet. The
  * title theme plays while it's the screen showing, and only then.
  */
@@ -79,7 +81,7 @@ export function createHomeScreen(
     button.addEventListener("click", () => {
       pressSound(SELECT_SOUND);
       if (action === "play") {
-        actions.openLogin();
+        actions.play();
         return;
       }
       if (action === "challenges") {

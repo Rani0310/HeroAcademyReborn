@@ -1,8 +1,8 @@
 import { test, afterEach, mock } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
 
-import type { SignInResult } from "../account.js";
-import { createLoginScreen, signInMessage } from "../login.js";
+import type { Player, SignInResult } from "../account.js";
+import { createLoginScreen, signInFailedMessage } from "../login.js";
 import { setBody } from "./test-utils.js";
 
 const TEMPLATE = `
@@ -30,6 +30,7 @@ function loginScreen() {
   setBody(TEMPLATE);
   const sounds: string[] = [];
   const signIns: string[] = [];
+  const signedIn: Player[] = [];
   let finish: (result: SignInResult) => void = () => {};
   let backed = 0;
   const screen = createLoginScreen(
@@ -40,6 +41,7 @@ function loginScreen() {
         signIns.push(email);
         return new Promise((resolve) => (finish = resolve));
       },
+      signedIn: (player) => signedIn.push(player),
     },
     (sound) => sounds.push(sound),
   );
@@ -49,6 +51,7 @@ function loginScreen() {
     screen,
     sounds,
     signIns,
+    signedIn,
     backed: () => backed,
     toast: find(".toast"),
     email: find<HTMLInputElement>(".login-email"),
@@ -89,7 +92,7 @@ test("createLoginScreen: Connect! asks for a valid email before signing in", () 
   login.screen.dispose!();
 });
 
-test("createLoginScreen: Connect! signs in from the email, one sign-in at a time, and says how it went", async () => {
+test("createLoginScreen: Connect! signs in from the email, one sign-in at a time, then hands over the player", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const login = loginScreen();
   // An email field strips spaces itself, as browsers' do.
@@ -106,33 +109,41 @@ test("createLoginScreen: Connect! signs in from the email, one sign-in at a time
   login.finish({ ok: true, player: { id: "id-1", nickname: "Ada_99" } });
   await settle();
   equal(login.connect.disabled, false);
-  equal(login.toast.textContent, "Signed in as Ada_99.");
-  equal(login.toast.classList.contains("visible"), true);
+  // On to their games (the app's job), with nothing to say here.
+  deepEqual(login.signedIn, [{ id: "id-1", nickname: "Ada_99" }]);
+  equal(login.toast.classList.contains("visible"), false);
 
   login.submit();
   deepEqual(login.signIns, ["hero@example.com", "hero@example.com"]);
   login.screen.dispose!();
 });
 
-test("signInMessage: tells the player how a sign-in went", () => {
+test("createLoginScreen: a sign-in that didn't work says why, and lets the player try again", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const login = loginScreen();
+  login.email.value = "hero@example.com";
+  login.submit();
+  login.finish({ ok: false, reason: "cancelled" });
+  await settle();
+  equal(login.toast.textContent, "Sign-in cancelled.");
+  equal(login.toast.classList.contains("visible"), true);
+  deepEqual(login.signedIn, []);
+  equal(login.connect.disabled, false);
+  login.screen.dispose!();
+});
+
+test("signInFailedMessage: tells the player why a sign-in didn't work", () => {
   equal(
-    signInMessage({ ok: true, player: { id: "id-1", nickname: "Ada_99" } }),
-    "Signed in as Ada_99.",
-  );
-  equal(
-    signInMessage({ ok: false, reason: "blocked" }),
+    signInFailedMessage("blocked"),
     "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.",
   );
+  equal(signInFailedMessage("cancelled"), "Sign-in cancelled.");
   equal(
-    signInMessage({ ok: false, reason: "cancelled" }),
-    "Sign-in cancelled.",
-  );
-  equal(
-    signInMessage({ ok: false, reason: "unreachable" }),
+    signInFailedMessage("unreachable"),
     "Can't reach the Hero Academy servers right now. You can still play offline.",
   );
   equal(
-    signInMessage({ ok: false, reason: "failed" }),
+    signInFailedMessage("failed"),
     "Signing in didn't work. Please try again.",
   );
 });

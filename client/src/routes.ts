@@ -9,6 +9,8 @@ export type Route =
   | { screen: "home" }
   /** The account welcome/sign-in screen, reached from the home screen's Play button. */
   | { screen: "login" }
+  /** The signed-in player's games: where Play leads once they're signed in. */
+  | { screen: "games" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
   | { screen: "challenges"; pack: string | null }
   /**
@@ -24,6 +26,7 @@ export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search);
   const screen = params.get("screen");
   if (screen === "login") return { screen: "login" };
+  if (screen === "games") return { screen: "games" };
   if (screen === "challenges") {
     return { screen: "challenges", pack: params.get("pack") };
   }
@@ -43,6 +46,7 @@ export function routeFromSearch(search: string): Route {
 export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
   if (route.screen === "login") return "index.html?screen=login";
+  if (route.screen === "games") return "index.html?screen=games";
   const pack =
     route.pack === null ? "" : `&pack=${encodeURIComponent(route.pack)}`;
   if (route.screen === "board") {
@@ -53,12 +57,15 @@ export function routeUrl(route: Route): string {
 
 /**
  * The screen `route`'s back button leads to: a board goes back to the
- * division it's in, a division up to the list of divisions, that list to
- * the home screen, and the home screen has none.
+ * division it's in, a division up to the list of divisions, that list (and
+ * the welcome and games screens) to the home screen, and the home screen
+ * has none.
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
-  if (route.screen === "login") return { screen: "home" };
+  if (route.screen === "login" || route.screen === "games") {
+    return { screen: "home" };
+  }
   if (route.screen === "board") {
     return { screen: "challenges", pack: route.pack };
   }

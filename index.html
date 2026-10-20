@@ -570,6 +570,113 @@
         text-shadow: 0 calc(-1 * var(--u)) 0 rgba(0, 0, 0, 0.45);
       }
 
+      /* --- Your games ------------------------------------------------- */
+
+      /* The original's GamesViewController, as its iPad build lays it out
+         (iPad points are this app's design pixels): its background
+         (addBackgroundImage:), its side rails (addSideRails), and its
+         NavBar - the header art, the title, and four buttons at the
+         iPad rects NavBar hands out (+[NavBar leftSideButton1Rect],
+         leftSideButton2Rect, rightSideButton1Rect, rightSideButton2Rect).
+         Every piece is -hd art drawn at its own size. The list of games,
+         which needs a game server, isn't here yet. */
+      .games-screen {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
+      }
+
+      /* NavBar's own header art (Header-hd.png - the challenge menu's
+         HeaderBar-hd.png is its near twin), 1024x98, along the top. */
+      .games-navbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: calc(1024 * var(--u));
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Header-hd.png");
+        background-size: 100% 100%;
+      }
+
+      /* NavBar's title label: 284x25 points at y 5, centred on its 480
+         points - so 568x50 at y 10 here, centred. The lettering is the
+         one the other screens' titles use. */
+      .games-title {
+        position: absolute;
+        left: calc((1024 - 568) / 2 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(568 * var(--u));
+        height: calc(50 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* Each button is 136x150 -hd art, at y -38 in the bar: back and news
+         on the left, Create Game and Quick Game on the right. */
+      .games-button {
+        position: absolute;
+        top: calc(-38 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+      }
+      .games-back {
+        left: calc(-4 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      .games-back:active {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      .games-news {
+        left: calc(64 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
+      }
+      .games-news:active {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
+      }
+      .games-create {
+        left: calc(825 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_CreateGameButton-hd.png");
+      }
+      .games-create:active {
+        background-image: url("HeroAcademySteam/data/UI_CreateGameButton_Pressed-hd.png");
+      }
+      .games-quick {
+        left: calc(910 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI_QuickGameButton-hd.png");
+      }
+      .games-quick:active {
+        background-image: url("HeroAcademySteam/data/UI_QuickGameButton_Pressed-hd.png");
+      }
+
+      /* addSideRails: HeaderSiderBar-hd.png, 64x694, from y 74 down each
+         edge (0 and 960), the right one mirrored. */
+      .games-rail {
+        position: absolute;
+        z-index: 1;
+        top: calc(74 * var(--u));
+        width: calc(64 * var(--u));
+        height: calc(694 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .games-rail.right {
+        left: calc(960 * var(--u));
+        transform: scaleX(-1);
+      }
+
       /* --- The board --------------------------------------------------- */
 
       /* The board fills the screen. Its drawing buffer stays 960x720 - the
@@ -963,6 +1070,33 @@
           you!
         </p>
 
+        <div class="toast" role="status" aria-live="polite"></div>
+      </div>
+    </template>
+
+    <template id="games-template">
+      <div class="screen games-screen">
+        <div class="games-rail"></div>
+        <div class="games-rail right"></div>
+        <div class="games-navbar">
+          <div class="games-title"></div>
+          <button class="games-button games-back" aria-label="Back"></button>
+          <button
+            class="games-button games-news"
+            data-action="news"
+            aria-label="News"
+          ></button>
+          <button
+            class="games-button games-create"
+            data-action="create-game"
+            aria-label="Create Game"
+          ></button>
+          <button
+            class="games-button games-quick"
+            data-action="quick-game"
+            aria-label="Quick Game"
+          ></button>
+        </div>
         <div class="toast" role="status" aria-live="polite"></div>
       </div>
     </template>

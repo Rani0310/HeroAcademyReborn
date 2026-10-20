@@ -3,7 +3,7 @@
 // the original game shipped (the styling and template live in index.html).
 // Unlike the original, the password and nickname aren't asked for here:
 // Connect! hands the email to the sign-in server's own pages (account.ts).
-import type { SignInResult } from "./account.js";
+import type { Player, SignInResult } from "./account.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -17,12 +17,15 @@ export interface LoginActions {
   back(): void;
   /** Signs in from `email` (account.ts's signIn). */
   signIn(email: string): Promise<SignInResult>;
+  /** Once they're signed in: on to their games, as the original does. */
+  signedIn(player: Player): void;
 }
 
-/** What the player is told once a sign-in has finished, either way. */
-export function signInMessage(result: SignInResult): string {
-  if (result.ok) return `Signed in as ${result.player.nickname}.`;
-  switch (result.reason) {
+/** What the player is told when a sign-in didn't work out. */
+export function signInFailedMessage(
+  reason: Extract<SignInResult, { ok: false }>["reason"],
+): string {
+  switch (reason) {
     case "blocked":
       return "Your browser blocked the sign-in window. Allow pop-ups for this site, then press Connect! again.";
     case "cancelled":
@@ -77,7 +80,8 @@ export function createLoginScreen(
     // (An email field trims its own value, so there are no spaces to strip.)
     void actions.signIn(email.value).then((result) => {
       connect.disabled = false;
-      toast.show(signInMessage(result));
+      if (result.ok) actions.signedIn(result.player);
+      else toast.show(signInFailedMessage(result.reason));
     });
   });
 

@@ -22,6 +22,38 @@ export interface Player {
   nickname: string;
 }
 
+/** Where this browser remembers who's signed in (just who: no tokens). */
+export const PLAYER_KEY = "heroacademy:player";
+
+/**
+ * The player signed in on this browser, or null. Anything stored that
+ * isn't a player (or storage the browser won't let us read) counts as
+ * nobody.
+ */
+export function rememberedPlayer(): Player | null {
+  let saved: Partial<Player> | null;
+  try {
+    saved = JSON.parse(localStorage.getItem(PLAYER_KEY) ?? "null");
+  } catch {
+    return null;
+  }
+  return typeof saved?.id === "string" && typeof saved.nickname === "string"
+    ? { id: saved.id, nickname: saved.nickname }
+    : null;
+}
+
+/** Remembers `player` as signed in on this browser, if it can. */
+export function rememberPlayer(player: Player): void {
+  try {
+    localStorage.setItem(
+      PLAYER_KEY,
+      JSON.stringify({ id: player.id, nickname: player.nickname }),
+    );
+  } catch {
+    // No storage (private browsing, say): signed in until the page closes.
+  }
+}
+
 export type SignInResult =
   | { ok: true; player: Player }
   | {

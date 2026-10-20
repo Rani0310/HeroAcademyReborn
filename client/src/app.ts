@@ -8,7 +8,13 @@ import { routeFromSearch } from "./routes.js";
 import type { Route } from "./routes.js";
 import { createHomeScreen, menuMusic } from "./home.js";
 import { createLoginScreen } from "./login.js";
-import { browserSignInDeps, signIn } from "./account.js";
+import {
+  browserSignInDeps,
+  rememberedPlayer,
+  rememberPlayer,
+  signIn,
+} from "./account.js";
+import { createGamesScreen } from "./games.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
@@ -30,6 +36,26 @@ export function startApp(startBoard: StartGame): ScreenStack {
   // presses that open a board come long before its sounds have loaded.
   listenForPresses();
   const hud = loadingHud(mustGetElement("loading-hud"));
+  // Who's signed in, kept here too: a browser that won't store it still
+  // gets to its games after signing in, until the page closes.
+  let player = rememberedPlayer();
+
+  const createLogin = () =>
+    createLoginScreen(
+      template("login-template"),
+      {
+        back: () => void stack.back(),
+        signIn: (email) => signIn(email, browserSignInDeps()),
+        // On to their games, in the welcome screen's place: back from them
+        // goes home, not to signing in again.
+        signedIn: (signedIn) => {
+          player = signedIn;
+          rememberPlayer(signedIn);
+          void stack.replace({ screen: "games" });
+        },
+      },
+      playPressSound,
+    );
 
   const create = async (route: Route): Promise<Screen> => {
     switch (route.screen) {
@@ -37,7 +63,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
         return createHomeScreen(
           template("home-template"),
           {
-            openLogin: () => void stack.push({ screen: "login" }),
+            play: () => void stack.push({ screen: player ? "games" : "login" }),
             openChallenges: () =>
               void stack.push({ screen: "challenges", pack: null }),
           },
@@ -45,14 +71,18 @@ export function startApp(startBoard: StartGame): ScreenStack {
           playPressSound,
         );
       case "login":
-        return createLoginScreen(
-          template("login-template"),
-          {
-            back: () => void stack.back(),
-            signIn: (email) => signIn(email, browserSignInDeps()),
-          },
-          playPressSound,
-        );
+        return createLogin();
+      case "games":
+        // Signed out, a games entry in the history (from a page that
+        // couldn't remember who signed in) shows the welcome screen.
+        return player
+          ? createGamesScreen(
+              template("games-template"),
+              player,
+              { back: () => void stack.back() },
+              playPressSound,
+            )
+          : createLogin();
       case "challenges":
         return createChallengesScreen(
           template("challenges-template"),
@@ -95,6 +125,9 @@ export function startApp(startBoard: StartGame): ScreenStack {
     "popstate",
     (event) => void stack.popState(event.state),
   );
-  void stack.start(routeFromSearch(location.search));
+  const first = routeFromSearch(location.search);
+  void stack.start(
+    first.screen === "games" && !player ? { screen: "login" } : first,
+  );
   return stack;
 }
