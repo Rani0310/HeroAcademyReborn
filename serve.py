@@ -5,10 +5,10 @@
 notes in re/, the whole extracted app bundle in Payload/, all of it - to
 anyone who requests it, and by default listens on every network interface,
 not just this machine. This script instead only serves exactly what the
-remake needs: its own source at the repo root (index.html, challenge*.html,
-client/dist/, rules/dist/), the specific data files it fetches out of
-Payload/itactics.app/ (the iOS-only home/challenge-select screen chrome -
-Steam never shipped equivalent art for those two screens) and
+remake needs: its own source at the repo root (index.html, legal.html,
+challenge*.html, client/dist/, rules/dist/), the specific data files it
+fetches out of Payload/itactics.app/ (the iOS-only home/challenge-select
+screen chrome - Steam never shipped equivalent art for those two screens) and
 HeroAcademySteam/data/ (game data - database/settings/civs/puzzles/sound -
 and all character/board art; Steam is the canonical source for anything
 that exists on both sides, see re/README.md), and two dynamic endpoints
@@ -199,6 +199,8 @@ ALLOWED_TOP_LEVEL_FILES = {
     # leaving the app and iOS draws an address bar over the page.
     "manifest.webmanifest",
     "index.html",
+    # The project's legal notice, which the home screen's Legal link opens.
+    "legal.html",
     "challenge.html",
     "challenges.html",
     "challenge-list.html",

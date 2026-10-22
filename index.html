@@ -207,6 +207,33 @@
         gap: calc(12 * var(--u));
       }
 
+      /* The remake's link to its legal notice (legal.html) - the original
+         has nothing here, so it takes this screen's own numbers: the logo's
+         margins (31 from the top, 41 from the right) mirrored into the
+         bottom-right corner, and the inactive menu buttons' lettering at
+         the toast's size, the smallest type the remake sets. The padding
+         widens what a press can land on; the negative margin keeps it from
+         moving the text. */
+      .home-screen .legal-link {
+        position: absolute;
+        right: calc(41 * var(--u));
+        bottom: calc(31 * var(--u));
+        padding: calc(12 * var(--u));
+        margin: calc(-12 * var(--u));
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(17 * var(--u));
+        letter-spacing: 0.03em;
+        color: #e4e9ee;
+        text-decoration: none;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+      }
+
+      .home-screen .legal-link:hover {
+        text-decoration: underline;
+      }
+
       .menu-button {
         position: relative;
         display: block;
@@ -807,6 +834,10 @@
             <span>Training</span>
           </button>
         </nav>
+
+        <!-- The remake's own addition: a plain link out to its legal
+             notice, a page of its own (legal.html). -->
+        <a class="legal-link" href="legal.html">Legal</a>
 
         <div class="toast"></div>
       </div>
