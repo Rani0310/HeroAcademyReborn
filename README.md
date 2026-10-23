@@ -9,10 +9,10 @@ script. See `re/README.md` for the reverse-engineering this is built on.
 
 An unofficial, non-commercial fan remake. It isn't made by, affiliated
 with or endorsed by Robot Entertainment, Inc., which made Hero Academy. The
-original game's art, animation, sound, music, fonts, text and data -
-everything under `Payload/` and `HeroAcademySteam/` - belong to Robot
-Entertainment and the other owners [LEGAL.md](LEGAL.md) names, and this
-project's license doesn't cover them. The code and documentation written
+original game's art, animation, sound, music, fonts, text and data (kept
+under `Payload/` and `HeroAcademySteam/`) belong to Robot Entertainment and
+the others [LEGAL.md](LEGAL.md) names, and this project's license doesn't
+cover them or anything else in those two folders. The code and documentation written
 for the project are © 2026 Rani0310, under the GNU AGPL v3 or later
 ([LICENSE](LICENSE)).
 
