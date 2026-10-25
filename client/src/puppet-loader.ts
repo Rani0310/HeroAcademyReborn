@@ -12,6 +12,7 @@ import type {
   Attachment,
   BitmapFont,
   Clip,
+  Key,
   Replacement,
   Tag,
   TransformOp,
@@ -785,15 +786,28 @@ export function poseAt(
   color: PlayerColor | null = null,
   /** Where this puppet's attachment puppets are in their Idle loops - see AttachmentClock. Defaults to stopped at the top. */
   attachmentClock: AttachmentClock = STOPPED_CLOCK,
+  /** The clip this one is cross-fading out of, if any - see ClipBlend. */
+  blend: ClipBlend | null = null,
 ): PuppetPose {
   const clip = puppet.clips[animName] ?? puppet.clips.Idle;
   if (!clip) return [];
+  const fromClip = blend
+    ? (puppet.clips[blend.name] ?? puppet.clips.Idle)
+    : undefined;
 
   const overrides = activeOverrides(puppet.overrideTags[animName], t);
 
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
-    const key = sampleClip(clip, part.bone, t, false) ?? IDENTITY_KEY;
+    const current = sampleClip(clip, part.bone, t, false) ?? IDENTITY_KEY;
+    const key =
+      blend && fromClip
+        ? mixKeys(
+            current,
+            sampleClip(fromClip, part.bone, blend.t, false) ?? IDENTITY_KEY,
+            blend.weight,
+          )
+        : current;
     if (Math.abs(key.sx) < 1e-3 || Math.abs(key.sy) < 1e-3) continue;
 
     // An alpha-0 keyframe is the format's other way of hiding a part (the
@@ -856,6 +870,41 @@ export function poseAt(
     });
   }
   return pose;
+}
+
+/**
+ * The clip a puppet is cross-fading out of: `name`, `t` seconds in, mixed
+ * into the clip now playing with `weight` - 1 at the switch, falling to 0.
+ * The original keeps the clip it switched from and mixes each bone's two
+ * keys as `current × (1 − w) + previous × w` (FUN_004998b0,
+ * 0x499ce4-0x499ebe), w being the blend time left over the blend's length.
+ * Every component is a plain lerp, rotation too, with no short way round.
+ */
+export interface ClipBlend {
+  name: AnimName;
+  t: number;
+  weight: number;
+}
+
+/**
+ * `current` with `previous` mixed in at `weight` - see ClipBlend. A bone the
+ * previous clip has no track for mixes in the identity key, as a bone with
+ * no track in the current one shows it. (The original's previous-clip key
+ * is reset only once a frame, so such a bone takes the key of the bone
+ * before it. One shipped clip, JH_Taoist's Defeated03, leaves bones
+ * unkeyed.)
+ */
+function mixKeys(current: Key, previous: Key, weight: number): Key {
+  const mix = (a: number, b: number) => a * (1 - weight) + b * weight;
+  return {
+    time: current.time,
+    rot: mix(current.rot, previous.rot),
+    tx: mix(current.tx, previous.tx),
+    ty: mix(current.ty, previous.ty),
+    sx: mix(current.sx, previous.sx),
+    sy: mix(current.sy, previous.sy),
+    alpha: mix(current.alpha, previous.alpha),
+  };
 }
 
 /**

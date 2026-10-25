@@ -128,6 +128,7 @@ import type {
   AttachmentClock,
   AnimName,
   AttachmentImage,
+  ClipBlend,
   ClipCache,
   PuppetPose,
 } from "./puppet-loader.js";
@@ -190,6 +191,22 @@ interface UnitAnim {
   facingTargetX?: number;
   /** A clip to play straight after this one finishes, still facing the same way - a wraith's Ability flourish after a Consume that climbed a tier. */
   then?: AnimName;
+  /** Cross-fades in from the clip showing as it starts, and out into whatever follows it - see CLIP_BLEND_SECONDS. */
+  blend?: boolean;
+}
+
+/**
+ * The clip a unit is cross-fading out of (see CLIP_BLEND_SECONDS): `name`,
+ * `t` seconds in at `startMs`, when the fade began. It keeps running while
+ * it fades, as the original's does (FUN_004998b0 advances its time with the
+ * current clip's) - round again if it's a loop, held on its last frame if
+ * not.
+ */
+interface ClipFade {
+  name: AnimName;
+  t: number;
+  loop?: boolean;
+  startMs: number;
 }
 
 /**
@@ -436,6 +453,15 @@ function upgradedProjectileKey(puppetPath: string): string {
  * Picked visually, not reverse-engineered - tune to taste.
  */
 const MOVE_SECONDS_PER_TILE = 0.3;
+
+/**
+ * How long a unit's clip cross-fades into the next, for the clips that do
+ * (UnitAnim.blend). The original's puppet-anim action is built with a
+ * 0.15s blend (0x519e40) both for starting its clip and for settling back
+ * into the rest clip once it ends (FUN_00497bb0, 0x497bc1). The heal's
+ * Ability goes through it (FUN_00449820's Ability case, 0x44aa8c).
+ */
+const CLIP_BLEND_SECONDS = 0.15;
 
 /**
  * How many puppet-units of a `<ProjectileInfo>`'s `Speed`/`AccelerationRate`
@@ -1140,6 +1166,8 @@ export class GameController {
   };
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
+  /** Per unit id: the clip it's cross-fading out of, if it is - see #clipBlendAt. */
+  #clipFades: Map<number, ClipFade> = new Map();
   /**
    * Per unit id: the flinches a multi-hit attack's earlier hits play (see
    * #playEventReactions), each restarting `name` at its time - drawn over
@@ -2417,6 +2445,7 @@ export class GameController {
             this.#poseCategories(unit),
             playerColor(unit.player),
             this.#attachmentClock(puppet, unit.id),
+            this.#clipBlendAt(unit, puppet, this.#animMs),
           ),
         );
         this.#triggerSounds(unit, puppet, anim);
@@ -3519,6 +3548,8 @@ export class GameController {
     name: AnimName;
     localT: number;
     pos: GridPos | null;
+    /** Set when the clip runs on a loop (a rest clip, IdleActive while selected, Move's walk cycle) rather than playing once - see ClipFade. */
+    loop?: boolean;
     /** When the clip being shown started, if it isn't #animState's own - see #earlierFlinchAt. */
     startMs?: number;
     /** Mid-hop only - how high the unit is and how far it has spun, see hit-reaction.ts's arcingHop. */
@@ -3562,16 +3593,19 @@ export class GameController {
         // normal one-shot - deselecting should snap back to Idle right away.
         const isStaleIdleActive =
           anim.name === "IdleActive" && unit !== this.selectedUnit;
+        // Move's walk cycle goes round for as long as the walk takes; every
+        // other clip plays once and holds its last frame.
+        const clipTime = (seconds: number) =>
+          isMove && clipLen > 0
+            ? seconds % clipLen
+            : Math.min(seconds, clipLen);
 
         if (
           !isStaleIdleActive &&
           activeDuration > 0 &&
           elapsed < activeDuration
         ) {
-          const localT =
-            isMove && clipLen > 0
-              ? elapsed % clipLen
-              : Math.min(elapsed, clipLen);
+          const localT = clipTime(elapsed);
           if (isShove && anim.hop) {
             const from = anim.from as GridPos;
             const to = anim.to as GridPos;
@@ -3606,7 +3640,14 @@ export class GameController {
                     lungeProgress(elapsed, shoveSecs),
                   )
                 : null;
-          return { name: anim.name, localT, pos };
+          // IdleActive goes round for as long as the unit stays selected
+          // (below), from its first time through.
+          return {
+            name: anim.name,
+            localT,
+            pos,
+            loop: !!isMove || anim.name === "IdleActive",
+          };
         }
         // Select has no dedicated "selected" rest clip, so keep looping the
         // Select clip itself for as long as this unit remains selected,
@@ -3622,7 +3663,18 @@ export class GameController {
             name: anim.name,
             localT: elapsed % activeDuration,
             pos: null,
+            loop: true,
           };
+        }
+        // Finished. One that blends fades out into whatever comes next, from
+        // the frame it ended on.
+        if (anim.blend) {
+          this.#clipFades.set(unit.id, {
+            name: anim.name,
+            t: clipTime(activeDuration),
+            loop: !!isMove,
+            startMs: anim.startMs + activeDuration * 1000,
+          });
         }
         if (anim.then) {
           // Finished, with a follow-up: that starts the moment this ends.
@@ -3664,7 +3716,7 @@ export class GameController {
           ? "KnockedOutIdle"
           : this.#standingPose(unit, puppet, animMs);
         const localT = this.#loopT(unit, puppet, waiting, animMs);
-        return { name: waiting, localT, pos: anim.from ?? null };
+        return { name: waiting, localT, pos: anim.from ?? null, loop: true };
       }
     }
 
@@ -3679,7 +3731,7 @@ export class GameController {
       ? "KnockedOutIdle"
       : this.#standingPose(unit, puppet, animMs);
     const localT = this.#loopT(unit, puppet, restName, animMs);
-    return { name: restName, localT, pos: null };
+    return { name: restName, localT, pos: null, loop: true };
   }
 
   /**
@@ -3699,6 +3751,36 @@ export class GameController {
     const pick = this.#celebrations.get(unit.id);
     const offset = pick?.name === name ? pick.phase * duration : 0;
     return (animMs / 1000 + offset) % duration;
+  }
+
+  /**
+   * The clip `unit` is cross-fading out of at `animMs` (see #clipFades), for
+   * poseAt. None once CLIP_BLEND_SECONDS have gone, or once the unit has
+   * been given another clip since the fade began: a clip played with no
+   * blend ends a fade still running, as the original's FUN_00499410 does
+   * when handed none (0x49948c).
+   */
+  #clipBlendAt(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    animMs: number,
+  ): ClipBlend | null {
+    const fade = this.#clipFades.get(unit.id);
+    if (!fade) return null;
+    const elapsed = (animMs - fade.startMs) / 1000;
+    const anim = this.#animState.get(unit.id);
+    const replaced = anim !== undefined && anim.startMs > fade.startMs;
+    if (elapsed >= CLIP_BLEND_SECONDS || replaced) {
+      this.#clipFades.delete(unit.id);
+      return null;
+    }
+    const duration = clipDuration(puppet, fade.name);
+    const t = fade.t + elapsed;
+    return {
+      name: fade.name,
+      t: fade.loop && duration > 0 ? t % duration : t,
+      weight: 1 - elapsed / CLIP_BLEND_SECONDS,
+    };
   }
 
   /**
@@ -3958,6 +4040,8 @@ export class GameController {
    *   starts immediately.
    * @param facingTargetX Attack only - see UnitAnim.facingTargetX.
    * @param then see UnitAnim.then.
+   * @param blend see UnitAnim.blend. It fades in from whatever is showing
+   *   now, so it's for a clip that starts at once.
    */
   #playAnim(
     unit: Unit,
@@ -3971,7 +4055,18 @@ export class GameController {
     delaySeconds = 0,
     facingTargetX?: number,
     then?: AnimName,
+    blend = false,
   ): void {
+    const puppet = blend ? this.#unitPuppet(unit) : undefined;
+    if (puppet) {
+      const shown = this.#currentAnim(unit, puppet, this.#animMs);
+      this.#clipFades.set(unit.id, {
+        name: shown.name,
+        t: shown.localT,
+        loop: shown.loop,
+        startMs: this.#animMs,
+      });
+    }
     this.#animState.set(unit.id, {
       name,
       startMs: this.#animMs + delaySeconds * 1000,
@@ -3981,6 +4076,7 @@ export class GameController {
       hop: walk?.hop,
       facingTargetX,
       then,
+      blend,
     });
   }
 
@@ -4221,6 +4317,7 @@ export class GameController {
     // from #animState, so clearing that alone already reverts every unit
     // to its fixed teamFacing().
     this.#animState.clear();
+    this.#clipFades.clear();
     this.#earlierFlinches.clear();
     this.#flyouts.length = 0;
     this.#healCrosses.length = 0;
@@ -5380,7 +5477,7 @@ export class GameController {
    */
   #heal(healer: Unit, target: Unit): void {
     this.#pushHistory();
-    this.#playAnim(healer, "Ability", undefined, 0, target.x);
+    this.#playAnim(healer, "Ability", undefined, 0, target.x, undefined, true);
 
     const result = resolveHeal(this.game, healer.id, target.id);
     const raging = this.#ragingIds();

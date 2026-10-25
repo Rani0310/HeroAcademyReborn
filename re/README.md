@@ -2181,6 +2181,74 @@ Ported:
 Not ported: a nested puppet's `CornerOffset` and `Size` (none of the three
 has one), and a puppet attachment inside a puppet attachment (none exists).
 
+### Clip cross-fades (confirmed 2026-10-25)
+
+The user saw the TF2 medic's gun tip jump as he ubercharged an ally, where
+it moves smoothly in a walk.
+
+- **Playing a clip** (`FUN_00499410(fraction, loop, blend)` on the puppet
+  node, vtable 0x523f5c). A blend above 0 (0x49944f) keeps the clip that
+  was playing to fade out of:
+  - its type goes to `+0x11c`, its time to `+0x120` and its loop flag to
+    `+0x12c`;
+  - the blend length goes to both `+0x124` and `+0x128` (time left).
+  - A blend of 0 or less sets `+0x11c` to −1 (0x49948c), ending any fade
+    still running.
+- **The fade** (the update, `FUN_004998b0`):
+  - The faded-out clip's time keeps advancing, looping by its flag.
+  - `+0x128` counts down, and the fade ends at 0.
+  - Each bone samples both clips (`FUN_004961f0` into `esp+0x38` and
+    `esp+0x6c`). The sample is nine floats: rotation, x, y, scale x/y,
+    alpha and an RGB tint (`FUN_00495df0`).
+  - Then, with `w = +0x128 / +0x124`, each float is mixed as
+    `current × (1 − w) + previous × w` (0x499ce4-0x499ebe). These are
+    plain lerps, rotation included, with no short way round.
+  - The current sample is reset to identity for each bone (0x499c11), but
+    the previous one only once per update (0x499b84). So a bone the previous
+    clip has no track for takes the bone before it's key. Only JH_Taoist's
+    Defeated03 leaves bones unkeyed in shipped data.
+- **Who blends.** The puppet-anim action (ctors `FUN_00497870`,
+  `FUN_004979a0`; vtable 0x523ec0) plays its clip with the blend it's given
+  (`FUN_00497b70`, 0x497b99). Its stop plays the return clip (the rest
+  clip) looping with 0.15 (`FUN_00497bb0`, 0x497bc1).
+  - 38 of its 59 construction sites pass 0.15 (`0x519e40`). Of the other
+    21, all the ones decoded pass 0.
+  - The heal's Ability goes through `FUN_00449820`'s Ability case (handler
+    7 of the byte table at 0x44af28, shared by types 22 and 48). That case
+    builds the action with blend 0.15 (0x44aa8c) and the rest clip from
+    `FUN_00449220(0, 1)` as its return.
+- **The beam doesn't blend.** The link beam's follow action (0x403dd0)
+  reads the linker's `BoneLaunchpoint` with the bone query `FUN_0049a910`
+  for the current clip at its current time (`eax = −1`, time −1;
+  0x403e5e). That samples `+0x110` at `+0x118` alone. So while the gun
+  and its muzzle glow fade between clips, the beam's start is already on
+  the new clip's bone.
+  - Headless on It Takes Two: the medic's Ability01 holds the launchpoint
+    at (55.7, 43.0), and Idle01 has it at (47.3, 57.2).
+  - As Ability ends, the glow glides between them over 0.15 s, while the
+    beam's start moves at once.
+
+Ported, for the heal's Ability only:
+
+- puppet-loader's `ClipBlend` and `poseAt`'s `blend`, mixing each bone's key
+  (`mixKeys`);
+- the controller's `CLIP_BLEND_SECONDS`, `UnitAnim.blend` (set by `#heal`),
+  `#clipFades` and `#clipBlendAt`.
+  - The fade in starts from what was showing when the heal starts.
+  - The fade out runs from Ability's last frame into whatever follows.
+  - A faded-out loop goes round, and a one-shot holds its last frame.
+  - Any clip played on the unit after the fade began ends it, and so does
+    an undo.
+- The beam keeps reading the raw bone (`bonePointAt`).
+
+Not ported:
+
+- the 0.15 s fade on every other clip the original plays through the
+  action (attacks, flinches, walks, select, equips, revives...);
+- the RGB tint, which the remake doesn't model;
+- the previous-bone carry-over for an unkeyed bone. The remake mixes in
+  the identity key instead.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its

@@ -142,6 +142,32 @@ const PHANTOM = stats({
   diesOnKnockOut: true,
 });
 
+/** A healer whose heal links it to an ally at full health instead, leaving UBER on it while the link lasts - the TF2 medic. */
+const LINKER = stats({
+  name: "linker",
+  maxRange: 2,
+  roleBonus: 2,
+  heal: {
+    reviveFraction: 0,
+    bindingHeal: 0,
+    rangeMultiplier: 1,
+    allowFullHealthTarget: true,
+    attachOnHeal: [],
+    linkedFullHealthAttach: UBER,
+    allowFullHealthLinkedTarget: false,
+  },
+  ongoing: {
+    heal: true,
+    range: 3,
+    stopOnMove: false,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: true,
+    linkArt: "beam/back.png",
+    linkArt2: "beam/front.png",
+  },
+});
+
 const DATABASE = new Map<string, UnitStats>([
   ["phantom", PHANTOM],
   // Casts three tiles, and raises a phantom from a body it aims at.
@@ -159,35 +185,11 @@ const DATABASE = new Map<string, UnitStats>([
   ["recruit", stats({ name: "recruit", moveRange: 4 })],
   // Drawn with PILOT_XML.
   ["pilot", stats({ name: "pilot" })],
-  // A healer whose heal links it to an ally at full health instead, leaving
-  // UBER on it while the link lasts - the TF2 medic.
-  [
-    "linker",
-    stats({
-      name: "linker",
-      maxRange: 2,
-      roleBonus: 2,
-      heal: {
-        reviveFraction: 0,
-        bindingHeal: 0,
-        rangeMultiplier: 1,
-        allowFullHealthTarget: true,
-        attachOnHeal: [],
-        linkedFullHealthAttach: UBER,
-        allowFullHealthLinkedTarget: false,
-      },
-      ongoing: {
-        heal: true,
-        range: 3,
-        stopOnMove: false,
-        stopOnAttack: true,
-        stopOnDamage: true,
-        dontStopOnLinkTarget: true,
-        linkArt: "beam/back.png",
-        linkArt2: "beam/front.png",
-      },
-    }),
-  ],
+  ["linker", LINKER],
+  // The linker again, drawn with FADER_XML.
+  ["fader", { ...LINKER, name: "fader" }],
+  // And again, drawn with FADER_XML less its IdleActive.
+  ["idler", { ...LINKER, name: "idler" }],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
@@ -1237,6 +1239,42 @@ const sparkAt = (pose: PuppetPose | undefined) => {
   const ops = spark.ops.filter((op) => op.op === "translate");
   return (ops[3] as { x: number }).x;
 };
+/**
+ * A linker whose clips each slide its body from one place to another, so a
+ * frame shows how much of each clip it's mixing: its 1s Idle slides
+ * BoneRoot from 0 to 100 right, its 0.5s IdleActive from 200 to 250, and
+ * its 0.3s Ability from 400 to 430. Its BoneLaunchpoint is 10 right in both
+ * idles and 60 right in Ability.
+ */
+const FADER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="fader/Idle"/>
+  <Anim type="IdleActive" name="fader/IdleActive"/>
+  <Anim type="Ability" name="fader/Ability"><Tag Type="Attack" Time="0.3"/></Anim>
+</Puppet>`;
+const slide = (seconds: number, from: number, to: number, launch: number) =>
+  `<clip name="c">` +
+  `<node name="BoneRoot">` +
+  `<frame time="0" translationX="${from}" scaleX="1" scaleY="1"/>` +
+  `<frame time="${seconds}" translationX="${to}" scaleX="1" scaleY="1"/>` +
+  `</node>` +
+  `<node name="BoneLaunchpoint">` +
+  `<frame time="0" translationX="${launch}" scaleX="1" scaleY="1"/>` +
+  `<frame time="${seconds}" translationX="${launch}" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+const FADER_CLIPS: Record<string, string> = {
+  Idle: slide(1, 0, 100, 10),
+  IdleActive: slide(0.5, 200, 250, 10),
+  Ability: slide(0.3, 400, 430, 60),
+};
+/** How far right `pose`'s body is: its bone's own translate, the first of its part's. */
+const bodyAt = (pose: PuppetPose | undefined) => {
+  const body = (pose ?? []).find((part) =>
+    srcOf(part.image).endsWith("/test/body-hd.png"),
+  )!;
+  return (body.ops.find((op) => op.op === "translate") as { x: number }).x;
+};
 /** The beam's two layers, its mask, and the linker's body and glow, all loading. */
 const BEAM_ART = {
   ...PUPPET_ART,
@@ -1732,6 +1770,12 @@ beforeEach(() => {
       }
       if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
       if (url.endsWith("/test/linker.Puppet")) return LINKER_XML;
+      if (url.endsWith("/test/fader.Puppet")) return FADER_XML;
+      if (url.endsWith("/test/idler.Puppet")) {
+        return FADER_XML.replace(/ *<Anim type="IdleActive".*\n/, "");
+      }
+      const fade = /\/fader\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (fade) return FADER_CLIPS[fade];
       if (url.endsWith("/test/pilot.Puppet")) return PILOT_XML;
       if (url.endsWith("/link/glowfx.Puppet")) return GLOWFX_XML;
       if (url.endsWith("/glowfx/Idle.PuppetAnim")) return GLOWFX_CLIP;
@@ -5289,6 +5333,169 @@ test("no beam for a linker with no LinkArt, nor for a link whose ally is gone, a
   // Linked to a unit no longer on the board.
   linker.linkedTo = 999;
   deepEqual(advance(10).linkBeams, []);
+});
+
+/** The fader, a quarter down so it rests in Idle, beside a recruit at full health. */
+const FADE_ROOM = [
+  placed("fader", 2, 2, 0, { healthFraction: 0.75 }),
+  placed("recruit", 2, 3),
+  placed("orc", 5, 2, 1),
+];
+
+test("a heal's Ability fades in over 0.15s from the clip the healer was showing, that clip running on as it fades; the beam leaves from Ability's own BoneLaunchpoint throughout", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(100); // 0.1s into IdleActive, 210 right
+  game.handleTileClick(2, 3);
+  let frame = advance(0);
+  near(bodyAt(frame.poses.get(fader.id)), 210, "all IdleActive yet");
+  frame = advance(75);
+  // Half each: IdleActive run on to 0.175s (217.5), and Ability 0.075s in
+  // (407.5).
+  near(bodyAt(frame.poses.get(fader.id)), (217.5 + 407.5) / 2);
+  const art = frame.artOffsets.get(fader.id)!;
+  const facing = frame.facings.get(fader.id)!;
+  const { offsetUnits } = frame.linkBeams[0]!.from;
+  near(offsetUnits.x, art.x + 60 * facing, "Ability's, not the mix's");
+  near(offsetUnits.y, art.y);
+  near(bodyAt(advance(75).poses.get(fader.id)), 415, "all Ability");
+});
+
+test("a heal's Ability fades out over 0.15s from its last frame into whatever follows", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  near(bodyAt(advance(300).poses.get(fader.id)), 430, "Ability's end");
+  const frame = advance(75);
+  // Half each: Ability's last frame, and Idle where the board's clock has it.
+  const idle = (ms: number) => 100 * ((ms / 1000) % 1);
+  near(bodyAt(frame.poses.get(fader.id)), (430 + idle(frame.animMs)) / 2);
+  const after = advance(75);
+  near(bodyAt(after.poses.get(fader.id)), idle(after.animMs), "all Idle");
+});
+
+test("a loop a heal fades out of goes round again as it fades - IdleActive in its first time through", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(480); // 0.02s from the end of IdleActive
+  game.handleTileClick(2, 3);
+  const weight = 1 - 0.04 / 0.15;
+  // IdleActive round again to 0.02s (202), and Ability 0.04s in (404).
+  near(
+    bodyAt(advance(40).poses.get(fader.id)),
+    202 * weight + 404 * (1 - weight),
+  );
+});
+
+test("a loop a heal fades out of goes round again as it fades - IdleActive after its first time through", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(980); // 0.02s from the end of IdleActive's second time through
+  game.handleTileClick(2, 3);
+  const weight = 1 - 0.04 / 0.15;
+  near(
+    bodyAt(advance(40).poses.get(fader.id)),
+    202 * weight + 404 * (1 - weight),
+  );
+});
+
+test("a loop a heal fades out of goes round again as it fades - the rest clip of a healer with no IdleActive", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("idler", 2, 2, 0, { healthFraction: 0.75 }),
+      placed("recruit", 2, 3),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["idler", "recruit"],
+  );
+  const idler = unit("idler");
+  game.handleTileClick(2, 2);
+  const at = advance(0).animMs % 1000;
+  advance((1980 - at) % 1000); // 0.02s from the end of Idle
+  game.handleTileClick(2, 3);
+  const weight = 1 - 0.04 / 0.15;
+  // Idle round again to 0.02s (2), and Ability 0.04s in (404).
+  near(
+    bodyAt(advance(40).poses.get(idler.id)),
+    2 * weight + 404 * (1 - weight),
+  );
+});
+
+test("a clip the healer is given while its Ability fades ends the fade at once", async () => {
+  const { game, unit, clip, advance } = await board(
+    FADE_ROOM,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["fader", "recruit"],
+  );
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(300);
+  advance(50);
+  game.handleTileClick(2, 2);
+  const frame = advance(0);
+  equal(clip(fader), "IdleActive");
+  near(bodyAt(frame.poses.get(fader.id)), 200, "all IdleActive, from the top");
+});
+
+test("an undo drops a heal's fade with the Ability it was fading into", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(100);
+  game.handleTileClick(2, 3);
+  advance(50);
+  game.undo();
+  const frame = advance(0);
+  near(
+    bodyAt(frame.poses.get(fader.id)),
+    100 * ((frame.animMs / 1000) % 1),
+    "all Idle",
+  );
+});
+
+test("a heal fades in from a rest clip its healer has no art for as the Idle drawn in its place", async () => {
+  // The linker has neither IdleActive nor IdleFull, so selected at full
+  // health it shows its IdleFull, which is drawn as its Idle.
+  const { game, unit, advance } = await board(INFIRMARY, {}, {}, [], BEAM_ART, [
+    "linker",
+    "recruit",
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const pose = advance(75).poses.get(unit("linker").id)!;
+  ok(pose.length > 0);
+  for (const part of pose) {
+    for (const op of part.ops) {
+      ok(Object.values(op).every((v) => typeof v !== "number" || isFinite(v)));
+    }
+  }
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {

@@ -461,6 +461,79 @@ test("poseAt: a puppet's own ScaleX/ScaleY sizes every part, tint included, abou
   });
 });
 
+/** The test puppet with just its head, on BoneHead, and these clips. */
+const headOnly = (clips: AnimatedPuppet["clips"]): AnimatedPuppet => ({
+  ...puppet(),
+  parts: [
+    {
+      type: "Head",
+      bone: "BoneHead",
+      defaultAttachment: "face",
+      replacements: [],
+    },
+  ],
+  clips,
+});
+
+test("poseAt: a clip it's fading out of mixes into each bone's key as current x (1 - weight) + previous x weight - rotation straight across, not the short way round, and a part hidden in the clip shown fading in with it", () => {
+  const p = headOnly({
+    Idle: clip({
+      BoneHead: [k({ rot: 170, tx: 10, ty: 20, sx: 2, sy: 4, alpha: 256 })],
+    }),
+    Attack: clip({
+      BoneHead: [k({ rot: -170, tx: 30, ty: 40, sx: 1, sy: 1, alpha: 0 })],
+    }),
+  });
+  const mixed = headOnly({
+    Idle: clip({
+      BoneHead: [
+        k({ rot: -85, tx: 25, ty: 35, sx: 1.25, sy: 1.75, alpha: 64 }),
+      ],
+    }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.25,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
+});
+
+test("poseAt: the clip it's fading out of is sampled at the fade's own time, and falls back to Idle when it wasn't loaded, as the clip shown does", () => {
+  const p = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 0 }), k({ time: 1, tx: 100 })] }),
+    Attack: clip({ BoneHead: [k({ tx: 300 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Move",
+      t: 0.5,
+      weight: 1,
+    }),
+    poseAt(p, "Idle", 0.5),
+  );
+});
+
+test("poseAt: a bone the clip it's fading out of has no track for mixes in the identity key", () => {
+  const p = headOnly({
+    Idle: clip({ BoneRoot: [k()] }),
+    Attack: clip({ BoneHead: [k({ tx: 8, sx: 3, sy: 3 })] }),
+  });
+  const mixed = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 4, sx: 2, sy: 2 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.5,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
+});
+
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
   const p = puppet();
   equal(clipDuration(p, "Idle"), 2);
