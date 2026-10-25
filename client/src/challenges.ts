@@ -54,6 +54,7 @@ const BUILT_PACKS = new Set([
   "meet-the-dark-elves",
   "meet-the-dwarves",
   "meet-the-tribe",
+  "meet-team-fortress",
 ]);
 
 /**
