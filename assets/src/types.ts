@@ -13,6 +13,12 @@ export interface Attachment {
   ty: number;
   /** A label the game types out itself instead of showing a texture - see TextSpec. Absent on every ordinary attachment. */
   text?: TextSpec;
+  /**
+   * `puppetName`: a whole puppet drawn in this attachment's place instead
+   * of a texture - the TF2 medic's and pyro's muzzle glows, the spy's
+   * haze. Absent on every ordinary attachment.
+   */
+  puppetName?: string;
 }
 
 /** One of the puppets' `<fillColor>`/`<outline>`/gradient-entry colours, 0-255 per channel. */

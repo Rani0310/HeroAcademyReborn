@@ -157,6 +157,8 @@ const DATABASE = new Map<string, UnitStats>([
   // Drawn with RECRUIT_XML: a unit with UpgradeWeapon and UpgradeScroll
   // clips.
   ["recruit", stats({ name: "recruit", moveRange: 4 })],
+  // Drawn with PILOT_XML.
+  ["pilot", stats({ name: "pilot" })],
   // A healer whose heal links it to an ally at full health instead, leaving
   // UBER on it while the link lasts - the TF2 medic.
   [
@@ -1183,13 +1185,14 @@ const RECRUIT_XML = TEST_PUPPET_XML.replace(
 </Puppet>`,
 );
 /**
- * The linker's puppet: a body, and on BoneLaunchpoint a glow that shows
- * only with the "link" category, the way the TF2 medic's muzzle glow does.
- * Every clip of it (LINK_CLIP) holds BoneLaunchpoint 30 right and 40 up.
+ * The linker's puppet: a body, and on BoneLaunchpoint a glow - a puppet of
+ * its own (GLOWFX_XML) - that shows only with the "link" category, the way
+ * the TF2 medic's muzzle glow does. Every clip of it (LINK_CLIP) holds
+ * BoneLaunchpoint 30 right and 40 up.
  */
 const LINKER_XML = `<Puppet>
   <Attachment name="body" textureName="test/body.png"/>
-  <Attachment name="glow" textureName="test/glow.png"/>
+  <Attachment name="glow" puppetName="link/glowfx"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
   <Part type="Glow" bone="BoneLaunchpoint" defaultAttachment="">
     <Replacement category="link" attachment="glow"/>
@@ -1205,6 +1208,35 @@ const LINK_CLIP =
   `<frame time="0" translationX="30" translationY="40" scaleX="1" scaleY="1"/>` +
   `<frame time="1" translationX="30" translationY="40" scaleX="1" scaleY="1"/>` +
   `</node></clip>`;
+/** The glow's own puppet: a spark its 1s Idle slides from 0 to 20 right. */
+const GLOWFX_XML = `<Puppet>
+  <Attachment name="spark" textureName="test/glow.png"/>
+  <Part type="Spark" bone="BoneSpark" defaultAttachment="spark"/>
+  <Anim type="Idle" name="glowfx/Idle"/>
+</Puppet>`;
+const GLOWFX_CLIP =
+  `<clip name="c"><node name="BoneSpark">` +
+  `<frame time="0" translationX="0" translationY="0" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" translationX="20" translationY="0" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+/** A dock tile with GLOWFX_XML on it all the time, the way the pyro's pilot light is. */
+const PILOT_XML = TEST_PUPPET_XML.replace(
+  '  <Part type="Body"',
+  '  <Attachment name="flame" puppetName="link/glowfx"/>\n' +
+    '  <Part type="Flame" bone="BoneRoot" defaultAttachment="flame"/>\n' +
+    '  <Part type="Body"',
+);
+/** Where `pose`'s glow spark has its own bone slid to this frame - the x of the translate its bone puts first, after its part's. */
+const sparkAt = (pose: PuppetPose | undefined) => {
+  const spark = (pose ?? []).find((part) =>
+    srcOf(part.image).endsWith("/test/glow-hd.png"),
+  )!;
+  // Its part's placement comes first, with three translates of its own (its
+  // bone's key, its attachment's offset, and an empty centring - see
+  // attachmentTransformOps); the fourth is the spark's own bone.
+  const ops = spark.ops.filter((op) => op.op === "translate");
+  return (ops[3] as { x: number }).x;
+};
 /** The beam's two layers, its mask, and the linker's body and glow, all loading. */
 const BEAM_ART = {
   ...PUPPET_ART,
@@ -1700,6 +1732,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
       if (url.endsWith("/test/linker.Puppet")) return LINKER_XML;
+      if (url.endsWith("/test/pilot.Puppet")) return PILOT_XML;
+      if (url.endsWith("/link/glowfx.Puppet")) return GLOWFX_XML;
+      if (url.endsWith("/glowfx/Idle.PuppetAnim")) return GLOWFX_CLIP;
       if (/\/link\/\w+\.PuppetAnim$/.test(url)) return LINK_CLIP;
       if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
       if (url.endsWith("/test/stray.Puppet")) {
@@ -5067,6 +5102,73 @@ test("a link puts its beam up at once, from the linker's BoneLaunchpoint to 20 p
   near(beam!.layers[1]!.scroll, 0.5 * 0.25);
   frame = advance(500);
   equal(frame.linkBeams[0]!.opacity, 1);
+});
+
+test("a puppet attachment runs its Idle loop on the board's clock, from a start point drawn once for each unit", async () => {
+  // A random source that never gives the same twice running.
+  let draws = 0;
+  const { game, unit, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+    { rng: () => (draws++ % 2 ? 0.9 : 0.5) },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const linker = unit("linker");
+  const start = advance(0);
+  const t0 = start.animMs / 1000;
+  // Where in its loop it started: one of the two draws.
+  const phase = (sparkAt(start.poses.get(linker.id)) / 20 - t0 + 1) % 1;
+  ok(
+    [0.5, 0.9].some((p) => Math.abs(p - phase) < 1e-6),
+    String(phase),
+  );
+  const expected = (seconds: number) => 20 * ((phase + seconds) % 1);
+  near(
+    sparkAt(advance(250).poses.get(linker.id)),
+    expected(t0 + 0.25),
+    "a quarter of the loop on",
+  );
+  near(
+    sparkAt(advance(500).poses.get(linker.id)),
+    expected(t0 + 0.75),
+    "round past the end",
+  );
+});
+
+test("a dock tile's puppet attachment runs its Idle loop too, from the top - on the rack, in the air and picked up", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: Array<string>(7).fill("pilot") },
+    [],
+    BEAM_ART,
+    ["pilot"],
+    // Nothing is drawn for a dock tile's start: this would show if it were.
+    { rng: () => 0.5 },
+  );
+  let frame = advance(10);
+  near(sparkAt(frame.handPoses.get(1)), 20 * ((frame.animMs / 1000) % 1));
+  game.swapHandTile(0);
+  game.endTurn();
+  frame = advance(750);
+  near(
+    sparkAt(frame.tileFlights[0]!.pose),
+    20 * ((frame.animMs / 1000) % 1),
+    "in the air",
+  );
+  advance(500);
+  game.beginHandDrag(1, 100, 200);
+  frame = advance(130);
+  near(
+    sparkAt(frame.handDrag!.pose),
+    20 * ((frame.animMs / 1000) % 1),
+    "picked up",
+  );
 });
 
 test("a link ended leaves its beam where it was last drawn, fading out over 0.5s and still scrolling, and the linker's glow goes at once", async () => {

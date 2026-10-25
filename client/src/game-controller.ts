@@ -125,6 +125,7 @@ import {
 import { DEFAULT_ANCHOR_POINT } from "./data-loader.js";
 import type {
   AnimatedPuppet,
+  AttachmentClock,
   AnimName,
   AttachmentImage,
   ClipCache,
@@ -1043,6 +1044,8 @@ export class GameController {
   #healCrosses: { x: number; y: number; index: number; startMs: number }[] = [];
   /** HealingCross.png - see #loadHealCrossArt(). Null if it failed to load, and then no cross is drawn. */
   #healCrossImage: HTMLImageElement | null = null;
+  /** Where each board unit with attachment puppets starts their Idle loops, by unit id - see #attachmentClock(). */
+  #attachmentPhases = new Map<number, number>();
   /** Every link beam art the board's linkers name (OngoingSpec.linkArt/linkArt2), by path - see #loadLinkBeamArt(). One that failed to load is missing, and that layer isn't drawn. */
   #linkBeamImages = new Map<string, HTMLImageElement>();
   /** LINK_BEAM_MASK - null with no linker on the board, or if it failed to load, and then a beam goes unmasked. */
@@ -2004,6 +2007,23 @@ export class GameController {
     return categories;
   }
 
+  /**
+   * The clock `puppet`'s attachment puppets run their Idle loops by (see
+   * puppet-loader.ts's AttachmentClock): this board's animation clock, from
+   * a start point drawn from the board's random source the first time board
+   * unit `unitId` is posed - the original draws one as each puppet is built
+   * (0x499357). A dock tile's (no `unitId`) starts at the top. Nothing is
+   * drawn for a puppet that has no attachment puppets.
+   */
+  #attachmentClock(puppet: AnimatedPuppet, unitId?: number): AttachmentClock {
+    let phase = 0;
+    if (unitId !== undefined && puppet.puppets.size > 0) {
+      phase = this.#attachmentPhases.get(unitId) ?? this.#rng();
+      this.#attachmentPhases.set(unitId, phase);
+    }
+    return { seconds: this.#animMs / 1000, phase };
+  }
+
   async #loadPuppets(): Promise<void> {
     // Rack tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
@@ -2396,6 +2416,7 @@ export class GameController {
             anim.localT,
             this.#poseCategories(unit),
             playerColor(unit.player),
+            this.#attachmentClock(puppet, unit.id),
           ),
         );
         this.#triggerSounds(unit, puppet, anim);
@@ -2661,7 +2682,17 @@ export class GameController {
         : this.#animMs / 1000;
       const dur = clipDuration(puppet, clip);
       const localT = dur > 0 ? elapsed % dur : 0;
-      handPoses.set(i, poseAt(puppet, clip, localT, undefined, handColor));
+      handPoses.set(
+        i,
+        poseAt(
+          puppet,
+          clip,
+          localT,
+          undefined,
+          handColor,
+          this.#attachmentClock(puppet),
+        ),
+      );
     });
 
     // The dock tile the player is currently dragging toward the board: its
@@ -2676,7 +2707,14 @@ export class GameController {
         const elapsed = (this.#animMs - this.#handDrag.startMs) / 1000;
         const localT = dur > 0 ? elapsed % dur : 0;
         handDrag = {
-          pose: poseAt(puppet, "PickedUp", localT, undefined, handColor),
+          pose: poseAt(
+            puppet,
+            "PickedUp",
+            localT,
+            undefined,
+            handColor,
+            this.#attachmentClock(puppet),
+          ),
           x: this.#handDrag.x,
           y: this.#handDrag.y,
         };
@@ -3128,6 +3166,7 @@ export class GameController {
             localT,
             undefined,
             playerColor(HUMAN_PLAYER),
+            this.#attachmentClock(puppet),
           ),
           slot: flight.slot,
           progress: sample.progress,

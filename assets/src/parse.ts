@@ -130,6 +130,7 @@ export function parsePuppet(root: Element): Puppet {
 
   for (const el of elementsByTag(root, "Attachment")) {
     const text = childElements(el, "text")[0];
+    const puppetName = el.getAttribute("puppetName");
     const a: Attachment = {
       name: el.getAttribute("name") ?? "",
       texturePath: el.getAttribute("textureName") ?? "",
@@ -137,6 +138,7 @@ export function parsePuppet(root: Element): Puppet {
       tx: attr(el, "translationX", 0),
       ty: attr(el, "translationY", 0),
       ...(text ? { text: parseText(text) } : {}),
+      ...(puppetName ? { puppetName } : {}),
     };
     puppet.attachments.set(a.name, a);
   }

@@ -2125,6 +2125,62 @@ Attack, which no unit has; and the proto removal on a check-ended link
 (`FUN_0044c7b0`), which only matters for a proto without
 `UnequipWithOngoingEnd`.
 
+### Puppet attachments (confirmed 2026-10-25)
+
+An `<Attachment>` can name a whole puppet instead of a texture:
+`puppetName='Civ/TF2/Effects/MedicMuzzle'`. Three shipped puppets do:
+
+- the TF2 medic's `TF2-Medic_MuzzleFX`, its link glow, on `BoneLaunchpoint`
+  under the `link` category;
+- the pyro's `TF2-Pyro_MuzzleFX`, the default on `BoneFlameFX`;
+- the spy's `TF2-Spy_HazeFX`, the default on `BoneHazeFX`.
+
+The puppet parser stores the name at attachment `+0x38` (0x4929f1). When it
+builds an attachment's node, `FUN_00498890` looks the name up as a puppet
+(`FUN_0049be60`, the same lookup `<Puppet>` uses) and makes a puppet node
+for it through the node factory `FUN_0049a710`, white, at `+0x14`
+(0x4989cb). The factory itself starts no clip: the puppet constructor
+leaves the clip at −1 (0x498b04), and the update `FUN_004998b0` skips the
+animation while it's below 0.
+
+The part builder `FUN_00499090` starts one. As it adds each attachment's
+nodes to their part (0x499334), it plays the attachment puppet's Idle
+(clip type 0), looping, from a random point:
+`FUN_00499410(fraction, loop 1, blend 0.15)` (0x499385). The fraction is the
+game's Mersenne Twister draw (`FUN_004a5900`, uint32 × 2⁻³²), and
+`FUN_00499410` turns it into a time with `duration × fraction` (0x4994e9).
+The puppet is carried by its part like a sprite would be, and shown or
+hidden with it (`FUN_004989f0`).
+
+(The first reading of this, the same day, missed the part builder's call
+and drew these at rest. The user saw the pyro's sparks drawn too high and
+standing still, where the original's flicker at the pilot light.)
+
+- **MedicMuzzle** is the cleric's staff glow and glint textures, which are
+  green, pulsing (glint scale 1.0 → 1.28).
+- **PyroMuzzle** is two charge-up sparks. Its Idle keys their bones about 11
+  units down and flickers their scale between 0.4 and 0.85, so together they
+  read as one flame at the lower pilot light. The pyro's clips keep
+  `BoneFlameFX` at full scale, so it's always lit.
+- **SpyHaze01** is five cloak wisps. The spy's Idle and Attack clips scale
+  `BoneHazeFX` to 0, hiding them there.
+
+Ported:
+
+- assets `Attachment.puppetName`;
+- client puppet-loader's `AnimatedPuppet.puppets`, loaded alongside the
+  textures;
+- `poseAt` drawing such a puppet running its Idle on a loop (`loopingIdle`)
+  inside its part's transform, with the origin at the attachment's point and
+  at the part's alpha, on an `AttachmentClock` (seconds plus a start
+  fraction);
+- the controller's `#attachmentClock`: the board's animation clock, with
+  one start fraction drawn from the board's random source per board unit,
+  and from the top for dock tiles (rack, dragged, thrown).
+
+Not ported: a nested puppet's `CornerOffset` and `Size` (none of the three
+has one), and a puppet attachment inside a puppet attachment (none exists).
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its
