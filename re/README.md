@@ -1940,6 +1940,155 @@ knocked out. Without the upgrade the second shot leaves the knight on 5.
   a TF2 board (challenge527).
 - `FUN_004450d0`'s `NotHealable` gate. No heal in the remake checks it yet.
 
+### The TF2 medic's link (confirmed 2026-10-24)
+
+"Heals and revives allies; can link to a full-health ally to increase that
+ally's power." The medic's heal links when aimed at an ally at full health.
+The data behind it:
+
+- `<Ongoing Heal="true" Range="3" StopOnAttack="true" StopOnMove="false"
+  DontStopOnLinkTarget="true" OngoingMultiplier="0.0" LinkArt=... LinkArt2=...>`
+- `<CanHeal AllowFullHealthTarget="true" AllowFullHealthLinkedTarget="false"
+  bindingHeal="0.5" LinkedFullHealthAttachProtoID="tf2-ubercharge">`
+- `tf2-ubercharge` is a buff: Power ×1.5, aura `Ubercharge` (settings.xml:
+  `Civ/TF2/Effects/Kritzkrieg`, z 100), `<UnequipWithOngoingEnd/>`,
+  `<MultiEquip/>`, EquipAnim UpgradeScroll. The help string's "×3" and
+  "invincibility" aren't in the data.
+
+**Fields.** `<Ongoing>` is parsed at 0x490674. Its fields on
+`EntityTypeInfo`:
+
+| Offset | Field | Type | Default |
+| --- | --- | --- | --- |
+| `+0x19f` | Attack | bool | false |
+| `+0x1a0` | Heal | bool | false |
+| `+0x1a4` | Range | int | 0 |
+| `+0x1a8` | StopOnMove | bool | true |
+| `+0x1a9` | StopOnAttack | bool | true |
+| `+0x1aa` | StopOnDamage | bool | true |
+| `+0x1ab` | DontStopOnLinkTarget | bool | false |
+| `+0x1ac` | LinkArt | string | |
+| `+0x1c8` | LinkArt2 | string | |
+| `+0x1e4` | OngoingMultiplier | float | 1.0 |
+
+The defaults come from the type constructor at 0x48eb26–0x48eb55
+(`+0x1a8 = 0x10101`). Related fields:
+
+- `LinkedFullHealthAttachProtoID` is `+0x130`.
+- `AllowFullHealthLinkedTarget` is `+0x19b`, default 1 (0x48ea87).
+- BuffInfo `+0x25` is `UnequipWithOngoingEnd` (0x48cdc4).
+- The link itself lives on the unit: entity `+0x6c`, the linked unit's index,
+  or −1 for none.
+
+Bool attributes go through `FUN_0041d1c0`: "true" (any case) or "1" is
+true, "false" or "0" is false, and anything else leaves the default.
+
+**Making the link** (`FUN_0044ff40`). For a heal, the action executor checks
+`FUN_004450d0(target, range)`. Then, unless the record is an Ongoing tick
+(`+0xc4`), it calls `FUN_0044ff40` (0x42c0e8), and if that returns true the
+ordinary heal `FUN_00447cd0` never runs. `FUN_0044ff40`:
+
+1. Returns false unless the type has Ongoing Heal.
+2. Returns false when there is a proto and the target is below full health
+   (0x44ffe4). A hurt ally is just healed.
+3. Ends the old link: `FUN_00450960`, see below.
+4. Sets `+0x6c` to the target.
+5. With a proto and a target at full health, makes a new proto entity for
+   the healer's side, sets its source to the healer, and equips it through
+   `FUN_0044bef0`. That's the dock's equip routine; `MultiEquip` lifts the
+   one-per-unit check.
+6. Marks the healer's record (`+0xa0` made, `+0xa4` old, `+0xa8` new) and the
+   action record (`+0xac` healer, `+0xb0` target). The rest is an achievement.
+
+It heals nothing and spends nothing.
+
+**Who can be aimed at.** `FUN_004450d0` at 0x4452e0: when the healer lacks
+`AllowFullHealthLinkedTarget` and the target is its own linked unit, the
+heal needs its "hurt and `RoleBonus` > 0" reason. So the medic can heal its
+linked ally once that ally is hurt, but can't link to it again.
+
+**Ending the link.** `FUN_00456de0` runs after every action (0x42cc07). For
+each unit with an Ongoing Attack or Heal whose linked unit exists (a unit
+killed outright leaves the link dangling, 0x456f4d), the link ends when:
+
+- the two are more than Range apart, Manhattan (0x456fb9);
+- either is knocked out (state 9 or 10);
+- the linker acted, unless the action record shows it made this very link
+  (0x456ff0), and either:
+  - StopOnAttack is set and the action was an attack or heal (types 4 and 5),
+    except one aimed at the linked unit when DontStopOnLinkTarget is set; or
+  - StopOnMove is set and the action was a move (type 3);
+- the linked unit doesn't carry the proto from the linker (`FUN_0044bb10`
+  with the linker as source, 0x457055).
+
+Ending it removes the proto sourced by the linker (`FUN_0044c7b0`), then
+calls `FUN_00450960`. That removes every `UnequipWithOngoingEnd` buff the
+linked unit carries from the linker, sets `+0x6c` to −1 and marks the
+record (`+0xa1`).
+
+The damage routine `FUN_00448a70` also calls `FUN_00450960` when a linker
+with StopOnDamage takes damage (0x448eb0). Nothing ends a link at turn end.
+
+**Ongoing ticks.** When the turn ends (record `+0xc8`), `FUN_004570c0`
+queues an extra heal from each linker to its linked unit, with `+0xc4` set.
+`FUN_00447cd0` returns at once for such a heal when OngoingMultiplier is 0
+(0x447d4b), so for the medic a tick does nothing.
+
+**Visuals.** At the end of every action's visuals (`FUN_0042d720` at
+0x42dbe8), at once:
+
+- A record with `+0xa1` has its beam removed (`FUN_00440630`): a 0.5s fade
+  out, and the linker's `link` puppet category off.
+- A record with `+0xa0` gets one built (`FUN_00440220(view, linked,
+  animate)`):
+  - Two nodes of a scrolling-strip class (ctor `FUN_00486250`, vtable
+    0x52214c), textured LinkArt and LinkArt2, are added to the board scene at
+    z 100 and 101.
+  - Their scroll speeds (`+0x1e0`) are 0.75 and 0.5 texture widths per
+    second; `update` (0x486450) does `offset -= speed × dt`.
+  - Each has a colour from `FUN_00450d90`.
+  - Each runs a follow action (`FUN_00403a60`, vtable 0x51aa7c, update
+    0x403dd0). Every frame it puts the strip's centre at the midpoint
+    between the linker's `BoneLaunchpoint` and 20 pt above the linked unit's
+    `BoneRoot` (each mirrored by its view's facing), rotates it to
+    `−atan2(dy, dx)`, and sets `scaleX = (length + 2 × 10) / texture width`,
+    `scaleY = 1`.
+  - The draw (0x486470) repeats the texture along u through a texture matrix,
+    `u' = (node +0x20) × u + offset`. If `+0x20` is the node's scaleX (not yet
+    confirmed), the texture tiles at its own size and flows from the medic
+    to the ally.
+  - It fades in over 0.5s, and turns on the linker's `link` puppet category:
+    the medic's `TF2-Medic_MuzzleFX` on `BoneLaunchpoint`.
+- The linked unit gets the equip visuals (`FUN_0043fae0`, as for the
+  engineer): its UpgradeScroll clip at once, whose own tag plays
+  `TF2_Ubercharge.mp3`, and the Ubercharge aura.
+
+**Ported:**
+
+- rules `OngoingSpec`, `HealSpec.linkedFullHealthAttach` and
+  `.allowFullHealthLinkedTarget`, `BuffSpec.unequipWithOngoingEnd`, and
+  `Unit.linkedTo`;
+- heal.ts `resolveLink` (from `resolveHeal`), the linked-target rule in
+  `canHealTarget`, and `endBrokenLinks` (`FUN_00456de0`, with StopOnDamage
+  read off the action's damage events), run after every action by moves.ts
+  and by the client;
+- `BuffRemoval.sourceUnitId`, so one medic's link never takes another's
+  ubercharge;
+- the client's log lines, the ubercharge's UpgradeScroll clip and aura
+  (preloaded through `#auraNamesInUse`).
+
+challenge100 "It Takes Two" now wins the way its name says. Deploy the
+soldier at 1,2, the medic links to it, the engineer upgrades it, it steps
+onto the Power square and fires once:
+`trunc(trunc((300 + 100) × 1.5) × 1.3) = 780`, less the Resist square's 20%
+= 624, which rounds to 625: the knight's exact HP.
+
+**Not ported:** the beam and the `link` category (`FUN_00440220` /
+`FUN_00440630`); the Ongoing tick, which does nothing for the medic; Ongoing
+Attack, which no unit has; and the proto removal on a check-ended link
+(`FUN_0044c7b0`), which only matters for a proto without
+`UnequipWithOngoingEnd`.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its

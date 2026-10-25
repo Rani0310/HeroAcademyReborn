@@ -3,6 +3,7 @@ import type {
   AttackSpec,
   ChainSpec,
   HealSpec,
+  OngoingSpec,
   AllyAbilitySpec,
   RaiseDeadSpec,
   GameSettings,
@@ -22,6 +23,7 @@ import {
   ownText,
   attrInt,
   attrFloat,
+  attrBool,
   attrsOf,
   requiredAttr,
   requiredChild,
@@ -104,6 +106,7 @@ export async function loadDatabase(
         "IgnoresEquipClassRestrictions",
       ),
       canDualWield: hasChild(entityEl, "CanDualWield"),
+      ongoing: parseOngoing(entityEl),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -194,6 +197,9 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     effects: info ? parseBuffEffects(info) : [],
     consume: parseConsume(info && childText(info, "ConsumeType")),
     consumesAllOthers: info ? hasChild(info, "ConsumesAllOthers") : false,
+    unequipWithOngoingEnd: info
+      ? hasChild(info, "UnequipWithOngoingEnd")
+      : false,
   };
 }
 
@@ -292,6 +298,31 @@ function parseHealSpec(
     allowFullHealthTarget:
       healEl?.getAttribute("AllowFullHealthTarget") === "true",
     attachOnHeal,
+    linkedFullHealthAttach:
+      buffs.get(healEl?.getAttribute("LinkedFullHealthAttachProtoID") ?? "") ??
+      null,
+    allowFullHealthLinkedTarget: healEl
+      ? attrBool(healEl, "AllowFullHealthLinkedTarget", true)
+      : true,
+  };
+}
+
+/**
+ * An entity's `<Ongoing>` (only the TF2 medic has one), or null - see
+ * OngoingSpec. What it leaves out starts as a type does (0x48eb26-0x48eb33):
+ * no Heal, Range 0, StopOnMove, StopOnAttack and StopOnDamage on,
+ * DontStopOnLinkTarget off.
+ */
+function parseOngoing(entityEl: Element): OngoingSpec | null {
+  const el = entityEl.querySelector(":scope > Ongoing");
+  if (!el) return null;
+  return {
+    heal: attrBool(el, "Heal", false),
+    range: attrInt(el, "Range", 0),
+    stopOnMove: attrBool(el, "StopOnMove", true),
+    stopOnAttack: attrBool(el, "StopOnAttack", true),
+    stopOnDamage: attrBool(el, "StopOnDamage", true),
+    dontStopOnLinkTarget: attrBool(el, "DontStopOnLinkTarget", false),
   };
 }
 

@@ -8,14 +8,19 @@ import {
   resolveHeal,
   resolveItemHeal,
   applyHealResult,
+  endBrokenLinks,
 } from "../heal.js";
-import { attachBuff } from "../buffs.js";
+import type { LinkCheck } from "../heal.js";
+import { attachBuff, effectiveStat } from "../buffs.js";
+import type { GameEvent } from "../combat.js";
+import type { Unit } from "../state.js";
 import {
   createUnit,
   unitStats,
   gameState,
   healSpec,
   buffSpec,
+  ongoingSpec,
 } from "./fixtures.js";
 
 const healerStats = (heal = {}, over: Parameters<typeof unitStats>[0] = {}) =>
@@ -939,4 +944,337 @@ test("resolveHeal: full-health links left at the end of the chain are dropped, a
   );
   deepEqual(healedIds(result), [[target.id, 400, false]]);
   deepEqual(result.consumed, [{ unitId: healer.id, buffName: "meat" }]);
+});
+
+// --- the TF2 medic's link --------------------------------------------------
+
+/** The medic's ubercharge: Power x1.5 for as long as the link lasts. */
+const ubercharge = buffSpec({
+  name: "tf2-ubercharge",
+  aura: "Ubercharge",
+  effects: [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ],
+  unequipWithOngoingEnd: true,
+});
+
+/** A healer shaped like the TF2 medic, its <Ongoing> and <CanHeal> overridable. */
+const medicStats = (
+  ongoing: Parameters<typeof ongoingSpec>[0] = {},
+  heal: Parameters<typeof healSpec>[0] = {},
+) =>
+  healerStats(
+    {
+      allowFullHealthTarget: true,
+      bindingHeal: 0.5,
+      reviveFraction: 0.25,
+      linkedFullHealthAttach: ubercharge,
+      allowFullHealthLinkedTarget: false,
+      ...heal,
+    },
+    { ongoing: ongoingSpec(ongoing) },
+  );
+
+/** `medic` linked to `ally` the way its heal links it: the ally carrying its ubercharge. */
+function link(medic: Unit, ally: Unit, spec = ubercharge): void {
+  medic.linkedTo = ally.id;
+  attachBuff(ally, spec, medic.id);
+}
+
+/** A link check for an action by `actorId`, everything else left out. */
+const check = (over: Partial<LinkCheck> = {}): LinkCheck => ({
+  actorId: null,
+  kind: "other",
+  targetId: null,
+  events: [],
+  ...over,
+});
+
+test("resolveHeal: a linking heal on an ally at full health links to it and staples its ubercharge on it, credited to the medic - healing nothing", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0, 0.5);
+  const ally = createUnit("a", unitStats({ power: 300 }), 0, 1, 0);
+  const state = gameState([medic, ally]);
+  const result = resolveHeal(state, medic.id, ally.id);
+  equal(result.link, ally.id);
+  deepEqual(result.hits, []);
+  equal(result.bindingHeal, 0, "the hurt medic binds nothing");
+  deepEqual(result.attached, [
+    { unitId: ally.id, spec: ubercharge, sourceUnitId: medic.id },
+  ]);
+  deepEqual(result.consumed, []);
+  deepEqual(result.events, [
+    { type: "link", unitId: medic.id, targetId: ally.id },
+    { type: "buffAttached", unitId: ally.id, buffName: "tf2-ubercharge" },
+  ]);
+
+  applyHealResult(state, result);
+  equal(medic.linkedTo, ally.id);
+  equal(effectiveStat(state, ally, "power"), 450);
+});
+
+test("resolveHeal: a linking healer's heal on a hurt ally is an ordinary heal, with no link", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  const result = resolveHeal(gameState([medic, ally]), medic.id, ally.id);
+  equal(result.link, null);
+  equal(result.hits[0].amount, 400);
+  deepEqual(result.attached, []);
+});
+
+test("resolveHeal: linking to another ally lets go of the first, taking back the medic's ubercharge - not another medic's", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const first = createUnit("a", unitStats(), 0, 1, 0);
+  const second = createUnit("b", unitStats(), 0, 0, 1);
+  attachBuff(first, ubercharge, 99); // another medic's, ahead of this one's
+  link(medic, first);
+  const state = gameState([medic, first, second]);
+  const result = resolveHeal(state, medic.id, second.id);
+  deepEqual(result.consumed, [
+    { unitId: first.id, buffName: "tf2-ubercharge", sourceUnitId: medic.id },
+  ]);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["buffConsumed", "unlink", "link", "buffAttached"],
+  );
+
+  applyHealResult(state, result);
+  equal(medic.linkedTo, second.id);
+  deepEqual(
+    first.buffs.map((b) => b.sourceUnitId),
+    [99],
+  );
+  deepEqual(
+    second.buffs.map((b) => b.sourceUnitId),
+    [medic.id],
+  );
+});
+
+test("resolveHeal: a link whose ally was killed outright has nothing to take back", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  medic.linkedTo = 999; // no longer on the board
+  const result = resolveHeal(gameState([medic, ally]), medic.id, ally.id);
+  deepEqual(result.consumed, []);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["link", "buffAttached"],
+  );
+});
+
+test("resolveHeal: a link with nothing to give is made on any ally, hurt or not - and offered", () => {
+  const medic = createUnit(
+    "m",
+    medicStats({}, { linkedFullHealthAttach: null }),
+    0,
+    0,
+    0,
+  );
+  const hurt = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  const state = gameState([medic, hurt]);
+  const result = resolveHeal(state, medic.id, hurt.id);
+  equal(result.link, hurt.id);
+  deepEqual(result.attached, []);
+  deepEqual(computeHealTargets(state, medic), [hurt]);
+});
+
+test("resolveHeal: an <Ongoing> without Heal doesn't link", () => {
+  const healer = createUnit("h", medicStats({ heal: false }), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  equal(resolveHeal(gameState([healer, ally]), healer.id, ally.id).link, null);
+});
+
+test("computeHealTargets: the medic isn't offered the ally it's linked to while it's at full health, but is once it's hurt; AllowFullHealthLinkedTarget, or a heal that could restore nothing, decide otherwise", () => {
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  const targets = (medic: Unit) =>
+    computeHealTargets(gameState([medic, ally]), medic).length;
+
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  link(medic, ally);
+  equal(targets(medic), 0);
+  ally.hp = 500;
+  equal(targets(medic), 1, "hurt: it heals it");
+
+  // A healer that restores nothing can't aim at its hurt linked ally.
+  const idle = createUnit("i", medicStats(), 0, 0, 0);
+  idle.stats = { ...idle.stats, roleBonus: 0 };
+  idle.linkedTo = ally.id;
+  equal(targets(idle), 0);
+
+  // With AllowFullHealthLinkedTarget it may link to the same ally again.
+  ally.hp = ally.maxHp;
+  const free = createUnit(
+    "f",
+    medicStats({}, { allowFullHealthLinkedTarget: true }),
+    0,
+    0,
+    0,
+  );
+  free.linkedTo = ally.id;
+  equal(targets(free), 1);
+});
+
+test("endBrokenLinks: a link holds within its range and ends beyond it, taking the ubercharge back", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 3, 0);
+  link(medic, ally);
+  const state = gameState([medic, ally]);
+  deepEqual(endBrokenLinks(state, check()), [], "3 squares: within range");
+  equal(medic.linkedTo, ally.id);
+
+  ally.x = 4;
+  deepEqual(endBrokenLinks(state, check()), [
+    { type: "buffConsumed", unitId: ally.id, buffName: "tf2-ubercharge" },
+    { type: "unlink", unitId: medic.id, targetId: ally.id },
+  ]);
+  equal(medic.linkedTo, null);
+  deepEqual(ally.buffs, []);
+  equal(effectiveStat(state, ally, "power"), 300);
+});
+
+test("endBrokenLinks: the ally or the medic being knocked out ends it", () => {
+  for (const down of ["ally", "medic"] as const) {
+    const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+    const ally = createUnit("a", unitStats(), 0, 1, 0);
+    link(medic, ally);
+    (down === "ally" ? ally : medic).knockedOut = true;
+    endBrokenLinks(gameState([medic, ally]), check());
+    equal(medic.linkedTo, null, down);
+  }
+});
+
+test("endBrokenLinks: the medic moving keeps it; a linker that stops on a move loses it", () => {
+  for (const [stopOnMove, kept] of [
+    [false, true],
+    [true, false],
+  ] as const) {
+    const medic = createUnit("tf2a-medic", medicStats({ stopOnMove }), 0, 0, 0);
+    const ally = createUnit("a", unitStats(), 0, 1, 0);
+    link(medic, ally);
+    endBrokenLinks(
+      gameState([medic, ally]),
+      check({ actorId: medic.id, kind: "move" }),
+    );
+    equal(medic.linkedTo !== null, kept, `stopOnMove ${stopOnMove}`);
+  }
+});
+
+test("endBrokenLinks: the medic attacking or healing anyone else ends it; healing its own ally, anyone else acting, or acting some other way doesn't", () => {
+  const OTHER = 77;
+  const cases: [
+    Parameters<typeof ongoingSpec>[0],
+    LinkCheck["kind"],
+    "ally" | "other",
+    boolean,
+  ][] = [
+    [{}, "attack", "other", false],
+    [{}, "heal", "other", false],
+    [{}, "heal", "ally", true],
+    [{}, "other", "other", true],
+    [{ stopOnAttack: false }, "attack", "other", true],
+    [{ dontStopOnLinkTarget: false }, "heal", "ally", false],
+  ];
+  for (const [ongoing, kind, at, kept] of cases) {
+    const medic = createUnit("tf2a-medic", medicStats(ongoing), 0, 0, 0);
+    const ally = createUnit("a", unitStats(), 0, 1, 0);
+    link(medic, ally);
+    endBrokenLinks(
+      gameState([medic, ally]),
+      check({
+        actorId: medic.id,
+        kind,
+        targetId: at === "ally" ? ally.id : OTHER,
+      }),
+    );
+    equal(medic.linkedTo !== null, kept, JSON.stringify([ongoing, kind, at]));
+  }
+
+  // Someone else attacking leaves it be.
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  link(medic, ally);
+  endBrokenLinks(
+    gameState([medic, ally]),
+    check({ actorId: ally.id, kind: "attack", targetId: OTHER }),
+  );
+  equal(medic.linkedTo, ally.id);
+});
+
+test("endBrokenLinks: the heal that made the link never ends it, even for a linker that stops on healing its own ally", () => {
+  const medic = createUnit(
+    "m",
+    medicStats({ dontStopOnLinkTarget: false }),
+    0,
+    0,
+    0,
+  );
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  link(medic, ally);
+  const made: GameEvent[] = [
+    { type: "link", unitId: medic.id, targetId: ally.id },
+  ];
+  endBrokenLinks(
+    gameState([medic, ally]),
+    check({ actorId: medic.id, kind: "heal", targetId: ally.id, events: made }),
+  );
+  equal(medic.linkedTo, ally.id);
+});
+
+test("endBrokenLinks: the medic taking damage ends it - not its ally taking damage, nor a linker that doesn't stop on damage", () => {
+  const damage = (unitId: number): GameEvent => ({
+    type: "damage",
+    unitId,
+    amount: 100,
+    hpBefore: 1000,
+    hpAfter: 900,
+  });
+  for (const [stopOnDamage, who, kept] of [
+    [true, "medic", false],
+    [true, "ally", true],
+    [false, "medic", true],
+  ] as const) {
+    const medic = createUnit(
+      "tf2a-medic",
+      medicStats({ stopOnDamage }),
+      0,
+      0,
+      0,
+    );
+    const ally = createUnit("a", unitStats(), 0, 1, 0);
+    link(medic, ally);
+    endBrokenLinks(
+      gameState([medic, ally]),
+      check({ events: [damage(who === "medic" ? medic.id : ally.id)] }),
+    );
+    equal(medic.linkedTo !== null, kept, `${stopOnDamage} ${who}`);
+  }
+});
+
+test("endBrokenLinks: an ally that no longer carries the medic's ubercharge ends it - and a link with nothing to give ends at once", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  medic.linkedTo = ally.id;
+  attachBuff(ally, ubercharge, 99); // another medic's doesn't count
+  const state = gameState([medic, ally]);
+  deepEqual(endBrokenLinks(state, check()), [
+    { type: "unlink", unitId: medic.id, targetId: ally.id },
+  ]);
+  equal(ally.buffs.length, 1, "the other medic's stays");
+
+  const giver = createUnit(
+    "g",
+    medicStats({}, { linkedFullHealthAttach: null }),
+    0,
+    0,
+    0,
+  );
+  giver.linkedTo = ally.id;
+  endBrokenLinks(gameState([giver, ally]), check());
+  equal(giver.linkedTo, null);
+});
+
+test("endBrokenLinks: a link whose ally was killed outright is left dangling, as in the original", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  medic.linkedTo = 999;
+  deepEqual(endBrokenLinks(gameState([medic]), check()), []);
+  equal(medic.linkedTo, 999);
 });

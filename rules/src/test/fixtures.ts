@@ -8,6 +8,7 @@ import type {
   UnitStats,
   AttackSpec,
   HealSpec,
+  OngoingSpec,
   AllyAbilitySpec,
   GameSettings,
   BuffSpec,
@@ -24,6 +25,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
     ...over,
   };
 }
@@ -35,6 +37,21 @@ export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
     attachOnHeal: [],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
+    ...over,
+  };
+}
+
+/** The TF2 medic's `<Ongoing>` unless overridden. */
+export function ongoingSpec(over: Partial<OngoingSpec> = {}): OngoingSpec {
+  return {
+    heal: true,
+    range: 3,
+    stopOnMove: false,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: true,
     ...over,
   };
 }
@@ -86,6 +103,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
+    ongoing: null,
     ...rest,
     attack: {
       knockback: 0,

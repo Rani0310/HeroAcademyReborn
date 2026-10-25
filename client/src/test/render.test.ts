@@ -59,6 +59,7 @@ function unit(x: number, y: number, over: Partial<Unit> = {}): Unit {
     buffs: [],
     soulsConsumed: 0,
     charge: 0,
+    linkedTo: null,
     ...over,
   } as unknown as Unit;
 }

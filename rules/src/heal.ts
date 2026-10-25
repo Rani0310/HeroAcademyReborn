@@ -70,6 +70,16 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   if (!heal || ally.id === healer.id || ally.player !== healer.player) {
     return false;
   }
+  // The ally it's linked to, only while there's HP for the heal to restore
+  // it, unless AllowFullHealthLinkedTarget (0x4452e0): the medic can't
+  // link to the same unit twice.
+  if (
+    !heal.allowFullHealthLinkedTarget &&
+    healer.linkedTo === ally.id &&
+    !(ally.hp < ally.maxHp && healer.stats.roleBonus > 0)
+  ) {
+    return false;
+  }
   if (ally.knockedOut) {
     // A revive needs the tile free - somebody may have stepped onto it.
     return heal.reviveFraction > 0 && !unitAt(state, ally.x, ally.y);
@@ -85,9 +95,9 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
  * Every ally `unit` could heal or revive right now: within
  * minRange..healRange (Manhattan distance), with a clear line of sight,
  * and only where the heal would actually achieve something - it restores
- * HP to someone (directly or down its chain), revives them, or attaches a
- * buff. Knocked-out allies are only offered when the unit can revive and
- * nobody is standing on their tile.
+ * HP to someone (directly or down its chain), revives them, attaches a
+ * buff or links to them. Knocked-out allies are only offered when the unit
+ * can revive and nobody is standing on their tile.
  *
  * That "achieves something" test is what keeps a full-health ally out of
  * the list unless the shaman's chain carries the heal on to someone hurt,
@@ -111,6 +121,7 @@ export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
     const result = resolveHeal(state, unit.id, ally.id);
     return (
       result.attached.length > 0 ||
+      result.link !== null ||
       result.hits.some((h) => h.amount > 0 || h.revived)
     );
   });
@@ -138,6 +149,8 @@ export interface HealResult {
   attached: BuffAttachment[];
   /** The healer's buffs the heal spends, and whatever goes with them - see resolveHeal. */
   consumed: BuffRemoval[];
+  /** The unit the heal linked the healer to instead of healing it (the TF2 medic's), or null - see resolveLink. */
+  link: number | null;
   events: GameEvent[];
 }
 
@@ -165,6 +178,18 @@ export function resolveHeal(
   if (!target) throw new Error(`resolveHeal: no unit with id ${targetId}`);
   const heal = healer.stats.heal;
   if (!heal) throw new Error(`resolveHeal: ${healer.typeName} can't heal`);
+
+  // A healer whose heal links (the TF2 medic) links to the ally instead -
+  // unless what it gives over a link is for an ally at full health and this
+  // one isn't, which just gets healed. The original's action executor tries
+  // the link (FUN_0044ff40, 0x42c0e8) before the heal itself, and the link
+  // turns the hurt one away at 0x44ffe4.
+  if (
+    healer.stats.ongoing?.heal &&
+    (!heal.linkedFullHealthAttach || isFullHealth(target))
+  ) {
+    return resolveLink(state, healer, target);
+  }
 
   const hits: HealHit[] = [];
   const attached: BuffAttachment[] = [];
@@ -311,8 +336,72 @@ export function resolveHeal(
     healerHpAfter,
     attached,
     consumed,
+    link: null,
     events,
   };
+}
+
+/**
+ * A linking heal - the original's FUN_0044ff40, the TF2 medic's "can link
+ * to a full-health ally to increase that ally's power". `healer` lets go of
+ * the ally it was linked to, if it was, taking back what it gave that ally
+ * (see linkRemovals), links to `target`, and staples its
+ * `linkedFullHealthAttach` on it, credited to itself, through the same
+ * equip routine a dock item uses (FUN_0044bef0 at 0x45007b): the medic's
+ * ubercharge, Power x1.5. It restores nothing and spends nothing: the heal
+ * proper (FUN_00447cd0) never runs.
+ */
+function resolveLink(state: GameState, healer: Unit, target: Unit): HealResult {
+  // One killed outright leaves its link dangling (see endBrokenLinks), and
+  // nothing to take back (FUN_00450960 at 0x4509a4).
+  const old = state.units.find((u) => u.id === healer.linkedTo);
+  const consumed = old ? linkRemovals(healer, old) : [];
+  const events: GameEvent[] = consumed.map((removal) => ({
+    type: "buffConsumed",
+    unitId: removal.unitId,
+    buffName: removal.buffName,
+  }));
+  if (old) {
+    events.push({ type: "unlink", unitId: healer.id, targetId: old.id });
+  }
+  events.push({ type: "link", unitId: healer.id, targetId: target.id });
+
+  const attached: BuffAttachment[] = [];
+  const proto = healer.stats.heal!.linkedFullHealthAttach;
+  if (proto) {
+    attached.push({ unitId: target.id, spec: proto, sourceUnitId: healer.id });
+    events.push({
+      type: "buffAttached",
+      unitId: target.id,
+      buffName: proto.name,
+    });
+  }
+  return {
+    healerId: healer.id,
+    hits: [],
+    bindingHeal: 0,
+    healerHpBefore: healer.hp,
+    healerHpAfter: healer.hp,
+    attached,
+    consumed,
+    link: target.id,
+    events,
+  };
+}
+
+/**
+ * What ending `linker`'s link takes off `linked`: every
+ * `<UnequipWithOngoingEnd/>` buff it carries from `linker` (FUN_00450960) -
+ * the medic's ubercharge.
+ */
+function linkRemovals(linker: Unit, linked: Unit): BuffRemoval[] {
+  return linked.buffs
+    .filter((b) => b.spec.unequipWithOngoingEnd && b.sourceUnitId === linker.id)
+    .map((b) => ({
+      unitId: linked.id,
+      buffName: b.spec.name,
+      sourceUnitId: linker.id,
+    }));
 }
 
 /**
@@ -381,6 +470,7 @@ export function resolveItemHeal(
     healerHpAfter: 0,
     attached: [],
     consumed: [],
+    link: null,
     events,
   };
 }
@@ -388,10 +478,13 @@ export function resolveItemHeal(
 /**
  * Writes a HealResult into `state` (mutating it): HP restored, knocked-out
  * units stood back up (and taken off `koCount`), the healer's spent buffs
- * dropped, buffs stapled on, the healer's binding heal. Meant to run on a
- * state the caller already owns/cloned.
+ * dropped, buffs stapled on, the healer's binding heal or its new link.
+ * Meant to run on a state the caller already owns/cloned.
  */
 export function applyHealResult(state: GameState, result: HealResult): void {
+  if (result.link !== null) {
+    state.units.find((u) => u.id === result.healerId)!.linkedTo = result.link;
+  }
   for (const hit of result.hits) {
     const unit = state.units.find((u) => u.id === hit.unitId);
     if (!unit) continue;
@@ -410,4 +503,78 @@ export function applyHealResult(state: GameState, result: HealResult): void {
     const healer = state.units.find((u) => u.id === result.healerId);
     if (healer) healer.hp = result.healerHpAfter;
   }
+}
+
+/** What one action did, as the link check after it sees it (see endBrokenLinks). */
+export interface LinkCheck {
+  /** The unit that acted, or null when none did (a power cast from the dock). */
+  actorId: number | null;
+  /** What it did: a link only minds a move, an attack or a heal (the original's action types 3, 4 and 5). */
+  kind: "move" | "attack" | "heal" | "other";
+  /** The unit it was aimed at, or null. */
+  targetId: number | null;
+  /** What it did (its result's events): who it took HP from, and whether it was the heal that made a link. */
+  events: readonly GameEvent[];
+}
+
+/**
+ * Ends every link the action `check` describes has broken, mutating
+ * `state`, and returns what happened - the original's FUN_00456de0, which
+ * the action executor runs after every action (0x42cc07). A link ends when:
+ * - the two stand more than its `range` apart (Manhattan), or either is
+ *   knocked out;
+ * - the linker moved, with `stopOnMove`, or attacked or healed, with
+ *   `stopOnAttack` - unless at the unit it's linked to, with
+ *   `dontStopOnLinkTarget`, or with the very heal that made the link
+ *   (0x456ff0);
+ * - the linker took damage, with `stopOnDamage` - the damage routine
+ *   (FUN_00448a70) ends it there and then (0x448eb0);
+ * - the unit it's linked to no longer carries the linker's
+ *   `linkedFullHealthAttach` from it (0x457055).
+ * The TF2 medic only moving (StopOnMove="false") leaves it be, while it
+ * stays within 3 squares. Ending a link takes back what it gave (see
+ * linkRemovals): the ubercharge comes off.
+ */
+export function endBrokenLinks(
+  state: GameState,
+  check: LinkCheck,
+): GameEvent[] {
+  const events: GameEvent[] = [];
+  for (const linker of state.units) {
+    const linked = state.units.find((u) => u.id === linker.linkedTo);
+    // A linked unit killed outright leaves the link dangling, as the
+    // original leaves it (0x456f4d).
+    if (!linked) continue;
+    // Only a linking heal ever sets linkedTo.
+    const ongoing = linker.stats.ongoing!;
+    const proto = linker.stats.heal!.linkedFullHealthAttach;
+    const acted =
+      check.actorId === linker.id &&
+      !check.events.some((e) => e.type === "link" && e.unitId === linker.id);
+    const ends =
+      manhattanDistance(linker, linked) > ongoing.range ||
+      linked.knockedOut ||
+      linker.knockedOut ||
+      (acted &&
+        ongoing.stopOnAttack &&
+        (check.kind === "attack" || check.kind === "heal") &&
+        !(ongoing.dontStopOnLinkTarget && check.targetId === linked.id)) ||
+      (acted && ongoing.stopOnMove && check.kind === "move") ||
+      (ongoing.stopOnDamage &&
+        check.events.some(
+          (e) => e.type === "damage" && e.unitId === linker.id,
+        )) ||
+      !linked.buffs.some(
+        (b) => b.sourceUnitId === linker.id && b.spec === proto,
+      );
+    if (!ends) continue;
+    const removals = linkRemovals(linker, linked);
+    dropBuffs(state, removals);
+    linker.linkedTo = null;
+    for (const { unitId, buffName } of removals) {
+      events.push({ type: "buffConsumed", unitId, buffName });
+    }
+    events.push({ type: "unlink", unitId: linker.id, targetId: linked.id });
+  }
+  return events;
 }

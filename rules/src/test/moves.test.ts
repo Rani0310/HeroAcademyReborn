@@ -16,6 +16,7 @@ import {
   healSpec,
   allyAbilitySpec,
   buffSpec,
+  ongoingSpec,
 } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
@@ -386,4 +387,63 @@ test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reporte
   deepEqual(state.units.find((u) => u.id === teammate.id)!.buffs, [
     { spec: rage, sourceUnitId: body.id },
   ]);
+});
+
+test("applyMoveVerbose: every action is followed by the link check - a heal links, and a move, an attack or a swap can end it", () => {
+  const ubercharge = buffSpec({ name: "uber", unequipWithOngoingEnd: true });
+  const medic = createUnit(
+    "medic",
+    unitStats({
+      power: 200,
+      roleBonus: 2,
+      maxRange: 2,
+      heal: healSpec({ linkedFullHealthAttach: ubercharge }),
+      ongoing: ongoingSpec(),
+    }),
+    0,
+    0,
+    0,
+  );
+  const ally = createUnit("ally", unitStats({ moveRange: 4 }), 0, 1, 0);
+  const ninja = createUnit(
+    "ninja",
+    unitStats({ allyAbility: allyAbilitySpec() }),
+    0,
+    0,
+    4,
+  );
+  const enemy = createUnit("enemy", unitStats(), 1, 0, 2);
+  const unlinks = (events: { type: string }[]) =>
+    events.filter((e) => e.type === "unlink").length;
+
+  const linked = applyMoveVerbose(gameState([medic, ally, ninja, enemy]), {
+    kind: "heal",
+    unitId: medic.id,
+    targetId: ally.id,
+  });
+  equal(linked.state.units[0]!.linkedTo, ally.id);
+  ok(linked.events.some((e) => e.type === "link"));
+  equal(unlinks(linked.events), 0, "the heal that made it");
+
+  const walked = applyMoveVerbose(linked.state, {
+    kind: "move",
+    unitId: ally.id,
+    x: 4,
+    y: 0,
+  });
+  equal(unlinks(walked.events), 1, "4 squares off");
+
+  const shot = applyMoveVerbose(linked.state, {
+    kind: "attack",
+    unitId: medic.id,
+    targetId: enemy.id,
+  });
+  equal(unlinks(shot.events), 1, "the medic attacked");
+
+  const swapped = applyMoveVerbose(linked.state, {
+    kind: "allyAbility",
+    unitId: ninja.id,
+    targetId: ally.id,
+  });
+  equal(unlinks(swapped.events), 1, "the ally swapped 4 squares off");
 });

@@ -3,6 +3,7 @@ export type {
   AttackSpec,
   ChainSpec,
   HealSpec,
+  OngoingSpec,
   AllyAbilitySpec,
   RaiseDeadSpec,
   GameSettings,
@@ -61,7 +62,7 @@ export {
   resolveAreaCast,
   applyAreaCastResult,
 } from "./combat.js";
-export type { HealHit, HealResult } from "./heal.js";
+export type { HealHit, HealResult, LinkCheck } from "./heal.js";
 export {
   healRange,
   healPower,
@@ -69,6 +70,7 @@ export {
   resolveHeal,
   resolveItemHeal,
   applyHealResult,
+  endBrokenLinks,
 } from "./heal.js";
 export type { Teleport, AllyAbilityResult } from "./ally-ability.js";
 export {

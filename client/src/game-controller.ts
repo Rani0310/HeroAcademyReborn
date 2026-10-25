@@ -23,6 +23,7 @@ import {
   computeHealTargets,
   resolveHeal,
   applyHealResult,
+  endBrokenLinks,
   computeAllyAbilityTargets,
   resolveAllyAbility,
   applyAllyAbilityResult,
@@ -38,6 +39,7 @@ import type {
   BuffAttachment,
   GameEvent,
   Hit,
+  LinkCheck,
   Rack,
   Rng,
 } from "@heroacademy/rules";
@@ -1887,6 +1889,9 @@ export class GameController {
       ]) {
         names.add(buff.aura);
       }
+      // And what its heal leaves on an ally it links to: the TF2 medic's
+      // ubercharge.
+      names.add(stats?.heal?.linkedFullHealthAttach?.aura ?? "");
       names.add(stats?.aura?.spec.aura ?? "");
       const aura = item?.buff?.aura;
       if (aura) names.add(aura);
@@ -4517,6 +4522,12 @@ export class GameController {
     // A cast has no attacker, so it's never a big attack.
     const flinchOf = this.#flinches(result.hits, info.damageType, false);
     const died = applyAreaCastResult(this.game, result);
+    this.#endLinks({
+      actorId: null,
+      kind: "other",
+      targetId: target?.id ?? null,
+      events: result.events,
+    });
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
     const strip = info.destroysGearClass;
@@ -4792,6 +4803,12 @@ export class GameController {
     this.#narrateBloodrage(enraged);
     unit.x = x;
     unit.y = y;
+    this.#endLinks({
+      actorId: unit.id,
+      kind: "move",
+      targetId: null,
+      events: [],
+    });
     // The Move clip itself doesn't move the puppet - BoneRoot has no
     // translation in it, it's an in-place walk cycle (checked directly
     // against Move01.PuppetAnim). This is what actually walks the sprite
@@ -5032,6 +5049,12 @@ export class GameController {
     const raging = this.#ragingIds();
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
+    this.#endLinks({
+      actorId: attacker.id,
+      kind: "attack",
+      targetId: defender.id,
+      events: result.events,
+    });
 
     let leechAmount = 0;
     for (const ev of result.events) {
@@ -5272,30 +5295,43 @@ export class GameController {
       }
     }
 
+    this.#endLinks({
+      actorId: healer.id,
+      kind: "heal",
+      targetId: target.id,
+      events: result.events,
+    });
+
     // A heal that restores no HP but staples something on isn't a heal in
     // the player's terms: it's the dwarf engineer shielding an ally
-    // ("Shields a single ally/crystal", per the original's own help text) or
-    // the TF2 engineer upgrading one's weapon ("Upgrades allies' weapons"),
-    // so it reads that way in the log too.
-    const hit = result.hits[0];
+    // ("Shields a single ally/crystal", per the original's own help text),
+    // the TF2 engineer upgrading one's weapon ("Upgrades allies' weapons")
+    // or the TF2 medic linking to one ("can link to a full-health ally to
+    // increase that ally's power"), so it reads that way in the log too.
+    // A link heals nobody, so it has no hit; every other heal has its
+    // target's.
+    const hit = result.hits[0]!;
+    const linked = result.link !== null;
     const attachedOnly =
-      !hit.revived && hit.amount === 0 && result.attached.length > 0;
+      !linked && !hit.revived && hit.amount === 0 && result.attached.length > 0;
     const upgrade = attachedOnly
       ? this.#powerups.get(result.attached[0]!.spec.name)
       : undefined;
     this.ui.log(
-      hit.revived
-        ? `${healer.typeName} revives ${target.typeName} with ${hit.hpAfter} HP.`
-        : upgrade?.kind === "gear"
-          ? `${healer.typeName} upgrades ${target.typeName} with ` +
-            `${result.attached[0]!.spec.name}. AP: ${this.game.ap}`
-          : attachedOnly
-            ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
-            : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
-              (result.bindingHeal > 0
-                ? `, healing itself for ${result.bindingHeal}`
-                : "") +
-              `. AP: ${this.game.ap}`,
+      linked
+        ? `${healer.typeName} links to ${target.typeName}. AP: ${this.game.ap}`
+        : hit.revived
+          ? `${healer.typeName} revives ${target.typeName} with ${hit.hpAfter} HP.`
+          : upgrade?.kind === "gear"
+            ? `${healer.typeName} upgrades ${target.typeName} with ` +
+              `${result.attached[0]!.spec.name}. AP: ${this.game.ap}`
+            : attachedOnly
+              ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
+              : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
+                (result.bindingHeal > 0
+                  ? `, healing itself for ${result.bindingHeal}`
+                  : "") +
+                `. AP: ${this.game.ap}`,
     );
     for (const extra of result.hits.slice(1)) {
       const chained = this.game.units.find((u) => u.id === extra.unitId);
@@ -5363,6 +5399,12 @@ export class GameController {
     const result = resolveAllyAbility(this.game, caster.id, target.id);
     applyAllyAbilityResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.AllyAbility ?? 1;
+    this.#endLinks({
+      actorId: caster.id,
+      kind: "other",
+      targetId: target.id,
+      events: result.events,
+    });
     this.ui.log(
       `${caster.typeName} swaps places with ${target.typeName}. AP: ${this.game.ap}`,
     );
@@ -5727,6 +5769,36 @@ export class GameController {
   }
 
   /**
+   * The link check the original runs after every action (rules'
+   * endBrokenLinks): ends whatever link `check`'s action broke - the TF2
+   * medic's, taking its ubercharge back - and says so.
+   */
+  #endLinks(check: LinkCheck): void {
+    this.#narrateBuffs(endBrokenLinks(this.game, check));
+  }
+
+  /** Says in the log what `events` did to buffs and links - none of it has an animation of its own here yet. */
+  #narrateBuffs(events: readonly GameEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === "unlink") {
+        const linker = this.#unitById(ev.unitId)!.typeName;
+        const linked = this.#unitById(ev.targetId)!.typeName;
+        this.ui.log(`${linker}'s link to ${linked} ends.`);
+        continue;
+      }
+      const u =
+        ev.type === "buffAttached" || ev.type === "buffConsumed"
+          ? this.#unitById(ev.unitId)
+          : null;
+      if (ev.type === "buffAttached" && u) {
+        this.ui.log(`${u.typeName} gains ${ev.buffName}.`);
+      } else if (ev.type === "buffConsumed" && u) {
+        this.ui.log(`${u.typeName}'s ${ev.buffName} wears off.`);
+      }
+    }
+  }
+
+  /**
    * Drives every unit-level visual/log reaction to a resolved hit list -
    * buff attach/consume narration, health-bar drains, knockback slides, KO
    * falls (+ the post-KO slow-motion window), and Damaged flinches -
@@ -5811,18 +5883,7 @@ export class GameController {
         this.#premiumRingHeldUntilMs.set(ev.unitId, hitMs(ev.unitId));
       }
     }
-    // Buff attach/consume have no dedicated animation yet - just narrate.
-    for (const ev of events) {
-      const u =
-        ev.type === "buffAttached" || ev.type === "buffConsumed"
-          ? this.#unitById(ev.unitId)
-          : null;
-      if (ev.type === "buffAttached" && u) {
-        this.ui.log(`${u.typeName} gains ${ev.buffName}.`);
-      } else if (ev.type === "buffConsumed" && u) {
-        this.ui.log(`${u.typeName}'s ${ev.buffName} wears off.`);
-      }
-    }
+    this.#narrateBuffs(events);
 
     // Schedule each bar's visible drain (or leech refill) from its
     // pre-change value, so it reads as a reaction to the hit rather than a

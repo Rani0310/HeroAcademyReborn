@@ -3,7 +3,12 @@ import { cloneState } from "./state.js";
 import { computeMoveRange, computeAttackTargets } from "./queries.js";
 import type { GameEvent } from "./combat.js";
 import { resolveAttack, applyAttackResult } from "./combat.js";
-import { computeHealTargets, resolveHeal, applyHealResult } from "./heal.js";
+import {
+  computeHealTargets,
+  resolveHeal,
+  applyHealResult,
+  endBrokenLinks,
+} from "./heal.js";
 import {
   computeAllyAbilityTargets,
   resolveAllyAbility,
@@ -91,32 +96,62 @@ export function applyMoveVerbose(
     const { stomped, enraged } = stompUnder(next, unit, move.x, move.y);
     events = [
       ...stomped.map((u): GameEvent => ({ type: "stomp", unitId: u.id })),
-      ...enraged.map(
-        (a): GameEvent => ({
-          type: "buffAttached",
-          unitId: a.unitId,
-          buffName: a.spec.name,
-        }),
-      ),
+      ...enraged.map((a): GameEvent => ({
+        type: "buffAttached",
+        unitId: a.unitId,
+        buffName: a.spec.name,
+      })),
     ];
     unit.x = move.x;
     unit.y = move.y;
     next.ap -= next.settings.actionCosts.Move ?? 1;
+    events.push(
+      ...endBrokenLinks(next, {
+        actorId: unit.id,
+        kind: "move",
+        targetId: null,
+        events,
+      }),
+    );
   } else if (move.kind === "attack") {
     const result = resolveAttack(next, move.unitId, move.targetId);
     applyAttackResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Attack ?? 1;
+    events.push(
+      ...endBrokenLinks(next, {
+        actorId: move.unitId,
+        kind: "attack",
+        targetId: move.targetId,
+        events: result.events,
+      }),
+    );
   } else if (move.kind === "heal") {
     const result = resolveHeal(next, move.unitId, move.targetId);
     applyHealResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Heal ?? 1;
+    events.push(
+      ...endBrokenLinks(next, {
+        actorId: move.unitId,
+        kind: "heal",
+        targetId: move.targetId,
+        events: result.events,
+      }),
+    );
   } else if (move.kind === "allyAbility") {
     const result = resolveAllyAbility(next, move.unitId, move.targetId);
     applyAllyAbilityResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.AllyAbility ?? 1;
+    events.push(
+      ...endBrokenLinks(next, {
+        actorId: move.unitId,
+        kind: "other",
+        targetId: move.targetId,
+        events: result.events,
+      }),
+    );
   } else {
     next.ap = 0;
   }

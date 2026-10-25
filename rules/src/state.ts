@@ -56,6 +56,11 @@ export interface Unit {
    * refillCharges). The Barbed Crystal's one charge is its thorns.
    */
   charge: number;
+  /**
+   * The id of the ally this unit's heal is linked to - the TF2 medic's
+   * link, the original's entity `+0x6c` - or null for none. See heal.ts.
+   */
+  linkedTo: number | null;
 }
 
 /**
@@ -128,6 +133,7 @@ export function createUnit(
     buffs: [],
     soulsConsumed: 0,
     charge: stats.maxCharge,
+    linkedTo: null,
   };
 }
 

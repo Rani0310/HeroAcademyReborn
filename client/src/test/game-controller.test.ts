@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
+  attachBuff,
   isBigAttack,
   resolveAttack,
   resolveHeal,
@@ -78,6 +79,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
+    ongoing: null,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -114,7 +116,14 @@ const buff = (name: string): BuffSpec => ({
   effects: [],
   consume: "never",
   consumesAllOthers: false,
+  unequipWithOngoingEnd: false,
 });
+/** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
+const UBER: BuffSpec = {
+  ...buff("uber"),
+  aura: "Uber",
+  unequipWithOngoingEnd: true,
+};
 
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
 const RAGE: BuffSpec = {
@@ -145,8 +154,36 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
-  // Drawn with RECRUIT_XML: a unit with an UpgradeWeapon clip.
-  ["recruit", stats({ name: "recruit" })],
+  // Drawn with RECRUIT_XML: a unit with UpgradeWeapon and UpgradeScroll
+  // clips.
+  ["recruit", stats({ name: "recruit", moveRange: 4 })],
+  // A healer whose heal links it to an ally at full health instead, leaving
+  // UBER on it while the link lasts - the TF2 medic.
+  [
+    "linker",
+    stats({
+      name: "linker",
+      maxRange: 2,
+      roleBonus: 2,
+      heal: {
+        reviveFraction: 0,
+        bindingHeal: 0,
+        rangeMultiplier: 1,
+        allowFullHealthTarget: true,
+        attachOnHeal: [],
+        linkedFullHealthAttach: UBER,
+        allowFullHealthLinkedTarget: false,
+      },
+      ongoing: {
+        heal: true,
+        range: 3,
+        stopOnMove: false,
+        stopOnAttack: true,
+        stopOnDamage: true,
+        dontStopOnLinkTarget: true,
+      },
+    }),
+  ],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
@@ -165,6 +202,8 @@ const DATABASE = new Map<string, UnitStats>([
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
       bloodrage: RAGE,
     }),
@@ -213,6 +252,8 @@ const DATABASE = new Map<string, UnitStats>([
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
     } as Partial<UnitStats>),
   ],
@@ -241,6 +282,8 @@ const DATABASE = new Map<string, UnitStats>([
             rangeMultiplier: 1,
             allowFullHealthTarget: false,
             attachOnHeal: [...attachOnHeal],
+            linkedFullHealthAttach: null,
+            allowFullHealthLinkedTarget: true,
           },
         } as Partial<UnitStats>),
       ] as const,
@@ -283,6 +326,8 @@ const DATABASE = new Map<string, UnitStats>([
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
     } as Partial<UnitStats>),
   ],
@@ -297,6 +342,8 @@ const DATABASE = new Map<string, UnitStats>([
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
       attack: {
         ...stats().attack,
@@ -514,6 +561,8 @@ const DATABASE = new Map<string, UnitStats>([
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
     } as Partial<UnitStats>),
   ],
@@ -596,6 +645,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
       deploySound: "sound/Equip_Gun.mp3",
     }),
   ],
+  // What the linker's link leaves on its ally (see DATABASE).
+  ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
   // A weapon a dual-wielder carries as its second (see DATABASE).
   [
     "twinsword",
@@ -1030,6 +1081,7 @@ function near(actual: number, expected: number, message?: string): void {
 const CLIP_SECONDS: Record<string, number> = {
   Deploy: 0.4,
   UpgradeWeapon: 1,
+  UpgradeScroll: 1,
   AttackMove: 0.8,
   Ability2: 0.3,
   AbilityBig: 0.3,
@@ -1119,12 +1171,13 @@ const CHAMPION_XML = TEST_PUPPET_XML.replace(
       .join("") +
     "</Puppet>",
 );
-/** The test puppet plus an UpgradeWeapon clip with its own sound, the way every TF2 unit's has TF2_WeaponUpgrade.mp3. */
+/** The test puppet plus an UpgradeWeapon clip with its own sound, the way every TF2 unit's has TF2_WeaponUpgrade.mp3, and an UpgradeScroll clip. */
 const RECRUIT_XML = TEST_PUPPET_XML.replace(
   "</Puppet>",
   `  <Anim type="UpgradeWeapon" name="test/UpgradeWeapon">
     <Tag Type="PlaySound" Time="0" Filename="sound/Test_Upgrade.mp3"/>
   </Anim>
+  <Anim type="UpgradeScroll" name="test/UpgradeScroll"/>
 </Puppet>`,
 );
 /** The test puppet plus a Cheer that changes picture halfway through its 1s, and two ways to be beaten. */
@@ -1534,6 +1587,7 @@ const AURAS = new Map<string, AuraInfo>([
   ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
   ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
   ["Defiance", { effect: "aura/defiance", zOrder: -10, offsetY: 0 }],
+  ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0 }],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -1660,9 +1714,10 @@ beforeEach(() => {
       }
       if (url.endsWith("/fx/smoulder.Puppet")) return SMOULDER_XML;
       // The odd healers, each with its own glow on its Ability.
-      const healer = /\/test\/(warden|upgrader|binder|tinkerer)\.Puppet$/.exec(
-        url,
-      )?.[1];
+      const healer =
+        /\/test\/(warden|upgrader|linker|binder|tinkerer)\.Puppet$/.exec(
+          url,
+        )?.[1];
       if (healer) return SORCERER_XML.replace("fx/glow", `fx/${healer}Glow`);
       if (url.endsWith("/test/bard.Puppet")) {
         return TEST_PUPPET_XML.replace(
@@ -2203,6 +2258,7 @@ test("a hit that changes no health shows no health bar", async () => {
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
       consumesAllOthers: false,
+      unequipWithOngoingEnd: false,
     },
     sourceUnitId: orc.id,
   });
@@ -4753,6 +4809,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
       consumesAllOthers: false,
+      unequipWithOngoingEnd: false,
     },
     sourceUnitId: orc.id,
   });
@@ -4820,6 +4877,106 @@ test("a heal that leaves a piece of gear upgrades the ally: it plays the gear's 
   // Upgraded once, it isn't offered again.
   game.handleTileClick(2, 2);
   deepEqual(game.healTargets, []);
+});
+
+/** A linker beside a recruit at full health, a hurt archer and an orc in its reach. */
+const INFIRMARY = [
+  placed("linker", 2, 2),
+  placed("recruit", 2, 3),
+  placed("archer", 2, 1, 0, { healthFraction: 0.5 }),
+  placed("orc", 4, 2, 1),
+];
+
+test("a linking heal on an ally at full health links to it instead of healing it: the ally plays its ubercharge's equip clip at once and wears its aura, and isn't offered again", async () => {
+  const { game, log, unit, clip, frames } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const recruit = unit("recruit");
+  equal(unit("linker").linkedTo, recruit.id);
+  deepEqual(buffNames(recruit), ["uber"]);
+  equal(recruit.buffs[0]!.sourceUnitId, unit("linker").id);
+  ok(log.includes("linker links to recruit. AP: 4"));
+  equal(clip(unit("linker")), "Ability");
+  equal(clip(recruit), "UpgradeScroll");
+  deepEqual(
+    aurasOn(frames.at(-1)!, recruit).map(([zOrder]) => zOrder),
+    [100],
+  );
+
+  game.handleTileClick(2, 2);
+  deepEqual(
+    game.healTargets.map((u) => u.typeName),
+    ["archer"],
+    "not the recruit again",
+  );
+});
+
+test("a link ends when its healer heals someone else, taking the ubercharge back, and the log says so", async () => {
+  const { game, log, unit } = await board(INFIRMARY);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(unit("linker").linkedTo, null);
+  deepEqual(buffNames(unit("recruit")), []);
+  ok(log.includes("linker's link to recruit ends."));
+  ok(log.includes("recruit's uber wears off."));
+});
+
+test("a link ends when its healer attacks", async () => {
+  const { game, log } = await board(INFIRMARY);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  ok(log.includes("linker's link to recruit ends."));
+});
+
+test("a link ends when its ally walks more than 3 squares off - not when it stays within them", async () => {
+  const { game, log } = await board(INFIRMARY);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(4, 3);
+  equal(log.includes("linker's link to recruit ends."), false, "3 off");
+  game.handleTileClick(4, 3);
+  game.handleTileClick(5, 4);
+  ok(log.includes("linker's link to recruit ends."), "5 off");
+});
+
+test("a link ends when a swap carries its ally out of reach", async () => {
+  const { game, log, unit } = await board([
+    ...INFIRMARY,
+    placed("ninja", 8, 4),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(8, 4);
+  game.handleTileClick(2, 3);
+  equal(unit("recruit").x, 8);
+  ok(log.includes("linker's link to recruit ends."));
+});
+
+test("an enemy's link ends when a spell hurts its healer", async () => {
+  const { game, log, unit } = await board(
+    [placed("knight", 2, 2), placed("linker", 5, 2, 1), placed("orc", 6, 2, 1)],
+    {},
+    { hand: ["inferno"] },
+  );
+  const linker = unit("linker");
+  linker.linkedTo = unit("orc").id;
+  attachBuff(unit("orc"), UBER, linker.id);
+  game.handleHandClick(0);
+  game.handleTileClick(5, 2);
+  equal(linker.linkedTo, null);
+  ok(log.includes("linker's link to orc ends."));
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {

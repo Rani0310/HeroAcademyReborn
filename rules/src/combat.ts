@@ -80,7 +80,11 @@ export type GameEvent =
   /** A barrier buff absorbed the hit whole - `unitId` took no damage. */
   | { type: "blocked"; unitId: number }
   | { type: "buffAttached"; unitId: number; buffName: string }
-  | { type: "buffConsumed"; unitId: number; buffName: string };
+  | { type: "buffConsumed"; unitId: number; buffName: string }
+  /** `unitId`'s heal linked it to `targetId` - the TF2 medic's (see heal.ts). */
+  | { type: "link"; unitId: number; targetId: number }
+  /** `unitId`'s link to `targetId` ended (see heal.ts). */
+  | { type: "unlink"; unitId: number; targetId: number };
 
 /** What one attacked unit takes from a single attack. */
 export interface Hit {
@@ -108,6 +112,8 @@ export interface BuffAttachment {
 export interface BuffRemoval {
   unitId: number;
   buffName: string;
+  /** Only one `sourceUnitId` put there - what a link takes with it (see heal.ts). */
+  sourceUnitId?: number;
 }
 
 /**
@@ -871,13 +877,11 @@ export function resolveAttack(
       ? [{ type: "lunge", unitId: attacker.id, ...lunge } as const]
       : []),
     ...stomped.map((unitId): GameEvent => ({ type: "stomp", unitId })),
-    ...enraged.map(
-      (a): GameEvent => ({
-        type: "buffAttached",
-        unitId: a.unitId,
-        buffName: a.spec.name,
-      }),
-    ),
+    ...enraged.map((a): GameEvent => ({
+      type: "buffAttached",
+      unitId: a.unitId,
+      buffName: a.spec.name,
+    })),
     ...(raised
       ? [{ type: "raise", unitId: raised.id, bodyId: target.id } as const]
       : []),
@@ -1306,10 +1310,14 @@ export function dropBuffs(
   state: GameState,
   removals: readonly BuffRemoval[],
 ): void {
-  for (const { unitId, buffName } of removals) {
+  for (const { unitId, buffName, sourceUnitId } of removals) {
     const unit = state.units.find((u) => u.id === unitId);
     if (!unit) continue;
-    const i = unit.buffs.findIndex((b) => b.spec.name === buffName);
+    const i = unit.buffs.findIndex(
+      (b) =>
+        b.spec.name === buffName &&
+        (sourceUnitId === undefined || b.sourceUnitId === sourceUnitId),
+    );
     if (i !== -1) unit.buffs.splice(i, 1);
   }
 }

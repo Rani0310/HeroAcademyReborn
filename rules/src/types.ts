@@ -52,6 +52,34 @@ export interface BuffSpec {
    * Tribe unit's enraged attack spends the whole team's Bloodrage.
    */
   consumesAllOthers: boolean;
+  /**
+   * `<UnequipWithOngoingEnd/>` (BuffInfo `+0x25`, only `tf2-ubercharge`):
+   * it comes off the unit when the link that put it there ends - see
+   * heal.ts endBrokenLinks.
+   */
+  unequipWithOngoingEnd: boolean;
+}
+
+/**
+ * A unit's `<Ongoing Heal="true" ...>` (only the TF2 medic's): its heal
+ * links it to an ally at full health instead of healing it, and the link
+ * holds until one of these ends it (see heal.ts). Its `OngoingMultiplier`
+ * scales a heal the link repeats at each turn's end, which the medic's 0.0
+ * makes nothing, and its `LinkArt`s are the beam's - neither is read.
+ */
+export interface OngoingSpec {
+  /** `Heal` (`+0x1a0`): it's a heal that links. False also when the tag is there without it. */
+  heal: boolean;
+  /** `Range` (`+0x1a4`, default 0): the most squares apart, Manhattan, the two can stand. */
+  range: number;
+  /** `StopOnMove` (`+0x1a8`, default true): the linker moving ends it. */
+  stopOnMove: boolean;
+  /** `StopOnAttack` (`+0x1a9`, default true): the linker attacking or healing ends it. */
+  stopOnAttack: boolean;
+  /** `StopOnDamage` (`+0x1aa`, default true): the linker taking damage ends it. */
+  stopOnDamage: boolean;
+  /** `DontStopOnLinkTarget` (`+0x1ab`, default false): except an attack or heal aimed at the linked unit itself. */
+  dontStopOnLinkTarget: boolean;
 }
 
 /**
@@ -109,6 +137,18 @@ export interface HealSpec {
    * it - it's the point - but not one that already carries it.
    */
   attachOnHeal: BuffSpec[];
+  /**
+   * `<CanHeal LinkedFullHealthAttachProtoID="...">` (`+0x130`, the TF2
+   * medic's `tf2-ubercharge`): what a linking heal (see `OngoingSpec`)
+   * staples onto the ally it links to. Null for none.
+   */
+  linkedFullHealthAttach: BuffSpec | null;
+  /**
+   * `<CanHeal AllowFullHealthLinkedTarget>` (`+0x19b`, default true; the
+   * medic's is false): whether the unit it's linked to can be aimed at
+   * again while there's no HP to restore it.
+   */
+  allowFullHealthLinkedTarget: boolean;
 }
 
 /**
@@ -465,6 +505,8 @@ export interface UnitStats {
   canDualWield: boolean;
   /** `<IgnoresEquipClassRestrictions/>` (the orc chieftain, the Shaolin units): it can carry two pieces of gear of the same `<EquipCategory>`. */
   ignoresEquipClassRestrictions: boolean;
+  /** `<Ongoing>`: the TF2 medic's link (see `OngoingSpec`). Null for every other type. */
+  ongoing: OngoingSpec | null;
 }
 
 export interface GameSettings {

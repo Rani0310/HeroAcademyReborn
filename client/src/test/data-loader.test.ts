@@ -64,6 +64,13 @@ const DB = `<database>
     <CanHeal AttachHealProto="bareGear"/>
   </entity>
 
+  <entity name="mediclike">
+    <CanHeal AllowFullHealthLinkedTarget="false" LinkedFullHealthAttachProtoID="uberlike"/>
+    <Ongoing Heal="true" Range="3" StopOnMove="false" DontStopOnLinkTarget="true"/>
+  </entity>
+  <entity name="bareongoing"><Ongoing/></entity>
+  <entity name="uberlike"><Type>buff</Type><BuffInfo><UnequipWithOngoingEnd/></BuffInfo></entity>
+
   <entity name="reviveonly">
     <CanRevive/>
   </entity>
@@ -273,6 +280,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -288,6 +296,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
       { kind: "modifyStat", stat: "power", mode: "multiply", value: 0 },
     ],
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -296,6 +305,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -305,6 +315,34 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   equal(buffs.get("b_dmgp")!.consume, "onDamagedPhysical");
   // <ConsumesAllOthers/> (only bloodrageBuff has it)
   equal(buffs.get("bloodrageBuff")!.consumesAllOthers, true);
+});
+
+test("loadDatabase: an <Ongoing> heal - the TF2 medic's link - with what it leaves out starting as a type does, and what its link gives", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const buffs = await loadBuffs("db.xml");
+  const db = await loadDatabase("db.xml", buffs);
+  equal(buffs.get("uberlike")!.unequipWithOngoingEnd, true);
+  deepEqual(db.get("mediclike")!.ongoing, {
+    heal: true,
+    range: 3,
+    stopOnMove: false,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: true,
+  });
+  const heal = db.get("mediclike")!.heal!;
+  ok(buffs.get("uberlike"));
+  equal(heal.linkedFullHealthAttach, buffs.get("uberlike"));
+  equal(heal.allowFullHealthLinkedTarget, false);
+  deepEqual(db.get("bareongoing")!.ongoing, {
+    heal: false,
+    range: 0,
+    stopOnMove: true,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: false,
+  });
+  equal(db.get("knight")!.ongoing, null);
 });
 
 test("loadDatabase: a <Bloodrage> unit gets nothing when there's no bloodrageBuff to give it", async () => {
@@ -338,6 +376,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     rangeMultiplier: 1.5,
     allowFullHealthTarget: true,
     attachOnHeal: [buffs.get("poison")],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
   });
   deepEqual(knight.attack, {
     knockback: 1,
@@ -390,6 +430,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
     attachOnHeal: [],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
   });
   // One naming gear - the TF2 engineer's tf2-gun - resolves to it.
   const gear = buffs.get("bareGear");
@@ -401,6 +443,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
     attachOnHeal: [],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
   });
 
   // The ninja's TeleportSwap; a bare <AllyAbility/> neither swaps nor
@@ -430,6 +474,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 5 }],
       consume: "never",
       consumesAllOthers: false,
+      unequipWithOngoingEnd: false,
     },
     range: 1,
   });
@@ -599,6 +644,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
