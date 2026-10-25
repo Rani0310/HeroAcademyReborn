@@ -2054,9 +2054,27 @@ queues an extra heal from each linker to its linked unit, with `+0xc4` set.
     `−atan2(dy, dx)`, and sets `scaleX = (length + 2 × 10) / texture width`,
     `scaleY = 1`.
   - The draw (0x486470) repeats the texture along u through a texture matrix,
-    `u' = (node +0x20) × u + offset`. If `+0x20` is the node's scaleX (not yet
-    confirmed), the texture tiles at its own size and flows from the medic
-    to the ally.
+    `u' = (node +0x20) × u + offset`, with `GL_REPEAT` on S. `libcocos2d.dll`'s
+    accessors confirm `CCNode +0x20` is scaleX (`getScaleX` at 0x100034b0;
+    `+0x1c` rotation, `+0x24` scaleY, `+0x60` content size, `+0x68` content
+    size in pixels). So the texture tiles at its own width and flows from the
+    medic to the ally.
+  - The draw is multitextured. Unit 0 is the scrolling art, combined as
+    `texture RGB × primary alpha` (`GL_COMBINE`, `OPERAND1_RGB =
+    GL_SRC_ALPHA`). Unit 1 is `Effects/Textures/MedicHealFX_Mask01.png`,
+    which the class's own init loads (0x522120, `FUN_00486360`), stretched
+    over the whole strip with fixed UVs and modulated in. The mask is white
+    with an alpha fade at all four edges.
+  - The primary colour is the side colour (`FUN_00450d90`: player 0
+    (50, 50, 235) and player 1 (235, 50, 50) by default) premultiplied by
+    opacity. The combine only uses its alpha, so the beam keeps its art's own
+    colours; only the fades reach the screen.
+  - `FUN_00486360` also does `scheduleUpdateWithPriority(1)`. The scroll is
+    an update, not an action, so it keeps running through the fade-out.
+  - z 100 and 101 sit over every unit. The board's own z for a unit is
+    `FUN_004543f0` (GameBoard vtable `+0xa8`): `10 × (rows − row) + 10`,
+    60 at most. The board scene's `+0xec` is plain `CCNode::addChild(node,
+    z)`.
   - It fades in over 0.5s, and turns on the linker's `link` puppet category:
     the medic's `TF2-Medic_MuzzleFX` on `BoneLaunchpoint`.
 - The linked unit gets the equip visuals (`FUN_0043fae0`, as for the
@@ -2083,8 +2101,26 @@ onto the Power square and fires once:
 `trunc(trunc((300 + 100) × 1.5) × 1.3) = 780`, less the Resist square's 20%
 = 624, which rounds to 625: the knight's exact HP.
 
-**Not ported:** the beam and the `link` category (`FUN_00440220` /
-`FUN_00440630`); the Ongoing tick, which does nothing for the medic; Ongoing
+**The beam, ported** (2026-10-25):
+
+- `OngoingSpec.linkArt`/`linkArt2`;
+- the controller's `#linkBeamDraws`, which builds each beam from the units'
+  current clips and drawn positions every frame;
+- `#showLinks`, which fades a beam in when an action makes its link, and
+  freezes and fades it out when an action ends it;
+- undo or board start shows a beam at once, as the original's unanimated
+  calls (0x42b655, 0x42b672, 0x43ece2) do;
+- the `link` category while a beam is up;
+- render.ts `#drawLinkBeams`: the art tiled on an offscreen strip, the mask
+  applied with `destination-in`, then drawn turned into place at the
+  beam's opacity, after the units and target icons and before front cast
+  effects.
+
+The remake measures the strip at the midpoint's tile scale, as it does the
+chain bolts. It draws no beam for a link whose ally was killed outright,
+where the original would leave its beam frozen.
+
+**Not ported:** the Ongoing tick, which does nothing for the medic; Ongoing
 Attack, which no unit has; and the proto removal on a check-ended link
 (`FUN_0044c7b0`), which only matters for a proto without
 `UnequipWithOngoingEnd`.

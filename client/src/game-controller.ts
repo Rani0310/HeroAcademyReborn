@@ -68,6 +68,8 @@ import type {
   AuraDraw,
   CastEffectDraw,
   ChainBoltDraw,
+  LinkBeamDraw,
+  LinkBeamEnd,
   EffectFlashDraw,
   FlyoutDraw,
   HealCrossDraw,
@@ -273,6 +275,23 @@ function healthCategory(hp: number, maxHp: number): string {
 
 /** The category a puppet wears while its unit holds a charge, by the name the original looks up (0x51ed4c) - see #poseCategories. */
 const CHARGE_CATEGORY = "Charge";
+
+/**
+ * The puppet category a linker's art takes on while its link beam shows:
+ * the TF2 medic's medigun glow (TF2-Medic_MuzzleFX, on BoneLaunchpoint).
+ * The beam's builder sets it as the beam goes up (FUN_00440220, the "link"
+ * at 0x51ed60) and its remover clears it as the beam starts to fade
+ * (FUN_00440630).
+ */
+const LINK_CATEGORY = "link";
+/** The mask every link beam is drawn through - named by the beam node's own init (FUN_00486360, the string at 0x522120), not by the data. */
+const LINK_BEAM_MASK = "Effects/Textures/MedicHealFX_Mask01.png";
+/** How fast a link beam's two layers scroll along it, LinkArt's then LinkArt2's, in art widths a second: the beam node's `+0x1e0`, 0.75 (0x51f768) and 0.5 (0x51f190), taken off its texture offset every frame (FUN_00486450). */
+const LINK_BEAM_SCROLL_SPEEDS = [0.75, 0.5];
+/** How long a link's beam takes to fade in as an action makes the link, or out as one ends it (CCFadeIn and CCFadeOut of 0.5s, 0x51f190). */
+const LINK_BEAM_FADE_SECONDS = 0.5;
+/** How far above the linked unit's BoneRoot its beam ends, in cocos points: the ccp(0, 20.0) (0x52c324) the beam's follow action adds there (0x403f53). */
+const LINK_BEAM_TARGET_LIFT_POINTS = 20;
 
 /**
  * Whether a unit's `anim` spawns its SpawnEffectGroup tags that have no
@@ -1024,6 +1043,23 @@ export class GameController {
   #healCrosses: { x: number; y: number; index: number; startMs: number }[] = [];
   /** HealingCross.png - see #loadHealCrossArt(). Null if it failed to load, and then no cross is drawn. */
   #healCrossImage: HTMLImageElement | null = null;
+  /** Every link beam art the board's linkers name (OngoingSpec.linkArt/linkArt2), by path - see #loadLinkBeamArt(). One that failed to load is missing, and that layer isn't drawn. */
+  #linkBeamImages = new Map<string, HTMLImageElement>();
+  /** LINK_BEAM_MASK - null with no linker on the board, or if it failed to load, and then a beam goes unmasked. */
+  #linkBeamMask: HTMLImageElement | null = null;
+  /** The beam each linker shows, by linker id: whom it runs to, when it went up (its scroll starts there), and whether it fades in - only one an action has just made does (see #showLinks). Kept in step with rules state by #linkBeamDraws. */
+  #linkBeams = new Map<
+    number,
+    { targetId: number; startMs: number; fadesIn: boolean }
+  >();
+  /** Each linker's beam as it was last drawn, and when it went up - what's left fading out when its link ends (see #showLinks). */
+  #lastLinkBeams = new Map<number, { beam: LinkBeamDraw; startMs: number }>();
+  /** Beams fading out where they were last drawn, from `fadeStartMs`, still scrolling from `startMs`. */
+  #fadingLinkBeams: {
+    beam: LinkBeamDraw;
+    startMs: number;
+    fadeStartMs: number;
+  }[] = [];
   /** This puzzle's deploy-zone tiles (see PuzzleData.deployZone) - `player` 0 is the human's, `player` 1 the opponent's (drawn only). */
   #deployZone: { x: number; y: number; player: number }[];
   /** This puzzle's premium/special board squares (see PuzzleData.premiumTiles) - Power/Defense/Resist/Speed/etc. render.ts draws each type's settings.xml overlay art on its tile. */
@@ -1468,6 +1504,7 @@ export class GameController {
       this.#loadFlyoutFonts(),
       this.#loadBannerFont(),
       this.#loadHealCrossArt(),
+      this.#loadLinkBeamArt(),
     ]);
     // After #loadPuppets (it reads each unit's spawnEffectTags).
     await this.#preloadEffects();
@@ -1828,6 +1865,29 @@ export class GameController {
       console.warn('Blocked-target icon art not found: "NO_Symbol"');
   }
 
+  /** Loads the art of every link beam the board's units could show, and the mask they're all drawn through - see #linkBeamImages. Nothing when no unit on the board links. */
+  async #loadLinkBeamArt(): Promise<void> {
+    const paths = new Set<string>();
+    for (const typeName of this.#boardTypeNames()) {
+      const ongoing = this.#database.get(typeName)?.ongoing;
+      for (const path of [ongoing?.linkArt, ongoing?.linkArt2]) {
+        if (path) paths.add(path);
+      }
+    }
+    if (paths.size === 0) return;
+    await Promise.all([
+      ...[...paths].map(async (path) => {
+        const img = await loadTexture(path);
+        if (img) this.#linkBeamImages.set(path, img);
+        else console.warn(`Link beam art not found: "${path}"`);
+      }),
+      loadTexture(LINK_BEAM_MASK).then((img) => {
+        this.#linkBeamMask = img;
+        if (!img) console.warn(`Link beam mask not found: "${LINK_BEAM_MASK}"`);
+      }),
+    ]);
+  }
+
   /** Loads the heal crosses' plus sign - see #healCrossImage. */
   async #loadHealCrossArt(): Promise<void> {
     this.#healCrossImage = await loadTexture("HealingCross.png");
@@ -1940,6 +2000,7 @@ export class GameController {
       healthCategory(this.#poseHp(unit, this.#animMs), unit.maxHp),
     );
     if (unit.charge > 0) categories.add(CHARGE_CATEGORY);
+    if (this.#beamTarget(unit)) categories.add(LINK_CATEGORY);
     return categories;
   }
 
@@ -2271,6 +2332,8 @@ export class GameController {
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
+    /** The clip each unit with a puppet shows this frame - where its bones are. */
+    const clips = new Map<number, { name: AnimName; localT: number }>();
     const unitOpacity = new Map<number, number>();
     const facings = new Map<number, 1 | -1>();
     const artOffsets = new Map<number, { x: number; y: number }>();
@@ -2306,6 +2369,7 @@ export class GameController {
         // Attack ends, rather than sticking on its last direction.
         const anim = this.#currentAnim(unit, puppet, this.#animMs);
         animName = anim.name;
+        clips.set(unit.id, anim);
         if (this.#observer?.unitClip) {
           // #animState's start only belongs to the clip on show when the
           // names match: a unit whose flinch is scheduled for the
@@ -2820,6 +2884,7 @@ export class GameController {
     // Chain bolts/bursts and sprite launch flashes - see #spawnChain/
     // #spawnLaunchArt. One not due yet is kept but not drawn; one whose
     // look has run out is dropped.
+    const linkBeams = this.#linkBeamDraws(visualPositions, clips);
     const chainBolts: ChainBoltDraw[] = [];
     const effectFlashes: EffectFlashDraw[] = [];
     this.#effectSprites = this.#effectSprites.filter((sprite) => {
@@ -2959,6 +3024,7 @@ export class GameController {
       smokePuffs,
       projectiles,
       chainBolts,
+      linkBeams,
       effectFlashes,
       flyouts,
       banners,
@@ -5281,6 +5347,7 @@ export class GameController {
     const raging = this.#ragingIds();
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
+    this.#showLinks(result.events);
     // What the heal equips shows at once, while the healer is still winding
     // up: for every unit it equips, the original's heal visuals call the
     // Equip case's own FUN_0043fae0, with no delay (FUN_0042d720 at
@@ -5771,10 +5838,170 @@ export class GameController {
   /**
    * The link check the original runs after every action (rules'
    * endBrokenLinks): ends whatever link `check`'s action broke - the TF2
-   * medic's, taking its ubercharge back - and says so.
+   * medic's, taking its ubercharge back - says so, and takes its beam
+   * down.
    */
   #endLinks(check: LinkCheck): void {
-    this.#narrateBuffs(endBrokenLinks(this.game, check));
+    const events = endBrokenLinks(this.game, check);
+    this.#narrateBuffs(events);
+    this.#showLinks(events);
+  }
+
+  /**
+   * Puts link beams up and takes them down for what `events` did to links,
+   * the way the original's action visuals do as an action starts
+   * (FUN_0042d720 at 0x42dbe8): a link made gets its beam, fading in over
+   * LINK_BEAM_FADE_SECONDS (FUN_00440220); a link ended has its beam stop
+   * where it was last drawn and fade out over the same (FUN_00440630 stops
+   * its follow action; its scroll, an update of its own, goes on).
+   */
+  #showLinks(events: readonly GameEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === "unlink") {
+        const last = this.#lastLinkBeams.get(ev.unitId);
+        if (last) {
+          this.#fadingLinkBeams.push({ ...last, fadeStartMs: this.#animMs });
+        }
+        this.#linkBeams.delete(ev.unitId);
+        this.#lastLinkBeams.delete(ev.unitId);
+      } else if (ev.type === "link") {
+        this.#linkBeams.set(ev.unitId, {
+          targetId: ev.targetId,
+          startMs: this.#animMs,
+          fadesIn: true,
+        });
+      }
+    }
+  }
+
+  /**
+   * The unit `linker`'s link beam runs to, or null when it shows none: no
+   * link, a type with no LinkArt (FUN_00440220 gives up at 0x4402a3), or a
+   * linked unit no longer on the board - one killed outright, whose link
+   * the original leaves dangling, its beam frozen where it was.
+   */
+  #beamTarget(linker: Unit): Unit | null {
+    if (linker.linkedTo === null || !linker.stats.ongoing!.linkArt) {
+      return null;
+    }
+    return this.game.units.find((u) => u.id === linker.linkedTo) ?? null;
+  }
+
+  /**
+   * One end of a link beam: `bone` of `unit` in the clip it's showing now,
+   * `liftPoints` higher, from where it's drawn (`visualPositions`, mid-walk
+   * and all). The beam's follow action reads each end off its unit every
+   * frame (FUN_00403dd0). A unit with no puppet has it at its tile's
+   * centre; a bone its clip doesn't key, at its art's origin (#tagPoint).
+   */
+  #linkBeamEnd(
+    unit: Unit,
+    bone: string,
+    liftPoints: number,
+    visualPositions: Map<number, GridPos>,
+    clips: Map<number, { name: AnimName; localT: number }>,
+  ): LinkBeamEnd {
+    const clip = clips.get(unit.id);
+    const point = clip
+      ? this.#tagPoint(unit, this.#unitPuppet(unit)!, clip.name, {
+          time: clip.localT,
+          bone,
+        })
+      : { x: 0, y: 0 };
+    return {
+      tile: visualPositions.get(unit.id) ?? { x: unit.x, y: unit.y },
+      offsetUnits: { x: point.x, y: point.y - liftPoints * HD_PX_PER_POINT },
+    };
+  }
+
+  /**
+   * Every link beam to draw this frame (see LinkBeamDraw): those fading
+   * out, then one per link in rules state, from the linker's
+   * BoneLaunchpoint to LINK_BEAM_TARGET_LIFT_POINTS above the linked unit's
+   * BoneRoot (FUN_00403b60 names the two bones). A beam this hasn't seen
+   * go up - the link was there at the start, or an undo brought it back -
+   * shows at once, as the original's view builder and undo build it
+   * unanimated (0x43ece2, 0x42b672); one an undo took away goes at once
+   * too (0x42b655). Its layers scroll at LINK_BEAM_SCROLL_SPEEDS from when
+   * it went up.
+   */
+  #linkBeamDraws(
+    visualPositions: Map<number, GridPos>,
+    clips: Map<number, { name: AnimName; localT: number }>,
+  ): LinkBeamDraw[] {
+    const fade = LINK_BEAM_FADE_SECONDS * 1000;
+    this.#fadingLinkBeams = this.#fadingLinkBeams.filter(
+      (f) => this.#animMs < f.fadeStartMs + fade,
+    );
+    const layersAt = (
+      images: readonly (AttachmentImage | null)[],
+      startMs: number,
+    ) =>
+      images.map((image, i) =>
+        image
+          ? {
+              image,
+              scroll:
+                ((this.#animMs - startMs) / 1000) * LINK_BEAM_SCROLL_SPEEDS[i]!,
+            }
+          : null,
+      );
+    const draws: LinkBeamDraw[] = this.#fadingLinkBeams.map((f) => ({
+      ...f.beam,
+      layers: layersAt(
+        f.beam.layers.map((layer) => layer?.image ?? null),
+        f.startMs,
+      ),
+      opacity: 1 - (this.#animMs - f.fadeStartMs) / fade,
+    }));
+
+    const shown = new Map<
+      number,
+      { targetId: number; startMs: number; fadesIn: boolean }
+    >();
+    const last = new Map<number, { beam: LinkBeamDraw; startMs: number }>();
+    for (const linker of this.game.units) {
+      const linked = this.#beamTarget(linker);
+      if (!linked) continue;
+      const known = this.#linkBeams.get(linker.id);
+      const entry =
+        known?.targetId === linked.id
+          ? known
+          : { targetId: linked.id, startMs: this.#animMs, fadesIn: false };
+      shown.set(linker.id, entry);
+      const ongoing = linker.stats.ongoing!;
+      const beam: LinkBeamDraw = {
+        from: this.#linkBeamEnd(
+          linker,
+          "BoneLaunchpoint",
+          0,
+          visualPositions,
+          clips,
+        ),
+        to: this.#linkBeamEnd(
+          linked,
+          "BoneRoot",
+          LINK_BEAM_TARGET_LIFT_POINTS,
+          visualPositions,
+          clips,
+        ),
+        layers: layersAt(
+          [ongoing.linkArt, ongoing.linkArt2].map(
+            (path) => this.#linkBeamImages.get(path ?? "") ?? null,
+          ),
+          entry.startMs,
+        ),
+        mask: this.#linkBeamMask,
+        opacity: entry.fadesIn
+          ? Math.min(1, (this.#animMs - entry.startMs) / fade)
+          : 1,
+      };
+      last.set(linker.id, { beam, startMs: entry.startMs });
+      draws.push(beam);
+    }
+    this.#linkBeams = shown;
+    this.#lastLinkBeams = last;
+    return draws;
   }
 
   /** Says in the log what `events` did to buffs and links - none of it has an animation of its own here yet. */

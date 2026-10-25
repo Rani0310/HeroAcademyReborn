@@ -181,6 +181,8 @@ const DATABASE = new Map<string, UnitStats>([
         stopOnAttack: true,
         stopOnDamage: true,
         dontStopOnLinkTarget: true,
+        linkArt: "beam/back.png",
+        linkArt2: "beam/front.png",
       },
     }),
   ],
@@ -1180,6 +1182,37 @@ const RECRUIT_XML = TEST_PUPPET_XML.replace(
   <Anim type="UpgradeScroll" name="test/UpgradeScroll"/>
 </Puppet>`,
 );
+/**
+ * The linker's puppet: a body, and on BoneLaunchpoint a glow that shows
+ * only with the "link" category, the way the TF2 medic's muzzle glow does.
+ * Every clip of it (LINK_CLIP) holds BoneLaunchpoint 30 right and 40 up.
+ */
+const LINKER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Attachment name="glow" textureName="test/glow.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Part type="Glow" bone="BoneLaunchpoint" defaultAttachment="">
+    <Replacement category="link" attachment="glow"/>
+  </Part>
+  <Anim type="Idle" name="link/Idle"/>
+  <Anim type="Ability" name="link/Ability"><Tag Type="Attack" Time="0.3"/></Anim>
+</Puppet>`;
+const LINK_CLIP =
+  `<clip name="c">` +
+  `<node name="BoneRoot"><frame time="0" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" scaleX="1" scaleY="1"/></node>` +
+  `<node name="BoneLaunchpoint">` +
+  `<frame time="0" translationX="30" translationY="40" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" translationX="30" translationY="40" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+/** The beam's two layers, its mask, and the linker's body and glow, all loading. */
+const BEAM_ART = {
+  ...PUPPET_ART,
+  "test/glow.png": { w: 10, h: 10 },
+  "beam/back.png": { w: 128, h: 64 },
+  "beam/front.png": { w: 128, h: 64 },
+  "MedicHealFX_Mask01.png": { w: 128, h: 64 },
+};
 /** The test puppet plus a Cheer that changes picture halfway through its 1s, and two ways to be beaten. */
 const CELEBRANT_XML = TEST_PUPPET_XML.replace(
   '  <Part type="Body"',
@@ -1666,6 +1699,8 @@ beforeEach(() => {
         return CHAMPION_XML;
       }
       if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
+      if (url.endsWith("/test/linker.Puppet")) return LINKER_XML;
+      if (/\/link\/\w+\.PuppetAnim$/.test(url)) return LINK_CLIP;
       if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
       if (url.endsWith("/test/stray.Puppet")) {
         return SORCERER_XML.replace('Bone="BoneHand"', 'Bone="BoneTail"');
@@ -1714,10 +1749,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/fx/smoulder.Puppet")) return SMOULDER_XML;
       // The odd healers, each with its own glow on its Ability.
-      const healer =
-        /\/test\/(warden|upgrader|linker|binder|tinkerer)\.Puppet$/.exec(
-          url,
-        )?.[1];
+      const healer = /\/test\/(warden|upgrader|binder|tinkerer)\.Puppet$/.exec(
+        url,
+      )?.[1];
       if (healer) return SORCERER_XML.replace("fx/glow", `fx/${healer}Glow`);
       if (url.endsWith("/test/bard.Puppet")) {
         return TEST_PUPPET_XML.replace(
@@ -4977,6 +5011,182 @@ test("an enemy's link ends when a spell hurts its healer", async () => {
   game.handleTileClick(5, 2);
   equal(linker.linkedTo, null);
   ok(log.includes("linker's link to orc ends."));
+});
+
+/** Whether `frame` shows `unit` with the linker's "link" glow on. */
+const glowing = (frame: RenderState, unit: { id: number }) =>
+  (frame.poses.get(unit.id) ?? []).some((part) =>
+    srcOf(part.image).endsWith("/test/glow-hd.png"),
+  );
+
+test("a link puts its beam up at once, from the linker's BoneLaunchpoint to 20 points above its ally's BoneRoot, fading in over 0.5s, its layers scrolling 0.75 and 0.5 art widths a second; the linker's link glow shows while it's up", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  const linker = unit("linker");
+  const recruit = unit("recruit");
+  equal(glowing(frames.at(-1)!, linker), false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  let frame = frames.at(-1)!;
+  equal(frame.linkBeams.length, 1);
+  const art = (u: { id: number }) => frame.artOffsets.get(u.id)!;
+  const facing = frame.facings.get(linker.id)!;
+  let [beam] = frame.linkBeams;
+  deepEqual(beam!.from, {
+    tile: { x: 2, y: 2 },
+    offsetUnits: { x: art(linker).x + 30 * facing, y: art(linker).y - 40 },
+  });
+  deepEqual(beam!.to, {
+    tile: { x: 2, y: 3 },
+    offsetUnits: { x: art(recruit).x, y: art(recruit).y - 40 },
+  });
+  ok(srcOf(beam!.mask).endsWith("/MedicHealFX_Mask01-hd.png"));
+  deepEqual(
+    beam!.layers.map((layer) => [
+      srcOf(layer!.image).split("/").pop(),
+      layer!.scroll,
+    ]),
+    [
+      ["back-hd.png", 0],
+      ["front-hd.png", 0],
+    ],
+  );
+  equal(beam!.opacity, 0);
+  ok(glowing(frame, linker));
+
+  frame = advance(250);
+  [beam] = frame.linkBeams;
+  near(beam!.opacity, 0.5);
+  near(beam!.layers[0]!.scroll, 0.75 * 0.25);
+  near(beam!.layers[1]!.scroll, 0.5 * 0.25);
+  frame = advance(500);
+  equal(frame.linkBeams[0]!.opacity, 1);
+});
+
+test("a link ended leaves its beam where it was last drawn, fading out over 0.5s and still scrolling, and the linker's glow goes at once", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const before = advance(1000).linkBeams[0]!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1); // heals the archer instead
+  let frame = frames.at(-1)!;
+  equal(glowing(frame, unit("linker")), false);
+  equal(frame.linkBeams.length, 1);
+  deepEqual(
+    [frame.linkBeams[0]!.from, frame.linkBeams[0]!.to],
+    [before.from, before.to],
+  );
+  equal(frame.linkBeams[0]!.opacity, 1);
+  frame = advance(250);
+  near(frame.linkBeams[0]!.opacity, 0.5);
+  near(frame.linkBeams[0]!.layers[0]!.scroll, 0.75 * 1.25);
+  equal(advance(260).linkBeams.length, 0);
+});
+
+test("an undo takes away a beam its link made, and brings back one its link ended, both at once", async () => {
+  const { game, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.undo();
+  equal(frames.at(-1)!.linkBeams.length, 0);
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(1000);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  game.undo();
+  const shown = frames.at(-1)!.linkBeams;
+  // The one fading out, and the one back.
+  deepEqual(
+    shown.map((beam) => beam.opacity),
+    [1, 1],
+  );
+  equal(advance(600).linkBeams.length, 1);
+});
+
+test("a beam follows its ally where it's drawn, walking and all", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(3, 3);
+  const frame = advance(100);
+  const walking = frame.visualPositions.get(unit("recruit").id);
+  ok(walking && walking.x > 2 && walking.x < 3, "mid-walk");
+  deepEqual(frame.linkBeams[0]!.to.tile, walking);
+  equal(frames.at(-1)!.linkBeams.length, 1);
+});
+
+test("no beam for a linker with no LinkArt, nor for a link whose ally is gone, and nothing to fade out when such a link ends", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  const linker = unit("linker");
+  linker.stats = {
+    ...linker.stats,
+    ongoing: { ...linker.stats.ongoing!, linkArt: null },
+  };
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(linker.linkedTo, unit("recruit").id);
+  equal(frames.at(-1)!.linkBeams.length, 0);
+  equal(glowing(frames.at(-1)!, linker), false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(frames.at(-1)!.linkBeams.length, 0);
+
+  // With its LinkArt back but no LinkArt2: one layer, its first.
+  linker.stats = {
+    ...linker.stats,
+    ongoing: {
+      ...linker.stats.ongoing!,
+      linkArt: "beam/back.png",
+      linkArt2: null,
+    },
+  };
+  linker.linkedTo = unit("recruit").id;
+  const [beam] = advance(10).linkBeams;
+  deepEqual(
+    beam!.layers.map((layer) => layer && srcOf(layer.image).split("/").pop()),
+    ["back-hd.png", null],
+  );
+  // Linked to a unit no longer on the board.
+  linker.linkedTo = 999;
+  deepEqual(advance(10).linkBeams, []);
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {

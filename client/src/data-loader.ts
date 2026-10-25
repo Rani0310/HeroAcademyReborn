@@ -323,6 +323,8 @@ function parseOngoing(entityEl: Element): OngoingSpec | null {
     stopOnAttack: attrBool(el, "StopOnAttack", true),
     stopOnDamage: attrBool(el, "StopOnDamage", true),
     dontStopOnLinkTarget: attrBool(el, "DontStopOnLinkTarget", false),
+    linkArt: el.getAttribute("LinkArt") || null,
+    linkArt2: el.getAttribute("LinkArt2") || null,
   };
 }
 

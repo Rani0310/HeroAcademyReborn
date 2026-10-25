@@ -116,6 +116,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     smokePuffs: [],
     projectiles: [],
     chainBolts: [],
+    linkBeams: [],
     effectFlashes: [],
     flyouts: [],
     healCrosses: [],
@@ -1299,6 +1300,92 @@ test("draw: a chain bolt is stretched between its two links, above each one's ce
   deepEqual(calls[at]!.args, [bolt, -32, -8]);
   const flipped = drawIndex(calls, flippedBolt);
   nearAll(calls[flipped - 2]!.args, [Math.PI], "turned end over end");
+});
+
+test("draw: a link beam - each layer's art tiled along a strip from end to end and 10 points past each, scrolled along, masked, at the beam's opacity; every beam's first layer before any second one", () => {
+  const { draw } = setup();
+  const back = image("back", 128, 64);
+  const front = image("front", 128, 64);
+  const other = image("other", 128, 64);
+  const mask = image("mask", 128, 64);
+  const ends = {
+    from: { tile: { x: 0, y: 0 }, offsetUnits: { x: 0, y: 0 } },
+    to: { tile: { x: 2, y: 0 }, offsetUnits: { x: 0, y: 0 } },
+  };
+  const calls = draw({
+    linkBeams: [
+      {
+        ...ends,
+        layers: [
+          { image: back, scroll: 1.25 },
+          { image: front, scroll: 0 },
+        ],
+        mask,
+        opacity: 0.5,
+      },
+      {
+        // Straight up from (0,0), with no mask and no second layer.
+        from: ends.from,
+        to: { tile: { x: 0, y: 1 }, offsetUnits: { x: 0, y: 0 } },
+        layers: [{ image: other, scroll: 0 }, null],
+        mask: null,
+        opacity: 1,
+      },
+    ],
+  });
+  const strips = calls.filter(
+    (c) => c.method === "drawImage" && c.args[0] instanceof HTMLCanvasElement,
+  );
+  equal(strips.length, 3, "two first layers, one second");
+  const strip = strips[0]!.args[0] as HTMLCanvasElement;
+  // 400px between the ends, and 10 points (40px here) past each.
+  deepEqual(strips[0]!.args.slice(1), [-240, -64]);
+  const at = calls.indexOf(strips[0]!);
+  deepEqual(calls[at - 3], { method: "set:globalAlpha", args: [0.5] });
+  nearAll(calls[at - 2]!.args, centre(1, 0), "midway");
+  nearAll(calls[at - 1]!.args, [0], "lying along the row");
+  // The second beam points up the screen.
+  const up = calls.indexOf(strips[1]!);
+  nearAll(calls[up - 1]!.args, [-Math.PI / 2]);
+  deepEqual(strips[1]!.args.slice(1), [-140, -64]);
+
+  // What went onto the strip, in order: the back art from a quarter of a
+  // tile (256px) back, the mask cutting it, the other beam's art unmasked,
+  // then the front art from the start.
+  const sctx = contextFor.get(strip)!;
+  deepEqual(
+    sctx.calls
+      .filter(
+        (c) =>
+          c.method === "drawImage" ||
+          c.method === "set:globalCompositeOperation",
+      )
+      .map((c) =>
+        c.method === "drawImage"
+          ? [
+              (c.args[0] as { name?: string }).name ?? c.args[0],
+              ...c.args.slice(1),
+            ]
+          : c.args,
+      ),
+    [
+      [back.name, -192, 0, 256, 128],
+      [back.name, 64, 0, 256, 128],
+      [back.name, 320, 0, 256, 128],
+      ["destination-in"],
+      [mask.name, 0, 0, 480, 128],
+      ["source-over"],
+      [other.name, -256, 0, 256, 128],
+      [other.name, 0, 0, 256, 128],
+      [other.name, 256, 0, 256, 128],
+      [front.name, -256, 0, 256, 128],
+      [front.name, 0, 0, 256, 128],
+      [front.name, 256, 0, 256, 128],
+      ["destination-in"],
+      [mask.name, 0, 0, 480, 128],
+      ["source-over"],
+    ],
+  );
 });
 
 test("draw: a chain burst is centred above its unit, a launch flash sits on it turned toward its aim", () => {

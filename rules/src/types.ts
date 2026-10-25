@@ -65,7 +65,7 @@ export interface BuffSpec {
  * links it to an ally at full health instead of healing it, and the link
  * holds until one of these ends it (see heal.ts). Its `OngoingMultiplier`
  * scales a heal the link repeats at each turn's end, which the medic's 0.0
- * makes nothing, and its `LinkArt`s are the beam's - neither is read.
+ * makes nothing, so it isn't read.
  */
 export interface OngoingSpec {
   /** `Heal` (`+0x1a0`): it's a heal that links. False also when the tag is there without it. */
@@ -80,6 +80,15 @@ export interface OngoingSpec {
   stopOnDamage: boolean;
   /** `DontStopOnLinkTarget` (`+0x1ab`, default false): except an attack or heal aimed at the linked unit itself. */
   dontStopOnLinkTarget: boolean;
+  /**
+   * `LinkArt` (`+0x1ac`) and `LinkArt2` (`+0x1c8`): the textures of the
+   * beam drawn along the link, its back layer and its front one (the
+   * medic's `Effects/Textures/MedicHealFX_4xBeam01.png`/`02.png`). Null
+   * when left out; with no `LinkArt` there's no beam at all (0x4402a3).
+   * Only the client's drawing reads them.
+   */
+  linkArt: string | null;
+  linkArt2: string | null;
 }
 
 /**

@@ -66,7 +66,7 @@ const DB = `<database>
 
   <entity name="mediclike">
     <CanHeal AllowFullHealthLinkedTarget="false" LinkedFullHealthAttachProtoID="uberlike"/>
-    <Ongoing Heal="true" Range="3" StopOnMove="false" DontStopOnLinkTarget="true"/>
+    <Ongoing Heal="true" Range="3" StopOnMove="false" DontStopOnLinkTarget="true" LinkArt="beam/back.png" LinkArt2=""/>
   </entity>
   <entity name="bareongoing"><Ongoing/></entity>
   <entity name="uberlike"><Type>buff</Type><BuffInfo><UnequipWithOngoingEnd/></BuffInfo></entity>
@@ -329,6 +329,8 @@ test("loadDatabase: an <Ongoing> heal - the TF2 medic's link - with what it leav
     stopOnAttack: true,
     stopOnDamage: true,
     dontStopOnLinkTarget: true,
+    linkArt: "beam/back.png",
+    linkArt2: null, // empty counts as left out
   });
   const heal = db.get("mediclike")!.heal!;
   ok(buffs.get("uberlike"));
@@ -341,6 +343,8 @@ test("loadDatabase: an <Ongoing> heal - the TF2 medic's link - with what it leav
     stopOnAttack: true,
     stopOnDamage: true,
     dontStopOnLinkTarget: false,
+    linkArt: null,
+    linkArt2: null,
   });
   equal(db.get("knight")!.ongoing, null);
 });

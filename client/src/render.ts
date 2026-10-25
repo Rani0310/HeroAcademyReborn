@@ -119,6 +119,8 @@ const PREMIUM_TILE_ICON_SCALE = 0.92;
 // wheel sits just left of the dock, fully on screen, with the arrow
 // wrapping its left rim.
 export const HD_PX_PER_POINT = 2;
+/** How far a link beam runs on past each of its ends, in cocos points: the length its follow action gives the strip is the distance + 2 x 10 (0x404076, the 10.0 at 0x52c21c that FUN_00440220 sets). */
+export const LINK_BEAM_OVERHANG_POINTS = 10;
 /** How far above its target's position - its tile's centre, see #unitPoint - a shot lands, in cocos points: the original aims every projectile at the target's position + 8 (0x432ced in FUN_00432a10), the same 0x52c558 constant a chain bolt's ends use. */
 export const SHOT_LANDING_LIFT_POINTS = CHAIN_LIFT_POINTS;
 /** Wheel center, points from the left/bottom edge (_DAT_0052c6b0 / _DAT_0052c244). */
@@ -636,6 +638,32 @@ export interface ProjectileDraw {
  * Stretched from `from` to `to` (whole tiles: the two chain links),
  * CHAIN_LIFT_POINTS above each one's position, centred on the midpoint.
  */
+/**
+ * One end of a link beam: `offsetUnits` puppet units from `tile`'s centre
+ * (see #fromTileCentre) - a bone of the unit standing there.
+ */
+export interface LinkBeamEnd {
+  tile: GridPos;
+  offsetUnits: { x: number; y: number };
+}
+
+/**
+ * A link's beam this frame - the TF2 medic's, see game-controller.ts's
+ * #linkBeams. A strip from `from` to `to` and LINK_BEAM_OVERHANG_POINTS past
+ * each, as thick as its art is tall: each of `layers`' art tiled along it
+ * at its own size, `scroll` art widths along from the `from` end, with
+ * `mask` stretched over the whole strip to fade its ends and edges, at
+ * `opacity`.
+ */
+export interface LinkBeamDraw {
+  from: LinkBeamEnd;
+  to: LinkBeamEnd;
+  /** LinkArt then LinkArt2: the original's z 100 and z 101. Null for one there's no art for. */
+  layers: ({ image: AttachmentImage; scroll: number } | null)[];
+  mask: AttachmentImage | null;
+  opacity: number;
+}
+
 export interface ChainBoltDraw {
   image: AttachmentImage;
   from: GridPos;
@@ -751,6 +779,8 @@ export interface RenderState {
   projectiles: ProjectileDraw[];
   /** Chain attacks' bolts showing this frame - see ChainBoltDraw. */
   chainBolts: ChainBoltDraw[];
+  /** Link beams showing this frame - see LinkBeamDraw. */
+  linkBeams: LinkBeamDraw[];
   /** Chain bursts and launch flashes showing this frame - see EffectFlashDraw. */
   effectFlashes: EffectFlashDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
@@ -793,6 +823,8 @@ export class Renderer {
   #homography: Homography;
   /** Whether #homography is BOARD_CALIBRATION (vs FLAT_CALIBRATION) - set by #setCalibration(), read by #gridToCanvas to decide whether BOARD_ROW_SEAM_Y's row correction applies (a real board image's art has it baked in; the flat fallback grid is uniform and shouldn't be bent to match it). */
   #usingBoardCalibration = false;
+  /** Where #drawLinkBeams lays out one beam strip - its art and mask - before turning it into place. */
+  #linkBeamCanvas = document.createElement("canvas");
   /** The dock's on-screen rect + how many slots are actually filled, cached by #drawTileRack each frame so pixelToHandSlot() can hit-test dock clicks. Null when there's no dock (art not loaded). */
   #dockLayout: {
     x: number;
@@ -1025,6 +1057,10 @@ export class Renderer {
     }
     this.#drawHealCrosses(state);
     this.#drawTargetIcons(state);
+    // At z 100 and 101 on the board, over every unit (FUN_004543f0 stands
+    // a unit on z 10 x (rows - row) + 10, 60 at most) and what hangs off
+    // one, and under the spells (z 500) and the numbers (z 1000).
+    this.#drawLinkBeams(state);
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
     this.#drawChainBolts(state);
@@ -1547,6 +1583,59 @@ export class Renderer {
     const pxPerUnit =
       this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
     return { x: node.x, y: node.y - liftPoints * HD_PX_PER_POINT * pxPerUnit };
+  }
+
+  /**
+   * Link beams - see LinkBeamDraw - the way the original's beam node
+   * draws (FUN_00486470): a strip centred between the two ends and turned
+   * along them, LINK_BEAM_OVERHANG_POINTS longer at each end, as tall as
+   * the art; the art repeated along it at its own width and scrolled
+   * through it (a texture matrix of scaleX, with GL_REPEAT), times the mask
+   * stretched over the strip, at the beam's opacity. Every beam's first
+   * layer goes down before any second one, as their z says. Measured at
+   * the midpoint's tile scale, like the chain bolts.
+   */
+  #drawLinkBeams(state: RenderState): void {
+    const { ctx } = this;
+    for (const layer of [0, 1]) {
+      for (const beam of state.linkBeams) {
+        const art = beam.layers[layer];
+        if (!art) continue;
+        const a = this.#fromTileCentre(beam.from.tile, beam.from.offsetUnits);
+        const b = this.#fromTileCentre(beam.to.tile, beam.to.offsetUnits);
+        const pxPerUnit =
+          this.#localTileSize(
+            (beam.from.tile.x + beam.to.tile.x) / 2,
+            (beam.from.tile.y + beam.to.tile.y) / 2,
+          ) / PUPPET_UNITS_PER_TILE;
+        const length =
+          Math.hypot(b.x - a.x, b.y - a.y) +
+          2 * LINK_BEAM_OVERHANG_POINTS * HD_PX_PER_POINT * pxPerUnit;
+        const tileWidth = art.image.width * pxPerUnit;
+        const height = art.image.height * pxPerUnit;
+
+        const strip = this.#linkBeamCanvas;
+        strip.width = Math.ceil(length);
+        strip.height = Math.ceil(height);
+        const sctx = strip.getContext("2d")!;
+        const scroll = art.scroll - Math.floor(art.scroll);
+        for (let x = (scroll - 1) * tileWidth; x < length; x += tileWidth) {
+          sctx.drawImage(art.image, x, 0, tileWidth, height);
+        }
+        if (beam.mask) {
+          sctx.globalCompositeOperation = "destination-in";
+          sctx.drawImage(beam.mask, 0, 0, length, height);
+          sctx.globalCompositeOperation = "source-over";
+        }
+
+        ctx.save();
+        ctx.globalAlpha = beam.opacity;
+        ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+        ctx.drawImage(strip, -length / 2, -height / 2);
+        ctx.restore();
+      }
+    }
   }
 
   /** Chain attacks' bolts - see ChainBoltDraw. Stretched to CHAIN_LENGTH_SCALE_PER_POINT per point between its two ends, measured at the midpoint's tile scale. */

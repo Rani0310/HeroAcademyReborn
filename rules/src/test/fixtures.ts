@@ -52,6 +52,8 @@ export function ongoingSpec(over: Partial<OngoingSpec> = {}): OngoingSpec {
     stopOnAttack: true,
     stopOnDamage: true,
     dontStopOnLinkTarget: true,
+    linkArt: null,
+    linkArt2: null,
     ...over,
   };
 }
