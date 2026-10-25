@@ -145,6 +145,8 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
+  // Drawn with RECRUIT_XML: a unit with an UpgradeWeapon clip.
+  ["recruit", stats({ name: "recruit" })],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
@@ -215,11 +217,13 @@ const DATABASE = new Map<string, UnitStats>([
     } as Partial<UnitStats>),
   ],
   // Healers that do something other than plain healing: one that shields
-  // (no HP, a buff), one that heals itself a cut of what it restores, and
-  // one whose heal does nothing at all (like the TF2 engineer's).
+  // (no HP, a buff), one that upgrades (no HP, a piece of gear - the TF2
+  // engineer's), one that heals itself a cut of what it restores, and one
+  // whose heal does nothing at all.
   ...(
     [
       ["warden", 0, 0, [{ ...buff("shield"), aura: "Shield" }]],
+      ["upgrader", 0, 0, [buff("gun")]],
       ["binder", 1, 0.5, []],
       ["tinkerer", 0, 0, []],
     ] as const
@@ -578,6 +582,18 @@ const POWERUPS = new Map<string, PowerupInfo>([
       equipAnim: "UpgradeWeapon",
       deploySound: "sound/Equip_Sword.mp3",
       pickUpSound: "sound/Touch_Sword.mp3",
+    }),
+  ],
+  // The upgrader's heal staples it on (see DATABASE) - its own dock
+  // clink is for the dock alone.
+  [
+    "gun",
+    item({
+      itemClass: "Gear: Weapon",
+      equipCategory: "weapon",
+      buff: buff("gun"),
+      equipAnim: "UpgradeWeapon",
+      deploySound: "sound/Equip_Gun.mp3",
     }),
   ],
   // A weapon a dual-wielder carries as its second (see DATABASE).
@@ -1013,6 +1029,7 @@ function near(actual: number, expected: number, message?: string): void {
 }
 const CLIP_SECONDS: Record<string, number> = {
   Deploy: 0.4,
+  UpgradeWeapon: 1,
   AttackMove: 0.8,
   Ability2: 0.3,
   AbilityBig: 0.3,
@@ -1101,6 +1118,14 @@ const CHAMPION_XML = TEST_PUPPET_XML.replace(
       .map((name) => `  <Anim type="${name}" name="test/${name}"/>\n`)
       .join("") +
     "</Puppet>",
+);
+/** The test puppet plus an UpgradeWeapon clip with its own sound, the way every TF2 unit's has TF2_WeaponUpgrade.mp3. */
+const RECRUIT_XML = TEST_PUPPET_XML.replace(
+  "</Puppet>",
+  `  <Anim type="UpgradeWeapon" name="test/UpgradeWeapon">
+    <Tag Type="PlaySound" Time="0" Filename="sound/Test_Upgrade.mp3"/>
+  </Anim>
+</Puppet>`,
 );
 /** The test puppet plus a Cheer that changes picture halfway through its 1s, and two ways to be beaten. */
 const CELEBRANT_XML = TEST_PUPPET_XML.replace(
@@ -1586,6 +1611,7 @@ beforeEach(() => {
       ) {
         return CHAMPION_XML;
       }
+      if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
       if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
       if (url.endsWith("/test/stray.Puppet")) {
         return SORCERER_XML.replace('Bone="BoneHand"', 'Bone="BoneTail"');
@@ -1634,7 +1660,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/fx/smoulder.Puppet")) return SMOULDER_XML;
       // The odd healers, each with its own glow on its Ability.
-      const healer = /\/test\/(warden|binder|tinkerer)\.Puppet$/.exec(url)?.[1];
+      const healer = /\/test\/(warden|upgrader|binder|tinkerer)\.Puppet$/.exec(
+        url,
+      )?.[1];
       if (healer) return SORCERER_XML.replace("fx/glow", `fx/${healer}Glow`);
       if (url.endsWith("/test/bard.Puppet")) {
         return TEST_PUPPET_XML.replace(
@@ -4766,6 +4794,32 @@ test("a heal that restores nothing but leaves a buff shields the ally, wearing t
   equal(archer.hp, 500);
   ok(log.includes("warden shields archer. AP: 4"));
   deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 50]]);
+});
+
+test("a heal that leaves a piece of gear upgrades the ally: it plays the gear's equip clip at once, to that clip's own sound and not the gear's dock clink, as the healer plays its Ability", async () => {
+  const { game, log, unit, clip, advance } = await board(
+    [placed("upgrader", 2, 2), placed("recruit", 2, 3), placed("orc", 5, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["upgrader", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const recruit = unit("recruit");
+  deepEqual(buffNames(recruit), ["gun"]);
+  equal(recruit.buffs[0]!.sourceUnitId, unit("upgrader").id);
+  ok(log.includes("upgrader upgrades recruit with gun. AP: 4"));
+  equal(clip(unit("upgrader")), "Ability");
+  equal(clip(recruit), "UpgradeWeapon", "not waiting on the healer");
+  advance(20);
+  ok(heard("sound/Test_Upgrade.mp3"));
+  equal(heard("sound/Equip_Gun.mp3"), false);
+
+  // Upgraded once, it isn't offered again.
+  game.handleTileClick(2, 2);
+  deepEqual(game.healTargets, []);
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {

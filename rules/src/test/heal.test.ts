@@ -9,6 +9,7 @@ import {
   resolveItemHeal,
   applyHealResult,
 } from "../heal.js";
+import { attachBuff } from "../buffs.js";
 import {
   createUnit,
   unitStats,
@@ -350,6 +351,48 @@ test("resolveHeal: attachOnHeal staples buffs on the target - even at full HP wi
   equal(ally.buffs[0].sourceUnitId, engineer.id);
 });
 
+test("computeHealTargets: an ally already carrying what the heal attaches isn't offered, whoever put it there - the TF2 engineer never upgrades a unit twice", () => {
+  const gun = buffSpec({ name: "tf2-gun" });
+  const engineer = createUnit(
+    "tf2a-engineer",
+    healerStats({ attachOnHeal: [gun] }, { roleBonus: 0 }),
+    0,
+    0,
+    0,
+  );
+  const fresh = createUnit("a", unitStats(), 0, 1, 0);
+  const upgraded = createUnit("b", unitStats(), 0, 0, 1);
+  attachBuff(upgraded, gun, 99); // another engineer's
+  // Hurt is no reason either: the engineer restores nothing.
+  const hurt = createUnit("c", unitStats(), 0, 0, 2, 0.5);
+  attachBuff(hurt, gun, 99);
+  deepEqual(
+    computeHealTargets(gameState([engineer, fresh, upgraded, hurt]), engineer),
+    [fresh],
+  );
+});
+
+test("resolveHeal: an ally the heal reaches that already carries what it attaches is healed, and gets no second", () => {
+  const gun = buffSpec({ name: "tf2-gun" });
+  // A healer that heals and upgrades - the TF2 Dispenser's shape.
+  const healer = createUnit(
+    "h",
+    healerStats({ attachOnHeal: [gun], allowFullHealthTarget: true }),
+    0,
+    0,
+    0,
+  );
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.5);
+  attachBuff(ally, gun, 99);
+  const result = resolveHeal(gameState([healer, ally]), healer.id, ally.id);
+  equal(result.hits[0].amount, 400);
+  deepEqual(result.attached, []);
+  deepEqual(
+    result.events.map((e) => e.type),
+    ["heal"],
+  );
+});
+
 test("resolveHeal: chain heal jumps to nearby allies at falloff, skipping full-health ones and enemies", () => {
   const shaman = createUnit(
     "sh",
@@ -545,20 +588,17 @@ test("computeHealTargets: a heal that restores nothing and attaches nothing is n
     1,
   );
 
-  // TF2 engineer: RoleBonus 0 too, and its AttachHealProto names a gear
-  // entity the buff loader drops - so attachOnHeal is empty and the heal
-  // does nothing whatsoever. Not offered, even on a unit at half health.
-  const tf2Engineer = createUnit(
-    "tf2a-engineer",
+  // RoleBonus 0 too, but with an AttachHealProto that names nothing the
+  // loader knows - so attachOnHeal is empty and the heal does nothing
+  // whatsoever. Not offered, even on a unit at half health.
+  const tinkerer = createUnit(
+    "tinkerer",
     healerStats({}, { roleBonus: 0 }),
     0,
     0,
     0,
   );
-  equal(
-    computeHealTargets(gameState([tf2Engineer, hurt]), tf2Engineer).length,
-    0,
-  );
+  equal(computeHealTargets(gameState([tinkerer, hurt]), tinkerer).length, 0);
 });
 
 // --- dock consumables (potion, beer, meat, ...) ----------------------------
@@ -627,10 +667,7 @@ test("resolveHeal: a heal that restores HP spends the healer's power-action buff
     { unitId: healer.id, buffName: "meat" },
     { unitId: teammate.id, buffName: "bloodrageBuff" },
   ]);
-  deepEqual(
-    result.events.filter((e) => e.type === "buffConsumed").length,
-    3,
-  );
+  deepEqual(result.events.filter((e) => e.type === "buffConsumed").length, 3);
   applyHealResult(state, result);
   deepEqual(healer.buffs, []);
   deepEqual(teammate.buffs, []);

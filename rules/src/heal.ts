@@ -1,4 +1,5 @@
 import type { GameState, Unit } from "./state.js";
+import type { BuffSpec } from "./types.js";
 import { unitAt, roundToFive } from "./state.js";
 import { manhattanDistance, hasLineOfSight } from "./queries.js";
 import { effectiveStat, attachBuff } from "./buffs.js";
@@ -58,6 +59,11 @@ function isFullHealth(unit: Unit): boolean {
   return !unit.knockedOut && unit.hp >= unit.maxHp;
 }
 
+/** Whether `unit` already carries a `spec`, from anyone. */
+function carries(unit: Unit, spec: BuffSpec): boolean {
+  return unit.buffs.some((buff) => buff.spec.name === spec.name);
+}
+
 /** Whether `ally` is a legal target for `healer`'s heal, ignoring range and line of sight - the original's FUN_004450d0, which also picks a heal chain's links (see combat.ts chainArc). */
 function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   const heal = healer.stats.heal;
@@ -85,12 +91,13 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
  *
  * That "achieves something" test is what keeps a full-health ally out of
  * the list unless the shaman's chain carries the heal on to someone hurt,
- * and what makes the dwarf engineer (which restores no HP at all -
- * `RoleBonus` 0 - but staples on a `shield`) still a real ability. It also
- * drops a unit whose heal is a gear upgrade this engine doesn't model yet
- * (the TF2 engineer/Dispenser's `AttachHealProto="tf2-gun"`, a
- * `<Type>gear</Type>` entity the buff loader never resolves): with nothing
- * to restore and no buff to attach, it has no usable ability at all.
+ * and what makes the two engineers - which restore no HP at all
+ * (`RoleBonus` 0) - still real abilities: the dwarf's staples on a
+ * `shield`, the TF2 one's a `tf2-gun`, its weapon upgrade. An ally that
+ * already carries what they attach gets nothing (see resolveHeal), so it
+ * isn't offered: the original's own target check says the same, wanting
+ * the target not to carry one yet, from anyone (FUN_004450d0 at 0x44524c,
+ * through FUN_0044bb10) - the TF2 engineer never upgrades a unit twice.
  */
 export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
   if (!unit.stats.heal || unit.knockedOut) return [];
@@ -140,8 +147,10 @@ export interface HealResult {
  * its chain (see chainArc's heal mode), knocked-out allies included - from
  * a target it's reviving too. Each gets the heal at its chain falloff: a
  * knocked-out one is revived at `reviveFraction` of that, the rest healed
- * by it. Every unit healed gets the `attachOnHeal` buffs (the engineer's
- * shield), and the healer gets its `bindingHeal` cut of what it restored.
+ * by it. Every unit healed gets the `attachOnHeal` buffs it doesn't carry
+ * yet (the dwarf engineer's shield, the TF2 engineer's tf2-gun), credited
+ * to the healer, and the healer gets its `bindingHeal` cut of what it
+ * restored.
  * Throws on an unknown id or a healer with no heal - callers pass ids
  * straight from a Move, so that's a bug, not a game condition.
  */
@@ -244,6 +253,12 @@ export function resolveHeal(
       });
     }
     for (const spec of heal.attachOnHeal) {
+      // The original makes a new one of the proto for the healer's side and
+      // equips it the way the dock does (FUN_00447cd0 at 0x448043-0x4480a3,
+      // into FUN_0044bef0), whose slot check (FUN_0044b8d0) refuses a
+      // second of the same - a hurt ally a heal can still reach, already
+      // carrying it, is healed and nothing more.
+      if (carries(unit, spec)) continue;
       attached.push({ unitId: unit.id, spec, sourceUnitId: healer.id });
       events.push({
         type: "buffAttached",

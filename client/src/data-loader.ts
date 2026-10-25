@@ -161,26 +161,31 @@ export async function loadUnitSounds(
 }
 
 /**
- * Loads the `<Type>buff</Type>` entities from database.xml into a
- * name->spec map, ready for `loadDatabase` to resolve `<AttachProto>`
- * references against. `<BuffInfo><Effect>` types the rules engine can't
+ * Loads the `<Type>buff</Type>` and `<Type>gear</Type>` entities from
+ * database.xml into a name->spec map - everything a unit can be made to
+ * carry - ready for `loadDatabase` to resolve `<AttachProto>` and
+ * `AttachHealProto` references against. Gear is in it for the TF2
+ * engineer, whose `AttachHealProto` names one (`tf2-gun`): the original
+ * looks a proto up by name whatever its type (FUN_0043a9b0, from the stat
+ * loader at 0x48fc70). `<BuffInfo><Effect>` types the rules engine can't
  * model yet (heal, redirect, physicalEvasion, Combo, ...) and stat
- * targets other than Power/Defense/Resist are dropped; the buff is still
- * kept for whatever effects remain.
+ * targets other than Power/Defense/Resist are dropped; the entity is
+ * still kept for whatever effects remain.
  */
 export async function loadBuffs(url: string): Promise<Map<string, BuffSpec>> {
   const doc = await fetchXML(url);
   const byName = new Map<string, BuffSpec>();
 
   for (const entityEl of children(doc.documentElement, "entity")) {
-    if (childText(entityEl, "Type") !== "buff") continue;
+    const type = childText(entityEl, "Type");
+    if (type !== "buff" && type !== "gear") continue;
     const name = requiredAttr(entityEl, "name");
     byName.set(name, parseBuffSpec(entityEl, name));
   }
   return byName;
 }
 
-/** The `<BuffInfo>` half of a `buff`/`gear` entity - shared by `loadBuffs` (buff-only, for `<AttachProto>` resolution) and `loadPowerups` (buff + gear, for dock equip items). */
+/** The `<BuffInfo>` half of a `buff`/`gear` entity - shared by `loadBuffs` (for `<AttachProto>`/`AttachHealProto` resolution) and `loadPowerups` (for dock equip items). */
 function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
   const info = entityEl.querySelector(":scope > BuffInfo");
   return {
@@ -263,8 +268,9 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
 /**
  * Reads an entity's healing ability from `<CanHeal>` / `<CanRevive>` /
  * `<HealRangeMultiplier>`, or null when it has neither tag. `AttachHealProto`
- * resolves against `buffs` like `<AttachProto>` does (a name that isn't a
- * loaded buff - the tf2 engineer's "tf2-gun" gear - is dropped).
+ * resolves against `buffs` like `<AttachProto>` does - gear included, the
+ * TF2 engineer's "tf2-gun" (see loadBuffs) - and a name that isn't there
+ * is dropped.
  */
 function parseHealSpec(
   entityEl: Element,

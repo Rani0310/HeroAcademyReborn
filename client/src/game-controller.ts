@@ -1609,9 +1609,7 @@ export class GameController {
       const heal = stats?.heal;
       // A heal that can restore no HP (RoleBonus 0), revive nobody and
       // attach nothing isn't a usable ability - rules' computeHealTargets
-      // never offers it, so none of its visuals are ever needed. That's the
-      // TF2 engineer, whose heal is really a gear upgrade and whose Ability
-      // clip spawns a dispenser effect that isn't even in the Steam data.
+      // never offers it, so none of its visuals are ever needed.
       if (
         !stats ||
         !heal ||
@@ -5260,24 +5258,44 @@ export class GameController {
     const raging = this.#ragingIds();
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
+    // What the heal equips shows at once, while the healer is still winding
+    // up: for every unit it equips, the original's heal visuals call the
+    // Equip case's own FUN_0043fae0, with no delay (FUN_0042d720 at
+    // 0x42f6df). So the item's <EquipAnim> plays straight away - the TF2
+    // engineer's tf2-gun makes its ally play UpgradeWeapon, whose own
+    // PlaySound tag is the upgrade's sound. Unlike a dock item (the Equip
+    // case, 0x42f95f), the item's <DeploySound> isn't played.
+    for (const { unitId, spec } of result.attached) {
+      const equipAnim = this.#powerups.get(spec.name)?.equipAnim;
+      if (equipAnim && isEquipAnimName(equipAnim)) {
+        this.#playAnim(this.#unitById(unitId)!, equipAnim);
+      }
+    }
 
-    // A heal that restores no HP but staples a buff on isn't a heal in the
-    // player's terms - it's the dwarf engineer shielding an ally ("Shields a
-    // single ally/crystal", per the original's own help text), so it reads
-    // that way in the log too.
+    // A heal that restores no HP but staples something on isn't a heal in
+    // the player's terms: it's the dwarf engineer shielding an ally
+    // ("Shields a single ally/crystal", per the original's own help text) or
+    // the TF2 engineer upgrading one's weapon ("Upgrades allies' weapons"),
+    // so it reads that way in the log too.
     const hit = result.hits[0];
-    const isShield =
+    const attachedOnly =
       !hit.revived && hit.amount === 0 && result.attached.length > 0;
+    const upgrade = attachedOnly
+      ? this.#powerups.get(result.attached[0]!.spec.name)
+      : undefined;
     this.ui.log(
       hit.revived
         ? `${healer.typeName} revives ${target.typeName} with ${hit.hpAfter} HP.`
-        : isShield
-          ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
-          : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
-            (result.bindingHeal > 0
-              ? `, healing itself for ${result.bindingHeal}`
-              : "") +
-            `. AP: ${this.game.ap}`,
+        : upgrade?.kind === "gear"
+          ? `${healer.typeName} upgrades ${target.typeName} with ` +
+            `${result.attached[0]!.spec.name}. AP: ${this.game.ap}`
+          : attachedOnly
+            ? `${healer.typeName} shields ${target.typeName}. AP: ${this.game.ap}`
+            : `${healer.typeName} heals ${target.typeName} for ${hit.amount}` +
+              (result.bindingHeal > 0
+                ? `, healing itself for ${result.bindingHeal}`
+                : "") +
+              `. AP: ${this.game.ap}`,
     );
     for (const extra of result.hits.slice(1)) {
       const chained = this.game.units.find((u) => u.id === extra.unitId);

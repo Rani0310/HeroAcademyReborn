@@ -101,10 +101,12 @@ export interface HealSpec {
   /** True when the heal may be aimed at an ally already at full HP, from `<CanHeal AllowFullHealthTarget="true">` (shaman). */
   allowFullHealthTarget: boolean;
   /**
-   * Buffs stapled onto every ally this heal lands on, from
-   * `<CanHeal AttachHealProto="shield">` (engineer). Resolved from names to
-   * real specs at load time, like `AttackSpec.attachOnHit`. An ally can be
-   * targeted at full HP when this is non-empty - the buff is the point.
+   * What this heal staples onto every ally it lands on, from
+   * `<CanHeal AttachHealProto="...">`: a buff (the dwarf engineer's
+   * `shield`) or a piece of gear (the TF2 engineer's `tf2-gun`, its weapon
+   * upgrade - Power x1.3). Resolved from names to real specs at load time,
+   * like `AttackSpec.attachOnHit`. An ally can be targeted at full HP for
+   * it - it's the point - but not one that already carries it.
    */
   attachOnHeal: BuffSpec[];
 }

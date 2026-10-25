@@ -1832,6 +1832,114 @@ Not ported: the Taoist's ClearEnemyBuffs; a dying `DiesOnKnockOut` unit
 enraging its teammates, which never happens with shipped data; and TF2's
 `CorpseStompAP01`.
 
+### The TF2 engineer's upgrade (confirmed 2026-10-24)
+
+"Defensive hero with a basic ranged attack. Upgrades allies' weapons." The
+upgrade is the engineer's heal. It has `<CanHeal AttachHealProto="tf2-gun"/>`
+and `RoleBonus` 0, so it restores nothing. What it does is equip `tf2-gun`,
+a `<Type>gear</Type>` entity: `EquipCategory` weapon, `EquipAnim`
+UpgradeWeapon, `CanDualWield`, Power ×1.3. The ability is the binary's
+generic heal-with-a-proto path; nothing in it names the engineer.
+
+**Loading.** The stat loader stores `AttachHealProto` as an entity-type id
+at `EntityTypeInfo+0x12c` (0x48fc75). It gets there through the name lookup
+`FUN_0043a9b0`, which takes any entity type, so gear resolves like a buff.
+Nearby fields: `LinkedFullHealthAttachProtoID` `+0x130`,
+`allowCrystalHealing` `+0x19a & 0x2`, `AllowFullHealthTarget`
+`+0x19a & 0x4`, `AllowFullHealthLinkedTarget` `+0x19b`,
+`HealStructuresOnly` `+0x19d & 0x20`. `NotHealable` clears `+0x198 & 0x40`.
+
+**Who it can target** (`FUN_004450d0`, the heal's target check):
+
+1. An ally that isn't the healer.
+2. Healable. A `NotHealable` target is only allowed on a crystal for an
+   `allowCrystalHealing` healer, or on a `Structure` for a
+   `HealStructuresOnly` one. The crystals and the TF2 Sentry and Dispenser
+   are all `NotHealable`.
+3. Standing. A knocked-out target needs `CanRevive`.
+4. Within `trunc(HealRangeMultiplier × MaxRange)`, Manhattan: 2 for the
+   engineer.
+5. A reason. Any one of these counts:
+   - `AllowFullHealthTarget`.
+   - The proto can still go on: at 0x44524c, `FUN_0044bb10` finds no item of
+     that type in state 7 on the target, from any source.
+   - Something to cleanse.
+   - The target is hurt and `RoleBonus > 0`.
+
+For the engineer that leaves any standing ally in reach that doesn't already
+carry a `tf2-gun`. Two engineers can't stack upgrades.
+
+**What it does** (`FUN_00447cd0`, 0x44802d–0x4480a3). For each target it
+makes a new entity of the proto for the healer's player (`FUN_00456b70`),
+sets its source (`+0x58`) to the healer, and equips it with `FUN_0044bef0`,
+the routine dock items use. That routine runs the dock's equip check
+`FUN_0044b7d0` first and attaches nothing if the check fails. The check
+covers:
+
+- equippable, unless the item has `OverrideEquippableFlag`;
+- relation;
+- the slot check `FUN_0044b8d0`: no second item of the same type, and no
+  gear of the same `EquipCategory` unless the unit has
+  `IgnoresEquipClassRestrictions` or the item `ReplaceEquip`/`MultiEquip`.
+
+Buffs and gear both end at 0x44c3a0 in state 7. The string checks for
+'shield' (0x51f0c4) and 'tf2-gun' (0x51f15c) right after only feed Steam
+stats and achievements: 0x22, and a 0x32 counter that awards 0x31 at three
+upgrades. The heal amount is 0, so no number floats up and the heal spends
+none of the engineer's buffs.
+
+**What shows** (`FUN_0042d720`'s Heal case at 0x42f46a; the jump table at
+0x431360 is indexed by action type − 2):
+
+- The healer plays Ability (`0x16`), or Ability2 (`0x30`) when the record's
+  `+0xc4` is set. The heal lands at that clip's first Attack tag, or 0.52s
+  (0x52c680) if it has none.
+- `FUN_0044bef0` sets bit 1 of a target record's bitset at `+0x80`. For each
+  such record, `FUN_0043fae0(node, 1)` runs at once, with no delay (0x42f6df).
+  It:
+  - plays the item's `EquipAnim` (`+0x28c`), or its `BlendAnimFromEquip`
+    (`+0x294`);
+  - sets the puppet's `EquipCategory` (`+0x288`) parts through
+    `FUN_0049a830`;
+  - sets the view's dual-wield flag (`+0x18c`) when the unit and the item are
+    both `CanDualWield`;
+  - shows the item's aura, if it has one.
+- The Equip case (0x42f8ff) calls the same `FUN_0043fae0`, after playing the
+  item's `DeploySound` (`+0x2c8`, read at 0x42f951 and played through
+  `FUN_0044f5f0`). The Heal case never plays it.
+
+In the game: the engineer plays Ability01. It builds
+`Civ/TF2/Dispenser/FX-Dispenser01` beside him (a bone-less tag), plays
+`TF2_Engineer_Build.mp3`, and lands at 0.95s. Meanwhile the ally plays its
+UpgradeWeapon from the first frame (every TF2 unit's has
+`TF2_WeaponUpgrade.mp3`) and shows its upgraded weapon.
+`Game_Equip_Sword.mp3` never plays.
+
+Two other reads of `+0x12c` aren't part of this ability. On undo, 0x42b6f9
+has `FUN_00440010` take a healer type's proto visual down. 0x4782ad compares
+a type's proto with 'shield', so it only matters for the dwarf engineer.
+Every other `+0x12c` hit in the game code is a different object, the
+HUD/score global at `0x59edbc`.
+
+**Ported:**
+
+- client `loadBuffs` loads gear too, so `attachOnHeal` resolves `tf2-gun`;
+- rules `resolveHeal` skips a proto the unit already carries, which also
+  keeps that ally out of `computeHealTargets`;
+- client `#heal` plays each attached item's `EquipAnim` at once, without its
+  `DeploySound`.
+
+challenge100 "It Takes Two" is winnable with it. Deploy the soldier at 1,2,
+have the engineer upgrade it, walk it to 3,2, and shoot twice: 625 → 315 →
+knocked out. Without the upgrade the second shot leaves the knight on 5.
+
+**Not ported:**
+
+- The rest of `FUN_0044b7d0` on this path: `NotEquippable`, and an
+  `EquipCategory` clash. A clash can only happen with the dock's `weapon` on
+  a TF2 board (challenge527).
+- `FUN_004450d0`'s `NotHealable` gate. No heal in the remake checks it yet.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its

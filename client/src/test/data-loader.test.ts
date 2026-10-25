@@ -60,6 +60,10 @@ const DB = `<database>
     <CanHeal AttachHealProto="ghostbuff"/>
   </entity>
 
+  <entity name="upgraderlike">
+    <CanHeal AttachHealProto="bareGear"/>
+  </entity>
+
   <entity name="reviveonly">
     <CanRevive/>
   </entity>
@@ -257,11 +261,19 @@ const DB = `<database>
   <entity name="scroll"><Type>gear</Type><DeployInfo>DeployZone</DeployInfo></entity>
 </database>`;
 
-test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallbacks", async () => {
+test("loadBuffs: parses buff and gear entities, skipping the rest, with per-field fallbacks", async () => {
   restore = mockFetch({ "db.xml": DB });
   const buffs = await loadBuffs("db.xml");
 
-  ok(!buffs.has("knight")); // non-buff skipped
+  ok(!buffs.has("knight")); // a unit skipped
+  // Gear too: a heal can staple one on (the TF2 engineer's tf2-gun).
+  deepEqual(buffs.get("bareGear"), {
+    name: "bareGear",
+    aura: "",
+    effects: [],
+    consume: "never",
+    consumesAllOthers: false,
+  });
   deepEqual(buffs.get("poison"), {
     name: "poison",
     aura: "Weaken",
@@ -379,6 +391,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     allowFullHealthTarget: false,
     attachOnHeal: [],
   });
+  // One naming gear - the TF2 engineer's tf2-gun - resolves to it.
+  const gear = buffs.get("bareGear");
+  ok(gear);
+  deepEqual(db.get("upgraderlike")!.heal!.attachOnHeal, [gear]);
   deepEqual(db.get("reviveonly")!.heal, {
     reviveFraction: 1,
     bindingHeal: 0,
