@@ -85,6 +85,7 @@ export async function loadDatabase(
         2.5,
       ),
       maxCharge: childInt(entityEl, "MaxCharge", 0),
+      deployCost: childInt(entityEl, "DeployCost", 1),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),

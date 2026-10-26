@@ -65,6 +65,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
     maxCharge: 0,
+    deployCost: 1,
     damageType: "physical",
     actionCost: 1,
     heal: null,
@@ -198,6 +199,9 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
+  // The TF2 scout's free deploy, and a made-up unit that costs 2.
+  ["scout", stats({ name: "scout", deployCost: 0 })],
+  ["pricey", stats({ name: "pricey", deployCost: 2 })],
   // Drawn with RECRUIT_XML: a unit with UpgradeWeapon and UpgradeScroll
   // clips.
   ["recruit", stats({ name: "recruit", moveRange: 4 })],
@@ -1894,6 +1898,9 @@ beforeEach(() => {
       if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
         return fxXml("wraithSpawn");
       }
+      if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
+        return fxXml("apSpawn");
+      }
       if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
       if (url.endsWith("/test/monk.Puppet")) return NO_DEFEATED5_XML;
       if (url.endsWith("/test/medic.Puppet")) {
@@ -2841,21 +2848,99 @@ test("clicking anywhere but a lit tile puts the readied tile back and handles th
   equal(game.rack[0], "knight", "nothing deployed");
 });
 
-test("a deploy costs whatever the settings price it at, and without the AP the rack can't be used", async () => {
-  let { game } = await handBoard(["knight"], {
-    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 2 },
+test("a unit's deploy costs its own DeployCost whatever the settings price a Deploy at, and a dock item that price", async () => {
+  const { game } = await handBoard(["knight", "pricey", "sword"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 3 },
   });
   game.handleHandClick(0);
   game.handleTileClick(0, 0);
-  equal(game.game.ap, 3);
+  equal(game.game.ap, 4, "the knight's 1");
+  game.handleHandClick(1);
+  game.handleTileClick(0, 2);
+  equal(game.game.ap, 2, "the pricey unit's 2");
+  game.handleHandClick(2);
+  equal(game.deployTargets.size, 0, "the sword's 3 is more than is left");
 
-  ({ game } = await handBoard(["knight"], {
-    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
-  }));
+  const priced = await handBoard(["sword"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 3 },
+  });
+  priced.game.handleHandClick(0);
+  priced.game.handleTileClick(2, 2); // onto the knight
+  equal(priced.game.game.ap, 2);
+});
+
+test("without the AP for a tile's own cost, it can't be readied or dragged", async () => {
+  const { game } = await handBoard(["pricey", "knight"], {
+    actionPointsPerTurn: 1,
+  });
   game.handleHandClick(0);
   equal(game.deployTargets.size, 0);
   game.beginHandDrag(0, ...tileCentre(4, 4));
   equal(game.deployTargets.size, 0);
+  game.handleHandClick(1);
+  deepEqual(
+    keys(game.deployTargets),
+    keys(["0,0", "0,2"]),
+    "the knight's 1 is",
+  );
+});
+
+test("a free deploy (the TF2 scout's DeployCost 0) spends no AP, and can be made with none left, by tap or by drag", async () => {
+  let { game, log } = await handBoard(["scout"]);
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  equal(game.game.units.find((u) => u.x === 0 && u.y === 0)?.typeName, "scout");
+  equal(game.game.ap, 5);
+  ok(log.includes("scout deployed to (0,0). AP: 5"));
+  ok(game.canUndo(), "it's still an action to undo");
+  game.undo();
+  deepEqual(game.rack, ["scout", null, null, null, null, null]);
+
+  ({ game } = await handBoard(["knight", "scout", "scout"], {
+    actionPointsPerTurn: 0,
+  }));
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 0, "the knight needs 1");
+  game.handleHandClick(1);
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]));
+  game.handleTileClick(0, 0);
+  game.beginHandDrag(2, ...tileCentre(4, 4));
+  deepEqual(keys(game.deployTargets), keys(["0,2"]));
+  game.endHandDrag(...tileCentre(0, 2), true);
+  deepEqual(
+    game.game.units.filter((u) => u.typeName === "scout").map((u) => u.y),
+    [0, 2],
+  );
+  equal(game.game.ap, 0);
+});
+
+test("a free deploy puts the +AP effect (APSpawn01) over the unit, in front and at once; a paid one doesn't", async () => {
+  const fetched = recordFetches();
+  const { game, advance } = await handBoard(["knight", "scout"]);
+  ok(
+    fetched.some((url) => url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")),
+    "loaded before play starts",
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(0).castEffects, [], "nothing for the knight");
+  game.handleHandClick(1);
+  game.handleTileClick(0, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  // Up in the same frame as the deploy: it isn't held back for the clip.
+  const [plus, ...rest] = advance(0).castEffects;
+  deepEqual(rest, []);
+  deepEqual([plus!.x, plus!.y, plus!.layer, plus!.scale], [0, 2, "front", 1]);
+});
+
+test("a board with no free type in it doesn't load the +AP effect", async () => {
+  const fetched = recordFetches();
+  await handBoard(["knight"]);
+  equal(
+    fetched.some((url) => url.endsWith("/APSpawn01.Puppet")),
+    false,
+  );
 });
 
 test("the rack ignores clicks past its ends, and stops answering once the challenge is over", async () => {
@@ -3307,9 +3392,7 @@ test("lifting a tile off the rack plays its pick-up sound, a unit's or an item's
   game.beginHandDrag(1, ...tileCentre(4, 4));
   equal(timesHeard("sound/Touch_Sword.mp3"), 1);
 
-  ({ game } = await handBoard(["knight"], {
-    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
-  }));
+  ({ game } = await handBoard(["knight"], { actionPointsPerTurn: 0 }));
   game.beginHandDrag(0, 100, 200);
   equal(timesHeard("sound/Knight_PickUp.mp3"), 2);
   equal(game.deployTargets.size, 0);

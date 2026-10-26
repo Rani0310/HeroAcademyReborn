@@ -91,6 +91,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
     maxCharge: 0,
+    deployCost: 1,
     damageType: "physical",
     actionCost: 1,
     heal: null,

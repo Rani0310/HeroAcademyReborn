@@ -1270,10 +1270,46 @@ tile's position" as a by-eye feet point. It now uses the centre
 
 Ported in `client/src/puppet-loader.ts` (the `Deploy` clip),
 `game-controller.ts` `#deploy` and `DEPLOY_POP_SCALE`/`DEPLOY_POP_SECONDS`,
-and `render.ts` `#drawUnit` (`RenderState.unitScales`). Not ported:
-`<DeployCost>` at all. Two entities set it to 0, `tf2a-scout` and
-`tf2-RespawnToken`; the remake charges them the usual Deploy cost and shows
-no APSpawn01.
+and `render.ts` `#drawUnit` (`RenderState.unitScales`).
+
+### What a deploy costs (confirmed 2026-10-25)
+
+- **The type's own `<DeployCost>`.** The parser reads it into
+  EntityTypeInfo `+0x180` (`0x48ff58`, tag name at `0x523804`); the
+  constructor's default is 1 (`0x48eb02`). The action dispatcher
+  `FUN_00444720` returns the action and its price. For a Deploy (2) and a
+  CastPower (8) the price is that `+0x180` (`0x4448e8`, `0x44489a`,
+  `0x444802`).
+- **The settings' Deploy price is never read.** settings.xml's
+  `defaultActionCost`s go into a table at `0x5a0960`, indexed by action
+  (`FUN_004517a0`: Return 0, Place 1, Deploy 2, Move 3, Attack 4, Heal 5,
+  Equip 6, UseItem 7, CastPower 8, AllyAbility 9, Swap 10; the parser
+  stores at `0x4a8e68`). Deploy's slot `0x5a0968`, Place's and UseItem's
+  are only ever zeroed at start-up (`0x4a885b`). CastPower's slot is set
+  as the price first, then replaced by the power's DeployCost once its
+  target checks pass (`0x4447e4`).
+- **Affordable when AP ≥ the price.** The caller `FUN_00444030` turns
+  the action into Return when the player's AP (`+0x18`) is below it
+  (`0x4440cc`), and otherwise takes the price off (`0x444180`). So a free
+  type can be placed with no AP left, and costs nothing.
+- **Picking a tile up** isn't gated on AP: the gate before the target
+  highlighter (`FUN_004433d0`, from `0x4439b2`) checks only whose turn it
+  is.
+- **Two entities are free**: `tf2a-scout` ("gain an AP when deployed")
+  and `tf2-RespawnToken` (a power). Every free type's Deploy visuals also
+  spawn `Civ/TF2/Effects/APSpawn01` (`0x51d2b4`), a "+AP" (AP_Plus on
+  BoneArcMain, the CorpseStompAP01 clip, 1.5s), by the same call as the
+  wraith's `WraithSpawn01`: z + 10, at once, after the entrance clip
+  (`0x42db2c`-`0x42db71`).
+
+Ported in `client/src/data-loader.ts` (`UnitStats.deployCost`) and
+`game-controller.ts` (`#deployCost`, `#canDeploy`, `AP_SPAWN_EFFECT`). A
+unit tile can be readied, and placed, when the AP covers its own cost.
+Not ported: a dock item still pays settings.xml's Deploy price (1). In the
+original, gear and buffs pay Equip's (also 1, `0x444979`) and powers
+their DeployCost, which is 1 for every power except the respawn token,
+whose revive isn't ported. The remake still won't let a tile be picked
+up without the AP to place it.
 
 ### Puppet scale (confirmed 2026-09-29)
 
@@ -2648,7 +2684,7 @@ train down column 3 takes all five medics. The heavy moves to 2,3 and fires
 at 5,3, the scout runs to 4,4 and then onto 8,4, and the train down column
 5 takes the four heavies left and the body, for 10 KOs. That's 5 AP only
 with the scout's free deploy (`<DeployCost>0`, "gain an AP when
-deployed"), which isn't ported yet.
+deployed", see "What a deploy costs"), and the remake now wins it.
 
 Ported in `rules/src/train.ts` (`sendTrains`, called by `applyMoveVerbose`
 before `endBrokenLinks`), `rules/src/combat.ts` (`resolveAreaCast`'s

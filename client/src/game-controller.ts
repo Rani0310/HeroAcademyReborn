@@ -676,6 +676,14 @@ const ORC_STOMP_EFFECT = "Civ/Orcs/Effects/CorpseStompBR01";
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
 const WRAITH_SPAWN_EFFECT = "Effects/WraithSpawn01";
+/**
+ * The "+AP" that rises over a unit whose deploy cost nothing (the TF2
+ * scout's `<DeployCost>0`): a plain `.Puppet` named in the binary at
+ * 0x51d2b4. The Deploy visuals spawn it for any type with DeployCost 0,
+ * after its entrance clip and by the same call as WRAITH_SPAWN_EFFECT:
+ * in front of the unit, at once (FUN_0042d720, 0x42db2c-0x42db71).
+ */
+const AP_SPAWN_EFFECT = "Civ/TF2/Effects/APSpawn01";
 /** The one power the CastPower visuals give an effect of their own, by name (0x51d344). */
 const TYPHOON = "typhoon";
 /**
@@ -1698,6 +1706,11 @@ export class GameController {
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      // The respawn token (a power, never deployed as a unit) is free too,
+      // so it loads this for nothing.
+      if (this.#database.get(typeName)?.deployCost === 0) {
+        directPaths.add(AP_SPAWN_EFFECT);
+      }
       if (typeName === TYPHOON) directPaths.add(TYPHOON_EFFECT);
       if (this.#database.get(typeName)?.victoryUnit) {
         directPaths.add(CRYSTAL_DESTRUCTION_EFFECT);
@@ -4559,15 +4572,15 @@ export class GameController {
   /**
    * Handles a click on dock slot `index`: ready that hand tile for
    * deployment, or un-ready it if it's the one already readied. A no-op
-   * once the puzzle is over, if the slot is empty, or if there's no AP left
-   * to deploy with.
+   * once the puzzle is over, if the slot is empty, or without the AP to
+   * deploy that tile (see #deployCost).
    */
   handleHandClick(index: number): void {
     if (this.game.gameOver) return;
     // Past either end of the rack, or an empty slot.
     const held = this.#hand[index];
     if (held == null) return;
-    if (!this.#canAfford("Deploy")) return;
+    if (!this.#canDeploy(held)) return;
     if (this.#selectedHandIndex === index) {
       this.#clearHandSelection();
     } else {
@@ -4582,8 +4595,8 @@ export class GameController {
    * and lifts it out of its slot to follow the pointer at (`px`, `py`)
    * (canvas-buffer pixels) playing its "PickedUp" loop and `<PickUpSound>`
    * (see #pickUpSoundFor - the audio counterpart of that same clip). No-op
-   * once the puzzle is over or the slot is empty; with no AP left to
-   * deploy, the tile only plays its sound and stays put.
+   * once the puzzle is over or the slot is empty; without the AP to deploy
+   * it, the tile only plays its sound and stays put.
    */
   beginHandDrag(index: number, px: number, py: number): void {
     if (this.game.gameOver) return;
@@ -4591,7 +4604,7 @@ export class GameController {
     if (held === null) return;
     const sound = this.#pickUpSoundFor(held);
     if (sound) playSound(sound);
-    if (!this.#canAfford("Deploy")) return;
+    if (!this.#canDeploy(held)) return;
     const wasReadied = this.#selectedHandIndex === index;
     this.#readyHandTile(index, held);
     this.#handDrag = {
@@ -4706,7 +4719,7 @@ export class GameController {
 
   /**
    * Places hand tile `handIndex` on board tile (x, y) for the human player -
-   * spends the Deploy AP cost and records an undo point, then, per the
+   * spends its #deployCost and records an undo point, then, per the
    * item's `<DeployInfo>` (see PowerupInfo): deploys a plain unit tile onto
    * the (empty) tile as before; equips a gear/buff tile onto the unit
    * standing there (#equip); or explodes a "power" tile as an area cast
@@ -4719,7 +4732,7 @@ export class GameController {
 
     // Affordable: a tile is only readied (or dragged) with the AP to deploy
     // it, and every other action drops the readied tile.
-    const cost = this.game.settings.actionCosts.Deploy ?? 1;
+    const cost = this.#deployCost(typeName);
 
     const info = this.#powerups.get(typeName);
     if (info?.deployTarget === "unit") {
@@ -4772,6 +4785,16 @@ export class GameController {
       if (entrance === "Birth") {
         void this.#loadAndPushCastEffect(
           WRAITH_SPAWN_EFFECT,
+          x,
+          y,
+          0,
+          "front",
+          true,
+        );
+      }
+      if (cost === 0) {
+        void this.#loadAndPushCastEffect(
+          AP_SPAWN_EFFECT,
           x,
           y,
           0,
@@ -5106,9 +5129,27 @@ export class GameController {
 
   /** Whether there's AP left for one `action` - its settings.xml actionCosts entry, 1 when it has none (the same default every AP spend here uses). */
   #canAfford(
-    action: "Move" | "Attack" | "Heal" | "AllyAbility" | "Deploy" | "Swap",
+    action: "Move" | "Attack" | "Heal" | "AllyAbility" | "Swap",
   ): boolean {
     return this.game.ap >= (this.game.settings.actionCosts[action] ?? 1);
+  }
+
+  /**
+   * What placing hand tile `typeName` costs. A unit pays its own
+   * `<DeployCost>` (UnitStats.deployCost), as in the original's action
+   * dispatcher (FUN_00444720, 0x4448e8); one the database doesn't know, the
+   * type default of 1. A dock item pays settings.xml's Deploy price.
+   */
+  #deployCost(typeName: string): number {
+    if (this.#powerups.has(typeName)) {
+      return this.game.settings.actionCosts.Deploy ?? 1;
+    }
+    return this.#database.get(typeName)?.deployCost ?? 1;
+  }
+
+  /** Whether there's the AP to place hand tile `typeName`: at least its #deployCost, so a free one even with none left (the original's check, 0x4440c6). */
+  #canDeploy(typeName: string): boolean {
+    return this.game.ap >= this.#deployCost(typeName);
   }
 
   /** Whether a board unit could still do anything this turn - if not, there's no point selecting one. */
@@ -6844,9 +6885,9 @@ export class GameController {
 
   #refresh(): void {
     // Spending the last AP drops whatever was selected. Every action ends
-    // here, so this is the one place that has to check.
+    // here, so this is the one place that has to check. A readied tile
+    // needs no check: every action drops it, and nothing else lowers AP.
     if (!this.#canActWithUnits()) this.#deselect();
-    if (!this.#canAfford("Deploy")) this.#clearHandSelection();
     // Redraw immediately rather than waiting for the next animation frame,
     // so state changes (move/attack/undo) feel instant.
     this.render(performance.now());

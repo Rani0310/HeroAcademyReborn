@@ -475,6 +475,14 @@ export interface UnitStats {
    * turn". EntityTypeInfo `+0x17c`; 0 when absent (0x48eaf6).
    */
   maxCharge: number;
+  /**
+   * The AP a Deploy of this type costs, from `<DeployCost>`: 0 for the TF2
+   * scout ("gain an AP when deployed") and the respawn token. EntityTypeInfo
+   * `+0x180`; 1 when absent (0x48eb02). The original's action dispatcher
+   * (FUN_00444720) prices a Deploy and a CastPower by it, never by
+   * settings.xml's Deploy entry, which nothing reads.
+   */
+  deployCost: number;
   damageType: string;
   attack: AttackSpec;
   actionCost: number;
