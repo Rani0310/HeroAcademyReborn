@@ -831,7 +831,8 @@ and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
 trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
 `death` event). Attacking a body is ported for the wraith only (next
 section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
-raising or exploding a body, `AutoStomp` and body expiry.
+raising or exploding a body, and body expiry. The train's `AutoStomp`
+and `Vaporize` are ported (see "The TF2 train").
 
 ### Wraith consume (confirmed 2026-09-29)
 
@@ -2438,8 +2439,8 @@ calls (`FUN_00435120`/`FUN_00435280`):
 - a record whose `+0x28` is positive: 1.0. That field is minus the damage,
   so a positive one is a heal.
 
-Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
-train case, which no remake cast produces. The heal case is `#castPower`'s
+Ported in `client/src/game-controller.ts` `castHitDelay()`, and the train
+case in `trainHitDelay()` (see "The TF2 train"). The heal case is `#castPower`'s
 `CAST_HEAL_SECONDS` (see "Soul Harvest").
 
 ### The typhoon: a cast's push, and its sweep (confirmed 2026-10-12)
@@ -2504,6 +2505,122 @@ Ported in `rules/src/combat.ts` (`sweepAside()`, called by
 `#castPower` and loaded in `#preloadEffects`; `#flinches` gives an unhurt
 pushed unit Damaged). Not confirmed: whether a body blocks a push. The
 port follows the attack shove's rule (it doesn't).
+
+### The TF2 train (confirmed 2026-10-25)
+
+The TF2 board has two tracks, down columns 3 and 5. A SendTrain premium
+square (type 10, "Send a deadly train plowing through the enemy's
+forces") sends a train down the column its `linkTarget` names. The puzzle
+parser reads `linkTarget` into the premium tile record's `+0x10`
+(`0x48af2b`). Read from raw disassembly:
+
+- **What sends it.** After every action, the executor goes through the
+  action's records (`FUN_0042bb40`, `0x42cb8e`-`0x42cc00`). It skips this
+  when the action is itself a train (record `+0xc4`), so a train never sets
+  off another. It hands each record to `FUN_00435780` with the unit's
+  square now (`+0x20`, refreshed from the entity at `0x42cbd5`) and the
+  square the record noted when the action first touched the unit (`+0x18`,
+  copied from the unit by `FUN_0042a050` as the record constructor
+  `0x429eb0` makes the record; a deployed unit's record is made before it's
+  placed, so it starts off the board). If the unit now stands on a type-10 square and the two squares
+  differ, a train goes. That covers a walk, a shove, a pull, a lunge, a
+  swap, a cast's sweep, a deploy and a raise. There's no state check, so a
+  body swept onto a square sends one too. Each square is read at that
+  unit's turn in the loop, after any earlier train.
+- **Whose.** `FUN_00435780` makes a `TrainHazard` entity (looked up by
+  that name, `0x43588d`) for the side of the unit on the square
+  (`0x4358b8`, `FUN_00456b70`). It runs a CastPower action (type 8,
+  `FUN_0042ace0`) by it at (linkTarget, 2) through the executor there and
+  then, and queues the record for its visuals.
+- **The blast.** It's the CastPower case like any power's. The hazard's
+  `<BonusRange X="0" Y="2"/>` is its column. The parser reads `XMin`,
+  `XMax`, `YMin` and `YMax` into `+0x184`..`+0x190`, then `X` as -X..X and
+  `Y` as -Y..Y (`0x48ffcb`-`0x490025`; all 0 by default, `0x48eb0e`).
+  The board's gather (`FUN_00453320`) covers rows yMin - radius to yMax +
+  radius and columns xMin - radius to xMax + radius around the square
+  aimed at, so it's rows 0-4 of the column, in row order. The TF2 sniper's
+  `X="7"` is his row the same way, for attack targeting (`0x444efb`), which
+  isn't ported.
+- **The hits.** Power 400 x the share (`FUN_0044e760`; conservation 1, so
+  everyone takes all of it), physical. `AOEFriendlyFire` lets it reach the
+  train's own side, but for a unit on the caster's team the case clamps the
+  hit, before Defense, to `max(0, min(hit, HP - 100))` (`0x42c58d`-
+  `0x42c5b3`). Friendly fire never knocks out its own side.
+- **The stomps.** `<Vaporize/>` (`+0x199 & 0x80`) stomps every body in the
+  blast (`0x42c469`). `<AutoStomp/>` (`+0x19a & 1`) stomps a body on the
+  square aimed at (`0x42c478`) and every unit the hit knocks out
+  (`0x42c625`). Both go through `FUN_0044f810` with the train as stomper,
+  so they count as stomps and set off Bloodrage for the side that loses
+  the body.
+- **The push.** knockback="1": the typhoon's sweep (`FUN_00436030`, see
+  above), so a survivor in the column goes back toward its own side.
+- **Links.** The train runs before the action's own link check
+  (`0x42cbec`, then `0x42cc07`), so a medic it damages or takes off the
+  board loses its link.
+
+The visuals (`FUN_00435980`, from the CastPower visuals' TrainHazard case
+at `0x430194`):
+
+- **The train.** Its node is put at z 1 (`reorderChild` at `0x4359c0`),
+  under the squares' overlays (z 8) and every unit. The board gives the
+  points of rows 4 and 0 of the column (vtable `0x38`). The train starts
+  1.75 times that span behind row 4 (`0x52c2f0`) and runs in a straight
+  line to 1.5 past row 0 (`0x52c2e8`): `Sequence(Delay 0, Show,
+  Spawn(Play clip, blend 0.15, CCMoveTo(1.5s)), Hide, done)`. Row 0 is
+  nearest the camera, so it comes in at the top and leaves at the bottom,
+  headlight first. Its Play is `Train01` (a 1s jiggle, with
+  `TF2_TrainPass.mp3` at 0), then its rest clip, the same frames. Player
+  1's train is mirrored by the unit view builder.
+- **The switch.** Each SendTrain square has settings.xml's `<puppet>`
+  (`Effects/Train/TrainSwitch01`, settings record `+0x44`, `0x48ab6b`)
+  built on it at board build: on the tile's point less 14 points
+  (`0x52c608`, `0x4765a0`), at the tile's unit z (vtable `0xa8`), white
+  (`0x519e70`), looping its Idle, which hides the beacon. As a train sets
+  off, `FUN_004774d0` plays the square's Play at once: the beacon spins
+  and flashes for 3s.
+- **The hits** land 0.8 + 0.1 x (2 - row) after the train sets off
+  (`0x430302`, using the row the record noted): 0.6s for row 4, 1.0s for
+  row 0, about when the train passes (0.62s and 0.97s).
+- **Who it takes off the board** (a record ending in state 10, `0x430425`)
+  plays no fall, fade or stomp burst. The visuals stop every action on its
+  node as the train sets off (`0x43043d`), freezing its pose, then run
+  `Sequence(Delay(hit), CCMoveBy(1.0, (0, -500)))` (`0x43046b`,
+  `0x52c66c`): it's carried 500 points down the screen, off the board from
+  any row. A knockout still starts the slow motion (`0x4307f7`); a body
+  vaporized doesn't. The crystals update 0.7s in, as for any cast
+  (`0x4309c0`).
+- **When.** The train's record is queued behind the action's (the board
+  plays one record at a time), so it sets off as the action's visuals are
+  done. A move is done when its walk is: in the original the puppet's
+  eased `CCMoveTo(0.3 x trunc(distance))`, then its rest clip and the
+  0/0.2s Game-flag delay (`0x449e21`). The remake's walk is
+  `MOVE_SECONDS_PER_TILE` x distance, not truncated or eased, and the train
+  starts when it ends. A deploy is done when its entrance clip is
+  (`0x449c45`). The train's record is done as it ends (1.5s), and the
+  next queued one starts then.
+
+`Effects/Train/TrainArm01` (a crossing arm with an `Activate` clip) is in
+the data, but neither binary names it or has an `Activate` anim type: it's
+unused.
+
+On "Choo Choo" (challenge108) a scout deployed at 0,3 steps onto 1,3: the
+train down column 3 takes all five medics. The heavy moves to 2,3 and fires
+at 5,3, the scout runs to 4,4 and then onto 8,4, and the train down column
+5 takes the four heavies left and the body, for 10 KOs. That's 5 AP only
+with the scout's free deploy (`<DeployCost>0`, "gain an AP when
+deployed"), which isn't ported yet.
+
+Ported in `rules/src/train.ts` (`sendTrains`, called by `applyMoveVerbose`
+before `endBrokenLinks`), `rules/src/combat.ts` (`resolveAreaCast`'s
+`bonusRange`/`autoStomp`/`vaporize` and `CAST_ALLY_HP_FLOOR`),
+`client/src/data-loader.ts` (BonusRange, the flags, `<puppet>`,
+`linkTarget`), `client/src/game-controller.ts` (`#sendTrains` after a move,
+an attack, a cast and a deploy; `#trainRuns`, `#switchPlays`,
+`#trainDrags`) and `client/src/render.ts` (`TrainDraw`, `SwitchDraw`). Not
+ported: a swap onto a square sends its train in the rules but not on
+screen (its "done" isn't traced, and no shipped board puts the ninja near
+one). The remake sizes the train by the tile it's over, as it does every
+puppet; the original draws it at one -hd pixel per unit.
 
 ### Where dock items can be played (confirmed 2026-09-26)
 

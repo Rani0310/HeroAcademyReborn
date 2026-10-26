@@ -8,6 +8,7 @@ import {
   applyAreaCastResult,
   dropBuffs,
   RAISED_HP,
+  CAST_ALLY_HP_FLOOR,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
@@ -2935,7 +2936,9 @@ test("applyAttackResult: an attack with no ChargeCost leaves the attacker's char
 /** The orcs' bloodrageBuff: Power x1.5, spent by the next attack, and every other one with it. */
 const BLOODRAGE = buffSpec({
   name: "bloodrageBuff",
-  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  effects: [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ],
   consume: "onPowerAction",
   consumesAllOthers: true,
 });
@@ -3065,4 +3068,247 @@ test("dropBuffs: each removal takes one copy of its buff - the first - and a uni
     { unitId: 999, buffName: "rage" },
   ]);
   deepEqual(unit.buffs, [{ spec: b, sourceUnitId: 2 }]);
+});
+
+// The cast case's own extras, which only the train hazard (train.ts) uses:
+// a BonusRange box, friendly fire held at CAST_ALLY_HP_FLOOR, and the
+// AutoStomp/Vaporize stomps.
+
+/** A cast shaped like the train hazard's: Power 400 down the impact's column. */
+const columnCast = (
+  state: ReturnType<typeof gameState>,
+  impact: { x: number; y: number },
+  over: Partial<Parameters<typeof resolveAreaCast>[2]> = {},
+) =>
+  resolveAreaCast(state, impact, {
+    casterPlayer: 0,
+    power: 400,
+    damageType: "physical",
+    aoeRadius: 0,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: true,
+    knockback: 0,
+    attachOnHit: [],
+    bonusRange: { xMin: 0, xMax: 0, yMin: -2, yMax: 2 },
+    ...over,
+  });
+
+test("resolveAreaCast: a BonusRange box reaches its offsets from the impact, grown by the radius on every side", () => {
+  const units = [0, 1, 2, 3, 4].map((y) =>
+    createUnit("u", unitStats({ hitpoints: 1000 }), 1, 3, y),
+  );
+  const beside = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const corner = createUnit("c", unitStats({ hitpoints: 1000 }), 1, 4, 1);
+  const state = gameState([...units, beside, corner]);
+  const hit = (over: Partial<Parameters<typeof resolveAreaCast>[2]>) =>
+    columnCast(state, { x: 3, y: 2 }, over).hits.map((h) => h.unitId);
+  const ids = (...us: { id: number }[]) => us.map((u) => u.id);
+
+  // Y="2": the whole column, and nothing beside it.
+  deepEqual(hit({}), ids(...units));
+  // The box is offsets from the impact, not a radius: one side only.
+  deepEqual(
+    hit({ bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 2 } }),
+    ids(units[2], units[3], units[4]),
+  );
+  // A radius pushes every edge of the box out, diagonals and all.
+  deepEqual(
+    hit({ aoeRadius: 1, bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 } }),
+    ids(units[1], units[2], units[3], beside, corner),
+  );
+  deepEqual(hit({ aoeRadius: 1 }), ids(...units, beside, corner));
+  // Grid distance still cuts the square to a diamond.
+  deepEqual(
+    hit({
+      aoeRadius: 1,
+      aoeUsesGridDistance: true,
+      bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    }),
+    ids(units[1], units[2], units[3], beside),
+  );
+});
+
+test("resolveAreaCast: friendly fire never takes the caster's own unit below 100 HP - the hit is held before Defense", () => {
+  const sturdy = createUnit("s", unitStats({ hitpoints: 450 }), 0, 3, 0);
+  const armoured = createUnit(
+    "a",
+    unitStats({ hitpoints: 450, defense: 50 }),
+    0,
+    3,
+    1,
+  );
+  const frail = createUnit("f", unitStats({ hitpoints: 100 }), 0, 3, 3);
+  const enemy = createUnit("e", unitStats({ hitpoints: 400 }), 1, 3, 4);
+  const result = columnCast(gameState([sturdy, armoured, frail, enemy]), {
+    x: 3,
+    y: 2,
+  });
+  const damage = (u: { id: number }) =>
+    result.hits.find((h) => h.unitId === u.id)!.damage;
+
+  // 400 is held to 450 - 100 = 350 for its own side...
+  equal(damage(sturdy), 350);
+  // ...before Defense halves it (not 400 halved, then held).
+  equal(damage(armoured), 175);
+  // One on 100 HP or less takes nothing at all.
+  equal(damage(frail), 0);
+  // The other side takes the full hit and goes down.
+  equal(damage(enemy), 400);
+  ok(result.hits.find((h) => h.unitId === enemy.id)!.knockedOut);
+  equal(CAST_ALLY_HP_FLOOR, 100);
+});
+
+test("resolveAreaCast: a Vaporize cast stomps every body in its blast, and only there", () => {
+  const body = createUnit("b", unitStats(), 1, 3, 0);
+  body.knockedOut = true;
+  body.hp = 0;
+  const ownBody = createUnit("o", unitStats(), 0, 3, 4);
+  ownBody.knockedOut = true;
+  ownBody.hp = 0;
+  const away = createUnit("a", unitStats(), 1, 5, 0);
+  away.knockedOut = true;
+  away.hp = 0;
+  const state = gameState([body, ownBody, away]);
+
+  const vaporized = columnCast(state, { x: 3, y: 2 }, { vaporize: true });
+  deepEqual(vaporized.stomped, [body.id, ownBody.id]);
+  deepEqual(vaporized.events, [
+    { type: "stomp", unitId: body.id },
+    { type: "stomp", unitId: ownBody.id },
+  ]);
+  // Bodies are never hit.
+  deepEqual(vaporized.hits, []);
+  // Without it, the bodies lie where they are.
+  deepEqual(columnCast(state, { x: 3, y: 2 }).stomped, []);
+});
+
+test("resolveAreaCast: an AutoStomp cast stomps whoever it knocks out as they fall, and a body on the square it's aimed at", () => {
+  const doomed = createUnit("d", unitStats({ hitpoints: 400 }), 1, 3, 1);
+  const tough = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 3, 3);
+  const phantom = createUnit(
+    "p",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    3,
+    4,
+  );
+  const aimedBody = createUnit("a", unitStats(), 1, 3, 2);
+  aimedBody.knockedOut = true;
+  aimedBody.hp = 0;
+  const otherBody = createUnit("o", unitStats(), 1, 3, 0);
+  otherBody.knockedOut = true;
+  otherBody.hp = 0;
+  const result = columnCast(
+    gameState([doomed, tough, phantom, aimedBody, otherBody]),
+    { x: 3, y: 2 },
+    { autoStomp: true },
+  );
+
+  // A unit that dies on its own knockout dies; it isn't stomped as well.
+  deepEqual(result.stomped, [aimedBody.id, doomed.id]);
+  deepEqual(eventTypes(result.events), [
+    "stomp",
+    "damage",
+    "ko",
+    "stomp",
+    "damage",
+    "damage",
+    "ko",
+    "death",
+  ]);
+  deepEqual(result.events[3], { type: "stomp", unitId: doomed.id });
+});
+
+test("resolveAreaCast: a unit an AutoStomp cast stomps is off the board - its push doesn't move it, and it blocks nobody", () => {
+  const doomed = createUnit("d", unitStats({ hitpoints: 100 }), 1, 4, 2);
+  const behind = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const result = resolveAreaCast(
+    gameState([doomed, behind]),
+    { x: 2, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "physical",
+      aoeRadius: 10,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 2,
+      attachOnHit: [],
+      autoStomp: true,
+    },
+  );
+  deepEqual(landings(result, [doomed, behind]), ["4,2", "5,2"]);
+});
+
+test("resolveAreaCast: a cast's stomps enrage the stomped side's standing Bloodrage teammates, but not one the cast knocks out", () => {
+  const rage = buffSpec({ name: "bloodrageBuff" });
+  const victim = createUnit(
+    "v",
+    unitStats({ hitpoints: 100, bloodrage: rage }),
+    1,
+    3,
+    0,
+  );
+  const alsoDown = createUnit(
+    "d",
+    unitStats({ hitpoints: 100, bloodrage: rage }),
+    1,
+    3,
+    4,
+  );
+  const watcher = createUnit("w", unitStats({ bloodrage: rage }), 1, 6, 2);
+  const state = gameState([victim, alsoDown, watcher]);
+
+  const result = columnCast(state, { x: 3, y: 2 }, { autoStomp: true });
+  // One rage per stomped teammate, sourced to the body.
+  deepEqual(
+    result.enraged.map((a) => [a.unitId, a.sourceUnitId]),
+    [
+      [watcher.id, victim.id],
+      [watcher.id, alsoDown.id],
+    ],
+  );
+  ok(result.events.some((e) => e.type === "buffAttached"));
+  // The caster's own side stomping its own bodies sets off nothing.
+  deepEqual(
+    columnCast(state, { x: 3, y: 2 }, { autoStomp: true, casterPlayer: 1 })
+      .enraged,
+    [],
+  );
+});
+
+test("applyAreaCastResult: takes the cast's stomps off the board for good, counting each knockout and stomp, and enrages", () => {
+  const rage = buffSpec({ name: "bloodrageBuff" });
+  const doomed = createUnit(
+    "d",
+    unitStats({ hitpoints: 100, bloodrage: rage }),
+    1,
+    3,
+    1,
+  );
+  const body = createUnit("b", unitStats(), 1, 3, 3);
+  body.knockedOut = true;
+  body.hp = 0;
+  const watcher = createUnit("w", unitStats({ bloodrage: rage }), 1, 6, 2);
+  const state = gameState([doomed, body, watcher]);
+  state.koCount = 1;
+
+  const result = columnCast(
+    state,
+    { x: 3, y: 2 },
+    { autoStomp: true, vaporize: true },
+  );
+  applyAreaCastResult(state, result);
+
+  deepEqual(
+    state.units.map((u) => u.id),
+    [watcher.id],
+  );
+  equal(state.koCount, 2);
+  deepEqual(state.koCountByType, { d: 1 });
+  equal(state.stompCount, 2);
+  deepEqual(
+    watcher.buffs.map((b) => b.sourceUnitId),
+    [body.id, doomed.id],
+  );
 });

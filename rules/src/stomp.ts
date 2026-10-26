@@ -45,12 +45,14 @@ export function stompAt(state: GameState, x: number, y: number): Unit[] {
  * original's FUN_0044f810 at 0x44f993-0x44fb84. Nothing when the stomper
  * is on the body's own side (0x44f99e) or the body is a crystal
  * (0x44f97a), and never for a knocked-out teammate or a crystal. A unit
- * already carrying one gets another; nothing stops them stacking.
+ * already carrying one gets another; nothing stops them stacking. Only the
+ * stomper's side matters, so a stomper that isn't a unit on the board (a
+ * train) passes just that.
  */
 export function bloodrageFor(
   state: GameState,
   bodies: readonly Unit[],
-  stomper: Unit,
+  stomper: Pick<Unit, "player">,
 ): BuffAttachment[] {
   const out: BuffAttachment[] = [];
   for (const body of bodies) {
@@ -85,7 +87,11 @@ export function stompUnder(
   const stomped = stompAt(state, x, y);
   const enraged = bloodrageFor(state, stomped, stomper);
   for (const { unitId, spec, sourceUnitId } of enraged) {
-    attachBuff(state.units.find((u) => u.id === unitId)!, spec, sourceUnitId);
+    attachBuff(
+      state.units.find((u) => u.id === unitId)!,
+      spec,
+      sourceUnitId,
+    );
   }
   return { stomped, enraged };
 }

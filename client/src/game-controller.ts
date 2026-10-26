@@ -34,6 +34,10 @@ import {
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
+  positionsOf,
+  sendTrains,
+  SEND_TRAIN,
+  TRAIN_ROW,
 } from "@heroacademy/rules";
 import type {
   BuffAttachment,
@@ -76,6 +80,8 @@ import type {
   BannerDraw,
   ProjectileDraw,
   SmokePuffDraw,
+  SwitchDraw,
+  TrainDraw,
 } from "./render.js";
 import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
@@ -86,6 +92,7 @@ import {
   withMirroredOpponentZone,
 } from "./sides.js";
 import { playerColor, tintedMask } from "./player-colors.js";
+import type { PlayerColor } from "./player-colors.js";
 import { lookupString } from "./strings.js";
 import {
   BANNER_FONT,
@@ -923,9 +930,9 @@ const BOARD_SOUNDS = [
  * the dragon's breath 0.9s in less 0.25s per column (never below 0), plus
  * 0.3s in the cast's own column; every other power - inferno, shatter, ... -
  * 0.7s in, as its effect's burst goes off (inferno's switches on at 0.75s).
- * Not needed here: the train hazard's own row-based timing, which no cast
- * in the remake does. A unit the cast heals rather than damages reacts at
- * 1.0s instead - see #castPower's CAST_HEAL_SECONDS.
+ * The train hazard has its own, by row - see trainHitDelay. A unit the cast
+ * heals rather than damages reacts at 1.0s instead - see #castPower's
+ * CAST_HEAL_SECONDS.
  */
 function castHitDelay(powerName: string, castX: number, unitX: number): number {
   const dx = Math.abs(unitX - castX);
@@ -934,6 +941,37 @@ function castHitDelay(powerName: string, castX: number, unitX: number): number {
     return Math.max(0, 0.9 - 0.25 * dx) + (dx === 0 ? 0.3 : 0);
   }
   return 0.7;
+}
+
+/** The type a SendTrain square sends (rules' GameState.trainHazard): database.xml's, by this very name (0x51d34c). */
+const TRAIN_HAZARD = "TrainHazard";
+/** How long a train takes from where it sets off to where it ends (its CCMoveTo, 0x519edc in FUN_00435980) - its record is done as it gets there. */
+const TRAIN_SECONDS = 1.5;
+/**
+ * How far down the screen a train carries a unit it takes off the board,
+ * in cocos points, and over how long: the original's CCMoveBy(1.0, (0,
+ * -500)) on its node (FUN_0042d720 at 0x43046b, 0x52c66c). Off the bottom
+ * of the board from any row, after which it's no longer drawn.
+ */
+const TRAIN_DRAG_POINTS = 500;
+const TRAIN_DRAG_SECONDS = 1;
+/** A SendTrain square's switch is built white (0x519e70, handed to FUN_0049a710 at 0x4764e7), so its _Color mask shows as it is. */
+const SWITCH_COLOR: PlayerColor = { name: "white", r: 255, g: 255, b: 255 };
+
+/**
+ * Seconds after a train sets off that it reaches a unit standing on row
+ * `y`: when that unit's health bar drains, its number pops and it reacts,
+ * or is carried off. The CastPower visuals' TrainHazard case (FUN_0042d720
+ * at 0x430302) gives each record 0.8 + 0.1 x (the cast's row - the
+ * unit's), so row 4, where the train comes in, at 0.6s, and row 0 at 1.0s.
+ */
+function trainHitDelay(y: number): number {
+  return 0.8 + 0.1 * (TRAIN_ROW - y);
+}
+
+/** Whether `tile` is a SendTrain square - its type in any case, as the puzzles spell it. */
+function isSendTrain(tile: { type: string }): boolean {
+  return tile.type.toLowerCase() === SEND_TRAIN;
 }
 
 /** One of `options` at random - the throw/land sound sets, so repeats don't sound mechanical, or a loser's Defeated variant. */
@@ -1041,6 +1079,26 @@ export class GameController {
   #castEffectPuppets: Map<string, AnimatedPuppet> = new Map();
   /** In-flight one-shot VFX puppets with no owning unit (a power's `<DeployEffect>` at its impact tile) - advanced/pruned each render(), see #castEffects() and render.ts's CastEffectDraw. */
   #castEffects: ActiveCastEffect[] = [];
+  /** The trains sent and still running or yet to set off, each from when it does - see #sendTrains and render.ts's TrainDraw. `lastT` is how far into its Play its sound cues have been played: none yet while undefined. */
+  #trainRuns: {
+    startMs: number;
+    column: number;
+    owner: number;
+    lastT?: number;
+  }[] = [];
+  /** When each SendTrain square's switch ("x,y") last started its Play - see #sendTrains. */
+  #switchPlays = new Map<string, number>();
+  /**
+   * Units a train took off the board, still drawn: as they were until the
+   * train sets off (`frozenMs`), then frozen in that pose, carried
+   * TRAIN_DRAG_POINTS down the screen from `dragStartMs` - see #sendTrains.
+   */
+  #trainDrags: {
+    unit: Unit;
+    frozenMs: number;
+    dragStartMs: number;
+    frozenPose: PuppetPose | null;
+  }[] = [];
   /** database.xml `<ProjectileInfo>` per unit type name that has one (see ProjectileSpec) - most melee units and a few ranged casters/support have none. */
   #projectileSpecs: Map<string, ProjectileSpec>;
   /** Loaded (and, for a `<Puppet>`-driven one, flattened - see flattenToImage) image per distinct `<ProjectileInfo>` art/puppet path this puzzle's units can fire, keyed by whichever path it came from - populated by start()'s #loadProjectileArt(). */
@@ -1424,6 +1482,7 @@ export class GameController {
       board: { width: settings.boardWidth, height: settings.boardHeight },
       settings,
       premiumTiles: puzzle.premiumTiles,
+      trainHazard: database.get(TRAIN_HAZARD) ?? null,
       units: [],
       activePlayer: HUMAN_PLAYER,
       ap: settings.actionPointsPerTurn,
@@ -1635,6 +1694,7 @@ export class GameController {
         ? [ORC_STOMP_EFFECT]
         : []),
       ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
+      ...this.#trainPuppetPaths(),
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
@@ -1718,6 +1778,32 @@ export class GameController {
         [...nested].map((p) => this.#loadCastEffectPuppet(p)),
       );
     }
+  }
+
+  /**
+   * The switch's and the train's puppets - settings.xml's SendTrain
+   * `<puppet>` and the TrainHazard's own - on a board with a SendTrain
+   * square, in that order (null for one there's no path for); none
+   * anywhere else. #preloadEffects loads them with the effects.
+   */
+  #trainPuppetPaths(): string[] {
+    if (!this.game.premiumTiles.some((t) => isSendTrain(t))) return [];
+    return [
+      this.#premiumTileInfo.get(SEND_TRAIN)?.puppet,
+      this.#puppetPaths.get(TRAIN_HAZARD),
+    ].filter((path): path is string => !!path);
+  }
+
+  /** The switch's puppet (see #trainPuppetPaths), or null where it isn't loaded. */
+  #switchPuppet(): AnimatedPuppet | null {
+    const path = this.#premiumTileInfo.get(SEND_TRAIN)?.puppet;
+    return (path && this.#castEffectPuppets.get(path)) || null;
+  }
+
+  /** The train's puppet (see #trainPuppetPaths), or null where it isn't loaded. */
+  #trainPuppet(): AnimatedPuppet | null {
+    const path = this.#puppetPaths.get(TRAIN_HAZARD);
+    return (path && this.#castEffectPuppets.get(path)) || null;
   }
 
   /**
@@ -2402,15 +2488,24 @@ export class GameController {
         unitOpacity.set(b.unit.id, 1 - elapsed / DEATH_FADE_SECONDS);
       }
     }
+    // And units a train has taken off the board, until they're carried away.
+    this.#trainDrags = this.#trainDrags.filter(
+      (d) => this.#animMs < d.dragStartMs + TRAIN_DRAG_SECONDS * 1000,
+    );
     const units = [
       ...this.game.units,
       ...this.#fadingBodies.map((b) => b.unit),
+      ...this.#trainDrags.map((d) => d.unit),
     ];
 
     for (const unit of units) {
       const puppet = this.#unitPuppet(unit);
+      const drag = this.#trainDrags.find((d) => d.unit === unit);
       let animName: AnimName | undefined;
-      if (puppet) {
+      if (drag?.frozenPose) {
+        // Frozen as its train set off: no clip runs on it, and no cue.
+        poses.set(unit.id, drag.frozenPose);
+      } else if (puppet) {
         // Runs first so a just-finished one-shot's #animState entry is
         // already cleared below before #currentFacing() reads it - that's
         // what makes facing snap back to teamFacing() the instant a Move/
@@ -2452,6 +2547,20 @@ export class GameController {
         this.#triggerBoneEffects(unit, puppet, anim);
         if (anim.pos) visualPositions.set(unit.id, anim.pos);
         if (anim.hop) unitHops.set(unit.id, anim.hop);
+        if (drag && this.#animMs >= drag.frozenMs) {
+          drag.frozenPose = poses.get(unit.id)!;
+        }
+      }
+      if (drag) {
+        const carried = (this.#animMs - drag.dragStartMs) / 1000;
+        if (carried > 0) {
+          unitHops.set(unit.id, {
+            lift:
+              (-TRAIN_DRAG_POINTS * HD_PX_PER_POINT * carried) /
+              TRAIN_DRAG_SECONDS,
+            spin: 0,
+          });
+        }
       }
       // The bar showing for an HP change: fading in, up, or fading out.
       const shownMs = this.#healthBarShownMs.get(unit.id);
@@ -2781,6 +2890,63 @@ export class GameController {
       return true;
     });
 
+    // The switch on every SendTrain square: still on its Idle, unless a
+    // train it sent is running, when it plays its Play (lighting its
+    // beacon) from when the train sets off, back to Idle once that's done.
+    const switches: SwitchDraw[] = [];
+    const switchPuppet = this.#switchPuppet();
+    for (const tile of this.game.premiumTiles) {
+      if (!switchPuppet || !isSendTrain(tile)) continue;
+      const playMs = this.#switchPlays.get(`${tile.x},${tile.y}`);
+      const t = playMs === undefined ? -1 : (this.#animMs - playMs) / 1000;
+      const playing = t >= 0 && t < clipDuration(switchPuppet, "Play");
+      switches.push({
+        x: tile.x,
+        y: tile.y,
+        pose: poseAt(
+          switchPuppet,
+          playing ? "Play" : "Idle",
+          playing ? t : 0,
+          undefined,
+          SWITCH_COLOR,
+        ),
+      });
+    }
+    // Each train running: its Play once (its sound with it), then its
+    // Idle loop, the way a puppet drops into its rest clip once a clip's
+    // done (FUN_00497bb0) - for the shipped train, the same frames.
+    const trains: TrainDraw[] = [];
+    const trainPuppet = this.#trainPuppet();
+    this.#trainRuns = this.#trainRuns.filter((run) => {
+      const t = (this.#animMs - run.startMs) / 1000;
+      if (t >= TRAIN_SECONDS) return false;
+      if (t < 0 || !trainPuppet) return true;
+      for (const name of crossedSoundTags(
+        trainPuppet.soundTags.Play,
+        run.lastT,
+        t,
+      )) {
+        playSound(name);
+      }
+      run.lastT = t;
+      const playSeconds = clipDuration(trainPuppet, "Play");
+      const idleSeconds = clipDuration(trainPuppet, "Idle");
+      trains.push({
+        column: run.column,
+        progress: t / TRAIN_SECONDS,
+        pose:
+          t < playSeconds
+            ? poseAt(trainPuppet, "Play", t)
+            : poseAt(
+                trainPuppet,
+                "Idle",
+                idleSeconds > 0 ? (t - playSeconds) % idleSeconds : 0,
+              ),
+        facing: teamFacing(run.owner),
+      });
+      return true;
+    });
+
     // TeleportSwap smoke (see #allyAbility): both halves of each puff on its
     // tile, sampled on the shared clock and dropped once it has blown away.
     // One the swap cued for later is kept but not drawn yet.
@@ -3088,6 +3254,8 @@ export class GameController {
       blockedTargetImage: this.#blockedTargetImage,
       animMs: this.#animMs,
       castEffects,
+      switches,
+      trains,
       smokePuffs,
       projectiles,
       chainBolts,
@@ -4336,6 +4504,10 @@ export class GameController {
     this.#activeProjectiles.length = 0;
     this.#castEffects.length = 0;
     this.#effectSprites.length = 0;
+    // And any train the action sent.
+    this.#trainRuns.length = 0;
+    this.#switchPlays.clear();
+    this.#trainDrags.length = 0;
     // An undo can take the game back out of a won/lost state (the snapshot
     // above restores gameOver too), and a celebration left running over a
     // live board would be a lie. #syncGameOverEffects, from #refresh()
@@ -4575,6 +4747,7 @@ export class GameController {
         return;
       }
       this.#consumeHandSlot(handIndex, cost);
+      const before = positionsOf(this.game);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       const raging = this.#ragingIds();
       const { stomped, enraged } = stompUnder(this.game, unit, x, y);
@@ -4589,10 +4762,10 @@ export class GameController {
       // (FUN_0042d720 at 0x42da06, which names the wraith outright). It
       // gains nothing from the body - only an attack reaches the soul leech.
       this.#deployPops.set(unit.id, this.#animMs);
-      if (stomped.length === 0 || typeName !== WRAITH) {
-        this.#playAnim(unit, "Deploy");
-      } else {
-        this.#playAnim(unit, "Birth");
+      const entrance: AnimName =
+        stomped.length === 0 || typeName !== WRAITH ? "Deploy" : "Birth";
+      this.#playAnim(unit, entrance);
+      if (entrance === "Birth") {
         void this.#loadAndPushCastEffect(
           WRAITH_SPAWN_EFFECT,
           x,
@@ -4607,6 +4780,17 @@ export class GameController {
       // At once (FUN_0042d720 at 0x42db80).
       this.#syncCrystalDebuffs(0);
       this.ui.log(`${typeName} deployed to (${x},${y}). AP: ${this.game.ap}`);
+      // Its record is done as its entrance is: the clip alongside the pop
+      // (0x449c45), then the "done" call.
+      const puppet = this.#unitPuppet(unit);
+      this.#sendTrains(
+        before,
+        { actorId: unit.id, kind: "other", targetId: null, events: [] },
+        Math.max(
+          puppet ? clipDuration(puppet, entrance) : 0,
+          DEPLOY_POP_SECONDS,
+        ),
+      );
     }
 
     this.#clearHandSelection();
@@ -4701,6 +4885,7 @@ export class GameController {
     target?: Unit,
   ): void {
     if (info.deploySound) playSound(info.deploySound);
+    const before = positionsOf(this.game);
     const result = resolveAreaCast(
       this.game,
       { x, y },
@@ -4724,12 +4909,6 @@ export class GameController {
     // A cast has no attacker, so it's never a big attack.
     const flinchOf = this.#flinches(result.hits, info.damageType, false);
     const died = applyAreaCastResult(this.game, result);
-    this.#endLinks({
-      actorId: null,
-      kind: "other",
-      targetId: target?.id ?? null,
-      events: result.events,
-    });
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
     const strip = info.destroysGearClass;
@@ -4786,6 +4965,16 @@ export class GameController {
       void this.#loadAndPushCastEffect(TYPHOON_EFFECT, x, 0, 0, "front", true);
     }
     this.#actionEndsMs = this.#animMs + CAST_ACTION_SECONDS * 1000;
+    this.#sendTrains(
+      before,
+      {
+        actorId: null,
+        kind: "other",
+        targetId: target?.id ?? null,
+        events: result.events,
+      },
+      CAST_ACTION_SECONDS,
+    );
   }
 
   /**
@@ -4997,6 +5186,7 @@ export class GameController {
 
   #move(unit: Unit, x: number, y: number): void {
     this.#pushHistory();
+    const before = positionsOf(this.game);
     const from = { x: unit.x, y: unit.y };
     // A body on the tile is stomped the moment the move resolves; its
     // visuals wait for the walker to arrive.
@@ -5005,12 +5195,6 @@ export class GameController {
     this.#narrateBloodrage(enraged);
     unit.x = x;
     unit.y = y;
-    this.#endLinks({
-      actorId: unit.id,
-      kind: "move",
-      targetId: null,
-      events: [],
-    });
     // The Move clip itself doesn't move the puppet - BoneRoot has no
     // translation in it, it's an in-place walk cycle (checked directly
     // against Move01.PuppetAnim). This is what actually walks the sprite
@@ -5029,6 +5213,12 @@ export class GameController {
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
+    // Landed - its record done - once the walk is over.
+    this.#sendTrains(
+      before,
+      { actorId: unit.id, kind: "move", targetId: null, events: [] },
+      walkSeconds,
+    );
     // A move puts the unit down, as the original's does: its attack
     // tutorial (puzzle003) answers a move with the same "Select either the
     // knight or the archer" it gives a deselect. Attacking after it means
@@ -5067,6 +5257,7 @@ export class GameController {
 
   #attack(attacker: Unit, defender: Unit): void {
     this.#pushHistory();
+    const before = positionsOf(this.game);
     // A hit landing at melee range (adjacent) can play a distinct clip from
     // one landing farther out - database.xml's <AttackInfo meleeAnim="..."/
     // rangedAnim="...">, e.g. the archer's close-range flourish vs. its bow
@@ -5251,12 +5442,6 @@ export class GameController {
     const raging = this.#ragingIds();
     const died = applyAttackResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
-    this.#endLinks({
-      actorId: attacker.id,
-      kind: "attack",
-      targetId: defender.id,
-      events: result.events,
-    });
 
     let leechAmount = 0;
     for (const ev of result.events) {
@@ -5461,6 +5646,16 @@ export class GameController {
     this.#showBloodrage(
       raging,
       scheduleOf(defender.id).delay,
+      (this.#actionEndsMs - this.#animMs) / 1000,
+    );
+    this.#sendTrains(
+      before,
+      {
+        actorId: attacker.id,
+        kind: "attack",
+        targetId: defender.id,
+        events: result.events,
+      },
       (this.#actionEndsMs - this.#animMs) / 1000,
     );
 
@@ -5981,6 +6176,91 @@ export class GameController {
     const events = endBrokenLinks(this.game, check);
     this.#narrateBuffs(events);
     this.#showLinks(events);
+  }
+
+  /**
+   * How every action ends: it sends the trains it set off (rules'
+   * sendTrains) - one for each unit it left on a SendTrain square it
+   * didn't start the action on, `before` - then ends the links it and its
+   * trains broke (#endLinks), as the original's executor does in that
+   * order (FUN_0042bb40: 0x42cbec, then 0x42cc07). `check` is the action's
+   * own part of that.
+   *
+   * On screen each train is a record of its own, queued behind the
+   * action's: the board plays one record at a time (FUN_0042a920), so the
+   * first train sets off `afterSeconds` from now, as the action's visuals
+   * are done, and each next one as the one before it is (TRAIN_SECONDS);
+   * the action isn't over until the last one is (#actionEndsMs). As each
+   * sets off, its square's switch plays its Play (0x4774d0), and the train
+   * runs down its column with its own Play, sound and all (render.ts's
+   * TrainDraw). It reaches each unit at trainHitDelay: one that survives
+   * takes the hit as from a cast and is pushed aside (#playEventReactions);
+   * one it takes off the board - knocked out and stomped, or a body
+   * vaporized - plays no fall: the original stops every action on it as
+   * the train sets off (0x43043d) and, from its hit, carries it
+   * TRAIN_DRAG_POINTS down the screen (#trainDrags). A knockout still slows
+   * the game down (0x4307f7). The crystals see the train as they see any
+   * cast (0x4309c0).
+   */
+  #sendTrains(
+    before: ReadonlyMap<number, GridPos>,
+    check: Omit<LinkCheck, "gone">,
+    afterSeconds: number,
+  ): void {
+    // Each unit's row before any train: a train only pushes sideways.
+    const rows = new Map(this.game.units.map((u) => [u.id, u.y]));
+    const sent = sendTrains(this.game, before);
+    const removed = [...sent.died, ...sent.stomped];
+    sent.trains.forEach((train, i) => {
+      const startS = afterSeconds + i * TRAIN_SECONDS;
+      const startMs = this.#animMs + startS * 1000;
+      this.#trainRuns.push({
+        startMs,
+        column: train.impact.x,
+        owner: train.owner,
+      });
+      this.#switchPlays.set(
+        `${train.switchTile.x},${train.switchTile.y}`,
+        startMs,
+      );
+      const delayOf = (unitId: number) =>
+        startS + trainHitDelay(rows.get(unitId)!);
+      const goneIds = new Set([
+        ...train.cast.stomped,
+        ...train.cast.events.flatMap((e) =>
+          e.type === "death" ? [e.unitId] : [],
+        ),
+      ]);
+      for (const unit of removed.filter((u) => goneIds.has(u.id))) {
+        this.#trainDrags.push({
+          unit,
+          frozenMs: startMs,
+          dragStartMs: this.#animMs + delayOf(unit.id) * 1000,
+          frozenPose: null,
+        });
+      }
+      this.ui.log(`A train runs down column ${train.impact.x}.`);
+      this.#playEventReactions(train.cast.events, delayOf, {
+        flinchOf: this.#flinches(
+          train.cast.hits,
+          this.game.trainHazard!.damageType,
+          false,
+        ),
+      });
+      this.#syncCrystalDebuffs(startS + CRYSTAL_DEBUFF_CAST_SECONDS);
+    });
+    // Once what the trains took off the board is staged, so a link to one
+    // finds it.
+    this.#endLinks({
+      ...check,
+      events: [...check.events, ...sent.events],
+      gone: sent.stomped,
+    });
+    if (sent.trains.length > 0) {
+      this.#actionEndsMs =
+        this.#animMs +
+        (afterSeconds + sent.trains.length * TRAIN_SECONDS) * 1000;
+    }
   }
 
   /**
@@ -6539,7 +6819,8 @@ export class GameController {
   #unitById(id: number): Unit | undefined {
     return (
       this.game.units.find((u) => u.id === id) ??
-      this.#fadingBodies.find((b) => b.unit.id === id)?.unit
+      this.#fadingBodies.find((b) => b.unit.id === id)?.unit ??
+      this.#trainDrags.find((d) => d.unit.id === id)?.unit
     );
   }
 

@@ -1,4 +1,4 @@
-import type { GridPos, BuffSpec, ChainSpec } from "./types.js";
+import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
 import {
@@ -180,7 +180,23 @@ export interface AreaCastSpec {
   };
   /** For a power that hands what its blast took to the caster's side (Soul Harvest). Absent for every other power. */
   transferToAllies?: TransferToAllies;
+  /** The caster type's `<BonusRange>` box (see UnitStats.bonusRange), which the blast reaches on top of `aoeRadius` - the train's column. Absent: no box, as for every dock power. */
+  bonusRange?: BonusRange;
+  /** `<AutoStomp/>` on the caster type (see UnitStats.autoStomp): whoever the cast knocks out is stomped, and so is a body on `impact`. */
+  autoStomp?: boolean;
+  /** `<Vaporize/>` on the caster type (see UnitStats.vaporize): every body in the blast is stomped. */
+  vaporize?: boolean;
 }
+
+/**
+ * What a cast can take off a unit on the caster's own side at most: all
+ * but this much of its HP. The cast case of the action executor clamps
+ * the hit, before Defense, to `max(0, min(hit, HP - 100))` for a unit on
+ * the caster's team (FUN_0042bb40 at 0x42c58d-0x42c5b3) - so a friendly-
+ * fire blast never knocks out its own side, and leaves a unit on 100 HP or
+ * less untouched. Only the train hazard's cast reaches its own side.
+ */
+export const CAST_ALLY_HP_FLOOR = 100;
 
 /**
  * A power's `<TransferToAllies>`: a share of the HP its blast took goes to
@@ -215,6 +231,15 @@ export interface AreaCastResult {
   consumed: BuffRemoval[];
   /** Each unit on the caster's side and its share, for a power with `transferToAllies`; empty otherwise. */
   transfers: AllyTransfer[];
+  /**
+   * The units the cast stomps off the board for good (see stomp.ts): the
+   * bodies a `vaporize` cast finds in its blast (or an `autoStomp` cast on
+   * its impact square), then those an `autoStomp` cast knocks out. Empty
+   * for every dock power.
+   */
+  stomped: number[];
+  /** The Bloodrage those stomps set off, the caster's side stomping (see stomp.ts bloodrageFor). */
+  enraged: BuffAttachment[];
   events: GameEvent[];
 }
 
@@ -265,6 +290,8 @@ function resolveShove(
 export interface TargetShare {
   unit: Unit;
   damageFactor: number;
+  /** The most the hit may be before Defense/Resist - see CAST_ALLY_HP_FLOOR. Absent: no limit. */
+  incomingCap?: number;
 }
 
 /**
@@ -281,6 +308,35 @@ export function withinRadius(
   const dx = Math.abs(a.x - b.x);
   const dy = Math.abs(a.y - b.y);
   return useGridDistance ? dx + dy <= radius : Math.max(dx, dy) <= radius;
+}
+
+/** No `<BonusRange>`: a blast is its radius alone. */
+const NO_BONUS_RANGE: BonusRange = { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+
+/**
+ * `a` within a cast's blast around `impact`. The board's gather
+ * (FUN_00453320) walks every square from `box.yMin - radius` to
+ * `box.yMax + radius` rows off and `box.xMin - radius` to
+ * `box.xMax + radius` columns off, so the box grows by the radius on every
+ * side; `useGridDistance` then cuts it to the diamond withinRadius gives.
+ * With an empty box it's exactly withinRadius.
+ */
+function withinBlast(
+  a: GridPos,
+  impact: GridPos,
+  radius: number,
+  box: BonusRange,
+  useGridDistance: boolean,
+): boolean {
+  const dx = a.x - impact.x;
+  const dy = a.y - impact.y;
+  return (
+    dx >= box.xMin - radius &&
+    dx <= box.xMax + radius &&
+    dy >= box.yMin - radius &&
+    dy <= box.yMax + radius &&
+    (!useGridDistance || withinRadius(a, impact, radius, true))
+  );
 }
 
 /**
@@ -548,7 +604,7 @@ function resolveHits(
   const hits: Hit[] = [];
   let hpRemoved = 0;
 
-  for (const { unit, damageFactor } of targets) {
+  for (const { unit, damageFactor, incomingCap } of targets) {
     // The original multiplies every factor together (as a float32), scales
     // power by that, adds the hit's flat bonus, and truncates - one whole
     // number is what reaches mitigation (re/README.md "Damage formula").
@@ -556,9 +612,11 @@ function resolveHits(
     // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
     // added for one that isn't Wounded yet (0x446d20).
     const flat = isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus;
-    const incoming = Math.trunc(
+    const raw = Math.trunc(
       power * Math.fround(multiplier * damageFactor) + flat,
     );
+    const incoming =
+      incomingCap === undefined ? raw : Math.max(0, Math.min(raw, incomingCap));
     // A crystal takes the crystal squares' bonus on top, after its own
     // Defense/Resist and scaled only by this hit's AoE/chain share - not
     // the melee/ranged multiplier (FUN_004460d0 at 0x446eb7). A hit too
@@ -1052,9 +1110,10 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  *   (0x4361e1-0x43620d).
  * - Up to `distance` squares, one at a time, stopping before the edge or a
  *   standing unit (FUN_00450b20). A `<NotKnockbackable/>` unit (a crystal)
- *   never moves; one the cast killed outright is gone, so it neither moves
- *   nor blocks (the sweep skips a unit no longer on the board), and a unit
- *   it knocked out is a body, which is pushed. That a body doesn't block
+ *   never moves; one the cast killed outright or stomped (`gone`) is off
+ *   the board, so it neither moves nor blocks (the sweep skips a unit no
+ *   longer on the board), and a unit it knocked out is a body, which is
+ *   pushed. That a body doesn't block
  *   follows the remake's rule for an attack's shove (unitAt); the
  *   original's move check (vtable 0x8c) isn't traced.
  *
@@ -1066,6 +1125,7 @@ function sweepAside(
   impact: GridPos,
   hits: Hit[],
   distance: number,
+  gone: ReadonlySet<number>,
 ): Map<number, GridPos> {
   const moved = new Map<number, GridPos>();
   const knockedOut = new Set(
@@ -1085,8 +1145,7 @@ function sweepAside(
     .sort((a, b) => out(b) - out(a));
   const lastColumn = state.board.width - 1;
   for (const unit of order) {
-    if (unit.stats.notKnockbackable) continue;
-    if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
+    if (unit.stats.notKnockbackable || gone.has(unit.id)) continue;
     const step =
       unit.x < impact.x
         ? -1
@@ -1125,6 +1184,12 @@ function sweepAside(
  * the caster's side, a flag the rules don't model yet. With
  * `cast.transferToAllies` the caster's side then shares out what the blast
  * took - see transferToAllies.
+ *
+ * The train (see train.ts) is a cast like any other, by its TrainHazard
+ * type, and uses the rest of what the case does: a `bonusRange` box on top
+ * of the radius (withinBlast), friendly fire that can't take one of the
+ * caster's own units below CAST_ALLY_HP_FLOOR, and `vaporize`/`autoStomp`
+ * stomps (see AreaCastResult.stomped).
  */
 export function resolveAreaCast(
   state: GameState,
@@ -1139,22 +1204,37 @@ export function resolveAreaCast(
     if (!primary) throw new Error(`resolveAreaCast: no unit with id ${unitId}`);
     if (aoeOnlyAgainstCrystals && !primary.stats.victoryUnit) radius = 0;
   }
-  const targets: TargetShare[] = state.units
-    .filter(
-      (u) =>
-        !u.knockedOut &&
-        (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
-        withinRadius(u, impact, radius, cast.aoeUsesGridDistance),
-    )
+  const box = cast.bonusRange ?? NO_BONUS_RANGE;
+  const blast = state.units.filter(
+    (u) =>
+      (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
+      withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
+  );
+  const targets: TargetShare[] = blast
+    .filter((u) => !u.knockedOut)
     .map((unit) => ({
       unit,
       damageFactor:
         cast.primaryTarget && unit !== primary
           ? cast.primaryTarget.aoeDamageConservation
           : 1,
+      incomingCap:
+        unit.player === cast.casterPlayer
+          ? unit.hp - CAST_ALLY_HP_FLOOR
+          : undefined,
     }));
+  // A body in the blast is stomped rather than hit, by a Vaporize caster,
+  // or by an AutoStomp one when it lies on the square aimed at
+  // (0x42c460-0x42c4b6). Bodies can always be stomped here: the remake
+  // doesn't model `<CannotStomp/>`, which no shipped unit has.
+  const bodies = blast.filter(
+    (u) =>
+      u.knockedOut &&
+      (cast.vaporize ||
+        (cast.autoStomp && u.x === impact.x && u.y === impact.y)),
+  );
 
-  const { hits, events, attached, consumed } = resolveHits(state, targets, {
+  const resolved = resolveHits(state, targets, {
     power: cast.power,
     damageType: cast.damageType,
     // A cast's push isn't an attack's: it comes after every hit, sideways
@@ -1163,10 +1243,52 @@ export function resolveAreaCast(
     shoveOrigin: impact,
     attachOnHit: cast.attachOnHit,
   });
+  const { hits, attached, consumed } = resolved;
+  // Whoever an AutoStomp cast knocks out is stomped as it falls
+  // (0x42c610-0x42c64a), unless its own type already took it off the
+  // board (`<DiesOnKnockOut/>`, see applyHits).
+  const knockedOut = targets
+    .map((t) => t.unit)
+    .filter((u) => hits.find((h) => h.unitId === u.id)!.knockedOut);
+  const autoStomped = cast.autoStomp
+    ? knockedOut.filter((u) => !u.stats.diesOnKnockOut)
+    : [];
+  const stomped = [...bodies, ...autoStomped];
+  const events: GameEvent[] = [
+    ...bodies.map((u): GameEvent => ({ type: "stomp", unitId: u.id })),
+    ...resolved.events.flatMap((e): GameEvent[] =>
+      e.type === "ko" && autoStomped.some((u) => u.id === e.unitId)
+        ? [e, { type: "stomp", unitId: e.unitId }]
+        : [e],
+    ),
+  ];
+  // The stomps set off Bloodrage with the caster's side as the stomper
+  // (FUN_0044f810), on teammates still standing once the cast is over.
+  const down = new Set(knockedOut.map((u) => u.id));
+  const enraged = bloodrageFor(state, stomped, {
+    player: cast.casterPlayer,
+  }).filter((a) => !down.has(a.unitId));
+  for (const a of enraged) {
+    events.push({
+      type: "buffAttached",
+      unitId: a.unitId,
+      buffName: a.spec.name,
+    });
+  }
+  const gone = new Set([
+    ...autoStomped.map((u) => u.id),
+    ...knockedOut.filter((u) => u.stats.diesOnKnockOut).map((u) => u.id),
+  ]);
   // Only a push: the executor runs the sweep for a power whose knockback
   // is above 0 (FUN_0042bb40 at 0x42c755), and nothing for a pull - which
   // sweepAside's walk already gives, taking no step for 0 or below.
-  for (const [unitId, to] of sweepAside(state, impact, hits, cast.knockback)) {
+  for (const [unitId, to] of sweepAside(
+    state,
+    impact,
+    hits,
+    cast.knockback,
+    gone,
+  )) {
     const unit = state.units.find((u) => u.id === unitId)!;
     hits.find((h) => h.unitId === unitId)!.knockbackTo = to;
     events.push({
@@ -1203,7 +1325,15 @@ export function resolveAreaCast(
     }
   }
 
-  return { hits, attached, consumed, transfers, events };
+  return {
+    hits,
+    attached,
+    consumed,
+    transfers,
+    stomped: stomped.map((u) => u.id),
+    enraged,
+    events,
+  };
 }
 
 /**
@@ -1365,15 +1495,27 @@ export function applyAttackResult(
 
 /**
  * Writes an `AreaCastResult` into `state` (mutating it), returning the
- * units it killed outright - see `applyHits`. Then the caster's side takes
- * its transfers: max HP, HP, and a revived unit stood back up (and taken
- * off `koCount`, as a healer's revive is).
+ * units it killed outright - see `applyHits`. Its stomps then take their
+ * units off the board for good (stomp.ts stompAt, which counts them), and
+ * the Bloodrage they set off goes on. Then the caster's side takes its
+ * transfers: max HP, HP, and a revived unit stood back up (and taken off
+ * `koCount`, as a healer's revive is).
  */
 export function applyAreaCastResult(
   state: GameState,
   result: AreaCastResult,
 ): Unit[] {
   const died = applyHits(state, result);
+  for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
+    stompAt(state, body.x, body.y);
+  }
+  for (const { unitId, spec, sourceUnitId } of result.enraged) {
+    attachBuff(
+      state.units.find((u) => u.id === unitId)!,
+      spec,
+      sourceUnitId,
+    );
+  }
   for (const t of result.transfers) {
     const ally = state.units.find((u) => u.id === t.unitId);
     if (!ally) continue;

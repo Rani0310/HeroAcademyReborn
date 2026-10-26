@@ -404,6 +404,14 @@ export interface RaiseDeadSpec {
   raises: { typeName: string; stats: UnitStats } | null;
 }
 
+/** A `<BonusRange>` box: offsets from a square, inclusive (see UnitStats.bonusRange). */
+export interface BonusRange {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+}
+
 export interface UnitStats {
   name: string;
   type: string;
@@ -422,6 +430,28 @@ export interface UnitStats {
   minRange: number;
   maxRange: number;
   aoeRadius: number;
+  /**
+   * `<BonusRange>`: a box of squares, as offsets from the square aimed at,
+   * that a cast by this type reaches on top of its `aoeRadius` - each edge
+   * pushed out by the radius (the board's gather, FUN_00453320). EntityTypeInfo
+   * `+0x184` XMin, `+0x188` XMax, `+0x18c` YMin, `+0x190` YMax, all 0 by
+   * default (0x48eb0e). The parser reads `XMin`/`XMax`/`YMin`/`YMax`, then
+   * `X="n"` as -n..n and `Y="n"` as -n..n (0x48ffcb). The train hazard's
+   * `Y="2"` is its whole column. The TF2 sniper's `X="7"` (his row) widens
+   * his attack targeting in the original (0x444efb), which isn't ported.
+   */
+  bonusRange: BonusRange;
+  /**
+   * `<AutoStomp/>` (`+0x19a & 1`): a cast by this type stomps every unit it
+   * knocks out on the spot, and a body lying on the square it's aimed at
+   * (FUN_0042bb40 at 0x42c478 and 0x42c625) - the train hazard.
+   */
+  autoStomp: boolean;
+  /**
+   * `<Vaporize/>` (`+0x199 & 0x80`): a cast by this type stomps every body
+   * in its blast (FUN_0042bb40 at 0x42c469) - the train hazard.
+   */
+  vaporize: boolean;
   roleBonus: number;
   /**
    * Scales every premium square's `<amount>` for this unit, from

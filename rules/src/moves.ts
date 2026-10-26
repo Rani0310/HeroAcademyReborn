@@ -3,6 +3,7 @@ import { cloneState } from "./state.js";
 import { computeMoveRange, computeAttackTargets } from "./queries.js";
 import type { GameEvent } from "./combat.js";
 import { resolveAttack, applyAttackResult } from "./combat.js";
+import type { LinkCheck } from "./heal.js";
 import {
   computeHealTargets,
   resolveHeal,
@@ -15,6 +16,7 @@ import {
   applyAllyAbilityResult,
 } from "./ally-ability.js";
 import { stompUnder } from "./stomp.js";
+import { positionsOf, sendTrains } from "./train.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -78,8 +80,9 @@ export function applyMove(state: GameState, move: Move): GameState {
 /**
  * `applyMove` plus the flat list of what happened (damage, knockback,
  * leech, KOs, heals, revives, teleports, stomps, the Bloodrage a stomp sets
- * off). `events` is empty for
- * `endTurn`, and for a `move` unless it stomps someone. The client's
+ * off, the trains it sends - see train.ts). `events` is empty for
+ * `endTurn`, and for a `move` unless it stomps someone or sends a train.
+ * The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
  */
@@ -88,7 +91,11 @@ export function applyMoveVerbose(
   move: Move,
 ): { state: GameState; events: GameEvent[] } {
   const next = cloneState(state);
+  const before = positionsOf(next);
   let events: GameEvent[] = [];
+  // What the action did, for the link check that ends it - null for
+  // ending the turn, which isn't an action.
+  let check: Omit<LinkCheck, "events"> | null = null;
 
   if (move.kind === "move") {
     const unit = next.units.find((u) => u.id === move.unitId);
@@ -105,55 +112,38 @@ export function applyMoveVerbose(
     unit.x = move.x;
     unit.y = move.y;
     next.ap -= next.settings.actionCosts.Move ?? 1;
-    events.push(
-      ...endBrokenLinks(next, {
-        actorId: unit.id,
-        kind: "move",
-        targetId: null,
-        events,
-      }),
-    );
+    check = { actorId: unit.id, kind: "move", targetId: null };
   } else if (move.kind === "attack") {
     const result = resolveAttack(next, move.unitId, move.targetId);
     applyAttackResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Attack ?? 1;
-    events.push(
-      ...endBrokenLinks(next, {
-        actorId: move.unitId,
-        kind: "attack",
-        targetId: move.targetId,
-        events: result.events,
-      }),
-    );
+    check = { actorId: move.unitId, kind: "attack", targetId: move.targetId };
   } else if (move.kind === "heal") {
     const result = resolveHeal(next, move.unitId, move.targetId);
     applyHealResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Heal ?? 1;
-    events.push(
-      ...endBrokenLinks(next, {
-        actorId: move.unitId,
-        kind: "heal",
-        targetId: move.targetId,
-        events: result.events,
-      }),
-    );
+    check = { actorId: move.unitId, kind: "heal", targetId: move.targetId };
   } else if (move.kind === "allyAbility") {
     const result = resolveAllyAbility(next, move.unitId, move.targetId);
     applyAllyAbilityResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.AllyAbility ?? 1;
-    events.push(
-      ...endBrokenLinks(next, {
-        actorId: move.unitId,
-        kind: "other",
-        targetId: move.targetId,
-        events: result.events,
-      }),
-    );
+    check = { actorId: move.unitId, kind: "other", targetId: move.targetId };
   } else {
     next.ap = 0;
+  }
+
+  if (check) {
+    // The executor sends any trains the action set off before it checks
+    // the links (FUN_0042bb40: 0x42cbec, then 0x42cc07), so what a train
+    // did counts there too.
+    const trains = sendTrains(next, before);
+    events = [...events, ...trains.events];
+    events.push(
+      ...endBrokenLinks(next, { ...check, events, gone: trains.stomped }),
+    );
   }
 
   if (next.ap <= 0) {

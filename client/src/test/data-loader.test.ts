@@ -355,6 +355,31 @@ test("loadDatabase: a <Bloodrage> unit gets nothing when there's no bloodrageBuf
   equal(db.get("knight")!.bloodrage, null);
 });
 
+test("loadDatabase: a <BonusRange> box - XMin/XMax/YMin/YMax, then X and Y as -n..n over them - and the train hazard's AutoStomp/Vaporize", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="TrainHazard"><BonusRange X="0" Y="2"/><AutoStomp/><Vaporize/></entity>
+      <entity name="sniper"><BonusRange X="7"/></entity>
+      <entity name="dragon"><BonusRange XMin="-3" XMax="0" Y="0"/></entity>
+      <entity name="lopsided"><BonusRange XMin="1" XMax="4" YMin="-1" YMax="2" Y="3"/></entity>
+      <entity name="plain"/>
+    </database>`,
+  });
+  const db = await loadDatabase("db.xml", new Map());
+  const box = (name: string) => db.get(name)!.bonusRange;
+
+  deepEqual(box("TrainHazard"), { xMin: 0, xMax: 0, yMin: -2, yMax: 2 });
+  deepEqual(box("sniper"), { xMin: -7, xMax: 7, yMin: 0, yMax: 0 });
+  deepEqual(box("dragon"), { xMin: -3, xMax: 0, yMin: 0, yMax: 0 });
+  // The short form wins over the long one it overlaps.
+  deepEqual(box("lopsided"), { xMin: 1, xMax: 4, yMin: -3, yMax: 3 });
+  deepEqual(box("plain"), { xMin: 0, xMax: 0, yMin: 0, yMax: 0 });
+  equal(db.get("TrainHazard")!.autoStomp, true);
+  equal(db.get("TrainHazard")!.vaporize, true);
+  equal(db.get("plain")!.autoStomp, false);
+  equal(db.get("plain")!.vaporize, false);
+});
+
 test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
   restore = mockFetch({ "db.xml": DB });
   const buffs = await loadBuffs("db.xml");
@@ -740,18 +765,27 @@ test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips 
       <premiumTile type="Resist"><gridSlotOverlay>PremiumTile_Resist.png</gridSlotOverlay></premiumTile>
       <premiumTile type="NoOverlay"><amount>1</amount></premiumTile>
       <premiumTile><gridSlotOverlay>PremiumTile_Orphan.png</gridSlotOverlay></premiumTile>
+      <premiumTile type="SendTrain"><gridSlotOverlay>PremiumTile_TrainSwitch.png</gridSlotOverlay><puppet>Effects/Train/TrainSwitch01</puppet></premiumTile>
     </settings>`,
   });
   const info = await loadPremiumTileInfo("s.xml");
-  equal(info.size, 2);
+  equal(info.size, 3);
   deepEqual(info.get("power"), {
     overlay: "PremiumTile_Sword.png",
     activationSound: "sound/Game_Land_Sword.mp3",
+    puppet: null,
   });
   // No <activationSound> on this one -> null, not skipped.
   deepEqual(info.get("resist"), {
     overlay: "PremiumTile_Resist.png",
     activationSound: null,
+    puppet: null,
+  });
+  // The train's switch stands on its squares.
+  deepEqual(info.get("sendtrain"), {
+    overlay: "PremiumTile_TrainSwitch.png",
+    activationSound: null,
+    puppet: "Effects/Train/TrainSwitch01",
   });
 });
 
@@ -948,7 +982,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
         <preplace name="knight" x="4" y="0" player="1"/>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
-        <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
+        <premiumTiles><premiumTile type="Power" x="4" y="2"/><premiumTile type="SendTrain" x="1" y="3" linkTarget="3"/></premiumTiles>
         <deployZone>
           <tile x="3" y="1"/>
           <tile x="3" y="3"/>
@@ -1010,7 +1044,11 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       victoryHealthPool: true,
     },
   ]);
-  deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);
+  // A SendTrain square's linkTarget comes along; no other square has one.
+  deepEqual(p.premiumTiles, [
+    { type: "Power", x: 4, y: 2 },
+    { type: "SendTrain", x: 1, y: 3, linkTarget: 3 },
+  ]);
   // parseHand: <tile> rows flattened in order, count > 1 expanded, missing
   // count treated as 1
   deepEqual(p.hand, ["scroll", "meat", "meat", "weapon"]);

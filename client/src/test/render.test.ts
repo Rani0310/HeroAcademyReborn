@@ -113,6 +113,8 @@ function state(over: Partial<RenderState> = {}): RenderState {
     blockedTargetImage: null,
     animMs: 0,
     castEffects: [],
+    switches: [],
+    trains: [],
     smokePuffs: [],
     projectiles: [],
     chainBolts: [],
@@ -492,6 +494,87 @@ test("draw: premium squares get their type's art centred on the tile, even under
   });
   deepEqual(drawsOf(calls, power), [[408, 654, 184, 92]]);
   deepEqual(drawsOf(calls, stub), []);
+});
+
+test("draw: a train runs down its column in a straight line from 1.75 lengths behind row 4 to 1.5 past row 0, at the tile's scale, mirrored for player 1", () => {
+  const { draw } = setup();
+  const loco = image("loco");
+  const at = (progress: number, facing: 1 | -1 = 1) =>
+    puppetDraws(
+      draw({ trains: [{ column: 3, progress, pose: pose(loco), facing }] }),
+      loco,
+    )[0]!;
+  // Column 3's row 4 centre is (700, 100) and row 0's (700, 900): a run of
+  // 800px down the screen.
+  nearAll(at(0).anchor, [700, 100 - 1.75 * 800]);
+  nearAll(at(1).anchor, [700, 900 + 1.5 * 800]);
+  // A steady speed: halfway through, 0.375 lengths past row 4.
+  nearAll(at(0.5).anchor, [700, 100 + 0.375 * 800]);
+  nearAll(at(0.5).scale, [2, 2]);
+  nearAll(at(0.5, -1).scale, [-2, 2]);
+});
+
+test("draw: on the board's art a train grows as it comes toward the camera, sized by the row it's over", () => {
+  const { draw } = setup({ width: 1024, height: 768 });
+  const board = image("board", 1024, 768);
+  const loco = image("loco");
+  const scaleAt = (progress: number) =>
+    puppetDraws(
+      draw({
+        boardImage: board,
+        trains: [{ column: 3, progress, pose: pose(loco), facing: 1 }],
+      }),
+      loco,
+    )[0]!.scale[0] as number;
+  // Over row 4 (1.75 of the 4.25 lengths in) and over row 0 (2.75 in).
+  const far = scaleAt(1.75 / 4.25);
+  const nearer = scaleAt(2.75 / 4.25);
+  ok(nearer > far * 1.05, `${nearer} vs ${far}`);
+});
+
+test("draw: a train goes over the board but under the squares' overlays and every unit", () => {
+  const { draw } = setup({ width: 1024, height: 768 });
+  const board = image("board", 1024, 768);
+  const loco = image("loco");
+  const power = image("power", 200, 100);
+  const body = image("body");
+  const walker = unit(3, 2);
+  const calls = draw({
+    boardImage: board,
+    trains: [{ column: 3, progress: 0.5, pose: pose(loco), facing: 1 }],
+    premiumTiles: [{ type: "Power", x: 2, y: 1 }],
+    premiumTileImages: new Map([["power", power]]),
+    units: [walker],
+    poses: new Map([[walker.id, pose(body)]]),
+  });
+  ok(drawIndex(calls, board) < drawIndex(calls, loco));
+  ok(drawIndex(calls, loco) < drawIndex(calls, power));
+  ok(drawIndex(calls, power) < drawIndex(calls, body));
+});
+
+test("draw: a SendTrain square's switch stands 14 points below its centre, behind a unit on its own square and in front of one a row back", () => {
+  const { draw } = setup();
+  const lamp = image("lamp");
+  const onIt = image("onIt");
+  const behind = image("behind");
+  const inFront = image("inFront");
+  const units = [unit(2, 1), unit(2, 2), unit(2, 0)];
+  const calls = draw({
+    switches: [{ x: 2, y: 1, pose: pose(lamp) }],
+    units,
+    poses: new Map([
+      [units[0]!.id, pose(onIt)],
+      [units[1]!.id, pose(behind)],
+      [units[2]!.id, pose(inFront)],
+    ]),
+  });
+  // 14 points = 28 -hd pixels = 28 units, at 2px a unit on this grid.
+  const [cx, cy] = centre(2, 1);
+  nearAll(puppetDraws(calls, lamp)[0]!.anchor, [cx!, cy! + 56]);
+  nearAll(puppetDraws(calls, lamp)[0]!.scale, [2, 2]);
+  ok(drawIndex(calls, behind) < drawIndex(calls, lamp));
+  ok(drawIndex(calls, lamp) < drawIndex(calls, onIt));
+  ok(drawIndex(calls, onIt) < drawIndex(calls, inFront));
 });
 
 test("draw: deploy chevrons mark each empty deploy tile, mirrored on the far side's", () => {

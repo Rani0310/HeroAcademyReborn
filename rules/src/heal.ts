@@ -515,6 +515,13 @@ export interface LinkCheck {
   targetId: number | null;
   /** What it did (its result's events): who it took HP from, and whether it was the heal that made a link. */
   events: readonly GameEvent[];
+  /**
+   * Units it knocked out and took off the board for good in one go (a
+   * train's stomps, see train.ts), which are no longer in `state.units`.
+   * To the original they're still there, knocked out (state 10), so a link
+   * to or from one ends. Absent: none.
+   */
+  gone?: readonly Unit[];
 }
 
 /**
@@ -540,8 +547,9 @@ export function endBrokenLinks(
   check: LinkCheck,
 ): GameEvent[] {
   const events: GameEvent[] = [];
-  for (const linker of state.units) {
-    const linked = state.units.find((u) => u.id === linker.linkedTo);
+  const present = [...state.units, ...(check.gone ?? [])];
+  for (const linker of present) {
+    const linked = present.find((u) => u.id === linker.linkedTo);
     // A linked unit killed outright leaves the link dangling, as the
     // original leaves it (0x456f4d).
     if (!linked) continue;

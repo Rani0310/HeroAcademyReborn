@@ -6,6 +6,7 @@ export type {
   OngoingSpec,
   AllyAbilitySpec,
   RaiseDeadSpec,
+  BonusRange,
   GameSettings,
   GridPos,
   StatKey,
@@ -61,6 +62,7 @@ export {
   applyAttackResult,
   resolveAreaCast,
   applyAreaCastResult,
+  CAST_ALLY_HP_FLOOR,
 } from "./combat.js";
 export type { HealHit, HealResult, LinkCheck } from "./heal.js";
 export {
@@ -94,6 +96,14 @@ export {
   refillHand,
   returnTileToChest,
 } from "./deck.js";
+export type { TrainResult } from "./train.js";
+export {
+  SEND_TRAIN,
+  TRAIN_ROW,
+  positionsOf,
+  resolveTrain,
+  sendTrains,
+} from "./train.js";
 export type { Move } from "./moves.js";
 export {
   generateMoves,

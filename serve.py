@@ -140,12 +140,13 @@ ALLOWED_PUPPET_PATTERN = re.compile(
 # Same shape as ALLOWED_PUPPET_PATTERN, but for standalone effect puppets
 # (e.g. Effects/KO01.Puppet, the knocked-out stars-ring overlay) instead of
 # a per-civ/per-unit folder - these live one level up, directly under
-# Effects/ or Effects/Textures/. .EffectGroup is included too: many effect
+# Effects/, Effects/Textures/ or Effects/Train/ (the TF2 board's train and
+# its switch). .EffectGroup is included too: many effect
 # names (a dock "power" tile's <DeployEffect>, e.g. Effects/FX-Inferno) are
 # actually a thin .EffectGroup wrapper pointing at the real .Puppet, not a
 # .Puppet file at that exact path themselves - see client's loadEffect().
 ALLOWED_EFFECT_PATTERN = re.compile(
-    r"^HeroAcademySteam/data/Effects/(Textures/)?[\w.-]+\.(Puppet|PuppetAnim|EffectGroup|png|jpg)$"
+    r"^HeroAcademySteam/data/Effects/(Textures/|Train/)?[\w.-]+\.(Puppet|PuppetAnim|EffectGroup|png|jpg)$"
 )
 
 # Same shape again, for the gear/buff tile puppets (e.g. Gear/Sword.Puppet,

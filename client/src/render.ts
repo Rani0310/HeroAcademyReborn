@@ -80,6 +80,21 @@ const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
 const SMOKE_PUFF_ANCHOR_Y = 0.1;
 const SMOKE_PUFF_DROP_POINTS = 12;
 
+// Where a SendTrain square's switch stands: the board builds it on the
+// tile's position (its centre, vtable 0x38) less 14 points (0x52c608, at
+// 0x4765a0) - 2 lower than the square's overlay (0x52c268, 0x476393).
+const SWITCH_DROP_POINTS = 14;
+
+// The rows a train's run is measured between, and how far past them it
+// starts and ends, in lengths of the run from row 4's centre to row 0's:
+// the original (FUN_00435980) asks the board for those two rows' points
+// (vtable 0x38 at 0x435a2a/0x435a4a), starts the train 1.75 lengths behind
+// row 4 (0x52c2f0) and runs it to 1.5 past row 0 (0x52c2e8).
+const TRAIN_FROM_ROW = 4;
+const TRAIN_TO_ROW = 0;
+const TRAIN_LEAD_IN = 1.75;
+const TRAIN_RUN_OUT = 1.5;
+
 // How many tiles the dock (TileRack.png) holds - settings.xml's
 // <tileRackWidth>. The hand's first this-many entries get a slot; the art
 // is one continuous strip, so slots are just its width divided evenly.
@@ -586,6 +601,37 @@ export interface SmokePuffDraw {
   opacity: number;
 }
 
+/**
+ * A SendTrain square's switch (settings.xml's `<puppet>`,
+ * Effects/Train/TrainSwitch01), already sampled for this frame: on square
+ * (x, y), SWITCH_DROP_POINTS below its centre. The board puts it in the
+ * scene at the square's unit z (vtable 0xa8, 0x476513) as it's built, so a
+ * unit standing on the square draws over it.
+ */
+export interface SwitchDraw {
+  x: number;
+  y: number;
+  pose: PuppetPose;
+}
+
+/**
+ * A train running down `column` this frame (see game-controller.ts's
+ * #trainRuns), its pose already sampled: `progress` 0 where it starts,
+ * TRAIN_LEAD_IN lengths behind row 4 (a length being row 4's centre to row
+ * 0's), to 1 where it ends, TRAIN_RUN_OUT past row 0 - a straight line on
+ * screen at a steady speed (the original's CCMoveTo, FUN_00435980). It's
+ * at z 1 (reordered there at 0x4359c0), over the board's art but under the
+ * squares' overlays (z 8, 0x476332) and every unit. `facing` -1 for player
+ * 1's train, which the unit view builder mirrors as it does that side's
+ * units.
+ */
+export interface TrainDraw {
+  column: number;
+  progress: number;
+  pose: PuppetPose;
+  facing: 1 | -1;
+}
+
 export interface CastEffectDraw {
   /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
   layer: "back" | "front";
@@ -773,6 +819,10 @@ export interface RenderState {
   animMs: number;
   /** One-shot VFX puppets with no owning unit, already pose-sampled for this frame - a "power" dock item's `<DeployEffect>` exploding at its impact tile (see game-controller.ts's #castEffects). Empty when none are in flight. */
   castEffects: CastEffectDraw[];
+  /** The switch on each SendTrain square - see SwitchDraw. Empty on a board with none. */
+  switches: SwitchDraw[];
+  /** Trains running this frame - see TrainDraw. Empty the rest of the time. */
+  trains: TrainDraw[];
   /** TeleportSwap smoke in the air this frame - see SmokePuffDraw. Empty the rest of the time. */
   smokePuffs: SmokePuffDraw[];
   /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
@@ -987,6 +1037,8 @@ export class Renderer {
       this.#drawTiles();
       this.#drawGridLines();
     }
+    // A train runs over the board's own art, under everything else.
+    this.#drawTrains(state);
     // Premium-square overlays are part of the board's own decoration - a
     // unit stands on top of one - so they go down first, under the
     // highlights and everything else.
@@ -1016,6 +1068,11 @@ export class Renderer {
     // shares its row - the original puts it 10 below that unit's z.
     this.#drawCastEffects(state, "back");
     const backToFront = [
+      ...state.switches.map((sw) => ({
+        y: sw.y,
+        behindRow: true,
+        draw: () => this.#drawSwitch(sw),
+      })),
       ...state.smokePuffs
         .filter((puff) => puff.layer === "back")
         .map((puff) => ({
@@ -1476,6 +1533,39 @@ export class Renderer {
       }
       prev = code;
     }
+  }
+
+  /**
+   * Every train running this frame - see TrainDraw - at the scale of the
+   * tile it's over, as a projectile is (#drawProjectiles): the remake's
+   * own sizing for a puppet, which grows toward the camera. The original
+   * draws it at one -hd pixel per unit the whole way (see re/README.md
+   * "Where a unit stands on its tile").
+   */
+  #drawTrains(state: RenderState): void {
+    for (const train of state.trains) {
+      const from = this.#gridToCanvas(train.column + 0.5, TRAIN_FROM_ROW + 0.5);
+      const to = this.#gridToCanvas(train.column + 0.5, TRAIN_TO_ROW + 0.5);
+      // How far along it is, in lengths of the run from row 4 to row 0.
+      const along =
+        -TRAIN_LEAD_IN + (1 + TRAIN_LEAD_IN + TRAIN_RUN_OUT) * train.progress;
+      this.#drawPuppet(
+        train.pose,
+        from.x + (to.x - from.x) * along,
+        from.y + (to.y - from.y) * along,
+        train.facing,
+        this.#localTileSize(
+          train.column,
+          TRAIN_FROM_ROW + (TRAIN_TO_ROW - TRAIN_FROM_ROW) * along,
+        ),
+      );
+    }
+  }
+
+  /** A SendTrain square's switch - see SwitchDraw. */
+  #drawSwitch(sw: SwitchDraw): void {
+    const at = this.#unitPoint(sw, -SWITCH_DROP_POINTS);
+    this.#drawPuppet(sw.pose, at.x, at.y, 1, this.#localTileSize(sw.x, sw.y));
   }
 
   /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
@@ -1988,8 +2078,8 @@ export class Renderer {
    * highlights and units - and NOT hidden when a unit stands on it: the
    * square stays a permanent part of the board, the unit just occludes its
    * middle. No-op for a puzzle with none / a type whose art didn't load.
-   * The 2x2 stub texture some unused types ship (SendTrain) is skipped
-   * rather than drawn as a speck.
+   * The 2x2 stub texture SendTrain ships is skipped rather than drawn as a
+   * speck: its square shows its switch instead (see SwitchDraw).
    */
   #drawPremiumTiles(state: RenderState): void {
     for (const { type, x, y } of state.premiumTiles) {

@@ -1,5 +1,7 @@
 import type {
   UnitStats,
+  BonusRange,
+  PremiumTile,
   AttackSpec,
   ChainSpec,
   HealSpec,
@@ -72,6 +74,9 @@ export async function loadDatabase(
       minRange: childInt(entityEl, "MinRange", 1),
       maxRange: childInt(entityEl, "MaxRange", 1),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
+      bonusRange: parseBonusRange(entityEl),
+      autoStomp: hasChild(entityEl, "AutoStomp"),
+      vaporize: hasChild(entityEl, "Vaporize"),
       roleBonus: childFloat(entityEl, "RoleBonus", 1.0),
       premiumBonus: childFloat(entityEl, "PremiumBonus", 1.0),
       bigAttackMultiplierThreshold: childFloat(
@@ -116,6 +121,35 @@ export async function loadDatabase(
     stats.raiseDead = raiseDeadSpec(raiseEl, byName);
   }
   return byName;
+}
+
+/**
+ * An entity's `<BonusRange>` box (see rules' UnitStats.bonusRange), all 0
+ * without one. The parser reads `XMin`, `XMax`, `YMin` and `YMax`, then
+ * `X` - setting XMin to -X and XMax to X - and `Y` the same way, so either
+ * short form wins over the long one it overlaps (0x48ff6b-0x490025). The
+ * train hazard's `Y="2"` is -2..2 rows; the TF2 sniper's `X="7"`, -7..7
+ * columns.
+ */
+function parseBonusRange(entityEl: Element): BonusRange {
+  const el = entityEl.querySelector(":scope > BonusRange");
+  if (!el) return { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+  const box = {
+    xMin: attrInt(el, "XMin"),
+    xMax: attrInt(el, "XMax"),
+    yMin: attrInt(el, "YMin"),
+    yMax: attrInt(el, "YMax"),
+  };
+  // Negated as the ints they are: X="0" is 0..0, never -0.
+  if (el.hasAttribute("X")) {
+    box.xMax = attrInt(el, "X");
+    box.xMin = -box.xMax | 0;
+  }
+  if (el.hasAttribute("Y")) {
+    box.yMax = attrInt(el, "Y");
+    box.yMin = -box.yMax | 0;
+  }
+  return box;
 }
 
 /**
@@ -573,8 +607,9 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
 
 /**
  * Loads settings.xml's `<premiumTile type="...">` table: the board-overlay
- * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") and the
- * unused landing cue (`<activationSound>`) for each special-square type,
+ * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png"), the
+ * unused landing cue (`<activationSound>`) and the puppet stood on the
+ * square (`<puppet>`, SendTrain's switch) for each special-square type,
  * keyed by the type lowercased ("power", "defense", "resist", "speed",
  * "victorydamageadd", "victorydamagesubtract", "teleporter",
  * "crystalspikes", "sendtrain").
@@ -595,6 +630,7 @@ export async function loadPremiumTileInfo(
       byType.set(type.toLowerCase(), {
         overlay,
         activationSound: childText(el, "activationSound"),
+        puppet: childText(el, "puppet"),
       });
     }
   }
@@ -816,11 +852,17 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
 
   const premiumTilesEl =
     boardEl.querySelector(":scope > premiumTiles") ?? boardEl;
-  const premiumTiles = children(premiumTilesEl, "premiumTile").map((el) => ({
-    type: requiredAttr(el, "type"),
-    x: attrInt(el, "x"),
-    y: attrInt(el, "y"),
-  }));
+  const premiumTiles = children(premiumTilesEl, "premiumTile").map(
+    (el): PremiumTile => ({
+      type: requiredAttr(el, "type"),
+      x: attrInt(el, "x"),
+      y: attrInt(el, "y"),
+      // A SendTrain square's track (see rules' PremiumTile.linkTarget).
+      ...(el.hasAttribute("linkTarget")
+        ? { linkTarget: attrInt(el, "linkTarget") }
+        : {}),
+    }),
+  );
 
   const deployZoneEl = boardEl.querySelector(":scope > deployZone");
   const deployZone = deployZoneEl

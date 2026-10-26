@@ -1142,6 +1142,39 @@ test("endBrokenLinks: the ally or the medic being knocked out ends it", () => {
   }
 });
 
+test("endBrokenLinks: a medic or ally the action took off the board for good (check.gone) still ends it, and the ubercharge comes off", () => {
+  // The medic stomped: its ally, still on the board, loses the ubercharge.
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = createUnit("a", unitStats(), 0, 1, 0);
+  link(medic, ally);
+  medic.knockedOut = true;
+  const events = endBrokenLinks(gameState([ally]), check({ gone: [medic] }));
+  equal(medic.linkedTo, null);
+  deepEqual(ally.buffs, []);
+  deepEqual(events.at(-1), {
+    type: "unlink",
+    unitId: medic.id,
+    targetId: ally.id,
+  });
+
+  // The ally stomped: the medic, still standing, is free again.
+  const medic2 = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally2 = createUnit("a", unitStats(), 0, 1, 0);
+  link(medic2, ally2);
+  ally2.knockedOut = true;
+  endBrokenLinks(gameState([medic2]), check({ gone: [ally2] }));
+  equal(medic2.linkedTo, null);
+
+  // Without it, a linker no longer on the board is never looked at.
+  const medic3 = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally3 = createUnit("a", unitStats(), 0, 1, 0);
+  link(medic3, ally3);
+  medic3.knockedOut = true;
+  endBrokenLinks(gameState([ally3]), check());
+  equal(medic3.linkedTo, ally3.id);
+  equal(ally3.buffs.length, 1);
+});
+
 test("endBrokenLinks: the medic moving keeps it; a linker that stops on a move loses it", () => {
   for (const [stopOnMove, kept] of [
     [false, true],

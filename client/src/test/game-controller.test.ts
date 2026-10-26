@@ -58,6 +58,9 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     minRange: 1,
     maxRange: 1,
     aoeRadius: 0,
+    bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    autoStomp: false,
+    vaporize: false,
     roleBonus: 1,
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
@@ -170,6 +173,21 @@ const LINKER = stats({
 
 const DATABASE = new Map<string, UnitStats>([
   ["phantom", PHANTOM],
+  // The TF2 board's train (see "the TF2 train" below): Power 400 down its
+  // whole column, its own side too, stomping what it knocks out and the
+  // bodies already there, pushing the rest a square aside.
+  [
+    "TrainHazard",
+    stats({
+      name: "TrainHazard",
+      power: 400,
+      bonusRange: { xMin: 0, xMax: 0, yMin: -2, yMax: 2 },
+      autoStomp: true,
+      vaporize: true,
+      notKnockbackable: true,
+      attack: { ...stats().attack, knockback: 1, aoeFriendlyFire: true },
+    }),
+  ],
   // Casts three tiles, and raises a phantom from a body it aims at.
   [
     "necromancer",
@@ -1131,6 +1149,40 @@ const clipXml = (seconds: number) =>
   `</node></clip>`;
 /** Its one texture, which loads. */
 const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
+// The TF2 train (served as the TrainHazard's puppet) and its switch (the
+// SendTrain square's), each showing one picture at rest and another while
+// its Play is on: "run" and "lit". The train's Play starts its sound.
+const TRAIN_XML = `<Puppet>
+  <Attachment name="run" textureName="train/run.png"/>
+  <Attachment name="rest" textureName="train/rest.png"/>
+  <Part type="Car" bone="BoneRoot" defaultAttachment="rest"/>
+  <Anim type="Play" name="train/Run">
+    <Tag Type="PlaySound" Time="0" Filename="sound/Test_TrainPass.mp3"/>
+    <Tag Type="OverrideAttachment" Time="0" Part="Car" Attachment="run"/>
+  </Anim>
+  <Anim type="Idle" name="train/Rest"/>
+</Puppet>`;
+const SWITCH_XML = `<Puppet>
+  <Attachment name="off" textureName="train/off.png"/>
+  <Attachment name="lit" textureName="train/lit.png"/>
+  <Part type="Lamp" bone="BoneRoot" defaultAttachment="off"/>
+  <Anim type="Idle" name="train/SwitchIdle"/>
+  <Anim type="Play" name="train/SwitchPlay">
+    <Tag Type="OverrideAttachment" Time="0" Part="Lamp" Attachment="lit"/>
+  </Anim>
+</Puppet>`;
+const TRAIN_CLIP_SECONDS: Record<string, number> = {
+  Run: 1,
+  Rest: 1,
+  SwitchIdle: 1,
+  SwitchPlay: 3,
+};
+const TRAIN_ART = Object.fromEntries(
+  ["run", "rest", "off", "lit"].map((look) => [
+    `train/${look}.png`,
+    { w: 20, h: 40 },
+  ]),
+);
 // A rack tile's puppet, with a picture for each thing a tile does on the
 // rack, so a test can see which clip is up and where in it. Its 1s
 // IdleFull blinks for the back half; its Select and PickedUp (0.5s each)
@@ -1694,7 +1746,19 @@ const AURAS = new Map<string, AuraInfo>([
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
-  ["power", { overlay: "PremiumTile_Power.png", activationSound: null }],
+  // The train's switch stands on these.
+  [
+    "sendtrain",
+    {
+      overlay: "PremiumTile_TrainSwitch.png",
+      activationSound: null,
+      puppet: "train/switch",
+    },
+  ],
+  [
+    "power",
+    { overlay: "PremiumTile_Power.png", activationSound: null, puppet: null },
+  ],
 ]);
 const PREMIUM_ART = { "PremiumTile_Power.png": { w: 90, h: 90 } };
 const PROJECTILE_ART = {
@@ -1759,6 +1823,10 @@ beforeEach(() => {
     mockFetch((url) => {
       if (url.endsWith(".mp3")) return { body: url };
       if (url.endsWith("/test/sorcerer.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/test/TrainHazard.Puppet")) return TRAIN_XML;
+      if (url.endsWith("/train/switch.Puppet")) return SWITCH_XML;
+      const trainClip = /\/train\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (trainClip) return clipXml(TRAIN_CLIP_SECONDS[trainClip]!);
       if (url.endsWith("/test/gunner.Puppet")) return GUNNER_XML;
       if (url.endsWith("/test/tile.Puppet")) return TILE_PUPPET_XML;
       if (
@@ -9184,4 +9252,397 @@ test("a render asked for from inside a render is ignored", async () => {
   const before = frames.length;
   game.render(performance.now());
   equal(frames.length, before + 1);
+});
+
+// --- the TF2 train ------------------------------------------------------------
+
+/** challenge108's kind of squares: one at 1,3 sending trains down column 3, one at 8,0 down column 5. */
+const SWITCHES = [
+  { type: "SendTrain", x: 1, y: 3, linkTarget: 3 },
+  { type: "SendTrain", x: 8, y: 0, linkTarget: 5 },
+];
+/** The knight beside the first square, and an orc on 100 HP on every row of column 3. */
+const TRACKSIDE = [
+  placed("knight", 0, 3),
+  ...[0, 1, 2, 3, 4].map((y) =>
+    placed("orc", 3, y, 1, { healthFraction: 0.1 }),
+  ),
+];
+/** A board with SWITCHES and `preplace` on it, the train, its switch and every unit in `puppets` drawn. */
+const trainBoard = (
+  preplace: PreplacedUnit[] = TRACKSIDE,
+  puzzleOver: Partial<PuzzleData> = {},
+  puppets = ["TrainHazard", "knight", "orc"],
+  art = {},
+) =>
+  board(
+    preplace,
+    {},
+    { premiumTiles: SWITCHES, ...puzzleOver },
+    [],
+    { ...PUPPET_ART, ...TRAIN_ART, ...art },
+    puppets,
+  );
+/** The knight at 0,3 walks onto the square at 1,3: a 0.3s walk. */
+const walkOn = (b: Awaited<ReturnType<typeof board>>) => {
+  b.game.handleTileClick(0, 3);
+  b.game.handleTileClick(1, 3);
+};
+/** Each switch on `frame`'s board, and its picture: "off" at rest, "lit" while it plays. */
+const switchLooks = (frame: RenderState) =>
+  frame.switches.map((sw) => [sw.x, sw.y, pictureOf(sw.pose)]);
+const TRAIN_PASS = "sound/Test_TrainPass.mp3";
+
+test("walking onto a SendTrain square sends a train down its column, taking everyone in it off the board, and it sets off as the walk ends", async () => {
+  const b = await trainBoard();
+  walkOn(b);
+  deepEqual(
+    b.game.game.units.map((u) => u.typeName),
+    ["knight"],
+  );
+  equal(b.game.game.koCount, 5);
+  ok(b.log.includes("A train runs down column 3."));
+  equal(b.advance(290).trains.length, 0, "still walking");
+  const [train] = b.advance(10).trains;
+  deepEqual([train!.column, train!.progress, train!.facing], [3, 0, 1]);
+  equal(pictureOf(train!.pose), "run-hd.png");
+  near(b.advance(750).trains[0]!.progress, 0.5);
+  // Its 1s Play, then its rest loop.
+  equal(pictureOf(b.advance(300).trains[0]!.pose), "rest-hd.png");
+  equal(b.advance(440).trains.length, 1);
+  equal(b.advance(10).trains.length, 0, "1.5s on, it's gone");
+});
+
+test("the train plays its Play's sound as it sets off, not before", async () => {
+  const b = await trainBoard([placed("knight", 0, 3)]);
+  walkOn(b);
+  b.advance(290);
+  equal(heard(TRAIN_PASS), false);
+  b.advance(10);
+  ok(heard(TRAIN_PASS));
+});
+
+test("the switch a train is sent from lights up as it sets off, for its 3s Play; the other stays on its Idle", async () => {
+  const b = await trainBoard([placed("knight", 0, 3)]);
+  const off = [
+    [1, 3, "off-hd.png"],
+    [8, 0, "off-hd.png"],
+  ];
+  const lit = [
+    [1, 3, "lit-hd.png"],
+    [8, 0, "off-hd.png"],
+  ];
+  deepEqual(switchLooks(b.advance(0)), off);
+  walkOn(b);
+  deepEqual(switchLooks(b.advance(290)), off);
+  deepEqual(switchLooks(b.advance(10)), lit);
+  deepEqual(switchLooks(b.advance(2980)), lit);
+  deepEqual(switchLooks(b.advance(20)), off);
+});
+
+test("the train reaches each unit by its row: row 4, where it comes in, 0.6s after it sets off, row 0 at 1.0s", async () => {
+  // Two that survive it: no knockout slows the game down.
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 0, 1),
+    placed("orc", 3, 4, 1),
+  ]);
+  const [, bottom, top] = b.game.game.units;
+  const hit = (u: { id: number }) =>
+    b.frames.at(-1)!.healthBarOpacity.has(u.id);
+  walkOn(b);
+  b.advance(890);
+  equal(hit(top!), false);
+  b.advance(20); // the 0.3s walk + 0.6s
+  ok(hit(top!));
+  equal(hit(bottom!), false);
+  b.advance(380);
+  equal(hit(bottom!), false);
+  b.advance(20); // 0.3s + 1.0s
+  ok(hit(bottom!));
+});
+
+test("a unit the train takes off the board stands as it was until the train sets off, then is frozen there - and its knockout slows the game down at its hit", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 4, 1, { healthFraction: 0.1 }),
+  ]);
+  const orc = b.unit("orc");
+  walkOn(b);
+  const start = b.advance(0).animMs;
+  ok(b.frames.at(-1)!.units.includes(orc), "still drawn");
+  const asItWas = b.advance(301).poses.get(orc.id);
+  ok(asItWas);
+  equal(b.advance(500).poses.get(orc.id), asItWas, "frozen");
+  // Its hit, 0.9s in, starts the slow motion.
+  b.advance(100);
+  near(b.advance(100).animMs - start, 911);
+});
+
+test("a body the train runs over is frozen as it lies, then carried 500 points down the screen over 1s from its hit, and is gone", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 4, 1, { knockedOut: true }),
+  ]);
+  const body = b.unit("orc");
+  walkOn(b);
+  equal(b.game.game.units.includes(body), false, "stomped at once");
+  equal(b.game.game.stompCount, 1);
+  const lying = b.advance(301).poses.get(body.id);
+  ok(lying);
+  equal(b.advance(499).poses.get(body.id), lying);
+  equal(b.frames.at(-1)!.unitHops.has(body.id), false, "not yet hit");
+  // Hit 0.9s in; half a second later it's half way down.
+  const carried = b.advance(600).unitHops.get(body.id)!;
+  near(carried.lift, -500);
+  equal(carried.spin, 0);
+  ok(b.advance(490).units.includes(body));
+  equal(b.advance(20).units.includes(body), false, "carried off");
+});
+
+test("a unit the train hits and leaves standing flinches at its hit and is pushed a square aside, back toward its own side", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 2, 1, { healthFraction: 0.5 }),
+  ]);
+  const orc = b.unit("orc");
+  walkOn(b);
+  deepEqual([orc.hp, orc.x, orc.y], [100, 4, 2]);
+  b.advance(1090);
+  ok(b.clip(orc) !== "Damaged");
+  b.advance(20); // 0.3s walk + 0.8s for row 2
+  equal(b.clip(orc), "Damaged");
+});
+
+test("a train's own side is hit too, but never knocked out by it", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("knight", 3, 1, 0, { healthFraction: 0.3 }),
+  ]);
+  const [, friend] = b.game.game.units;
+  walkOn(b);
+  deepEqual([friend!.hp, friend!.knockedOut, friend!.x], [100, false, 2]);
+});
+
+test("the action isn't over until its train is: a challenge the train wins celebrates once it has passed", async () => {
+  const b = await trainBoard(TRACKSIDE, { script: WIN_ON_KO });
+  walkOn(b);
+  equal(b.game.game.gameOver, "victory");
+  const start = b.advance(0).animMs;
+  let last = start;
+  while (b.outcomes.length === 0) {
+    last = b.frames.at(-1)!.animMs;
+    b.advance(10);
+  }
+  ok(last - start < 1800, "not before the 0.3s walk and the 1.5s train");
+  ok(b.frames.at(-1)!.animMs - start >= 1800 - 1e-6);
+});
+
+test("an attack that knocks a unit onto a SendTrain square sends the train - that unit's side's, mirrored - once the attack is done", async () => {
+  const b = await trainBoard(
+    [placed("brute", 7, 3), placed("orc", 6, 3, 1)],
+    { premiumTiles: [{ type: "SendTrain", x: 5, y: 3, linkTarget: 3 }] },
+    ["TrainHazard", "brute"],
+  );
+  b.game.handleTileClick(7, 3);
+  b.game.handleTileClick(6, 3);
+  deepEqual(at(b.unit("orc")), [5, 3]);
+  ok(b.log.includes("A train runs down column 3."));
+  // The attack's 0.06s lead-in, its 1s clip, its 0.02s follow-through.
+  equal(b.advance(1070).trains.length, 0);
+  const [train] = b.advance(20).trains;
+  equal(train!.facing, -1);
+});
+
+test("a cast that sweeps a unit onto a SendTrain square sends the train once the cast is done, 2s on", async () => {
+  const b = await trainBoard([placed("knight", 0, 3), placed("orc", 2, 3, 1)], {
+    hand: ["gust"],
+  });
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(4, 2);
+  deepEqual(at(b.unit("orc")), [1, 3]);
+  equal(b.advance(1990).trains.length, 0);
+  equal(b.advance(20).trains.length, 1);
+});
+
+test("two trains one action sends run one after the other", async () => {
+  const b = await trainBoard(
+    [
+      placed("knight", 0, 1),
+      placed("knight", 0, 3),
+      placed("orc", 2, 1, 1),
+      placed("orc", 2, 3, 1),
+    ],
+    {
+      hand: ["gust"],
+      premiumTiles: [
+        { type: "SendTrain", x: 1, y: 1, linkTarget: 3 },
+        { type: "SendTrain", x: 1, y: 3, linkTarget: 5 },
+      ],
+    },
+  );
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(4, 2);
+  const columns = (frame: RenderState) => frame.trains.map((t) => t.column);
+  deepEqual(columns(b.advance(2010)), [3]);
+  deepEqual(columns(b.advance(1480)), [3]);
+  deepEqual(columns(b.advance(20)), [5]);
+});
+
+test("a unit deployed onto a SendTrain square sends the train once its entrance is done: its Deploy clip, or the 0.1s pop without one", async () => {
+  for (const [puppets, seconds] of [
+    [["TrainHazard", "knight"], 0.4],
+    [["TrainHazard"], 0.1],
+  ] as const) {
+    const b = await trainBoard(
+      [],
+      {
+        hand: ["knight"],
+        deployZone: [{ x: 1, y: 3, player: 0 }],
+      },
+      [...puppets],
+    );
+    b.game.handleHandClick(0);
+    b.game.handleTileClick(1, 3);
+    equal(b.advance(seconds * 1000 - 10).trains.length, 0, `${seconds}`);
+    equal(b.advance(20).trains.length, 1, `${seconds}`);
+  }
+});
+
+test("a train takes the link of a medic it takes off the board with it: the ally's ubercharge comes off", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("linker", 3, 1, 1, { healthFraction: 0.1 }),
+    placed("orc", 4, 1, 1),
+  ]);
+  const medic = b.unit("linker");
+  const ally = b.unit("orc");
+  medic.linkedTo = ally.id;
+  attachBuff(ally, UBER, medic.id);
+  walkOn(b);
+  deepEqual(ally.buffs, []);
+});
+
+test("an undo takes the train back with the walk that sent it", async () => {
+  const b = await trainBoard();
+  walkOn(b);
+  b.advance(1000);
+  b.game.undo();
+  const frame = b.advance(0);
+  equal(b.game.game.units.length, 6);
+  deepEqual(frame.trains, []);
+  deepEqual(switchLooks(frame), [
+    [1, 3, "off-hd.png"],
+    [8, 0, "off-hd.png"],
+  ]);
+  equal(frame.units.length, 6, "nobody's being carried off");
+});
+
+test("the crystals see a train as they see any cast, 0.7s after it sets off", async () => {
+  const b = await trainBoard(
+    [
+      placed("knight", 0, 3),
+      placed("crystal", 1, 0),
+      placed("orc", 3, 0, 1, { healthFraction: 0.1 }),
+    ],
+    { premiumTiles: [...SWITCHES, { type: "VictoryDamageAdd", x: 3, y: 0 }] },
+    ["TrainHazard", "knight", "crystal"],
+    { ...CRYSTAL_ART, ...DEBUFF_ART },
+  );
+  const ours = b.unit("crystal");
+  deepEqual(debuffOn(b.advance(0), ours), lit("Idle"));
+  walkOn(b);
+  deepEqual(debuffOn(b.advance(990), ours), lit("Idle"));
+  deepEqual(debuffOn(b.advance(20), ours), lit("Death"));
+});
+
+test("a board with a SendTrain square loads its switch and the train with the rest; one without loads neither", async () => {
+  let fetched = recordFetches();
+  await trainBoard([placed("knight", 0, 3)]);
+  ok(fetched.some((url) => url.endsWith("/train/switch.Puppet")));
+  ok(fetched.some((url) => url.endsWith("/test/TrainHazard.Puppet")));
+  fetched = recordFetches();
+  await board(STANDARD, {}, {}, [], PUPPET_ART, ["TrainHazard", "knight"]);
+  equal(
+    fetched.some((url) => /switch|TrainHazard/.test(url)),
+    false,
+  );
+});
+
+test("a switch whose art won't load isn't drawn, and the train still runs", async () => {
+  breakFetch((url) => url.endsWith("/train/switch.Puppet"));
+  const b = await trainBoard();
+  walkOn(b);
+  equal(b.game.game.units.length, 1);
+  const frame = b.advance(400);
+  deepEqual(frame.switches, []);
+  equal(frame.trains.length, 1);
+});
+
+test("a train whose art won't load isn't drawn, but it still runs", async () => {
+  breakFetch((url) => url.endsWith("/test/TrainHazard.Puppet"));
+  const b = await trainBoard();
+  walkOn(b);
+  equal(b.game.game.units.length, 1);
+  const frame = b.advance(400);
+  equal(frame.switches.length, 2);
+  deepEqual(frame.trains, []);
+});
+
+test("a board with no switch puppet for its squares, and no train art, draws neither, and the train still runs", async () => {
+  const info = PREMIUM_TILES.get("sendtrain")!;
+  PREMIUM_TILES.delete("sendtrain");
+  restore.push(() => PREMIUM_TILES.set("sendtrain", info));
+  const b = await trainBoard(TRACKSIDE, {}, ["knight", "orc"]);
+  walkOn(b);
+  equal(b.game.game.units.length, 1);
+  const frame = b.advance(400);
+  deepEqual(frame.switches, []);
+  deepEqual(frame.trains, []);
+});
+
+test("a train whose rest clip won't load holds still once its Play is over", async () => {
+  breakFetch((url) => url.endsWith("/train/Rest.PuppetAnim"));
+  const b = await trainBoard([placed("knight", 0, 3)]);
+  walkOn(b);
+  equal(pictureOf(b.advance(300).trains[0]!.pose), "run-hd.png");
+  deepEqual(b.advance(1100).trains[0]!.pose, []);
+});
+
+test("a unit that dies on its own knockout is carried off by the train like the rest, not faded out", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("skeleton", 3, 4, 1, { healthFraction: 0.1 }),
+  ]);
+  const skeleton = b.unit("skeleton");
+  walkOn(b);
+  equal(b.game.game.units.includes(skeleton), false);
+  // Hit 0.9s in; its knockout's slow motion starts there, so the frame
+  // that crosses it runs at full speed and the rest at a tenth.
+  b.advance(899);
+  const frame = b.advance(101);
+  ok(frame.units.includes(skeleton));
+  equal(frame.unitOpacity.has(skeleton.id), false, "not fading");
+  ok(frame.unitHops.get(skeleton.id)!.lift < 0, "carried");
+});
+
+test("a board with no TrainHazard type sends nothing from its squares", async () => {
+  const hazard = DATABASE.get("TrainHazard")!;
+  DATABASE.delete("TrainHazard");
+  restore.push(() => DATABASE.set("TrainHazard", hazard));
+  const b = await trainBoard();
+  walkOn(b);
+  equal(b.game.game.units.length, 6);
+  equal(b.advance(400).trains.length, 0);
+  equal(b.log.includes("A train runs down column 3."), false);
+});
+
+test("a switch's _Color mask shows over its picture, untinted: the board builds it white", async () => {
+  const b = await trainBoard([placed("knight", 0, 3)], {}, undefined, {
+    "train/lit_Color.png": { w: 20, h: 40 },
+  });
+  walkOn(b);
+  const [lamp] = b.advance(300).switches;
+  equal(lamp!.pose.length, 2, "the picture, then its mask");
+  equal(pictureOf(lamp!.pose), "lit-hd.png");
 });
