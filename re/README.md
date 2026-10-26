@@ -772,6 +772,47 @@ returns false (`00445096`) and sets the caller's out-flag for the "blocked"
 icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
 exemption isn't ported; only the TF2 spy's buff has it.
 
+### The TF2 sniper's row (confirmed 2026-10-25)
+
+The sniper's help says "Can target enemies anywhere in his row". He has
+MaxRange 1 and `<BonusRange X="7"/>`, which the parser reads as XMin -7,
+XMax 7 (see "The TF2 train"). Read from raw disassembly of the
+targeting check `FUN_00444aa0`:
+
+- **Within MaxRange.** A target no more than `FUN_0044dff0`'s range away
+  (Manhattan, `0x444e26`) is in reach. That range is the type's MaxRange
+  (`+0x14c`) plus any `rangeIncrease` buff the attacker carries. Only
+  `rangeBuff` has one, and nothing hands it out.
+- **Along a line.** Beyond that, the check sets a flag (`[ebp-0x31]`,
+  `0x444ec0`-`0x444f77`) for a target in the attacker's own row that's no
+  more than MaxRange + XMax to its right or MaxRange - XMin to its left,
+  or in its own column within MaxRange + YMax above or MaxRange - YMin
+  below. The box isn't mirrored for player 1 here. For the sniper that's
+  8 squares either way: his whole row, and nothing off it.
+- **Or else** a lunge (`FUN_00445a70`), or one of two spotting rules
+  (`usesSpotter` at AttackInfo `+0x26` with a `spottingBuff` target,
+  `FUN_00445ba0` with `SpotTargetRange` at `+0x28`). No shipped unit uses
+  either spotting tag.
+- **No MinRange.** Nothing in the check reads MinRange (`+0x148`). Only
+  the crystals and the bamboo, which never attack, have one above 1.
+- **Then line of sight** as for any shot (see "Ranged attack blocking"):
+  an enemy in between blocks him, an ally doesn't. A target that passes
+  the reach test and fails line of sight gets the "blocked" icon
+  (`0x445096`).
+- **The reticle.** `FUN_0044b530` gives a target beyond MaxRange the
+  ability reticle (frame 4) only while it's within the attack's Intercept
+  (`+0x1c`, `0x44b5bd`): the chieftain's lunge targets. The sniper has no
+  Intercept, so his targets along the row take the plain one.
+
+Ported in `rules/src/queries.ts` `inAttackReach()` (used by
+`computeAttackTargets()`, keeping the remake's MinRange floor under
+both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
+choice in `client/src/game-controller.ts`. Heals share the check, but no
+healer has a BonusRange, so the heal targeting doesn't use it. Not
+ported: the crouch ("crouched attacks do bonus damage", the
+`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn)
+and his `assaultBoost`.
+
 ### Stomping (confirmed 2026-09-26)
 
 Read from raw disassembly (`objdump` on `re/HeroAcademy.unpacked.exe`);
@@ -2539,8 +2580,7 @@ parser reads `linkTarget` into the premium tile record's `+0x10`
   The board's gather (`FUN_00453320`) covers rows yMin - radius to yMax +
   radius and columns xMin - radius to xMax + radius around the square
   aimed at, so it's rows 0-4 of the column, in row order. The TF2 sniper's
-  `X="7"` is his row the same way, for attack targeting (`0x444efb`), which
-  isn't ported.
+  `X="7"` is his row, for attack targeting (see "The TF2 sniper's row").
 - **The hits.** Power 400 x the share (`FUN_0044e760`; conservation 1, so
   everyone takes all of it), physical. `AOEFriendlyFire` lets it reach the
   train's own side, but for a unit on the caster's team the case clamps the

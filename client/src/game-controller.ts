@@ -3183,13 +3183,17 @@ export class GameController {
       (cutsDown && !isWounded(t)) ||
       (executes && isWounded(t)) ||
       ((raises || explodes) && t.knockedOut);
-    // Ahead of those, a target beyond the selected unit's reach - one it
-    // would lunge at, the chieftain's (see rules' lungeLanding) - takes the
-    // ability reticle (frame 4, 0x44b5bd). Attack targets only exist while
-    // a unit is selected.
-    const lunges = (t: Unit) =>
-      manhattanDistance(this.selectedUnit!, t) >
-      this.selectedUnit!.stats.maxRange;
+    // Ahead of those, a target beyond the selected unit's MaxRange but
+    // within its Intercept - one it would lunge at, the chieftain's (see
+    // rules' lungeLanding) - takes the ability reticle (frame 4, 0x44b5bd).
+    // A sniper's target farther along his row is beyond his MaxRange too,
+    // but he has no Intercept, so it takes the plain one. Attack targets
+    // only exist while a unit is selected.
+    const lunges = (t: Unit) => {
+      const distance = manhattanDistance(this.selectedUnit!, t);
+      const { stats } = this.selectedUnit!;
+      return distance > stats.maxRange && distance <= stats.attack.intercept;
+    };
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
     // ability reticle (FUN_00477d10 at 0x477f4d).

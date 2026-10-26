@@ -134,9 +134,8 @@ export function hasLineOfSight(
 }
 
 /**
- * Every unit `unit` could attack right now: within its MinRange..MaxRange
- * (Manhattan distance) and not blocked by another enemy (see
- * hasLineOfSight). That's every standing enemy, plus, for a
+ * Every unit `unit` could attack right now: within its reach (see
+ * inAttackReach) and not blocked by another enemy (see hasLineOfSight). That's every standing enemy, plus, for a
  * `<SoulLeech/>` wraith, a `<RaiseDead>` necromancer or a corpse-exploding
  * witch, every knocked-out body of either side that isn't a crystal's -
  * the original's targeting check FUN_00444aa0 lets a raiser through at
@@ -155,13 +154,42 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
       ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
       : [];
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
-    const distance = manhattanDistance(unit, target);
-    const inReach =
-      distance >= unit.stats.minRange && distance <= unit.stats.maxRange;
     // Beyond his reach, a chieftain can still lunge at it (0x444e94).
-    if (!inReach && !lungeLanding(state, unit, target)) return false;
+    if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {
+      return false;
+    }
     return hasLineOfSight(state, unit, target);
   });
+}
+
+/**
+ * Whether `target` is within `unit`'s reach, line of sight aside: its
+ * MinRange..MaxRange away (Manhattan), or in its own row or column out to
+ * MaxRange plus its `<BonusRange>` on that side - the TF2 sniper's `X="7"`,
+ * his whole row. The original's targeting check FUN_00444aa0 takes a
+ * target within MaxRange (0x444e26), or one that shares the attacker's row
+ * and is no more than MaxRange + XMax to its right or MaxRange - XMin to its
+ * left, or shares its column and is within MaxRange + YMax above or
+ * MaxRange - YMin below (0x444ec0-0x444f77), the box as it is for either
+ * side. That check reads no MinRange at all; the remake keeps its own
+ * MinRange floor under both, which only the crystals and the bamboo,
+ * which never attack, have above 1. Not ported: the buffs FUN_0044dff0
+ * adds to MaxRange (`rangeIncrease`, only on `rangeBuff`, which nothing
+ * hands out) and the spotting rules (`usesSpotter`, `SpotTargetRange`),
+ * which no shipped unit uses.
+ */
+export function inAttackReach(unit: Unit, target: GridPos): boolean {
+  const { minRange, maxRange, bonusRange: box } = unit.stats;
+  const distance = manhattanDistance(unit, target);
+  if (distance < minRange) return false;
+  if (distance <= maxRange) return true;
+  const dx = target.x - unit.x;
+  const dy = target.y - unit.y;
+  if (dy === 0)
+    return dx > 0 ? dx <= maxRange + box.xMax : -dx <= maxRange - box.xMin;
+  if (dx === 0)
+    return dy > 0 ? dy <= maxRange + box.yMax : -dy <= maxRange - box.yMin;
+  return false;
 }
 
 /**

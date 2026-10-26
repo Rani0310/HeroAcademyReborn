@@ -4,7 +4,7 @@
 // three.
 
 import type { GameState, Unit } from "@heroacademy/rules";
-import { enemyUnitsOf, manhattanDistance } from "@heroacademy/rules";
+import { enemyUnitsOf, inAttackReach } from "@heroacademy/rules";
 import { HUMAN_PLAYER } from "./config.js";
 
 /**
@@ -43,8 +43,11 @@ export function withMirroredOpponentZone(
 }
 
 /**
- * Every enemy within `unit`'s min/max attack range that computeAttackTargets
- * didn't already return as a valid target - i.e. blocked by line of sight.
+ * Every enemy within `unit`'s reach (rules' inAttackReach: its min/max
+ * range, and the TF2 sniper's whole row) that computeAttackTargets didn't
+ * already return as a valid target - i.e. blocked by line of sight. The
+ * original sets the same "blocked" flag for a target its reach test lets
+ * through and its line of sight turns away (FUN_00444aa0 at 0x445096).
  * Allies are never included (no friendly fire, so an ally in range isn't
  * "blocked", it's just not a valid attack in the first place - no icon at
  * all). Shown with the "no" icon instead of the attack reticle - see
@@ -57,8 +60,6 @@ export function computeBlockedTargets(
 ): Unit[] {
   const attackableIds = new Set(attackTargets.map((u) => u.id));
   return enemyUnitsOf(game, unit.player).filter((enemy) => {
-    if (attackableIds.has(enemy.id)) return false;
-    const distance = manhattanDistance(unit, enemy);
-    return distance >= unit.stats.minRange && distance <= unit.stats.maxRange;
+    return !attackableIds.has(enemy.id) && inAttackReach(unit, enemy);
   });
 }

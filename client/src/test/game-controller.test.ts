@@ -324,6 +324,14 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["volley", stats({ name: "volley" })],
+  // The TF2 sniper's reach: MaxRange 1 and his whole row.
+  [
+    "rowsniper",
+    stats({
+      name: "rowsniper",
+      bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
+    }),
+  ],
   // The volley's two shots, fired two tiles.
   ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
   ...[
@@ -7655,6 +7663,25 @@ test("a chieftain's lunge targets take the ability reticle, one in his reach the
   deepEqual(at(frame.attackTargets), ["knight@1,3"]);
   deepEqual(at(frame.lungeTargets), ["orc@4,2"]);
   deepEqual(frame.raiseTargets, []);
+});
+
+test("a sniper aims along his whole row: the first enemy there takes the plain reticle, not a lunge's, and one behind it shows as blocked", async () => {
+  const { game, frames } = await board([
+    placed("rowsniper", 0, 2),
+    placed("orc", 4, 2, 1),
+    placed("orc", 7, 2, 1),
+    placed("orc", 5, 3, 1),
+  ]);
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(0, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@4,2"]);
+  deepEqual(frame.lungeTargets, []);
+  deepEqual(at(frame.blockedTargets), ["orc@7,2"]);
+  // And the shot lands, four squares off.
+  game.handleTileClick(4, 2);
+  equal(game.game.units.find((u) => u.x === 4 && u.y === 2)!.hp, 700);
 });
 
 /** A chieftain on (1,2), with art, lunges at the orc on (4,2) - landing on (3,2) - with `others` on the board too. */

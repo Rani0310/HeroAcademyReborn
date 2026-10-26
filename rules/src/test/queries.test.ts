@@ -8,6 +8,7 @@ import {
   hasLineOfSight,
   blockerOf,
   computeAttackTargets,
+  inAttackReach,
   isBigAttack,
   isWounded,
   lungeLanding,
@@ -179,6 +180,85 @@ test("computeAttackTargets: enemies within min..max range and in sight", () => {
   const ids = computeAttackTargets(state, shooter).map((t) => t.id);
   equal(ids.length, 1);
   equal(ids[0], inRange.id);
+});
+
+/** The TF2 sniper: MaxRange 1 and `<BonusRange X="7"/>` - his whole row. */
+const sniperStats = (over: Parameters<typeof unitStats>[0] = {}) =>
+  unitStats({
+    maxRange: 1,
+    bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
+    ...over,
+  });
+
+test("inAttackReach: a BonusRange reaches along the unit's own row, out to MaxRange plus the box's edge on each side", () => {
+  const sniper = createUnit("sniper", sniperStats(), 0, 4, 2);
+  // His row, both ways, to the board's edges and beyond: 1 + 7 = 8.
+  for (const x of [0, 1, 2, 3, 5, 6, 7, 8]) {
+    ok(inAttackReach(sniper, { x, y: 2 }), `${x},2`);
+  }
+  const atEdge = createUnit("s", sniperStats(), 0, 0, 2);
+  ok(inAttackReach(atEdge, { x: 8, y: 2 }), "8 away");
+  ok(!inAttackReach(atEdge, { x: 9, y: 2 }), "9 away");
+  // Nowhere else beyond his MaxRange: not his column, not a diagonal.
+  ok(inAttackReach(sniper, { x: 4, y: 3 }), "beside him, MaxRange");
+  ok(!inAttackReach(sniper, { x: 4, y: 4 }), "two up");
+  ok(!inAttackReach(sniper, { x: 5, y: 3 }), "diagonal");
+  ok(!inAttackReach(sniper, { x: 7, y: 3 }), "a row off");
+});
+
+test("inAttackReach: each side of the box counts on its own side, and Y reaches up and down the column", () => {
+  // The dragon's kind of box: three more to the left, none to the right.
+  const lefty = createUnit(
+    "l",
+    unitStats({
+      maxRange: 1,
+      bonusRange: { xMin: -3, xMax: 0, yMin: -1, yMax: 2 },
+    }),
+    0,
+    4,
+    1,
+  );
+  ok(inAttackReach(lefty, { x: 0, y: 1 }), "1 + 3 to the left");
+  ok(!inAttackReach(lefty, { x: 6, y: 1 }), "only 1 to the right");
+  ok(inAttackReach(lefty, { x: 4, y: 4 }), "1 + 2 up");
+  ok(!inAttackReach(lefty, { x: 4, y: 5 }), "not 4 up");
+  ok(inAttackReach(lefty, { x: 4, y: -1 }), "1 + 1 down");
+  ok(!inAttackReach(lefty, { x: 4, y: -2 }), "not 3 down");
+});
+
+test("inAttackReach: no box adds nothing, and MinRange still holds", () => {
+  const plain = createUnit("p", unitStats({ maxRange: 2 }), 0, 4, 2);
+  ok(inAttackReach(plain, { x: 6, y: 2 }));
+  ok(!inAttackReach(plain, { x: 7, y: 2 }));
+  const choosy = createUnit(
+    "c",
+    sniperStats({ minRange: 2, maxRange: 3 }),
+    0,
+    4,
+    2,
+  );
+  ok(!inAttackReach(choosy, { x: 5, y: 2 }), "under its MinRange");
+  ok(inAttackReach(choosy, { x: 8, y: 2 }), "along the row past MaxRange");
+});
+
+test("computeAttackTargets: the sniper aims at any enemy in his row - the first one there, as an enemy in between still blocks the shot", () => {
+  const sniper = createUnit("sniper", sniperStats(), 0, 0, 2);
+  const near = createUnit("near", unitStats(), 1, 3, 2);
+  const behind = createUnit("behind", unitStats(), 1, 7, 2);
+  const otherRow = createUnit("other", unitStats(), 1, 5, 3);
+  const ally = createUnit("ally", unitStats(), 0, 2, 2);
+  const state = gameState([sniper, near, behind, otherRow, ally]);
+
+  // Past his own ally, which never blocks.
+  deepEqual(
+    computeAttackTargets(state, sniper).map((t) => t.id),
+    [near.id],
+  );
+  state.units = state.units.filter((u) => u !== near);
+  deepEqual(
+    computeAttackTargets(state, sniper).map((t) => t.id),
+    [behind.id],
+  );
 });
 
 test("computeAttackTargets: a unit blocking line of sight is not attackable", () => {

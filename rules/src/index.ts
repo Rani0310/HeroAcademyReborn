@@ -41,6 +41,7 @@ export {
   effectiveMoveRange,
   hasLineOfSight,
   computeAttackTargets,
+  inAttackReach,
   mitigate,
   resolveDamage,
   isBigAttack,

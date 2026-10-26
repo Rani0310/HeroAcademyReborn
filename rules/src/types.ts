@@ -437,8 +437,9 @@ export interface UnitStats {
    * `+0x184` XMin, `+0x188` XMax, `+0x18c` YMin, `+0x190` YMax, all 0 by
    * default (0x48eb0e). The parser reads `XMin`/`XMax`/`YMin`/`YMax`, then
    * `X="n"` as -n..n and `Y="n"` as -n..n (0x48ffcb). The train hazard's
-   * `Y="2"` is its whole column. The TF2 sniper's `X="7"` (his row) widens
-   * his attack targeting in the original (0x444efb), which isn't ported.
+   * `Y="2"` is its whole column. A unit's own box widens its attack along
+   * its row and column (queries.ts inAttackReach): the TF2 sniper's `X="7"`
+   * is his whole row.
    */
   bonusRange: BonusRange;
   /**
