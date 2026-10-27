@@ -422,6 +422,7 @@ function parseAttackSpec(
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     ignoresBlockers: el?.hasAttribute("ignoresBlockers") ?? false,
+    pierceMultiplier: el ? attrFloat(el, "pierceMultiplier", 0) : 0,
     aoeOnlyAgainstCrystals: flag("AOEOnlyAgainstCrystals"),
     aoeOnlyAtRange: flag("AOEOnlyAtRange"),
     aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),

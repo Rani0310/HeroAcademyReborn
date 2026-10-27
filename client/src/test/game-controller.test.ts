@@ -96,6 +96,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
       ignoresBlockers: false,
+      pierceMultiplier: 0,
       aoeOnlyAgainstCrystals: false,
       aoeOnlyAtRange: false,
       aoeReplaceWithBlockers: false,

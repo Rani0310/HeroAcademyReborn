@@ -40,7 +40,7 @@ const DB = `<database>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
     <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
                 arcingKnockback="true" MagnetRange="2" Intercept="4" whirlwind=""
-                AOEDamageConservation="0.25" ignoresBlockers=""
+                AOEDamageConservation="0.25" ignoresBlockers="" pierceMultiplier="0.5"
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
@@ -421,6 +421,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
     ignoresBlockers: true, // the tag's presence alone, value unread
+    pierceMultiplier: 0.5,
     aoeOnlyAgainstCrystals: false,
     aoeOnlyAtRange: true,
     aoeReplaceWithBlockers: true,
@@ -555,6 +556,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
     ignoresBlockers: false,
+    pierceMultiplier: 0, // likewise
     aoeOnlyAgainstCrystals: false,
     aoeOnlyAtRange: false,
     aoeReplaceWithBlockers: false,

@@ -123,6 +123,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
       ignoresBlockers: false,
+      pierceMultiplier: 0,
       aoeOnlyAgainstCrystals: false,
       aoeOnlyAtRange: false,
       aoeReplaceWithBlockers: false,

@@ -503,6 +503,132 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
 });
 
+/** A TF2 pyro: 400 Power, reaching `maxRange`, its flame piercing at `pierceMultiplier`, with the AttackInfo constructor's conservation of 1. */
+function pyro(
+  x: number,
+  y: number,
+  over: Parameters<typeof unitStats>[0] = {},
+  attack: Partial<AttackSpec> = {},
+) {
+  return createUnit(
+    "pyro",
+    unitStats({
+      power: 400,
+      maxRange: 2,
+      ...over,
+      attack: {
+        pierceMultiplier: 1,
+        aoeDamageConservation: 1,
+        ignoresBlockers: true,
+        ...attack,
+      },
+    }),
+    0,
+    x,
+    y,
+  );
+}
+const enemyAt = (x: number, y: number, over = {}) =>
+  createUnit("e", unitStats({ hitpoints: 1000, ...over }), 1, x, y);
+const hitsOf = (
+  state: ReturnType<typeof gameState>,
+  from: number,
+  at: number,
+) => resolveAttack(state, from, at).hits.map((h) => [h.unitId, h.damage]);
+
+test("pierce: the flame runs on past its target to the end of its reach, burning every enemy on the line", () => {
+  const attacker = pyro(4, 1);
+  const target = enemyAt(4, 2);
+  const behind = enemyAt(4, 3);
+  const beyond = enemyAt(4, 4); // three squares off: out of its reach
+  const aside = enemyAt(5, 2);
+  const state = gameState([attacker, target, behind, beyond, aside]);
+  deepEqual(hitsOf(state, attacker.id, target.id), [
+    [target.id, 400],
+    [behind.id, 400],
+  ]);
+});
+
+test("pierce: the line passes over the attacker's own side and the bodies on it", () => {
+  const attacker = pyro(0, 2, { maxRange: 3 });
+  const ally = createUnit("a", unitStats(), 0, 1, 2);
+  const target = enemyAt(2, 2);
+  const body = enemyAt(3, 2);
+  body.knockedOut = true;
+  const state = gameState([attacker, ally, target, body]);
+  deepEqual(hitsOf(state, attacker.id, target.id), [[target.id, 400]]);
+});
+
+test("pierce: its reach adds the BonusRange box's far edge - xMax either way along a row, yMax along a column - and the line comes in board order", () => {
+  const box = { xMin: 0, xMax: 2, yMin: 0, yMax: 1 };
+  // Aimed toward -x from 5,2: MaxRange 1 + xMax 2 reaches 2,2.
+  const leftward = pyro(5, 2, { maxRange: 1, bonusRange: box });
+  const near = enemyAt(4, 2);
+  const mid = enemyAt(3, 2);
+  const far = enemyAt(2, 2);
+  const past = enemyAt(1, 2);
+  deepEqual(
+    hitsOf(gameState([leftward, near, mid, far, past]), leftward.id, near.id),
+    [
+      [near.id, 400],
+      [far.id, 400],
+      [mid.id, 400],
+    ],
+  );
+  // Up a column from 2,0: MaxRange 1 + yMax 1 reaches 2,2.
+  const upward = pyro(2, 0, { maxRange: 1, bonusRange: box });
+  const above = enemyAt(2, 1);
+  const twoUp = enemyAt(2, 2);
+  const threeUp = enemyAt(2, 3);
+  deepEqual(
+    hitsOf(gameState([upward, above, twoUp, threeUp]), upward.id, above.id),
+    [
+      [above.id, 400],
+      [twoUp.id, 400],
+    ],
+  );
+});
+
+test("pierce: each one past the target takes pierceMultiplier x the conservation to the power of its squares from the target", () => {
+  const attacker = pyro(
+    0,
+    2,
+    { maxRange: 3 },
+    { pierceMultiplier: 0.5, aoeDamageConservation: 0.5 },
+  );
+  const target = enemyAt(1, 2);
+  const next = enemyAt(2, 2);
+  const last = enemyAt(3, 2);
+  deepEqual(
+    hitsOf(gameState([attacker, target, next, last]), attacker.id, target.id),
+    [
+      [target.id, 400],
+      [next.id, 100], // 400 x 0.5 x 0.5
+      [last.id, 50], // 400 x 0.5 x 0.25
+    ],
+  );
+});
+
+test("pierce: aimed off its row and column, the flame burns its target alone", () => {
+  const attacker = pyro(0, 0);
+  const target = enemyAt(1, 1);
+  const beyond = enemyAt(2, 2);
+  deepEqual(
+    hitsOf(gameState([attacker, target, beyond]), attacker.id, target.id),
+    [[target.id, 400]],
+  );
+});
+
+test("pierce: without a pierceMultiplier a shot stops at its target", () => {
+  const attacker = pyro(4, 1, {}, { pierceMultiplier: 0 });
+  const target = enemyAt(4, 2);
+  const behind = enemyAt(4, 3);
+  deepEqual(
+    hitsOf(gameState([attacker, target, behind]), attacker.id, target.id),
+    [[target.id, 400]],
+  );
+});
+
 test("AoE: default blast is a full square - radius 1 catches diagonals", () => {
   const attacker = createUnit(
     "a",

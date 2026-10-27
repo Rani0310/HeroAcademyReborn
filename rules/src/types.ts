@@ -278,6 +278,14 @@ export interface AttackSpec {
    */
   ignoresBlockers: boolean;
   /**
+   * `<AttackInfo pierceMultiplier>` (AttackInfo `+0x20`, 0 by default; only
+   * the TF2 pyro sets it, to 1.0). Above 0, an attack with no blast radius
+   * aimed along the attacker's row or column carries on past its target,
+   * hitting every enemy on that line at this share - see combat.ts's
+   * pierceLine.
+   */
+  pierceMultiplier: number;
+  /**
    * When true, a blast aimed at a unit only spreads past it when that unit
    * is a crystal - otherwise it hits the target alone. From
    * `<AttackInfo AOEOnlyAgainstCrystals="true">` (the Pulverizer). The

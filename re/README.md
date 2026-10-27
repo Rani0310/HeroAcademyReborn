@@ -813,6 +813,47 @@ ported: the crouch ("crouched attacks do bonus damage", the
 `tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn)
 and his `assaultBoost`.
 
+### The TF2 pyro's pierce (confirmed 2026-10-26)
+
+The pyro's `<AttackInfo pierceMultiplier="1.0" ignoresBlockers=""
+piercesPast=""/>` makes its flame burn through a line. The AttackInfo
+parser stores `pierceMultiplier` at `+0x20` (`0x48e133`), `ignoresBlockers`
+at `+0x24` and `piercesPast` at `+0x25` (`0x48e156`, `0x48e172`). The
+constructor writes the word `0x100` at `+0x24` (`0x48dc23`), so
+`piercesPast` starts on, and the attribute can only set it again: every
+pierce reaches past its target. Read from raw disassembly:
+
+- **The gather.** The victim gather `FUN_00445cd0` only pierces when the
+  attack has no blast radius (`0x445e74`). With `pierceMultiplier > 0`
+  (`0x445fc0`) and the target in the attacker's row or column
+  (`0x445fea`-`0x445ff8`), it takes a line from the attacker. With
+  `piercesPast`, the line ends at the far end of the attacker's reach that
+  way: MaxRange (`+0x14c`), plus the BonusRange's `XMax` (`+0x188`) along a
+  row or `YMax` (`+0x190`) along a column, in either direction
+  (`0x44600d`-`0x446077`). Without it, the line would end at the target.
+  Aimed anywhere else, the gather takes the target alone (`0x4460a0`).
+- **The line.** The board's slot 27, `FUN_00453500(list, from, to, 1)`,
+  walks the squares between the two points, lowest first, ends included,
+  and lists whoever stands on each. That includes the attacker, and the
+  target is left where it falls in the order rather than moved to the
+  front.
+- **Who burns.** The resolver (`FUN_004460d0`) drops anyone on the
+  attacker's own side (`FUN_0044e840` at `0x44696d`) and any body that
+  isn't the target (`0x4465ce`). Each other unit takes `pierceMultiplier`
+  (`0x446b45`-`0x446b57`) times the usual share,
+  `AOEDamageConservation` to the power of its distance in squares from
+  the target (`FUN_0044e760`). It also loses a `SplashReduction` stat
+  (`FUN_0044d9b0`, stat 13), which no shipped buff has.
+- **Not done:** the hit's travel for a pierced unit is measured from the
+  attacker (`0x42ec1f`, see "Projectile motion"). The client still times
+  every hit of an attack the same.
+
+In Skirmish (challenge102), the soldier's rocket knocks the priestess
+back into line with the void monk. The pyro steps into 4,2, and with the
+jarate on the monk its flame takes them both. Its first winning line
+was found by searching every five-action line with the rules' move
+generator.
+
 ### Stomping (confirmed 2026-09-26)
 
 Read from raw disassembly (`objdump` on `re/HeroAcademy.unpacked.exe`);

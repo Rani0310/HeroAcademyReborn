@@ -396,6 +396,54 @@ function blastNeighbours(
 }
 
 /**
+ * Everyone a piercing attack burns on its way besides `target` - the TF2
+ * pyro's flame (AttackSpec.pierceMultiplier). The original's victim
+ * gather, FUN_00445cd0, does this for an attack with no blast radius
+ * (0x445fc0). Aimed along the attacker's row or column, it takes the line
+ * from the attacker to the far end of its reach that way: MaxRange, plus
+ * its BonusRange's xMax or yMax (0x445ffe-0x44605b). So the flame runs
+ * past its target, as `piercesPast` is on for every attack: the
+ * AttackInfo constructor sets `+0x25` (0x48dc23), and the attribute can
+ * only set it again. The board walks the line (FUN_00453500), and the
+ * resolver keeps the standing enemies on it (FUN_0044e840, 0x4465ce).
+ * Each takes `pierceMultiplier` (0x446b45) times the share for its
+ * distance from the target, aoeDamageConservation to the power of that
+ * many squares (FUN_0044e760). They come in board order, lowest square
+ * first, as the line is walked. Aimed anywhere else, the attack hits its
+ * target alone.
+ *
+ * Not modelled: the resolver also takes a SplashReduction stat off each
+ * (FUN_0044d9b0, stat 13), which no shipped buff has.
+ */
+function pierceLine(
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): TargetShare[] {
+  const dx = Math.sign(target.x - attacker.x);
+  const dy = Math.sign(target.y - attacker.y);
+  if (dx !== 0 && dy !== 0) return [];
+  const spec = attacker.stats.attack;
+  const box = attacker.stats.bonusRange;
+  const reach = attacker.stats.maxRange + (dx !== 0 ? box.xMax : box.yMax);
+  const out: TargetShare[] = [];
+  for (let step = 1; step <= reach; step++) {
+    const unit = unitAt(state, attacker.x + dx * step, attacker.y + dy * step);
+    if (!unit || unit === target || unit.player === attacker.player) continue;
+    const squares = Math.max(
+      Math.abs(unit.x - target.x),
+      Math.abs(unit.y - target.y),
+    );
+    out.push({
+      unit,
+      damageFactor:
+        spec.pierceMultiplier * spec.aoeDamageConservation ** squares,
+    });
+  }
+  return dx + dy < 0 ? out.reverse() : out;
+}
+
+/**
  * The angle between two grid vectors, 0..pi - cocos2d's `ccpAngle`, which is
  * what the original ranks chain hops with. Squared lengths stay integers, so
  * two mirror-image hops come out exactly equal, as they do there.
@@ -510,9 +558,10 @@ export function chainArc(
 
 /**
  * Everyone this attack lands on, `target` first (so `hits[0]` is the unit
- * directly hit) at full damage, then either its AoE-splash neighbours
- * (each at `aoeDamageConservation`) or its chain arc (compounding
- * `chainFalloff`). A unit has one or the other, never both.
+ * directly hit) at full damage, then its AoE-splash neighbours (each at
+ * `aoeDamageConservation`), or with no blast its pierce line (see
+ * pierceLine), or its chain arc (compounding `chainFalloff`). No unit has
+ * more than one of these.
  */
 function attackTargets(
   state: GameState,
@@ -526,6 +575,8 @@ function attackTargets(
     for (const u of blastNeighbours(state, attacker, target)) {
       shares.push({ unit: u, damageFactor: spec.aoeDamageConservation });
     }
+  } else if (spec.pierceMultiplier > 0) {
+    shares.push(...pierceLine(state, attacker, target));
   } else if (spec.chain && !spec.chain.healOnly) {
     shares.push(...chainArc(state, attacker, target, spec.chain));
   }
