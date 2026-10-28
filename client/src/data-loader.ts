@@ -429,6 +429,7 @@ function parseAttackSpec(
     aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),
     corpseExplosion: el ? attrFloat(el, "corpseExplosion", 0) : 0,
     cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
+    repeatedAttackBonus: el ? attrInt(el, "RepeatedAttackBonus", 0) : 0,
     // Set by the attribute's mere presence (0x48e439): execute="".
     execute: el?.hasAttribute("execute") ?? false,
     chargeCost: el ? attrInt(el, "ChargeCost", 0) : 0,

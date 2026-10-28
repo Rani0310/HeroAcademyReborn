@@ -506,3 +506,29 @@ test("computeAttackTargets: a unit with charges to spare still aims", () => {
   const enemy = createUnit("e", unitStats(), 1, 3, 2);
   equal(computeAttackTargets(gameState([crystal, enemy]), crystal).length, 1);
 });
+
+test("isBigAttack: a run of attacks can lift Power past the threshold - the TF2 heavy's second shot under an ubercharge", () => {
+  const heavy = createUnit(
+    "heavy",
+    unitStats({
+      power: 100,
+      bigAttackMultiplierThreshold: 1.6,
+      attack: { repeatedAttackBonus: 50 },
+    }),
+    0,
+    0,
+    0,
+  );
+  heavy.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+      ],
+    }),
+    sourceUnitId: heavy.id,
+  });
+  const state = gameState([heavy]);
+  equal(isBigAttack(state, heavy), false, "150 of 160");
+  state.attackStreak = { unitId: heavy.id, count: 1 };
+  equal(isBigAttack(state, heavy), true, "200");
+});

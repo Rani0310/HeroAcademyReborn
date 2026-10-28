@@ -1,5 +1,5 @@
 import type { GameState } from "./state.js";
-import { cloneState } from "./state.js";
+import { cloneState, noteAction } from "./state.js";
 import { computeMoveRange, computeAttackTargets } from "./queries.js";
 import type { GameEvent } from "./combat.js";
 import { resolveAttack, applyAttackResult } from "./combat.js";
@@ -112,24 +112,28 @@ export function applyMoveVerbose(
     unit.x = move.x;
     unit.y = move.y;
     next.ap -= next.settings.actionCosts.Move ?? 1;
+    noteAction(next, null);
     check = { actorId: unit.id, kind: "move", targetId: null };
   } else if (move.kind === "attack") {
     const result = resolveAttack(next, move.unitId, move.targetId);
     applyAttackResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Attack ?? 1;
+    noteAction(next, move.unitId);
     check = { actorId: move.unitId, kind: "attack", targetId: move.targetId };
   } else if (move.kind === "heal") {
     const result = resolveHeal(next, move.unitId, move.targetId);
     applyHealResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Heal ?? 1;
+    noteAction(next, null);
     check = { actorId: move.unitId, kind: "heal", targetId: move.targetId };
   } else if (move.kind === "allyAbility") {
     const result = resolveAllyAbility(next, move.unitId, move.targetId);
     applyAllyAbilityResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.AllyAbility ?? 1;
+    noteAction(next, null);
     check = { actorId: move.unitId, kind: "other", targetId: move.targetId };
   } else {
     next.ap = 0;
@@ -150,6 +154,8 @@ export function applyMoveVerbose(
     refillCharges(next, next.activePlayer);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
     next.ap = next.settings.actionPointsPerTurn;
+    // A new turn starts a new list of actions.
+    noteAction(next, null);
   }
 
   return { state: next, events };

@@ -102,6 +102,15 @@ export interface GameState {
   koCountByType: Record<string, number>;
   /** Knocked-out units stomped so far (see stomp.ts), for a puzzle's `<onStomp count="..">`. */
   stompCount: number;
+  /**
+   * The unit whose attacks this turn's latest actions were, and how many
+   * in a row - null when the latest action wasn't an attack (or there's
+   * been none this turn). The original keeps the turn's actions in a list,
+   * and a unit's RepeatedAttackBonus counts the attacks by that unit right
+   * before the current action (FUN_0044d140 at 0x44d50b-0x44d560). See
+   * noteAction.
+   */
+  attackStreak: { unitId: number; count: number } | null;
   // Real match win conditions (as opposed to a puzzle's scripted victory/
   // defeat triggers) haven't been reverse-engineered yet - see
   // re/README.md. Nothing sets this today; it's here so callers don't have
@@ -182,6 +191,25 @@ export function cloneState(state: GameState): GameState {
     koCount: state.koCount,
     koCountByType: { ...state.koCountByType },
     stompCount: state.stompCount,
+    attackStreak: state.attackStreak,
     gameOver: state.gameOver,
   };
+}
+
+/**
+ * Records an action on `state.attackStreak`, mutating `state`: an attack
+ * by `attackerId` makes one more in that unit's run, anything else (null)
+ * ends the run. In the original the run is the attacks by the same unit
+ * right before the current action in the turn's list, so any other action,
+ * whoever makes it, breaks it (FUN_0044d140 at 0x44d540-0x44d560).
+ */
+export function noteAction(state: GameState, attackerId: number | null): void {
+  const run = state.attackStreak;
+  state.attackStreak =
+    attackerId === null
+      ? null
+      : {
+          unitId: attackerId,
+          count: run?.unitId === attackerId ? run.count + 1 : 1,
+        };
 }

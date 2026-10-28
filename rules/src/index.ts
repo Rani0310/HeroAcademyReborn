@@ -27,6 +27,7 @@ export {
   unitAt,
   enemyUnitsOf,
   cloneState,
+  noteAction,
 } from "./state.js";
 export {
   effectiveStat,

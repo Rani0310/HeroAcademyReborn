@@ -401,8 +401,8 @@ RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
 hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
 `combat.ts` `resolveHits()`; the conditional bonuses (backstab, assault,
-pierce, repeated-attack, enrage, auras) are not yet. Cutdown and execute
-are (next two sections).
+enrage) are not yet. Cutdown and execute are (next two sections), and so
+are auras, pierce and repeated attacks (their own sections).
 
 ### The axe thrower's cut-down bonus (confirmed 2026-10-12)
 
@@ -853,6 +853,54 @@ back into line with the void monk. The pyro steps into 4,2, and with the
 jarate on the monk its flame takes them both. Its first winning line
 was found by searching every five-action line with the rules' move
 generator.
+
+### The TF2 heavy's spin-up (confirmed 2026-10-27)
+
+The heavy's `<AttackInfo RepeatedAttackBonus="50"/>` makes each attack in
+a row hit harder. The parser reads it as an int into AttackInfo `+0xa4`
+(`0x48e52c`). It's used in the effective-Power function `FUN_0044d140`.
+That function works in this order:
+
+1. Base Power, plus 50 per soul.
+2. The premium square.
+3. Buffs.
+4. Auras (`FUN_00447b90`).
+5. The enrage multiplier (`+0x78`/`+0x7c`).
+6. Two blast and HP terms no shipped unit uses (`+0x58`, `+0x80`).
+7. **The repeat bonus** (`0x44d4fd`-`0x44d569`).
+8. Rounding to 5.
+
+- **The run.** The game keeps the turn's actions in a list (`+0x50`/`+0x54`,
+  the current one at `+0x60`). The function finds the current action and
+  walks back from the one before it. It counts actions that are attacks
+  (type 4, `+0x20`) by this same unit (`+0x1c` against the unit's
+  `+0x24`), and stops at the first that isn't. Any other action breaks the
+  run, whoever makes it. With no current action in the list (a preview),
+  it counts back from the list's end.
+- **The bonus.** Power gains RepeatedAttackBonus x that count, before the
+  rounding.
+- **Big attacks** compare that effective Power with the threshold. So the
+  heavy's second shot in a row under the medic's ubercharge (100 x 1.5 +
+  50 = 200, over 1.6 x 100) is his big attack, "Cry More".
+
+In Line Them Up (challenge105) it goes like this:
+
+- The ubercharged heavy at 4,4 shoots the third wizard. His splash also
+  hits the second and the fourth for 150.
+- His second shot, at the second wizard, is "Cry More" for 200. It knocks
+  out the first three wizards.
+- The demoman walks onto two of the bodies, each walk refunded by the TF2
+  stomp's action point. From 5,2 he lobs at the last two.
+
+A search of every line with the rules found 60 wins, all opening with
+those three actions.
+
+Ported in `rules/src/state.ts` (`GameState.attackStreak`, `noteAction`),
+`buffs.ts` (`effectiveStat`) and `moves.ts`. In the client, every action
+but an attack ends the run when it starts (`#pushHistory`). An attack adds
+itself once it's resolved. Ending the turn ends the run, and undo restores
+it. One simplification: the original would also count a heal made right
+after the healer's own attacks, but no shipped healer has the bonus.
 
 ### The TF2 stomp's action point (confirmed 2026-10-26)
 

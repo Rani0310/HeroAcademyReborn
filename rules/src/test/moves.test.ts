@@ -463,3 +463,57 @@ test("applyMoveVerbose: every action is followed by the link check - a heal link
   });
   equal(unlinks(swapped.events), 1, "the ally swapped 4 squares off");
 });
+
+test("applyMove: a unit's attacks in a row each add its RepeatedAttackBonus; a move, heal, swap or the turn ending starts the run again", () => {
+  const heavy = createUnit(
+    "heavy",
+    unitStats({ power: 100, maxRange: 3, attack: { repeatedAttackBonus: 50 } }),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("target", unitStats({ hitpoints: 5000 }), 1, 2, 0);
+  const healer = createUnit("healer", unitStats({ heal: healSpec() }), 0, 0, 3);
+  const hurt = createUnit("hurt", unitStats(), 0, 1, 3, 0.5);
+  const ninja = createUnit(
+    "ninja",
+    unitStats({ allyAbility: allyAbilitySpec() }),
+    0,
+    0,
+    4,
+  );
+  let state = gameState([heavy, target, healer, hurt, ninja], { ap: 20 });
+  const shoot = () => {
+    const before = state.units.find((u) => u.id === target.id)!.hp;
+    state = applyMove(state, {
+      kind: "attack",
+      unitId: heavy.id,
+      targetId: target.id,
+    });
+    return before - state.units.find((u) => u.id === target.id)!.hp;
+  };
+  equal(shoot(), 100);
+  equal(shoot(), 150, "one before it");
+  equal(shoot(), 200, "two before it");
+  state = applyMove(state, { kind: "move", unitId: heavy.id, x: 0, y: 1 });
+  equal(shoot(), 100, "after a move");
+  equal(shoot(), 150);
+  state = applyMove(state, {
+    kind: "heal",
+    unitId: healer.id,
+    targetId: hurt.id,
+  });
+  equal(shoot(), 100, "after another unit's heal");
+  equal(shoot(), 150);
+  state = applyMove(state, {
+    kind: "allyAbility",
+    unitId: ninja.id,
+    targetId: hurt.id,
+  });
+  equal(shoot(), 100, "after a swap");
+  equal(state.attackStreak!.count, 1);
+  state.ap = 1;
+  shoot();
+  equal(state.activePlayer, 1, "the turn passed");
+  equal(state.attackStreak, null, "a new turn, a new run");
+});

@@ -104,6 +104,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       corpseExplosion: 0,
       cutdownBonus: 0,
       execute: false,
+      repeatedAttackBonus: 0,
       chargeCost: 0,
       attachOnHit: [],
       chain: null,
@@ -203,6 +204,18 @@ const DATABASE = new Map<string, UnitStats>([
   ["knight", stats({ name: "knight", moveRange: 2 })],
   // The TF2 scout's free deploy, and a made-up unit that costs 2.
   ["scout", stats({ name: "scout", deployCost: 0 })],
+  // The TF2 heavy's spin-up, here big enough on its own: each attack in a
+  // row adds 65 Power, and 165 is a big attack (over 1.6 x 100).
+  [
+    "spinner",
+    stats({
+      name: "spinner",
+      power: 100,
+      maxRange: 3,
+      bigAttackMultiplierThreshold: 1.6,
+      attack: { ...stats().attack, repeatedAttackBonus: 65 },
+    }),
+  ],
   // A TF2 unit: stomping an enemy body earns a point (<APForStomp/>).
   ["stomper", stats({ name: "stomper", apForStomp: true })],
   // Made up: attackers with the bonus whose attacks stomp - one consuming a
@@ -7430,6 +7443,48 @@ test("a big attack's banner uses the unit's own name for it - or its other one f
       equal(frames.at(-1)!.banners[0]!.text, "Point Blank!");
     },
   );
+});
+
+/** The spinner at 2,2 two tiles from an orc, a knight beside it, with the banner's art; `shoot` attacks the orc and says what it hit for and whether the attack was big. */
+async function spinBoard() {
+  const b = await board(
+    [placed("spinner", 2, 2), placed("orc", 4, 2, 1), placed("knight", 0, 0)],
+    {},
+    {},
+    [],
+    BANNER_ART,
+  );
+  const shoot = () => {
+    b.advance(2000); // the last one's banner gone
+    b.game.handleTileClick(2, 2);
+    b.game.handleTileClick(4, 2);
+    const damage = /attacks orc for (\d+)/.exec(b.log.at(-1)!)?.[1];
+    return [Number(damage), b.frames.at(-1)!.banners.length > 0];
+  };
+  return { ...b, shoot };
+}
+
+test("a unit's attacks in a row each add its RepeatedAttackBonus, enough here to make the second a big attack, banner and all", async () => {
+  const { shoot } = await spinBoard();
+  deepEqual(shoot(), [100, false]);
+  deepEqual(shoot(), [165, true]);
+  deepEqual(shoot(), [230, true]);
+});
+
+test("any other action between a unit's attacks, or a new turn, starts its run again; undo brings the run back", async () => {
+  let { game, shoot } = await spinBoard();
+  shoot();
+  game.handleTileClick(0, 0);
+  game.handleTileClick(0, 1); // the knight walks
+  deepEqual(shoot(), [100, false], "after a move");
+  shoot();
+  game.endTurn();
+  deepEqual(shoot(), [100, false], "on a new turn");
+  ({ game, shoot } = await spinBoard());
+  shoot();
+  shoot();
+  game.undo();
+  deepEqual(shoot(), [165, true], "undoing the second leaves the first");
 });
 
 test("an ordinary attack has no banner", async () => {

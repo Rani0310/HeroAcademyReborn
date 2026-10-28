@@ -35,6 +35,7 @@ import {
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
+  noteAction,
   positionsOf,
   sendTrains,
   SEND_TRAIN,
@@ -1526,6 +1527,7 @@ export class GameController {
       koCount: 0,
       koCountByType: {},
       stompCount: 0,
+      attackStreak: null,
       gameOver: null,
     };
     this.renderer = new Renderer(canvas, this.game.board);
@@ -4404,6 +4406,8 @@ export class GameController {
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
     refillCharges(this.game, this.game.activePlayer);
+    // A new turn starts a new list of actions.
+    noteAction(this.game, null);
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
@@ -4522,6 +4526,7 @@ export class GameController {
     this.game.koCount = snapshot.state.koCount;
     this.game.koCountByType = snapshot.state.koCountByType;
     this.game.stompCount = snapshot.state.stompCount;
+    this.game.attackStreak = snapshot.state.attackStreak;
     this.game.gameOver = snapshot.state.gameOver;
     this.game.activePlayer = snapshot.state.activePlayer;
     // Hand lives on this controller, not in GameState - restore it from the
@@ -5395,7 +5400,7 @@ export class GameController {
   }
 
   #attack(attacker: Unit, defender: Unit): void {
-    this.#pushHistory();
+    this.#pushHistory(true);
     const before = positionsOf(this.game);
     // A hit landing at melee range (adjacent) can play a distinct clip from
     // one landing farther out - database.xml's <AttackInfo meleeAnim="..."/
@@ -5582,6 +5587,8 @@ export class GameController {
     const died = applyAttackResult(this.game, result);
     const price = this.game.settings.actionCosts.Attack ?? 1;
     this.game.ap -= price;
+    // One more in this unit's run of attacks (see #pushHistory).
+    noteAction(this.game, attacker.id);
 
     let leechAmount = 0;
     for (const ev of result.events) {
@@ -6968,7 +6975,7 @@ export class GameController {
     );
   }
 
-  #pushHistory(): void {
+  #pushHistory(attack = false): void {
     // Every action starts here, and a swap still being staged ends now:
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
@@ -6980,6 +6987,12 @@ export class GameController {
       hand: [...this.#hand],
       deck: [...this.#deck],
     });
+    // Anything but an attack ends a unit's run of attacks (rules'
+    // noteAction); an attack adds itself to the run once it's resolved
+    // with the run so far. The original would count a heal right after
+    // the healer's own attacks too, but no shipped healer has a
+    // RepeatedAttackBonus.
+    if (!attack) noteAction(this.game, null);
   }
 
   #refresh(): void {

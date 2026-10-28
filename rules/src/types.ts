@@ -339,6 +339,13 @@ export interface AttackSpec {
    */
   execute: boolean;
   /**
+   * `<AttackInfo RepeatedAttackBonus>` (AttackInfo `+0xa4`, an int, read at
+   * 0x48e52c; only the TF2 heavy sets it, to 50): Power added for each
+   * attack the unit made in a row just before this action - see
+   * GameState.attackStreak and buffs.ts's effectiveStat.
+   */
+  repeatedAttackBonus: number;
+  /**
    * Charges an attack spends from the unit's own (see state.ts
    * Unit.charge), from `<AttackInfo ChargeCost="1"/>` (the Barbed Crystal
    * and the TF2 dispenser), AttackInfo `+0xa0`. The targeting check

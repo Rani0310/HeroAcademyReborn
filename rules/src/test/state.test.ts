@@ -1,8 +1,8 @@
 import { test } from "node:test";
-import { equal } from "node:assert/strict";
+import { equal, deepEqual } from "node:assert/strict";
 
-import { roundToFive, createUnit } from "../state.js";
-import { unitStats } from "./fixtures.js";
+import { roundToFive, createUnit, cloneState, noteAction } from "../state.js";
+import { unitStats, gameState } from "./fixtures.js";
 
 test("roundToFive: nearest multiple of 5", () => {
   equal(roundToFive(112), 110);
@@ -26,4 +26,21 @@ test("createUnit: a unit starts with its type's full charges", () => {
   equal(createUnit("u", unitStats({ maxCharge: 1 }), 0, 0, 0).charge, 1);
   equal(createUnit("u", unitStats({ maxCharge: 3 }), 0, 0, 0).charge, 3);
   equal(createUnit("u", unitStats(), 0, 0, 0).charge, 0);
+});
+
+test("noteAction: a unit's attacks build a run, another unit's attack starts a new one, and anything else ends it", () => {
+  const state = gameState([]);
+  noteAction(state, 7);
+  deepEqual(state.attackStreak, { unitId: 7, count: 1 });
+  noteAction(state, 7);
+  deepEqual(state.attackStreak, { unitId: 7, count: 2 });
+  noteAction(state, 8);
+  deepEqual(state.attackStreak, { unitId: 8, count: 1 });
+  noteAction(state, null);
+  equal(state.attackStreak, null);
+});
+
+test("cloneState: carries the attack run", () => {
+  const run = { unitId: 3, count: 2 };
+  deepEqual(cloneState(gameState([], { attackStreak: run })).attackStreak, run);
 });

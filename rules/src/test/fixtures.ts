@@ -131,6 +131,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       corpseExplosion: 0,
       cutdownBonus: 0,
       execute: false,
+      repeatedAttackBonus: 0,
       chargeCost: 0,
       attachOnHit: [],
       chain: null,
@@ -175,6 +176,7 @@ export function gameState(
     koCount: 0,
     koCountByType: {},
     stompCount: 0,
+    attackStreak: null,
     gameOver: null,
     ...over,
   };
