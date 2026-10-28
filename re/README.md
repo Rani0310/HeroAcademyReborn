@@ -895,7 +895,11 @@ Read from raw disassembly:
   regained. It's hidden until the stomp's delay, then plays its Play
   once: `Sequence(Delay, Show, Play)`. The clip is 1.04s and every part
   ends at alpha 0. Nothing else calls `FUN_00483a50`, so the scout's free
-  deploy lights no gem.
+  deploy lights no gem. The iOS build agrees: its one use of the
+  `APRegen01` name (`0xe03b6`) is in a function called only from its
+  stomp burst (`0x14c4d0`, just after `CorpseStompAP01`), and its two
+  uses of `APSpawn01` are plain effects on the board. Checked against
+  both games by the user (2026-10-27).
 
 Ported in `rules/src/stomp.ts` (`apForStomp`; `stompUnder` adds it) and
 `combat.ts` (`AttackResult.apForStomp`). The client's `#stomp` picks the
