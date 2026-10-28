@@ -82,7 +82,7 @@ export {
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
-export { stompAt, stompUnder, bloodrageFor } from "./stomp.js";
+export { stompAt, stompUnder, bloodrageFor, apForStomp } from "./stomp.js";
 export {
   SOUL_LEECH_MAX_CONSUMES,
   SOUL_LEECH_MAX_HP,

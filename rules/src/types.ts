@@ -500,6 +500,12 @@ export interface UnitStats {
   allyAbility: AllyAbilitySpec | null;
   diesOnKnockOut: boolean;
   /**
+   * `<APForStomp/>`, the TF2 team's bonus (EntityTypeInfo `+0x19d` bit
+   * 0x40, set at 0x48fea9): stomping one of the other side's bodies earns
+   * its side an action point - see stomp.ts's apForStomp.
+   */
+  apForStomp: boolean;
+  /**
    * `<SoulLeech/>` on a unit (the wraith): it can aim its attack at a
    * knocked-out body, ally or enemy, and consume it - see combat.ts's
    * resolveAttack and re/README.md "Wraith consume". The Soul Harvest power

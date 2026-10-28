@@ -14,7 +14,7 @@ import {
   attachBuff,
   crystalDamageBonus,
 } from "./buffs.js";
-import { stompAt, bloodrageFor } from "./stomp.js";
+import { stompAt, bloodrageFor, apForStomp } from "./stomp.js";
 import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 
 // The combat pipeline: turns one "unit A attacks unit B" intent into a
@@ -131,6 +131,8 @@ export interface AttackResult {
   pulled: { unitId: number; from: GridPos; to: GridPos }[];
   /** Knocked-out bodies stomped rather than hit: the one the attack was aimed at (a wraith's Consume), and one on the square a lunge lands on. */
   stomped: number[];
+  /** The action points the attacker's side earns for `stomped` (stomp.ts apForStomp) - applyAttackResult adds them to `state.ap`. */
+  apForStomp: number;
   /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
   soulsGained: number;
   /**
@@ -976,11 +978,8 @@ export function resolveAttack(
   // Stomping a body of the other side's sets off its Bloodrage before
   // anything is hit (FUN_0044f810, called at 0x4465fa for the aimed-at body
   // and from FUN_00448960 for a lunge's landing).
-  const enraged = bloodrageFor(
-    state,
-    state.units.filter((u) => stomped.includes(u.id)),
-    attacker,
-  );
+  const stompedUnits = state.units.filter((u) => stomped.includes(u.id));
+  const enraged = bloodrageFor(state, stompedUnits, attacker);
   const events: GameEvent[] = [
     ...(lunge
       ? [{ type: "lunge", unitId: attacker.id, ...lunge } as const]
@@ -1061,6 +1060,7 @@ export function resolveAttack(
     hits,
     pulled,
     stomped,
+    apForStomp: apForStomp(stompedUnits, attacker),
     soulsGained: gained,
     raised,
     leechHeal,
@@ -1520,6 +1520,7 @@ export function applyAttackResult(
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }
+  state.ap += result.apForStomp;
   // A copy, so a plan applied to two states never shares the unit.
   if (result.raised) state.units.push({ ...result.raised, buffs: [] });
   for (const pull of result.pulled) {

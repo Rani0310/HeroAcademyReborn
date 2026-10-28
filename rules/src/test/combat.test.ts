@@ -503,6 +503,20 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
 });
 
+test("an attack that stomps an enemy body earns an <APForStomp/> attacker's side a point, and only that", () => {
+  const stompOn = (apForStomp: boolean) => {
+    const attacker = createUnit("a", unitStats({ apForStomp }), 0, 1, 1);
+    const body = createUnit("b", unitStats(), 1, 2, 1);
+    body.knockedOut = true;
+    const state = gameState([attacker, body], { ap: 2 });
+    const result = resolveAttack(state, attacker.id, body.id);
+    applyAttackResult(state, result);
+    return [result.apForStomp, state.ap];
+  };
+  deepEqual(stompOn(true), [1, 3]);
+  deepEqual(stompOn(false), [0, 2]);
+});
+
 /** A TF2 pyro: 400 Power, reaching `maxRange`, its flame piercing at `pierceMultiplier`, with the AttackInfo constructor's conservation of 1. */
 function pyro(
   x: number,

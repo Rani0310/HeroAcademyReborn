@@ -1,15 +1,10 @@
 import { test } from "node:test";
 import { equal, deepEqual } from "node:assert/strict";
 
-import { stompAt, stompUnder, bloodrageFor } from "../stomp.js";
+import { stompAt, stompUnder, bloodrageFor, apForStomp } from "../stomp.js";
 import { cloneState } from "../state.js";
 import { effectiveStat } from "../buffs.js";
-import {
-  createUnit,
-  unitStats,
-  gameState,
-  buffSpec,
-} from "./fixtures.js";
+import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
 
 test("stompAt: takes the knocked-out unit on the tile off the board and counts it", () => {
   const body = createUnit("body", unitStats(), 1, 2, 2);
@@ -50,13 +45,21 @@ test("cloneState: carries stompCount", () => {
 /** The orcs' bloodrageBuff: Power x1.5, spent by the next attack, and every other one with it. */
 const BLOODRAGE = buffSpec({
   name: "bloodrageBuff",
-  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  effects: [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ],
   consume: "onPowerAction",
   consumesAllOthers: true,
 });
 /** A Tribe unit: 200 Power, and enraged when the other side stomps a teammate's body. */
 const orc = (x: number, y: number, player = 1) =>
-  createUnit("warrior", unitStats({ power: 200, bloodrage: BLOODRAGE }), player, x, y);
+  createUnit(
+    "warrior",
+    unitStats({ power: 200, bloodrage: BLOODRAGE }),
+    player,
+    x,
+    y,
+  );
 const fallen = (x: number, y: number, player = 1) => {
   const body = orc(x, y, player);
   body.knockedOut = true;
@@ -151,6 +154,47 @@ test("stompUnder: landing on an empty tile stomps and enrages nothing", () => {
   const teammate = orc(5, 1);
   const stomper = createUnit("knight", unitStats(), 0, 1, 2);
   const state = gameState([teammate, stomper]);
-  deepEqual(stompUnder(state, stomper, 2, 2), { stomped: [], enraged: [] });
+  deepEqual(stompUnder(state, stomper, 2, 2), {
+    stomped: [],
+    enraged: [],
+    ap: 0,
+  });
   deepEqual(teammate.buffs, []);
+});
+
+/** A TF2 unit of `player`'s at (x, y): its type has `<APForStomp/>`. */
+const tf2 = (player: number, x: number, y: number) =>
+  createUnit("tf2", unitStats({ apForStomp: true }), player, x, y);
+/** A body of `player`'s at (x, y), of a type made with `over`. */
+const bodyOf = (player: number, x: number, y: number, over = {}) => {
+  const body = createUnit("body", unitStats(over), player, x, y);
+  body.knockedOut = true;
+  return body;
+};
+
+test("apForStomp: an <APForStomp/> stomper earns its side a point for each of the other side's bodies", () => {
+  const stomper = tf2(0, 1, 1);
+  equal(apForStomp([bodyOf(1, 2, 1)], stomper), 1);
+  equal(apForStomp([bodyOf(1, 2, 1), bodyOf(1, 2, 1)], stomper), 2);
+});
+
+test("apForStomp: nothing for its own side's body, a crystal, a type that dies when knocked out, or a stomper without the bonus", () => {
+  const stomper = tf2(0, 1, 1);
+  equal(apForStomp([bodyOf(0, 2, 1)], stomper), 0, "its own side's");
+  equal(apForStomp([bodyOf(1, 2, 1, { victoryUnit: true })], stomper), 0);
+  equal(apForStomp([bodyOf(1, 2, 1, { diesOnKnockOut: true })], stomper), 0);
+  const knight = createUnit("knight", unitStats(), 0, 1, 1);
+  equal(apForStomp([bodyOf(1, 2, 1)], knight), 0, "no APForStomp");
+});
+
+test("stompUnder: an <APForStomp/> stomper landing on an enemy body adds the point to the AP, past the turn's five", () => {
+  const body = bodyOf(1, 2, 2);
+  const stomper = tf2(0, 1, 2);
+  const state = gameState([body, stomper], { ap: 5 });
+  deepEqual(stompUnder(state, stomper, 2, 2), {
+    stomped: [body],
+    enraged: [],
+    ap: 1,
+  });
+  equal(state.ap, 6);
 });

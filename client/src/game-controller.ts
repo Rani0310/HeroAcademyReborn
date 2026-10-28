@@ -31,6 +31,7 @@ import {
   applyAreaCastResult,
   attachBuff,
   stompUnder,
+  apForStomp,
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
@@ -62,6 +63,7 @@ import type { TileGlowFade } from "./tile-glow.js";
 import { TILE_RACK_SLOT_COUNT } from "./render.js";
 import type {
   ApWheelDraw,
+  ApWheelEffectDraw,
   ArrowDraw,
   ArrowTarget,
   BackButtonDraw,
@@ -667,11 +669,32 @@ const STOMP_EFFECT = "Effects/CorpseStomp01";
 /**
  * The burst instead when the body's owner fields the orcs: the spawner
  * compares the owner's civ with the one it looks up by this name (0x51d698)
- * and picks `Civ/Orcs/Effects/CorpseStompBR01` (0x434e7b-0x434ea5). TF2's
- * own, for an `<APForStomp/>` unit's stomp, isn't ported.
+ * and picks `Civ/Orcs/Effects/CorpseStompBR01` (0x434e7b-0x434ea5).
  */
 const ORCS = "orcs";
 const ORC_STOMP_EFFECT = "Civ/Orcs/Effects/CorpseStompBR01";
+/**
+ * The burst instead, ahead of the orcs' check, when the stomp earns an
+ * action point (rules' apForStomp - a TF2 unit on an enemy body): the
+ * spawner makes the same checks as the stomp's own grant
+ * (0x434dbb-0x434e06) and names it at 0x51d6a0. It carries a "+AP" of its
+ * own.
+ */
+const AP_STOMP_EFFECT = "Civ/TF2/Effects/CorpseStompAP01";
+/**
+ * ...and a gem lighting up on the action-point wheel for the point, when
+ * the stomper is the player's own (0x434e3a): FUN_00483a50 builds it (named
+ * at 0x521d98) as a child of the wheel, on its centre, over the gems
+ * (z 10). It's hidden until the stomp's delay, then plays its Play once
+ * (1.04s, every part faded out by its end). It's turned AP_REGEN_STEP_DEG
+ * x (1 + AP) degrees, the -72 at 0x52c5f0 less 72 (0x52c5f8) x AP, for the
+ * AP as the visuals are built: the stomp's point already added, but not
+ * yet the action's own price. The visuals run as soon as the action does
+ * (FUN_00457720), and FUN_00444030 only takes the price off afterwards
+ * (0x444223 for a move). That lands its gem on the regained point's slot.
+ */
+const AP_REGEN_EFFECT = "Civ/TF2/Effects/APRegen01";
+const AP_REGEN_STEP_DEG = -72;
 /** The one type the original gives a special entrance onto a body, by name (0x42da06). */
 const WRAITH = "wraith";
 /** What rises with it - a plain `.Puppet`, named in the binary at 0x51d29c. */
@@ -1087,6 +1110,12 @@ export class GameController {
   #castEffectPuppets: Map<string, AnimatedPuppet> = new Map();
   /** In-flight one-shot VFX puppets with no owning unit (a power's `<DeployEffect>` at its impact tile) - advanced/pruned each render(), see #castEffects() and render.ts's CastEffectDraw. */
   #castEffects: ActiveCastEffect[] = [];
+  /** The stomp's gems on the action-point wheel - see #showApRegen. */
+  #apRegens: {
+    puppet: AnimatedPuppet;
+    startMs: number;
+    rotationDeg: number;
+  }[] = [];
   /** The trains sent and still running or yet to set off, each from when it does - see #sendTrains and render.ts's TrainDraw. `lastT` is how far into its Play its sound cues have been played: none yet while undefined. */
   #trainRuns: {
     startMs: number;
@@ -1706,6 +1735,10 @@ export class GameController {
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
+      if (this.#database.get(typeName)?.apForStomp) {
+        directPaths.add(AP_STOMP_EFFECT);
+        directPaths.add(AP_REGEN_EFFECT);
+      }
       // The respawn token (a power, never deployed as a unit) is free too,
       // so it loads this for nothing.
       if (this.#database.get(typeName)?.deployCost === 0) {
@@ -3666,6 +3699,7 @@ export class GameController {
   /** Samples the action-point wheel for this frame, first starting any gem animations the AP has changed since the last one - every AP change (spend, undo, reset) goes through here, so nothing else has to remember to. */
   #apWheelDraw(nowMs: number): ApWheelDraw | null {
     const { background, arrow, gem } = this.#apWheelImages;
+    const effects = this.#apRegenDraws();
     // A puzzle can hide the wheel by name, and two of them do - with no
     // wheel drawn, render.ts stops hit-testing clicks on it too.
     if (!background || this.engine.hiddenUi.has("ResetButton")) return null;
@@ -3676,6 +3710,7 @@ export class GameController {
       gem,
       arrowVisible: this.canUndo(),
       gems: this.#apGems.map((g) => gemLook(g, nowMs)),
+      effects,
     };
   }
 
@@ -4520,6 +4555,7 @@ export class GameController {
     // bolts belong to the attack being undone too.
     this.#activeProjectiles.length = 0;
     this.#castEffects.length = 0;
+    this.#apRegens.length = 0;
     this.#effectSprites.length = 0;
     // And any train the action sent.
     this.#trainRuns.length = 0;
@@ -4768,7 +4804,7 @@ export class GameController {
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
       const raging = this.#ragingIds();
       const { stomped, enraged } = stompUnder(this.game, unit, x, y);
-      this.#stomp(stomped, x, y, 0);
+      this.#stomp(stomped, x, y, 0, unit, cost);
       this.#narrateBloodrage(enraged);
       // A deploy never calms anyone.
       this.#showBloodrage(raging, 0, 0);
@@ -5238,6 +5274,8 @@ export class GameController {
     const raging = this.#ragingIds();
     const { stomped, enraged } = stompUnder(this.game, unit, x, y);
     this.#narrateBloodrage(enraged);
+    const price = this.game.settings.actionCosts.Move ?? 1;
+    this.game.ap -= price;
     unit.x = x;
     unit.y = y;
     // The Move clip itself doesn't move the puppet - BoneRoot has no
@@ -5251,12 +5289,11 @@ export class GameController {
     // active.
     this.#playAnim(unit, "Move", { from, to: { x, y } });
     const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
-    this.#stomp(stomped, x, y, walkSeconds);
+    this.#stomp(stomped, x, y, walkSeconds, unit, price);
     // A move never calms anyone.
     this.#showBloodrage(raging, walkSeconds, 0);
     // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
     this.#syncCrystalDebuffs(walkSeconds / 2);
-    this.game.ap -= this.game.settings.actionCosts.Move ?? 1;
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
     // Landed - its record done - once the walk is over.
     this.#sendTrains(
@@ -5273,13 +5310,23 @@ export class GameController {
   }
 
   /**
-   * The visuals of `bodies` being stomped on (x, y), which rules state has
-   * already taken off the board (stompAt): each keeps lying there until
+   * The visuals of `stomper` stomping `bodies` on (x, y), which rules state
+   * has already taken off the board (stompAt): each keeps lying there until
    * the stomping unit lands, `delaySeconds` from now, when the stomp burst
    * and its thud go off over it and it plays its Death clip while fading
-   * out (DEATH_FADE_SECONDS).
+   * out (DEATH_FADE_SECONDS). A stomp that earned an action point gets
+   * TF2's burst and the gem on the wheel (see AP_STOMP_EFFECT,
+   * #showApRegen). `actionPrice` is what the action cost, already taken
+   * off the AP.
    */
-  #stomp(bodies: Unit[], x: number, y: number, delaySeconds: number): void {
+  #stomp(
+    bodies: Unit[],
+    x: number,
+    y: number,
+    delaySeconds: number,
+    stomper: Unit,
+    actionPrice: number,
+  ): void {
     if (bodies.length === 0) return;
     const atMs = this.#animMs + delaySeconds * 1000;
     for (const unit of bodies) {
@@ -5287,10 +5334,15 @@ export class GameController {
       this.#playAnim(unit, "Death", undefined, delaySeconds);
       this.ui.log(`${unit.typeName} is stomped!`);
     }
+    const earnsAp = apForStomp([bodies[0]!], stomper) > 0;
     const owner =
       bodies[0]!.player === HUMAN_PLAYER ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
-      owner?.name === ORCS ? ORC_STOMP_EFFECT : STOMP_EFFECT,
+      earnsAp
+        ? AP_STOMP_EFFECT
+        : owner?.name === ORCS
+          ? ORC_STOMP_EFFECT
+          : STOMP_EFFECT,
       x,
       y,
       delaySeconds,
@@ -5298,6 +5350,48 @@ export class GameController {
       true,
     );
     this.#scheduledSounds.push({ filename: STOMP_SOUND, atMs });
+    // The original lights it only for the local player's stomps
+    // (0x434e3a); every action this client plays is the player's own.
+    if (earnsAp) {
+      void this.#showApRegen(delaySeconds, this.game.ap + actionPrice);
+    }
+  }
+
+  /**
+   * Lights the gem for a stomp's action point on the wheel, `delaySeconds`
+   * from now, turned for `ap` - the AP the original's visuals see (see
+   * AP_REGEN_EFFECT).
+   */
+  async #showApRegen(delaySeconds: number, ap: number): Promise<void> {
+    const startMs = this.#animMs + delaySeconds * 1000;
+    const rotationDeg = AP_REGEN_STEP_DEG * (1 + ap);
+    const puppet = await this.#loadCastEffectPuppet(AP_REGEN_EFFECT, true);
+    if (puppet) this.#apRegens.push({ puppet, startMs, rotationDeg });
+  }
+
+  /**
+   * The stomps' gems on the wheel this frame (see #showApRegen): one not
+   * due yet is kept but not drawn, and one whose Play is over is dropped.
+   * Its art hangs its CornerOffset back from the wheel's centre: the
+   * effect factory (FUN_0049a710) leaves it anchored at its corner.
+   */
+  #apRegenDraws(): ApWheelEffectDraw[] {
+    const draws: ApWheelEffectDraw[] = [];
+    this.#apRegens = this.#apRegens.filter((regen) => {
+      const t = (this.#animMs - regen.startMs) / 1000;
+      if (t < 0) return true;
+      if (t >= clipDuration(regen.puppet, "Play")) return false;
+      draws.push({
+        pose: poseAt(regen.puppet, "Play", t),
+        rotationDeg: regen.rotationDeg,
+        offsetUnits: {
+          x: -regen.puppet.cornerOffset.x,
+          y: regen.puppet.cornerOffset.y,
+        },
+      });
+      return true;
+    });
+    return draws;
   }
 
   #attack(attacker: Unit, defender: Unit): void {
@@ -5486,7 +5580,8 @@ export class GameController {
     const stomped = result.stomped.map((id) => this.#unitById(id)!);
     const raging = this.#ragingIds();
     const died = applyAttackResult(this.game, result);
-    this.game.ap -= this.game.settings.actionCosts.Attack ?? 1;
+    const price = this.game.settings.actionCosts.Attack ?? 1;
+    this.game.ap -= price;
 
     let leechAmount = 0;
     for (const ev of result.events) {
@@ -5601,6 +5696,8 @@ export class GameController {
       defender.x,
       defender.y,
       scheduleOf(defender.id).delay,
+      attacker,
+      price,
     );
     // A body on the square a lunge lands on goes as he lands there, at the
     // hit (the stomp branch, 0x42ed00, at the body's record's delay).
@@ -5610,6 +5707,8 @@ export class GameController {
         lunge.to.x,
         lunge.to.y,
         scheduleOf(defender.id).delay,
+        attacker,
+        price,
       );
     }
     // ...and a corpse explosion bursts there: the reaction loop spawns the

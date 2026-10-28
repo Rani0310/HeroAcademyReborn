@@ -92,6 +92,7 @@ export async function loadDatabase(
       heal: parseHealSpec(entityEl, buffs),
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
+      apForStomp: hasChild(entityEl, "APForStomp"),
       soulLeech: hasChild(entityEl, "SoulLeech"),
       // Filled in below, once every entity it could name is in.
       raiseDead: null,

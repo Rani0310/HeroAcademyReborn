@@ -303,6 +303,17 @@ export interface ApWheelDraw {
   arrowVisible: boolean;
   /** One per AP slot, index-aligned with AP_GEM_FIRST_ROTATION_DEG's order. */
   gems: GemLook[];
+  /** Effect puppets on the wheel, over the gems - the gem a TF2 stomp's action point lights (game-controller.ts's #showApRegen). */
+  effects: ApWheelEffectDraw[];
+}
+
+/** A puppet effect on the action-point wheel, already sampled for this frame. */
+export interface ApWheelEffectDraw {
+  pose: PuppetPose;
+  /** Turned about the wheel's centre, degrees clockwise, as the gems are. */
+  rotationDeg: number;
+  /** Where its art origin stands from the wheel's centre before it's turned, puppet units (+y down) - one -hd pixel each, as the wheel's own art is drawn. */
+  offsetUnits: { x: number; y: number };
 }
 
 /**
@@ -1247,7 +1258,7 @@ export class Renderer {
     );
   }
 
-  /** Draws the wheel, then the undo arrow, then each gem wedge on top - the original's child z-order (arrow 2, gems 3). */
+  /** Draws the wheel, then the undo arrow, then each gem wedge, then its effects on top - the original's child z-order (arrow 2, gems 3, the stomp's gem 10). */
   #drawApWheel(state: RenderState): void {
     const wheel = state.apWheel;
     this.#apWheelBackground = wheel?.background ?? null;
@@ -1265,19 +1276,33 @@ export class Renderer {
       );
     }
     const gem = wheel.gem;
-    if (!gem) return;
-    wheel.gems.forEach((look, i) => {
-      if (look.opacity <= 0) return;
+    if (gem) {
+      wheel.gems.forEach((look, i) => {
+        if (look.opacity <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = look.opacity;
+        ctx.translate(c.x, c.y);
+        ctx.rotate(
+          ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+        );
+        ctx.scale(look.scale, look.scale);
+        ctx.drawImage(gem, 0, -gem.naturalHeight);
+        ctx.restore();
+      });
+    }
+    for (const effect of wheel.effects) {
       ctx.save();
-      ctx.globalAlpha = look.opacity;
       ctx.translate(c.x, c.y);
-      ctx.rotate(
-        ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+      ctx.rotate((effect.rotationDeg * Math.PI) / 180);
+      this.#drawPuppet(
+        effect.pose,
+        effect.offsetUnits.x,
+        effect.offsetUnits.y,
+        1,
+        PUPPET_UNITS_PER_TILE,
       );
-      ctx.scale(look.scale, look.scale);
-      ctx.drawImage(gem, 0, -gem.naturalHeight);
       ctx.restore();
-    });
+    }
   }
 
   /**

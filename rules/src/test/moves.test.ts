@@ -346,13 +346,7 @@ test("applyMove: a turn running out of AP tops the ending side back up too", () 
 
 test("refillCharges: only the given side's standing units, each back to its own full charges", () => {
   const spent = createUnit("barbed", barbed, 0, 2, 2);
-  const twoCharges = createUnit(
-    "two",
-    unitStats({ maxCharge: 2 }),
-    0,
-    3,
-    3,
-  );
+  const twoCharges = createUnit("two", unitStats({ maxCharge: 2 }), 0, 3, 3);
   const knockedOut = createUnit("barbed", barbed, 0, 2, 0);
   const enemy = createUnit("barbed", barbed, 1, 6, 2);
   for (const u of [spent, twoCharges, knockedOut, enemy]) u.charge = 0;
@@ -366,6 +360,22 @@ test("refillCharges: only the given side's standing units, each back to its own 
   );
 });
 
+test("applyMove: a TF2 unit walking onto an enemy body earns back the point the walk cost", () => {
+  const mover = createUnit(
+    "scout",
+    unitStats({ moveRange: 2, apForStomp: true }),
+    0,
+    1,
+    1,
+  );
+  const body = createUnit("body", unitStats(), 1, 2, 1);
+  body.knockedOut = true;
+  const state = gameState([mover, body], { ap: 3 });
+  const next = applyMove(state, { kind: "move", unitId: mover.id, x: 2, y: 1 });
+  equal(next.ap, 3);
+  equal(state.ap, 3, "the input state is untouched");
+});
+
 test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reported after the stomp", () => {
   const rage = buffSpec({
     name: "bloodrageBuff",
@@ -374,7 +384,13 @@ test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reporte
   });
   const body = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 2, 2);
   body.knockedOut = true;
-  const teammate = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 5, 2);
+  const teammate = createUnit(
+    "warrior",
+    unitStats({ bloodrage: rage }),
+    1,
+    5,
+    2,
+  );
   const knight = createUnit("knight", unitStats({ moveRange: 2 }), 0, 1, 2);
   const { state, events } = applyMoveVerbose(
     gameState([body, teammate, knight], { ap: 5 }),

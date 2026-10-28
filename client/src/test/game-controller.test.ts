@@ -71,6 +71,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     heal: null,
     allyAbility: null,
     diesOnKnockOut: false,
+    apForStomp: false,
     soulLeech: false,
     raiseDead: null,
     deploysOntoBodies: false,
@@ -202,6 +203,32 @@ const DATABASE = new Map<string, UnitStats>([
   ["knight", stats({ name: "knight", moveRange: 2 })],
   // The TF2 scout's free deploy, and a made-up unit that costs 2.
   ["scout", stats({ name: "scout", deployCost: 0 })],
+  // A TF2 unit: stomping an enemy body earns a point (<APForStomp/>).
+  ["stomper", stats({ name: "stomper", apForStomp: true })],
+  // Made up: attackers with the bonus whose attacks stomp - one consuming a
+  // body, one lunging onto it.
+  [
+    "stompeater",
+    stats({
+      name: "stompeater",
+      soulLeech: true,
+      apForStomp: true,
+      attack: { ...stats().attack, leechPct: 0.5 },
+    }),
+  ],
+  [
+    "stomplunger",
+    stats({
+      name: "stomplunger",
+      apForStomp: true,
+      attack: { ...stats().attack, intercept: 4 },
+    }),
+  ],
+  // ...and one that rises out of a body as it's deployed.
+  [
+    "stompriser",
+    stats({ name: "stompriser", deploysOntoBodies: true, apForStomp: true }),
+  ],
   ["pricey", stats({ name: "pricey", deployCost: 2 })],
   // Drawn with RECRUIT_XML: a unit with UpgradeWeapon and UpgradeScroll
   // clips.
@@ -1459,7 +1486,9 @@ const fxXml = (name: string) => `<Puppet>
                   ? "<CornerOffsetX>40</CornerOffsetX>"
                   : name === "tipped"
                     ? "<CornerOffsetX>30</CornerOffsetX>"
-                    : ""
+                    : name === "apRegen"
+                      ? "<CornerOffsetX>6</CornerOffsetX><CornerOffsetY>20</CornerOffsetY>"
+                      : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -1901,6 +1930,12 @@ beforeEach(() => {
       }
       if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
         return fxXml("apSpawn");
+      }
+      if (url.endsWith("/Civ/TF2/Effects/CorpseStompAP01.Puppet")) {
+        return fxXml("stompAP");
+      }
+      if (url.endsWith("/Civ/TF2/Effects/APRegen01.Puppet")) {
+        return fxXml("apRegen");
       }
       if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
       if (url.endsWith("/test/monk.Puppet")) return NO_DEFEATED5_XML;
@@ -3220,6 +3255,121 @@ test("the orcs' stomp burst is loaded before play starts, but only on a board wh
   fetched.length = 0;
   await fallenTribe();
   equal(fetched.filter((url) => url.endsWith(burst)).length, 0);
+});
+
+// --- the TF2 stomp's action point --------------------------------------
+
+/** `stomper` at 2,2 one tile from a body of `bodySide`'s at 3,2, with the wheel's and the effects' art, and the stomp made. */
+async function stompBoard(stomper: string, bodySide = 1) {
+  const b = await board(
+    [
+      placed(stomper, 2, 2),
+      placed("orc", 3, 2, bodySide, { knockedOut: true }),
+    ],
+    {},
+    {},
+    [],
+    { ...WHEEL_ART, ...PUPPET_ART },
+  );
+  b.game.handleTileClick(2, 2);
+  b.game.handleTileClick(3, 2);
+  await settle();
+  return b;
+}
+const burstOn = (frame: RenderState, x: number, y: number) =>
+  frame.castEffects.some((e) => e.x === x && e.y === y);
+
+test("a TF2 unit stomping an enemy body earns back the walk's point; TF2's burst goes off as it lands, and a gem lights on the wheel, turned to the AP it then has", async () => {
+  const { game, advance } = await stompBoard("stomper");
+  equal(game.game.ap, 5, "5, less 1 for the walk, and 1 back");
+  // A tile's walk: it lands at 0.3s.
+  let frame = advance(290);
+  equal(burstOn(frame, 3, 2), false);
+  deepEqual(frame.apWheel!.effects, []);
+  frame = advance(20);
+  ok(burstOn(frame, 3, 2), "TF2's burst over the body");
+  const [gem, ...rest] = frame.apWheel!.effects;
+  deepEqual(rest, []);
+  // -72 x (1 + the 6 AP the original's visuals see: the point back, the
+  // walk's not yet paid); hung its CornerOffset (6, 20) back from the centre.
+  deepEqual([gem!.rotationDeg, gem!.offsetUnits], [-504, { x: -6, y: 20 }]);
+  ok(gem!.pose.length > 0);
+  deepEqual(advance(1000).apWheel!.effects, [], "gone once its Play is over");
+});
+
+test("TF2's burst and gem load before play starts, on a board with an <APForStomp/> type and only there", async () => {
+  const loaded = async (unit: string) => {
+    const fetched = recordFetches();
+    await board([placed(unit, 2, 2)]);
+    return ["CorpseStompAP01", "APRegen01"].map((effect) =>
+      fetched.some((url) => url.endsWith(`/Civ/TF2/Effects/${effect}.Puppet`)),
+    );
+  };
+  deepEqual(await loaded("stomper"), [true, true]);
+  deepEqual(await loaded("knight"), [false, false]);
+});
+
+test("a stomp that earns nothing - the player's own body, or a unit without the bonus - costs the walk's point, with no TF2 burst or gem", async () => {
+  for (const [stomper, side] of [
+    ["stomper", 0],
+    ["knight", 1],
+  ] as const) {
+    const { game, advance } = await stompBoard(stomper, side);
+    equal(game.game.ap, 4, `${stomper} on side ${side}'s body`);
+    const frame = advance(310);
+    // The plain burst has no art in these tests.
+    equal(burstOn(frame, 3, 2), false);
+    deepEqual(frame.apWheel!.effects, []);
+  }
+});
+
+test("an attack's stomp lights the gem for the AP its visuals see, the attack's price not yet paid: consuming a body, or lunging onto one", async () => {
+  const cases: [string, number, number][] = [
+    ["stompeater", 2, 3],
+    ["stomplunger", 1, 4],
+  ];
+  for (const [attacker, fromX, targetX] of cases) {
+    const { game, advance } = await board(
+      [
+        placed(attacker, fromX, 2),
+        placed("orc", 3, 2, 1, { knockedOut: true }),
+        placed("orc", 4, 2, 1),
+      ],
+      {},
+      {},
+      [],
+      { ...WHEEL_ART, ...PUPPET_ART },
+    );
+    game.handleTileClick(fromX, 2);
+    game.handleTileClick(targetX, 2);
+    await settle();
+    equal(game.game.ap, 5, `${attacker}: the attack's point back`);
+    const [gem] = advance(10).apWheel!.effects;
+    equal(gem!.rotationDeg, -504, attacker);
+  }
+});
+
+test("a deploy onto an enemy body earns the point at once, its gem turned for the AP before the deploy's price", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["stompriser"], deployZone: ZONE },
+    [],
+    { ...WHEEL_ART, ...PUPPET_ART },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  await settle();
+  equal(game.game.ap, 5, "the deploy's point back");
+  const [gem] = advance(10).apWheel!.effects;
+  equal(gem!.rotationDeg, -504);
+});
+
+test("undoing a stomp before the walker lands takes back the point and the gem with it", async () => {
+  const { game, advance } = await stompBoard("stomper");
+  game.undo();
+  equal(game.game.ap, 5);
+  deepEqual(advance(310).apWheel!.effects, []);
 });
 
 test("an enraged unit's attack calms it and every teammate it spends the rage of, as the attack finishes", async () => {

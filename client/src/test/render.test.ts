@@ -1815,6 +1815,7 @@ test("draw: the action-point wheel, its undo arrow while there's something to un
       arrow,
       gem,
       arrowVisible: true,
+      effects: [],
       gems: [
         { scale: 1, opacity: 1 },
         { scale: 0.5, opacity: 0.4 },
@@ -1844,6 +1845,51 @@ test("draw: the action-point wheel, its undo arrow while there's something to un
   ]);
 });
 
+test("draw: an effect on the wheel turns about its centre, over the gems, its art hung from its offset at a pixel a unit", () => {
+  const { draw } = setup();
+  const gem = image("gem", 10, 40);
+  const spark = image("spark");
+  const calls = draw({
+    apWheel: {
+      background: image("wheel", 100, 80),
+      arrow: null,
+      gem,
+      arrowVisible: false,
+      gems: [{ scale: 1, opacity: 1 }],
+      effects: [
+        { pose: pose(spark), rotationDeg: -144, offsetUnits: { x: -6, y: 20 } },
+      ],
+    },
+  });
+  const [sprite] = puppetDraws(calls, spark);
+  nearAll(sprite!.anchor, [-6, 20]);
+  nearAll(sprite!.scale, [1, 1]);
+  deepEqual(calls.slice(sprite!.saveIndex - 3, sprite!.saveIndex), [
+    { method: "save", args: [] },
+    { method: "translate", args: [150, 948] },
+    { method: "rotate", args: [(-144 * Math.PI) / 180] },
+  ]);
+  ok(drawIndex(calls, spark) > drawIndex(calls, gem), "over the gems");
+});
+
+test("draw: the wheel's effects show even with no gem art", () => {
+  const { draw } = setup();
+  const spark = image("spark");
+  const calls = draw({
+    apWheel: {
+      background: image("wheel", 100, 80),
+      arrow: null,
+      gem: null,
+      arrowVisible: false,
+      gems: [],
+      effects: [
+        { pose: pose(spark), rotationDeg: 0, offsetUnits: { x: 0, y: 0 } },
+      ],
+    },
+  });
+  equal(puppetDraws(calls, spark).length, 1);
+});
+
 test("draw: the wheel's arrow hides with nothing to undo, and missing arrow or gem art is skipped", () => {
   const { draw } = setup();
   const wheel = image("wheel", 100, 80);
@@ -1854,6 +1900,7 @@ test("draw: the wheel's arrow hides with nothing to undo, and missing arrow or g
       arrow,
       gem: null,
       arrowVisible: false,
+      effects: [],
       gems: [{ scale: 1, opacity: 1 }],
     },
   });
@@ -1865,6 +1912,7 @@ test("draw: the wheel's arrow hides with nothing to undo, and missing arrow or g
       arrow: null,
       gem: null,
       arrowVisible: true,
+      effects: [],
       gems: [],
     },
   });
@@ -1880,6 +1928,7 @@ test("pixelOnApWheel: the wheel art's box, only while it's drawn", () => {
       arrow: null,
       gem: null,
       arrowVisible: false,
+      effects: [],
       gems: [],
     },
   });
@@ -1980,6 +2029,7 @@ test("draw: the hint arrow can point at the wheel or a rack slot, but only while
     arrow: null,
     gem: null,
     arrowVisible: false,
+    effects: [],
     gems: [],
   };
   const translateBefore = (calls: Call[]) =>
@@ -2179,6 +2229,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
       arrow: null,
       gem: null,
       arrowVisible: false,
+      effects: [],
       gems: [],
     },
     handDrag: { pose: pose(layers.dragged), x: 300, y: 500 },

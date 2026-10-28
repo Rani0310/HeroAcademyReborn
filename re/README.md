@@ -854,6 +854,58 @@ jarate on the monk its flame takes them both. Its first winning line
 was found by searching every five-action line with the rules' move
 generator.
 
+### The TF2 stomp's action point (confirmed 2026-10-26)
+
+Every TF2 unit has `<APForStomp/>`, the team bonus ("stomping gives an
+AP"). The parser sets EntityTypeInfo `+0x19d` bit `0x40` (`0x48fea9`).
+Read from raw disassembly:
+
+- **The grant.** It sits in the stomp itself, `FUN_0044f810(this=body,
+  flag, stomper)`, after the Bloodrage loop (`0x44fb8a`-`0x44fbee`).
+  These conditions must all hold:
+  - there is a stomper (its second argument);
+  - it's on the other side from the body (`+0x2c`);
+  - its type has the bit;
+  - the body isn't in its owner's victory-pool list (`FUN_0044eae0`, the
+    same crystal test the Bloodrage loop makes inline at `0x44f97a`);
+  - the body's type doesn't die when knocked out (`+0x199 & 0x10`), so an
+    attack that kills a phantom outright earns nothing.
+
+  Then `FUN_00487fe0(player, 1)` adds 1 to the stomper's player's AP
+  (`+0x18`), with no cap, and refreshes the wheel if that player is
+  active. Every stomp with a stomper goes through it: a walk or deploy
+  onto a body, an attack aimed at one, a lunge's landing. A train's
+  stomps have the TrainHazard as stomper, which lacks the bit.
+- **The burst.** The stomp burst spawner `FUN_00434d60` makes the same
+  checks first (`0x434dbb`-`0x434e06`). On them it spawns
+  `Civ/TF2/Effects/CorpseStompAP01` (`0x51d6a0`) in place of
+  `Effects/CorpseStomp01` or the orcs' burst. That puppet carries its own
+  "+AP" (`AP_Plus` on `BoneArcMain`).
+- **The wheel.** When the stomper's side is the local player
+  (`0x434e3a`), `FUN_00483a50(delay)` builds
+  `Civ/TF2/Effects/APRegen01` (`0x521d98`) as a child of the AP wheel
+  (scene `+0x14c`, the wheel button the gems hang from) at its centre,
+  z 10 over the gems. It's turned `-72 - 72 x AP` degrees (the doubles
+  at `0x52c5f0` and `0x52c5f8`). The AP is read as the visuals are built,
+  which is before the action's own price comes off: `FUN_00444030` runs
+  the action (`FUN_00456ce0`: the executor, then `FUN_00457720`, which
+  builds an idle board's visuals at once) and only then takes the price
+  off (`0x444223` for a move). So it sees the stomp's point but not the
+  walk's cost, and that turns its gem onto the slot of the point just
+  regained. It's hidden until the stomp's delay, then plays its Play
+  once: `Sequence(Delay, Show, Play)`. The clip is 1.04s and every part
+  ends at alpha 0. Nothing else calls `FUN_00483a50`, so the scout's free
+  deploy lights no gem.
+
+Ported in `rules/src/stomp.ts` (`apForStomp`; `stompUnder` adds it) and
+`combat.ts` (`AttackResult.apForStomp`). The client's `#stomp` picks the
+burst, and `#showApRegen` draws the gem on the wheel (`ApWheelDraw.effects`),
+turned for the AP plus the action's price. Its art hangs its CornerOffset
+back from the centre, the effect factory's corner anchoring. The client
+plays only the player's own actions, so it doesn't check whose stomp it
+is. Checked headless on Skirmish: the pyro walking onto the priestess's
+body at 1 AP keeps its 1 AP, and the gem lights over the first slot.
+
 ### Stomping (confirmed 2026-09-26)
 
 Read from raw disassembly (`objdump` on `re/HeroAcademy.unpacked.exe`);
@@ -889,7 +941,8 @@ that's gone for good.
   second from the moment it's stomped. Then `FUN_00434d60` spawns
   `Effects/CorpseStomp01` on it. The two exceptions are an orcs body
   (`Civ/Orcs/Effects/CorpseStompBR01`) and an enemy stomped by an
-  `<APForStomp/>` unit (TF2: `Civ/TF2/Effects/CorpseStompAP01`, plus the AP).
+  `<APForStomp/>` unit (TF2: `Civ/TF2/Effects/CorpseStompAP01`, plus the AP;
+  see "The TF2 stomp's action point").
   A callback (`00434c10`) plays `sound/KO_Player_Stomp.mp3`.
 - **Other callers of `FUN_0044f810`.** The attack resolver `FUN_004460d0`
   stomps a KO'd _primary target_ (an attack on a body), and it destroys a unit
