@@ -45,7 +45,7 @@ const DB = `<database>
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
-                corpseExplosion="0.5" cutdownBonus="200" execute="" RepeatedAttackBonus="50"
+                corpseExplosion="0.5" cutdownBonus="200" execute="" RepeatedAttackBonus="50" BackstabMultiplier="4"
                 ChargeCost="2">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
@@ -430,6 +430,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     cutdownBonus: 200,
     execute: true, // the attribute's presence alone, value unread
     repeatedAttackBonus: 50,
+    backstabMultiplier: 4,
     chargeCost: 2,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
@@ -567,6 +568,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     cutdownBonus: 0,
     execute: false,
     repeatedAttackBonus: 0,
+    backstabMultiplier: 0,
     chargeCost: 0,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null

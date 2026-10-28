@@ -5484,8 +5484,13 @@ export class GameController {
     ).length;
     const spins = spec.whirlwind && hurt > 1;
     const draws = spec.magnetRange > 0 && result.pulled.length > 0;
+    // A backstab (rules' isBackstab - the TF2 spy's) swings with his
+    // Ability, his AtkBackStab01, big attack or not, and fires no shot:
+    // the visuals read the action record's backstab flag (`+0xb5`) along
+    // with a raise's and send it to the same Ability branch (FUN_0042d720
+    // at 0x42e474 -> 0x42e57c), ahead of every other clip choice.
     const animName: AnimName =
-      raising || exploding
+      raising || exploding || result.backstab
         ? "Ability"
         : cutsDown || executes
           ? bigAttack
@@ -5634,6 +5639,7 @@ export class GameController {
     const firesVisual =
       !raising &&
       !exploding &&
+      !result.backstab &&
       (!isMelee ||
         (spec.meleeAnim === undefined && attacker.stats.maxRange > 1));
     // A big attack names itself over the attacker as it starts - "Fists of

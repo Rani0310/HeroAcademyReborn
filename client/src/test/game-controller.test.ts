@@ -105,6 +105,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       cutdownBonus: 0,
       execute: false,
       repeatedAttackBonus: 0,
+      backstabMultiplier: 0,
       chargeCost: 0,
       attachOnHit: [],
       chain: null,
@@ -218,6 +219,17 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // A TF2 unit: stomping an enemy body earns a point (<APForStomp/>).
   ["stomper", stats({ name: "stomper", apForStomp: true })],
+  // The TF2 spy: four times as hard from behind. Reaching two tiles, with
+  // a shot, so a backstab from range shows it fires none.
+  [
+    "stabber",
+    stats({
+      name: "stabber",
+      power: 200,
+      maxRange: 2,
+      attack: { ...stats().attack, backstabMultiplier: 4 },
+    }),
+  ],
   // Made up: attackers with the bonus whose attacks stomp - one consuming a
   // body, one lunging onto it.
   [
@@ -973,6 +985,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
   // The impaler's harpoon.
   ["harpooner", projectile({ art: "test/arrow.png" })],
+  ["stabber", projectile({ art: "test/arrow.png" })],
   // The necromancer's bolt.
   ["necromancer", projectile({ art: "test/arrow.png" })],
   ["axethrower", projectile({ art: "test/axe.png" })],
@@ -1918,7 +1931,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
-      if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
+      if (/\/test\/(necromancer|stabber)\.Puppet$/.test(url)) {
+        return NECRO_XML;
+      }
       if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
         return CHIEF_XML;
       }
@@ -7485,6 +7500,31 @@ test("any other action between a unit's attacks, or a new turn, starts its run a
   shoot();
   game.undo();
   deepEqual(shoot(), [165, true], "undoing the second leaves the first");
+});
+
+test("a backstab swings with the attacker's Ability clip, fires no shot, and hits four times as hard; from the front it's the plain swing", async () => {
+  const swing = async (from: number) => {
+    const { game, log, clip, unit, advance } = await board(
+      [placed("stabber", from, 2), placed("orc", 2, 2, 1)],
+      {},
+      {},
+      [],
+      { ...PUPPET_ART, ...PROJECTILE_ART },
+      ["stabber"],
+    );
+    game.handleTileClick(from, 2);
+    game.handleTileClick(2, 2);
+    const damage = Number(/attacks orc for (\d+)/.exec(log.at(-1)!)?.[1]);
+    const swung = clip(unit("stabber"));
+    // A shot would be in the air at 0.3s off the Ability clip's 0.2s Attack
+    // tag, or at 0.6s off the plain swing's 0.5s one.
+    const inAir = [advance(300), advance(300)].some(
+      (frame) => frame.projectiles.length > 0,
+    );
+    return [swung, damage, inAir];
+  };
+  deepEqual(await swing(4), ["Ability", 800, false], "from behind");
+  deepEqual(await swing(0), ["Attack", 200, true], "from the front");
 });
 
 test("an ordinary attack has no banner", async () => {

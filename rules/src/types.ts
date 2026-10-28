@@ -346,6 +346,12 @@ export interface AttackSpec {
    */
   repeatedAttackBonus: number;
   /**
+   * `<AttackInfo BackstabMultiplier>` (AttackInfo `+0xac`, a float read at
+   * 0x48e572, 0 by default; only the TF2 spy sets it, to 4): what a hit
+   * from behind is multiplied by - see combat.ts's isBackstab.
+   */
+  backstabMultiplier: number;
+  /**
    * Charges an attack spends from the unit's own (see state.ts
    * Unit.charge), from `<AttackInfo ChargeCost="1"/>` (the Barbed Crystal
    * and the TF2 dispenser), AttackInfo `+0xa0`. The targeting check

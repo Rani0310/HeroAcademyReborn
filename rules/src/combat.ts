@@ -133,6 +133,8 @@ export interface AttackResult {
   stomped: number[];
   /** The action points the attacker's side earns for `stomped` (stomp.ts apForStomp) - applyAttackResult adds them to `state.ap`. */
   apForStomp: number;
+  /** Whether a hit was a backstab (see isBackstab): the original flags the action's record (`+0xb5`, 0x446e74), and its visuals swing with the Ability clip then. */
+  backstab: boolean;
   /** Of those, how many the attacker consumed (see soul-leech.ts): each adds SOUL_LEECH_MAX_HP to its max HP when applied. */
   soulsGained: number;
   /**
@@ -606,6 +608,27 @@ interface HitResolutionParams {
   cutdownBonus?: number;
   /** Whether a hit on a Wounded unit gets EXECUTE_BONUS on top - an attack's AttackSpec.execute. Defaults to false. */
   execute?: boolean;
+  /** The unit striking, for its backstab (see isBackstab) - absent for an area cast, which has none. */
+  striker?: Unit;
+}
+
+/**
+ * Whether `attacker` strikes `victim` in the back, so its hit is
+ * multiplied by its BackstabMultiplier - the original's resolver
+ * (FUN_004460d0 at 0x446e02-0x446e74). It takes:
+ * - a BackstabMultiplier (only the TF2 spy's, 4);
+ * - a victim that isn't a crystal (a unit in its owner's victory pool,
+ *   FUN_0044eae0, as for the stomp) or an `<Inanimate/>` type
+ *   (`+0x19e & 0x8`);
+ * - the attacker standing past the victim the way its own side faces: to
+ *   its right for player 0, to its left for player 1.
+ *
+ * Only the columns count, so straight from above or below is no backstab.
+ */
+export function isBackstab(attacker: Unit, victim: Unit): boolean {
+  if (!(attacker.stats.attack.backstabMultiplier > 0)) return false;
+  if (victim.stats.victoryUnit || victim.stats.inanimate) return false;
+  return attacker.player === 0 ? attacker.x > victim.x : attacker.x < victim.x;
 }
 
 /**
@@ -633,6 +656,8 @@ function resolveHits(
   consumed: BuffRemoval[];
   /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
   hpRemoved: number;
+  /** Whether any hit was a backstab (see isBackstab). */
+  backstab: boolean;
 } {
   const {
     power,
@@ -646,6 +671,7 @@ function resolveHits(
     crystalBonus = 0,
     cutdownBonus = 0,
     execute = false,
+    striker,
   } = params;
   const isPhysical = damageType.toLowerCase() !== "magic";
   const events: GameEvent[] = [];
@@ -656,6 +682,7 @@ function resolveHits(
   const shoveClaimed = new Set<string>();
   const hits: Hit[] = [];
   let hpRemoved = 0;
+  let backstab = false;
 
   for (const { unit, damageFactor, incomingCap } of targets) {
     // The original multiplies every factor together (as a float32), scales
@@ -665,8 +692,12 @@ function resolveHits(
     // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
     // added for one that isn't Wounded yet (0x446d20).
     const flat = isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus;
+    // A backstab multiplies in with the rest (0x446ea0).
+    const stabbed = !!striker && isBackstab(striker, unit);
+    if (stabbed) backstab = true;
+    const stab = stabbed ? striker.stats.attack.backstabMultiplier : 1;
     const raw = Math.trunc(
-      power * Math.fround(multiplier * damageFactor) + flat,
+      power * Math.fround(multiplier * damageFactor * stab) + flat,
     );
     const incoming =
       incomingCap === undefined ? raw : Math.max(0, Math.min(raw, incomingCap));
@@ -797,7 +828,7 @@ function resolveHits(
     hits.push(hit);
   }
 
-  return { hits, events, attached, consumed, hpRemoved };
+  return { hits, events, attached, consumed, hpRemoved, backstab };
 }
 
 /**
@@ -941,6 +972,7 @@ export function resolveAttack(
     attached,
     consumed,
     hpRemoved,
+    backstab,
   } = resolveHits(
     view,
     // A lunge strikes only the unit he lunged at: the resolver lists it
@@ -966,6 +998,7 @@ export function resolveAttack(
       crystalBonus: crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,
       execute: spec.execute,
+      striker,
     },
   );
   const lunge = landing
@@ -1061,6 +1094,7 @@ export function resolveAttack(
     pulled,
     stomped,
     apForStomp: apForStomp(stompedUnits, attacker),
+    backstab,
     soulsGained: gained,
     raised,
     leechHeal,

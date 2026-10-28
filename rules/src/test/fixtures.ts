@@ -132,6 +132,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       cutdownBonus: 0,
       execute: false,
       repeatedAttackBonus: 0,
+      backstabMultiplier: 0,
       chargeCost: 0,
       attachOnHit: [],
       chain: null,

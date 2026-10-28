@@ -65,6 +65,7 @@ export {
   resolveAreaCast,
   applyAreaCastResult,
   CAST_ALLY_HP_FLOOR,
+  isBackstab,
 } from "./combat.js";
 export type { HealHit, HealResult, LinkCheck } from "./heal.js";
 export {

@@ -400,9 +400,9 @@ instead of conservation^distance), enragePowerBoost/Threshold `0x78`/`0x7c`,
 RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
 hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
-`combat.ts` `resolveHits()`; the conditional bonuses (backstab, assault,
-enrage) are not yet. Cutdown and execute are (next two sections), and so
-are auras, pierce and repeated attacks (their own sections).
+`combat.ts` `resolveHits()`; the conditional bonuses (assault, enrage)
+are not yet. Cutdown and execute are (next two sections), and so are
+auras, pierce, repeated attacks and backstabs (their own sections).
 
 ### The axe thrower's cut-down bonus (confirmed 2026-10-12)
 
@@ -853,6 +853,54 @@ back into line with the void monk. The pyro steps into 4,2, and with the
 jarate on the monk its flame takes them both. Its first winning line
 was found by searching every five-action line with the rules' move
 generator.
+
+### The TF2 spy's backstab (confirmed 2026-10-28)
+
+The spy's `<AttackInfo BackstabMultiplier="4"/>` (the only one in the
+data) hits four times as hard from behind. The parser reads it as a
+float into AttackInfo `+0xac` (`0x48e572`); the default is 0.
+
+- **When.** The resolver (`FUN_004460d0` at `0x446e02`-`0x446e74`) checks
+  each unit it hits. All of these must hold:
+  - the multiplier is above 0;
+  - the victim isn't in its owner's victory pool (`FUN_0044eae0`, a
+    crystal);
+  - the victim's type isn't `<Inanimate/>` (`+0x19e & 0x8`, set at
+    `0x48ff19`: crystals, the dispenser, the sentry and the bamboo);
+  - the attacker stands past the victim the way its own side faces. For
+    player 0 that's a greater x than the victim's; for player 1 a smaller
+    one. Only x is compared, so a hit from straight above or below isn't a
+    backstab, and one from a row off still is.
+- **How much.** The multiplier goes into the float product of the hit's
+  factors (`0x446ea0`), with the share and the melee or ranged
+  multiplier. Power times that, truncated, is what reaches Defense. So
+  the spy's 200 becomes 800 before mitigation.
+- **The clip.** The resolver also flags the action's record (`+0xb5`).
+  The attack visuals check that flag along with a raise's (`0x42e474`)
+  and send it to the same branch (`0x42e57c`). That branch plays anim 22,
+  the Ability clip, and clears the ranged flag. So a backstab swings
+  with the spy's Ability, his `AtkBackStab01` (hit at 1.65s, with
+  `TF2_Spy_BackStab.mp3`), whether or not it's a big attack, and fires
+  no shot.
+
+Ported in `rules/src/combat.ts` (`isBackstab`, `resolveHits`,
+`AttackResult.backstab`) and the client's `#attack`.
+
+Both spy challenges win through the game controller:
+
+- **Get Him! (104).** The soldier's rocket knocks the void monk back to
+  4,3. The spy, moved to 5,3, stabs it from behind.
+- **Stabbing Time (106).** The pyro, from 3,2, flames the knight twice,
+  and each one runs on through the archer at 5,2 and knocks it out. The
+  spy is deployed onto the archer's body (5,2 is in the deploy zone). The
+  deploy stomps it, so the TF2 action point refunds it. He then backstabs
+  the knight's last 520.
+
+Deploying onto a body in your own zone is open to any unit: the deploy
+check `FUN_00445610` passes a knocked-out occupant (`0x4456e9`) to the
+zone check like an empty square. The wraith's `DeployToEntityState` only
+adds bodies outside the zone. The client's `unitDeployTiles` already did
+this.
 
 ### The TF2 heavy's spin-up (confirmed 2026-10-27)
 

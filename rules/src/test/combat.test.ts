@@ -9,6 +9,7 @@ import {
   dropBuffs,
   RAISED_HP,
   CAST_ALLY_HP_FLOOR,
+  isBackstab,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
@@ -515,6 +516,85 @@ test("an attack that stomps an enemy body earns an <APForStomp/> attacker's side
   };
   deepEqual(stompOn(true), [1, 3]);
   deepEqual(stompOn(false), [0, 2]);
+});
+
+/** A TF2 spy of `player`'s at (x, y): 200 Power, his BackstabMultiplier 4. */
+const spyAt = (player: number, x: number, y: number, attack = {}) =>
+  createUnit(
+    "spy",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      attack: { backstabMultiplier: 4, ...attack },
+    }),
+    player,
+    x,
+    y,
+  );
+
+test("isBackstab: from past the victim the way the attacker's side faces - right of it for player 0, left of it for player 1 - not straight above or below", () => {
+  const victim = createUnit("v", unitStats(), 1, 4, 2);
+  equal(isBackstab(spyAt(0, 5, 2), victim), true);
+  equal(isBackstab(spyAt(0, 5, 3), victim), true, "a row off still counts");
+  equal(isBackstab(spyAt(0, 3, 2), victim), false, "from the front");
+  equal(isBackstab(spyAt(0, 4, 3), victim), false, "from above");
+  const playerZero = createUnit("v", unitStats(), 0, 4, 2);
+  equal(isBackstab(spyAt(1, 3, 2), playerZero), true);
+  equal(isBackstab(spyAt(1, 5, 2), playerZero), false);
+});
+
+test("isBackstab: never without a BackstabMultiplier, nor on a crystal or an <Inanimate/> type", () => {
+  const behind = (stats = {}) => createUnit("v", unitStats(stats), 1, 4, 2);
+  equal(isBackstab(spyAt(0, 5, 2, { backstabMultiplier: 0 }), behind()), false);
+  equal(isBackstab(spyAt(0, 5, 2), behind({ victoryUnit: true })), false);
+  equal(isBackstab(spyAt(0, 5, 2), behind({ inanimate: true })), false);
+});
+
+test("a backstab multiplies the hit, with the melee or ranged multiplier, before Defense - and the result says so", () => {
+  const stab = (spy: ReturnType<typeof spyAt>) => {
+    const victim = createUnit(
+      "v",
+      unitStats({ hitpoints: 5000, defense: 20 }),
+      1,
+      4,
+      2,
+    );
+    const result = resolveAttack(gameState([spy, victim]), spy.id, victim.id);
+    return [result.hits[0]!.damage, result.backstab];
+  };
+  deepEqual(stab(spyAt(0, 5, 2)), [640, true], "200 x 4, less 20%");
+  deepEqual(stab(spyAt(0, 3, 2)), [160, false]);
+  deepEqual(
+    stab(spyAt(0, 5, 2, { meleeDamageMultiplier: 0.5 })),
+    [320, true],
+    "200 x 0.5 x 4, less 20%",
+  );
+});
+
+test("a backstab is judged for each unit an attack hits", () => {
+  const spy = createUnit(
+    "spy",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      aoeRadius: 1,
+      attack: { backstabMultiplier: 4, aoeDamageConservation: 1 },
+    }),
+    0,
+    4,
+    0,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 5000 }), 1, 3, 1);
+  const level = createUnit("l", unitStats({ hitpoints: 5000 }), 1, 4, 1);
+  const state = gameState([spy, target, level]);
+  const result = resolveAttack(state, spy.id, target.id);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [target.id, 800],
+      [level.id, 200],
+    ],
+  );
 });
 
 /** A TF2 pyro: 400 Power, reaching `maxRange`, its flame piercing at `pierceMultiplier`, with the AttackInfo constructor's conservation of 1. */
