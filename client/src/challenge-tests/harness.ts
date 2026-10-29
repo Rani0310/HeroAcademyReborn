@@ -145,6 +145,23 @@ let textureManifest: string | undefined;
 /** serve.py's paths already asked about, and its answer. */
 const allowed = new Map<string, boolean>();
 
+/**
+ * By board, what was wrong with its sounds the first time it opened in
+ * this run: the files missing, and sound.ts's warnings about them.
+ * sound.ts fetches a file once per page, however many boards want it, so
+ * a board opened again never asks for it again - but it's no less
+ * missing, and later openings report it too.
+ */
+const soundGaps = new Map<string, string[]>();
+
+/** Which of a board's problems are about its sounds' files - see soundGaps. */
+function isSoundGap(problem: string): boolean {
+  return (
+    /^missing: .*\.mp3$/.test(problem) ||
+    problem.startsWith('console.warn: Sound "')
+  );
+}
+
 /** SoundSets.xml's sets, the same file sound.ts plays from - for which files a tag naming a set can play. */
 let soundSets: Map<string, SoundSet> | undefined;
 
@@ -941,18 +958,29 @@ async function openBoard(
     },
     stop,
     problems: () => [
-      ...missesNotProbes(misses, requested),
-      ...caseOnly.map((rel) => `only matches on disk in another case: ${rel}`),
-      ...disallowed(requested).map(
-        (rel) => `serve.py wouldn't serve it: ${rel}`,
-      ),
-      ...warnings,
-      ...clipProblems(clips, labelOfId),
-      ...soundTagProblems(clips, labelOfId, seenUnits, renderTimes),
-      ...lateSounds(),
-      ...hpProblems(game.game.units, label),
+      ...new Set([
+        ...missesNotProbes(misses, requested),
+        ...caseOnly.map(
+          (rel) => `only matches on disk in another case: ${rel}`,
+        ),
+        ...disallowed(requested).map(
+          (rel) => `serve.py wouldn't serve it: ${rel}`,
+        ),
+        ...warnings,
+        ...(soundGaps.get(puzzleId) ?? []),
+        ...clipProblems(clips, labelOfId),
+        ...soundTagProblems(clips, labelOfId, seenUnits, renderTimes),
+        ...lateSounds(),
+        ...hpProblems(game.game.units, label),
+      ]),
     ],
   };
+  if (!soundGaps.has(puzzleId)) {
+    soundGaps.set(
+      puzzleId,
+      [...missesNotProbes(misses, requested), ...warnings].filter(isSoundGap),
+    );
+  }
   return { board, close };
 }
 

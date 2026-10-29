@@ -1,6 +1,6 @@
 // What every challenge shares, Meet the Council's, Meet the Dark Elves',
-// Meet the Dwarves' and Meet the Tribe's: the sounds and notes they all
-// use, Step builders
+// Meet the Dwarves', Meet the Tribe's and Meet Team Fortress's: the sounds
+// and notes they all use, Step builders
 // for the ordinary cases, and the two stretches every one of them plays
 // the same way - running out of action points, and the ending after a
 // win. Each challenge's own file has the rest.
@@ -26,6 +26,14 @@
 // typhoon can be cast on any of several squares to the same effect, so
 // rather than a line per square, a board with one casts it on each of them
 // in turn and takes it back with the wheel.
+//
+// Meet Team Fortress's boards were searched the Tribe's way, but for as
+// long as there was anything left to do rather than for five actions: a
+// TF2 unit wins an action point back for every body it stomps, and the
+// scout deploys for nothing, so a line can run to ten. On the bigger
+// boards, with one action point left, the search only tried what could
+// still win: an attack, a dock item, or a walk onto a body or a train's
+// switch.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
@@ -108,6 +116,24 @@ export const DARK_ELVES = "meet-the-dark-elves";
 export const DWARVES = "meet-the-dwarves";
 /** The Tribe's division, for nextBoard(). */
 export const TRIBE = "meet-the-tribe";
+/** Team Fortress's division, for nextBoard(). */
+export const TF2 = "meet-team-fortress";
+
+/**
+ * Three sounds TF2 puppets name that the shipped data doesn't have: the
+ * spy's AttackBig and KnockedOut clips' (TF2-Spy.Puppet) and the scout's
+ * KnockedOut clip's (TF2-Scout.Puppet). A board loads its side's whole
+ * deck, which has both of them in it, so every TF2 board misses all three -
+ * a known gap on each of their tests.
+ */
+export const TF2_SOUNDS_MISSING = [
+  "sound/TF2-Scout_Death.mp3",
+  "sound/TF2-Spy_Attack_Throw_Spear.mp3",
+  "sound/TF2-Spy_Death.mp3",
+].flatMap((file) => [
+  `missing: HeroAcademySteam/data/${file}`,
+  `console.warn: Sound "${file}" can't be played: 404`,
+]);
 
 /** Where "Next Challenge" goes: `puzzle`'s board, in the same division, `pack`. */
 export function nextBoard(puzzle: string, pack = "meet-the-council"): Route {
