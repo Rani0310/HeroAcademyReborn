@@ -902,6 +902,32 @@ zone check like an empty square. The wraith's `DeployToEntityState` only
 adds bodies outside the zone. The client's `unitDeployTiles` already did
 this.
 
+### The TF2 soldier's ranged-only knockback (confirmed 2026-10-29)
+
+The soldier's `<AttackInfo knockback="1" rangedOnlyKnockback=""/>` (the
+only one in the data) shoves what his rocket hits, but not what his blow
+from beside it hits.
+
+- **The flag.** The parser sets AttackInfo `+0x71` when the attribute is
+  there at all (`0x48e3e5`), whatever its value, like `whirlwind` and
+  `execute`.
+- **The check.** The knockback applier (`FUN_00450b20` at
+  `0x450b6b`-`0x450b83`) reads it for each unit it would move. With the
+  flag set, it calls `FUN_0044e6e0` with that unit and the attacker, and
+  `1` for a Manhattan distance (`0` would ask for the larger of the two
+  offsets). At a distance of 1 or less, the knockback is off for that
+  unit. The applier's other path, for an `<AutoKnockback/>` type
+  (`+0x19d & 2`, only the TF2 scout), is OR'd with this one and doesn't
+  read the flag, so a scout is still moved. That path isn't ported.
+
+Ported in `rules/src/combat.ts` `resolveHits()`
+(`AttackSpec.rangedOnlyKnockback`) and `client/src/data-loader.ts`.
+
+On Skirmish (102), the soldier can walk onto the priestess's body at 4,2
+and strike the impaler at 4,3 from beside it. The impaler falls where it
+stands, and the soldier can walk onto its body too, winning that action
+point back.
+
 ### The TF2 heavy's spin-up (confirmed 2026-10-27)
 
 The heavy's `<AttackInfo RepeatedAttackBonus="50"/>` makes each attack in

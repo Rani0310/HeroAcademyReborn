@@ -38,7 +38,7 @@ const DB = `<database>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
-    <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
+    <AttackInfo knockback="1" rangedOnlyKnockback="" leechPercentage="0.5" radialKnockback="true"
                 arcingKnockback="true" MagnetRange="2" Intercept="4" whirlwind=""
                 AOEDamageConservation="0.25" ignoresBlockers="" pierceMultiplier="0.5"
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
@@ -412,6 +412,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   });
   deepEqual(knight.attack, {
     knockback: 1,
+    rangedOnlyKnockback: true, // the attribute's presence alone, value unread
     leechPct: 0.5,
     radialKnockback: true,
     arcingKnockback: true,
@@ -550,6 +551,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
   deepEqual(bare.attack, {
     knockback: 0,
+    rangedOnlyKnockback: false,
     leechPct: 0,
     radialKnockback: false,
     arcingKnockback: false,

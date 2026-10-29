@@ -504,6 +504,29 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
 });
 
+test("knockback: a rangedOnlyKnockback striker (the TF2 soldier) knocks out a unit beside him where it stands, but shoves one two squares off", () => {
+  const strike = (x: number) => {
+    const soldier = createUnit(
+      "s",
+      unitStats({
+        power: 300,
+        attack: { knockback: 1, rangedOnlyKnockback: true },
+      }),
+      0,
+      2,
+      2,
+    );
+    const target = createUnit("t", unitStats({ hitpoints: 200 }), 1, x, 2);
+    return resolveAttack(gameState([soldier, target]), soldier.id, target.id);
+  };
+  const beside = strike(3);
+  deepEqual(eventTypes(beside.events), ["damage", "ko"]);
+  equal(beside.hits[0].knockbackTo, undefined);
+  const off = strike(4);
+  deepEqual(eventTypes(off.events), ["damage", "knockback", "ko"]);
+  deepEqual(off.hits[0].knockbackTo, { x: 5, y: 2 });
+});
+
 test("an attack that stomps an enemy body earns an <APForStomp/> attacker's side a point, and only that", () => {
   const stompOn = (apForStomp: boolean) => {
     const attacker = createUnit("a", unitStats({ apForStomp }), 0, 1, 1);

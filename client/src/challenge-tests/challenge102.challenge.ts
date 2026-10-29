@@ -113,14 +113,14 @@ function jarate(ap: number, ko: number): Act {
  * against - all of the impaler's 200 - and which the jarred void monk
  * takes 2.55 times over, 765, more than its 600. Its knockback sends the
  * target a square on, to `to`, knocked out or not. From beside the
- * impaler (`melee`) it's a blow rather than a rocket (AttackMelee): it
- * still knocks the body back, as the soldier's rangedOnlyKnockback, which
- * should stop that, isn't read yet.
+ * impaler (`melee`) it's a blow rather than a rocket (AttackMelee), and
+ * the soldier's knockback is ranged only (rangedOnlyKnockback): the
+ * impaler falls where it stands, `to` null.
  */
 function rocket(
   target: string,
   hp: [number, number],
-  to: string,
+  to: string | null,
   ap: number,
   ko: number,
   melee = false,
@@ -133,7 +133,7 @@ function rocket(
         units: {
           [target]: {
             ...hitUnits([[target, ...hp]]).units[target],
-            at: [target.split("@")[1]!, to],
+            ...(to === null ? {} : { at: [target.split("@")[1]!, to] }),
           },
         },
         clips: {
@@ -601,15 +601,15 @@ const OTHER_WINS: Line[] = [
     ],
   },
   {
-    name: "the pyro flames the priestess twice, the soldier walks onto the priestess's body at 4,2, the soldier shoots the impaler, the heavy walks onto the impaler's body at 4,4, jarate on the void monk, then the soldier shoots the void monk",
+    name: "the pyro flames the priestess twice, the soldier walks onto the priestess's body at 4,2, the soldier shoots the impaler, the soldier walks onto the impaler's body at 4,3, jarate on the void monk, then the soldier shoots the void monk",
     acts: [
       flame(PRIESTESS, [[PRIESTESS, 600, 300]], 4, 0),
       flame(PRIESTESS, [[PRIESTESS, 300, 0]], 3, 0),
       stomps(SOLDIER, "4,2", "2,2", PRIESTESS, 3, 1),
-      rocket(IMPALER, [200, 0], "4,4", 2, 1, true),
-      stomps(HEAVY, "4,4", "2,4", IMPALER, 2, 2),
+      rocket(IMPALER, [200, 0], null, 2, 1, true),
+      stomps(SOLDIER, "4,3", "4,2", IMPALER, 2, 2),
       jarate(1, 2),
-      rocket(MONK, [600, 0], "7,2", 0, 2),
+      rocket(MONK, [600, 0], "7,1", 0, 2),
     ],
   },
   {
@@ -618,7 +618,7 @@ const OTHER_WINS: Line[] = [
       flame(PRIESTESS, [[PRIESTESS, 600, 300]], 4, 0),
       flame(PRIESTESS, [[PRIESTESS, 300, 0]], 3, 0),
       stomps(SOLDIER, "4,2", "2,2", PRIESTESS, 3, 1),
-      rocket(IMPALER, [200, 0], "4,4", 2, 1, true),
+      rocket(IMPALER, [200, 0], null, 2, 1, true),
       jarate(1, 2),
       rocket(MONK, [600, 0], "7,2", 0, 2),
     ],
@@ -631,7 +631,7 @@ const OTHER_WINS: Line[] = [
       stomps(SOLDIER, "4,2", "2,2", PRIESTESS, 3, 1),
       jarate(2, 1),
       rocket(MONK, [600, 0], "7,2", 1, 1),
-      rocket(IMPALER, [200, 0], "4,4", 0, 2, true),
+      rocket(IMPALER, [200, 0], null, 0, 2, true),
     ],
     falling: [IMPALER],
   },
@@ -642,7 +642,7 @@ const OTHER_WINS: Line[] = [
       flame(PRIESTESS, [[PRIESTESS, 300, 0]], 3, 0),
       stomps(SOLDIER, "4,2", "2,2", PRIESTESS, 3, 1),
       jarate(2, 1),
-      rocket(IMPALER, [200, 0], "4,4", 1, 1, true),
+      rocket(IMPALER, [200, 0], null, 1, 1, true),
       rocket(MONK, [600, 0], "7,2", 0, 2),
     ],
   },

@@ -204,6 +204,14 @@ export interface AttackSpec {
    */
   knockback: number;
   /**
+   * `<AttackInfo rangedOnlyKnockback=""/>` (tf2a-soldier), AttackInfo
+   * `0x71`, set by the attribute's presence (0x48e3e5): his `knockback`
+   * only moves a unit at least two squares from him, so a blow from beside
+   * it leaves it where it is (FUN_00450b20 at 0x450b6b-0x450b83, the
+   * Manhattan distance from FUN_0044e6e0).
+   */
+  rangedOnlyKnockback: boolean;
+  /**
    * Fraction of damage dealt that heals the attacker back, `0..1`. From
    * `<AttackInfo leechPercentage="0.333">` - every Dark Elf unit.
    */

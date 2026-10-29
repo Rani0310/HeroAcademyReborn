@@ -802,9 +802,19 @@ function resolveHits(
     // slides to the new tile as it falls (the client rides the KnockedOut
     // clip over the same from/to). A barrier that ate the hit also stops
     // the shove, and a <NotKnockbackable/> unit (a crystal) never moves.
-    // Units already knocked out before this attack never reach here -
-    // attackTargets/resolveAreaCast exclude them.
-    if (knockback !== 0 && !blockedByBarrier && !unit.stats.notKnockbackable) {
+    // A rangedOnlyKnockback striker (the TF2 soldier) moves nobody from
+    // beside him (FUN_00450b20 at 0x450b6b). Units already knocked out
+    // before this attack never reach here - attackTargets/resolveAreaCast
+    // exclude them.
+    if (
+      knockback !== 0 &&
+      !blockedByBarrier &&
+      !unit.stats.notKnockbackable &&
+      !(
+        striker?.stats.attack.rangedOnlyKnockback &&
+        manhattanDistance(striker, unit) <= 1
+      )
+    ) {
       const to = resolveShove(state, shoveOrigin, unit, knockback);
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {

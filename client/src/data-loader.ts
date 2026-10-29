@@ -412,6 +412,8 @@ function parseAttackSpec(
   }
   return {
     knockback: el ? attrInt(el, "knockback", 0) : 0,
+    // Set by the attribute's mere presence (0x48e3e5): rangedOnlyKnockback="".
+    rangedOnlyKnockback: el?.hasAttribute("rangedOnlyKnockback") ?? false,
     leechPct: el ? attrFloat(el, "leechPercentage", 0) : 0,
     radialKnockback: flag("radialKnockback"),
     arcingKnockback: flag("arcingKnockback"),

@@ -114,6 +114,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     ...rest,
     attack: {
       knockback: 0,
+      rangedOnlyKnockback: false,
       leechPct: 0,
       radialKnockback: false,
       arcingKnockback: false,
