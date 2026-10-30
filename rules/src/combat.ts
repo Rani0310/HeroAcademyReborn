@@ -800,8 +800,10 @@ function resolveHits(
 
     // Knockback applies whether or not the hit was lethal - a killed unit
     // slides to the new tile as it falls (the client rides the KnockedOut
-    // clip over the same from/to). A barrier that ate the hit also stops
-    // the shove, and a <NotKnockbackable/> unit (a crystal) never moves.
+    // clip over the same from/to). Only a hit that took HP shoves: the
+    // resolver calls the applier only then (FUN_004460d0, `local_cc > 0`
+    // before 0x4473a4), so one a barrier ate, or too weak to hurt, moves
+    // nobody. A <NotKnockbackable/> unit (a crystal) never moves.
     // Units already knocked out before this attack never reach here -
     // attackTargets/resolveAreaCast exclude them. FUN_00450b20 moves a
     // unit for either of two reasons:
@@ -819,11 +821,7 @@ function resolveHits(
         manhattanDistance(striker, unit) <= 1
       );
     const autoShove = !!striker && unit.stats.autoKnockback && !knockedOut;
-    if (
-      (ownShove || autoShove) &&
-      !blockedByBarrier &&
-      !unit.stats.notKnockbackable
-    ) {
+    if ((ownShove || autoShove) && damage > 0 && !unit.stats.notKnockbackable) {
       // An AutoKnockback unit on a radial blast's impact square has no way
       // out from there, so it goes away from the striker (FUN_00450a60).
       const origin =

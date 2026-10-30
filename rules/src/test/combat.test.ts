@@ -504,6 +504,34 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
 });
 
+test("knockback: a hit that takes no HP moves nobody - not even an <AutoKnockback/> unit", () => {
+  const strike = (autoKnockback: boolean) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ attack: { knockback: 1 } }),
+      0,
+      2,
+      2,
+    );
+    const wall = createUnit(
+      "w",
+      unitStats({ defense: 100, autoKnockback }),
+      1,
+      3,
+      2,
+    );
+    const result = resolveAttack(
+      gameState([attacker, wall]),
+      attacker.id,
+      wall.id,
+    );
+    equal(result.hits[0].damage, 0);
+    return [result.hits[0].knockbackTo, eventTypes(result.events)];
+  };
+  deepEqual(strike(false), [undefined, []]);
+  deepEqual(strike(true), [undefined, []]);
+});
+
 test("knockback: a rangedOnlyKnockback striker (the TF2 soldier) knocks out a unit beside him where it stands, but shoves one two squares off", () => {
   const strike = (x: number) => {
     const soldier = createUnit(

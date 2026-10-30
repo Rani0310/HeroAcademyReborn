@@ -974,8 +974,9 @@ stood to where it ends, as the original's record and `CCMoveTo` do
 (`game-controller.ts` `#playEventReactions`). Test board: `sandbox.html` →
 "TF2 knockback" (`Puzzles/sandbox-knockback.xml`).
 
-Not ported: the original shoves only on a hit that took HP. The remake
-shoves on any hit a barrier didn't block, even one that took none.
+That only a hit that took HP shoves goes for every attack's knockback, not
+just the scout's: a hit a barrier ate, or too weak to get through
+Defense, moves nobody (`resolveHits()`, `damage > 0`).
 
 ### The TF2 heavy's spin-up (confirmed 2026-10-27)
 
@@ -1032,7 +1033,7 @@ AP"). The parser sets EntityTypeInfo `+0x19d` bit `0x40` (`0x48fea9`).
 Read from raw disassembly:
 
 - **The grant.** It sits in the stomp itself, `FUN_0044f810(this=body,
-  flag, stomper)`, after the Bloodrage loop (`0x44fb8a`-`0x44fbee`).
+flag, stomper)`, after the Bloodrage loop (`0x44fb8a`-`0x44fbee`).
   These conditions must all hold:
   - there is a stomper (its second argument);
   - it's on the other side from the body (`+0x2c`);
@@ -1047,6 +1048,7 @@ Read from raw disassembly:
   active. Every stomp with a stomper goes through it: a walk or deploy
   onto a body, an attack aimed at one, a lunge's landing. A train's
   stomps have the TrainHazard as stomper, which lacks the bit.
+
 - **The burst.** The stomp burst spawner `FUN_00434d60` makes the same
   checks first (`0x434dbb`-`0x434e06`). On them it spawns
   `Civ/TF2/Effects/CorpseStompAP01` (`0x51d6a0`) in place of
@@ -2296,9 +2298,9 @@ ally's power." The medic's heal links when aimed at an ally at full health.
 The data behind it:
 
 - `<Ongoing Heal="true" Range="3" StopOnAttack="true" StopOnMove="false"
-  DontStopOnLinkTarget="true" OngoingMultiplier="0.0" LinkArt=... LinkArt2=...>`
+DontStopOnLinkTarget="true" OngoingMultiplier="0.0" LinkArt=... LinkArt2=...>`
 - `<CanHeal AllowFullHealthTarget="true" AllowFullHealthLinkedTarget="false"
-  bindingHeal="0.5" LinkedFullHealthAttachProtoID="tf2-ubercharge">`
+bindingHeal="0.5" LinkedFullHealthAttachProtoID="tf2-ubercharge">`
 - `tf2-ubercharge` is a buff: Power ×1.5, aura `Ubercharge` (settings.xml:
   `Civ/TF2/Effects/Kritzkrieg`, z 100), `<UnequipWithOngoingEnd/>`,
   `<MultiEquip/>`, EquipAnim UpgradeScroll. The help string's "×3" and
@@ -2307,18 +2309,18 @@ The data behind it:
 **Fields.** `<Ongoing>` is parsed at 0x490674. Its fields on
 `EntityTypeInfo`:
 
-| Offset | Field | Type | Default |
-| --- | --- | --- | --- |
-| `+0x19f` | Attack | bool | false |
-| `+0x1a0` | Heal | bool | false |
-| `+0x1a4` | Range | int | 0 |
-| `+0x1a8` | StopOnMove | bool | true |
-| `+0x1a9` | StopOnAttack | bool | true |
-| `+0x1aa` | StopOnDamage | bool | true |
-| `+0x1ab` | DontStopOnLinkTarget | bool | false |
-| `+0x1ac` | LinkArt | string | |
-| `+0x1c8` | LinkArt2 | string | |
-| `+0x1e4` | OngoingMultiplier | float | 1.0 |
+| Offset   | Field                | Type   | Default |
+| -------- | -------------------- | ------ | ------- |
+| `+0x19f` | Attack               | bool   | false   |
+| `+0x1a0` | Heal                 | bool   | false   |
+| `+0x1a4` | Range                | int    | 0       |
+| `+0x1a8` | StopOnMove           | bool   | true    |
+| `+0x1a9` | StopOnAttack         | bool   | true    |
+| `+0x1aa` | StopOnDamage         | bool   | true    |
+| `+0x1ab` | DontStopOnLinkTarget | bool   | false   |
+| `+0x1ac` | LinkArt              | string |         |
+| `+0x1c8` | LinkArt2             | string |         |
+| `+0x1e4` | OngoingMultiplier    | float  | 1.0     |
 
 The defaults come from the type constructor at 0x48eb26–0x48eb55
 (`+0x1a8 = 0x10101`). Related fields:
@@ -2389,7 +2391,7 @@ queues an extra heal from each linker to its linked unit, with `+0xc4` set.
 - A record with `+0xa1` has its beam removed (`FUN_00440630`): a 0.5s fade
   out, and the linker's `link` puppet category off.
 - A record with `+0xa0` gets one built (`FUN_00440220(view, linked,
-  animate)`):
+animate)`):
   - Two nodes of a scrolling-strip class (ctor `FUN_00486250`, vtable
     0x52214c), textured LinkArt and LinkArt2, are added to the board scene at
     z 100 and 101.
@@ -2410,7 +2412,7 @@ queues an extra heal from each linker to its linked unit, with `+0xc4` set.
     medic to the ally.
   - The draw is multitextured. Unit 0 is the scrolling art, combined as
     `texture RGB × primary alpha` (`GL_COMBINE`, `OPERAND1_RGB =
-    GL_SRC_ALPHA`). Unit 1 is `Effects/Textures/MedicHealFX_Mask01.png`,
+GL_SRC_ALPHA`). Unit 1 is `Effects/Textures/MedicHealFX_Mask01.png`,
     which the class's own init loads (0x522120, `FUN_00486360`), stretched
     over the whole strip with fixed UVs and modulated in. The mask is white
     with an alpha fade at all four edges.
@@ -2423,7 +2425,7 @@ queues an extra heal from each linker to its linked unit, with `+0xc4` set.
   - z 100 and 101 sit over every unit. The board's own z for a unit is
     `FUN_004543f0` (GameBoard vtable `+0xa8`): `10 × (rows − row) + 10`,
     60 at most. The board scene's `+0xec` is plain `CCNode::addChild(node,
-    z)`.
+z)`.
   - It fades in over 0.5s, and turns on the linker's `link` puppet category:
     the medic's `TF2-Medic_MuzzleFX` on `BoneLaunchpoint`.
 - The linked unit gets the equip visuals (`FUN_0043fae0`, as for the
@@ -2913,7 +2915,7 @@ at `0x430194`):
   points of rows 4 and 0 of the column (vtable `0x38`). The train starts
   1.75 times that span behind row 4 (`0x52c2f0`) and runs in a straight
   line to 1.5 past row 0 (`0x52c2e8`): `Sequence(Delay 0, Show,
-  Spawn(Play clip, blend 0.15, CCMoveTo(1.5s)), Hide, done)`. Row 0 is
+Spawn(Play clip, blend 0.15, CCMoveTo(1.5s)), Hide, done)`. Row 0 is
   nearest the camera, so it comes in at the top and leaves at the bottom,
   headlight first. Its Play is `Train01` (a 1s jiggle, with
   `TF2_TrainPass.mp3` at 0), then its rest clip, the same frames. Player

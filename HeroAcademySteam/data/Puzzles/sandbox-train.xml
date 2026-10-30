@@ -12,8 +12,8 @@
 
      Your train down column 3 - either way:
        - Walk:   your scout (0,0) onto 2,0.
-       - Deploy: the scout from the dock onto 1,2 (1 AP here: the
-         original's scout deploys free, which isn't ported yet).
+       - Deploy: the scout from the dock onto 1,2, for nothing: a
+         scout's deploy is free (its DeployCost is 0).
      What it does there, top row first:
        - 3,4 your scout on 305: held at 100, and pushed left onto 2,4 -
          another square, which sends nothing: a train never sends another.
