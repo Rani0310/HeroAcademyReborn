@@ -24,12 +24,20 @@ makes everything the allowlist covers (the remake plus the extracted game
 data it reads) fetchable by anything else on that network, so it's only
 appropriate on a network you trust. It prints the URL to type on the
 other device.
+
+python3 serve.py --export DIR writes the same files into DIR instead of
+serving them, for a static host that can't run this script (Cloudflare
+Pages): every file the allowlist covers, at its own path, plus the two
+endpoints' answers as the files api/challenges and api/textures. DIR must
+be empty or not exist yet - see export_site().
 """
 
 import argparse
 import http.server
 import json
+import os
 import re
+import shutil
 import socket
 from pathlib import Path
 
@@ -230,6 +238,28 @@ def puzzle_display_names() -> dict:
     return {m["id"]: m["name"] for m in DISPLAY_NAME_PATTERN.finditer(text)}
 
 
+# Catalog files, not puzzles - listed alongside the puzzle/challenge
+# XML files in Puzzles/, not part of the playable set.
+NON_PUZZLE_FILES = {"challengesCategories", "tutorialsCategories"}
+
+
+def challenge_list() -> list:
+    """The /api/challenges answer: a live directory listing of the puzzle
+    XML files that actually exist, for challenge-list.html to link to.
+    Exposes nothing ALLOWED_STEAM_PUZZLE_PATTERN doesn't already let anyone
+    fetch by name; this just saves hand-maintaining that list as challenges
+    get added."""
+    ids = sorted(
+        p.stem for p in PUZZLES_DIR.glob("*.xml")
+        if p.stem not in NON_PUZZLE_FILES
+        # sandbox-*.xml (see sandbox.html / heal-sandbox.html) are test rigs,
+        # not real puzzles - keep them off the real puzzle browser.
+        and not p.stem.startswith("sandbox-")
+    )
+    names = puzzle_display_names()
+    return [{"id": id, "name": names.get(id)} for id in ids]
+
+
 def is_allowed(url_path: str) -> bool:
     path = url_path.split("?", 1)[0].lstrip("/")
     if path in ("", *ALLOWED_TOP_LEVEL_FILES):
@@ -293,38 +323,60 @@ def texture_manifest() -> dict:
     return {"colorMasks": masks, "sdOnly": sd_only}
 
 
+# Never part of the app, and big: skipped outright by export_site() rather
+# than walked and refused file by file.
+EXPORT_SKIPPED_DIRS = {".git", "node_modules"}
+
+
+def export_site(dest: Path) -> None:
+    """Writes everything the server serves into `dest` as plain files, for a
+    static host (Cloudflare Pages) that can't run this script.
+
+    Every file is_allowed() accepts is copied to the same path under `dest`,
+    and the two endpoints' answers go to api/challenges and api/textures -
+    the paths the client fetches. Directory symlinks are followed, as the
+    server follows them when it opens a file: the challenge menu's
+    Payload/itactics.app/Puzzles/challengesCategories.xml is only reachable
+    through one. `dest` must be empty or not exist yet, so nothing is left
+    over from an earlier export.
+    """
+    if os.path.isdir(dest) and os.listdir(dest):
+        raise FileExistsError(f"{dest} isn't empty - export into a new folder")
+    dest_real = os.path.realpath(dest)
+    for dirpath, dirnames, filenames in os.walk(REPO_ROOT, followlinks=True):
+        # dest itself is skipped too: an export into a folder the allowlist
+        # covers (anywhere under client/dist/) would otherwise copy itself.
+        dirnames[:] = [
+            d for d in dirnames
+            if d not in EXPORT_SKIPPED_DIRS
+            and os.path.realpath(os.path.join(dirpath, d)) != dest_real
+        ]
+        for name in filenames:
+            source = Path(dirpath, name)
+            rel = source.relative_to(REPO_ROOT).as_posix()
+            if is_allowed(rel):
+                target = dest / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+    api = dest / "api"
+    api.mkdir(parents=True, exist_ok=True)
+    (api / "challenges").write_text(json.dumps(challenge_list()))
+    (api / "textures").write_text(json.dumps(texture_manifest()))
+
+
 class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
 
     def do_GET(self):
-        # Not a file - a live directory listing of the puzzle XML files that
-        # actually exist, for challenge-list.html to link to. Exposes
-        # nothing ALLOWED_STEAM_PUZZLE_PATTERN doesn't already let anyone
-        # fetch by name; this just saves hand-maintaining that list as
-        # challenges get added.
+        # Not files - see challenge_list() and texture_manifest().
         if self.path.split("?", 1)[0] == "/api/challenges":
-            self._serve_json(self._challenge_list())
+            self._serve_json(challenge_list())
             return
         if self.path.split("?", 1)[0] == "/api/textures":
             self._serve_json(texture_manifest())
             return
         super().do_GET()
-
-    # Catalog files, not puzzles - listed alongside the puzzle/challenge
-    # XML files in Puzzles/, not part of the playable set.
-    NON_PUZZLE_FILES = {"challengesCategories", "tutorialsCategories"}
-
-    def _challenge_list(self) -> list:
-        ids = sorted(
-            p.stem for p in PUZZLES_DIR.glob("*.xml")
-            if p.stem not in self.NON_PUZZLE_FILES
-            # sandbox-*.xml (see sandbox.html / heal-sandbox.html) are test rigs,
-            # not real puzzles - keep them off the real puzzle browser.
-            and not p.stem.startswith("sandbox-")
-        )
-        names = puzzle_display_names()
-        return [{"id": id, "name": names.get(id)} for id in ids]
 
     def _serve_json(self, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -335,7 +387,15 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def send_head(self):
-        if not is_allowed(self.path):
+        # Check the file that will actually be opened, not the request text:
+        # translate_path() decodes %xx and resolves "..", so checking the
+        # text let /client/dist/..%2f..%2fserve.py (or a plain ../.. sent
+        # as-is) through the client/dist/ prefix rule to any file in the
+        # repo. A directory comes out as its own path ("client/dist"), which
+        # nothing allows, so there are no listings either - only "/" itself,
+        # which serves index.html.
+        rel = Path(os.path.relpath(self.translate_path(self.path), REPO_ROOT))
+        if not is_allowed("" if rel == Path(".") else rel.as_posix()):
             self.send_error(404, "Not found")
             return None
         return super().send_head()
@@ -363,7 +423,23 @@ def lan_address() -> str:
 
 
 if __name__ == "__main__":
-    import os
+    parser = argparse.ArgumentParser(
+        description="Serve the remake, or export it for a static host."
+    )
+    parser.add_argument(
+        "--export",
+        metavar="DIR",
+        type=Path,
+        help="write the served files into DIR and exit instead of serving",
+    )
+    # parse_known_args, not parse_args: serving has always ignored its
+    # arguments (the port comes from PORT), so a start command that still
+    # passes the old [port] [--lan] keeps working.
+    args, _ = parser.parse_known_args()
+    if args.export is not None:
+        export_site(args.export)
+        print(f"Exported the app to {args.export}")
+        raise SystemExit
 
     port = int(os.environ.get("PORT", 8420))
     host = "0.0.0.0"
