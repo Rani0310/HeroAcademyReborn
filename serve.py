@@ -30,6 +30,12 @@ serving them, for a static host that can't run this script (Cloudflare
 Pages): every file the allowlist covers, at its own path, plus the two
 endpoints' answers as the files api/challenges and api/textures. DIR must
 be empty or not exist yet - see export_site().
+
+REDIRECT_TO=https://heroacademyreborn.pages.dev python3 serve.py serves
+nothing at all and sends every request to the same path and query on that
+address instead - for once the app has moved (Render, now that Cloudflare
+Pages hosts it). The redirect is a temporary one (302), so removing the
+variable again brings the app back here.
 """
 
 import argparse
@@ -368,10 +374,18 @@ def export_site(dest: Path) -> None:
 
 
 class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
+    # Where every request is sent instead of being served once the app has
+    # moved: the REDIRECT_TO environment variable (see __main__). None
+    # serves the app here as usual.
+    redirect_to = None
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
 
     def do_GET(self):
+        if self.redirect_to:
+            self._redirect()
+            return
         # Not files - see challenge_list() and texture_manifest().
         if self.path.split("?", 1)[0] == "/api/challenges":
             self._serve_json(challenge_list())
@@ -380,6 +394,26 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
             self._serve_json(texture_manifest())
             return
         super().do_GET()
+
+    def do_HEAD(self):
+        if self.redirect_to:
+            self._redirect()
+            return
+        super().do_HEAD()
+
+    def _redirect(self):
+        # A 302, not a 301: browsers keep a 301 more or less forever, so
+        # removing REDIRECT_TO again wouldn't bring back anyone already sent
+        # on. The address is always redirect_to plus this request's path and
+        # query, so no request can point it at another site:
+        # //evil.example/ becomes <redirect_to>/evil.example/.
+        self.send_response(302)
+        self.send_header(
+            "Location",
+            f"{self.redirect_to.rstrip('/')}/{self.path.lstrip('/')}",
+        )
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _serve_json(self, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -444,6 +478,17 @@ if __name__ == "__main__":
         print(f"Exported the app to {args.export}")
         raise SystemExit
 
+    redirect_to = os.environ.get("REDIRECT_TO", "").strip()
+    if redirect_to:
+        # A bare host (heroacademyreborn.pages.dev) would make every
+        # Location a path on this same server, which redirects again, and
+        # again - so refuse to start rather than loop.
+        if not redirect_to.startswith(("https://", "http://")):
+            raise SystemExit(
+                f"REDIRECT_TO must be a full address starting with https:// - got {redirect_to!r}"
+            )
+        AllowlistHandler.redirect_to = redirect_to
+
     port = int(os.environ.get("PORT", 8420))
     host = "0.0.0.0"
 
@@ -456,6 +501,8 @@ if __name__ == "__main__":
     )
 
     print(f"Serving the app at http://{host}:{port}/")
+    if redirect_to:
+        print(f"Redirecting every request to {redirect_to}")
 
     try:
         server.serve_forever()

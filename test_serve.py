@@ -1,5 +1,5 @@
-"""Tests for serve.py: its allowlist gate under attack, and --export, the
-folder Cloudflare Pages builds from.
+"""Tests for serve.py: its allowlist gate under attack, --export (the
+folder Cloudflare Pages builds from), and the REDIRECT_TO redirect.
 
 Run from the repo root after the workspaces are built, as CI does
 (client/dist/, rules/dist/ and assets/dist/ have to exist):
@@ -16,11 +16,13 @@ import http.server
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -52,6 +54,36 @@ class QuietHandler(serve.AllowlistHandler):
         pass
 
 
+def serve_in_background(test_class, handler):
+    """Starts `handler` on a free localhost port for the whole test class
+    and returns the port."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    test_class.addClassCleanup(server.server_close)
+    test_class.addClassCleanup(server.shutdown)
+    return server.server_address[1]
+
+
+def request(port, path, method="GET"):
+    """(status, Location header) for `path`. http.client sends the path
+    exactly as written - it doesn't resolve ".." or decode %xx the way a
+    browser or curl would - and doesn't follow redirects."""
+    conn = http.client.HTTPConnection("127.0.0.1", port)
+    try:
+        conn.request(method, path)
+        response = conn.getresponse()
+        response.read()
+        return response.status, response.getheader("Location")
+    finally:
+        conn.close()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
 class ServingTest(unittest.TestCase):
     """The live server's gate, attacked with the usual tricks. Every blocked
     path below leads to a file or folder that exists in the repo, so its 404
@@ -59,22 +91,10 @@ class ServingTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
-        cls.addClassCleanup(cls.server.server_close)
-        cls.addClassCleanup(cls.server.shutdown)
+        cls.port = serve_in_background(cls, QuietHandler)
 
     def status(self, path, method="GET"):
-        # http.client sends the path exactly as written - it doesn't resolve
-        # ".." or decode %xx the way a browser or curl would.
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1])
-        try:
-            conn.request(method, path)
-            response = conn.getresponse()
-            response.read()
-            return response.status
-        finally:
-            conn.close()
+        return request(self.port, path, method)[0]
 
     def test_serves_the_app(self):
         for path in [
@@ -116,6 +136,50 @@ class ServingTest(unittest.TestCase):
     def test_lists_no_folders(self):
         for path in ["/client/dist/", "/client/dist/../../re/", "/HeroAcademySteam/data/"]:
             self.assertEqual(self.status(path), 404, path)
+
+
+class RedirectingHandler(QuietHandler):
+    # The trailing slash is deliberate: it mustn't double up in Locations.
+    redirect_to = "https://example.pages.dev/"
+
+
+class RedirectTest(unittest.TestCase):
+    """With REDIRECT_TO set, nothing is served: every request is sent on to
+    the same path and query on the new site."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.port = serve_in_background(cls, RedirectingHandler)
+
+    def test_sends_every_request_to_the_same_path_on_the_new_site(self):
+        for path in [
+            "/",
+            "/index.html?screen=board&id=challenge082",
+            "/HeroAcademySteam/data/database.xml",
+            "/api/textures",
+            "/serve.py",
+            "/no/such/file",
+        ]:
+            for method in ("GET", "HEAD"):
+                self.assertEqual(
+                    request(self.port, path, method),
+                    # 302, not 301, so removing REDIRECT_TO undoes it.
+                    (302, f"https://example.pages.dev{path}"),
+                    f"{method} {path}",
+                )
+
+    def test_never_points_at_another_site(self):
+        for path in [
+            "//evil.example/",
+            "//evil.example/..",
+            "/client/dist/..%2f..%2fserve.py",
+            "http://evil.example/",
+        ]:
+            status, location = request(self.port, path)
+            self.assertEqual(status, 302, path)
+            self.assertEqual(
+                urllib.parse.urlsplit(location).netloc, "example.pages.dev", path
+            )
 
 
 class ExportTest(unittest.TestCase):
@@ -269,6 +333,44 @@ class CommandLineTest(unittest.TestCase):
             server.terminate()
             server.communicate(timeout=10)
         self.assertTrue(line.startswith("Serving the app at"), line)
+
+    def test_redirect_to_turns_the_server_into_a_redirect(self):
+        port = free_port()
+        server = subprocess.Popen(
+            [sys.executable, "-B", "-u", "serve.py"],
+            cwd=REPO_ROOT,
+            env=dict(os.environ, PORT=str(port), REDIRECT_TO="https://example.pages.dev"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            # Printed once it's listening.
+            self.assertTrue(server.stdout.readline().startswith("Serving the app at"))
+            self.assertEqual(
+                server.stdout.readline().strip(),
+                "Redirecting every request to https://example.pages.dev",
+            )
+            self.assertEqual(
+                request(port, "/index.html?screen=board&id=challenge082"),
+                (302, "https://example.pages.dev/index.html?screen=board&id=challenge082"),
+            )
+        finally:
+            server.terminate()
+            server.communicate(timeout=10)
+
+    def test_redirect_to_without_https_refuses_to_start(self):
+        # A bare host would redirect to a path on this same server, forever.
+        run = subprocess.run(
+            [sys.executable, "-B", "serve.py"],
+            cwd=REPO_ROOT,
+            env=dict(os.environ, PORT=str(free_port()), REDIRECT_TO="heroacademyreborn.pages.dev"),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("REDIRECT_TO must be a full address", run.stderr)
 
 
 class RepoTest(unittest.TestCase):
