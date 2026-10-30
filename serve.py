@@ -213,6 +213,9 @@ ALLOWED_TOP_LEVEL_FILES = {
     "sandbox.html",
     "heal-sandbox.html",
     "deck-sandbox.html",
+    # Cloudflare Pages' not-found page (see --export) - without it Pages
+    # answers every missing file with index.html and a 200.
+    "404.html",
 }
 
 # Puzzle XML files actually present, one dir up from
