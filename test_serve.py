@@ -174,6 +174,11 @@ class ExportTest(unittest.TestCase):
         ]:
             self.assertFalse((self.dest / rel).exists(), rel)
 
+    def test_has_a_top_level_404_page(self):
+        # Without one, Cloudflare Pages answers every missing file with
+        # index.html and a 200 instead of a 404.
+        self.assertTrue((self.dest / "404.html").is_file())
+
     def test_writes_the_endpoints_answers_where_the_client_fetches_them(self):
         self.assertEqual(
             json.loads((self.dest / "api/challenges").read_text()),
