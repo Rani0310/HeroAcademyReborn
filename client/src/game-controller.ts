@@ -5769,7 +5769,7 @@ export class GameController {
         flinchOf,
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
-        shoveSecs: shoveSeconds(spec),
+        shoveSecs: shoveSeconds(spec, lunge !== null),
         // A single hit from an arcing attacker hops its survivors over;
         // several take the eased move (FUN_0044af60).
         hop: spec.arcingKnockback && tagTimes.length <= 1,
@@ -6760,10 +6760,18 @@ export class GameController {
     // state; these drive the visual catch-up (see #currentAnim's isShove
     // branch). A killed unit can be in here too - it rides the slide over
     // its KnockedOut fall.
+    // A unit moved twice - a TF2 scout the chieftain's blow knocks back
+    // and his pull brings in again - makes one move, from where it's drawn
+    // to where it ends: the original's record keeps one move a unit, which
+    // the pull rewrites (FUN_004314e0), and its CCMoveTo starts from where
+    // the unit is (0x4497f0).
     const slideByUnit = new Map<number, { from: GridPos; to: GridPos }>();
     for (const ev of events) {
       if (ev.type !== "knockback") continue;
-      slideByUnit.set(ev.unitId, { from: ev.from, to: ev.to });
+      slideByUnit.set(ev.unitId, {
+        from: slideByUnit.get(ev.unitId)?.from ?? ev.from,
+        to: ev.to,
+      });
       const u = this.#unitById(ev.unitId);
       if (u) {
         this.ui.log(`${u.typeName} is knocked to (${ev.to.x},${ev.to.y}).`);

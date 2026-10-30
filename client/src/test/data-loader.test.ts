@@ -33,7 +33,7 @@ const DB = `<database>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
@@ -399,6 +399,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.diesOnKnockOut, true);
   equal(knight.soulLeech, true);
   equal(knight.apForStomp, true);
+  equal(knight.autoKnockback, true);
   // <Bloodrage> means the bloodrageBuff spec itself.
   equal(knight.bloodrage, buffs.get("bloodrageBuff"));
   deepEqual(knight.heal, {
@@ -532,6 +533,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
+  equal(bare.autoKnockback, false);
   equal(bare.aura, null);
   equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);

@@ -103,6 +103,7 @@ export async function loadDatabase(
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
+      autoKnockback: hasChild(entityEl, "AutoKnockback"),
       aura: parseUnitAura(entityEl, name),
       // The original looks the buff up by this literal name (0x51f214).
       bloodrage: hasChild(entityEl, "Bloodrage")

@@ -79,6 +79,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     inanimate: false,
     victoryUnit: false,
     notKnockbackable: false,
+    autoKnockback: false,
     aura: null,
     bloodrage: null,
     notEquippable: false,
@@ -267,6 +268,8 @@ const DATABASE = new Map<string, UnitStats>([
   ["idler", { ...LINKER, name: "idler" }],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
+  // A TF2 scout: any attack that leaves it standing knocks it back.
+  ["runner", stats({ name: "runner", autoKnockback: true })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
   ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
   // Another, with no BloodRage art to climb to.
@@ -8039,6 +8042,28 @@ test("a chieftain lunges with his AttackMove: easing in from the square he left 
   near(xAt(advance(200)), 3, "on the landing square at the 0.4s hit");
 });
 
+test("a unit that's always knocked back goes on from the chieftain's lunge over a second, easing out from the blow", async () => {
+  const b = await board(
+    [placed("chieftain", 1, 2), placed("runner", 4, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["chieftain", "runner"],
+  );
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(4, 2);
+  const runner = b.unit("runner");
+  deepEqual([runner.x, runner.y], [5, 2], "in the rules, a square on");
+  /** Where it's drawn: mid-shove, or on its own square once it's there. */
+  const xAt = (frame: RenderState) =>
+    frame.visualPositions.get(runner.id)?.x ?? runner.x;
+  equal(xAt(b.advance(400)), 4, "still at the 0.4s hit");
+  equal(b.clip(runner), "Damaged");
+  near(xAt(b.advance(500)), 4.5, "halfway half a second on");
+  equal(xAt(b.advance(500)), 5, "there a second on");
+});
+
 test("a chieftain with no art still lunges: beside the orc, his blow landing at once", async () => {
   const { game, unit, log } = await board([
     placed("chieftain", 1, 2),
@@ -8178,6 +8203,28 @@ test("only the other side counts as hurt: a spin that catches an ally of his too
   game.handleTileClick(5, 2);
   deepEqual([unit("orc").hp, unit("knight").hp], [700, 800]);
   equal(clip(unit("reckless")), "Attack");
+});
+
+test("a unit his blow knocks back and his pull brings in again never leaves its square: it just flinches", async () => {
+  const b = await board(
+    [placed("chieftain", 4, 2), placed("runner", 5, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["chieftain", "runner"],
+  );
+  b.game.handleTileClick(4, 2);
+  b.game.handleTileClick(5, 2);
+  const runner = b.unit("runner");
+  deepEqual([runner.x, runner.y], [5, 2], "in the rules, back where it was");
+  const drawn = [b.frames.at(-1)!];
+  for (let ms = 0; ms < 1000; ms += 50) drawn.push(b.advance(50));
+  deepEqual(
+    [...new Set(drawn.map((f) => f.visualPositions.get(runner.id)?.x ?? 5))],
+    [5],
+  );
+  ok(b.clips(runner).includes("Damaged"));
 });
 
 test("one who only draws enemies in plays his Ability when he draws one, and loads every spin's effects with the board", async () => {

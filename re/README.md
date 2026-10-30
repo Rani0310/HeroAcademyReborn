@@ -916,17 +916,66 @@ from beside it hits.
   flag set, it calls `FUN_0044e6e0` with that unit and the attacker, and
   `1` for a Manhattan distance (`0` would ask for the larger of the two
   offsets). At a distance of 1 or less, the knockback is off for that
-  unit. The applier's other path, for an `<AutoKnockback/>` type
-  (`+0x19d & 2`, only the TF2 scout), is OR'd with this one and doesn't
-  read the flag, so a scout is still moved. That path isn't ported.
+  unit. The applier's other path, for an `<AutoKnockback/>` type (see
+  the scout's section below), is OR'd with this one and doesn't read the
+  flag, so a scout is still moved.
 
 Ported in `rules/src/combat.ts` `resolveHits()`
-(`AttackSpec.rangedOnlyKnockback`) and `client/src/data-loader.ts`.
+(`AttackSpec.rangedOnlyKnockback`) and `client/src/data-loader.ts`. Test
+board: `sandbox.html` → "TF2 knockback" (`Puzzles/sandbox-knockback.xml`).
 
 On Skirmish (102), the soldier can walk onto the priestess's body at 4,2
 and strike the impaler at 4,3 from beside it. The impaler falls where it
 stands, and the soldier can walk onto its body too, winning that action
 point back.
+
+### The TF2 scout's auto knockback (confirmed 2026-10-29)
+
+The scout's `<AutoKnockback/>` (the only one in the data) gets it knocked
+back by any attack, whatever the attacker's own knockback. The tag sets
+the type flag `+0x19d & 2` (`0x49013b`).
+
+- **The test.** The knockback applier (`FUN_00450b20`) moves a unit if
+  either of two things holds (`0x450b5f`-`0x450bb3`), and the unit's type
+  isn't NotKnockbackable:
+  - the hit's own knockback: the attacker's isn't 0, the resolver didn't
+    pass its MagnetRange flag (`0x44738c`), and it isn't a ranged-only
+    knockback struck from beside;
+  - an AutoKnockback type whose state isn't 9 (knocked out) or 10. The
+    damage call that comes first (`FUN_00448a70`, through `FUN_004490e0`
+    and `FUN_00449180`) knocks a unit out at 0 HP (`FUN_00448ee0`, state 9
+    at `0x449099`), so this only moves a scout the hit leaves standing.
+- **How.** Only the hit's own knockback can pull: the direction is turned
+  round for a negative knockback only when the first test holds. The
+  distance is the attacker's knockback's size, at least 1 for an
+  AutoKnockback type. So a spy's blow (no knockback) knocks a scout a
+  square away, and the chieftain's (-1, and a MagnetRange) does too.
+- **Which way** (`FUN_00450a60`): away from the attacker, or for a radial
+  blast away from the impact square. For an AutoKnockback type with no
+  way out from there (it was the target), it's away from the attacker
+  after all.
+- **Only for an attack's hits.** The resolver calls this for each hit that
+  took HP (`local_cc > 0`, `0x4473a4`). A cast's push (`FUN_00436030`) runs
+  only for a power whose own knockback is above 0 (`0x42c755`), when the
+  first test already holds for everyone.
+- **The chieftain's pull.** `FUN_0044fd00` gathers the enemies around him
+  from the board after his hits, so a scout his blow knocked back is
+  gathered from where it landed, and pulled back. Each pull rewrites the
+  unit's from and to in the action's record (`FUN_004314e0` finds the
+  existing entry), so the record shows only the pull.
+- **After a lunge** there's no pull, and the scout's knockback takes 1s
+  (see the chieftain's lunge).
+
+Ported in `rules/src/combat.ts` (`resolveHits()`, `magnetPull()`;
+`UnitStats.autoKnockback`), `client/src/data-loader.ts` and
+`client/src/hit-reaction.ts` (`shoveSeconds`, `LUNGE_SHOVE_SECONDS`). The
+client draws a unit moved twice in one action as one move, from where it
+stood to where it ends, as the original's record and `CCMoveTo` do
+(`game-controller.ts` `#playEventReactions`). Test board: `sandbox.html` →
+"TF2 knockback" (`Puzzles/sandbox-knockback.xml`).
+
+Not ported: the original shoves only on a hit that took HP. The remake
+shoves on any hit a barrier didn't block, even one that took none.
 
 ### The TF2 heavy's spin-up (confirmed 2026-10-27)
 
@@ -1852,9 +1901,11 @@ Read from raw disassembly:
   lands.
 - **What he knocks back** (`FUN_00431590`): a knockback from an attacker
   with a MagnetRange takes 1s (`fld1`, `0x43160f`) when he moved in the
-  action (`FUN_00435c60`), else 0.3s. The 1s can't show: a MagnetRange
-  attacker's blow moves only AutoKnockback units (a TF2 type), and he
-  doesn't pull after a lunge. So it isn't ported.
+  action (`FUN_00435c60`: his clip in it is anim type 10 or 39, the
+  AttackMove), else 0.3s. He doesn't pull after a lunge, so the 1s shows
+  only on a unit his blow moves: an AutoKnockback one, the TF2 scout (see
+  "The TF2 scout's auto knockback"). Ported in `hit-reaction.ts`
+  `shoveSeconds`.
 
 On "Clear a Path" (challenge042) the chieftain on 2,0 lunges at the
 weakened knight on 4,0, landing on 3,0, for 160.

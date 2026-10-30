@@ -581,6 +581,17 @@ export interface UnitStats {
   /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
   notKnockbackable: boolean;
   /**
+   * `<AutoKnockback/>` (the TF2 scout), `+0x19d & 2` (0x49013b): any
+   * attack's hit that leaves it standing moves it, at least a square and
+   * always away, even when the attacker's own knockback wouldn't - none,
+   * a MagnetRange, or a ranged-only one from beside (FUN_00450b20's second
+   * test, 0x450b8b-0x450ba3; a unit the hit knocks out is in state 9 by
+   * then, 0x449099). In a radial blast it isn't left on the impact square:
+   * with no way out from there it's moved away from the attacker
+   * (FUN_00450a60).
+   */
+  autoKnockback: boolean;
+  /**
    * `<CanDualWield/>`: on a unit (the ninja, the gunner) and on a weapon
    * (`weapon`, `tf2-gun`). A unit that has it, carrying gear that has it,
    * swings with its AttackUpgrade clip (see the client's hit-reaction.ts).

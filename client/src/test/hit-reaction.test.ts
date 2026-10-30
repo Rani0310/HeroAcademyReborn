@@ -4,6 +4,7 @@ import { deepEqual, equal } from "node:assert/strict";
 import {
   ARCING_SHOVE_SECONDS,
   DAMAGE_FLYOUT_DELAY_SECONDS,
+  LUNGE_SHOVE_SECONDS,
   MAGNET_SHOVE_SECONDS,
   SHOVE_SECONDS,
   arcingHop,
@@ -184,15 +185,18 @@ test("arcingHop: across evenly, up in a 120-unit arc and down, one turn - the ot
   deepEqual(arcingHop(-1, 0.6, 1), { progress: 0, lift: 0, spin: 0 });
 });
 
-test("shoveSeconds: 0.1s, or 0.3s for a magnet pull and 0.6s for an arcing knockback", () => {
+test("shoveSeconds: 0.1s, or 0.3s for a magnet pull - a second after his lunge - and 0.6s for an arcing knockback", () => {
   equal(SHOVE_SECONDS, 0.1);
   equal(MAGNET_SHOVE_SECONDS, 0.3);
+  equal(LUNGE_SHOVE_SECONDS, 1);
   equal(ARCING_SHOVE_SECONDS, 0.6);
-  // The knight, the impaler's pull, a cast with no attacker.
+  // The knight, the impaler's pull, a cast with no attacker - lunge or not.
   equal(shoveSeconds({ arcingKnockback: false, magnetRange: 0 }), 0.1);
+  equal(shoveSeconds({ arcingKnockback: false, magnetRange: 0 }, true), 0.1);
   equal(shoveSeconds(null), 0.1);
-  // The chieftain.
+  // The chieftain, and the scout his lunge knocks back.
   equal(shoveSeconds({ arcingKnockback: false, magnetRange: 2 }), 0.3);
+  equal(shoveSeconds({ arcingKnockback: false, magnetRange: 2 }, true), 1);
   // The bazooka; arcing is checked first.
   equal(shoveSeconds({ arcingKnockback: true, magnetRange: 0 }), 0.6);
   equal(shoveSeconds({ arcingKnockback: true, magnetRange: 2 }), 0.6);

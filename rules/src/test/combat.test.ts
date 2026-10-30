@@ -3132,6 +3132,230 @@ test("magnet pull: none after a lunge, and a magnet attacker's blow shoves nothi
   );
 });
 
+/** A TF2 scout: `<AutoKnockback/>`, on `hp` of 650. */
+const scout = (player: number, x: number, y: number, hp = 650) => {
+  const unit = createUnit(
+    "scout",
+    unitStats({ hitpoints: 650, autoKnockback: true }),
+    player,
+    x,
+    y,
+  );
+  unit.hp = hp;
+  return unit;
+};
+/** Where `unitId` was knocked to, "x,y", or "stays". */
+const knockedTo = (
+  result: {
+    hits: { unitId: number; knockbackTo?: { x: number; y: number } }[];
+  },
+  unitId: number,
+) => {
+  const to = result.hits.find((h) => h.unitId === unitId)!.knockbackTo;
+  return to ? `${to.x},${to.y}` : "stays";
+};
+
+test("auto knockback: an attack with no knockback still moves an <AutoKnockback/> unit a square away - not another unit", () => {
+  const spy = createUnit("spy", unitStats({ power: 200 }), 0, 2, 2);
+  const runner = scout(1, 3, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 2, 3);
+  const state = gameState([spy, runner, knight]);
+  const onScout = resolveAttack(state, spy.id, runner.id);
+  equal(knockedTo(onScout, runner.id), "4,2");
+  deepEqual(eventTypes(onScout.events), ["damage", "knockback"]);
+  equal(knockedTo(resolveAttack(state, spy.id, knight.id), knight.id), "stays");
+});
+
+test("auto knockback: a scout the hit knocks out falls where it stands, but an attacker's own knockback still moves its body", () => {
+  const strike = (knockback: number) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 200, attack: { knockback } }),
+      0,
+      2,
+      2,
+    );
+    const runner = scout(1, 3, 2, 150);
+    const result = resolveAttack(
+      gameState([attacker, runner]),
+      attacker.id,
+      runner.id,
+    );
+    return [eventTypes(result.events), knockedTo(result, runner.id)];
+  };
+  deepEqual(strike(0), [["damage", "ko"], "stays"]);
+  deepEqual(strike(1), [["damage", "knockback", "ko"], "4,2"]);
+});
+
+test("auto knockback: the TF2 soldier's blow from beside moves a scout, though not another unit", () => {
+  const soldier = createUnit(
+    "soldier",
+    unitStats({
+      power: 300,
+      attack: { knockback: 1, rangedOnlyKnockback: true },
+    }),
+    0,
+    2,
+    2,
+  );
+  const runner = scout(1, 2, 1);
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([soldier, runner, knight]);
+  equal(
+    knockedTo(resolveAttack(state, soldier.id, runner.id), runner.id),
+    "2,0",
+  );
+  equal(
+    knockedTo(resolveAttack(state, soldier.id, knight.id), knight.id),
+    "stays",
+  );
+});
+
+test("auto knockback: an attacker's own knockback moves a scout as it would anyone - a pull pulls it, two squares go two", () => {
+  const strike = (knockback: number) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 100, attack: { knockback } }),
+      0,
+      1,
+      2,
+    );
+    const runner = scout(1, 4, 2);
+    return knockedTo(
+      resolveAttack(gameState([attacker, runner]), attacker.id, runner.id),
+      runner.id,
+    );
+  };
+  equal(strike(-1), "3,2");
+  equal(strike(2), "6,2");
+});
+
+test("auto knockback: a magnet attacker's blow knocks a scout a square away, then his pull brings it back", () => {
+  const chief = spinner(4, 2);
+  const runner = scout(1, 5, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([chief, runner, knight]);
+  const result = resolveAttack(state, chief.id, runner.id);
+  equal(knockedTo(result, runner.id), "6,2");
+  equal(knockedTo(result, knight.id), "stays");
+  deepEqual(
+    result.events.flatMap((e) =>
+      e.type === "knockback" ? [[e.unitId, e.from, e.to]] : [],
+    ),
+    [
+      [runner.id, { x: 5, y: 2 }, { x: 6, y: 2 }],
+      [runner.id, { x: 6, y: 2 }, { x: 5, y: 2 }],
+    ],
+  );
+  applyAttackResult(state, result);
+  deepEqual([runner.x, runner.y], [5, 2]);
+});
+
+test("auto knockback: a magnet attacker's pull gathers from where his blow left a scout", () => {
+  // Knocked to 7,2 by a chieftain with a wider blast, three squares from
+  // him: out of his MagnetRange.
+  const wide = createUnit(
+    "chieftain",
+    unitStats({
+      aoeRadius: 2,
+      attack: { aoeDamageConservation: 1, knockback: -1, magnetRange: 2 },
+    }),
+    0,
+    4,
+    2,
+  );
+  const far = scout(1, 6, 2);
+  const out = resolveAttack(gameState([wide, far]), wide.id, far.id);
+  equal(knockedTo(out, far.id), "7,2");
+  deepEqual(out.pulled, []);
+
+  /** Each pull when the chieftain on 4,2 strikes the first of `units`. */
+  const pullsOf = (...units: ReturnType<typeof createUnit>[]) => {
+    const chief = spinner(4, 2);
+    return resolveAttack(
+      gameState([chief, ...units]),
+      chief.id,
+      units[0].id,
+    ).pulled.map((p) => [p.unitId, `${p.to.x},${p.to.y}`]);
+  };
+  // Knocked from 5,2 to 6,2: the square it left is free for the knight on
+  // 6,1, which then stands in its way back.
+  const right = scout(1, 5, 2);
+  const knight = createUnit("k", unitStats(), 1, 6, 1);
+  deepEqual(pullsOf(right, knight), [[knight.id, "5,2"]]);
+  // Knocked from 4,1 to 4,0, it's gathered before the knight on 5,0 - the
+  // board's order goes by where they stand - and takes 4,1 back first.
+  const above = scout(1, 4, 1);
+  const beside = createUnit("b", unitStats(), 1, 5, 0);
+  deepEqual(pullsOf(above, beside), [[above.id, "4,1"]]);
+});
+
+test("auto knockback: a scout at a radial blast's impact is moved away from the attacker, where another unit stays", () => {
+  const bazooka = (x: number) =>
+    createUnit(
+      "bazooka",
+      unitStats({
+        power: 300,
+        aoeRadius: 1,
+        attack: { knockback: 1, radialKnockback: true },
+      }),
+      0,
+      x,
+      2,
+    );
+  const gunner = bazooka(1);
+  const runner = scout(1, 4, 2);
+  equal(
+    knockedTo(
+      resolveAttack(gameState([gunner, runner]), gunner.id, runner.id),
+      runner.id,
+    ),
+    "5,2",
+  );
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  equal(
+    knockedTo(
+      resolveAttack(gameState([gunner, knight]), gunner.id, knight.id),
+      knight.id,
+    ),
+    "stays",
+  );
+});
+
+test("auto knockback: a lunging magnet attacker knocks a scout a square on from where he lands, and doesn't pull it", () => {
+  const lunger = spinner(1, 2);
+  lunger.stats.attack.intercept = 4;
+  const runner = scout(1, 4, 2);
+  const result = resolveAttack(
+    gameState([lunger, runner]),
+    lunger.id,
+    runner.id,
+  );
+  deepEqual(result.lunge?.to, { x: 3, y: 2 });
+  equal(knockedTo(result, runner.id), "5,2");
+  deepEqual(result.pulled, []);
+});
+
+test("auto knockback: an area cast with no push of its own moves no scout", () => {
+  const runner = scout(1, 5, 2);
+  const result = resolveAreaCast(
+    gameState([runner]),
+    { x: 4, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "Magic",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+  equal(result.hits[0].hpAfter, 550);
+  equal(knockedTo(result, runner.id), "stays");
+});
+
 test("AoE: an attacker without a corpse explosion spreads no blast from a body", () => {
   // A made-up wraith with a blast: its consume stomps the body and hits
   // nothing else (FUN_00445cd0 at 0x445e18).

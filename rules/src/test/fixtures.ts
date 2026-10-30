@@ -105,6 +105,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     inanimate: false,
     victoryUnit: false,
     notKnockbackable: false,
+    autoKnockback: false,
     aura: null,
     bloodrage: null,
     notEquippable: false,

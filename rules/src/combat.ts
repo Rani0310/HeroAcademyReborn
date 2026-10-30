@@ -608,7 +608,7 @@ interface HitResolutionParams {
   cutdownBonus?: number;
   /** Whether a hit on a Wounded unit gets EXECUTE_BONUS on top - an attack's AttackSpec.execute. Defaults to false. */
   execute?: boolean;
-  /** The unit striking, for its backstab (see isBackstab) - absent for an area cast, which has none. */
+  /** The unit striking, for its backstab (see isBackstab) and its knockback - absent for an area cast, which has none. */
   striker?: Unit;
 }
 
@@ -802,20 +802,43 @@ function resolveHits(
     // slides to the new tile as it falls (the client rides the KnockedOut
     // clip over the same from/to). A barrier that ate the hit also stops
     // the shove, and a <NotKnockbackable/> unit (a crystal) never moves.
-    // A rangedOnlyKnockback striker (the TF2 soldier) moves nobody from
-    // beside him (FUN_00450b20 at 0x450b6b). Units already knocked out
-    // before this attack never reach here - attackTargets/resolveAreaCast
-    // exclude them.
-    if (
+    // Units already knocked out before this attack never reach here -
+    // attackTargets/resolveAreaCast exclude them. FUN_00450b20 moves a
+    // unit for either of two reasons:
+    // - the hit's own knockback, unless the striker has a MagnetRange (his
+    //   pull comes after, 0x44738c) or a rangedOnlyKnockback (the TF2
+    //   soldier) and strikes from beside (0x450b6b);
+    // - an attack's hit on an <AutoKnockback/> unit (the TF2 scout) that
+    //   leaves it standing, which moves it at least a square, and always
+    //   away (0x450b8b). A cast's push is sweepAside instead.
+    const ownShove =
       knockback !== 0 &&
-      !blockedByBarrier &&
-      !unit.stats.notKnockbackable &&
+      !(striker && striker.stats.attack.magnetRange > 0) &&
       !(
         striker?.stats.attack.rangedOnlyKnockback &&
         manhattanDistance(striker, unit) <= 1
-      )
+      );
+    const autoShove = !!striker && unit.stats.autoKnockback && !knockedOut;
+    if (
+      (ownShove || autoShove) &&
+      !blockedByBarrier &&
+      !unit.stats.notKnockbackable
     ) {
-      const to = resolveShove(state, shoveOrigin, unit, knockback);
+      // An AutoKnockback unit on a radial blast's impact square has no way
+      // out from there, so it goes away from the striker (FUN_00450a60).
+      const origin =
+        striker &&
+        unit.stats.autoKnockback &&
+        unit.x === shoveOrigin.x &&
+        unit.y === shoveOrigin.y
+          ? striker
+          : shoveOrigin;
+      const to = resolveShove(
+        state,
+        origin,
+        unit,
+        ownShove ? knockback : Math.max(1, Math.abs(knockback)),
+      );
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
         shoveClaimed.add(key);
@@ -852,7 +875,9 @@ function resolveHits(
  * same order chainArc's ties follow), each landing before the next, so the
  * first to a square takes it; a unit beside him has nowhere to go. A
  * `<NotKnockbackable/>` unit (a crystal) never moves, and one the hits
- * killed outright is gone. Standing units block, as for any shove.
+ * killed outright is gone. Standing units block, as for any shove. It
+ * reads the board as his hits left it: an `<AutoKnockback/>` unit his blow
+ * knocked back a square is gathered, and pulled, from there.
  */
 function magnetPull(
   state: GameState,
@@ -863,7 +888,9 @@ function magnetPull(
   const knockedOut = new Set(
     hits.filter((h) => h.knockedOut).map((h) => h.unitId),
   );
-  const moved = new Map<number, GridPos>();
+  const moved = new Map<number, GridPos>(
+    hits.flatMap((h) => (h.knockbackTo ? [[h.unitId, h.knockbackTo]] : [])),
+  );
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
   const blocked = (x: number, y: number, mover: Unit) =>
     state.units.some((u) => {
@@ -875,28 +902,34 @@ function magnetPull(
     .filter(
       (u) =>
         u.player !== attacker.player &&
-        withinRadius(u, attacker, spec.magnetRange, spec.aoeUsesGridDistance),
+        withinRadius(
+          posOf(u),
+          attacker,
+          spec.magnetRange,
+          spec.aoeUsesGridDistance,
+        ),
     )
-    .sort((a, b) => a.y - b.y || a.x - b.x);
+    .sort((a, b) => posOf(a).y - posOf(b).y || posOf(a).x - posOf(b).x);
   const out: { unitId: number; from: GridPos; to: GridPos }[] = [];
   const toward = Math.sign(spec.knockback);
   for (const unit of caught) {
     if (unit.stats.notKnockbackable) continue;
     if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
+    const from = posOf(unit);
     const step = {
-      x: Math.sign(unit.x - attacker.x) * toward,
-      y: Math.sign(unit.y - attacker.y) * toward,
+      x: Math.sign(from.x - attacker.x) * toward,
+      y: Math.sign(from.y - attacker.y) * toward,
     };
-    let pos = { x: unit.x, y: unit.y };
+    let pos = { x: from.x, y: from.y };
     for (let i = 0; i < Math.abs(spec.knockback); i++) {
       const next = { x: pos.x + step.x, y: pos.y + step.y };
       if (!inBounds(state.board, next.x, next.y)) break;
       if (blocked(next.x, next.y, unit)) break;
       pos = next;
     }
-    if (pos.x !== unit.x || pos.y !== unit.y) {
+    if (pos.x !== from.x || pos.y !== from.y) {
       moved.set(unit.id, pos);
-      out.push({ unitId: unit.id, from: { x: unit.x, y: unit.y }, to: pos });
+      out.push({ unitId: unit.id, from: { x: from.x, y: from.y }, to: pos });
     }
   }
   return out;
@@ -997,10 +1030,11 @@ export function resolveAttack(
         ? spec.meleeDamageMultiplier
         : spec.rangedDamageMultiplier,
       damageType: attacker.stats.damageType,
-      // A magnet attacker's blow moves nobody itself (FUN_004460d0 passes
-      // MagnetRange > 0 at 0x44738c, which FUN_00450b20 takes as "don't");
-      // its pull comes after, below.
-      knockback: spec.magnetRange > 0 ? 0 : spec.knockback,
+      // A magnet attacker's blow moves nobody but an AutoKnockback unit
+      // (FUN_004460d0 passes MagnetRange > 0 at 0x44738c, which
+      // FUN_00450b20 takes as "not its own knockback"); his pull comes
+      // after, below.
+      knockback: spec.knockback,
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
