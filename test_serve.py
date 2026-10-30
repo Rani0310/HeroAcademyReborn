@@ -1,4 +1,5 @@
-"""Tests for serve.py's --export, the folder Cloudflare Pages builds from.
+"""Tests for serve.py: its allowlist gate under attack, and --export, the
+folder Cloudflare Pages builds from.
 
 Run from the repo root after the workspaces are built, as CI does
 (client/dist/, rules/dist/ and assets/dist/ have to exist):
@@ -10,6 +11,7 @@ serve.py's allowlist, so it's never served or exported.
 """
 
 import filecmp
+import http.client
 import http.server
 import json
 import os
@@ -48,6 +50,72 @@ def exported_files(dest: Path) -> set:
 class QuietHandler(serve.AllowlistHandler):
     def log_message(self, format, *args):
         pass
+
+
+class ServingTest(unittest.TestCase):
+    """The live server's gate, attacked with the usual tricks. Every blocked
+    path below leads to a file or folder that exists in the repo, so its 404
+    comes from the gate, not from a missing file."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(cls.server.shutdown)
+
+    def status(self, path, method="GET"):
+        # http.client sends the path exactly as written - it doesn't resolve
+        # ".." or decode %xx the way a browser or curl would.
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1])
+        try:
+            conn.request(method, path)
+            response = conn.getresponse()
+            response.read()
+            return response.status
+        finally:
+            conn.close()
+
+    def test_serves_the_app(self):
+        for path in [
+            "/",
+            "/index.html",
+            "/index.html?screen=board&id=challenge082",
+            "/client/dist/app.js",
+            "/rules/dist/index.js",
+            "/assets/dist/index.js",
+            "/HeroAcademySteam/data/database.xml",
+            "/HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
+            "/Payload/itactics.app/Puzzles/challengesCategories.xml",
+            "/api/challenges",
+            "/api/textures",
+        ]:
+            self.assertEqual(self.status(path), 200, path)
+
+    def test_refuses_paths_that_climb_out_of_a_served_folder(self):
+        for path in [
+            "/serve.py",
+            "/client/dist/../../serve.py",
+            "/client/dist/..%2f..%2fserve.py",
+            "/client/dist/..%2F..%2Fserve.py",
+            "/client/dist/%2e%2e/%2e%2e/serve.py",
+            "/client/dist/%2E%2E%2F%2E%2E%2Fserve.py",
+            "//client/dist/../../serve.py",
+            "/client/dist/../../serve.py?x=1",
+            "/client/dist/app.js/../../../serve.py",
+            "/client/dist/../src/puppet-loader.ts",
+            "/rules/dist/../../package.json",
+            "/assets/dist/../../package.json",
+            "/index.html/../serve.py",
+            "/client/dist/../../.gitignore",
+            "/client/dist/../../client/dist/../../README.md",
+        ]:
+            for method in ("GET", "HEAD"):
+                self.assertEqual(self.status(path, method), 404, f"{method} {path}")
+
+    def test_lists_no_folders(self):
+        for path in ["/client/dist/", "/client/dist/../../re/", "/HeroAcademySteam/data/"]:
+            self.assertEqual(self.status(path), 404, path)
 
 
 class ExportTest(unittest.TestCase):

@@ -387,7 +387,15 @@ class AllowlistHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def send_head(self):
-        if not is_allowed(self.path):
+        # Check the file that will actually be opened, not the request text:
+        # translate_path() decodes %xx and resolves "..", so checking the
+        # text let /client/dist/..%2f..%2fserve.py (or a plain ../.. sent
+        # as-is) through the client/dist/ prefix rule to any file in the
+        # repo. A directory comes out as its own path ("client/dist"), which
+        # nothing allows, so there are no listings either - only "/" itself,
+        # which serves index.html.
+        rel = Path(os.path.relpath(self.translate_path(self.path), REPO_ROOT))
+        if not is_allowed("" if rel == Path(".") else rel.as_posix()):
             self.send_error(404, "Not found")
             return None
         return super().send_head()
