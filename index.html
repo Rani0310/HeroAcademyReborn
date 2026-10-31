@@ -207,6 +207,47 @@
         gap: calc(12 * var(--u));
       }
 
+      /* The remake's link to its legal notice (legal.html) - the original
+         has nothing like it, so it's a small inactive menu button: their art
+         at the menu's scale (307 of its 356 wide), their lettering and
+         hover, but only a little wider than "Legal". The art's ends, 20 of
+         its pixels each side, are drawn whole as the borders; between them
+         it's a smooth shading, which is all that's narrowed. The 24 of room
+         either side of the text is the user's pick from mockups - roomier
+         than the original MainMenuButton's 10pt title insets, which end
+         right at the art's ends. It sits in the bottom-left corner at the
+         logo's margins (31 from the top, 41 from the right) mirrored. */
+      .home-screen .legal-link {
+        position: absolute;
+        left: calc(41 * var(--u));
+        bottom: calc(31 * var(--u));
+        display: flex;
+        align-items: center;
+        height: calc(86 * 307 / 356 * var(--u));
+        padding: 0 calc(24 * var(--u));
+        border-style: solid;
+        border-width: 0 calc(20 * 307 / 356 * var(--u));
+        border-image: url("HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png")
+          0 20 fill stretch;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(21 * var(--u));
+        letter-spacing: 0.03em;
+        color: #e4e9ee;
+        text-decoration: none;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+      }
+
+      /* Out over the borders too, to light the whole button as the menu's
+         do. */
+      .home-screen .legal-link:hover::after {
+        content: "";
+        position: absolute;
+        inset: 0 calc(-20 * 307 / 356 * var(--u));
+        background: rgba(255, 255, 255, 0.12);
+      }
+
       .menu-button {
         position: relative;
         display: block;
@@ -807,6 +848,10 @@
             <span>Training</span>
           </button>
         </nav>
+
+        <!-- The remake's own addition: a link out to its legal notice, a
+             page of its own (legal.html), drawn as a menu button. -->
+        <a class="legal-link" href="legal.html">Legal</a>
 
         <div class="toast"></div>
       </div>
