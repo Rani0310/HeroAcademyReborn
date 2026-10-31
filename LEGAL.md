@@ -1,6 +1,6 @@
 # Legal notice
 
-Last updated October 22, 2026.
+Last updated October 30, 2026.
 
 ## An unofficial fan project
 
@@ -125,19 +125,15 @@ licenses.
 This project is free. It doesn't sell anything, show ads or ask for money,
 and nobody makes money from it.
 
-## Requests from rights holders
-
-If you're Robot Entertainment, Valve, or anyone else who owns material used
-here, and you'd like it credited differently, changed or removed, or the
-whole project taken down, please get in touch. Rani0310 will respond
-promptly and remove anything you ask to have removed.
-
-You can reach Rani0310 through the project's
-[post on r/HeroAcademy](https://www.reddit.com/r/HeroAcademy/comments/1x4e6vq/hero_academy_remake_initial_release/)
-or on the project's Discord server.
-
 ## No warranty
 
 This project is provided as is, without warranty of any kind, and you use it
 at your own risk. To the extent the law allows, Rani0310 isn't liable for
 any loss or damage that comes from using it.
+
+## Contact information
+
+Any questions or concerns regarding this project can be directed to
+Rani0310 through the project's
+[post on Reddit r/HeroAcademy](https://www.reddit.com/r/HeroAcademy/comments/1x4e6vq/hero_academy_remake_initial_release/)
+or on the project's [Discord server](https://discord.gg/QfkNmcNEzr).
