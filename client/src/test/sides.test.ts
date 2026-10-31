@@ -10,8 +10,12 @@ import {
 } from "../sides.js";
 
 /** A 1000-HP unit that attacks from `minRange` to `maxRange` tiles away. */
-function stats(minRange = 1, maxRange = 1): UnitStats {
-  return { hitpoints: 1000, minRange, maxRange } as UnitStats;
+function stats(
+  minRange = 1,
+  maxRange = 1,
+  bonusRange = { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+): UnitStats {
+  return { hitpoints: 1000, minRange, maxRange, bonusRange } as UnitStats;
 }
 
 function game(units: Unit[]): GameState {
@@ -90,6 +94,25 @@ test("computeBlockedTargets: standing enemies in range that aren't attack target
     blocked,
     alsoBlocked,
   ]);
+});
+
+test("computeBlockedTargets: the TF2 sniper's whole row is in his reach, so an enemy there behind another is blocked - one off his row isn't", () => {
+  const sniper = createUnit(
+    "sniper",
+    stats(1, 1, { xMin: -7, xMax: 7, yMin: 0, yMax: 0 }),
+    0,
+    0,
+    2,
+  );
+  const first = createUnit("knight", stats(), 1, 3, 2);
+  const behind = createUnit("knight", stats(), 1, 8, 2);
+  const offRow = createUnit("knight", stats(), 1, 4, 3);
+  deepEqual(
+    computeBlockedTargets(game([sniper, first, behind, offRow]), sniper, [
+      first,
+    ]),
+    [behind],
+  );
 });
 
 test("computeBlockedTargets: nothing is blocked when every enemy in range can be attacked", () => {

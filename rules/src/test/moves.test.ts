@@ -16,6 +16,7 @@ import {
   healSpec,
   allyAbilitySpec,
   buffSpec,
+  ongoingSpec,
 } from "./fixtures.js";
 
 test("generateMoves: always offers endTurn", () => {
@@ -345,13 +346,7 @@ test("applyMove: a turn running out of AP tops the ending side back up too", () 
 
 test("refillCharges: only the given side's standing units, each back to its own full charges", () => {
   const spent = createUnit("barbed", barbed, 0, 2, 2);
-  const twoCharges = createUnit(
-    "two",
-    unitStats({ maxCharge: 2 }),
-    0,
-    3,
-    3,
-  );
+  const twoCharges = createUnit("two", unitStats({ maxCharge: 2 }), 0, 3, 3);
   const knockedOut = createUnit("barbed", barbed, 0, 2, 0);
   const enemy = createUnit("barbed", barbed, 1, 6, 2);
   for (const u of [spent, twoCharges, knockedOut, enemy]) u.charge = 0;
@@ -365,6 +360,22 @@ test("refillCharges: only the given side's standing units, each back to its own 
   );
 });
 
+test("applyMove: a TF2 unit walking onto an enemy body earns back the point the walk cost", () => {
+  const mover = createUnit(
+    "scout",
+    unitStats({ moveRange: 2, apForStomp: true }),
+    0,
+    1,
+    1,
+  );
+  const body = createUnit("body", unitStats(), 1, 2, 1);
+  body.knockedOut = true;
+  const state = gameState([mover, body], { ap: 3 });
+  const next = applyMove(state, { kind: "move", unitId: mover.id, x: 2, y: 1 });
+  equal(next.ap, 3);
+  equal(state.ap, 3, "the input state is untouched");
+});
+
 test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reported after the stomp", () => {
   const rage = buffSpec({
     name: "bloodrageBuff",
@@ -373,7 +384,13 @@ test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reporte
   });
   const body = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 2, 2);
   body.knockedOut = true;
-  const teammate = createUnit("warrior", unitStats({ bloodrage: rage }), 1, 5, 2);
+  const teammate = createUnit(
+    "warrior",
+    unitStats({ bloodrage: rage }),
+    1,
+    5,
+    2,
+  );
   const knight = createUnit("knight", unitStats({ moveRange: 2 }), 0, 1, 2);
   const { state, events } = applyMoveVerbose(
     gameState([body, teammate, knight], { ap: 5 }),
@@ -386,4 +403,117 @@ test("applyMoveVerbose: walking onto a Tribe body enrages its teammates, reporte
   deepEqual(state.units.find((u) => u.id === teammate.id)!.buffs, [
     { spec: rage, sourceUnitId: body.id },
   ]);
+});
+
+test("applyMoveVerbose: every action is followed by the link check - a heal links, and a move, an attack or a swap can end it", () => {
+  const ubercharge = buffSpec({ name: "uber", unequipWithOngoingEnd: true });
+  const medic = createUnit(
+    "medic",
+    unitStats({
+      power: 200,
+      roleBonus: 2,
+      maxRange: 2,
+      heal: healSpec({ linkedFullHealthAttach: ubercharge }),
+      ongoing: ongoingSpec(),
+    }),
+    0,
+    0,
+    0,
+  );
+  const ally = createUnit("ally", unitStats({ moveRange: 4 }), 0, 1, 0);
+  const ninja = createUnit(
+    "ninja",
+    unitStats({ allyAbility: allyAbilitySpec() }),
+    0,
+    0,
+    4,
+  );
+  const enemy = createUnit("enemy", unitStats(), 1, 0, 2);
+  const unlinks = (events: { type: string }[]) =>
+    events.filter((e) => e.type === "unlink").length;
+
+  const linked = applyMoveVerbose(gameState([medic, ally, ninja, enemy]), {
+    kind: "heal",
+    unitId: medic.id,
+    targetId: ally.id,
+  });
+  equal(linked.state.units[0]!.linkedTo, ally.id);
+  ok(linked.events.some((e) => e.type === "link"));
+  equal(unlinks(linked.events), 0, "the heal that made it");
+
+  const walked = applyMoveVerbose(linked.state, {
+    kind: "move",
+    unitId: ally.id,
+    x: 4,
+    y: 0,
+  });
+  equal(unlinks(walked.events), 1, "4 squares off");
+
+  const shot = applyMoveVerbose(linked.state, {
+    kind: "attack",
+    unitId: medic.id,
+    targetId: enemy.id,
+  });
+  equal(unlinks(shot.events), 1, "the medic attacked");
+
+  const swapped = applyMoveVerbose(linked.state, {
+    kind: "allyAbility",
+    unitId: ninja.id,
+    targetId: ally.id,
+  });
+  equal(unlinks(swapped.events), 1, "the ally swapped 4 squares off");
+});
+
+test("applyMove: a unit's attacks in a row each add its RepeatedAttackBonus; a move, heal, swap or the turn ending starts the run again", () => {
+  const heavy = createUnit(
+    "heavy",
+    unitStats({ power: 100, maxRange: 3, attack: { repeatedAttackBonus: 50 } }),
+    0,
+    0,
+    0,
+  );
+  const target = createUnit("target", unitStats({ hitpoints: 5000 }), 1, 2, 0);
+  const healer = createUnit("healer", unitStats({ heal: healSpec() }), 0, 0, 3);
+  const hurt = createUnit("hurt", unitStats(), 0, 1, 3, 0.5);
+  const ninja = createUnit(
+    "ninja",
+    unitStats({ allyAbility: allyAbilitySpec() }),
+    0,
+    0,
+    4,
+  );
+  let state = gameState([heavy, target, healer, hurt, ninja], { ap: 20 });
+  const shoot = () => {
+    const before = state.units.find((u) => u.id === target.id)!.hp;
+    state = applyMove(state, {
+      kind: "attack",
+      unitId: heavy.id,
+      targetId: target.id,
+    });
+    return before - state.units.find((u) => u.id === target.id)!.hp;
+  };
+  equal(shoot(), 100);
+  equal(shoot(), 150, "one before it");
+  equal(shoot(), 200, "two before it");
+  state = applyMove(state, { kind: "move", unitId: heavy.id, x: 0, y: 1 });
+  equal(shoot(), 100, "after a move");
+  equal(shoot(), 150);
+  state = applyMove(state, {
+    kind: "heal",
+    unitId: healer.id,
+    targetId: hurt.id,
+  });
+  equal(shoot(), 100, "after another unit's heal");
+  equal(shoot(), 150);
+  state = applyMove(state, {
+    kind: "allyAbility",
+    unitId: ninja.id,
+    targetId: hurt.id,
+  });
+  equal(shoot(), 100, "after a swap");
+  equal(state.attackStreak!.count, 1);
+  state.ap = 1;
+  shoot();
+  equal(state.activePlayer, 1, "the turn passed");
+  equal(state.attackStreak, null, "a new turn, a new run");
 });

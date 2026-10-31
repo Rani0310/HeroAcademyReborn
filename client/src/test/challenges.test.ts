@@ -155,7 +155,7 @@ test("the divisions: one row per division, each opening its own screen", async (
       // renamed by its Localizable.strings entry
       "Meet Team Fortress 2",
       "0/2",
-      LOCKED,
+      UNCHECKED,
     ],
     [
       "index.html?screen=challenges&pack=meet-the-council",
@@ -193,7 +193,7 @@ test("the divisions: the tally counts beaten challenges, checking off a finished
     rows().map(([, label, count, marker]) => [label, count, marker]),
     [
       ["Tutorials", "1/1", LOCKED],
-      ["Meet Team Fortress 2", "2/2", LOCKED],
+      ["Meet Team Fortress 2", "2/2", CHECKED],
       ["Meet the Council", "1/1", CHECKED],
       ["Challenge Collection", "0/1", LOCKED],
     ],
@@ -244,7 +244,7 @@ test("the divisions: a plain click opens the division's screen, with the press s
   deepEqual(played, [PRESS_SOUND]); // and only the plain click sounds
 });
 
-test("the divisions: only the Council, Dark Elves and Dwarves open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
+test("the divisions: only the Council, Dark Elves, Dwarves, Tribe and Team Fortress open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
   // Every division the shipped files list, by its real name.
   restoreFetch = mockFetch({
     ...ROUTES,
@@ -270,7 +270,7 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; any other ha
       UNCHECKED,
       UNCHECKED,
       UNCHECKED,
-      LOCKED,
+      UNCHECKED,
       LOCKED,
       LOCKED,
     ],
@@ -292,7 +292,7 @@ test("the divisions: only the Council, Dark Elves and Dwarves open; any other ha
     { screen: "challenges", pack: "meet-the-dark-elves" },
     { screen: "challenges", pack: "meet-the-dwarves" },
     { screen: "challenges", pack: "meet-the-tribe" },
-    "Meet Team Fortress 2 isn't built yet.",
+    { screen: "challenges", pack: "meet-team-fortress" },
     "Meet the Shaolin isn't built yet.",
     "Challenge Collection isn't built yet.",
   ]);

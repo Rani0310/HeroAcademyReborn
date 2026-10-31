@@ -2,6 +2,7 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
+  attachBuff,
   isBigAttack,
   resolveAttack,
   resolveHeal,
@@ -57,15 +58,20 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     minRange: 1,
     maxRange: 1,
     aoeRadius: 0,
+    bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    autoStomp: false,
+    vaporize: false,
     roleBonus: 1,
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
     maxCharge: 0,
+    deployCost: 1,
     damageType: "physical",
     actionCost: 1,
     heal: null,
     allyAbility: null,
     diesOnKnockOut: false,
+    apForStomp: false,
     soulLeech: false,
     raiseDead: null,
     deploysOntoBodies: false,
@@ -73,11 +79,14 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     inanimate: false,
     victoryUnit: false,
     notKnockbackable: false,
+    notHealable: false,
+    autoKnockback: false,
     aura: null,
     bloodrage: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
+    ongoing: null,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -90,12 +99,15 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
       ignoresBlockers: false,
+      pierceMultiplier: 0,
       aoeOnlyAgainstCrystals: false,
       aoeOnlyAtRange: false,
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
       execute: false,
+      repeatedAttackBonus: 0,
+      backstabMultiplier: 0,
       chargeCost: 0,
       attachOnHit: [],
       chain: null,
@@ -114,7 +126,14 @@ const buff = (name: string): BuffSpec => ({
   effects: [],
   consume: "never",
   consumesAllOthers: false,
+  unequipWithOngoingEnd: false,
 });
+/** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
+const UBER: BuffSpec = {
+  ...buff("uber"),
+  aura: "Uber",
+  unequipWithOngoingEnd: true,
+};
 
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
 const RAGE: BuffSpec = {
@@ -133,8 +152,50 @@ const PHANTOM = stats({
   diesOnKnockOut: true,
 });
 
+/** A healer whose heal links it to an ally at full health instead, leaving UBER on it while the link lasts - the TF2 medic. */
+const LINKER = stats({
+  name: "linker",
+  maxRange: 2,
+  roleBonus: 2,
+  heal: {
+    reviveFraction: 0,
+    bindingHeal: 0,
+    rangeMultiplier: 1,
+    allowFullHealthTarget: true,
+    allowCrystalHealing: false,
+    attachOnHeal: [],
+    linkedFullHealthAttach: UBER,
+    allowFullHealthLinkedTarget: false,
+  },
+  ongoing: {
+    heal: true,
+    range: 3,
+    stopOnMove: false,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: true,
+    linkArt: "beam/back.png",
+    linkArt2: "beam/front.png",
+  },
+});
+
 const DATABASE = new Map<string, UnitStats>([
   ["phantom", PHANTOM],
+  // The TF2 board's train (see "the TF2 train" below): Power 400 down its
+  // whole column, its own side too, stomping what it knocks out and the
+  // bodies already there, pushing the rest a square aside.
+  [
+    "TrainHazard",
+    stats({
+      name: "TrainHazard",
+      power: 400,
+      bonusRange: { xMin: 0, xMax: 0, yMin: -2, yMax: 2 },
+      autoStomp: true,
+      vaporize: true,
+      notKnockbackable: true,
+      attack: { ...stats().attack, knockback: 1, aoeFriendlyFire: true },
+    }),
+  ],
   // Casts three tiles, and raises a phantom from a body it aims at.
   [
     "necromancer",
@@ -145,8 +206,72 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
+  // The TF2 scout's free deploy, and a made-up unit that costs 2.
+  ["scout", stats({ name: "scout", deployCost: 0 })],
+  // The TF2 heavy's spin-up, here big enough on its own: each attack in a
+  // row adds 65 Power, and 165 is a big attack (over 1.6 x 100).
+  [
+    "spinner",
+    stats({
+      name: "spinner",
+      power: 100,
+      maxRange: 3,
+      bigAttackMultiplierThreshold: 1.6,
+      attack: { ...stats().attack, repeatedAttackBonus: 65 },
+    }),
+  ],
+  // A TF2 unit: stomping an enemy body earns a point (<APForStomp/>).
+  ["stomper", stats({ name: "stomper", apForStomp: true })],
+  // The TF2 spy: four times as hard from behind. Reaching two tiles, with
+  // a shot, so a backstab from range shows it fires none.
+  [
+    "stabber",
+    stats({
+      name: "stabber",
+      power: 200,
+      maxRange: 2,
+      attack: { ...stats().attack, backstabMultiplier: 4 },
+    }),
+  ],
+  // Made up: attackers with the bonus whose attacks stomp - one consuming a
+  // body, one lunging onto it.
+  [
+    "stompeater",
+    stats({
+      name: "stompeater",
+      soulLeech: true,
+      apForStomp: true,
+      attack: { ...stats().attack, leechPct: 0.5 },
+    }),
+  ],
+  [
+    "stomplunger",
+    stats({
+      name: "stomplunger",
+      apForStomp: true,
+      attack: { ...stats().attack, intercept: 4 },
+    }),
+  ],
+  // ...and one that rises out of a body as it's deployed.
+  [
+    "stompriser",
+    stats({ name: "stompriser", deploysOntoBodies: true, apForStomp: true }),
+  ],
+  ["pricey", stats({ name: "pricey", deployCost: 2 })],
+  // Drawn with RECRUIT_XML: a unit with UpgradeWeapon and UpgradeScroll
+  // clips.
+  ["recruit", stats({ name: "recruit", moveRange: 4 })],
+  // Drawn with PILOT_XML.
+  ["pilot", stats({ name: "pilot" })],
+  ["linker", LINKER],
+  // The linker again, drawn with FADER_XML.
+  ["fader", { ...LINKER, name: "fader" }],
+  // And again, drawn with FADER_XML less its IdleActive.
+  ["idler", { ...LINKER, name: "idler" }],
   ["archer", stats({ name: "archer", moveRange: 1, minRange: 2, maxRange: 3 })],
   ["orc", stats({ name: "orc" })],
+  // A TF2 scout: any attack that leaves it standing knocks it back.
+  ["runner", stats({ name: "runner", autoKnockback: true })],
   // A Tribe warrior: enraged when the other side stomps a teammate's body.
   ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
   // Another, with no BloodRage art to climb to.
@@ -162,7 +287,10 @@ const DATABASE = new Map<string, UnitStats>([
         bindingHeal: 0,
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
+        allowCrystalHealing: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
       bloodrage: RAGE,
     }),
@@ -210,16 +338,21 @@ const DATABASE = new Map<string, UnitStats>([
         bindingHeal: 0,
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
+        allowCrystalHealing: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
     } as Partial<UnitStats>),
   ],
   // Healers that do something other than plain healing: one that shields
-  // (no HP, a buff), one that heals itself a cut of what it restores, and
-  // one whose heal does nothing at all (like the TF2 engineer's).
+  // (no HP, a buff), one that upgrades (no HP, a piece of gear - the TF2
+  // engineer's), one that heals itself a cut of what it restores, and one
+  // whose heal does nothing at all.
   ...(
     [
       ["warden", 0, 0, [{ ...buff("shield"), aura: "Shield" }]],
+      ["upgrader", 0, 0, [buff("gun")]],
       ["binder", 1, 0.5, []],
       ["tinkerer", 0, 0, []],
     ] as const
@@ -236,7 +369,10 @@ const DATABASE = new Map<string, UnitStats>([
             bindingHeal,
             rangeMultiplier: 1,
             allowFullHealthTarget: false,
+            allowCrystalHealing: false,
             attachOnHeal: [...attachOnHeal],
+            linkedFullHealthAttach: null,
+            allowFullHealthLinkedTarget: true,
           },
         } as Partial<UnitStats>),
       ] as const,
@@ -253,6 +389,14 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["volley", stats({ name: "volley" })],
+  // The TF2 sniper's reach: MaxRange 1 and his whole row.
+  [
+    "rowsniper",
+    stats({
+      name: "rowsniper",
+      bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
+    }),
+  ],
   // The volley's two shots, fired two tiles.
   ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
   ...[
@@ -278,7 +422,10 @@ const DATABASE = new Map<string, UnitStats>([
         bindingHeal: 0,
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
+        allowCrystalHealing: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
     } as Partial<UnitStats>),
   ],
@@ -292,7 +439,10 @@ const DATABASE = new Map<string, UnitStats>([
         bindingHeal: 0,
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
+        allowCrystalHealing: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
       attack: {
         ...stats().attack,
@@ -509,7 +659,10 @@ const DATABASE = new Map<string, UnitStats>([
         bindingHeal: 0,
         rangeMultiplier: 1,
         allowFullHealthTarget: false,
+        allowCrystalHealing: false,
         attachOnHeal: [],
+        linkedFullHealthAttach: null,
+        allowFullHealthLinkedTarget: true,
       },
     } as Partial<UnitStats>),
   ],
@@ -580,6 +733,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
       pickUpSound: "sound/Touch_Sword.mp3",
     }),
   ],
+  // The upgrader's heal staples it on (see DATABASE) - its own dock
+  // clink is for the dock alone.
+  [
+    "gun",
+    item({
+      itemClass: "Gear: Weapon",
+      equipCategory: "weapon",
+      buff: buff("gun"),
+      equipAnim: "UpgradeWeapon",
+      deploySound: "sound/Equip_Gun.mp3",
+    }),
+  ],
+  // What the linker's link leaves on its ally (see DATABASE).
+  ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
   // A weapon a dual-wielder carries as its second (see DATABASE).
   [
     "twinsword",
@@ -829,6 +996,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ["sniper", projectile({ art: "test/arrow.png", hideForBigAttack: true })],
   // The impaler's harpoon.
   ["harpooner", projectile({ art: "test/arrow.png" })],
+  ["stabber", projectile({ art: "test/arrow.png" })],
   // The necromancer's bolt.
   ["necromancer", projectile({ art: "test/arrow.png" })],
   ["axethrower", projectile({ art: "test/axe.png" })],
@@ -1013,6 +1181,8 @@ function near(actual: number, expected: number, message?: string): void {
 }
 const CLIP_SECONDS: Record<string, number> = {
   Deploy: 0.4,
+  UpgradeWeapon: 1,
+  UpgradeScroll: 1,
   AttackMove: 0.8,
   Ability2: 0.3,
   AbilityBig: 0.3,
@@ -1056,6 +1226,40 @@ const clipXml = (seconds: number) =>
   `</node></clip>`;
 /** Its one texture, which loads. */
 const PUPPET_ART = { "test/body.png": { w: 10, h: 10 } };
+// The TF2 train (served as the TrainHazard's puppet) and its switch (the
+// SendTrain square's), each showing one picture at rest and another while
+// its Play is on: "run" and "lit". The train's Play starts its sound.
+const TRAIN_XML = `<Puppet>
+  <Attachment name="run" textureName="train/run.png"/>
+  <Attachment name="rest" textureName="train/rest.png"/>
+  <Part type="Car" bone="BoneRoot" defaultAttachment="rest"/>
+  <Anim type="Play" name="train/Run">
+    <Tag Type="PlaySound" Time="0" Filename="sound/Test_TrainPass.mp3"/>
+    <Tag Type="OverrideAttachment" Time="0" Part="Car" Attachment="run"/>
+  </Anim>
+  <Anim type="Idle" name="train/Rest"/>
+</Puppet>`;
+const SWITCH_XML = `<Puppet>
+  <Attachment name="off" textureName="train/off.png"/>
+  <Attachment name="lit" textureName="train/lit.png"/>
+  <Part type="Lamp" bone="BoneRoot" defaultAttachment="off"/>
+  <Anim type="Idle" name="train/SwitchIdle"/>
+  <Anim type="Play" name="train/SwitchPlay">
+    <Tag Type="OverrideAttachment" Time="0" Part="Lamp" Attachment="lit"/>
+  </Anim>
+</Puppet>`;
+const TRAIN_CLIP_SECONDS: Record<string, number> = {
+  Run: 1,
+  Rest: 1,
+  SwitchIdle: 1,
+  SwitchPlay: 3,
+};
+const TRAIN_ART = Object.fromEntries(
+  ["run", "rest", "off", "lit"].map((look) => [
+    `train/${look}.png`,
+    { w: 20, h: 40 },
+  ]),
+);
 // A rack tile's puppet, with a picture for each thing a tile does on the
 // rack, so a test can see which clip is up and where in it. Its 1s
 // IdleFull blinks for the back half; its Select and PickedUp (0.5s each)
@@ -1102,6 +1306,112 @@ const CHAMPION_XML = TEST_PUPPET_XML.replace(
       .join("") +
     "</Puppet>",
 );
+/** The test puppet plus an UpgradeWeapon clip with its own sound, the way every TF2 unit's has TF2_WeaponUpgrade.mp3, and an UpgradeScroll clip. */
+const RECRUIT_XML = TEST_PUPPET_XML.replace(
+  "</Puppet>",
+  `  <Anim type="UpgradeWeapon" name="test/UpgradeWeapon">
+    <Tag Type="PlaySound" Time="0" Filename="sound/Test_Upgrade.mp3"/>
+  </Anim>
+  <Anim type="UpgradeScroll" name="test/UpgradeScroll"/>
+</Puppet>`,
+);
+/**
+ * The linker's puppet: a body, and on BoneLaunchpoint a glow - a puppet of
+ * its own (GLOWFX_XML) - that shows only with the "link" category, the way
+ * the TF2 medic's muzzle glow does. Every clip of it (LINK_CLIP) holds
+ * BoneLaunchpoint 30 right and 40 up.
+ */
+const LINKER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Attachment name="glow" puppetName="link/glowfx"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Part type="Glow" bone="BoneLaunchpoint" defaultAttachment="">
+    <Replacement category="link" attachment="glow"/>
+  </Part>
+  <Anim type="Idle" name="link/Idle"/>
+  <Anim type="Ability" name="link/Ability"><Tag Type="Attack" Time="0.3"/></Anim>
+</Puppet>`;
+const LINK_CLIP =
+  `<clip name="c">` +
+  `<node name="BoneRoot"><frame time="0" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" scaleX="1" scaleY="1"/></node>` +
+  `<node name="BoneLaunchpoint">` +
+  `<frame time="0" translationX="30" translationY="40" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" translationX="30" translationY="40" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+/** The glow's own puppet: a spark its 1s Idle slides from 0 to 20 right. */
+const GLOWFX_XML = `<Puppet>
+  <Attachment name="spark" textureName="test/glow.png"/>
+  <Part type="Spark" bone="BoneSpark" defaultAttachment="spark"/>
+  <Anim type="Idle" name="glowfx/Idle"/>
+</Puppet>`;
+const GLOWFX_CLIP =
+  `<clip name="c"><node name="BoneSpark">` +
+  `<frame time="0" translationX="0" translationY="0" scaleX="1" scaleY="1"/>` +
+  `<frame time="1" translationX="20" translationY="0" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+/** A dock tile with GLOWFX_XML on it all the time, the way the pyro's pilot light is. */
+const PILOT_XML = TEST_PUPPET_XML.replace(
+  '  <Part type="Body"',
+  '  <Attachment name="flame" puppetName="link/glowfx"/>\n' +
+    '  <Part type="Flame" bone="BoneRoot" defaultAttachment="flame"/>\n' +
+    '  <Part type="Body"',
+);
+/** Where `pose`'s glow spark has its own bone slid to this frame - the x of the translate its bone puts first, after its part's. */
+const sparkAt = (pose: PuppetPose | undefined) => {
+  const spark = (pose ?? []).find((part) =>
+    srcOf(part.image).endsWith("/test/glow-hd.png"),
+  )!;
+  // Its part's placement comes first, with three translates of its own (its
+  // bone's key, its attachment's offset, and an empty centring - see
+  // attachmentTransformOps); the fourth is the spark's own bone.
+  const ops = spark.ops.filter((op) => op.op === "translate");
+  return (ops[3] as { x: number }).x;
+};
+/**
+ * A linker whose clips each slide its body from one place to another, so a
+ * frame shows how much of each clip it's mixing: its 1s Idle slides
+ * BoneRoot from 0 to 100 right, its 0.5s IdleActive from 200 to 250, and
+ * its 0.3s Ability from 400 to 430. Its BoneLaunchpoint is 10 right in both
+ * idles and 60 right in Ability.
+ */
+const FADER_XML = `<Puppet>
+  <Attachment name="body" textureName="test/body.png"/>
+  <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
+  <Anim type="Idle" name="fader/Idle"/>
+  <Anim type="IdleActive" name="fader/IdleActive"/>
+  <Anim type="Ability" name="fader/Ability"><Tag Type="Attack" Time="0.3"/></Anim>
+</Puppet>`;
+const slide = (seconds: number, from: number, to: number, launch: number) =>
+  `<clip name="c">` +
+  `<node name="BoneRoot">` +
+  `<frame time="0" translationX="${from}" scaleX="1" scaleY="1"/>` +
+  `<frame time="${seconds}" translationX="${to}" scaleX="1" scaleY="1"/>` +
+  `</node>` +
+  `<node name="BoneLaunchpoint">` +
+  `<frame time="0" translationX="${launch}" scaleX="1" scaleY="1"/>` +
+  `<frame time="${seconds}" translationX="${launch}" scaleX="1" scaleY="1"/>` +
+  `</node></clip>`;
+const FADER_CLIPS: Record<string, string> = {
+  Idle: slide(1, 0, 100, 10),
+  IdleActive: slide(0.5, 200, 250, 10),
+  Ability: slide(0.3, 400, 430, 60),
+};
+/** How far right `pose`'s body is: its bone's own translate, the first of its part's. */
+const bodyAt = (pose: PuppetPose | undefined) => {
+  const body = (pose ?? []).find((part) =>
+    srcOf(part.image).endsWith("/test/body-hd.png"),
+  )!;
+  return (body.ops.find((op) => op.op === "translate") as { x: number }).x;
+};
+/** The beam's two layers, its mask, and the linker's body and glow, all loading. */
+const BEAM_ART = {
+  ...PUPPET_ART,
+  "test/glow.png": { w: 10, h: 10 },
+  "beam/back.png": { w: 128, h: 64 },
+  "beam/front.png": { w: 128, h: 64 },
+  "MedicHealFX_Mask01.png": { w: 128, h: 64 },
+};
 /** The test puppet plus a Cheer that changes picture halfway through its 1s, and two ways to be beaten. */
 const CELEBRANT_XML = TEST_PUPPET_XML.replace(
   '  <Part type="Body"',
@@ -1213,7 +1523,9 @@ const fxXml = (name: string) => `<Puppet>
                   ? "<CornerOffsetX>40</CornerOffsetX>"
                   : name === "tipped"
                     ? "<CornerOffsetX>30</CornerOffsetX>"
-                    : ""
+                    : name === "apRegen"
+                      ? "<CornerOffsetX>6</CornerOffsetX><CornerOffsetY>20</CornerOffsetY>"
+                      : ""
   }
   <Attachment name="body" textureName="test/body.png"/>
   <Part type="Body" bone="BoneRoot" defaultAttachment="body"/>
@@ -1509,10 +1821,23 @@ const AURAS = new Map<string, AuraInfo>([
   ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
   ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
   ["Defiance", { effect: "aura/defiance", zOrder: -10, offsetY: 0 }],
+  ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0 }],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
-  ["power", { overlay: "PremiumTile_Power.png", activationSound: null }],
+  // The train's switch stands on these.
+  [
+    "sendtrain",
+    {
+      overlay: "PremiumTile_TrainSwitch.png",
+      activationSound: null,
+      puppet: "train/switch",
+    },
+  ],
+  [
+    "power",
+    { overlay: "PremiumTile_Power.png", activationSound: null, puppet: null },
+  ],
 ]);
 const PREMIUM_ART = { "PremiumTile_Power.png": { w: 90, h: 90 } };
 const PROJECTILE_ART = {
@@ -1577,6 +1902,10 @@ beforeEach(() => {
     mockFetch((url) => {
       if (url.endsWith(".mp3")) return { body: url };
       if (url.endsWith("/test/sorcerer.Puppet")) return SORCERER_XML;
+      if (url.endsWith("/test/TrainHazard.Puppet")) return TRAIN_XML;
+      if (url.endsWith("/train/switch.Puppet")) return SWITCH_XML;
+      const trainClip = /\/train\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (trainClip) return clipXml(TRAIN_CLIP_SECONDS[trainClip]!);
       if (url.endsWith("/test/gunner.Puppet")) return GUNNER_XML;
       if (url.endsWith("/test/tile.Puppet")) return TILE_PUPPET_XML;
       if (
@@ -1586,6 +1915,18 @@ beforeEach(() => {
       ) {
         return CHAMPION_XML;
       }
+      if (url.endsWith("/test/recruit.Puppet")) return RECRUIT_XML;
+      if (url.endsWith("/test/linker.Puppet")) return LINKER_XML;
+      if (url.endsWith("/test/fader.Puppet")) return FADER_XML;
+      if (url.endsWith("/test/idler.Puppet")) {
+        return FADER_XML.replace(/ *<Anim type="IdleActive".*\n/, "");
+      }
+      const fade = /\/fader\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (fade) return FADER_CLIPS[fade];
+      if (url.endsWith("/test/pilot.Puppet")) return PILOT_XML;
+      if (url.endsWith("/link/glowfx.Puppet")) return GLOWFX_XML;
+      if (url.endsWith("/glowfx/Idle.PuppetAnim")) return GLOWFX_CLIP;
+      if (/\/link\/\w+\.PuppetAnim$/.test(url)) return LINK_CLIP;
       if (url.endsWith("/test/shinobi.Puppet")) return SORCERER_XML;
       if (url.endsWith("/test/stray.Puppet")) {
         return SORCERER_XML.replace('Bone="BoneHand"', 'Bone="BoneTail"');
@@ -1601,7 +1942,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/test/harpooner.Puppet")) return HARPOONER_XML;
       if (url.endsWith("/test/phantom.Puppet")) return PHANTOM_XML;
-      if (url.endsWith("/test/necromancer.Puppet")) return NECRO_XML;
+      if (/\/test\/(necromancer|stabber)\.Puppet$/.test(url)) {
+        return NECRO_XML;
+      }
       if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
         return CHIEF_XML;
       }
@@ -1624,6 +1967,15 @@ beforeEach(() => {
       if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
         return fxXml("wraithSpawn");
       }
+      if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
+        return fxXml("apSpawn");
+      }
+      if (url.endsWith("/Civ/TF2/Effects/CorpseStompAP01.Puppet")) {
+        return fxXml("stompAP");
+      }
+      if (url.endsWith("/Civ/TF2/Effects/APRegen01.Puppet")) {
+        return fxXml("apRegen");
+      }
       if (/\/test\/(hero|villain)\.Puppet$/.test(url)) return CELEBRANT_XML;
       if (url.endsWith("/test/monk.Puppet")) return NO_DEFEATED5_XML;
       if (url.endsWith("/test/medic.Puppet")) {
@@ -1634,7 +1986,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/fx/smoulder.Puppet")) return SMOULDER_XML;
       // The odd healers, each with its own glow on its Ability.
-      const healer = /\/test\/(warden|binder|tinkerer)\.Puppet$/.exec(url)?.[1];
+      const healer = /\/test\/(warden|upgrader|binder|tinkerer)\.Puppet$/.exec(
+        url,
+      )?.[1];
       if (healer) return SORCERER_XML.replace("fx/glow", `fx/${healer}Glow`);
       if (url.endsWith("/test/bard.Puppet")) {
         return TEST_PUPPET_XML.replace(
@@ -2175,6 +2529,7 @@ test("a hit that changes no health shows no health bar", async () => {
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
       consumesAllOthers: false,
+      unequipWithOngoingEnd: false,
     },
     sourceUnitId: orc.id,
   });
@@ -2568,21 +2923,99 @@ test("clicking anywhere but a lit tile puts the readied tile back and handles th
   equal(game.rack[0], "knight", "nothing deployed");
 });
 
-test("a deploy costs whatever the settings price it at, and without the AP the rack can't be used", async () => {
-  let { game } = await handBoard(["knight"], {
-    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 2 },
+test("a unit's deploy costs its own DeployCost whatever the settings price a Deploy at, and a dock item that price", async () => {
+  const { game } = await handBoard(["knight", "pricey", "sword"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 3 },
   });
   game.handleHandClick(0);
   game.handleTileClick(0, 0);
-  equal(game.game.ap, 3);
+  equal(game.game.ap, 4, "the knight's 1");
+  game.handleHandClick(1);
+  game.handleTileClick(0, 2);
+  equal(game.game.ap, 2, "the pricey unit's 2");
+  game.handleHandClick(2);
+  equal(game.deployTargets.size, 0, "the sword's 3 is more than is left");
 
-  ({ game } = await handBoard(["knight"], {
-    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
-  }));
+  const priced = await handBoard(["sword"], {
+    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 3 },
+  });
+  priced.game.handleHandClick(0);
+  priced.game.handleTileClick(2, 2); // onto the knight
+  equal(priced.game.game.ap, 2);
+});
+
+test("without the AP for a tile's own cost, it can't be readied or dragged", async () => {
+  const { game } = await handBoard(["pricey", "knight"], {
+    actionPointsPerTurn: 1,
+  });
   game.handleHandClick(0);
   equal(game.deployTargets.size, 0);
   game.beginHandDrag(0, ...tileCentre(4, 4));
   equal(game.deployTargets.size, 0);
+  game.handleHandClick(1);
+  deepEqual(
+    keys(game.deployTargets),
+    keys(["0,0", "0,2"]),
+    "the knight's 1 is",
+  );
+});
+
+test("a free deploy (the TF2 scout's DeployCost 0) spends no AP, and can be made with none left, by tap or by drag", async () => {
+  let { game, log } = await handBoard(["scout"]);
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  equal(game.game.units.find((u) => u.x === 0 && u.y === 0)?.typeName, "scout");
+  equal(game.game.ap, 5);
+  ok(log.includes("scout deployed to (0,0). AP: 5"));
+  ok(game.canUndo(), "it's still an action to undo");
+  game.undo();
+  deepEqual(game.rack, ["scout", null, null, null, null, null]);
+
+  ({ game } = await handBoard(["knight", "scout", "scout"], {
+    actionPointsPerTurn: 0,
+  }));
+  game.handleHandClick(0);
+  equal(game.deployTargets.size, 0, "the knight needs 1");
+  game.handleHandClick(1);
+  deepEqual(keys(game.deployTargets), keys(["0,0", "0,2"]));
+  game.handleTileClick(0, 0);
+  game.beginHandDrag(2, ...tileCentre(4, 4));
+  deepEqual(keys(game.deployTargets), keys(["0,2"]));
+  game.endHandDrag(...tileCentre(0, 2), true);
+  deepEqual(
+    game.game.units.filter((u) => u.typeName === "scout").map((u) => u.y),
+    [0, 2],
+  );
+  equal(game.game.ap, 0);
+});
+
+test("a free deploy puts the +AP effect (APSpawn01) over the unit, in front and at once; a paid one doesn't", async () => {
+  const fetched = recordFetches();
+  const { game, advance } = await handBoard(["knight", "scout"]);
+  ok(
+    fetched.some((url) => url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")),
+    "loaded before play starts",
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  await new Promise((resolve) => setImmediate(resolve));
+  deepEqual(advance(0).castEffects, [], "nothing for the knight");
+  game.handleHandClick(1);
+  game.handleTileClick(0, 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  // Up in the same frame as the deploy: it isn't held back for the clip.
+  const [plus, ...rest] = advance(0).castEffects;
+  deepEqual(rest, []);
+  deepEqual([plus!.x, plus!.y, plus!.layer, plus!.scale], [0, 2, "front", 1]);
+});
+
+test("a board with no free type in it doesn't load the +AP effect", async () => {
+  const fetched = recordFetches();
+  await handBoard(["knight"]);
+  equal(
+    fetched.some((url) => url.endsWith("/APSpawn01.Puppet")),
+    false,
+  );
 });
 
 test("the rack ignores clicks past its ends, and stops answering once the challenge is over", async () => {
@@ -2863,6 +3296,121 @@ test("the orcs' stomp burst is loaded before play starts, but only on a board wh
   equal(fetched.filter((url) => url.endsWith(burst)).length, 0);
 });
 
+// --- the TF2 stomp's action point --------------------------------------
+
+/** `stomper` at 2,2 one tile from a body of `bodySide`'s at 3,2, with the wheel's and the effects' art, and the stomp made. */
+async function stompBoard(stomper: string, bodySide = 1) {
+  const b = await board(
+    [
+      placed(stomper, 2, 2),
+      placed("orc", 3, 2, bodySide, { knockedOut: true }),
+    ],
+    {},
+    {},
+    [],
+    { ...WHEEL_ART, ...PUPPET_ART },
+  );
+  b.game.handleTileClick(2, 2);
+  b.game.handleTileClick(3, 2);
+  await settle();
+  return b;
+}
+const burstOn = (frame: RenderState, x: number, y: number) =>
+  frame.castEffects.some((e) => e.x === x && e.y === y);
+
+test("a TF2 unit stomping an enemy body earns back the walk's point; TF2's burst goes off as it lands, and a gem lights on the wheel, turned to the AP it then has", async () => {
+  const { game, advance } = await stompBoard("stomper");
+  equal(game.game.ap, 5, "5, less 1 for the walk, and 1 back");
+  // A tile's walk: it lands at 0.3s.
+  let frame = advance(290);
+  equal(burstOn(frame, 3, 2), false);
+  deepEqual(frame.apWheel!.effects, []);
+  frame = advance(20);
+  ok(burstOn(frame, 3, 2), "TF2's burst over the body");
+  const [gem, ...rest] = frame.apWheel!.effects;
+  deepEqual(rest, []);
+  // -72 x (1 + the 6 AP the original's visuals see: the point back, the
+  // walk's not yet paid); hung its CornerOffset (6, 20) back from the centre.
+  deepEqual([gem!.rotationDeg, gem!.offsetUnits], [-504, { x: -6, y: 20 }]);
+  ok(gem!.pose.length > 0);
+  deepEqual(advance(1000).apWheel!.effects, [], "gone once its Play is over");
+});
+
+test("TF2's burst and gem load before play starts, on a board with an <APForStomp/> type and only there", async () => {
+  const loaded = async (unit: string) => {
+    const fetched = recordFetches();
+    await board([placed(unit, 2, 2)]);
+    return ["CorpseStompAP01", "APRegen01"].map((effect) =>
+      fetched.some((url) => url.endsWith(`/Civ/TF2/Effects/${effect}.Puppet`)),
+    );
+  };
+  deepEqual(await loaded("stomper"), [true, true]);
+  deepEqual(await loaded("knight"), [false, false]);
+});
+
+test("a stomp that earns nothing - the player's own body, or a unit without the bonus - costs the walk's point, with no TF2 burst or gem", async () => {
+  for (const [stomper, side] of [
+    ["stomper", 0],
+    ["knight", 1],
+  ] as const) {
+    const { game, advance } = await stompBoard(stomper, side);
+    equal(game.game.ap, 4, `${stomper} on side ${side}'s body`);
+    const frame = advance(310);
+    // The plain burst has no art in these tests.
+    equal(burstOn(frame, 3, 2), false);
+    deepEqual(frame.apWheel!.effects, []);
+  }
+});
+
+test("an attack's stomp lights the gem for the AP its visuals see, the attack's price not yet paid: consuming a body, or lunging onto one", async () => {
+  const cases: [string, number, number][] = [
+    ["stompeater", 2, 3],
+    ["stomplunger", 1, 4],
+  ];
+  for (const [attacker, fromX, targetX] of cases) {
+    const { game, advance } = await board(
+      [
+        placed(attacker, fromX, 2),
+        placed("orc", 3, 2, 1, { knockedOut: true }),
+        placed("orc", 4, 2, 1),
+      ],
+      {},
+      {},
+      [],
+      { ...WHEEL_ART, ...PUPPET_ART },
+    );
+    game.handleTileClick(fromX, 2);
+    game.handleTileClick(targetX, 2);
+    await settle();
+    equal(game.game.ap, 5, `${attacker}: the attack's point back`);
+    const [gem] = advance(10).apWheel!.effects;
+    equal(gem!.rotationDeg, -504, attacker);
+  }
+});
+
+test("a deploy onto an enemy body earns the point at once, its gem turned for the AP before the deploy's price", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["stompriser"], deployZone: ZONE },
+    [],
+    { ...WHEEL_ART, ...PUPPET_ART },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  await settle();
+  equal(game.game.ap, 5, "the deploy's point back");
+  const [gem] = advance(10).apWheel!.effects;
+  equal(gem!.rotationDeg, -504);
+});
+
+test("undoing a stomp before the walker lands takes back the point and the gem with it", async () => {
+  const { game, advance } = await stompBoard("stomper");
+  game.undo();
+  equal(game.game.ap, 5);
+  deepEqual(advance(310).apWheel!.effects, []);
+});
+
 test("an enraged unit's attack calms it and every teammate it spends the rage of, as the attack finishes", async () => {
   const { game, frames, advance, unit } = await board(
     [placed("warrior", 2, 2), placed("warrior", 0, 0), placed("orc", 3, 2, 1)],
@@ -3034,9 +3582,7 @@ test("lifting a tile off the rack plays its pick-up sound, a unit's or an item's
   game.beginHandDrag(1, ...tileCentre(4, 4));
   equal(timesHeard("sound/Touch_Sword.mp3"), 1);
 
-  ({ game } = await handBoard(["knight"], {
-    actionCosts: { Move: 1, Attack: 1, Heal: 1, Deploy: 6 },
-  }));
+  ({ game } = await handBoard(["knight"], { actionPointsPerTurn: 0 }));
   game.beginHandDrag(0, 100, 200);
   equal(timesHeard("sound/Knight_PickUp.mp3"), 2);
   equal(game.deployTargets.size, 0);
@@ -4725,6 +5271,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       effects: [{ kind: "barrier", value: 1 }],
       consume: "triggered",
       consumesAllOthers: false,
+      unequipWithOngoingEnd: false,
     },
     sourceUnitId: orc.id,
   });
@@ -4766,6 +5313,538 @@ test("a heal that restores nothing but leaves a buff shields the ally, wearing t
   equal(archer.hp, 500);
   ok(log.includes("warden shields archer. AP: 4"));
   deepEqual(aurasOn(frames.at(-1)!, archer), [[2, 50]]);
+});
+
+test("a heal that leaves a piece of gear upgrades the ally: it plays the gear's equip clip at once, to that clip's own sound and not the gear's dock clink, as the healer plays its Ability", async () => {
+  const { game, log, unit, clip, advance } = await board(
+    [placed("upgrader", 2, 2), placed("recruit", 2, 3), placed("orc", 5, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["upgrader", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const recruit = unit("recruit");
+  deepEqual(buffNames(recruit), ["gun"]);
+  equal(recruit.buffs[0]!.sourceUnitId, unit("upgrader").id);
+  ok(log.includes("upgrader upgrades recruit with gun. AP: 4"));
+  equal(clip(unit("upgrader")), "Ability");
+  equal(clip(recruit), "UpgradeWeapon", "not waiting on the healer");
+  advance(20);
+  ok(heard("sound/Test_Upgrade.mp3"));
+  equal(heard("sound/Equip_Gun.mp3"), false);
+
+  // Upgraded once, it isn't offered again.
+  game.handleTileClick(2, 2);
+  deepEqual(game.healTargets, []);
+});
+
+/** A linker beside a recruit at full health, a hurt archer and an orc in its reach. */
+const INFIRMARY = [
+  placed("linker", 2, 2),
+  placed("recruit", 2, 3),
+  placed("archer", 2, 1, 0, { healthFraction: 0.5 }),
+  placed("orc", 4, 2, 1),
+];
+
+test("a linking heal on an ally at full health links to it instead of healing it: the ally plays its ubercharge's equip clip at once and wears its aura, and isn't offered again", async () => {
+  const { game, log, unit, clip, frames } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const recruit = unit("recruit");
+  equal(unit("linker").linkedTo, recruit.id);
+  deepEqual(buffNames(recruit), ["uber"]);
+  equal(recruit.buffs[0]!.sourceUnitId, unit("linker").id);
+  ok(log.includes("linker links to recruit. AP: 4"));
+  equal(clip(unit("linker")), "Ability");
+  equal(clip(recruit), "UpgradeScroll");
+  deepEqual(
+    aurasOn(frames.at(-1)!, recruit).map(([zOrder]) => zOrder),
+    [100],
+  );
+
+  game.handleTileClick(2, 2);
+  deepEqual(
+    game.healTargets.map((u) => u.typeName),
+    ["archer"],
+    "not the recruit again",
+  );
+});
+
+test("a link ends when its healer heals someone else, taking the ubercharge back, and the log says so", async () => {
+  const { game, log, unit } = await board(INFIRMARY);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(unit("linker").linkedTo, null);
+  deepEqual(buffNames(unit("recruit")), []);
+  ok(log.includes("linker's link to recruit ends."));
+  ok(log.includes("recruit's uber wears off."));
+});
+
+test("a link ends when its healer attacks", async () => {
+  const { game, log } = await board(INFIRMARY);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(4, 2);
+  ok(log.includes("linker's link to recruit ends."));
+});
+
+test("a link ends when its ally walks more than 3 squares off - not when it stays within them", async () => {
+  const { game, log } = await board(INFIRMARY);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(4, 3);
+  equal(log.includes("linker's link to recruit ends."), false, "3 off");
+  game.handleTileClick(4, 3);
+  game.handleTileClick(5, 4);
+  ok(log.includes("linker's link to recruit ends."), "5 off");
+});
+
+test("a link ends when a swap carries its ally out of reach", async () => {
+  const { game, log, unit } = await board([
+    ...INFIRMARY,
+    placed("ninja", 8, 4),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(8, 4);
+  game.handleTileClick(2, 3);
+  equal(unit("recruit").x, 8);
+  ok(log.includes("linker's link to recruit ends."));
+});
+
+test("an enemy's link ends when a spell hurts its healer", async () => {
+  const { game, log, unit } = await board(
+    [placed("knight", 2, 2), placed("linker", 5, 2, 1), placed("orc", 6, 2, 1)],
+    {},
+    { hand: ["inferno"] },
+  );
+  const linker = unit("linker");
+  linker.linkedTo = unit("orc").id;
+  attachBuff(unit("orc"), UBER, linker.id);
+  game.handleHandClick(0);
+  game.handleTileClick(5, 2);
+  equal(linker.linkedTo, null);
+  ok(log.includes("linker's link to orc ends."));
+});
+
+/** Whether `frame` shows `unit` with the linker's "link" glow on. */
+const glowing = (frame: RenderState, unit: { id: number }) =>
+  (frame.poses.get(unit.id) ?? []).some((part) =>
+    srcOf(part.image).endsWith("/test/glow-hd.png"),
+  );
+
+test("a link puts its beam up at once, from the linker's BoneLaunchpoint to 20 points above its ally's BoneRoot, fading in over 0.5s, its layers scrolling 0.75 and 0.5 art widths a second; the linker's link glow shows while it's up", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  const linker = unit("linker");
+  const recruit = unit("recruit");
+  equal(glowing(frames.at(-1)!, linker), false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  let frame = frames.at(-1)!;
+  equal(frame.linkBeams.length, 1);
+  const art = (u: { id: number }) => frame.artOffsets.get(u.id)!;
+  const facing = frame.facings.get(linker.id)!;
+  let [beam] = frame.linkBeams;
+  deepEqual(beam!.from, {
+    tile: { x: 2, y: 2 },
+    offsetUnits: { x: art(linker).x + 30 * facing, y: art(linker).y - 40 },
+  });
+  deepEqual(beam!.to, {
+    tile: { x: 2, y: 3 },
+    offsetUnits: { x: art(recruit).x, y: art(recruit).y - 40 },
+  });
+  ok(srcOf(beam!.mask).endsWith("/MedicHealFX_Mask01-hd.png"));
+  deepEqual(
+    beam!.layers.map((layer) => [
+      srcOf(layer!.image).split("/").pop(),
+      layer!.scroll,
+    ]),
+    [
+      ["back-hd.png", 0],
+      ["front-hd.png", 0],
+    ],
+  );
+  equal(beam!.opacity, 0);
+  ok(glowing(frame, linker));
+
+  frame = advance(250);
+  [beam] = frame.linkBeams;
+  near(beam!.opacity, 0.5);
+  near(beam!.layers[0]!.scroll, 0.75 * 0.25);
+  near(beam!.layers[1]!.scroll, 0.5 * 0.25);
+  frame = advance(500);
+  equal(frame.linkBeams[0]!.opacity, 1);
+});
+
+test("a puppet attachment runs its Idle loop on the board's clock, from a start point drawn once for each unit", async () => {
+  // A random source that never gives the same twice running.
+  let draws = 0;
+  const { game, unit, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+    { rng: () => (draws++ % 2 ? 0.9 : 0.5) },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const linker = unit("linker");
+  const start = advance(0);
+  const t0 = start.animMs / 1000;
+  // Where in its loop it started: one of the two draws.
+  const phase = (sparkAt(start.poses.get(linker.id)) / 20 - t0 + 1) % 1;
+  ok(
+    [0.5, 0.9].some((p) => Math.abs(p - phase) < 1e-6),
+    String(phase),
+  );
+  const expected = (seconds: number) => 20 * ((phase + seconds) % 1);
+  near(
+    sparkAt(advance(250).poses.get(linker.id)),
+    expected(t0 + 0.25),
+    "a quarter of the loop on",
+  );
+  near(
+    sparkAt(advance(500).poses.get(linker.id)),
+    expected(t0 + 0.75),
+    "round past the end",
+  );
+});
+
+test("a dock tile's puppet attachment runs its Idle loop too, from the top - on the rack, in the air and picked up", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    { hand: Array<string>(7).fill("pilot") },
+    [],
+    BEAM_ART,
+    ["pilot"],
+    // Nothing is drawn for a dock tile's start: this would show if it were.
+    { rng: () => 0.5 },
+  );
+  let frame = advance(10);
+  near(sparkAt(frame.handPoses.get(1)), 20 * ((frame.animMs / 1000) % 1));
+  game.swapHandTile(0);
+  game.endTurn();
+  frame = advance(750);
+  near(
+    sparkAt(frame.tileFlights[0]!.pose),
+    20 * ((frame.animMs / 1000) % 1),
+    "in the air",
+  );
+  advance(500);
+  game.beginHandDrag(1, 100, 200);
+  frame = advance(130);
+  near(
+    sparkAt(frame.handDrag!.pose),
+    20 * ((frame.animMs / 1000) % 1),
+    "picked up",
+  );
+});
+
+test("a link ended leaves its beam where it was last drawn, fading out over 0.5s and still scrolling, and the linker's glow goes at once", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const before = advance(1000).linkBeams[0]!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1); // heals the archer instead
+  let frame = frames.at(-1)!;
+  equal(glowing(frame, unit("linker")), false);
+  equal(frame.linkBeams.length, 1);
+  deepEqual(
+    [frame.linkBeams[0]!.from, frame.linkBeams[0]!.to],
+    [before.from, before.to],
+  );
+  equal(frame.linkBeams[0]!.opacity, 1);
+  frame = advance(250);
+  near(frame.linkBeams[0]!.opacity, 0.5);
+  near(frame.linkBeams[0]!.layers[0]!.scroll, 0.75 * 1.25);
+  equal(advance(260).linkBeams.length, 0);
+});
+
+test("an undo takes away a beam its link made, and brings back one its link ended, both at once", async () => {
+  const { game, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.undo();
+  equal(frames.at(-1)!.linkBeams.length, 0);
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(1000);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  game.undo();
+  const shown = frames.at(-1)!.linkBeams;
+  // The one fading out, and the one back.
+  deepEqual(
+    shown.map((beam) => beam.opacity),
+    [1, 1],
+  );
+  equal(advance(600).linkBeams.length, 1);
+});
+
+test("a beam follows its ally where it's drawn, walking and all", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(3, 3);
+  const frame = advance(100);
+  const walking = frame.visualPositions.get(unit("recruit").id);
+  ok(walking && walking.x > 2 && walking.x < 3, "mid-walk");
+  deepEqual(frame.linkBeams[0]!.to.tile, walking);
+  equal(frames.at(-1)!.linkBeams.length, 1);
+});
+
+test("no beam for a linker with no LinkArt, nor for a link whose ally is gone, and nothing to fade out when such a link ends", async () => {
+  const { game, unit, frames, advance } = await board(
+    INFIRMARY,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["linker", "recruit"],
+  );
+  const linker = unit("linker");
+  linker.stats = {
+    ...linker.stats,
+    ongoing: { ...linker.stats.ongoing!, linkArt: null },
+  };
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(linker.linkedTo, unit("recruit").id);
+  equal(frames.at(-1)!.linkBeams.length, 0);
+  equal(glowing(frames.at(-1)!, linker), false);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(frames.at(-1)!.linkBeams.length, 0);
+
+  // With its LinkArt back but no LinkArt2: one layer, its first.
+  linker.stats = {
+    ...linker.stats,
+    ongoing: {
+      ...linker.stats.ongoing!,
+      linkArt: "beam/back.png",
+      linkArt2: null,
+    },
+  };
+  linker.linkedTo = unit("recruit").id;
+  const [beam] = advance(10).linkBeams;
+  deepEqual(
+    beam!.layers.map((layer) => layer && srcOf(layer.image).split("/").pop()),
+    ["back-hd.png", null],
+  );
+  // Linked to a unit no longer on the board.
+  linker.linkedTo = 999;
+  deepEqual(advance(10).linkBeams, []);
+});
+
+/** The fader, a quarter down so it rests in Idle, beside a recruit at full health. */
+const FADE_ROOM = [
+  placed("fader", 2, 2, 0, { healthFraction: 0.75 }),
+  placed("recruit", 2, 3),
+  placed("orc", 5, 2, 1),
+];
+
+test("a heal's Ability fades in over 0.15s from the clip the healer was showing, that clip running on as it fades; the beam leaves from Ability's own BoneLaunchpoint throughout", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(100); // 0.1s into IdleActive, 210 right
+  game.handleTileClick(2, 3);
+  let frame = advance(0);
+  near(bodyAt(frame.poses.get(fader.id)), 210, "all IdleActive yet");
+  frame = advance(75);
+  // Half each: IdleActive run on to 0.175s (217.5), and Ability 0.075s in
+  // (407.5).
+  near(bodyAt(frame.poses.get(fader.id)), (217.5 + 407.5) / 2);
+  const art = frame.artOffsets.get(fader.id)!;
+  const facing = frame.facings.get(fader.id)!;
+  const { offsetUnits } = frame.linkBeams[0]!.from;
+  near(offsetUnits.x, art.x + 60 * facing, "Ability's, not the mix's");
+  near(offsetUnits.y, art.y);
+  near(bodyAt(advance(75).poses.get(fader.id)), 415, "all Ability");
+});
+
+test("a heal's Ability fades out over 0.15s from its last frame into whatever follows", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  near(bodyAt(advance(300).poses.get(fader.id)), 430, "Ability's end");
+  const frame = advance(75);
+  // Half each: Ability's last frame, and Idle where the board's clock has it.
+  const idle = (ms: number) => 100 * ((ms / 1000) % 1);
+  near(bodyAt(frame.poses.get(fader.id)), (430 + idle(frame.animMs)) / 2);
+  const after = advance(75);
+  near(bodyAt(after.poses.get(fader.id)), idle(after.animMs), "all Idle");
+});
+
+test("a loop a heal fades out of goes round again as it fades - IdleActive in its first time through", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(480); // 0.02s from the end of IdleActive
+  game.handleTileClick(2, 3);
+  const weight = 1 - 0.04 / 0.15;
+  // IdleActive round again to 0.02s (202), and Ability 0.04s in (404).
+  near(
+    bodyAt(advance(40).poses.get(fader.id)),
+    202 * weight + 404 * (1 - weight),
+  );
+});
+
+test("a loop a heal fades out of goes round again as it fades - IdleActive after its first time through", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(980); // 0.02s from the end of IdleActive's second time through
+  game.handleTileClick(2, 3);
+  const weight = 1 - 0.04 / 0.15;
+  near(
+    bodyAt(advance(40).poses.get(fader.id)),
+    202 * weight + 404 * (1 - weight),
+  );
+});
+
+test("a loop a heal fades out of goes round again as it fades - the rest clip of a healer with no IdleActive", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("idler", 2, 2, 0, { healthFraction: 0.75 }),
+      placed("recruit", 2, 3),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["idler", "recruit"],
+  );
+  const idler = unit("idler");
+  game.handleTileClick(2, 2);
+  const at = advance(0).animMs % 1000;
+  advance((1980 - at) % 1000); // 0.02s from the end of Idle
+  game.handleTileClick(2, 3);
+  const weight = 1 - 0.04 / 0.15;
+  // Idle round again to 0.02s (2), and Ability 0.04s in (404).
+  near(
+    bodyAt(advance(40).poses.get(idler.id)),
+    2 * weight + 404 * (1 - weight),
+  );
+});
+
+test("a clip the healer is given while its Ability fades ends the fade at once", async () => {
+  const { game, unit, clip, advance } = await board(
+    FADE_ROOM,
+    {},
+    {},
+    [],
+    BEAM_ART,
+    ["fader", "recruit"],
+  );
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  advance(300);
+  advance(50);
+  game.handleTileClick(2, 2);
+  const frame = advance(0);
+  equal(clip(fader), "IdleActive");
+  near(bodyAt(frame.poses.get(fader.id)), 200, "all IdleActive, from the top");
+});
+
+test("an undo drops a heal's fade with the Ability it was fading into", async () => {
+  const { game, unit, advance } = await board(FADE_ROOM, {}, {}, [], BEAM_ART, [
+    "fader",
+    "recruit",
+  ]);
+  const fader = unit("fader");
+  game.handleTileClick(2, 2);
+  advance(100);
+  game.handleTileClick(2, 3);
+  advance(50);
+  game.undo();
+  const frame = advance(0);
+  near(
+    bodyAt(frame.poses.get(fader.id)),
+    100 * ((frame.animMs / 1000) % 1),
+    "all Idle",
+  );
+});
+
+test("a heal fades in from a rest clip its healer has no art for as the Idle drawn in its place", async () => {
+  // The linker has neither IdleActive nor IdleFull, so selected at full
+  // health it shows its IdleFull, which is drawn as its Idle.
+  const { game, unit, advance } = await board(INFIRMARY, {}, {}, [], BEAM_ART, [
+    "linker",
+    "recruit",
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  const pose = advance(75).poses.get(unit("linker").id)!;
+  ok(pose.length > 0);
+  for (const part of pose) {
+    for (const op of part.ops) {
+      ok(Object.values(op).every((v) => typeof v !== "number" || isFinite(v)));
+    }
+  }
 });
 
 test("a binding heal gives the healer a cut of what it restores, and says so", async () => {
@@ -6392,6 +7471,73 @@ test("a big attack's banner uses the unit's own name for it - or its other one f
   );
 });
 
+/** The spinner at 2,2 two tiles from an orc, a knight beside it, with the banner's art; `shoot` attacks the orc and says what it hit for and whether the attack was big. */
+async function spinBoard() {
+  const b = await board(
+    [placed("spinner", 2, 2), placed("orc", 4, 2, 1), placed("knight", 0, 0)],
+    {},
+    {},
+    [],
+    BANNER_ART,
+  );
+  const shoot = () => {
+    b.advance(2000); // the last one's banner gone
+    b.game.handleTileClick(2, 2);
+    b.game.handleTileClick(4, 2);
+    const damage = /attacks orc for (\d+)/.exec(b.log.at(-1)!)?.[1];
+    return [Number(damage), b.frames.at(-1)!.banners.length > 0];
+  };
+  return { ...b, shoot };
+}
+
+test("a unit's attacks in a row each add its RepeatedAttackBonus, enough here to make the second a big attack, banner and all", async () => {
+  const { shoot } = await spinBoard();
+  deepEqual(shoot(), [100, false]);
+  deepEqual(shoot(), [165, true]);
+  deepEqual(shoot(), [230, true]);
+});
+
+test("any other action between a unit's attacks, or a new turn, starts its run again; undo brings the run back", async () => {
+  let { game, shoot } = await spinBoard();
+  shoot();
+  game.handleTileClick(0, 0);
+  game.handleTileClick(0, 1); // the knight walks
+  deepEqual(shoot(), [100, false], "after a move");
+  shoot();
+  game.endTurn();
+  deepEqual(shoot(), [100, false], "on a new turn");
+  ({ game, shoot } = await spinBoard());
+  shoot();
+  shoot();
+  game.undo();
+  deepEqual(shoot(), [165, true], "undoing the second leaves the first");
+});
+
+test("a backstab swings with the attacker's Ability clip, fires no shot, and hits four times as hard; from the front it's the plain swing", async () => {
+  const swing = async (from: number) => {
+    const { game, log, clip, unit, advance } = await board(
+      [placed("stabber", from, 2), placed("orc", 2, 2, 1)],
+      {},
+      {},
+      [],
+      { ...PUPPET_ART, ...PROJECTILE_ART },
+      ["stabber"],
+    );
+    game.handleTileClick(from, 2);
+    game.handleTileClick(2, 2);
+    const damage = Number(/attacks orc for (\d+)/.exec(log.at(-1)!)?.[1]);
+    const swung = clip(unit("stabber"));
+    // A shot would be in the air at 0.3s off the Ability clip's 0.2s Attack
+    // tag, or at 0.6s off the plain swing's 0.5s one.
+    const inAir = [advance(300), advance(300)].some(
+      (frame) => frame.projectiles.length > 0,
+    );
+    return [swung, damage, inAir];
+  };
+  deepEqual(await swing(4), ["Ability", 800, false], "from behind");
+  deepEqual(await swing(0), ["Attack", 200, true], "from the front");
+});
+
 test("an ordinary attack has no banner", async () => {
   const { game, frames } = await board(
     [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
@@ -6859,6 +8005,25 @@ test("a chieftain's lunge targets take the ability reticle, one in his reach the
   deepEqual(frame.raiseTargets, []);
 });
 
+test("a sniper aims along his whole row: the first enemy there takes the plain reticle, not a lunge's, and one behind it shows as blocked", async () => {
+  const { game, frames } = await board([
+    placed("rowsniper", 0, 2),
+    placed("orc", 4, 2, 1),
+    placed("orc", 7, 2, 1),
+    placed("orc", 5, 3, 1),
+  ]);
+  const at = (units: { typeName: string; x: number; y: number }[]) =>
+    units.map((u) => `${u.typeName}@${u.x},${u.y}`);
+  game.handleTileClick(0, 2);
+  const frame = frames.at(-1)!;
+  deepEqual(at(frame.attackTargets), ["orc@4,2"]);
+  deepEqual(frame.lungeTargets, []);
+  deepEqual(at(frame.blockedTargets), ["orc@7,2"]);
+  // And the shot lands, four squares off.
+  game.handleTileClick(4, 2);
+  equal(game.game.units.find((u) => u.x === 4 && u.y === 2)!.hp, 700);
+});
+
 /** A chieftain on (1,2), with art, lunges at the orc on (4,2) - landing on (3,2) - with `others` on the board too. */
 async function lungeAt(others: PreplacedUnit[] = [], puppets: string[] = []) {
   const b = await board(
@@ -6883,6 +8048,28 @@ test("a chieftain lunges with his AttackMove: easing in from the square he left 
   equal(xAt(frames.at(-1)!), 1, "drawn on the square he left");
   near(xAt(advance(200)), 1 + 2 * (1 - Math.cos(Math.PI / 4)));
   near(xAt(advance(200)), 3, "on the landing square at the 0.4s hit");
+});
+
+test("a unit that's always knocked back goes on from the chieftain's lunge in his usual 0.3s - a lunge doesn't slow it", async () => {
+  const b = await board(
+    [placed("chieftain", 1, 2), placed("runner", 4, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["chieftain", "runner"],
+  );
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(4, 2);
+  const runner = b.unit("runner");
+  deepEqual([runner.x, runner.y], [5, 2], "in the rules, a square on");
+  /** Where it's drawn: mid-shove, or on its own square once it's there. */
+  const xAt = (frame: RenderState) =>
+    frame.visualPositions.get(runner.id)?.x ?? runner.x;
+  equal(xAt(b.advance(400)), 4, "still at the 0.4s hit");
+  equal(b.clip(runner), "Damaged");
+  near(xAt(b.advance(150)), 4.5, "halfway 0.15s on");
+  equal(xAt(b.advance(200)), 5, "there by 0.3s on");
 });
 
 test("a chieftain with no art still lunges: beside the orc, his blow landing at once", async () => {
@@ -6993,6 +8180,26 @@ test("then he draws every enemy within two squares a square in, flinching as his
   equal(clip(ogre), "Damaged");
 });
 
+test("a big spin draws them in over a second, not 0.3s", async () => {
+  const { unit, frames, advance } = await spinAt(
+    [placed("ogre", 6, 0, 1)],
+    ["rage"],
+    ["ogre"],
+  );
+  const ogre = unit("ogre");
+  deepEqual([ogre.x, ogre.y], [5, 1], "in the rules, drawn in");
+  /** Where it's drawn: mid-pull, or on its own square once it's there. */
+  const at = (frame: RenderState) =>
+    frame.visualPositions.get(ogre.id) ?? { x: ogre.x, y: ogre.y };
+  deepEqual(at(frames.at(-1)!), { x: 6, y: 0 }, "drawn where it stood");
+  deepEqual(at(advance(250)), { x: 6, y: 0 }, "still, until 0.25s");
+  near(at(advance(150)).x, 5.955, "at 0.4s, where 0.3s is halfway, barely started");
+  const mid = at(advance(350));
+  near(mid.x, 5.5, "halfway at 0.75s");
+  near(mid.y, 0.5);
+  deepEqual(at(advance(500)), { x: 5, y: 1 }, "there at 1.25s");
+});
+
 test("which spin he plays: his plain swing for one hurt and none drawn in, his Ability when he draws one in too, Ability2 for four hurt, AbilityBig when big", async () => {
   let { clip, chief } = await spinAt();
   equal(clip(chief), "Attack", "just the orc");
@@ -7024,6 +8231,28 @@ test("only the other side counts as hurt: a spin that catches an ally of his too
   game.handleTileClick(5, 2);
   deepEqual([unit("orc").hp, unit("knight").hp], [700, 800]);
   equal(clip(unit("reckless")), "Attack");
+});
+
+test("a unit his blow knocks back and his pull brings in again never leaves its square: it just flinches", async () => {
+  const b = await board(
+    [placed("chieftain", 4, 2), placed("runner", 5, 2, 1)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["chieftain", "runner"],
+  );
+  b.game.handleTileClick(4, 2);
+  b.game.handleTileClick(5, 2);
+  const runner = b.unit("runner");
+  deepEqual([runner.x, runner.y], [5, 2], "in the rules, back where it was");
+  const drawn = [b.frames.at(-1)!];
+  for (let ms = 0; ms < 1000; ms += 50) drawn.push(b.advance(50));
+  deepEqual(
+    [...new Set(drawn.map((f) => f.visualPositions.get(runner.id)?.x ?? 5))],
+    [5],
+  );
+  ok(b.clips(runner).includes("Damaged"));
 });
 
 test("one who only draws enemies in plays his Ability when he draws one, and loads every spin's effects with the board", async () => {
@@ -8454,4 +9683,397 @@ test("a render asked for from inside a render is ignored", async () => {
   const before = frames.length;
   game.render(performance.now());
   equal(frames.length, before + 1);
+});
+
+// --- the TF2 train ------------------------------------------------------------
+
+/** challenge108's kind of squares: one at 1,3 sending trains down column 3, one at 8,0 down column 5. */
+const SWITCHES = [
+  { type: "SendTrain", x: 1, y: 3, linkTarget: 3 },
+  { type: "SendTrain", x: 8, y: 0, linkTarget: 5 },
+];
+/** The knight beside the first square, and an orc on 100 HP on every row of column 3. */
+const TRACKSIDE = [
+  placed("knight", 0, 3),
+  ...[0, 1, 2, 3, 4].map((y) =>
+    placed("orc", 3, y, 1, { healthFraction: 0.1 }),
+  ),
+];
+/** A board with SWITCHES and `preplace` on it, the train, its switch and every unit in `puppets` drawn. */
+const trainBoard = (
+  preplace: PreplacedUnit[] = TRACKSIDE,
+  puzzleOver: Partial<PuzzleData> = {},
+  puppets = ["TrainHazard", "knight", "orc"],
+  art = {},
+) =>
+  board(
+    preplace,
+    {},
+    { premiumTiles: SWITCHES, ...puzzleOver },
+    [],
+    { ...PUPPET_ART, ...TRAIN_ART, ...art },
+    puppets,
+  );
+/** The knight at 0,3 walks onto the square at 1,3: a 0.3s walk. */
+const walkOn = (b: Awaited<ReturnType<typeof board>>) => {
+  b.game.handleTileClick(0, 3);
+  b.game.handleTileClick(1, 3);
+};
+/** Each switch on `frame`'s board, and its picture: "off" at rest, "lit" while it plays. */
+const switchLooks = (frame: RenderState) =>
+  frame.switches.map((sw) => [sw.x, sw.y, pictureOf(sw.pose)]);
+const TRAIN_PASS = "sound/Test_TrainPass.mp3";
+
+test("walking onto a SendTrain square sends a train down its column, taking everyone in it off the board, and it sets off as the walk ends", async () => {
+  const b = await trainBoard();
+  walkOn(b);
+  deepEqual(
+    b.game.game.units.map((u) => u.typeName),
+    ["knight"],
+  );
+  equal(b.game.game.koCount, 5);
+  ok(b.log.includes("A train runs down column 3."));
+  equal(b.advance(290).trains.length, 0, "still walking");
+  const [train] = b.advance(10).trains;
+  deepEqual([train!.column, train!.progress, train!.facing], [3, 0, 1]);
+  equal(pictureOf(train!.pose), "run-hd.png");
+  near(b.advance(750).trains[0]!.progress, 0.5);
+  // Its 1s Play, then its rest loop.
+  equal(pictureOf(b.advance(300).trains[0]!.pose), "rest-hd.png");
+  equal(b.advance(440).trains.length, 1);
+  equal(b.advance(10).trains.length, 0, "1.5s on, it's gone");
+});
+
+test("the train plays its Play's sound as it sets off, not before", async () => {
+  const b = await trainBoard([placed("knight", 0, 3)]);
+  walkOn(b);
+  b.advance(290);
+  equal(heard(TRAIN_PASS), false);
+  b.advance(10);
+  ok(heard(TRAIN_PASS));
+});
+
+test("the switch a train is sent from lights up as it sets off, for its 3s Play; the other stays on its Idle", async () => {
+  const b = await trainBoard([placed("knight", 0, 3)]);
+  const off = [
+    [1, 3, "off-hd.png"],
+    [8, 0, "off-hd.png"],
+  ];
+  const lit = [
+    [1, 3, "lit-hd.png"],
+    [8, 0, "off-hd.png"],
+  ];
+  deepEqual(switchLooks(b.advance(0)), off);
+  walkOn(b);
+  deepEqual(switchLooks(b.advance(290)), off);
+  deepEqual(switchLooks(b.advance(10)), lit);
+  deepEqual(switchLooks(b.advance(2980)), lit);
+  deepEqual(switchLooks(b.advance(20)), off);
+});
+
+test("the train reaches each unit by its row: row 4, where it comes in, 0.6s after it sets off, row 0 at 1.0s", async () => {
+  // Two that survive it: no knockout slows the game down.
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 0, 1),
+    placed("orc", 3, 4, 1),
+  ]);
+  const [, bottom, top] = b.game.game.units;
+  const hit = (u: { id: number }) =>
+    b.frames.at(-1)!.healthBarOpacity.has(u.id);
+  walkOn(b);
+  b.advance(890);
+  equal(hit(top!), false);
+  b.advance(20); // the 0.3s walk + 0.6s
+  ok(hit(top!));
+  equal(hit(bottom!), false);
+  b.advance(380);
+  equal(hit(bottom!), false);
+  b.advance(20); // 0.3s + 1.0s
+  ok(hit(bottom!));
+});
+
+test("a unit the train takes off the board stands as it was until the train sets off, then is frozen there - and its knockout slows the game down at its hit", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 4, 1, { healthFraction: 0.1 }),
+  ]);
+  const orc = b.unit("orc");
+  walkOn(b);
+  const start = b.advance(0).animMs;
+  ok(b.frames.at(-1)!.units.includes(orc), "still drawn");
+  const asItWas = b.advance(301).poses.get(orc.id);
+  ok(asItWas);
+  equal(b.advance(500).poses.get(orc.id), asItWas, "frozen");
+  // Its hit, 0.9s in, starts the slow motion.
+  b.advance(100);
+  near(b.advance(100).animMs - start, 911);
+});
+
+test("a body the train runs over is frozen as it lies, then carried 500 points down the screen over 1s from its hit, and is gone", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 4, 1, { knockedOut: true }),
+  ]);
+  const body = b.unit("orc");
+  walkOn(b);
+  equal(b.game.game.units.includes(body), false, "stomped at once");
+  equal(b.game.game.stompCount, 1);
+  const lying = b.advance(301).poses.get(body.id);
+  ok(lying);
+  equal(b.advance(499).poses.get(body.id), lying);
+  equal(b.frames.at(-1)!.unitHops.has(body.id), false, "not yet hit");
+  // Hit 0.9s in; half a second later it's half way down.
+  const carried = b.advance(600).unitHops.get(body.id)!;
+  near(carried.lift, -500);
+  equal(carried.spin, 0);
+  ok(b.advance(490).units.includes(body));
+  equal(b.advance(20).units.includes(body), false, "carried off");
+});
+
+test("a unit the train hits and leaves standing flinches at its hit and is pushed a square aside, back toward its own side", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("orc", 3, 2, 1, { healthFraction: 0.5 }),
+  ]);
+  const orc = b.unit("orc");
+  walkOn(b);
+  deepEqual([orc.hp, orc.x, orc.y], [100, 4, 2]);
+  b.advance(1090);
+  ok(b.clip(orc) !== "Damaged");
+  b.advance(20); // 0.3s walk + 0.8s for row 2
+  equal(b.clip(orc), "Damaged");
+});
+
+test("a train's own side is hit too, but never knocked out by it", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("knight", 3, 1, 0, { healthFraction: 0.3 }),
+  ]);
+  const [, friend] = b.game.game.units;
+  walkOn(b);
+  deepEqual([friend!.hp, friend!.knockedOut, friend!.x], [100, false, 2]);
+});
+
+test("the action isn't over until its train is: a challenge the train wins celebrates once it has passed", async () => {
+  const b = await trainBoard(TRACKSIDE, { script: WIN_ON_KO });
+  walkOn(b);
+  equal(b.game.game.gameOver, "victory");
+  const start = b.advance(0).animMs;
+  let last = start;
+  while (b.outcomes.length === 0) {
+    last = b.frames.at(-1)!.animMs;
+    b.advance(10);
+  }
+  ok(last - start < 1800, "not before the 0.3s walk and the 1.5s train");
+  ok(b.frames.at(-1)!.animMs - start >= 1800 - 1e-6);
+});
+
+test("an attack that knocks a unit onto a SendTrain square sends the train - that unit's side's, mirrored - once the attack is done", async () => {
+  const b = await trainBoard(
+    [placed("brute", 7, 3), placed("orc", 6, 3, 1)],
+    { premiumTiles: [{ type: "SendTrain", x: 5, y: 3, linkTarget: 3 }] },
+    ["TrainHazard", "brute"],
+  );
+  b.game.handleTileClick(7, 3);
+  b.game.handleTileClick(6, 3);
+  deepEqual(at(b.unit("orc")), [5, 3]);
+  ok(b.log.includes("A train runs down column 3."));
+  // The attack's 0.06s lead-in, its 1s clip, its 0.02s follow-through.
+  equal(b.advance(1070).trains.length, 0);
+  const [train] = b.advance(20).trains;
+  equal(train!.facing, -1);
+});
+
+test("a cast that sweeps a unit onto a SendTrain square sends the train once the cast is done, 2s on", async () => {
+  const b = await trainBoard([placed("knight", 0, 3), placed("orc", 2, 3, 1)], {
+    hand: ["gust"],
+  });
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(4, 2);
+  deepEqual(at(b.unit("orc")), [1, 3]);
+  equal(b.advance(1990).trains.length, 0);
+  equal(b.advance(20).trains.length, 1);
+});
+
+test("two trains one action sends run one after the other", async () => {
+  const b = await trainBoard(
+    [
+      placed("knight", 0, 1),
+      placed("knight", 0, 3),
+      placed("orc", 2, 1, 1),
+      placed("orc", 2, 3, 1),
+    ],
+    {
+      hand: ["gust"],
+      premiumTiles: [
+        { type: "SendTrain", x: 1, y: 1, linkTarget: 3 },
+        { type: "SendTrain", x: 1, y: 3, linkTarget: 5 },
+      ],
+    },
+  );
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(4, 2);
+  const columns = (frame: RenderState) => frame.trains.map((t) => t.column);
+  deepEqual(columns(b.advance(2010)), [3]);
+  deepEqual(columns(b.advance(1480)), [3]);
+  deepEqual(columns(b.advance(20)), [5]);
+});
+
+test("a unit deployed onto a SendTrain square sends the train once its entrance is done: its Deploy clip, or the 0.1s pop without one", async () => {
+  for (const [puppets, seconds] of [
+    [["TrainHazard", "knight"], 0.4],
+    [["TrainHazard"], 0.1],
+  ] as const) {
+    const b = await trainBoard(
+      [],
+      {
+        hand: ["knight"],
+        deployZone: [{ x: 1, y: 3, player: 0 }],
+      },
+      [...puppets],
+    );
+    b.game.handleHandClick(0);
+    b.game.handleTileClick(1, 3);
+    equal(b.advance(seconds * 1000 - 10).trains.length, 0, `${seconds}`);
+    equal(b.advance(20).trains.length, 1, `${seconds}`);
+  }
+});
+
+test("a train takes the link of a medic it takes off the board with it: the ally's ubercharge comes off", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("linker", 3, 1, 1, { healthFraction: 0.1 }),
+    placed("orc", 4, 1, 1),
+  ]);
+  const medic = b.unit("linker");
+  const ally = b.unit("orc");
+  medic.linkedTo = ally.id;
+  attachBuff(ally, UBER, medic.id);
+  walkOn(b);
+  deepEqual(ally.buffs, []);
+});
+
+test("an undo takes the train back with the walk that sent it", async () => {
+  const b = await trainBoard();
+  walkOn(b);
+  b.advance(1000);
+  b.game.undo();
+  const frame = b.advance(0);
+  equal(b.game.game.units.length, 6);
+  deepEqual(frame.trains, []);
+  deepEqual(switchLooks(frame), [
+    [1, 3, "off-hd.png"],
+    [8, 0, "off-hd.png"],
+  ]);
+  equal(frame.units.length, 6, "nobody's being carried off");
+});
+
+test("the crystals see a train as they see any cast, 0.7s after it sets off", async () => {
+  const b = await trainBoard(
+    [
+      placed("knight", 0, 3),
+      placed("crystal", 1, 0),
+      placed("orc", 3, 0, 1, { healthFraction: 0.1 }),
+    ],
+    { premiumTiles: [...SWITCHES, { type: "VictoryDamageAdd", x: 3, y: 0 }] },
+    ["TrainHazard", "knight", "crystal"],
+    { ...CRYSTAL_ART, ...DEBUFF_ART },
+  );
+  const ours = b.unit("crystal");
+  deepEqual(debuffOn(b.advance(0), ours), lit("Idle"));
+  walkOn(b);
+  deepEqual(debuffOn(b.advance(990), ours), lit("Idle"));
+  deepEqual(debuffOn(b.advance(20), ours), lit("Death"));
+});
+
+test("a board with a SendTrain square loads its switch and the train with the rest; one without loads neither", async () => {
+  let fetched = recordFetches();
+  await trainBoard([placed("knight", 0, 3)]);
+  ok(fetched.some((url) => url.endsWith("/train/switch.Puppet")));
+  ok(fetched.some((url) => url.endsWith("/test/TrainHazard.Puppet")));
+  fetched = recordFetches();
+  await board(STANDARD, {}, {}, [], PUPPET_ART, ["TrainHazard", "knight"]);
+  equal(
+    fetched.some((url) => /switch|TrainHazard/.test(url)),
+    false,
+  );
+});
+
+test("a switch whose art won't load isn't drawn, and the train still runs", async () => {
+  breakFetch((url) => url.endsWith("/train/switch.Puppet"));
+  const b = await trainBoard();
+  walkOn(b);
+  equal(b.game.game.units.length, 1);
+  const frame = b.advance(400);
+  deepEqual(frame.switches, []);
+  equal(frame.trains.length, 1);
+});
+
+test("a train whose art won't load isn't drawn, but it still runs", async () => {
+  breakFetch((url) => url.endsWith("/test/TrainHazard.Puppet"));
+  const b = await trainBoard();
+  walkOn(b);
+  equal(b.game.game.units.length, 1);
+  const frame = b.advance(400);
+  equal(frame.switches.length, 2);
+  deepEqual(frame.trains, []);
+});
+
+test("a board with no switch puppet for its squares, and no train art, draws neither, and the train still runs", async () => {
+  const info = PREMIUM_TILES.get("sendtrain")!;
+  PREMIUM_TILES.delete("sendtrain");
+  restore.push(() => PREMIUM_TILES.set("sendtrain", info));
+  const b = await trainBoard(TRACKSIDE, {}, ["knight", "orc"]);
+  walkOn(b);
+  equal(b.game.game.units.length, 1);
+  const frame = b.advance(400);
+  deepEqual(frame.switches, []);
+  deepEqual(frame.trains, []);
+});
+
+test("a train whose rest clip won't load holds still once its Play is over", async () => {
+  breakFetch((url) => url.endsWith("/train/Rest.PuppetAnim"));
+  const b = await trainBoard([placed("knight", 0, 3)]);
+  walkOn(b);
+  equal(pictureOf(b.advance(300).trains[0]!.pose), "run-hd.png");
+  deepEqual(b.advance(1100).trains[0]!.pose, []);
+});
+
+test("a unit that dies on its own knockout is carried off by the train like the rest, not faded out", async () => {
+  const b = await trainBoard([
+    placed("knight", 0, 3),
+    placed("skeleton", 3, 4, 1, { healthFraction: 0.1 }),
+  ]);
+  const skeleton = b.unit("skeleton");
+  walkOn(b);
+  equal(b.game.game.units.includes(skeleton), false);
+  // Hit 0.9s in; its knockout's slow motion starts there, so the frame
+  // that crosses it runs at full speed and the rest at a tenth.
+  b.advance(899);
+  const frame = b.advance(101);
+  ok(frame.units.includes(skeleton));
+  equal(frame.unitOpacity.has(skeleton.id), false, "not fading");
+  ok(frame.unitHops.get(skeleton.id)!.lift < 0, "carried");
+});
+
+test("a board with no TrainHazard type sends nothing from its squares", async () => {
+  const hazard = DATABASE.get("TrainHazard")!;
+  DATABASE.delete("TrainHazard");
+  restore.push(() => DATABASE.set("TrainHazard", hazard));
+  const b = await trainBoard();
+  walkOn(b);
+  equal(b.game.game.units.length, 6);
+  equal(b.advance(400).trains.length, 0);
+  equal(b.log.includes("A train runs down column 3."), false);
+});
+
+test("a switch's _Color mask shows over its picture, untinted: the board builds it white", async () => {
+  const b = await trainBoard([placed("knight", 0, 3)], {}, undefined, {
+    "train/lit_Color.png": { w: 20, h: 40 },
+  });
+  walkOn(b);
+  const [lamp] = b.advance(300).switches;
+  equal(lamp!.pose.length, 2, "the picture, then its mask");
+  equal(pictureOf(lamp!.pose), "lit-hd.png");
 });

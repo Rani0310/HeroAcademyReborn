@@ -8,6 +8,8 @@ import {
   applyAreaCastResult,
   dropBuffs,
   RAISED_HP,
+  CAST_ALLY_HP_FLOOR,
+  isBackstab,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
 import { cloneState } from "../state.js";
@@ -500,6 +502,276 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   const result = resolveAttack(state, attacker.id, target.id);
   deepEqual(eventTypes(result.events), ["damage", "knockback", "ko"]);
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
+});
+
+test("knockback: a hit that takes no HP moves nobody - not even an <AutoKnockback/> unit", () => {
+  const strike = (autoKnockback: boolean) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ attack: { knockback: 1 } }),
+      0,
+      2,
+      2,
+    );
+    const wall = createUnit(
+      "w",
+      unitStats({ defense: 100, autoKnockback }),
+      1,
+      3,
+      2,
+    );
+    const result = resolveAttack(
+      gameState([attacker, wall]),
+      attacker.id,
+      wall.id,
+    );
+    equal(result.hits[0].damage, 0);
+    return [result.hits[0].knockbackTo, eventTypes(result.events)];
+  };
+  deepEqual(strike(false), [undefined, []]);
+  deepEqual(strike(true), [undefined, []]);
+});
+
+test("knockback: a rangedOnlyKnockback striker (the TF2 soldier) knocks out a unit beside him where it stands, but shoves one two squares off", () => {
+  const strike = (x: number) => {
+    const soldier = createUnit(
+      "s",
+      unitStats({
+        power: 300,
+        attack: { knockback: 1, rangedOnlyKnockback: true },
+      }),
+      0,
+      2,
+      2,
+    );
+    const target = createUnit("t", unitStats({ hitpoints: 200 }), 1, x, 2);
+    return resolveAttack(gameState([soldier, target]), soldier.id, target.id);
+  };
+  const beside = strike(3);
+  deepEqual(eventTypes(beside.events), ["damage", "ko"]);
+  equal(beside.hits[0].knockbackTo, undefined);
+  const off = strike(4);
+  deepEqual(eventTypes(off.events), ["damage", "knockback", "ko"]);
+  deepEqual(off.hits[0].knockbackTo, { x: 5, y: 2 });
+});
+
+test("an attack that stomps an enemy body earns an <APForStomp/> attacker's side a point, and only that", () => {
+  const stompOn = (apForStomp: boolean) => {
+    const attacker = createUnit("a", unitStats({ apForStomp }), 0, 1, 1);
+    const body = createUnit("b", unitStats(), 1, 2, 1);
+    body.knockedOut = true;
+    const state = gameState([attacker, body], { ap: 2 });
+    const result = resolveAttack(state, attacker.id, body.id);
+    applyAttackResult(state, result);
+    return [result.apForStomp, state.ap];
+  };
+  deepEqual(stompOn(true), [1, 3]);
+  deepEqual(stompOn(false), [0, 2]);
+});
+
+/** A TF2 spy of `player`'s at (x, y): 200 Power, his BackstabMultiplier 4. */
+const spyAt = (player: number, x: number, y: number, attack = {}) =>
+  createUnit(
+    "spy",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      attack: { backstabMultiplier: 4, ...attack },
+    }),
+    player,
+    x,
+    y,
+  );
+
+test("isBackstab: from past the victim the way the attacker's side faces - right of it for player 0, left of it for player 1 - not straight above or below", () => {
+  const victim = createUnit("v", unitStats(), 1, 4, 2);
+  equal(isBackstab(spyAt(0, 5, 2), victim), true);
+  equal(isBackstab(spyAt(0, 5, 3), victim), true, "a row off still counts");
+  equal(isBackstab(spyAt(0, 3, 2), victim), false, "from the front");
+  equal(isBackstab(spyAt(0, 4, 3), victim), false, "from above");
+  const playerZero = createUnit("v", unitStats(), 0, 4, 2);
+  equal(isBackstab(spyAt(1, 3, 2), playerZero), true);
+  equal(isBackstab(spyAt(1, 5, 2), playerZero), false);
+});
+
+test("isBackstab: never without a BackstabMultiplier, nor on a crystal or an <Inanimate/> type", () => {
+  const behind = (stats = {}) => createUnit("v", unitStats(stats), 1, 4, 2);
+  equal(isBackstab(spyAt(0, 5, 2, { backstabMultiplier: 0 }), behind()), false);
+  equal(isBackstab(spyAt(0, 5, 2), behind({ victoryUnit: true })), false);
+  equal(isBackstab(spyAt(0, 5, 2), behind({ inanimate: true })), false);
+});
+
+test("a backstab multiplies the hit, with the melee or ranged multiplier, before Defense - and the result says so", () => {
+  const stab = (spy: ReturnType<typeof spyAt>) => {
+    const victim = createUnit(
+      "v",
+      unitStats({ hitpoints: 5000, defense: 20 }),
+      1,
+      4,
+      2,
+    );
+    const result = resolveAttack(gameState([spy, victim]), spy.id, victim.id);
+    return [result.hits[0]!.damage, result.backstab];
+  };
+  deepEqual(stab(spyAt(0, 5, 2)), [640, true], "200 x 4, less 20%");
+  deepEqual(stab(spyAt(0, 3, 2)), [160, false]);
+  deepEqual(
+    stab(spyAt(0, 5, 2, { meleeDamageMultiplier: 0.5 })),
+    [320, true],
+    "200 x 0.5 x 4, less 20%",
+  );
+});
+
+test("a backstab is judged for each unit an attack hits", () => {
+  const spy = createUnit(
+    "spy",
+    unitStats({
+      power: 200,
+      maxRange: 2,
+      aoeRadius: 1,
+      attack: { backstabMultiplier: 4, aoeDamageConservation: 1 },
+    }),
+    0,
+    4,
+    0,
+  );
+  const target = createUnit("t", unitStats({ hitpoints: 5000 }), 1, 3, 1);
+  const level = createUnit("l", unitStats({ hitpoints: 5000 }), 1, 4, 1);
+  const state = gameState([spy, target, level]);
+  const result = resolveAttack(state, spy.id, target.id);
+  deepEqual(
+    result.hits.map((h) => [h.unitId, h.damage]),
+    [
+      [target.id, 800],
+      [level.id, 200],
+    ],
+  );
+});
+
+/** A TF2 pyro: 400 Power, reaching `maxRange`, its flame piercing at `pierceMultiplier`, with the AttackInfo constructor's conservation of 1. */
+function pyro(
+  x: number,
+  y: number,
+  over: Parameters<typeof unitStats>[0] = {},
+  attack: Partial<AttackSpec> = {},
+) {
+  return createUnit(
+    "pyro",
+    unitStats({
+      power: 400,
+      maxRange: 2,
+      ...over,
+      attack: {
+        pierceMultiplier: 1,
+        aoeDamageConservation: 1,
+        ignoresBlockers: true,
+        ...attack,
+      },
+    }),
+    0,
+    x,
+    y,
+  );
+}
+const enemyAt = (x: number, y: number, over = {}) =>
+  createUnit("e", unitStats({ hitpoints: 1000, ...over }), 1, x, y);
+const hitsOf = (
+  state: ReturnType<typeof gameState>,
+  from: number,
+  at: number,
+) => resolveAttack(state, from, at).hits.map((h) => [h.unitId, h.damage]);
+
+test("pierce: the flame runs on past its target to the end of its reach, burning every enemy on the line", () => {
+  const attacker = pyro(4, 1);
+  const target = enemyAt(4, 2);
+  const behind = enemyAt(4, 3);
+  const beyond = enemyAt(4, 4); // three squares off: out of its reach
+  const aside = enemyAt(5, 2);
+  const state = gameState([attacker, target, behind, beyond, aside]);
+  deepEqual(hitsOf(state, attacker.id, target.id), [
+    [target.id, 400],
+    [behind.id, 400],
+  ]);
+});
+
+test("pierce: the line passes over the attacker's own side and the bodies on it", () => {
+  const attacker = pyro(0, 2, { maxRange: 3 });
+  const ally = createUnit("a", unitStats(), 0, 1, 2);
+  const target = enemyAt(2, 2);
+  const body = enemyAt(3, 2);
+  body.knockedOut = true;
+  const state = gameState([attacker, ally, target, body]);
+  deepEqual(hitsOf(state, attacker.id, target.id), [[target.id, 400]]);
+});
+
+test("pierce: its reach adds the BonusRange box's far edge - xMax either way along a row, yMax along a column - and the line comes in board order", () => {
+  const box = { xMin: 0, xMax: 2, yMin: 0, yMax: 1 };
+  // Aimed toward -x from 5,2: MaxRange 1 + xMax 2 reaches 2,2.
+  const leftward = pyro(5, 2, { maxRange: 1, bonusRange: box });
+  const near = enemyAt(4, 2);
+  const mid = enemyAt(3, 2);
+  const far = enemyAt(2, 2);
+  const past = enemyAt(1, 2);
+  deepEqual(
+    hitsOf(gameState([leftward, near, mid, far, past]), leftward.id, near.id),
+    [
+      [near.id, 400],
+      [far.id, 400],
+      [mid.id, 400],
+    ],
+  );
+  // Up a column from 2,0: MaxRange 1 + yMax 1 reaches 2,2.
+  const upward = pyro(2, 0, { maxRange: 1, bonusRange: box });
+  const above = enemyAt(2, 1);
+  const twoUp = enemyAt(2, 2);
+  const threeUp = enemyAt(2, 3);
+  deepEqual(
+    hitsOf(gameState([upward, above, twoUp, threeUp]), upward.id, above.id),
+    [
+      [above.id, 400],
+      [twoUp.id, 400],
+    ],
+  );
+});
+
+test("pierce: each one past the target takes pierceMultiplier x the conservation to the power of its squares from the target", () => {
+  const attacker = pyro(
+    0,
+    2,
+    { maxRange: 3 },
+    { pierceMultiplier: 0.5, aoeDamageConservation: 0.5 },
+  );
+  const target = enemyAt(1, 2);
+  const next = enemyAt(2, 2);
+  const last = enemyAt(3, 2);
+  deepEqual(
+    hitsOf(gameState([attacker, target, next, last]), attacker.id, target.id),
+    [
+      [target.id, 400],
+      [next.id, 100], // 400 x 0.5 x 0.5
+      [last.id, 50], // 400 x 0.5 x 0.25
+    ],
+  );
+});
+
+test("pierce: aimed off its row and column, the flame burns its target alone", () => {
+  const attacker = pyro(0, 0);
+  const target = enemyAt(1, 1);
+  const beyond = enemyAt(2, 2);
+  deepEqual(
+    hitsOf(gameState([attacker, target, beyond]), attacker.id, target.id),
+    [[target.id, 400]],
+  );
+});
+
+test("pierce: without a pierceMultiplier a shot stops at its target", () => {
+  const attacker = pyro(4, 1, {}, { pierceMultiplier: 0 });
+  const target = enemyAt(4, 2);
+  const behind = enemyAt(4, 3);
+  deepEqual(
+    hitsOf(gameState([attacker, target, behind]), attacker.id, target.id),
+    [[target.id, 400]],
+  );
 });
 
 test("AoE: default blast is a full square - radius 1 catches diagonals", () => {
@@ -2888,6 +3160,230 @@ test("magnet pull: none after a lunge, and a magnet attacker's blow shoves nothi
   );
 });
 
+/** A TF2 scout: `<AutoKnockback/>`, on `hp` of 650. */
+const scout = (player: number, x: number, y: number, hp = 650) => {
+  const unit = createUnit(
+    "scout",
+    unitStats({ hitpoints: 650, autoKnockback: true }),
+    player,
+    x,
+    y,
+  );
+  unit.hp = hp;
+  return unit;
+};
+/** Where `unitId` was knocked to, "x,y", or "stays". */
+const knockedTo = (
+  result: {
+    hits: { unitId: number; knockbackTo?: { x: number; y: number } }[];
+  },
+  unitId: number,
+) => {
+  const to = result.hits.find((h) => h.unitId === unitId)!.knockbackTo;
+  return to ? `${to.x},${to.y}` : "stays";
+};
+
+test("auto knockback: an attack with no knockback still moves an <AutoKnockback/> unit a square away - not another unit", () => {
+  const spy = createUnit("spy", unitStats({ power: 200 }), 0, 2, 2);
+  const runner = scout(1, 3, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 2, 3);
+  const state = gameState([spy, runner, knight]);
+  const onScout = resolveAttack(state, spy.id, runner.id);
+  equal(knockedTo(onScout, runner.id), "4,2");
+  deepEqual(eventTypes(onScout.events), ["damage", "knockback"]);
+  equal(knockedTo(resolveAttack(state, spy.id, knight.id), knight.id), "stays");
+});
+
+test("auto knockback: a scout the hit knocks out falls where it stands, but an attacker's own knockback still moves its body", () => {
+  const strike = (knockback: number) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 200, attack: { knockback } }),
+      0,
+      2,
+      2,
+    );
+    const runner = scout(1, 3, 2, 150);
+    const result = resolveAttack(
+      gameState([attacker, runner]),
+      attacker.id,
+      runner.id,
+    );
+    return [eventTypes(result.events), knockedTo(result, runner.id)];
+  };
+  deepEqual(strike(0), [["damage", "ko"], "stays"]);
+  deepEqual(strike(1), [["damage", "knockback", "ko"], "4,2"]);
+});
+
+test("auto knockback: the TF2 soldier's blow from beside moves a scout, though not another unit", () => {
+  const soldier = createUnit(
+    "soldier",
+    unitStats({
+      power: 300,
+      attack: { knockback: 1, rangedOnlyKnockback: true },
+    }),
+    0,
+    2,
+    2,
+  );
+  const runner = scout(1, 2, 1);
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([soldier, runner, knight]);
+  equal(
+    knockedTo(resolveAttack(state, soldier.id, runner.id), runner.id),
+    "2,0",
+  );
+  equal(
+    knockedTo(resolveAttack(state, soldier.id, knight.id), knight.id),
+    "stays",
+  );
+});
+
+test("auto knockback: an attacker's own knockback moves a scout as it would anyone - a pull pulls it, two squares go two", () => {
+  const strike = (knockback: number) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 100, attack: { knockback } }),
+      0,
+      1,
+      2,
+    );
+    const runner = scout(1, 4, 2);
+    return knockedTo(
+      resolveAttack(gameState([attacker, runner]), attacker.id, runner.id),
+      runner.id,
+    );
+  };
+  equal(strike(-1), "3,2");
+  equal(strike(2), "6,2");
+});
+
+test("auto knockback: a magnet attacker's blow knocks a scout a square away, then his pull brings it back", () => {
+  const chief = spinner(4, 2);
+  const runner = scout(1, 5, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([chief, runner, knight]);
+  const result = resolveAttack(state, chief.id, runner.id);
+  equal(knockedTo(result, runner.id), "6,2");
+  equal(knockedTo(result, knight.id), "stays");
+  deepEqual(
+    result.events.flatMap((e) =>
+      e.type === "knockback" ? [[e.unitId, e.from, e.to]] : [],
+    ),
+    [
+      [runner.id, { x: 5, y: 2 }, { x: 6, y: 2 }],
+      [runner.id, { x: 6, y: 2 }, { x: 5, y: 2 }],
+    ],
+  );
+  applyAttackResult(state, result);
+  deepEqual([runner.x, runner.y], [5, 2]);
+});
+
+test("auto knockback: a magnet attacker's pull gathers from where his blow left a scout", () => {
+  // Knocked to 7,2 by a chieftain with a wider blast, three squares from
+  // him: out of his MagnetRange.
+  const wide = createUnit(
+    "chieftain",
+    unitStats({
+      aoeRadius: 2,
+      attack: { aoeDamageConservation: 1, knockback: -1, magnetRange: 2 },
+    }),
+    0,
+    4,
+    2,
+  );
+  const far = scout(1, 6, 2);
+  const out = resolveAttack(gameState([wide, far]), wide.id, far.id);
+  equal(knockedTo(out, far.id), "7,2");
+  deepEqual(out.pulled, []);
+
+  /** Each pull when the chieftain on 4,2 strikes the first of `units`. */
+  const pullsOf = (...units: ReturnType<typeof createUnit>[]) => {
+    const chief = spinner(4, 2);
+    return resolveAttack(
+      gameState([chief, ...units]),
+      chief.id,
+      units[0].id,
+    ).pulled.map((p) => [p.unitId, `${p.to.x},${p.to.y}`]);
+  };
+  // Knocked from 5,2 to 6,2: the square it left is free for the knight on
+  // 6,1, which then stands in its way back.
+  const right = scout(1, 5, 2);
+  const knight = createUnit("k", unitStats(), 1, 6, 1);
+  deepEqual(pullsOf(right, knight), [[knight.id, "5,2"]]);
+  // Knocked from 4,1 to 4,0, it's gathered before the knight on 5,0 - the
+  // board's order goes by where they stand - and takes 4,1 back first.
+  const above = scout(1, 4, 1);
+  const beside = createUnit("b", unitStats(), 1, 5, 0);
+  deepEqual(pullsOf(above, beside), [[above.id, "4,1"]]);
+});
+
+test("auto knockback: a scout at a radial blast's impact is moved away from the attacker, where another unit stays", () => {
+  const bazooka = (x: number) =>
+    createUnit(
+      "bazooka",
+      unitStats({
+        power: 300,
+        aoeRadius: 1,
+        attack: { knockback: 1, radialKnockback: true },
+      }),
+      0,
+      x,
+      2,
+    );
+  const gunner = bazooka(1);
+  const runner = scout(1, 4, 2);
+  equal(
+    knockedTo(
+      resolveAttack(gameState([gunner, runner]), gunner.id, runner.id),
+      runner.id,
+    ),
+    "5,2",
+  );
+  const knight = createUnit("k", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  equal(
+    knockedTo(
+      resolveAttack(gameState([gunner, knight]), gunner.id, knight.id),
+      knight.id,
+    ),
+    "stays",
+  );
+});
+
+test("auto knockback: a lunging magnet attacker knocks a scout a square on from where he lands, and doesn't pull it", () => {
+  const lunger = spinner(1, 2);
+  lunger.stats.attack.intercept = 4;
+  const runner = scout(1, 4, 2);
+  const result = resolveAttack(
+    gameState([lunger, runner]),
+    lunger.id,
+    runner.id,
+  );
+  deepEqual(result.lunge?.to, { x: 3, y: 2 });
+  equal(knockedTo(result, runner.id), "5,2");
+  deepEqual(result.pulled, []);
+});
+
+test("auto knockback: an area cast with no push of its own moves no scout", () => {
+  const runner = scout(1, 5, 2);
+  const result = resolveAreaCast(
+    gameState([runner]),
+    { x: 4, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "Magic",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  );
+  equal(result.hits[0].hpAfter, 550);
+  equal(knockedTo(result, runner.id), "stays");
+});
+
 test("AoE: an attacker without a corpse explosion spreads no blast from a body", () => {
   // A made-up wraith with a blast: its consume stomps the body and hits
   // nothing else (FUN_00445cd0 at 0x445e18).
@@ -2935,7 +3431,9 @@ test("applyAttackResult: an attack with no ChargeCost leaves the attacker's char
 /** The orcs' bloodrageBuff: Power x1.5, spent by the next attack, and every other one with it. */
 const BLOODRAGE = buffSpec({
   name: "bloodrageBuff",
-  effects: [{ kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 }],
+  effects: [
+    { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+  ],
   consume: "onPowerAction",
   consumesAllOthers: true,
 });
@@ -3065,4 +3563,247 @@ test("dropBuffs: each removal takes one copy of its buff - the first - and a uni
     { unitId: 999, buffName: "rage" },
   ]);
   deepEqual(unit.buffs, [{ spec: b, sourceUnitId: 2 }]);
+});
+
+// The cast case's own extras, which only the train hazard (train.ts) uses:
+// a BonusRange box, friendly fire held at CAST_ALLY_HP_FLOOR, and the
+// AutoStomp/Vaporize stomps.
+
+/** A cast shaped like the train hazard's: Power 400 down the impact's column. */
+const columnCast = (
+  state: ReturnType<typeof gameState>,
+  impact: { x: number; y: number },
+  over: Partial<Parameters<typeof resolveAreaCast>[2]> = {},
+) =>
+  resolveAreaCast(state, impact, {
+    casterPlayer: 0,
+    power: 400,
+    damageType: "physical",
+    aoeRadius: 0,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: true,
+    knockback: 0,
+    attachOnHit: [],
+    bonusRange: { xMin: 0, xMax: 0, yMin: -2, yMax: 2 },
+    ...over,
+  });
+
+test("resolveAreaCast: a BonusRange box reaches its offsets from the impact, grown by the radius on every side", () => {
+  const units = [0, 1, 2, 3, 4].map((y) =>
+    createUnit("u", unitStats({ hitpoints: 1000 }), 1, 3, y),
+  );
+  const beside = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const corner = createUnit("c", unitStats({ hitpoints: 1000 }), 1, 4, 1);
+  const state = gameState([...units, beside, corner]);
+  const hit = (over: Partial<Parameters<typeof resolveAreaCast>[2]>) =>
+    columnCast(state, { x: 3, y: 2 }, over).hits.map((h) => h.unitId);
+  const ids = (...us: { id: number }[]) => us.map((u) => u.id);
+
+  // Y="2": the whole column, and nothing beside it.
+  deepEqual(hit({}), ids(...units));
+  // The box is offsets from the impact, not a radius: one side only.
+  deepEqual(
+    hit({ bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 2 } }),
+    ids(units[2], units[3], units[4]),
+  );
+  // A radius pushes every edge of the box out, diagonals and all.
+  deepEqual(
+    hit({ aoeRadius: 1, bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 } }),
+    ids(units[1], units[2], units[3], beside, corner),
+  );
+  deepEqual(hit({ aoeRadius: 1 }), ids(...units, beside, corner));
+  // Grid distance still cuts the square to a diamond.
+  deepEqual(
+    hit({
+      aoeRadius: 1,
+      aoeUsesGridDistance: true,
+      bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    }),
+    ids(units[1], units[2], units[3], beside),
+  );
+});
+
+test("resolveAreaCast: friendly fire never takes the caster's own unit below 100 HP - the hit is held before Defense", () => {
+  const sturdy = createUnit("s", unitStats({ hitpoints: 450 }), 0, 3, 0);
+  const armoured = createUnit(
+    "a",
+    unitStats({ hitpoints: 450, defense: 50 }),
+    0,
+    3,
+    1,
+  );
+  const frail = createUnit("f", unitStats({ hitpoints: 100 }), 0, 3, 3);
+  const enemy = createUnit("e", unitStats({ hitpoints: 400 }), 1, 3, 4);
+  const result = columnCast(gameState([sturdy, armoured, frail, enemy]), {
+    x: 3,
+    y: 2,
+  });
+  const damage = (u: { id: number }) =>
+    result.hits.find((h) => h.unitId === u.id)!.damage;
+
+  // 400 is held to 450 - 100 = 350 for its own side...
+  equal(damage(sturdy), 350);
+  // ...before Defense halves it (not 400 halved, then held).
+  equal(damage(armoured), 175);
+  // One on 100 HP or less takes nothing at all.
+  equal(damage(frail), 0);
+  // The other side takes the full hit and goes down.
+  equal(damage(enemy), 400);
+  ok(result.hits.find((h) => h.unitId === enemy.id)!.knockedOut);
+  equal(CAST_ALLY_HP_FLOOR, 100);
+});
+
+test("resolveAreaCast: a Vaporize cast stomps every body in its blast, and only there", () => {
+  const body = createUnit("b", unitStats(), 1, 3, 0);
+  body.knockedOut = true;
+  body.hp = 0;
+  const ownBody = createUnit("o", unitStats(), 0, 3, 4);
+  ownBody.knockedOut = true;
+  ownBody.hp = 0;
+  const away = createUnit("a", unitStats(), 1, 5, 0);
+  away.knockedOut = true;
+  away.hp = 0;
+  const state = gameState([body, ownBody, away]);
+
+  const vaporized = columnCast(state, { x: 3, y: 2 }, { vaporize: true });
+  deepEqual(vaporized.stomped, [body.id, ownBody.id]);
+  deepEqual(vaporized.events, [
+    { type: "stomp", unitId: body.id },
+    { type: "stomp", unitId: ownBody.id },
+  ]);
+  // Bodies are never hit.
+  deepEqual(vaporized.hits, []);
+  // Without it, the bodies lie where they are.
+  deepEqual(columnCast(state, { x: 3, y: 2 }).stomped, []);
+});
+
+test("resolveAreaCast: an AutoStomp cast stomps whoever it knocks out as they fall, and a body on the square it's aimed at", () => {
+  const doomed = createUnit("d", unitStats({ hitpoints: 400 }), 1, 3, 1);
+  const tough = createUnit("t", unitStats({ hitpoints: 1000 }), 1, 3, 3);
+  const phantom = createUnit(
+    "p",
+    unitStats({ hitpoints: 100, diesOnKnockOut: true }),
+    1,
+    3,
+    4,
+  );
+  const aimedBody = createUnit("a", unitStats(), 1, 3, 2);
+  aimedBody.knockedOut = true;
+  aimedBody.hp = 0;
+  const otherBody = createUnit("o", unitStats(), 1, 3, 0);
+  otherBody.knockedOut = true;
+  otherBody.hp = 0;
+  const result = columnCast(
+    gameState([doomed, tough, phantom, aimedBody, otherBody]),
+    { x: 3, y: 2 },
+    { autoStomp: true },
+  );
+
+  // A unit that dies on its own knockout dies; it isn't stomped as well.
+  deepEqual(result.stomped, [aimedBody.id, doomed.id]);
+  deepEqual(eventTypes(result.events), [
+    "stomp",
+    "damage",
+    "ko",
+    "stomp",
+    "damage",
+    "damage",
+    "ko",
+    "death",
+  ]);
+  deepEqual(result.events[3], { type: "stomp", unitId: doomed.id });
+});
+
+test("resolveAreaCast: a unit an AutoStomp cast stomps is off the board - its push doesn't move it, and it blocks nobody", () => {
+  const doomed = createUnit("d", unitStats({ hitpoints: 100 }), 1, 4, 2);
+  const behind = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const result = resolveAreaCast(
+    gameState([doomed, behind]),
+    { x: 2, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "physical",
+      aoeRadius: 10,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 2,
+      attachOnHit: [],
+      autoStomp: true,
+    },
+  );
+  deepEqual(landings(result, [doomed, behind]), ["4,2", "5,2"]);
+});
+
+test("resolveAreaCast: a cast's stomps enrage the stomped side's standing Bloodrage teammates, but not one the cast knocks out", () => {
+  const rage = buffSpec({ name: "bloodrageBuff" });
+  const victim = createUnit(
+    "v",
+    unitStats({ hitpoints: 100, bloodrage: rage }),
+    1,
+    3,
+    0,
+  );
+  const alsoDown = createUnit(
+    "d",
+    unitStats({ hitpoints: 100, bloodrage: rage }),
+    1,
+    3,
+    4,
+  );
+  const watcher = createUnit("w", unitStats({ bloodrage: rage }), 1, 6, 2);
+  const state = gameState([victim, alsoDown, watcher]);
+
+  const result = columnCast(state, { x: 3, y: 2 }, { autoStomp: true });
+  // One rage per stomped teammate, sourced to the body.
+  deepEqual(
+    result.enraged.map((a) => [a.unitId, a.sourceUnitId]),
+    [
+      [watcher.id, victim.id],
+      [watcher.id, alsoDown.id],
+    ],
+  );
+  ok(result.events.some((e) => e.type === "buffAttached"));
+  // The caster's own side stomping its own bodies sets off nothing.
+  deepEqual(
+    columnCast(state, { x: 3, y: 2 }, { autoStomp: true, casterPlayer: 1 })
+      .enraged,
+    [],
+  );
+});
+
+test("applyAreaCastResult: takes the cast's stomps off the board for good, counting each knockout and stomp, and enrages", () => {
+  const rage = buffSpec({ name: "bloodrageBuff" });
+  const doomed = createUnit(
+    "d",
+    unitStats({ hitpoints: 100, bloodrage: rage }),
+    1,
+    3,
+    1,
+  );
+  const body = createUnit("b", unitStats(), 1, 3, 3);
+  body.knockedOut = true;
+  body.hp = 0;
+  const watcher = createUnit("w", unitStats({ bloodrage: rage }), 1, 6, 2);
+  const state = gameState([doomed, body, watcher]);
+  state.koCount = 1;
+
+  const result = columnCast(
+    state,
+    { x: 3, y: 2 },
+    { autoStomp: true, vaporize: true },
+  );
+  applyAreaCastResult(state, result);
+
+  deepEqual(
+    state.units.map((u) => u.id),
+    [watcher.id],
+  );
+  equal(state.koCount, 2);
+  deepEqual(state.koCountByType, { d: 1 });
+  equal(state.stompCount, 2);
+  deepEqual(
+    watcher.buffs.map((b) => b.sourceUnitId),
+    [body.id, doomed.id],
+  );
 });

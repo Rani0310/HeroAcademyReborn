@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- TF2 train test board - not a real puzzle. See sandbox.html ("TF2
+     train"). Long-press the AP wheel to reset and try another.
+
+     A unit that ends an action on a SendTrain square it didn't start on
+     sends a train down that square's column, for its own side. The train
+     hits everyone in the column for 400, its own side too but never below
+     100, carries off whoever it knocks out and the bodies already there,
+     and pushes the rest a square back toward their own side. The squares:
+       2,0 and 1,2 send trains down column 3; 7,3 and 2,4 down column 5.
+
+     Your train down column 3 - either way:
+       - Walk:   your scout (0,0) onto 2,0.
+       - Deploy: the scout from the dock onto 1,2, for nothing: a
+         scout's deploy is free (its DeployCost is 0).
+     What it does there, top row first:
+       - 3,4 your scout on 305: held at 100, and pushed left onto 2,4 -
+         another square, which sends nothing: a train never sends another.
+       - 3,3 an enemy heavy: 1100 to 700, and stays put: the sniper on 4,3
+         blocks its push.
+       - 3,2 a body: carried off.
+       - 3,1 an enemy heavy: 1100 to 700, pushed right to 4,1.
+       - 3,0 an enemy medic on 100: knocked out and carried off; the game
+         slows down for the knockout.
+
+     The enemy's train down column 5 - your soldier (7,0) rockets the
+     enemy engineer (7,2), 800 to 500, back onto 7,3. It's theirs, so it's
+     mirrored, and the sides swap. Link your medic to your heavy at 4,0
+     first - a heal on it at full health - to see the train end the link.
+       - 5,4 your crystal: 4500 to 4100, and never pushed.
+       - 5,3 your heavy: 1100 to 700, and stays put: the sniper blocks it.
+       - 5,2 an enemy medic on 100: untouched - its own side's train can't
+         take it any lower - but still pushed right to 6,2.
+       - 5,1 an enemy heavy on 300: held at 100, pushed right to 6,1.
+       - 5,0 your medic on 100: knocked out and carried off, and its link
+         ends: your heavy loses its ubercharge.
+
+     Your train down column 5 - your scout (3,4) steps onto 2,4. The same
+     column, from your side: your medic on 100 untouched, its push left
+     blocked by your heavy at 4,0; the enemy heavy and medic knocked out
+     and carried off; your heavy 1100 to 700 (on more than 500, the full
+     400 still leaves it above 100); the crystal 4500 to 4100 again. -->
+<puzzle>
+   <includeTeam>tf2a</includeTeam>
+   <board>
+      <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
+      <deployZone>
+         <tile x="1" y="2"/>
+      </deployZone>
+      <premiumTiles>
+         <premiumTile type="SendTrain" x="2" y="0" linkTarget="3"/>
+         <premiumTile type="SendTrain" x="1" y="2" linkTarget="3"/>
+         <premiumTile type="SendTrain" x="7" y="3" linkTarget="5"/>
+         <premiumTile type="SendTrain" x="2" y="4" linkTarget="5"/>
+      </premiumTiles>
+      <!-- Sending the trains -->
+      <preplace name="tf2a-scout" x="0" y="0" player="0"/>
+      <preplace name="tf2a-soldier" x="7" y="0" player="0"/>
+      <preplace name="tf2a-engineer" x="7" y="2" player="1"/>
+      <!-- Column 3 -->
+      <preplace name="tf2a-medic" x="3" y="0" player="1" healthFraction="0.125"/>
+      <preplace name="tf2a-heavy" x="3" y="1" player="1"/>
+      <preplace name="tf2a-scout" x="3" y="2" player="1" knockedOut="true"/>
+      <preplace name="tf2a-heavy" x="3" y="3" player="1"/>
+      <preplace name="tf2a-scout" x="3" y="4" player="0" healthFraction="0.47"/>
+      <!-- Between them: the medic's ally, and the sniper blocking both pushes into 4,3 -->
+      <preplace name="tf2a-heavy" x="4" y="0" player="0"/>
+      <preplace name="tf2a-sniper" x="4" y="3" player="1"/>
+      <!-- Column 5 -->
+      <preplace name="tf2a-medic" x="5" y="0" player="0" healthFraction="0.125"/>
+      <preplace name="tf2a-heavy" x="5" y="1" player="1" healthFraction="0.273"/>
+      <preplace name="tf2a-medic" x="5" y="2" player="1" healthFraction="0.125"/>
+      <preplace name="tf2a-heavy" x="5" y="3" player="0"/>
+      <preplace name="MediumCrystal" x="5" y="4" player="0"/>
+   </board>
+
+   <tileAllocation randomize="false">
+      <tile name="tf2a-scout">1</tile>
+   </tileAllocation>
+   <script>
+      <onStart/>
+   </script>
+</puzzle>

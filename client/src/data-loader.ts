@@ -1,8 +1,11 @@
 import type {
   UnitStats,
+  BonusRange,
+  PremiumTile,
   AttackSpec,
   ChainSpec,
   HealSpec,
+  OngoingSpec,
   AllyAbilitySpec,
   RaiseDeadSpec,
   GameSettings,
@@ -22,6 +25,7 @@ import {
   ownText,
   attrInt,
   attrFloat,
+  attrBool,
   attrsOf,
   requiredAttr,
   requiredChild,
@@ -70,6 +74,9 @@ export async function loadDatabase(
       minRange: childInt(entityEl, "MinRange", 1),
       maxRange: childInt(entityEl, "MaxRange", 1),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
+      bonusRange: parseBonusRange(entityEl),
+      autoStomp: hasChild(entityEl, "AutoStomp"),
+      vaporize: hasChild(entityEl, "Vaporize"),
       roleBonus: childFloat(entityEl, "RoleBonus", 1.0),
       premiumBonus: childFloat(entityEl, "PremiumBonus", 1.0),
       bigAttackMultiplierThreshold: childFloat(
@@ -78,12 +85,14 @@ export async function loadDatabase(
         2.5,
       ),
       maxCharge: childInt(entityEl, "MaxCharge", 0),
+      deployCost: childInt(entityEl, "DeployCost", 1),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       actionCost: childInt(entityEl, "ActionCost", 1),
       heal: parseHealSpec(entityEl, buffs),
       allyAbility: parseAllyAbility(entityEl),
       diesOnKnockOut: hasChild(entityEl, "DiesOnKnockOut"),
+      apForStomp: hasChild(entityEl, "APForStomp"),
       soulLeech: hasChild(entityEl, "SoulLeech"),
       // Filled in below, once every entity it could name is in.
       raiseDead: null,
@@ -94,6 +103,8 @@ export async function loadDatabase(
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
+      notHealable: hasChild(entityEl, "NotHealable"),
+      autoKnockback: hasChild(entityEl, "AutoKnockback"),
       aura: parseUnitAura(entityEl, name),
       // The original looks the buff up by this literal name (0x51f214).
       bloodrage: hasChild(entityEl, "Bloodrage")
@@ -104,6 +115,7 @@ export async function loadDatabase(
         "IgnoresEquipClassRestrictions",
       ),
       canDualWield: hasChild(entityEl, "CanDualWield"),
+      ongoing: parseOngoing(entityEl),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -113,6 +125,35 @@ export async function loadDatabase(
     stats.raiseDead = raiseDeadSpec(raiseEl, byName);
   }
   return byName;
+}
+
+/**
+ * An entity's `<BonusRange>` box (see rules' UnitStats.bonusRange), all 0
+ * without one. The parser reads `XMin`, `XMax`, `YMin` and `YMax`, then
+ * `X` - setting XMin to -X and XMax to X - and `Y` the same way, so either
+ * short form wins over the long one it overlaps (0x48ff6b-0x490025). The
+ * train hazard's `Y="2"` is -2..2 rows; the TF2 sniper's `X="7"`, -7..7
+ * columns.
+ */
+function parseBonusRange(entityEl: Element): BonusRange {
+  const el = entityEl.querySelector(":scope > BonusRange");
+  if (!el) return { xMin: 0, xMax: 0, yMin: 0, yMax: 0 };
+  const box = {
+    xMin: attrInt(el, "XMin"),
+    xMax: attrInt(el, "XMax"),
+    yMin: attrInt(el, "YMin"),
+    yMax: attrInt(el, "YMax"),
+  };
+  // Negated as the ints they are: X="0" is 0..0, never -0.
+  if (el.hasAttribute("X")) {
+    box.xMax = attrInt(el, "X");
+    box.xMin = -box.xMax | 0;
+  }
+  if (el.hasAttribute("Y")) {
+    box.yMax = attrInt(el, "Y");
+    box.yMin = -box.yMax | 0;
+  }
+  return box;
 }
 
 /**
@@ -161,26 +202,31 @@ export async function loadUnitSounds(
 }
 
 /**
- * Loads the `<Type>buff</Type>` entities from database.xml into a
- * name->spec map, ready for `loadDatabase` to resolve `<AttachProto>`
- * references against. `<BuffInfo><Effect>` types the rules engine can't
+ * Loads the `<Type>buff</Type>` and `<Type>gear</Type>` entities from
+ * database.xml into a name->spec map - everything a unit can be made to
+ * carry - ready for `loadDatabase` to resolve `<AttachProto>` and
+ * `AttachHealProto` references against. Gear is in it for the TF2
+ * engineer, whose `AttachHealProto` names one (`tf2-gun`): the original
+ * looks a proto up by name whatever its type (FUN_0043a9b0, from the stat
+ * loader at 0x48fc70). `<BuffInfo><Effect>` types the rules engine can't
  * model yet (heal, redirect, physicalEvasion, Combo, ...) and stat
- * targets other than Power/Defense/Resist are dropped; the buff is still
- * kept for whatever effects remain.
+ * targets other than Power/Defense/Resist are dropped; the entity is
+ * still kept for whatever effects remain.
  */
 export async function loadBuffs(url: string): Promise<Map<string, BuffSpec>> {
   const doc = await fetchXML(url);
   const byName = new Map<string, BuffSpec>();
 
   for (const entityEl of children(doc.documentElement, "entity")) {
-    if (childText(entityEl, "Type") !== "buff") continue;
+    const type = childText(entityEl, "Type");
+    if (type !== "buff" && type !== "gear") continue;
     const name = requiredAttr(entityEl, "name");
     byName.set(name, parseBuffSpec(entityEl, name));
   }
   return byName;
 }
 
-/** The `<BuffInfo>` half of a `buff`/`gear` entity - shared by `loadBuffs` (buff-only, for `<AttachProto>` resolution) and `loadPowerups` (buff + gear, for dock equip items). */
+/** The `<BuffInfo>` half of a `buff`/`gear` entity - shared by `loadBuffs` (for `<AttachProto>`/`AttachHealProto` resolution) and `loadPowerups` (for dock equip items). */
 function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
   const info = entityEl.querySelector(":scope > BuffInfo");
   return {
@@ -189,6 +235,9 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     effects: info ? parseBuffEffects(info) : [],
     consume: parseConsume(info && childText(info, "ConsumeType")),
     consumesAllOthers: info ? hasChild(info, "ConsumesAllOthers") : false,
+    unequipWithOngoingEnd: info
+      ? hasChild(info, "UnequipWithOngoingEnd")
+      : false,
   };
 }
 
@@ -263,8 +312,9 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
 /**
  * Reads an entity's healing ability from `<CanHeal>` / `<CanRevive>` /
  * `<HealRangeMultiplier>`, or null when it has neither tag. `AttachHealProto`
- * resolves against `buffs` like `<AttachProto>` does (a name that isn't a
- * loaded buff - the tf2 engineer's "tf2-gun" gear - is dropped).
+ * resolves against `buffs` like `<AttachProto>` does - gear included, the
+ * TF2 engineer's "tf2-gun" (see loadBuffs) - and a name that isn't there
+ * is dropped.
  */
 function parseHealSpec(
   entityEl: Element,
@@ -285,7 +335,37 @@ function parseHealSpec(
     rangeMultiplier: childFloat(entityEl, "HealRangeMultiplier", 1),
     allowFullHealthTarget:
       healEl?.getAttribute("AllowFullHealthTarget") === "true",
+    allowCrystalHealing: healEl
+      ? attrBool(healEl, "allowCrystalHealing", false)
+      : false,
     attachOnHeal,
+    linkedFullHealthAttach:
+      buffs.get(healEl?.getAttribute("LinkedFullHealthAttachProtoID") ?? "") ??
+      null,
+    allowFullHealthLinkedTarget: healEl
+      ? attrBool(healEl, "AllowFullHealthLinkedTarget", true)
+      : true,
+  };
+}
+
+/**
+ * An entity's `<Ongoing>` (only the TF2 medic has one), or null - see
+ * OngoingSpec. What it leaves out starts as a type does (0x48eb26-0x48eb33):
+ * no Heal, Range 0, StopOnMove, StopOnAttack and StopOnDamage on,
+ * DontStopOnLinkTarget off.
+ */
+function parseOngoing(entityEl: Element): OngoingSpec | null {
+  const el = entityEl.querySelector(":scope > Ongoing");
+  if (!el) return null;
+  return {
+    heal: attrBool(el, "Heal", false),
+    range: attrInt(el, "Range", 0),
+    stopOnMove: attrBool(el, "StopOnMove", true),
+    stopOnAttack: attrBool(el, "StopOnAttack", true),
+    stopOnDamage: attrBool(el, "StopOnDamage", true),
+    dontStopOnLinkTarget: attrBool(el, "DontStopOnLinkTarget", false),
+    linkArt: el.getAttribute("LinkArt") || null,
+    linkArt2: el.getAttribute("LinkArt2") || null,
   };
 }
 
@@ -337,6 +417,8 @@ function parseAttackSpec(
   }
   return {
     knockback: el ? attrInt(el, "knockback", 0) : 0,
+    // Set by the attribute's mere presence (0x48e3e5): rangedOnlyKnockback="".
+    rangedOnlyKnockback: el?.hasAttribute("rangedOnlyKnockback") ?? false,
     leechPct: el ? attrFloat(el, "leechPercentage", 0) : 0,
     radialKnockback: flag("radialKnockback"),
     arcingKnockback: flag("arcingKnockback"),
@@ -348,11 +430,14 @@ function parseAttackSpec(
     aoeUsesGridDistance: flag("AOEUsesGridDistance"),
     aoeFriendlyFire: flag("AOEFriendlyFire"),
     ignoresBlockers: el?.hasAttribute("ignoresBlockers") ?? false,
+    pierceMultiplier: el ? attrFloat(el, "pierceMultiplier", 0) : 0,
     aoeOnlyAgainstCrystals: flag("AOEOnlyAgainstCrystals"),
     aoeOnlyAtRange: flag("AOEOnlyAtRange"),
     aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),
     corpseExplosion: el ? attrFloat(el, "corpseExplosion", 0) : 0,
     cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
+    repeatedAttackBonus: el ? attrInt(el, "RepeatedAttackBonus", 0) : 0,
+    backstabMultiplier: el ? attrFloat(el, "BackstabMultiplier", 0) : 0,
     // Set by the attribute's mere presence (0x48e439): execute="".
     execute: el?.hasAttribute("execute") ?? false,
     chargeCost: el ? attrInt(el, "ChargeCost", 0) : 0,
@@ -534,8 +619,9 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
 
 /**
  * Loads settings.xml's `<premiumTile type="...">` table: the board-overlay
- * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png") and the
- * unused landing cue (`<activationSound>`) for each special-square type,
+ * texture (`<gridSlotOverlay>`, e.g. "PremiumTile_Sword.png"), the
+ * unused landing cue (`<activationSound>`) and the puppet stood on the
+ * square (`<puppet>`, SendTrain's switch) for each special-square type,
  * keyed by the type lowercased ("power", "defense", "resist", "speed",
  * "victorydamageadd", "victorydamagesubtract", "teleporter",
  * "crystalspikes", "sendtrain").
@@ -556,6 +642,7 @@ export async function loadPremiumTileInfo(
       byType.set(type.toLowerCase(), {
         overlay,
         activationSound: childText(el, "activationSound"),
+        puppet: childText(el, "puppet"),
       });
     }
   }
@@ -777,11 +864,17 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
 
   const premiumTilesEl =
     boardEl.querySelector(":scope > premiumTiles") ?? boardEl;
-  const premiumTiles = children(premiumTilesEl, "premiumTile").map((el) => ({
-    type: requiredAttr(el, "type"),
-    x: attrInt(el, "x"),
-    y: attrInt(el, "y"),
-  }));
+  const premiumTiles = children(premiumTilesEl, "premiumTile").map(
+    (el): PremiumTile => ({
+      type: requiredAttr(el, "type"),
+      x: attrInt(el, "x"),
+      y: attrInt(el, "y"),
+      // A SendTrain square's track (see rules' PremiumTile.linkTarget).
+      ...(el.hasAttribute("linkTarget")
+        ? { linkTarget: attrInt(el, "linkTarget") }
+        : {}),
+    }),
+  );
 
   const deployZoneEl = boardEl.querySelector(":scope > deployZone");
   const deployZone = deployZoneEl

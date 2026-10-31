@@ -5,6 +5,7 @@
 import type {
   BuffSpec,
   AttackSpec,
+  PremiumTile,
   TransferToAllies,
 } from "@heroacademy/rules";
 
@@ -143,6 +144,12 @@ export interface PremiumTileInfo {
    * (see game-controller.ts's `#premiumAuraSoundT`).
    */
   activationSound: string | null;
+  /**
+   * `<puppet>` - a puppet the board stands on every square of this type,
+   * settings record `+0x44` (parsed at 0x48ab6b): only SendTrain has one,
+   * its switch (Effects/Train/TrainSwitch01). Null for every other type.
+   */
+  puppet: string | null;
 }
 
 /**
@@ -325,7 +332,8 @@ export interface PuzzleData {
   includeTeams: string[];
   boardArt: BoardArt | null;
   preplace: PreplacedUnit[];
-  premiumTiles: { type: string; x: number; y: number }[];
+  /** Its `<premiumTiles>`, a SendTrain square's `linkTarget` column included (see rules' PremiumTile). */
+  premiumTiles: PremiumTile[];
   /**
    * The human player's starting dock/hand: one entry per tile the player
    * can deploy, in order, from the puzzle's `<tileAllocation>` block (a

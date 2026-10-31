@@ -392,3 +392,26 @@ test("effectiveStat: an aura applies after the unit's own buffs", () => {
   // (100 x 2) + 10, not (100 + 10) x 2.
   equal(effectiveStat(gameState([source, unit]), unit, "power"), 210);
 });
+
+test("effectiveStat: Power takes RepeatedAttackBonus for each attack the unit made in a row just before, after its buffs, then rounds to 5", () => {
+  const stats = unitStats({ power: 100, attack: { repeatedAttackBonus: 52 } });
+  const heavy = createUnit("heavy", stats, 0, 0, 0);
+  const other = createUnit("other", stats, 0, 1, 0);
+  const state = gameState([heavy, other]);
+  equal(effectiveStat(state, heavy, "power"), 100, "no run");
+  state.attackStreak = { unitId: heavy.id, count: 2 };
+  equal(effectiveStat(state, heavy, "power"), 205, "100 + 2 x 52, rounded");
+  equal(effectiveStat(state, other, "power"), 100, "another unit's run");
+  equal(effectiveStat(state, heavy, "defense"), 0, "Power only");
+  attachBuff(
+    heavy,
+    buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+      ],
+    }),
+    heavy.id,
+  );
+  state.attackStreak = { unitId: heavy.id, count: 1 };
+  equal(effectiveStat(state, heavy, "power"), 200, "100 x 1.5 + 52, rounded");
+});

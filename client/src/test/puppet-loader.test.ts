@@ -22,7 +22,7 @@ import {
   type AnimatedPuppet,
   type ClipCache,
 } from "../puppet-loader.js";
-import { measureBitmapText } from "@heroacademy/assets";
+import { attachmentTransformOps, measureBitmapText } from "@heroacademy/assets";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;
@@ -161,8 +161,110 @@ function puppet(): AnimatedPuppet {
     spawnEffectTags: {},
     attackHitTimes: { Attack: [0.6] },
     abilityTagTimes: {},
+    puppets: new Map(),
   };
 }
+
+/** An image with its size, for the poses that place one by it. */
+const sized = (w: number, h: number) =>
+  ({
+    width: w,
+    height: h,
+    naturalWidth: w,
+    naturalHeight: h,
+  }) as HTMLImageElement;
+
+test("poseAt: a part showing a whole puppet draws that puppet running its Idle loop on the clock it's handed - carried by the part as a sprite would be, from the attachment's point, at the part's alpha - and only while its category's on", () => {
+  const glow = sized(6, 6);
+  const glint = sized(4, 2);
+  const glowAttachment = { ...att(), name: "glow", tx: 1, ty: 2 };
+  const glintAttachment = { ...att(), name: "glint", rotation: 90 };
+  const muzzle = {
+    ...att(),
+    name: "muzzle",
+    texturePath: "",
+    tx: 3,
+    ty: 4,
+    puppetName: "fx/muzzle",
+  };
+  const sub: AnimatedPuppet = {
+    ...puppet(),
+    scale: { x: 2, y: 2 },
+    parts: [
+      { type: "Glow", bone: "B1", defaultAttachment: "glow", replacements: [] },
+      {
+        type: "Glint",
+        bone: "B2",
+        defaultAttachment: "glint",
+        replacements: [],
+      },
+    ],
+    images: new Map([
+      ["glow", { attachment: glowAttachment, image: glow, colorMask: null }],
+      ["glint", { attachment: glintAttachment, image: glint, colorMask: null }],
+    ]),
+    // A 2s Idle sliding the glow 20 along.
+    clips: {
+      Idle: clip(
+        { B1: [k({ time: 0, tx: 0 }), k({ time: 2, tx: 20 })], B2: [k()] },
+        2,
+      ),
+    },
+  };
+  const p = puppet();
+  p.parts = [
+    {
+      type: "Muzzle",
+      bone: "BoneMuzzle",
+      defaultAttachment: "",
+      replacements: [{ category: "link", attachment: "muzzle" }],
+    },
+  ];
+  p.puppets.set("muzzle", { attachment: muzzle, puppet: sub });
+  const key = k({ tx: 10, ty: 20, rot: 30, sx: 1.5, alpha: 128 });
+  p.clips = { Idle: clip({ BoneMuzzle: [key] }) };
+  const link = new Set(["link"]);
+  const place = attachmentTransformOps(key, muzzle, 0, 0);
+  const expected = (glowTx: number) => [
+    {
+      image: glow,
+      ops: [
+        ...place,
+        { op: "scale", sx: 2, sy: 2 },
+        ...attachmentTransformOps(k({ tx: glowTx }), glowAttachment, 6, 6),
+      ],
+      alpha: 0.5,
+    },
+    {
+      image: glint,
+      ops: [
+        ...place,
+        { op: "scale", sx: 2, sy: 2 },
+        ...attachmentTransformOps(k(), glintAttachment, 4, 2),
+      ],
+      alpha: 0.5,
+    },
+  ];
+
+  deepEqual(poseAt(p, "Idle", 0), [], "off without its category");
+  // Half a second on from a quarter of the way in: 1s into its Idle.
+  const pose = poseAt(p, "Idle", 0, link, null, { seconds: 0.5, phase: 0.25 });
+  deepEqual(pose, expected(10));
+  // Round the loop: 2.5s on from the top is 0.5s in.
+  deepEqual(
+    poseAt(p, "Idle", 0, link, null, { seconds: 2.5, phase: 0 }),
+    expected(5),
+  );
+  // Handed no clock, it stands at the top.
+  deepEqual(poseAt(p, "Idle", 0, link), expected(0));
+
+  // One with a zero-length Idle holds its one frame.
+  sub.clips = { Idle: clip({ B1: [k({ tx: 7 })], B2: [k()] }, 0) };
+  deepEqual(
+    poseAt(p, "Idle", 0, link, null, { seconds: 3, phase: 0.5 }),
+    expected(7),
+  );
+});
 
 test("poseAt: Idle pose drops hidden parts and parts whose attachment never loaded", () => {
   const p = puppet();
@@ -357,6 +459,79 @@ test("poseAt: a puppet's own ScaleX/ScaleY sizes every part, tint included, abou
   after.forEach((part, i) => {
     deepEqual(part.ops, [{ op: "scale", sx: 0.85, sy: 0.9 }, ...before[i].ops]);
   });
+});
+
+/** The test puppet with just its head, on BoneHead, and these clips. */
+const headOnly = (clips: AnimatedPuppet["clips"]): AnimatedPuppet => ({
+  ...puppet(),
+  parts: [
+    {
+      type: "Head",
+      bone: "BoneHead",
+      defaultAttachment: "face",
+      replacements: [],
+    },
+  ],
+  clips,
+});
+
+test("poseAt: a clip it's fading out of mixes into each bone's key as current x (1 - weight) + previous x weight - rotation straight across, not the short way round, and a part hidden in the clip shown fading in with it", () => {
+  const p = headOnly({
+    Idle: clip({
+      BoneHead: [k({ rot: 170, tx: 10, ty: 20, sx: 2, sy: 4, alpha: 256 })],
+    }),
+    Attack: clip({
+      BoneHead: [k({ rot: -170, tx: 30, ty: 40, sx: 1, sy: 1, alpha: 0 })],
+    }),
+  });
+  const mixed = headOnly({
+    Idle: clip({
+      BoneHead: [
+        k({ rot: -85, tx: 25, ty: 35, sx: 1.25, sy: 1.75, alpha: 64 }),
+      ],
+    }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.25,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
+});
+
+test("poseAt: the clip it's fading out of is sampled at the fade's own time, and falls back to Idle when it wasn't loaded, as the clip shown does", () => {
+  const p = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 0 }), k({ time: 1, tx: 100 })] }),
+    Attack: clip({ BoneHead: [k({ tx: 300 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Move",
+      t: 0.5,
+      weight: 1,
+    }),
+    poseAt(p, "Idle", 0.5),
+  );
+});
+
+test("poseAt: a bone the clip it's fading out of has no track for mixes in the identity key", () => {
+  const p = headOnly({
+    Idle: clip({ BoneRoot: [k()] }),
+    Attack: clip({ BoneHead: [k({ tx: 8, sx: 3, sy: 3 })] }),
+  });
+  const mixed = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 4, sx: 2, sy: 2 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.5,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
 });
 
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
@@ -934,6 +1109,50 @@ const TEXT_PUPPET_XML = `<Puppet>
   <Part type="Blank" bone="BoneBlank" defaultAttachment="blank"/>
   <Anim type="Idle" name="a/Idle"/>
 </Puppet>`;
+
+test("loadAnimatedPuppet: an attachment that's a whole puppet is loaded as one, and keeps a part that shows only it; one that won't load warns and is left out", async () => {
+  const warnings: string[] = [];
+  mock.method(console, "warn", (message: unknown) => {
+    warnings.push(String(message));
+  });
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/glow-hd.png": { w: 6, h: 6 },
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/medic.Puppet": `<Puppet>
+      <Attachment name="face" textureName="face.png"/>
+      <Attachment name="muzzle" puppetName="fx/muzzle"/>
+      <Attachment name="haze" puppetName="fx/missing"/>
+      <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
+      <Part type="01" bone="BoneLaunchpoint" defaultAttachment="">
+        <Replacement category="link" attachment="muzzle"/>
+      </Part>
+      <Part type="02" bone="BoneHaze" defaultAttachment="haze"/>
+      <Anim type="Idle" name="a/Idle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/fx/muzzle.Puppet": `<Puppet>
+      <Attachment name="glow" textureName="glow.png"/>
+      <Part type="Glow" bone="BoneGlow" defaultAttachment="glow"/>
+      <Anim type="Idle" name="fx/Muzzle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/fx/Muzzle.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("medic");
+  deepEqual(
+    p.parts.map((part) => part.type),
+    ["Head", "01"],
+  );
+  deepEqual([...p.puppets.keys()], ["muzzle"]);
+  const muzzle = p.puppets.get("muzzle")!;
+  equal(muzzle.attachment.puppetName, "fx/muzzle");
+  deepEqual(
+    muzzle.puppet.parts.map((part) => part.type),
+    ["Glow"],
+  );
+  ok(warnings.some((w) => w.includes('attachment "haze" (fx/missing)')));
+});
 
 test("loadAnimatedPuppet: a text attachment is typed out instead of fetched", async () => {
   mock.method(console, "warn", () => {});

@@ -15,6 +15,13 @@ export interface PremiumTile {
   type: string;
   x: number;
   y: number;
+  /**
+   * A SendTrain square's `linkTarget`: the column its train runs down (the
+   * premium tile record's `+0x10`, parsed at 0x48af2b). Absent on every
+   * other square; a SendTrain square without one sends nothing here - no
+   * shipped board leaves it out, so the original's default isn't traced.
+   */
+  linkTarget?: number;
 }
 
 export function inBounds(board: Board, x: number, y: number): boolean {
@@ -56,6 +63,11 @@ export interface Unit {
    * refillCharges). The Barbed Crystal's one charge is its thorns.
    */
   charge: number;
+  /**
+   * The id of the ally this unit's heal is linked to - the TF2 medic's
+   * link, the original's entity `+0x6c` - or null for none. See heal.ts.
+   */
+  linkedTo: number | null;
 }
 
 /**
@@ -70,6 +82,13 @@ export interface GameState {
   settings: GameSettings;
   /** The board's premium/special squares for this match (see PremiumTile). Empty for a puzzle with none. Immutable once set - board layout, not per-turn state. */
   premiumTiles: PremiumTile[];
+  /**
+   * The type a SendTrain square sends down its column: database.xml's
+   * `TrainHazard`, which the original looks up by that very name when the
+   * train is sent (0x43588d). Null where there's no such type, and then no
+   * square sends anything. Shared reference data, like `premiumTiles`.
+   */
+  trainHazard: UnitStats | null;
   units: Unit[];
   activePlayer: number;
   /** AP remaining for activePlayer this turn. */
@@ -83,6 +102,15 @@ export interface GameState {
   koCountByType: Record<string, number>;
   /** Knocked-out units stomped so far (see stomp.ts), for a puzzle's `<onStomp count="..">`. */
   stompCount: number;
+  /**
+   * The unit whose attacks this turn's latest actions were, and how many
+   * in a row - null when the latest action wasn't an attack (or there's
+   * been none this turn). The original keeps the turn's actions in a list,
+   * and a unit's RepeatedAttackBonus counts the attacks by that unit right
+   * before the current action (FUN_0044d140 at 0x44d50b-0x44d560). See
+   * noteAction.
+   */
+  attackStreak: { unitId: number; count: number } | null;
   // Real match win conditions (as opposed to a puzzle's scripted victory/
   // defeat triggers) haven't been reverse-engineered yet - see
   // re/README.md. Nothing sets this today; it's here so callers don't have
@@ -128,6 +156,7 @@ export function createUnit(
     buffs: [],
     soulsConsumed: 0,
     charge: stats.maxCharge,
+    linkedTo: null,
   };
 }
 
@@ -152,6 +181,7 @@ export function cloneState(state: GameState): GameState {
     settings: state.settings,
     // Shared refs: board layout, never mutated after setup.
     premiumTiles: state.premiumTiles,
+    trainHazard: state.trainHazard,
     // The buffs array is copied (attack resolution adds/removes entries),
     // but each ActiveBuff and its `spec` are shared - specs are immutable
     // reference data.
@@ -161,6 +191,25 @@ export function cloneState(state: GameState): GameState {
     koCount: state.koCount,
     koCountByType: { ...state.koCountByType },
     stompCount: state.stompCount,
+    attackStreak: state.attackStreak,
     gameOver: state.gameOver,
   };
+}
+
+/**
+ * Records an action on `state.attackStreak`, mutating `state`: an attack
+ * by `attackerId` makes one more in that unit's run, anything else (null)
+ * ends the run. In the original the run is the attacks by the same unit
+ * right before the current action in the turn's list, so any other action,
+ * whoever makes it, breaks it (FUN_0044d140 at 0x44d540-0x44d560).
+ */
+export function noteAction(state: GameState, attackerId: number | null): void {
+  const run = state.attackStreak;
+  state.attackStreak =
+    attackerId === null
+      ? null
+      : {
+          unitId: attackerId,
+          count: run?.unitId === attackerId ? run.count + 1 : 1,
+        };
 }

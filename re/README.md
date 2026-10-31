@@ -400,9 +400,9 @@ instead of conservation^distance), enragePowerBoost/Threshold `0x78`/`0x7c`,
 RepeatedAttackBonus `0xa4`, BackstabMultiplier `0xac`. The chain factor per
 hop is `(RoleBonus * 0.1 + 1) * chainFalloff`. Implemented in
 `rules/src/queries.ts` `mitigate()` / `buffs.ts` `effectiveStat()` /
-`combat.ts` `resolveHits()`; the conditional bonuses (backstab, assault,
-pierce, repeated-attack, enrage, auras) are not yet. Cutdown and execute
-are (next two sections).
+`combat.ts` `resolveHits()`; the conditional bonuses (assault, enrage)
+are not yet. Cutdown and execute are (next two sections), and so are
+auras, pierce, repeated attacks and backstabs (their own sections).
 
 ### The axe thrower's cut-down bonus (confirmed 2026-10-12)
 
@@ -772,6 +772,318 @@ returns false (`00445096`) and sets the caller's out-flag for the "blocked"
 icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
 exemption isn't ported; only the TF2 spy's buff has it.
 
+### The TF2 sniper's row (confirmed 2026-10-25)
+
+The sniper's help says "Can target enemies anywhere in his row". He has
+MaxRange 1 and `<BonusRange X="7"/>`, which the parser reads as XMin -7,
+XMax 7 (see "The TF2 train"). Read from raw disassembly of the
+targeting check `FUN_00444aa0`:
+
+- **Within MaxRange.** A target no more than `FUN_0044dff0`'s range away
+  (Manhattan, `0x444e26`) is in reach. That range is the type's MaxRange
+  (`+0x14c`) plus any `rangeIncrease` buff the attacker carries. Only
+  `rangeBuff` has one, and nothing hands it out.
+- **Along a line.** Beyond that, the check sets a flag (`[ebp-0x31]`,
+  `0x444ec0`-`0x444f77`) for a target in the attacker's own row that's no
+  more than MaxRange + XMax to its right or MaxRange - XMin to its left,
+  or in its own column within MaxRange + YMax above or MaxRange - YMin
+  below. The box isn't mirrored for player 1 here. For the sniper that's
+  8 squares either way: his whole row, and nothing off it.
+- **Or else** a lunge (`FUN_00445a70`), or one of two spotting rules
+  (`usesSpotter` at AttackInfo `+0x26` with a `spottingBuff` target,
+  `FUN_00445ba0` with `SpotTargetRange` at `+0x28`). No shipped unit uses
+  either spotting tag.
+- **No MinRange.** Nothing in the check reads MinRange (`+0x148`). Only
+  the crystals and the bamboo, which never attack, have one above 1.
+- **Then line of sight** as for any shot (see "Ranged attack blocking"):
+  an enemy in between blocks him, an ally doesn't. A target that passes
+  the reach test and fails line of sight gets the "blocked" icon
+  (`0x445096`).
+- **The reticle.** `FUN_0044b530` gives a target beyond MaxRange the
+  ability reticle (frame 4) only while it's within the attack's Intercept
+  (`+0x1c`, `0x44b5bd`): the chieftain's lunge targets. The sniper has no
+  Intercept, so his targets along the row take the plain one.
+
+Ported in `rules/src/queries.ts` `inAttackReach()` (used by
+`computeAttackTargets()`, keeping the remake's MinRange floor under
+both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
+choice in `client/src/game-controller.ts`. Heals share the check, but no
+healer has a BonusRange, so the heal targeting doesn't use it. Not
+ported: the crouch ("crouched attacks do bonus damage", the
+`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn)
+and his `assaultBoost`.
+
+### The TF2 pyro's pierce (confirmed 2026-10-26)
+
+The pyro's `<AttackInfo pierceMultiplier="1.0" ignoresBlockers=""
+piercesPast=""/>` makes its flame burn through a line. The AttackInfo
+parser stores `pierceMultiplier` at `+0x20` (`0x48e133`), `ignoresBlockers`
+at `+0x24` and `piercesPast` at `+0x25` (`0x48e156`, `0x48e172`). The
+constructor writes the word `0x100` at `+0x24` (`0x48dc23`), so
+`piercesPast` starts on, and the attribute can only set it again: every
+pierce reaches past its target. Read from raw disassembly:
+
+- **The gather.** The victim gather `FUN_00445cd0` only pierces when the
+  attack has no blast radius (`0x445e74`). With `pierceMultiplier > 0`
+  (`0x445fc0`) and the target in the attacker's row or column
+  (`0x445fea`-`0x445ff8`), it takes a line from the attacker. With
+  `piercesPast`, the line ends at the far end of the attacker's reach that
+  way: MaxRange (`+0x14c`), plus the BonusRange's `XMax` (`+0x188`) along a
+  row or `YMax` (`+0x190`) along a column, in either direction
+  (`0x44600d`-`0x446077`). Without it, the line would end at the target.
+  Aimed anywhere else, the gather takes the target alone (`0x4460a0`).
+- **The line.** The board's slot 27, `FUN_00453500(list, from, to, 1)`,
+  walks the squares between the two points, lowest first, ends included,
+  and lists whoever stands on each. That includes the attacker, and the
+  target is left where it falls in the order rather than moved to the
+  front.
+- **Who burns.** The resolver (`FUN_004460d0`) drops anyone on the
+  attacker's own side (`FUN_0044e840` at `0x44696d`) and any body that
+  isn't the target (`0x4465ce`). Each other unit takes `pierceMultiplier`
+  (`0x446b45`-`0x446b57`) times the usual share,
+  `AOEDamageConservation` to the power of its distance in squares from
+  the target (`FUN_0044e760`). It also loses a `SplashReduction` stat
+  (`FUN_0044d9b0`, stat 13), which no shipped buff has.
+- **Not done:** the hit's travel for a pierced unit is measured from the
+  attacker (`0x42ec1f`, see "Projectile motion"). The client still times
+  every hit of an attack the same.
+
+In Skirmish (challenge102), the soldier's rocket knocks the priestess
+back into line with the void monk. The pyro steps into 4,2, and with the
+jarate on the monk its flame takes them both. Its first winning line
+was found by searching every five-action line with the rules' move
+generator.
+
+### The TF2 spy's backstab (confirmed 2026-10-28)
+
+The spy's `<AttackInfo BackstabMultiplier="4"/>` (the only one in the
+data) hits four times as hard from behind. The parser reads it as a
+float into AttackInfo `+0xac` (`0x48e572`); the default is 0.
+
+- **When.** The resolver (`FUN_004460d0` at `0x446e02`-`0x446e74`) checks
+  each unit it hits. All of these must hold:
+  - the multiplier is above 0;
+  - the victim isn't in its owner's victory pool (`FUN_0044eae0`, a
+    crystal);
+  - the victim's type isn't `<Inanimate/>` (`+0x19e & 0x8`, set at
+    `0x48ff19`: crystals, the dispenser, the sentry and the bamboo);
+  - the attacker stands past the victim the way its own side faces. For
+    player 0 that's a greater x than the victim's; for player 1 a smaller
+    one. Only x is compared, so a hit from straight above or below isn't a
+    backstab, and one from a row off still is.
+- **How much.** The multiplier goes into the float product of the hit's
+  factors (`0x446ea0`), with the share and the melee or ranged
+  multiplier. Power times that, truncated, is what reaches Defense. So
+  the spy's 200 becomes 800 before mitigation.
+- **The clip.** The resolver also flags the action's record (`+0xb5`).
+  The attack visuals check that flag along with a raise's (`0x42e474`)
+  and send it to the same branch (`0x42e57c`). That branch plays anim 22,
+  the Ability clip, and clears the ranged flag. So a backstab swings
+  with the spy's Ability, his `AtkBackStab01` (hit at 1.65s, with
+  `TF2_Spy_BackStab.mp3`), whether or not it's a big attack, and fires
+  no shot.
+
+Ported in `rules/src/combat.ts` (`isBackstab`, `resolveHits`,
+`AttackResult.backstab`) and the client's `#attack`.
+
+Both spy challenges win through the game controller:
+
+- **Get Him! (104).** The soldier's rocket knocks the void monk back to
+  4,3. The spy, moved to 5,3, stabs it from behind.
+- **Stabbing Time (106).** The pyro, from 3,2, flames the knight twice,
+  and each one runs on through the archer at 5,2 and knocks it out. The
+  spy is deployed onto the archer's body (5,2 is in the deploy zone). The
+  deploy stomps it, so the TF2 action point refunds it. He then backstabs
+  the knight's last 520.
+
+Deploying onto a body in your own zone is open to any unit: the deploy
+check `FUN_00445610` passes a knocked-out occupant (`0x4456e9`) to the
+zone check like an empty square. The wraith's `DeployToEntityState` only
+adds bodies outside the zone. The client's `unitDeployTiles` already did
+this.
+
+### The TF2 soldier's ranged-only knockback (confirmed 2026-10-29)
+
+The soldier's `<AttackInfo knockback="1" rangedOnlyKnockback=""/>` (the
+only one in the data) shoves what his rocket hits, but not what his blow
+from beside it hits.
+
+- **The flag.** The parser sets AttackInfo `+0x71` when the attribute is
+  there at all (`0x48e3e5`), whatever its value, like `whirlwind` and
+  `execute`.
+- **The check.** The knockback applier (`FUN_00450b20` at
+  `0x450b6b`-`0x450b83`) reads it for each unit it would move. With the
+  flag set, it calls `FUN_0044e6e0` with that unit and the attacker, and
+  `1` for a Manhattan distance (`0` would ask for the larger of the two
+  offsets). At a distance of 1 or less, the knockback is off for that
+  unit. The applier's other path, for an `<AutoKnockback/>` type (see
+  the scout's section below), is OR'd with this one and doesn't read the
+  flag, so a scout is still moved.
+
+Ported in `rules/src/combat.ts` `resolveHits()`
+(`AttackSpec.rangedOnlyKnockback`) and `client/src/data-loader.ts`. Test
+board: `sandbox.html` → "TF2 knockback" (`Puzzles/sandbox-knockback.xml`).
+
+On Skirmish (102), the soldier can walk onto the priestess's body at 4,2
+and strike the impaler at 4,3 from beside it. The impaler falls where it
+stands, and the soldier can walk onto its body too, winning that action
+point back.
+
+### The TF2 scout's auto knockback (confirmed 2026-10-29)
+
+The scout's `<AutoKnockback/>` (the only one in the data) gets it knocked
+back by any attack, whatever the attacker's own knockback. The tag sets
+the type flag `+0x19d & 2` (`0x49013b`).
+
+- **The test.** The knockback applier (`FUN_00450b20`) moves a unit if
+  either of two things holds (`0x450b5f`-`0x450bb3`), and the unit's type
+  isn't NotKnockbackable:
+  - the hit's own knockback: the attacker's isn't 0, the resolver didn't
+    pass its MagnetRange flag (`0x44738c`), and it isn't a ranged-only
+    knockback struck from beside;
+  - an AutoKnockback type whose state isn't 9 (knocked out) or 10. The
+    damage call that comes first (`FUN_00448a70`, through `FUN_004490e0`
+    and `FUN_00449180`) knocks a unit out at 0 HP (`FUN_00448ee0`, state 9
+    at `0x449099`), so this only moves a scout the hit leaves standing.
+- **How.** Only the hit's own knockback can pull: the direction is turned
+  round for a negative knockback only when the first test holds. The
+  distance is the attacker's knockback's size, at least 1 for an
+  AutoKnockback type. So a spy's blow (no knockback) knocks a scout a
+  square away, and the chieftain's (-1, and a MagnetRange) does too.
+- **Which way** (`FUN_00450a60`): away from the attacker, or for a radial
+  blast away from the impact square. For an AutoKnockback type with no
+  way out from there (it was the target), it's away from the attacker
+  after all.
+- **Only for an attack's hits.** The resolver calls this for each hit that
+  took HP (`local_cc > 0`, `0x4473a4`). A cast's push (`FUN_00436030`) runs
+  only for a power whose own knockback is above 0 (`0x42c755`), when the
+  first test already holds for everyone.
+- **The chieftain's pull.** `FUN_0044fd00` gathers the enemies around him
+  from the board after his hits, so a scout his blow knocked back is
+  gathered from where it landed, and pulled back. Each pull rewrites the
+  unit's from and to in the action's record (`FUN_004314e0` finds the
+  existing entry), so the record shows only the pull.
+- **After a lunge** there's no pull. The scout's knockback takes 1s when
+  the chieftain's attack is big, as his big spin's pull does (see the
+  chieftain's lunge).
+
+Ported in `rules/src/combat.ts` (`resolveHits()`, `magnetPull()`;
+`UnitStats.autoKnockback`), `client/src/data-loader.ts` and
+`client/src/hit-reaction.ts` (`shoveSeconds`, `BIG_MAGNET_SHOVE_SECONDS`). The
+client draws a unit moved twice in one action as one move, from where it
+stood to where it ends, as the original's record and `CCMoveTo` do
+(`game-controller.ts` `#playEventReactions`). Test board: `sandbox.html` →
+"TF2 knockback" (`Puzzles/sandbox-knockback.xml`).
+
+That only a hit that took HP shoves goes for every attack's knockback, not
+just the scout's: a hit a barrier ate, or too weak to get through
+Defense, moves nobody (`resolveHits()`, `damage > 0`).
+
+### The TF2 heavy's spin-up (confirmed 2026-10-27)
+
+The heavy's `<AttackInfo RepeatedAttackBonus="50"/>` makes each attack in
+a row hit harder. The parser reads it as an int into AttackInfo `+0xa4`
+(`0x48e52c`). It's used in the effective-Power function `FUN_0044d140`.
+That function works in this order:
+
+1. Base Power, plus 50 per soul.
+2. The premium square.
+3. Buffs.
+4. Auras (`FUN_00447b90`).
+5. The enrage multiplier (`+0x78`/`+0x7c`).
+6. Two blast and HP terms no shipped unit uses (`+0x58`, `+0x80`).
+7. **The repeat bonus** (`0x44d4fd`-`0x44d569`).
+8. Rounding to 5.
+
+- **The run.** The game keeps the turn's actions in a list (`+0x50`/`+0x54`,
+  the current one at `+0x60`). The function finds the current action and
+  walks back from the one before it. It counts actions that are attacks
+  (type 4, `+0x20`) by this same unit (`+0x1c` against the unit's
+  `+0x24`), and stops at the first that isn't. Any other action breaks the
+  run, whoever makes it. With no current action in the list (a preview),
+  it counts back from the list's end.
+- **The bonus.** Power gains RepeatedAttackBonus x that count, before the
+  rounding.
+- **Big attacks** compare that effective Power with the threshold. So the
+  heavy's second shot in a row under the medic's ubercharge (100 x 1.5 +
+  50 = 200, over 1.6 x 100) is his big attack, "Cry More".
+
+In Line Them Up (challenge105) it goes like this:
+
+- The ubercharged heavy at 4,4 shoots the third wizard. His splash also
+  hits the second and the fourth for 150.
+- His second shot, at the second wizard, is "Cry More" for 200. It knocks
+  out the first three wizards.
+- The demoman walks onto two of the bodies, each walk refunded by the TF2
+  stomp's action point. From 5,2 he lobs at the last two.
+
+A search of every line with the rules found 60 wins, all opening with
+those three actions.
+
+Ported in `rules/src/state.ts` (`GameState.attackStreak`, `noteAction`),
+`buffs.ts` (`effectiveStat`) and `moves.ts`. In the client, every action
+but an attack ends the run when it starts (`#pushHistory`). An attack adds
+itself once it's resolved. Ending the turn ends the run, and undo restores
+it. One simplification: the original would also count a heal made right
+after the healer's own attacks, but no shipped healer has the bonus.
+
+### The TF2 stomp's action point (confirmed 2026-10-26)
+
+Every TF2 unit has `<APForStomp/>`, the team bonus ("stomping gives an
+AP"). The parser sets EntityTypeInfo `+0x19d` bit `0x40` (`0x48fea9`).
+Read from raw disassembly:
+
+- **The grant.** It sits in the stomp itself, `FUN_0044f810(this=body,
+flag, stomper)`, after the Bloodrage loop (`0x44fb8a`-`0x44fbee`).
+  These conditions must all hold:
+  - there is a stomper (its second argument);
+  - it's on the other side from the body (`+0x2c`);
+  - its type has the bit;
+  - the body isn't in its owner's victory-pool list (`FUN_0044eae0`, the
+    same crystal test the Bloodrage loop makes inline at `0x44f97a`);
+  - the body's type doesn't die when knocked out (`+0x199 & 0x10`), so an
+    attack that kills a phantom outright earns nothing.
+
+  Then `FUN_00487fe0(player, 1)` adds 1 to the stomper's player's AP
+  (`+0x18`), with no cap, and refreshes the wheel if that player is
+  active. Every stomp with a stomper goes through it: a walk or deploy
+  onto a body, an attack aimed at one, a lunge's landing. A train's
+  stomps have the TrainHazard as stomper, which lacks the bit.
+
+- **The burst.** The stomp burst spawner `FUN_00434d60` makes the same
+  checks first (`0x434dbb`-`0x434e06`). On them it spawns
+  `Civ/TF2/Effects/CorpseStompAP01` (`0x51d6a0`) in place of
+  `Effects/CorpseStomp01` or the orcs' burst. That puppet carries its own
+  "+AP" (`AP_Plus` on `BoneArcMain`).
+- **The wheel.** When the stomper's side is the local player
+  (`0x434e3a`), `FUN_00483a50(delay)` builds
+  `Civ/TF2/Effects/APRegen01` (`0x521d98`) as a child of the AP wheel
+  (scene `+0x14c`, the wheel button the gems hang from) at its centre,
+  z 10 over the gems. It's turned `-72 - 72 x AP` degrees (the doubles
+  at `0x52c5f0` and `0x52c5f8`). The AP is read as the visuals are built,
+  which is before the action's own price comes off: `FUN_00444030` runs
+  the action (`FUN_00456ce0`: the executor, then `FUN_00457720`, which
+  builds an idle board's visuals at once) and only then takes the price
+  off (`0x444223` for a move). So it sees the stomp's point but not the
+  walk's cost, and that turns its gem onto the slot of the point just
+  regained. It's hidden until the stomp's delay, then plays its Play
+  once: `Sequence(Delay, Show, Play)`. The clip is 1.04s and every part
+  ends at alpha 0. Nothing else calls `FUN_00483a50`, so the scout's free
+  deploy lights no gem. The iOS build agrees: its one use of the
+  `APRegen01` name (`0xe03b6`) is in a function called only from its
+  stomp burst (`0x14c4d0`, just after `CorpseStompAP01`), and its two
+  uses of `APSpawn01` are plain effects on the board. Checked against
+  both games by the user (2026-10-27).
+
+Ported in `rules/src/stomp.ts` (`apForStomp`; `stompUnder` adds it) and
+`combat.ts` (`AttackResult.apForStomp`). The client's `#stomp` picks the
+burst, and `#showApRegen` draws the gem on the wheel (`ApWheelDraw.effects`),
+turned for the AP plus the action's price. Its art hangs its CornerOffset
+back from the centre, the effect factory's corner anchoring. The client
+plays only the player's own actions, so it doesn't check whose stomp it
+is. Checked headless on Skirmish: the pyro walking onto the priestess's
+body at 1 AP keeps its 1 AP, and the gem lights over the first slot.
+
 ### Stomping (confirmed 2026-09-26)
 
 Read from raw disassembly (`objdump` on `re/HeroAcademy.unpacked.exe`);
@@ -807,7 +1119,8 @@ that's gone for good.
   second from the moment it's stomped. Then `FUN_00434d60` spawns
   `Effects/CorpseStomp01` on it. The two exceptions are an orcs body
   (`Civ/Orcs/Effects/CorpseStompBR01`) and an enemy stomped by an
-  `<APForStomp/>` unit (TF2: `Civ/TF2/Effects/CorpseStompAP01`, plus the AP).
+  `<APForStomp/>` unit (TF2: `Civ/TF2/Effects/CorpseStompAP01`, plus the AP;
+  see "The TF2 stomp's action point").
   A callback (`00434c10`) plays `sound/KO_Player_Stomp.mp3`.
 - **Other callers of `FUN_0044f810`.** The attack resolver `FUN_004460d0`
   stomps a KO'd _primary target_ (an attack on a body), and it destroys a unit
@@ -831,7 +1144,8 @@ and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
 trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
 `death` event). Attacking a body is ported for the wraith only (next
 section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
-raising or exploding a body, `AutoStomp` and body expiry.
+raising or exploding a body, and body expiry. The train's `AutoStomp`
+and `Vaporize` are ported (see "The TF2 train").
 
 ### Wraith consume (confirmed 2026-09-29)
 
@@ -1228,10 +1542,46 @@ tile's position" as a by-eye feet point. It now uses the centre
 
 Ported in `client/src/puppet-loader.ts` (the `Deploy` clip),
 `game-controller.ts` `#deploy` and `DEPLOY_POP_SCALE`/`DEPLOY_POP_SECONDS`,
-and `render.ts` `#drawUnit` (`RenderState.unitScales`). Not ported:
-`<DeployCost>` at all. Two entities set it to 0, `tf2a-scout` and
-`tf2-RespawnToken`; the remake charges them the usual Deploy cost and shows
-no APSpawn01.
+and `render.ts` `#drawUnit` (`RenderState.unitScales`).
+
+### What a deploy costs (confirmed 2026-10-25)
+
+- **The type's own `<DeployCost>`.** The parser reads it into
+  EntityTypeInfo `+0x180` (`0x48ff58`, tag name at `0x523804`); the
+  constructor's default is 1 (`0x48eb02`). The action dispatcher
+  `FUN_00444720` returns the action and its price. For a Deploy (2) and a
+  CastPower (8) the price is that `+0x180` (`0x4448e8`, `0x44489a`,
+  `0x444802`).
+- **The settings' Deploy price is never read.** settings.xml's
+  `defaultActionCost`s go into a table at `0x5a0960`, indexed by action
+  (`FUN_004517a0`: Return 0, Place 1, Deploy 2, Move 3, Attack 4, Heal 5,
+  Equip 6, UseItem 7, CastPower 8, AllyAbility 9, Swap 10; the parser
+  stores at `0x4a8e68`). Deploy's slot `0x5a0968`, Place's and UseItem's
+  are only ever zeroed at start-up (`0x4a885b`). CastPower's slot is set
+  as the price first, then replaced by the power's DeployCost once its
+  target checks pass (`0x4447e4`).
+- **Affordable when AP ≥ the price.** The caller `FUN_00444030` turns
+  the action into Return when the player's AP (`+0x18`) is below it
+  (`0x4440cc`), and otherwise takes the price off (`0x444180`). So a free
+  type can be placed with no AP left, and costs nothing.
+- **Picking a tile up** isn't gated on AP: the gate before the target
+  highlighter (`FUN_004433d0`, from `0x4439b2`) checks only whose turn it
+  is.
+- **Two entities are free**: `tf2a-scout` ("gain an AP when deployed")
+  and `tf2-RespawnToken` (a power). Every free type's Deploy visuals also
+  spawn `Civ/TF2/Effects/APSpawn01` (`0x51d2b4`), a "+AP" (AP_Plus on
+  BoneArcMain, the CorpseStompAP01 clip, 1.5s), by the same call as the
+  wraith's `WraithSpawn01`: z + 10, at once, after the entrance clip
+  (`0x42db2c`-`0x42db71`).
+
+Ported in `client/src/data-loader.ts` (`UnitStats.deployCost`) and
+`game-controller.ts` (`#deployCost`, `#canDeploy`, `AP_SPAWN_EFFECT`). A
+unit tile can be readied, and placed, when the AP covers its own cost.
+Not ported: a dock item still pays settings.xml's Deploy price (1). In the
+original, gear and buffs pay Equip's (also 1, `0x444979`) and powers
+their DeployCost, which is 1 for every power except the respawn token,
+whose revive isn't ported. The remake still won't let a tile be picked
+up without the AP to place it.
 
 ### Puppet scale (confirmed 2026-09-29)
 
@@ -1553,10 +1903,13 @@ Read from raw disassembly:
   he slides for half a second, slow at first, and arrives as the blow
   lands.
 - **What he knocks back** (`FUN_00431590`): a knockback from an attacker
-  with a MagnetRange takes 1s (`fld1`, `0x43160f`) when he moved in the
-  action (`FUN_00435c60`), else 0.3s. The 1s can't show: a MagnetRange
-  attacker's blow moves only AutoKnockback units (a TF2 type), and he
-  doesn't pull after a lunge. So it isn't ported.
+  with a MagnetRange takes 1s (`fld1`, `0x43160f`) when his attack is a big
+  one, else 0.3s. `FUN_00435c60` asks the clip chooser `FUN_004492a0`
+  which clip his attack (anim type 9) plays, and checks for AttackBig (10)
+  or AttackBigMelee (39): the chooser's big-attack test, the one rules'
+  `isBigAttack` ports. A lunge doesn't come into it. So a big spin draws
+  its enemies in over a second. Ported in `hit-reaction.ts`
+  `shoveSeconds`.
 
 On "Clear a Path" (challenge042) the chieftain on 2,0 lunges at the
 weakened knight on 4,0, landing on 3,0, for 160.
@@ -1832,6 +2185,428 @@ Not ported: the Taoist's ClearEnemyBuffs; a dying `DiesOnKnockOut` unit
 enraging its teammates, which never happens with shipped data; and TF2's
 `CorpseStompAP01`.
 
+### The TF2 engineer's upgrade (confirmed 2026-10-24)
+
+"Defensive hero with a basic ranged attack. Upgrades allies' weapons." The
+upgrade is the engineer's heal. It has `<CanHeal AttachHealProto="tf2-gun"/>`
+and `RoleBonus` 0, so it restores nothing. What it does is equip `tf2-gun`,
+a `<Type>gear</Type>` entity: `EquipCategory` weapon, `EquipAnim`
+UpgradeWeapon, `CanDualWield`, Power ×1.3. The ability is the binary's
+generic heal-with-a-proto path; nothing in it names the engineer.
+
+**Loading.** The stat loader stores `AttachHealProto` as an entity-type id
+at `EntityTypeInfo+0x12c` (0x48fc75). It gets there through the name lookup
+`FUN_0043a9b0`, which takes any entity type, so gear resolves like a buff.
+Nearby fields: `LinkedFullHealthAttachProtoID` `+0x130`,
+`allowCrystalHealing` `+0x19a & 0x2`, `AllowFullHealthTarget`
+`+0x19a & 0x4`, `AllowFullHealthLinkedTarget` `+0x19b`,
+`HealStructuresOnly` `+0x19d & 0x20`. `NotHealable` clears `+0x198 & 0x40`.
+
+**Who it can target** (`FUN_004450d0`, the heal's target check):
+
+1. An ally that isn't the healer.
+2. Healable. A `NotHealable` target is only allowed on a crystal for an
+   `allowCrystalHealing` healer, or on a `Structure` for a
+   `HealStructuresOnly` one. The crystals and the TF2 Sentry and Dispenser
+   are all `NotHealable`.
+3. Standing. A knocked-out target needs `CanRevive`.
+4. Within `trunc(HealRangeMultiplier × MaxRange)`, Manhattan: 2 for the
+   engineer.
+5. A reason. Any one of these counts:
+   - `AllowFullHealthTarget`.
+   - The proto can still go on: at 0x44524c, `FUN_0044bb10` finds no item of
+     that type in state 7 on the target, from any source.
+   - Something to cleanse.
+   - The target is hurt and `RoleBonus > 0`.
+
+For the engineer that leaves any standing ally in reach that doesn't already
+carry a `tf2-gun`. Two engineers can't stack upgrades.
+
+**What it does** (`FUN_00447cd0`, 0x44802d–0x4480a3). For each target it
+makes a new entity of the proto for the healer's player (`FUN_00456b70`),
+sets its source (`+0x58`) to the healer, and equips it with `FUN_0044bef0`,
+the routine dock items use. That routine runs the dock's equip check
+`FUN_0044b7d0` first and attaches nothing if the check fails. The check
+covers:
+
+- equippable, unless the item has `OverrideEquippableFlag`;
+- relation;
+- the slot check `FUN_0044b8d0`: no second item of the same type, and no
+  gear of the same `EquipCategory` unless the unit has
+  `IgnoresEquipClassRestrictions` or the item `ReplaceEquip`/`MultiEquip`.
+
+Buffs and gear both end at 0x44c3a0 in state 7. The string checks for
+'shield' (0x51f0c4) and 'tf2-gun' (0x51f15c) right after only feed Steam
+stats and achievements: 0x22, and a 0x32 counter that awards 0x31 at three
+upgrades. The heal amount is 0, so no number floats up and the heal spends
+none of the engineer's buffs.
+
+**What shows** (`FUN_0042d720`'s Heal case at 0x42f46a; the jump table at
+0x431360 is indexed by action type − 2):
+
+- The healer plays Ability (`0x16`), or Ability2 (`0x30`) when the record's
+  `+0xc4` is set. The heal lands at that clip's first Attack tag, or 0.52s
+  (0x52c680) if it has none.
+- `FUN_0044bef0` sets bit 1 of a target record's bitset at `+0x80`. For each
+  such record, `FUN_0043fae0(node, 1)` runs at once, with no delay (0x42f6df).
+  It:
+  - plays the item's `EquipAnim` (`+0x28c`), or its `BlendAnimFromEquip`
+    (`+0x294`);
+  - sets the puppet's `EquipCategory` (`+0x288`) parts through
+    `FUN_0049a830`;
+  - sets the view's dual-wield flag (`+0x18c`) when the unit and the item are
+    both `CanDualWield`;
+  - shows the item's aura, if it has one.
+- The Equip case (0x42f8ff) calls the same `FUN_0043fae0`, after playing the
+  item's `DeploySound` (`+0x2c8`, read at 0x42f951 and played through
+  `FUN_0044f5f0`). The Heal case never plays it.
+
+In the game: the engineer plays Ability01. It builds
+`Civ/TF2/Dispenser/FX-Dispenser01` beside him (a bone-less tag), plays
+`TF2_Engineer_Build.mp3`, and lands at 0.95s. Meanwhile the ally plays its
+UpgradeWeapon from the first frame (every TF2 unit's has
+`TF2_WeaponUpgrade.mp3`) and shows its upgraded weapon.
+`Game_Equip_Sword.mp3` never plays.
+
+Two other reads of `+0x12c` aren't part of this ability. On undo, 0x42b6f9
+has `FUN_00440010` take a healer type's proto visual down. 0x4782ad compares
+a type's proto with 'shield', so it only matters for the dwarf engineer.
+Every other `+0x12c` hit in the game code is a different object, the
+HUD/score global at `0x59edbc`.
+
+**Ported:**
+
+- client `loadBuffs` loads gear too, so `attachOnHeal` resolves `tf2-gun`;
+- rules `resolveHeal` skips a proto the unit already carries, which also
+  keeps that ally out of `computeHealTargets`;
+- client `#heal` plays each attached item's `EquipAnim` at once, without its
+  `DeploySound`.
+
+challenge100 "It Takes Two" is winnable with it. Deploy the soldier at 1,2,
+have the engineer upgrade it, walk it to 3,2, and shoot twice: 625 → 315 →
+knocked out. Without the upgrade the second shot leaves the knight on 5.
+
+**Not ported:**
+
+- The rest of `FUN_0044b7d0` on this path: `NotEquippable`, and an
+  `EquipCategory` clash. A clash can only happen with the dock's `weapon` on
+  a TF2 board (challenge527).
+- `FUN_004450d0`'s `HealStructuresOnly` rules (a healer that may only aim at
+  a `Structure`, and may aim at a `NotHealable` one). No shipped healer has
+  the tag. The `NotHealable` gate itself, with its `allowCrystalHealing`
+  exception for crystals, is ported in `rules/src/heal.ts`
+  (`canHealTarget`), so the TF2 medic can't link to his crystal on
+  Teamwork, Please (103) while the dwarf engineer still shields his.
+
+### The TF2 medic's link (confirmed 2026-10-24)
+
+"Heals and revives allies; can link to a full-health ally to increase that
+ally's power." The medic's heal links when aimed at an ally at full health.
+The data behind it:
+
+- `<Ongoing Heal="true" Range="3" StopOnAttack="true" StopOnMove="false"
+DontStopOnLinkTarget="true" OngoingMultiplier="0.0" LinkArt=... LinkArt2=...>`
+- `<CanHeal AllowFullHealthTarget="true" AllowFullHealthLinkedTarget="false"
+bindingHeal="0.5" LinkedFullHealthAttachProtoID="tf2-ubercharge">`
+- `tf2-ubercharge` is a buff: Power ×1.5, aura `Ubercharge` (settings.xml:
+  `Civ/TF2/Effects/Kritzkrieg`, z 100), `<UnequipWithOngoingEnd/>`,
+  `<MultiEquip/>`, EquipAnim UpgradeScroll. The help string's "×3" and
+  "invincibility" aren't in the data.
+
+**Fields.** `<Ongoing>` is parsed at 0x490674. Its fields on
+`EntityTypeInfo`:
+
+| Offset   | Field                | Type   | Default |
+| -------- | -------------------- | ------ | ------- |
+| `+0x19f` | Attack               | bool   | false   |
+| `+0x1a0` | Heal                 | bool   | false   |
+| `+0x1a4` | Range                | int    | 0       |
+| `+0x1a8` | StopOnMove           | bool   | true    |
+| `+0x1a9` | StopOnAttack         | bool   | true    |
+| `+0x1aa` | StopOnDamage         | bool   | true    |
+| `+0x1ab` | DontStopOnLinkTarget | bool   | false   |
+| `+0x1ac` | LinkArt              | string |         |
+| `+0x1c8` | LinkArt2             | string |         |
+| `+0x1e4` | OngoingMultiplier    | float  | 1.0     |
+
+The defaults come from the type constructor at 0x48eb26–0x48eb55
+(`+0x1a8 = 0x10101`). Related fields:
+
+- `LinkedFullHealthAttachProtoID` is `+0x130`.
+- `AllowFullHealthLinkedTarget` is `+0x19b`, default 1 (0x48ea87).
+- BuffInfo `+0x25` is `UnequipWithOngoingEnd` (0x48cdc4).
+- The link itself lives on the unit: entity `+0x6c`, the linked unit's index,
+  or −1 for none.
+
+Bool attributes go through `FUN_0041d1c0`: "true" (any case) or "1" is
+true, "false" or "0" is false, and anything else leaves the default.
+
+**Making the link** (`FUN_0044ff40`). For a heal, the action executor checks
+`FUN_004450d0(target, range)`. Then, unless the record is an Ongoing tick
+(`+0xc4`), it calls `FUN_0044ff40` (0x42c0e8), and if that returns true the
+ordinary heal `FUN_00447cd0` never runs. `FUN_0044ff40`:
+
+1. Returns false unless the type has Ongoing Heal.
+2. Returns false when there is a proto and the target is below full health
+   (0x44ffe4). A hurt ally is just healed.
+3. Ends the old link: `FUN_00450960`, see below.
+4. Sets `+0x6c` to the target.
+5. With a proto and a target at full health, makes a new proto entity for
+   the healer's side, sets its source to the healer, and equips it through
+   `FUN_0044bef0`. That's the dock's equip routine; `MultiEquip` lifts the
+   one-per-unit check.
+6. Marks the healer's record (`+0xa0` made, `+0xa4` old, `+0xa8` new) and the
+   action record (`+0xac` healer, `+0xb0` target). The rest is an achievement.
+
+It heals nothing and spends nothing.
+
+**Who can be aimed at.** `FUN_004450d0` at 0x4452e0: when the healer lacks
+`AllowFullHealthLinkedTarget` and the target is its own linked unit, the
+heal needs its "hurt and `RoleBonus` > 0" reason. So the medic can heal its
+linked ally once that ally is hurt, but can't link to it again.
+
+**Ending the link.** `FUN_00456de0` runs after every action (0x42cc07). For
+each unit with an Ongoing Attack or Heal whose linked unit exists (a unit
+killed outright leaves the link dangling, 0x456f4d), the link ends when:
+
+- the two are more than Range apart, Manhattan (0x456fb9);
+- either is knocked out (state 9 or 10);
+- the linker acted, unless the action record shows it made this very link
+  (0x456ff0), and either:
+  - StopOnAttack is set and the action was an attack or heal (types 4 and 5),
+    except one aimed at the linked unit when DontStopOnLinkTarget is set; or
+  - StopOnMove is set and the action was a move (type 3);
+- the linked unit doesn't carry the proto from the linker (`FUN_0044bb10`
+  with the linker as source, 0x457055).
+
+Ending it removes the proto sourced by the linker (`FUN_0044c7b0`), then
+calls `FUN_00450960`. That removes every `UnequipWithOngoingEnd` buff the
+linked unit carries from the linker, sets `+0x6c` to −1 and marks the
+record (`+0xa1`).
+
+The damage routine `FUN_00448a70` also calls `FUN_00450960` when a linker
+with StopOnDamage takes damage (0x448eb0). Nothing ends a link at turn end.
+
+**Ongoing ticks.** When the turn ends (record `+0xc8`), `FUN_004570c0`
+queues an extra heal from each linker to its linked unit, with `+0xc4` set.
+`FUN_00447cd0` returns at once for such a heal when OngoingMultiplier is 0
+(0x447d4b), so for the medic a tick does nothing.
+
+**Visuals.** At the end of every action's visuals (`FUN_0042d720` at
+0x42dbe8), at once:
+
+- A record with `+0xa1` has its beam removed (`FUN_00440630`): a 0.5s fade
+  out, and the linker's `link` puppet category off.
+- A record with `+0xa0` gets one built (`FUN_00440220(view, linked,
+animate)`):
+  - Two nodes of a scrolling-strip class (ctor `FUN_00486250`, vtable
+    0x52214c), textured LinkArt and LinkArt2, are added to the board scene at
+    z 100 and 101.
+  - Their scroll speeds (`+0x1e0`) are 0.75 and 0.5 texture widths per
+    second; `update` (0x486450) does `offset -= speed × dt`.
+  - Each has a colour from `FUN_00450d90`.
+  - Each runs a follow action (`FUN_00403a60`, vtable 0x51aa7c, update
+    0x403dd0). Every frame it puts the strip's centre at the midpoint
+    between the linker's `BoneLaunchpoint` and 20 pt above the linked unit's
+    `BoneRoot` (each mirrored by its view's facing), rotates it to
+    `−atan2(dy, dx)`, and sets `scaleX = (length + 2 × 10) / texture width`,
+    `scaleY = 1`.
+  - The draw (0x486470) repeats the texture along u through a texture matrix,
+    `u' = (node +0x20) × u + offset`, with `GL_REPEAT` on S. `libcocos2d.dll`'s
+    accessors confirm `CCNode +0x20` is scaleX (`getScaleX` at 0x100034b0;
+    `+0x1c` rotation, `+0x24` scaleY, `+0x60` content size, `+0x68` content
+    size in pixels). So the texture tiles at its own width and flows from the
+    medic to the ally.
+  - The draw is multitextured. Unit 0 is the scrolling art, combined as
+    `texture RGB × primary alpha` (`GL_COMBINE`, `OPERAND1_RGB =
+GL_SRC_ALPHA`). Unit 1 is `Effects/Textures/MedicHealFX_Mask01.png`,
+    which the class's own init loads (0x522120, `FUN_00486360`), stretched
+    over the whole strip with fixed UVs and modulated in. The mask is white
+    with an alpha fade at all four edges.
+  - The primary colour is the side colour (`FUN_00450d90`: player 0
+    (50, 50, 235) and player 1 (235, 50, 50) by default) premultiplied by
+    opacity. The combine only uses its alpha, so the beam keeps its art's own
+    colours; only the fades reach the screen.
+  - `FUN_00486360` also does `scheduleUpdateWithPriority(1)`. The scroll is
+    an update, not an action, so it keeps running through the fade-out.
+  - z 100 and 101 sit over every unit. The board's own z for a unit is
+    `FUN_004543f0` (GameBoard vtable `+0xa8`): `10 × (rows − row) + 10`,
+    60 at most. The board scene's `+0xec` is plain `CCNode::addChild(node,
+z)`.
+  - It fades in over 0.5s, and turns on the linker's `link` puppet category:
+    the medic's `TF2-Medic_MuzzleFX` on `BoneLaunchpoint`.
+- The linked unit gets the equip visuals (`FUN_0043fae0`, as for the
+  engineer): its UpgradeScroll clip at once, whose own tag plays
+  `TF2_Ubercharge.mp3`, and the Ubercharge aura.
+
+**Ported:**
+
+- rules `OngoingSpec`, `HealSpec.linkedFullHealthAttach` and
+  `.allowFullHealthLinkedTarget`, `BuffSpec.unequipWithOngoingEnd`, and
+  `Unit.linkedTo`;
+- heal.ts `resolveLink` (from `resolveHeal`), the linked-target rule in
+  `canHealTarget`, and `endBrokenLinks` (`FUN_00456de0`, with StopOnDamage
+  read off the action's damage events), run after every action by moves.ts
+  and by the client;
+- `BuffRemoval.sourceUnitId`, so one medic's link never takes another's
+  ubercharge;
+- the client's log lines, the ubercharge's UpgradeScroll clip and aura
+  (preloaded through `#auraNamesInUse`).
+
+challenge100 "It Takes Two" now wins the way its name says. Deploy the
+soldier at 1,2, the medic links to it, the engineer upgrades it, it steps
+onto the Power square and fires once:
+`trunc(trunc((300 + 100) × 1.5) × 1.3) = 780`, less the Resist square's 20%
+= 624, which rounds to 625: the knight's exact HP.
+
+**The beam, ported** (2026-10-25):
+
+- `OngoingSpec.linkArt`/`linkArt2`;
+- the controller's `#linkBeamDraws`, which builds each beam from the units'
+  current clips and drawn positions every frame;
+- `#showLinks`, which fades a beam in when an action makes its link, and
+  freezes and fades it out when an action ends it;
+- undo or board start shows a beam at once, as the original's unanimated
+  calls (0x42b655, 0x42b672, 0x43ece2) do;
+- the `link` category while a beam is up;
+- render.ts `#drawLinkBeams`: the art tiled on an offscreen strip, the mask
+  applied with `destination-in`, then drawn turned into place at the
+  beam's opacity, after the units and target icons and before front cast
+  effects.
+
+The remake measures the strip at the midpoint's tile scale, as it does the
+chain bolts. It draws no beam for a link whose ally was killed outright,
+where the original would leave its beam frozen.
+
+**Not ported:** the Ongoing tick, which does nothing for the medic; Ongoing
+Attack, which no unit has; and the proto removal on a check-ended link
+(`FUN_0044c7b0`), which only matters for a proto without
+`UnequipWithOngoingEnd`.
+
+### Puppet attachments (confirmed 2026-10-25)
+
+An `<Attachment>` can name a whole puppet instead of a texture:
+`puppetName='Civ/TF2/Effects/MedicMuzzle'`. Three shipped puppets do:
+
+- the TF2 medic's `TF2-Medic_MuzzleFX`, its link glow, on `BoneLaunchpoint`
+  under the `link` category;
+- the pyro's `TF2-Pyro_MuzzleFX`, the default on `BoneFlameFX`;
+- the spy's `TF2-Spy_HazeFX`, the default on `BoneHazeFX`.
+
+The puppet parser stores the name at attachment `+0x38` (0x4929f1). When it
+builds an attachment's node, `FUN_00498890` looks the name up as a puppet
+(`FUN_0049be60`, the same lookup `<Puppet>` uses) and makes a puppet node
+for it through the node factory `FUN_0049a710`, white, at `+0x14`
+(0x4989cb). The factory itself starts no clip: the puppet constructor
+leaves the clip at −1 (0x498b04), and the update `FUN_004998b0` skips the
+animation while it's below 0.
+
+The part builder `FUN_00499090` starts one. As it adds each attachment's
+nodes to their part (0x499334), it plays the attachment puppet's Idle
+(clip type 0), looping, from a random point:
+`FUN_00499410(fraction, loop 1, blend 0.15)` (0x499385). The fraction is the
+game's Mersenne Twister draw (`FUN_004a5900`, uint32 × 2⁻³²), and
+`FUN_00499410` turns it into a time with `duration × fraction` (0x4994e9).
+The puppet is carried by its part like a sprite would be, and shown or
+hidden with it (`FUN_004989f0`).
+
+(The first reading of this, the same day, missed the part builder's call
+and drew these at rest. The user saw the pyro's sparks drawn too high and
+standing still, where the original's flicker at the pilot light.)
+
+- **MedicMuzzle** is the cleric's staff glow and glint textures, which are
+  green, pulsing (glint scale 1.0 → 1.28).
+- **PyroMuzzle** is two charge-up sparks. Its Idle keys their bones about 11
+  units down and flickers their scale between 0.4 and 0.85, so together they
+  read as one flame at the lower pilot light. The pyro's clips keep
+  `BoneFlameFX` at full scale, so it's always lit.
+- **SpyHaze01** is five cloak wisps. The spy's Idle and Attack clips scale
+  `BoneHazeFX` to 0, hiding them there.
+
+Ported:
+
+- assets `Attachment.puppetName`;
+- client puppet-loader's `AnimatedPuppet.puppets`, loaded alongside the
+  textures;
+- `poseAt` drawing such a puppet running its Idle on a loop (`loopingIdle`)
+  inside its part's transform, with the origin at the attachment's point and
+  at the part's alpha, on an `AttachmentClock` (seconds plus a start
+  fraction);
+- the controller's `#attachmentClock`: the board's animation clock, with
+  one start fraction drawn from the board's random source per board unit,
+  and from the top for dock tiles (rack, dragged, thrown).
+
+Not ported: a nested puppet's `CornerOffset` and `Size` (none of the three
+has one), and a puppet attachment inside a puppet attachment (none exists).
+
+### Clip cross-fades (confirmed 2026-10-25)
+
+The user saw the TF2 medic's gun tip jump as he ubercharged an ally, where
+it moves smoothly in a walk.
+
+- **Playing a clip** (`FUN_00499410(fraction, loop, blend)` on the puppet
+  node, vtable 0x523f5c). A blend above 0 (0x49944f) keeps the clip that
+  was playing to fade out of:
+  - its type goes to `+0x11c`, its time to `+0x120` and its loop flag to
+    `+0x12c`;
+  - the blend length goes to both `+0x124` and `+0x128` (time left).
+  - A blend of 0 or less sets `+0x11c` to −1 (0x49948c), ending any fade
+    still running.
+- **The fade** (the update, `FUN_004998b0`):
+  - The faded-out clip's time keeps advancing, looping by its flag.
+  - `+0x128` counts down, and the fade ends at 0.
+  - Each bone samples both clips (`FUN_004961f0` into `esp+0x38` and
+    `esp+0x6c`). The sample is nine floats: rotation, x, y, scale x/y,
+    alpha and an RGB tint (`FUN_00495df0`).
+  - Then, with `w = +0x128 / +0x124`, each float is mixed as
+    `current × (1 − w) + previous × w` (0x499ce4-0x499ebe). These are
+    plain lerps, rotation included, with no short way round.
+  - The current sample is reset to identity for each bone (0x499c11), but
+    the previous one only once per update (0x499b84). So a bone the previous
+    clip has no track for takes the bone before it's key. Only JH_Taoist's
+    Defeated03 leaves bones unkeyed in shipped data.
+- **Who blends.** The puppet-anim action (ctors `FUN_00497870`,
+  `FUN_004979a0`; vtable 0x523ec0) plays its clip with the blend it's given
+  (`FUN_00497b70`, 0x497b99). Its stop plays the return clip (the rest
+  clip) looping with 0.15 (`FUN_00497bb0`, 0x497bc1).
+  - 38 of its 59 construction sites pass 0.15 (`0x519e40`). Of the other
+    21, all the ones decoded pass 0.
+  - The heal's Ability goes through `FUN_00449820`'s Ability case (handler
+    7 of the byte table at 0x44af28, shared by types 22 and 48). That case
+    builds the action with blend 0.15 (0x44aa8c) and the rest clip from
+    `FUN_00449220(0, 1)` as its return.
+- **The beam doesn't blend.** The link beam's follow action (0x403dd0)
+  reads the linker's `BoneLaunchpoint` with the bone query `FUN_0049a910`
+  for the current clip at its current time (`eax = −1`, time −1;
+  0x403e5e). That samples `+0x110` at `+0x118` alone. So while the gun
+  and its muzzle glow fade between clips, the beam's start is already on
+  the new clip's bone.
+  - Headless on It Takes Two: the medic's Ability01 holds the launchpoint
+    at (55.7, 43.0), and Idle01 has it at (47.3, 57.2).
+  - As Ability ends, the glow glides between them over 0.15 s, while the
+    beam's start moves at once.
+
+Ported, for the heal's Ability only:
+
+- puppet-loader's `ClipBlend` and `poseAt`'s `blend`, mixing each bone's key
+  (`mixKeys`);
+- the controller's `CLIP_BLEND_SECONDS`, `UnitAnim.blend` (set by `#heal`),
+  `#clipFades` and `#clipBlendAt`.
+  - The fade in starts from what was showing when the heal starts.
+  - The fade out runs from Ability's last frame into whatever follows.
+  - A faded-out loop goes round, and a one-shot holds its last frame.
+  - Any clip played on the unit after the fade began ends it, and so does
+    an undo.
+- The beam keeps reading the raw bone (`bonePointAt`).
+
+Not ported:
+
+- the 0.15 s fade on every other clip the original plays through the
+  action (attacks, flinches, walks, select, equips, revives...);
+- the RGB tint, which the remake doesn't model;
+- the previous-bone carry-over for an unkeyed bone. The remake mixes in
+  the identity key instead.
+
 ### On-hit debuffs and who can be shoved (confirmed 2026-10-11)
 
 The user saw the annihilator's debuff land on its whole blast and its
@@ -2021,8 +2796,8 @@ calls (`FUN_00435120`/`FUN_00435280`):
 - a record whose `+0x28` is positive: 1.0. That field is minus the damage,
   so a positive one is a heal.
 
-Ported in `client/src/game-controller.ts` `castHitDelay()`, apart from the
-train case, which no remake cast produces. The heal case is `#castPower`'s
+Ported in `client/src/game-controller.ts` `castHitDelay()`, and the train
+case in `trainHitDelay()` (see "The TF2 train"). The heal case is `#castPower`'s
 `CAST_HEAL_SECONDS` (see "Soul Harvest").
 
 ### The typhoon: a cast's push, and its sweep (confirmed 2026-10-12)
@@ -2087,6 +2862,121 @@ Ported in `rules/src/combat.ts` (`sweepAside()`, called by
 `#castPower` and loaded in `#preloadEffects`; `#flinches` gives an unhurt
 pushed unit Damaged). Not confirmed: whether a body blocks a push. The
 port follows the attack shove's rule (it doesn't).
+
+### The TF2 train (confirmed 2026-10-25)
+
+The TF2 board has two tracks, down columns 3 and 5. A SendTrain premium
+square (type 10, "Send a deadly train plowing through the enemy's
+forces") sends a train down the column its `linkTarget` names. The puzzle
+parser reads `linkTarget` into the premium tile record's `+0x10`
+(`0x48af2b`). Read from raw disassembly:
+
+- **What sends it.** After every action, the executor goes through the
+  action's records (`FUN_0042bb40`, `0x42cb8e`-`0x42cc00`). It skips this
+  when the action is itself a train (record `+0xc4`), so a train never sets
+  off another. It hands each record to `FUN_00435780` with the unit's
+  square now (`+0x20`, refreshed from the entity at `0x42cbd5`) and the
+  square the record noted when the action first touched the unit (`+0x18`,
+  copied from the unit by `FUN_0042a050` as the record constructor
+  `0x429eb0` makes the record; a deployed unit's record is made before it's
+  placed, so it starts off the board). If the unit now stands on a type-10 square and the two squares
+  differ, a train goes. That covers a walk, a shove, a pull, a lunge, a
+  swap, a cast's sweep, a deploy and a raise. There's no state check, so a
+  body swept onto a square sends one too. Each square is read at that
+  unit's turn in the loop, after any earlier train.
+- **Whose.** `FUN_00435780` makes a `TrainHazard` entity (looked up by
+  that name, `0x43588d`) for the side of the unit on the square
+  (`0x4358b8`, `FUN_00456b70`). It runs a CastPower action (type 8,
+  `FUN_0042ace0`) by it at (linkTarget, 2) through the executor there and
+  then, and queues the record for its visuals.
+- **The blast.** It's the CastPower case like any power's. The hazard's
+  `<BonusRange X="0" Y="2"/>` is its column. The parser reads `XMin`,
+  `XMax`, `YMin` and `YMax` into `+0x184`..`+0x190`, then `X` as -X..X and
+  `Y` as -Y..Y (`0x48ffcb`-`0x490025`; all 0 by default, `0x48eb0e`).
+  The board's gather (`FUN_00453320`) covers rows yMin - radius to yMax +
+  radius and columns xMin - radius to xMax + radius around the square
+  aimed at, so it's rows 0-4 of the column, in row order. The TF2 sniper's
+  `X="7"` is his row, for attack targeting (see "The TF2 sniper's row").
+- **The hits.** Power 400 x the share (`FUN_0044e760`; conservation 1, so
+  everyone takes all of it), physical. `AOEFriendlyFire` lets it reach the
+  train's own side, but for a unit on the caster's team the case clamps the
+  hit, before Defense, to `max(0, min(hit, HP - 100))` (`0x42c58d`-
+  `0x42c5b3`). Friendly fire never knocks out its own side.
+- **The stomps.** `<Vaporize/>` (`+0x199 & 0x80`) stomps every body in the
+  blast (`0x42c469`). `<AutoStomp/>` (`+0x19a & 1`) stomps a body on the
+  square aimed at (`0x42c478`) and every unit the hit knocks out
+  (`0x42c625`). Both go through `FUN_0044f810` with the train as stomper,
+  so they count as stomps and set off Bloodrage for the side that loses
+  the body.
+- **The push.** knockback="1": the typhoon's sweep (`FUN_00436030`, see
+  above), so a survivor in the column goes back toward its own side.
+- **Links.** The train runs before the action's own link check
+  (`0x42cbec`, then `0x42cc07`), so a medic it damages or takes off the
+  board loses its link.
+
+The visuals (`FUN_00435980`, from the CastPower visuals' TrainHazard case
+at `0x430194`):
+
+- **The train.** Its node is put at z 1 (`reorderChild` at `0x4359c0`),
+  under the squares' overlays (z 8) and every unit. The board gives the
+  points of rows 4 and 0 of the column (vtable `0x38`). The train starts
+  1.75 times that span behind row 4 (`0x52c2f0`) and runs in a straight
+  line to 1.5 past row 0 (`0x52c2e8`): `Sequence(Delay 0, Show,
+Spawn(Play clip, blend 0.15, CCMoveTo(1.5s)), Hide, done)`. Row 0 is
+  nearest the camera, so it comes in at the top and leaves at the bottom,
+  headlight first. Its Play is `Train01` (a 1s jiggle, with
+  `TF2_TrainPass.mp3` at 0), then its rest clip, the same frames. Player
+  1's train is mirrored by the unit view builder.
+- **The switch.** Each SendTrain square has settings.xml's `<puppet>`
+  (`Effects/Train/TrainSwitch01`, settings record `+0x44`, `0x48ab6b`)
+  built on it at board build: on the tile's point less 14 points
+  (`0x52c608`, `0x4765a0`), at the tile's unit z (vtable `0xa8`), white
+  (`0x519e70`), looping its Idle, which hides the beacon. As a train sets
+  off, `FUN_004774d0` plays the square's Play at once: the beacon spins
+  and flashes for 3s.
+- **The hits** land 0.8 + 0.1 x (2 - row) after the train sets off
+  (`0x430302`, using the row the record noted): 0.6s for row 4, 1.0s for
+  row 0, about when the train passes (0.62s and 0.97s).
+- **Who it takes off the board** (a record ending in state 10, `0x430425`)
+  plays no fall, fade or stomp burst. The visuals stop every action on its
+  node as the train sets off (`0x43043d`), freezing its pose, then run
+  `Sequence(Delay(hit), CCMoveBy(1.0, (0, -500)))` (`0x43046b`,
+  `0x52c66c`): it's carried 500 points down the screen, off the board from
+  any row. A knockout still starts the slow motion (`0x4307f7`); a body
+  vaporized doesn't. The crystals update 0.7s in, as for any cast
+  (`0x4309c0`).
+- **When.** The train's record is queued behind the action's (the board
+  plays one record at a time), so it sets off as the action's visuals are
+  done. A move is done when its walk is: in the original the puppet's
+  eased `CCMoveTo(0.3 x trunc(distance))`, then its rest clip and the
+  0/0.2s Game-flag delay (`0x449e21`). The remake's walk is
+  `MOVE_SECONDS_PER_TILE` x distance, not truncated or eased, and the train
+  starts when it ends. A deploy is done when its entrance clip is
+  (`0x449c45`). The train's record is done as it ends (1.5s), and the
+  next queued one starts then.
+
+`Effects/Train/TrainArm01` (a crossing arm with an `Activate` clip) is in
+the data, but neither binary names it or has an `Activate` anim type: it's
+unused.
+
+On "Choo Choo" (challenge108) a scout deployed at 0,3 steps onto 1,3: the
+train down column 3 takes all five medics. The heavy moves to 2,3 and fires
+at 5,3, the scout runs to 4,4 and then onto 8,4, and the train down column
+5 takes the four heavies left and the body, for 10 KOs. That's 5 AP only
+with the scout's free deploy (`<DeployCost>0`, "gain an AP when
+deployed", see "What a deploy costs"), and the remake now wins it.
+
+Ported in `rules/src/train.ts` (`sendTrains`, called by `applyMoveVerbose`
+before `endBrokenLinks`), `rules/src/combat.ts` (`resolveAreaCast`'s
+`bonusRange`/`autoStomp`/`vaporize` and `CAST_ALLY_HP_FLOOR`),
+`client/src/data-loader.ts` (BonusRange, the flags, `<puppet>`,
+`linkTarget`), `client/src/game-controller.ts` (`#sendTrains` after a move,
+an attack, a cast and a deploy; `#trainRuns`, `#switchPlays`,
+`#trainDrags`) and `client/src/render.ts` (`TrainDraw`, `SwitchDraw`). Not
+ported: a swap onto a square sends its train in the rules but not on
+screen (its "done" isn't traced, and no shipped board puts the ninja near
+one). The remake sizes the train by the tile it's over, as it does every
+puppet; the original draws it at one -hd pixel per unit.
 
 ### Where dock items can be played (confirmed 2026-09-26)
 

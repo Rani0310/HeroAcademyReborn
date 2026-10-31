@@ -59,6 +59,7 @@ function unit(x: number, y: number, over: Partial<Unit> = {}): Unit {
     buffs: [],
     soulsConsumed: 0,
     charge: 0,
+    linkedTo: null,
     ...over,
   } as unknown as Unit;
 }
@@ -112,9 +113,12 @@ function state(over: Partial<RenderState> = {}): RenderState {
     blockedTargetImage: null,
     animMs: 0,
     castEffects: [],
+    switches: [],
+    trains: [],
     smokePuffs: [],
     projectiles: [],
     chainBolts: [],
+    linkBeams: [],
     effectFlashes: [],
     flyouts: [],
     healCrosses: [],
@@ -490,6 +494,87 @@ test("draw: premium squares get their type's art centred on the tile, even under
   });
   deepEqual(drawsOf(calls, power), [[408, 654, 184, 92]]);
   deepEqual(drawsOf(calls, stub), []);
+});
+
+test("draw: a train runs down its column in a straight line from 1.75 lengths behind row 4 to 1.5 past row 0, at the tile's scale, mirrored for player 1", () => {
+  const { draw } = setup();
+  const loco = image("loco");
+  const at = (progress: number, facing: 1 | -1 = 1) =>
+    puppetDraws(
+      draw({ trains: [{ column: 3, progress, pose: pose(loco), facing }] }),
+      loco,
+    )[0]!;
+  // Column 3's row 4 centre is (700, 100) and row 0's (700, 900): a run of
+  // 800px down the screen.
+  nearAll(at(0).anchor, [700, 100 - 1.75 * 800]);
+  nearAll(at(1).anchor, [700, 900 + 1.5 * 800]);
+  // A steady speed: halfway through, 0.375 lengths past row 4.
+  nearAll(at(0.5).anchor, [700, 100 + 0.375 * 800]);
+  nearAll(at(0.5).scale, [2, 2]);
+  nearAll(at(0.5, -1).scale, [-2, 2]);
+});
+
+test("draw: on the board's art a train grows as it comes toward the camera, sized by the row it's over", () => {
+  const { draw } = setup({ width: 1024, height: 768 });
+  const board = image("board", 1024, 768);
+  const loco = image("loco");
+  const scaleAt = (progress: number) =>
+    puppetDraws(
+      draw({
+        boardImage: board,
+        trains: [{ column: 3, progress, pose: pose(loco), facing: 1 }],
+      }),
+      loco,
+    )[0]!.scale[0] as number;
+  // Over row 4 (1.75 of the 4.25 lengths in) and over row 0 (2.75 in).
+  const far = scaleAt(1.75 / 4.25);
+  const nearer = scaleAt(2.75 / 4.25);
+  ok(nearer > far * 1.05, `${nearer} vs ${far}`);
+});
+
+test("draw: a train goes over the board but under the squares' overlays and every unit", () => {
+  const { draw } = setup({ width: 1024, height: 768 });
+  const board = image("board", 1024, 768);
+  const loco = image("loco");
+  const power = image("power", 200, 100);
+  const body = image("body");
+  const walker = unit(3, 2);
+  const calls = draw({
+    boardImage: board,
+    trains: [{ column: 3, progress: 0.5, pose: pose(loco), facing: 1 }],
+    premiumTiles: [{ type: "Power", x: 2, y: 1 }],
+    premiumTileImages: new Map([["power", power]]),
+    units: [walker],
+    poses: new Map([[walker.id, pose(body)]]),
+  });
+  ok(drawIndex(calls, board) < drawIndex(calls, loco));
+  ok(drawIndex(calls, loco) < drawIndex(calls, power));
+  ok(drawIndex(calls, power) < drawIndex(calls, body));
+});
+
+test("draw: a SendTrain square's switch stands 14 points below its centre, behind a unit on its own square and in front of one a row back", () => {
+  const { draw } = setup();
+  const lamp = image("lamp");
+  const onIt = image("onIt");
+  const behind = image("behind");
+  const inFront = image("inFront");
+  const units = [unit(2, 1), unit(2, 2), unit(2, 0)];
+  const calls = draw({
+    switches: [{ x: 2, y: 1, pose: pose(lamp) }],
+    units,
+    poses: new Map([
+      [units[0]!.id, pose(onIt)],
+      [units[1]!.id, pose(behind)],
+      [units[2]!.id, pose(inFront)],
+    ]),
+  });
+  // 14 points = 28 -hd pixels = 28 units, at 2px a unit on this grid.
+  const [cx, cy] = centre(2, 1);
+  nearAll(puppetDraws(calls, lamp)[0]!.anchor, [cx!, cy! + 56]);
+  nearAll(puppetDraws(calls, lamp)[0]!.scale, [2, 2]);
+  ok(drawIndex(calls, behind) < drawIndex(calls, lamp));
+  ok(drawIndex(calls, lamp) < drawIndex(calls, onIt));
+  ok(drawIndex(calls, onIt) < drawIndex(calls, inFront));
 });
 
 test("draw: deploy chevrons mark each empty deploy tile, mirrored on the far side's", () => {
@@ -1300,6 +1385,92 @@ test("draw: a chain bolt is stretched between its two links, above each one's ce
   nearAll(calls[flipped - 2]!.args, [Math.PI], "turned end over end");
 });
 
+test("draw: a link beam - each layer's art tiled along a strip from end to end and 10 points past each, scrolled along, masked, at the beam's opacity; every beam's first layer before any second one", () => {
+  const { draw } = setup();
+  const back = image("back", 128, 64);
+  const front = image("front", 128, 64);
+  const other = image("other", 128, 64);
+  const mask = image("mask", 128, 64);
+  const ends = {
+    from: { tile: { x: 0, y: 0 }, offsetUnits: { x: 0, y: 0 } },
+    to: { tile: { x: 2, y: 0 }, offsetUnits: { x: 0, y: 0 } },
+  };
+  const calls = draw({
+    linkBeams: [
+      {
+        ...ends,
+        layers: [
+          { image: back, scroll: 1.25 },
+          { image: front, scroll: 0 },
+        ],
+        mask,
+        opacity: 0.5,
+      },
+      {
+        // Straight up from (0,0), with no mask and no second layer.
+        from: ends.from,
+        to: { tile: { x: 0, y: 1 }, offsetUnits: { x: 0, y: 0 } },
+        layers: [{ image: other, scroll: 0 }, null],
+        mask: null,
+        opacity: 1,
+      },
+    ],
+  });
+  const strips = calls.filter(
+    (c) => c.method === "drawImage" && c.args[0] instanceof HTMLCanvasElement,
+  );
+  equal(strips.length, 3, "two first layers, one second");
+  const strip = strips[0]!.args[0] as HTMLCanvasElement;
+  // 400px between the ends, and 10 points (40px here) past each.
+  deepEqual(strips[0]!.args.slice(1), [-240, -64]);
+  const at = calls.indexOf(strips[0]!);
+  deepEqual(calls[at - 3], { method: "set:globalAlpha", args: [0.5] });
+  nearAll(calls[at - 2]!.args, centre(1, 0), "midway");
+  nearAll(calls[at - 1]!.args, [0], "lying along the row");
+  // The second beam points up the screen.
+  const up = calls.indexOf(strips[1]!);
+  nearAll(calls[up - 1]!.args, [-Math.PI / 2]);
+  deepEqual(strips[1]!.args.slice(1), [-140, -64]);
+
+  // What went onto the strip, in order: the back art from a quarter of a
+  // tile (256px) back, the mask cutting it, the other beam's art unmasked,
+  // then the front art from the start.
+  const sctx = contextFor.get(strip)!;
+  deepEqual(
+    sctx.calls
+      .filter(
+        (c) =>
+          c.method === "drawImage" ||
+          c.method === "set:globalCompositeOperation",
+      )
+      .map((c) =>
+        c.method === "drawImage"
+          ? [
+              (c.args[0] as { name?: string }).name ?? c.args[0],
+              ...c.args.slice(1),
+            ]
+          : c.args,
+      ),
+    [
+      [back.name, -192, 0, 256, 128],
+      [back.name, 64, 0, 256, 128],
+      [back.name, 320, 0, 256, 128],
+      ["destination-in"],
+      [mask.name, 0, 0, 480, 128],
+      ["source-over"],
+      [other.name, -256, 0, 256, 128],
+      [other.name, 0, 0, 256, 128],
+      [other.name, 256, 0, 256, 128],
+      [front.name, -256, 0, 256, 128],
+      [front.name, 0, 0, 256, 128],
+      [front.name, 256, 0, 256, 128],
+      ["destination-in"],
+      [mask.name, 0, 0, 480, 128],
+      ["source-over"],
+    ],
+  );
+});
+
 test("draw: a chain burst is centred above its unit, a launch flash sits on it turned toward its aim", () => {
   const { draw } = setup();
   const burst = image("burst", 40, 40);
@@ -1644,6 +1815,7 @@ test("draw: the action-point wheel, its undo arrow while there's something to un
       arrow,
       gem,
       arrowVisible: true,
+      effects: [],
       gems: [
         { scale: 1, opacity: 1 },
         { scale: 0.5, opacity: 0.4 },
@@ -1673,6 +1845,51 @@ test("draw: the action-point wheel, its undo arrow while there's something to un
   ]);
 });
 
+test("draw: an effect on the wheel turns about its centre, over the gems, its art hung from its offset at a pixel a unit", () => {
+  const { draw } = setup();
+  const gem = image("gem", 10, 40);
+  const spark = image("spark");
+  const calls = draw({
+    apWheel: {
+      background: image("wheel", 100, 80),
+      arrow: null,
+      gem,
+      arrowVisible: false,
+      gems: [{ scale: 1, opacity: 1 }],
+      effects: [
+        { pose: pose(spark), rotationDeg: -144, offsetUnits: { x: -6, y: 20 } },
+      ],
+    },
+  });
+  const [sprite] = puppetDraws(calls, spark);
+  nearAll(sprite!.anchor, [-6, 20]);
+  nearAll(sprite!.scale, [1, 1]);
+  deepEqual(calls.slice(sprite!.saveIndex - 3, sprite!.saveIndex), [
+    { method: "save", args: [] },
+    { method: "translate", args: [150, 948] },
+    { method: "rotate", args: [(-144 * Math.PI) / 180] },
+  ]);
+  ok(drawIndex(calls, spark) > drawIndex(calls, gem), "over the gems");
+});
+
+test("draw: the wheel's effects show even with no gem art", () => {
+  const { draw } = setup();
+  const spark = image("spark");
+  const calls = draw({
+    apWheel: {
+      background: image("wheel", 100, 80),
+      arrow: null,
+      gem: null,
+      arrowVisible: false,
+      gems: [],
+      effects: [
+        { pose: pose(spark), rotationDeg: 0, offsetUnits: { x: 0, y: 0 } },
+      ],
+    },
+  });
+  equal(puppetDraws(calls, spark).length, 1);
+});
+
 test("draw: the wheel's arrow hides with nothing to undo, and missing arrow or gem art is skipped", () => {
   const { draw } = setup();
   const wheel = image("wheel", 100, 80);
@@ -1683,6 +1900,7 @@ test("draw: the wheel's arrow hides with nothing to undo, and missing arrow or g
       arrow,
       gem: null,
       arrowVisible: false,
+      effects: [],
       gems: [{ scale: 1, opacity: 1 }],
     },
   });
@@ -1694,6 +1912,7 @@ test("draw: the wheel's arrow hides with nothing to undo, and missing arrow or g
       arrow: null,
       gem: null,
       arrowVisible: true,
+      effects: [],
       gems: [],
     },
   });
@@ -1709,6 +1928,7 @@ test("pixelOnApWheel: the wheel art's box, only while it's drawn", () => {
       arrow: null,
       gem: null,
       arrowVisible: false,
+      effects: [],
       gems: [],
     },
   });
@@ -1809,6 +2029,7 @@ test("draw: the hint arrow can point at the wheel or a rack slot, but only while
     arrow: null,
     gem: null,
     arrowVisible: false,
+    effects: [],
     gems: [],
   };
   const translateBefore = (calls: Call[]) =>
@@ -2008,6 +2229,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
       arrow: null,
       gem: null,
       arrowVisible: false,
+      effects: [],
       gems: [],
     },
     handDrag: { pose: pose(layers.dragged), x: 300, y: 500 },

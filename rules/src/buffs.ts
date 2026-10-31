@@ -115,6 +115,13 @@ export function effectiveStat(
   }
 
   if (stat !== "power") return value + premium;
+  // Then RepeatedAttackBonus (the TF2 heavy's spin-up) for each attack it
+  // made in a row just before this action, before the rounding
+  // (FUN_0044d140 at 0x44d4fd-0x44d569).
+  const run = state.attackStreak;
+  if (run?.unitId === unit.id) {
+    value += unit.stats.attack.repeatedAttackBonus * run.count;
+  }
   return Math.max(0, roundToFive(value));
 }
 

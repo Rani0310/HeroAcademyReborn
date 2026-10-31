@@ -31,21 +31,21 @@ const DB = `<database>
     <Type>unit</Type><Class>melee</Class>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
-    <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DamageType>magical</DamageType><ActionCost>2</ActionCost>
-    <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage>
+    <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
+    <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" allowCrystalHealing="true" AttachHealProto="poison"/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
     <DeploySound>sound/Game_Place_CharacterTile.mp3</DeploySound>
-    <AttackInfo knockback="1" leechPercentage="0.5" radialKnockback="true"
+    <AttackInfo knockback="1" rangedOnlyKnockback="" leechPercentage="0.5" radialKnockback="true"
                 arcingKnockback="true" MagnetRange="2" Intercept="4" whirlwind=""
-                AOEDamageConservation="0.25" ignoresBlockers=""
+                AOEDamageConservation="0.25" ignoresBlockers="" pierceMultiplier="0.5"
                 chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
-                corpseExplosion="0.5" cutdownBonus="200" execute=""
+                corpseExplosion="0.5" cutdownBonus="200" execute="" RepeatedAttackBonus="50" BackstabMultiplier="4"
                 ChargeCost="2">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
@@ -59,6 +59,17 @@ const DB = `<database>
   <entity name="healonly">
     <CanHeal AttachHealProto="ghostbuff"/>
   </entity>
+
+  <entity name="upgraderlike">
+    <CanHeal AttachHealProto="bareGear"/>
+  </entity>
+
+  <entity name="mediclike">
+    <CanHeal AllowFullHealthLinkedTarget="false" LinkedFullHealthAttachProtoID="uberlike"/>
+    <Ongoing Heal="true" Range="3" StopOnMove="false" DontStopOnLinkTarget="true" LinkArt="beam/back.png" LinkArt2=""/>
+  </entity>
+  <entity name="bareongoing"><Ongoing/></entity>
+  <entity name="uberlike"><Type>buff</Type><BuffInfo><UnequipWithOngoingEnd/></BuffInfo></entity>
 
   <entity name="reviveonly">
     <CanRevive/>
@@ -86,7 +97,7 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
   <entity name="paladinlike">
     <BuffInfo Range="1">
@@ -257,11 +268,20 @@ const DB = `<database>
   <entity name="scroll"><Type>gear</Type><DeployInfo>DeployZone</DeployInfo></entity>
 </database>`;
 
-test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallbacks", async () => {
+test("loadBuffs: parses buff and gear entities, skipping the rest, with per-field fallbacks", async () => {
   restore = mockFetch({ "db.xml": DB });
   const buffs = await loadBuffs("db.xml");
 
-  ok(!buffs.has("knight")); // non-buff skipped
+  ok(!buffs.has("knight")); // a unit skipped
+  // Gear too: a heal can staple one on (the TF2 engineer's tf2-gun).
+  deepEqual(buffs.get("bareGear"), {
+    name: "bareGear",
+    aura: "",
+    effects: [],
+    consume: "never",
+    consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
+  });
   deepEqual(buffs.get("poison"), {
     name: "poison",
     aura: "Weaken",
@@ -276,6 +296,7 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
       { kind: "modifyStat", stat: "power", mode: "multiply", value: 0 },
     ],
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -284,6 +305,7 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -295,10 +317,67 @@ test("loadBuffs: parses buff entities, skipping non-buffs, with per-field fallba
   equal(buffs.get("bloodrageBuff")!.consumesAllOthers, true);
 });
 
+test("loadDatabase: an <Ongoing> heal - the TF2 medic's link - with what it leaves out starting as a type does, and what its link gives", async () => {
+  restore = mockFetch({ "db.xml": DB });
+  const buffs = await loadBuffs("db.xml");
+  const db = await loadDatabase("db.xml", buffs);
+  equal(buffs.get("uberlike")!.unequipWithOngoingEnd, true);
+  deepEqual(db.get("mediclike")!.ongoing, {
+    heal: true,
+    range: 3,
+    stopOnMove: false,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: true,
+    linkArt: "beam/back.png",
+    linkArt2: null, // empty counts as left out
+  });
+  const heal = db.get("mediclike")!.heal!;
+  ok(buffs.get("uberlike"));
+  equal(heal.linkedFullHealthAttach, buffs.get("uberlike"));
+  equal(heal.allowFullHealthLinkedTarget, false);
+  deepEqual(db.get("bareongoing")!.ongoing, {
+    heal: false,
+    range: 0,
+    stopOnMove: true,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: false,
+    linkArt: null,
+    linkArt2: null,
+  });
+  equal(db.get("knight")!.ongoing, null);
+});
+
 test("loadDatabase: a <Bloodrage> unit gets nothing when there's no bloodrageBuff to give it", async () => {
   restore = mockFetch({ "db.xml": DB });
   const db = await loadDatabase("db.xml", new Map());
   equal(db.get("knight")!.bloodrage, null);
+});
+
+test("loadDatabase: a <BonusRange> box - XMin/XMax/YMin/YMax, then X and Y as -n..n over them - and the train hazard's AutoStomp/Vaporize", async () => {
+  restore = mockFetch({
+    "db.xml": `<database>
+      <entity name="TrainHazard"><BonusRange X="0" Y="2"/><AutoStomp/><Vaporize/></entity>
+      <entity name="sniper"><BonusRange X="7"/></entity>
+      <entity name="dragon"><BonusRange XMin="-3" XMax="0" Y="0"/></entity>
+      <entity name="lopsided"><BonusRange XMin="1" XMax="4" YMin="-1" YMax="2" Y="3"/></entity>
+      <entity name="plain"/>
+    </database>`,
+  });
+  const db = await loadDatabase("db.xml", new Map());
+  const box = (name: string) => db.get(name)!.bonusRange;
+
+  deepEqual(box("TrainHazard"), { xMin: 0, xMax: 0, yMin: -2, yMax: 2 });
+  deepEqual(box("sniper"), { xMin: -7, xMax: 7, yMin: 0, yMax: 0 });
+  deepEqual(box("dragon"), { xMin: -3, xMax: 0, yMin: 0, yMax: 0 });
+  // The short form wins over the long one it overlaps.
+  deepEqual(box("lopsided"), { xMin: 1, xMax: 4, yMin: -3, yMax: 3 });
+  deepEqual(box("plain"), { xMin: 0, xMax: 0, yMin: 0, yMax: 0 });
+  equal(db.get("TrainHazard")!.autoStomp, true);
+  equal(db.get("TrainHazard")!.vaporize, true);
+  equal(db.get("plain")!.autoStomp, false);
+  equal(db.get("plain")!.vaporize, false);
 });
 
 test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks", async () => {
@@ -314,10 +393,13 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.premiumBonus, 1.2);
   equal(knight.bigAttackMultiplierThreshold, 1.6);
   equal(knight.maxCharge, 3);
+  equal(knight.deployCost, 0);
   equal(knight.damageType, "magical");
   equal(knight.actionCost, 2);
   equal(knight.diesOnKnockOut, true);
   equal(knight.soulLeech, true);
+  equal(knight.apForStomp, true);
+  equal(knight.autoKnockback, true);
   // <Bloodrage> means the bloodrageBuff spec itself.
   equal(knight.bloodrage, buffs.get("bloodrageBuff"));
   deepEqual(knight.heal, {
@@ -325,10 +407,14 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     bindingHeal: 0.5,
     rangeMultiplier: 1.5,
     allowFullHealthTarget: true,
+    allowCrystalHealing: true,
     attachOnHeal: [buffs.get("poison")],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
   });
   deepEqual(knight.attack, {
     knockback: 1,
+    rangedOnlyKnockback: true, // the attribute's presence alone, value unread
     leechPct: 0.5,
     radialKnockback: true,
     arcingKnockback: true,
@@ -339,12 +425,15 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false, // attribute absent -> flag() false branch
     aoeFriendlyFire: false,
     ignoresBlockers: true, // the tag's presence alone, value unread
+    pierceMultiplier: 0.5,
     aoeOnlyAgainstCrystals: false,
     aoeOnlyAtRange: true,
     aoeReplaceWithBlockers: true,
     corpseExplosion: 0.5,
     cutdownBonus: 200,
     execute: true, // the attribute's presence alone, value unread
+    repeatedAttackBonus: 50,
+    backstabMultiplier: 4,
     chargeCost: 2,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
     chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
@@ -377,14 +466,24 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     bindingHeal: 0,
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
+    allowCrystalHealing: false,
     attachOnHeal: [],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
   });
+  // One naming gear - the TF2 engineer's tf2-gun - resolves to it.
+  const gear = buffs.get("bareGear");
+  ok(gear);
+  deepEqual(db.get("upgraderlike")!.heal!.attachOnHeal, [gear]);
   deepEqual(db.get("reviveonly")!.heal, {
     reviveFraction: 1,
     bindingHeal: 0,
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
+    allowCrystalHealing: false,
     attachOnHeal: [],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
   });
 
   // The ninja's TeleportSwap; a bare <AllyAbility/> neither swaps nor
@@ -403,6 +502,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(crystal.victoryUnit, true);
   equal(crystal.notEquippable, true);
   equal(crystal.notKnockbackable, true);
+  equal(crystal.notHealable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
   equal(crystal.canDualWield, true);
   // A unit's own <BuffInfo> is its aura, reaching Range squares - 0 when
@@ -414,6 +514,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       effects: [{ kind: "modifyStat", stat: "defense", mode: "add", value: 5 }],
       consume: "never",
       consumesAllOthers: false,
+      unequipWithOngoingEnd: false,
     },
     range: 1,
   });
@@ -427,6 +528,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.premiumBonus, 1); // <PremiumBonus> missing -> x1
   equal(bare.bigAttackMultiplierThreshold, 2.5); // missing -> the constructor's 2.5
   equal(bare.maxCharge, 0); // missing -> the constructor's 0
+  equal(bare.deployCost, 1); // missing -> the constructor's 1
+  equal(bare.apForStomp, false);
   equal(bare.heal, null);
   equal(bare.allyAbility, null);
   equal(bare.cantTeleportWith, false);
@@ -434,6 +537,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
+  equal(bare.notHealable, false);
+  equal(bare.autoKnockback, false);
   equal(bare.aura, null);
   equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);
@@ -453,6 +558,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
   deepEqual(bare.attack, {
     knockback: 0,
+    rangedOnlyKnockback: false,
     leechPct: 0,
     radialKnockback: false,
     arcingKnockback: false,
@@ -463,12 +569,15 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeUsesGridDistance: false,
     aoeFriendlyFire: false,
     ignoresBlockers: false,
+    pierceMultiplier: 0, // likewise
     aoeOnlyAgainstCrystals: false,
     aoeOnlyAtRange: false,
     aoeReplaceWithBlockers: false,
     corpseExplosion: 0,
     cutdownBonus: 0,
     execute: false,
+    repeatedAttackBonus: 0,
+    backstabMultiplier: 0,
     chargeCost: 0,
     attachOnHit: [],
     chain: null, // no AttackInfo -> chainJumps defaults 0 -> null
@@ -583,6 +692,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
@@ -674,18 +784,27 @@ test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips 
       <premiumTile type="Resist"><gridSlotOverlay>PremiumTile_Resist.png</gridSlotOverlay></premiumTile>
       <premiumTile type="NoOverlay"><amount>1</amount></premiumTile>
       <premiumTile><gridSlotOverlay>PremiumTile_Orphan.png</gridSlotOverlay></premiumTile>
+      <premiumTile type="SendTrain"><gridSlotOverlay>PremiumTile_TrainSwitch.png</gridSlotOverlay><puppet>Effects/Train/TrainSwitch01</puppet></premiumTile>
     </settings>`,
   });
   const info = await loadPremiumTileInfo("s.xml");
-  equal(info.size, 2);
+  equal(info.size, 3);
   deepEqual(info.get("power"), {
     overlay: "PremiumTile_Sword.png",
     activationSound: "sound/Game_Land_Sword.mp3",
+    puppet: null,
   });
   // No <activationSound> on this one -> null, not skipped.
   deepEqual(info.get("resist"), {
     overlay: "PremiumTile_Resist.png",
     activationSound: null,
+    puppet: null,
+  });
+  // The train's switch stands on its squares.
+  deepEqual(info.get("sendtrain"), {
+    overlay: "PremiumTile_TrainSwitch.png",
+    activationSound: null,
+    puppet: "Effects/Train/TrainSwitch01",
   });
 });
 
@@ -882,7 +1001,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
         <preplace name="knight" x="4" y="0" player="1"/>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
-        <premiumTiles><premiumTile type="Power" x="4" y="2"/></premiumTiles>
+        <premiumTiles><premiumTile type="Power" x="4" y="2"/><premiumTile type="SendTrain" x="1" y="3" linkTarget="3"/></premiumTiles>
         <deployZone>
           <tile x="3" y="1"/>
           <tile x="3" y="3"/>
@@ -944,7 +1063,11 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       victoryHealthPool: true,
     },
   ]);
-  deepEqual(p.premiumTiles, [{ type: "Power", x: 4, y: 2 }]);
+  // A SendTrain square's linkTarget comes along; no other square has one.
+  deepEqual(p.premiumTiles, [
+    { type: "Power", x: 4, y: 2 },
+    { type: "SendTrain", x: 1, y: 3, linkTarget: 3 },
+  ]);
   // parseHand: <tile> rows flattened in order, count > 1 expanded, missing
   // count treated as 1
   deepEqual(p.hand, ["scroll", "meat", "meat", "weapon"]);

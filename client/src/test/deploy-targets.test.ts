@@ -17,6 +17,8 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     hitpoints: 1000,
     victoryUnit: false,
     notKnockbackable: false,
+    notHealable: false,
+    autoKnockback: false,
     aura: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
@@ -81,6 +83,7 @@ function carrying(unit: Unit, ...names: string[]): Unit {
         effects: [],
         consume: "never",
         consumesAllOthers: false,
+        unequipWithOngoingEnd: false,
       },
       sourceUnitId: unit.id,
     });

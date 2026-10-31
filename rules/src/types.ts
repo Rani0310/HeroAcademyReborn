@@ -52,6 +52,43 @@ export interface BuffSpec {
    * Tribe unit's enraged attack spends the whole team's Bloodrage.
    */
   consumesAllOthers: boolean;
+  /**
+   * `<UnequipWithOngoingEnd/>` (BuffInfo `+0x25`, only `tf2-ubercharge`):
+   * it comes off the unit when the link that put it there ends - see
+   * heal.ts endBrokenLinks.
+   */
+  unequipWithOngoingEnd: boolean;
+}
+
+/**
+ * A unit's `<Ongoing Heal="true" ...>` (only the TF2 medic's): its heal
+ * links it to an ally at full health instead of healing it, and the link
+ * holds until one of these ends it (see heal.ts). Its `OngoingMultiplier`
+ * scales a heal the link repeats at each turn's end, which the medic's 0.0
+ * makes nothing, so it isn't read.
+ */
+export interface OngoingSpec {
+  /** `Heal` (`+0x1a0`): it's a heal that links. False also when the tag is there without it. */
+  heal: boolean;
+  /** `Range` (`+0x1a4`, default 0): the most squares apart, Manhattan, the two can stand. */
+  range: number;
+  /** `StopOnMove` (`+0x1a8`, default true): the linker moving ends it. */
+  stopOnMove: boolean;
+  /** `StopOnAttack` (`+0x1a9`, default true): the linker attacking or healing ends it. */
+  stopOnAttack: boolean;
+  /** `StopOnDamage` (`+0x1aa`, default true): the linker taking damage ends it. */
+  stopOnDamage: boolean;
+  /** `DontStopOnLinkTarget` (`+0x1ab`, default false): except an attack or heal aimed at the linked unit itself. */
+  dontStopOnLinkTarget: boolean;
+  /**
+   * `LinkArt` (`+0x1ac`) and `LinkArt2` (`+0x1c8`): the textures of the
+   * beam drawn along the link, its back layer and its front one (the
+   * medic's `Effects/Textures/MedicHealFX_4xBeam01.png`/`02.png`). Null
+   * when left out; with no `LinkArt` there's no beam at all (0x4402a3).
+   * Only the client's drawing reads them.
+   */
+  linkArt: string | null;
+  linkArt2: string | null;
 }
 
 /**
@@ -101,12 +138,33 @@ export interface HealSpec {
   /** True when the heal may be aimed at an ally already at full HP, from `<CanHeal AllowFullHealthTarget="true">` (shaman). */
   allowFullHealthTarget: boolean;
   /**
-   * Buffs stapled onto every ally this heal lands on, from
-   * `<CanHeal AttachHealProto="shield">` (engineer). Resolved from names to
-   * real specs at load time, like `AttackSpec.attachOnHit`. An ally can be
-   * targeted at full HP when this is non-empty - the buff is the point.
+   * `<CanHeal allowCrystalHealing="true">` (`+0x19a & 0x2`, 0x48fca5; the
+   * dwarf engineer's): the heal may be aimed at its side's crystal, though
+   * the crystal is `<NotHealable/>` (FUN_004450d0 at 0x445172-0x44518f) -
+   * how the engineer shields it.
+   */
+  allowCrystalHealing: boolean;
+  /**
+   * What this heal staples onto every ally it lands on, from
+   * `<CanHeal AttachHealProto="...">`: a buff (the dwarf engineer's
+   * `shield`) or a piece of gear (the TF2 engineer's `tf2-gun`, its weapon
+   * upgrade - Power x1.3). Resolved from names to real specs at load time,
+   * like `AttackSpec.attachOnHit`. An ally can be targeted at full HP for
+   * it - it's the point - but not one that already carries it.
    */
   attachOnHeal: BuffSpec[];
+  /**
+   * `<CanHeal LinkedFullHealthAttachProtoID="...">` (`+0x130`, the TF2
+   * medic's `tf2-ubercharge`): what a linking heal (see `OngoingSpec`)
+   * staples onto the ally it links to. Null for none.
+   */
+  linkedFullHealthAttach: BuffSpec | null;
+  /**
+   * `<CanHeal AllowFullHealthLinkedTarget>` (`+0x19b`, default true; the
+   * medic's is false): whether the unit it's linked to can be aimed at
+   * again while there's no HP to restore it.
+   */
+  allowFullHealthLinkedTarget: boolean;
 }
 
 /**
@@ -152,6 +210,14 @@ export interface AttackSpec {
    * `knockback="-1"` (impaler, a pull).
    */
   knockback: number;
+  /**
+   * `<AttackInfo rangedOnlyKnockback=""/>` (tf2a-soldier), AttackInfo
+   * `0x71`, set by the attribute's presence (0x48e3e5): his `knockback`
+   * only moves a unit at least two squares from him, so a blow from beside
+   * it leaves it where it is (FUN_00450b20 at 0x450b6b-0x450b83, the
+   * Manhattan distance from FUN_0044e6e0).
+   */
+  rangedOnlyKnockback: boolean;
   /**
    * Fraction of damage dealt that heals the attacker back, `0..1`. From
    * `<AttackInfo leechPercentage="0.333">` - every Dark Elf unit.
@@ -227,6 +293,14 @@ export interface AttackSpec {
    */
   ignoresBlockers: boolean;
   /**
+   * `<AttackInfo pierceMultiplier>` (AttackInfo `+0x20`, 0 by default; only
+   * the TF2 pyro sets it, to 1.0). Above 0, an attack with no blast radius
+   * aimed along the attacker's row or column carries on past its target,
+   * hitting every enemy on that line at this share - see combat.ts's
+   * pierceLine.
+   */
+  pierceMultiplier: number;
+  /**
    * When true, a blast aimed at a unit only spreads past it when that unit
    * is a crystal - otherwise it hits the target alone. From
    * `<AttackInfo AOEOnlyAgainstCrystals="true">` (the Pulverizer). The
@@ -279,6 +353,19 @@ export interface AttackSpec {
    * stops it.
    */
   execute: boolean;
+  /**
+   * `<AttackInfo RepeatedAttackBonus>` (AttackInfo `+0xa4`, an int, read at
+   * 0x48e52c; only the TF2 heavy sets it, to 50): Power added for each
+   * attack the unit made in a row just before this action - see
+   * GameState.attackStreak and buffs.ts's effectiveStat.
+   */
+  repeatedAttackBonus: number;
+  /**
+   * `<AttackInfo BackstabMultiplier>` (AttackInfo `+0xac`, a float read at
+   * 0x48e572, 0 by default; only the TF2 spy sets it, to 4): what a hit
+   * from behind is multiplied by - see combat.ts's isBackstab.
+   */
+  backstabMultiplier: number;
   /**
    * Charges an attack spends from the unit's own (see state.ts
    * Unit.charge), from `<AttackInfo ChargeCost="1"/>` (the Barbed Crystal
@@ -353,6 +440,14 @@ export interface RaiseDeadSpec {
   raises: { typeName: string; stats: UnitStats } | null;
 }
 
+/** A `<BonusRange>` box: offsets from a square, inclusive (see UnitStats.bonusRange). */
+export interface BonusRange {
+  xMin: number;
+  xMax: number;
+  yMin: number;
+  yMax: number;
+}
+
 export interface UnitStats {
   name: string;
   type: string;
@@ -371,6 +466,29 @@ export interface UnitStats {
   minRange: number;
   maxRange: number;
   aoeRadius: number;
+  /**
+   * `<BonusRange>`: a box of squares, as offsets from the square aimed at,
+   * that a cast by this type reaches on top of its `aoeRadius` - each edge
+   * pushed out by the radius (the board's gather, FUN_00453320). EntityTypeInfo
+   * `+0x184` XMin, `+0x188` XMax, `+0x18c` YMin, `+0x190` YMax, all 0 by
+   * default (0x48eb0e). The parser reads `XMin`/`XMax`/`YMin`/`YMax`, then
+   * `X="n"` as -n..n and `Y="n"` as -n..n (0x48ffcb). The train hazard's
+   * `Y="2"` is its whole column. A unit's own box widens its attack along
+   * its row and column (queries.ts inAttackReach): the TF2 sniper's `X="7"`
+   * is his whole row.
+   */
+  bonusRange: BonusRange;
+  /**
+   * `<AutoStomp/>` (`+0x19a & 1`): a cast by this type stomps every unit it
+   * knocks out on the spot, and a body lying on the square it's aimed at
+   * (FUN_0042bb40 at 0x42c478 and 0x42c625) - the train hazard.
+   */
+  autoStomp: boolean;
+  /**
+   * `<Vaporize/>` (`+0x199 & 0x80`): a cast by this type stomps every body
+   * in its blast (FUN_0042bb40 at 0x42c469) - the train hazard.
+   */
+  vaporize: boolean;
   roleBonus: number;
   /**
    * Scales every premium square's `<amount>` for this unit, from
@@ -393,6 +511,14 @@ export interface UnitStats {
    * turn". EntityTypeInfo `+0x17c`; 0 when absent (0x48eaf6).
    */
   maxCharge: number;
+  /**
+   * The AP a Deploy of this type costs, from `<DeployCost>`: 0 for the TF2
+   * scout ("gain an AP when deployed") and the respawn token. EntityTypeInfo
+   * `+0x180`; 1 when absent (0x48eb02). The original's action dispatcher
+   * (FUN_00444720) prices a Deploy and a CastPower by it, never by
+   * settings.xml's Deploy entry, which nothing reads.
+   */
+  deployCost: number;
   damageType: string;
   attack: AttackSpec;
   actionCost: number;
@@ -401,6 +527,12 @@ export interface UnitStats {
   /** Ability aimed at an ally (the ninja's TeleportSwap), or null for a unit without one. */
   allyAbility: AllyAbilitySpec | null;
   diesOnKnockOut: boolean;
+  /**
+   * `<APForStomp/>`, the TF2 team's bonus (EntityTypeInfo `+0x19d` bit
+   * 0x40, set at 0x48fea9): stomping one of the other side's bodies earns
+   * its side an action point - see stomp.ts's apForStomp.
+   */
+  apForStomp: boolean;
   /**
    * `<SoulLeech/>` on a unit (the wraith): it can aim its attack at a
    * knocked-out body, ally or enemy, and consume it - see combat.ts's
@@ -456,6 +588,25 @@ export interface UnitStats {
   /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
   notKnockbackable: boolean;
   /**
+   * `<NotHealable/>`: no heal may be aimed at it - the crystals, the TF2
+   * dispenser and sentry, the train, the bamboo - except a crystal, by a
+   * healer with `HealSpec.allowCrystalHealing`. The tag clears a type flag
+   * (`+0x198 & 0x40`, 0x490216) the heal's target check reads
+   * (FUN_004450d0 at 0x445169-0x4451bb).
+   */
+  notHealable: boolean;
+  /**
+   * `<AutoKnockback/>` (the TF2 scout), `+0x19d & 2` (0x49013b): any
+   * attack's hit that leaves it standing moves it, at least a square and
+   * always away, even when the attacker's own knockback wouldn't - none,
+   * a MagnetRange, or a ranged-only one from beside (FUN_00450b20's second
+   * test, 0x450b8b-0x450ba3; a unit the hit knocks out is in state 9 by
+   * then, 0x449099). In a radial blast it isn't left on the impact square:
+   * with no way out from there it's moved away from the attacker
+   * (FUN_00450a60).
+   */
+  autoKnockback: boolean;
+  /**
    * `<CanDualWield/>`: on a unit (the ninja, the gunner) and on a weapon
    * (`weapon`, `tf2-gun`). A unit that has it, carrying gear that has it,
    * swings with its AttackUpgrade clip (see the client's hit-reaction.ts).
@@ -463,6 +614,8 @@ export interface UnitStats {
   canDualWield: boolean;
   /** `<IgnoresEquipClassRestrictions/>` (the orc chieftain, the Shaolin units): it can carry two pieces of gear of the same `<EquipCategory>`. */
   ignoresEquipClassRestrictions: boolean;
+  /** `<Ongoing>`: the TF2 medic's link (see `OngoingSpec`). Null for every other type. */
+  ongoing: OngoingSpec | null;
 }
 
 export interface GameSettings {

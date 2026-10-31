@@ -80,6 +80,21 @@ const FLYOUT_HEIGHT_ABOVE_FEET = 1.35;
 const SMOKE_PUFF_ANCHOR_Y = 0.1;
 const SMOKE_PUFF_DROP_POINTS = 12;
 
+// Where a SendTrain square's switch stands: the board builds it on the
+// tile's position (its centre, vtable 0x38) less 14 points (0x52c608, at
+// 0x4765a0) - 2 lower than the square's overlay (0x52c268, 0x476393).
+const SWITCH_DROP_POINTS = 14;
+
+// The rows a train's run is measured between, and how far past them it
+// starts and ends, in lengths of the run from row 4's centre to row 0's:
+// the original (FUN_00435980) asks the board for those two rows' points
+// (vtable 0x38 at 0x435a2a/0x435a4a), starts the train 1.75 lengths behind
+// row 4 (0x52c2f0) and runs it to 1.5 past row 0 (0x52c2e8).
+const TRAIN_FROM_ROW = 4;
+const TRAIN_TO_ROW = 0;
+const TRAIN_LEAD_IN = 1.75;
+const TRAIN_RUN_OUT = 1.5;
+
 // How many tiles the dock (TileRack.png) holds - settings.xml's
 // <tileRackWidth>. The hand's first this-many entries get a slot; the art
 // is one continuous strip, so slots are just its width divided evenly.
@@ -119,6 +134,8 @@ const PREMIUM_TILE_ICON_SCALE = 0.92;
 // wheel sits just left of the dock, fully on screen, with the arrow
 // wrapping its left rim.
 export const HD_PX_PER_POINT = 2;
+/** How far a link beam runs on past each of its ends, in cocos points: the length its follow action gives the strip is the distance + 2 x 10 (0x404076, the 10.0 at 0x52c21c that FUN_00440220 sets). */
+export const LINK_BEAM_OVERHANG_POINTS = 10;
 /** How far above its target's position - its tile's centre, see #unitPoint - a shot lands, in cocos points: the original aims every projectile at the target's position + 8 (0x432ced in FUN_00432a10), the same 0x52c558 constant a chain bolt's ends use. */
 export const SHOT_LANDING_LIFT_POINTS = CHAIN_LIFT_POINTS;
 /** Wheel center, points from the left/bottom edge (_DAT_0052c6b0 / _DAT_0052c244). */
@@ -286,6 +303,17 @@ export interface ApWheelDraw {
   arrowVisible: boolean;
   /** One per AP slot, index-aligned with AP_GEM_FIRST_ROTATION_DEG's order. */
   gems: GemLook[];
+  /** Effect puppets on the wheel, over the gems - the gem a TF2 stomp's action point lights (game-controller.ts's #showApRegen). */
+  effects: ApWheelEffectDraw[];
+}
+
+/** A puppet effect on the action-point wheel, already sampled for this frame. */
+export interface ApWheelEffectDraw {
+  pose: PuppetPose;
+  /** Turned about the wheel's centre, degrees clockwise, as the gems are. */
+  rotationDeg: number;
+  /** Where its art origin stands from the wheel's centre before it's turned, puppet units (+y down) - one -hd pixel each, as the wheel's own art is drawn. */
+  offsetUnits: { x: number; y: number };
 }
 
 /**
@@ -584,6 +612,37 @@ export interface SmokePuffDraw {
   opacity: number;
 }
 
+/**
+ * A SendTrain square's switch (settings.xml's `<puppet>`,
+ * Effects/Train/TrainSwitch01), already sampled for this frame: on square
+ * (x, y), SWITCH_DROP_POINTS below its centre. The board puts it in the
+ * scene at the square's unit z (vtable 0xa8, 0x476513) as it's built, so a
+ * unit standing on the square draws over it.
+ */
+export interface SwitchDraw {
+  x: number;
+  y: number;
+  pose: PuppetPose;
+}
+
+/**
+ * A train running down `column` this frame (see game-controller.ts's
+ * #trainRuns), its pose already sampled: `progress` 0 where it starts,
+ * TRAIN_LEAD_IN lengths behind row 4 (a length being row 4's centre to row
+ * 0's), to 1 where it ends, TRAIN_RUN_OUT past row 0 - a straight line on
+ * screen at a steady speed (the original's CCMoveTo, FUN_00435980). It's
+ * at z 1 (reordered there at 0x4359c0), over the board's art but under the
+ * squares' overlays (z 8, 0x476332) and every unit. `facing` -1 for player
+ * 1's train, which the unit view builder mirrors as it does that side's
+ * units.
+ */
+export interface TrainDraw {
+  column: number;
+  progress: number;
+  pose: PuppetPose;
+  facing: 1 | -1;
+}
+
 export interface CastEffectDraw {
   /** "back" is drawn behind every unit (a revive's rear splash), "front" over them - see #drawCastEffects. */
   layer: "back" | "front";
@@ -636,6 +695,32 @@ export interface ProjectileDraw {
  * Stretched from `from` to `to` (whole tiles: the two chain links),
  * CHAIN_LIFT_POINTS above each one's position, centred on the midpoint.
  */
+/**
+ * One end of a link beam: `offsetUnits` puppet units from `tile`'s centre
+ * (see #fromTileCentre) - a bone of the unit standing there.
+ */
+export interface LinkBeamEnd {
+  tile: GridPos;
+  offsetUnits: { x: number; y: number };
+}
+
+/**
+ * A link's beam this frame - the TF2 medic's, see game-controller.ts's
+ * #linkBeams. A strip from `from` to `to` and LINK_BEAM_OVERHANG_POINTS past
+ * each, as thick as its art is tall: each of `layers`' art tiled along it
+ * at its own size, `scroll` art widths along from the `from` end, with
+ * `mask` stretched over the whole strip to fade its ends and edges, at
+ * `opacity`.
+ */
+export interface LinkBeamDraw {
+  from: LinkBeamEnd;
+  to: LinkBeamEnd;
+  /** LinkArt then LinkArt2: the original's z 100 and z 101. Null for one there's no art for. */
+  layers: ({ image: AttachmentImage; scroll: number } | null)[];
+  mask: AttachmentImage | null;
+  opacity: number;
+}
+
 export interface ChainBoltDraw {
   image: AttachmentImage;
   from: GridPos;
@@ -745,12 +830,18 @@ export interface RenderState {
   animMs: number;
   /** One-shot VFX puppets with no owning unit, already pose-sampled for this frame - a "power" dock item's `<DeployEffect>` exploding at its impact tile (see game-controller.ts's #castEffects). Empty when none are in flight. */
   castEffects: CastEffectDraw[];
+  /** The switch on each SendTrain square - see SwitchDraw. Empty on a board with none. */
+  switches: SwitchDraw[];
+  /** Trains running this frame - see TrainDraw. Empty the rest of the time. */
+  trains: TrainDraw[];
   /** TeleportSwap smoke in the air this frame - see SmokePuffDraw. Empty the rest of the time. */
   smokePuffs: SmokePuffDraw[];
   /** Ranged attacks' flying visuals in progress this frame - see game-controller.ts's #advanceProjectiles. Empty when none are in flight. */
   projectiles: ProjectileDraw[];
   /** Chain attacks' bolts showing this frame - see ChainBoltDraw. */
   chainBolts: ChainBoltDraw[];
+  /** Link beams showing this frame - see LinkBeamDraw. */
+  linkBeams: LinkBeamDraw[];
   /** Chain bursts and launch flashes showing this frame - see EffectFlashDraw. */
   effectFlashes: EffectFlashDraw[];
   /** Floating damage/heal numbers in flight this frame - see game-controller.ts's #flyouts. Empty when none are showing. */
@@ -793,6 +884,8 @@ export class Renderer {
   #homography: Homography;
   /** Whether #homography is BOARD_CALIBRATION (vs FLAT_CALIBRATION) - set by #setCalibration(), read by #gridToCanvas to decide whether BOARD_ROW_SEAM_Y's row correction applies (a real board image's art has it baked in; the flat fallback grid is uniform and shouldn't be bent to match it). */
   #usingBoardCalibration = false;
+  /** Where #drawLinkBeams lays out one beam strip - its art and mask - before turning it into place. */
+  #linkBeamCanvas = document.createElement("canvas");
   /** The dock's on-screen rect + how many slots are actually filled, cached by #drawTileRack each frame so pixelToHandSlot() can hit-test dock clicks. Null when there's no dock (art not loaded). */
   #dockLayout: {
     x: number;
@@ -955,6 +1048,8 @@ export class Renderer {
       this.#drawTiles();
       this.#drawGridLines();
     }
+    // A train runs over the board's own art, under everything else.
+    this.#drawTrains(state);
     // Premium-square overlays are part of the board's own decoration - a
     // unit stands on top of one - so they go down first, under the
     // highlights and everything else.
@@ -984,6 +1079,11 @@ export class Renderer {
     // shares its row - the original puts it 10 below that unit's z.
     this.#drawCastEffects(state, "back");
     const backToFront = [
+      ...state.switches.map((sw) => ({
+        y: sw.y,
+        behindRow: true,
+        draw: () => this.#drawSwitch(sw),
+      })),
       ...state.smokePuffs
         .filter((puff) => puff.layer === "back")
         .map((puff) => ({
@@ -1025,6 +1125,10 @@ export class Renderer {
     }
     this.#drawHealCrosses(state);
     this.#drawTargetIcons(state);
+    // At z 100 and 101 on the board, over every unit (FUN_004543f0 stands
+    // a unit on z 10 x (rows - row) + 10, 60 at most) and what hangs off
+    // one, and under the spells (z 500) and the numbers (z 1000).
+    this.#drawLinkBeams(state);
     this.#drawCastEffects(state, "front");
     this.#drawProjectiles(state);
     this.#drawChainBolts(state);
@@ -1154,7 +1258,7 @@ export class Renderer {
     );
   }
 
-  /** Draws the wheel, then the undo arrow, then each gem wedge on top - the original's child z-order (arrow 2, gems 3). */
+  /** Draws the wheel, then the undo arrow, then each gem wedge, then its effects on top - the original's child z-order (arrow 2, gems 3, the stomp's gem 10). */
   #drawApWheel(state: RenderState): void {
     const wheel = state.apWheel;
     this.#apWheelBackground = wheel?.background ?? null;
@@ -1172,19 +1276,33 @@ export class Renderer {
       );
     }
     const gem = wheel.gem;
-    if (!gem) return;
-    wheel.gems.forEach((look, i) => {
-      if (look.opacity <= 0) return;
+    if (gem) {
+      wheel.gems.forEach((look, i) => {
+        if (look.opacity <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = look.opacity;
+        ctx.translate(c.x, c.y);
+        ctx.rotate(
+          ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+        );
+        ctx.scale(look.scale, look.scale);
+        ctx.drawImage(gem, 0, -gem.naturalHeight);
+        ctx.restore();
+      });
+    }
+    for (const effect of wheel.effects) {
       ctx.save();
-      ctx.globalAlpha = look.opacity;
       ctx.translate(c.x, c.y);
-      ctx.rotate(
-        ((AP_GEM_FIRST_ROTATION_DEG + i * AP_GEM_STEP_DEG) * Math.PI) / 180,
+      ctx.rotate((effect.rotationDeg * Math.PI) / 180);
+      this.#drawPuppet(
+        effect.pose,
+        effect.offsetUnits.x,
+        effect.offsetUnits.y,
+        1,
+        PUPPET_UNITS_PER_TILE,
       );
-      ctx.scale(look.scale, look.scale);
-      ctx.drawImage(gem, 0, -gem.naturalHeight);
       ctx.restore();
-    });
+    }
   }
 
   /**
@@ -1442,6 +1560,39 @@ export class Renderer {
     }
   }
 
+  /**
+   * Every train running this frame - see TrainDraw - at the scale of the
+   * tile it's over, as a projectile is (#drawProjectiles): the remake's
+   * own sizing for a puppet, which grows toward the camera. The original
+   * draws it at one -hd pixel per unit the whole way (see re/README.md
+   * "Where a unit stands on its tile").
+   */
+  #drawTrains(state: RenderState): void {
+    for (const train of state.trains) {
+      const from = this.#gridToCanvas(train.column + 0.5, TRAIN_FROM_ROW + 0.5);
+      const to = this.#gridToCanvas(train.column + 0.5, TRAIN_TO_ROW + 0.5);
+      // How far along it is, in lengths of the run from row 4 to row 0.
+      const along =
+        -TRAIN_LEAD_IN + (1 + TRAIN_LEAD_IN + TRAIN_RUN_OUT) * train.progress;
+      this.#drawPuppet(
+        train.pose,
+        from.x + (to.x - from.x) * along,
+        from.y + (to.y - from.y) * along,
+        train.facing,
+        this.#localTileSize(
+          train.column,
+          TRAIN_FROM_ROW + (TRAIN_TO_ROW - TRAIN_FROM_ROW) * along,
+        ),
+      );
+    }
+  }
+
+  /** A SendTrain square's switch - see SwitchDraw. */
+  #drawSwitch(sw: SwitchDraw): void {
+    const at = this.#unitPoint(sw, -SWITCH_DROP_POINTS);
+    this.#drawPuppet(sw.pose, at.x, at.y, 1, this.#localTileSize(sw.x, sw.y));
+  }
+
   /** A power's `<DeployEffect>` puppet(s) exploding at their impact tile(s) - drawn after every unit so a blast reads as happening in front of the board, same as the target reticles. */
   #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
     for (const effect of state.castEffects) {
@@ -1547,6 +1698,59 @@ export class Renderer {
     const pxPerUnit =
       this.#localTileSize(tile.x, tile.y) / PUPPET_UNITS_PER_TILE;
     return { x: node.x, y: node.y - liftPoints * HD_PX_PER_POINT * pxPerUnit };
+  }
+
+  /**
+   * Link beams - see LinkBeamDraw - the way the original's beam node
+   * draws (FUN_00486470): a strip centred between the two ends and turned
+   * along them, LINK_BEAM_OVERHANG_POINTS longer at each end, as tall as
+   * the art; the art repeated along it at its own width and scrolled
+   * through it (a texture matrix of scaleX, with GL_REPEAT), times the mask
+   * stretched over the strip, at the beam's opacity. Every beam's first
+   * layer goes down before any second one, as their z says. Measured at
+   * the midpoint's tile scale, like the chain bolts.
+   */
+  #drawLinkBeams(state: RenderState): void {
+    const { ctx } = this;
+    for (const layer of [0, 1]) {
+      for (const beam of state.linkBeams) {
+        const art = beam.layers[layer];
+        if (!art) continue;
+        const a = this.#fromTileCentre(beam.from.tile, beam.from.offsetUnits);
+        const b = this.#fromTileCentre(beam.to.tile, beam.to.offsetUnits);
+        const pxPerUnit =
+          this.#localTileSize(
+            (beam.from.tile.x + beam.to.tile.x) / 2,
+            (beam.from.tile.y + beam.to.tile.y) / 2,
+          ) / PUPPET_UNITS_PER_TILE;
+        const length =
+          Math.hypot(b.x - a.x, b.y - a.y) +
+          2 * LINK_BEAM_OVERHANG_POINTS * HD_PX_PER_POINT * pxPerUnit;
+        const tileWidth = art.image.width * pxPerUnit;
+        const height = art.image.height * pxPerUnit;
+
+        const strip = this.#linkBeamCanvas;
+        strip.width = Math.ceil(length);
+        strip.height = Math.ceil(height);
+        const sctx = strip.getContext("2d")!;
+        const scroll = art.scroll - Math.floor(art.scroll);
+        for (let x = (scroll - 1) * tileWidth; x < length; x += tileWidth) {
+          sctx.drawImage(art.image, x, 0, tileWidth, height);
+        }
+        if (beam.mask) {
+          sctx.globalCompositeOperation = "destination-in";
+          sctx.drawImage(beam.mask, 0, 0, length, height);
+          sctx.globalCompositeOperation = "source-over";
+        }
+
+        ctx.save();
+        ctx.globalAlpha = beam.opacity;
+        ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+        ctx.drawImage(strip, -length / 2, -height / 2);
+        ctx.restore();
+      }
+    }
   }
 
   /** Chain attacks' bolts - see ChainBoltDraw. Stretched to CHAIN_LENGTH_SCALE_PER_POINT per point between its two ends, measured at the midpoint's tile scale. */
@@ -1899,8 +2103,8 @@ export class Renderer {
    * highlights and units - and NOT hidden when a unit stands on it: the
    * square stays a permanent part of the board, the unit just occludes its
    * middle. No-op for a puzzle with none / a type whose art didn't load.
-   * The 2x2 stub texture some unused types ship (SendTrain) is skipped
-   * rather than drawn as a speck.
+   * The 2x2 stub texture SendTrain ships is skipped rather than drawn as a
+   * speck: its square shows its switch instead (see SwitchDraw).
    */
   #drawPremiumTiles(state: RenderState): void {
     for (const { type, x, y } of state.premiumTiles) {

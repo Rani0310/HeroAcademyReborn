@@ -12,6 +12,7 @@ import {
   hasChild,
   attrInt,
   attrFloat,
+  attrBool,
   attrsOf,
   requiredAttr,
   requiredChild,
@@ -90,6 +91,19 @@ test("attrInt / attrFloat: parse an attribute, or return the fallback when absen
   equal(attrInt(root(), "nope", 9), 9);
   equal(attrFloat(root(), "speed"), 2.5);
   equal(attrFloat(root(), "nope", 4.2), 4.2);
+});
+
+test("attrBool: true/TRUE/1 and false/FALSE/0 as the original reads them; anything else, or nothing, leaves the fallback", () => {
+  const el = (value: string) => xmlDoc(`<o flag="${value}"/>`).documentElement;
+  for (const value of ["true", "TRUE", "True", "1"]) {
+    equal(attrBool(el(value), "flag", false), true, value);
+  }
+  for (const value of ["false", "FALSE", "0"]) {
+    equal(attrBool(el(value), "flag", true), false, value);
+  }
+  equal(attrBool(el("yes"), "flag", true), true);
+  equal(attrBool(el("yes"), "flag", false), false);
+  equal(attrBool(root(), "flag", true), true);
 });
 
 test("attrsOf: every attribute as a plain string-valued object", () => {
