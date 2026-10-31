@@ -1,9 +1,25 @@
-# Hero Academy remake — playable prototype
+# Hero Academy Reborn — playable prototype
 
 A working vertical slice: loads a real challenge XML file, renders the
 board, and lets you select/move/attack dark elf units against the
 preplaced human targets, tracking AP and KOs per the puzzle's win/loss
 script. See `re/README.md` for the reverse-engineering this is built on.
+
+## Legal
+
+An unofficial, non-commercial fan remake. It isn't made by, affiliated
+with or endorsed by Robot Entertainment, Inc., which made Hero Academy. The
+original game's art, animation, sound, music, fonts, text and data (kept
+under `Payload/` and `HeroAcademySteam/`) belong to Robot Entertainment and
+the others [LEGAL.md](LEGAL.md) names, and this project's license doesn't
+cover them or anything else in those two folders. The code and documentation written
+for the project are © 2026 Rani0310, under the GNU AGPL v3 or later
+([LICENSE](LICENSE)).
+
+[LEGAL.md](LEGAL.md) is the full notice. The game shows the same text at
+`legal.html`, through the home screen's Legal link, and
+`client/src/test/pages.test.ts` checks the two say the same thing, so a
+change to one goes in both.
 
 ## Run it
 
@@ -192,7 +208,10 @@ screen. The board is a screen of the stack too - see below.
   button graphics, etc. - all fetched straight from `Payload/itactics.app/`,
   same no-duplication approach as the data files). Only "Challenges" is
   wired to anything; "Play!"/"Customize"/"Training" show a "not built
-  yet" toast.
+  yet" toast. The one addition is a small "Legal" link in the bottom-right
+  corner (the logo's margins, mirrored), which opens `legal.html`, the
+  project's legal notice: a plain page of its own with a link back, which
+  loads none of the original's files.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
