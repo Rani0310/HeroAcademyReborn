@@ -2291,7 +2291,12 @@ knocked out. Without the upgrade the second shot leaves the knight on 5.
 - The rest of `FUN_0044b7d0` on this path: `NotEquippable`, and an
   `EquipCategory` clash. A clash can only happen with the dock's `weapon` on
   a TF2 board (challenge527).
-- `FUN_004450d0`'s `NotHealable` gate. No heal in the remake checks it yet.
+- `FUN_004450d0`'s `HealStructuresOnly` rules (a healer that may only aim at
+  a `Structure`, and may aim at a `NotHealable` one). No shipped healer has
+  the tag. The `NotHealable` gate itself, with its `allowCrystalHealing`
+  exception for crystals, is ported in `rules/src/heal.ts`
+  (`canHealTarget`), so the TF2 medic can't link to his crystal on
+  Teamwork, Please (103) while the dwarf engineer still shields his.
 
 ### The TF2 medic's link (confirmed 2026-10-24)
 

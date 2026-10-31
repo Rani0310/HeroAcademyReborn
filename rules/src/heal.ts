@@ -70,6 +70,16 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   if (!heal || ally.id === healer.id || ally.player !== healer.player) {
     return false;
   }
+  // A <NotHealable/> type (a crystal, a TF2 building) is no heal's target,
+  // save a crystal for an allowCrystalHealing healer - the dwarf
+  // engineer's shield (0x445169-0x4451bb). A crystal is a unit in its
+  // owner's victory pool there (FUN_0044eae0), its VictoryUnit type here.
+  if (
+    ally.stats.notHealable &&
+    !(ally.stats.victoryUnit && heal.allowCrystalHealing)
+  ) {
+    return false;
+  }
   // The ally it's linked to, only while there's HP for the heal to restore
   // it, unless AllowFullHealthLinkedTarget (0x4452e0): the medic can't
   // link to the same unit twice.

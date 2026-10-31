@@ -990,6 +990,100 @@ const check = (over: Partial<LinkCheck> = {}): LinkCheck => ({
   ...over,
 });
 
+/** A crystal of `player`'s: `<VictoryUnit/>` and `<NotHealable/>`, on `fraction` of its HP. */
+const crystalOf = (player: number, x: number, y: number, fraction = 1) =>
+  createUnit(
+    "Crystal",
+    unitStats({ hitpoints: 9000, victoryUnit: true, notHealable: true }),
+    player,
+    x,
+    y,
+    fraction,
+  );
+
+test("computeHealTargets: a <NotHealable/> ally is no heal's target - not the medic's link to a crystal, nor a heal, an upgrade or a link to a TF2 building", () => {
+  const targetsOf = (healer: Unit, ...allies: Unit[]) =>
+    computeHealTargets(gameState([healer, ...allies]), healer).map((u) => u.id);
+  // Teamwork, Please (103): the medic beside his crystal at full health.
+  const medic = createUnit("medic", medicStats(), 0, 2, 2);
+  const gem = crystalOf(0, 1, 2);
+  const pyro = createUnit("pyro", unitStats(), 0, 3, 2);
+  deepEqual(targetsOf(medic, gem, pyro), [pyro.id]);
+  // A hurt crystal, to a plain healer.
+  const cleric = createUnit("cleric", healerStats(), 0, 0, 0);
+  deepEqual(targetsOf(cleric, crystalOf(0, 1, 0, 0.5)), []);
+  // A TF2 dispenser, to the TF2 engineer's upgrade and the medic's link.
+  const dispenser = () =>
+    createUnit("dispenser", unitStats({ notHealable: true }), 0, 1, 0);
+  const engineer = createUnit(
+    "engineer",
+    healerStats({ attachOnHeal: [buffSpec({ name: "tf2-gun" })] }),
+    0,
+    0,
+    0,
+  );
+  deepEqual(targetsOf(engineer, dispenser()), []);
+  deepEqual(
+    targetsOf(createUnit("medic", medicStats(), 0, 0, 0), dispenser()),
+    [],
+  );
+});
+
+test("computeHealTargets: an allowCrystalHealing healer (the dwarf engineer) can still shield its crystal, but no other <NotHealable/> ally", () => {
+  const engineer = createUnit(
+    "engineer",
+    healerStats({
+      attachOnHeal: [buffSpec({ name: "shield" })],
+      allowCrystalHealing: true,
+    }),
+    0,
+    2,
+    2,
+  );
+  const gem = crystalOf(0, 1, 2);
+  const dispenser = createUnit(
+    "dispenser",
+    unitStats({ notHealable: true }),
+    0,
+    3,
+    2,
+  );
+  deepEqual(
+    computeHealTargets(gameState([engineer, gem, dispenser]), engineer).map(
+      (u) => u.id,
+    ),
+    [gem.id],
+  );
+});
+
+test("resolveHeal: a heal chain doesn't hop onto a <NotHealable/> ally", () => {
+  const shaman = createUnit(
+    "s",
+    healerStats(
+      {},
+      {
+        attack: {
+          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+        },
+      },
+    ),
+    0,
+    0,
+    2,
+  );
+  const hurt = createUnit("a", unitStats(), 0, 1, 2, 0.5);
+  const gem = crystalOf(0, 2, 2, 0.5);
+  const result = resolveHeal(
+    gameState([shaman, hurt, gem]),
+    shaman.id,
+    hurt.id,
+  );
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [hurt.id],
+  );
+});
+
 test("resolveHeal: a linking heal on an ally at full health links to it and staples its ubercharge on it, credited to the medic - healing nothing", () => {
   const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0, 0.5);
   const ally = createUnit("a", unitStats({ power: 300 }), 0, 1, 0);

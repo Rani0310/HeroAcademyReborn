@@ -32,7 +32,7 @@ const DB = `<database>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
-    <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" AttachHealProto="poison"/>
+    <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" allowCrystalHealing="true" AttachHealProto="poison"/>
     <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
@@ -97,7 +97,7 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
 
   <entity name="paladinlike">
     <BuffInfo Range="1">
@@ -407,6 +407,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     bindingHeal: 0.5,
     rangeMultiplier: 1.5,
     allowFullHealthTarget: true,
+    allowCrystalHealing: true,
     attachOnHeal: [buffs.get("poison")],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
@@ -465,6 +466,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     bindingHeal: 0,
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
+    allowCrystalHealing: false,
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
@@ -478,6 +480,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     bindingHeal: 0,
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
+    allowCrystalHealing: false,
     attachOnHeal: [],
     linkedFullHealthAttach: null,
     allowFullHealthLinkedTarget: true,
@@ -499,6 +502,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(crystal.victoryUnit, true);
   equal(crystal.notEquippable, true);
   equal(crystal.notKnockbackable, true);
+  equal(crystal.notHealable, true);
   equal(crystal.ignoresEquipClassRestrictions, true);
   equal(crystal.canDualWield, true);
   // A unit's own <BuffInfo> is its aura, reaching Range squares - 0 when
@@ -533,6 +537,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.victoryUnit, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
+  equal(bare.notHealable, false);
   equal(bare.autoKnockback, false);
   equal(bare.aura, null);
   equal(bare.bloodrage, null);

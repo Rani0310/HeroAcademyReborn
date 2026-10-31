@@ -103,6 +103,7 @@ export async function loadDatabase(
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
+      notHealable: hasChild(entityEl, "NotHealable"),
       autoKnockback: hasChild(entityEl, "AutoKnockback"),
       aura: parseUnitAura(entityEl, name),
       // The original looks the buff up by this literal name (0x51f214).
@@ -334,6 +335,9 @@ function parseHealSpec(
     rangeMultiplier: childFloat(entityEl, "HealRangeMultiplier", 1),
     allowFullHealthTarget:
       healEl?.getAttribute("AllowFullHealthTarget") === "true",
+    allowCrystalHealing: healEl
+      ? attrBool(healEl, "allowCrystalHealing", false)
+      : false,
     attachOnHeal,
     linkedFullHealthAttach:
       buffs.get(healEl?.getAttribute("LinkedFullHealthAttachProtoID") ?? "") ??

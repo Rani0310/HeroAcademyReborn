@@ -138,6 +138,13 @@ export interface HealSpec {
   /** True when the heal may be aimed at an ally already at full HP, from `<CanHeal AllowFullHealthTarget="true">` (shaman). */
   allowFullHealthTarget: boolean;
   /**
+   * `<CanHeal allowCrystalHealing="true">` (`+0x19a & 0x2`, 0x48fca5; the
+   * dwarf engineer's): the heal may be aimed at its side's crystal, though
+   * the crystal is `<NotHealable/>` (FUN_004450d0 at 0x445172-0x44518f) -
+   * how the engineer shields it.
+   */
+  allowCrystalHealing: boolean;
+  /**
    * What this heal staples onto every ally it lands on, from
    * `<CanHeal AttachHealProto="...">`: a buff (the dwarf engineer's
    * `shield`) or a piece of gear (the TF2 engineer's `tf2-gun`, its weapon
@@ -580,6 +587,14 @@ export interface UnitStats {
   bloodrage: BuffSpec | null;
   /** `<NotKnockbackable/>`: no hit ever shoves it - the crystals, the TF2 buildings, the train, the bamboo. The tag clears a type flag (`+0x198 & 0x80`, 0x490232) the knockback applier needs (FUN_00450b20 at 0x450bb3). */
   notKnockbackable: boolean;
+  /**
+   * `<NotHealable/>`: no heal may be aimed at it - the crystals, the TF2
+   * dispenser and sentry, the train, the bamboo - except a crystal, by a
+   * healer with `HealSpec.allowCrystalHealing`. The tag clears a type flag
+   * (`+0x198 & 0x40`, 0x490216) the heal's target check reads
+   * (FUN_004450d0 at 0x445169-0x4451bb).
+   */
+  notHealable: boolean;
   /**
    * `<AutoKnockback/>` (the TF2 scout), `+0x19d & 2` (0x49013b): any
    * attack's hit that leaves it standing moves it, at least a square and
