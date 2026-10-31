@@ -4,7 +4,7 @@ Last updated October 30, 2026.
 
 ## An unofficial fan project
 
-Hero Academy Remake is an unofficial, non-commercial fan project by
+Hero Academy Reborn is an unofficial, non-commercial fan project by
 Rani0310. It's an attempt to bring back Hero Academy, a game that was shut
 down in 2019, so that people can play it again.
 

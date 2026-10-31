@@ -1,4 +1,4 @@
-# Hero Academy remake — playable prototype
+# Hero Academy Reborn — playable prototype
 
 A working vertical slice: loads a real challenge XML file, renders the
 board, and lets you select/move/attack dark elf units against the
