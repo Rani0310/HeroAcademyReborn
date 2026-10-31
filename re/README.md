@@ -963,12 +963,13 @@ the type flag `+0x19d & 2` (`0x49013b`).
   gathered from where it landed, and pulled back. Each pull rewrites the
   unit's from and to in the action's record (`FUN_004314e0` finds the
   existing entry), so the record shows only the pull.
-- **After a lunge** there's no pull, and the scout's knockback takes 1s
-  (see the chieftain's lunge).
+- **After a lunge** there's no pull. The scout's knockback takes 1s when
+  the chieftain's attack is big, as his big spin's pull does (see the
+  chieftain's lunge).
 
 Ported in `rules/src/combat.ts` (`resolveHits()`, `magnetPull()`;
 `UnitStats.autoKnockback`), `client/src/data-loader.ts` and
-`client/src/hit-reaction.ts` (`shoveSeconds`, `LUNGE_SHOVE_SECONDS`). The
+`client/src/hit-reaction.ts` (`shoveSeconds`, `BIG_MAGNET_SHOVE_SECONDS`). The
 client draws a unit moved twice in one action as one move, from where it
 stood to where it ends, as the original's record and `CCMoveTo` do
 (`game-controller.ts` `#playEventReactions`). Test board: `sandbox.html` →
@@ -1902,11 +1903,12 @@ Read from raw disassembly:
   he slides for half a second, slow at first, and arrives as the blow
   lands.
 - **What he knocks back** (`FUN_00431590`): a knockback from an attacker
-  with a MagnetRange takes 1s (`fld1`, `0x43160f`) when he moved in the
-  action (`FUN_00435c60`: his clip in it is anim type 10 or 39, the
-  AttackMove), else 0.3s. He doesn't pull after a lunge, so the 1s shows
-  only on a unit his blow moves: an AutoKnockback one, the TF2 scout (see
-  "The TF2 scout's auto knockback"). Ported in `hit-reaction.ts`
+  with a MagnetRange takes 1s (`fld1`, `0x43160f`) when his attack is a big
+  one, else 0.3s. `FUN_00435c60` asks the clip chooser `FUN_004492a0`
+  which clip his attack (anim type 9) plays, and checks for AttackBig (10)
+  or AttackBigMelee (39): the chooser's big-attack test, the one rules'
+  `isBigAttack` ports. A lunge doesn't come into it. So a big spin draws
+  its enemies in over a second. Ported in `hit-reaction.ts`
   `shoveSeconds`.
 
 On "Clear a Path" (challenge042) the chieftain on 2,0 lunges at the

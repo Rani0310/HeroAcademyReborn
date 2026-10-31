@@ -8042,7 +8042,7 @@ test("a chieftain lunges with his AttackMove: easing in from the square he left 
   near(xAt(advance(200)), 3, "on the landing square at the 0.4s hit");
 });
 
-test("a unit that's always knocked back goes on from the chieftain's lunge over a second, easing out from the blow", async () => {
+test("a unit that's always knocked back goes on from the chieftain's lunge in his usual 0.3s - a lunge doesn't slow it", async () => {
   const b = await board(
     [placed("chieftain", 1, 2), placed("runner", 4, 2, 1)],
     {},
@@ -8060,8 +8060,8 @@ test("a unit that's always knocked back goes on from the chieftain's lunge over 
     frame.visualPositions.get(runner.id)?.x ?? runner.x;
   equal(xAt(b.advance(400)), 4, "still at the 0.4s hit");
   equal(b.clip(runner), "Damaged");
-  near(xAt(b.advance(500)), 4.5, "halfway half a second on");
-  equal(xAt(b.advance(500)), 5, "there a second on");
+  near(xAt(b.advance(150)), 4.5, "halfway 0.15s on");
+  equal(xAt(b.advance(200)), 5, "there by 0.3s on");
 });
 
 test("a chieftain with no art still lunges: beside the orc, his blow landing at once", async () => {
@@ -8170,6 +8170,26 @@ test("then he draws every enemy within two squares a square in, flinching as his
   near(mid.x, 5.5);
   near(mid.y, 0.5);
   equal(clip(ogre), "Damaged");
+});
+
+test("a big spin draws them in over a second, not 0.3s", async () => {
+  const { unit, frames, advance } = await spinAt(
+    [placed("ogre", 6, 0, 1)],
+    ["rage"],
+    ["ogre"],
+  );
+  const ogre = unit("ogre");
+  deepEqual([ogre.x, ogre.y], [5, 1], "in the rules, drawn in");
+  /** Where it's drawn: mid-pull, or on its own square once it's there. */
+  const at = (frame: RenderState) =>
+    frame.visualPositions.get(ogre.id) ?? { x: ogre.x, y: ogre.y };
+  deepEqual(at(frames.at(-1)!), { x: 6, y: 0 }, "drawn where it stood");
+  deepEqual(at(advance(250)), { x: 6, y: 0 }, "still, until 0.25s");
+  near(at(advance(150)).x, 5.955, "at 0.4s, where 0.3s is halfway, barely started");
+  const mid = at(advance(350));
+  near(mid.x, 5.5, "halfway at 0.75s");
+  near(mid.y, 0.5);
+  deepEqual(at(advance(500)), { x: 5, y: 1 }, "there at 1.25s");
 });
 
 test("which spin he plays: his plain swing for one hurt and none drawn in, his Ability when he draws one in too, Ability2 for four hurt, AbilityBig when big", async () => {

@@ -169,8 +169,8 @@ export function isAttackAnim(name: AnimName): boolean {
 export const SHOVE_SECONDS = 0.1;
 /** A pull by an attacker with a `MagnetRange` (0x519e50). */
 export const MAGNET_SHOVE_SECONDS = 0.3;
-/** A knockback by an attacker with a `MagnetRange` that lunged in the action (`fld1`, 0x43160f). */
-export const LUNGE_SHOVE_SECONDS = 1;
+/** A big attack's knockback by an attacker with a `MagnetRange` (`fld1`, 0x43160f). */
+export const BIG_MAGNET_SHOVE_SECONDS = 1;
 /** An `arcingKnockback` (0x52c250), which in a single hit also hops 60 points and spins once. */
 export const ARCING_SHOVE_SECONDS = 0.6;
 
@@ -207,18 +207,19 @@ export function arcingHop(
  * `arcingKnockback`, the magnet time for an attacker with a MagnetRange,
  * else the usual SHOVE_SECONDS. `attack` is null for a cast, which has
  * no attacker and takes the usual time. A magnet move takes a second when
- * the attacker `lunged` - its clip in the action is an AttackMove
- * (FUN_00435c60, anim type 10 or 39): the knockback his blow gives an
- * `<AutoKnockback/>` unit (a TF2 scout), as no pull follows a lunge (see
- * rules' magnetPull).
+ * the attack is `big`: FUN_00435c60 asks FUN_004492a0 which clip the
+ * attacker's attack (anim type 9) plays, and checks for AttackBig (10) or
+ * AttackBigMelee (39). So a big spin draws its enemies in over a second,
+ * and so does the knockback a big blow of his gives an `<AutoKnockback/>`
+ * unit (a TF2 scout).
  */
 export function shoveSeconds(
   attack: Pick<AttackSpec, "arcingKnockback" | "magnetRange"> | null,
-  lunged = false,
+  big = false,
 ): number {
   if (attack?.arcingKnockback) return ARCING_SHOVE_SECONDS;
   if (attack && attack.magnetRange > 0) {
-    return lunged ? LUNGE_SHOVE_SECONDS : MAGNET_SHOVE_SECONDS;
+    return big ? BIG_MAGNET_SHOVE_SECONDS : MAGNET_SHOVE_SECONDS;
   }
   return SHOVE_SECONDS;
 }

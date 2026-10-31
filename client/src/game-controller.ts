@@ -5769,7 +5769,7 @@ export class GameController {
         flinchOf,
         earlierHitsOf: (unitId) => scheduleOf(unitId).hits.slice(0, -1),
         flyoutDelayOf: (unitId) => scheduleOf(unitId).flyout,
-        shoveSecs: shoveSeconds(spec, lunge !== null),
+        shoveSecs: shoveSeconds(spec, bigAttack),
         // A single hit from an arcing attacker hops its survivors over;
         // several take the eased move (FUN_0044af60).
         hop: spec.arcingKnockback && tagTimes.length <= 1,
