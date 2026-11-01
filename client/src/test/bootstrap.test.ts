@@ -149,6 +149,11 @@ class FakeController {
   dispose() {
     this.disposed++;
   }
+  /** Each setTouching, in order - kept apart from `calls` so the press tests read the same. */
+  readonly touches: boolean[] = [];
+  setTouching(touching: boolean) {
+    this.touches.push(touching);
+  }
   setBackButtonPressed(pressed: boolean) {
     this.calls.push(`back ${pressed ? "pressed" : "released"}`);
   }
@@ -562,6 +567,31 @@ test("the board: a tap clicks the tile under it; a drag across it clicks nothing
   input.move(650, 250);
   input.up(650, 250);
   deepEqual(game.calls, ["tile 4,2"]);
+  running.stop();
+});
+
+test("the board and the dock: a press shows the banners' numbers until it lifts, or is cancelled", async () => {
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(450, 250); // the board
+  deepEqual(game.touches, [true]);
+  input.move(650, 250);
+  input.up(650, 250);
+  input.down(250, 650); // the dock
+  input.up(250, 650);
+  input.down(450, 250);
+  input.cancel(450, 250);
+  deepEqual(game.touches, [true, false, true, false, true, false]);
+  running.stop();
+});
+
+test("the back button and the wheel keep their presses to themselves: no numbers", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(850, 650); // the wheel
+  input.up(850, 650);
+  input.down(50, 50); // the back button
+  input.cancel(50, 50);
+  deepEqual(game.touches, []);
   running.stop();
 });
 

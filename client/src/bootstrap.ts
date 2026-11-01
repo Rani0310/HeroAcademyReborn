@@ -344,6 +344,8 @@ export async function startGame(
     // nearest tile, so it would otherwise swallow dock presses.
     const handSlot = game.renderer.pixelToHandSlot(x, y);
     press = { x, y, handSlot, moved: false };
+    // A finger on the board shows the banners' numbers until it lifts.
+    game.setTouching(true);
     if (handSlot !== null) {
       canvas.setPointerCapture(event.pointerId);
       game.beginHandDrag(handSlot, x, y);
@@ -397,6 +399,7 @@ export async function startGame(
     const { x, y } = toCanvasPixels(event);
     const { handSlot, moved } = press;
     press = null;
+    game.setTouching(false);
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
     }

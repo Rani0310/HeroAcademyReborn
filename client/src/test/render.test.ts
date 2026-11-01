@@ -5,7 +5,12 @@ import type { Board, Unit } from "@heroacademy/rules";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { BitmapFont } from "@heroacademy/assets";
 import { Renderer } from "../render.js";
-import type { AuraDraw, RenderState } from "../render.js";
+import type {
+  AuraDraw,
+  PlayerBannerDraw,
+  PlayerBannerSide,
+  RenderState,
+} from "../render.js";
 import type { PuppetPart, PuppetPose } from "../puppet-loader.js";
 import {
   CHAIN_LENGTH_SCALE_PER_POINT,
@@ -129,6 +134,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     apWheel: null,
     resetFlash: null,
     backButton: null,
+    playerBanner: null,
     arrow: null,
     gameOverEffects: [],
     ...over,
@@ -2101,6 +2107,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
     premium: img("premium"),
     glow: img("glow"),
     chevron: img("chevron"),
+    ribbon: img("ribbon", 318, 78),
     rack: img("rack", 600, 150),
     handTile: img("handTile"),
     backFx: img("backFx"),
@@ -2131,6 +2138,12 @@ test("draw: every layer is painted in order, from the board up to the back butto
     tileGlow: new Map([["1,1", 1]]),
     deployZoneImage: layers.chevron,
     deployZone: [{ x: 2, y: 0, player: 0 }],
+    playerBanner: {
+      banner: layers.ribbon,
+      vsBadge: null,
+      numberOpacity: 0,
+      sides: [bannerSide(), bannerSide()],
+    },
     tileRackImage: layers.rack,
     hand: ["Knight"],
     handPoses: new Map([[0, pose(layers.handTile)]]),
@@ -2248,4 +2261,302 @@ test("draw: every layer is painted in order, from the board up to the back butto
     order,
     [...order].sort((a, b) => a - b),
   );
+});
+
+// --- the player banners ----------------------------------------------------
+
+/** One side of the banners, full and quiet unless told otherwise. */
+function bannerSide(
+  over: Partial<PlayerBannerSide> = {},
+): PlayerBannerSide {
+  return {
+    tint: null,
+    name: "You",
+    number: "100%",
+    fill: 1,
+    trail: 1,
+    lowWarning: 0,
+    ...over,
+  };
+}
+
+const RIBBON = image("ribbon", 318, 78);
+const VS = image("vs", 101, 69);
+const BAR = {
+  background: image("barBackground", 154, 18),
+  main: image("barMain", 154, 18),
+  effect: image("barTrail", 154, 18),
+  lowWarning: image("barLow", 154, 18),
+};
+
+/** The banners drawn on the board's own 960x720 canvas: its middle is x 480, and a point is 2 pixels. */
+function drawBanners(
+  over: Partial<PlayerBannerDraw> = {},
+  stateOver: Partial<RenderState> = {},
+): Call[] {
+  const { draw } = setup({ width: 960, height: 720 });
+  return draw({
+    playerBanner: {
+      banner: RIBBON,
+      vsBadge: VS,
+      numberOpacity: 0,
+      sides: [bannerSide(), bannerSide({ name: "Opponent" })],
+      ...over,
+    },
+    healthBarImages: BAR,
+    ...stateOver,
+  });
+}
+
+/** Where `img` is last drawn in the frame. */
+function lastDrawIndex(calls: Call[], img: unknown): number {
+  let last = -1;
+  calls.forEach((c, i) => {
+    if (c.method === "drawImage" && c.args[0] === img) last = i;
+  });
+  return last;
+}
+
+/** The value `prop` was last set to before call `at`. */
+function setBefore(calls: Call[], at: number, prop: string): unknown {
+  for (let i = at - 1; i >= 0; i--) {
+    if (calls[i]!.method === `set:${prop}`) return calls[i]!.args[0];
+  }
+  return undefined;
+}
+
+/** Where `text` is filled, and the font, alignment and look it's filled in. */
+function textDraw(calls: Call[], text: string) {
+  const at = calls.findIndex(
+    (c) => c.method === "fillText" && c.args[0] === text,
+  );
+  ok(at >= 0, `"${text}" was never drawn`);
+  const look = (prop: string) => setBefore(calls, at, prop);
+  return {
+    at: calls[at]!.args.slice(1),
+    font: look("font"),
+    align: look("textAlign"),
+    baseline: look("textBaseline"),
+    fill: look("fillStyle"),
+    alpha: look("globalAlpha"),
+    shadow: [
+      look("shadowColor"),
+      look("shadowOffsetX"),
+      look("shadowOffsetY"),
+      look("shadowBlur"),
+    ],
+  };
+}
+
+test("player banners: both ribbons meet in the middle 20pt down, the left one mirrored, each with its colour laid over it", () => {
+  const blue = { name: "blueTint" } as unknown as HTMLCanvasElement;
+  const red = { name: "redTint" } as unknown as HTMLCanvasElement;
+  const calls = drawBanners({
+    sides: [bannerSide({ tint: blue }), bannerSide({ tint: red })],
+  });
+  const ribbons = calls
+    .map((c, i) => [c, i] as const)
+    .filter(([c]) => c.method === "drawImage" && c.args[0] === RIBBON)
+    .map(([, i]) => i);
+  equal(ribbons.length, 2);
+  // Each in its own save() block: moved to the middle, 39px up from its
+  // 40px middle line, and the left one flipped about it.
+  const block = (i: number) => {
+    let start = i;
+    while (calls[start]!.method !== "save") start--;
+    let end = i;
+    while (calls[end]!.method !== "restore") end++;
+    return calls
+      .slice(start + 1, end)
+      .filter((c) => !c.method.startsWith("set:"))
+      .map((c) => [c.method, ...c.args]);
+  };
+  deepEqual(block(ribbons[0]!), [
+    ["translate", 480, 1],
+    ["scale", -1, 1],
+    ["drawImage", RIBBON, 0, 0],
+    ["drawImage", blue, 0, 0],
+  ]);
+  deepEqual(block(ribbons[1]!), [
+    ["translate", 480, 1],
+    ["drawImage", RIBBON, 0, 0],
+    ["drawImage", red, 0, 0],
+  ]);
+});
+
+test("player banners: a side with no colour is just the grey ribbon", () => {
+  const calls = drawBanners();
+  equal(drawsOf(calls, RIBBON).length, 2);
+  equal(
+    calls.filter((c) => c.method === "drawImage").length,
+    2 + 1 + 2 * 2, // the ribbons, the badge, each bar's background and fill
+  );
+});
+
+test("player banners: the VS badge is centred 16pt down, over both ribbons", () => {
+  const calls = drawBanners();
+  deepEqual(drawsOf(calls, VS), [[480 - 50.5, 32 - 34.5]]);
+  ok(drawIndex(calls, VS) > lastDrawIndex(calls, RIBBON));
+});
+
+test("player banners: no badge art, no badge - the rest still draws", () => {
+  const calls = drawBanners({ vsBadge: null });
+  equal(drawsOf(calls, VS).length, 0);
+  equal(drawsOf(calls, RIBBON).length, 2);
+  ok(calls.some((c) => c.method === "fillText" && c.args[0] === "You"));
+});
+
+test("player banners: the names sit 20pt down in their boxes, from the outer edges, in white with their drop shadow", () => {
+  const calls = drawBanners();
+  const you = textDraw(calls, "You");
+  const them = textDraw(calls, "Opponent");
+  // The left box starts 105pt left of the middle; the right one ends 106pt
+  // right of it.
+  deepEqual([you.at, you.align], [[270, 40], "left"]);
+  deepEqual([them.at, them.align], [[692, 40], "right"]);
+  for (const name of [you, them]) {
+    equal(name.font, '32px "BlambotFXProLightBB", sans-serif');
+    equal(name.baseline, "middle");
+    equal(name.fill, "#ffffff");
+    deepEqual(name.shadow, ["rgba(0, 0, 0, 0.75)", 2, 2, 3]);
+  }
+  // Over the badge.
+  ok(calls.indexOf(calls.find((c) => c.args[0] === "You")!) > drawIndex(calls, VS));
+});
+
+test("player banners: a name too wide for its 84pt box shrinks, but not below 8pt", () => {
+  // The test canvas measures every character 6px wide at any size, so a
+  // name either fits the 168px box at full size or never does.
+  const fits = "x".repeat(28);
+  const tooWide = "x".repeat(29);
+  const calls = drawBanners({
+    sides: [bannerSide({ name: fits }), bannerSide({ name: tooWide })],
+  });
+  equal(textDraw(calls, fits).font, '32px "BlambotFXProLightBB", sans-serif');
+  equal(
+    textDraw(calls, tooWide).font,
+    '16px "BlambotFXProLightBB", sans-serif',
+  );
+});
+
+test("player banners: each bar hangs 4pt down from its outer corner, the left filling from the left, the right from the right", () => {
+  const calls = drawBanners({
+    sides: [bannerSide({ fill: 0.5, trail: 0.5 }), bannerSide({ fill: 0.25, trail: 0.25 })],
+  });
+  // The left bar starts 107pt left of the middle; the right ends 108pt
+  // right of it.
+  deepEqual(drawsOf(calls, BAR.background), [
+    [266, 8],
+    [542, 8],
+  ]);
+  deepEqual(drawsOf(calls, BAR.main), [
+    [0, 0, 77, 18, 266, 8, 77, 18],
+    [115.5, 0, 38.5, 18, 657.5, 8, 38.5, 18],
+  ]);
+});
+
+test("player banners: the trail shows behind the fill only while it's ahead of it", () => {
+  const calls = drawBanners({
+    sides: [bannerSide({ fill: 0.5, trail: 0.75 }), bannerSide({ fill: 0.5, trail: 0.5 })],
+  });
+  deepEqual(drawsOf(calls, BAR.effect), [[0, 0, 115.5, 18, 266, 8, 115.5, 18]]);
+  ok(drawIndex(calls, BAR.effect) < drawIndex(calls, BAR.main));
+  ok(drawIndex(calls, BAR.background) < drawIndex(calls, BAR.effect));
+});
+
+test("player banners: the right bar's trail runs in from the right too", () => {
+  const calls = drawBanners({
+    sides: [bannerSide(), bannerSide({ fill: 0.25, trail: 0.5 })],
+  });
+  deepEqual(drawsOf(calls, BAR.effect), [[77, 0, 77, 18, 619, 8, 77, 18]]);
+});
+
+test("player banners: the red low warning shows under the trail at its own opacity, and not at all at 0", () => {
+  const calls = drawBanners({
+    sides: [
+      bannerSide({ fill: 0.2, trail: 0.4, lowWarning: 0.3 }),
+      bannerSide(),
+    ],
+  });
+  deepEqual(drawsOf(calls, BAR.lowWarning), [[266, 8]]);
+  const at = drawIndex(calls, BAR.lowWarning);
+  equal(setBefore(calls, at, "globalAlpha"), 0.3);
+  ok(drawIndex(calls, BAR.background) < at);
+  ok(at < drawIndex(calls, BAR.effect));
+});
+
+test("player banners: no fill art, no bars - nothing stands in for them", () => {
+  const calls = drawBanners({}, {
+    healthBarImages: { ...BAR, main: null },
+  });
+  for (const piece of [BAR.background, BAR.effect, BAR.lowWarning]) {
+    equal(drawsOf(calls, piece).length, 0);
+  }
+  ok(calls.some((c) => c.method === "fillText" && c.args[0] === "You"));
+});
+
+test("player banners: the bars' other pieces each draw only when loaded", () => {
+  const calls = drawBanners(
+    {
+      sides: [
+        bannerSide({ fill: 0.2, trail: 0.4, lowWarning: 0.3 }),
+        bannerSide(),
+      ],
+    },
+    {
+      healthBarImages: {
+        background: null,
+        main: BAR.main,
+        effect: null,
+        lowWarning: null,
+      },
+    },
+  );
+  equal(drawsOf(calls, BAR.main).length, 2);
+  equal(calls.filter((c) => c.method === "drawImage").length, 2 + 1 + 2);
+});
+
+test("player banners: the numbers are hidden until they've some opacity", () => {
+  const calls = drawBanners({ numberOpacity: 0 });
+  ok(!calls.some((c) => c.method === "fillText" && c.args[0] === "100%"));
+});
+
+test("player banners: the numbers sit 8pt down, out from either side of the badge, over the bars", () => {
+  const calls = drawBanners({
+    numberOpacity: 0.5,
+    sides: [bannerSide({ number: "75%" }), bannerSide({ number: "3" })],
+  });
+  const ours = textDraw(calls, "75%");
+  const theirs = textDraw(calls, "3");
+  // The left one ends 25pt left of the middle, the right starts 28pt right.
+  deepEqual([ours.at, ours.align], [[430, 16], "right"]);
+  deepEqual([theirs.at, theirs.align], [[536, 16], "left"]);
+  for (const n of [ours, theirs]) {
+    equal(n.font, '44px "BlambotFXProHeavyLowerCapsBB", sans-serif');
+    equal(n.fill, "rgb(240, 240, 240)");
+    equal(n.alpha, 0.5);
+    equal(n.baseline, "middle");
+    deepEqual(n.shadow, ["rgba(0, 0, 0, 0.75)", 1.8, 3.4, 1]);
+  }
+  ok(
+    calls.indexOf(calls.find((c) => c.args[0] === "75%")!) >
+      lastDrawIndex(calls, BAR.main),
+  );
+});
+
+test("player banners: none at all without them", () => {
+  const { draw } = setup({ width: 960, height: 720 });
+  const calls = draw({ healthBarImages: BAR });
+  equal(drawsOf(calls, BAR.main).length, 0);
+  ok(!calls.some((c) => c.method === "fillText"));
+});
+
+test("player banners: under the units, which stand on the same scene above them", () => {
+  const sprite = image("sprite");
+  const u = unit(1, 4);
+  const calls = drawBanners({}, {
+    units: [u],
+    poses: new Map([[u.id, pose(sprite)]]),
+  });
+  ok(drawIndex(calls, RIBBON) < drawIndex(calls, sprite));
 });

@@ -39,6 +39,8 @@ import {
   utf16leBytes,
 } from "./test-utils.js";
 import { loadStrings } from "../strings.js";
+import { loadPlayerColors, setPlayerColorName } from "../player-colors.js";
+import { lowWarningOpacity } from "../player-banner.js";
 
 // A real GameController on small made-up data, started the way the app
 // starts it, with every piece of art and sound failing to load - the same
@@ -78,6 +80,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
+    keepsPlayerInGame: true,
     notKnockbackable: false,
     notHealable: false,
     autoKnockback: false,
@@ -297,7 +300,7 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   ["skeleton", stats({ name: "skeleton", diesOnKnockOut: true })],
   // A crystal: no Defense, so the knight's 300 lands whole.
-  ["crystal", stats({ name: "crystal", victoryUnit: true })],
+  ["crystal", stats({ name: "crystal", victoryUnit: true, keepsPlayerInGame: false })],
   // The Barbed Crystal: one charge, which its throw costs.
   [
     "barbed",
@@ -1019,6 +1022,7 @@ function settings(over: Partial<GameSettings> = {}): GameSettings {
     actionCosts: { Move: 1, Attack: 1, Heal: 1 },
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
+    useVictoryHealthPool: true,
     ...over,
   };
 }
@@ -10076,4 +10080,265 @@ test("a switch's _Color mask shows over its picture, untinted: the board builds 
   const [lamp] = b.advance(300).switches;
   equal(lamp!.pose.length, 2, "the picture, then its mask");
   equal(pictureOf(lamp!.pose), "lit-hd.png");
+});
+
+// --- the player banners --------------------------------------------------
+
+/** The banners' own art, which does load here. */
+const PLAYER_BANNER_ART = {
+  "UI/PlayerBanner.png": { w: 318, h: 78 },
+  "UI/PlayerBanner_Color.png": { w: 318, h: 78 },
+  "VsBadge.png": { w: 101, h: 69 },
+};
+
+/** The standard board, with the orcs' crystal in their pool, right where the knight can hit it. */
+const WITH_CRYSTAL = [
+  ...STANDARD,
+  placed("crystal", 2, 1, 1, { victoryHealthPool: true }),
+];
+
+async function bannerBoard(
+  preplace: PreplacedUnit[] = WITH_CRYSTAL,
+  over: Partial<GameSettings> = {},
+  puzzleOver: Partial<PuzzleData> = {},
+) {
+  return board(preplace, over, puzzleOver, [], PLAYER_BANNER_ART);
+}
+
+/** Both sides of the banners in `frame` - left (the human's), then right. */
+const sidesOf = (frame: RenderState) => frame.playerBanner!.sides;
+
+const LOW_PEAK = 178 / 255;
+
+test("without the ribbon's art there are no banners", async () => {
+  const { frames } = await board();
+  equal(frames.at(-1)!.playerBanner, null);
+});
+
+test("the banners: the human's side is You, the other Opponent, in the strings table's words, with the VS badge between", async () => {
+  await withStrings({ You: "Du", Opponent: "Gegner" }, async () => {
+    const { frames } = await bannerBoard();
+    const banner = frames.at(-1)!.playerBanner!;
+    deepEqual(
+      banner.sides.map((s) => s.name),
+      ["Du", "Gegner"],
+    );
+    ok(banner.vsBadge, "the badge loaded");
+    equal(banner.banner.naturalWidth, 318);
+  });
+});
+
+test("a puzzle that hides the player banner has none", async () => {
+  const { frames } = await bannerBoard(WITH_CRYSTAL, {}, {
+    script: {
+      onStart: [
+        { tag: "hideUI", attrs: { name: "PlayerBanner" }, text: "", body: [] },
+      ],
+    },
+  });
+  equal(frames.at(-1)!.playerBanner, null);
+});
+
+test("each banner is tinted in its player's colour, and follows a new pick", async () => {
+  const colours = async (xml: string) => {
+    const ours = globalThis.fetch;
+    mockFetch(() => xml);
+    try {
+      await loadPlayerColors("colors.xml");
+    } finally {
+      globalThis.fetch = ours;
+    }
+  };
+  await colours(`<PlayerColors>
+    <home><color name="Blue" red="45" green="130" blue="200"/><color name="Cyan" red="0" green="225" blue="200"/></home>
+    <away><color name="Red" red="234" green="50" blue="50"/></away>
+  </PlayerColors>`);
+  try {
+    const { frames, advance } = await bannerBoard();
+    const [home, away] = sidesOf(frames.at(-1)!);
+    ok(home.tint && away.tint, "both sides tinted");
+    ok(home.tint !== away.tint, "in their own colours");
+    equal(sidesOf(advance(0))[0].tint, home.tint, "made once, not every frame");
+    setPlayerColorName(0, "Cyan");
+    const [cyan] = sidesOf(advance(0));
+    ok(cyan.tint && cyan.tint !== home.tint, "a new pick, a new tint");
+  } finally {
+    await colours("<PlayerColors><home/><away/></PlayerColors>");
+  }
+});
+
+test("a banner with no colour to tint it in is the grey ribbon alone", async () => {
+  const { frames } = await bannerBoard();
+  deepEqual(
+    sidesOf(frames.at(-1)!).map((s) => s.tint),
+    [null, null],
+  );
+});
+
+test("a side with a pool shows its percentage; one without shows how many units it has left", async () => {
+  const { frames } = await bannerBoard(
+    [
+      ...STANDARD,
+      placed("knight", 1, 1, 0, { knockedOut: true }), // down, so not counted
+      placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.5 }),
+      placed("crystal", 7, 4, 1), // not in the pool, and not a unit either
+    ],
+    {},
+    // The rack takes six; the seventh stays in the chest. Only the heroes
+    // count - not the sword, nor a tile the database doesn't know.
+    { hand: ["knight", "sword", "ghost", "archer", "sword", "sword", "knight"] },
+  );
+  deepEqual(
+    sidesOf(frames.at(-1)!).map((s) => s.number),
+    // The knight and archer standing, plus a knight and an archer in the
+    // rack and a knight in the chest.
+    ["5", "50%"],
+  );
+});
+
+test("with the victory pool switched off, both sides count their units", async () => {
+  const { frames } = await bannerBoard(WITH_CRYSTAL, {
+    useVictoryHealthPool: false,
+  });
+  deepEqual(
+    sidesOf(frames.at(-1)!).map((s) => s.number),
+    ["2", "1"],
+  );
+});
+
+test("the numbers fade in over 0.075s while the screen is touched, and back out when it's let go", async () => {
+  const { game, frames, advance } = await bannerBoard();
+  const opacity = (frame: RenderState) => frame.playerBanner!.numberOpacity;
+  equal(opacity(frames.at(-1)!), 0, "hidden to start with");
+  game.setTouching(true);
+  equal(opacity(advance(0)), 0);
+  near(opacity(advance(37.5)), 0.5);
+  equal(opacity(advance(37.5)), 1);
+  equal(opacity(advance(1000)), 1, "up for as long as it's held");
+  game.setTouching(false);
+  near(opacity(advance(37.5)), 0.5);
+  equal(opacity(advance(37.5)), 0);
+});
+
+test("a touch let go mid-fade fades back out from where it had got to", async () => {
+  const { game, advance } = await bannerBoard();
+  game.setTouching(true);
+  advance(37.5);
+  game.setTouching(false);
+  near(advance(0).playerBanner!.numberOpacity, 0.5);
+  near(advance(37.5).playerBanner!.numberOpacity, 0.25);
+});
+
+test("a side's bar shows its pool, and a side with none shows full", async () => {
+  const { frames } = await bannerBoard([
+    ...STANDARD,
+    placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.6 }),
+  ]);
+  const [human, orcs] = sidesOf(frames.at(-1)!);
+  deepEqual([human.fill, human.trail], [1, 1]);
+  near(orcs.fill, 0.6);
+  near(orcs.trail, 0.6);
+});
+
+test("a hit on a crystal moves its side's bar with the damage number: the fill at once, the trail 0.4s later", async () => {
+  const { game, frames, unit, advance } = await bannerBoard();
+  const crystal = unit("crystal");
+  const after = 1 - damageOf(game, unit("knight"), crystal) / 1000;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  const orcs = (frame: RenderState) => sidesOf(frame)[1];
+
+  equal(orcs(frames.at(-1)!).fill, 1, "the hit hasn't shown yet");
+  equal(orcs(advance(119)).fill, 1);
+  // 0.12s, with the crystal's own bar.
+  const hit = advance(11);
+  near(orcs(hit).fill, after);
+  near(hit.displayHp.get(crystal.id)!, after * 1000);
+  equal(orcs(advance(0)).trail, 1, "the trail holds");
+  equal(orcs(advance(390)).trail, 1);
+  near(orcs(advance(50)).trail, 1 - (1 - after) * Math.sqrt(0.25));
+  const done = orcs(advance(160));
+  near(done.fill, after);
+  near(done.trail, after);
+});
+
+test("a hit on an ordinary unit leaves the bars where they are", async () => {
+  const { game, advance } = await bannerBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const frame = advance(1000);
+  deepEqual(
+    sidesOf(frame).map((s) => [s.fill, s.trail]),
+    [
+      [1, 1],
+      [1, 1],
+    ],
+  );
+});
+
+test("undo snaps a crystal's bar straight back, with no trail", async () => {
+  const { game, advance } = await bannerBoard();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  advance(200);
+  game.undo();
+  const orcs = sidesOf(advance(0))[1];
+  deepEqual([orcs.fill, orcs.trail], [1, 1]);
+});
+
+test("a new turn snaps the bars to the pools, cutting a drain short", async () => {
+  const { game, unit, advance } = await bannerBoard();
+  const after = 1 - damageOf(game, unit("knight"), unit("crystal")) / 1000;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  advance(200);
+  game.endTurn();
+  const orcs = sidesOf(advance(0))[1];
+  near(orcs.fill, after);
+  near(orcs.trail, after);
+});
+
+test("a pool below a quarter pulses its bar red from the start", async () => {
+  const { frames, advance } = await bannerBoard([
+    ...STANDARD,
+    placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.2 }),
+  ]);
+  equal(sidesOf(frames.at(-1)!)[1].lowWarning, 0, "dark for its first 0.95s");
+  near(sidesOf(advance(1700))[1].lowWarning, LOW_PEAK);
+  equal(sidesOf(advance(0))[0].lowWarning, 0, "the side with no pool doesn't");
+});
+
+test("a hit that takes a pool below a quarter starts the pulse with the bar; an undo stops it", async () => {
+  const { game, advance } = await bannerBoard([
+    ...STANDARD,
+    // The knight's 300 takes it from 400 to 100.
+    placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.4 }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 1);
+  equal(sidesOf(advance(120))[1].lowWarning, 0);
+  near(sidesOf(advance(10))[1].fill, 0.1);
+  // 0.12s + 1.7s: the first pulse's peak.
+  near(sidesOf(advance(1690))[1].lowWarning, LOW_PEAK);
+  game.undo();
+  equal(sidesOf(advance(0))[1].lowWarning, 0);
+  equal(sidesOf(advance(1700))[1].lowWarning, 0);
+});
+
+test("a pulse already running carries on through the next low hit, rather than starting over", async () => {
+  const { game, advance } = await bannerBoard([
+    ...STANDARD,
+    // 450 of 2000: pulsing from the start.
+    placed("crystal", 2, 1, 1, { victoryHealthPool: true, healthFraction: 0.35 }),
+    placed("crystal", 6, 4, 1, { victoryHealthPool: true, healthFraction: 0.1 }),
+  ]);
+  advance(1700);
+  game.handleTileClick(2, 2);
+  // Down to 150 of 2000: still low. (Not a knockout, whose slow motion
+  // would hold the clock back.)
+  game.handleTileClick(2, 1);
+  // 2.55s into the first pulse, which is fading down from its second peak;
+  // a pulse started over at the hit would still be dark.
+  near(sidesOf(advance(850))[1].lowWarning, lowWarningOpacity(2.55));
+  ok(lowWarningOpacity(2.55) > 0);
 });

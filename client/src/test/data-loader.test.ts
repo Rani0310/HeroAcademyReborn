@@ -80,6 +80,7 @@ const DB = `<database>
   </entity>
 
   <entity name="ninjalike">
+    <KeepsPlayerInGame/>
     <AllyAbility>TeleportSwap
       <SwapWithAlly/>
       <RangeModifier>100</RangeModifier>
@@ -496,6 +497,9 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     swapWithAlly: false,
     rangeModifier: 0,
   });
+  // A hero keeps its player in the game; a crystal doesn't.
+  equal(db.get("ninjalike")!.keepsPlayerInGame, true);
+  equal(db.get("crystallike")!.keepsPlayerInGame, false);
   const crystal = db.get("crystallike")!;
   equal(crystal.cantTeleportWith, true);
   equal(crystal.inanimate, true);
@@ -535,6 +539,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.cantTeleportWith, false);
   equal(bare.inanimate, false);
   equal(bare.victoryUnit, false);
+  equal(bare.keepsPlayerInGame, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
   equal(bare.notHealable, false);
@@ -733,6 +738,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
       <defaultActionCost type="spawn">3</defaultActionCost>
       <premiumTile type="Power"><amount>100</amount></premiumTile>
       <premiumTile type="Speed"><amount>2</amount></premiumTile>
+      <useVictoryHealthPool>false</useVictoryHealthPool>
     </settings>`,
   });
   deepEqual(await loadSettings("s.xml"), {
@@ -742,6 +748,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
     actionCosts: { move: 1, spawn: 3 },
     knockoutDeathThreshold: 2,
     premiumTileAmounts: { power: 100, speed: 2 },
+    useVictoryHealthPool: false,
   });
 });
 
@@ -754,6 +761,8 @@ test("loadSettings: falls back to defaults when the file is bare", async () => {
     actionCosts: {},
     knockoutDeathThreshold: 1,
     premiumTileAmounts: {},
+    // The original's default for a missing tag (0x4a87e9).
+    useVictoryHealthPool: true,
   });
 });
 

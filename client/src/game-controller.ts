@@ -81,6 +81,8 @@ import type {
   FlyoutDraw,
   HealCrossDraw,
   BannerDraw,
+  PlayerBannerDraw,
+  PlayerBannerSide,
   ProjectileDraw,
   SmokePuffDraw,
   SwitchDraw,
@@ -105,6 +107,17 @@ import {
   bannerText,
 } from "./big-attack-banner.js";
 import { markCompleted } from "./progress.js";
+import {
+  bannerNumber,
+  barFill,
+  fadeOpacity,
+  fadeTo,
+  isLow,
+  lowWarningOpacity,
+  poolFraction,
+  unitCount,
+} from "./player-banner.js";
+import type { NumberFade } from "./player-banner.js";
 import type {
   AuraInfo,
   CivInfo,
@@ -534,6 +547,33 @@ const KO_SLOW_MOTION_SECONDS = 0.8;
 const HEALTH_BAR_FILL_SECONDS = 0.01;
 const HEALTH_BAR_TRAIL_DELAY_SECONDS = 0.4;
 const HEALTH_BAR_TRAIL_SECONDS = 0.2;
+
+/**
+ * Where a bar's fill and its trail are `elapsed` seconds into a move from
+ * `from` to `to` - see HEALTH_BAR_FILL_SECONDS. Before the move starts,
+ * both still show `from`. The units' bars and the player banners' share it
+ * (they're the same class in the original, FUN_004868a0).
+ */
+function barMotion(
+  from: number,
+  to: number,
+  elapsed: number,
+): { fill: number; trail: number } {
+  if (elapsed < 0) return { fill: from, trail: from };
+  const change = to - from;
+  const fill = Math.min(1, elapsed / HEALTH_BAR_FILL_SECONDS);
+  const trail = Math.min(
+    1,
+    Math.max(
+      0,
+      (elapsed - HEALTH_BAR_TRAIL_DELAY_SECONDS) / HEALTH_BAR_TRAIL_SECONDS,
+    ),
+  );
+  return {
+    fill: from + change * fill,
+    trail: from + change * Math.sqrt(trail),
+  };
+}
 /**
  * How a unit's health bar shows when its HP changes: the bar's update
  * (FUN_00486eb0, through FUN_00435070) runs `Sequence(Delay(change), Show,
@@ -1260,6 +1300,24 @@ export class GameController {
     effect: null,
     lowWarning: null,
   };
+  /** The player banners' own art - see #loadPlayerBannerArt(). With no ribbon there are no banners at all; a missing colour mask or badge just isn't drawn. Their bars use #healthBarImages. */
+  #playerBannerImages: {
+    banner: HTMLImageElement | null;
+    color: HTMLImageElement | null;
+    vsBadge: HTMLImageElement | null;
+  } = { banner: null, color: null, vsBadge: null };
+  /**
+   * Per player: its banner bar's latest move, as fractions of its victory
+   * pool - NaN for a side with no pool, which the bar shows full. See
+   * #snapPoolBars and #movePoolBar.
+   */
+  #poolBars: { from: number; to: number; startMs: number }[] = [0, 1].map(
+    () => ({ from: NaN, to: NaN, startMs: -Infinity }),
+  );
+  /** Per player: when its banner bar's red low warning started pulsing, on the animation clock - no entry while it isn't. See #setLowWarning. */
+  #poolLowWarnings = new Map<number, number>();
+  /** The banners' numbers fading in while the screen is touched, and out when it's let go - see setTouching. */
+  #numberFade: NumberFade = { from: 0, to: 0, startMs: -Infinity };
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Per unit id: the clip it's cross-fading out of, if it is - see #clipBlendAt. */
@@ -1620,6 +1678,7 @@ export class GameController {
       this.#loadBoardArt(),
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
+      this.#loadPlayerBannerArt(),
       this.#loadAttackTargetRing(),
       this.#loadSmokeArt(),
       this.#loadTileRack(),
@@ -1642,6 +1701,8 @@ export class GameController {
     // As the board's set up (GameScene::setGame, 0x47d7bf): already lit,
     // for a unit that starts on an Assault Boost square.
     this.#syncCrystalDebuffs(null);
+    // The banners' bars start where the pools stand (0x47d79a).
+    this.#snapPoolBars();
     this.engine.start();
     this.#refresh();
   }
@@ -2082,6 +2143,19 @@ export class GameController {
     this.#healthBarImages = { background, main, effect, lowWarning };
     for (const [name, img] of Object.entries(this.#healthBarImages)) {
       if (!img) console.warn(`Health-bar art not found: "${name}"`);
+    }
+  }
+
+  /** Loads the player banners' art - see #playerBannerImages. */
+  async #loadPlayerBannerArt(): Promise<void> {
+    const [banner, color, vsBadge] = await Promise.all([
+      loadTexture("UI/PlayerBanner.png"),
+      loadTexture("UI/PlayerBanner_Color.png"),
+      loadTexture("VsBadge.png"),
+    ]);
+    this.#playerBannerImages = { banner, color, vsBadge };
+    for (const [name, img] of Object.entries(this.#playerBannerImages)) {
+      if (!img) console.warn(`Player banner art not found: "${name}"`);
     }
   }
 
@@ -2637,24 +2711,13 @@ export class GameController {
         hpAnim &&
         elapsed < HEALTH_BAR_TRAIL_DELAY_SECONDS + HEALTH_BAR_TRAIL_SECONDS
       ) {
-        if (elapsed < 0) {
-          // The hit hasn't visually landed yet (the attacker's still
-          // mid-windup, or a volley's still firing): the bar stays hidden,
-          // and if it's showing anyway - a unit is selected - it's still the
-          // pre-hit HP, not the result rules state already holds.
-          displayHp.set(unit.id, hpAnim.from);
-          effectHp.set(unit.id, hpAnim.from);
-        } else {
-          const change = hpAnim.to - hpAnim.from;
-          const fill = Math.min(1, elapsed / HEALTH_BAR_FILL_SECONDS);
-          const trail = Math.max(
-            0,
-            (elapsed - HEALTH_BAR_TRAIL_DELAY_SECONDS) /
-              HEALTH_BAR_TRAIL_SECONDS,
-          );
-          displayHp.set(unit.id, hpAnim.from + change * fill);
-          effectHp.set(unit.id, hpAnim.from + change * Math.sqrt(trail));
-        }
+        // Before the hit visually lands (the attacker's still mid-windup,
+        // or a volley's still firing) the bar stays hidden, and if it's
+        // showing anyway - a unit is selected - it's still the pre-hit HP,
+        // not the result rules state already holds.
+        const { fill, trail } = barMotion(hpAnim.from, hpAnim.to, elapsed);
+        displayHp.set(unit.id, fill);
+        effectHp.set(unit.id, trail);
       }
       // Mid-TeleportSwap: still on (and fading from) the tile it left, or
       // not drawn at all, until it lands on the one rules state already has
@@ -3318,6 +3381,7 @@ export class GameController {
       healCrosses,
       healCrossImage: this.#healCrossImage,
       door: this.#doorDraw(),
+      playerBanner: this.#playerBannerDraw(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
@@ -3331,6 +3395,120 @@ export class GameController {
             }
           : null,
     });
+  }
+
+  /**
+   * The player banners for this frame (see PlayerBannerDraw) - none without
+   * the ribbon's art, or when the puzzle hides them
+   * (`<hideUI name="PlayerBanner"/>`: puzzle001 and puzzle002).
+   */
+  #playerBannerDraw(): PlayerBannerDraw | null {
+    const { banner, color, vsBadge } = this.#playerBannerImages;
+    if (!banner || this.engine.hiddenUi.has("PlayerBanner")) return null;
+    const side = (player: number): PlayerBannerSide => {
+      const colour = playerColor(player);
+      const { fill, trail } = this.#poolBarLook(player);
+      const lowSince = this.#poolLowWarnings.get(player);
+      return {
+        tint: color && colour ? tintedMask(color, colour) : null,
+        // A challenge's two sides (0x47d324): the human, and whoever
+        // they're up against.
+        name: lookupString(player === HUMAN_PLAYER ? "You" : "Opponent"),
+        number: bannerNumber(
+          this.#victoryPool(player),
+          this.game.settings.useVictoryHealthPool,
+          this.#unitCount(player),
+        ),
+        fill: barFill(fill),
+        trail: barFill(trail),
+        lowWarning:
+          lowSince === undefined
+            ? 0
+            : lowWarningOpacity((this.#animMs - lowSince) / 1000),
+      };
+    };
+    return {
+      banner,
+      vsBadge,
+      numberOpacity: fadeOpacity(this.#numberFade, this.#animMs),
+      sides: [side(0), side(1)],
+    };
+  }
+
+  /**
+   * The screen being touched (`true`), or let go: the banners' numbers fade
+   * in, or back out (FUN_0047ced0 / FUN_0047cf80, from the board's
+   * touches-began and touches-ended). bootstrap.ts calls it for a press on
+   * the board or the dock; the wheel and the back button are buttons, and
+   * keep their presses to themselves.
+   */
+  setTouching(touching: boolean): void {
+    this.#numberFade = fadeTo(this.#numberFade, touching ? 1 : 0, this.#animMs);
+  }
+
+  /** `player`'s victory pool: the units the puzzle placed into it (see #victoryPoolUnitIds) that are still on the board. */
+  #victoryPool(player: number): Unit[] {
+    return this.game.units.filter(
+      (u) => u.player === player && this.#victoryPoolUnitIds.has(u.id),
+    );
+  }
+
+  /** How many units `player` still has, for its banner - see player-banner.ts's unitCount. Only the human holds tiles here, in the rack and the chest. */
+  #unitCount(player: number): number {
+    const tiles = player === HUMAN_PLAYER ? [...this.#hand, ...this.#deck] : [];
+    return unitCount(
+      this.game.units,
+      player,
+      tiles,
+      (typeName) => this.#database.get(typeName)?.keepsPlayerInGame ?? false,
+    );
+  }
+
+  /** Where `player`'s banner bar shows now: its fill and its trail, as pool fractions. */
+  #poolBarLook(player: number): { fill: number; trail: number } {
+    const bar = this.#poolBars[player]!;
+    return barMotion(bar.from, bar.to, (this.#animMs - bar.startMs) / 1000);
+  }
+
+  /**
+   * Snaps both banner bars to their pools as they stand, with no motion
+   * (FUN_00481180): the board's setup, an undo or a reset, a new turn.
+   */
+  #snapPoolBars(): void {
+    this.#poolBars = [0, 1].map((player) => {
+      const fraction = poolFraction(this.#victoryPool(player));
+      this.#setLowWarning(player, fraction, this.#animMs);
+      return { from: fraction, to: fraction, startMs: -Infinity };
+    });
+  }
+
+  /**
+   * A unit's bar is moving at `startMs`. If it's a `<VictoryUnit/>` - a
+   * crystal - its side's banner bar moves with it, from where it shows now
+   * to the pool as the action left it (FUN_00435070, 0x4350e8). A second
+   * one in the same action starts it over: the last one's timing wins.
+   */
+  #movePoolBarWith(unitId: number, startMs: number): void {
+    const unit = this.#unitById(unitId)!;
+    if (!unit.stats.victoryUnit) return;
+    const fraction = poolFraction(this.#victoryPool(unit.player));
+    this.#poolBars[unit.player] = {
+      from: this.#poolBarLook(unit.player).fill,
+      to: fraction,
+      startMs,
+    };
+    this.#setLowWarning(unit.player, fraction, startMs);
+  }
+
+  /**
+   * A banner bar below a quarter starts its red pulse at `startMs`, unless
+   * it's pulsing already; any other value stops it at once (FUN_004870f0).
+   */
+  #setLowWarning(player: number, fraction: number, startMs: number): void {
+    if (!isLow(fraction)) this.#poolLowWarnings.delete(player);
+    else if (!this.#poolLowWarnings.has(player)) {
+      this.#poolLowWarnings.set(player, startMs);
+    }
   }
 
   /**
@@ -4428,6 +4606,8 @@ export class GameController {
         ? `Turn ended. Drew ${filled.drawn.map((d) => d.tile).join(", ")}. ${this.#deck.length} left in the chest.`
         : `Turn ended. Nothing left to draw.`,
     );
+    // A new turn snaps the banners' bars to the pools (0x48412a).
+    this.#snapPoolBars();
     this.#refresh();
     return filled.drawn.map((d) => d.tile);
   }
@@ -4586,6 +4766,9 @@ export class GameController {
     // The crystal debuff snaps to the restored board with no entrance
     // (FUN_0042af30 at 0x42baa6, and the undo/reset buttons at 0x47ebae).
     this.#syncCrystalDebuffs(null);
+    // So do the banners' bars (FUN_0042af30 at 0x42ba85, and the buttons'
+    // refresh at 0x47eb99).
+    this.#snapPoolBars();
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
@@ -6716,6 +6899,7 @@ export class GameController {
           lookMs,
         });
         this.#healthBarShownMs.set(ev.unitId, startMs);
+        this.#movePoolBarWith(ev.unitId, startMs);
       } else if (ev.type === "revive") {
         // A revived unit's bar fills up from empty.
         this.#healthBarAnims.set(ev.unitId, {
@@ -6725,6 +6909,7 @@ export class GameController {
           lookMs: hitMs(ev.unitId),
         });
         this.#healthBarShownMs.set(ev.unitId, hitMs(ev.unitId));
+        this.#movePoolBarWith(ev.unitId, hitMs(ev.unitId));
       }
     }
 

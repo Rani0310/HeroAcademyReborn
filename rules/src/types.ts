@@ -568,6 +568,8 @@ export interface UnitStats {
   inanimate: boolean;
   /** `<VictoryUnit/>`: a crystal. Dock items can't target one unless their `<DeployInfo victoryUnit="true">` allows it (the Pulverizer does). */
   victoryUnit: boolean;
+  /** `<KeepsPlayerInGame/>` (type flag `+0x198` bit 0): every hero has it; the crystals, the TF2 buildings, the train and the bamboo don't. The player banner's unit count only counts these (see re/README.md "The player banners"). */
+  keepsPlayerInGame: boolean;
   /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
   /**
@@ -637,6 +639,8 @@ export interface GameSettings {
    * (teleporter, crystalspikes, sendtrain) are still listed but unused.
    */
   premiumTileAmounts: Record<string, number>;
+  /** `<useVictoryHealthPool>` (`0x5a0958`): a side's crystals are one shared health pool. The shipped file has it on, and so does the original when the tag is missing. */
+  useVictoryHealthPool: boolean;
 }
 
 /** A grid coordinate - used for board tiles and as a lightweight (x,y) pair elsewhere. */

@@ -105,6 +105,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
+    keepsPlayerInGame: true,
     notKnockbackable: false,
     notHealable: false,
     autoKnockback: false,
@@ -157,6 +158,7 @@ export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
     actionCosts: { Move: 1, Attack: 1, Heal: 1 },
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
+    useVictoryHealthPool: true,
     ...over,
   };
 }
