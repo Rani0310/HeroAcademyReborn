@@ -2780,6 +2780,15 @@ test("undo takes a knockout back off the tally a script counts, so the same knoc
   deepEqual(outcomes, ["defeat", null, "defeat"]);
 });
 
+test("a won challenge locks the board, behind its end card; a lost one doesn't", async () => {
+  const { game } = await board();
+  equal(game.boardLocked, false);
+  game.game.gameOver = "victory";
+  equal(game.boardLocked, true);
+  game.game.gameOver = "defeat";
+  equal(game.boardLocked, false);
+});
+
 test("a won challenge can't be undone, but a lost one can", async () => {
   const { game } = await board();
   game.handleTileClick(2, 2);

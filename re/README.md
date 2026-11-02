@@ -1633,6 +1633,49 @@ by eye); the held piece taking the next touch wherever it lands (the
 remake handles that touch as a fresh one); the chest; and the
 submitted-turn check.
 
+### The board after a win (confirmed 2026-11-02)
+
+Once a challenge is won, nothing on the board answers a touch: not a unit,
+the rack, the wheel or the back button, and holding the board shows no
+bars. The user saw it on the original first.
+
+- **What does it.** `<victory/>` and `<defeat/>` are both
+  `PuzzleVictoryResult` (vtable `0x52483c`, its run at `FUN_004a0710`;
+  `+0x8` says which). It ends the game (`FUN_0045bad0`: each player's
+  `+0x18` cleared, Game `+0xa68` = 1), refreshes the HUD (`FUN_00481210`),
+  sets Game `+0xa84` bit 3, starts the celebration (`FUN_00482260`), and
+  builds the end card: a `PuzzleCompleteLayer` (`0x49ca20`, vtable
+  `0x5241f4`) with "Next Challenge" or "Next Tutorial" for a win, "Retry"
+  for a loss, added to the scene at z 10001 (`0x4a0913`).
+- **Why nothing else gets a touch.** The layer's content size is the whole
+  window (`getWinSize`, `0x49caa3`). It registers through Button's
+  `registerWithTouchDispatcher` (`0x4879f0`): a targeted delegate at
+  priority 0 that swallows. Its touch began is `return true` (`0x4899c0`),
+  so it claims every touch. The DLL's `forceAddHandler` (`0x1005e690`)
+  inserts a handler after those with a strictly lower priority only
+  (`0x1005e6c8`), so a newer one goes ahead of every older one of the same
+  priority. The card is ahead of the HUD's Buttons (priority 0, made at
+  setup; the user saw the back button and the wheel stop answering) and of
+  Game's board handler (priority 3, `0x4561ee`), and the scene's standard
+  delegate only sees touches no targeted one swallowed. A touch already claimed before the card came
+  keeps going to whoever claimed it.
+- **Not from the game-over flag.** Game's touch handlers and
+  `FUN_004433d0` never read `+0xa68`, and the turn check
+  (`FUN_0045a780`) always passes in a challenge (`+0xa84` bit 4, set when
+  a challenge's Game is made at `0x4b5ea3`). Game's touch delegate stays
+  registered (`removeDelegate` only runs from vfunc `+0x18` with `true`,
+  when the scene drops the game, `0x479b11`/`0x47c59a`).
+
+Ported as `GameController.boardLocked` (true once `gameOver` is
+`"victory"`); `bootstrap.ts` starts no press on the canvas while it's true,
+and the end card's choices are their own DOM buttons. A press already
+under way finishes as usual. The wheel and undo already refused after a
+win (`activateApWheel`, `canUndo`).
+
+Not ported: the same lock after a loss. The original's loss card (with
+"Retry") locks the board the same way, but the remake has no loss card
+yet, and locking without one would leave no way off the board.
+
 ### Raising the dead (confirmed 2026-10-05)
 
 The necromancer has `<RaiseDead>phantom</RaiseDead>`, and a Shaolin unit has

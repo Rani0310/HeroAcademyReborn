@@ -4881,6 +4881,21 @@ export class GameController {
     this.#refresh();
   }
 
+  /**
+   * Whether a win has put the end card over the board, which then takes
+   * every new touch on the screen. The original's `<victory/>`
+   * (PuzzleVictoryResult, FUN_004a0710) adds a PuzzleCompleteLayer the
+   * size of the window (0x49ca20, at 0x4a0913) whose touch began claims
+   * any touch (0x4899c0). It's a swallowing targeted delegate at priority
+   * 0 (0x4879f0), and the dispatcher puts a newer one ahead of older ones
+   * of the same priority (`forceAddHandler`, 0x1005e6c8), so it goes in
+   * front of the board's (Game's, priority 3) and the back button's (a
+   * Button, priority 0). bootstrap.ts starts no press while it's true.
+   */
+  get boardLocked(): boolean {
+    return this.game.gameOver === "victory";
+  }
+
   /** @returns whether there's a move/attack to undo - never once the challenge is won, which can't be taken back (the wheel hides its undo arrow) */
   canUndo(): boolean {
     return this.history.length > 0 && this.game.gameOver !== "victory";

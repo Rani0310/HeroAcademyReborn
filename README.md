@@ -427,6 +427,10 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   numbers, and a tap on one of your own units or rack tiles leaves them
   up until the next touch ends, as in the original. See `re/README.md`
   "The touch and the tap hold".
+- Once a challenge is won, the board takes no more touches - not the
+  units, the rack, the wheel or the back button - leaving only the end
+  card's choices, as in the original. See `re/README.md` "The board after
+  a win".
 - Undo (snapshot-based, not a move-reversal stack).
 - Completion tracking (`progress.js`, localStorage-backed): winning a
   challenge marks it complete (on the same edge the celebration starts), and the Challenges menu shows the real

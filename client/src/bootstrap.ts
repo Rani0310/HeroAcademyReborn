@@ -316,6 +316,9 @@ export async function startGame(
   let backPress = false;
 
   canvas.addEventListener("pointerdown", (event) => {
+    // Once the challenge is won, the end card takes every touch: nothing
+    // on the board, the dock, the wheel or the back button answers one.
+    if (game.boardLocked) return;
     const { x, y } = toCanvasPixels(event);
     if (game.renderer.pixelOnBackButton(x, y)) {
       canvas.setPointerCapture(event.pointerId);

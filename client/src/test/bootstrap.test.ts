@@ -114,6 +114,7 @@ class FakeController {
   readonly challengeId: string;
   readonly options: { civName?: string; rng?: unknown; observer?: unknown };
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
+  boardLocked = false;
   started = false;
   renders = 0;
   disposed = 0;
@@ -591,6 +592,30 @@ test("the board and the dock: a press is a touch where it began, ending as a tap
     "on tile 4,2",
     "let go",
   ]);
+  running.stop();
+});
+
+test("once the board is locked by a win, no press starts anything: not the back button, the wheel, the board or the dock", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  game.boardLocked = true;
+  // A tap on each, then a long hold on the wheel; the back button last,
+  // since it would leave.
+  for (const [x, y] of [
+    [850, 650], // the wheel
+    [450, 250], // the board
+    [250, 650], // the dock
+    [50, 50], // the back button
+  ] as const) {
+    input.down(x, y);
+    ok(!input.captured());
+    input.up(x, y);
+  }
+  input.down(850, 650);
+  mock.timers.tick(5000);
+  input.up(850, 650);
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
   running.stop();
 });
 
