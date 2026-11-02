@@ -89,7 +89,7 @@ const DB = `<database>
     </AllyAbility>
   </entity>
 
-  <entity name="bareability"><AllyAbility/></entity>
+  <entity name="bareability"><AllyAbility/><SelectableOnlyOnTileRack/></entity>
 
   <entity name="wraithlike">
     <Puppet>Civ/DarkElf/Wraith/DE-Wraith1<Upgrade>Civ/DarkElf/Wraith/DE-Wraith2</Upgrade>
@@ -98,7 +98,7 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/><NotSelectable/></entity>
 
   <entity name="paladinlike">
     <BuffInfo Range="1">
@@ -500,6 +500,12 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   // A hero keeps its player in the game; a crystal doesn't.
   equal(db.get("ninjalike")!.keepsPlayerInGame, true);
   equal(db.get("crystallike")!.keepsPlayerInGame, false);
+  // A crystal can't be picked up at all; the bamboo-like one only in the
+  // rack.
+  equal(db.get("crystallike")!.notSelectable, true);
+  equal(db.get("crystallike")!.selectableOnlyOnTileRack, false);
+  equal(db.get("bareability")!.notSelectable, false);
+  equal(db.get("bareability")!.selectableOnlyOnTileRack, true);
   const crystal = db.get("crystallike")!;
   equal(crystal.cantTeleportWith, true);
   equal(crystal.inanimate, true);
@@ -540,6 +546,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.inanimate, false);
   equal(bare.victoryUnit, false);
   equal(bare.keepsPlayerInGame, false);
+  equal(bare.notSelectable, false);
+  equal(bare.selectableOnlyOnTileRack, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
   equal(bare.notHealable, false);

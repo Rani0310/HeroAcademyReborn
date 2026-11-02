@@ -570,6 +570,10 @@ export interface UnitStats {
   victoryUnit: boolean;
   /** `<KeepsPlayerInGame/>` (type flag `+0x198` bit 0): every hero has it; the crystals, the TF2 buildings, the train and the bamboo don't. The player banner's unit count only counts these (see re/README.md "The player banners"). */
   keepsPlayerInGame: boolean;
+  /** `<NotSelectable/>` (clears type flag `+0x198` bit 4, `0x4901de`): a touch can't pick it up (`FUN_004433d0`). The crystals. */
+  notSelectable: boolean;
+  /** `<SelectableOnlyOnTileRack/>` (type flag `+0x198` bit 5, `0x4901fa`): a touch picks it up in the rack, but not on the board (`FUN_004433d0`). The bamboo. */
+  selectableOnlyOnTileRack: boolean;
   /** `<NotEquippable/>`: gear and buffs from the dock can't go on it - the crystals, the phantom, the TF2 buildings, the bamboo. */
   notEquippable: boolean;
   /**

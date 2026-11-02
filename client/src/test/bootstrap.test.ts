@@ -149,10 +149,13 @@ class FakeController {
   dispose() {
     this.disposed++;
   }
-  /** Each setTouching, in order - kept apart from `calls` so the press tests read the same. */
-  readonly touches: boolean[] = [];
-  setTouching(touching: boolean) {
-    this.touches.push(touching);
+  /** Each touchBegan and touchEnded, in order - kept apart from `calls` so the press tests read the same. */
+  readonly touches: string[] = [];
+  touchBegan(slot: number | null, x: number, y: number) {
+    this.touches.push(slot === null ? `on tile ${x},${y}` : `on slot ${slot}`);
+  }
+  touchEnded(tap: boolean) {
+    this.touches.push(tap ? "tap" : "let go");
   }
   setBackButtonPressed(pressed: boolean) {
     this.calls.push(`back ${pressed ? "pressed" : "released"}`);
@@ -570,21 +573,28 @@ test("the board: a tap clicks the tile under it; a drag across it clicks nothing
   running.stop();
 });
 
-test("the board and the dock: a press shows the banners' numbers until it lifts, or is cancelled", async () => {
+test("the board and the dock: a press is a touch where it began, ending as a tap, a drag, or cancelled", async () => {
   const { running, game, input } = await started({ puzzleId: "challenge100" });
   input.down(450, 250); // the board
-  deepEqual(game.touches, [true]);
+  deepEqual(game.touches, ["on tile 4,2"]);
   input.move(650, 250);
   input.up(650, 250);
   input.down(250, 650); // the dock
   input.up(250, 650);
   input.down(450, 250);
   input.cancel(450, 250);
-  deepEqual(game.touches, [true, false, true, false, true, false]);
+  deepEqual(game.touches, [
+    "on tile 4,2",
+    "let go",
+    "on slot 2",
+    "tap",
+    "on tile 4,2",
+    "let go",
+  ]);
   running.stop();
 });
 
-test("the back button and the wheel keep their presses to themselves: no numbers", async () => {
+test("the back button and the wheel keep their presses to themselves: no touch", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { running, game, input } = await started({ puzzleId: "challenge100" });
   input.down(850, 650); // the wheel

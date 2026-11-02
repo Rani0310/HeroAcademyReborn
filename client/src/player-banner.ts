@@ -8,31 +8,37 @@
 /** How long the numbers take to fade in when the screen is touched, and out again when it's let go (`FadeTo(0.075, ...)`, FUN_0047ced0 / FUN_0047cf80). */
 export const NUMBER_FADE_SECONDS = 0.075;
 
-/** One fade of the numbers: from `from` to `to` opacity (0-1), over NUMBER_FADE_SECONDS from `startMs`. */
-export interface NumberFade {
+/**
+ * One fade: from `from` to `to` opacity (0-1), over `seconds` from
+ * `startMs`. The numbers' take NUMBER_FADE_SECONDS; the same touch fades
+ * the units' health bars too, over their own 0.1s (see game-controller.ts).
+ */
+export interface Fade {
   from: number;
   to: number;
   startMs: number;
+  seconds: number;
 }
 
-/** The numbers' opacity at `nowMs` - linear, like the original's CCFadeTo. */
-export function fadeOpacity(fade: NumberFade, nowMs: number): number {
-  const t = (nowMs - fade.startMs) / 1000 / NUMBER_FADE_SECONDS;
+/** A fade's opacity at `nowMs` - linear, like the original's CCFadeTo. */
+export function fadeOpacity(fade: Fade, nowMs: number): number {
+  const t = (nowMs - fade.startMs) / 1000 / fade.seconds;
   const done = Math.min(1, Math.max(0, t));
   return fade.from + (fade.to - fade.from) * done;
 }
 
 /**
- * A new fade toward `to`, starting at `nowMs` from wherever `fade` has got
- * to by then: each touch stops the last fade (`stopAllActions`) and a
- * CCFadeTo starts from the label's current opacity.
+ * A new fade toward `to`, as long as `fade`, starting at `nowMs` from
+ * wherever `fade` has got to by then: each touch stops the last fade
+ * (`stopAllActions`) and a CCFadeTo starts from the current opacity.
  */
-export function fadeTo(
-  fade: NumberFade,
-  to: number,
-  nowMs: number,
-): NumberFade {
-  return { from: fadeOpacity(fade, nowMs), to, startMs: nowMs };
+export function fadeTo(fade: Fade, to: number, nowMs: number): Fade {
+  return {
+    from: fadeOpacity(fade, nowMs),
+    to,
+    startMs: nowMs,
+    seconds: fade.seconds,
+  };
 }
 
 /**

@@ -708,8 +708,11 @@ test("draw: a fading unit's parts multiply into its opacity, and a vanished one 
       [fading.id, 0.5],
       [gone.id, 0],
     ]),
-    // Selected, so a solid unit would show its health bar - these don't.
-    selectedUnit: fading,
+    // Bars up, as a solid unit would show them - these don't.
+    healthBarOpacity: new Map([
+      [fading.id, 1],
+      [gone.id, 1],
+    ]),
   });
   deepEqual(sets(calls, "globalAlpha"), [0.5, 0.25]);
   equal(calls.filter((c) => c.method === "drawImage").length, 1);
@@ -762,7 +765,7 @@ test("draw: a hopping unit is lifted and turned about its position, its auras an
       [u.id, [{ pose: pose(ring), zOrder: -1, at: { x: 0, y: 0 } }]],
     ]),
     unitHops: new Map([[u.id, { lift: 30, spin: 0.5 }]]),
-    selectedUnit: u,
+    healthBarOpacity: new Map([[u.id, 1]]),
     healthBarImages: art,
   });
   // 30 puppet units at 2px a unit: 60px up, turned 0.5 about there.
@@ -800,7 +803,7 @@ test("draw: a unit popping in is drawn bigger about its tile's centre, its auras
     auraPoses: new Map([
       [u.id, [{ pose: pose(ring), zOrder: 1, at: { x: 2, y: 30 } }]],
     ]),
-    selectedUnit: u,
+    healthBarOpacity: new Map([[u.id, 1]]),
     healthBarImages: art,
   });
   // 2px a unit, 1.2x: the art's offset from the centre grows with it.
@@ -912,7 +915,7 @@ function healthBarArt() {
 // A unit on tile (1,2) gets a 140px bar, 230px above its feet.
 const BAR_HEIGHT = 140 / (154 / 18);
 
-test("draw: a health bar floats over every unit while one is selected, filled to its health", () => {
+test("draw: a health bar floats over its unit, filled to its health", () => {
   const { draw } = setup();
   const art = healthBarArt();
   const u = unit(1, 2, { hp: 60 });
@@ -920,7 +923,7 @@ test("draw: a health bar floats over every unit while one is selected, filled to
     units: [u],
     // Wherever its art stands, the bar keeps to the tile's feet point.
     artOffsets: new Map([[u.id, { x: 30, y: -40 }]]),
-    selectedUnit: unit(5, 0),
+    healthBarOpacity: new Map([[u.id, 1]]),
     healthBarImages: art,
   });
   nearAll(drawsOf(calls, art.background)[0]!, [230, 340, 140, BAR_HEIGHT]);
@@ -939,13 +942,14 @@ test("draw: a health bar floats over every unit while one is selected, filled to
   deepEqual(drawsOf(calls, art.lowWarning), []);
 });
 
-test("draw: a health bar shows for a unit reacting to a hit, and not otherwise", () => {
+test("draw: a health bar shows only for a unit with an opacity for it - being selected doesn't", () => {
   const { draw } = setup();
   const art = healthBarArt();
   const hit = unit(1, 2);
   const idle = unit(3, 2);
   const calls = draw({
     units: [hit, idle],
+    selectedUnit: idle,
     healthBarOpacity: new Map([[hit.id, 1]]),
     healthBarImages: art,
   });
@@ -976,7 +980,7 @@ test("draw: mid-drain, a yellow trail shows the health just lost behind the shri
   const u = unit(1, 2, { hp: 40 });
   const calls = draw({
     units: [u],
-    selectedUnit: u,
+    healthBarOpacity: new Map([[u.id, 1]]),
     healthBarImages: art,
     displayHp: new Map([[u.id, 40]]),
     effectHp: new Map([[u.id, 70]]),
@@ -1009,7 +1013,11 @@ test("draw: at a quarter health or less the fill swaps to the low-health art, an
   const { draw } = setup();
   const art = healthBarArt();
   const low = unit(1, 2, { hp: 20 });
-  let calls = draw({ units: [low], selectedUnit: low, healthBarImages: art });
+  let calls = draw({
+    units: [low],
+    healthBarOpacity: new Map([[low.id, 1]]),
+    healthBarImages: art,
+  });
   nearAll(drawsOf(calls, art.lowWarning)[0]!, [
     0,
     0,
@@ -1023,7 +1031,11 @@ test("draw: at a quarter health or less the fill swaps to the low-health art, an
   deepEqual(drawsOf(calls, art.main), []);
 
   const dead = unit(1, 2, { hp: -5 });
-  calls = draw({ units: [dead], selectedUnit: dead, healthBarImages: art });
+  calls = draw({
+    units: [dead],
+    healthBarOpacity: new Map([[dead.id, 1]]),
+    healthBarImages: art,
+  });
   equal(drawsOf(calls, art.background).length, 1);
   deepEqual(drawsOf(calls, art.lowWarning), []);
 });
@@ -1035,7 +1047,7 @@ test("draw: without health-bar art, the bar is drawn in flat colours", () => {
   const low = unit(6, 2, { hp: 20 });
   const calls = draw({
     units: [mid, high, low],
-    selectedUnit: mid,
+    healthBarOpacity: new Map([mid, high, low].map((u) => [u.id, 1])),
     effectHp: new Map([[mid.id, 70]]),
   });
   const bars = rects(calls);
@@ -2266,9 +2278,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
 // --- the player banners ----------------------------------------------------
 
 /** One side of the banners, full and quiet unless told otherwise. */
-function bannerSide(
-  over: Partial<PlayerBannerSide> = {},
-): PlayerBannerSide {
+function bannerSide(over: Partial<PlayerBannerSide> = {}): PlayerBannerSide {
   return {
     tint: null,
     name: "You",
@@ -2421,7 +2431,10 @@ test("player banners: the names sit 20pt down in their boxes, from the outer edg
     deepEqual(name.shadow, ["rgba(0, 0, 0, 0.75)", 2, 2, 3]);
   }
   // Over the badge.
-  ok(calls.indexOf(calls.find((c) => c.args[0] === "You")!) > drawIndex(calls, VS));
+  ok(
+    calls.indexOf(calls.find((c) => c.args[0] === "You")!) >
+      drawIndex(calls, VS),
+  );
 });
 
 test("player banners: a name too wide for its 84pt box shrinks, but not below 8pt", () => {
@@ -2441,7 +2454,10 @@ test("player banners: a name too wide for its 84pt box shrinks, but not below 8p
 
 test("player banners: each bar hangs 4pt down from its outer corner, the left filling from the left, the right from the right", () => {
   const calls = drawBanners({
-    sides: [bannerSide({ fill: 0.5, trail: 0.5 }), bannerSide({ fill: 0.25, trail: 0.25 })],
+    sides: [
+      bannerSide({ fill: 0.5, trail: 0.5 }),
+      bannerSide({ fill: 0.25, trail: 0.25 }),
+    ],
   });
   // The left bar starts 107pt left of the middle; the right ends 108pt
   // right of it.
@@ -2457,7 +2473,10 @@ test("player banners: each bar hangs 4pt down from its outer corner, the left fi
 
 test("player banners: the trail shows behind the fill only while it's ahead of it", () => {
   const calls = drawBanners({
-    sides: [bannerSide({ fill: 0.5, trail: 0.75 }), bannerSide({ fill: 0.5, trail: 0.5 })],
+    sides: [
+      bannerSide({ fill: 0.5, trail: 0.75 }),
+      bannerSide({ fill: 0.5, trail: 0.5 }),
+    ],
   });
   deepEqual(drawsOf(calls, BAR.effect), [[0, 0, 115.5, 18, 266, 8, 115.5, 18]]);
   ok(drawIndex(calls, BAR.effect) < drawIndex(calls, BAR.main));
@@ -2486,9 +2505,12 @@ test("player banners: the red low warning shows under the trail at its own opaci
 });
 
 test("player banners: no fill art, no bars - nothing stands in for them", () => {
-  const calls = drawBanners({}, {
-    healthBarImages: { ...BAR, main: null },
-  });
+  const calls = drawBanners(
+    {},
+    {
+      healthBarImages: { ...BAR, main: null },
+    },
+  );
   for (const piece of [BAR.background, BAR.effect, BAR.lowWarning]) {
     equal(drawsOf(calls, piece).length, 0);
   }
@@ -2554,9 +2576,12 @@ test("player banners: none at all without them", () => {
 test("player banners: under the units, which stand on the same scene above them", () => {
   const sprite = image("sprite");
   const u = unit(1, 4);
-  const calls = drawBanners({}, {
-    units: [u],
-    poses: new Map([[u.id, pose(sprite)]]),
-  });
+  const calls = drawBanners(
+    {},
+    {
+      units: [u],
+      poses: new Map([[u.id, pose(sprite)]]),
+    },
+  );
   ok(drawIndex(calls, RIBBON) < drawIndex(calls, sprite));
 });

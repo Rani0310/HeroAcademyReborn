@@ -106,6 +106,8 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     inanimate: false,
     victoryUnit: false,
     keepsPlayerInGame: true,
+    notSelectable: false,
+    selectableOnlyOnTileRack: false,
     notKnockbackable: false,
     notHealable: false,
     autoKnockback: false,

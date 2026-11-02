@@ -23,25 +23,31 @@ test("NUMBER_FADE_SECONDS: the original's 0.075s", () => {
   equal(NUMBER_FADE_SECONDS, 0.075);
 });
 
-test("fadeOpacity: holds its start until it begins, goes there in a straight line, then stays", () => {
-  const fade = { from: 0, to: 1, startMs: 1000 };
+test("fadeOpacity: holds its start until it begins, goes there in a straight line over its own length, then stays", () => {
+  const fade = { from: 0, to: 1, startMs: 1000, seconds: 0.075 };
   equal(fadeOpacity(fade, 900), 0);
   equal(fadeOpacity(fade, 1000), 0);
   near(fadeOpacity(fade, 1037.5), 0.5);
   equal(fadeOpacity(fade, 1075), 1);
   equal(fadeOpacity(fade, 5000), 1);
+  near(fadeOpacity({ ...fade, seconds: 0.1 }, 1037.5), 0.375);
 });
 
-test("fadeTo: a new fade starts from wherever the last one had got to", () => {
-  const halfway = fadeTo({ from: 0, to: 1, startMs: 1000 }, 0, 1037.5);
+test("fadeTo: a new fade starts from wherever the last one had got to, and keeps its length", () => {
+  const halfway = fadeTo(
+    { from: 0, to: 1, startMs: 1000, seconds: 0.075 },
+    0,
+    1037.5,
+  );
   near(halfway.from, 0.5);
-  deepEqual([halfway.to, halfway.startMs], [0, 1037.5]);
+  deepEqual([halfway.to, halfway.startMs, halfway.seconds], [0, 1037.5, 0.075]);
   // The same target again starts over from where it stands, as a fresh
   // CCFadeTo would.
-  deepEqual(fadeTo({ from: 0, to: 1, startMs: 0 }, 1, 2000), {
+  deepEqual(fadeTo({ from: 0, to: 1, startMs: 0, seconds: 0.1 }, 1, 2000), {
     from: 1,
     to: 1,
     startMs: 2000,
+    seconds: 0.1,
   });
 });
 

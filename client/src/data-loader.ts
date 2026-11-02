@@ -102,6 +102,8 @@ export async function loadDatabase(
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
       keepsPlayerInGame: hasChild(entityEl, "KeepsPlayerInGame"),
+      notSelectable: hasChild(entityEl, "NotSelectable"),
+      selectableOnlyOnTileRack: hasChild(entityEl, "SelectableOnlyOnTileRack"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
       notHealable: hasChild(entityEl, "NotHealable"),

@@ -882,7 +882,7 @@ export interface RenderState {
   handPoses: Map<number, PuppetPose>;
   /** The dock tile the player is currently dragging toward the board (see game-controller.ts's #handDrag): its sampled "PickedUp" pose and the canvas-pixel point (the pointer) to draw its feet at. Drawn last, on top of every other layer. Null when nothing is being dragged; its dock slot is then omitted from `handPoses`. */
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
-  /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change - see game-controller.ts's HEALTH_BAR_SHOWN_SECONDS. A unit with no entry shows none, unless a unit is selected, which shows every bar. */
+  /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change or a touch - see game-controller.ts's HealthBarShow. A unit with no entry shows none. */
   healthBarOpacity: Map<number, number>;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one, or still waiting for the hit to land (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
@@ -1186,9 +1186,7 @@ export class Renderer {
               state.artOffsets.get(unit.id) ?? { x: 0, y: 0 },
               state.unitScales.get(unit.id) ?? 1,
               state.unitHops.get(unit.id),
-              state.selectedUnit !== null
-                ? 1
-                : (state.healthBarOpacity.get(unit.id) ?? 0),
+              state.healthBarOpacity.get(unit.id) ?? 0,
               hp,
               state.effectHp.get(unit.id) ?? hp,
               state.healthBarImages,

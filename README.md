@@ -423,6 +423,10 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   below a quarter), and, while the board is touched, each side's
   percentage - or, for a side with no crystals, how many units it has
   left. See `re/README.md` "The player banners".
+- Touching the board shows every unit's health bar with the banners'
+  numbers, and a tap on one of your own units or rack tiles leaves them
+  up until the next touch ends, as in the original. See `re/README.md`
+  "The touch and the tap hold".
 - Undo (snapshot-based, not a move-reversal stack).
 - Completion tracking (`progress.js`, localStorage-backed): winning a
   challenge marks it complete (on the same edge the celebration starts), and the Challenges menu shows the real
