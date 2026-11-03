@@ -1409,7 +1409,7 @@ point.
 **Who builds what.** `GameScene::init` (`FUN_0047a1d0`) makes the art;
 `FUN_0047fa40` (called from `setGame`, `FUN_0047d020`) makes the labels and
 the bars. All of them are children of the scene, which is also what the
-units hang off. So the banners (z 5) sit *under* the units
+units hang off. So the banners (z 5) sit _under_ the units
 (`10 × (rows − row) + 10`), as the screenshot shows: a top-row orc's head is
 drawn over the banner's bottom edge. The damage numbers (z 2000) are over
 everything.
@@ -1417,17 +1417,17 @@ everything.
 All positions are cocos points from the screen's centre (`W/2`) and top
 (`H`); the remake doubles them into -hd pixels.
 
-| piece | art / text | where | anchor | z |
-| --- | --- | --- | --- | --- |
-| left banner (`+0x24c`) | `UI/PlayerBanner.png`, **flipped X** | (W/2, H−20) | (1, 0.5) | 5 |
-| right banner (`+0x250`) | `UI/PlayerBanner.png` | (W/2, H−20) | (0, 0.5) | 5 |
-| VS badge (`+0x248`) | `VsBadge.png` | (W/2, H−16) | centre | 6 |
-| left name (`+0x120`) | "You" | (W/2−105, H−20) | (0, 0.5), left-aligned | 6 |
-| right name (`+0x124`) | "Opponent" | (W/2+106, H−20) | (1, 0.5), right-aligned | 6 |
-| left bar (`+0x138`) | `UI/Health-*.png`, fills left to right | (W/2−107, H−4) | (0, 1) | 7 |
-| right bar (`+0x13c`) | the same, fills right to left | (W/2+108, H−4) | (1, 1) | 7 |
-| left number (`+0x12c`) | "100%" | (W/2−25, H−8) | (1, 0.5) | 8 |
-| right number (`+0x128`) | "100%" | (W/2+28, H−8) | (0, 0.5) | 8 |
+| piece                   | art / text                             | where           | anchor                  | z   |
+| ----------------------- | -------------------------------------- | --------------- | ----------------------- | --- |
+| left banner (`+0x24c`)  | `UI/PlayerBanner.png`, **flipped X**   | (W/2, H−20)     | (1, 0.5)                | 5   |
+| right banner (`+0x250`) | `UI/PlayerBanner.png`                  | (W/2, H−20)     | (0, 0.5)                | 5   |
+| VS badge (`+0x248`)     | `VsBadge.png`                          | (W/2, H−16)     | centre                  | 6   |
+| left name (`+0x120`)    | "You"                                  | (W/2−105, H−20) | (0, 0.5), left-aligned  | 6   |
+| right name (`+0x124`)   | "Opponent"                             | (W/2+106, H−20) | (1, 0.5), right-aligned | 6   |
+| left bar (`+0x138`)     | `UI/Health-*.png`, fills left to right | (W/2−107, H−4)  | (0, 1)                  | 7   |
+| right bar (`+0x13c`)    | the same, fills right to left          | (W/2+108, H−4)  | (1, 1)                  | 7   |
+| left number (`+0x12c`)  | "100%"                                 | (W/2−25, H−8)   | (1, 0.5)                | 8   |
+| right number (`+0x128`) | "100%"                                 | (W/2+28, H−8)   | (0, 0.5)                | 8   |
 
 - **Layout mode.** `[0x59e8bc]` is 2 for the large (iPad) layout, picked
   from the window size unless `forceLayoutMedium` is set (`0x4ba4d0`). It
@@ -1440,7 +1440,7 @@ All positions are cocos points from the screen's centre (`W/2`) and top
   `+0x120`, `+0x12c` and `+0x138` are built on the local player's side. In
   a challenge the human is player 0.
 - **Colour.** Each banner has a `_Color` child sprite (anchor (0, 0), so
-  it lies exactly over its banner, flipped with it) drawn *over* the grey
+  it lies exactly over its banner, flipped with it) drawn _over_ the grey
   banner. It is created blue (50, 50, 235) and red (234, 50, 50), then
   tinted with the player's own colour at the end of `FUN_0047fa40`
   (`FUN_0045c020`/`FUN_0045c0a0`, falling back to the first entry of
@@ -1473,9 +1473,9 @@ All positions are cocos points from the screen's centre (`W/2`) and top
     `+0x198` bit 0, `0x48fc1d`). Every hero has it; the crystals, the
     dispenser, the sentry, the train and the bamboo don't. Without
     `splitTileChest` it shows `player+0x14`.
-  The text is rewritten with a fraction of −1 ("work it out now") from
-  the action executor, the attack resolver and several other state
-  changes, so it follows the live game state.
+    The text is rewritten with a fraction of −1 ("work it out now") from
+    the action executor, the attack resolver and several other state
+    changes, so it follows the live game state.
 - **When the numbers show.** While the screen is touched, and after a
   tap on one of your own pieces until the next touch ends (see "The touch
   and the tap hold" below). `FUN_0047ced0` stops both labels' actions and
@@ -1507,7 +1507,7 @@ All positions are cocos points from the screen's centre (`W/2`) and top
   `UI/Health-LowWarning.png`, which sits under the fill and the trail
   (children at z −2, −1 and 0 of the fill, with the background at −3), runs
   `Sequence(Delay(delay), Show, Repeat(Sequence(EaseSineInOut(FadeTo(0.95,
-  0)), EaseSineInOut(FadeTo(0.75, 178)))))` from opacity 0, unless it's
+0)), EaseSineInOut(FadeTo(0.75, 178)))))` from opacity 0, unless it's
   already pulsing. So the empty part of the bar pulses red. At 25% or more it
   stops at once, drops to opacity 0, and hides after the delay. The unit
   bars never get it.
@@ -1675,6 +1675,153 @@ win (`activateApWheel`, `canUndo`).
 Not ported: the same lock after a loss. The original's loss card (with
 "Retry") locks the board the same way, but the remake has no loss card
 yet, and locking without one would leave no way off the board.
+
+### The unit bio (confirmed 2026-11-02)
+
+The card of a unit's name, class, stats and help text: `TooltipLayer`. Read
+from the Steam exe and cross-checked in the iOS binary (the same builder at
+`0x103xxx`, the same constants). Nobody has compared it with a real device
+yet: the two screenshots the user first brought turned out to be Dan-DH's
+Fan Academy, not the original (its `heroCard.ts` and `unitCards.ts` have the
+comma in "spellcaster, damages", the `" %"`, no number after the squares).
+Its long press and right-click are its own too. So the numbers below are
+the binaries', and differ from those screenshots on purpose.
+
+**Opening it: touch.** iOS's touch began (`0x3b440`, `Game + 0x1c`'s first
+slot, ahead of the hold logic above) keeps the last press's piece (`+0xaac`),
+where (`+0xab0`) and when (`+0xab8`, seconds). A new press:
+
+1. With a piece kept: if it's within **0.4s** (`0x3b4ac`), **15 points**
+   (`0x3b4e2`) and the nearest piece is the same one, that piece opens its
+   card (vfunc `+0x10`), the touch is cancelled (vfunc `+0x2c`, the
+   `0x456900` above, which also zeroes `+0xab8`, so the pair's used up), and
+   the press is claimed.
+2. Otherwise, the nearest piece and this press are kept instead (none, if
+   there's none near), and the press goes on as usual.
+
+There's no hold timer: `+0xab8` has no other reader, and the binary has no
+`UILongPress` anything. Steam's touch began (`0x456300`) doesn't have the
+check at all. It still stamps the time (`0x456530`), and nothing reads it.
+
+**Opening it: mouse.** libcocos2d's `WindowProc` (`0x10044cd0`) sends
+`WM_MOUSEMOVE`, `WM_RBUTTONDOWN` and `WM_RBUTTONUP` to `rawMoved(x, y,
+GetAsyncKeyState(VK_RBUTTON) != 0)` (`0x10044f90`, `0x10045150`; VK_RBUTTON
+is the `push 2`). The dispatcher (`0x1005dda0`) calls every delegate's slot
+`+0x28`, none of which swallows, so the end card doesn't stop it. A left
+button only ever makes a touch. Game's slot is `0x456950`, which finds the
+nearest piece and calls `FUN_00485740`: while the right button's down and the
+turn isn't submitted (Game vfunc `+0x38`), the piece under the mouse has a
+card. Same piece, nothing changes; another piece, the old card fades out and
+the new one's up at once; let go or leave the pieces, it fades out. A setting
+called `MouseoverTooltips` is registered (`0x507160`), but nothing reads it.
+
+**The nearest piece** (`FUN_00456590`): distance squared to the piece's node
+(vfunc `+8`, `0x440df0`) of at most 1600, so 40 points, closest wins; a
+premium square loses to anything else. Knocked-out bodies stay on the list:
+only state 10, gone, takes a piece off (`FUN_0044f810`).
+
+**The two cards** (`FUN_004af550`, a flag at `+0x120`):
+
+|               | touch (modal)                                                                   | mouse                          |
+| ------------- | ------------------------------------------------------------------------------- | ------------------------------ |
+| made by       | vfunc `+0xc`, `0x4afc10`                                                        | `FUN_00485890`                 |
+| scene z       | 10000                                                                           | 40000                          |
+| anchor        | centre                                                                          | top-left                       |
+| at            | from the piece to (W/2, 0.55 H)                                                 | see below                      |
+| in            | `CCMoveTo`, `CCScaleTo(1)` from 0.5, `CCFadeIn`: 0.15s, each `CCEaseOut` rate 2 | at once                        |
+| takes touches | all, priority −20, swallowing (`0x4af9b4`)                                      | none                           |
+| out           | `CCScaleTo(0.15, 0.9)` + `CCFadeOut(0.1)`, then removed (`0x4af8f0`)            | `CCFadeOut(0.1)`, then removed |
+| sound         | going only: `UI_Game_Question_Card_OUT` (`0x4afa1e`), every press               | none                           |
+
+- The touch's card starts at vfunc `+4` (`0x440d90`): the node plus 15 points
+  to the right, unless the type's `<VictoryUnit/>`.
+- The mouse's card has its top-left corner 15 points right of and below the
+  node (`0x4859e7`), not the mouse. Off the right edge it's pushed flush with
+  it; off the bottom it rests on it; off both, it goes `card + 15` to the
+  piece's left, on the bottom (`0x485a38`-`0x485ab8`).
+- A press during the touch card's way out still takes the press and plays
+  the sound; its 0.15s isn't restarted.
+- Fading a card fades all of it: this build's `CCSprite::setOpacity`
+  (`0x100485c0`) passes down to its children.
+
+**The contents** (`FUN_00440e20`, called once as the card's made). Points
+from the card's top-left, whose art (`HelpTooltip_BG`, 418×441 -hd) is 209
+wide. The original counts up: each `y` here is its `H - y`. Every label is
+`DetailsFont` (`0x59ee80`, set at `0x4050ef`), which `Localized.cfg` makes
+`BlambotFXProLightBB`, white unless it says otherwise. Sizes are
+`labelWithString`'s box, size and minimum; a minimum shrinks it to fit its
+box.
+
+| piece                       | art / text                                                               | where                                   | anchor  |
+| --------------------------- | ------------------------------------------------------------------------ | --------------------------------------- | ------- |
+| portrait                    | `<Portrait>`, scale 0.3906                                               | (7, 7)                                  | (0, 0)  |
+| title                       | `Entity_x_DisplayName`, (142×26, 26, min 12), centred, (255,255,220)     | (P+7+(209−7−P)/2, 18)                   | centre  |
+| class                       | `Entity_x_ClassDisplayName`, (142×18, 14, min 8), centred, (220,220,220) | the same x, 37                          | centre  |
+| rule                        | `HelpTooltip_Separator`                                                  | (w/2+P+7, 50)                           | centre  |
+| HP inset                    | `HelpTooltip_InsetHP`                                                    | (w/2+45, 67)                            | centre  |
+| HP bar                      | `HelpTooltip_HPBar`, progress type 2                                     | the inset's middle                      | centre  |
+| heart                       | `HelpTooltip_HP`                                                         | (7, 67)                                 | (0, .5) |
+| bullet                      | `HelpTooltip_Bulletpoint`                                                | (35, 67)                                | (0, .5) |
+| HP                          | "800/", (40×20, 16), right-aligned                                       | box centred (inset x + inset w, 67)     | centre  |
+| max HP                      | "800", (40×20, 16), left-aligned                                         | that +40                                | centre  |
+| attack icon                 | `UI/TooltipIcon_PhysDmg` or `MagicDmg`                                   | (7, 87)                                 | (0, .5) |
+| attack                      | "200 Magical", (200×20, 16), left-aligned                                | (45, 87)                                | (0, .5) |
+| Defense icon, bullet, label | `UI/TooltipIcon_PhysDef`, "0%"                                           | 7, 35, 45                               | (0, .5) |
+| Resist icon, bullet, label  | `UI/TooltipIcon_MagicRes`, "10%"                                         | 107, 135, 145                           | (0, .5) |
+| "Range:"                    | (58×20, 16, min 8), right-aligned                                        | (67, y)                                 | (1, .5) |
+| range icon                  | `UI/TooltipIcon_Range`                                                   | (72, y−8.5)                             | (0, .5) |
+| its squares                 | `TooltipIcon_RangeTile`, one per count                                   | (93 + i·w, y−8.5)                       | (0, .5) |
+| its count                   | (12, no box)                                                             | 5 past the last square, or 93 with none | (0, .5) |
+| move icon, squares, count   | `UI/TooltipIcon_Movement`, `TooltipIcon_MovementTile`                    | the same, y+8.5                         | (0, .5) |
+| wide rule                   | `HelpTooltip_SeparatorWide`                                              | (w/2+7, footer)                         | centre  |
+| help                        | `Entity_x_ShortHelp`, (180×60, 12), left-aligned, wraps                  | (17, footer)                            | (0, 1)  |
+
+`P` is the portrait's drawn width, 50 with none. The label boxes centre their
+text down them (`kAlignLeft` etc. are 0x31-0x33, `0x10043c1b`). Two drop
+shadows: the title's `DropShadowInfo(0.9, 0.9, 0.75, 0, 1.5)`, every other
+label's `(0.4, 0.6, 0.75, 0, 1.5)`.
+
+**The rows that come and go**, moving the ones after up:
+
+- The attack row needs Power (live or the type's) above 0 and live reach
+  (`FUN_0044dff0`) above 0. It's at 87, then Defense at 107; without it,
+  Defense is at 87.
+- The range rows (y = Defense + 30) need squares and the type's own reach, or
+  live and the type's own movement. The footer's y + 20 with them, Defense +
+  20 without.
+- The attack row's squares and count add the larger of `<BonusRange>` XMax
+  and YMax (`+0x188`, `+0x190`), so a TF2 sniper's 7 shows. Its tone doesn't
+  count those.
+
+**Tones.** Next to its type's own value, a raised stat is (50,255,50) and a
+lowered one (255,100,100): max HP (`FUN_0044dbf0` / `+0x134`), Power
+(`FUN_0044d140` / `+0x140`), Defense (`FUN_0044d5d0` / `+0x138`, ±0.005 as
+fractions), Resist (`FUN_0044d7c0` / `+0x13c`), reach (`+0x14c`), movement
+(`FUN_0044de70` / `+0x144`). The current HP is never toned.
+
+Ported in `client/src/unit-bio.ts` (the gesture's numbers, the rows and their
+tones, the motion, the mouse card's corner), `client/src/render.ts`
+(`#drawUnitBio`, the `BIO_*` layout), `client/src/game-controller.ts`
+(`dismissUnitBio`, `doubleTapUnitBio`, `mouseOverUnitBio`, `#bioPieceAt`) and
+`client/src/bootstrap.ts`, which keeps a mouse's right press away from the
+board and the browser's menu off it. A mouse press has no double tap, as on
+Steam. Rack tiles of units open their type's own values.
+
+Not ported:
+
+- **Items' cards.** A non-unit type takes another branch at `0x442f6f`: the
+  header, then only help text. An item's tile opens nothing yet.
+- **The "?" help mode.** `TooltipManager` (`UI_Tooltip*.png` over each piece,
+  a tap on one opening its card with `UI_Game_Question_Card_IN`), toggled by
+  iOS's Help button (`0xd48ca`). Steam has dropped the way in.
+- **Other tooltips.** Premium squares (`PremiumTile_*_TooltipTitle`) and the
+  HUD pieces (`0x4852a4`) are on the same list, kind 1 and others.
+- **The mouse's hover highlight** (`0x43d920`, from `FUN_00485740`), with no
+  button down.
+- **The submitted-turn check** on the mouse's card.
+- **The rack's real point.** A rack tile counts by the remake's own slot hit
+  test, not by distance from its node; the board does use the 40 points, from
+  each tile's middle, and not from a walking unit's node mid-walk.
 
 ### Raising the dead (confirmed 2026-10-05)
 

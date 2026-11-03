@@ -52,6 +52,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     name: "test",
     type: "unit",
     cls: "",
+    portrait: "",
     hitpoints: 1000,
     defense: 0,
     resist: 0,
@@ -8218,7 +8219,11 @@ test("a big spin draws them in over a second, not 0.3s", async () => {
     frame.visualPositions.get(ogre.id) ?? { x: ogre.x, y: ogre.y };
   deepEqual(at(frames.at(-1)!), { x: 6, y: 0 }, "drawn where it stood");
   deepEqual(at(advance(250)), { x: 6, y: 0 }, "still, until 0.25s");
-  near(at(advance(150)).x, 5.955, "at 0.4s, where 0.3s is halfway, barely started");
+  near(
+    at(advance(150)).x,
+    5.955,
+    "at 0.4s, where 0.3s is halfway, barely started",
+  );
   const mid = at(advance(350));
   near(mid.x, 5.5, "halfway at 0.75s");
   near(mid.y, 0.5);
@@ -10547,4 +10552,605 @@ test("a pulse already running carries on through the next low hit, rather than s
   // a pulse started over at the hit would still be dark.
   near(sidesOf(advance(850))[1].lowWarning, lowWarningOpacity(2.55));
   ok(lowWarningOpacity(2.55) > 0);
+});
+
+// --- the unit bio ---------------------------------------------------------
+
+/** A bio card's art, which does load here. */
+const BIO_ART = {
+  "HelpTooltip_BG.png": { w: 418, h: 441 },
+  "HelpTooltip_Separator.png": { w: 293, h: 53 },
+  "HelpTooltip_SeparatorWide.png": { w: 381, h: 53 },
+  "HelpTooltip_InsetHP.png": { w: 125, h: 31 },
+  "HelpTooltip_HPBar.png": { w: 114, h: 22 },
+  "HelpTooltip_HP.png": { w: 56, h: 56 },
+  "HelpTooltip_Bulletpoint.png": { w: 12, h: 11 },
+  "UI/TooltipIcon_PhysDmg.png": { w: 44, h: 44 },
+  "UI/TooltipIcon_MagicDmg.png": { w: 44, h: 45 },
+  "UI/TooltipIcon_PhysDef.png": { w: 44, h: 44 },
+  "UI/TooltipIcon_MagicRes.png": { w: 44, h: 43 },
+  "UI/TooltipIcon_Range.png": { w: 44, h: 44 },
+  "TooltipIcon_RangeTile.png": { w: 24, h: 23 },
+  "UI/TooltipIcon_Movement.png": { w: 44, h: 46 },
+  "TooltipIcon_MovementTile.png": { w: 24, h: 23 },
+  "UI/Avatars/Paladin_v1.jpg": { w: 256, h: 256 },
+  "TileRack.png": { w: 600, h: 150 },
+};
+
+/** The bio's test units: a magic hero with a portrait, one whose portrait doesn't load, one with a row-long reach. */
+DATABASE.set(
+  "bioMage",
+  stats({
+    name: "bioMage",
+    cls: "Caster",
+    portrait: "UI/Avatars/Paladin_v1.jpg",
+    hitpoints: 800,
+    power: 200,
+    defense: 15,
+    resist: 10,
+    maxRange: 2,
+    moveRange: 3,
+    damageType: "Magic",
+  }),
+);
+DATABASE.set(
+  "bioLost",
+  stats({ name: "bioLost", cls: "Caster", portrait: "UI/Avatars/Lost.jpg" }),
+);
+DATABASE.set(
+  "bioSniper",
+  stats({
+    name: "bioSniper",
+    cls: "Shooter",
+    maxRange: 2,
+    bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 1 },
+  }),
+);
+DATABASE.set(
+  "bioCrystal",
+  stats({
+    name: "bioCrystal",
+    cls: "Victory Unit",
+    victoryUnit: true,
+    hitpoints: 9000,
+    power: 0,
+    maxRange: 0,
+    moveRange: 0,
+  }),
+);
+
+function bioBoard(
+  preplace: PreplacedUnit[] = STANDARD,
+  puzzleOver: Partial<PuzzleData> = {},
+  art: Record<string, { w: number; h: number }> = BIO_ART,
+  over: Partial<GameSettings> = {},
+) {
+  return board(preplace, over, puzzleOver, [], art);
+}
+
+/** The bio cards in a frame. */
+const biosIn = (frame: RenderState) => frame.unitBios;
+
+/** Presses at the middle of tile (x, y), `ms` apart: what became of the second. */
+function doubleTap(
+  b: Awaited<ReturnType<typeof bioBoard>>,
+  x: number,
+  y: number,
+  ms = 100,
+): boolean {
+  const [px, py] = tileCentre(x, y);
+  equal(b.game.doubleTapUnitBio(px, py), false, "the first press only notes");
+  b.advance(ms);
+  return b.game.doubleTapUnitBio(px, py);
+}
+
+// First of the bio's tests, while the close sound's still only been loaded
+// by the board: sound.ts keeps what it's decoded for the whole run.
+test("the close sound's ready with the board's others: it plays on the very first press", async () => {
+  const b = await bioBoard();
+  doubleTap(b, 2, 2);
+  b.advance(200);
+  played.length = 0;
+  b.game.dismissUnitBio();
+  deepEqual(played.length, 1);
+  ok(heard("UI_Game_Question_Card_OUT.mp3"));
+});
+
+test("two presses on a piece open its bio, flying in from just right of it to the screen's middle", async () => {
+  const b = await bioBoard();
+  equal(biosIn(b.advance(0)).length, 0);
+  equal(doubleTap(b, 2, 2), true, "the press is taken");
+  const [px, py] = tileCentre(2, 2);
+  const [first] = biosIn(b.advance(0));
+  near(first!.x, px + 30);
+  near(first!.y, py);
+  equal(first!.scale, 0.5);
+  equal(first!.opacity, 0);
+  equal(first!.art.background.naturalWidth, 418);
+  const quarter = biosIn(b.advance(150 / 4))[0]!;
+  near(quarter.x, (px + 30 + 512) / 2);
+  near(quarter.scale, 0.75);
+  near(quarter.opacity, 0.5);
+  const [settled] = biosIn(b.advance(150));
+  equal(settled!.x, 512);
+  near(settled!.y, 768 * 0.45);
+  equal(settled!.scale, 1);
+  equal(settled!.opacity, 1);
+  equal(biosIn(b.advance(60000)).length, 1, "and it stays");
+});
+
+test("opening a bio makes no sound", async () => {
+  const b = await bioBoard();
+  played.length = 0;
+  doubleTap(b, 2, 2);
+  b.advance(200);
+  deepEqual(played, []);
+});
+
+test("the two presses can be 0.4s apart, and no more", async () => {
+  equal(doubleTap(await bioBoard(), 2, 2, 400), true);
+  equal(doubleTap(await bioBoard(), 2, 2, 401), false);
+});
+
+test("the second press can be 15pt from the first, and no further", async () => {
+  const at = async (dx: number) => {
+    const b = await bioBoard();
+    const [px, py] = tileCentre(2, 2);
+    b.game.doubleTapUnitBio(px, py);
+    b.advance(100);
+    return b.game.doubleTapUnitBio(px + dx, py);
+  };
+  equal(await at(30), true);
+  equal(await at(30.5), false);
+});
+
+test("presses too far apart in time or place start over: the next close one is the second", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.doubleTapUnitBio(px, py);
+  b.advance(500);
+  equal(b.game.doubleTapUnitBio(px, py), false);
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(px, py), true);
+});
+
+test("two presses on different pieces don't open anything, even within 15pt", async () => {
+  const b = await bioBoard([placed("knight", 2, 2), placed("archer", 3, 2)]);
+  const [ax, ay] = tileCentre(2, 2);
+  const [bx] = tileCentre(3, 2);
+  const between = (ax + bx) / 2;
+  equal(b.game.doubleTapUnitBio(between - 1, ay), false, "nearer the knight");
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(between + 1, ay), false, "nearer the archer");
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+test("a piece counts for a press within 40pt of its tile's middle, and the nearest wins", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  const onKnight = async (dy: number) => {
+    b.advance(1000);
+    b.game.doubleTapUnitBio(px, py + dy);
+    b.advance(100);
+    const opened = b.game.doubleTapUnitBio(px, py + dy);
+    if (opened) {
+      b.game.dismissUnitBio();
+      b.advance(1000);
+    }
+    return opened;
+  };
+  equal(await onKnight(80), true, "exactly 80 pixels");
+  equal(await onKnight(80.5), false);
+});
+
+test("presses away from any piece open nothing", async () => {
+  const b = await bioBoard();
+  equal(doubleTap(b, 8, 4), false);
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+test("a press away from any piece forgets the last one", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  const [ex, ey] = tileCentre(8, 4);
+  b.game.doubleTapUnitBio(px, py);
+  b.advance(50);
+  b.game.doubleTapUnitBio(ex, ey);
+  b.advance(50);
+  equal(b.game.doubleTapUnitBio(px, py), false);
+});
+
+test("an enemy opens a bio just the same as your own", async () => {
+  const b = await bioBoard();
+  equal(doubleTap(b, 3, 2), true);
+  equal(biosIn(b.advance(0))[0]!.content.name, "orc");
+});
+
+test("a knocked-out body opens a bio too, with its HP at nothing", async () => {
+  const b = await bioBoard([
+    placed("knight", 2, 2),
+    placed("orc", 4, 2, 1, { knockedOut: true }),
+  ]);
+  equal(doubleTap(b, 4, 2), true);
+  const { content } = biosIn(b.advance(0))[0]!;
+  equal(content.hp, "0/");
+  equal(content.fill, 0);
+});
+
+test("the third press isn't another double tap: the card takes it, and the slate's wiped", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  doubleTap(b, 2, 2);
+  equal(b.game.dismissUnitBio(), true);
+  b.advance(200);
+  equal(b.game.dismissUnitBio(), false, "gone");
+  equal(b.game.doubleTapUnitBio(px, py), false, "the first of a new pair");
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(px, py), true);
+});
+
+test("a double tap cancels the touch: a tap's hold lets go, and the bars and numbers fade", async () => {
+  const b = await board(STANDARD, {}, {}, [], {
+    ...BIO_ART,
+    ...PLAYER_BANNER_ART,
+  });
+  const [px, py] = tileCentre(2, 2);
+  const knight = b.unit("knight");
+  const showing = (frame: RenderState) => [
+    frame.playerBanner!.numberOpacity,
+    frame.healthBarOpacity.get(knight.id) ?? 0,
+  ];
+  b.game.doubleTapUnitBio(px, py);
+  b.game.touchBegan(null, 2, 2);
+  b.advance(100);
+  b.game.touchEnded(true);
+  deepEqual(showing(b.advance(50)), [1, 1], "held by the tap");
+  equal(b.game.doubleTapUnitBio(px, py), true);
+  deepEqual(showing(b.advance(200)), [0, 0], "let go");
+  // And no hold's left behind: the next press shows the touch afresh.
+  b.game.touchBegan(null, 5, 0);
+  deepEqual(showing(b.advance(200)), [1, 1]);
+  b.game.touchEnded(true);
+  deepEqual(
+    showing(b.advance(200)),
+    [0, 0],
+    "and lets go of it on its release",
+  );
+});
+
+test("a double tap during a press on a piece forgets it was on one", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.doubleTapUnitBio(px, py);
+  b.game.touchBegan(null, 2, 2);
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(px, py), true);
+  b.game.touchEnded(true);
+  b.advance(200);
+  // A hold would swallow this press's own showing; there is none.
+  b.game.touchBegan(null, 5, 0);
+  equal(b.advance(200).healthBarOpacity.get(b.unit("knight").id), 1);
+});
+
+test("a press takes the open card down: its sound, then 0.9 size and fading, gone at 0.15s", async () => {
+  const b = await bioBoard();
+  equal(b.game.dismissUnitBio(), false, "no card, nothing taken");
+  doubleTap(b, 2, 2);
+  b.advance(500);
+  played.length = 0;
+  equal(b.game.dismissUnitBio(), true);
+  equal(played.length, 1);
+  ok(heard("UI_Game_Question_Card_OUT.mp3"));
+  const half = biosIn(b.advance(50))[0]!;
+  near(half.scale, 1 - 0.1 / 3);
+  near(half.opacity, 0.5);
+  equal(half.x, 512, "it stays where it is");
+  equal(biosIn(b.advance(100)).length, 0);
+  equal(b.game.dismissUnitBio(), false);
+});
+
+test("presses while the card's going are taken too, each with its sound, and don't restart it", async () => {
+  const b = await bioBoard();
+  doubleTap(b, 2, 2);
+  b.advance(500);
+  b.game.dismissUnitBio();
+  b.advance(50);
+  played.length = 0;
+  equal(b.game.dismissUnitBio(), true);
+  equal(played.length, 1);
+  near(biosIn(b.advance(25))[0]!.opacity, 0.25);
+  equal(biosIn(b.advance(75)).length, 0);
+});
+
+test("a card pressed mid-flight goes down from the size it had", async () => {
+  const b = await bioBoard();
+  doubleTap(b, 2, 2);
+  b.advance(150 / 4);
+  b.game.dismissUnitBio();
+  near(biosIn(b.advance(0))[0]!.scale, 0.75);
+});
+
+test("a card reads what it's told once, as it opens", async () => {
+  const b = await bioBoard();
+  doubleTap(b, 2, 2);
+  const before = biosIn(b.advance(0))[0]!.content;
+  b.unit("knight").hp = 1;
+  equal(biosIn(b.advance(100))[0]!.content, before);
+  equal(before.hp, "1000/");
+});
+
+test("a card tells the unit's stats in its game's own words, by its type's strings", async () => {
+  await withStrings(
+    {
+      Entity_bioMage_DisplayName: "Wizard",
+      Entity_bioMage_ClassDisplayName: "Caster Class",
+      Entity_bioMage_ShortHelp: "Powerful spellcaster.",
+      Magical: "Magic!",
+      Physical: "Sharp!",
+      "Range:": "Reach:",
+    },
+    async () => {
+      const b = await bioBoard([placed("bioMage", 2, 2)]);
+      doubleTap(b, 2, 2);
+      const { content, portrait } = biosIn(b.advance(0))[0]!;
+      equal(content.name, "Wizard");
+      equal(content.className, "Caster Class");
+      equal(content.help, "Powerful spellcaster.");
+      equal(content.hp, "800/");
+      deepEqual(content.maxHp, { text: "800", tone: "plain" });
+      deepEqual(content.attack!.value, { text: "200 Magic!", tone: "plain" });
+      equal(content.attack!.magical, true);
+      deepEqual(content.defense, { text: "15%", tone: "plain" });
+      deepEqual(content.resist, { text: "10%", tone: "plain" });
+      equal(content.ranges!.word, "Reach:");
+      equal(content.ranges!.attack.count, 2);
+      equal(content.ranges!.move.count, 3);
+      equal(portrait!.naturalWidth, 256);
+    },
+  );
+});
+
+test("a physical attacker's card says so", async () => {
+  await withStrings({ Magical: "Magic!", Physical: "Sharp!" }, async () => {
+    const b = await bioBoard();
+    doubleTap(b, 2, 2);
+    const { attack } = biosIn(b.advance(0))[0]!.content;
+    equal(attack!.value.text, "300 Sharp!");
+    equal(attack!.magical, false);
+  });
+});
+
+test("a type with no strings falls back on its own name and class, and an empty help text", async () => {
+  const b = await bioBoard([placed("bioMage", 2, 2)]);
+  doubleTap(b, 2, 2);
+  const { content } = biosIn(b.advance(0))[0]!;
+  equal(content.name, "bioMage");
+  equal(content.className, "Caster");
+  equal(content.help, "");
+});
+
+test("a card shows a unit's stats as they stand, not its type's: HP lost, a buff, a square", async () => {
+  const b = await bioBoard([placed("knight", 2, 2)], {
+    premiumTiles: [{ type: "Speed", x: 2, y: 2 }],
+  });
+  const knight = b.unit("knight");
+  knight.hp = 250;
+  knight.maxHp = 1500;
+  attachBuff(
+    knight,
+    {
+      ...buff("mixed"),
+      effects: [
+        { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+        { kind: "modifyStat", stat: "defense", mode: "add", value: -20 },
+        { kind: "modifyStat", stat: "resist", mode: "add", value: 25 },
+      ],
+    },
+    -1,
+  );
+  doubleTap(b, 2, 2);
+  const { content } = biosIn(b.advance(0))[0]!;
+  equal(content.hp, "250/");
+  deepEqual(content.maxHp, { text: "1500", tone: "up" });
+  equal(content.fill, 250 / 1500);
+  deepEqual(content.attack!.value, { text: "400 [Physical]", tone: "up" });
+  deepEqual(content.defense, { text: "-20%", tone: "down" });
+  deepEqual(content.resist, { text: "25%", tone: "up" });
+  deepEqual(content.ranges!.move, {
+    count: 4,
+    label: { text: "4", tone: "up" },
+  });
+});
+
+test("the bonus range counts in a card's attack row: the larger of its X and Y", async () => {
+  const b = await bioBoard([placed("bioSniper", 2, 2)]);
+  doubleTap(b, 2, 2);
+  const { ranges } = biosIn(b.advance(0))[0]!.content;
+  deepEqual(ranges!.attack, { count: 9, label: { text: "9", tone: "plain" } });
+});
+
+test("a crystal's card flies from right on it, and has no attack or range rows", async () => {
+  const b = await bioBoard([placed("bioCrystal", 2, 2)]);
+  doubleTap(b, 2, 2);
+  const [card] = biosIn(b.advance(0));
+  const [px, py] = tileCentre(2, 2);
+  near(card!.x, px);
+  near(card!.y, py);
+  equal(card!.content.attack, null);
+  equal(card!.content.ranges, null);
+});
+
+test("a unit's tile in the rack opens its bio: the type's own values, flying from the slot", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioMage", "potion"] });
+  // 600 wide on the 1024 canvas: slots 100 wide from x 212, ledge near the foot.
+  const [x, y] = [262, 700];
+  equal(b.game.doubleTapUnitBio(x, y), false);
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(x, y), true);
+  const [card] = biosIn(b.advance(0));
+  near(card!.x, 212 + 50 + 30);
+  near(card!.y, 618 + 150 * (1 - 0.12));
+  equal(card!.content.hp, "800/");
+  equal(card!.portrait!.naturalWidth, 256);
+});
+
+test("an item's tile in the rack opens nothing yet", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioMage", "potion"] });
+  const [x, y] = [362, 700];
+  b.game.doubleTapUnitBio(x, y);
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(x, y), false);
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+test("a type whose portrait doesn't load has a card with no portrait, and says so", async () => {
+  const b = await bioBoard([placed("bioLost", 2, 2)]);
+  ok(warned('Unit bio art not found: "UI/Avatars/Lost.jpg"'));
+  doubleTap(b, 2, 2);
+  equal(biosIn(b.advance(0))[0]!.portrait, null);
+});
+
+test("a type with no portrait has a card with none, and nothing's asked for", async () => {
+  const fetched = recordFetches();
+  const b = await bioBoard();
+  ok(!fetched.some((url) => url.includes("Avatars")));
+  doubleTap(b, 2, 2);
+  equal(biosIn(b.advance(0))[0]!.portrait, null);
+});
+
+test("only units' portraits load: items have them too, but no card yet", async () => {
+  DATABASE.set(
+    "bioItem",
+    stats({ type: "gear", portrait: "UI/Avatars/LostItem.jpg" }),
+  );
+  await bioBoard([placed("bioLost", 2, 2)], { hand: ["bioItem"] });
+  ok(warned('Unit bio art not found: "UI/Avatars/Lost.jpg"'));
+  ok(!warned("LostItem"));
+});
+
+test("without its background there's no card, but the press is still a double tap", async () => {
+  const b = await bioBoard(STANDARD, {}, {});
+  ok(warned('Unit bio art not found: "HelpTooltip_BG.png"'));
+  equal(doubleTap(b, 2, 2), true);
+  equal(biosIn(b.advance(0)).length, 0);
+  equal(b.game.dismissUnitBio(), false);
+});
+
+// --- the desktop's right button
+
+/** The centre the desktop's 418x441 card has at top-left (x, y). */
+const heldCentre = (x: number, y: number) => ({
+  x: x + 209,
+  y: y + 220.5,
+});
+
+test("the right button over a piece shows its card at once, beside it, silently", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  played.length = 0;
+  b.game.mouseOverUnitBio(px, py, true);
+  const [card] = biosIn(b.advance(0));
+  // Pulled up off the bottom: 441 + 30 won't fit under it.
+  const centre = heldCentre(px + 30, 768 - 441);
+  near(card!.x, centre.x);
+  near(card!.y, centre.y);
+  equal(card!.scale, 1);
+  equal(card!.opacity, 1);
+  equal(card!.content.name, "knight");
+  deepEqual(played, []);
+});
+
+test("the mouse moving over the same piece leaves its card be", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(100);
+  b.game.mouseOverUnitBio(px + 5, py + 5, true);
+  equal(biosIn(b.advance(0)).length, 1);
+  equal(biosIn(b.advance(1000))[0]!.opacity, 1);
+});
+
+test("letting go of the button fades the card out over 0.1s, silently", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(100);
+  played.length = 0;
+  b.game.mouseOverUnitBio(px, py, false);
+  near(biosIn(b.advance(50))[0]!.opacity, 0.5);
+  equal(biosIn(b.advance(50)).length, 0);
+  deepEqual(played, []);
+});
+
+test("moving on to another piece swaps the cards: the old one fading as the new one's up", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  const [ox, oy] = tileCentre(3, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(100);
+  b.game.mouseOverUnitBio(ox, oy, true);
+  const [old, fresh] = biosIn(b.advance(50));
+  equal(old!.content.name, "knight");
+  near(old!.opacity, 0.5);
+  equal(fresh!.content.name, "orc");
+  equal(fresh!.opacity, 1);
+  deepEqual(
+    biosIn(b.advance(50)).map((card) => card.content.name),
+    ["orc"],
+  );
+});
+
+test("moving off the pieces with the button still down fades the card out", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  const [ex, ey] = tileCentre(8, 4);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(100);
+  b.game.mouseOverUnitBio(ex, ey, true);
+  equal(biosIn(b.advance(100)).length, 0);
+  b.game.mouseOverUnitBio(px, py, true);
+  equal(biosIn(b.advance(0)).length, 1, "and back on, it's up again");
+});
+
+test("the mouse with no button down shows nothing", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, false);
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+test("the desktop's card takes no presses: they still reach the board", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(0);
+  equal(b.game.dismissUnitBio(), false);
+  equal(biosIn(b.advance(1000)).length, 1);
+});
+
+test("a touch's card doesn't count as the desktop's: the mouse letting go leaves it", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  doubleTap(b, 2, 2);
+  b.advance(200);
+  b.game.mouseOverUnitBio(px, py, false);
+  equal(biosIn(b.advance(200)).length, 1);
+});
+
+test("without its background the desktop has no card either, and survives the button", async () => {
+  const b = await bioBoard(STANDARD, {}, {});
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  equal(biosIn(b.advance(0)).length, 0);
+  b.game.mouseOverUnitBio(px, py, false);
+  equal(biosIn(b.advance(200)).length, 0);
+});
+
+test("a win doesn't stop the right button: its messages reach the board regardless", async () => {
+  const b = await bioBoard();
+  b.game.game.gameOver = "victory";
+  equal(b.game.boardLocked, true);
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  equal(biosIn(b.advance(0)).length, 1);
 });

@@ -19,6 +19,7 @@ import {
   applyAttackResult,
   isBigAttack,
   isWounded,
+  effectiveMoveRange,
   effectiveStat,
   computeHealTargets,
   resolveHeal,
@@ -87,6 +88,8 @@ import type {
   SmokePuffDraw,
   SwitchDraw,
   TrainDraw,
+  UnitBioArt,
+  UnitBioDraw,
 } from "./render.js";
 import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
@@ -119,6 +122,18 @@ import {
   unitCount,
 } from "./player-banner.js";
 import type { Fade } from "./player-banner.js";
+import {
+  BIO_CENTRE_Y_FRACTION,
+  BIO_CLOSE_SOUND,
+  BIO_DOUBLE_TAP_POINTS,
+  BIO_DOUBLE_TAP_SECONDS,
+  BIO_FLY_FROM_POINTS,
+  BIO_PICK_POINTS,
+  bioPose,
+  heldBioTopLeft,
+  unitBioContent,
+} from "./unit-bio.js";
+import type { BioMotion, UnitBioContent } from "./unit-bio.js";
 import type {
   AuraInfo,
   CivInfo,
@@ -1019,7 +1034,18 @@ const BOARD_SOUNDS = [
   REAPPEAR_SOUND,
   FIELD_LOOP_SOUND,
   PONDER_LOOP_SOUND,
+  BIO_CLOSE_SOUND,
 ];
+/** A piece a unit bio can show for - see GameController's #bioPieceAt. */
+interface BioPiece {
+  /** Tells it from every other piece: a rack slot's, or a unit's. */
+  key: string;
+  typeName: string;
+  /** The unit, on the board; a rack tile has none. */
+  unit: Unit | null;
+  /** Its node's position, in canvas pixels: the tile centre, or the rack slot. */
+  at: { x: number; y: number };
+}
 /**
  * Seconds after a power is cast that its hit lands on a unit standing in
  * column `unitX` - when that unit's health bar drains, its number pops and
@@ -1354,6 +1380,21 @@ export class GameController {
   #touchOnPiece = false;
   /** A tap on a piece has left the touch showing, until the next press ends - see touchEnded. */
   #touchHeld = false;
+  /** The bio cards' art - see #loadUnitBioArt. With no background, there are no cards at all. */
+  #unitBioArt: UnitBioArt | null = null;
+  /** Each type's bio portrait, by type name, for those that have one - see #loadUnitBioArt. */
+  #unitBioPortraits = new Map<string, HTMLImageElement>();
+  /** The bio cards on screen: the touch's, or the desktop's and any it's replaced still fading. Each is built once, as it opens. */
+  #unitBios: {
+    motion: BioMotion;
+    content: UnitBioContent;
+    portrait: HTMLImageElement | null;
+  }[] = [];
+  /** The last press that reached the board, if it was on a piece: the next, soon enough and close enough, on the same piece, opens its bio. */
+  #lastPiecePress: { piece: string; x: number; y: number; ms: number } | null =
+    null;
+  /** The piece the desktop's card is showing, and that card. */
+  #heldBio: { piece: string; motion: BioMotion } | null = null;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Per unit id: the clip it's cross-fading out of, if it is - see #clipBlendAt. */
@@ -1715,6 +1756,7 @@ export class GameController {
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
       this.#loadPlayerBannerArt(),
+      this.#loadUnitBioArt(),
       this.#loadAttackTargetRing(),
       this.#loadSmokeArt(),
       this.#loadTileRack(),
@@ -2192,6 +2234,52 @@ export class GameController {
     this.#playerBannerImages = { banner, color, vsBadge };
     for (const [name, img] of Object.entries(this.#playerBannerImages)) {
       if (!img) console.warn(`Player banner art not found: "${name}"`);
+    }
+  }
+
+  /** Loads the bio cards' art, and the portrait of each type this board can show - see #unitBioArt. */
+  async #loadUnitBioArt(): Promise<void> {
+    const pieces = {
+      separator: "HelpTooltip_Separator.png",
+      wideSeparator: "HelpTooltip_SeparatorWide.png",
+      hpInset: "HelpTooltip_InsetHP.png",
+      hpBar: "HelpTooltip_HPBar.png",
+      hpIcon: "HelpTooltip_HP.png",
+      bullet: "HelpTooltip_Bulletpoint.png",
+      physicalDamage: "UI/TooltipIcon_PhysDmg.png",
+      magicalDamage: "UI/TooltipIcon_MagicDmg.png",
+      defense: "UI/TooltipIcon_PhysDef.png",
+      resist: "UI/TooltipIcon_MagicRes.png",
+      rangeIcon: "UI/TooltipIcon_Range.png",
+      rangeTile: "TooltipIcon_RangeTile.png",
+      moveIcon: "UI/TooltipIcon_Movement.png",
+      moveTile: "TooltipIcon_MovementTile.png",
+    } as const;
+    const load = async (file: string) => {
+      const img = await loadTexture(file);
+      if (!img) console.warn(`Unit bio art not found: "${file}"`);
+      return img;
+    };
+    const [background, loaded] = await Promise.all([
+      load("HelpTooltip_BG.png"),
+      Promise.all(
+        Object.entries(pieces).map(
+          async ([name, file]) => [name, await load(file)] as const,
+        ),
+      ),
+      ...[...this.#boardTypeNames()].map(async (typeName) => {
+        const stats = this.#database.get(typeName);
+        // Only units have a card here, so far; items have portraits too.
+        if (stats?.type !== "unit" || !stats.portrait) return;
+        const img = await load(stats.portrait);
+        if (img) this.#unitBioPortraits.set(typeName, img);
+      }),
+    ]);
+    if (background) {
+      this.#unitBioArt = {
+        background,
+        ...(Object.fromEntries(loaded) as Omit<UnitBioArt, "background">),
+      };
     }
   }
 
@@ -3405,6 +3493,7 @@ export class GameController {
       healCrossImage: this.#healCrossImage,
       door: this.#doorDraw(),
       playerBanner: this.#playerBannerDraw(),
+      unitBios: this.#unitBioDraws(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
@@ -3511,6 +3600,206 @@ export class GameController {
     if (unit?.player !== HUMAN_PLAYER) return false;
     const stats = this.#database.get(unit.typeName);
     return !stats?.notSelectable && !stats?.selectableOnlyOnTileRack;
+  }
+
+  /**
+   * A press takes the open card down, if there is one: the card (a targeted
+   * touch delegate at priority -20, 0x4af9b4, ahead of every other) swallows
+   * every touch while it's up, each playing its sound (0x4afa10). Say so,
+   * and the press goes no further.
+   */
+  dismissUnitBio(): boolean {
+    const card = this.#unitBios.find(({ motion }) => !motion.held);
+    if (!card) return false;
+    playSound(BIO_CLOSE_SOUND);
+    const { motion } = card;
+    if (motion.closeMs === null) {
+      motion.closeFromScale = bioPose(motion, this.#animMs)!.scale;
+      motion.closeMs = this.#animMs;
+    }
+    return true;
+  }
+
+  /**
+   * A press reaching the board on a touch screen, at canvas pixel (`x`,
+   * `y`): the second of two on the same piece, close enough in time and
+   * place, opens its bio, and takes the press (iOS's touch began,
+   * 0x3b49a-0x3b538). The touch is then cancelled like any other
+   * (0x3b52c, FUN_00456900's twin): it stops showing, whatever a tap left
+   * up. Any other press only notes where it landed (0x3b54c-0x3b578).
+   */
+  doubleTapUnitBio(x: number, y: number): boolean {
+    const piece = this.#bioPieceAt(x, y);
+    const nowMs = performance.now();
+    const last = this.#lastPiecePress;
+    if (
+      piece &&
+      last?.piece === piece.key &&
+      (nowMs - last.ms) / 1000 <= BIO_DOUBLE_TAP_SECONDS &&
+      Math.hypot(x - last.x, y - last.y) <=
+        BIO_DOUBLE_TAP_POINTS * HD_PX_PER_POINT
+    ) {
+      this.#lastPiecePress = null;
+      this.#touchOnPiece = false;
+      this.#touchHeld = false;
+      this.#showTouch(false);
+      this.#openUnitBio(piece);
+      return true;
+    }
+    this.#lastPiecePress = piece && { piece: piece.key, x, y, ms: nowMs };
+    return false;
+  }
+
+  /**
+   * The desktop's way: while the right mouse button's down, the piece under
+   * the mouse shows its bio beside it, with no fly-in or sound, and any
+   * other press still goes to the board. Moving on to another piece swaps
+   * the card; letting go, or leaving the pieces, fades it out. The window's
+   * mouse messages send every move and right-button change here with
+   * `GetAsyncKeyState(VK_RBUTTON)` (libcocos2d's WindowProc, 0x10044f90,
+   * 0x10045157), and a win doesn't stop them: the dispatcher hands them to
+   * every delegate, none of which swallows (0x1005dda0).
+   * See FUN_00456950, FUN_00485740.
+   */
+  mouseOverUnitBio(x: number, y: number, rightHeld: boolean): void {
+    const piece = rightHeld ? this.#bioPieceAt(x, y) : null;
+    const held = this.#heldBio;
+    if (held?.piece === piece?.key) return;
+    if (held) held.motion.closeMs = this.#animMs;
+    this.#heldBio = piece && {
+      piece: piece.key,
+      motion: this.#openUnitBio(piece, true),
+    };
+  }
+
+  /**
+   * The piece a canvas pixel counts as on, by its key, if it's one a card
+   * can be shown for. A filled rack slot, by the remake's own hit test;
+   * otherwise the nearest unit whose tile centre is within BIO_PICK_POINTS,
+   * knocked-out bodies included: only going for good takes a piece off the
+   * list (FUN_00456590, FUN_0044f810's state 10). Items' cards aren't ported.
+   */
+  #bioPieceAt(x: number, y: number): BioPiece | null {
+    const slot = this.renderer.pixelToHandSlot(x, y);
+    if (slot !== null) {
+      const typeName = this.#hand[slot]!;
+      if (this.#database.get(typeName)?.type !== "unit") return null;
+      return {
+        key: `slot ${slot}`,
+        typeName,
+        unit: null,
+        at: this.renderer.handSlotPoint(slot),
+      };
+    }
+    let nearest: Unit | null = null;
+    let nearestDistance = (BIO_PICK_POINTS * HD_PX_PER_POINT) ** 2;
+    for (const unit of this.game.units) {
+      const at = this.renderer.tileCentrePixel(unit.x, unit.y);
+      const distance = (at.x - x) ** 2 + (at.y - y) ** 2;
+      if (distance <= nearestDistance) {
+        nearest = unit;
+        nearestDistance = distance;
+      }
+    }
+    return (
+      nearest && {
+        key: `unit ${nearest.id}`,
+        typeName: nearest.typeName,
+        unit: nearest,
+        at: this.renderer.tileCentrePixel(nearest.x, nearest.y),
+      }
+    );
+  }
+
+  /**
+   * Opens `piece`'s bio card and hands back how it's moving: flying in to
+   * the screen's middle from beside the piece (FUN_004af550's modal branch),
+   * or just there, `held`, at its piece (FUN_00485890). No art, no card - but
+   * still a motion, closed, so the caller needn't care.
+   */
+  #openUnitBio(piece: BioPiece, held = false): BioMotion {
+    const { canvas } = this.renderer;
+    const stats = this.#database.get(piece.typeName)!;
+    const background = this.#unitBioArt?.background;
+    const size = {
+      w: background?.naturalWidth ?? 0,
+      h: background?.naturalHeight ?? 0,
+    };
+    const topLeft = heldBioTopLeft(
+      piece.at,
+      size,
+      { w: canvas.width, h: canvas.height },
+      HD_PX_PER_POINT,
+    );
+    const motion: BioMotion = {
+      held,
+      from: {
+        x:
+          piece.at.x +
+          (stats.victoryUnit ? 0 : BIO_FLY_FROM_POINTS * HD_PX_PER_POINT),
+        y: piece.at.y,
+      },
+      to: held
+        ? { x: topLeft.x + size.w / 2, y: topLeft.y + size.h / 2 }
+        : { x: canvas.width / 2, y: canvas.height * BIO_CENTRE_Y_FRACTION },
+      startMs: this.#animMs,
+      closeMs: null,
+      closeFromScale: 1,
+    };
+    if (background) {
+      this.#unitBios.push({
+        motion,
+        content: this.#unitBioContentOf(piece.typeName, piece.unit),
+        portrait: this.#unitBioPortraits.get(piece.typeName) ?? null,
+      });
+    }
+    return motion;
+  }
+
+  /** What `typeName`'s card says: for a `unit` on the board, as it stands; for a tile in the rack, its type's own values - none of what changes them reaches a rack (`+0x44` location kind). */
+  #unitBioContentOf(typeName: string, unit: Unit | null): UnitBioContent {
+    const stats = this.#database.get(typeName)!;
+    const { bonusRange } = stats;
+    const magical = stats.damageType.toLowerCase() === "magic";
+    return unitBioContent({
+      name: lookupString(`Entity_${typeName}_DisplayName`, stats.name),
+      className: lookupString(`Entity_${typeName}_ClassDisplayName`, stats.cls),
+      help: lookupString(`Entity_${typeName}_ShortHelp`, ""),
+      damageWord: lookupString(magical ? "Magical" : "Physical"),
+      magical,
+      rangeWord: lookupString("Range:"),
+      hp: unit ? unit.hp : stats.hitpoints,
+      maxHp: unit ? unit.maxHp : stats.hitpoints,
+      baseMaxHp: stats.hitpoints,
+      power: unit ? effectiveStat(this.game, unit, "power") : stats.power,
+      basePower: stats.power,
+      defense: unit ? effectiveStat(this.game, unit, "defense") : stats.defense,
+      baseDefense: stats.defense,
+      resist: unit ? effectiveStat(this.game, unit, "resist") : stats.resist,
+      baseResist: stats.resist,
+      maxRange: stats.maxRange,
+      baseMaxRange: stats.maxRange,
+      bonusRange: Math.max(bonusRange.xMax, bonusRange.yMax),
+      moveRange: unit ? effectiveMoveRange(this.game, unit) : stats.moveRange,
+      baseMoveRange: stats.moveRange,
+    });
+  }
+
+  /** The bio cards for this frame (see UnitBioDraw), dropping any that have gone. */
+  #unitBioDraws(): UnitBioDraw[] {
+    const draws: UnitBioDraw[] = [];
+    this.#unitBios = this.#unitBios.filter((card) => {
+      const pose = bioPose(card.motion, this.#animMs);
+      if (!pose) return false;
+      draws.push({
+        art: this.#unitBioArt!,
+        portrait: card.portrait,
+        content: card.content,
+        ...pose,
+      });
+      return true;
+    });
+    return draws;
   }
 
   /**

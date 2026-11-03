@@ -150,6 +150,21 @@ class FakeController {
   dispose() {
     this.disposed++;
   }
+  /** The unit bio: whether a card's up to take presses, whether the next press is a double tap, and all the mouse has reported. */
+  bioOpen = false;
+  doubleTap = false;
+  readonly bioCalls: string[] = [];
+  dismissUnitBio() {
+    this.bioCalls.push("dismiss");
+    return this.bioOpen;
+  }
+  doubleTapUnitBio(x: number, y: number) {
+    this.bioCalls.push(`double tap at ${x},${y}`);
+    return this.doubleTap;
+  }
+  mouseOverUnitBio(x: number, y: number, rightHeld: boolean) {
+    this.bioCalls.push(`mouse at ${x},${y} ${rightHeld ? "held" : "up"}`);
+  }
   /** Each touchBegan and touchEnded, in order - kept apart from `calls` so the press tests read the same. */
   readonly touches: string[] = [];
   touchBegan(slot: number | null, x: number, y: number) {
@@ -224,13 +239,19 @@ function inputOn(canvas: HTMLCanvasElement) {
   canvas.setPointerCapture = (id) => void captured.add(id);
   canvas.hasPointerCapture = (id) => captured.has(id);
   canvas.releasePointerCapture = (id) => void captured.delete(id);
-  const send = (type: string, x: number, y: number) =>
+  const send = (
+    type: string,
+    x: number,
+    y: number,
+    mouse: PointerEventInit = {},
+  ) =>
     canvas.dispatchEvent(
       new PointerEvent(type, {
         clientX: 10 + x / 2,
         clientY: 20 + y / 2,
         pointerId: 1,
         bubbles: true,
+        ...mouse,
       }),
     );
   return {
@@ -238,6 +259,17 @@ function inputOn(canvas: HTMLCanvasElement) {
     move: (x: number, y: number) => send("pointermove", x, y),
     up: (x: number, y: number) => send("pointerup", x, y),
     cancel: (x: number, y: number) => send("pointercancel", x, y),
+    /** The same, from a mouse: which button changed, and which are down now. */
+    mouse: (
+      type: "down" | "move" | "up" | "cancel" | "leave",
+      x: number,
+      y: number,
+      init: { button?: number; buttons?: number } = {},
+    ) =>
+      send(type === "leave" ? "pointerleave" : `pointer${type}`, x, y, {
+        pointerType: "mouse",
+        ...init,
+      }),
     captured: () => captured.has(1),
     loseCapture: () => captured.clear(),
   };
@@ -779,4 +811,130 @@ test("the card: a loss brings none, an undo takes it away, and one still to come
   mock.timers.tick(2500);
   await settle();
   equal(cardButtons(document).length, 0);
+});
+
+// --- The unit bio -------------------------------------------------------
+
+test("a touch that isn't a double tap goes on to the board, having been checked for one", async () => {
+  const { game, input } = await started();
+  input.down(300, 200);
+  deepEqual(game.bioCalls, ["dismiss", "double tap at 300,200"]);
+  deepEqual(game.touches, ["on tile 3,2"]);
+  input.up(300, 200);
+  deepEqual(game.calls, ["tile 3,2"]);
+  deepEqual(
+    game.bioCalls,
+    ["dismiss", "double tap at 300,200"],
+    "a touch doesn't report as the mouse",
+  );
+});
+
+test("a double tap takes its press: nothing on the board or the rack hears it, nor its release", async () => {
+  const { game, input } = await started();
+  game.doubleTap = true;
+  input.down(300, 200);
+  input.up(300, 200);
+  input.down(100, 700);
+  input.up(100, 700);
+  deepEqual(game.touches, []);
+  deepEqual(game.calls, []);
+});
+
+for (const won of [false, true]) {
+  test(`an open bio takes a press ahead of everything${won ? ", even on a won board" : ""}, and it isn't a double tap`, async () => {
+    const { game, input } = await started();
+    game.bioOpen = true;
+    game.boardLocked = won;
+    for (const [x, y] of [
+      [50, 50], // the back button
+      [850, 650], // the wheel
+      [300, 200], // the board
+      [100, 700], // the rack
+    ] as const) {
+      input.down(x, y);
+      input.up(x, y);
+    }
+    deepEqual(game.bioCalls, ["dismiss", "dismiss", "dismiss", "dismiss"]);
+    deepEqual(game.touches, []);
+    deepEqual(game.calls, []);
+  });
+}
+
+test("a won board with no bio open doesn't check for a double tap", async () => {
+  const { game, input } = await started();
+  game.boardLocked = true;
+  input.down(300, 200);
+  deepEqual(game.bioCalls, ["dismiss"]);
+});
+
+test("the back button and the wheel keep their presses from the double tap", async () => {
+  const { game, input } = await started();
+  input.down(50, 50);
+  input.up(50, 900);
+  input.down(850, 650);
+  input.up(850, 650);
+  deepEqual(game.bioCalls, ["dismiss", "dismiss"]);
+});
+
+test("a mouse's left press is a touch, but never a double tap", async () => {
+  const { game, input } = await started();
+  input.mouse("down", 300, 200, { button: 0, buttons: 1 });
+  deepEqual(game.bioCalls, ["mouse at 300,200 up", "dismiss"]);
+  deepEqual(game.touches, ["on tile 3,2"]);
+  input.mouse("up", 300, 200, { button: 0, buttons: 0 });
+  deepEqual(game.calls, ["tile 3,2"]);
+});
+
+test("a mouse's right press isn't a touch: it only reports, and keeps hold of the mouse for its release", async () => {
+  const { game, input } = await started();
+  input.mouse("down", 300, 200, { button: 2, buttons: 2 });
+  deepEqual(game.bioCalls, ["mouse at 300,200 held", "dismiss"]);
+  deepEqual(game.touches, []);
+  equal(input.captured(), true);
+  input.mouse("up", 300, 200, { button: 2, buttons: 0 });
+  deepEqual(game.calls, []);
+  equal(game.bioCalls.at(-1), "mouse at 300,200 up");
+});
+
+test("the middle button isn't a touch either", async () => {
+  const { game, input } = await started();
+  input.mouse("down", 300, 200, { button: 1, buttons: 4 });
+  deepEqual(game.touches, []);
+  deepEqual(game.bioCalls, ["mouse at 300,200 up", "dismiss"]);
+});
+
+test("every mouse move reports where it is and whether the right button's down, in or out of a press", async () => {
+  const { game, input } = await started();
+  input.mouse("move", 100, 100);
+  input.mouse("move", 200, 100, { buttons: 2 });
+  input.mouse("down", 200, 100, { button: 0, buttons: 3 });
+  input.mouse("move", 200, 300, { buttons: 3 });
+  deepEqual(game.bioCalls, [
+    "mouse at 100,100 up",
+    "mouse at 200,100 held",
+    "mouse at 200,100 held",
+    "dismiss",
+    "mouse at 200,300 held",
+  ]);
+});
+
+test("a touch moving reports nothing", async () => {
+  const { game, input } = await started();
+  input.move(100, 100);
+  deepEqual(game.bioCalls, []);
+});
+
+test("the mouse leaving the board reports its buttons, and a cancelled press its own", async () => {
+  const { game, input } = await started();
+  input.mouse("leave", 950, 100);
+  equal(game.bioCalls.at(-1), "mouse at 950,100 up");
+  input.mouse("cancel", 300, 200);
+  equal(game.bioCalls.at(-1), "mouse at 300,200 up");
+});
+
+test("the browser's own right-click menu stays out of the way on the board", async () => {
+  const { game } = await started();
+  const menu = new Event("contextmenu", { cancelable: true, bubbles: true });
+  game.canvas.dispatchEvent(menu);
+  equal(menu.defaultPrevented, true);
 });

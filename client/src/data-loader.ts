@@ -66,6 +66,7 @@ export async function loadDatabase(
       name,
       type: childText(entityEl, "Type") ?? "unit",
       cls: childText(entityEl, "Class") ?? "",
+      portrait: childText(entityEl, "Portrait") ?? "",
       hitpoints: childInt(entityEl, "Hitpoints", 0),
       defense: childInt(entityEl, "Defense", 0),
       resist: childInt(entityEl, "Resist", 0),

@@ -138,7 +138,11 @@ export function make2dContextStub(
     ctx[method] = (...args: unknown[]) => {
       calls.push({ method, args });
       if (method === "measureText")
-        return { width: String(args[0] ?? "").length * 6 };
+        return {
+          width: String(args[0] ?? "").length * 6,
+          fontBoundingBoxAscent: 16,
+          fontBoundingBoxDescent: 4,
+        };
       if (method.startsWith("create")) return { addColorStop() {} };
       // jsdom has no pixel buffer behind a canvas, so this hands back a
       // blank one of the asked-for size - enough for code that reads,

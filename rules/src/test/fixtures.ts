@@ -77,6 +77,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     name: "test",
     type: "unit",
     cls: "",
+    portrait: "",
     hitpoints: 1000,
     defense: 0,
     resist: 0,
