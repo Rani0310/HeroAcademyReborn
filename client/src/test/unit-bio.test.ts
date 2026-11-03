@@ -305,6 +305,19 @@ test("exactly filling the screen to the right or the bottom isn't over the edge"
   deepEqual(heldAt(700, 250), { x: 252, y: 279 }, "a pixel over");
 });
 
+test("wherever its piece is on the board, the desktop's whole card is on screen", () => {
+  for (let x = 0; x <= 960; x += 6) {
+    for (let y = 0; y <= 720; y += 6) {
+      const corner = heldAt(x, y);
+      const where = `a piece at (${x}, ${y}) puts it at (${corner.x}, ${corner.y})`;
+      equal(corner.x >= 0, true, where);
+      equal(corner.y >= 0, true, where);
+      equal(corner.x + 418 <= 960, true, where);
+      equal(corner.y + 441 <= 720, true, where);
+    }
+  }
+});
+
 test("off both, it goes to the piece's left and rests on the bottom", () => {
   deepEqual(heldAt(700, 600), { x: 252, y: 279 });
 });

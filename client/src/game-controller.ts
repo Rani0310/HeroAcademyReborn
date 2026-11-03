@@ -3626,7 +3626,8 @@ export class GameController {
    * place, opens its bio, and takes the press (iOS's touch began,
    * 0x3b49a-0x3b538). The touch is then cancelled like any other
    * (0x3b52c, FUN_00456900's twin): it stops showing, whatever a tap left
-   * up. Any other press only notes where it landed (0x3b54c-0x3b578).
+   * up. Any other press only notes where it landed (0x3b54c-0x3b578). The
+   * desktop's card, which takes no presses, leaves the selection alone.
    */
   doubleTapUnitBio(x: number, y: number): boolean {
     const piece = this.#bioPieceAt(x, y);
@@ -3643,7 +3644,13 @@ export class GameController {
       this.#touchOnPiece = false;
       this.#touchHeld = false;
       this.#showTouch(false);
+      // The user's call, not the original's, whose cancel leaves the first
+      // tap's selection up: nothing stays selected, looping its IdleActive
+      // and its sound, behind the card.
+      this.#deselect();
+      this.#clearHandSelection();
       this.#openUnitBio(piece);
+      this.#refresh();
       return true;
     }
     this.#lastPiecePress = piece && { piece: piece.key, x, y, ms: nowMs };

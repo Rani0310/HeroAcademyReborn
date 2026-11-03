@@ -1799,6 +1799,13 @@ lowered one (255,100,100): max HP (`FUN_0044dbf0` / `+0x134`), Power
 fractions), Resist (`FUN_0044d7c0` / `+0x13c`), reach (`+0x14c`), movement
 (`FUN_0044de70` / `+0x144`). The current HP is never toned.
 
+**A change from the original, at the user's asking (2026-11-02).** The
+original's touch cancel leaves the first tap's selection up, so the unit goes
+on looping its IdleActive and its sound behind the card. Here, entering the
+touch's card clears it: the selected unit, or a readied rack tile. It doesn't
+come back with the card closing. The desktop's card takes no presses, so
+it leaves the selection alone.
+
 Ported in `client/src/unit-bio.ts` (the gesture's numbers, the rows and their
 tones, the motion, the mouse card's corner), `client/src/render.ts`
 (`#drawUnitBio`, the `BIO_*` layout), `client/src/game-controller.ts`

@@ -333,15 +333,16 @@ export async function startGame(
     reportMouse(event);
     // An open bio takes every press, ahead of anything else on the screen.
     if (game.dismissUnitBio()) return;
-    // Once the challenge is won, the end card takes every touch: nothing
-    // on the board, the dock, the wheel or the back button answers one.
-    if (game.boardLocked) return;
     // Only the left button is a touch. Keep the right's release coming,
-    // wherever the mouse has got to by then.
+    // wherever the mouse has got to by then - even on a won board, where
+    // it can still show a unit's bio.
     if (event.button !== 0) {
       canvas.setPointerCapture(event.pointerId);
       return;
     }
+    // Once the challenge is won, the end card takes every touch: nothing
+    // on the board, the dock, the wheel or the back button answers one.
+    if (game.boardLocked) return;
     const { x, y } = toCanvasPixels(event);
     if (game.renderer.pixelOnBackButton(x, y)) {
       canvas.setPointerCapture(event.pointerId);

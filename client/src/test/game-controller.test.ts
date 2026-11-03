@@ -10832,6 +10832,84 @@ test("a double tap during a press on a piece forgets it was on one", async () =>
   equal(b.advance(200).healthBarOpacity.get(b.unit("knight").id), 1);
 });
 
+test("entering a bio drops the first tap's selection: its highlights go at once, and its IdleActive with them", async () => {
+  const b = await board(STANDARD, {}, {}, [], { ...PUPPET_ART, ...BIO_ART }, [
+    "knight",
+  ]);
+  const knight = b.unit("knight");
+  const [px, py] = tileCentre(2, 2);
+  b.game.doubleTapUnitBio(px, py);
+  b.game.handleTileClick(2, 2);
+  equal(b.game.selectedUnit, knight);
+  ok(b.frames.at(-1)!.moveRange.size > 0);
+  b.advance(100);
+  equal(b.clip(knight), "IdleActive");
+  equal(b.game.doubleTapUnitBio(px, py), true);
+  equal(b.game.selectedUnit, null);
+  equal(b.frames.at(-1)!.moveRange.size, 0, "redrawn with the press");
+  equal(b.frames.at(-1)!.unitBios.length, 1);
+  b.advance(100);
+  ok(b.clip(knight) !== "IdleActive");
+  b.game.dismissUnitBio();
+  b.advance(1000);
+  equal(b.game.selectedUnit, null, "and it doesn't come back with the card");
+  ok(b.clip(knight) !== "IdleActive");
+});
+
+test("entering a bio lets the ponder loop go: it fades out with the selection, there and then", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.doubleTapUnitBio(px, py);
+  b.game.handleTileClick(2, 2);
+  deepEqual(fadesOf(PONDER), [[1, 1]], "looping while the knight's selected");
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(px, py), true);
+  deepEqual(fadesOf(PONDER), [
+    [1, 1],
+    [0, 0.5],
+  ]);
+  b.advance(1000);
+  equal(timesHeard(PONDER), 1, "and closing the card doesn't bring it back");
+  b.game.dismissUnitBio();
+  b.advance(1000);
+  equal(timesHeard(PONDER), 1);
+});
+
+test("the desktop's card keeps the ponder loop going, with its selection", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(3, 2);
+  b.game.handleTileClick(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(1000);
+  deepEqual(fadesOf(PONDER), [[1, 1]]);
+});
+
+test("entering a bio from the rack un-readies the first tap's tile", async () => {
+  const b = await bioBoard(WITH_ARCHER_IN_ZONE, {
+    hand: ["bioMage"],
+    deployZone: ZONE,
+  });
+  // Draw once, so the rack's in place to be pressed.
+  b.advance(0);
+  b.game.doubleTapUnitBio(262, 700);
+  b.game.handleHandClick(0);
+  ok(b.frames.at(-1)!.deployTargets.size > 0, "readied");
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(262, 700), true);
+  equal(b.frames.at(-1)!.deployTargets.size, 0);
+});
+
+test("the desktop's card leaves the selection alone: you can look while you play", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(3, 2);
+  b.game.handleTileClick(2, 2);
+  equal(b.game.selectedUnit, b.unit("knight"));
+  b.game.mouseOverUnitBio(px, py, true);
+  equal(b.game.selectedUnit, b.unit("knight"));
+  b.game.mouseOverUnitBio(px, py, false);
+  equal(b.game.selectedUnit, b.unit("knight"));
+});
+
 test("a press takes the open card down: its sound, then 0.9 size and fading, gone at 0.15s", async () => {
   const b = await bioBoard();
   equal(b.game.dismissUnitBio(), false, "no card, nothing taken");
