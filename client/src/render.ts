@@ -4,6 +4,7 @@ import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
 import { BANNER_MARGIN_POINTS } from "./big-attack-banner.js";
+import { fitFontSize } from "./player-banner.js";
 import {
   CHAIN_LENGTH_SCALE_PER_POINT,
   CHAIN_LIFT_POINTS,
@@ -145,6 +146,48 @@ const AP_ARROW_OFFSET_POINTS = { x: -16, y: 2.5 };
 /** Gem i is anchored by its bottom-left corner (the wedge's point) on the wheel center, rotated by FIRST + i*STEP degrees (cocos: positive = clockwise, same as canvas) - one 72° pie slice per AP. */
 const AP_GEM_FIRST_ROTATION_DEG = -91;
 const AP_GEM_STEP_DEG = -72;
+
+// The player banners across the top (see player-banner.ts): GameScene's
+// layout from the Steam binary (0x47b004-0x47b345 for the art, 0x47fa99-
+// 0x47fce7 for the labels and bars), the same in the iOS one. Cocos points
+// from the screen's middle (x, + right) and its top edge (y, + down),
+// doubled into -hd pixels like the wheel's. Left side first, then right.
+/** Both ribbons' middles, each anchored at the screen's middle by its inner end. */
+const BANNER_Y_POINTS = 20;
+/** The VS badge's centre, on the screen's middle. */
+const VS_BADGE_Y_POINTS = 16;
+/** Each name's box: its outer edge's middle. The box is 84x16 points. */
+const BANNER_NAME_POINTS = [
+  { x: -105, y: 20 },
+  { x: 106, y: 20 },
+] as const;
+const BANNER_NAME_BOX_WIDTH_POINTS = 84;
+/** A name's font size, which a long name shrinks from, down to the smallest (the label's minimum size). */
+const BANNER_NAME_FONT_POINTS = 16;
+const BANNER_NAME_MIN_FONT_POINTS = 8;
+/** Each bar's outer top corner. */
+const BANNER_BAR_POINTS = [
+  { x: -107, y: 4 },
+  { x: 108, y: 4 },
+] as const;
+/** Each number's inner edge, at its middle. */
+const BANNER_NUMBER_POINTS = [
+  { x: -25, y: 8 },
+  { x: 28, y: 8 },
+] as const;
+const BANNER_NUMBER_FONT_POINTS = 22;
+/** The fonts en.lproj/Localized.cfg names for the labels: `detailsFont` for the names, `headerFont` for the numbers (both in index.html's @font-face). */
+const BANNER_NAME_FONT = "BlambotFXProLightBB";
+const BANNER_NUMBER_FONT = "BlambotFXProHeavyLowerCapsBB";
+/** The numbers' colour, (240, 240, 240); the names keep a label's default white. */
+const BANNER_NUMBER_COLOR = "rgb(240, 240, 240)";
+/**
+ * Each label's drop shadow, from its DropShadowInfo (offset x, offset y,
+ * alpha, brightness 0 = black, blur), offsets in points. The DLL's own
+ * blur filter isn't recovered; its radius goes to the canvas's shadowBlur.
+ */
+const BANNER_NAME_SHADOW = { x: 1, y: 1, alpha: 0.75, blur: 1.5 };
+const BANNER_NUMBER_SHADOW = { x: 0.9, y: 1.7, alpha: 0.75, blur: 0.5 };
 
 // The academy door, left of the action-point wheel: the deck's tiles come
 // out of it, and dropping a dock tile into it swaps that tile (not wired up
@@ -532,6 +575,37 @@ export interface HealthBarImages {
 }
 
 /**
+ * The player banners across the top of the board this frame - see
+ * player-banner.ts and game-controller.ts's #playerBannerDraw(). Their
+ * bars are drawn in the health-bar art (`healthBarImages`).
+ */
+export interface PlayerBannerDraw {
+  /** UI/PlayerBanner.png: a grey ribbon curling down at its right end. The left side draws it mirrored. */
+  banner: HTMLImageElement;
+  /** VsBadge.png - null if it failed to load, and then it isn't drawn. */
+  vsBadge: HTMLImageElement | null;
+  /** How visible both numbers are, 0-1: they only show while the screen is touched. */
+  numberOpacity: number;
+  /** The left side (player 0), then the right (player 1). */
+  sides: [PlayerBannerSide, PlayerBannerSide];
+}
+
+/** One side of the player banners - see PlayerBannerDraw. */
+export interface PlayerBannerSide {
+  /** The banner's `_Color` mask tinted in the player's colour, drawn over the grey ribbon - null with no mask or no colour. */
+  tint: HTMLCanvasElement | null;
+  name: string;
+  /** The pool's percentage, or how many units the side has left - see player-banner.ts's bannerNumber. */
+  number: string;
+  /** How much of the bar the green fill covers, 0-1. */
+  fill: number;
+  /** Where the yellow trail behind it has got to, 0-1. */
+  trail: number;
+  /** The red low-health pulse's opacity, 0-1. */
+  lowWarning: number;
+}
+
+/**
  * One aura effect to draw on a unit this frame - its sampled pose plus
  * where it goes: `at`, its origin from the unit's tile centre in puppet
  * units, +y down, the unit's facing already applied (see puppet-loader.ts's
@@ -808,7 +882,7 @@ export interface RenderState {
   handPoses: Map<number, PuppetPose>;
   /** The dock tile the player is currently dragging toward the board (see game-controller.ts's #handDrag): its sampled "PickedUp" pose and the canvas-pixel point (the pointer) to draw its feet at. Drawn last, on top of every other layer. Null when nothing is being dragged; its dock slot is then omitted from `handPoses`. */
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
-  /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change - see game-controller.ts's HEALTH_BAR_SHOWN_SECONDS. A unit with no entry shows none, unless a unit is selected, which shows every bar. */
+  /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change or a touch - see game-controller.ts's HealthBarShow. A unit with no entry shows none. */
   healthBarOpacity: Map<number, number>;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one, or still waiting for the hit to land (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
@@ -862,6 +936,8 @@ export interface RenderState {
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
   /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
   backButton: BackButtonDraw | null;
+  /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
+  playerBanner: PlayerBannerDraw | null;
   /** The puzzle script's hint arrow, or null when it isn't showing one (or its art/target couldn't be resolved) - see ArrowDraw. */
   arrow: ArrowDraw | null;
   /** The won/lost celebration puppets, back to front (the burst, then its banner). Empty until the challenge is over. */
@@ -1057,6 +1133,9 @@ export class Renderer {
     this.#drawHighlights(state);
     this.#drawDeployZone(state);
     this.#drawSelectionOutline(state);
+    // The original puts the banners on the same scene as the units, under
+    // them: a top-row unit's head is drawn over the ribbon's bottom edge.
+    this.#drawPlayerBanners(state);
     // Drawn after the ground-plane highlights but before any unit, so the
     // player's units stand in front of the parapet (as in the real game's
     // screen) while it still sits over the board's foreground apron. The
@@ -1107,9 +1186,7 @@ export class Renderer {
               state.artOffsets.get(unit.id) ?? { x: 0, y: 0 },
               state.unitScales.get(unit.id) ?? 1,
               state.unitHops.get(unit.id),
-              state.selectedUnit !== null
-                ? 1
-                : (state.healthBarOpacity.get(unit.id) ?? 0),
+              state.healthBarOpacity.get(unit.id) ?? 0,
               hp,
               state.effectHp.get(unit.id) ?? hp,
               state.healthBarImages,
@@ -1256,6 +1333,137 @@ export class Renderer {
       Math.abs(pixelX - c.x) <= bg.naturalWidth / 2 &&
       Math.abs(pixelY - c.y) <= bg.naturalHeight / 2
     );
+  }
+
+  /**
+   * The player banners (see PlayerBannerDraw), in the original's order on
+   * the scene: both ribbons with their colour over them (z 5), the VS badge
+   * and the names (z 6), the bars (z 7), then the numbers (z 8).
+   */
+  #drawPlayerBanners(state: RenderState): void {
+    const banners = state.playerBanner;
+    if (!banners) return;
+    const { ctx } = this;
+    const mid = this.canvas.width / 2;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+
+    // Each ribbon is anchored at the middle by its inner end. The left one
+    // is mirrored (setFlipX), so its curl is at the far left; its colour,
+    // a child lying exactly over it, is mirrored with it.
+    const top = px(BANNER_Y_POINTS) - banners.banner.naturalHeight / 2;
+    banners.sides.forEach((side, i) => {
+      ctx.save();
+      ctx.translate(mid, top);
+      if (i === 0) ctx.scale(-1, 1);
+      ctx.drawImage(banners.banner, 0, 0);
+      if (side.tint) ctx.drawImage(side.tint, 0, 0);
+      ctx.restore();
+    });
+
+    const badge = banners.vsBadge;
+    if (badge) {
+      ctx.drawImage(
+        badge,
+        mid - badge.naturalWidth / 2,
+        px(VS_BADGE_Y_POINTS) - badge.naturalHeight / 2,
+      );
+    }
+
+    // The names, each in its box from the outer edge, shrinking to fit.
+    ctx.save();
+    this.#setLabelShadow(BANNER_NAME_SHADOW);
+    ctx.fillStyle = "#ffffff";
+    ctx.textBaseline = "middle";
+    banners.sides.forEach((side, i) => {
+      const font = (size: number) =>
+        `${size}px "${BANNER_NAME_FONT}", sans-serif`;
+      const size = fitFontSize(
+        (s) => {
+          ctx.font = font(s);
+          return ctx.measureText(side.name).width;
+        },
+        px(BANNER_NAME_FONT_POINTS),
+        px(BANNER_NAME_MIN_FONT_POINTS),
+        px(BANNER_NAME_BOX_WIDTH_POINTS),
+      );
+      ctx.font = font(size);
+      ctx.textAlign = i === 0 ? "left" : "right";
+      const at = BANNER_NAME_POINTS[i]!;
+      ctx.fillText(side.name, mid + px(at.x), px(at.y));
+    });
+    ctx.restore();
+
+    // The bars: the left fills from its outer (left) end, the right from
+    // its outer (right) end. The other pieces are children of the fill,
+    // centred on it: the background, the red pulse, then the trail.
+    const { background, main, effect, lowWarning } = state.healthBarImages;
+    if (main) {
+      const w = main.naturalWidth;
+      const h = main.naturalHeight;
+      banners.sides.forEach((side, i) => {
+        const at = BANNER_BAR_POINTS[i]!;
+        const x = mid + px(at.x) - (i === 0 ? 0 : w);
+        const y = px(at.y);
+        const centred = (img: HTMLImageElement) => ({
+          x: x + (w - img.naturalWidth) / 2,
+          y: y + (h - img.naturalHeight) / 2,
+        });
+        if (background) {
+          const c = centred(background);
+          ctx.drawImage(background, c.x, c.y);
+        }
+        if (lowWarning && side.lowWarning > 0) {
+          const c = centred(lowWarning);
+          ctx.save();
+          ctx.globalAlpha = side.lowWarning;
+          ctx.drawImage(lowWarning, c.x, c.y);
+          ctx.restore();
+        }
+        if (effect && side.trail > side.fill) {
+          const c = centred(effect);
+          this.#drawBarFraction(
+            effect,
+            c.x,
+            c.y,
+            effect.naturalWidth,
+            effect.naturalHeight,
+            side.trail,
+            i === 1,
+          );
+        }
+        this.#drawBarFraction(main, x, y, w, h, side.fill, i === 1);
+      });
+    }
+
+    // The numbers, out from the badge, over the bars' inner ends.
+    if (banners.numberOpacity > 0) {
+      ctx.save();
+      ctx.globalAlpha = banners.numberOpacity;
+      this.#setLabelShadow(BANNER_NUMBER_SHADOW);
+      ctx.fillStyle = BANNER_NUMBER_COLOR;
+      ctx.font = `${px(BANNER_NUMBER_FONT_POINTS)}px "${BANNER_NUMBER_FONT}", sans-serif`;
+      ctx.textBaseline = "middle";
+      banners.sides.forEach((side, i) => {
+        const at = BANNER_NUMBER_POINTS[i]!;
+        ctx.textAlign = i === 0 ? "right" : "left";
+        ctx.fillText(side.number, mid + px(at.x), px(at.y));
+      });
+      ctx.restore();
+    }
+  }
+
+  /** Sets a banner label's drop shadow - see BANNER_NAME_SHADOW. */
+  #setLabelShadow(shadow: {
+    x: number;
+    y: number;
+    alpha: number;
+    blur: number;
+  }): void {
+    const { ctx } = this;
+    ctx.shadowColor = `rgba(0, 0, 0, ${shadow.alpha})`;
+    ctx.shadowOffsetX = shadow.x * HD_PX_PER_POINT;
+    ctx.shadowOffsetY = shadow.y * HD_PX_PER_POINT;
+    ctx.shadowBlur = shadow.blur * HD_PX_PER_POINT;
   }
 
   /** Draws the wheel, then the undo arrow, then each gem wedge, then its effects on top - the original's child z-order (arrow 2, gems 3, the stomp's gem 10). */
@@ -2392,7 +2600,7 @@ export class Renderer {
     }
   }
 
-  /** Draws `img` clipped to its own left `fraction` (both source-sampled and destination-sized by that same fraction, so a gradient/highlight in the art keeps its proportions instead of a partial sample getting stretched back out to full width) - the shared draw used for both the main fill and the effect trail below. */
+  /** Draws `img` clipped to its own left `fraction` - or its right, `fromRight`, for a bar that fills right to left (a CCProgressTimer of type 3) - both source-sampled and destination-sized by that same fraction, so a gradient/highlight in the art keeps its proportions instead of a partial sample getting stretched back out to full width. The shared draw for every bar's fill and trail. */
   #drawBarFraction(
     img: HTMLImageElement,
     x: number,
@@ -2400,16 +2608,18 @@ export class Renderer {
     w: number,
     h: number,
     fraction: number,
+    fromRight = false,
   ): void {
     const f = Math.max(0, Math.min(1, fraction));
     if (f <= 0) return;
+    const sourceWidth = img.naturalWidth * f;
     this.ctx.drawImage(
       img,
+      fromRight ? img.naturalWidth - sourceWidth : 0,
       0,
-      0,
-      img.naturalWidth * f,
+      sourceWidth,
       img.naturalHeight,
-      x,
+      fromRight ? x + w - w * f : x,
       y,
       w * f,
       h,

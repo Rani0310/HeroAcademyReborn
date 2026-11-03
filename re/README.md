@@ -1363,7 +1363,7 @@ animate = 1, and the moment the change lands.
   (`stopAllActions`) and starts over. The HUD's two player bars
   (`0x47ffd2`, flag `+0x11c` set at `0x480091`) run a plain `Show` in place
   of the fade-out, so they stay up. That flag also gates their low-health
-  warning (25% or less, `FUN_004870f0`).
+  warning (below 25%, `FUN_004870f0`).
 - **How it fills.** After the delay the main fill snaps to the new value
   (`ProgressFromTo(0.01)`). The trail waits 0.4s more, then catches up over
   0.2s with an ease-out of rate 2 (`0x486fcf`-`0x487075`).
@@ -1397,6 +1397,284 @@ at once. The trail holds at 600 for 0.4s, then eases down over 0.2s, and
 the bar has faded 1.2s after it appeared.
 
 Not ported: the potion's 0.5s.
+
+### The player banners (confirmed 2026-10-31)
+
+The blue and red ribbons across the top of the board, with the VS badge
+between them. Read from the Steam exe and cross-checked in the iOS binary
+(the same builder at `0xd6be0`, the same constants), then measured against
+the user's iPhone screenshot: every position below matched it to within a
+point.
+
+**Who builds what.** `GameScene::init` (`FUN_0047a1d0`) makes the art;
+`FUN_0047fa40` (called from `setGame`, `FUN_0047d020`) makes the labels and
+the bars. All of them are children of the scene, which is also what the
+units hang off. So the banners (z 5) sit *under* the units
+(`10 × (rows − row) + 10`), as the screenshot shows: a top-row orc's head is
+drawn over the banner's bottom edge. The damage numbers (z 2000) are over
+everything.
+
+All positions are cocos points from the screen's centre (`W/2`) and top
+(`H`); the remake doubles them into -hd pixels.
+
+| piece | art / text | where | anchor | z |
+| --- | --- | --- | --- | --- |
+| left banner (`+0x24c`) | `UI/PlayerBanner.png`, **flipped X** | (W/2, H−20) | (1, 0.5) | 5 |
+| right banner (`+0x250`) | `UI/PlayerBanner.png` | (W/2, H−20) | (0, 0.5) | 5 |
+| VS badge (`+0x248`) | `VsBadge.png` | (W/2, H−16) | centre | 6 |
+| left name (`+0x120`) | "You" | (W/2−105, H−20) | (0, 0.5), left-aligned | 6 |
+| right name (`+0x124`) | "Opponent" | (W/2+106, H−20) | (1, 0.5), right-aligned | 6 |
+| left bar (`+0x138`) | `UI/Health-*.png`, fills left to right | (W/2−107, H−4) | (0, 1) | 7 |
+| right bar (`+0x13c`) | the same, fills right to left | (W/2+108, H−4) | (1, 1) | 7 |
+| left number (`+0x12c`) | "100%" | (W/2−25, H−8) | (1, 0.5) | 8 |
+| right number (`+0x128`) | "100%" | (W/2+28, H−8) | (0, 0.5) | 8 |
+
+- **Layout mode.** `[0x59e8bc]` is 2 for the large (iPad) layout, picked
+  from the window size unless `forceLayoutMedium` is set (`0x4ba4d0`). It
+  swaps in `UI/PlayerBanner-iPad.png` (350 wide) and moves the avatars 8
+  points out and down. The remake uses the medium layout's -hd art, like
+  every other screen, so it's `PlayerBanner-hd.png` (318×78).
+- **Sides.** Player 0 is always on the left, player 1 on the right; the
+  layout above is per side and never changes. What follows the local
+  player (`game+0x28`, `FUN_004810f0`) is which label object says "You":
+  `+0x120`, `+0x12c` and `+0x138` are built on the local player's side. In
+  a challenge the human is player 0.
+- **Colour.** Each banner has a `_Color` child sprite (anchor (0, 0), so
+  it lies exactly over its banner, flipped with it) drawn *over* the grey
+  banner. It is created blue (50, 50, 235) and red (234, 50, 50), then
+  tinted with the player's own colour at the end of `FUN_0047fa40`
+  (`FUN_0045c020`/`FUN_0045c0a0`, falling back to the first entry of
+  PlayerColors.xml's home and away lists). The mask's face is
+  semi-transparent white (alpha about 178), so the grey shows through.
+- **Names.** `CCLabelTTF` in a box of 84×16 points, size 16, with a
+  minimum size of 8: the DLL's text renderer (`0x100467b0`) steps the size
+  down one pixel at a time until the text fits the box's width. White,
+  with `DropShadowInfo(1, 1, 0.75, 0, 1.5)`: offset (1, 1) points times the
+  content scale, alpha 0.75, brightness 0, blur 1.5 (field order from the
+  DLL's getters, `0x10001bf0`-`0x10001c20`). The font is the `DetailsFont`
+  setting, which `en.lproj/Localized.cfg` sets to `BlambotFXProLightBB`. In
+  a game flagged `+0xa84` bit 4 (a challenge) `setGame` sets the text to
+  the localized "You" and "Opponent" (`0x47d324`, `0x47d34e`); otherwise
+  the players' names. The localized strings are `"You"` and `"Opponent"`.
+- **Numbers.** `CCLabelTTF`, size 22, `HeaderFont`
+  (`BlambotFXProHeavyLowerCapsBB`), colour (240, 240, 240),
+  `DropShadowInfo(0.9, 1.7, 0.75, 0, 0.5)`, created at **opacity 0**. The
+  text (`FUN_00480f00`) is either:
+  - with `useVictoryHealthPool` on (settings.xml: true; also the default,
+    `0x4a87e9`) and the player's pool holding any max HP
+    (`FUN_00488330`): the pool fraction as a percentage,
+    trunc(100 × f + 0.5), then "%". A fraction above 0 never shows 0%:
+    it shows 1%.
+  - otherwise, with `splitTileChest` on (settings.xml has it): how many
+    units the player still has (`FUN_00488260`): standing units on the
+    board, in the rack (`player+0x1c`) and in the player's own chest
+    (`player+0x3c`). Counted by `FUN_00454880`: not knocked out (state 9)
+    or gone (state 10), and the type has `<KeepsPlayerInGame/>` (type flag
+    `+0x198` bit 0, `0x48fc1d`). Every hero has it; the crystals, the
+    dispenser, the sentry, the train and the bamboo don't. Without
+    `splitTileChest` it shows `player+0x14`.
+  The text is rewritten with a fraction of −1 ("work it out now") from
+  the action executor, the attack resolver and several other state
+  changes, so it follows the live game state.
+- **When the numbers show.** While the screen is touched, and after a
+  tap on one of your own pieces until the next touch ends (see "The touch
+  and the tap hold" below). `FUN_0047ced0` stops both labels' actions and
+  runs `FadeTo(0.075, 255)`; `FUN_0047cf80` runs `FadeTo(0.075, 0)`. The
+  fade-in is skipped once `Game` vfunc `+0x38` is true (`+0xa84` bit 0,
+  set by vfunc `+0x28` just after the turn's undo snap: a submitted turn).
+  The same two calls fade every unit's health bar in and out too.
+- **The bars** are the unit health bar class (`FUN_004868a0`) on
+  `UI/Health-MainBar.png`, `CCProgressTimer` type 2 (left to right) or 3
+  (right to left). The HUD flag `+0x11c` (`0x480091`) makes them stay up
+  rather than fade, and turns on their low warning. They are set from:
+  - `FUN_00435070`, the unit bar update: when the unit's type is
+    `<VictoryUnit/>` (`+0x199` bit 2), its owner's HUD bar moves too, with
+    the same animate flag and delay, to the pool fraction the action
+    record stores for that player (`record + 0x70 + 4 × player`). Same
+    motion as a unit bar: the fill snaps at the delay, the trail follows
+    0.4s later over 0.2s. A second crystal hit in the same action restarts
+    it (`stopAllActions`), so the last one's delay wins. Each move starts
+    from the bar's value when it's scheduled.
+  - `FUN_00481180`, a snap with no animation to the live pool fraction:
+    `setGame` (`0x47d79a`), the undo and reset buttons (`0x47eb99`), turn
+    start (`0x48412a`) and the script's UI show/hide (`0x4852a8`). The
+    undo snap (`FUN_0042af30`, `0x42ba85`) sets the stored fractions the
+    same way.
+  - A player with no pool gets 0 / 0: NaN. The DLL's `clampf`
+    (`0x1004e200`) turns NaN into the maximum, so that bar is full.
+- **Low warning** (`FUN_004870f0`), HUD bars only: below 25% (`fcomp 25`
+  at `0x486ec5` then `test ah, 5`: exactly 25 and NaN both miss) the red
+  `UI/Health-LowWarning.png`, which sits under the fill and the trail
+  (children at z −2, −1 and 0 of the fill, with the background at −3), runs
+  `Sequence(Delay(delay), Show, Repeat(Sequence(EaseSineInOut(FadeTo(0.95,
+  0)), EaseSineInOut(FadeTo(0.75, 178)))))` from opacity 0, unless it's
+  already pulsing. So the empty part of the bar pulses red. At 25% or more it
+  stops at once, drops to opacity 0, and hides after the delay. The unit
+  bars never get it.
+- **`<hideUI name="PlayerBanner"/>`** (puzzle001 and puzzle002) hides all
+  of it: names, numbers, bars, both banners, their colour, the badge
+  (`0x485190`).
+- **Not in a challenge.** A profile avatar (`+0x150`/`+0x154`) only appears
+  when the player's game entry has an avatar path (`0x4801e2`; the
+  fallback at `0x5908a8` is an empty string): an `ArialRoundedMTBold`
+  button at (W/2−123, H−17) / (W/2+124, H−17), scale 0.25 (0.375 on iPad),
+  mirrored for the right side. A hidden "x1" `BigNotify.fnt` label sits at
+  (W/2−130, H−29) / (W/2+120, H−29).
+
+Ported in `client/src/player-banner.ts` (the number's text, the unit count,
+the pool fraction and NaN-as-full, the low threshold and pulse, the names'
+shrink-to-fit, the fades), `client/src/render.ts`
+(`#drawPlayerBanners`, the layout constants `BANNER_*`), and
+`client/src/game-controller.ts` (`#playerBannerDraw`, `touchBegan` /
+`touchEnded`, `#snapPoolBars` at setup, undo/reset and a new turn,
+`#movePoolBarWith` from each unit bar move, `#setLowWarning`). The pool is
+the puzzle's `victoryHealthPool="true"` units (`#victoryPoolUnitIds`).
+`<KeepsPlayerInGame/>` and `<useVictoryHealthPool>` are parsed into the
+rules' `UnitStats` and `GameSettings`.
+
+Checked in headless Chromium on challenge082 against the user's iPhone
+screenshot: every piece lands where it does there.
+
+Not ported: the avatars and players' names (no online games yet), the
+"x1" label, the large layout, `splitTileChest` (the remake always gives
+each player their own chest, as the shipped setting does), the refresh
+from the script's show/hide, and the submitted-turn check.
+
+### The touch and the tap hold (confirmed 2026-11-02)
+
+A finger on the board shows the banners' numbers and every unit's health
+bar. Let go, and they fade back out, unless the touch was a tap on one of
+your own pieces: then they stay up until the next touch ends. That's what
+makes them look tied to a selected unit, though nothing in it looks at the
+selection. The user saw both on the original before this was read out.
+
+**Who gets the touch.** `Game` is a targeted touch delegate (its second
+vtable, at `Game + 0x1c`, holds `0x456300` began, `0x456740` moved,
+`0x456890` ended, `0x456900` cancelled), registered at `0x4561ee` with
+priority 3 and swallowing the touches it claims, so the scene's own
+handlers (`0x47c7a0` began, `0x47cc10` ended) never see those. A touch
+`Game` doesn't claim goes to the scene, which shows it on the press
+(`FUN_0047ced0`) and stops on the release (`FUN_0047cf80`).
+
+**Game's touch began** (`0x456300`; fields below are from the delegate,
+`Game + 0x1c`):
+
+1. Holding (`+0xa74` = 1, state `+0xa78` = 3, a piece in `+0xa60`): clear
+   `+0xa74` and claim the touch. Nothing new is shown; it's still up.
+2. Otherwise, find the nearest piece in its list (`+0xa50`) that
+   `FUN_004433d0` passes, within 40 points (distance squared ≤ 1600, from
+   the piece's node position). If its own touch began claims it (Entity's,
+   `0x443790`, does whenever `FUN_004433d0` passes), it becomes `+0xa60`.
+   Failing that, a touch on the player's chest (vfunc `+0x30`) opens it
+   (`0x47ec30`), unless the turn is submitted. Either way the touch is
+   shown (`FUN_0047ced0`, `0x456560`), and with a piece the state is 1.
+
+**Moved** (`0x456740`): past the drag distance, the state becomes 2 and
+the move goes to the piece. **Ended** (`0x456890`): in state 1 (a piece,
+not dragged), the state becomes 3 with `+0xa74` = 1 and nothing else
+happens, so the touch stays shown. Otherwise the state goes back to 0, the
+touch stops showing (`FUN_0047cf80`), and the piece gets the release (its
+`0x443c00`, which acts there). **Cancelled** (`0x456900`): state 0, stop
+showing, and the piece gets the cancel.
+
+So after a tap on a piece, the next touch is the held piece's, wherever it
+lands, and its release ends the hold, whether it was a tap, a drag, or on
+another piece.
+
+**What counts as a piece** (`FUN_004433d0`): an entity of the local
+player's that is
+
+- selectable: not `<NotSelectable/>` (type flag `+0x198` bit 4, set by
+  default and cleared at `0x4901de`; the crystals), and with
+  `<SelectableOnlyOnTileRack/>` (bit 5, `0x4901fa`; the bamboo) only in
+  the rack (`+0x44` location kind 1);
+- not gone (state 10), and not knocked out (state 9) unless its type has
+  `<CanRespawn/>` (`+0x19d` bit 4), which no shipped type does;
+- not in state 0 or 7 (7 is an equipped item);
+- in a game where it's the local player's turn (`FUN_0045a780`; always,
+  in a challenge: `+0xa84` bit 4), and not a submitted turn.
+
+**The unit bars** (`FUN_00477960`, `FUN_00477ac0`, over every cell of the
+board). For each unit with a bar (a knocked-out body keeps its view, so
+its empty bar shows too): set the bar to the unit's live HP with no
+animation (`FUN_0043f690`, which goes through `FUN_00486eb0` with animate
+0: that stops the bar, its fill and its trail first, so a hit still in
+flight snaps to where it ends), stop the bar's actions, show it, and
+`FadeTo(0.1, 255)`. The release does the same, then
+`Sequence(FadeTo(0.1, 0), Hide)`. Since each of these and each HP change's
+show (`FUN_00486eb0`) stop whatever the bar was doing, whichever ran last
+wins, and each fades from the opacity the bar has then. A bar starts at
+opacity 0, hidden (`0x43e8f9`). So a tap that attacks lets go of the touch
+just before the hit's show starts: the target's bar, still up, holds there
+until the hit lands, while the others fade.
+
+The same calls also show each unit's attachments' helper icons
+(`FUN_0043fcb0`, from the item type's `<HelperIconInfo offsetX offsetY
+scale>`, type `+0x210`) and hide them again (`FUN_0043ffb0`). Sixteen types
+have one: the gear and buffs (armor, weapon, resistHelm, scroll, beer,
+manaVial, meat, runicThreading, spikePlate, blastPlate, comboPotion) and
+the TF2 items.
+
+Ported in `client/src/game-controller.ts`: `touchBegan` / `touchEnded`
+(the hold, from `#touchOnPiece` and `#touchHeld`), `#touchablePiece`,
+`#showTouch` (the numbers, and each unit's bar snapped and faded), and
+`HealthBarShow` / `healthBarOpacity` (whichever ran last wins, from the
+opacity then). `bootstrap.ts` calls them for a press on the board or the
+dock, a tap being a release that never moved past its drag distance and
+wasn't cancelled. `<NotSelectable/>` and `<SelectableOnlyOnTileRack/>` are
+parsed into the rules' `UnitStats`. The remake used to show every unit's
+bar while a unit was selected; that's gone.
+
+Not ported: the helper icons; the 40-point nearest-piece pick (a press
+counts as on a piece by the remake's own tile and dock-slot hit tests,
+the same ones its selection uses); the original's drag distance
+(`0x456740`, from `FUN_00437c00`; the remake's `DRAG_THRESHOLD_PX` of 6 is
+by eye); the held piece taking the next touch wherever it lands (the
+remake handles that touch as a fresh one); the chest; and the
+submitted-turn check.
+
+### The board after a win (confirmed 2026-11-02)
+
+Once a challenge is won, nothing on the board answers a touch: not a unit,
+the rack, the wheel or the back button, and holding the board shows no
+bars. The user saw it on the original first.
+
+- **What does it.** `<victory/>` and `<defeat/>` are both
+  `PuzzleVictoryResult` (vtable `0x52483c`, its run at `FUN_004a0710`;
+  `+0x8` says which). It ends the game (`FUN_0045bad0`: each player's
+  `+0x18` cleared, Game `+0xa68` = 1), refreshes the HUD (`FUN_00481210`),
+  sets Game `+0xa84` bit 3, starts the celebration (`FUN_00482260`), and
+  builds the end card: a `PuzzleCompleteLayer` (`0x49ca20`, vtable
+  `0x5241f4`) with "Next Challenge" or "Next Tutorial" for a win, "Retry"
+  for a loss, added to the scene at z 10001 (`0x4a0913`).
+- **Why nothing else gets a touch.** The layer's content size is the whole
+  window (`getWinSize`, `0x49caa3`). It registers through Button's
+  `registerWithTouchDispatcher` (`0x4879f0`): a targeted delegate at
+  priority 0 that swallows. Its touch began is `return true` (`0x4899c0`),
+  so it claims every touch. The DLL's `forceAddHandler` (`0x1005e690`)
+  inserts a handler after those with a strictly lower priority only
+  (`0x1005e6c8`), so a newer one goes ahead of every older one of the same
+  priority. The card is ahead of the HUD's Buttons (priority 0, made at
+  setup; the user saw the back button and the wheel stop answering) and of
+  Game's board handler (priority 3, `0x4561ee`), and the scene's standard
+  delegate only sees touches no targeted one swallowed. A touch already claimed before the card came
+  keeps going to whoever claimed it.
+- **Not from the game-over flag.** Game's touch handlers and
+  `FUN_004433d0` never read `+0xa68`, and the turn check
+  (`FUN_0045a780`) always passes in a challenge (`+0xa84` bit 4, set when
+  a challenge's Game is made at `0x4b5ea3`). Game's touch delegate stays
+  registered (`removeDelegate` only runs from vfunc `+0x18` with `true`,
+  when the scene drops the game, `0x479b11`/`0x47c59a`).
+
+Ported as `GameController.boardLocked` (true once `gameOver` is
+`"victory"`); `bootstrap.ts` starts no press on the canvas while it's true,
+and the end card's choices are their own DOM buttons. A press already
+under way finishes as usual. The wheel and undo already refused after a
+win (`activateApWheel`, `canUndo`).
+
+Not ported: the same lock after a loss. The original's loss card (with
+"Retry") locks the board the same way, but the remake has no loss card
+yet, and locking without one would leave no way off the board.
 
 ### Raising the dead (confirmed 2026-10-05)
 

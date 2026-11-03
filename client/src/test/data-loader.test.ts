@@ -80,6 +80,7 @@ const DB = `<database>
   </entity>
 
   <entity name="ninjalike">
+    <KeepsPlayerInGame/>
     <AllyAbility>TeleportSwap
       <SwapWithAlly/>
       <RangeModifier>100</RangeModifier>
@@ -88,7 +89,7 @@ const DB = `<database>
     </AllyAbility>
   </entity>
 
-  <entity name="bareability"><AllyAbility/></entity>
+  <entity name="bareability"><AllyAbility/><SelectableOnlyOnTileRack/></entity>
 
   <entity name="wraithlike">
     <Puppet>Civ/DarkElf/Wraith/DE-Wraith1<Upgrade>Civ/DarkElf/Wraith/DE-Wraith2</Upgrade>
@@ -97,7 +98,7 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
-  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/></entity>
+  <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/><NotSelectable/></entity>
 
   <entity name="paladinlike">
     <BuffInfo Range="1">
@@ -496,6 +497,15 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     swapWithAlly: false,
     rangeModifier: 0,
   });
+  // A hero keeps its player in the game; a crystal doesn't.
+  equal(db.get("ninjalike")!.keepsPlayerInGame, true);
+  equal(db.get("crystallike")!.keepsPlayerInGame, false);
+  // A crystal can't be picked up at all; the bamboo-like one only in the
+  // rack.
+  equal(db.get("crystallike")!.notSelectable, true);
+  equal(db.get("crystallike")!.selectableOnlyOnTileRack, false);
+  equal(db.get("bareability")!.notSelectable, false);
+  equal(db.get("bareability")!.selectableOnlyOnTileRack, true);
   const crystal = db.get("crystallike")!;
   equal(crystal.cantTeleportWith, true);
   equal(crystal.inanimate, true);
@@ -535,6 +545,9 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.cantTeleportWith, false);
   equal(bare.inanimate, false);
   equal(bare.victoryUnit, false);
+  equal(bare.keepsPlayerInGame, false);
+  equal(bare.notSelectable, false);
+  equal(bare.selectableOnlyOnTileRack, false);
   equal(bare.notEquippable, false);
   equal(bare.notKnockbackable, false);
   equal(bare.notHealable, false);
@@ -733,6 +746,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
       <defaultActionCost type="spawn">3</defaultActionCost>
       <premiumTile type="Power"><amount>100</amount></premiumTile>
       <premiumTile type="Speed"><amount>2</amount></premiumTile>
+      <useVictoryHealthPool>false</useVictoryHealthPool>
     </settings>`,
   });
   deepEqual(await loadSettings("s.xml"), {
@@ -742,6 +756,7 @@ test("loadSettings: reads board + AP economy and the action-cost table", async (
     actionCosts: { move: 1, spawn: 3 },
     knockoutDeathThreshold: 2,
     premiumTileAmounts: { power: 100, speed: 2 },
+    useVictoryHealthPool: false,
   });
 });
 
@@ -754,6 +769,8 @@ test("loadSettings: falls back to defaults when the file is bare", async () => {
     actionCosts: {},
     knockoutDeathThreshold: 1,
     premiumTileAmounts: {},
+    // The original's default for a missing tag (0x4a87e9).
+    useVictoryHealthPool: true,
   });
 });
 

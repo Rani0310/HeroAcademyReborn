@@ -417,6 +417,20 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   cheer/defeated poses, plus the "you've run out of action points"
   banner and the arrow over the action-point wheel - see "Winning and
   losing" below.
+- The player banners across the top: each side's ribbon in its team
+  colour, "You" and "Opponent", a bar for the side's crystals (their
+  combined health, moving with each crystal's own bar and pulsing red
+  below a quarter), and, while the board is touched, each side's
+  percentage - or, for a side with no crystals, how many units it has
+  left. See `re/README.md` "The player banners".
+- Touching the board shows every unit's health bar with the banners'
+  numbers, and a tap on one of your own units or rack tiles leaves them
+  up until the next touch ends, as in the original. See `re/README.md`
+  "The touch and the tap hold".
+- Once a challenge is won, the board takes no more touches - not the
+  units, the rack, the wheel or the back button - leaving only the end
+  card's choices, as in the original. See `re/README.md` "The board after
+  a win".
 - Undo (snapshot-based, not a move-reversal stack).
 - Completion tracking (`progress.js`, localStorage-backed): winning a
   challenge marks it complete (on the same edge the celebration starts), and the Challenges menu shows the real

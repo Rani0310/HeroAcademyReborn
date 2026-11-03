@@ -1,9 +1,15 @@
 name: CI
 
-# Every push to every branch, plus pull requests.
+# Pull requests only (opened, reopened, and each push to an open PR's
+# branch). Plain branch pushes don't run it, to save Actions minutes.
 on:
-  push:
   pull_request:
+
+# A new push to a PR cancels that PR's run still in progress, so only the
+# latest commit uses minutes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   test:

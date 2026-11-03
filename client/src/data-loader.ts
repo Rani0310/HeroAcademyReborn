@@ -101,6 +101,9 @@ export async function loadDatabase(
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
+      keepsPlayerInGame: hasChild(entityEl, "KeepsPlayerInGame"),
+      notSelectable: hasChild(entityEl, "NotSelectable"),
+      selectableOnlyOnTileRack: hasChild(entityEl, "SelectableOnlyOnTileRack"),
       notEquippable: hasChild(entityEl, "NotEquippable"),
       notKnockbackable: hasChild(entityEl, "NotKnockbackable"),
       notHealable: hasChild(entityEl, "NotHealable"),
@@ -836,6 +839,9 @@ export async function loadSettings(url: string): Promise<GameSettings> {
     actionCosts,
     knockoutDeathThreshold: childInt(root, "knockoutDeathThreshold", 1),
     premiumTileAmounts,
+    // The original's bool parser (0x41d1c0) takes "true" and "false" and
+    // leaves anything else at the default, which is on (0x4a87e9).
+    useVictoryHealthPool: childText(root, "useVictoryHealthPool") !== "false",
   };
 }
 

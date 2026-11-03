@@ -316,6 +316,9 @@ export async function startGame(
   let backPress = false;
 
   canvas.addEventListener("pointerdown", (event) => {
+    // Once the challenge is won, the end card takes every touch: nothing
+    // on the board, the dock, the wheel or the back button answers one.
+    if (game.boardLocked) return;
     const { x, y } = toCanvasPixels(event);
     if (game.renderer.pixelOnBackButton(x, y)) {
       canvas.setPointerCapture(event.pointerId);
@@ -344,6 +347,11 @@ export async function startGame(
     // nearest tile, so it would otherwise swallow dock presses.
     const handSlot = game.renderer.pixelToHandSlot(x, y);
     press = { x, y, handSlot, moved: false };
+    // A finger on the board shows the banners' numbers and every unit's
+    // health bar until it lifts - or, after a tap on a piece, until the
+    // next press does.
+    const tile = game.renderer.pixelToTile(x, y);
+    game.touchBegan(handSlot, tile.x, tile.y);
     if (handSlot !== null) {
       canvas.setPointerCapture(event.pointerId);
       game.beginHandDrag(handSlot, x, y);
@@ -397,6 +405,7 @@ export async function startGame(
     const { x, y } = toCanvasPixels(event);
     const { handSlot, moved } = press;
     press = null;
+    game.touchEnded(!moved && event.type === "pointerup");
     if (canvas.hasPointerCapture(event.pointerId)) {
       canvas.releasePointerCapture(event.pointerId);
     }

@@ -114,6 +114,7 @@ class FakeController {
   readonly challengeId: string;
   readonly options: { civName?: string; rng?: unknown; observer?: unknown };
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
+  boardLocked = false;
   started = false;
   renders = 0;
   disposed = 0;
@@ -148,6 +149,14 @@ class FakeController {
   }
   dispose() {
     this.disposed++;
+  }
+  /** Each touchBegan and touchEnded, in order - kept apart from `calls` so the press tests read the same. */
+  readonly touches: string[] = [];
+  touchBegan(slot: number | null, x: number, y: number) {
+    this.touches.push(slot === null ? `on tile ${x},${y}` : `on slot ${slot}`);
+  }
+  touchEnded(tap: boolean) {
+    this.touches.push(tap ? "tap" : "let go");
   }
   setBackButtonPressed(pressed: boolean) {
     this.calls.push(`back ${pressed ? "pressed" : "released"}`);
@@ -562,6 +571,62 @@ test("the board: a tap clicks the tile under it; a drag across it clicks nothing
   input.move(650, 250);
   input.up(650, 250);
   deepEqual(game.calls, ["tile 4,2"]);
+  running.stop();
+});
+
+test("the board and the dock: a press is a touch where it began, ending as a tap, a drag, or cancelled", async () => {
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(450, 250); // the board
+  deepEqual(game.touches, ["on tile 4,2"]);
+  input.move(650, 250);
+  input.up(650, 250);
+  input.down(250, 650); // the dock
+  input.up(250, 650);
+  input.down(450, 250);
+  input.cancel(450, 250);
+  deepEqual(game.touches, [
+    "on tile 4,2",
+    "let go",
+    "on slot 2",
+    "tap",
+    "on tile 4,2",
+    "let go",
+  ]);
+  running.stop();
+});
+
+test("once the board is locked by a win, no press starts anything: not the back button, the wheel, the board or the dock", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  game.boardLocked = true;
+  // A tap on each, then a long hold on the wheel; the back button last,
+  // since it would leave.
+  for (const [x, y] of [
+    [850, 650], // the wheel
+    [450, 250], // the board
+    [250, 650], // the dock
+    [50, 50], // the back button
+  ] as const) {
+    input.down(x, y);
+    ok(!input.captured());
+    input.up(x, y);
+  }
+  input.down(850, 650);
+  mock.timers.tick(5000);
+  input.up(850, 650);
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  running.stop();
+});
+
+test("the back button and the wheel keep their presses to themselves: no touch", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  input.down(850, 650); // the wheel
+  input.up(850, 650);
+  input.down(50, 50); // the back button
+  input.cancel(50, 50);
+  deepEqual(game.touches, []);
   running.stop();
 });
 

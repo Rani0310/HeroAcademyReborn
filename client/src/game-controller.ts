@@ -81,6 +81,8 @@ import type {
   FlyoutDraw,
   HealCrossDraw,
   BannerDraw,
+  PlayerBannerDraw,
+  PlayerBannerSide,
   ProjectileDraw,
   SmokePuffDraw,
   SwitchDraw,
@@ -105,6 +107,18 @@ import {
   bannerText,
 } from "./big-attack-banner.js";
 import { markCompleted } from "./progress.js";
+import {
+  bannerNumber,
+  barFill,
+  fadeOpacity,
+  fadeTo,
+  isLow,
+  lowWarningOpacity,
+  NUMBER_FADE_SECONDS,
+  poolFraction,
+  unitCount,
+} from "./player-banner.js";
+import type { Fade } from "./player-banner.js";
 import type {
   AuraInfo,
   CivInfo,
@@ -534,6 +548,33 @@ const KO_SLOW_MOTION_SECONDS = 0.8;
 const HEALTH_BAR_FILL_SECONDS = 0.01;
 const HEALTH_BAR_TRAIL_DELAY_SECONDS = 0.4;
 const HEALTH_BAR_TRAIL_SECONDS = 0.2;
+
+/**
+ * Where a bar's fill and its trail are `elapsed` seconds into a move from
+ * `from` to `to` - see HEALTH_BAR_FILL_SECONDS. Before the move starts,
+ * both still show `from`. The units' bars and the player banners' share it
+ * (they're the same class in the original, FUN_004868a0).
+ */
+function barMotion(
+  from: number,
+  to: number,
+  elapsed: number,
+): { fill: number; trail: number } {
+  if (elapsed < 0) return { fill: from, trail: from };
+  const change = to - from;
+  const fill = Math.min(1, elapsed / HEALTH_BAR_FILL_SECONDS);
+  const trail = Math.min(
+    1,
+    Math.max(
+      0,
+      (elapsed - HEALTH_BAR_TRAIL_DELAY_SECONDS) / HEALTH_BAR_TRAIL_SECONDS,
+    ),
+  );
+  return {
+    fill: from + change * fill,
+    trail: from + change * Math.sqrt(trail),
+  };
+}
 /**
  * How a unit's health bar shows when its HP changes: the bar's update
  * (FUN_00486eb0, through FUN_00435070) runs `Sequence(Delay(change), Show,
@@ -546,6 +587,32 @@ const HEALTH_BAR_FADE_SECONDS = 0.1;
 const HEALTH_BAR_HOLD_SECONDS = 1;
 const HEALTH_BAR_SHOWN_SECONDS =
   2 * HEALTH_BAR_FADE_SECONDS + HEALTH_BAR_HOLD_SECONDS;
+
+/**
+ * What a unit's health bar is doing: whatever last ran on it, since each
+ * thing that runs on it stops the one before (`stopAllActions`) and fades
+ * from the opacity it has then (`from`). Either showing for an HP change
+ * that lands at `landsMs` (see HEALTH_BAR_SHOWN_SECONDS; it holds `from`
+ * until then), or a touch's fade in or out (FUN_00477960 / FUN_00477ac0:
+ * `FadeTo(0.1, ...)`).
+ */
+type HealthBarShow = { from: number; landsMs: number } | { fade: Fade };
+
+/** A unit's health bar's opacity at `nowMs` (see HealthBarShow), or null while it isn't showing at all. */
+function healthBarOpacity(show: HealthBarShow, nowMs: number): number | null {
+  if ("fade" in show) {
+    const opacity = fadeOpacity(show.fade, nowMs);
+    return opacity > 0 || show.fade.to > 0 ? opacity : null;
+  }
+  const t = (nowMs - show.landsMs) / 1000;
+  if (t < 0) return show.from > 0 ? show.from : null;
+  if (t >= HEALTH_BAR_SHOWN_SECONDS) return null;
+  return Math.min(
+    1,
+    show.from + ((1 - show.from) * t) / HEALTH_BAR_FADE_SECONDS,
+    (HEALTH_BAR_SHOWN_SECONDS - t) / HEALTH_BAR_FADE_SECONDS,
+  );
+}
 
 // The one-shot effects a revive plays on the unit it raises, named the way
 // the original names them: database.xml `<Type>effect</Type>` entities whose
@@ -1260,6 +1327,33 @@ export class GameController {
     effect: null,
     lowWarning: null,
   };
+  /** The player banners' own art - see #loadPlayerBannerArt(). With no ribbon there are no banners at all; a missing colour mask or badge just isn't drawn. Their bars use #healthBarImages. */
+  #playerBannerImages: {
+    banner: HTMLImageElement | null;
+    color: HTMLImageElement | null;
+    vsBadge: HTMLImageElement | null;
+  } = { banner: null, color: null, vsBadge: null };
+  /**
+   * Per player: its banner bar's latest move, as fractions of its victory
+   * pool - NaN for a side with no pool, which the bar shows full. See
+   * #snapPoolBars and #movePoolBar.
+   */
+  #poolBars: { from: number; to: number; startMs: number }[] = [0, 1].map(
+    () => ({ from: NaN, to: NaN, startMs: -Infinity }),
+  );
+  /** Per player: when its banner bar's red low warning started pulsing, on the animation clock - no entry while it isn't. See #setLowWarning. */
+  #poolLowWarnings = new Map<number, number>();
+  /** The banners' numbers fading in while the screen is touched, and out when it's let go - see #showTouch. */
+  #numberFade: Fade = {
+    from: 0,
+    to: 0,
+    startMs: -Infinity,
+    seconds: NUMBER_FADE_SECONDS,
+  };
+  /** The press in progress began on one of the human's own pieces (see #touchablePiece): let go as a tap, it leaves the touch showing - see touchEnded. */
+  #touchOnPiece = false;
+  /** A tap on a piece has left the touch showing, until the next press ends - see touchEnded. */
+  #touchHeld = false;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Per unit id: the clip it's cross-fading out of, if it is - see #clipBlendAt. */
@@ -1315,8 +1409,8 @@ export class GameController {
     number,
     { from: number; to: number; startMs: number; lookMs: number }
   > = new Map();
-  /** Per on-board unit id: when its health bar starts showing for an HP change - see HEALTH_BAR_SHOWN_SECONDS. Dropped once it has faded out. */
-  #healthBarShownMs: Map<number, number> = new Map();
+  /** Per on-board unit id: what its health bar is doing - see HealthBarShow. No entry for one that's never shown. */
+  #healthBarShows: Map<number, HealthBarShow> = new Map();
   /**
    * Per on-board unit id: the premium-square tile key ("x,y", or null for
    * "confirmed not on one") its premium ring has settled onto - only
@@ -1620,6 +1714,7 @@ export class GameController {
       this.#loadBoardArt(),
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
+      this.#loadPlayerBannerArt(),
       this.#loadAttackTargetRing(),
       this.#loadSmokeArt(),
       this.#loadTileRack(),
@@ -1642,6 +1737,8 @@ export class GameController {
     // As the board's set up (GameScene::setGame, 0x47d7bf): already lit,
     // for a unit that starts on an Assault Boost square.
     this.#syncCrystalDebuffs(null);
+    // The banners' bars start where the pools stand (0x47d79a).
+    this.#snapPoolBars();
     this.engine.start();
     this.#refresh();
   }
@@ -2082,6 +2179,19 @@ export class GameController {
     this.#healthBarImages = { background, main, effect, lowWarning };
     for (const [name, img] of Object.entries(this.#healthBarImages)) {
       if (!img) console.warn(`Health-bar art not found: "${name}"`);
+    }
+  }
+
+  /** Loads the player banners' art - see #playerBannerImages. */
+  async #loadPlayerBannerArt(): Promise<void> {
+    const [banner, color, vsBadge] = await Promise.all([
+      loadTexture("UI/PlayerBanner.png"),
+      loadTexture("UI/PlayerBanner_Color.png"),
+      loadTexture("VsBadge.png"),
+    ]);
+    this.#playerBannerImages = { banner, color, vsBadge };
+    for (const [name, img] of Object.entries(this.#playerBannerImages)) {
+      if (!img) console.warn(`Player banner art not found: "${name}"`);
     }
   }
 
@@ -2610,23 +2720,10 @@ export class GameController {
           });
         }
       }
-      // The bar showing for an HP change: fading in, up, or fading out.
-      const shownMs = this.#healthBarShownMs.get(unit.id);
-      if (shownMs !== undefined) {
-        const t = (this.#animMs - shownMs) / 1000;
-        if (t >= HEALTH_BAR_SHOWN_SECONDS) {
-          this.#healthBarShownMs.delete(unit.id);
-        } else if (t >= 0) {
-          healthBarOpacity.set(
-            unit.id,
-            Math.min(
-              1,
-              t / HEALTH_BAR_FADE_SECONDS,
-              (HEALTH_BAR_SHOWN_SECONDS - t) / HEALTH_BAR_FADE_SECONDS,
-            ),
-          );
-        }
-      }
+      // The bar showing for an HP change or a touch: fading in, up, or
+      // fading out.
+      const barOpacity = this.#healthBarOpacityOf(unit.id);
+      if (barOpacity !== null) healthBarOpacity.set(unit.id, barOpacity);
       // Samples this unit's health bar on its way to its new value (see
       // #playEventReactions' #healthBarAnims.set), if it's not there yet.
       const hpAnim = this.#healthBarAnims.get(unit.id);
@@ -2637,24 +2734,13 @@ export class GameController {
         hpAnim &&
         elapsed < HEALTH_BAR_TRAIL_DELAY_SECONDS + HEALTH_BAR_TRAIL_SECONDS
       ) {
-        if (elapsed < 0) {
-          // The hit hasn't visually landed yet (the attacker's still
-          // mid-windup, or a volley's still firing): the bar stays hidden,
-          // and if it's showing anyway - a unit is selected - it's still the
-          // pre-hit HP, not the result rules state already holds.
-          displayHp.set(unit.id, hpAnim.from);
-          effectHp.set(unit.id, hpAnim.from);
-        } else {
-          const change = hpAnim.to - hpAnim.from;
-          const fill = Math.min(1, elapsed / HEALTH_BAR_FILL_SECONDS);
-          const trail = Math.max(
-            0,
-            (elapsed - HEALTH_BAR_TRAIL_DELAY_SECONDS) /
-              HEALTH_BAR_TRAIL_SECONDS,
-          );
-          displayHp.set(unit.id, hpAnim.from + change * fill);
-          effectHp.set(unit.id, hpAnim.from + change * Math.sqrt(trail));
-        }
+        // Before the hit visually lands (the attacker's still mid-windup,
+        // or a volley's still firing) the bar stays hidden, and if it's
+        // showing anyway - for a touch - it's still the pre-hit HP, not the
+        // result rules state already holds.
+        const { fill, trail } = barMotion(hpAnim.from, hpAnim.to, elapsed);
+        displayHp.set(unit.id, fill);
+        effectHp.set(unit.id, trail);
       }
       // Mid-TeleportSwap: still on (and fading from) the tile it left, or
       // not drawn at all, until it lands on the one rules state already has
@@ -3318,6 +3404,7 @@ export class GameController {
       healCrosses,
       healCrossImage: this.#healCrossImage,
       door: this.#doorDraw(),
+      playerBanner: this.#playerBannerDraw(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
@@ -3331,6 +3418,203 @@ export class GameController {
             }
           : null,
     });
+  }
+
+  /**
+   * The player banners for this frame (see PlayerBannerDraw) - none without
+   * the ribbon's art, or when the puzzle hides them
+   * (`<hideUI name="PlayerBanner"/>`: puzzle001 and puzzle002).
+   */
+  #playerBannerDraw(): PlayerBannerDraw | null {
+    const { banner, color, vsBadge } = this.#playerBannerImages;
+    if (!banner || this.engine.hiddenUi.has("PlayerBanner")) return null;
+    const side = (player: number): PlayerBannerSide => {
+      const colour = playerColor(player);
+      const { fill, trail } = this.#poolBarLook(player);
+      const lowSince = this.#poolLowWarnings.get(player);
+      return {
+        tint: color && colour ? tintedMask(color, colour) : null,
+        // A challenge's two sides (0x47d324): the human, and whoever
+        // they're up against.
+        name: lookupString(player === HUMAN_PLAYER ? "You" : "Opponent"),
+        number: bannerNumber(
+          this.#victoryPool(player),
+          this.game.settings.useVictoryHealthPool,
+          this.#unitCount(player),
+        ),
+        fill: barFill(fill),
+        trail: barFill(trail),
+        lowWarning:
+          lowSince === undefined
+            ? 0
+            : lowWarningOpacity((this.#animMs - lowSince) / 1000),
+      };
+    };
+    return {
+      banner,
+      vsBadge,
+      numberOpacity: fadeOpacity(this.#numberFade, this.#animMs),
+      sides: [side(0), side(1)],
+    };
+  }
+
+  /**
+   * A press on the board or the dock begins: on dock slot `handSlot`, or
+   * (null) on board tile (`x`, `y`). bootstrap.ts calls it for those; the
+   * wheel and the back button are buttons, and keep their presses to
+   * themselves. It shows the touch (see #showTouch) - unless a tap on a
+   * piece left it showing, when this press is the one that ends that
+   * (Game's touch began, 0x456300: with `+0xa74` and state 3 it takes the
+   * touch and shows nothing new, 0x456337-0x456378).
+   */
+  touchBegan(handSlot: number | null, x: number, y: number): void {
+    if (this.#touchHeld) {
+      this.#touchHeld = false;
+      return;
+    }
+    this.#touchOnPiece = this.#touchablePiece(handSlot, x, y);
+    this.#showTouch(true);
+  }
+
+  /**
+   * The press touchBegan started ends: as a `tap` (it never moved far
+   * enough to be a drag, and wasn't cancelled), or not. Game's touch ended
+   * (0x456890): a tap that began on a piece (state 1) leaves the touch
+   * showing (state 3, `+0xa74`) until the next press ends; anything else
+   * stops showing it (FUN_0047cf80). A cancelled touch always does
+   * (0x456900).
+   */
+  touchEnded(tap: boolean): void {
+    const held = this.#touchOnPiece && tap;
+    this.#touchOnPiece = false;
+    if (held) this.#touchHeld = true;
+    else this.#showTouch(false);
+  }
+
+  /**
+   * Whether a press on dock slot `handSlot`, or (null) board tile (`x`,
+   * `y`), lands on one of the human's own pieces, which Game's touch began
+   * hands the touch to (0x4564f0; Entity's own touch began, 0x443790,
+   * takes it whenever FUN_004433d0 passes). That's a tile in the rack, or
+   * a standing unit of theirs on the board, whose type isn't
+   * `<NotSelectable/>` - nor, on the board, `<SelectableOnlyOnTileRack/>`.
+   * FUN_004433d0 also lets a knocked-out unit with `<CanRespawn/>` count,
+   * which no shipped type has, and asks that it's the human's turn, which
+   * in a challenge it always is (`+0xa84` bit 4, FUN_0045a780).
+   */
+  #touchablePiece(handSlot: number | null, x: number, y: number): boolean {
+    if (handSlot !== null) {
+      const held = this.#hand[handSlot];
+      return held != null && !this.#database.get(held)?.notSelectable;
+    }
+    const unit = unitAt(this.game, x, y);
+    if (unit?.player !== HUMAN_PLAYER) return false;
+    const stats = this.#database.get(unit.typeName);
+    return !stats?.notSelectable && !stats?.selectableOnlyOnTileRack;
+  }
+
+  /**
+   * Starts showing the touch (`true`), or stops. The banners' numbers fade
+   * in or out (FUN_0047ced0 / FUN_0047cf80, `FadeTo(0.075, ...)`), and so
+   * does every unit's health bar (FUN_00477960 / FUN_00477ac0), over 0.1s
+   * from wherever each one is, in place of whatever it was doing - each
+   * snapped to its unit's live HP first, with no animation
+   * (FUN_0043f690).
+   */
+  #showTouch(shown: boolean): void {
+    const to = shown ? 1 : 0;
+    this.#numberFade = fadeTo(this.#numberFade, to, this.#animMs);
+    for (const unit of this.game.units) {
+      const anim = this.#healthBarAnims.get(unit.id);
+      if (anim) anim.startMs = -Infinity;
+      this.#healthBarShows.set(unit.id, {
+        fade: {
+          from: this.#healthBarOpacityOf(unit.id) ?? 0,
+          to,
+          startMs: this.#animMs,
+          seconds: HEALTH_BAR_FADE_SECONDS,
+        },
+      });
+    }
+  }
+
+  /** Shows unit `unitId`'s health bar for an HP change landing at `landsMs` (FUN_00486eb0, see HEALTH_BAR_SHOWN_SECONDS), from the opacity it has now. */
+  #showHealthBarChange(unitId: number, landsMs: number): void {
+    this.#healthBarShows.set(unitId, {
+      from: this.#healthBarOpacityOf(unitId) ?? 0,
+      landsMs,
+    });
+  }
+
+  /** Unit `unitId`'s health bar's opacity now, or null while it isn't showing - see HealthBarShow. */
+  #healthBarOpacityOf(unitId: number): number | null {
+    const show = this.#healthBarShows.get(unitId);
+    return show ? healthBarOpacity(show, this.#animMs) : null;
+  }
+
+  /** `player`'s victory pool: the units the puzzle placed into it (see #victoryPoolUnitIds) that are still on the board. */
+  #victoryPool(player: number): Unit[] {
+    return this.game.units.filter(
+      (u) => u.player === player && this.#victoryPoolUnitIds.has(u.id),
+    );
+  }
+
+  /** How many units `player` still has, for its banner - see player-banner.ts's unitCount. Only the human holds tiles here, in the rack and the chest. */
+  #unitCount(player: number): number {
+    const tiles = player === HUMAN_PLAYER ? [...this.#hand, ...this.#deck] : [];
+    return unitCount(
+      this.game.units,
+      player,
+      tiles,
+      (typeName) => this.#database.get(typeName)?.keepsPlayerInGame ?? false,
+    );
+  }
+
+  /** Where `player`'s banner bar shows now: its fill and its trail, as pool fractions. */
+  #poolBarLook(player: number): { fill: number; trail: number } {
+    const bar = this.#poolBars[player]!;
+    return barMotion(bar.from, bar.to, (this.#animMs - bar.startMs) / 1000);
+  }
+
+  /**
+   * Snaps both banner bars to their pools as they stand, with no motion
+   * (FUN_00481180): the board's setup, an undo or a reset, a new turn.
+   */
+  #snapPoolBars(): void {
+    this.#poolBars = [0, 1].map((player) => {
+      const fraction = poolFraction(this.#victoryPool(player));
+      this.#setLowWarning(player, fraction, this.#animMs);
+      return { from: fraction, to: fraction, startMs: -Infinity };
+    });
+  }
+
+  /**
+   * A unit's bar is moving at `startMs`. If it's a `<VictoryUnit/>` - a
+   * crystal - its side's banner bar moves with it, from where it shows now
+   * to the pool as the action left it (FUN_00435070, 0x4350e8). A second
+   * one in the same action starts it over: the last one's timing wins.
+   */
+  #movePoolBarWith(unitId: number, startMs: number): void {
+    const unit = this.#unitById(unitId)!;
+    if (!unit.stats.victoryUnit) return;
+    const fraction = poolFraction(this.#victoryPool(unit.player));
+    this.#poolBars[unit.player] = {
+      from: this.#poolBarLook(unit.player).fill,
+      to: fraction,
+      startMs,
+    };
+    this.#setLowWarning(unit.player, fraction, startMs);
+  }
+
+  /**
+   * A banner bar below a quarter starts its red pulse at `startMs`, unless
+   * it's pulsing already; any other value stops it at once (FUN_004870f0).
+   */
+  #setLowWarning(player: number, fraction: number, startMs: number): void {
+    if (!isLow(fraction)) this.#poolLowWarnings.delete(player);
+    else if (!this.#poolLowWarnings.has(player)) {
+      this.#poolLowWarnings.set(player, startMs);
+    }
   }
 
   /**
@@ -4428,6 +4712,8 @@ export class GameController {
         ? `Turn ended. Drew ${filled.drawn.map((d) => d.tile).join(", ")}. ${this.#deck.length} left in the chest.`
         : `Turn ended. Nothing left to draw.`,
     );
+    // A new turn snaps the banners' bars to the pools (0x48412a).
+    this.#snapPoolBars();
     this.#refresh();
     return filled.drawn.map((d) => d.tile);
   }
@@ -4575,7 +4861,7 @@ export class GameController {
     this.#gameOverSoundT.clear();
     this.#stopGameOverLoops();
     this.#healthBarAnims.clear();
-    this.#healthBarShownMs.clear();
+    this.#healthBarShows.clear();
     this.#soundState.clear();
     // Drop the premium-ring tracking too so it re-syncs to the restored
     // positions next frame without replaying an entrance for a unit undo
@@ -4586,10 +4872,28 @@ export class GameController {
     // The crystal debuff snaps to the restored board with no entrance
     // (FUN_0042af30 at 0x42baa6, and the undo/reset buttons at 0x47ebae).
     this.#syncCrystalDebuffs(null);
+    // So do the banners' bars (FUN_0042af30 at 0x42ba85, and the buttons'
+    // refresh at 0x47eb99).
+    this.#snapPoolBars();
     this.#clearHandSelection();
     this.#deselect();
     this.engine.checkSectionTriggers(/* justUndid */ true);
     this.#refresh();
+  }
+
+  /**
+   * Whether a win has put the end card over the board, which then takes
+   * every new touch on the screen. The original's `<victory/>`
+   * (PuzzleVictoryResult, FUN_004a0710) adds a PuzzleCompleteLayer the
+   * size of the window (0x49ca20, at 0x4a0913) whose touch began claims
+   * any touch (0x4899c0). It's a swallowing targeted delegate at priority
+   * 0 (0x4879f0), and the dispatcher puts a newer one ahead of older ones
+   * of the same priority (`forceAddHandler`, 0x1005e6c8), so it goes in
+   * front of the board's (Game's, priority 3) and the back button's (a
+   * Button, priority 0). bootstrap.ts starts no press while it's true.
+   */
+  get boardLocked(): boolean {
+    return this.game.gameOver === "victory";
   }
 
   /** @returns whether there's a move/attack to undo - never once the challenge is won, which can't be taken back (the wheel hides its undo arrow) */
@@ -6715,7 +7019,8 @@ export class GameController {
           startMs,
           lookMs,
         });
-        this.#healthBarShownMs.set(ev.unitId, startMs);
+        this.#showHealthBarChange(ev.unitId, startMs);
+        this.#movePoolBarWith(ev.unitId, startMs);
       } else if (ev.type === "revive") {
         // A revived unit's bar fills up from empty.
         this.#healthBarAnims.set(ev.unitId, {
@@ -6724,7 +7029,8 @@ export class GameController {
           startMs: hitMs(ev.unitId),
           lookMs: hitMs(ev.unitId),
         });
-        this.#healthBarShownMs.set(ev.unitId, hitMs(ev.unitId));
+        this.#showHealthBarChange(ev.unitId, hitMs(ev.unitId));
+        this.#movePoolBarWith(ev.unitId, hitMs(ev.unitId));
       }
     }
 

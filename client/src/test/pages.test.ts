@@ -122,6 +122,23 @@ function indexCss(): (selector: string, property: string) => string {
   };
 }
 
+test("index.html declares the player banners' two fonts, by the names render.ts draws them in, from files serve.py serves", () => {
+  const css = [...parseRoot("index.html").querySelectorAll("style")]
+    .map((sheet) => sheet.textContent)
+    .join("\n");
+  const faces = new Map(
+    [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body]) => [
+      /font-family:\s*"([^"]+)"/.exec(body!)![1]!,
+      /src:\s*url\("([^"]+)"\)/.exec(body!)![1]!,
+    ]),
+  );
+  for (const family of ["BlambotFXProLightBB", "BlambotFXProHeavyLowerCapsBB"]) {
+    const file = faces.get(family) ?? "";
+    ok(file, `${family} is declared`);
+    ok(served(file), `${file} is served`);
+  }
+});
+
 test("the Legal link is a small inactive home menu button in the bottom-left corner, on art serve.py serves", () => {
   const css = indexCss();
   const LEGAL = ".home-screen .legal-link";

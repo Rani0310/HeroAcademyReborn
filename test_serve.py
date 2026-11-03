@@ -107,6 +107,11 @@ class ServingTest(unittest.TestCase):
             "/HeroAcademySteam/data/database.xml",
             "/HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "/Payload/itactics.app/Puzzles/challengesCategories.xml",
+            # The player banners' art and their names' font.
+            "/HeroAcademySteam/data/UI/PlayerBanner-hd.png",
+            "/HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
+            "/HeroAcademySteam/data/VsBadge-hd.png",
+            "/Payload/itactics.app/BlambotFXProLightBB.ttf",
             "/api/challenges",
             "/api/textures",
         ]:
@@ -213,6 +218,9 @@ class ExportTest(unittest.TestCase):
             "HeroAcademySteam/data/database.xml",
             "HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
+            "Payload/itactics.app/BlambotFXProLightBB.ttf",
+            "HeroAcademySteam/data/UI/PlayerBanner-hd.png",
+            "HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
             # Only reachable through the Payload/itactics.app/Puzzles symlink.
             "Payload/itactics.app/Puzzles/challengesCategories.xml",
         ]:
