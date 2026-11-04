@@ -40,6 +40,7 @@ import {
 } from "./test-utils.js";
 import { loadStrings } from "../strings.js";
 import { loadPlayerColors, setPlayerColorName } from "../player-colors.js";
+import type { UnitBioContent } from "../unit-bio.js";
 import { lowWarningOpacity } from "../player-banner.js";
 
 // A real GameController on small made-up data, started the way the app
@@ -10582,6 +10583,23 @@ const BIO_ART = {
   "TileRack.png": { w: 600, h: 150 },
 };
 
+/** The bio's test items: gear with a portrait, and a spell with none. */
+DATABASE.set(
+  "bioSword",
+  stats({
+    name: "bioSword",
+    type: "gear",
+    cls: "Gear: Weapon",
+    portrait: "UI/Avatars/Sword.jpg",
+  }),
+);
+DATABASE.set(
+  "bioSpell",
+  stats({ name: "bioSpell", type: "power", cls: "Spell" }),
+);
+POWERUPS.set("bioSword", item({ buff: buff("bioSword") }));
+const BIO_ITEM_ART = { ...BIO_ART, "UI/Avatars/Sword.jpg": { w: 200, h: 200 } };
+
 /** The bio's test units: a magic hero with a portrait, one whose portrait doesn't load, one with a row-long reach. */
 DATABASE.set(
   "bioMage",
@@ -10633,8 +10651,18 @@ function bioBoard(
   return board(preplace, over, puzzleOver, [], art);
 }
 
-/** The bio cards in a frame. */
-const biosIn = (frame: RenderState) => frame.unitBios;
+/** The bio cards in a frame: units', unless a test's looking for an item's (see itemCardIn). */
+const biosIn = (frame: RenderState) =>
+  frame.unitBios as (RenderState["unitBios"][number] & {
+    content: UnitBioContent;
+  })[];
+
+/** The item card in a frame. */
+const itemCardIn = (frame: RenderState) => {
+  const [card] = frame.unitBios;
+  equal(card!.content.kind, "item");
+  return card!;
+};
 
 /** Presses at the middle of tile (x, y), `ms` apart: what became of the second. */
 function doubleTap(
@@ -11077,13 +11105,89 @@ test("a unit's tile in the rack opens its bio: the type's own values, flying fro
   equal(card!.portrait!.naturalWidth, 256);
 });
 
-test("an item's tile in the rack opens nothing yet", async () => {
-  const b = await bioBoard(STANDARD, { hand: ["bioMage", "potion"] });
-  const [x, y] = [362, 700];
-  b.game.doubleTapUnitBio(x, y);
+test("two presses on an item in the rack open its card: its name, class, help and portrait, and none of a unit's rows", async () => {
+  await withStrings(
+    {
+      Entity_bioSword_DisplayName: "Runemetal",
+      Entity_bioSword_ClassDisplayName: "Gear: Weapon!",
+      Entity_bioSword_ShortHelp: "Permanently increases an ally's Power.",
+    },
+    async () => {
+      const b = await bioBoard(
+        STANDARD,
+        { hand: ["bioMage", "bioSword"] },
+        BIO_ITEM_ART,
+      );
+      b.advance(0);
+      // Slot 1's middle, on x 362. An item's lifted over the rack, to y 696.
+      equal(b.game.doubleTapUnitBio(362, 700), false);
+      b.advance(100);
+      equal(b.game.doubleTapUnitBio(362, 700), true);
+      const card = itemCardIn(b.advance(0));
+      deepEqual(card.content, {
+        kind: "item",
+        name: "Runemetal",
+        className: "Gear: Weapon!",
+        help: "Permanently increases an ally's Power.",
+      });
+      equal(card.portrait!.naturalWidth, 200);
+      near(card.x, 362 + 30, "flying in from just right of it");
+      near(card.y, 696);
+    },
+  );
+});
+
+test("an item with no strings falls back on its own name and class, with no help", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioSword"] }, BIO_ITEM_ART);
+  b.advance(0);
+  b.game.mouseOverUnitBio(262, 696, true);
+  deepEqual(itemCardIn(b.advance(0)).content, {
+    kind: "item",
+    name: "bioSword",
+    className: "Gear: Weapon",
+    help: "",
+  });
+});
+
+test("the desktop's card works on an item too: there at once, and gone when let go", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioSword"] }, BIO_ITEM_ART);
+  b.advance(0);
+  played.length = 0;
+  b.game.mouseOverUnitBio(262, 696, true);
+  const card = itemCardIn(b.advance(0));
+  equal(card.scale, 1);
+  equal(card.opacity, 1);
+  b.game.mouseOverUnitBio(262, 696, false);
+  equal(b.advance(100).unitBios.length, 0);
+  deepEqual(played, []);
+});
+
+test("an item with no portrait has a card with none", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioSpell"] });
+  b.advance(0);
+  b.game.mouseOverUnitBio(262, 696, true);
+  const card = itemCardIn(b.advance(0));
+  equal(card.portrait, null);
+  equal(card.content.className, "Spell");
+});
+
+test("entering an item's card un-readies its tile", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioSword"] }, BIO_ITEM_ART);
+  b.advance(0);
+  b.game.doubleTapUnitBio(262, 696);
+  b.game.handleHandClick(0);
+  ok(b.frames.at(-1)!.deployTargets.size > 0, "readied");
   b.advance(100);
-  equal(b.game.doubleTapUnitBio(x, y), false);
-  equal(biosIn(b.advance(0)).length, 0);
+  equal(b.game.doubleTapUnitBio(262, 696), true);
+  equal(b.frames.at(-1)!.deployTargets.size, 0);
+});
+
+test("on a won board an item's card stays away, like a unit's", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioSword"] }, BIO_ITEM_ART);
+  b.advance(0);
+  b.game.game.gameOver = "victory";
+  b.game.mouseOverUnitBio(262, 696, true);
+  equal(b.advance(0).unitBios.length, 0);
 });
 
 /** A board whose rack holds `hand`, drawn with the test puppet: hung from the default anchor, a tile's node stands 60 units, at 0.9 a pixel, above its art. */
@@ -11155,14 +11259,19 @@ test("a unit on the board and one in the rack: the nearer one's the one meant", 
   equal(biosIn(b.advance(200))[0]!.content.name, "bioMage");
 });
 
-test("an item nearer than a unit in the rack keeps the unit's card away: it's the piece meant", async () => {
-  const b = await bioBoard(STANDARD, { hand: ["bioMage", "potion"] });
+test("between an item and a unit in the rack, the nearer one's card opens", async () => {
+  const b = await bioBoard(
+    STANDARD,
+    { hand: ["bioMage", "bioSword"] },
+    BIO_ITEM_ART,
+  );
   b.advance(0);
-  // No puppets here: the unit's on y 750, the lifted potion on y 696.
+  // No puppets here: the unit's on (262, 750), the lifted sword on (362, 696).
   b.game.mouseOverUnitBio(320, 720, true);
-  equal(biosIn(b.advance(0)).length, 0);
+  equal(itemCardIn(b.advance(0)).content.name, "bioSword");
   b.game.mouseOverUnitBio(300, 750, true);
-  equal(biosIn(b.advance(0)).length, 1, "and nearer the unit, the unit's");
+  const cards = b.advance(200).unitBios;
+  equal(cards.at(-1)!.content.name, "bioMage");
 });
 
 test("with no rack drawn, a tile in the hand counts for nothing", async () => {
@@ -11434,14 +11543,14 @@ test("a type with no portrait has a card with none, and nothing's asked for", as
   equal(biosIn(b.advance(0))[0]!.portrait, null);
 });
 
-test("only units' portraits load: items have them too, but no card yet", async () => {
+test("an item's portrait loads with the board's others, ready for its card", async () => {
   DATABASE.set(
     "bioItem",
     stats({ type: "gear", portrait: "UI/Avatars/LostItem.jpg" }),
   );
   await bioBoard([placed("bioLost", 2, 2)], { hand: ["bioItem"] });
   ok(warned('Unit bio art not found: "UI/Avatars/Lost.jpg"'));
-  ok(!warned("LostItem"));
+  ok(warned('Unit bio art not found: "UI/Avatars/LostItem.jpg"'));
 });
 
 test("without its background there's no card, but the press is still a double tap", async () => {

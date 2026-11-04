@@ -11,6 +11,8 @@ import {
   heldBioTopLeft,
   unitBioContent,
   wrapBioText,
+  fitBioFontSize,
+  bioLabelBox,
 } from "../unit-bio.js";
 import type { BioFacts, BioMotion } from "../unit-bio.js";
 
@@ -320,4 +322,52 @@ test("wherever its piece is on the board, the desktop's whole card is on screen"
 
 test("off both, it goes to the piece's left and rests on the bottom", () => {
   deepEqual(heldAt(700, 600), { x: 252, y: 279 });
+});
+
+/** The font's own metrics: 0.75 up and 0.25 down, each letter half its size wide. */
+const blambot = (size: number) => ({
+  widthOf: (line: string) => line.length * size * 0.5,
+  ascent: size * 0.75,
+  descent: size * 0.25,
+});
+
+test("fitBioFontSize: a size comes down a pixel at a time until its line, each part rounded up, clears the box", () => {
+  const box = { w: 1000, h: 50.2 };
+  // 52: 39 + 13. 51: 39 + 13. 50: 38 + 13. 49: 37 + 13, the first to clear it.
+  equal(fitBioFontSize("Runemetal", 52, 24, box, blambot), 49);
+  equal(fitBioFontSize("Runemetal", 52, 24, { w: 1000, h: 50 }, blambot), 49);
+  equal(fitBioFontSize("Runemetal", 52, 24, { w: 1000, h: 49.9 }, blambot), 48);
+  equal(fitBioFontSize("Runemetal", 52, 24, { w: 1000, h: 52 }, blambot), 52);
+});
+
+test("fitBioFontSize: a size that already fits stays", () => {
+  equal(fitBioFontSize("Spell", 28, 16, { w: 283, h: 34.8 }, blambot), 28);
+});
+
+test("fitBioFontSize: text too wide for its line wraps, and has to come down until it fits again", () => {
+  // 20 letters a half-size wide: 28 is the first to keep them to one line.
+  // Above that they wrap to two, and two lines don't fit until about 25.
+  const text = "Very Long Title Here";
+  equal(fitBioFontSize(text, 52, 24, { w: 282, h: 50 }, blambot), 28);
+});
+
+test("fitBioFontSize: a word too long for its box counts for every line it'd fill", () => {
+  const word = "x".repeat(12);
+  // 6 a letter: 72 wide in a 30-wide box is three lines of 20.
+  const measure = () => ({
+    widthOf: (line: string) => line.length * 6,
+    ascent: 16,
+    descent: 4,
+  });
+  equal(fitBioFontSize(word, 40, 10, { w: 30, h: 60 }, measure), 40);
+  equal(fitBioFontSize(word, 40, 10, { w: 30, h: 59 }, measure), 10);
+});
+
+test("fitBioFontSize: nothing fits, it stops at the floor", () => {
+  equal(fitBioFontSize("Runemetal", 52, 24, { w: 1000, h: 5 }, blambot), 24);
+});
+
+test("bioLabelBox: a label's box less its shadow's offset each way, whichever way the shadow falls", () => {
+  deepEqual(bioLabelBox(284, 52, { x: 1.8, y: 1.8 }), { w: 282.2, h: 50.2 });
+  deepEqual(bioLabelBox(100, 40, { x: -1, y: -2 }), { w: 99, h: 38 });
 });

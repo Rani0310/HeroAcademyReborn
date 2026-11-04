@@ -1,5 +1,5 @@
-// A unit's bio: the card of its name, class, stats and help text, the
-// original's TooltipLayer. Read out of the Steam binary and checked against
+// A piece's bio: the card of its name, class, help text and, for a unit, its
+// stats, the original's TooltipLayer. Read out of the Steam binary and checked against
 // the iOS one - see re/README.md "The unit bio". Kept free of any DOM/canvas
 // dependency so the maths is testable on its own: render.ts draws it,
 // game-controller.ts drives it, bootstrap.ts feeds it the pointer.
@@ -87,6 +87,7 @@ export interface BioTiles {
  * out, so a crystal's card is shorter than a hero's.
  */
 export interface UnitBioContent {
+  kind: "unit";
   name: string;
   className: string;
   help: string;
@@ -112,6 +113,21 @@ export interface UnitBioContent {
   footerY: number;
 }
 
+/**
+ * An item's card: its header and its help, and nothing between. The builder
+ * leaves any non-unit type's card (type `+8`, 0x441300) at the header's rule,
+ * for its own help label (0x442f6f-0x443161).
+ */
+export interface ItemBioContent {
+  kind: "item";
+  name: string;
+  className: string;
+  help: string;
+}
+
+/** What any card says. */
+export type BioContent = UnitBioContent | ItemBioContent;
+
 /** Where the rows fall (0x4418c5, 0x441c34, 0x44233e, 0x4423ae, 0x442c73). */
 const FIRST_ROW_Y = 87;
 const ROW_POINTS = 20;
@@ -131,6 +147,7 @@ export function unitBioContent(facts: BioFacts): UnitBioContent {
   const afterDefense = defenseY + ROW_POINTS;
   const rangesY = afterDefense + RANGE_GAP_POINTS;
   return {
+    kind: "unit",
     name: facts.name,
     className: facts.className,
     help: facts.help,
@@ -208,6 +225,49 @@ export function wrapBioText(
     lines.push(line);
   }
   return lines;
+}
+
+/**
+ * A label's font size, by the iOS build's fit (`fontSizeForRect:fontName:
+ * desiredSize:minSize:outHeight:autoScale:`, 0x2b9bec, asked at 0x230986):
+ * down from `largest` a pixel at a time, to `smallest`, until the text,
+ * word-wrapped to the box's width, is no taller than the box. `box` should
+ * already be less its label's drop shadow (bioLabelBox). A word wider than the
+ * box wraps by the letter, so it counts for as many lines as it would fill.
+ * UIKit's measure of a line (`sizeWithFont:constrainedToSize:lineBreakMode:`,
+ * 0x2b9c9c) isn't in the binary: rounding its font's ascent and descent up
+ * separately is what gives the size the user's screenshots of the original
+ * show, 49 for a 52 in a 52-tall box.
+ */
+export function fitBioFontSize(
+  text: string,
+  largest: number,
+  smallest: number,
+  box: { w: number; h: number },
+  measureAt: (size: number) => {
+    widthOf: (line: string) => number;
+    ascent: number;
+    descent: number;
+  },
+): number {
+  for (let size = largest; size > smallest; size--) {
+    const { widthOf, ascent, descent } = measureAt(size);
+    const lines = wrapBioText(text, widthOf, box.w).reduce(
+      (count, line) => count + Math.max(1, Math.ceil(widthOf(line) / box.w)),
+      0,
+    );
+    if (lines * (Math.ceil(ascent) + Math.ceil(descent)) <= box.h) return size;
+  }
+  return smallest;
+}
+
+/** The box a label's text is fitted to: its own, each way less its drop shadow's offset (0x23089a-0x2308e8), all in the same units. */
+export function bioLabelBox(
+  w: number,
+  h: number,
+  shadow: { x: number; y: number },
+): { w: number; h: number } {
+  return { w: w - Math.abs(shadow.x), h: h - Math.abs(shadow.y) };
 }
 
 /** A point on the canvas. */

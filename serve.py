@@ -213,10 +213,12 @@ ALLOWED_HEALTH_BAR_PATTERN = re.compile(
     r"^HeroAcademySteam/data/UI/Health-(Background|MainBar|EffectBar|LowWarning)(-hd)?\.png$"
 )
 
-# The portrait on each unit's bio card, from database.xml's <Portrait>: the
-# -hd JPEGs only, so not the _Color masks beside them.
+# The portrait on each piece's bio card, from database.xml's <Portrait>: the
+# -hd JPEGs, so not the _Color masks beside them, and the three items' that
+# are PNGs.
 ALLOWED_PORTRAIT_PATTERN = re.compile(
-    r"^HeroAcademySteam/data/UI/Avatars/[\w.-]+-hd\.jpg$"
+    r"^HeroAcademySteam/data/UI/Avatars/"
+    r"(?:[\w.-]+-hd\.jpg|Avatar_ORC-(?:Typhoon|Mutton|SpikeArmor)-hd\.png)$"
 )
 
 # Every sound effect (attack/move/damage/KO cues, menu music/presses, etc.) -

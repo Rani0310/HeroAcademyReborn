@@ -1781,7 +1781,7 @@ wide. The original counts up: each `y` here is its `H - y`. Every label is
 `DetailsFont` (`0x59ee80`, set at `0x4050ef`), which `Localized.cfg` makes
 `BlambotFXProLightBB`, white unless it says otherwise. Sizes are
 `labelWithString`'s box, size and minimum; a minimum shrinks it to fit its
-box.
+box (see "The label fit").
 
 | piece                       | art / text                                                               | where                                   | anchor  |
 | --------------------------- | ------------------------------------------------------------------------ | --------------------------------------- | ------- |
@@ -1830,6 +1830,46 @@ lowered one (255,100,100): max HP (`FUN_0044dbf0` / `+0x134`), Power
 fractions), Resist (`FUN_0044d7c0` / `+0x13c`), reach (`+0x14c`), movement
 (`FUN_0044de70` / `+0x144`). The current HP is never toned.
 
+**An item's card** (confirmed 2026-11-03, against the user's two screenshots
+of the original on iOS: Soul Harvest and Runemetal, from challenge003's rack).
+Any type that isn't a unit (type `+8`, `0x441300`) leaves the builder at the
+header's rule, `0x441305`, for one more label (`0x442f6f`-`0x443161`, for kinds
+1 to 3; iOS `0x106ba0`-`0x106e28`):
+
+| piece | art / text                                                       | where    | anchor |
+| ----- | ---------------------------------------------------------------- | -------- | ------ |
+| help  | `Entity_x_ShortHelp`, (180×(H−67−10), 16), `kAlignTopLeft`, wraps | (17, 67) | (0, 1) |
+
+No HP, no stats, no wide rule. `H` is the card's height. 67 is the same value
+the HP row uses (iOS's literal at `0x103384`, stored at `0x103704`, ahead of
+the branch at `0x103e2c`). The portrait, title, class and rule are a unit's,
+but item portraits are 200×200 against a unit's 256×256, so at the same 0.3906
+each is smaller, and the header's text is centred in more of the card. The same
+gestures open it, and it clears the selection the same way.
+
+Measured against those screenshots, relative to the card's top, the remake's
+title, class and help text land within 1-2 pixels, with the same line breaks.
+
+**The label fit** (iOS). A label with a minimum asks
+`fontSizeForRect:fontName:desiredSize:minSize:outHeight:autoScale:` (`0x2b9bec`)
+for its size (`0x230986`). First the label's box loses the drop shadow's offset
+each way (`0x23089a`-`0x2308e8`; the getters at `0x231ee0` and `0x231ef0` read
+it, and the offset's already times the content scale). Then, from the size asked
+for, a pixel at a time down to the minimum, it measures the text word-wrapped to
+that width (`sizeWithFont:constrainedToSize:lineBreakMode:`, `0x2b9c9c`), and
+takes the first that's no taller than the box.
+
+That's why a title is smaller than its 26 says. The box is 52 pixels less 1.8,
+and the font's hhea is 0.75 up, 0.25 down. UIKit's measure isn't in the binary,
+but rounding each up separately gives 52 at 52 and 51, 51 at 50 and 50 at 49, so
+49 is the first to clear 50.2. The user's screenshots show exactly 49: "Soul
+Harvest" is 213 pixels wide there and here. The class (28 in 36 less 1.2) and
+"Range:" (32 in 40 less 1.2) have room, and don't change. A title long enough to
+wrap comes down until it's back on one line, or two lines fit.
+
+Steam fits by width alone (`0x100467b0`, above), so its titles may stay at 26.
+The remake follows iOS: it's what the user's screenshots are of.
+
 **A change from the original, at the user's asking (2026-11-02).** The
 original's touch cancel leaves the first tap's selection up, so the unit goes
 on looping its IdleActive and its sound behind the card. Here, entering the
@@ -1846,19 +1886,17 @@ reads `+0xa84` bit 0; the win only sets bit 3). Here, once
 win lands fades out as usual, with the button still down.
 
 Ported in `client/src/unit-bio.ts` (the gesture's numbers, the rows and their
-tones, the motion, the mouse card's corner), `client/src/render.ts`
+tones, the label fit, the motion, the mouse card's corner), `client/src/render.ts`
 (`#drawUnitBio`, the `BIO_*` layout), `client/src/game-controller.ts`
 (`dismissUnitBio`, `doubleTapUnitBio`, `mouseOverUnitBio`, `#bioPieceAt`) and
 `client/src/bootstrap.ts`, which keeps a mouse's right press away from the
 board and the browser's menu off it. A mouse press has no double tap, as on
-Steam. Rack tiles of units open their type's own values, from anywhere within
-the 40 points of where they stand. An item's tile is a piece too, and takes the
-pick if it's nearest.
+Steam. Rack tiles open their type's own values, from anywhere within the 40
+points of where they stand, the nearest piece taking the pick. `serve.py` allows
+the three item portraits that are PNGs, by name.
 
 Not ported:
 
-- **Items' cards.** A non-unit type takes another branch at `0x442f6f`: the
-  header, then only help text. An item's tile opens nothing yet.
 - **The "?" help mode.** `TooltipManager` (`UI_Tooltip*.png` over each piece,
   a tap on one opening its card with `UI_Game_Question_Card_IN`), toggled by
   iOS's Help button (`0xd48ca`). Steam has dropped the way in.

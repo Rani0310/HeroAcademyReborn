@@ -231,6 +231,10 @@ class ExportTest(unittest.TestCase):
             "HeroAcademySteam/data/UI/TooltipIcon_Range-hd.png",
             "HeroAcademySteam/data/UI/TooltipIcon_Movement-hd.png",
             "HeroAcademySteam/data/UI/Avatars/Wizard_v1-hd.jpg",
+            # The three item portraits that are PNGs.
+            "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Typhoon-hd.png",
+            "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Mutton-hd.png",
+            "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-SpikeArmor-hd.png",
             # Only reachable through the Payload/itactics.app/Puzzles symlink.
             "Payload/itactics.app/Puzzles/challengesCategories.xml",
         ]:
@@ -238,7 +242,14 @@ class ExportTest(unittest.TestCase):
 
     def test_leaves_the_portraits_masks_and_small_copies_out(self):
         avatars = "HeroAcademySteam/data/UI/Avatars"
-        for name in ["Wizard_v1.jpg", "Wizard_v1_Color-hd.png"]:
+        for name in [
+            "Wizard_v1.jpg",
+            "Wizard_v1_Color-hd.png",
+            "Avatar_ORC-Typhoon.png",
+            # Beside the item portraits, and no piece's.
+            "Avatar_ORC-Bloodrage-hd.png",
+            "Avatar_Chest-hd.png",
+        ]:
             self.assertTrue((REPO_ROOT / avatars / name).is_file(), name)
             self.assertFalse((self.dest / avatars / name).exists(), name)
 

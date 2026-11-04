@@ -21,7 +21,7 @@ import {
 } from "../chain-visuals.js";
 import { BANNER_MARGIN_POINTS } from "../big-attack-banner.js";
 import { unitBioContent } from "../unit-bio.js";
-import type { BioFacts } from "../unit-bio.js";
+import type { BioContent, BioFacts } from "../unit-bio.js";
 import { contextFor } from "./test-setup.js";
 
 // Most tests draw on a 1600x1000 canvas over an 8x5 board with no board
@@ -160,7 +160,7 @@ function setup(opts: { width?: number; height?: number; board?: Board } = {}) {
     renderer.draw(state(over));
     return ctx.calls;
   };
-  return { renderer, draw };
+  return { renderer, draw, ctx };
 }
 
 // Where things land on the flat 8x5 grid.
@@ -2512,25 +2512,74 @@ test("unit bio: the rule under the header starts past the portrait, 50pt down", 
   near(y!, 100 - 26.5);
 });
 
-test("unit bio: a long title and class shrink to their 142pt box, to their 12pt and 8pt floors", () => {
-  // The test canvas measures 6 pixels a letter, whatever the size.
-  const long = "x".repeat(48); // 288 pixels: over the box's 284
-  const fits = "x".repeat(47);
+test("unit bio: a long title and class shrink once they wrap past their boxes, to their 12pt and 8pt floors", () => {
+  // The test canvas measures 6 pixels a letter and 20 a line, whatever the
+  // size. The title's 284 wide, less 1.8 of shadow, and 52 tall, less 1.8: two
+  // lines fit, three don't.
   const fontOf = (name: string, className: string, text: string) =>
     textDraw(
       drawBio({ content: unitBioContent(bioFacts({ name, className })) }),
       text,
     ).font;
+  const twoLines = "x".repeat(94);
+  const threeLines = "x".repeat(95);
   equal(
-    fontOf(long, "Fighter", long),
-    '24px "BlambotFXProLightBB", sans-serif',
-  );
-  equal(
-    fontOf(fits, "Fighter", fits),
+    fontOf(twoLines, "Fighter", twoLines),
     '52px "BlambotFXProLightBB", sans-serif',
   );
-  equal(fontOf("Knight", long, long), '16px "BlambotFXProLightBB", sans-serif');
-  equal(fontOf("Knight", fits, fits), '28px "BlambotFXProLightBB", sans-serif');
+  equal(
+    fontOf(threeLines, "Fighter", threeLines),
+    '24px "BlambotFXProLightBB", sans-serif',
+  );
+  // The class's 36 tall, less 1.2: only the one line fits.
+  const oneLine = "x".repeat(47);
+  const wrapped = "x".repeat(48);
+  equal(
+    fontOf("Knight", oneLine, oneLine),
+    '28px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    fontOf("Knight", wrapped, wrapped),
+    '16px "BlambotFXProLightBB", sans-serif',
+  );
+});
+
+test("unit bio: a label's width loses its shadow too: text that only fits the whole box has to come down", () => {
+  const { draw, ctx } = setup({ width: 960, height: 720 });
+  // 283.6 wide at 28: over the class's 284 less its shadow's 0.8, but under 284.
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 283.6 / (4 * 28),
+  };
+  const calls = draw({
+    unitBios: [
+      bioDraw({ content: unitBioContent(bioFacts({ className: "xxxx" })) }),
+    ],
+  });
+  equal(textDraw(calls, "xxxx").font, '27px "BlambotFXProLightBB", sans-serif');
+});
+
+test("unit bio: by the real font's metrics, the title comes down to 49 pixels to clear its box and shadow, and the class stays put", () => {
+  const { draw, ctx } = setup({ width: 960, height: 720 });
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 0.5,
+  };
+  const calls = draw({ unitBios: [bioDraw()] });
+  equal(
+    textDraw(calls, "Knight").font,
+    '49px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    textDraw(calls, "Fighter").font,
+    '28px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    textDraw(calls, "Range:").font,
+    '32px "BlambotFXProLightBB", sans-serif',
+  );
 });
 
 test("unit bio: the HP row: the heart and bullet, the bar in its inset, 67pt down", () => {
@@ -2615,7 +2664,6 @@ test("unit bio: the range rows: the word ending 67pt in, each row's icon then it
   deepEqual(word.at, [134, 274 - 10 + 16]);
   equal(word.align, "right");
   equal(word.font, '32px "BlambotFXProLightBB", sans-serif');
-
   deepEqual(bioPlaces(calls, BIO_ART.rangeIcon), [[144, 257 - 22]]);
   deepEqual(bioPlaces(calls, BIO_ART.rangeTile), [[186, 257 - 11.5]]);
   deepEqual(bioPlaces(calls, BIO_ART.moveIcon), [[144, 291 - 23]]);
@@ -2667,6 +2715,75 @@ test("unit bio: the help text wraps to its 180pt box, centred down its 60pt", ()
   equal(first.align, "left");
   equal(first.fill, "rgb(255, 255, 255)");
   deepEqual(textDraw(calls, "b".repeat(30)).at, [34, 314 + 40 + 20 + 16]);
+});
+
+/** What a Runemetal's card says. */
+const ITEM_CONTENT: BioContent = {
+  kind: "item",
+  name: "Runemetal",
+  className: "Gear: Weapon",
+  help: "Permanently increases an ally's Power by 50%.",
+};
+
+test("item bio: the header's a unit's, title, class, portrait and rule", () => {
+  const calls = drawBio({ content: ITEM_CONTENT });
+  equal(bioPlaces(calls, BIO_ART.background).length, 1);
+  equal(drawsOf(calls, BIO_PORTRAIT).length, 1);
+  const [[x, y]] = bioPlaces(calls, BIO_ART.separator) as [number[]];
+  near(x!, 256 * 0.3906 + 14);
+  near(y!, 100 - 26.5);
+  const title = textDraw(calls, "Runemetal");
+  equal(title.fill, "rgb(255, 255, 220)");
+  near(title.at[1], 36 - 10 + 16, "18pt down");
+  const cls = textDraw(calls, "Gear: Weapon");
+  equal(cls.fill, "rgb(220, 220, 220)");
+  near(cls.at[1], 74 - 10 + 16, "37pt down");
+});
+
+test("item bio: none of a unit's rows, and no wide rule", () => {
+  const calls = drawBio({ content: ITEM_CONTENT });
+  for (const piece of [
+    BIO_ART.wideSeparator,
+    BIO_ART.hpInset,
+    BIO_ART.hpBar,
+    BIO_ART.hpIcon,
+    BIO_ART.bullet,
+    BIO_ART.physicalDamage,
+    BIO_ART.magicalDamage,
+    BIO_ART.defense,
+    BIO_ART.resist,
+    BIO_ART.rangeIcon,
+    BIO_ART.rangeTile,
+    BIO_ART.moveIcon,
+    BIO_ART.moveTile,
+  ]) {
+    deepEqual(bioPlaces(calls, piece), []);
+  }
+  deepEqual(
+    calls.filter((c) => c.method === "fillText").map((c) => c.args[0]),
+    ["Runemetal", "Gear: Weapon", ITEM_CONTENT.help],
+  );
+});
+
+test("item bio: the help text's larger and starts at its box's top, 17pt in and 67pt down, wrapping to the same 180pt", () => {
+  // 6 pixels a letter: 60 letters to the 360-pixel line.
+  const help = `${"a".repeat(40)} ${"b".repeat(30)}`;
+  const calls = drawBio({ content: { ...ITEM_CONTENT, help } });
+  const first = textDraw(calls, "a".repeat(40));
+  // The stub's ascent of 16 under the top, and its 20 a line.
+  deepEqual(first.at, [34, 134 + 16]);
+  equal(first.font, '32px "BlambotFXProLightBB", sans-serif');
+  equal(first.align, "left");
+  equal(first.fill, "rgb(255, 255, 255)");
+  deepEqual(textDraw(calls, "b".repeat(30)).at, [34, 134 + 20 + 16]);
+});
+
+test("item bio: its text has the same drop shadow as a unit's", () => {
+  const calls = drawBio({ content: ITEM_CONTENT });
+  deepEqual(
+    textDraw(calls, ITEM_CONTENT.help).shadow,
+    textDraw(drawBio(), bioFacts().help).shadow,
+  );
 });
 
 test("unit bio: help text that exactly fits its 180pt keeps to one line", () => {

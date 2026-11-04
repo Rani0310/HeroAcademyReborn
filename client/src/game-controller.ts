@@ -135,7 +135,7 @@ import {
   heldBioTopLeft,
   unitBioContent,
 } from "./unit-bio.js";
-import type { BioMotion, UnitBioContent } from "./unit-bio.js";
+import type { BioContent, BioMotion } from "./unit-bio.js";
 import type {
   AuraInfo,
   CivInfo,
@@ -1397,7 +1397,7 @@ export class GameController {
   /** The bio cards on screen: the touch's, or the desktop's and any it's replaced still fading. Each is built once, as it opens. */
   #unitBios: {
     motion: BioMotion;
-    content: UnitBioContent;
+    content: BioContent;
     portrait: HTMLImageElement | null;
   }[] = [];
   /** The last press that reached the board, if it was on a piece: the next, soon enough and close enough, on the same piece, opens its bio. */
@@ -2279,8 +2279,7 @@ export class GameController {
       ),
       ...[...this.#boardTypeNames()].map(async (typeName) => {
         const stats = this.#database.get(typeName);
-        // Only units have a card here, so far; items have portraits too.
-        if (stats?.type !== "unit" || !stats.portrait) return;
+        if (!stats?.portrait) return;
         const img = await load(stats.portrait);
         if (img) this.#unitBioPortraits.set(typeName, img);
       }),
@@ -3722,8 +3721,7 @@ export class GameController {
    * can be shown for: whichever stands nearest, within BIO_PICK_POINTS, of
    * the rack's tiles and the board's units, knocked-out bodies included: only
    * going for good takes a piece off the list (FUN_00456590, FUN_0044f810's
-   * state 10). A unit counts from its tile's centre. An item's tile counts
-   * too, and shows nothing: items' cards aren't ported.
+   * state 10). A unit counts from its tile's centre.
    */
   #bioPieceAt(x: number, y: number): BioPiece | null {
     let nearest: BioPiece | null = null;
@@ -3735,9 +3733,7 @@ export class GameController {
         nearestDistance = distance;
       }
     }
-    return nearest && this.#database.get(nearest.typeName)?.type === "unit"
-      ? nearest
-      : null;
+    return nearest;
   }
 
   /** The rack's tiles, each at the point it stands on: its art's offset from there, had it a board position - see render.ts's handSlotPoint. No rack drawn, none. */
@@ -3812,14 +3808,18 @@ export class GameController {
   }
 
   /** What `typeName`'s card says: for a `unit` on the board, as it stands; for a tile in the rack, its type's own values - none of what changes them reaches a rack (`+0x44` location kind). */
-  #unitBioContentOf(typeName: string, unit: Unit | null): UnitBioContent {
+  #unitBioContentOf(typeName: string, unit: Unit | null): BioContent {
     const stats = this.#database.get(typeName)!;
-    const { bonusRange } = stats;
-    const magical = stats.damageType.toLowerCase() === "magic";
-    return unitBioContent({
+    const header = {
       name: lookupString(`Entity_${typeName}_DisplayName`, stats.name),
       className: lookupString(`Entity_${typeName}_ClassDisplayName`, stats.cls),
       help: lookupString(`Entity_${typeName}_ShortHelp`, ""),
+    };
+    if (stats.type !== "unit") return { kind: "item", ...header };
+    const { bonusRange } = stats;
+    const magical = stats.damageType.toLowerCase() === "magic";
+    return unitBioContent({
+      ...header,
       damageWord: lookupString(magical ? "Magical" : "Physical"),
       magical,
       rangeWord: lookupString("Range:"),
