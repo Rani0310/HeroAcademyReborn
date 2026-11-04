@@ -21,6 +21,7 @@ import {
   crossedSoundTags,
   type AnimatedPuppet,
   type ClipCache,
+  helperIconOffset,
 } from "../puppet-loader.js";
 import { attachmentTransformOps, measureBitmapText } from "@heroacademy/assets";
 import { mockFetch, mockImages } from "./test-utils.js";
@@ -679,6 +680,47 @@ test("reviveSplashPoint: (anchor - 0.5) of the box from the tile's centre, the s
 });
 
 // --- auraOffset --------------------------------------------------------------
+
+test("helperIconOffset: from the middle of the unit's box by points, then the item's art at the icon's scale", () => {
+  // A knight's box, hung 0.22 up: its bottom-left corner 50 left of and 26.4
+  // below the tile's centre, its middle 33.6 above it.
+  const unit = { ...puppet(), size: { x: 100, y: 120 } };
+  const anchor = { x: 0.5, y: 0.22 };
+  // The weapon's: a 37x36 sword hung 0.5, 0.2 - its art 13.5 left of and 37.8
+  // above its own position.
+  const sword = {
+    ...puppet(),
+    size: { x: 37, y: 36 },
+    cornerOffset: { x: -5, y: -45 },
+  };
+  const swordAnchor = { x: 0.5, y: 0.2 };
+  const icon = { offsetX: -22, offsetY: 2, scale: 0.5 };
+  const { x, y } = helperIconOffset(unit, anchor, sword, swordAnchor, icon, 1);
+  // 44 left of the box's middle, half of the art's 13.5.
+  near(x, -44 - 6.75);
+  // 33.6 + 4 above the centre, half of the art's 37.8 above that.
+  near(y, -37.6 - 18.9);
+});
+
+test("helperIconOffset: facing left mirrors the icon's place about the tile's centre, but not its art's own offset", () => {
+  // Hung off-centre, so the box's middle is 15 right of the tile's centre,
+  // and 15 left of it when mirrored.
+  const unit = { ...puppet(), size: { x: 100, y: 120 } };
+  const anchor = { x: 0.35, y: 0.5 };
+  const sword = {
+    ...puppet(),
+    size: { x: 40, y: 40 },
+    cornerOffset: { x: -5, y: 0 },
+  };
+  const swordAnchor = { x: 0.5, y: 0.5 };
+  const icon = { offsetX: 22, offsetY: 0, scale: 0.5 };
+  // Its art 15 left of its position, wherever that is: half is 7.5.
+  const right = helperIconOffset(unit, anchor, sword, swordAnchor, icon, 1);
+  near(right.x, 15 + 44 - 7.5);
+  const left = helperIconOffset(unit, anchor, sword, swordAnchor, icon, -1);
+  near(left.x, -15 - 44 - 7.5);
+  near(left.y, right.y);
+});
 
 test("auraOffset: an aura hangs from the bottom edge of the unit's box under its position, raised OffsetY points, its art its own corner offset in", () => {
   // The paladin's box: 120 high, hung 0.22 of the way up - its bottom

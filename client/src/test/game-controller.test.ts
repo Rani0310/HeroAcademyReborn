@@ -1,5 +1,5 @@
 import { test, beforeEach, afterEach, mock } from "node:test";
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
 
 import {
   attachBuff,
@@ -690,6 +690,7 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
   return {
     kind: "gear",
     itemClass: "",
+    helperIcon: null,
     deployTarget: "unit",
     deployRelation: "ally",
     deployTargetState: "alive",
@@ -2035,6 +2036,10 @@ beforeEach(() => {
       }
       if (url.endsWith("/Civ/Orcs/Effects/CorpseStompBR01.Puppet")) {
         return fxXml("stompBR");
+      }
+      if (url.endsWith("/test/iconswing.Puppet")) return GLOWFX_XML;
+      if (url.endsWith("/test/iconstill.Puppet")) {
+        return TEST_PUPPET_XML.replace('name="test/Idle"', 'name="x/Still"');
       }
       if (/\/test\/\w+\.Puppet$/.test(url)) return TEST_PUPPET_XML;
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
@@ -11079,6 +11084,339 @@ test("an item's tile in the rack opens nothing yet", async () => {
   b.advance(100);
   equal(b.game.doubleTapUnitBio(x, y), false);
   equal(biosIn(b.advance(0)).length, 0);
+});
+
+/** A board whose rack holds `hand`, drawn with the test puppet: hung from the default anchor, a tile's node stands 60 units, at 0.9 a pixel, above its art. */
+async function rackBioBoard(hand: string[], preplace = STANDARD) {
+  const b = await board(
+    preplace,
+    {},
+    { hand },
+    [],
+    {
+      ...BIO_ART,
+      ...PUPPET_ART,
+    },
+    hand,
+  );
+  b.advance(0);
+  return b;
+}
+
+test("a unit in the rack counts from the point it stands on, up to 40 points away: its head, over the rack's stone, too", async () => {
+  // Slot 0's middle is x 262, its art's on y 750, so its node's on y 696. The
+  // rack's stone only starts at y 618.
+  const b = await rackBioBoard(["bioMage"]);
+  b.game.mouseOverUnitBio(262, 696 - 80, true);
+  equal(biosIn(b.advance(0)).length, 1, "80 pixels above");
+  b.game.mouseOverUnitBio(262, 696 - 81, true);
+  equal(biosIn(b.advance(200)).length, 0, "just past that");
+});
+
+test("the desktop's card for a unit in the rack hangs from the point it stands on", async () => {
+  const b = await rackBioBoard(["bioMage"]);
+  b.game.mouseOverUnitBio(262, 640, true);
+  const [card] = biosIn(b.advance(0));
+  equal(card!.content.name, "bioMage");
+  near(card!.x - card!.art.background.naturalWidth / 2, 262 + 30);
+});
+
+test("two presses on a unit's head in the rack open its bio", async () => {
+  const b = await rackBioBoard(["bioMage"]);
+  equal(b.game.doubleTapUnitBio(262, 640), false);
+  b.advance(100);
+  equal(b.game.doubleTapUnitBio(262, 640), true);
+  equal(biosIn(b.advance(0))[0]!.content.name, "bioMage");
+});
+
+test("between two units in the rack, the nearer one's the one meant, even off its own slot", async () => {
+  const b = await rackBioBoard(["bioMage", "bioSniper"]);
+  // Their nodes are on x 262 and 362.
+  b.game.mouseOverUnitBio(311, 696, true);
+  equal(biosIn(b.advance(0))[0]!.content.name, "bioMage");
+  b.game.mouseOverUnitBio(313, 696, true);
+  equal(biosIn(b.advance(200))[0]!.content.name, "bioSniper");
+});
+
+test("an empty slot beside a unit in the rack still counts as that unit, within the 40 points", async () => {
+  const b = await rackBioBoard(["bioMage"]);
+  b.game.mouseOverUnitBio(262 + 79, 696, true);
+  equal(biosIn(b.advance(0))[0]!.content.name, "bioMage");
+});
+
+test("a unit on the board and one in the rack: the nearer one's the one meant", async () => {
+  const b = await rackBioBoard(["bioMage"], [placed("bioSniper", 2, 2)]);
+  // The real rack stands too far below the board to reach it: put it closer.
+  const [px, py] = tileCentre(2, 2);
+  b.game.renderer.handSlotPoint = () => ({ x: px + 100, y: py });
+  b.game.mouseOverUnitBio(px + 49, py, true);
+  equal(biosIn(b.advance(0))[0]!.content.name, "bioSniper");
+  b.game.mouseOverUnitBio(px + 51, py, true);
+  equal(biosIn(b.advance(200))[0]!.content.name, "bioMage");
+});
+
+test("an item nearer than a unit in the rack keeps the unit's card away: it's the piece meant", async () => {
+  const b = await bioBoard(STANDARD, { hand: ["bioMage", "potion"] });
+  b.advance(0);
+  // No puppets here: the unit's on y 750, the lifted potion on y 696.
+  b.game.mouseOverUnitBio(320, 720, true);
+  equal(biosIn(b.advance(0)).length, 0);
+  b.game.mouseOverUnitBio(300, 750, true);
+  equal(biosIn(b.advance(0)).length, 1, "and nearer the unit, the unit's");
+});
+
+test("with no rack drawn, a tile in the hand counts for nothing", async () => {
+  const { "TileRack.png": _rack, ...art } = BIO_ART;
+  const b = await bioBoard(STANDARD, { hand: ["bioMage"] }, art);
+  b.advance(0);
+  b.game.mouseOverUnitBio(262, 750, true);
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+// --- the helper icons ------------------------------------------------------
+
+const BLADE_ICON = { offsetX: -22, offsetY: 2, scale: 0.5 };
+const SCROLL_ICON = { offsetX: 22, offsetY: 2, scale: 0.7 };
+const ICON_UBER = buff("iconuber");
+for (const name of ["iconblade", "iconswing", "iconstill", "iconunseen"]) {
+  POWERUPS.set(name, item({ buff: buff(name), helperIcon: BLADE_ICON }));
+}
+POWERUPS.set(
+  "iconscroll",
+  item({ kind: "buff", buff: buff("iconscroll"), helperIcon: SCROLL_ICON }),
+);
+POWERUPS.set(
+  "iconuber",
+  item({ kind: "buff", buff: ICON_UBER, helperIcon: SCROLL_ICON }),
+);
+ANCHOR_POINTS.set("iconscroll", { x: 0.25, y: 0.25 });
+DATABASE.set("iconLinker", {
+  ...LINKER,
+  name: "iconLinker",
+  heal: { ...LINKER.heal!, linkedFullHealthAttach: ICON_UBER },
+});
+
+/** A knight and an enemy orc drawn with the test puppet, as are `items`, in the rack: an item's art only loads if the board can come to show it. */
+function iconBoard(
+  items: string[],
+  preplace = [placed("knight", 2, 2), placed("orc", 6, 2, 1)],
+) {
+  return board(preplace, {}, { hand: items }, [], PUPPET_ART, [
+    ...preplace.map((p) => p.name),
+    ...items,
+  ]);
+}
+
+/** Puts item `name` on `u`, with no fuss. */
+function carry(u: Unit, name: string): void {
+  attachBuff(u, POWERUPS.get(name)!.buff!, u.id);
+}
+
+test("nothing shows a helper icon until the board's touched: then what each unit carries fades in, and out again when let go, over 0.1s", async () => {
+  const b = await iconBoard(["iconblade"]);
+  const knight = b.unit("knight");
+  carry(knight, "iconblade");
+  let frame = b.advance(0);
+  equal(frame.helperIconOpacity, 0);
+  equal(frame.helperIcons.size, 0);
+
+  b.game.touchBegan(null, 5, 0);
+  equal(b.advance(0).helperIconOpacity, 0);
+  frame = b.advance(50);
+  near(frame.helperIconOpacity, 0.5);
+  equal(frame.helperIcons.get(knight.id)!.length, 1);
+  deepEqual(frame.helperIcons.get(b.unit("orc").id), [], "it carries nothing");
+  equal(b.advance(50).helperIconOpacity, 1);
+  equal(b.advance(1000).helperIconOpacity, 1, "up as long as it's held");
+
+  b.game.touchEnded(true);
+  frame = b.advance(50);
+  near(frame.helperIconOpacity, 0.5);
+  equal(frame.helperIcons.get(knight.id)!.length, 1);
+  frame = b.advance(50);
+  equal(frame.helperIconOpacity, 0);
+  equal(frame.helperIcons.size, 0);
+});
+
+test("a press partway through the icons' fade turns them round from where they've got to", async () => {
+  const b = await iconBoard(["iconblade"]);
+  carry(b.unit("knight"), "iconblade");
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  b.advance(50);
+  b.game.touchEnded(true);
+  b.advance(0);
+  // From 0.5 to nothing over 0.1s, and then from there to full over 0.1s.
+  near(b.advance(25).helperIconOpacity, 0.375);
+  b.game.touchBegan(null, 5, 0);
+  near(b.advance(50).helperIconOpacity, 0.6875);
+});
+
+test("a tap on one of your own pieces leaves the icons up, like the bars, until the next press ends", async () => {
+  const b = await iconBoard(["iconblade"]);
+  carry(b.unit("knight"), "iconblade");
+  b.game.touchBegan(null, 2, 2);
+  b.game.touchEnded(true);
+  equal(b.advance(1000).helperIconOpacity, 1);
+  b.game.touchBegan(null, 5, 0);
+  b.game.touchEnded(true);
+  b.advance(0);
+  equal(b.advance(100).helperIconOpacity, 0);
+});
+
+test("a helper icon stands where its offsets put it: on the unit's mirrored side for the enemy, from each one's own box and anchor", async () => {
+  const b = await iconBoard(["iconblade", "iconscroll"]);
+  const knight = b.unit("knight");
+  const orc = b.unit("orc");
+  carry(knight, "iconblade");
+  carry(knight, "iconscroll");
+  carry(orc, "iconblade");
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  const frame = b.advance(100);
+  const [blade, scroll] = frame.helperIcons.get(knight.id)!;
+  // The knight's 100x120 box is hung at 0.35, 0.5, so its corner's 35 left of
+  // and 60 below the tile's centre. The blade's 44 left of the box's middle,
+  // and 4 above it. Its art's 60 below its own position (default anchor, no
+  // corner offset in y), halved.
+  near(blade!.at.x, -35 + 50 - 44);
+  near(blade!.at.y, 60 - 60 - 4 + 30);
+  equal(blade!.scale, 0.5);
+  // The scroll's 44 right of the middle, its art hung at 0.25: 25 right of
+  // its position and 30 below it, at 0.7.
+  near(scroll!.at.x, -35 + 50 + 44 + 17.5);
+  near(scroll!.at.y, 60 - 60 - 4 + 21);
+  equal(scroll!.scale, 0.7);
+  // The orc faces left, from the default anchor: 50 right of the centre, the
+  // blade 44 back from that. Its art's own offset isn't mirrored.
+  const [enemy] = frame.helperIcons.get(orc.id)!;
+  near(enemy!.at.x, 50 - 50 + 44);
+  near(enemy!.at.y, 60 - 60 - 4 + 30);
+});
+
+test("a unit carrying two the same shows an icon for each, in the same place", async () => {
+  const b = await iconBoard(["iconblade"]);
+  const knight = b.unit("knight");
+  carry(knight, "iconblade");
+  carry(knight, "iconblade");
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  const [one, two] = b.advance(100).helperIcons.get(knight.id)!;
+  deepEqual(one!.at, two!.at);
+});
+
+test("an item with no icon shows none, nor one whose art isn't there", async () => {
+  const b = await iconBoard(["sword"]);
+  const knight = b.unit("knight");
+  carry(knight, "sword");
+  carry(knight, "iconunseen");
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  deepEqual(b.advance(100).helperIcons.get(knight.id), []);
+});
+
+test("a unit with no puppet shows no icons", async () => {
+  const b = await board([placed("knight", 2, 2)], {}, {}, [], PUPPET_ART, [
+    "iconblade",
+  ]);
+  carry(b.unit("knight"), "iconblade");
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  equal(b.advance(100).helperIcons.size, 0);
+});
+
+test("an icon goes through its item's idle, over and over", async () => {
+  const b = await board(
+    [placed("knight", 2, 2)],
+    {},
+    { hand: ["iconswing"] },
+    [],
+    { ...PUPPET_ART, "test/glow.png": { w: 10, h: 10 } },
+    ["knight", "iconswing"],
+  );
+  const knight = b.unit("knight");
+  carry(knight, "iconswing");
+  b.game.touchBegan(null, 5, 0);
+  /** How far along the icon's spark has slid. */
+  const slid = (frame: RenderState) =>
+    (frame.helperIcons.get(knight.id)![0]!.pose[0]!.ops[0] as { x: number }).x;
+  b.advance(0);
+  near(slid(b.advance(100)), 2);
+  near(slid(b.advance(250)), 7, "it moves");
+  near(slid(b.advance(1000)), 7, "1s later, it's where it was");
+});
+
+test("an icon whose idle doesn't last still shows", async () => {
+  const b = await iconBoard(["iconstill"]);
+  const knight = b.unit("knight");
+  carry(knight, "iconstill");
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  equal(b.advance(100).helperIcons.get(knight.id)![0]!.pose.length, 1);
+});
+
+test("an icon wears the colours of the side carrying it", async () => {
+  const colours = async (xml: string) => {
+    const ours = globalThis.fetch;
+    mockFetch(() => xml);
+    try {
+      await loadPlayerColors("colors.xml");
+    } finally {
+      globalThis.fetch = ours;
+    }
+  };
+  await colours(`<PlayerColors>
+    <home><color name="Blue" red="45" green="130" blue="200"/></home>
+    <away><color name="Red" red="234" green="50" blue="50"/></away>
+  </PlayerColors>`);
+  try {
+    const b = await board(
+      [placed("knight", 2, 2), placed("orc", 6, 2, 1)],
+      {},
+      { hand: ["iconblade"] },
+      [],
+      { ...PUPPET_ART, "test/body_Color.png": { w: 10, h: 10 } },
+      ["knight", "orc", "iconblade"],
+    );
+    carry(b.unit("knight"), "iconblade");
+    carry(b.unit("orc"), "iconblade");
+    b.game.touchBegan(null, 5, 0);
+    b.advance(0);
+    const frame = b.advance(100);
+    const maskOf = (u: Unit) => frame.helperIcons.get(u.id)![0]!.pose[1]!.image;
+    ok(maskOf(b.unit("knight")));
+    notEqual(maskOf(b.unit("knight")), maskOf(b.unit("orc")));
+  } finally {
+    await colours("<PlayerColors><home/><away/></PlayerColors>");
+  }
+});
+
+test("an item dealt from the rack shows its icon on the next touch, and it's gone with the item", async () => {
+  const b = await iconBoard(["iconblade"]);
+  const knight = b.unit("knight");
+  b.game.handleHandClick(0);
+  b.game.handleTileClick(2, 2);
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  equal(b.advance(100).helperIcons.get(knight.id)!.length, 1);
+  knight.buffs = [];
+  deepEqual(b.advance(0).helperIcons.get(knight.id), []);
+});
+
+test("what a heal leaves on a unit without ever being a tile has its icon's art ready too", async () => {
+  const b = await board(
+    [placed("iconLinker", 2, 2), placed("knight", 3, 2)],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["iconLinker", "knight", "iconuber"],
+  );
+  const knight = b.unit("knight");
+  attachBuff(knight, ICON_UBER, b.unit("iconLinker").id);
+  b.game.touchBegan(null, 5, 0);
+  b.advance(0);
+  equal(b.advance(100).helperIcons.get(knight.id)!.length, 1);
 });
 
 test("a type whose portrait doesn't load has a card with no portrait, and says so", async () => {

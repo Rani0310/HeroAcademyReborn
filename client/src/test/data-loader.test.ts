@@ -193,6 +193,7 @@ const DB = `<database>
 
   <entity name="weapon">
     <Type>gear</Type>
+    <HelperIconInfo offsetX="-22.0" offsetY="2.0" scale="0.5"/>
     <DeployInfo relation="ally">Unit</DeployInfo>
     <EquipAnim>UpgradeWeapon</EquipAnim>
     <EquipCategory>weapon</EquipCategory>
@@ -613,6 +614,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   const weapon = powerups.get("weapon")!;
   equal(weapon.deployTarget, "unit");
   equal(weapon.deployRelation, "ally");
+  deepEqual(weapon.helperIcon, { offsetX: -22, offsetY: 2, scale: 0.5 });
   equal(weapon.equipAnim, "UpgradeWeapon");
   equal(weapon.equipCategory, "weapon");
   equal(weapon.deployEffect, null);
@@ -625,6 +627,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   ]);
 
   const inferno = powerups.get("inferno")!;
+  equal(inferno.helperIcon, null);
   equal(inferno.deployTarget, "gameBoard");
   equal(inferno.deployRelation, null);
   equal(inferno.power, 350);

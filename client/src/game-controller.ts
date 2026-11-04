@@ -1,4 +1,5 @@
 import type {
+  BuffSpec,
   GameState,
   GameSettings,
   GridPos,
@@ -74,6 +75,7 @@ import type {
   TileFlightDraw,
   HealthBarImages,
   AuraDraw,
+  HelperIconDraw,
   CastEffectDraw,
   ChainBoltDraw,
   LinkBeamDraw,
@@ -159,6 +161,7 @@ import {
   boxCorner,
   reviveSplashPoint,
   auraOffset,
+  helperIconOffset,
   tagsByClip,
 } from "./puppet-loader.js";
 import { DEFAULT_ANCHOR_POINT } from "./data-loader.js";
@@ -1376,6 +1379,13 @@ export class GameController {
     startMs: -Infinity,
     seconds: NUMBER_FADE_SECONDS,
   };
+  /** The helper icons fading in with the touch and out with it, all together - see #showTouch. */
+  #helperIconFade: Fade = {
+    from: 0,
+    to: 0,
+    startMs: -Infinity,
+    seconds: HEALTH_BAR_FADE_SECONDS,
+  };
   /** The press in progress began on one of the human's own pieces (see #touchablePiece): let go as a tap, it leaves the touch showing - see touchEnded. */
   #touchOnPiece = false;
   /** A tap on a piece has left the touch showing, until the next press ends - see touchEnded. */
@@ -2305,22 +2315,25 @@ export class GameController {
     for (const typeName of this.#boardTypeNames()) {
       const stats = this.#database.get(typeName);
       const item = this.#powerups.get(typeName);
-      for (const buff of [
-        ...(stats?.attack.attachOnHit ?? []),
-        ...(stats?.heal?.attachOnHeal ?? []),
-        ...(item?.attack.attachOnHit ?? []),
-      ]) {
-        names.add(buff.aura);
-      }
-      // And what its heal leaves on an ally it links to: the TF2 medic's
-      // ubercharge.
-      names.add(stats?.heal?.linkedFullHealthAttach?.aura ?? "");
+      for (const buff of this.#buffsLeftBy(typeName)) names.add(buff.aura);
       names.add(stats?.aura?.spec.aura ?? "");
       const aura = item?.buff?.aura;
       if (aura) names.add(aura);
     }
     names.delete("");
     return names;
+  }
+
+  /** What tile `typeName` leaves on a unit when it acts: what its hits attach, what its heals attach, and what its heal leaves on an ally it links to (the TF2 medic's ubercharge). */
+  #buffsLeftBy(typeName: string): BuffSpec[] {
+    const stats = this.#database.get(typeName);
+    const linked = stats?.heal?.linkedFullHealthAttach;
+    return [
+      ...(stats?.attack.attachOnHit ?? []),
+      ...(stats?.heal?.attachOnHeal ?? []),
+      ...(this.#powerups.get(typeName)?.attack.attachOnHit ?? []),
+      ...(linked ? [linked] : []),
+    ];
   }
 
   /**
@@ -2388,6 +2401,13 @@ export class GameController {
     // Rack tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
     const typeNames = this.#boardTypeNames();
+    // And what a heal or a hit leaves on a unit without ever being a tile,
+    // for its helper icon: the TF2 medic's ubercharge, the engineer's gun.
+    for (const typeName of [...typeNames]) {
+      for (const buff of this.#buffsLeftBy(typeName)) {
+        if (this.#powerups.get(buff.name)?.helperIcon) typeNames.add(buff.name);
+      }
+    }
     // One clip load per clip file across every unit puppet, so a wraith's
     // four tiers don't fetch the clips they share four times.
     const clips: ClipCache = new Map();
@@ -2724,6 +2744,8 @@ export class GameController {
     const unitHops = new Map<number, { lift: number; spin: number }>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const healthBarOpacity = new Map<number, number>();
+    const helperIcons = new Map<number, HelperIconDraw[]>();
+    const helperIconOpacity = fadeOpacity(this.#helperIconFade, this.#animMs);
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
 
@@ -2856,6 +2878,9 @@ export class GameController {
       facings.set(unit.id, facing);
       if (puppet) {
         artOffsets.set(unit.id, this.#artOffset(unit, puppet, facing));
+        if (helperIconOpacity > 0) {
+          helperIcons.set(unit.id, this.#helperIconDraws(unit, puppet, facing));
+        }
       }
       const popStartMs = this.#deployPops.get(unit.id);
       if (popStartMs !== undefined) {
@@ -3473,6 +3498,8 @@ export class GameController {
       handPoses,
       handDrag,
       healthBarOpacity,
+      helperIcons,
+      helperIconOpacity,
       displayHp,
       effectHp,
       healthBarImages: this.#healthBarImages,
@@ -3692,41 +3719,51 @@ export class GameController {
 
   /**
    * The piece a canvas pixel counts as on, by its key, if it's one a card
-   * can be shown for. A filled rack slot, by the remake's own hit test;
-   * otherwise the nearest unit whose tile centre is within BIO_PICK_POINTS,
-   * knocked-out bodies included: only going for good takes a piece off the
-   * list (FUN_00456590, FUN_0044f810's state 10). Items' cards aren't ported.
+   * can be shown for: whichever stands nearest, within BIO_PICK_POINTS, of
+   * the rack's tiles and the board's units, knocked-out bodies included: only
+   * going for good takes a piece off the list (FUN_00456590, FUN_0044f810's
+   * state 10). A unit counts from its tile's centre. An item's tile counts
+   * too, and shows nothing: items' cards aren't ported.
    */
   #bioPieceAt(x: number, y: number): BioPiece | null {
-    const slot = this.renderer.pixelToHandSlot(x, y);
-    if (slot !== null) {
-      const typeName = this.#hand[slot]!;
-      if (this.#database.get(typeName)?.type !== "unit") return null;
-      return {
-        key: `slot ${slot}`,
-        typeName,
-        unit: null,
-        at: this.renderer.handSlotPoint(slot),
-      };
-    }
-    let nearest: Unit | null = null;
+    let nearest: BioPiece | null = null;
     let nearestDistance = (BIO_PICK_POINTS * HD_PX_PER_POINT) ** 2;
-    for (const unit of this.game.units) {
-      const at = this.renderer.tileCentrePixel(unit.x, unit.y);
-      const distance = (at.x - x) ** 2 + (at.y - y) ** 2;
+    for (const piece of [...this.#rackBioPieces(), ...this.#boardBioPieces()]) {
+      const distance = (piece.at.x - x) ** 2 + (piece.at.y - y) ** 2;
       if (distance <= nearestDistance) {
-        nearest = unit;
+        nearest = piece;
         nearestDistance = distance;
       }
     }
-    return (
-      nearest && {
-        key: `unit ${nearest.id}`,
-        typeName: nearest.typeName,
-        unit: nearest,
-        at: this.renderer.tileCentrePixel(nearest.x, nearest.y),
-      }
-    );
+    return nearest && this.#database.get(nearest.typeName)?.type === "unit"
+      ? nearest
+      : null;
+  }
+
+  /** The rack's tiles, each at the point it stands on: its art's offset from there, had it a board position - see render.ts's handSlotPoint. No rack drawn, none. */
+  #rackBioPieces(): BioPiece[] {
+    const pieces: BioPiece[] = [];
+    this.#hand.forEach((typeName, slot) => {
+      if (typeName === null) return;
+      const puppet = this.#animatedPuppets.get(typeName);
+      const anchor = this.#anchorPoints.get(typeName) ?? DEFAULT_ANCHOR_POINT;
+      const at = this.renderer.handSlotPoint(
+        slot,
+        puppet ? artOffset(puppet, anchor, 1) : { x: 0, y: 0 },
+      );
+      if (at) pieces.push({ key: `slot ${slot}`, typeName, unit: null, at });
+    });
+    return pieces;
+  }
+
+  /** The board's units, each at its tile's centre. */
+  #boardBioPieces(): BioPiece[] {
+    return this.game.units.map((unit) => ({
+      key: `unit ${unit.id}`,
+      typeName: unit.typeName,
+      unit,
+      at: this.renderer.tileCentrePixel(unit.x, unit.y),
+    }));
   }
 
   /**
@@ -3831,6 +3868,7 @@ export class GameController {
   #showTouch(shown: boolean): void {
     const to = shown ? 1 : 0;
     this.#numberFade = fadeTo(this.#numberFade, to, this.#animMs);
+    this.#helperIconFade = fadeTo(this.#helperIconFade, to, this.#animMs);
     for (const unit of this.game.units) {
       const anim = this.#healthBarAnims.get(unit.id);
       if (anim) anim.startMs = -Infinity;
@@ -7580,6 +7618,48 @@ export class GameController {
     const anchor =
       this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
     return artOffset(puppet, anchor, facing);
+  }
+
+  /**
+   * The icon of everything `unit`, drawn with `puppet`, carries that has one
+   * (FUN_00477960 calls FUN_0043fcb0 for each of the unit's attachments): its
+   * own puppet going through its idle, as it does on the rack, in its owner's
+   * colours.
+   */
+  #helperIconDraws(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    facing: 1 | -1,
+  ): HelperIconDraw[] {
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    const color = playerColor(unit.player);
+    const draws: HelperIconDraw[] = [];
+    for (const { spec } of unit.buffs) {
+      const icon = this.#powerups.get(spec.name)?.helperIcon;
+      const item = this.#animatedPuppets.get(spec.name);
+      if (!icon || !item) continue;
+      const dur = clipDuration(item, "Idle");
+      draws.push({
+        pose: poseAt(
+          item,
+          "Idle",
+          dur > 0 ? (this.#animMs / 1000) % dur : 0,
+          undefined,
+          color,
+        ),
+        at: helperIconOffset(
+          puppet,
+          anchor,
+          item,
+          this.#anchorPoints.get(spec.name) ?? DEFAULT_ANCHOR_POINT,
+          icon,
+          facing,
+        ),
+        scale: icon.scale,
+      });
+    }
+    return draws;
   }
 
   /** Where `aura` stands on `unit`, drawn with `puppet`, `offsetY` points up - see puppet-loader.ts's auraOffset. */

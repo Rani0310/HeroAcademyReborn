@@ -705,6 +705,13 @@ export interface AuraDraw {
   at: { x: number; y: number };
 }
 
+/** An item's own art, small, on the unit carrying it - see puppet-loader.ts's helperIconOffset. `at` is its origin from the tile's centre, in puppet units. */
+export interface HelperIconDraw {
+  pose: PuppetPose;
+  at: { x: number; y: number };
+  scale: number;
+}
+
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
 /**
  * One floating damage/heal number in flight - the original's own
@@ -970,6 +977,10 @@ export interface RenderState {
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
   /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change or a touch - see game-controller.ts's HealthBarShow. A unit with no entry shows none. */
   healthBarOpacity: Map<number, number>;
+  /** Per on-board unit id: the helper icons it's showing. None while nobody's touching the board - see game-controller.ts's #helperIconDraws. */
+  helperIcons: Map<number, HelperIconDraw[]>;
+  /** All the helper icons' opacity, fading with the touch. */
+  helperIconOpacity: number;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one, or still waiting for the hit to land (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
   /** Unit id -> the drain's pre-damage hp, i.e. where the yellow trail behind displayHp's shrinking green fill should sit - see HealthBarImages.effect. Falls back to the same value as displayHp (trail hidden under the fill) when absent. */
@@ -1057,6 +1068,7 @@ export class Renderer {
     w: number;
     h: number;
     filled: boolean[];
+    isUnit: boolean[];
   } | null = null;
   /** The action-point wheel art last drawn, cached by #drawApWheel each frame so pixelOnApWheel() can hit-test it. Null when there's no wheel (art not loaded). */
   #apWheelBackground: HTMLImageElement | null = null;
@@ -1284,6 +1296,8 @@ export class Renderer {
               state.effectHp.get(unit.id) ?? hp,
               state.healthBarImages,
               state.unitOpacity.get(unit.id) ?? 1,
+              state.helperIcons.get(unit.id) ?? [],
+              state.helperIconOpacity,
             );
           },
         };
@@ -2513,6 +2527,7 @@ export class Renderer {
         { length: TILE_RACK_SLOT_COUNT },
         (_, slot) => state.hand[slot] != null,
       ),
+      isUnit: state.handIsUnit,
     };
     this.#drawHandTiles(state, x, y, w, h);
   }
@@ -2540,12 +2555,27 @@ export class Renderer {
     return dock.filled[slot] === true ? slot : null;
   }
 
-  /** The canvas pixel dock slot `slot`'s tile stands on (see #drawHandTiles), by the rect #drawTileRack cached on the last frame. Only a slot pixelToHandSlot has answered with is asked about, so there's always one. */
-  handSlotPoint(slot: number): GridPos {
-    const dock = this.#dockLayout!;
+  /**
+   * The canvas pixel dock slot `slot`'s piece stands on, by the rect
+   * #drawTileRack cached on the last frame: `art` (see puppet-loader.ts's
+   * artOffset), at the size the rack draws it, back from where #drawHandTiles
+   * puts its art. Null with no rack drawn.
+   */
+  handSlotPoint(slot: number, art: { x: number; y: number }): GridPos | null {
+    const dock = this.#dockLayout;
+    if (!dock) return null;
+    const slotWidth = dock.w / TILE_RACK_SLOT_COUNT;
+    const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
+    const scale = ts / PUPPET_UNITS_PER_TILE;
+    const feetY =
+      dock.y + dock.h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    const anchorY =
+      dock.isUnit[slot] === false
+        ? feetY - ts * HAND_NON_UNIT_LIFT_FRACTION
+        : feetY;
     return {
-      x: dock.x + (dock.w / TILE_RACK_SLOT_COUNT) * (slot + 0.5),
-      y: dock.y + dock.h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION),
+      x: dock.x + slotWidth * (slot + 0.5) - art.x * scale,
+      y: anchorY - art.y * scale,
     };
   }
 
@@ -2910,6 +2940,8 @@ export class Renderer {
     healthBarImages: HealthBarImages,
     /** 0..1 - below 1 only while teleporting (see RenderState.unitOpacity); the health bar waits until it's solid again. */
     opacity: number,
+    helperIcons: HelperIconDraw[],
+    helperIconOpacity: number,
   ): void {
     if (opacity <= 0) return;
     const ts = this.#localTileSize(pos.x, pos.y);
@@ -2979,6 +3011,21 @@ export class Renderer {
         effectHp,
         healthBarImages,
       );
+      this.ctx.restore();
+    }
+
+    // Children of the unit's node like the bar, above it: z 2000 (0x43fe76)
+    // to its 1000 (0x43e8bc). Their art isn't mirrored (see helperIconOffset).
+    if (helperIcons.length > 0 && opacity >= 1) {
+      this.ctx.save();
+      this.ctx.globalAlpha = helperIconOpacity;
+      for (const icon of helperIcons) {
+        const at = this.#fromTileCentre(pos, {
+          x: icon.at.x * size,
+          y: icon.at.y * size,
+        });
+        this.#drawPuppet(icon.pose, at.x, at.y, 1, artTs * icon.scale);
+      }
       this.ctx.restore();
     }
     this.ctx.restore();

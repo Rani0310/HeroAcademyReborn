@@ -20,6 +20,7 @@ import type {
 import { fetchXML } from "./xml-utils.js";
 import { tintedMask } from "./player-colors.js";
 import type { PlayerColor } from "./player-colors.js";
+import type { HelperIcon } from "./types.js";
 import { renderTextAttachment } from "./text-attachment.js";
 import { lookupString } from "./strings.js";
 
@@ -1029,6 +1030,39 @@ export function boxCorner(
   return {
     x: facing * -anchor.x * puppet.size.x,
     y: anchor.y * puppet.size.y,
+  };
+}
+
+/**
+ * Where a helper icon's art stands on a unit drawn with `unit` hung by
+ * `anchor`: its origin from the unit's tile centre, in puppet units, +x
+ * right, +y down, as artOffset(). The item's own view becomes a child of the
+ * unit's puppet node (FUN_0043fcb0, addChild at 0x43fe84) at the middle of the
+ * unit's box plus the icon's offsets (0x43fd38-0x43fd60, 0x43fe90-0x43fe9c),
+ * which are in points: two puppet units each. Its node keeps the item type's
+ * own `<AnchorPoint>` (`itemAnchor`), at the icon's scale (0x43fef2).
+ *
+ * Facing left, the unit's node flips, so the icon's place mirrors with it. So
+ * does the item's own node, as any player 1 piece's (0x43e2ef, 0x43e458): the
+ * two flips cancel, so its art isn't mirrored and always stands as facing
+ * right. An icon's drawn that way.
+ */
+export function helperIconOffset(
+  unit: AnimatedPuppet,
+  anchor: { x: number; y: number },
+  item: AnimatedPuppet,
+  itemAnchor: { x: number; y: number },
+  icon: HelperIcon,
+  facing: 1 | -1,
+): { x: number; y: number } {
+  const corner = boxCorner(unit, anchor, facing);
+  const art = artOffset(item, itemAnchor, 1);
+  return {
+    x:
+      corner.x +
+      facing * (unit.size.x / 2 + 2 * icon.offsetX) +
+      art.x * icon.scale,
+    y: corner.y - (unit.size.y / 2 + 2 * icon.offsetY) + art.y * icon.scale,
   };
 }
 

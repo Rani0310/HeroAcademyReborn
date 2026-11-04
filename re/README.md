@@ -1608,26 +1608,56 @@ opacity 0, hidden (`0x43e8f9`). So a tap that attacks lets go of the touch
 just before the hit's show starts: the target's bar, still up, holds there
 until the hit lands, while the others fade.
 
-The same calls also show each unit's attachments' helper icons
-(`FUN_0043fcb0`, from the item type's `<HelperIconInfo offsetX offsetY
-scale>`, type `+0x210`) and hide them again (`FUN_0043ffb0`). Sixteen types
-have one: the gear and buffs (armor, weapon, resistHelm, scroll, beer,
-manaVial, meat, runicThreading, spikePlate, blastPlate, comboPotion) and
-the TF2 items.
+**The helper icons.** The same calls show the icon of everything each unit
+carries (`FUN_0043fcb0`, for each attachment in the unit's list) and hide them
+again (`FUN_0043ffb0`, `FUN_00440180`). Sixteen types have one, from
+`<HelperIconInfo offsetX offsetY scale>` (type `+0x210`, loaded at `0x48fa1f`):
+the gear and buffs (armor, weapon, resistHelm, scroll, beer, manaVial, meat,
+runicThreading, spikePlate, blastPlate, comboPotion) and the TF2 items. The
+potion has none: it's used up at once.
+
+- **What it is.** The item's own view, the puppet it had on the rack, taken
+  off its parent (`removeFromParentAndCleanup(false)`, `0x43fe5d`) and added to
+  the unit's puppet node at z 2000 (`0x43fe76`), over the bar's 1000
+  (`0x43e8bc`).
+- **Where.** The middle of the unit's box (`0x43fd38`-`0x43fd60`, 0.5 at
+  `0x52c130`), for any type with a puppet (type `+0x128`, an index into the
+  puppet table at `0x59f408`, `0x48f5a7`; a flat sprite would use its anchor
+  instead, `0x43fd9b`), plus the offsets, in points (`0x43fe90`-`0x43fe9c`).
+  The shipped ones make a column each side: x -22 for gear and 22 for buffs,
+  y 2, -15 and -32 going down the unit.
+- **How big.** The icon's scale (`0x43fef2`): 0.5, or 0.7 for the scroll,
+  the ubercharge and the respawn token.
+- **Facing.** The item's node keeps its own `<AnchorPoint>`. A player 1 unit's
+  node is flipped, which mirrors the icon's place, and a player 1 item's node
+  is flipped by the same builder (`0x43e2ef`, `0x43e458`). The flips cancel, so
+  the art isn't mirrored.
+- **Fading.** Show is `setVisible(1)`, the place and scale, then
+  `FadeTo(0.1, 255)` (`0x43ff06`). Hide is `Sequence(FadeTo(0.1, 0), Hide)`
+  (`0x4401da`).
 
 Ported in `client/src/game-controller.ts`: `touchBegan` / `touchEnded`
 (the hold, from `#touchOnPiece` and `#touchHeld`), `#touchablePiece`,
-`#showTouch` (the numbers, and each unit's bar snapped and faded), and
-`HealthBarShow` / `healthBarOpacity` (whichever ran last wins, from the
-opacity then). `bootstrap.ts` calls them for a press on the board or the
+`#showTouch` (the numbers, the helper icons, and each unit's bar snapped and
+faded), `#helperIconDraws`, and `HealthBarShow` / `healthBarOpacity` (whichever
+ran last wins, from the opacity then). The icons' place is
+`client/src/puppet-loader.ts`'s `helperIconOffset`, read through
+`PowerupInfo.helperIcon`, drawn by `render.ts`'s `#drawUnit`. `bootstrap.ts` calls them for a press on the board or the
 dock, a tap being a release that never moved past its drag distance and
 wasn't cancelled. `<NotSelectable/>` and `<SelectableOnlyOnTileRack/>` are
 parsed into the rules' `UnitStats`. The remake used to show every unit's
 bar while a unit was selected; that's gone.
 
-Not ported: the helper icons; the 40-point nearest-piece pick (a press
-counts as on a piece by the remake's own tile and dock-slot hit tests,
-the same ones its selection uses); the original's drag distance
+Nobody has compared the helper icons with a real device yet.
+
+Not ported: the icons' show and hide running side by side, since neither stops
+the other (a press within 0.1s of a release can leave them hidden in the
+original; the remake turns them round from their opacity); an icon shown only
+from the next touch after it's equipped (the remake draws what's carried now,
+so one equipped as a touch ends shows during that 0.1s fade); the 40-point
+nearest-piece pick for a touch (a press counts as on a piece by the remake's
+own tile and dock-slot hit tests, the same ones its selection uses); the
+original's drag distance
 (`0x456740`, from `FUN_00437c00`; the remake's `DRAG_THRESHOLD_PX` of 6 is
 by eye); the held piece taking the next touch wherever it lands (the
 remake handles that touch as a fresh one); the chest; and the
@@ -1821,7 +1851,9 @@ tones, the motion, the mouse card's corner), `client/src/render.ts`
 (`dismissUnitBio`, `doubleTapUnitBio`, `mouseOverUnitBio`, `#bioPieceAt`) and
 `client/src/bootstrap.ts`, which keeps a mouse's right press away from the
 board and the browser's menu off it. A mouse press has no double tap, as on
-Steam. Rack tiles of units open their type's own values.
+Steam. Rack tiles of units open their type's own values, from anywhere within
+the 40 points of where they stand. An item's tile is a piece too, and takes the
+pick if it's nearest.
 
 Not ported:
 
@@ -1835,9 +1867,12 @@ Not ported:
 - **The mouse's hover highlight** (`0x43d920`, from `FUN_00485740`), with no
   button down.
 - **The submitted-turn check** on the mouse's card.
-- **The rack's real point.** A rack tile counts by the remake's own slot hit
-  test, not by distance from its node; the board does use the 40 points, from
-  each tile's middle, and not from a walking unit's node mid-walk.
+- **The rack's real point.** Both the rack's tiles and the board's units count
+  by the 40 points, nearest wins, as in `FUN_00456590`. The board's count from
+  each tile's middle, not from a walking unit's node mid-walk. The rack's count
+  from where the remake's own rack layout stands them (`HAND_TILE_*`, by eye),
+  each one's art offset back from there (`Renderer.handSlotPoint`): the
+  original's own slot positions (the rack is built at `0x4af24f`) aren't traced.
 
 ### Raising the dead (confirmed 2026-10-05)
 

@@ -35,6 +35,7 @@ function item(over: Partial<PowerupInfo> = {}): PowerupInfo {
     deployTargetState: "alive",
     deployDamaged: false,
     deployCrystals: false,
+    helperIcon: null,
     overrideEquippable: false,
     equipsOverExisting: false,
     heal: null,

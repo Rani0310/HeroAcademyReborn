@@ -107,6 +107,8 @@ function state(over: Partial<RenderState> = {}): RenderState {
     handPoses: new Map(),
     handDrag: null,
     healthBarOpacity: new Map(),
+    helperIcons: new Map(),
+    helperIconOpacity: 0,
     displayHp: new Map(),
     effectHp: new Map(),
     healthBarImages: {
@@ -755,6 +757,75 @@ test("draw: a unit's auras go behind or in front of it by zOrder, each where its
   nearAll(puppetDraws(calls, behind)[0]!.anchor, [cx - 6, cy + 40]);
   nearAll(puppetDraws(calls, front)[0]!.anchor, [cx, cy]);
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
+});
+
+test("draw: a unit's helper icons go over its health bar, at their opacity and scale, each where its offset puts it, unmirrored", () => {
+  const { draw } = setup();
+  const blade = image("blade");
+  const scroll = image("scroll");
+  const art = healthBarArt();
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    poses: new Map([[u.id, pose(image("body"))]]),
+    healthBarOpacity: new Map([[u.id, 1]]),
+    healthBarImages: art,
+    facings: new Map<number, 1 | -1>([[u.id, -1]]),
+    helperIcons: new Map([
+      [
+        u.id,
+        [
+          { pose: pose(blade), at: { x: -44, y: -8 }, scale: 0.5 },
+          { pose: pose(scroll), at: { x: 44, y: 10 }, scale: 0.7 },
+        ],
+      ],
+    ]),
+    helperIconOpacity: 0.25,
+  });
+  ok(drawIndex(calls, blade) > drawIndex(calls, art.main));
+  ok(drawIndex(calls, scroll) > drawIndex(calls, art.main));
+  ok(sets(calls, "globalAlpha").includes(0.25));
+  // From the tile's centre at 2px a unit, and their art at their scale.
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const bladeDraw = puppetDraws(calls, blade)[0]!;
+  nearAll(bladeDraw.anchor, [cx - 88, cy - 16]);
+  nearAll(bladeDraw.scale, [1, 1], "not mirrored, though the unit faces left");
+  const scrollDraw = puppetDraws(calls, scroll)[0]!;
+  nearAll(scrollDraw.anchor, [cx + 88, cy + 20]);
+  nearAll(scrollDraw.scale, [1.4, 1.4]);
+});
+
+test("draw: a unit's helper icons grow with it", () => {
+  const { draw } = setup();
+  const blade = image("blade");
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    unitScales: new Map([[u.id, 2]]),
+    helperIcons: new Map([
+      [u.id, [{ pose: pose(blade), at: { x: 10, y: 5 }, scale: 0.5 }]],
+    ]),
+    helperIconOpacity: 1,
+  });
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const draws = puppetDraws(calls, blade)[0]!;
+  nearAll(draws.anchor, [cx + 40, cy + 20]);
+  nearAll(draws.scale, [2, 2]);
+});
+
+test("draw: a fading unit's helper icons wait until it's solid again, as its health bar does", () => {
+  const { draw } = setup();
+  const blade = image("blade");
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    unitOpacity: new Map([[u.id, 0.5]]),
+    helperIcons: new Map([
+      [u.id, [{ pose: pose(blade), at: { x: 0, y: 0 }, scale: 0.5 }]],
+    ]),
+    helperIconOpacity: 1,
+  });
+  equal(puppetDraws(calls, blade).length, 0);
 });
 
 test("draw: a hopping unit is lifted and turned about its position, its auras and health bar with it", () => {
@@ -2672,15 +2743,36 @@ test("the middle of a tile, on the flat grid", () => {
   deepEqual(renderer.tileCentrePixel(3, 2), { x: 700, y: 500 });
 });
 
-test("the point a rack slot's tile stands on: the slot's middle, on the rack's front ledge", () => {
+test("the point a rack slot's piece stands on: its art's offset back from the slot's middle, on the rack's front ledge", () => {
   const { renderer } = setup({ width: 960, height: 720 });
+  const none = { x: 0, y: 0 };
+  equal(renderer.handSlotPoint(0, none), null, "no rack drawn yet");
   const rack = RACK();
   renderer.draw(state({ tileRackImage: rack, hand: ["a", "b"] }));
   // 600 wide and 150 tall, on the bottom edge, in the middle of 960.
-  const first = renderer.handSlotPoint(0);
+  const first = renderer.handSlotPoint(0, none)!;
   near(first.x, 180 + 50);
   near(first.y, 570 + 150 * (1 - 0.12));
-  near(renderer.handSlotPoint(1).x, 180 + 150);
+  near(renderer.handSlotPoint(1, none)!.x, 180 + 150);
+  // At the rack's own size: slots 100 wide, tiles 0.9 of that, 100 a tile.
+  const offset = renderer.handSlotPoint(0, { x: 10, y: 20 })!;
+  near(offset.x, 180 + 50 - 9);
+  near(offset.y, 570 + 150 * (1 - 0.12) - 18);
+});
+
+test("the point a rack slot's item stands on is lifted with its art, and a unit's isn't", () => {
+  const { renderer } = setup({ width: 960, height: 720 });
+  renderer.draw(
+    state({
+      tileRackImage: RACK(),
+      hand: ["a", "b"],
+      handIsUnit: [true, false],
+    }),
+  );
+  const none = { x: 0, y: 0 };
+  near(renderer.handSlotPoint(0, none)!.y, 570 + 150 * (1 - 0.12));
+  // 0.6 of a tile 90 across.
+  near(renderer.handSlotPoint(1, none)!.y, 570 + 150 * (1 - 0.12) - 54);
 });
 
 // --- the player banners ----------------------------------------------------
