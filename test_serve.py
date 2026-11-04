@@ -221,10 +221,37 @@ class ExportTest(unittest.TestCase):
             "Payload/itactics.app/BlambotFXProLightBB.ttf",
             "HeroAcademySteam/data/UI/PlayerBanner-hd.png",
             "HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
+            # The unit bio card: its background and its stat icons, and the
+            # portraits, one of each of its art's three folders.
+            "HeroAcademySteam/data/HelpTooltip_BG-hd.png",
+            "HeroAcademySteam/data/UI/TooltipIcon_PhysDmg-hd.png",
+            "HeroAcademySteam/data/UI/TooltipIcon_MagicDmg-hd.png",
+            "HeroAcademySteam/data/UI/TooltipIcon_PhysDef-hd.png",
+            "HeroAcademySteam/data/UI/TooltipIcon_MagicRes-hd.png",
+            "HeroAcademySteam/data/UI/TooltipIcon_Range-hd.png",
+            "HeroAcademySteam/data/UI/TooltipIcon_Movement-hd.png",
+            "HeroAcademySteam/data/UI/Avatars/Wizard_v1-hd.jpg",
+            # The three item portraits that are PNGs.
+            "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Typhoon-hd.png",
+            "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-Mutton-hd.png",
+            "HeroAcademySteam/data/UI/Avatars/Avatar_ORC-SpikeArmor-hd.png",
             # Only reachable through the Payload/itactics.app/Puzzles symlink.
             "Payload/itactics.app/Puzzles/challengesCategories.xml",
         ]:
             self.assertTrue((self.dest / rel).is_file(), rel)
+
+    def test_leaves_the_portraits_masks_and_small_copies_out(self):
+        avatars = "HeroAcademySteam/data/UI/Avatars"
+        for name in [
+            "Wizard_v1.jpg",
+            "Wizard_v1_Color-hd.png",
+            "Avatar_ORC-Typhoon.png",
+            # Beside the item portraits, and no piece's.
+            "Avatar_ORC-Bloodrage-hd.png",
+            "Avatar_Chest-hd.png",
+        ]:
+            self.assertTrue((REPO_ROOT / avatars / name).is_file(), name)
+            self.assertFalse((self.dest / avatars / name).exists(), name)
 
     def test_leaves_out_what_the_server_refuses(self):
         # In the repo, so their absence from the export means something.

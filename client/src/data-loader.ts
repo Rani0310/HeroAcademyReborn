@@ -42,6 +42,7 @@ import type {
   PuzzleScript,
   ScriptNode,
   UnitSounds,
+  HelperIcon,
 } from "./types.js";
 
 /** The buff a `<Bloodrage>` unit gets when the other side stomps a teammate's body - see rules' UnitStats.bloodrage. */
@@ -66,6 +67,7 @@ export async function loadDatabase(
       name,
       type: childText(entityEl, "Type") ?? "unit",
       cls: childText(entityEl, "Class") ?? "",
+      portrait: childText(entityEl, "Portrait") ?? "",
       hitpoints: childInt(entityEl, "Hitpoints", 0),
       defense: childInt(entityEl, "Defense", 0),
       resist: childInt(entityEl, "Resist", 0),
@@ -556,6 +558,18 @@ function parseTransferToAllies(
  * (see `PowerupInfo`). `buffs` (from `loadBuffs`) resolves a power's own
  * `<AttachProto>` references, same as `loadDatabase`'s use of it.
  */
+/** An entity's `<HelperIconInfo>`, if it has one. */
+function parseHelperIcon(entityEl: Element): HelperIcon | null {
+  const el = entityEl.querySelector(":scope > HelperIconInfo");
+  return (
+    el && {
+      offsetX: attrFloat(el, "offsetX", 0),
+      offsetY: attrFloat(el, "offsetY", 0),
+      scale: attrFloat(el, "scale", 1),
+    }
+  );
+}
+
 export async function loadPowerups(
   url: string,
   buffs: Map<string, BuffSpec>,
@@ -573,6 +587,7 @@ export async function loadPowerups(
       kind: type,
       itemClass: childText(entityEl, "Class") ?? "",
       ...parseDeployInfo(entityEl),
+      helperIcon: parseHelperIcon(entityEl),
       overrideEquippable: hasChild(entityEl, "OverrideEquippableFlag"),
       equipsOverExisting:
         hasChild(entityEl, "ReplaceEquip") || hasChild(entityEl, "MultiEquip"),

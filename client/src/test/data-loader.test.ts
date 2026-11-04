@@ -28,7 +28,7 @@ afterEach(() => restore?.());
 
 const DB = `<database>
   <entity name="knight">
-    <Type>unit</Type><Class>melee</Class>
+    <Type>unit</Type><Class>melee</Class><Portrait>UI/Avatars/Knight_v1.jpg</Portrait>
     <Hitpoints>240</Hitpoints><Defense>20</Defense><Resist>10</Resist><Power>200</Power>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
@@ -193,6 +193,7 @@ const DB = `<database>
 
   <entity name="weapon">
     <Type>gear</Type>
+    <HelperIconInfo offsetX="-22.0" offsetY="2.0" scale="0.5"/>
     <DeployInfo relation="ally">Unit</DeployInfo>
     <EquipAnim>UpgradeWeapon</EquipAnim>
     <EquipCategory>weapon</EquipCategory>
@@ -389,6 +390,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   const knight = db.get("knight")!;
   equal(knight.type, "unit");
   equal(knight.cls, "melee");
+  equal(knight.portrait, "UI/Avatars/Knight_v1.jpg");
   equal(knight.hitpoints, 240);
   equal(knight.minRange, 2);
   equal(knight.premiumBonus, 1.2);
@@ -533,6 +535,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   const bare = db.get("bare")!;
   equal(bare.type, "unit"); // <Type> missing -> fallback
   equal(bare.cls, ""); // <Class> missing -> fallback
+  equal(bare.portrait, ""); // <Portrait> missing -> none
   equal(bare.damageType, "physical"); // <DamageType> missing -> fallback
   equal(bare.minRange, 1); // childInt fallback
   equal(bare.premiumBonus, 1); // <PremiumBonus> missing -> x1
@@ -611,6 +614,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   const weapon = powerups.get("weapon")!;
   equal(weapon.deployTarget, "unit");
   equal(weapon.deployRelation, "ally");
+  deepEqual(weapon.helperIcon, { offsetX: -22, offsetY: 2, scale: 0.5 });
   equal(weapon.equipAnim, "UpgradeWeapon");
   equal(weapon.equipCategory, "weapon");
   equal(weapon.deployEffect, null);
@@ -623,6 +627,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   ]);
 
   const inferno = powerups.get("inferno")!;
+  equal(inferno.helperIcon, null);
   equal(inferno.deployTarget, "gameBoard");
   equal(inferno.deployRelation, null);
   equal(inferno.power, 350);

@@ -1,4 +1,5 @@
 import type {
+  BuffSpec,
   GameState,
   GameSettings,
   GridPos,
@@ -19,6 +20,7 @@ import {
   applyAttackResult,
   isBigAttack,
   isWounded,
+  effectiveMoveRange,
   effectiveStat,
   computeHealTargets,
   resolveHeal,
@@ -73,6 +75,7 @@ import type {
   TileFlightDraw,
   HealthBarImages,
   AuraDraw,
+  HelperIconDraw,
   CastEffectDraw,
   ChainBoltDraw,
   LinkBeamDraw,
@@ -87,6 +90,8 @@ import type {
   SmokePuffDraw,
   SwitchDraw,
   TrainDraw,
+  UnitBioArt,
+  UnitBioDraw,
 } from "./render.js";
 import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
@@ -119,6 +124,18 @@ import {
   unitCount,
 } from "./player-banner.js";
 import type { Fade } from "./player-banner.js";
+import {
+  BIO_CENTRE_Y_FRACTION,
+  BIO_CLOSE_SOUND,
+  BIO_DOUBLE_TAP_POINTS,
+  BIO_DOUBLE_TAP_SECONDS,
+  BIO_FLY_FROM_POINTS,
+  BIO_PICK_POINTS,
+  bioPose,
+  heldBioTopLeft,
+  unitBioContent,
+} from "./unit-bio.js";
+import type { BioContent, BioMotion } from "./unit-bio.js";
 import type {
   AuraInfo,
   CivInfo,
@@ -144,6 +161,7 @@ import {
   boxCorner,
   reviveSplashPoint,
   auraOffset,
+  helperIconOffset,
   tagsByClip,
 } from "./puppet-loader.js";
 import { DEFAULT_ANCHOR_POINT } from "./data-loader.js";
@@ -1019,7 +1037,18 @@ const BOARD_SOUNDS = [
   REAPPEAR_SOUND,
   FIELD_LOOP_SOUND,
   PONDER_LOOP_SOUND,
+  BIO_CLOSE_SOUND,
 ];
+/** A piece a unit bio can show for - see GameController's #bioPieceAt. */
+interface BioPiece {
+  /** Tells it from every other piece: a rack slot's, or a unit's. */
+  key: string;
+  typeName: string;
+  /** The unit, on the board; a rack tile has none. */
+  unit: Unit | null;
+  /** Its node's position, in canvas pixels: the tile centre, or the rack slot. */
+  at: { x: number; y: number };
+}
 /**
  * Seconds after a power is cast that its hit lands on a unit standing in
  * column `unitX` - when that unit's health bar drains, its number pops and
@@ -1350,10 +1379,32 @@ export class GameController {
     startMs: -Infinity,
     seconds: NUMBER_FADE_SECONDS,
   };
+  /** The helper icons fading in with the touch and out with it, all together - see #showTouch. */
+  #helperIconFade: Fade = {
+    from: 0,
+    to: 0,
+    startMs: -Infinity,
+    seconds: HEALTH_BAR_FADE_SECONDS,
+  };
   /** The press in progress began on one of the human's own pieces (see #touchablePiece): let go as a tap, it leaves the touch showing - see touchEnded. */
   #touchOnPiece = false;
   /** A tap on a piece has left the touch showing, until the next press ends - see touchEnded. */
   #touchHeld = false;
+  /** The bio cards' art - see #loadUnitBioArt. With no background, there are no cards at all. */
+  #unitBioArt: UnitBioArt | null = null;
+  /** Each type's bio portrait, by type name, for those that have one - see #loadUnitBioArt. */
+  #unitBioPortraits = new Map<string, HTMLImageElement>();
+  /** The bio cards on screen: the touch's, or the desktop's and any it's replaced still fading. Each is built once, as it opens. */
+  #unitBios: {
+    motion: BioMotion;
+    content: BioContent;
+    portrait: HTMLImageElement | null;
+  }[] = [];
+  /** The last press that reached the board, if it was on a piece: the next, soon enough and close enough, on the same piece, opens its bio. */
+  #lastPiecePress: { piece: string; x: number; y: number; ms: number } | null =
+    null;
+  /** The piece the desktop's card is showing, and that card. */
+  #heldBio: { piece: string; motion: BioMotion } | null = null;
   /** Per on-board unit id: its current one-shot/looping animation, if not just idling. */
   #animState: Map<number, UnitAnim> = new Map();
   /** Per unit id: the clip it's cross-fading out of, if it is - see #clipBlendAt. */
@@ -1715,6 +1766,7 @@ export class GameController {
       this.#loadMoveHighlight(),
       this.#loadHealthBarArt(),
       this.#loadPlayerBannerArt(),
+      this.#loadUnitBioArt(),
       this.#loadAttackTargetRing(),
       this.#loadSmokeArt(),
       this.#loadTileRack(),
@@ -2195,6 +2247,51 @@ export class GameController {
     }
   }
 
+  /** Loads the bio cards' art, and the portrait of each type this board can show - see #unitBioArt. */
+  async #loadUnitBioArt(): Promise<void> {
+    const pieces = {
+      separator: "HelpTooltip_Separator.png",
+      wideSeparator: "HelpTooltip_SeparatorWide.png",
+      hpInset: "HelpTooltip_InsetHP.png",
+      hpBar: "HelpTooltip_HPBar.png",
+      hpIcon: "HelpTooltip_HP.png",
+      bullet: "HelpTooltip_Bulletpoint.png",
+      physicalDamage: "UI/TooltipIcon_PhysDmg.png",
+      magicalDamage: "UI/TooltipIcon_MagicDmg.png",
+      defense: "UI/TooltipIcon_PhysDef.png",
+      resist: "UI/TooltipIcon_MagicRes.png",
+      rangeIcon: "UI/TooltipIcon_Range.png",
+      rangeTile: "TooltipIcon_RangeTile.png",
+      moveIcon: "UI/TooltipIcon_Movement.png",
+      moveTile: "TooltipIcon_MovementTile.png",
+    } as const;
+    const load = async (file: string) => {
+      const img = await loadTexture(file);
+      if (!img) console.warn(`Unit bio art not found: "${file}"`);
+      return img;
+    };
+    const [background, loaded] = await Promise.all([
+      load("HelpTooltip_BG.png"),
+      Promise.all(
+        Object.entries(pieces).map(
+          async ([name, file]) => [name, await load(file)] as const,
+        ),
+      ),
+      ...[...this.#boardTypeNames()].map(async (typeName) => {
+        const stats = this.#database.get(typeName);
+        if (!stats?.portrait) return;
+        const img = await load(stats.portrait);
+        if (img) this.#unitBioPortraits.set(typeName, img);
+      }),
+    ]);
+    if (background) {
+      this.#unitBioArt = {
+        background,
+        ...(Object.fromEntries(loaded) as Omit<UnitBioArt, "background">),
+      };
+    }
+  }
+
   /**
    * Aura types any unit in this puzzle could end up showing: "KnockedOut"
    * (from the rules flag), the "PremiumSquare..." ring for each kind of
@@ -2217,22 +2314,25 @@ export class GameController {
     for (const typeName of this.#boardTypeNames()) {
       const stats = this.#database.get(typeName);
       const item = this.#powerups.get(typeName);
-      for (const buff of [
-        ...(stats?.attack.attachOnHit ?? []),
-        ...(stats?.heal?.attachOnHeal ?? []),
-        ...(item?.attack.attachOnHit ?? []),
-      ]) {
-        names.add(buff.aura);
-      }
-      // And what its heal leaves on an ally it links to: the TF2 medic's
-      // ubercharge.
-      names.add(stats?.heal?.linkedFullHealthAttach?.aura ?? "");
+      for (const buff of this.#buffsLeftBy(typeName)) names.add(buff.aura);
       names.add(stats?.aura?.spec.aura ?? "");
       const aura = item?.buff?.aura;
       if (aura) names.add(aura);
     }
     names.delete("");
     return names;
+  }
+
+  /** What tile `typeName` leaves on a unit when it acts: what its hits attach, what its heals attach, and what its heal leaves on an ally it links to (the TF2 medic's ubercharge). */
+  #buffsLeftBy(typeName: string): BuffSpec[] {
+    const stats = this.#database.get(typeName);
+    const linked = stats?.heal?.linkedFullHealthAttach;
+    return [
+      ...(stats?.attack.attachOnHit ?? []),
+      ...(stats?.heal?.attachOnHeal ?? []),
+      ...(this.#powerups.get(typeName)?.attack.attachOnHit ?? []),
+      ...(linked ? [linked] : []),
+    ];
   }
 
   /**
@@ -2300,6 +2400,13 @@ export class GameController {
     // Rack tiles render with the same puppet art as an on-board unit would
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
     const typeNames = this.#boardTypeNames();
+    // And what a heal or a hit leaves on a unit without ever being a tile,
+    // for its helper icon: the TF2 medic's ubercharge, the engineer's gun.
+    for (const typeName of [...typeNames]) {
+      for (const buff of this.#buffsLeftBy(typeName)) {
+        if (this.#powerups.get(buff.name)?.helperIcon) typeNames.add(buff.name);
+      }
+    }
     // One clip load per clip file across every unit puppet, so a wraith's
     // four tiers don't fetch the clips they share four times.
     const clips: ClipCache = new Map();
@@ -2621,6 +2728,9 @@ export class GameController {
     // passes through.
     this.#syncGameOverEffects();
     this.#syncBoardMusic();
+    // A card held as the win lands goes with it, even if the mouse never
+    // moves again to report it.
+    if (this.boardLocked) this.#holdUnitBio(null);
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
@@ -2633,6 +2743,8 @@ export class GameController {
     const unitHops = new Map<number, { lift: number; spin: number }>();
     const auraPoses = new Map<number, AuraDraw[]>();
     const healthBarOpacity = new Map<number, number>();
+    const helperIcons = new Map<number, HelperIconDraw[]>();
+    const helperIconOpacity = fadeOpacity(this.#helperIconFade, this.#animMs);
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
 
@@ -2765,6 +2877,9 @@ export class GameController {
       facings.set(unit.id, facing);
       if (puppet) {
         artOffsets.set(unit.id, this.#artOffset(unit, puppet, facing));
+        if (helperIconOpacity > 0) {
+          helperIcons.set(unit.id, this.#helperIconDraws(unit, puppet, facing));
+        }
       }
       const popStartMs = this.#deployPops.get(unit.id);
       if (popStartMs !== undefined) {
@@ -3382,6 +3497,8 @@ export class GameController {
       handPoses,
       handDrag,
       healthBarOpacity,
+      helperIcons,
+      helperIconOpacity,
       displayHp,
       effectHp,
       healthBarImages: this.#healthBarImages,
@@ -3405,6 +3522,7 @@ export class GameController {
       healCrossImage: this.#healCrossImage,
       door: this.#doorDraw(),
       playerBanner: this.#playerBannerDraw(),
+      unitBios: this.#unitBioDraws(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
@@ -3514,6 +3632,232 @@ export class GameController {
   }
 
   /**
+   * A press takes the open card down, if there is one: the card (a targeted
+   * touch delegate at priority -20, 0x4af9b4, ahead of every other) swallows
+   * every touch while it's up, each playing its sound (0x4afa10). Say so,
+   * and the press goes no further.
+   */
+  dismissUnitBio(): boolean {
+    const card = this.#unitBios.find(({ motion }) => !motion.held);
+    if (!card) return false;
+    playSound(BIO_CLOSE_SOUND);
+    const { motion } = card;
+    if (motion.closeMs === null) {
+      motion.closeFromScale = bioPose(motion, this.#animMs)!.scale;
+      motion.closeMs = this.#animMs;
+    }
+    return true;
+  }
+
+  /**
+   * A press reaching the board on a touch screen, at canvas pixel (`x`,
+   * `y`): the second of two on the same piece, close enough in time and
+   * place, opens its bio, and takes the press (iOS's touch began,
+   * 0x3b49a-0x3b538). The touch is then cancelled like any other
+   * (0x3b52c, FUN_00456900's twin): it stops showing, whatever a tap left
+   * up. Any other press only notes where it landed (0x3b54c-0x3b578). The
+   * desktop's card, which takes no presses, leaves the selection alone.
+   */
+  doubleTapUnitBio(x: number, y: number): boolean {
+    const piece = this.#bioPieceAt(x, y);
+    const nowMs = performance.now();
+    const last = this.#lastPiecePress;
+    if (
+      piece &&
+      last?.piece === piece.key &&
+      (nowMs - last.ms) / 1000 <= BIO_DOUBLE_TAP_SECONDS &&
+      Math.hypot(x - last.x, y - last.y) <=
+        BIO_DOUBLE_TAP_POINTS * HD_PX_PER_POINT
+    ) {
+      this.#lastPiecePress = null;
+      this.#touchOnPiece = false;
+      this.#touchHeld = false;
+      this.#showTouch(false);
+      // The user's call, not the original's, whose cancel leaves the first
+      // tap's selection up: nothing stays selected, looping its IdleActive
+      // and its sound, behind the card.
+      this.#deselect();
+      this.#clearHandSelection();
+      this.#openUnitBio(piece);
+      this.#refresh();
+      return true;
+    }
+    this.#lastPiecePress = piece && { piece: piece.key, x, y, ms: nowMs };
+    return false;
+  }
+
+  /**
+   * The desktop's way: while the right mouse button's down, the piece under
+   * the mouse shows its bio beside it, with no fly-in or sound, and any
+   * other press still goes to the board. Moving on to another piece swaps
+   * the card; letting go, or leaving the pieces, fades it out. The window's
+   * mouse messages send every move and right-button change here with
+   * `GetAsyncKeyState(VK_RBUTTON)` (libcocos2d's WindowProc, 0x10044f90,
+   * 0x10045157). See FUN_00456950, FUN_00485740.
+   *
+   * The user's call, not the original's, where a win doesn't stop them (the
+   * dispatcher hands them to every delegate, none of which swallows,
+   * 0x1005dda0): on a locked board no piece has a card.
+   */
+  mouseOverUnitBio(x: number, y: number, rightHeld: boolean): void {
+    this.#holdUnitBio(
+      rightHeld && !this.boardLocked ? this.#bioPieceAt(x, y) : null,
+    );
+  }
+
+  /** Puts the desktop's card on `piece`, or takes it down for none. */
+  #holdUnitBio(piece: BioPiece | null): void {
+    const held = this.#heldBio;
+    if (held?.piece === piece?.key) return;
+    if (held) held.motion.closeMs = this.#animMs;
+    this.#heldBio = piece && {
+      piece: piece.key,
+      motion: this.#openUnitBio(piece, true),
+    };
+  }
+
+  /**
+   * The piece a canvas pixel counts as on, by its key, if it's one a card
+   * can be shown for: whichever stands nearest, within BIO_PICK_POINTS, of
+   * the rack's tiles and the board's units, knocked-out bodies included: only
+   * going for good takes a piece off the list (FUN_00456590, FUN_0044f810's
+   * state 10). A unit counts from its tile's centre.
+   */
+  #bioPieceAt(x: number, y: number): BioPiece | null {
+    let nearest: BioPiece | null = null;
+    let nearestDistance = (BIO_PICK_POINTS * HD_PX_PER_POINT) ** 2;
+    for (const piece of [...this.#rackBioPieces(), ...this.#boardBioPieces()]) {
+      const distance = (piece.at.x - x) ** 2 + (piece.at.y - y) ** 2;
+      if (distance <= nearestDistance) {
+        nearest = piece;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  /** The rack's tiles, each at the point it stands on: its art's offset from there, had it a board position - see render.ts's handSlotPoint. No rack drawn, none. */
+  #rackBioPieces(): BioPiece[] {
+    const pieces: BioPiece[] = [];
+    this.#hand.forEach((typeName, slot) => {
+      if (typeName === null) return;
+      const puppet = this.#animatedPuppets.get(typeName);
+      const anchor = this.#anchorPoints.get(typeName) ?? DEFAULT_ANCHOR_POINT;
+      const at = this.renderer.handSlotPoint(
+        slot,
+        puppet ? artOffset(puppet, anchor, 1) : { x: 0, y: 0 },
+      );
+      if (at) pieces.push({ key: `slot ${slot}`, typeName, unit: null, at });
+    });
+    return pieces;
+  }
+
+  /** The board's units, each at its tile's centre. */
+  #boardBioPieces(): BioPiece[] {
+    return this.game.units.map((unit) => ({
+      key: `unit ${unit.id}`,
+      typeName: unit.typeName,
+      unit,
+      at: this.renderer.tileCentrePixel(unit.x, unit.y),
+    }));
+  }
+
+  /**
+   * Opens `piece`'s bio card and hands back how it's moving: flying in to
+   * the screen's middle from beside the piece (FUN_004af550's modal branch),
+   * or just there, `held`, at its piece (FUN_00485890). No art, no card - but
+   * still a motion, closed, so the caller needn't care.
+   */
+  #openUnitBio(piece: BioPiece, held = false): BioMotion {
+    const { canvas } = this.renderer;
+    const stats = this.#database.get(piece.typeName)!;
+    const background = this.#unitBioArt?.background;
+    const size = {
+      w: background?.naturalWidth ?? 0,
+      h: background?.naturalHeight ?? 0,
+    };
+    const topLeft = heldBioTopLeft(
+      piece.at,
+      size,
+      { w: canvas.width, h: canvas.height },
+      HD_PX_PER_POINT,
+    );
+    const motion: BioMotion = {
+      held,
+      from: {
+        x:
+          piece.at.x +
+          (stats.victoryUnit ? 0 : BIO_FLY_FROM_POINTS * HD_PX_PER_POINT),
+        y: piece.at.y,
+      },
+      to: held
+        ? { x: topLeft.x + size.w / 2, y: topLeft.y + size.h / 2 }
+        : { x: canvas.width / 2, y: canvas.height * BIO_CENTRE_Y_FRACTION },
+      startMs: this.#animMs,
+      closeMs: null,
+      closeFromScale: 1,
+    };
+    if (background) {
+      this.#unitBios.push({
+        motion,
+        content: this.#unitBioContentOf(piece.typeName, piece.unit),
+        portrait: this.#unitBioPortraits.get(piece.typeName) ?? null,
+      });
+    }
+    return motion;
+  }
+
+  /** What `typeName`'s card says: for a `unit` on the board, as it stands; for a tile in the rack, its type's own values - none of what changes them reaches a rack (`+0x44` location kind). */
+  #unitBioContentOf(typeName: string, unit: Unit | null): BioContent {
+    const stats = this.#database.get(typeName)!;
+    const header = {
+      name: lookupString(`Entity_${typeName}_DisplayName`, stats.name),
+      className: lookupString(`Entity_${typeName}_ClassDisplayName`, stats.cls),
+      help: lookupString(`Entity_${typeName}_ShortHelp`, ""),
+    };
+    if (stats.type !== "unit") return { kind: "item", ...header };
+    const { bonusRange } = stats;
+    const magical = stats.damageType.toLowerCase() === "magic";
+    return unitBioContent({
+      ...header,
+      damageWord: lookupString(magical ? "Magical" : "Physical"),
+      magical,
+      rangeWord: lookupString("Range:"),
+      hp: unit ? unit.hp : stats.hitpoints,
+      maxHp: unit ? unit.maxHp : stats.hitpoints,
+      baseMaxHp: stats.hitpoints,
+      power: unit ? effectiveStat(this.game, unit, "power") : stats.power,
+      basePower: stats.power,
+      defense: unit ? effectiveStat(this.game, unit, "defense") : stats.defense,
+      baseDefense: stats.defense,
+      resist: unit ? effectiveStat(this.game, unit, "resist") : stats.resist,
+      baseResist: stats.resist,
+      maxRange: stats.maxRange,
+      baseMaxRange: stats.maxRange,
+      bonusRange: Math.max(bonusRange.xMax, bonusRange.yMax),
+      moveRange: unit ? effectiveMoveRange(this.game, unit) : stats.moveRange,
+      baseMoveRange: stats.moveRange,
+    });
+  }
+
+  /** The bio cards for this frame (see UnitBioDraw), dropping any that have gone. */
+  #unitBioDraws(): UnitBioDraw[] {
+    const draws: UnitBioDraw[] = [];
+    this.#unitBios = this.#unitBios.filter((card) => {
+      const pose = bioPose(card.motion, this.#animMs);
+      if (!pose) return false;
+      draws.push({
+        art: this.#unitBioArt!,
+        portrait: card.portrait,
+        content: card.content,
+        ...pose,
+      });
+      return true;
+    });
+    return draws;
+  }
+
+  /**
    * Starts showing the touch (`true`), or stops. The banners' numbers fade
    * in or out (FUN_0047ced0 / FUN_0047cf80, `FadeTo(0.075, ...)`), and so
    * does every unit's health bar (FUN_00477960 / FUN_00477ac0), over 0.1s
@@ -3524,6 +3868,7 @@ export class GameController {
   #showTouch(shown: boolean): void {
     const to = shown ? 1 : 0;
     this.#numberFade = fadeTo(this.#numberFade, to, this.#animMs);
+    this.#helperIconFade = fadeTo(this.#helperIconFade, to, this.#animMs);
     for (const unit of this.game.units) {
       const anim = this.#healthBarAnims.get(unit.id);
       if (anim) anim.startMs = -Infinity;
@@ -4890,7 +5235,8 @@ export class GameController {
    * 0 (0x4879f0), and the dispatcher puts a newer one ahead of older ones
    * of the same priority (`forceAddHandler`, 0x1005e6c8), so it goes in
    * front of the board's (Game's, priority 3) and the back button's (a
-   * Button, priority 0). bootstrap.ts starts no press while it's true.
+   * Button, priority 0). bootstrap.ts starts no press while it's true, and
+   * the desktop's unit bio stays down (see mouseOverUnitBio).
    */
   get boardLocked(): boolean {
     return this.game.gameOver === "victory";
@@ -7272,6 +7618,48 @@ export class GameController {
     const anchor =
       this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
     return artOffset(puppet, anchor, facing);
+  }
+
+  /**
+   * The icon of everything `unit`, drawn with `puppet`, carries that has one
+   * (FUN_00477960 calls FUN_0043fcb0 for each of the unit's attachments): its
+   * own puppet going through its idle, as it does on the rack, in its owner's
+   * colours.
+   */
+  #helperIconDraws(
+    unit: Unit,
+    puppet: AnimatedPuppet,
+    facing: 1 | -1,
+  ): HelperIconDraw[] {
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    const color = playerColor(unit.player);
+    const draws: HelperIconDraw[] = [];
+    for (const { spec } of unit.buffs) {
+      const icon = this.#powerups.get(spec.name)?.helperIcon;
+      const item = this.#animatedPuppets.get(spec.name);
+      if (!icon || !item) continue;
+      const dur = clipDuration(item, "Idle");
+      draws.push({
+        pose: poseAt(
+          item,
+          "Idle",
+          dur > 0 ? (this.#animMs / 1000) % dur : 0,
+          undefined,
+          color,
+        ),
+        at: helperIconOffset(
+          puppet,
+          anchor,
+          item,
+          this.#anchorPoints.get(spec.name) ?? DEFAULT_ANCHOR_POINT,
+          icon,
+          facing,
+        ),
+        scale: icon.scale,
+      });
+    }
+    return draws;
   }
 
   /** Where `aura` stands on `unit`, drawn with `puppet`, `offsetY` points up - see puppet-loader.ts's auraOffset. */

@@ -124,6 +124,14 @@ ALLOWED_STEAM_DATA_FILES = {
     # mask their team colour is laid on with.
     "HeroAcademySteam/data/UI/PlayerBanner-hd.png",
     "HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
+    # The unit bio card's stat icons (render.ts). The rest of its art is flat
+    # under data/, in ALLOWED_SHARED_TEXTURE_PATTERN's reach.
+    "HeroAcademySteam/data/UI/TooltipIcon_PhysDmg-hd.png",
+    "HeroAcademySteam/data/UI/TooltipIcon_MagicDmg-hd.png",
+    "HeroAcademySteam/data/UI/TooltipIcon_PhysDef-hd.png",
+    "HeroAcademySteam/data/UI/TooltipIcon_MagicRes-hd.png",
+    "HeroAcademySteam/data/UI/TooltipIcon_Range-hd.png",
+    "HeroAcademySteam/data/UI/TooltipIcon_Movement-hd.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).
@@ -203,6 +211,14 @@ ALLOWED_BITMAP_FONT_PATTERN = re.compile(
 # other chrome.
 ALLOWED_HEALTH_BAR_PATTERN = re.compile(
     r"^HeroAcademySteam/data/UI/Health-(Background|MainBar|EffectBar|LowWarning)(-hd)?\.png$"
+)
+
+# The portrait on each piece's bio card, from database.xml's <Portrait>: the
+# -hd JPEGs, so not the _Color masks beside them, and the three items' that
+# are PNGs.
+ALLOWED_PORTRAIT_PATTERN = re.compile(
+    r"^HeroAcademySteam/data/UI/Avatars/"
+    r"(?:[\w.-]+-hd\.jpg|Avatar_ORC-(?:Typhoon|Mutton|SpikeArmor)-hd\.png)$"
 )
 
 # Every sound effect (attack/move/damage/KO cues, menu music/presses, etc.) -
@@ -305,6 +321,7 @@ def is_allowed(url_path: str) -> bool:
         or ALLOWED_GEAR_PATTERN.match(path)
         or ALLOWED_SHARED_TEXTURE_PATTERN.match(path)
         or ALLOWED_HEALTH_BAR_PATTERN.match(path)
+        or ALLOWED_PORTRAIT_PATTERN.match(path)
         or ALLOWED_SOUND_PATTERN.match(path)
     ):
         return True

@@ -10,6 +10,8 @@ import type {
   PlayerBannerDraw,
   PlayerBannerSide,
   RenderState,
+  UnitBioArt,
+  UnitBioDraw,
 } from "../render.js";
 import type { PuppetPart, PuppetPose } from "../puppet-loader.js";
 import {
@@ -18,6 +20,8 @@ import {
   LAUNCH_SPRITE_ROTATION_DEG,
 } from "../chain-visuals.js";
 import { BANNER_MARGIN_POINTS } from "../big-attack-banner.js";
+import { unitBioContent } from "../unit-bio.js";
+import type { BioContent, BioFacts } from "../unit-bio.js";
 import { contextFor } from "./test-setup.js";
 
 // Most tests draw on a 1600x1000 canvas over an 8x5 board with no board
@@ -103,6 +107,8 @@ function state(over: Partial<RenderState> = {}): RenderState {
     handPoses: new Map(),
     handDrag: null,
     healthBarOpacity: new Map(),
+    helperIcons: new Map(),
+    helperIconOpacity: 0,
     displayHp: new Map(),
     effectHp: new Map(),
     healthBarImages: {
@@ -135,6 +141,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     resetFlash: null,
     backButton: null,
     playerBanner: null,
+    unitBios: [],
     arrow: null,
     gameOverEffects: [],
     ...over,
@@ -153,7 +160,7 @@ function setup(opts: { width?: number; height?: number; board?: Board } = {}) {
     renderer.draw(state(over));
     return ctx.calls;
   };
-  return { renderer, draw };
+  return { renderer, draw, ctx };
 }
 
 // Where things land on the flat 8x5 grid.
@@ -750,6 +757,75 @@ test("draw: a unit's auras go behind or in front of it by zOrder, each where its
   nearAll(puppetDraws(calls, behind)[0]!.anchor, [cx - 6, cy + 40]);
   nearAll(puppetDraws(calls, front)[0]!.anchor, [cx, cy]);
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
+});
+
+test("draw: a unit's helper icons go over its health bar, at their opacity and scale, each where its offset puts it, unmirrored", () => {
+  const { draw } = setup();
+  const blade = image("blade");
+  const scroll = image("scroll");
+  const art = healthBarArt();
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    poses: new Map([[u.id, pose(image("body"))]]),
+    healthBarOpacity: new Map([[u.id, 1]]),
+    healthBarImages: art,
+    facings: new Map<number, 1 | -1>([[u.id, -1]]),
+    helperIcons: new Map([
+      [
+        u.id,
+        [
+          { pose: pose(blade), at: { x: -44, y: -8 }, scale: 0.5 },
+          { pose: pose(scroll), at: { x: 44, y: 10 }, scale: 0.7 },
+        ],
+      ],
+    ]),
+    helperIconOpacity: 0.25,
+  });
+  ok(drawIndex(calls, blade) > drawIndex(calls, art.main));
+  ok(drawIndex(calls, scroll) > drawIndex(calls, art.main));
+  ok(sets(calls, "globalAlpha").includes(0.25));
+  // From the tile's centre at 2px a unit, and their art at their scale.
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const bladeDraw = puppetDraws(calls, blade)[0]!;
+  nearAll(bladeDraw.anchor, [cx - 88, cy - 16]);
+  nearAll(bladeDraw.scale, [1, 1], "not mirrored, though the unit faces left");
+  const scrollDraw = puppetDraws(calls, scroll)[0]!;
+  nearAll(scrollDraw.anchor, [cx + 88, cy + 20]);
+  nearAll(scrollDraw.scale, [1.4, 1.4]);
+});
+
+test("draw: a unit's helper icons grow with it", () => {
+  const { draw } = setup();
+  const blade = image("blade");
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    unitScales: new Map([[u.id, 2]]),
+    helperIcons: new Map([
+      [u.id, [{ pose: pose(blade), at: { x: 10, y: 5 }, scale: 0.5 }]],
+    ]),
+    helperIconOpacity: 1,
+  });
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const draws = puppetDraws(calls, blade)[0]!;
+  nearAll(draws.anchor, [cx + 40, cy + 20]);
+  nearAll(draws.scale, [2, 2]);
+});
+
+test("draw: a fading unit's helper icons wait until it's solid again, as its health bar does", () => {
+  const { draw } = setup();
+  const blade = image("blade");
+  const u = unit(1, 2);
+  const calls = draw({
+    units: [u],
+    unitOpacity: new Map([[u.id, 0.5]]),
+    helperIcons: new Map([
+      [u.id, [{ pose: pose(blade), at: { x: 0, y: 0 }, scale: 0.5 }]],
+    ]),
+    helperIconOpacity: 1,
+  });
+  equal(puppetDraws(calls, blade).length, 0);
 });
 
 test("draw: a hopping unit is lifted and turned about its position, its auras and health bar with it", () => {
@@ -2140,6 +2216,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
     victory: img("victory"),
     arrow: img("arrow"),
     back: img("back"),
+    bio: img("bio"),
   };
   const u = unit(1, 2);
   const calls = draw({
@@ -2267,12 +2344,552 @@ test("draw: every layer is painted in order, from the board up to the back butto
       animMs: 0,
     },
     backButton: { image: layers.back },
+    unitBios: [bioDraw({ art: { ...BIO_ART, background: layers.bio } })],
   });
   const order = Object.values(layers).map((layer) => drawIndex(calls, layer));
   deepEqual(
     order,
     [...order].sort((a, b) => a - b),
   );
+});
+
+// --- the unit bio card ------------------------------------------------------
+
+/** A bio card's art, at its real sizes. Each image stays the same across calls, so a test can look for it. */
+const BIO_ART: UnitBioArt = {
+  background: image("bioBackground", 418, 441),
+  separator: image("bioSeparator", 293, 53),
+  wideSeparator: image("bioWideSeparator", 381, 53),
+  hpInset: image("bioInset", 125, 31),
+  hpBar: image("bioBar", 114, 22),
+  hpIcon: image("bioHeart", 56, 56),
+  bullet: image("bioBullet", 12, 11),
+  physicalDamage: image("bioPhysical", 44, 44),
+  magicalDamage: image("bioMagical", 44, 45),
+  defense: image("bioDefense", 44, 44),
+  resist: image("bioResist", 44, 43),
+  rangeIcon: image("bioRange", 44, 44),
+  rangeTile: image("bioRangeTile", 24, 23),
+  moveIcon: image("bioMove", 44, 46),
+  moveTile: image("bioMoveTile", 24, 23),
+};
+const BIO_PORTRAIT = image("bioPortrait", 256, 256);
+
+/** The same art, with only the background: the rest is left off. */
+const BARE_BIO_ART: UnitBioArt = {
+  background: BIO_ART.background,
+  separator: null,
+  wideSeparator: null,
+  hpInset: null,
+  hpBar: null,
+  hpIcon: null,
+  bullet: null,
+  physicalDamage: null,
+  magicalDamage: null,
+  defense: null,
+  resist: null,
+  rangeIcon: null,
+  rangeTile: null,
+  moveIcon: null,
+  moveTile: null,
+};
+
+/** What a knight's card says, unless told otherwise. */
+function bioFacts(over: Partial<BioFacts> = {}): BioFacts {
+  return {
+    name: "Knight",
+    className: "Fighter",
+    help: "Heavily armored and an excellent defender.",
+    damageWord: "Physical",
+    magical: false,
+    rangeWord: "Range:",
+    hp: 500,
+    maxHp: 1000,
+    baseMaxHp: 1000,
+    power: 200,
+    basePower: 200,
+    defense: 20,
+    baseDefense: 20,
+    resist: 0,
+    baseResist: 0,
+    maxRange: 1,
+    baseMaxRange: 1,
+    bonusRange: 0,
+    moveRange: 2,
+    baseMoveRange: 2,
+    ...over,
+  };
+}
+
+function bioDraw(over: Partial<UnitBioDraw> = {}): UnitBioDraw {
+  return {
+    art: BIO_ART,
+    portrait: BIO_PORTRAIT,
+    content: unitBioContent(bioFacts()),
+    x: 480,
+    y: 324,
+    scale: 1,
+    opacity: 1,
+    ...over,
+  };
+}
+
+/** A card on the board's own 960x720 canvas. */
+function drawBio(over: Partial<UnitBioDraw> = {}): Call[] {
+  return setup({ width: 960, height: 720 }).draw({ unitBios: [bioDraw(over)] });
+}
+
+/** Where `img` is drawn on the card, as x, y; once per draw. */
+const bioPlaces = (calls: Call[], img: unknown) =>
+  drawsOf(calls, img).map((args) => args.slice(0, 2));
+
+test("unit bio: the card's laid out with its centre at (x, y), scaled and faded as a whole", () => {
+  const calls = setup({ width: 960, height: 720 }).draw({
+    unitBios: [bioDraw({ x: 400, y: 300, scale: 0.5, opacity: 0.25 })],
+  });
+  const at = drawIndex(calls, BIO_ART.background);
+  equal(setBefore(calls, at, "globalAlpha"), 0.25);
+  const transforms = calls
+    .slice(0, at)
+    .filter((c) => c.method === "translate" || c.method === "scale")
+    .slice(-3);
+  deepEqual(transforms, [
+    { method: "translate", args: [400, 300] },
+    { method: "scale", args: [0.5, 0.5] },
+    { method: "translate", args: [-209, -220.5] },
+  ]);
+  deepEqual(bioPlaces(calls, BIO_ART.background), [[0, 0]]);
+  equal(
+    setBefore(
+      calls,
+      calls.findIndex((c) => c.method === "fillText"),
+      "globalAlpha",
+    ),
+    0.25,
+    "and the words with it",
+  );
+});
+
+test("unit bio: the portrait's in the top-left corner, 7pt in, at 0.3906 of its size", () => {
+  const [drawn] = drawsOf(drawBio(), BIO_PORTRAIT);
+  deepEqual(drawn!.slice(0, 2), [14, 14]);
+  near(drawn![2], 256 * 0.3906);
+  near(drawn![3], 256 * 0.3906);
+});
+
+test("unit bio: the title and class are centred in what the portrait leaves, 18pt and 37pt down", () => {
+  const calls = drawBio();
+  const left = 256 * 0.3906 + 14;
+  const mid = left + (418 - left) / 2;
+  const title = textDraw(calls, "Knight");
+  near(title.at[0], mid);
+  near(title.at[1], 36 - 10 + 16, "a 20-tall line with a 16 ascent");
+  equal(title.font, '52px "BlambotFXProLightBB", sans-serif');
+  equal(title.align, "center");
+  equal(title.baseline, "alphabetic");
+  equal(title.fill, "rgb(255, 255, 220)");
+  deepEqual(title.shadow, ["rgba(0, 0, 0, 0.75)", 1.8, 1.8, 3]);
+
+  const className = textDraw(calls, "Fighter");
+  near(className.at[0], mid);
+  near(className.at[1], 74 - 10 + 16);
+  equal(className.font, '28px "BlambotFXProLightBB", sans-serif');
+  equal(className.align, "center");
+  equal(className.fill, "rgb(220, 220, 220)");
+  deepEqual(className.shadow, ["rgba(0, 0, 0, 0.75)", 0.8, 1.2, 3]);
+});
+
+test("unit bio: with no portrait, the header leaves 50pt for one", () => {
+  const calls = drawBio({ portrait: null });
+  equal(drawsOf(calls, BIO_PORTRAIT).length, 0);
+  near(textDraw(calls, "Knight").at[0], 114 + (418 - 114) / 2);
+  deepEqual(bioPlaces(calls, BIO_ART.separator), [[114, 100 - 26.5]]);
+});
+
+test("unit bio: the rule under the header starts past the portrait, 50pt down", () => {
+  const [[x, y]] = bioPlaces(drawBio(), BIO_ART.separator) as [number[]];
+  near(x!, 256 * 0.3906 + 14);
+  near(y!, 100 - 26.5);
+});
+
+test("unit bio: a long title and class shrink once they wrap past their boxes, to their 12pt and 8pt floors", () => {
+  // The test canvas measures 6 pixels a letter and 20 a line, whatever the
+  // size. The title's 284 wide, less 1.8 of shadow, and 52 tall, less 1.8: two
+  // lines fit, three don't.
+  const fontOf = (name: string, className: string, text: string) =>
+    textDraw(
+      drawBio({ content: unitBioContent(bioFacts({ name, className })) }),
+      text,
+    ).font;
+  const twoLines = "x".repeat(94);
+  const threeLines = "x".repeat(95);
+  equal(
+    fontOf(twoLines, "Fighter", twoLines),
+    '52px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    fontOf(threeLines, "Fighter", threeLines),
+    '24px "BlambotFXProLightBB", sans-serif',
+  );
+  // The class's 36 tall, less 1.2: only the one line fits.
+  const oneLine = "x".repeat(47);
+  const wrapped = "x".repeat(48);
+  equal(
+    fontOf("Knight", oneLine, oneLine),
+    '28px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    fontOf("Knight", wrapped, wrapped),
+    '16px "BlambotFXProLightBB", sans-serif',
+  );
+});
+
+test("unit bio: a label's width loses its shadow too: text that only fits the whole box has to come down", () => {
+  const { draw, ctx } = setup({ width: 960, height: 720 });
+  // 283.6 wide at 28: over the class's 284 less its shadow's 0.8, but under 284.
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 283.6 / (4 * 28),
+  };
+  const calls = draw({
+    unitBios: [
+      bioDraw({ content: unitBioContent(bioFacts({ className: "xxxx" })) }),
+    ],
+  });
+  equal(textDraw(calls, "xxxx").font, '27px "BlambotFXProLightBB", sans-serif');
+});
+
+test("unit bio: by the real font's metrics, the title comes down to 49 pixels to clear its box and shadow, and the class stays put", () => {
+  const { draw, ctx } = setup({ width: 960, height: 720 });
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 0.5,
+  };
+  const calls = draw({ unitBios: [bioDraw()] });
+  equal(
+    textDraw(calls, "Knight").font,
+    '49px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    textDraw(calls, "Fighter").font,
+    '28px "BlambotFXProLightBB", sans-serif',
+  );
+  equal(
+    textDraw(calls, "Range:").font,
+    '32px "BlambotFXProLightBB", sans-serif',
+  );
+});
+
+test("unit bio: the HP row: the heart and bullet, the bar in its inset, 67pt down", () => {
+  const calls = drawBio();
+  deepEqual(bioPlaces(calls, BIO_ART.hpIcon), [[14, 134 - 28]]);
+  deepEqual(bioPlaces(calls, BIO_ART.hpInset), [[90, 134 - 15.5]]);
+  deepEqual(drawsOf(calls, BIO_ART.hpBar), [[0, 0, 57, 22, 95.5, 123, 57, 22]]);
+  ok(
+    drawIndex(calls, BIO_ART.hpInset) < drawIndex(calls, BIO_ART.hpBar),
+    "the bar over its inset",
+  );
+  deepEqual(bioPlaces(calls, BIO_ART.bullet)[0], [70, 134 - 5.5]);
+});
+
+test("unit bio: the HP's two halves meet 20pt past the inset's length after its middle, the first ending there, the second starting", () => {
+  const calls = drawBio();
+  const hp = textDraw(calls, "500/");
+  deepEqual(hp.at, [317.5, 134 - 10 + 16]);
+  equal(hp.align, "right");
+  equal(hp.fill, "rgb(255, 255, 255)");
+  equal(hp.font, '32px "BlambotFXProLightBB", sans-serif');
+  const max = textDraw(calls, "1000");
+  deepEqual(max.at, [317.5, 134 - 10 + 16]);
+  equal(max.align, "left");
+});
+
+test("unit bio: the attack row: its icon and bullet, its label 45pt in, 87pt down", () => {
+  const calls = drawBio();
+  deepEqual(bioPlaces(calls, BIO_ART.physicalDamage), [[14, 174 - 22]]);
+  equal(drawsOf(calls, BIO_ART.magicalDamage).length, 0);
+  deepEqual(bioPlaces(calls, BIO_ART.bullet)[1], [70, 174 - 5.5]);
+  const label = textDraw(calls, "200 Physical");
+  deepEqual(label.at, [90, 174 - 10 + 16]);
+  equal(label.align, "left");
+  equal(label.fill, "rgb(255, 255, 255)");
+});
+
+test("unit bio: a magic attack shows the magic icon", () => {
+  const calls = drawBio({
+    content: unitBioContent(bioFacts({ magical: true, damageWord: "Magical" })),
+  });
+  deepEqual(bioPlaces(calls, BIO_ART.magicalDamage), [[14, 174 - 22.5]]);
+  equal(drawsOf(calls, BIO_ART.physicalDamage).length, 0);
+});
+
+test("unit bio: with no attack, there's no attack row", () => {
+  const calls = drawBio({
+    content: unitBioContent(bioFacts({ power: 0, basePower: 0 })),
+  });
+  equal(drawsOf(calls, BIO_ART.physicalDamage).length, 0);
+  equal(drawsOf(calls, BIO_ART.magicalDamage).length, 0);
+  equal(
+    calls.some((c) => c.method === "fillText" && c.args[0] === "0 Physical"),
+    false,
+  );
+  deepEqual(bioPlaces(calls, BIO_ART.defense), [[14, 174 - 22]], "it moves up");
+});
+
+test("unit bio: the Defense and Resist row, side by side 107pt down", () => {
+  const calls = drawBio();
+  deepEqual(bioPlaces(calls, BIO_ART.defense), [[14, 214 - 22]]);
+  deepEqual(bioPlaces(calls, BIO_ART.resist), [[214, 214 - 21.5]]);
+  const bullets = bioPlaces(calls, BIO_ART.bullet);
+  deepEqual(bullets[2], [70, 214 - 5.5]);
+  deepEqual(bullets[3], [270, 214 - 5.5]);
+  deepEqual(textDraw(calls, "20%").at, [90, 214 - 10 + 16]);
+  deepEqual(textDraw(calls, "0%").at, [290, 214 - 10 + 16]);
+});
+
+test("unit bio: a raised stat's label is green, a lowered one red", () => {
+  const calls = drawBio({
+    content: unitBioContent(bioFacts({ maxHp: 1200, power: 100 })),
+  });
+  equal(textDraw(calls, "1200").fill, "rgb(50, 255, 50)");
+  equal(textDraw(calls, "100 Physical").fill, "rgb(255, 100, 100)");
+  equal(textDraw(calls, "500/").fill, "rgb(255, 255, 255)", "only the max");
+});
+
+test("unit bio: the range rows: the word ending 67pt in, each row's icon then its squares, then the count", () => {
+  const calls = drawBio();
+  const word = textDraw(calls, "Range:");
+  deepEqual(word.at, [134, 274 - 10 + 16]);
+  equal(word.align, "right");
+  equal(word.font, '32px "BlambotFXProLightBB", sans-serif');
+  deepEqual(bioPlaces(calls, BIO_ART.rangeIcon), [[144, 257 - 22]]);
+  deepEqual(bioPlaces(calls, BIO_ART.rangeTile), [[186, 257 - 11.5]]);
+  deepEqual(bioPlaces(calls, BIO_ART.moveIcon), [[144, 291 - 23]]);
+  deepEqual(bioPlaces(calls, BIO_ART.moveTile), [
+    [186, 291 - 11.5],
+    [210, 291 - 11.5],
+  ]);
+  const attack = textDraw(calls, "1");
+  deepEqual(attack.at, [186 + 24 + 10, 257 - 10 + 16]);
+  equal(attack.font, '24px "BlambotFXProLightBB", sans-serif');
+  equal(attack.align, "left");
+  deepEqual(textDraw(calls, "2").at, [186 + 48 + 10, 291 - 10 + 16]);
+});
+
+test("unit bio: a row of no squares has its count where the first would be", () => {
+  const calls = drawBio({
+    content: unitBioContent(bioFacts({ moveRange: 0, baseMoveRange: 0 })),
+  });
+  equal(drawsOf(calls, BIO_ART.moveTile).length, 0);
+  deepEqual(textDraw(calls, "0%").at, [290, 214 - 10 + 16]);
+  const zero = calls.filter(
+    (c) => c.method === "fillText" && c.args[0] === "0",
+  );
+  deepEqual(zero[0]!.args.slice(1), [186, 291 - 10 + 16]);
+});
+
+test("unit bio: a long 'Range:' shrinks to its 58pt box, down to 8pt", () => {
+  const font = (rangeWord: string) =>
+    textDraw(
+      drawBio({ content: unitBioContent(bioFacts({ rangeWord })) }),
+      rangeWord,
+    ).font;
+  equal(font("x".repeat(19)), '32px "BlambotFXProLightBB", sans-serif');
+  equal(font("x".repeat(20)), '16px "BlambotFXProLightBB", sans-serif');
+});
+
+test("unit bio: the wide rule's at the footer, 7pt in", () => {
+  deepEqual(bioPlaces(drawBio(), BIO_ART.wideSeparator), [[14, 314 - 26.5]]);
+});
+
+test("unit bio: the help text wraps to its 180pt box, centred down its 60pt", () => {
+  // 6 pixels a letter: 60 letters to the 360-pixel line.
+  const help = `${"a".repeat(40)} ${"b".repeat(30)}`;
+  const calls = drawBio({ content: unitBioContent(bioFacts({ help })) });
+  // A 20-tall line twice over, in the middle of a 120-tall box from 314.
+  const first = textDraw(calls, "a".repeat(40));
+  deepEqual(first.at, [34, 314 + 40 + 16]);
+  equal(first.font, '24px "BlambotFXProLightBB", sans-serif');
+  equal(first.align, "left");
+  equal(first.fill, "rgb(255, 255, 255)");
+  deepEqual(textDraw(calls, "b".repeat(30)).at, [34, 314 + 40 + 20 + 16]);
+});
+
+/** What a Runemetal's card says. */
+const ITEM_CONTENT: BioContent = {
+  kind: "item",
+  name: "Runemetal",
+  className: "Gear: Weapon",
+  help: "Permanently increases an ally's Power by 50%.",
+};
+
+test("item bio: the header's a unit's, title, class, portrait and rule", () => {
+  const calls = drawBio({ content: ITEM_CONTENT });
+  equal(bioPlaces(calls, BIO_ART.background).length, 1);
+  equal(drawsOf(calls, BIO_PORTRAIT).length, 1);
+  const [[x, y]] = bioPlaces(calls, BIO_ART.separator) as [number[]];
+  near(x!, 256 * 0.3906 + 14);
+  near(y!, 100 - 26.5);
+  const title = textDraw(calls, "Runemetal");
+  equal(title.fill, "rgb(255, 255, 220)");
+  near(title.at[1], 36 - 10 + 16, "18pt down");
+  const cls = textDraw(calls, "Gear: Weapon");
+  equal(cls.fill, "rgb(220, 220, 220)");
+  near(cls.at[1], 74 - 10 + 16, "37pt down");
+});
+
+test("item bio: none of a unit's rows, and no wide rule", () => {
+  const calls = drawBio({ content: ITEM_CONTENT });
+  for (const piece of [
+    BIO_ART.wideSeparator,
+    BIO_ART.hpInset,
+    BIO_ART.hpBar,
+    BIO_ART.hpIcon,
+    BIO_ART.bullet,
+    BIO_ART.physicalDamage,
+    BIO_ART.magicalDamage,
+    BIO_ART.defense,
+    BIO_ART.resist,
+    BIO_ART.rangeIcon,
+    BIO_ART.rangeTile,
+    BIO_ART.moveIcon,
+    BIO_ART.moveTile,
+  ]) {
+    deepEqual(bioPlaces(calls, piece), []);
+  }
+  deepEqual(
+    calls.filter((c) => c.method === "fillText").map((c) => c.args[0]),
+    ["Runemetal", "Gear: Weapon", ITEM_CONTENT.help],
+  );
+});
+
+test("item bio: the help text's larger and starts at its box's top, 17pt in and 67pt down, wrapping to the same 180pt", () => {
+  // 6 pixels a letter: 60 letters to the 360-pixel line.
+  const help = `${"a".repeat(40)} ${"b".repeat(30)}`;
+  const calls = drawBio({ content: { ...ITEM_CONTENT, help } });
+  const first = textDraw(calls, "a".repeat(40));
+  // The stub's ascent of 16 under the top, and its 20 a line.
+  deepEqual(first.at, [34, 134 + 16]);
+  equal(first.font, '32px "BlambotFXProLightBB", sans-serif');
+  equal(first.align, "left");
+  equal(first.fill, "rgb(255, 255, 255)");
+  deepEqual(textDraw(calls, "b".repeat(30)).at, [34, 134 + 20 + 16]);
+});
+
+test("item bio: its text has the same drop shadow as a unit's", () => {
+  const calls = drawBio({ content: ITEM_CONTENT });
+  deepEqual(
+    textDraw(calls, ITEM_CONTENT.help).shadow,
+    textDraw(drawBio(), bioFacts().help).shadow,
+  );
+});
+
+test("unit bio: help text that exactly fits its 180pt keeps to one line", () => {
+  const fits = `${"a".repeat(30)} ${"b".repeat(29)}`; // 60 letters: 360 pixels
+  const fitting = drawBio({
+    content: unitBioContent(bioFacts({ help: fits })),
+  });
+  deepEqual(textDraw(fitting, fits).at, [34, 314 + 50 + 16]);
+  const over = `${"a".repeat(30)} ${"b".repeat(30)}`;
+  const wrapped = drawBio({
+    content: unitBioContent(bioFacts({ help: over })),
+  });
+  textDraw(wrapped, "a".repeat(30));
+  textDraw(wrapped, "b".repeat(30));
+});
+
+test("unit bio: a crystal's card leaves the attack and range rows out", () => {
+  const calls = drawBio({
+    content: unitBioContent(
+      bioFacts({
+        power: 0,
+        basePower: 0,
+        maxRange: 0,
+        baseMaxRange: 0,
+        moveRange: 0,
+        baseMoveRange: 0,
+      }),
+    ),
+  });
+  equal(drawsOf(calls, BIO_ART.rangeIcon).length, 0);
+  equal(drawsOf(calls, BIO_ART.moveIcon).length, 0);
+  equal(
+    calls.some((c) => c.method === "fillText" && c.args[0] === "Range:"),
+    false,
+  );
+  deepEqual(bioPlaces(calls, BIO_ART.wideSeparator), [[14, 214 - 26.5]]);
+});
+
+test("unit bio: an empty bar draws nothing", () => {
+  const calls = drawBio({ content: unitBioContent(bioFacts({ hp: 0 })) });
+  equal(drawsOf(calls, BIO_ART.hpBar).length, 0);
+  ok(drawsOf(calls, BIO_ART.hpInset).length === 1, "its inset's still there");
+});
+
+test("unit bio: only the background loaded: the words still draw, without the art", () => {
+  const calls = drawBio({ art: BARE_BIO_ART, portrait: null });
+  const drawn = calls.filter((c) => c.method === "drawImage");
+  deepEqual(
+    drawn.map((c) => c.args[0]),
+    [BIO_ART.background],
+  );
+  // No inset to measure from, or squares to count past.
+  deepEqual(textDraw(calls, "500/").at, [130, 134 - 10 + 16]);
+  deepEqual(textDraw(calls, "1").at, [186, 257 - 10 + 16]);
+  textDraw(calls, "Heavily armored and an excellent defender.");
+});
+
+test("unit bio: no cards, nothing drawn", () => {
+  const calls = setup({ width: 960, height: 720 }).draw({ unitBios: [] });
+  equal(drawsOf(calls, BIO_ART.background).length, 0);
+});
+
+test("unit bio: each card up draws, the one fading out and its replacement", () => {
+  const calls = setup({ width: 960, height: 720 }).draw({
+    unitBios: [bioDraw({ opacity: 0.5 }), bioDraw({ x: 100 })],
+  });
+  equal(drawsOf(calls, BIO_ART.background).length, 2);
+});
+
+test("the middle of a tile, on the flat grid", () => {
+  const { renderer } = setup({ width: 1600, height: 1000 });
+  renderer.draw(state());
+  deepEqual(renderer.tileCentrePixel(0, 0), { x: 100, y: 900 });
+  deepEqual(renderer.tileCentrePixel(3, 2), { x: 700, y: 500 });
+});
+
+test("the point a rack slot's piece stands on: its art's offset back from the slot's middle, on the rack's front ledge", () => {
+  const { renderer } = setup({ width: 960, height: 720 });
+  const none = { x: 0, y: 0 };
+  equal(renderer.handSlotPoint(0, none), null, "no rack drawn yet");
+  const rack = RACK();
+  renderer.draw(state({ tileRackImage: rack, hand: ["a", "b"] }));
+  // 600 wide and 150 tall, on the bottom edge, in the middle of 960.
+  const first = renderer.handSlotPoint(0, none)!;
+  near(first.x, 180 + 50);
+  near(first.y, 570 + 150 * (1 - 0.12));
+  near(renderer.handSlotPoint(1, none)!.x, 180 + 150);
+  // At the rack's own size: slots 100 wide, tiles 0.9 of that, 100 a tile.
+  const offset = renderer.handSlotPoint(0, { x: 10, y: 20 })!;
+  near(offset.x, 180 + 50 - 9);
+  near(offset.y, 570 + 150 * (1 - 0.12) - 18);
+});
+
+test("the point a rack slot's item stands on is lifted with its art, and a unit's isn't", () => {
+  const { renderer } = setup({ width: 960, height: 720 });
+  renderer.draw(
+    state({
+      tileRackImage: RACK(),
+      hand: ["a", "b"],
+      handIsUnit: [true, false],
+    }),
+  );
+  const none = { x: 0, y: 0 };
+  near(renderer.handSlotPoint(0, none)!.y, 570 + 150 * (1 - 0.12));
+  // 0.6 of a tile 90 across.
+  near(renderer.handSlotPoint(1, none)!.y, 570 + 150 * (1 - 0.12) - 54);
 });
 
 // --- the player banners ----------------------------------------------------

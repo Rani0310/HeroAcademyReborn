@@ -60,6 +60,8 @@ const ENDING_CHOICE_SOUNDS: Record<EndingChoice["size"], string> = {
 
 /** The board's back button's press, preloaded the same way - see startGame. */
 const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
+/** A PointerEvent's `buttons` bit for the right mouse button. */
+const RIGHT_BUTTON = 2;
 
 /**
  * The end card's two buttons and their pressed glows - index.html's
@@ -315,10 +317,32 @@ export async function startGame(
   // and sliding off cancels it (and un-presses the art).
   let backPress = false;
 
+  // The desktop's unit bio follows the right mouse button: every move and
+  // change of it reports where the mouse is and whether that's down, so a
+  // browser's own menu has to stay out of the way.
+  const isMouse = (event: PointerEvent) => event.pointerType === "mouse";
+  const reportMouse = (event: PointerEvent) => {
+    if (!isMouse(event)) return;
+    const { x, y } = toCanvasPixels(event);
+    game.mouseOverUnitBio(x, y, (event.buttons & RIGHT_BUTTON) !== 0);
+  };
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  canvas.addEventListener("pointerleave", reportMouse);
+
   canvas.addEventListener("pointerdown", (event) => {
+    reportMouse(event);
+    // An open bio takes every press, ahead of anything else on the screen.
+    if (game.dismissUnitBio()) return;
     // Once the challenge is won, the end card takes every touch: nothing
-    // on the board, the dock, the wheel or the back button answers one.
+    // on the board, the dock, the wheel or the back button answers one, and
+    // the right button shows no bio.
     if (game.boardLocked) return;
+    // Only the left button is a touch. Keep the right's release coming,
+    // wherever the mouse has got to by then.
+    if (event.button !== 0) {
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
     const { x, y } = toCanvasPixels(event);
     if (game.renderer.pixelOnBackButton(x, y)) {
       canvas.setPointerCapture(event.pointerId);
@@ -343,6 +367,10 @@ export async function startGame(
       wheelPress = held;
       return;
     }
+    // Two quick presses on a piece open its bio on a touch screen; a mouse
+    // has the right button for that instead, and no such check (the Steam
+    // build's touch began, 0x456300, has none).
+    if (!isMouse(event) && game.doubleTapUnitBio(x, y)) return;
     // Check the dock first - pixelToTile snaps out-of-board points to the
     // nearest tile, so it would otherwise swallow dock presses.
     const handSlot = game.renderer.pixelToHandSlot(x, y);
@@ -359,6 +387,7 @@ export async function startGame(
   });
 
   canvas.addEventListener("pointermove", (event) => {
+    reportMouse(event);
     const { x, y } = toCanvasPixels(event);
     if (backPress && !game.renderer.pixelOnBackButton(x, y)) {
       backPress = false;
@@ -379,6 +408,7 @@ export async function startGame(
   });
 
   const endPress = (event: PointerEvent) => {
+    reportMouse(event);
     if (backPress) {
       backPress = false;
       game.setBackButtonPressed(false);

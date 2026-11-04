@@ -111,6 +111,26 @@ function pngSize(file: string): { w: number; h: number } {
   return { w: view.getUint32(16), h: view.getUint32(20) };
 }
 
+/** A JPEG's size, from its frame header: walks its segments to the first SOF marker, big-endian height then width after the segment's length and precision. */
+function jpegSize(file: string): { w: number; h: number } {
+  const bytes = readFileSync(file);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 2; // past the start-of-image marker
+  for (;;) {
+    const marker = view.getUint8(at + 1);
+    const isFrame =
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      marker !== 0xc4 &&
+      marker !== 0xc8 &&
+      marker !== 0xcc;
+    if (isFrame) {
+      return { w: view.getUint16(at + 7), h: view.getUint16(at + 5) };
+    }
+    at += 2 + view.getUint16(at + 2);
+  }
+}
+
 /**
  * Asks serve.py itself, so there's no second copy of its rules to drift:
  * `manifest` for the /api/textures answer, `disallowed` for which of
@@ -497,8 +517,10 @@ async function openBoard(
       misses.push(rel);
       return undefined;
     }
-    if (!rel.toLowerCase().endsWith(".png")) {
-      misses.push(`${rel} (not a PNG, so its size isn't read)`);
+    const lower = rel.toLowerCase();
+    if (lower.endsWith(".jpg")) return jpegSize(file);
+    if (!lower.endsWith(".png")) {
+      misses.push(`${rel} (not a PNG or JPEG, so its size isn't read)`);
       return undefined;
     }
     return pngSize(file);

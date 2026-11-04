@@ -34,6 +34,17 @@ export interface CivInfo {
  * Art-only fields (`equipAnim`, `deployEffect`) live here rather than on
  * `@heroacademy/rules`' `UnitStats`, same reasoning as `loadPuppetPaths`.
  */
+/**
+ * `<HelperIconInfo>` (type `+0x210`, loaded at 0x48fa1f): where an item's own
+ * art shows on the unit carrying it while the board's touched, and how small.
+ * The offsets are in points - see puppet-loader.ts's helperIconOffset.
+ */
+export interface HelperIcon {
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+}
+
 export interface PowerupInfo {
   /** `<Type>`: gear (a sword, shield or helmet that stays on), a buff (a scroll, potion, drink...) or a power (a spell). Decides which of the original's checks its targets go through - see deploy-targets.ts. */
   kind: "gear" | "buff" | "power";
@@ -51,6 +62,8 @@ export interface PowerupInfo {
   deployDamaged: boolean;
   /** `<DeployInfo victoryUnit="true">`: a crystal may be the target (the Pulverizer); crystals are refused otherwise. */
   deployCrystals: boolean;
+  /** Its icon on the unit carrying it. Null for an item with none. */
+  helperIcon: HelperIcon | null;
   /** `<OverrideEquippableFlag/>`: may go on a unit whose type is `notEquippable`. */
   overrideEquippable: boolean;
   /** `<ReplaceEquip/>` or `<MultiEquip/>`: may go on a unit already carrying this same item, or (gear) another of its `equipCategory`. */

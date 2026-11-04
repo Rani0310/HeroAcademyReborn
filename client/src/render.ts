@@ -5,6 +5,13 @@ import { measureBitmapText } from "@heroacademy/assets";
 import type { GemLook } from "./ap-wheel.js";
 import { BANNER_MARGIN_POINTS } from "./big-attack-banner.js";
 import { fitFontSize } from "./player-banner.js";
+import { bioLabelBox, fitBioFontSize, wrapBioText } from "./unit-bio.js";
+import type {
+  BioContent,
+  BioTiles,
+  BioValue,
+  UnitBioContent,
+} from "./unit-bio.js";
 import {
   CHAIN_LENGTH_SCALE_PER_POINT,
   CHAIN_LIFT_POINTS,
@@ -176,6 +183,64 @@ const BANNER_NUMBER_POINTS = [
   { x: 28, y: 8 },
 ] as const;
 const BANNER_NUMBER_FONT_POINTS = 22;
+/** The portrait's corner and scale on a bio card (0x440f13-0x440f4f); its width's what the header's laid out around. */
+const BIO_INSET_POINTS = 7;
+const BIO_PORTRAIT_SCALE = 0.3906;
+/** The width the header makes room for when a type has no portrait (0x440e9e). */
+const BIO_NO_PORTRAIT_POINTS = 50;
+/** The bio's labels, as `labelWithString`'s box, size and minimum size. A label with no minimum never shrinks. */
+const BIO_TITLE_Y_POINTS = 18;
+const BIO_TITLE_BOX_POINTS = 142;
+const BIO_TITLE_BOX_HEIGHT_POINTS = 26;
+const BIO_TITLE_FONT_POINTS = 26;
+const BIO_TITLE_MIN_FONT_POINTS = 12;
+const BIO_CLASS_Y_POINTS = 37;
+const BIO_CLASS_BOX_HEIGHT_POINTS = 18;
+const BIO_CLASS_FONT_POINTS = 14;
+const BIO_CLASS_MIN_FONT_POINTS = 8;
+const BIO_SEPARATOR_Y_POINTS = 50;
+const BIO_HP_Y_POINTS = 67;
+/** The HP inset's left end, and the two halves of the HP label meeting at this x past the inset's end (0x441589-0x4415cc): each's box is 40 wide. */
+const BIO_HP_INSET_X_POINTS = 45;
+const BIO_HP_LABEL_MEET_POINTS = 20;
+const BIO_ROW_FONT_POINTS = 16;
+/** Every stat row's icon, the bullet after it and its label. The second column on the Defense row is Resist's (0x44225d, 0x4422d6, 0x44203f). */
+const BIO_ICON_X_POINTS = 7;
+const BIO_BULLET_X_POINTS = 35;
+const BIO_LABEL_X_POINTS = 45;
+const BIO_RESIST_ICON_X_POINTS = 107;
+const BIO_RESIST_BULLET_X_POINTS = 135;
+const BIO_RESIST_LABEL_X_POINTS = 145;
+/** "Range:" ends here at its row's y, in a box 58 wide (0x4423f8-0x442442); its two rows sit half of 17 either side, 5 after it, with the first square 21 past the icon and 5 from the last square to the count (0x4424a9-0x442868). */
+const BIO_RANGE_WORD_X_POINTS = 67;
+const BIO_RANGE_WORD_BOX_POINTS = 58;
+const BIO_RANGE_WORD_BOX_HEIGHT_POINTS = 20;
+const BIO_RANGE_WORD_MIN_FONT_POINTS = 8;
+const BIO_RANGE_ICON_GAP_POINTS = 5;
+const BIO_RANGE_ROW_OFFSET_POINTS = 8.5;
+const BIO_RANGE_ROW_GAP_POINTS = 17;
+const BIO_RANGE_TILE_GAP_POINTS = 21;
+const BIO_RANGE_COUNT_GAP_POINTS = 5;
+const BIO_COUNT_FONT_POINTS = 12;
+/** The help text's box: its top-left corner at this x and the footer's y, left-aligned and centred down it (0x442d7e-0x442d9e). */
+const BIO_HELP_X_POINTS = 17;
+const BIO_HELP_BOX_WIDTH_POINTS = 180;
+const BIO_HELP_BOX_HEIGHT_POINTS = 60;
+const BIO_HELP_FONT_POINTS = 12;
+/** An item's help: the same x and width, but from this far down, larger, and from the top of a box that runs to 10pt from the card's foot (kAlignTopLeft, 0x44300a-0x44307e). */
+const BIO_ITEM_HELP_Y_POINTS = 67;
+const BIO_ITEM_HELP_FONT_POINTS = 16;
+/** The title's colour, the class's, and a raised or lowered stat's; everything else keeps a label's default white. */
+const BIO_TITLE_COLOR = "rgb(255, 255, 220)";
+const BIO_CLASS_COLOR = "rgb(220, 220, 220)";
+const BIO_TONE_COLORS = {
+  plain: "rgb(255, 255, 255)",
+  up: "rgb(50, 255, 50)",
+  down: "rgb(255, 100, 100)",
+} as const;
+/** The bio's two drop shadows (0x440fc2, 0x440ff2): the title's, and every other label's. */
+const BIO_TITLE_SHADOW = { x: 0.9, y: 0.9, alpha: 0.75, blur: 1.5 };
+const BIO_LABEL_SHADOW = { x: 0.4, y: 0.6, alpha: 0.75, blur: 1.5 };
 /** The fonts en.lproj/Localized.cfg names for the labels: `detailsFont` for the names, `headerFont` for the numbers (both in index.html's @font-face). */
 const BANNER_NAME_FONT = "BlambotFXProLightBB";
 const BANNER_NUMBER_FONT = "BlambotFXProHeavyLowerCapsBB";
@@ -590,6 +655,38 @@ export interface PlayerBannerDraw {
   sides: [PlayerBannerSide, PlayerBannerSide];
 }
 
+/** A unit bio card's art - see game-controller.ts's #loadUnitBioArt. Without its background there's no card; any other piece that's missing is simply left off. */
+export interface UnitBioArt {
+  background: HTMLImageElement;
+  separator: HTMLImageElement | null;
+  wideSeparator: HTMLImageElement | null;
+  hpInset: HTMLImageElement | null;
+  hpBar: HTMLImageElement | null;
+  hpIcon: HTMLImageElement | null;
+  bullet: HTMLImageElement | null;
+  physicalDamage: HTMLImageElement | null;
+  magicalDamage: HTMLImageElement | null;
+  defense: HTMLImageElement | null;
+  resist: HTMLImageElement | null;
+  rangeIcon: HTMLImageElement | null;
+  rangeTile: HTMLImageElement | null;
+  moveIcon: HTMLImageElement | null;
+  moveTile: HTMLImageElement | null;
+}
+
+/** One unit bio card on screen this frame - see unit-bio.ts. Over everything. */
+export interface UnitBioDraw {
+  art: UnitBioArt;
+  /** The piece's `<Portrait>`, if it has one. */
+  portrait: HTMLImageElement | null;
+  content: BioContent;
+  /** The card's centre, in canvas pixels. */
+  x: number;
+  y: number;
+  scale: number;
+  opacity: number;
+}
+
 /** One side of the player banners - see PlayerBannerDraw. */
 export interface PlayerBannerSide {
   /** The banner's `_Color` mask tinted in the player's colour, drawn over the grey ribbon - null with no mask or no colour. */
@@ -617,6 +714,13 @@ export interface AuraDraw {
   pose: PuppetPose;
   zOrder: number;
   at: { x: number; y: number };
+}
+
+/** An item's own art, small, on the unit carrying it - see puppet-loader.ts's helperIconOffset. `at` is its origin from the tile's centre, in puppet units. */
+export interface HelperIconDraw {
+  pose: PuppetPose;
+  at: { x: number; y: number };
+  scale: number;
 }
 
 /** A one-shot VFX puppet with no owning unit - a "power" dock item's `<DeployEffect>` at its impact tile (see game-controller.ts's #castEffects). `x`/`y` are board-tile coordinates, same convention as a unit's own position. */
@@ -884,6 +988,10 @@ export interface RenderState {
   handDrag: { pose: PuppetPose; x: number; y: number } | null;
   /** On-board unit id -> its health bar's opacity, 0..1, while it's showing for an HP change or a touch - see game-controller.ts's HealthBarShow. A unit with no entry shows none. */
   healthBarOpacity: Map<number, number>;
+  /** Per on-board unit id: the helper icons it's showing. None while nobody's touching the board - see game-controller.ts's #helperIconDraws. */
+  helperIcons: Map<number, HelperIconDraw[]>;
+  /** All the helper icons' opacity, fading with the touch. */
+  helperIconOpacity: number;
   /** Unit id -> hp to actually draw the health bar's main fill at, for a unit mid-drain from a hit's pre-damage value to its post-damage one, or still waiting for the hit to land (see game-controller.ts's #healthBarAnims). Falls back to the unit's own (already-updated) hp when absent. */
   displayHp: Map<number, number>;
   /** Unit id -> the drain's pre-damage hp, i.e. where the yellow trail behind displayHp's shrinking green fill should sit - see HealthBarImages.effect. Falls back to the same value as displayHp (trail hidden under the fill) when absent. */
@@ -938,6 +1046,8 @@ export interface RenderState {
   backButton: BackButtonDraw | null;
   /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
   playerBanner: PlayerBannerDraw | null;
+  /** The unit bio cards up this frame: none, one, or a desktop card fading out as the next comes up. */
+  unitBios: UnitBioDraw[];
   /** The puzzle script's hint arrow, or null when it isn't showing one (or its art/target couldn't be resolved) - see ArrowDraw. */
   arrow: ArrowDraw | null;
   /** The won/lost celebration puppets, back to front (the burst, then its banner). Empty until the challenge is over. */
@@ -969,6 +1079,7 @@ export class Renderer {
     w: number;
     h: number;
     filled: boolean[];
+    isUnit: boolean[];
   } | null = null;
   /** The action-point wheel art last drawn, cached by #drawApWheel each frame so pixelOnApWheel() can hit-test it. Null when there's no wheel (art not loaded). */
   #apWheelBackground: HTMLImageElement | null = null;
@@ -1111,6 +1222,11 @@ export class Renderer {
     return best;
   }
 
+  /** The canvas pixel at the middle of board tile (`x`, `y`): where a unit's node stands (see re/README.md "Where a unit stands on its tile"). */
+  tileCentrePixel(x: number, y: number): GridPos {
+    return this.#gridToCanvas(x + 0.5, y + 0.5);
+  }
+
   draw(state: RenderState): void {
     const { ctx, canvas } = this;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1191,6 +1307,8 @@ export class Renderer {
               state.effectHp.get(unit.id) ?? hp,
               state.healthBarImages,
               state.unitOpacity.get(unit.id) ?? 1,
+              state.helperIcons.get(unit.id) ?? [],
+              state.helperIconOpacity,
             );
           },
         };
@@ -1225,6 +1343,401 @@ export class Renderer {
     // Over the flash too: it covers the whole screen, and a button that
     // blinks out mid-undo would read as having been dismissed.
     this.#drawBackButton(state);
+    // On top of the whole scene: z 10000 for the touch's card (0x4afc78),
+    // 40000 for the desktop's (0x48592a).
+    for (const bio of state.unitBios) this.#drawUnitBio(bio);
+  }
+
+  /**
+   * One unit bio card (see UnitBioDraw), the art first and the labels over
+   * it: each position is the builder's (FUN_00440e20), in points from the
+   * card's top-left corner.
+   */
+  #drawUnitBio(bio: UnitBioDraw): void {
+    const { ctx } = this;
+    const { art, content } = bio;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const cardWidth = art.background.naturalWidth;
+
+    ctx.save();
+    ctx.globalAlpha = bio.opacity;
+    ctx.translate(bio.x, bio.y);
+    ctx.scale(bio.scale, bio.scale);
+    ctx.translate(-cardWidth / 2, -art.background.naturalHeight / 2);
+    ctx.drawImage(art.background, 0, 0);
+
+    // The header's laid out around the portrait: the title and class
+    // centred in what's left of the card, the rule starting past it.
+    let portraitWidth = px(BIO_NO_PORTRAIT_POINTS);
+    if (bio.portrait) {
+      portraitWidth = bio.portrait.naturalWidth * BIO_PORTRAIT_SCALE;
+      ctx.drawImage(
+        bio.portrait,
+        px(BIO_INSET_POINTS),
+        px(BIO_INSET_POINTS),
+        portraitWidth,
+        bio.portrait.naturalHeight * BIO_PORTRAIT_SCALE,
+      );
+    }
+    const headerLeft = portraitWidth + px(BIO_INSET_POINTS);
+    const headerMid = headerLeft + (cardWidth - headerLeft) / 2;
+    if (art.separator) {
+      this.#bioPlaceCentre(
+        art.separator,
+        headerLeft + art.separator.naturalWidth / 2,
+        BIO_SEPARATOR_Y_POINTS,
+      );
+    }
+    if (content.kind === "unit") this.#drawUnitBioArt(content, art);
+
+    // The labels, all in the same font with a drop shadow.
+    ctx.save();
+    this.#setLabelShadow(BIO_TITLE_SHADOW);
+    this.#bioLabel(content.name, {
+      x: headerMid,
+      y: px(BIO_TITLE_Y_POINTS),
+      align: "center",
+      color: BIO_TITLE_COLOR,
+      size: px(BIO_TITLE_FONT_POINTS),
+      fit: {
+        box: {
+          w: BIO_TITLE_BOX_POINTS,
+          h: BIO_TITLE_BOX_HEIGHT_POINTS,
+        },
+        smallest: px(BIO_TITLE_MIN_FONT_POINTS),
+        shadow: BIO_TITLE_SHADOW,
+      },
+    });
+    this.#setLabelShadow(BIO_LABEL_SHADOW);
+    this.#bioLabel(content.className, {
+      x: headerMid,
+      y: px(BIO_CLASS_Y_POINTS),
+      align: "center",
+      color: BIO_CLASS_COLOR,
+      size: px(BIO_CLASS_FONT_POINTS),
+      fit: {
+        box: {
+          w: BIO_TITLE_BOX_POINTS,
+          h: BIO_CLASS_BOX_HEIGHT_POINTS,
+        },
+        smallest: px(BIO_CLASS_MIN_FONT_POINTS),
+        shadow: BIO_LABEL_SHADOW,
+      },
+    });
+    if (content.kind === "unit") {
+      this.#drawUnitBioLabels(content, art);
+      this.#bioHelp(
+        content.help,
+        px(content.footerY),
+        BIO_HELP_FONT_POINTS,
+        BIO_HELP_BOX_HEIGHT_POINTS,
+      );
+    } else {
+      this.#bioHelp(
+        content.help,
+        px(BIO_ITEM_HELP_Y_POINTS),
+        BIO_ITEM_HELP_FONT_POINTS,
+        null,
+      );
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /** `img` with its left edge at (`x`, `y`) points on the card, centred down on it. */
+  #bioPlaceLeft(img: HTMLImageElement | null, x: number, y: number): void {
+    if (img) {
+      this.ctx.drawImage(
+        img,
+        x * HD_PX_PER_POINT,
+        y * HD_PX_PER_POINT - img.naturalHeight / 2,
+      );
+    }
+  }
+
+  /** `img` centred on `x` pixels and `y` points on the card. */
+  #bioPlaceCentre(img: HTMLImageElement | null, x: number, y: number): void {
+    if (img) {
+      this.ctx.drawImage(
+        img,
+        x - img.naturalWidth / 2,
+        y * HD_PX_PER_POINT - img.naturalHeight / 2,
+      );
+    }
+  }
+
+  /** The middle of the HP's inset, on the card, in pixels: the bar lies centred in it. */
+  #bioInsetMid(art: UnitBioArt): number {
+    const inset = art.hpInset;
+    return (
+      BIO_HP_INSET_X_POINTS * HD_PX_PER_POINT +
+      (inset ? inset.naturalWidth / 2 : 0)
+    );
+  }
+
+  /** A unit card's two range rows, each with its art and where it falls; none if it has no range rows. */
+  #bioRangeRows(content: UnitBioContent, art: UnitBioArt) {
+    if (!content.ranges) return [];
+    return [
+      {
+        icon: art.rangeIcon,
+        tile: art.rangeTile,
+        tiles: content.ranges.attack,
+        y: content.ranges.y - BIO_RANGE_ROW_OFFSET_POINTS,
+      },
+      {
+        icon: art.moveIcon,
+        tile: art.moveTile,
+        tiles: content.ranges.move,
+        y:
+          content.ranges.y -
+          BIO_RANGE_ROW_OFFSET_POINTS +
+          BIO_RANGE_ROW_GAP_POINTS,
+      },
+    ];
+  }
+
+  /** The art of a unit card's rows, under the header: the HP, the stats, the range squares and the wide rule. */
+  #drawUnitBioArt(content: UnitBioContent, art: UnitBioArt): void {
+    const { ctx } = this;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const inset = art.hpInset;
+    const insetMid = this.#bioInsetMid(art);
+    this.#bioPlaceCentre(inset, insetMid, BIO_HP_Y_POINTS);
+    this.#bioPlaceLeft(art.hpIcon, BIO_ICON_X_POINTS, BIO_HP_Y_POINTS);
+    this.#bioPlaceLeft(art.bullet, BIO_BULLET_X_POINTS, BIO_HP_Y_POINTS);
+    if (art.hpBar) {
+      const w = art.hpBar.naturalWidth;
+      const h = art.hpBar.naturalHeight;
+      this.#drawBarFraction(
+        art.hpBar,
+        insetMid - w / 2,
+        px(BIO_HP_Y_POINTS) - h / 2,
+        w,
+        h,
+        content.fill,
+        false,
+      );
+    }
+
+    if (content.attack) {
+      const { y, magical } = content.attack;
+      this.#bioPlaceLeft(
+        magical ? art.magicalDamage : art.physicalDamage,
+        BIO_ICON_X_POINTS,
+        y,
+      );
+      this.#bioPlaceLeft(art.bullet, BIO_BULLET_X_POINTS, y);
+    }
+    const { defenseY } = content;
+    this.#bioPlaceLeft(art.defense, BIO_ICON_X_POINTS, defenseY);
+    this.#bioPlaceLeft(art.bullet, BIO_BULLET_X_POINTS, defenseY);
+    this.#bioPlaceLeft(art.resist, BIO_RESIST_ICON_X_POINTS, defenseY);
+    this.#bioPlaceLeft(art.bullet, BIO_RESIST_BULLET_X_POINTS, defenseY);
+
+    // Each range row: its icon, then its squares in a line.
+    const rangeIconX = BIO_RANGE_WORD_X_POINTS + BIO_RANGE_ICON_GAP_POINTS;
+    const firstTileX = px(rangeIconX + BIO_RANGE_TILE_GAP_POINTS);
+    for (const row of this.#bioRangeRows(content, art)) {
+      this.#bioPlaceLeft(row.icon, rangeIconX, row.y);
+      if (!row.tile) continue;
+      for (let i = 0; i < row.tiles.count; i++) {
+        ctx.drawImage(
+          row.tile,
+          firstTileX + i * row.tile.naturalWidth,
+          px(row.y) - row.tile.naturalHeight / 2,
+        );
+      }
+    }
+
+    if (art.wideSeparator) {
+      this.#bioPlaceCentre(
+        art.wideSeparator,
+        px(BIO_INSET_POINTS) + art.wideSeparator.naturalWidth / 2,
+        content.footerY,
+      );
+    }
+  }
+
+  /** The labels of a unit card's rows. */
+  #drawUnitBioLabels(content: UnitBioContent, art: UnitBioArt): void {
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    const rowLabel = (
+      value: BioValue,
+      x: number,
+      y: number,
+      align: CanvasTextAlign = "left",
+    ) =>
+      this.#bioLabel(value.text, {
+        x,
+        y: px(y),
+        align,
+        color: BIO_TONE_COLORS[value.tone],
+        size: px(BIO_ROW_FONT_POINTS),
+      });
+
+    const inset = art.hpInset;
+    const hpMeet =
+      this.#bioInsetMid(art) +
+      (inset ? inset.naturalWidth : 0) +
+      px(BIO_HP_LABEL_MEET_POINTS);
+    this.#bioLabel(content.hp, {
+      x: hpMeet,
+      y: px(BIO_HP_Y_POINTS),
+      align: "right",
+      color: BIO_TONE_COLORS.plain,
+      size: px(BIO_ROW_FONT_POINTS),
+    });
+    rowLabel(content.maxHp, hpMeet, BIO_HP_Y_POINTS);
+    if (content.attack) {
+      rowLabel(content.attack.value, px(BIO_LABEL_X_POINTS), content.attack.y);
+    }
+    rowLabel(content.defense, px(BIO_LABEL_X_POINTS), content.defenseY);
+    rowLabel(content.resist, px(BIO_RESIST_LABEL_X_POINTS), content.defenseY);
+
+    if (content.ranges) {
+      this.#bioLabel(content.ranges.word, {
+        x: px(BIO_RANGE_WORD_X_POINTS),
+        y: px(content.ranges.y),
+        align: "right",
+        color: BIO_TONE_COLORS.plain,
+        size: px(BIO_ROW_FONT_POINTS),
+        fit: {
+          box: {
+            w: BIO_RANGE_WORD_BOX_POINTS,
+            h: BIO_RANGE_WORD_BOX_HEIGHT_POINTS,
+          },
+          smallest: px(BIO_RANGE_WORD_MIN_FONT_POINTS),
+          shadow: BIO_LABEL_SHADOW,
+        },
+      });
+    }
+    const firstTileX = px(
+      BIO_RANGE_WORD_X_POINTS +
+        BIO_RANGE_ICON_GAP_POINTS +
+        BIO_RANGE_TILE_GAP_POINTS,
+    );
+    for (const row of this.#bioRangeRows(content, art)) {
+      this.#bioCount(row.tiles, firstTileX, row.tile, px(row.y));
+    }
+  }
+
+  /** A range row's count, past its last square - or at where the first would be, with none. */
+  #bioCount(
+    tiles: BioTiles,
+    firstTileX: number,
+    tile: HTMLImageElement | null,
+    y: number,
+  ): void {
+    const pastTiles =
+      tiles.count > 0 && tile
+        ? tiles.count * tile.naturalWidth +
+          BIO_RANGE_COUNT_GAP_POINTS * HD_PX_PER_POINT
+        : 0;
+    this.#bioLabel(tiles.label.text, {
+      x: firstTileX + pastTiles,
+      y,
+      align: "left",
+      color: BIO_TONE_COLORS[tiles.label.tone],
+      size: BIO_COUNT_FONT_POINTS * HD_PX_PER_POINT,
+    });
+  }
+
+  /** The help text at `fontPoints`, left-aligned from `top`: centred down a box of `boxPoints` (a unit's), or starting at its top (an item's). */
+  #bioHelp(
+    text: string,
+    top: number,
+    fontPoints: number,
+    boxPoints: number | null,
+  ): void {
+    const { ctx } = this;
+    const px = (points: number) => points * HD_PX_PER_POINT;
+    ctx.font = this.#bioFont(px(fontPoints));
+    const { ascent, lineHeight } = this.#bioMetrics(text);
+    const lines = wrapBioText(
+      text,
+      (line) => ctx.measureText(line).width,
+      px(BIO_HELP_BOX_WIDTH_POINTS),
+    );
+    ctx.fillStyle = BIO_TONE_COLORS.plain;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const firstLine =
+      boxPoints === null
+        ? top
+        : top + (px(boxPoints) - lines.length * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(
+        line,
+        px(BIO_HELP_X_POINTS),
+        firstLine + i * lineHeight + ascent,
+      );
+    });
+  }
+
+  /** One line of a bio's text, centred on `y`, optionally shrunk to fit a box, in points, less its shadow (see unit-bio.ts's fitBioFontSize). */
+  #bioLabel(
+    text: string,
+    label: {
+      x: number;
+      y: number;
+      align: CanvasTextAlign;
+      color: string;
+      size: number;
+      fit?: {
+        box: { w: number; h: number };
+        smallest: number;
+        shadow: { x: number; y: number };
+      };
+    },
+  ): void {
+    const { ctx } = this;
+    const { fit } = label;
+    const size = fit
+      ? fitBioFontSize(
+          text,
+          label.size,
+          fit.smallest,
+          bioLabelBox(
+            fit.box.w * HD_PX_PER_POINT,
+            fit.box.h * HD_PX_PER_POINT,
+            {
+              x: fit.shadow.x * HD_PX_PER_POINT,
+              y: fit.shadow.y * HD_PX_PER_POINT,
+            },
+          ),
+          (s) => {
+            ctx.font = this.#bioFont(s);
+            const metrics = ctx.measureText(text);
+            return {
+              widthOf: (line) => ctx.measureText(line).width,
+              ascent: metrics.fontBoundingBoxAscent,
+              descent: metrics.fontBoundingBoxDescent,
+            };
+          },
+        )
+      : label.size;
+    ctx.font = this.#bioFont(size);
+    const { ascent, lineHeight } = this.#bioMetrics(text);
+    ctx.fillStyle = label.color;
+    ctx.textAlign = label.align;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(text, label.x, label.y - lineHeight / 2 + ascent);
+  }
+
+  /** The DetailsFont setting (`0x59ee80`, read at 0x405091), the one every label on the card uses. */
+  #bioFont(size: number): string {
+    return `${size}px "${BANNER_NAME_FONT}", sans-serif`;
+  }
+
+  /** The current font's line: a label's box centres its whole line, not its letters. */
+  #bioMetrics(text: string): { ascent: number; lineHeight: number } {
+    const metrics = this.ctx.measureText(text);
+    return {
+      ascent: metrics.fontBoundingBoxAscent,
+      lineHeight:
+        metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent,
+    };
   }
 
   /**
@@ -2110,6 +2623,7 @@ export class Renderer {
         { length: TILE_RACK_SLOT_COUNT },
         (_, slot) => state.hand[slot] != null,
       ),
+      isUnit: state.handIsUnit,
     };
     this.#drawHandTiles(state, x, y, w, h);
   }
@@ -2135,6 +2649,30 @@ export class Renderer {
       (pixelX - dock.x) / (dock.w / TILE_RACK_SLOT_COUNT),
     );
     return dock.filled[slot] === true ? slot : null;
+  }
+
+  /**
+   * The canvas pixel dock slot `slot`'s piece stands on, by the rect
+   * #drawTileRack cached on the last frame: `art` (see puppet-loader.ts's
+   * artOffset), at the size the rack draws it, back from where #drawHandTiles
+   * puts its art. Null with no rack drawn.
+   */
+  handSlotPoint(slot: number, art: { x: number; y: number }): GridPos | null {
+    const dock = this.#dockLayout;
+    if (!dock) return null;
+    const slotWidth = dock.w / TILE_RACK_SLOT_COUNT;
+    const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
+    const scale = ts / PUPPET_UNITS_PER_TILE;
+    const feetY =
+      dock.y + dock.h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    const anchorY =
+      dock.isUnit[slot] === false
+        ? feetY - ts * HAND_NON_UNIT_LIFT_FRACTION
+        : feetY;
+    return {
+      x: dock.x + slotWidth * (slot + 0.5) - art.x * scale,
+      y: anchorY - art.y * scale,
+    };
   }
 
   /**
@@ -2498,6 +3036,8 @@ export class Renderer {
     healthBarImages: HealthBarImages,
     /** 0..1 - below 1 only while teleporting (see RenderState.unitOpacity); the health bar waits until it's solid again. */
     opacity: number,
+    helperIcons: HelperIconDraw[],
+    helperIconOpacity: number,
   ): void {
     if (opacity <= 0) return;
     const ts = this.#localTileSize(pos.x, pos.y);
@@ -2567,6 +3107,21 @@ export class Renderer {
         effectHp,
         healthBarImages,
       );
+      this.ctx.restore();
+    }
+
+    // Children of the unit's node like the bar, above it: z 2000 (0x43fe76)
+    // to its 1000 (0x43e8bc). Their art isn't mirrored (see helperIconOffset).
+    if (helperIcons.length > 0 && opacity >= 1) {
+      this.ctx.save();
+      this.ctx.globalAlpha = helperIconOpacity;
+      for (const icon of helperIcons) {
+        const at = this.#fromTileCentre(pos, {
+          x: icon.at.x * size,
+          y: icon.at.y * size,
+        });
+        this.#drawPuppet(icon.pose, at.x, at.y, 1, artTs * icon.scale);
+      }
       this.ctx.restore();
     }
     this.ctx.restore();
