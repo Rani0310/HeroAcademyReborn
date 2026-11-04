@@ -11224,11 +11224,36 @@ test("without its background the desktop has no card either, and survives the bu
   equal(biosIn(b.advance(200)).length, 0);
 });
 
-test("a win doesn't stop the right button: its messages reach the board regardless", async () => {
+test("after a win the right button shows no unit's card", async () => {
   const b = await bioBoard();
   b.game.game.gameOver = "victory";
   equal(b.game.boardLocked, true);
   const [px, py] = tileCentre(2, 2);
   b.game.mouseOverUnitBio(px, py, true);
-  equal(biosIn(b.advance(0)).length, 1);
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+test("a card held as the win lands fades out over 0.1s, with the button down and the mouse still, and none follows", async () => {
+  const b = await bioBoard();
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(100);
+  played.length = 0;
+  b.game.game.gameOver = "victory";
+  equal(biosIn(b.advance(0))[0]!.opacity, 1);
+  near(biosIn(b.advance(50))[0]!.opacity, 0.5);
+  equal(biosIn(b.advance(50)).length, 0);
+  deepEqual(played, []);
+  b.game.mouseOverUnitBio(px, py, true);
+  equal(biosIn(b.advance(0)).length, 0);
+});
+
+test("a loss doesn't stop the right button: only a win locks the board", async () => {
+  const b = await bioBoard();
+  b.game.game.gameOver = "defeat";
+  equal(b.game.boardLocked, false);
+  const [px, py] = tileCentre(2, 2);
+  b.game.mouseOverUnitBio(px, py, true);
+  b.advance(0);
+  equal(biosIn(b.advance(200))[0]!.opacity, 1);
 });

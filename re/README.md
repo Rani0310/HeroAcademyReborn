@@ -1668,6 +1668,7 @@ bars. The user saw it on the original first.
 
 Ported as `GameController.boardLocked` (true once `gameOver` is
 `"victory"`); `bootstrap.ts` starts no press on the canvas while it's true,
+the desktop's unit bio stays down (the user's call: see "The unit bio"),
 and the end card's choices are their own DOM buttons. A press already
 under way finishes as usual. The wheel and undo already refused after a
 win (`activateApWheel`, `canUndo`).
@@ -1805,6 +1806,14 @@ on looping its IdleActive and its sound behind the card. Here, entering the
 touch's card clears it: the selected unit, or a readied rack tile. It doesn't
 come back with the card closing. The desktop's card takes no presses, so
 it leaves the selection alone.
+
+**Another, at the user's asking (2026-11-02).** The Steam build's right button
+goes on showing cards after a win: the end card can't swallow it, and
+`PuzzleVictoryResult` changes neither of the handler's gates (the check at
+the top of `0x456950`, which reads Game `+0x18`, and Game vfunc `+0x38`, which
+reads `+0xa84` bit 0; the win only sets bit 3). Here, once
+`GameController.boardLocked` is true, no piece has a card, and one held as the
+win lands fades out as usual, with the button still down.
 
 Ported in `client/src/unit-bio.ts` (the gesture's numbers, the rows and their
 tones, the motion, the mouse card's corner), `client/src/render.ts`

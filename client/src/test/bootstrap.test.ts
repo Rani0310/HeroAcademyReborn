@@ -896,24 +896,28 @@ test("a mouse's right press isn't a touch: it only reports, and keeps hold of th
   equal(game.bioCalls.at(-1), "mouse at 300,200 up");
 });
 
-test("on a won board the right button still reports and keeps hold of the mouse, while the left does nothing", async () => {
+test("on a won board neither button takes hold of the mouse or touches anything", async () => {
   const { game, input } = await started();
   game.boardLocked = true;
   input.mouse("down", 300, 200, { button: 2, buttons: 2 });
-  equal(game.bioCalls.at(-1), "dismiss");
-  equal(game.bioCalls.at(-2), "mouse at 300,200 held");
-  equal(input.captured(), true);
-  input.mouse("move", 500, 200, { buttons: 2 });
-  equal(game.bioCalls.at(-1), "mouse at 500,200 held");
-  input.mouse("up", 900, 900, { button: 2, buttons: 0 });
-  equal(game.bioCalls.at(-1), "mouse at 900,900 up");
-  input.loseCapture();
-
+  equal(input.captured(), false);
+  input.mouse("up", 300, 200, { button: 2, buttons: 0 });
   input.mouse("down", 300, 200, { button: 0, buttons: 1 });
   equal(input.captured(), false);
   input.mouse("up", 300, 200, { button: 0, buttons: 0 });
   deepEqual(game.touches, []);
   deepEqual(game.calls, []);
+});
+
+test("a right press from before the win keeps reporting until it's let go, wherever the mouse has got to", async () => {
+  const { game, input } = await started();
+  input.mouse("down", 300, 200, { button: 2, buttons: 2 });
+  equal(input.captured(), true);
+  game.boardLocked = true;
+  input.mouse("move", 500, 200, { buttons: 2 });
+  equal(game.bioCalls.at(-1), "mouse at 500,200 held");
+  input.mouse("up", 900, 900, { button: 2, buttons: 0 });
+  equal(game.bioCalls.at(-1), "mouse at 900,900 up");
 });
 
 test("the middle button isn't a touch either", async () => {

@@ -2709,6 +2709,9 @@ export class GameController {
     // passes through.
     this.#syncGameOverEffects();
     this.#syncBoardMusic();
+    // A card held as the win lands goes with it, even if the mouse never
+    // moves again to report it.
+    if (this.boardLocked) this.#holdUnitBio(null);
 
     const poses = new Map<number, PuppetPose>();
     const visualPositions = new Map<number, GridPos>();
@@ -3664,12 +3667,20 @@ export class GameController {
    * the card; letting go, or leaving the pieces, fades it out. The window's
    * mouse messages send every move and right-button change here with
    * `GetAsyncKeyState(VK_RBUTTON)` (libcocos2d's WindowProc, 0x10044f90,
-   * 0x10045157), and a win doesn't stop them: the dispatcher hands them to
-   * every delegate, none of which swallows (0x1005dda0).
-   * See FUN_00456950, FUN_00485740.
+   * 0x10045157). See FUN_00456950, FUN_00485740.
+   *
+   * The user's call, not the original's, where a win doesn't stop them (the
+   * dispatcher hands them to every delegate, none of which swallows,
+   * 0x1005dda0): on a locked board no piece has a card.
    */
   mouseOverUnitBio(x: number, y: number, rightHeld: boolean): void {
-    const piece = rightHeld ? this.#bioPieceAt(x, y) : null;
+    this.#holdUnitBio(
+      rightHeld && !this.boardLocked ? this.#bioPieceAt(x, y) : null,
+    );
+  }
+
+  /** Puts the desktop's card on `piece`, or takes it down for none. */
+  #holdUnitBio(piece: BioPiece | null): void {
     const held = this.#heldBio;
     if (held?.piece === piece?.key) return;
     if (held) held.motion.closeMs = this.#animMs;
@@ -5186,7 +5197,8 @@ export class GameController {
    * 0 (0x4879f0), and the dispatcher puts a newer one ahead of older ones
    * of the same priority (`forceAddHandler`, 0x1005e6c8), so it goes in
    * front of the board's (Game's, priority 3) and the back button's (a
-   * Button, priority 0). bootstrap.ts starts no press while it's true.
+   * Button, priority 0). bootstrap.ts starts no press while it's true, and
+   * the desktop's unit bio stays down (see mouseOverUnitBio).
    */
   get boardLocked(): boolean {
     return this.game.gameOver === "victory";
