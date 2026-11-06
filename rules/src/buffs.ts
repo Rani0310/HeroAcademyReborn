@@ -165,9 +165,25 @@ export function barrierCharges(unit: Unit): number {
 }
 
 /**
+ * Takes every `endOfTurn` buff off the board (mutating `state`), as a turn
+ * ends. The original's turn end (FUN_0044c870, for each unit) removes an
+ * EndOfTurn buff (ConsumeType 10) whose own player (`+0x2c`) is the one
+ * whose turn it was - and a buff that goes on with a hit is its
+ * attacker's (FUN_0044cc70 creates it for the attacker's player), so it
+ * was put on during that same turn. Only `comboDebuff` is EndOfTurn, and
+ * only a hit puts one on, so every one on the board at a turn's end is
+ * that player's.
+ */
+export function dropEndOfTurnBuffs(state: GameState): void {
+  for (const unit of state.units) {
+    consumeBuffs(unit, "endOfTurn");
+  }
+}
+
+/**
  * Drops (mutating `unit.buffs`) the buffs whose `<ConsumeType>` matches
  * `trigger` and returns their specs' names, for the caller to turn into
- * events. `applyAttackResult` is the only caller - `resolveAttack` stays
+ * events. dropEndOfTurnBuffs is the only caller - `resolveAttack` stays
  * pure and just records which triggers fired.
  */
 export function consumeBuffs(unit: Unit, trigger: BuffConsume): string[] {

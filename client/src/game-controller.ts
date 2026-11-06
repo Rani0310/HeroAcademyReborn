@@ -37,6 +37,7 @@ import {
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
+  dropEndOfTurnBuffs,
   noteAction,
   positionsOf,
   sendTrains,
@@ -821,6 +822,19 @@ const DEPLOY_POP_SECONDS = 0.1;
  * in front of it, from the hit's own time.
  */
 const CRYSTAL_DESTRUCTION_EFFECT = "Effects/CrystalDestruction01";
+/**
+ * The number a Shaolin combo shows at the unit it struck: for a hit that's
+ * the n-th of its combo, n from COMBO_NUMBERS.min to .max, the plain
+ * `.Puppet` `Civ/Shaolin/Effects/Combo0<n>` - its number over a flash of
+ * slashes. The attack visuals spawn it for each hit at that hit's own time
+ * (FUN_00435630, called from FUN_0042d720 at 0x42edbe), at the unit's
+ * position, z 2000; it streams n onto the string at 0x51d730. The
+ * Effects folder also has a ComboKO puppet, but nothing in the binary
+ * names it.
+ */
+const comboEffect = (n: number) => `Civ/Shaolin/Effects/Combo0${n}`;
+/** The combo steps FUN_00435630 shows a number for (`n - 2 <= 5`, unsigned, 0x4356c2). */
+const COMBO_NUMBERS = { min: 2, max: 7 };
 /**
  * What an attacker's sequence runs before its attack clip, in game seconds
  * - the reaction player's attack case (FUN_00449820 at 0x44a019): a 0.05s
@@ -1898,6 +1912,11 @@ export class GameController {
       if (typeName === TYPHOON) directPaths.add(TYPHOON_EFFECT);
       if (this.#database.get(typeName)?.victoryUnit) {
         directPaths.add(CRYSTAL_DESTRUCTION_EFFECT);
+      }
+      if (this.#database.get(typeName)?.comboCapable) {
+        for (let n = COMBO_NUMBERS.min; n <= COMBO_NUMBERS.max; n++) {
+          directPaths.add(comboEffect(n));
+        }
       }
       const clipPuppet = this.#animatedPuppets.get(typeName);
       for (const [anim, tags] of tagsByClip(
@@ -5015,7 +5034,8 @@ export class GameController {
   /**
    * Ends the turn: tops the rack back up from the chest, refreshes AP, tops
    * the side's units back up to full charges (rules' refillCharges - a
-   * Barbed Crystal grows its thorns back) and drops the undo history (a
+   * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
+   * debuffs off (rules' dropEndOfTurnBuffs) and drops the undo history (a
    * finished turn can't be taken back).
    *
    * This is only the tile/AP half of a turn - handing play to an opponent
@@ -5035,6 +5055,7 @@ export class GameController {
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
     refillCharges(this.game, this.game.activePlayer);
+    dropEndOfTurnBuffs(this.game);
     // A new turn starts a new list of actions.
     noteAction(this.game, null);
     this.history.length = 0;
@@ -6083,18 +6104,19 @@ export class GameController {
       : isAttackAnimName(rawAnimName)
         ? rawAnimName
         : "Attack";
-    // A big attack (Power boosted far enough past its base - see rules'
-    // isBigAttack) swings with the big version of that clip, and a magic
-    // one hits with DamagedMagicBig (see #flinches); otherwise a
-    // dual-wielding unit swings with its AttackUpgrade clip. Read before
-    // the attack resolves: it's the Power this hit is made with, and the
-    // hit can use up the buff behind it (a scroll wears off on attack).
-    const bigAttack = !raising && isBigAttack(this.game, attacker);
     // resolveAttack works out the whole exchange (damage, knockback,
     // leech, KOs) against the current state without touching it;
     // applyAttackResult then commits it. The returned event list is what
     // drives the reactions below - see rules/src/combat.ts.
     const result = resolveAttack(this.game, attacker.id, defender.id);
+    // A big attack (Power boosted far enough past its base, or a Shaolin
+    // combo's second strike or later - see rules' isBigAttack) swings with
+    // the big version of that clip, and a magic one hits with
+    // DamagedMagicBig (see #flinches); otherwise a dual-wielding unit
+    // swings with its AttackUpgrade clip. Read before the result is
+    // applied: it's the Power this hit is made with, and the hit can use
+    // up the buff behind it (a scroll wears off on attack).
+    const bigAttack = !raising && isBigAttack(this.game, attacker, result.hits);
     // An axe thrower's cut-down throw - one that hit a unit above half its
     // health (a quarter, for a crystal) - plays its Ability clip, or its
     // AttackBig if the attack is big, and still fires its axe
@@ -6410,6 +6432,21 @@ export class GameController {
       this.#raisedAppearMs.set(raised.id, this.#animMs + appearDelay * 1000);
       this.#playAnim(raised, "Revived", undefined, appearDelay);
     }
+    // A hit that's the second or later of a Shaolin combo shows its number
+    // where it struck, as it lands (see comboEffect).
+    result.hits.forEach((hit, i) => {
+      if (hit.combo < COMBO_NUMBERS.min || hit.combo > COMBO_NUMBERS.max) {
+        return;
+      }
+      void this.#loadAndPushCastEffect(
+        comboEffect(hit.combo),
+        struck[i].x,
+        struck[i].y,
+        scheduleOf(hit.unitId).delay,
+        "front",
+        true,
+      );
+    });
     this.#playEventReactions(
       result.events,
       // hitSchedule always has at least one hit.

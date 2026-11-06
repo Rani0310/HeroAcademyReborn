@@ -99,6 +99,8 @@ export interface Hit {
   knockbackTo?: GridPos;
   /** True if a barrier buff ate the hit (damage forced to 0). */
   blockedByBarrier: boolean;
+  /** Where this hit stands in its unit's Combination Strike (see comboCount) - 0 when the striker isn't ComboCapable. From 2 it earns comboBonus and the client shows the number. */
+  combo: number;
 }
 
 /** A buff to staple onto `unitId` when the result is applied. */
@@ -639,6 +641,38 @@ export function isBackstab(attacker: Unit, victim: Unit): boolean {
 const EXECUTE_BONUS = 1_000_000;
 
 /**
+ * The Shaolin's Combination Strike: "Each unique unit that damages an
+ * opponent in the same turn deals successively higher damage." Every
+ * Shaolin attack leaves a `comboDebuff` on the unit it's aimed at, one per
+ * caster, worn until that turn ends. A ComboCapable `attacker`'s hit on
+ * `victim` is then the n-th of its combo, where n is one more than the
+ * combo debuffs `victim` wears - or 1, when one of them is `attacker`'s
+ * own, as its second strike adds nothing (the original's FUN_0044cf10,
+ * which counts buffs with an effect of type 12, Combo, collecting their
+ * casters at `+0x58`). The combo potion's SuperCombo, which adds 1, isn't
+ * ported.
+ */
+export function comboCount(attacker: Unit, victim: Unit): number {
+  const casters = victim.buffs
+    .filter((b) => b.spec.effects.some((e) => e.kind === "combo"))
+    .map((b) => b.sourceUnitId);
+  return (casters.includes(attacker.id) ? 0 : casters.length) + 1;
+}
+
+/** COMBO_BONUS doubles with each step of a combo past the first (a double, 0x52c1e0). */
+const COMBO_BONUS = 200;
+
+/**
+ * The flat damage the `n`-th hit of a combo gets on top:
+ * `trunc(float32(2^(n-2)) x 200)` from 2 on - 200, 400, 800... - and
+ * nothing before (FUN_004460d0 at 0x446d83-0x446dbd, `_CIpow` with 2.0
+ * at 0x52c168).
+ */
+export function comboBonus(n: number): number {
+  return n > 1 ? Math.trunc(Math.fround(2 ** (n - 2)) * COMBO_BONUS) : 0;
+}
+
+/**
  * The shared core of both `resolveAttack` and `resolveAreaCast`: mitigate
  * damage, absorb it with a barrier if the target has one, apply knockback,
  * flag KOs, staple on-hit buffs, and build the matching `GameEvent`s - for
@@ -690,8 +724,13 @@ function resolveHits(
     // number is what reaches mitigation (re/README.md "Damage formula").
     // The warrior's execute makes it EXECUTE_BONUS for a Wounded unit
     // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
-    // added for one that isn't Wounded yet (0x446d20).
-    const flat = isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus;
+    // added for one that isn't Wounded yet (0x446d20); a Shaolin's combo
+    // bonus is added for whichever unit it strikes (0x446d65), counted
+    // on that unit's own combo debuffs, a chain's links too.
+    const combo = striker?.stats.comboCapable ? comboCount(striker, unit) : 0;
+    const flat =
+      (isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus) +
+      comboBonus(combo);
     // A backstab multiplies in with the rest (0x446ea0).
     const stabbed = !!striker && isBackstab(striker, unit);
     if (stabbed) backstab = true;
@@ -753,6 +792,7 @@ function resolveHits(
       hpAfter,
       knockedOut,
       blockedByBarrier,
+      combo,
     };
 
     if (damage > 0) {
@@ -785,11 +825,19 @@ function resolveHits(
           ? attachOnHit
           : [];
       for (const buffSpec of attaches) {
-        attached.push({
-          unitId: unit.id,
-          spec: buffSpec,
-          sourceUnitId: attachSourceId ?? unit.id,
-        });
+        const sourceUnitId = attachSourceId ?? unit.id;
+        // A second combo debuff from the same caster doesn't go on
+        // (OnePerCasterPerUnit, FUN_0044b8d0).
+        if (
+          buffSpec.onePerCasterPerUnit &&
+          unit.buffs.some(
+            (b) =>
+              b.spec.name === buffSpec.name && b.sourceUnitId === sourceUnitId,
+          )
+        ) {
+          continue;
+        }
+        attached.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
         events.push({
           type: "buffAttached",
           unitId: unit.id,

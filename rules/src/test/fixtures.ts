@@ -26,6 +26,7 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
     ...over,
   };
 }
@@ -118,6 +119,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
     ongoing: null,
+    comboCapable: false,
     ...rest,
     attack: {
       knockback: 0,

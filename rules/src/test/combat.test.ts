@@ -1502,6 +1502,172 @@ test("cutdown: a unit without it gets nothing extra", () => {
   );
 });
 
+/** database.xml's `comboDebuff`: Combo, gone at the turn's end, one per caster per unit. */
+const comboDebuff = buffSpec({
+  name: "comboDebuff",
+  aura: "ComboDebuff",
+  effects: [{ kind: "combo" }],
+  consume: "endOfTurn",
+  onePerCasterPerUnit: true,
+});
+
+/** A Shaolin unit: 200 Power, melee, ComboCapable, leaving a comboDebuff with each hit. */
+const shaolin = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "sh-monk",
+    unitStats({
+      power: 200,
+      comboCapable: true,
+      attack: { attachOnHit: [comboDebuff], ...attack },
+    }),
+    0,
+    x,
+    y,
+  );
+
+/** `attacker` strikes `target`, the result applied: that hit. */
+const strike = (
+  state: ReturnType<typeof gameState>,
+  attacker: { id: number },
+  target: { id: number },
+) => {
+  const result = resolveAttack(state, attacker.id, target.id);
+  applyAttackResult(state, result);
+  return result.hits[0];
+};
+
+test("combo: each further Shaolin unit to strike the same enemy adds 200, then 400, then 800", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const strikers = [shaolin(3, 2), shaolin(5, 2), shaolin(4, 1), shaolin(4, 3)];
+  const state = gameState([...strikers, target]);
+
+  deepEqual(
+    strikers.map((s) => {
+      const hit = strike(state, s, target);
+      return [hit.combo, hit.damage];
+    }),
+    [
+      [1, 200],
+      [2, 400],
+      [3, 600],
+      [4, 1000],
+    ],
+  );
+  equal(target.buffs.length, 4); // one debuff from each
+});
+
+test("combo: a unit's second strike adds nothing and leaves no second debuff, but the next unit's still counts", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const [a, b, c] = [shaolin(3, 2), shaolin(5, 2), shaolin(4, 1)];
+  const state = gameState([a, b, c, target]);
+
+  strike(state, a, target);
+  strike(state, b, target);
+  const again = strike(state, a, target);
+  deepEqual([again.combo, again.damage], [1, 200]);
+  deepEqual(
+    target.buffs.map((buff) => buff.sourceUnitId),
+    [a.id, b.id],
+  );
+  deepEqual([strike(state, c, target).combo], [3]);
+});
+
+test("combo: the bonus goes in before Defense, unscaled by the ranged multiplier", () => {
+  const target = createUnit(
+    "t",
+    unitStats({ hitpoints: 9000, defense: 50 }),
+    1,
+    4,
+    2,
+  );
+  const first = shaolin(3, 2);
+  const archer = shaolin(4, 0, { rangedDamageMultiplier: 0.5 });
+  archer.stats.maxRange = 2;
+  const state = gameState([first, archer, target]);
+
+  strike(state, first, target);
+  // trunc(200 x 0.5 + 200) = 300, then half of it blocked.
+  equal(strike(state, archer, target).damage, 150);
+});
+
+test("combo: a chain's link is counted on its own unit's debuffs, and gets the whole bonus", () => {
+  const sword = createUnit(
+    "sh-sword",
+    {
+      ...chainAttack({
+        chain: { radius: 1, jumps: 1, falloff: 0.5, healOnly: false },
+        attachOnHit: [comboDebuff],
+      }),
+      power: 200,
+      damageType: "physical",
+      comboCapable: true,
+    },
+    0,
+    0,
+    2,
+  );
+  const aimed = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const linked = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 5, 2);
+  // Two others have already struck the link this turn; nobody the aimed unit.
+  linked.buffs = [
+    { spec: comboDebuff, sourceUnitId: 90 },
+    { spec: comboDebuff, sourceUnitId: 91 },
+  ];
+  const result = resolveAttack(
+    gameState([sword, aimed, linked]),
+    sword.id,
+    aimed.id,
+  );
+  deepEqual(
+    result.hits.map((hit) => [hit.unitId, hit.combo, hit.damage]),
+    [
+      [aimed.id, 1, 200],
+      [linked.id, 3, 500], // trunc(200 x 0.5 + 400)
+    ],
+  );
+});
+
+test("combo: only combo debuffs count, not whatever else the enemy wears", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  target.buffs = [
+    { spec: buffSpec({ name: "monkDebuff" }), sourceUnitId: 90 },
+    { spec: comboDebuff, sourceUnitId: 91 },
+  ];
+  const monk = shaolin(3, 2);
+  equal(
+    resolveAttack(gameState([monk, target]), monk.id, target.id).hits[0].combo,
+    2,
+  );
+});
+
+test("combo: an attacker that isn't ComboCapable neither scores one nor counts toward one", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  target.buffs = [{ spec: comboDebuff, sourceUnitId: 90 }];
+  const knight = createUnit("knight", unitStats({ power: 200 }), 0, 3, 2);
+  const hit = resolveAttack(gameState([knight, target]), knight.id, target.id)
+    .hits[0];
+  deepEqual([hit.combo, hit.damage], [0, 200]);
+});
+
+test("combo: a hit a barrier eats leaves no debuff, so the next unit's hit doesn't count it", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  target.buffs = [
+    {
+      spec: buffSpec({
+        name: "shield",
+        effects: [{ kind: "barrier", value: 1 }],
+        consume: "triggered",
+      }),
+      sourceUnitId: target.id,
+    },
+  ];
+  const [a, b] = [shaolin(3, 2), shaolin(5, 2)];
+  const state = gameState([a, b, target]);
+
+  equal(strike(state, a, target).blockedByBarrier, true);
+  deepEqual([strike(state, b, target).combo], [1]);
+});
+
 /** The warrior: 200 Power, melee, `<AttackInfo execute=""/>`. */
 const warrior = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
   createUnit(

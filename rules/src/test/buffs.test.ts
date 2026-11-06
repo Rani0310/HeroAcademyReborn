@@ -5,6 +5,7 @@ import {
   effectiveStat,
   barrierCharges,
   consumeBuffs,
+  dropEndOfTurnBuffs,
   attachBuff,
   crystalDamageBonus,
   assaultSquareCount,
@@ -292,6 +293,21 @@ test("consumeBuffs: no match is a no-op, keeps the same array", () => {
   const removed = consumeBuffs(unit, "onDamaged");
   deepEqual(removed, []);
   equal(unit.buffs, before);
+});
+
+test("dropEndOfTurnBuffs: takes every endOfTurn buff off every unit, either side's, and leaves the rest", () => {
+  const combo = buffSpec({ name: "comboDebuff", consume: "endOfTurn" });
+  const shield = buffSpec({ name: "shield", consume: "triggered" });
+  const enemy = withBuffs({}, [combo, shield, combo]);
+  enemy.player = 1;
+  const ally = withBuffs({}, [combo]);
+  const state = gameState([enemy, ally]);
+
+  dropEndOfTurnBuffs(state);
+  deepEqual(
+    state.units.map((u) => u.buffs.map((b) => b.spec.name)),
+    [["shield"], []],
+  );
 });
 
 test("attachBuff: pushes the spec onto the unit's buffs with its source", () => {

@@ -94,6 +94,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
     ongoing: null,
+    comboCapable: false,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -134,12 +135,21 @@ const buff = (name: string): BuffSpec => ({
   consume: "never",
   consumesAllOthers: false,
   unequipWithOngoingEnd: false,
+  onePerCasterPerUnit: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
   ...buff("uber"),
   aura: "Uber",
   unequipWithOngoingEnd: true,
+};
+
+/** The Shaolin's combo debuff: Combo, gone as the turn ends, one per caster per unit. */
+const COMBO: BuffSpec = {
+  ...buff("comboDebuff"),
+  effects: [{ kind: "combo" }],
+  consume: "endOfTurn",
+  onePerCasterPerUnit: true,
 };
 
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
@@ -515,6 +525,15 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // Enough HP that even a raging axe leaves it above half.
   ["ogre", stats({ name: "ogre", hitpoints: 4000 })],
+  // Two Shaolin units: ComboCapable, each hit leaving a combo debuff.
+  ...["sifu", "disciple"].map((name): [string, UnitStats] => [
+    name,
+    stats({
+      name,
+      comboCapable: true,
+      attack: { ...stats().attack, attachOnHit: [COMBO] },
+    }),
+  ]),
   // The warrior: knocks out a Wounded unit outright.
   [
     "executioner",
@@ -1967,7 +1986,11 @@ beforeEach(() => {
       if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
         return CHIEF_XML;
       }
-      if (/\/test\/(axethrower|executioner|witch)\.Puppet$/.test(url)) {
+      if (
+        /\/test\/(axethrower|executioner|witch|sifu|disciple)\.Puppet$/.test(
+          url,
+        )
+      ) {
         return AXE_XML;
       }
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
@@ -2019,6 +2042,15 @@ beforeEach(() => {
       if (fx) return fxXml(fx);
       if (url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet")) {
         return fxXml("typhoon");
+      }
+      const comboStep = /\/Civ\/Shaolin\/Effects\/Combo0(\d)\.Puppet$/.exec(
+        url,
+      )?.[1];
+      if (comboStep) {
+        return fxXml("combo").replace(
+          "test/body.png",
+          `test/combo${comboStep}.png`,
+        );
       }
       if (url.endsWith("/Civ/Orcs/Effects/WitchCorpseExplosion01.Puppet")) {
         return fxXml("corpse");
@@ -2553,6 +2585,7 @@ test("a hit that changes no health shows no health bar", async () => {
       consume: "triggered",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
+      onePerCasterPerUnit: false,
     },
     sourceUnitId: orc.id,
   });
@@ -5304,6 +5337,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       consume: "triggered",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
+      onePerCasterPerUnit: false,
     },
     sourceUnitId: orc.id,
   });
@@ -7909,6 +7943,92 @@ test("an executing attacker's Ability clip effects load with the board", async (
     "executioner",
   ]);
   ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
+});
+
+/** A sifu at (1,2) and a disciple at (2,3), with art, beside an ogre at (2,2) - and a combo number for each step. */
+async function comboBoard() {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("disciple", 2, 3), placed("ogre", 2, 2, 1)],
+    {},
+    {},
+    [],
+    {
+      ...PUPPET_ART,
+      ...Object.fromEntries(
+        [2, 3, 4, 5, 6, 7].map((n) => [`test/combo${n}.png`, { w: 10, h: 10 }]),
+      ),
+    },
+    ["sifu", "disciple"],
+  );
+  /** The unit on (x, y) strikes the ogre. */
+  const strikeFrom = (x: number, y: number) => {
+    b.game.handleTileClick(x, y);
+    b.game.handleTileClick(2, 2);
+  };
+  return { ...b, strikeFrom, ogre: b.unit("ogre") };
+}
+
+test("a Shaolin unit striking an enemy another struck this turn combos: 200 more, its AttackBig, and the number 2 where it lands", async () => {
+  const { strikeFrom, ogre, unit, clip, advance } = await comboBoard();
+  strikeFrom(1, 2);
+  equal(clip(unit("sifu")), "Attack", "the first strike is no combo");
+  equal(ogre.hp, 3700);
+  advance(3000);
+  await settle();
+  deepEqual(advance(10).castEffects, [], "and shows no number");
+
+  strikeFrom(2, 3);
+  equal(clip(unit("disciple")), "AttackBig");
+  equal(ogre.hp, 3200, "300 + 200");
+  await settle();
+  deepEqual(advance(499).castEffects, [], "not before the hit");
+  const [number, ...rest] = advance(10).castEffects;
+  deepEqual(rest, []);
+  deepEqual(
+    [number!.x, number!.y, number!.layer, pictureOf(number!.pose)],
+    [2, 2, "front", "combo2-hd.png"],
+  );
+});
+
+test("a Shaolin combo past its seventh step still strikes harder, but shows no number", async () => {
+  const { strikeFrom, ogre, unit, clip, advance } = await comboBoard();
+  // Seven others have struck it this turn, and it's big enough to take it.
+  ogre.buffs = [90, 91, 92, 93, 94, 95, 96].map((sourceUnitId) => ({
+    spec: COMBO,
+    sourceUnitId,
+  }));
+  ogre.hp = ogre.maxHp = 20000;
+  strikeFrom(1, 2);
+  equal(clip(unit("sifu")), "AttackBig");
+  equal(ogre.hp, 20000 - (300 + 200 * 2 ** 6));
+  await settle();
+  advance(510);
+  await settle();
+  deepEqual(advance(10).castEffects, []);
+});
+
+test("a Shaolin unit's combo debuffs come off its targets as the turn ends", async () => {
+  const { game, strikeFrom, ogre, advance } = await comboBoard();
+  strikeFrom(1, 2);
+  advance(3000);
+  strikeFrom(2, 3);
+  equal(ogre.buffs.length, 2);
+  game.endTurn();
+  deepEqual(ogre.buffs, []);
+});
+
+test("a board with a Shaolin unit loads its combo numbers before play starts; one without doesn't", async () => {
+  const combos = (urls: string[]) =>
+    urls.filter((url) => url.includes("/Civ/Shaolin/Effects/Combo"));
+  let fetched = recordFetches();
+  await comboBoard();
+  deepEqual(
+    combos(fetched).map((url) => url.split("/").at(-1)),
+    [2, 3, 4, 5, 6, 7].map((n) => `Combo0${n}.Puppet`),
+  );
+  fetched = recordFetches();
+  await board([placed("executioner", 1, 2)]);
+  deepEqual(combos(fetched), []);
 });
 
 test("a witch's bodies take the second attack reticle, a standing enemy the first", async () => {

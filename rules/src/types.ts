@@ -9,9 +9,11 @@ export type StatKey = "power" | "defense" | "resist";
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
  * effects sum onto the base, then all `multiply` effects compound); a
- * `barrier` absorbs the next hit outright. Buff `<Effect>` types the
- * engine can't model yet (redirect, physicalEvasion, Combo, ...) are
- * dropped at load time, so this union stays small.
+ * `barrier` absorbs the next hit outright; a `combo` (effect type 12,
+ * only `comboDebuff`'s) marks its wearer as hit by its caster this turn,
+ * for the Shaolin's Combination Strike (see combat.ts comboCount). Buff
+ * `<Effect>` types the engine can't model yet (redirect, physicalEvasion,
+ * SuperCombo, ...) are dropped at load time, so this union stays small.
  */
 export type BuffEffect =
   | {
@@ -20,7 +22,8 @@ export type BuffEffect =
       mode: "add" | "multiply";
       value: number;
     }
-  | { kind: "barrier"; value: number };
+  | { kind: "barrier"; value: number }
+  | { kind: "combo" };
 
 /**
  * When a buff wears off, from `<ConsumeType>`:
@@ -28,11 +31,18 @@ export type BuffEffect =
  * - `onPowerAction` - after the wearer makes an attack (weaken, scroll)
  * - `onDamaged` / `onDamagedPhysical` - when the wearer next takes
  *   (physical) damage (poisoner, physicalWeaknessDebuff)
+ * - `endOfTurn` - when the turn it was put on in ends (comboDebuff; see
+ *   buffs.ts dropEndOfTurnBuffs)
  * - `never` - stays until removed some other way (or the ConsumeType
  *   isn't one the engine handles yet)
  */
 export type BuffConsume =
-  "triggered" | "onPowerAction" | "onDamaged" | "onDamagedPhysical" | "never";
+  | "triggered"
+  | "onPowerAction"
+  | "onDamaged"
+  | "onDamagedPhysical"
+  | "endOfTurn"
+  | "never";
 
 /**
  * A `<Type>buff</Type>` entity from database.xml, reduced to its
@@ -58,6 +68,13 @@ export interface BuffSpec {
    * heal.ts endBrokenLinks.
    */
   unequipWithOngoingEnd: boolean;
+  /**
+   * `<OnePerCasterPerUnit/>` (BuffInfo `+0x21`, only `comboDebuff`): a unit
+   * already wearing one its caster put there can't be given another by
+   * the same caster - the attach check FUN_0044b8d0 refuses it
+   * (0x44b9ad-0x44b9c3, 0x44bab5). Other casters' still go on.
+   */
+  onePerCasterPerUnit: boolean;
 }
 
 /**
@@ -624,6 +641,12 @@ export interface UnitStats {
   ignoresEquipClassRestrictions: boolean;
   /** `<Ongoing>`: the TF2 medic's link (see `OngoingSpec`). Null for every other type. */
   ongoing: OngoingSpec | null;
+  /**
+   * `<ComboCapable/>` (type-info `0x19e` bit 1): the five Shaolin units.
+   * Its hits get the team's Combination Strike bonus (see combat.ts
+   * comboCount).
+   */
+  comboCapable: boolean;
 }
 
 export interface GameSettings {

@@ -121,6 +121,7 @@ export async function loadDatabase(
       ),
       canDualWield: hasChild(entityEl, "CanDualWield"),
       ongoing: parseOngoing(entityEl),
+      comboCapable: hasChild(entityEl, "ComboCapable"),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -214,7 +215,7 @@ export async function loadUnitSounds(
  * engineer, whose `AttachHealProto` names one (`tf2-gun`): the original
  * looks a proto up by name whatever its type (FUN_0043a9b0, from the stat
  * loader at 0x48fc70). `<BuffInfo><Effect>` types the rules engine can't
- * model yet (heal, redirect, physicalEvasion, Combo, ...) and stat
+ * model yet (heal, redirect, physicalEvasion, SuperCombo, ...) and stat
  * targets other than Power/Defense/Resist are dropped; the entity is
  * still kept for whatever effects remain.
  */
@@ -243,6 +244,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     unequipWithOngoingEnd: info
       ? hasChild(info, "UnequipWithOngoingEnd")
       : false,
+    onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
   };
 }
 
@@ -281,6 +283,10 @@ function parseBuffEffects(infoEl: Element): BuffEffect[] {
       });
       continue;
     }
+    if (type === "Combo") {
+      out.push({ kind: "combo" });
+      continue;
+    }
     if (type === "modifyStat") {
       const stat = STAT_BY_TARGET[el.getAttribute("target") ?? ""];
       const rel = el.getAttribute("relativity");
@@ -309,6 +315,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "onDamaged";
     case "DamagedPhysical":
       return "onDamagedPhysical";
+    case "EndOfTurn":
+      return "endOfTurn";
     default:
       return "never";
   }

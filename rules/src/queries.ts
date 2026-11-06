@@ -1,5 +1,6 @@
 import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
+import type { Hit } from "./combat.js";
 import { inBounds, unitAt, enemyUnitsOf } from "./state.js";
 import { effectiveStat } from "./buffs.js";
 
@@ -297,12 +298,19 @@ export function resolveDamage(
  * DamagedMagicBig reaction. From the Steam build's raw x87 (FUN_004492a0's
  * Attack case at 0x44945d, and the same test inline in FUN_0042d720 at
  * 0x42e2a0): `effective >= base * threshold`, the threshold a float32.
- * The original also forces a big attack from a flag on the action itself;
- * what sets that flag isn't known yet, so it isn't modeled.
+ * The original also forces a big attack from bit 4 of a flag set on the
+ * attacker's record, which the Shaolin's combo sets when any unit the
+ * attack hits is the second or later of its combo (FUN_004460d0 at
+ * 0x446dcf-0x446deb) - so `hits`, the attack's resolved hits, count too.
  */
-export function isBigAttack(state: GameState, attacker: Unit): boolean {
+export function isBigAttack(
+  state: GameState,
+  attacker: Unit,
+  hits: readonly Hit[] = [],
+): boolean {
   const threshold = Math.fround(attacker.stats.bigAttackMultiplierThreshold);
   return (
-    effectiveStat(state, attacker, "power") >= attacker.stats.power * threshold
+    effectiveStat(state, attacker, "power") >=
+      attacker.stats.power * threshold || hits.some((hit) => hit.combo > 1)
   );
 }

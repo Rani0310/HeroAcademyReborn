@@ -317,6 +317,24 @@ test("isBigAttack: effective Power at least base Power x the threshold", () => {
   equal(isBigAttack(gameState([knight]), knight), true);
 });
 
+test("isBigAttack: a hit that's the second or later of a Shaolin combo makes it big, whatever its Power", () => {
+  const shadow = createUnit("sh-shadow", unitStats({ power: 100 }), 0, 0, 0);
+  const state = gameState([shadow]);
+  const hits = (...combos: number[]) =>
+    combos.map((combo) => ({
+      unitId: 1,
+      damage: 100,
+      hpBefore: 1000,
+      hpAfter: 900,
+      knockedOut: false,
+      blockedByBarrier: false,
+      combo,
+    }));
+  equal(isBigAttack(state, shadow, hits(1)), false);
+  equal(isBigAttack(state, shadow, hits(0, 0)), false);
+  equal(isBigAttack(state, shadow, hits(1, 2)), true); // a chain's link
+});
+
 test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", () => {
   const withPowerAdd = (value: number) => {
     const unit = createUnit(

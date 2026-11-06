@@ -431,11 +431,9 @@ float32(multipliers) + flat)`. Neither the ranged multiplier nor a
   splash's share scales it, and Defense/Resist then mitigate it with the
   rest.
 - **Other terms in the same flat bonus**: the warrior's execute (next
-  section), and two not ported yet:
-  - `FUN_0044bde0(attacker)`, which walks the attacker's buffs. Not read.
-  - For a `<ComboCapable/>` attacker (type-info `0x19e` bit 1, the five
-    Shaolin units): `trunc(float32(2^(n-2)) × 200)` with `n` from
-    `FUN_0044cf10`, when `n > 1`.
+  section), the Shaolin's combo (see "The Shaolin's Combination Strike"),
+  and one not ported yet: `FUN_0044bde0(attacker)`, which walks the
+  attacker's buffs. Not read.
 
 - **The ring.** The attack-target ring picker `FUN_0044b530` gives a
   target the second reticle (frame 1, `AttackReticle2`, red with gold
@@ -542,6 +540,77 @@ Ported in `rules/src/combat.ts` `resolveHits()` (its `execute` param and
 `client/src/data-loader.ts`. The ring, the clip and the effect preload
 are in `client/src/game-controller.ts`, beside cutdown's (`executes` in
 `render()` and in `#attack`).
+
+### The Shaolin's Combination Strike (confirmed 2026-11-05)
+
+The Shaolin team bonus. Its help text: "Each unique unit that damages an
+opponent in the same turn deals successively higher damage." Read from raw
+disassembly:
+
+- **Data.** All five Shaolin units have `<ComboCapable/>` (type-info
+  `0x19e` bit 1) and an `<AttachProto>comboDebuff</AttachProto>` on their
+  attack. `comboDebuff` is a buff with `<Effect type="Combo"/>` (effect
+  type 12), `ConsumeType EndOfTurn`, `<OnePerCasterPerUnit/>` and
+  `<MultiEquip/>`.
+- **The debuff goes on** with the attack's other AttachProtos
+  (`0x446f65`-`0x446fb6`), only to the aimed-at unit, after its damage is
+  worked out. `FUN_0044cc70` makes it for the **attacker's** player
+  (`FUN_00456b70` → `FUN_00443300` stores it at `+0x2c`), and puts the
+  attacker's id in its source, `+0x58` (`0x44cd25`). The attach check
+  `FUN_0044b8d0(target, proto, attacker)` refuses a second one from the
+  same caster (`OnePerCasterPerUnit`, BuffInfo `+0x21`,
+  `0x44b9ad`-`0x44b9c3`). A different caster's goes on only for a type
+  with a flag in `0x19c & 6` (`0x44babe`). comboDebuff's `<MultiEquip/>`
+  is the likely one; the tag-to-bit mapping isn't traced.
+- **The count** (`FUN_0044cf10(attacker, target)`). It walks the target's
+  buffs and keeps those whose BuffInfo has an effect of type 12. It pushes
+  each one's source into a list (a plain `push_back`, `FUN_004363f0`). The
+  count is that list's length, but **0** when the attacker's own id is in
+  it (`0x44d106`-`0x44d117`). It adds 1 when the attacker carries a type-13
+  (SuperCombo) buff (`FUN_0044bb70(attacker, 0xd)`, the combo potion), then
+  1 more. So `n` is one more than the other Shaolin units that have already
+  struck the target this turn, and a unit's second strike on the same
+  target is `n = 1`.
+- **Damage** (`FUN_004460d0` at `0x446d65`, inside the per-hit loop, for
+  the unit hit, a chain link included). When `n > 1`, the hit's flat bonus
+  `[ebp-0xdc]` gets `trunc(float32(2^(n-2)) × 200)`. `_CIpow` is called
+  with 2.0 (`0x52c168`), and 200.0 is a double at `0x52c1e0`. That gives
+  +200, +400, +800 and so on. It joins `P × multipliers` before the trunc,
+  like cutdown's, so it's mitigated but not scaled.
+- **Records.** The hit unit's record gets `n` at `+0xcc` (`0x446dc9`;
+  the serializer's `mComboChainLength`). When `n > 1` the attacker's
+  record gets bit 4 of its bit set (`0x446deb`), which forces a **big
+  attack** (see "Hit reactions and big attacks"). A Shadow at its base 100
+  Power throws "Impending Doom!" on a combo of 2.
+- **The number.** The attack visuals' per-record loop calls
+  `FUN_00435630(record, delay)` at `0x42edbe`, right after GainBloodRage's
+  `FUN_00435280`, at the same delay, which is the record's hit time. For
+  `2 <= n <= 7` it streams `n` onto `"Civ/Shaolin/Effects/Combo0"`
+  (`0x51d730`), and the plain spawner `FUN_00434ff0` puts that puppet at
+  the unit's position, z 2000. `Combo02`-`Combo07` each show their number
+  (`Combo_Two`...`Combo_Seven`) over slashes, on the one `Combo` clip.
+  `ComboKO.Puppet` sits beside them, but nothing in the binary names it.
+- **It wears off** at the end of the attacker's own turn. `FUN_0044c870`
+  removes an EndOfTurn buff whose `+0x2c` is the player ending the turn
+  (see "Bloodrage"). Only `comboDebuff` is EndOfTurn.
+
+"Teamwork Counts" (challenge120) is built on it. Played through the
+harness: the Windblade first (160), then the Poisoner (combo 2, 400, Plague
+Dart), then the Monk (combo 3, Kung Fu Fighting) knock out the knight in
+5 AP. The board's knight preplaces armor, weapon and a resist helm, and
+the remake doesn't apply preplaced `<equip>` yet, so those numbers aren't
+the original's.
+
+Ported in `rules/src/combat.ts` (`comboCount()`, `comboBonus()`, the
+OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
+`rules/src/queries.ts` `isBigAttack()`'s `hits`, `rules/src/buffs.ts`
+`dropEndOfTurnBuffs()` (run at the turn's end by `moves.ts` and the
+client's `endTurn`), `client/src/data-loader.ts`, and
+`client/src/game-controller.ts` (`comboEffect()`, spawned in `#attack`,
+preloaded in `#preloadEffects`). Not ported: the combo potion's
+SuperCombo, and the ComboWisp aura's count (`<MaxCount>5</MaxCount>`,
+`ComboWisp02`-`05`, the records' `mInitialComboDebuffs`/
+`mFinalComboDebuffs`), which still shows its first level only.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 

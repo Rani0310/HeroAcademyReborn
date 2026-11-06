@@ -33,7 +33,7 @@ const DB = `<database>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" allowCrystalHealing="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/><ComboCapable/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
@@ -190,6 +190,7 @@ const DB = `<database>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
   <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
+  <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><Effect type="SuperCombo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo></entity>
 
   <entity name="weapon">
     <Type>gear</Type>
@@ -283,6 +284,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -299,6 +301,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     ],
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -308,6 +311,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -317,6 +321,12 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   equal(buffs.get("b_dmgp")!.consume, "onDamagedPhysical");
   // <ConsumesAllOthers/> (only bloodrageBuff has it)
   equal(buffs.get("bloodrageBuff")!.consumesAllOthers, true);
+  // The Shaolin's combo debuff: its Combo effect (SuperCombo isn't
+  // modelled), gone at the turn's end, one per caster per unit.
+  const combo = buffs.get("comboDebuff")!;
+  deepEqual(combo.effects, [{ kind: "combo" }]);
+  equal(combo.consume, "endOfTurn");
+  equal(combo.onePerCasterPerUnit, true);
 });
 
 test("loadDatabase: an <Ongoing> heal - the TF2 medic's link - with what it leaves out starting as a type does, and what its link gives", async () => {
@@ -403,6 +413,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.soulLeech, true);
   equal(knight.apForStomp, true);
   equal(knight.autoKnockback, true);
+  equal(knight.comboCapable, true);
   // <Bloodrage> means the bloodrageBuff spec itself.
   equal(knight.bloodrage, buffs.get("bloodrageBuff"));
   deepEqual(knight.heal, {
@@ -527,6 +538,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       consume: "never",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
+      onePerCasterPerUnit: false,
     },
     range: 1,
   });
@@ -555,6 +567,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.notKnockbackable, false);
   equal(bare.notHealable, false);
   equal(bare.autoKnockback, false);
+  equal(bare.comboCapable, false);
   equal(bare.aura, null);
   equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);
@@ -711,6 +724,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some

@@ -344,6 +344,44 @@ test("applyMove: a turn running out of AP tops the ending side back up too", () 
   equal(next.units[0]!.charge, 1);
 });
 
+test("applyMove: the Shaolin's combo debuffs last the turn, and are gone once it ends", () => {
+  const combo = buffSpec({
+    name: "comboDebuff",
+    effects: [{ kind: "combo" }],
+    consume: "endOfTurn",
+    onePerCasterPerUnit: true,
+  });
+  const monk = (x: number) =>
+    createUnit(
+      "sh-monk",
+      unitStats({
+        power: 200,
+        comboCapable: true,
+        attack: { attachOnHit: [combo] },
+      }),
+      0,
+      x,
+      2,
+    );
+  const [a, b] = [monk(3), monk(5)];
+  const enemy = createUnit("e", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const hit = (unitId: number): Move => ({
+    kind: "attack",
+    unitId,
+    targetId: enemy.id,
+  });
+  const enemyIn = (s: ReturnType<typeof gameState>) =>
+    s.units.find((u) => u.id === enemy.id)!;
+
+  let state = gameState([a, b, enemy], { ap: 2, activePlayer: 0 });
+  state = applyMove(state, hit(a.id));
+  equal(enemyIn(state).buffs.length, 1, "still on while the turn lasts");
+  state = applyMove(state, hit(b.id));
+  equal(enemyIn(state).hp, 9000 - 200 - 400, "so the second hit combos");
+  equal(state.activePlayer, 1, "and that was the turn's last AP");
+  deepEqual(enemyIn(state).buffs, []);
+});
+
 test("refillCharges: only the given side's standing units, each back to its own full charges", () => {
   const spent = createUnit("barbed", barbed, 0, 2, 2);
   const twoCharges = createUnit("two", unitStats({ maxCharge: 2 }), 0, 3, 3);
