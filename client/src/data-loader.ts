@@ -889,6 +889,9 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     knockedOut: el.getAttribute("knockedOut") === "true",
     enraged: el.getAttribute("enraged") === "true",
     victoryHealthPool: el.getAttribute("victoryHealthPool") === "true",
+    equip: children(el, "equip")
+      .map((equipEl) => text(equipEl))
+      .filter((name) => name !== ""),
   }));
 
   const premiumTilesEl =

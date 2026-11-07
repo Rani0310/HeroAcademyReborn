@@ -1077,6 +1077,7 @@ function placed(
     knockedOut: false,
     enraged: false,
     victoryHealthPool: false,
+    equip: [],
     ...over,
   };
 }
@@ -3756,6 +3757,39 @@ test("equipping gear puts it on the unit for 1 AP with its sound, and undo takes
   game.undo();
   deepEqual(buffNames(unit("knight")), []);
   equal(game.rack[0], "sword");
+});
+
+test("a preplaced unit starts out wearing its <equip>s, in order and self-sourced, with nothing heard or logged", async () => {
+  const { unit, log } = await board([
+    placed("knight", 2, 2, 0, { equip: ["sword", "armor"] }),
+    placed("orc", 6, 2, 1),
+  ]);
+  const knight = unit("knight");
+  deepEqual(
+    knight.buffs.map((b) => [b.spec.name, b.sourceUnitId]),
+    [
+      ["sword", knight.id],
+      ["armor", knight.id],
+    ],
+  );
+  deepEqual(unit("orc").buffs, []);
+  ok(!heard("sound/Equip_Sword.mp3"));
+  ok(!log.some((line) => line.includes("equips")));
+});
+
+test("a preplaced one-use item leaves nothing and heals nothing: setup equips it at full health, before the healthFraction", async () => {
+  const { unit } = await board([
+    placed("knight", 2, 2, 0, { healthFraction: 0.5, equip: ["potion"] }),
+  ]);
+  deepEqual([unit("knight").hp, unit("knight").buffs], [500, []]);
+});
+
+test("a preplaced <equip> naming no item is skipped with a warning, and a power leaves nothing", async () => {
+  const { unit, log } = await board([
+    placed("knight", 2, 2, 0, { equip: ["ghostgear", "inferno", "sword"] }),
+  ]);
+  deepEqual(buffNames(unit("knight")), ["sword"]);
+  ok(log.includes('(warning: no item entry for "ghostgear")'));
 });
 
 test("a unit already wearing a piece of gear isn't offered another the same", async () => {
@@ -6973,6 +7007,18 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
   game.handleHandClick(0);
   game.handleTileClick(2, 2);
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 0]]);
+});
+
+test("a preplaced item's aura shows from the first frame, though no tile of it is in the rack", async () => {
+  const { frames, unit } = await board(
+    [placed("knight", 2, 2, 0, { equip: ["scroll"] })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  deepEqual(aurasOn(frames[0]!, unit("knight")), [[-1, 0]]);
 });
 
 test("a paladin wears her own aura's ring under her while she stands - not her allies, not once she's down", async () => {
@@ -11465,6 +11511,22 @@ test("nothing shows a helper icon until the board's touched: then what each unit
   frame = b.advance(50);
   equal(frame.helperIconOpacity, 0);
   equal(frame.helperIcons.size, 0);
+});
+
+test("a preplaced item's helper icon shows too: its art loads with the board, though no tile of it is in the rack", async () => {
+  const b = await board(
+    [
+      placed("knight", 2, 2, 0, { equip: ["iconblade"] }),
+      placed("orc", 6, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["knight", "orc", "iconblade"],
+  );
+  b.game.touchBegan(null, 5, 0);
+  equal(b.advance(100).helperIcons.get(b.unit("knight").id)!.length, 1);
 });
 
 test("a press partway through the icons' fade turns them round from where they've got to", async () => {

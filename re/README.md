@@ -595,11 +595,11 @@ disassembly:
   (see "Bloodrage"). Only `comboDebuff` is EndOfTurn.
 
 "Teamwork Counts" (challenge120) is built on it. Played through the
-harness: the Windblade first (160), then the Poisoner (combo 2, 400, Plague
-Dart), then the Monk (combo 3, Kung Fu Fighting) knock out the knight in
-5 AP. The board's knight preplaces armor, weapon and a resist helm, and
-the remake doesn't apply preplaced `<equip>` yet, so those numbers aren't
-the original's.
+harness, with the knight in its preplaced armor, weapon and resist helm
+(Defense 40, Resist 20; see "A puzzle's preplaced gear"): the Windblade
+first (120), then the Poisoner (combo 2, 320, Plague Dart), then the Monk
+(combo 3, Kung Fu Fighting) knock it out in 5 AP. The knight's HP is still
+the remake's 1000: the gear's MaxHitpoints ×1.1s aren't ported.
 
 Ported in `rules/src/combat.ts` (`comboCount()`, `comboBonus()`, the
 OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
@@ -611,6 +611,37 @@ preloaded in `#preloadEffects`). Not ported: the combo potion's
 SuperCombo, and the ComboWisp aura's count (`<MaxCount>5</MaxCount>`,
 `ComboWisp02`-`05`, the records' `mInitialComboDebuffs`/
 `mFinalComboDebuffs`), which still shows its first level only.
+
+### A puzzle's preplaced gear (confirmed 2026-11-05)
+
+A `<preplace>` can list `<equip>` children: Teamwork Counts' knight wears
+armor, a weapon and a resist helm, and Shields are Down!'s three enemies
+each a shield. Read from raw disassembly:
+
+- **Parsing** (`0x4912a3`-`0x491300`). The preplace parser walks the
+  element's children. For each `equip` (`0x523ccc`) with non-empty text,
+  it appends that text to a string list at the record's `+0x30`. An empty
+  `<equip></equip>` is skipped (`0x4912dc`). Two Super Challenge Pack
+  boards (527, 529) have one.
+- **Setup** (`FUN_00477630`). After making the unit and placing it, it
+  copies that list (`FUN_00479180`, `0x477827`). For each name it looks
+  the type up (`FUN_0043a9b0`), makes one for the unit's player
+  (`FUN_00456b70`), and equips it with `FUN_0044bef0(unit, item, 0)`
+  (`0x47787d`). That's the in-game equip routine, given no action, so
+  there's no record and nothing to see or hear. A name that matches no
+  type is skipped. Only after the gear does it apply `healthFraction`
+  (`0x4778ac`), against the max HP with the gear on.
+- **What that means.** Each item is on at full health. A heal item heals
+  nothing, so a one-use one (`ConsumeType Use`) leaves nothing on the
+  unit. The rest leave their buff, just as a dock item does.
+
+Ported in `client/src/data-loader.ts` (`PreplacedUnit.equip`) and the
+`GameController` constructor, which attaches each item's buff, sourced to
+the unit itself as a dock item's is. Its helper icon art
+(`#loadPuppets`) and its aura (`#auraNamesInUse`) load with the board,
+since no tile of it need be in the rack. Not ported: the MaxHitpoints
+buffs (armor and helm ×1.1), as for the dock, and `FUN_0044bef0`'s
+replacing of same-category gear, which no shipped preplace needs.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 

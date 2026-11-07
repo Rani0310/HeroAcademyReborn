@@ -1751,6 +1751,20 @@ export class GameController {
         placement.y,
         placement.healthFraction,
       );
+      // Then what the puzzle has it carrying, each item going on as a dock
+      // item equips, but with nothing to see or hear: setup equips it
+      // through the same routine with no action behind it (FUN_00477630
+      // at 0x47787d, FUN_0044bef0 with 0). That's still at full health -
+      // its healthFraction comes after (0x4778ac) - so a heal item heals
+      // nothing, and a one-use one leaves nothing on it.
+      for (const typeName of placement.equip) {
+        const item = powerups.get(typeName);
+        if (!item) {
+          ui.log(`(warning: no item entry for "${typeName}")`);
+        } else if (item.buff && !item.consumedOnUse) {
+          attachBuff(unit, item.buff, unit.id);
+        }
+      }
       if (placement.knockedOut) {
         unit.hp = 0;
         unit.knockedOut = true;
@@ -2316,8 +2330,9 @@ export class GameController {
    * (from the rules flag), the "PremiumSquare..." ring for each kind of
    * premium square on the board, plus every buff any type the board can
    * show can inflict via its attack (`attachOnHit`) or heal, each unit
-   * type's own aura (the paladin's Defiance), and each gear/buff tile's
-   * own. Only these get their effect puppet loaded.
+   * type's own aura (the paladin's Defiance), each gear/buff tile's own,
+   * and whatever the units start out carrying. Only these get their
+   * effect puppet loaded.
    */
   #auraNamesInUse(): Set<string> {
     const names = new Set<string>([KO_AURA]);
@@ -2325,11 +2340,15 @@ export class GameController {
       const aura = PREMIUM_SQUARE_AURA[tile.type.toLowerCase()];
       if (aura) names.add(aura);
     }
-    // Every tile the board can show - the units on it among them, none of
-    // which carries a buff yet (only an action attaches one): what its hits
-    // attach, what its heals attach, and - for a gear/buff tile - its own
-    // aura, which won't show up until it's equipped onto someone, and is
-    // ready the instant #deploy() attaches it.
+    // What the units start out carrying - a puzzle's preplaced <equip>s,
+    // Shields are Down!'s shields - shows from the first frame.
+    for (const unit of this.game.units) {
+      for (const buff of unit.buffs) names.add(buff.spec.aura);
+    }
+    // Every tile the board can show - the units on it among them: what its
+    // hits attach, what its heals attach, and - for a gear/buff tile - its
+    // own aura, which won't show up until it's equipped onto someone, and
+    // is ready the instant #deploy() attaches it.
     for (const typeName of this.#boardTypeNames()) {
       const stats = this.#database.get(typeName);
       const item = this.#powerups.get(typeName);
@@ -2420,11 +2439,14 @@ export class GameController {
     // (units, gear, and buffs all have a <Puppet> with an Idle clip).
     const typeNames = this.#boardTypeNames();
     // And what a heal or a hit leaves on a unit without ever being a tile,
-    // for its helper icon: the TF2 medic's ubercharge, the engineer's gun.
-    for (const typeName of [...typeNames]) {
-      for (const buff of this.#buffsLeftBy(typeName)) {
-        if (this.#powerups.get(buff.name)?.helperIcon) typeNames.add(buff.name);
-      }
+    // for its helper icon: the TF2 medic's ubercharge, the engineer's gun -
+    // and what a unit starts out carrying, a puzzle's preplaced <equip>s.
+    const worn = this.game.units.flatMap((u) => u.buffs.map((b) => b.spec));
+    for (const buff of [
+      ...[...typeNames].flatMap((typeName) => this.#buffsLeftBy(typeName)),
+      ...worn,
+    ]) {
+      if (this.#powerups.get(buff.name)?.helperIcon) typeNames.add(buff.name);
     }
     // One clip load per clip file across every unit puppet, so a wraith's
     // four tiers don't fetch the clips they share four times.

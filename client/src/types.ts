@@ -302,6 +302,14 @@ export interface PreplacedUnit {
   enraged: boolean;
   /** `victoryHealthPool="true"`: its HP counts toward its side's victory pool - every one in the shipped puzzles is a crystal. The client only uses it for the unit's IdleWeak threshold (see game-controller.ts's INANIMATE_IDLE_WEAK_HP_FRACTION). */
   victoryHealthPool: boolean;
+  /**
+   * Its `<equip>` children, in order: the gear and buffs it starts out
+   * carrying ("armor", "weapon", "resistHelm" on Teamwork Counts' knight).
+   * The original's preplace parser collects each one's text, skipping an
+   * empty one (0x4912b0-0x4912ec, into its record's `+0x30`), and puzzle
+   * setup equips them in turn (FUN_00477630 at 0x477823-0x4778aa).
+   */
+  equip: string[];
 }
 
 /**

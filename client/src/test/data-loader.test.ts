@@ -1034,7 +1034,12 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       <includeTeam>orcs</includeTeam>
       <board>
         <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
-        <preplace name="knight" x="4" y="0" player="1"/>
+        <preplace name="knight" x="4" y="0" player="1">
+          <equip>armor</equip>
+          <equip> weapon </equip>
+          <equip></equip>
+          <equip>resistHelm</equip>
+        </preplace>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/><premiumTile type="SendTrain" x="1" y="3" linkTarget="3"/></premiumTiles>
@@ -1077,6 +1082,8 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       knockedOut: false,
       enraged: false,
       victoryHealthPool: false,
+      // In order, trimmed, the empty one left out.
+      equip: ["armor", "weapon", "resistHelm"],
     },
     {
       name: "witch",
@@ -1087,6 +1094,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       knockedOut: true,
       enraged: true,
       victoryHealthPool: false,
+      equip: [],
     },
     {
       name: "Crystal",
@@ -1097,6 +1105,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       knockedOut: false,
       enraged: false,
       victoryHealthPool: true,
+      equip: [],
     },
   ]);
   // A SendTrain square's linkTarget comes along; no other square has one.
