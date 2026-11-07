@@ -288,7 +288,7 @@ export interface PreplacedUnit {
   x: number;
   y: number;
   player: number;
-  /** 1.0 = full health. Clamped to at least 1 HP when the unit is created, so 0 means "1 HP". */
+  /** 1.0 = full health. One whose share of its max HP rounds to 0 starts knocked out, as in the original (see rules' createUnit) - challenge 126's bodies to stomp are `healthFraction="0.0"`. */
   healthFraction: number;
   /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
   knockedOut: boolean;

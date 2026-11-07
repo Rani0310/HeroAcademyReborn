@@ -4970,6 +4970,35 @@ test("a script's victory ends the challenge: the screen is told once, the win is
   deepEqual(outcomes, ["victory"], "announced once, not every frame");
 });
 
+test("a preplace whose healthFraction leaves it nothing starts as a body, still wearing its gear, and no onKO counts it", async () => {
+  const { game, clip, outcomes, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 6, 2, 1, { healthFraction: 0, equip: ["sword"] }),
+      placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "orc"],
+  );
+  const [body, standing] = game.game.units.filter((u) => u.typeName === "orc");
+  deepEqual(
+    [body!.hp, body!.knockedOut, buffNames(body!)],
+    [0, true, ["sword"]],
+  );
+  equal(clip(body!), "KnockedOutIdle");
+  equal(game.game.koCount, 0);
+  advance(1000);
+  deepEqual(outcomes, [], "not won from the start");
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(standing!.knockedOut, true);
+  equal(game.game.gameOver, "victory");
+});
+
 test("a script's defeat ends it too, and undoing the losing move puts the game back in play", async () => {
   const { game, log, outcomes, unit } = await board(
     STANDARD,

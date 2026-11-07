@@ -1765,6 +1765,11 @@ export class GameController {
           attachBuff(unit, item.buff, unit.id);
         }
       }
+      // A healthFraction that leaves it nothing has made it a body already
+      // (createUnit), still wearing its gear. That's no knockout an onKO
+      // trigger sees - each shipped one is made later, with its section,
+      // counting from 0 - so it isn't counted: challenge 124's onKO
+      // count="4" is for the four of its five still standing.
       if (placement.knockedOut) {
         unit.hp = 0;
         unit.knockedOut = true;

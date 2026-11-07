@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 
 <!-- Healing test sandbox - not a real puzzle. See heal-sandbox.html.
-     One of every tf2a unit type (player 0), each at 1 HP
-     (healthFraction="0" is clamped up to 1 HP when the unit is created),
+     One of every tf2a unit type (player 0), each at 5 HP
+     (healthFraction="0.005": the least it can start on standing, since a
+     share that rounds to 0 starts it knocked out, as in the original),
      plus a second tf2a-medic: the one at (4,1) is alive and can heal, the one
      at (4,3) is knocked out (knockedOut="true") so it can be revived. One
      dummy enemy (player 1) is parked in the corner. No dock tiles. -->
@@ -10,16 +11,16 @@
    <includeTeam>tf2a</includeTeam>
    <board>
       <Art gridOffsetX="-3.0" gridOffsetY="0.0">GameBoard_TF2.pvr</Art>
-      <preplace name="tf2a-medic" x="4" y="1" player="0" healthFraction="0"/>
+      <preplace name="tf2a-medic" x="4" y="1" player="0" healthFraction="0.005"/>
       <preplace name="tf2a-medic" x="4" y="3" player="0" healthFraction="0" knockedOut="true"/>
-      <preplace name="tf2a-scout" x="0" y="1" player="0" healthFraction="0"/>
-      <preplace name="tf2a-soldier" x="2" y="1" player="0" healthFraction="0"/>
-      <preplace name="tf2a-pyro" x="6" y="1" player="0" healthFraction="0"/>
-      <preplace name="tf2a-demoman" x="8" y="1" player="0" healthFraction="0"/>
-      <preplace name="tf2a-heavy" x="0" y="3" player="0" healthFraction="0"/>
-      <preplace name="tf2a-engineer" x="2" y="3" player="0" healthFraction="0"/>
-      <preplace name="tf2a-sniper" x="6" y="3" player="0" healthFraction="0"/>
-      <preplace name="tf2a-spy" x="8" y="3" player="0" healthFraction="0"/>
+      <preplace name="tf2a-scout" x="0" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-soldier" x="2" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-pyro" x="6" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-demoman" x="8" y="1" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-heavy" x="0" y="3" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-engineer" x="2" y="3" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-sniper" x="6" y="3" player="0" healthFraction="0.005"/>
+      <preplace name="tf2a-spy" x="8" y="3" player="0" healthFraction="0.005"/>
       <preplace name="warrior" x="8" y="0" player="1"/>
    </board>
 

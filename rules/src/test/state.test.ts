@@ -19,7 +19,17 @@ test("createUnit: a partial starting HP is truncated, then rounded to a multiple
   equal(start(800, 0.34), 270); // 272
   equal(start(800, 0.81), 650); // 648
   equal(start(650, 0.35), 225); // 227.49 -> 227
-  equal(start(800, 0), 1); // the original knocks this one out
+});
+
+test("createUnit: a unit whose share rounds to 0 starts knocked out, and one that rounds to 5 stands", () => {
+  const start = (hitpoints: number, fraction: number) => {
+    const unit = createUnit("u", unitStats({ hitpoints }), 0, 0, 0, fraction);
+    return { hp: unit.hp, knockedOut: unit.knockedOut };
+  };
+  deepEqual(start(800, 0), { hp: 0, knockedOut: true });
+  deepEqual(start(800, 0.003), { hp: 0, knockedOut: true }); // 2.4 -> 2 -> 0
+  deepEqual(start(800, 0.004), { hp: 5, knockedOut: false }); // 3.2 -> 3 -> 5
+  deepEqual(start(800, 1), { hp: 800, knockedOut: false });
 });
 
 test("createUnit: a unit starts with its type's full charges", () => {

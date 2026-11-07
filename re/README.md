@@ -643,6 +643,41 @@ since no tile of it need be in the rack. Not ported: the MaxHitpoints
 buffs (armor and helm ×1.1), as for the dock, and `FUN_0044bef0`'s
 replacing of same-category gear, which no shipped preplace needs.
 
+### A puzzle's knocked-out starts (confirmed 2026-11-06)
+
+A `<preplace>` with `healthFraction="0.0"` starts as a body. Thread the
+Needle's (123) soldier, Finish Them's (124) chieftain and The Runaround's
+(126) five bodies to stomp are all set this way, as are many in the Super
+Challenge Pack. Read from raw disassembly of `FUN_00477630`, after the
+gear:
+
+- **The share** (`0x4778ac`-`0x477922`). Only a fraction below 1 does
+  anything (`fcomp` with 1.0, `test ah, 0x41`). The share is
+  `trunc(maxHP × fraction)`, against the max HP with the gear on
+  (`FUN_0044dbf0`). It's skipped if it's above the max or already the HP.
+  Otherwise the HP becomes the share rounded to 5 (`/5.0`, `+0.5`, floor,
+  `×5.0`).
+- **The knockout** (`0x477920`). At 0 or below, it calls the knockout
+  routine `FUN_00448ee0`, the one damage uses. That routine sets state 9
+  (`0x449099`) and zeroes the unit's charges (`+0x54`, `0x449075`). It
+  takes no buffs off, so the gear stays on the body. It isn't the death
+  routine `FUN_0044f810`, so a `<DiesOnKnockOut/>` type (phantom, bamboo)
+  stays as a body too.
+- **No trigger counts it.** All 75 shipped `<onKO>`s and `<onStomp>`s are
+  inside a `<section>`, so each counts from when the script sets that
+  section: the parse (`0x4a4010`) zeroes the counter, after setup is over.
+  The boards are built for that. Finish Them's `<onKO count="4">` is for
+  the four of its five enemies still standing. Challenge 526's
+  `<onKO count="3">` starts with all five enemies down.
+
+Ported in `rules/src/state.ts` (`createUnit`): such a unit starts with
+0 HP, knocked out. The `GameController` constructor doesn't add it to
+`koCount`, which the remake's triggers count from the game's start. The
+remake used to keep these units standing at 1 HP. The heal sandbox boards
+now start their units on `0.005`, which leaves each on 5 HP. Not ported:
+zeroing the charges, which none of the remake's knockouts do yet. Only the
+SpikyMediumCrystal has any.
+
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 
 Read from raw disassembly. The engineer's ShortHelp says "Higher bonus
@@ -1936,8 +1971,8 @@ Any type that isn't a unit (type `+8`, `0x441300`) leaves the builder at the
 header's rule, `0x441305`, for one more label (`0x442f6f`-`0x443161`, for kinds
 1 to 3; iOS `0x106ba0`-`0x106e28`):
 
-| piece | art / text                                                       | where    | anchor |
-| ----- | ---------------------------------------------------------------- | -------- | ------ |
+| piece | art / text                                                        | where    | anchor |
+| ----- | ----------------------------------------------------------------- | -------- | ------ |
 | help  | `Entity_x_ShortHelp`, (180×(H−67−10), 16), `kAlignTopLeft`, wraps | (17, 67) | (0, 1) |
 
 No HP, no stats, no wide rule. `H` is the card's height. 67 is the same value

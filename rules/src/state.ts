@@ -140,6 +140,11 @@ export function createUnit(
   y: number,
   healthFraction = 1.0,
 ): Unit {
+  // The original starts a unit on trunc(max * fraction), rounded to a
+  // multiple of 5 (a 0.34 priestess starts on 270, not 272), and knocks out
+  // one whose share rounds to 0 (FUN_00477630 at 0x477920, through the KO
+  // routine FUN_00448ee0): it starts as a body.
+  const hp = roundToFive(Math.trunc(stats.hitpoints * healthFraction));
   return {
     id: nextUnitId++,
     typeName,
@@ -148,11 +153,8 @@ export function createUnit(
     x,
     y,
     maxHp: stats.hitpoints,
-    // The original starts a unit on trunc(max * fraction), rounded to a
-    // multiple of 5 (a 0.34 priestess starts on 270, not 272). It knocks a
-    // unit whose share rounds to 0 out instead; this keeps it standing at 1.
-    hp: Math.max(1, roundToFive(Math.trunc(stats.hitpoints * healthFraction))),
-    knockedOut: false,
+    hp,
+    knockedOut: hp <= 0,
     buffs: [],
     soulsConsumed: 0,
     charge: stats.maxCharge,
