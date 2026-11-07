@@ -1843,11 +1843,8 @@ test("resolveAreaCast: aimed at a unit (Pulverizer) - a crystal target splashes,
         aoeFriendlyFire: false,
         knockback: 0,
         attachOnHit: [],
-        primaryTarget: {
-          unitId: primaryId,
-          aoeDamageConservation: 0.5,
-          aoeOnlyAgainstCrystals: true,
-        },
+        primaryTarget: { unitId: primaryId, aoeOnlyAgainstCrystals: true },
+        aoeDamageConservation: 0.5,
       },
     ).hits.map((h) => [h.unitId, h.damage]);
 
@@ -1885,11 +1882,8 @@ test("resolveAreaCast: aimed at a unit without AOEOnlyAgainstCrystals, the blast
       aoeFriendlyFire: false,
       knockback: 0,
       attachOnHit: [],
-      primaryTarget: {
-        unitId: unit.id,
-        aoeDamageConservation: 0.5,
-        aoeOnlyAgainstCrystals: false,
-      },
+      primaryTarget: { unitId: unit.id, aoeOnlyAgainstCrystals: false },
+      aoeDamageConservation: 0.5,
     },
   ).hits.map((h) => h.damage);
   deepEqual(hits, [600, 300]);
@@ -3787,6 +3781,72 @@ test("resolveAreaCast: a BonusRange box reaches its offsets from the impact, gro
     }),
     ids(units[1], units[2], units[3], beside),
   );
+});
+
+/** database.xml's dragon: Power 600 at the square aimed at and the three before it, falling off by 0.75 a square. */
+const DRAGON = {
+  power: 600,
+  aoeFriendlyFire: false,
+  bonusRange: { xMin: -3, xMax: 0, yMin: 0, yMax: 0 },
+  aoeDamageConservation: 0.75,
+};
+
+test("resolveAreaCast: each unit takes the conservation to the power of its squares from the impact - the dragon's line, 600 down to 255", () => {
+  const row = [1, 2, 3, 4, 5].map((x) =>
+    createUnit("u", unitStats({ hitpoints: 1000 }), 1, x, 2),
+  );
+  const below = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 4, 3);
+  const hits = columnCast(
+    gameState([...row, below]),
+    { x: 4, y: 2 },
+    DRAGON,
+  ).hits.map((h) => [h.unitId, h.damage]);
+  // 600 x 0.421875, 0.5625, 0.75 and 1: 253, 337, 450 and 600, each
+  // rounded to 5. Nothing past the impact or off its row.
+  deepEqual(hits, [
+    [row[0]!.id, 255],
+    [row[1]!.id, 335],
+    [row[2]!.id, 450],
+    [row[3]!.id, 600],
+  ]);
+});
+
+test("resolveAreaCast: a unit's squares from the impact are the larger offset, so a diagonal neighbour is one away", () => {
+  const at = createUnit("a", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 5, 2);
+  const corner = createUnit("c", unitStats({ hitpoints: 1000 }), 1, 5, 3);
+  const hits = columnCast(
+    gameState([at, beside, corner]),
+    { x: 4, y: 2 },
+    {
+      aoeRadius: 1,
+      bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+      aoeDamageConservation: 0.5,
+    },
+  ).hits.map((h) => h.damage);
+  deepEqual(hits, [400, 200, 200]);
+});
+
+test("resolveAreaCast: AsymmetricTargeting turns the box round for a player-1 caster, and only then", () => {
+  const row = [1, 2, 3, 4, 5, 6, 7].map((x) =>
+    createUnit("u", unitStats({ hitpoints: 1000 }), 2, x, 2),
+  );
+  const state = gameState(row);
+  const line = (casterPlayer: number, asymmetricTargeting: boolean) =>
+    columnCast(
+      state,
+      { x: 4, y: 2 },
+      {
+        ...DRAGON,
+        casterPlayer,
+        asymmetricTargeting,
+      },
+    ).hits.map((h) => h.unitId);
+  const at = (...xs: number[]) => xs.map((x) => row[x - 1]!.id);
+
+  deepEqual(line(0, true), at(1, 2, 3, 4));
+  deepEqual(line(1, true), at(4, 5, 6, 7));
+  deepEqual(line(1, false), at(1, 2, 3, 4));
 });
 
 test("resolveAreaCast: friendly fire never takes the caster's own unit below 100 HP - the hit is held before Defense", () => {

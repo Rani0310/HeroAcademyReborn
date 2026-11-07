@@ -214,6 +214,15 @@ const DB = `<database>
     <AttackInfo knockback="2"><AttachProto>poison</AttachProto></AttackInfo>
   </entity>
 
+  <entity name="dragonlike">
+    <Type>power</Type>
+    <Power>600</Power>
+    <AttackInfo AOEDamageConservation="0.75"/>
+    <AOERadius>0</AOERadius>
+    <BonusRange XMin="-3" XMax="0" Y="0"/>
+    <DeployInfo>GameBoard</DeployInfo>
+  </entity>
+
   <entity name="shatter">
     <Type>power</Type>
     <Class>Spell</Class>
@@ -651,6 +660,12 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(inferno.buff, null); // a "power" has no BuffInfo of its own
   deepEqual(inferno.attack.attachOnHit, [buffs.get("poison")]);
   equal(inferno.attack.knockback, 2);
+  deepEqual(inferno.bonusRange, { xMin: 0, xMax: 0, yMin: 0, yMax: 0 });
+
+  // The dragon's line: the three squares before the one aimed at.
+  const dragon = powerups.get("dragonlike")!;
+  deepEqual(dragon.bonusRange, { xMin: -3, xMax: 0, yMin: 0, yMax: 0 });
+  equal(dragon.attack.aoeDamageConservation, 0.75);
 
   const shatter = powerups.get("shatter")!;
   equal(shatter.kind, "power");

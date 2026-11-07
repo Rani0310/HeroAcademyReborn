@@ -5666,10 +5666,11 @@ export class GameController {
         attachOnHit: info.attack.attachOnHit,
         primaryTarget: target && {
           unitId: target.id,
-          aoeDamageConservation: info.attack.aoeDamageConservation,
           aoeOnlyAgainstCrystals: info.attack.aoeOnlyAgainstCrystals,
         },
+        aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
+        bonusRange: info.bonusRange,
       },
     );
     // A cast has no attacker, so it's never a big attack.

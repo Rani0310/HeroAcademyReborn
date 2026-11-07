@@ -609,6 +609,7 @@ export async function loadPowerups(
       buff: type === "power" ? null : parseBuffSpec(entityEl, name),
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
+      bonusRange: parseBonusRange(entityEl),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       equipAnim: childText(entityEl, "EquipAnim"),

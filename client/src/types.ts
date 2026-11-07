@@ -5,6 +5,7 @@
 import type {
   BuffSpec,
   AttackSpec,
+  BonusRange,
   PremiumTile,
   TransferToAllies,
 } from "@heroacademy/rules";
@@ -85,6 +86,8 @@ export interface PowerupInfo {
   buff: BuffSpec | null;
   power: number;
   aoeRadius: number;
+  /** `<BonusRange>`: the box of squares a power's blast reaches on top of `aoeRadius`, as offsets from the square aimed at (see rules' UnitStats.bonusRange) - the dragon's `XMin="-3" XMax="0"`, the three squares before it. All 0 for every other power. */
+  bonusRange: BonusRange;
   damageType: string;
   attack: AttackSpec;
   /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */

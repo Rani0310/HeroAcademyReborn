@@ -725,8 +725,11 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     buff: null,
     power: 0,
     aoeRadius: 0,
+    bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
     damageType: "physical",
-    attack: stats().attack,
+    // A cast's blast falls off by its conservation, which the AttackInfo
+    // constructor starts at 1 - the full hit - as the loader does.
+    attack: { ...stats().attack, aoeDamageConservation: 1 },
     equipAnim: null,
     equipCategory: null,
     deployEffect: null,
@@ -835,6 +838,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
       deploySound: "sound/Inferno.mp3",
     }),
   ],
+  // database.xml's dragon: 600 at the square aimed at and the three before
+  // it, falling off by 0.75 a square.
+  [
+    "dragon",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 600,
+      damageType: "magic",
+      bonusRange: { xMin: -3, xMax: 0, yMin: 0, yMax: 0 },
+      attack: { ...stats().attack, aoeDamageConservation: 0.75 },
+    }),
+  ],
   // Triples its wearer's power: enough for a big attack.
   [
     "rage",
@@ -852,23 +869,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
     "scroll",
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
-  // The two powers whose hits land column by column (see castHitDelay),
-  // each reaching a tile either side of where it's cast; the typhoon also
+  // The other power whose hits land column by column (see castHitDelay),
+  // besides the dragon: reaching a tile either side of where it's cast, it
   // pushes what it hits two squares aside.
-  ...["dragon", "typhoon"].map(
-    (name) =>
-      [
-        name,
-        item({
-          kind: "power",
-          deployTarget: "gameBoard",
-          deployRelation: null,
-          power: 100,
-          aoeRadius: 1,
-          attack: { ...stats().attack, knockback: name === "typhoon" ? 2 : 0 },
-        }),
-      ] as const,
-  ),
+  [
+    "typhoon",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 100,
+      aoeRadius: 1,
+      attack: { ...item({}).attack, knockback: 2 },
+    }),
+  ],
   // The real typhoon's kind: a push that does no damage.
   [
     "gust",
@@ -3859,6 +3873,28 @@ test("a spell cast on the board can go anywhere, and hits the enemies where it l
       .startsWith(`inferno explodes at (3,2) for ${lost} total damage`),
   );
   ok(heard("sound/Inferno.mp3"), "its sound plays as it's cast");
+});
+
+test("the dragon breathes down a line: the square it's dropped on and the three before it, each a quarter less than the next", async () => {
+  const { game } = await board(
+    [
+      placed("knight", 0, 0),
+      ...[1, 2, 3, 4, 5].map((x) => placed("orc", x, 2, 1)),
+      placed("orc", 4, 3, 1),
+    ],
+    {},
+    { hand: ["dragon"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  const hpAt = (x: number, y: number) =>
+    game.game.units.find((u) => u.x === x && u.y === y)!.hp;
+  // 600 x 0.421875, 0.5625, 0.75 and 1, each rounded to 5.
+  deepEqual(
+    [1, 2, 3, 4, 5].map((x) => hpAt(x, 2)),
+    [745, 665, 550, 400, 1000],
+  );
+  equal(hpAt(4, 3), 1000, "nothing off its line");
 });
 
 test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
@@ -9068,23 +9104,25 @@ test("a unit's art stands where its type's anchor hangs its puppet's box, mirror
 // --- more combat detail -------------------------------------------------------
 
 test("the dragon's breath lands 1.2s in on its own column and sooner a column off; the typhoon 0.3s in, a little later each column out", async () => {
-  const cast = async (power: string) => {
+  /** Casts `power` on (x, 2), with orcs on 3,2 and 4,2: the one in column `x` and the one a column off. */
+  const cast = async (power: string, x: number) => {
     const b = await board(
       [placed("knight", 0, 0), placed("orc", 3, 2, 1), placed("orc", 4, 2, 1)],
       {},
       { hand: [power] },
     );
+    const orcs = b.game.game.units.filter((u) => u.typeName === "orc");
+    const onColumn = orcs.find((u) => u.x === x)!;
+    const oneOff = orcs.find((u) => u !== onColumn)!;
     b.game.handleHandClick(0);
-    b.game.handleTileClick(3, 2);
-    const [onColumn, oneOff] = b.game.game.units.filter(
-      (u) => u.typeName === "orc",
-    );
+    b.game.handleTileClick(x, 2);
     const hit = (u: { id: number }) =>
       b.frames.at(-1)!.healthBarOpacity.has(u.id);
-    return { ...b, onColumn: onColumn!, oneOff: oneOff!, hit };
+    return { ...b, onColumn, oneOff, hit };
   };
 
-  let b = await cast("dragon");
+  // On 4,2: its line runs back over 3,2.
+  let b = await cast("dragon", 4);
   b.advance(640);
   equal(b.hit(b.oneOff), false);
   b.advance(20); // 0.66s: 0.9 - 0.25 a column
@@ -9098,7 +9136,7 @@ test("the dragon's breath lands 1.2s in on its own column and sooner a column of
   // the column each unit ends up in (the visuals read the unit's x after
   // the executor has moved it, 0x4302c5) - the orcs from 3,2 and 4,2 on
   // 5,2 and 6,2.
-  b = await cast("typhoon");
+  b = await cast("typhoon", 3);
   deepEqual([b.onColumn.x, b.oneOff.x], [5, 6]);
   b.advance(410);
   equal(b.hit(b.onColumn), false);
@@ -9174,7 +9212,7 @@ test("a unit a spell kills outright fades from its own column's hit, not the spe
   );
   const skeleton = unit("skeleton");
   game.handleHandClick(0);
-  game.handleTileClick(4, 2); // a column off: its hit lands at 0.65s
+  game.handleTileClick(6, 2); // a column past it: its hit lands at 0.65s
   const opacityAfter = (ms: number) => advance(ms).unitOpacity.get(skeleton.id);
   equal(opacityAfter(640), undefined, "not hit yet");
   near(opacityAfter(60)!, 0.9, "0.05s into its 0.5s fade");
@@ -9295,7 +9333,7 @@ test("a spell's ending starts 2s after it's cast, in game time, even after an at
   game.handleTileClick(3, 2); // an attack that doesn't win
   advance(2000);
   game.handleHandClick(0);
-  game.handleTileClick(4, 0); // a column off the skeleton: its hit at 0.65s
+  game.handleTileClick(6, 0); // a column past the skeleton: its hit at 0.65s
   advance(650);
   advance(800); // its death's slow motion: 0.08s
   advance(1260); // 1.99s, its 0.5s fade long over

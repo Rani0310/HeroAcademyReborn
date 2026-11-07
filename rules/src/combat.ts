@@ -173,21 +173,35 @@ export interface AreaCastSpec {
   knockback: number;
   attachOnHit: BuffSpec[];
   /**
-   * For a power aimed at a unit rather than a tile (the Pulverizer): that
-   * unit takes the full hit and the rest of the blast `aoeDamageConservation`
-   * of it, and with `aoeOnlyAgainstCrystals` there's no rest of the blast
-   * unless the target is a crystal. Absent for a power dropped on a tile,
-   * where everything in the blast takes the full hit.
+   * For a power aimed at a unit rather than a tile (the Pulverizer): with
+   * `aoeOnlyAgainstCrystals` there's no rest of the blast unless that unit
+   * is a crystal. Absent for a power dropped on a tile.
    */
   primaryTarget?: {
     unitId: number;
-    aoeDamageConservation: number;
     aoeOnlyAgainstCrystals: boolean;
   };
+  /**
+   * The caster type's AOEDamageConservation. Each unit in the blast takes
+   * it to the power of its distance in squares from `impact` - the larger
+   * of the two offsets - so the square aimed at takes the full hit
+   * (FUN_0044e760, called with the unit's square and the impact at
+   * 0x42c53e). The dragon's 0.75 falls off down its line; the Pulverizer's
+   * splash, a square off its target, takes its ⅓. Absent: 1, the AttackInfo
+   * constructor's, and everyone takes the full hit.
+   */
+  aoeDamageConservation?: number;
   /** For a power that hands what its blast took to the caster's side (Soul Harvest). Absent for every other power. */
   transferToAllies?: TransferToAllies;
-  /** The caster type's `<BonusRange>` box (see UnitStats.bonusRange), which the blast reaches on top of `aoeRadius` - the train's column. Absent: no box, as for every dock power. */
+  /** The caster type's `<BonusRange>` box (see UnitStats.bonusRange), which the blast reaches on top of `aoeRadius` - the train's column, the dragon's line. Absent: no box. */
   bonusRange?: BonusRange;
+  /**
+   * `<AsymmetricTargeting/>` on the caster type (`+0x19e & 4`, 0x48fefd):
+   * for a player-1 caster the case turns `bonusRange` round left to right,
+   * to `-xMax..-xMin` (0x42c216-0x42c266), so the dragon's line runs back
+   * toward whichever side cast it.
+   */
+  asymmetricTargeting?: boolean;
   /** `<AutoStomp/>` on the caster type (see UnitStats.autoStomp): whoever the cast knocks out is stomped, and so is a body on `impact`. */
   autoStomp?: boolean;
   /** `<Vaporize/>` on the caster type (see UnitStats.vaporize): every body in the blast is stomped. */
@@ -1348,11 +1362,11 @@ function sweepAside(
 /**
  * Works out an AoE spell dropped straight onto a board tile with no
  * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
- * enemy of the caster within `cast.aoeRadius` of `impact` takes the same
- * full hit (unlike an attacking unit's AoE, there's no single "primary"
- * target getting more than its splash neighbours - that's how these spells
- * actually read). The caster's own units are spared, as the action
- * executor's CastPower case (FUN_0042bb40 case 8,
+ * enemy of the caster within `cast.aoeRadius` of `impact`, or its
+ * `bonusRange` box, takes the hit, scaled by its distance from `impact`
+ * (see AreaCastSpec.aoeDamageConservation; every power but the dragon and
+ * the Pulverizer leaves it at 1, the full hit). The caster's own units are
+ * spared, as the action executor's CastPower case (FUN_0042bb40 case 8,
  * re/findings/steam_ally_ability_big_0042bb40.c) skips any unit on the
  * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`).
  * Not ported: it also hits an `<AttackableByAll/>` unit (the bamboo) on
@@ -1362,9 +1376,10 @@ function sweepAside(
  *
  * The train (see train.ts) is a cast like any other, by its TrainHazard
  * type, and uses the rest of what the case does: a `bonusRange` box on top
- * of the radius (withinBlast), friendly fire that can't take one of the
- * caster's own units below CAST_ALLY_HP_FLOOR, and `vaporize`/`autoStomp`
- * stomps (see AreaCastResult.stomped).
+ * of the radius (withinBlast) - which the dragon has too, its line -
+ * friendly fire that can't take one of the caster's own units below
+ * CAST_ALLY_HP_FLOOR, and `vaporize`/`autoStomp` stomps (see
+ * AreaCastResult.stomped).
  */
 export function resolveAreaCast(
   state: GameState,
@@ -1379,20 +1394,24 @@ export function resolveAreaCast(
     if (!primary) throw new Error(`resolveAreaCast: no unit with id ${unitId}`);
     if (aoeOnlyAgainstCrystals && !primary.stats.victoryUnit) radius = 0;
   }
-  const box = cast.bonusRange ?? NO_BONUS_RANGE;
+  const { xMin, xMax, yMin, yMax } = cast.bonusRange ?? NO_BONUS_RANGE;
+  const box =
+    cast.asymmetricTargeting && cast.casterPlayer === 1
+      ? { xMin: -xMax, xMax: -xMin, yMin, yMax }
+      : { xMin, xMax, yMin, yMax };
   const blast = state.units.filter(
     (u) =>
       (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
       withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
   );
+  const conservation = cast.aoeDamageConservation ?? 1;
   const targets: TargetShare[] = blast
     .filter((u) => !u.knockedOut)
     .map((unit) => ({
       unit,
       damageFactor:
-        cast.primaryTarget && unit !== primary
-          ? cast.primaryTarget.aoeDamageConservation
-          : 1,
+        conservation **
+        Math.max(Math.abs(unit.x - impact.x), Math.abs(unit.y - impact.y)),
       incomingCap:
         unit.player === cast.casterPlayer
           ? unit.hp - CAST_ALLY_HP_FLOOR

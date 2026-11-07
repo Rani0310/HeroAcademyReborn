@@ -3449,6 +3449,51 @@ Ported in `client/src/game-controller.ts` `castHitDelay()`, and the train
 case in `trainHitDelay()` (see "The TF2 train"). The heal case is `#castPower`'s
 `CAST_HEAL_SECONDS` (see "Soul Harvest").
 
+### The dragon's line (confirmed 2026-11-06)
+
+The Shaolin dragon (Power 600, Magic, `AOERadius` 0) breathes down a row:
+`<BonusRange XMin="-3" XMax="0" Y="0"/>`, `<AsymmetricTargeting/>` and
+`<AttackInfo AOEDamageConservation="0.75"/>`. Read from raw disassembly of
+the CastPower case (`FUN_0042bb40` case 8):
+
+- **The box.** Before its gather (board vtable `0x68`, `FUN_00453320`,
+  called at `0x42c2ca`), the case passes the power type's BonusRange as two
+  corners, `(XMin, YMin)` and `(XMax, YMax)` (`0x42c268`-`0x42c29f`). That's
+  the same path the train's column takes (see "The TF2 train").
+- **Turned round for player 1.** `<AsymmetricTargeting/>` sets type flag
+  `+0x19e & 4` (`0x48fefd`, string `0x5237d8`). With it, and the power's
+  player (`+0x2c`) 1, the corners become `(-XMax, YMin)` and
+  `(-XMin, YMax)` (`0x42c216`-`0x42c266`). So player 0's dragon covers the
+  square aimed at and the three to its left; player 1's, the three to its
+  right. The flag's one other reader, `0x4308ca` in the cast visuals, sets
+  a flag for the same case before the deploy effect is made, which is
+  likely its mirroring.
+- **The share** (`FUN_0044e760`, called at `0x42c53e` with the unit's
+  square and the square aimed at). 1.0 on the square itself. Otherwise,
+  for a type without `whirlwind` (`+0x75`), it's the conservation (`+0x4c`)
+  multiplied in once per square of distance. The distance is the larger of
+  `|dx|` and `|dy|` (`0x44e7bd`-`0x44e7d7`), in float32 steps. For the
+  dragon that's 600, 450, 337 and 253 down the line, before Resist and the
+  rounding to 5. Every other power but the Pulverizer leaves conservation
+  at 1. The Pulverizer's radius-1 splash is only ever 1 square off, so its
+  share is the flat ⅓ the remake already gave it.
+
+Ported in `rules/src/combat.ts` (`AreaCastSpec.aoeDamageConservation`,
+`asymmetricTargeting`, the box in `resolveAreaCast`), and
+`client/src/data-loader.ts` (`PowerupInfo.bonusRange`) into the
+GameController's `#castPower`. The remake used to give a dock power no
+box, so the dragon hit only the square it was dropped on. The timing was
+already ported (see "When" above). Not ported in the client: anything for
+a player-1 caster, since only player 0 casts there. Once one can, the
+client has to read `<AsymmetricTargeting/>` and pass it, and mirror the
+effect.
+
+On Dragon Breath (challenge125) this wins with all five AP: the dragon on
+6,2 (priestess and impaler down, the necromancer at 5,2 on 350), the dragon
+on 7,3 (priestess and impaler down, the necromancer at 5,3 on 145), the
+poisoner on the necromancer at 5,2, the sword on the one at 5,3 (its hit
+carries on to 5,2 for the combo), and the monk on the impaler at 2,2.
+
 ### The typhoon: a cast's push, and its sweep (confirmed 2026-10-12)
 
 The Tribe's typhoon (`<Power>0</Power>`, `AOERadius` 10, `knockback="2"`,
