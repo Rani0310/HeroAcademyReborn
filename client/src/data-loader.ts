@@ -646,6 +646,7 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
       effect: childText(el, "Effect") ?? "",
       zOrder: childInt(el, "ZOrder", 0),
       offsetY: childInt(el, "OffsetY", 0),
+      maxCount: childInt(el, "MaxCount", 0),
     });
   }
   return byType;

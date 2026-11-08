@@ -991,6 +991,81 @@ function crystalDebuffPose(
   return { clip: show.loop, t: loopDur > 0 ? t % loopDur : 0 };
 }
 
+/**
+ * A counted aura on one unit (AuraInfo.maxCount - the Shaolin's combo
+ * wisps): how many copies show, how many showed before its last change,
+ * and when that change came - null for none since it was first seen.
+ */
+interface CountedAura {
+  count: number;
+  from: number;
+  changedMs: number | null;
+}
+
+/** How long a clip action's cross-fade into the clip it hands over to takes (0x519e40, FUN_00497bb0). */
+const NEXT_CLIP_BLEND_SECONDS = 0.15;
+
+/**
+ * Every copy `aura` shows on `puppet` at `animMs`, as the original's
+ * FUN_0043d920 keeps them: one node per buff, each running the same
+ * one-wisp puppet `i / count` of the way round its Idle loop, so they
+ * circle evenly spaced. When the count changes, every copy still shown
+ * plays Play from its start (0x43da29), then crosses into its Idle at
+ * that phase over 0.15s (the clip action's hand-over, 0x497bb0); every
+ * copy no longer shown plays Death from its start and goes (0x43db8c).
+ * First seen - a board opening, an undo - each just loops its Idle at its
+ * phase, the original's unanimated path (0x43dab4).
+ */
+function countedAuraPoses(
+  aura: CountedAura,
+  puppet: AnimatedPuppet,
+  animMs: number,
+): PuppetPose[] {
+  const idleDur = clipDuration(puppet, "Idle");
+  const loop = (t: number) => (idleDur > 0 ? t % idleDur : 0);
+  const since =
+    aura.changedMs === null ? null : (animMs - aura.changedMs) / 1000;
+  const poses: PuppetPose[] = [];
+  for (let i = 0; i < aura.count; i++) {
+    const phase = (i / aura.count) * idleDur;
+    if (since === null) {
+      poses.push(poseAt(puppet, "Idle", loop(animMs / 1000 + phase)));
+      continue;
+    }
+    const playDur = clipDuration(puppet, "Play");
+    if (since < playDur) {
+      poses.push(poseAt(puppet, "Play", since));
+      continue;
+    }
+    const idleT = since - playDur;
+    const blend: ClipBlend | null =
+      idleT < NEXT_CLIP_BLEND_SECONDS
+        ? {
+            name: "Play",
+            t: playDur,
+            weight: 1 - idleT / NEXT_CLIP_BLEND_SECONDS,
+          }
+        : null;
+    poses.push(
+      poseAt(
+        puppet,
+        "Idle",
+        loop(phase + idleT),
+        undefined,
+        null,
+        undefined,
+        blend,
+      ),
+    );
+  }
+  if (since !== null && since < clipDuration(puppet, "Death")) {
+    for (let i = aura.count; i < aura.from; i++) {
+      poses.push(poseAt(puppet, "Death", since));
+    }
+  }
+  return poses;
+}
+
 /** Every real `<EquipAnim>` value database.xml uses (see puppet-loader.ts's AnimName) - narrows a powerup's `equipAnim: string | null` before it's played, rather than trusting the XML's string blindly. */
 const EQUIP_ANIM_NAMES = new Set<string>([
   "UpgradeWeapon",
@@ -1502,6 +1577,8 @@ export class GameController {
    * #playEventReactions.
    */
   #premiumRingHeldUntilMs: Map<number, number> = new Map();
+  /** Each unit's counted auras (`${unitId}:${aura}`), as last drawn - see countedAuraPoses. */
+  #countedAuras: Map<string, CountedAura> = new Map();
   /** The crystal debuff's two puppets, once loaded - see CRYSTAL_DEBUFF_FRONT and #loadCrystalDebuff. */
   #crystalDebuffPuppets: {
     front: AnimatedPuppet;
@@ -3018,7 +3095,7 @@ export class GameController {
       for (const name of auraNames) {
         const auraPuppet = this.#auraPuppets.get(name);
         const info = this.#auras.get(name);
-        if (!puppet || !auraPuppet || !info) continue;
+        if (!puppet || !auraPuppet || !info || info.maxCount > 0) continue;
         // A premium-square ring plays its one-shot "Play" entrance for that
         // clip's own length once armed, then falls to the looping Idle;
         // every other aura just loops Idle.
@@ -3057,6 +3134,40 @@ export class GameController {
           zOrder: info.zOrder,
           at: this.#auraOffset(unit, puppet, auraPuppet, info.offsetY, facing),
         });
+      }
+      // A counted aura - the Shaolin's combo wisps - shows a copy for each
+      // buff of it, up to its MaxCount, and keeps drawing those on their way
+      // out after the buffs go. Seen at 0 too, so its first buff spins in.
+      for (const [name, info] of this.#auras) {
+        if (info.maxCount <= 0) continue;
+        const key = `${unit.id}:${name}`;
+        const count = Math.min(
+          info.maxCount,
+          unit.buffs.filter((b) => b.spec.aura === name).length,
+        );
+        let counted = this.#countedAuras.get(key);
+        if (!counted) {
+          counted = { count, from: count, changedMs: null };
+        } else if (counted.count !== count) {
+          counted = { count, from: counted.count, changedMs: this.#animMs };
+        }
+        this.#countedAuras.set(key, counted);
+        const auraPuppet = this.#auraPuppets.get(name);
+        if (!puppet || !auraPuppet) continue;
+        const at = this.#auraOffset(
+          unit,
+          puppet,
+          auraPuppet,
+          info.offsetY,
+          facing,
+        );
+        for (const pose of countedAuraPoses(
+          counted,
+          auraPuppet,
+          this.#animMs,
+        )) {
+          draws.push({ pose, zOrder: info.zOrder, at });
+        }
       }
       // A crystal's debuff, behind it and in front of it, the two puppets
       // playing the same clips. Both sit at the crystal node's anchor x on
@@ -5230,6 +5341,8 @@ export class GameController {
     this.#raisedAppearMs.clear();
     this.#deployPops.clear();
     this.#premiumRingHeldUntilMs.clear();
+    // Seen afresh, the original's unanimated rebuild: the wisps just circle.
+    this.#countedAuras.clear();
     this.#tierSwaps.clear();
     this.#fadingBodies.length = 0;
     this.#teleports.clear();

@@ -282,6 +282,13 @@ export interface AuraInfo {
   zOrder: number;
   /** how far above the bottom edge of the unit's box it hangs, in points - two puppet units each (see puppet-loader.ts's auraOffset). */
   offsetY: number;
+  /**
+   * `<MaxCount>`: above 0, the aura shows one copy of its effect for each
+   * buff of it the unit carries, up to this many, spaced evenly round its
+   * Idle loop - the Shaolin's combo wisps, 5 (see game-controller.ts's
+   * countedAuraPoses). 0 (absent): one copy, however many it carries.
+   */
+  maxCount: number;
 }
 
 /** One `<preplace>` entry from a puzzle XML file: a unit placed on the board before the player does anything. */

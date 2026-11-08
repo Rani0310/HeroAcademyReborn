@@ -148,6 +148,7 @@ const UBER: BuffSpec = {
 /** The Shaolin's combo debuff: Combo, gone as the turn ends, one per caster per unit. */
 const COMBO: BuffSpec = {
   ...buff("comboDebuff"),
+  aura: "ComboDebuff",
   effects: [{ kind: "combo" }],
   consume: "endOfTurn",
   onePerCasterPerUnit: true,
@@ -1736,6 +1737,28 @@ const AURA_XML = `<Puppet>
   <Anim type="Idle" name="aura/FadeIn"/>
 </Puppet>`;
 const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+/**
+ * The combo wisp: one orb, its clips telling themselves apart by how
+ * opaque it is - Play a steady quarter, the exit (typed "death", in lower
+ * case, as the real one is) three quarters, and Idle fading in over its 2s
+ * loop, so a copy's alpha says how far round it is.
+ */
+const WISP_XML = `<Puppet>
+  <Attachment name="orb" textureName="aura/ring.png"/>
+  <Part type="Orb" bone="BoneFade" defaultAttachment="orb"/>
+  <Anim type="Play" name="wisp/Play"/>
+  <Anim type="Idle" name="wisp/Idle"/>
+  <Anim type="death" name="wisp/Death"/>
+</Puppet>`;
+const steadyClip = (seconds: number, alpha: number) =>
+  `<clip name="c"><node name="BoneFade">` +
+  `<frame time="0" alpha="${alpha}"/><frame time="${seconds}" alpha="${alpha}"/>` +
+  `</node></clip>`;
+const WISP_CLIPS: Record<string, string> = {
+  Play: steadyClip(0.5, 64),
+  Death: steadyClip(0.5, 192),
+  Idle: FADE_IN_CLIP,
+};
 /** The paladin's aura: the same ring, its art 5 left of and 15 below its node, as PaladinAura01's. */
 const DEFIANCE_XML = AURA_XML.replace(
   "<Puppet>",
@@ -1920,13 +1943,27 @@ const VOLLEY_XML = TEST_PUPPET_XML.replace(
 );
 /** The board's aura table: which effect, drawn behind (< 0) or in front, how high. */
 const AURAS = new Map<string, AuraInfo>([
-  ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15 }],
-  ["PremiumSquarePower", { effect: "aura/power", zOrder: 1000, offsetY: 0 }],
-  ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
-  ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
-  ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
-  ["Defiance", { effect: "aura/defiance", zOrder: -10, offsetY: 0 }],
-  ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0 }],
+  ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15, maxCount: 0 }],
+  [
+    "PremiumSquarePower",
+    { effect: "aura/power", zOrder: 1000, offsetY: 0, maxCount: 0 },
+  ],
+  ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30, maxCount: 0 }],
+  ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5, maxCount: 0 }],
+  [
+    "PremiumSquareDefense",
+    { effect: "aura/still", zOrder: 1000, offsetY: 0, maxCount: 0 },
+  ],
+  [
+    "Defiance",
+    { effect: "aura/defiance", zOrder: -10, offsetY: 0, maxCount: 0 },
+  ],
+  ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0, maxCount: 0 }],
+  // The Shaolin's combo wisps: a copy per debuff, up to five.
+  [
+    "ComboDebuff",
+    { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 5 },
+  ],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -2162,6 +2199,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
       if (url.endsWith("/aura/defiance.Puppet")) return DEFIANCE_XML;
+      if (url.endsWith("/aura/wisp.Puppet")) return WISP_XML;
+      const wisp = /\/wisp\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (wisp && WISP_CLIPS[wisp]) return WISP_CLIPS[wisp];
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
       if (url.endsWith("/FadeIn.PuppetAnim")) return FADE_IN_CLIP;
       const clip = /\/(?:test|fx|proj|door|aura|sorc)\/(\w+)\.PuppetAnim$/.exec(
@@ -8244,6 +8284,99 @@ test("a Shaolin combo past its seventh step still strikes harder, but shows no n
   advance(510);
   await settle();
   deepEqual(advance(10).castEffects, []);
+});
+
+/** The combo board again, with the ogre drawn and the wisps' art: `wisps(ms)` moves on `ms` and says how opaque each of the ogre's wisps is - see WISP_XML. */
+async function wispBoard() {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("disciple", 2, 3), placed("ogre", 2, 2, 1)],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "disciple", "ogre"],
+  );
+  const ogre = b.unit("ogre");
+  const strikeFrom = (x: number, y: number) => {
+    b.game.handleTileClick(x, y);
+    b.game.handleTileClick(2, 2);
+  };
+  const wisps = (ms: number) =>
+    (b.advance(ms).auraPoses.get(ogre.id) ?? []).map((a) => a.pose[0]!.alpha);
+  return { ...b, ogre, strikeFrom, wisps };
+}
+const nearAll = (actual: number[], expected: number[]) => {
+  equal(actual.length, expected.length);
+  expected.forEach((e, i) => near(actual[i]!, e));
+};
+
+test("a unit the Shaolin strike wears a wisp for each combo debuff, spaced evenly round their loop - each spinning in with its Play, then into its place", async () => {
+  const { strikeFrom, wisps, advance } = await wispBoard();
+  deepEqual(wisps(10), [], "none yet");
+
+  strikeFrom(1, 2);
+  deepEqual(wisps(10), [0.25], "the first spins in");
+  // Halfway through the 0.15s glide from Play's end into the loop:
+  // 0.075s into the loop (0.0375) mixed half and half with Play's 0.25.
+  nearAll(wisps(565), [0.14375]);
+  // From the click's own frame: Play's 0.5s, then 0.66s into the 2s loop.
+  nearAll(wisps(585), [0.33]);
+  advance(3000);
+  await settle();
+
+  strikeFrom(2, 3);
+  deepEqual(wisps(10), [0.25, 0.25], "both spin in again");
+  // Half a loop apart: the second starts its loop 1s in.
+  nearAll(wisps(1150), [0.33, 0.83]);
+});
+
+test("the wisps go with their debuffs as the turn ends, each playing its exit - its own lower-case death clip - then gone", async () => {
+  const { game, strikeFrom, wisps, advance } = await wispBoard();
+  strikeFrom(1, 2);
+  wisps(10);
+  advance(3000);
+  game.endTurn();
+  deepEqual(wisps(10), [0.75]);
+  deepEqual(wisps(500), []);
+});
+
+test("a unit with more combo debuffs than MaxCount still shows five wisps", async () => {
+  const { ogre, wisps } = await wispBoard();
+  ogre.buffs = [90, 91, 92, 93, 94, 95].map((sourceUnitId) => ({
+    spec: COMBO,
+    sourceUnitId,
+  }));
+  equal(wisps(10).length, 5);
+});
+
+test("a wisp whose Idle has no length holds that clip's opening frame once it's spun in, as a still aura does", async () => {
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) =>
+    String(input).endsWith("/wisp/Idle.PuppetAnim")
+      ? Promise.resolve(new Response(STILL_CLIP))
+      : ours(input as RequestInfo)) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+  const { ogre, wisps } = await wispBoard();
+  ogre.buffs = [90, 91].map((sourceUnitId) => ({ spec: COMBO, sourceUnitId }));
+  wisps(10);
+  deepEqual(wisps(1000), [1, 1]);
+});
+
+test("after an undo the wisps left just circle, with no spin-in, as the original's rebuild does", async () => {
+  const { game, strikeFrom, wisps, advance } = await wispBoard();
+  strikeFrom(1, 2);
+  advance(3000);
+  await settle();
+  strikeFrom(2, 3);
+  advance(3000);
+  game.undo();
+  const [first] = wisps(10);
+  const [later] = wisps(100);
+  equal(wisps(0).length, 1);
+  // Play holds a steady quarter; the loop moves on.
+  near(later! - first!, 0.05);
 });
 
 test("a Shaolin unit's combo debuffs come off its targets as the turn ends", async () => {

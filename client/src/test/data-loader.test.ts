@@ -824,18 +824,26 @@ test("loadAuras: keyed by type, skips typeless rows, fills missing fields", asyn
   restore = mockFetch({
     "s.xml": `<settings>
       <Aura type="Weaken"><Effect>Effects/Weaken01</Effect><ZOrder>-1</ZOrder><OffsetY>12</OffsetY></Aura>
+      <Aura type="ComboDebuff"><MaxCount>5</MaxCount><Effect>Civ/Shaolin/Effects/ComboWisp</Effect></Aura>
       <Aura type="Shields"/>
       <Aura/>
     </settings>`,
   });
   const auras = await loadAuras("s.xml");
-  equal(auras.size, 2);
+  equal(auras.size, 3);
   deepEqual(auras.get("Weaken"), {
     effect: "Effects/Weaken01",
     zOrder: -1,
     offsetY: 12,
+    maxCount: 0,
   });
-  deepEqual(auras.get("Shields"), { effect: "", zOrder: 0, offsetY: 0 });
+  equal(auras.get("ComboDebuff")!.maxCount, 5);
+  deepEqual(auras.get("Shields"), {
+    effect: "",
+    zOrder: 0,
+    offsetY: 0,
+    maxCount: 0,
+  });
 });
 
 test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips incomplete rows", async () => {

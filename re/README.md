@@ -607,10 +607,42 @@ OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
 `dropEndOfTurnBuffs()` (run at the turn's end by `moves.ts` and the
 client's `endTurn`), `client/src/data-loader.ts`, and
 `client/src/game-controller.ts` (`comboEffect()`, spawned in `#attack`,
-preloaded in `#preloadEffects`). Not ported: the ComboWisp aura's count
-(`<MaxCount>5</MaxCount>`, `ComboWisp02`-`05`, the records'
-`mInitialComboDebuffs`/`mFinalComboDebuffs`), which still shows its first
-level only.
+preloaded in `#preloadEffects`).
+
+**The wisps** (confirmed 2026-11-07). A unit carrying combo debuffs has an
+orb circling it for each one: the `ComboDebuff` aura (type 25,
+`0x4271a7`), `<MaxCount>5</MaxCount>`. Read from raw disassembly:
+
+- **One node per debuff, all the same puppet.** The aura slot builder
+  (`FUN_0043d5a0`) makes `MaxCount` nodes of the row's one effect,
+  `ComboWisp` (a single orb), hidden, at the aura's place (`0x43d6b6`-
+  `0x43d829`). `ComboWisp02`-`05`, with two to five orbs each, are never
+  loaded.
+- **The count.** `FUN_0043d920(slot, animate, delay, ..., count)` gives up
+  on a count above MaxCount or the same as now (`0x43d930`-`0x43d93c`).
+  Adding a buff of the aura calls it with the slot's count + 1 (`0x43f4e6`),
+  at the hit's delay.
+- **Spaced round the loop.** Node `i` of `count` runs `Idle` from `i /
+  count` of the way through (`0x43da05`, the clip action's start fraction,
+  `FUN_00497870` → `0x497b70`). Idle turns the orb's master bone a full
+  circle in 1.5s, so the orbs are evenly spaced.
+- **A change, animated.** Every node still shown stops and replays `Play`
+  (0x1e, 0.5s: the orb spirals in from 120° and half size, fading up) from
+  its start. As that action ends it hands over to `Idle` at the node's
+  `i / count` phase, looping, with a 0.15s cross-fade (`0x497bb0`). Every
+  node no longer shown plays `Death` (0x15, the wisp's lower-case `death`,
+  matched by `_stricmp` in `FUN_00404120`) from its start, then hides
+  (`0x43db62`-`0x43dba5`). The board's resets (`0x42b489`, `0x44b4b0`) pass
+  0, so a turn's end sends them all out this way.
+- **Unanimated** (a view rebuilt): each shown node just loops `Idle` at its
+  phase (`0x43dab4`).
+
+Ported in `client/src/game-controller.ts` (`countedAuraPoses`,
+`#countedAuras`, drawn with the unit's auras, and cleared by an undo to
+give the unanimated rebuild), `client/src/data-loader.ts`
+(`AuraInfo.maxCount`) and assets' `findAnim` (clip types matched ignoring
+case). Not ported: the hit's delay. The remake shows every aura as its buff
+goes on, at the click, rather than when the hit lands.
 
 **The combo potion** (confirmed 2026-11-07). A dock item for an ally:
 `<Effect type="heal">1000</Effect>`, `<Effect type="SuperCombo"/>`,
