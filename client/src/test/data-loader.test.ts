@@ -192,6 +192,7 @@ const DB = `<database>
   <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
   <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo></entity>
   <entity name="armorlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect></BuffInfo></entity>
+  <entity name="monklike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">0.75</Effect><OnePerCaster/></BuffInfo></entity>
   <entity name="comboPotionlike"><Type>buff</Type><BuffInfo><Effect type="heal" target="Hitpoints" relativity="absolute">1000</Effect><Effect type="SuperCombo"/><ConsumeType>Attack</ConsumeType><Aura>ComboPotionAura</Aura></BuffInfo></entity>
 
   <entity name="weapon">
@@ -296,6 +297,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
     onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -313,6 +315,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
     onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -323,6 +326,7 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
     onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -343,6 +347,9 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   const potion = buffs.get("comboPotionlike")!;
   deepEqual(potion.effects, [{ kind: "superCombo" }]);
   equal(potion.consume, "onAttack");
+  // <OnePerCaster/>: the Monk's debuff, and only where it's written.
+  equal(buffs.get("monklike")!.onePerCaster, true);
+  equal(buffs.get("comboDebuff")!.onePerCaster, false);
   // Gear's max HP: armor's MaxHitpoints x1.1.
   deepEqual(buffs.get("armorlike")!.effects, [
     { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
@@ -562,6 +569,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
       onePerCasterPerUnit: false,
+      onePerCaster: false,
     },
     range: 1,
   });
@@ -755,6 +763,7 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
     onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some

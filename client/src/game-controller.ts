@@ -1448,6 +1448,7 @@ export class GameController {
     main: null,
     effect: null,
     lowWarning: null,
+    debuff: null,
   };
   /** The player banners' own art - see #loadPlayerBannerArt(). With no ribbon there are no banners at all; a missing colour mask or badge just isn't drawn. Their bars use #healthBarImages. */
   #playerBannerImages: {
@@ -2348,13 +2349,14 @@ export class GameController {
 
   /** Loads the real health-bar art - see #healthBarImages. Each of the 4 pieces loads independently; a missing one just falls back to a flat rect in render.ts rather than blocking the others. */
   async #loadHealthBarArt(): Promise<void> {
-    const [background, main, effect, lowWarning] = await Promise.all([
+    const [background, main, effect, lowWarning, debuff] = await Promise.all([
       loadTexture("UI/Health-Background.png"),
       loadTexture("UI/Health-MainBar.png"),
       loadTexture("UI/Health-EffectBar.png"),
       loadTexture("UI/Health-LowWarning.png"),
+      loadTexture("HP_Debuff.png"),
     ]);
-    this.#healthBarImages = { background, main, effect, lowWarning };
+    this.#healthBarImages = { background, main, effect, lowWarning, debuff };
     for (const [name, img] of Object.entries(this.#healthBarImages)) {
       if (!img) console.warn(`Health-bar art not found: "${name}"`);
     }
@@ -2920,6 +2922,7 @@ export class GameController {
     const helperIconOpacity = fadeOpacity(this.#helperIconFade, this.#animMs);
     const displayHp = new Map<number, number>();
     const effectHp = new Map<number, number>();
+    const healthBarLoss = new Map<number, number>();
 
     // Units gone from rules state stay drawn until their fade-out is done.
     this.#fadingBodies = this.#fadingBodies.filter(
@@ -3008,7 +3011,15 @@ export class GameController {
       // The bar showing for an HP change or a touch: fading in, up, or
       // fading out.
       const barOpacity = this.#healthBarOpacityOf(unit.id);
-      if (barOpacity !== null) healthBarOpacity.set(unit.id, barOpacity);
+      if (barOpacity !== null) {
+        healthBarOpacity.set(unit.id, barOpacity);
+        // The share of it a lowered max took (the original's 100 -
+        // maxPercent), by the buffs it's showing - so it comes with the
+        // hit that put the Monk's debuff on, as the aura does.
+        const shown = { ...unit, buffs: [...this.#shownBuffs(unit)] };
+        const loss = 1 - maxHpOf(shown) / maxHpOf(shown, true);
+        if (loss > 0) healthBarLoss.set(unit.id, loss);
+      }
       // Samples this unit's health bar on its way to its new value (see
       // #playEventReactions' #healthBarAnims.set), if it's not there yet.
       const hpAnim = this.#healthBarAnims.get(unit.id);
@@ -3710,6 +3721,7 @@ export class GameController {
       displayHp,
       effectHp,
       healthBarImages: this.#healthBarImages,
+      healthBarLoss,
       attackTargetRingImage: this.#attackTargetRingImage,
       healTargetRingImage: this.#healTargetRingImage,
       allyTargetRingImage: this.#allyTargetRingImage,

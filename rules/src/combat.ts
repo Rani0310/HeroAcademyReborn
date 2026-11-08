@@ -1,5 +1,5 @@
 import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
-import type { GameState, Unit } from "./state.js";
+import type { GameState, Unit, ActiveBuff } from "./state.js";
 import { inBounds, unitAt, roundToFive, createUnit, maxHpOf } from "./state.js";
 import {
   blockerOf,
@@ -842,42 +842,31 @@ function resolveHits(
       }
     }
 
+    // A hit that does anything goes through the HP pool (FUN_00448a70 at
+    // 0x448e81-0x448eba, FUN_004490e0), which keeps HP within 0 and the
+    // max HP: one on a unit above its max - its armor just destroyed -
+    // brings it down to the max at least.
     const hpBefore = unit.hp;
-    const hpAfter = Math.max(0, hpBefore - damage);
-    // A hit reports the HP it actually took off, not its full size: a
-    // 300 hit on a knight with 260 left shows 260. The original's damage
-    // function returns the pool's actual change too (FUN_00448a70).
-    damage = hpBefore - hpAfter;
-    const knockedOut = hpAfter <= 0 && !unit.knockedOut;
-    hpRemoved += damage;
+    let hpAfter =
+      damage > 0
+        ? Math.min(maxHpOf(unit), Math.max(0, hpBefore - damage))
+        : hpBefore;
+    // The leech takes what the damage function returned (FUN_00448a70),
+    // not what the buffs below take on top.
+    hpRemoved += hpBefore - hpAfter;
 
-    const hit: Hit = {
-      unitId: unit.id,
-      damage,
-      hpBefore,
-      hpAfter,
-      knockedOut,
-      blockedByBarrier,
-      combo,
-      ...(link && { chainLink: link }),
-    };
-
-    if (damage > 0) {
-      events.push({
-        type: "damage",
-        unitId: unit.id,
-        amount: damage,
-        hpBefore,
-        hpAfter,
-      });
-
+    // Its consume and attach events follow its damage event.
+    const buffEvents: GameEvent[] = [];
+    if (hpAfter < hpBefore) {
+      const removedHere: BuffRemoval[] = [];
+      const attachedHere: BuffAttachment[] = [];
       // Taking damage burns the target's on-damage buffs
       // (poisonerDebuff, physicalWeaknessDebuff, beer)...
       for (const buff of unit.buffs) {
         const c = buff.spec.consume;
         if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
-          consumed.push({ unitId: unit.id, buffName: buff.spec.name });
-          events.push({
+          removedHere.push({ unitId: unit.id, buffName: buff.spec.name });
+          buffEvents.push({
             type: "buffConsumed",
             unitId: unit.id,
             buffName: buff.spec.name,
@@ -904,13 +893,85 @@ function resolveHits(
         ) {
           continue;
         }
-        attached.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
-        events.push({
+        // A <OnePerCaster/> one (the Monk's debuff) first takes its
+        // caster's last one off whoever wears it, so a caster has one out
+        // at a time (FUN_0044cc70 at 0x44cd37, the board's FUN_00478a10 ->
+        // FUN_0044c7b0).
+        if (buffSpec.onePerCaster) {
+          for (const other of state.units) {
+            if (
+              other.buffs.some(
+                (b) =>
+                  b.spec.name === buffSpec.name &&
+                  b.sourceUnitId === sourceUnitId,
+              )
+            ) {
+              const removal = {
+                unitId: other.id,
+                buffName: buffSpec.name,
+                sourceUnitId,
+              };
+              if (other.id === unit.id) removedHere.push(removal);
+              else consumed.push(removal);
+              buffEvents.push({
+                type: "buffConsumed",
+                unitId: other.id,
+                buffName: buffSpec.name,
+              });
+            }
+          }
+        }
+        attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
+        buffEvents.push({
           type: "buffAttached",
           unitId: unit.id,
           buffName: buffSpec.name,
         });
       }
+      // Each goes on through the equip routine, which runs a buff's HP
+      // through the pool even when it heals nothing (FUN_0044bef0 at
+      // 0x44c0ac-0x44c106): HP comes down to the max with it on. The
+      // Monk's debuff takes a 1200 HP knight's max to 950 as it lands, so
+      // his 120 hit on him at full leaves him on 950 - 250 in all.
+      if (attachedHere.length > 0) {
+        hpAfter = Math.min(
+          hpAfter,
+          maxHpOf({
+            ...unit,
+            buffs: buffsAfter(unit.buffs, removedHere, attachedHere),
+          }),
+        );
+      }
+      consumed.push(...removedHere);
+      attached.push(...attachedHere);
+    }
+
+    // A hit reports the HP it actually took off, not its full size: a
+    // 300 hit on a knight with 260 left shows 260. The original's damage
+    // function returns the pool's actual change too (FUN_00448a70).
+    damage = hpBefore - hpAfter;
+    const knockedOut = hpAfter <= 0 && !unit.knockedOut;
+
+    const hit: Hit = {
+      unitId: unit.id,
+      damage,
+      hpBefore,
+      hpAfter,
+      knockedOut,
+      blockedByBarrier,
+      combo,
+      ...(link && { chainLink: link }),
+    };
+
+    if (damage > 0) {
+      events.push({
+        type: "damage",
+        unitId: unit.id,
+        amount: damage,
+        hpBefore,
+        hpAfter,
+      });
+      events.push(...buffEvents);
     }
 
     // Knockback applies whether or not the hit was lethal - a killed unit
@@ -1689,6 +1750,27 @@ function applyHits(
     if (unit) attachBuff(unit, spec, sourceUnitId);
   }
   return died;
+}
+
+/** `buffs` once `removals` are taken off (as dropBuffs takes them) and `attachments` put on, in that order - what a hit unit wears after it. */
+function buffsAfter(
+  buffs: readonly ActiveBuff[],
+  removals: readonly BuffRemoval[],
+  attachments: readonly BuffAttachment[],
+): ActiveBuff[] {
+  const after = buffs.slice();
+  for (const { buffName, sourceUnitId } of removals) {
+    const i = after.findIndex(
+      (b) =>
+        b.spec.name === buffName &&
+        (sourceUnitId === undefined || b.sourceUnitId === sourceUnitId),
+    );
+    if (i !== -1) after.splice(i, 1);
+  }
+  for (const { spec, sourceUnitId } of attachments) {
+    after.push({ spec, sourceUnitId });
+  }
+  return after;
 }
 
 /** Takes each of `removals` off its unit (mutating `state`): one buff of that name, the first it finds, for each. */

@@ -84,6 +84,15 @@ export interface BuffSpec {
    * (0x44b9ad-0x44b9c3, 0x44bab5). Other casters' still go on.
    */
   onePerCasterPerUnit: boolean;
+  /**
+   * `<OnePerCaster/>` (BuffInfo `+0x20`, parsed at 0x48cd44; monkDebuff,
+   * and the shield and spottingBuff items): its caster has one out at a
+   * time. An attack's hit that puts one on takes the caster's last one off
+   * every unit first (FUN_0044cc70 at 0x44cd37). The heal's attach
+   * (0x448073) and the knockout routine (0x44fb19) check it too, but
+   * nothing shipped goes on that way; the dock's equip doesn't.
+   */
+  onePerCaster: boolean;
 }
 
 /**

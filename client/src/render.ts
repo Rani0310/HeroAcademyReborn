@@ -638,6 +638,8 @@ export interface HealthBarImages {
   main: HTMLImageElement | null;
   effect: HTMLImageElement | null;
   lowWarning: HTMLImageElement | null;
+  /** HP_Debuff.png: the striped end over the share of the bar a lowered max HP took (see RenderState.healthBarLoss). */
+  debuff: HTMLImageElement | null;
 }
 
 /**
@@ -999,6 +1001,8 @@ export interface RenderState {
   effectHp: Map<number, number>;
   /** See HealthBarImages - loaded once by game-controller.ts's #loadHealthBarArt(), not per-unit state. */
   healthBarImages: HealthBarImages;
+  /** Unit id -> the share of its health bar, 0..1, that a lowered max HP (the Monk's debuff) took off its end, drawn in HealthBarImages.debuff. A unit with no entry has none. */
+  healthBarLoss: Map<number, number>;
   /** The real attack-target reticle (AttackReticle.png, see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing: missing art stays missing rather than being faked). */
   attackTargetRingImage: HTMLImageElement | null;
   /** The real heal-target reticle (HealReticle.png, the green twin of the attack one - see game-controller.ts) - null only if it failed to load, in which case no reticle is drawn at all (see #drawTargetRing). */
@@ -1306,6 +1310,7 @@ export class Renderer {
               state.healthBarOpacity.get(unit.id) ?? 0,
               hp,
               state.effectHp.get(unit.id) ?? hp,
+              state.healthBarLoss.get(unit.id) ?? 0,
               state.healthBarImages,
               state.unitOpacity.get(unit.id) ?? 1,
               state.helperIcons.get(unit.id) ?? [],
@@ -3034,6 +3039,8 @@ export class Renderer {
     healthBarOpacity: number,
     hp: number,
     effectHp: number,
+    /** See RenderState.healthBarLoss. */
+    healthBarLoss: number,
     healthBarImages: HealthBarImages,
     /** 0..1 - below 1 only while teleporting (see RenderState.unitOpacity); the health bar waits until it's solid again. */
     opacity: number,
@@ -3106,6 +3113,7 @@ export class Renderer {
         ts,
         hp,
         effectHp,
+        healthBarLoss,
         healthBarImages,
       );
       this.ctx.restore();
@@ -3189,6 +3197,7 @@ export class Renderer {
     ts: number,
     hp: number,
     effectHp: number,
+    loss: number,
     images: HealthBarImages,
   ): void {
     const { ctx } = this;
@@ -3197,7 +3206,12 @@ export class Renderer {
     const barX = anchorX - barWidth / 2;
     const barY = anchorY - ts * HEALTH_BAR_HEIGHT_ABOVE_FEET;
 
-    const maxHp = maxHpOf(unit);
+    // Against the max HP with only what raises it: the original's fill is
+    // the HP fraction times the max HP over that (FUN_00486eb0's
+    // maxPercent, stored by FUN_0042a050 at 0x42a0ef and its three twins),
+    // so the Monk's debuff doesn't stretch it - its share shows at the
+    // end instead.
+    const maxHp = maxHpOf(unit, true);
     const healthFraction = Math.max(0, hp / maxHp);
     const effectFraction = Math.max(0, effectHp / maxHp);
 
@@ -3250,6 +3264,22 @@ export class Renderer {
           ? "#5cd65c"
           : "#e0c23c";
       ctx.fillRect(barX, barY, barWidth * healthFraction, barHeight);
+    }
+
+    // The share a lowered max took, over the fill from the bar's far end:
+    // the HP_Debuff progress timer, stretched to the main bar's size and
+    // filling the other way (FUN_004868a0 at 0x486d4c-0x486e81, set to
+    // 100 - maxPercent at 0x487098-0x4870c0).
+    if (loss > 0 && images.debuff) {
+      this.#drawBarFraction(
+        images.debuff,
+        barX,
+        barY,
+        barWidth,
+        barHeight,
+        loss,
+        true,
+      );
     }
   }
 }

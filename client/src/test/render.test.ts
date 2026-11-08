@@ -116,7 +116,9 @@ function state(over: Partial<RenderState> = {}): RenderState {
       main: null,
       effect: null,
       lowWarning: null,
+      debuff: null,
     },
+    healthBarLoss: new Map(),
     attackTargetRingImage: null,
     healTargetRingImage: null,
     allyTargetRingImage: null,
@@ -986,6 +988,7 @@ function healthBarArt() {
     main: image("main", 154, 18),
     effect: image("effect", 154, 18),
     lowWarning: image("low", 154, 18),
+    debuff: image("debuff", 78, 11),
   };
 }
 // A unit on tile (1,2) gets a 140px bar, 230px above its feet.
@@ -1101,6 +1104,84 @@ test("draw: a health bar is filled against the max HP the unit's gear gives it, 
     105,
     BAR_HEIGHT,
   ]);
+});
+
+test("draw: a health bar fills against the max HP without what lowers it, and draws the share a lowered max took at its end", () => {
+  const { draw } = setup();
+  const art = healthBarArt();
+  // 100 HP, halved by a debuff to 50: 40 of 100 on the bar, not 80.
+  const u = unit(1, 2, {
+    hp: 40,
+    stats: { hitpoints: 100 } as Unit["stats"],
+    buffs: [
+      {
+        spec: {
+          name: "debuff",
+          effects: [
+            {
+              kind: "modifyStat",
+              stat: "maxHitpoints",
+              mode: "multiply",
+              value: 0.5,
+            },
+          ],
+        } as Unit["buffs"][number]["spec"],
+        sourceUnitId: 0,
+      },
+    ],
+  });
+  const calls = draw({
+    units: [u],
+    healthBarOpacity: new Map([[u.id, 1]]),
+    healthBarImages: art,
+    healthBarLoss: new Map([[u.id, 0.5]]),
+  });
+  nearAll(drawsOf(calls, art.main)[0]!, [
+    0,
+    0,
+    61.6,
+    18,
+    230,
+    340,
+    56,
+    BAR_HEIGHT,
+  ]);
+  // The other half, from the far end, stretched to the bar - over the fill.
+  nearAll(drawsOf(calls, art.debuff)[0]!, [
+    39,
+    0,
+    39,
+    11,
+    300,
+    340,
+    70,
+    BAR_HEIGHT,
+  ]);
+  ok(drawIndex(calls, art.debuff) > drawIndex(calls, art.main));
+});
+
+test("draw: no share lost, or no art for it, draws no striped end", () => {
+  const { draw } = setup();
+  const art = healthBarArt();
+  const u = unit(1, 2, { hp: 60 });
+  const bar = (over: Partial<RenderState>) =>
+    draw({
+      units: [u],
+      healthBarOpacity: new Map([[u.id, 1]]),
+      healthBarImages: art,
+      ...over,
+    });
+  equal(drawsOf(bar({}), art.debuff).length, 0);
+  equal(
+    drawsOf(
+      bar({
+        healthBarImages: { ...art, debuff: null },
+        healthBarLoss: new Map([[u.id, 0.25]]),
+      }),
+      art.debuff,
+    ).length,
+    0,
+  );
 });
 
 test("draw: mid-drain, a yellow trail shows the health just lost behind the shrinking fill", () => {
@@ -2967,6 +3048,7 @@ const BAR = {
   main: image("barMain", 154, 18),
   effect: image("barTrail", 154, 18),
   lowWarning: image("barLow", 154, 18),
+  debuff: image("barDebuff", 78, 11),
 };
 
 /** The banners drawn on the board's own 960x720 canvas: its middle is x 480, and a point is 2 pixels. */
@@ -3201,6 +3283,7 @@ test("player banners: the bars' other pieces each draw only when loaded", () => 
         main: BAR.main,
         effect: null,
         lowWarning: null,
+        debuff: null,
       },
     },
   );

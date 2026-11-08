@@ -138,6 +138,7 @@ const buff = (name: string): BuffSpec => ({
   consumesAllOthers: false,
   unequipWithOngoingEnd: false,
   onePerCasterPerUnit: false,
+  onePerCaster: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -153,6 +154,16 @@ const COMBO: BuffSpec = {
   effects: [{ kind: "combo" }],
   consume: "endOfTurn",
   onePerCasterPerUnit: true,
+};
+
+/** The Shaolin Monk's debuff: max HP x0.75, its caster's one out at a time. */
+const MONK_DEBUFF: BuffSpec = {
+  ...buff("monkDebuff"),
+  aura: "MonkDebuff",
+  effects: [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 0.75 },
+  ],
+  onePerCaster: true,
 };
 
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
@@ -593,6 +604,15 @@ const DATABASE = new Map<string, UnitStats>([
       attack: { ...stats().attack, attachOnHit: [COMBO] },
     }),
   ]),
+  // A Shaolin Monk: his hit leaves his max HP debuff.
+  [
+    "abbot",
+    stats({
+      name: "abbot",
+      comboCapable: true,
+      attack: { ...stats().attack, attachOnHit: [MONK_DEBUFF] },
+    }),
+  ],
   // The warrior: knocks out a Wounded unit outright.
   [
     "executioner",
@@ -2736,6 +2756,7 @@ test("a hit that changes no health shows no health bar", async () => {
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
       onePerCasterPerUnit: false,
+      onePerCaster: false,
     },
     sourceUnitId: orc.id,
   });
@@ -5639,6 +5660,7 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
       onePerCasterPerUnit: false,
+      onePerCaster: false,
     },
     sourceUnitId: orc.id,
   });
@@ -9222,6 +9244,7 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
     'Heal-cross art not found: "HealingCross"',
     'Swap smoke art not found: "NinjaSmoke_Top"',
     'Health-bar art not found: "background"',
+    'Health-bar art not found: "debuff"',
   ]) {
     ok(warned(text), text);
   }
@@ -11098,6 +11121,35 @@ test("only a tap on one of your own pieces leaves the touch up: a tile in the ra
     "an empty slot",
   );
   equal(await held([0, 0, 0], WITH_CRYSTAL, ["crystal"]), false, "a crystal");
+});
+
+test("the Monk's debuff: the bar's end shows the quarter his hit took off the max, from the hit", async () => {
+  const { game, advance, unit } = await artBoard(
+    [placed("abbot", 2, 2), placed("orc", 3, 2, 1)],
+    ["abbot", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  // A touch puts the bars up; let go, and the attack goes in while the
+  // orc's still shows.
+  game.touchBegan(null, 3, 2);
+  advance(50);
+  game.touchEnded(true);
+  game.handleTileClick(3, 2);
+  // 300 off 1000 is 700, under the new 750: it keeps 700.
+  equal(orc.hp, 700);
+  const before = advance(60);
+  ok(before.healthBarOpacity.has(orc.id));
+  equal(before.healthBarLoss.has(orc.id), false, "not before the hit");
+  const after = advance(700);
+  equal(after.healthBarLoss.get(orc.id), 0.25, "from the hit");
+});
+
+test("the bar's striped end is HP_Debuff.png", async () => {
+  const { frames } = await board(STANDARD, {}, {}, [], {
+    "HP_Debuff.png": { w: 78, h: 11 },
+  });
+  equal(frames.at(-1)!.healthBarImages.debuff?.naturalWidth, 78);
 });
 
 test("a touch snaps every bar to its unit's health now, even mid-hit", async () => {

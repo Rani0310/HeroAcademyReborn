@@ -86,6 +86,7 @@ function carrying(unit: Unit, ...names: string[]): Unit {
         consumesAllOthers: false,
         unequipWithOngoingEnd: false,
         onePerCasterPerUnit: false,
+        onePerCaster: false,
       },
       sourceUnitId: unit.id,
     });

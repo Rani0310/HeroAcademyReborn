@@ -598,10 +598,12 @@ preplaced armor, weapon and resist helm (Defense 40, Resist 20, and
 1200/1200 HP; see "A puzzle's preplaced gear" and "Gear's max HP").
 Played through the harness (2026-11-08), the Windblade first (120), then
 the Poisoner (combo 2, 320, Plague Dart), then the Monk (combo 3, Kung Fu
-Fighting) leave it on 100. The rack's scroll (Power ×3) makes the
-difference. A rules search found 16 winning lines, all with the scroll.
-One of them wins through the harness: Windblade (120), Poisoner to 1,2
-and Plague Dart (320), scroll on the Poisoner, Plague Dart again (760).
+Fighting) leave it on 100. The Monk has to go first: his hit and his
+debuff take it to 950 (see "The Monk's debuff"), the Poisoner's combo 2
+to 630, and the Windblade's combo 3 (660 through the Poisoner's −50) knocks
+it out on the last AP. A rules search finds 8 such lines without the
+rack's scroll, all Monk, Poisoner, Windblade, and one wins through the
+harness. The original deals no scroll there (see "The Monk's debuff").
 
 Ported in `rules/src/combat.ts` (`comboCount()`, `comboBonus()`, the
 OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
@@ -791,14 +793,16 @@ resist helm, so it's 1200/1200. Read from raw disassembly:
   leaves it at full health, and a hurt unit gains the same amount. A loss
   doesn't touch the HP. A preplace's gear goes through the same routine
   before its `healthFraction` (see "A puzzle's preplaced gear").
-- **Who reads it.** 66 calls in 25 functions. Among them: the HP pool's
+- **Who reads it.** 66 calls in 25 functions; 62 pass `onlyGains` 0.
+  Among them: the HP pool's
   cap (`FUN_004490e0`), so every heal, revive and leech; the heal target
   test (`FUN_004450d0`) and the full-health test (`FUN_0044eb30`); the
   Wounded test (`FUN_0044e610`); the HP fraction (`FUN_0044dfb0`) behind
   the rest pose and the health category; the victory pool
   (`FUN_0042a050`); the resolver (`FUN_004460d0`), for the corpse
   explosion; and setup (`FUN_00477630`). The bio card's max HP row is the
-  getter too (see "The unit bio").
+  getter too (see "The unit bio"). The other 4 (`0x42a0ef`, `0x42a37f`,
+  `0x42d34b`, `0x43f6e9`) are the health bar's: see "The Monk's debuff".
 
 Ported in `rules/src/state.ts` (`maxHpGain`, `maxHpOf`,
 `applyStartingHealth`) and `rules/src/buffs.ts` (`equipGear`), with
@@ -808,11 +812,79 @@ raised and carries nothing. The challenge harness checks HP against it
 too. `client/src/data-loader.ts`
 reads `MaxHitpoints` as the `maxHitpoints` stat. The dock's equip and a
 preplace's gear both use `equipGear`. The manaVial's +50 is on now too,
-since it stays on its unit (no ConsumeType). Not ported: losses. 60 of
-the getter's 66 calls pass `onlyGains` 0, so the Monk's ×0.75 should
-lower max HP almost everywhere. 4 pass 1, and the Power getter's 2 pass a
-flag of its own. The remake counts gains only, as those 4 do, until the
-debuff is looked at on its own.
+since it stays on its unit (no ConsumeType). Losses count too, since
+2026-11-08 (`maxHpOf(unit, onlyGains)`; see "The Monk's debuff").
+
+### The Monk's debuff (confirmed 2026-11-08)
+
+The Shaolin Monk's hit puts on `monkDebuff`: max HP ×0.75, `<OnePerCaster/>`.
+It's the one shipped loss of max HP. The user's footage of the original
+shows the Monk's hit on Teamwork Counts' knight as 250, with the end of his
+bar striped. Read from raw disassembly:
+
+- **The loss.** The getter applies ×0.75 to the type's own Hitpoints, so
+  it takes a quarter of those off: the knight's 1200 becomes 950.
+- **The hit, then the equip.** The resolver calls the damage function
+  (`FUN_00448a70`, `0x446ef6`) before the AttachProto loop
+  (`FUN_0044cc70`, `0x446fb6`), so the Monk's 120 lands against the old
+  max: 1080. `FUN_0044cc70` then equips the debuff through
+  `FUN_0044bef0`. Its max-HP step only calls the pool for a gain
+  (`0x44c07e`), but for any item of type buff (2; gear is 1, parsed at
+  `0x490ba1`-`0x490bbf`) it goes on to apply the buff's `heal` effects
+  (type 1) to the HP and hands the difference to the pool, 0 or not
+  (`0x44c0ac`-`0x44c106`). The pool clamps to the max with the debuff now
+  on, so the knight drops to 950: 250 in all, the number the action's
+  record shows.
+- **The pool.** `FUN_004490e0(unit, change)` rounds the change to 5
+  (`×−5.0` at `0x52c5e0` makes the damage function's call negative), adds
+  it, and clamps to 0..max (flag 0) (`0x449137`-`0x449165`). The damage
+  function calls it only for damage above 0 (`0x448e81`), and returns the
+  HP taken, which is what the leech counts. So a hit on a unit above its
+  max (its armor just destroyed, say) brings it down to the max at least.
+- **One per caster.** OnePerCaster is BuffInfo `+0x20` (`0x48cd44`).
+  Before the equip, `FUN_0044cc70` calls the board's vfunc `+0xdc`
+  (`FUN_00478a10`, vtable `0x5211d4`) with the proto, the caster and −1. It
+  runs `FUN_0044c7b0(unit, proto, caster, 0)` on every unit, which takes
+  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`). A
+  second Monk hit on the same unit replaces the first, and a hit on
+  another unit moves it.
+- **The bar** (`FUN_00486eb0(percent, animate, delay, maxPercent)`). The
+  four flag-1 calls store max(flag 0) ÷ max(flag 1) as `maxPercent`. The
+  fill is `percent × min(maxPercent, 100) × 0.01` (`0x486f0f`-`0x486f3a`):
+  HP over the max without the loss, so 950 fills 79% of the knight's bar.
+  The `HP_Debuff.png` progress timer (`+0x110`, z 5, scaled to the main
+  fill's size, filling the other way, `0x486d4c`-`0x486e81`) is set to
+  `100 − maxPercent` with the same delay (`FUN_004871f0`,
+  `0x487098`-`0x4870c0`): the lost 21% striped at the bar's end.
+
+Ported in `rules/src/state.ts` (`maxHpOf` counts losses; `onlyGains` for
+the bar) and `rules/src/combat.ts` `resolveHits`: the pool's cap on a hit
+that does damage, OnePerCaster's removal, and the clamp to the max once
+the hit's buffs are on (`buffsAfter`). `BuffSpec.onePerCaster`
+(`rules/src/types.ts`) is read by `client/src/data-loader.ts`. The bar is
+filled against `maxHpOf(unit, true)` and the loss drawn in
+`HP_Debuff.png` from the far end (`client/src/render.ts`
+`#drawHealthBar`, `RenderState.healthBarLoss`). The controller works the
+loss out from the buffs each unit shows (`#shownBuffs`), so it comes with
+the hit, as the aura does. The bio card's max HP row shows 950 in the
+lowered tone.
+
+Not ported:
+- The clamp in the other equips: the dock's and a heal's buffs. No unit
+  is above its max when they go on, as the debuff brings it down itself.
+- OnePerCaster in the heal's attach (`0x448073`) and the knockout
+  routine (`0x44fb19`, all casters). Nothing shipped goes on that way.
+- `FUN_0044c630`'s clamp (`0x44c6c4`-`0x44c6ee`). When an item whose
+  type has Hitpoints above 0 comes off, HP drops to the new max.
+- A heal chain link above its max. The original's pool would bring it
+  down to the max; the remake skips any link it would take HP from.
+
+**The scroll.** Teamwork Counts' `<tile name="scroll">0</tile>` is a
+count, as 125's `dragon` 2 is. The per-tile parser reads it with `strtol`
+(`FUN_004ada80`), and the deck builder `FUN_004aea20` skips a row of 0 or
+less (`0x4aeb9e`). So the original's rack is empty there. The remake's
+loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
+of 0 in the shipped data.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 

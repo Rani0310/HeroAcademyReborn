@@ -183,13 +183,18 @@ export function maxHpGain(unit: Unit, spec: BuffSpec): number {
  * `unit`'s max HP with what it carries: `maxHp` (its type's Hitpoints and
  * what it has grown by - a wraith's consumes, a Tribe unit's Bloodrage,
  * the original's `+0x60`) plus each buff's maxHpGain, rounded to 5
- * (FUN_0044dbf0 at 0x44dd22-0x44dd52). Only gains count so far: the
- * original's getter also takes off a loss - the Monk's debuff, ×0.75 - for
- * all but four of its callers, which isn't ported yet.
+ * (FUN_0044dbf0 at 0x44dd22-0x44dd52). A loss counts too - the Monk's
+ * debuff takes a quarter of the type's Hitpoints off - unless `onlyGains`,
+ * which skips any buff that would lower it (0x44dce2-0x44dcf3). 62 of the
+ * getter's 66 calls count losses; the 4 that don't are the health bar's
+ * (see client render.ts #drawHealthBar).
  */
-export function maxHpOf(unit: Unit): number {
+export function maxHpOf(unit: Unit, onlyGains = false): number {
   let gear = 0;
-  for (const { spec } of unit.buffs) gear += Math.max(0, maxHpGain(unit, spec));
+  for (const { spec } of unit.buffs) {
+    const gain = maxHpGain(unit, spec);
+    if (gain > 0 || !onlyGains) gear += gain;
+  }
   return roundToFive(unit.maxHp + gear);
 }
 

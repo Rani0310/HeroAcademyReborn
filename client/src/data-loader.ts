@@ -245,6 +245,7 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
       ? hasChild(info, "UnequipWithOngoingEnd")
       : false,
     onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
+    onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
   };
 }
 

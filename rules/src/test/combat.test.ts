@@ -12,7 +12,7 @@ import {
   isBackstab,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
-import { cloneState } from "../state.js";
+import { cloneState, maxHpOf } from "../state.js";
 import {
   createUnit,
   unitStats,
@@ -1613,6 +1613,130 @@ test("combo: a unit's second strike adds nothing and leaves no second debuff, bu
     [a.id, b.id],
   );
   deepEqual([strike(state, c, target).combo], [3]);
+});
+
+/** database.xml's `monkDebuff`: max HP x0.75, its caster's one out at a time. */
+const monkDebuff = buffSpec({
+  name: "monkDebuff",
+  aura: "MonkDebuff",
+  effects: [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 0.75 },
+  ],
+  onePerCaster: true,
+});
+
+/** Teamwork Counts' knight: 1000 HP, Defense 40, in armor and a resist helm (1200 max). */
+const geared = (x: number, y: number) => {
+  const knight = createUnit(
+    "knight",
+    unitStats({ hitpoints: 1000, defense: 40 }),
+    1,
+    x,
+    y,
+  );
+  knight.buffs.push(
+    { spec: armorSpec(), sourceUnitId: knight.id },
+    { spec: armorSpec({ name: "resistHelm" }), sourceUnitId: knight.id },
+  );
+  knight.hp = 1200;
+  return knight;
+};
+
+test("the Monk's debuff: his hit on a full knight takes 120, then the debuff brings him down to his new max - 250 in all", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const knight = geared(4, 2);
+  const state = gameState([monk, knight]);
+  const result = resolveAttack(state, monk.id, knight.id);
+  deepEqual([result.hits[0].damage, result.hits[0].hpAfter], [250, 950]);
+  ok(
+    result.events.some(
+      (e) => e.type === "damage" && e.amount === 250 && e.hpAfter === 950,
+    ),
+  );
+  applyAttackResult(state, result);
+  deepEqual([knight.hp, maxHpOf(knight)], [950, 950]);
+});
+
+test("the Monk's debuff: a hurt unit already under the new max keeps what the hit left, and a knocked-out one stays at 0", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const knight = geared(4, 2);
+  knight.hp = 700;
+  const state = gameState([monk, knight]);
+  deepEqual(strike(state, monk, knight).hpAfter, 580); // 700 - 120
+  knight.hp = 100;
+  const blow = resolveAttack(state, monk.id, knight.id).hits[0];
+  deepEqual([blow.hpAfter, blow.knockedOut], [0, true]);
+});
+
+test("the Monk's debuff: the leech counts the hit's damage, not what the debuff takes on top", () => {
+  const monk = shaolin(4, 3, {
+    attachOnHit: [monkDebuff],
+    leechPct: 0.5,
+  });
+  monk.hp = 500;
+  const knight = geared(4, 2);
+  const result = resolveAttack(gameState([monk, knight]), monk.id, knight.id);
+  equal(result.hits[0].damage, 250);
+  equal(result.leechHeal, 60); // half of 120
+});
+
+test("a hit on a unit above its max HP takes it down to the max at least - the HP pool's cap - and one that does nothing leaves it", () => {
+  // Its armor gone (so no equip): 1100 left of a 1000 max.
+  const knight = createUnit("knight", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const striker = createUnit("s", unitStats({ power: 50 }), 0, 3, 2);
+  const state = gameState([striker, knight]);
+  const hitAt = (hp: number) => {
+    knight.hp = hp;
+    const { damage, hpAfter } = resolveAttack(state, striker.id, knight.id)
+      .hits[0];
+    return [damage, hpAfter];
+  };
+  // 50 off 1100 is 1050, held to 1000: it takes 100.
+  deepEqual(hitAt(1100), [100, 1000]);
+  // Under the max, it takes what it does.
+  deepEqual(hitAt(800), [50, 750]);
+  // A shield eats the hit: no change, so no cap.
+  knight.buffs.push({
+    spec: buffSpec({
+      name: "shield",
+      consume: "triggered",
+      effects: [{ kind: "barrier", value: 1 }],
+    }),
+    sourceUnitId: knight.id,
+  });
+  deepEqual(hitAt(1100), [0, 1100]);
+});
+
+test("OnePerCaster: the Monk's debuff on another unit comes off the first, a second on the same unit replaces it, and another Monk's stays", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const other = shaolin(3, 2, { attachOnHit: [monkDebuff] });
+  const a = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 5, 3);
+  const state = gameState([monk, other, a, b]);
+  const sources = (u: { buffs: { sourceUnitId: number }[] }) =>
+    u.buffs.map((buff) => buff.sourceUnitId);
+
+  strike(state, monk, a);
+  // The same Monk again: his first comes off as his second goes on, so a
+  // is held to one quarter less, not two.
+  const again = strike(state, monk, a);
+  deepEqual(sources(a), [monk.id]);
+  equal(again.hpAfter, 6750 - 200);
+  strike(state, other, a);
+  deepEqual(sources(a), [monk.id, other.id]);
+  equal(maxHpOf(a), 9000 - 2 * 2250);
+
+  const result = resolveAttack(state, monk.id, b.id);
+  ok(
+    result.events.some(
+      (e) =>
+        e.type === "buffConsumed" &&
+        e.unitId === a.id &&
+        e.buffName === "monkDebuff",
+    ),
+  );
+  applyAttackResult(state, result);
+  deepEqual([sources(a), sources(b)], [[other.id], [monk.id]]);
 });
 
 test("combo: the bonus goes in before Defense, unscaled by the ranged multiplier", () => {

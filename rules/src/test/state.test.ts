@@ -90,7 +90,7 @@ test("maxHpGain: a buff's MaxHitpoints effects on the type's own Hitpoints, in o
   equal(maxHpGain(knight, armorSpec()), 100);
 });
 
-test("maxHpOf: the unit's max HP plus each buff's gain on its own - two x1.1s are 100 each, not 210 - rounded to 5", () => {
+test("maxHpOf: the unit's max HP plus each buff's gain or loss on its own - two x1.1s are 100 each, not 210 - rounded to 5", () => {
   equal(maxHpOf(carrying(1000)), 1000);
   equal(
     maxHpOf(carrying(1000, armorSpec(), armorSpec({ name: "resistHelm" }))),
@@ -102,8 +102,16 @@ test("maxHpOf: the unit's max HP plus each buff's gain on its own - two x1.1s ar
   equal(maxHpOf(grown), 1200);
   // 810 x 1.1 = 891: 81 on, then onto a multiple of 5.
   equal(maxHpOf(carrying(810, armorSpec())), 890);
-  // Only gains count so far: the Monk's x0.75 takes nothing off.
-  equal(maxHpOf(carrying(1000, maxHpBy("multiply", 0.75))), 1000);
+  // A loss counts too: the Monk's x0.75 takes 250 off the knight's 1200 -
+  // unless only gains are asked for, as the health bar does.
+  const debuffed = carrying(
+    1000,
+    armorSpec(),
+    armorSpec({ name: "resistHelm" }),
+    maxHpBy("multiply", 0.75),
+  );
+  equal(maxHpOf(debuffed), 950);
+  equal(maxHpOf(debuffed, true), 1200);
 });
 
 test("applyStartingHealth: the share is of the max HP with the unit's gear on", () => {
