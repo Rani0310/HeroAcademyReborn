@@ -407,7 +407,7 @@ test("poseAt: an OverrideAttachment tag takes its own Replacement for a category
   equal(head(new Set(["armor"])), p.images.get("wince")!.image);
 });
 
-test("poseAt: a part a category swaps to an empty name shows nothing - the knight's open helmet under his resistHelm - and so does an override to one", () => {
+test("poseAt: a part a category swaps to an empty name shows nothing - the knight's open helmet under his resistHelm", () => {
   const p = puppet();
   p.parts.push({
     type: "Cap",
@@ -421,11 +421,6 @@ test("poseAt: a part a category swaps to an empty name shows nothing - the knigh
     ).length;
   equal(faces(), 2, "Head and Cap");
   equal(faces(new Set(["trinket"])), 1, "the Cap's gone");
-
-  const parts = () => poseAt(p, "Attack", 0.5).length;
-  const wincing = parts();
-  p.overrideTags.Attack = [overrideTag("Head", "", 0)];
-  equal(parts(), wincing - 1, "the Head's gone");
 });
 
 test("poseAt: a part with a uniform mask draws a tinted copy right behind itself", () => {

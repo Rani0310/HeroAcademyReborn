@@ -716,8 +716,12 @@ export async function loadEffect(path: string): Promise<AnimatedPuppet> {
  * show at time `t`, per `tags`' OverrideAttachment entries whose Time has
  * already passed - ported from PuppetViewerV3.java's activeOverrides().
  * Each tag resolves through its own `<Replacement>`s for the categories
- * the unit has on, as V3's does: the knight's IdleWeak worried face is
- * his resistHelm's worried eyes while he wears one. `tags` is already
+ * the unit has on - the original's FUN_00497f50, called with the
+ * instance's categories as the tag fires (0x499807), and V3's: the
+ * knight's IdleWeak worried face is his resistHelm's worried eyes while he
+ * wears one. An override beats the part's own gear (FUN_00499090 checks
+ * the override list first, 0x49912c) and lasts its clip (the next clip
+ * retires it, 0x4994f2), as here. `tags` is already
  * time-sorted (see assets/parse.ts), so later matches simply overwrite
  * earlier ones as this walks forward, same as the original's
  * map-overwrite approach.
@@ -848,8 +852,9 @@ export function poseAt(
       continue;
     }
     // An empty name shows nothing: the knight's resistHelm swaps his open
-    // helmet (Hat) for "" under its visor, as PuppetViewerV3 draws nothing
-    // for a name it hasn't got.
+    // helmet (Hat) for "" under its visor. The original parses one to no
+    // attachment at all (-1, 0x4930c8) and makes no sprite for that
+    // (FUN_00499090 at 0x499214); PuppetViewerV3 skips it too.
     const loaded =
       attachmentName === ""
         ? undefined
