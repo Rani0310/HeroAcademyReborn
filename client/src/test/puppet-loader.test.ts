@@ -391,6 +391,43 @@ test("poseAt: an OverrideAttachment tag beats an active equip category", () => {
   ok(!pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
 });
 
+test("poseAt: an OverrideAttachment tag takes its own Replacement for a category the unit has on, as V3 does - the knight's wince is his helm's", () => {
+  const p = puppet();
+  p.images.set("visor", { attachment: att(), image: image(), colorMask: null });
+  p.overrideTags.Attack = [
+    {
+      ...overrideTag("Head", "wince", 0.2),
+      replacements: [{ category: "trinket", attachment: "visor" }],
+    },
+  ];
+  const head = (categories?: Set<string>) =>
+    poseAt(p, "Attack", 0.5, categories)[0]!.image;
+  equal(head(), p.images.get("wince")!.image);
+  equal(head(new Set(["trinket"])), p.images.get("visor")!.image);
+  equal(head(new Set(["armor"])), p.images.get("wince")!.image);
+});
+
+test("poseAt: a part a category swaps to an empty name shows nothing - the knight's open helmet under his resistHelm - and so does an override to one", () => {
+  const p = puppet();
+  p.parts.push({
+    type: "Cap",
+    bone: "BoneHead",
+    defaultAttachment: "face",
+    replacements: [{ category: "trinket", attachment: "" }],
+  });
+  const faces = (categories?: Set<string>) =>
+    poseAt(p, "Idle", 0.5, categories).filter(
+      (part) => part.image === p.images.get("face")!.image,
+    ).length;
+  equal(faces(), 2, "Head and Cap");
+  equal(faces(new Set(["trinket"])), 1, "the Cap's gone");
+
+  const parts = () => poseAt(p, "Attack", 0.5).length;
+  const wincing = parts();
+  p.overrideTags.Attack = [overrideTag("Head", "", 0)];
+  equal(parts(), wincing - 1, "the Head's gone");
+});
+
 test("poseAt: a part with a uniform mask draws a tinted copy right behind itself", () => {
   const p = puppet();
   const plain = poseAt(p, "Idle", 0);
@@ -827,6 +864,7 @@ const PUPPET_XML = `<Puppet>
   <Attachment name="empty" textureName=""/>
   <Attachment name="brokentex" textureName="broken.png"/>
   <Attachment name="helmet" textureName="helmet.png"/>
+  <Attachment name="visor" textureName="visor.png"/>
   <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
   <Part type="Body" bone="BoneBody" defaultAttachment="brokentex"/>
   <Part type="Acc" bone="BoneAcc" defaultAttachment="empty"/>
@@ -837,7 +875,9 @@ const PUPPET_XML = `<Puppet>
   <Anim type="Idle" name="a/Idle"/>
   <Anim type="Attack" name="a/Attack">
     <Tag Type="Attack" Time="0.6"/>
-    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince"/>
+    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince">
+      <Replacement category="trinket" attachment="visor"/>
+    </Tag>
     <Tag Type="PlaySound" Time="0.6" Filename="sound/Attack.mp3"/>
     <Tag Type="PlaySound" Time="0.7" Filename="Mx_Stinger_Random"/>
     <Tag Type="SpawnEffectGroup" Time="0.1" Filename="Effects/FX-Glow"/>
@@ -861,6 +901,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
     "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/helmet-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/visor-hd.png": { w: 8, h: 8 },
     // broken.png resolves to nothing (neither -hd nor base) -> warn + skip
   });
   restoreFetch = mockFetch({
@@ -945,6 +986,9 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   deepEqual(p.size, { x: 0, y: 0 });
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
+  // An override's look under a category loads with the rest: the knight's
+  // wince under his resistHelm is the helm's.
+  ok(p.images.has("visor"));
   ok(!p.images.has("brokentex"));
 });
 
