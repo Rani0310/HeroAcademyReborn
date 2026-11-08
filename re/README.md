@@ -881,6 +881,20 @@ loss out from the buffs each unit shows (`#shownBuffs`), so it comes with
 the hit, as the aura does. The bio card's max HP row shows 950 in the
 lowered tone.
 
+**The heart leaving** (2026-11-08). `FUN_00435120` hides an aura that's
+left a unit's record through `FUN_0043f500` -> `FUN_0043d920(slot, animate,
+delay, 1, 0)`. A node going out runs `Sequence(Delay(delay), ...)` into its
+puppet's `Death` clip if it has one (type 0x15, `0x43db8c`), which for the
+heart (`Civ/Shaolin/Effects/DebuffHP`) is `DebuffFade`, and otherwise a 0.5s
+fade (`0x43dbb9`). So when the Monk hits a new target, his heart on the old
+one fades as the hit lands. The old target has a record because
+`FUN_00478a10` makes one for each unit it takes the buff off. Ported by
+running `MonkDebuff` through `countedAuraPoses` with one slot (`auraSlots`
+in `client/src/game-controller.ts`), so it also replays Play as it comes.
+That routine serves every aura, but only the heart and the combo wisps go
+through it so far: the others still vanish when they end, and don't play
+Play as they come.
+
 Not ported:
 - The clamp in the other equips: the dock's and a heal's buffs. No unit
   is above its max when they go on, as the debuff brings it down itself.

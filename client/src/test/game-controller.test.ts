@@ -2027,6 +2027,11 @@ const AURAS = new Map<string, AuraInfo>([
     "ComboDebuff",
     { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 5 },
   ],
+  // The Monk's heart: no MaxCount, on art that tells its clips apart.
+  [
+    "MonkDebuff",
+    { effect: "aura/wisp", zOrder: 900, offsetY: 15, maxCount: 0 },
+  ],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -8569,6 +8574,70 @@ test("the wisps go with their debuffs as the turn ends, each playing its exit - 
   game.endTurn();
   deepEqual(wisps(10), [0.75]);
   deepEqual(wisps(500), []);
+});
+
+/** The Monk beside two enemies, with `hearts(unit, ms)` moving on `ms` and saying how opaque each heart on `unit` is - see WISP_XML. */
+async function heartBoard() {
+  const b = await board(
+    [placed("abbot", 2, 2), placed("ogre", 3, 2, 1), placed("orc", 2, 3, 1)],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["abbot", "ogre", "orc"],
+  );
+  const hearts = (target: Unit, ms: number) =>
+    (b.advance(ms).auraPoses.get(target.id) ?? [])
+      .filter((a) => a.zOrder === 900)
+      .map((a) => a.pose[0]!.alpha);
+  return { ...b, hearts };
+}
+
+test("the Monk's heart fades off its last target as his hit lands on a new one, and comes up on that", async () => {
+  const { game, unit, hearts, advance } = await heartBoard();
+  const [ogre, orc] = [unit("ogre"), unit("orc")];
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  hearts(ogre, 10);
+  advance(3000);
+  await settle();
+  equal(hearts(ogre, 10).length, 1, "on its first target");
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(hearts(ogre, 10).length, 1, "still there before the hit");
+  ok(hearts(ogre, 480)[0]! < 0.75);
+  equal(hearts(orc, 0).length, 0, "not on the new one yet");
+  // The hit lands 0.5s in: its Death clip, at 0.75, for 0.5s, then gone.
+  deepEqual(hearts(ogre, 20), [0.75]);
+  deepEqual(hearts(orc, 0), [0.25], "and it spins in on the new target");
+  deepEqual(hearts(ogre, 490), [0.75]);
+  deepEqual(hearts(ogre, 20), []);
+});
+
+test("an undo puts the heart straight back, with no fade", async () => {
+  const { game, unit, hearts, advance } = await heartBoard();
+  const ogre = unit("ogre");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  hearts(ogre, 10);
+  advance(3000);
+  await settle();
+  game.undo();
+  deepEqual(hearts(ogre, 10), []);
+});
+
+test("two Monks' debuffs on one unit show one heart, and it stays while either does", async () => {
+  const { unit, hearts } = await heartBoard();
+  const ogre = unit("ogre");
+  hearts(ogre, 10);
+  ogre.buffs.push(
+    { spec: MONK_DEBUFF, sourceUnitId: 98 },
+    { spec: MONK_DEBUFF, sourceUnitId: 99 },
+  );
+  equal(hearts(ogre, 10).length, 1);
+  ogre.buffs.pop();
+  equal(hearts(ogre, 1000).length, 1);
 });
 
 test("a stomped body's wisps go as its Death starts, each playing its exit, rather than circling while it fades", async () => {

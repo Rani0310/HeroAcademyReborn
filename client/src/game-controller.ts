@@ -1006,6 +1006,20 @@ interface CountedAura {
   changedMs: number | null;
 }
 
+/** The Monk's heart, which fades as it leaves (see auraSlots). */
+const MONK_DEBUFF_AURA = "MonkDebuff";
+
+/**
+ * How many copies of aura `name` go through countedAuraPoses: its MaxCount
+ * for the combo wisps, and a single one for the Monk's heart, so it plays
+ * its DebuffFade when his next hit takes it off (FUN_0043d920 with a count
+ * of 0, 0x43db8c). Every other aura is 0: drawn looping, and just gone
+ * when it goes.
+ */
+function auraSlots(name: string, info: AuraInfo): number {
+  return name === MONK_DEBUFF_AURA ? 1 : info.maxCount;
+}
+
 /** How long a clip action's cross-fade into the clip it hands over to takes (0x519e40, FUN_00497bb0). */
 const NEXT_CLIP_BLEND_SECONDS = 0.15;
 
@@ -3165,7 +3179,9 @@ export class GameController {
       for (const name of auraNames) {
         const auraPuppet = this.#auraPuppets.get(name);
         const info = this.#auras.get(name);
-        if (!puppet || !auraPuppet || !info || info.maxCount > 0) continue;
+        if (!puppet || !auraPuppet || !info || auraSlots(name, info) > 0) {
+          continue;
+        }
         // A premium-square ring plays its one-shot "Play" entrance for that
         // clip's own length once armed, then falls to the looping Idle;
         // every other aura just loops Idle.
@@ -3209,10 +3225,11 @@ export class GameController {
       // buff of it, up to its MaxCount, and keeps drawing those on their way
       // out after the buffs go. Seen at 0 too, so its first buff spins in.
       for (const [name, info] of this.#auras) {
-        if (info.maxCount <= 0) continue;
+        const slots = auraSlots(name, info);
+        if (slots <= 0) continue;
         const key = `${unit.id}:${name}`;
         const count = Math.min(
-          info.maxCount,
+          slots,
           shownBuffs.filter((b) => b.spec.aura === name).length,
         );
         let counted = this.#countedAuras.get(key);
