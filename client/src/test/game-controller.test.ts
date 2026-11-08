@@ -864,6 +864,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
       deploySound: "sound/Potion.mp3",
     }),
   ],
+  // database.xml's combo potion: heals its ally 1000, and stays on it -
+  // its next strike one further along a combo - until its next attack.
+  [
+    "comboPotion",
+    item({
+      kind: "buff",
+      heal: { amount: 1000, reviveFraction: 0 },
+      buff: {
+        ...buff("comboPotion"),
+        effects: [{ kind: "superCombo" }],
+        consume: "onAttack",
+      },
+    }),
+  ],
   [
     "inferno",
     item({
@@ -8181,6 +8195,38 @@ test("a Shaolin unit striking an enemy another struck this turn combos: 200 more
     [number!.x, number!.y, number!.layer, pictureOf(number!.pose)],
     [2, 2, "front", "combo2-hd.png"],
   );
+});
+
+test("the combo potion heals its ally, and makes its next strike a combo of 2 - its AttackBig and the number - and that strike uses it up", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("sifu", 1, 2, 0, { healthFraction: 0.5 }), placed("ogre", 2, 2, 1)],
+    {},
+    { hand: ["comboPotion"] },
+    [],
+    {
+      ...PUPPET_ART,
+      ...Object.fromEntries(
+        [2, 3, 4, 5, 6, 7].map((n) => [`test/combo${n}.png`, { w: 10, h: 10 }]),
+      ),
+    },
+    ["sifu"],
+  );
+  const [sifu, ogre] = [unit("sifu"), unit("ogre")];
+  game.handleHandClick(0);
+  game.handleTileClick(1, 2);
+  equal(sifu.hp, sifu.maxHp, "healed");
+  deepEqual(buffNames(sifu), ["comboPotion"]);
+  advance(3000);
+
+  game.handleTileClick(1, 2);
+  game.handleTileClick(2, 2);
+  equal(clip(sifu), "AttackBig", "a first strike, but a combo of 2");
+  equal(ogre.hp, 4000 - (300 + 200));
+  deepEqual(buffNames(sifu), [], "used up");
+  await settle();
+  advance(499);
+  const [number] = advance(10).castEffects;
+  equal(pictureOf(number!.pose), "combo2-hd.png");
 });
 
 test("a Shaolin combo past its seventh step still strikes harder, but shows no number", async () => {

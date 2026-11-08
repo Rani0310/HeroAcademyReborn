@@ -1716,6 +1716,59 @@ test("combo: a hit a barrier eats leaves no debuff, so the next unit's hit doesn
   deepEqual([strike(state, b, target).combo], [1]);
 });
 
+/** database.xml's `comboPotion`, as it's left on its carrier: SuperCombo, used up by the next attack. */
+const comboPotion = buffSpec({
+  name: "comboPotion",
+  aura: "ComboPotionAura",
+  effects: [{ kind: "superCombo" }],
+  consume: "onAttack",
+});
+const drink = (unit: ReturnType<typeof createUnit>) =>
+  unit.buffs.push({ spec: comboPotion, sourceUnitId: unit.id });
+
+test("combo potion: its carrier's strike is one further along - a first strike is a 2, a repeat strike a 2, and after another unit's a 3", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const [a, b] = [shaolin(3, 2), shaolin(5, 2)];
+  const state = gameState([a, b, target]);
+
+  drink(a);
+  const first = strike(state, a, target);
+  deepEqual([first.combo, first.damage], [2, 400]);
+  drink(a);
+  deepEqual([strike(state, a, target).combo], [2]);
+  strike(state, b, target);
+
+  const fresh = createUnit("f", unitStats({ hitpoints: 9000 }), 1, 4, 3);
+  state.units.push(fresh);
+  strike(state, b, fresh);
+  drink(a);
+  deepEqual([strike(state, a, fresh).combo], [3]);
+});
+
+test("combo potion: the carrier's next attack uses it up, whatever it hits - a raise that hits nobody too - where a PowerUsingAction buff stays", () => {
+  const scroll = buffSpec({ name: "scroll", consume: "onPowerAction" });
+  const raiser = shaolin(2, 2, {});
+  raiser.stats = { ...raiser.stats, maxRange: 3, raiseDead: { raises: null } };
+  drink(raiser);
+  raiser.buffs.push({ spec: scroll, sourceUnitId: raiser.id });
+  const fallen = body(1, 3, 2);
+  const state = gameState([raiser, fallen]);
+
+  const result = resolveAttack(state, raiser.id, fallen.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.consumed, [{ unitId: raiser.id, buffName: "comboPotion" }]);
+  ok(
+    result.events.some(
+      (e) => e.type === "buffConsumed" && e.buffName === "comboPotion",
+    ),
+  );
+  applyAttackResult(state, result);
+  deepEqual(
+    raiser.buffs.map((b) => b.spec.name),
+    ["scroll"],
+  );
+});
+
 /** The warrior: 200 Power, melee, `<AttackInfo execute=""/>`. */
 const warrior = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
   createUnit(

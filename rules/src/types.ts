@@ -11,9 +11,11 @@ export type StatKey = "power" | "defense" | "resist";
  * effects sum onto the base, then all `multiply` effects compound); a
  * `barrier` absorbs the next hit outright; a `combo` (effect type 12,
  * only `comboDebuff`'s) marks its wearer as hit by its caster this turn,
- * for the Shaolin's Combination Strike (see combat.ts comboCount). Buff
- * `<Effect>` types the engine can't model yet (redirect, physicalEvasion,
- * SuperCombo, ...) are dropped at load time, so this union stays small.
+ * for the Shaolin's Combination Strike, and a `superCombo` (type 13, only
+ * the combo potion's) puts its wearer's strikes one further along it (see
+ * combat.ts comboCount). Buff `<Effect>` types the engine can't model yet
+ * (redirect, physicalEvasion, ...) are dropped at load time, so this union
+ * stays small.
  */
 export type BuffEffect =
   | {
@@ -23,7 +25,8 @@ export type BuffEffect =
       value: number;
     }
   | { kind: "barrier"; value: number }
-  | { kind: "combo" };
+  | { kind: "combo" }
+  | { kind: "superCombo" };
 
 /**
  * When a buff wears off, from `<ConsumeType>`:
@@ -33,6 +36,8 @@ export type BuffEffect =
  *   (physical) damage (poisoner, physicalWeaknessDebuff)
  * - `endOfTurn` - when the turn it was put on in ends (comboDebuff; see
  *   buffs.ts dropEndOfTurnBuffs)
+ * - `onAttack` - after the wearer's next attack, whatever it hits (the
+ *   combo potion; see combat.ts resolveAttack)
  * - `never` - stays until removed some other way (or the ConsumeType
  *   isn't one the engine handles yet)
  */
@@ -42,6 +47,7 @@ export type BuffConsume =
   | "onDamaged"
   | "onDamagedPhysical"
   | "endOfTurn"
+  | "onAttack"
   | "never";
 
 /**

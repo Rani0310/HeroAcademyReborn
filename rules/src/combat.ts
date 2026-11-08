@@ -701,14 +701,21 @@ const EXECUTE_BONUS = 1_000_000;
  * combo debuffs `victim` wears - or 1, when one of them is `attacker`'s
  * own, as its second strike adds nothing (the original's FUN_0044cf10,
  * which counts buffs with an effect of type 12, Combo, collecting their
- * casters at `+0x58`). The combo potion's SuperCombo, which adds 1, isn't
- * ported.
+ * casters at `+0x58`). An `attacker` carrying the combo potion, whose
+ * SuperCombo is effect type 13, is one further along - `FUN_0044bb70(
+ * attacker, 0xd)` adds 1 - so even its first strike on a unit is the 2nd
+ * of a combo.
  */
 export function comboCount(attacker: Unit, victim: Unit): number {
   const casters = victim.buffs
     .filter((b) => b.spec.effects.some((e) => e.kind === "combo"))
     .map((b) => b.sourceUnitId);
-  return (casters.includes(attacker.id) ? 0 : casters.length) + 1;
+  const potion = attacker.buffs.some((b) =>
+    b.spec.effects.some((e) => e.kind === "superCombo"),
+  );
+  return (
+    (casters.includes(attacker.id) ? 0 : casters.length) + (potion ? 1 : 0) + 1
+  );
 }
 
 /** COMBO_BONUS doubles with each step of a combo past the first (a double, 0x52c1e0). */
@@ -1192,6 +1199,15 @@ export function resolveAttack(
       consumed.push(removal);
       events.push({ type: "buffConsumed", ...removal });
     }
+  }
+  // Its ConsumeType Attack ones - the combo potion - go with any attack,
+  // whatever it hit: the same burn's second argument, which only the
+  // resolver sets (1 at 0x447b14; a heal and an ally ability pass 0),
+  // takes ConsumeType 13 (0x44e971-0x44e97a).
+  for (const b of attacker.buffs.filter((b) => b.spec.consume === "onAttack")) {
+    const removal = { unitId: attacker.id, buffName: b.spec.name };
+    consumed.push(removal);
+    events.push({ type: "buffConsumed", ...removal });
   }
   for (const removal of consumedAlongside(state, consumed)) {
     consumed.push(removal);

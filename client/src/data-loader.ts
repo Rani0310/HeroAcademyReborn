@@ -287,6 +287,10 @@ function parseBuffEffects(infoEl: Element): BuffEffect[] {
       out.push({ kind: "combo" });
       continue;
     }
+    if (type === "SuperCombo") {
+      out.push({ kind: "superCombo" });
+      continue;
+    }
     if (type === "modifyStat") {
       const stat = STAT_BY_TARGET[el.getAttribute("target") ?? ""];
       const rel = el.getAttribute("relativity");
@@ -317,6 +321,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "onDamagedPhysical";
     case "EndOfTurn":
       return "endOfTurn";
+    case "Attack":
+      return "onAttack";
     default:
       return "never";
   }

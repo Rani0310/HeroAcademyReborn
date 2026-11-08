@@ -607,10 +607,37 @@ OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
 `dropEndOfTurnBuffs()` (run at the turn's end by `moves.ts` and the
 client's `endTurn`), `client/src/data-loader.ts`, and
 `client/src/game-controller.ts` (`comboEffect()`, spawned in `#attack`,
-preloaded in `#preloadEffects`). Not ported: the combo potion's
-SuperCombo, and the ComboWisp aura's count (`<MaxCount>5</MaxCount>`,
-`ComboWisp02`-`05`, the records' `mInitialComboDebuffs`/
-`mFinalComboDebuffs`), which still shows its first level only.
+preloaded in `#preloadEffects`). Not ported: the ComboWisp aura's count
+(`<MaxCount>5</MaxCount>`, `ComboWisp02`-`05`, the records'
+`mInitialComboDebuffs`/`mFinalComboDebuffs`), which still shows its first
+level only.
+
+**The combo potion** (confirmed 2026-11-07). A dock item for an ally:
+`<Effect type="heal">1000</Effect>`, `<Effect type="SuperCombo"/>`,
+`<ConsumeType>Attack</ConsumeType>`, its `ComboPotionAura` and a helper
+icon.
+
+- **The heal** happens as it goes on, like any consumable's.
+- **The +1.** Its carrier's strikes count one further along a combo (the
+  `FUN_0044bb70(attacker, 0xd)` above). So its first strike on a unit is
+  a 2, with the +200, the big attack and the number. A repeat strike on a
+  unit it has already hit is a 2 too.
+- **When it's used up.** The parser numbers the ConsumeTypes in table
+  order (`0x48ca94`-`0x48cc64`): Use 0, Action 1, Damaged 2, Triggered 3,
+  PowerUsingAction 4, ZeroShields 5, DamagedPhysical 6, ActionOrMove 7,
+  ActionOrDamage 8, ActionOrMoveOrDamage 9, EndOfTurn 10, EndOfEnemyTurn
+  11, Move 12, Attack 13. The carrier's buff burn `FUN_0044e890(a, b)`
+  always takes 1, 7, 8 and 9. It takes 4 only with `a`, and 13 only with
+  `b` (`0x44e939`-`0x44e988`). The attack resolver passes `b` = 1
+  (`0x447b14`); the heal (`0x4485b0`) and the ally ability (`0x448845`)
+  pass 0. So the potion goes with its carrier's next attack, whatever
+  that attack hits, a raise or a consume included.
+
+Ported in `rules/src/combat.ts` (`comboCount`'s potion, and
+`resolveAttack` spending a `consume: "onAttack"` buff) and
+`client/src/data-loader.ts` (`SuperCombo`, `ConsumeType Attack`). Not
+ported: ConsumeType Action and its mixes (1, 7-9), which the Windblade's
+`swordGirlDebuff` uses; the remake still reads them as never wearing off.
 
 ### A puzzle's preplaced gear (confirmed 2026-11-05)
 
