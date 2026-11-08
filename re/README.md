@@ -878,6 +878,51 @@ challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
 goes to (6,2), 45° off the bolt's heading, not (4,2) at 135°; the engine's
 earlier lowest-unit-id tie-break made it unwinnable.
 
+**The split** (confirmed 2026-11-06). The Windblade's
+`chainSplitCount="2"` (`chainJumps="1"`, `chainFalloff="0.5"`) forks her
+blade off its target to the two best enemies beside it. Read from raw
+disassembly of `FUN_0044eb30`:
+
+- **The gather.** Each entry in the list is 0x14 bytes: the unit, then
+  the entry it came from (`+0xc`) and its depth, `chainJumps` less the
+  jumps left (`+0x10`). Reaching a unit that's listed already only
+  rewrites those two, and the gather still carries on from it.
+- **The fork** (`0x44eee8`-`0x44ef3d`). With any candidates, it takes one
+  jump off (`0x44ef05`). Then it recurses into the first
+  `min(chainSplitCount, candidates)` of the sorted candidates (`+0x3c`,
+  `0x44ef0b`), one after the other, so the list is depth first. What a
+  unit can choose from is fixed when it's reached. A unit an earlier
+  branch lists in the meantime is still recursed into.
+- **The damage** goes by list position, as above. The resolver's loop
+  index `[ebp-0xf4]` (set at `0x446569`, stepped at `0x447575`) is how
+  many times the factor is multiplied in (`0x446b95`). That factor is
+  `(FUN_0044e160 × 0.1 + 1.0) × chainFalloff` (`0x446b84`-`0x446ba1`).
+  `FUN_0044e160` is the attacker's RoleBonus, 0.0 for the wizard and, by
+  the type constructor's default, for the Windblade, so the factor is just
+  the falloff. Her second fork takes a quarter.
+- **The visuals.** The resolver copies each entry's parent and depth into
+  the hit's record (`+0xbc`/`+0xc0`, `0x447522`-`0x447536`); the target's
+  parent is the attacker (`0x4462c8`). A chain hit's delay is depth ×
+  0.15s (`0x42ebb3`, `0x52c2a8`). The bolt routine `FUN_004339d0` looks up
+  each unit's record (`FUN_004314a0`, `0x433c7d`) and draws its bolt from
+  the record's parent (`+0xbc`, `0x433c88`), starting depth × 0.15s in for
+  an attack (`0x433e4a`-`0x433e64`; a heal's all start at once). Its taper
+  still goes by place in the list, the hops left over the whole count
+  (`0x433dd4`). So both of her forks come off the paladin together, the
+  second a little thinner, as a screenshot of the original shows.
+
+On Shields are Down! (challenge122) her first blow, at the paladin on 5,2,
+forks to the grenadier on 6,3 and the bazooka on 6,1. They tie on distance
+and angle, so the higher row is listed first. All three shields break. The
+remake used to follow one path, and the bazooka kept its shield.
+
+Ported in `rules/src/combat.ts` `chainArc` (`ChainSpec.splitCount`, read
+by the client loader, and each link's `Hit.chainLink`), and the client's
+`#attack`/`#spawnChain` and `chain-visuals.ts` `chainSchedule`, which
+draw each bolt from its parent and time each hop and hit by its depth.
+The remake used to draw each bolt from the unit listed before it, a hop
+later each time.
+
 ### Ranged attack blocking (confirmed 2026-09-26)
 
 Allies never block a shot; only enemies do. The attack/heal targeting check

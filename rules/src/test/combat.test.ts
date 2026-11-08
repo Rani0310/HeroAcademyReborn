@@ -1134,7 +1134,13 @@ test("chain: a jump hit takes no on-hit debuff - only the aimed unit does", () =
   const sword = createUnit(
     "sw",
     chainAttack({
-      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+      chain: {
+        radius: 1,
+        jumps: 1,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
       attachOnHit: [physicalWeakness()],
     }),
     0,
@@ -1595,7 +1601,13 @@ test("combo: a chain's link is counted on its own unit's debuffs, and gets the w
     "sh-sword",
     {
       ...chainAttack({
-        chain: { radius: 1, jumps: 1, falloff: 0.5, healOnly: false },
+        chain: {
+          radius: 1,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 1,
+        },
         attachOnHit: [comboDebuff],
       }),
       power: 200,
@@ -2427,7 +2439,13 @@ const chainAttack = (over = {}) =>
     power: 300,
     damageType: "Magic",
     attack: {
-      chain: { radius: 1, jumps: 2, falloff: 0.75, healOnly: false },
+      chain: {
+        radius: 1,
+        jumps: 2,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
       ...over,
     },
   });
@@ -2452,11 +2470,100 @@ test("chain: bolt jumps to nearby enemies, damage falling off per hop", () => {
   ok(!result.hits.some((h) => h.unitId === far.id));
 });
 
+/** database.xml's Windblade: Power 200, her blade forking off its target to the two best enemies beside it, at half each time. */
+const windblade = (chain = {}) =>
+  unitStats({
+    power: 200,
+    attack: {
+      chain: {
+        radius: 1,
+        jumps: 1,
+        falloff: 0.5,
+        healOnly: false,
+        splitCount: 2,
+        ...chain,
+      },
+    },
+  });
+test("chain: a split of 2 forks to both enemies beside the target, and each takes the falloff once more than the one listed before it", () => {
+  // Shields are Down!: the paladin, and the two dwarves diagonally beside
+  // it. They tie on distance and angle, so the higher row is listed first.
+  const sword = createUnit("sword", windblade(), 0, 3, 2);
+  const paladin = enemyAt(5, 2);
+  const below = enemyAt(6, 3);
+  const above = enemyAt(6, 1);
+  const hits = (...others: ReturnType<typeof enemyAt>[]) =>
+    hitsOf(gameState([sword, paladin, ...others]), sword.id, paladin.id);
+  deepEqual(hits(below, above), [
+    [paladin.id, 200],
+    [below.id, 100],
+    [above.id, 50],
+  ]);
+  // Both bolts come off the paladin, one hop in: they land together.
+  const fork = { fromId: paladin.id, depth: 1 };
+  deepEqual(
+    resolveAttack(
+      gameState([sword, paladin, below, above]),
+      sword.id,
+      paladin.id,
+    ).hits.map((h) => h.chainLink),
+    [undefined, fork, fork],
+  );
+
+  // Only the best two: one straight ahead is nearer than either.
+  const ahead = enemyAt(6, 2);
+  deepEqual(hits(below, above, ahead), [
+    [paladin.id, 200],
+    [ahead.id, 100],
+    [below.id, 50],
+  ]);
+});
+
+test("chain: a split goes depth first, and a unit another branch already listed is carried on from but listed once", () => {
+  const sword = createUnit("sword", windblade({ jumps: 2 }), 0, 0, 2);
+  const target = enemyAt(4, 2);
+  const ahead = enemyAt(5, 2); // 1 from target, straight on
+  const beyond = enemyAt(6, 2); // 1 from ahead only
+  const side = enemyAt(4, 1); // 1 from target; 2 from ahead, diagonally
+  const past = enemyAt(4, 0); // 1 from side only
+  const state = gameState([sword, target, ahead, beyond, side, past]);
+  // The target picks ahead and side. Ahead goes first, and side is in
+  // reach of it too, so ahead lists beyond and then side. Then the
+  // target's turn for side: listed already, but it carries on to past.
+  deepEqual(hitsOf(state, sword.id, target.id), [
+    [target.id, 200],
+    [ahead.id, 100],
+    [beyond.id, 50],
+    [side.id, 25],
+    [past.id, 10], // 12.5 -> 12 -> 10
+  ]);
+  // Side's bolt is the target's, the later reach of it: the original
+  // rewrites a listed unit's parent and depth.
+  deepEqual(
+    resolveAttack(state, sword.id, target.id).hits.map((h) => h.chainLink),
+    [
+      undefined,
+      { fromId: target.id, depth: 1 },
+      { fromId: ahead.id, depth: 2 },
+      { fromId: target.id, depth: 1 },
+      { fromId: side.id, depth: 2 },
+    ],
+  );
+});
+
 test("chain: a 200-power wizard's bolt deals 200 / 150 / 110, as in the original", () => {
   const wizard = unitStats({
     power: 200,
     damageType: "Magic",
-    attack: { chain: { radius: 1, jumps: 2, falloff: 0.75, healOnly: false } },
+    attack: {
+      chain: {
+        radius: 1,
+        jumps: 2,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
+    },
   });
   const wiz = createUnit("wiz", wizard, 0, 0, 2);
   const warriors = [4, 5, 6].map((x) =>
@@ -2578,7 +2685,13 @@ test("chain: the nearer hop wins even when it doubles back", () => {
 
 test("chain: an exact tie goes to the hop the gather reaches last - the higher row, then the higher column", () => {
   const oneJump = chainAttack({
-    chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+    chain: {
+      radius: 1,
+      jumps: 1,
+      falloff: 0.75,
+      healOnly: false,
+      splitCount: 1,
+    },
   });
   // Thrown along the row: straight up and straight down are both 90 degrees
   // off - the upper one (higher y) wins, whatever the ids.
@@ -2611,7 +2724,13 @@ test("chain: a jump hit still carries knockback", () => {
   const wiz = createUnit(
     "wiz",
     chainAttack({
-      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+      chain: {
+        radius: 1,
+        jumps: 1,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
       knockback: 1,
     }),
     0,
@@ -2634,7 +2753,13 @@ test("chain: a healOnly chain (shaman) doesn't arc when attacking", () => {
   const shaman = createUnit(
     "sh",
     chainAttack({
-      chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+      chain: {
+        radius: 2,
+        jumps: 2,
+        falloff: 0.5,
+        healOnly: true,
+        splitCount: 1,
+      },
     }),
     0,
     0,

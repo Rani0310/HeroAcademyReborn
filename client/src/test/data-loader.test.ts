@@ -41,7 +41,7 @@ const DB = `<database>
     <AttackInfo knockback="1" rangedOnlyKnockback="" leechPercentage="0.5" radialKnockback="true"
                 arcingKnockback="true" MagnetRange="2" Intercept="4" whirlwind=""
                 AOEDamageConservation="0.25" ignoresBlockers="" pierceMultiplier="0.5"
-                chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
+                chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly="" chainSplitCount="2"
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
@@ -459,7 +459,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     backstabMultiplier: 4,
     chargeCost: 2,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
-    chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
+    chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true, splitCount: 2 },
     meleeDamageMultiplier: 0.5,
     rangedDamageMultiplier: 0.75,
     meleeAnim: "AttackMelee",
@@ -479,6 +479,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     jumps: 2,
     falloff: 1,
     healOnly: false,
+    splitCount: 1, // the AttackInfo constructor's
   });
 
   // Heal-only-by-flag fallbacks: a bare <CanHeal/> can't revive, has no

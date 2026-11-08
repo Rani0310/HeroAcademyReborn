@@ -162,7 +162,13 @@ test("computeHealTargets: chain heal - a full-health ally stays targetable only 
         { allowFullHealthTarget: true },
         {
           attack: {
-            chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+            chain: {
+              radius: 2,
+              jumps: 2,
+              falloff: 0.5,
+              healOnly: true,
+              splitCount: 1,
+            },
           },
         },
       ),
@@ -405,7 +411,13 @@ test("resolveHeal: chain heal jumps to nearby allies at falloff, skipping full-h
       { allowFullHealthTarget: true },
       {
         attack: {
-          chain: { radius: 2, jumps: 3, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 3,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -437,7 +449,13 @@ test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amo
       {
         hitpoints: 900,
         attack: {
-          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -719,7 +737,13 @@ test("resolveHeal: a chain heal aimed at a unit at full health heals on past it,
       { allowFullHealthTarget: true },
       {
         attack: {
-          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -776,7 +800,13 @@ const shaman = (x: number, y: number) =>
       {
         attack: {
           aoeUsesGridDistance: true,
-          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -844,7 +874,13 @@ test("resolveHeal: the chain never links back to the healer, nor revives a body 
         hitpoints: 1000,
         attack: {
           aoeUsesGridDistance: true,
-          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -882,7 +918,13 @@ test("resolveHeal: a revive at the end of the chain that brings nobody back spen
       {
         attack: {
           aoeUsesGridDistance: true,
-          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -925,7 +967,13 @@ test("resolveHeal: full-health links left at the end of the chain are dropped, a
       {
         attack: {
           aoeUsesGridDistance: true,
-          chain: { radius: 1, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 1,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),
@@ -1063,7 +1111,13 @@ test("resolveHeal: a heal chain doesn't hop onto a <NotHealable/> ally", () => {
       {},
       {
         attack: {
-          chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+          chain: {
+            radius: 2,
+            jumps: 2,
+            falloff: 0.5,
+            healOnly: true,
+            splitCount: 1,
+          },
         },
       },
     ),

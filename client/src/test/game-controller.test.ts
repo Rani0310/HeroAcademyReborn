@@ -473,7 +473,13 @@ const DATABASE = new Map<string, UnitStats>([
       },
       attack: {
         ...stats().attack,
-        chain: { radius: 2, jumps: 1, falloff: 1, healOnly: true },
+        chain: {
+          radius: 2,
+          jumps: 1,
+          falloff: 1,
+          healOnly: true,
+          splitCount: 1,
+        },
       },
     } as Partial<UnitStats>),
   ],
@@ -484,7 +490,13 @@ const DATABASE = new Map<string, UnitStats>([
       maxRange: 3,
       attack: {
         ...stats().attack,
-        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+        chain: {
+          radius: 2,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 1,
+        },
       },
     }),
   ],
@@ -496,8 +508,33 @@ const DATABASE = new Map<string, UnitStats>([
       maxRange: 3,
       attack: {
         ...stats().attack,
-        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+        chain: {
+          radius: 2,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 1,
+        },
         leechPct: 0.5,
+      },
+    }),
+  ],
+  // The Windblade: her chain forks off its target to the two best enemies
+  // beside it.
+  [
+    "windblade",
+    stats({
+      name: "windblade",
+      maxRange: 2,
+      attack: {
+        ...stats().attack,
+        chain: {
+          radius: 1,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 2,
+        },
       },
     }),
   ],
@@ -1015,7 +1052,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
     "sorcerer",
     projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
   ],
-  ...["wizard", "stormleech"].map(
+  ...["wizard", "stormleech", "windblade"].map(
     (name) =>
       [
         name,
@@ -6681,6 +6718,50 @@ test("its bolt flickers across each hop as it goes, a burst flashing on each uni
   frame = advance(800);
   deepEqual(frame.chainBolts, [], "all faded");
   deepEqual(frame.effectFlashes, []);
+});
+
+test("a chain that forks draws both bolts off its target, and both hits land together", async () => {
+  // Shields are Down!'s layout: two dwarves diagonally beside the paladin.
+  const { game, frames, advance } = await board(
+    [
+      placed("windblade", 3, 2),
+      placed("orc", 5, 2, 1),
+      placed("orc", 6, 3, 1),
+      placed("orc", 6, 1, 1),
+    ],
+    {},
+    {},
+    [],
+    CHAIN_ART,
+  );
+  const [target, below, above] = game.game.units.filter(
+    (u) => u.typeName === "orc",
+  );
+  game.handleTileClick(3, 2);
+  game.handleTileClick(5, 2);
+  type At = { x: number; y: number };
+  const hop = (b: { from: At; to: At }) =>
+    `${b.from.x},${b.from.y}->${b.to.x},${b.to.y}`;
+
+  let frame = advance(10);
+  deepEqual(frame.chainBolts.map(hop), ["3,2->5,2"]);
+  frame = advance(150); // 0.16s: one hop in
+  deepEqual(frame.chainBolts.map(hop).sort(), [
+    "3,2->5,2",
+    "5,2->6,1",
+    "5,2->6,3",
+  ]);
+  // The forks' hits land in the same frame, a hop after the target's.
+  const landed = (u: { id: number }) =>
+    frames.at(-1)!.healthBarOpacity.has(u.id);
+  let ms = 160;
+  while (!landed(below!) && ms < 2000) {
+    ms += 10;
+    advance(10);
+  }
+  ok(landed(above!), "the second fork with the first");
+  ok(landed(target!));
+  ok(ms < 160 + 150, "not a hop later still");
 });
 
 test("a chain heal stands a fallen ally back up on the way, and says so", async () => {

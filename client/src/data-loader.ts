@@ -402,8 +402,7 @@ function parseAllyAbility(entityEl: Element): AllyAbilitySpec | null {
  * block. A missing block (or missing attribute) means the unit has none
  * of these - a plain melee attacker. Only the attributes the rules
  * engine's combat pipeline consumes so far are pulled out; the many
- * others (chainSplitCount, chainHealOnly, BackstabMultiplier, ...) stay
- * in the XML until they're wired up.
+ * others stay in the XML until they're wired up.
  */
 function parseAttackSpec(
   entityEl: Element,
@@ -425,6 +424,7 @@ function parseAttackSpec(
         jumps,
         falloff: attrFloat(el, "chainFalloff", 1),
         healOnly: el.hasAttribute("chainHealOnly"),
+        splitCount: attrInt(el, "chainSplitCount", 1),
       };
     }
   }

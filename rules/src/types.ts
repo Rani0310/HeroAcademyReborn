@@ -125,6 +125,13 @@ export interface ChainSpec {
    * `<AttackInfo chainHealOnly="">` (shaman).
    */
   healOnly: boolean;
+  /**
+   * How many of the best next links each link carries on to, from
+   * `<AttackInfo chainSplitCount="..">` (`+0x3c`): 1 by default, a single
+   * path. The Windblade's 2 forks her blade off her target to the two
+   * enemies beside it (see combat.ts chainArc).
+   */
+  splitCount: number;
 }
 
 /**

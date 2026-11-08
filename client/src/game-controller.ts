@@ -6362,13 +6362,23 @@ export class GameController {
     const normalSpec = this.#projectileSpecs.get(attacker.typeName);
     const projectileSpec = (bigAttack && normalSpec?.big) || normalSpec;
     // A chain (wizard/shaman/sh-sword) has no flying shot - its bolt jumps
-    // unit to unit instead, each hop after the first a little later, and
-    // each unit reacts as its hop lands.
+    // unit to unit instead, each hop off the unit it forked from (the
+    // attacker, for the target) and a little later the more hops in it is,
+    // and each unit reacts as its hop lands.
     const isChain = projectileSpec?.moveType === "chain";
+    const struckAt = new Map(
+      result.hits.map((hit, i) => [hit.unitId, struck[i]]),
+    );
     if (projectileSpec && isChain && firesVisual) {
       this.#spawnChain(
         projectileSpec,
-        [{ x: attacker.x, y: attacker.y }, ...struck],
+        result.hits.map((hit, i) => ({
+          from: hit.chainLink
+            ? struckAt.get(hit.chainLink.fromId)!
+            : { x: attacker.x, y: attacker.y },
+          to: struck[i],
+          depth: hit.chainLink?.depth ?? 0,
+        })),
         windupDelay,
         true,
       );
@@ -6392,12 +6402,14 @@ export class GameController {
         if (i === 0) travelDelay = travel;
       });
     }
-    const hopOf = new Map(result.hits.map((hit, i) => [hit.unitId, i]));
+    const depthOf = new Map(
+      result.hits.map((hit) => [hit.unitId, hit.chainLink?.depth ?? 0]),
+    );
     const scheduleOf = (unitId: number) =>
       hitSchedule(
         tagTimes,
         travelDelay,
-        isChain ? chainHopSeconds(hopOf.get(unitId) ?? 0, true) : 0,
+        isChain ? chainHopSeconds(depthOf.get(unitId) ?? 0, true) : 0,
       );
     // A body the attack was aimed at goes the way a stomped one does, as
     // the hit lands - its shot's arrival, for a ranged attacker: its Death
@@ -6620,13 +6632,18 @@ export class GameController {
     // reaches - all at once, unlike an attack's chain (see chainHopSeconds).
     const healerSpec = this.#projectileSpecs.get(healer.typeName);
     if (healerSpec?.moveType === "chain") {
-      const healed = result.hits.map((hit) => {
-        const unit = this.#unitById(hit.unitId)!;
-        return { x: unit.x, y: unit.y };
-      });
+      // A single path - no healer splits its chain - each hop off the unit
+      // before it.
+      const links = [
+        { x: healer.x, y: healer.y },
+        ...result.hits.map((hit) => {
+          const unit = this.#unitById(hit.unitId)!;
+          return { x: unit.x, y: unit.y };
+        }),
+      ];
       this.#spawnChain(
         healerSpec,
-        [{ x: healer.x, y: healer.y }, ...healed],
+        links.slice(1).map((to, i) => ({ from: links[i], to, depth: i })),
         windupDelay,
         false,
       );
@@ -6964,9 +6981,10 @@ export class GameController {
   }
 
   /**
-   * A Chain `<ProjectileInfo>`'s lightning along `links` - the caster, then
-   * every unit the attack or heal reaches, in the order it reaches them -
-   * starting `windupDelay` from now: a few flickers of the
+   * A Chain `<ProjectileInfo>`'s lightning across `hops` - one for every
+   * unit the attack or heal reaches, in the order it reaches them, each
+   * from the unit it came off (the caster, for the first) and `depth` hops
+   * in - starting `windupDelay` from now: a few flickers of the
    * `<LaunchArt>`/`<LaunchArt2>` bolt across each hop, and an `<Art>` burst
    * on the unit each hop reaches. See chain-visuals.ts's chainSchedule, and
    * chainHopSeconds for `staggered`. A frame whose art is missing is just
@@ -6974,7 +6992,7 @@ export class GameController {
    */
   #spawnChain(
     spec: ProjectileSpec,
-    links: GridPos[],
+    hops: { from: GridPos; to: GridPos; depth: number }[],
     windupDelay: number,
     staggered: boolean,
   ): void {
@@ -6983,7 +7001,7 @@ export class GameController {
     const frames = [texture(spec.launchArt), texture(spec.launchArt2)];
     const burst = texture(spec.art);
     const { flickers, bursts } = chainSchedule(
-      links.length - 1,
+      hops.map((h) => h.depth),
       windupDelay,
       staggered,
     );
@@ -6993,8 +7011,8 @@ export class GameController {
       this.#effectSprites.push({
         kind: "bolt",
         image,
-        from: links[f.hop],
-        to: links[f.hop + 1],
+        from: hops[f.hop].from,
+        to: hops[f.hop].to,
         thickness: f.thickness,
         flipped: f.flipped,
         fadeOutSeconds: f.fadeOutSeconds,
@@ -7006,7 +7024,7 @@ export class GameController {
       this.#effectSprites.push({
         kind: "burst",
         image: burst,
-        at: links[b.hop + 1],
+        at: hops[b.hop].to,
         scale: b.scale,
         startMs: this.#animMs + b.startSeconds * 1000,
       });

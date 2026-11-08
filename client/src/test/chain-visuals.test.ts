@@ -12,14 +12,14 @@ import {
 const near = (a: number, b: number) =>
   ok(Math.abs(a - b) < 1e-9, `${a} ≉ ${b}`);
 
-test("chainHopSeconds: an attack's hops are 0.15s apart, a heal's all at once", () => {
+test("chainHopSeconds: an attack's hops are 0.15s a hop in apart, a heal's all at once", () => {
   near(chainHopSeconds(0, true), 0);
   near(chainHopSeconds(2, true), 0.3);
   equal(chainHopSeconds(2, false), 0);
 });
 
 test("chainSchedule: three flickers per hop, alternating frames, the third flipped and lingering", () => {
-  const { flickers } = chainSchedule(1, 0.75, true);
+  const { flickers } = chainSchedule([0], 0.75, true);
   deepEqual(
     flickers.map((f) => [f.hop, f.frame, f.flipped]),
     [
@@ -35,8 +35,8 @@ test("chainSchedule: three flickers per hop, alternating frames, the third flipp
   near(flickers[2].fadeOutSeconds, 0.5);
 });
 
-test("chainSchedule: later hops start later and taper from 1 toward 0.6", () => {
-  const { flickers, bursts } = chainSchedule(3, 0.5, true);
+test("chainSchedule: hops further in start later and taper from 1 toward 0.6", () => {
+  const { flickers, bursts } = chainSchedule([0, 1, 2], 0.5, true);
   equal(flickers.length, 9);
   deepEqual(
     bursts.map((b) => b.hop),
@@ -49,8 +49,18 @@ test("chainSchedule: later hops start later and taper from 1 toward 0.6", () => 
   near(flickers[3].thickness, bursts[1].scale);
 });
 
+test("chainSchedule: two hops as far in start together, the Windblade's forks, but taper by their place in the list", () => {
+  const { bursts } = chainSchedule([0, 1, 1], 0.5, true);
+  deepEqual(
+    bursts.map((b) => b.startSeconds),
+    [0.5, 0.65, 0.65],
+  );
+  near(bursts[1].scale, 0.6 + 0.4 * (2 / 3));
+  near(bursts[2].scale, 0.6 + 0.4 / 3);
+});
+
 test("chainSchedule: a heal's hops all start together", () => {
-  const { bursts } = chainSchedule(3, 0.5, false);
+  const { bursts } = chainSchedule([0, 1, 2], 0.5, false);
   deepEqual(
     bursts.map((b) => b.startSeconds),
     [0.5, 0.5, 0.5],

@@ -101,6 +101,20 @@ export interface Hit {
   blockedByBarrier: boolean;
   /** Where this hit stands in its unit's Combination Strike (see comboCount) - 0 when the striker isn't ComboCapable. From 2 it earns comboBonus and the client shows the number. */
   combo: number;
+  /** For a chain's link after its target, where its bolt reaches it from (see chainArc). Absent for the target, whose bolt comes from the attacker, and for every other hit. */
+  chainLink?: ChainLink;
+}
+
+/**
+ * Where a chain's bolt reaches a unit from: the unit it forked off, and how
+ * many hops into the chain that is - FUN_0044eb30's `+0xc`/`+0x10`, which
+ * the resolver copies into the hit's record (`+0xbc`/`+0xc0`,
+ * 0x447522-0x447536). The visuals draw the bolt from that unit
+ * (FUN_004339d0 at 0x433c88) and land the hit 0.15s a hop in (0x42ebb3).
+ */
+export interface ChainLink {
+  fromId: number;
+  depth: number;
 }
 
 /** A buff to staple onto `unitId` when the result is applied. */
@@ -312,6 +326,8 @@ export interface TargetShare {
   damageFactor: number;
   /** The most the hit may be before Defense/Resist - see CAST_ALLY_HP_FLOOR. Absent: no limit. */
   incomingCap?: number;
+  /** For a chain's link after its target: where its bolt comes from (see chainArc). */
+  link?: ChainLink;
 }
 
 /**
@@ -529,8 +545,23 @@ function betterHop(a: ChainHop, b: ChainHop): boolean {
  * that keeps closest to the way the attack was thrown - the smallest angle
  * between caster -> target and last struck -> candidate - so the bolt
  * carries on across the board rather than doubling back (see betterHop).
- * Up to `chain.jumps` hops, each at `chain.falloff` times the previous
- * one's factor. Line of sight isn't checked - the bolt arcs unit to unit.
+ *
+ * Each link carries on to the best `chain.splitCount` of those, one after
+ * the other, each with one jump fewer - depth first, `chain.jumps` deep
+ * (0x44eee8-0x44ef3d). A split of 1, every chain but the Windblade's, is
+ * a single path; her 2 forks off her target to both enemies beside it.
+ * What a link has to choose from is fixed as it's reached, so a unit an
+ * earlier branch has listed since is still carried on from, but listed
+ * once. Each unit then takes `chain.falloff` once more than the one listed
+ * before it: the resolver counts the falloff by the unit's place in the
+ * list (`[ebp-0xf4]`, 0x446b95), not its depth - so the Windblade's second
+ * fork takes a quarter. Line of sight isn't checked - the bolt arcs unit
+ * to unit.
+ *
+ * Each link's `link` says where its bolt comes from: the unit it forked
+ * off, and how many hops in (see ChainLink), so both of the Windblade's
+ * forks come off her target at once. A unit reached again takes the later
+ * one, as the original rewrites its entry.
  */
 export function chainArc(
   state: GameState,
@@ -539,24 +570,23 @@ export function chainArc(
   chain: ChainSpec,
   canHeal?: (unit: Unit) => boolean,
 ): TargetShare[] {
-  const out: TargetShare[] = [];
-  const struck = new Set<number>([attacker.id, target.id]);
+  const links: Unit[] = [target];
+  const linkOf = new Map<Unit, ChainLink>();
   const useGrid = attacker.stats.attack.aoeUsesGridDistance;
   const heading = { x: target.x - attacker.x, y: target.y - attacker.y };
-  let from = target;
-  let factor = 1;
 
-  for (let jump = 0; jump < chain.jumps; jump++) {
-    let best: ChainHop | null = null;
+  const reach = (from: Unit, jumpsLeft: number): void => {
+    if (jumpsLeft < 1) return;
+    const hops: ChainHop[] = [];
     for (const unit of state.units) {
-      if (struck.has(unit.id)) continue;
+      if (links.includes(unit)) continue;
       if (canHeal) {
         if (unit.player !== attacker.player || !canHeal(unit)) continue;
       } else if (unit.knockedOut || unit.player === attacker.player) {
         continue;
       }
       if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
-      const hop = {
+      hops.push({
         unit,
         rank: canHeal ? healRank(unit) : 0,
         dist: manhattanDistance(unit, from),
@@ -564,16 +594,25 @@ export function chainArc(
           x: unit.x - from.x,
           y: unit.y - from.y,
         }),
-      };
-      if (best === null || betterHop(hop, best)) best = hop;
+      });
     }
-    if (best === null) break;
+    hops.sort((a, b) => (betterHop(a, b) ? -1 : 1));
+    for (const { unit } of hops.slice(0, chain.splitCount)) {
+      if (!links.includes(unit)) links.push(unit);
+      linkOf.set(unit, {
+        fromId: from.id,
+        depth: chain.jumps - jumpsLeft + 1,
+      });
+      reach(unit, jumpsLeft - 1);
+    }
+  };
+  reach(target, chain.jumps);
+
+  let factor = 1;
+  return links.slice(1).map((unit) => {
     factor *= chain.falloff;
-    out.push({ unit: best.unit, damageFactor: factor });
-    struck.add(best.unit.id);
-    from = best.unit;
-  }
-  return out;
+    return { unit, damageFactor: factor, link: linkOf.get(unit) };
+  });
 }
 
 /**
@@ -732,7 +771,7 @@ function resolveHits(
   let hpRemoved = 0;
   let backstab = false;
 
-  for (const { unit, damageFactor, incomingCap } of targets) {
+  for (const { unit, damageFactor, incomingCap, link } of targets) {
     // The original multiplies every factor together (as a float32), scales
     // power by that, adds the hit's flat bonus, and truncates - one whole
     // number is what reaches mitigation (re/README.md "Damage formula").
@@ -807,6 +846,7 @@ function resolveHits(
       knockedOut,
       blockedByBarrier,
       combo,
+      ...(link && { chainLink: link }),
     };
 
     if (damage > 0) {
