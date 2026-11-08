@@ -368,6 +368,16 @@ export interface AttackSpec {
    */
   cutdownBonus: number;
   /**
+   * What a hit on the crystal the attack is aimed at is multiplied by: the
+   * TF2 demoman's 1.25 ("Bonus damage against crystals"), the sniper's 0.5.
+   * From `<AttackInfo assaultBoost="..">`, AttackInfo `+0x44`, 1.0 by
+   * default (0x48dc34). The resolver takes it only for a victim in its
+   * owner's victory pool that's the unit aimed at (0x446a6e-0x446abd), not
+   * a crystal caught in the splash, and multiplies it into both the hit
+   * and the crystal squares' bonus (0x446ea6, 0x446ecf).
+   */
+  assaultBoost: number;
+  /**
    * Knocks out a Wounded unit outright (see queries.ts isWounded): "Can
    * instantly K.O. any Wounded (at or below 50% health) enemy unit. (25%
    * for crystals)". From `<AttackInfo execute=""/>` (the warrior),

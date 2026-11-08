@@ -30,9 +30,8 @@ import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 // barrier absorption, and on-hit buff attach/consume (AttachProto,
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
-// do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
-// damage bonuses (backstab, assaultBoost, ...); cutdownBonus and execute
-// are done.
+// do. Healing lives in heal.ts. Of <AttackInfo>'s conditional damage
+// bonuses, backstab, assaultBoost, cutdownBonus and execute are done.
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -788,18 +787,25 @@ function resolveHits(
     const stabbed = !!striker && isBackstab(striker, unit);
     if (stabbed) backstab = true;
     const stab = stabbed ? striker.stats.attack.backstabMultiplier : 1;
+    // So does the striker's assault boost, on the crystal its attack is
+    // aimed at (0x446aa5-0x446abd, 0x446ea6).
+    const assault =
+      !!striker && unit.stats.victoryUnit && unit.id === attachTargetId
+        ? striker.stats.attack.assaultBoost
+        : 1;
     const raw = Math.trunc(
-      power * Math.fround(multiplier * damageFactor * stab) + flat,
+      power * Math.fround(multiplier * damageFactor * stab * assault) + flat,
     );
     const incoming =
       incomingCap === undefined ? raw : Math.max(0, Math.min(raw, incomingCap));
     // A crystal takes the crystal squares' bonus on top, after its own
-    // Defense/Resist and scaled only by this hit's AoE/chain share - not
-    // the melee/ranged multiplier (FUN_004460d0 at 0x446eb7). A hit too
-    // weak to do anything gets none of it (FUN_00448a70 bails first).
+    // Defense/Resist and scaled only by this hit's AoE/chain share and the
+    // assault boost - not the melee/ranged multiplier (FUN_004460d0 at
+    // 0x446eb7-0x446ecf). A hit too weak to do anything gets none of it
+    // (FUN_00448a70 bails first).
     const bonus =
       unit.stats.victoryUnit && incoming >= 1
-        ? Math.trunc(crystalBonus * Math.fround(damageFactor))
+        ? Math.trunc(crystalBonus * Math.fround(damageFactor * assault))
         : 0;
     // Like every HP change, it lands on a multiple of 5 (see roundToFive):
     // the wizard's second chain hop, 112, takes 110.

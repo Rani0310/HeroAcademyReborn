@@ -732,6 +732,48 @@ Two ordinary 1.2 dwarves would only reach 1040.
 Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
 `premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
 
+### The assault boost (confirmed 2026-11-07)
+
+The TF2 demoman's `<AttackInfo assaultBoost="1.25">` ("Bonus damage
+against crystals") multiplies his hits on a crystal. The sniper's `0.5`
+halves his. Read from raw disassembly of the resolver (`FUN_004460d0`):
+
+- **The field.** AttackInfo `+0x44`, parsed by name (`0x5233b8`, used at
+  `0x48e298`). The constructor sets it to 1.0 (`0x48dc34`), as it does
+  chainFalloff and AOEDamageConservation, so a unit without one hits a
+  crystal at ×1.
+- **Who it's for** (`0x446a5a`-`0x446abd`). For each victim the factor
+  `[ebp-0xc4]` starts at 1.0. It becomes the attacker's assaultBoost only
+  for a victim in its owner's victory pool (`FUN_0044eae0`) that is also
+  the unit aimed at. For a standing victim, the flag `[ebp-0xa1]` is set
+  to that at `0x4465c7` and isn't touched again before `0x446aa5`. A
+  crystal caught in the blast takes no boost.
+- **What it scales.** It goes into the hit's float product with its
+  share, pierce, chain falloff and melee/ranged multiplier (`0x446ea6`),
+  and into the crystal squares' bonus with the share and chain falloff
+  (`0x446ecf`).
+
+Thread the Needle (challenge123) needs it. A search of every 5-AP line on
+the rules engine finds one win, in either crystal order:
+
+1. The poisoner knocks the demoman out at 3,3.
+2. The Shadow raises him for your side (`<RaiseDead PreserveTargetType="true">`).
+3. He moves onto the Speed square at 4,2 (+2 move).
+4. From there he walks four squares to the soldier's body on 8,2. That
+   stomp gives the walk's point back (`<APForStomp/>`), and 8,2 is a Power
+   square.
+5. He blows up each crystal in turn: (300 + 300 from the monk's Assault
+   Boost square) × 1.25 = 750, against their 720.
+
+Without the boost each blast is 600, and there's no win. Ported in
+`rules/src/combat.ts` `resolveHits` (`AttackSpec.assaultBoost`, read by
+the client loader).
+
+On Teamwork, Please (challenge103) the sniper's 0.5 halves his shot at
+the 400 HP crystal to 100. The medic has to take it, and 14 lines the
+remake's earlier search found, with the sniper's shot finishing the
+crystal, don't win.
+
 ### The crystal debuff (confirmed 2026-10-07)
 
 The purple flames on a crystal while the other side holds Assault Boost
@@ -990,8 +1032,8 @@ both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
 choice in `client/src/game-controller.ts`. Heals share the check, but no
 healer has a BonusRange, so the heal targeting doesn't use it. Not
 ported: the crouch ("crouched attacks do bonus damage", the
-`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn)
-and his `assaultBoost`.
+`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn).
+His `assaultBoost` is ported (see "The assault boost").
 
 ### The TF2 pyro's pierce (confirmed 2026-10-26)
 

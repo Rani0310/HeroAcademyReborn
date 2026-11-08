@@ -113,6 +113,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      assaultBoost: 1,
       execute: false,
       repeatedAttackBonus: 0,
       backstabMultiplier: 0,

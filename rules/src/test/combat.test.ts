@@ -1362,6 +1362,42 @@ test("crystal squares: the bonus shares an AoE splash's cut but not the ranged m
   );
 });
 
+test("assault boost: the demoman's 1.25 multiplies a hit on the crystal he's aimed at, crystal squares' bonus and all, but not a crystal his splash catches", () => {
+  const demoman = createUnit(
+    "d",
+    unitStats({
+      power: 200,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5, assaultBoost: 1.25 },
+    }),
+    0,
+    1,
+    2,
+  );
+  const aimedAt = crystal(3, 2);
+  const beside = crystal(4, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 3, 1);
+  const ally = createUnit("b", unitStats(), 0, 0, 0);
+  const state = crystalBoard(
+    [demoman, aimedAt, beside, knight, ally],
+    [{ type: "VictoryDamageAdd", x: 0, y: 0 }],
+  );
+  const damageById = (at: number) =>
+    Object.fromEntries(hitsOf(state, demoman.id, at));
+
+  deepEqual(damageById(aimedAt.id), {
+    [aimedAt.id]: 625, // 200 x 1.25, + 300 x 1.25
+    [beside.id]: 250, // 200 x 0.5, + 300 x 0.5
+    [knight.id]: 100,
+  });
+  // Aimed at the knight, both crystals are only splashed.
+  deepEqual(damageById(knight.id), {
+    [knight.id]: 200,
+    [aimedAt.id]: 250,
+    [beside.id]: 250,
+  });
+});
+
 test("crystal squares: an enemy on a Crystal Boost square can cancel a weak hit on its crystal", () => {
   const attacker = createUnit("a", unitStats({ power: 100 }), 0, 5, 2);
   const target = crystal(6, 2);
