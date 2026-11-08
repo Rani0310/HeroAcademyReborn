@@ -3351,9 +3351,10 @@ tag through its own replacements with the unit's categories
 (`activeOverrides`), the loader preloads those replacements' art, and an
 attachment resolved to `""` draws nothing. The remake used to resolve
 overrides with no categories, and to draw a part's default in place of
-`""`. Not ported: the remake still draws a part's default when the art
-for the attachment it should show failed to load. The original has no such
-fallback, and no shipped puppet relies on one.
+`""`. It also drew the default when the art for the attachment it should
+show failed to load. The original has no such fallback, and no shipped
+puppet relies on one, so that's gone too (2026-11-07): a missing picture
+leaves the part blank, with the loader's warning saying why.
 
 ### Clip cross-fades (confirmed 2026-10-25)
 

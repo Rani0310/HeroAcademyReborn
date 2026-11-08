@@ -341,15 +341,16 @@ test("poseAt: an OverrideAttachment tag applies once its time has passed, not be
   );
 
   // t = 0.5: Head override active -> "wince"; Body override -> "grimace" is not
-  // loaded, so it falls back to the default "torso"
+  // loaded, so Body shows nothing - not its default "torso", which would
+  // hide the missing picture behind a look that's nearly right
   const late = poseAt(p, "Attack", 0.5);
   equal(late[0].image, p.images.get("wince")!.image);
-  // Body only has a BoneBody track in Idle, not Attack -> identity key, still drawn
-  ok(late.some((part) => part.image === p.images.get("torso")!.image));
+  ok(!late.some((part) => part.image === p.images.get("torso")!.image));
 });
 
 test("poseAt: a bone with no track in the clip uses the identity key (part still drawn)", () => {
   const p = puppet();
+  p.overrideTags.Attack = [overrideTag("Head", "wince", 0.2)];
   // Body has no BoneBody track in the Attack clip
   const pose = poseAt(p, "Attack", 0);
   ok(pose.some((part) => part.image === p.images.get("torso")!.image));
@@ -383,12 +384,11 @@ test("poseAt: an equipped trinket category makes an otherwise-invisible part (em
 
 test("poseAt: an OverrideAttachment tag beats an active equip category", () => {
   const p = puppet();
-  // Body's Attack override ("grimace") isn't loaded, so it falls back to
-  // resolvePart - armor active would normally swap it to armoredTorso, but
-  // this proves the override is even *checked* first (still ends up at the
-  // default only because "grimace" itself has no image).
+  // Body's Attack override ("grimace") wins over armor's armoredTorso -
+  // and as "grimace" has no picture, Body shows nothing at all.
   const pose = poseAt(p, "Attack", 0, new Set(["armor"]));
   ok(!pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
+  ok(!pose.some((part) => part.image === p.images.get("torso")!.image));
 });
 
 test("poseAt: an OverrideAttachment tag takes its own Replacement for a category the unit has on, as V3 does - the knight's wince is his helm's", () => {

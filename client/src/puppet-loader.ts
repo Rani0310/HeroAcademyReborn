@@ -784,8 +784,8 @@ export function crossedTags(
  * format's convention for hiding a part) are left out, same as a one-off
  * static sample would do. Each part's attachment - and so its texture -
  * can differ per frame if `animName`'s clip overrides it (see
- * activeOverrides()); falls back to the part's own default if the
- * override target didn't load for some reason.
+ * activeOverrides()). A part whose attachment didn't load shows nothing
+ * (the loader has already warned about it).
  */
 export function poseAt(
   puppet: AnimatedPuppet,
@@ -851,15 +851,13 @@ export function poseAt(
       }
       continue;
     }
-    // An empty name shows nothing: the knight's resistHelm swaps his open
-    // helmet (Hat) for "" under its visor. The original parses one to no
-    // attachment at all (-1, 0x4930c8) and makes no sprite for that
+    // A part whose attachment has no picture shows nothing - not its
+    // default, which would hide a missing file behind a look that's nearly
+    // right. That includes an empty name: the knight's resistHelm swaps his
+    // open helmet (Hat) for "" under its visor. The original parses one to
+    // no attachment at all (-1, 0x4930c8) and makes no sprite for that
     // (FUN_00499090 at 0x499214); PuppetViewerV3 skips it too.
-    const loaded =
-      attachmentName === ""
-        ? undefined
-        : (puppet.images.get(attachmentName) ??
-          puppet.images.get(part.defaultAttachment));
+    const loaded = puppet.images.get(attachmentName);
     if (!loaded) continue;
 
     const ops = scaledOps(
