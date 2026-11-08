@@ -6,6 +6,9 @@
 /** The base stats a buff can bend. Kept to the three combat stats for now. */
 export type StatKey = "power" | "defense" | "resist";
 
+/** What a buff's `modifyStat` can bend: a combat stat, or the unit's max HP (`target="MaxHitpoints"`, the gear's ×1.1s - see state.ts maxHpOf). */
+export type BuffStatKey = StatKey | "maxHitpoints";
+
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
  * effects sum onto the base, then all `multiply` effects compound); a
@@ -20,7 +23,7 @@ export type StatKey = "power" | "defense" | "resist";
 export type BuffEffect =
   | {
       kind: "modifyStat";
-      stat: StatKey;
+      stat: BuffStatKey;
       mode: "add" | "multiply";
       value: number;
     }

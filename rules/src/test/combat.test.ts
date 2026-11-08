@@ -19,6 +19,7 @@ import {
   gameState,
   gameSettings,
   buffSpec,
+  armorSpec,
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
@@ -2492,6 +2493,25 @@ test("resolveAreaCast: a power with no TransferToAllies shares nothing", () => {
   deepEqual(castHarvest(gameState([ally!, enemy]), 400, null).transfers, []);
 });
 
+test("resolveAreaCast: a harvest grows the max HP an ally's gear gives, and fills up to it", () => {
+  const [ally] = allies(1);
+  ally!.buffs.push({ spec: armorSpec(), sourceUnitId: ally!.id });
+  ally!.hp = 880; // 800 x 1.1
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  // 400 / 4 = 100.
+  const result = castHarvest(gameState([ally!, enemy]), 400);
+  equal(result.transfers[0]!.hpAfter, 980);
+  ok(
+    result.events.some(
+      (e) =>
+        e.type === "maxHp" &&
+        e.unitId === ally!.id &&
+        e.before === 880 &&
+        e.after === 980,
+    ),
+  );
+});
+
 test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up off the KO count", () => {
   const [standing] = allies(1);
   const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
@@ -3204,6 +3224,20 @@ test("corpse explosion: a body whose max HP had grown blows up that much harder"
   );
   // trunc(200 x 0.5 x 1100/800) = 137, onto a multiple of 5.
   equal(result.hits[0].damage, 135);
+});
+
+test("corpse explosion: a body's gear counts in its max HP - armor's x1.1", () => {
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2, unitStats({ hitpoints: 800 }));
+  fallen.buffs.push({ spec: armorSpec(), sourceUnitId: fallen.id });
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const result = resolveAttack(
+    gameState([caster, fallen, beside]),
+    caster.id,
+    fallen.id,
+  );
+  // trunc(200 x 0.5 x 880/800) = 110.
+  equal(result.hits[0].damage, 110);
 });
 
 test("corpse explosion: the witch's Power is her effective Power - a Power square's included", () => {

@@ -231,6 +231,24 @@ test("canPlayItemOn: the potion - a hurt or knocked-out ally, never one at full 
   ok(can(createUnit("hurt", stats(), 0, 0, 0, 0.5), "potion", potion));
   ok(can(knockOut(createUnit("down", stats(), 0, 0, 0)), "potion", potion));
 
+  // An ally at its type's HP, but under the max its gear gives, is hurt.
+  const geared = createUnit("geared", stats(), 0, 0, 0);
+  geared.buffs.push({
+    spec: {
+      name: "helm",
+      effects: [
+        {
+          kind: "modifyStat",
+          stat: "maxHitpoints",
+          mode: "multiply",
+          value: 1.1,
+        },
+      ],
+    } as Unit["buffs"][number]["spec"],
+    sourceUnitId: geared.id,
+  });
+  ok(can(geared, "potion", potion));
+
   // A heal that can't revive leaves the knocked-out alone.
   const meat = item({ kind: "buff", heal: { amount: 700, reviveFraction: 0 } });
   ok(!can(knockOut(createUnit("down", stats(), 0, 0, 0)), "meat", meat));

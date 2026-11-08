@@ -1,7 +1,7 @@
 import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import type { Hit } from "./combat.js";
-import { inBounds, unitAt, enemyUnitsOf } from "./state.js";
+import { inBounds, unitAt, enemyUnitsOf, maxHpOf } from "./state.js";
 import { effectiveStat } from "./buffs.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
@@ -273,7 +273,7 @@ export function isWounded(unit: Unit): boolean {
   const limit = unit.stats.inanimate
     ? INANIMATE_WOUNDED_HP_FRACTION
     : WOUNDED_HP_FRACTION;
-  return Math.fround(unit.hp / unit.maxHp) <= limit;
+  return Math.fround(unit.hp / maxHpOf(unit)) <= limit;
 }
 
 /** Base attack damage of `attacker` against `defender`, no on-hit effects. */

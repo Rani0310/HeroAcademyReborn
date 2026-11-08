@@ -493,9 +493,8 @@ and `#attack`'s `cutsDown`. `#attack` also spawns the Ability clip's
 bone-less effects, and `#preloadEffects` loads them. The rules use
 `<Inanimate/>` alone for the 0.25 limit: every `victoryHealthPool` unit
 in the shipped puzzles is a crystal (124 preplaces), and those are all
-Inanimate. Max HP is `Unit.maxHp`, which doesn't include the
-`MaxHitpoints` gear buffs (armour ×1.1 and others). The buff loader still
-drops those.
+Inanimate. Max HP is the getter's, gear included (rules' `maxHpOf`; see
+"Gear's max HP").
 
 ### The warrior's execute (confirmed 2026-10-12)
 
@@ -594,12 +593,15 @@ disassembly:
   removes an EndOfTurn buff whose `+0x2c` is the player ending the turn
   (see "Bloodrage"). Only `comboDebuff` is EndOfTurn.
 
-"Teamwork Counts" (challenge120) is built on it. Played through the
-harness, with the knight in its preplaced armor, weapon and resist helm
-(Defense 40, Resist 20; see "A puzzle's preplaced gear"): the Windblade
-first (120), then the Poisoner (combo 2, 320, Plague Dart), then the Monk
-(combo 3, Kung Fu Fighting) knock it out in 5 AP. The knight's HP is still
-the remake's 1000: the gear's MaxHitpoints ×1.1s aren't ported.
+"Teamwork Counts" (challenge120) is built on it. The knight wears its
+preplaced armor, weapon and resist helm (Defense 40, Resist 20, and
+1200/1200 HP; see "A puzzle's preplaced gear" and "Gear's max HP").
+Played through the harness (2026-11-08), the Windblade first (120), then
+the Poisoner (combo 2, 320, Plague Dart), then the Monk (combo 3, Kung Fu
+Fighting) leave it on 100. The rack's scroll (Power ×3) makes the
+difference. A rules search found 16 winning lines, all with the scroll.
+One of them wins through the harness: Windblade (120), Poisoner to 1,2
+and Plague Dart (320), scroll on the Poisoner, Plague Dart again (760).
 
 Ported in `rules/src/combat.ts` (`comboCount()`, `comboBonus()`, the
 OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
@@ -723,11 +725,12 @@ each a shield. Read from raw disassembly:
   unit. The rest leave their buff, just as a dock item does.
 
 Ported in `client/src/data-loader.ts` (`PreplacedUnit.equip`) and the
-`GameController` constructor, which attaches each item's buff, sourced to
-the unit itself as a dock item's is. Its helper icon art
+`GameController` constructor. It equips each item's buff with rules'
+`equipGear`, sourced to the unit itself as a dock item's is, so max HP
+gear tops the unit up (see "Gear's max HP"). Then it applies the
+`healthFraction` (`applyStartingHealth`). Its helper icon art
 (`#loadPuppets`) and its aura (`#auraNamesInUse`) load with the board,
-since no tile of it need be in the rack. Not ported: the MaxHitpoints
-buffs (armor and helm ×1.1), as for the dock, and `FUN_0044bef0`'s
+since no tile of it need be in the rack. Not ported: `FUN_0044bef0`'s
 replacing of same-category gear, which no shipped preplace needs.
 
 ### A puzzle's knocked-out starts (confirmed 2026-11-06)
@@ -764,6 +767,52 @@ remake used to keep these units standing at 1 HP. The heal sandbox boards
 now start their units on `0.005`, which leaves each on 5 HP. Not ported:
 zeroing the charges, which none of the remake's knockouts do yet. Only the
 SpikyMediumCrystal has any.
+
+### Gear's max HP (confirmed 2026-11-08)
+
+Seven shipped items raise max HP with `<Effect type="modifyStat"
+target="MaxHitpoints">`: armor, resistHelm, runicThreading, spikePlate,
+blastPlate and tf2-hat ×1.1, and manaVial +50. The Monk's `monkDebuff`
+lowers it ×0.75. Teamwork Counts' (120) knight starts in armor and a
+resist helm, so it's 1200/1200. Read from raw disassembly:
+
+- **The getter** (`FUN_0044dbf0(unit, onlyGains)`). For each gear or buff
+  the unit carries (type 1 or 2, `0x44dc98`), it applies that item's buff
+  (`+0x1fc`) to the type's own Hitpoints (`+0x134`) through `FUN_0048ce00`
+  and truncates (`0x44dcdb`). It adds the difference from the Hitpoints to
+  a sum. With `onlyGains` set, a difference of 0 or below is skipped
+  (`0x44dce2`-`0x44dcf3`). The result is round5 of the sum plus the
+  max-HP bonus `+0x60` (`0x44dd22`-`0x44dd52`). Each piece works off the
+  bare Hitpoints, so two ×1.1s on a 1000 HP knight are 100 each, not 210.
+- **Equipping** (`FUN_0044bef0`, `0x44c03c`-`0x44c089`). After it attaches
+  the buff, the routine works out that item's difference the same way. If
+  it's above 0, it hands it to the HP pool `FUN_004490e0`, which rounds it
+  to 5 and caps at the new max. So gear put on a unit at full health
+  leaves it at full health, and a hurt unit gains the same amount. A loss
+  doesn't touch the HP. A preplace's gear goes through the same routine
+  before its `healthFraction` (see "A puzzle's preplaced gear").
+- **Who reads it.** 66 calls in 25 functions. Among them: the HP pool's
+  cap (`FUN_004490e0`), so every heal, revive and leech; the heal target
+  test (`FUN_004450d0`) and the full-health test (`FUN_0044eb30`); the
+  Wounded test (`FUN_0044e610`); the HP fraction (`FUN_0044dfb0`) behind
+  the rest pose and the health category; the victory pool
+  (`FUN_0042a050`); the resolver (`FUN_004460d0`), for the corpse
+  explosion; and setup (`FUN_00477630`). The bio card's max HP row is the
+  getter too (see "The unit bio").
+
+Ported in `rules/src/state.ts` (`maxHpGain`, `maxHpOf`,
+`applyStartingHealth`) and `rules/src/buffs.ts` (`equipGear`), with
+`Unit.maxHp` kept as the type's Hitpoints plus `+0x60`. Every rules and
+client reader of max HP now uses `maxHpOf`, except where a unit is newly
+raised and carries nothing. The challenge harness checks HP against it
+too. `client/src/data-loader.ts`
+reads `MaxHitpoints` as the `maxHitpoints` stat. The dock's equip and a
+preplace's gear both use `equipGear`. The manaVial's +50 is on now too,
+since it stays on its unit (no ConsumeType). Not ported: losses. 60 of
+the getter's 66 calls pass `onlyGains` 0, so the Monk's ×0.75 should
+lower max HP almost everywhere. 4 pass 1, and the Power getter's 2 pass a
+flag of its own. The remake counts gains only, as those 4 do, until the
+debuff is looked at on its own.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 

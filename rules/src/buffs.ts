@@ -1,6 +1,6 @@
-import type { StatKey, BuffConsume, BuffSpec } from "./types.js";
+import type { StatKey, BuffStatKey, BuffConsume, BuffSpec } from "./types.js";
 import type { Unit, ActiveBuff, GameState } from "./state.js";
-import { roundToFive } from "./state.js";
+import { roundToFive, maxHpGain, maxHpOf } from "./state.js";
 import { SOUL_LEECH_POWER } from "./soul-leech.js";
 
 // Buff maths. A unit's stats are never read raw off `unit.stats` once
@@ -129,7 +129,7 @@ export function effectiveStat(
 function applyStatEffects(
   value: number,
   spec: BuffSpec,
-  stat: StatKey,
+  stat: BuffStatKey,
 ): number {
   for (const effect of spec.effects) {
     if (effect.kind === "modifyStat" && effect.stat === stat) {
@@ -151,6 +151,26 @@ export function attachBuff(
   sourceUnitId: number,
 ): void {
   unit.buffs.push({ spec, sourceUnitId });
+}
+
+/**
+ * Equips `spec` onto `unit` as the original's equip routine does
+ * (FUN_0044bef0): it goes on (attachBuff), and an item that raises max HP
+ * - armor, a resist helm - raises the HP the unit has by the same, through
+ * the HP pool (0x44c05b-0x44c089: rounded to 5, up to the new max). So a
+ * knight at full health stays at full health in his armor. One that
+ * lowers it leaves the HP be.
+ */
+export function equipGear(
+  unit: Unit,
+  spec: BuffSpec,
+  sourceUnitId: number,
+): void {
+  attachBuff(unit, spec, sourceUnitId);
+  const gain = maxHpGain(unit, spec);
+  if (gain > 0) {
+    unit.hp = Math.min(maxHpOf(unit), unit.hp + roundToFive(gain));
+  }
 }
 
 /** Total hits `unit`'s barrier buffs can absorb right now (0 = none). */

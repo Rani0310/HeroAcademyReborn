@@ -1050,6 +1050,59 @@ test("draw: a health bar fading in or out is drawn at its opacity, and one at 0 
   deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.4] });
 });
 
+test("draw: a health bar is filled against the max HP the unit's gear gives it, its trail too", () => {
+  const { draw } = setup();
+  const art = healthBarArt();
+  // 100 HP grown to 120 by its gear: 60 of 120, and 90 just lost from.
+  const u = unit(1, 2, {
+    hp: 60,
+    stats: { hitpoints: 100 } as Unit["stats"],
+    buffs: [
+      {
+        spec: {
+          name: "gear",
+          effects: [
+            {
+              kind: "modifyStat",
+              stat: "maxHitpoints",
+              mode: "multiply",
+              value: 1.2,
+            },
+          ],
+        } as Unit["buffs"][number]["spec"],
+        sourceUnitId: 0,
+      },
+    ],
+  });
+  const calls = draw({
+    units: [u],
+    healthBarOpacity: new Map([[u.id, 1]]),
+    healthBarImages: art,
+    displayHp: new Map([[u.id, 60]]),
+    effectHp: new Map([[u.id, 90]]),
+  });
+  nearAll(drawsOf(calls, art.main)[0]!, [
+    0,
+    0,
+    77,
+    18,
+    230,
+    340,
+    70,
+    BAR_HEIGHT,
+  ]);
+  nearAll(drawsOf(calls, art.effect)[0]!, [
+    0,
+    0,
+    115.5,
+    18,
+    230,
+    340,
+    105,
+    BAR_HEIGHT,
+  ]);
+});
+
 test("draw: mid-drain, a yellow trail shows the health just lost behind the shrinking fill", () => {
   const { draw } = setup();
   const art = healthBarArt();

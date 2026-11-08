@@ -23,6 +23,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { Unit } from "@heroacademy/rules";
+import { maxHpOf } from "@heroacademy/rules";
 import { clearStorage, mockFetch, mockImages } from "../test/test-utils.js";
 import { contextFor } from "../test/test-setup.js";
 import { startGame } from "../bootstrap.js";
@@ -924,7 +925,7 @@ async function openBoard(
       game.game.units.map((u) => ({
         unit: label(u),
         hp: u.hp,
-        maxHp: u.maxHp,
+        maxHp: maxHpOf(u),
         knockedOut: u.knockedOut,
         clip: clips.get(u.id)?.at(-1)?.name,
       })),
@@ -1150,17 +1151,18 @@ function lateSounds(): string[] {
   ];
 }
 
-/** HP the original could never show: always a multiple of 5 (re/README.md "Damage formula"), within 0..max, and 0 when knocked out. */
+/** HP the original could never show: always a multiple of 5 (re/README.md "Damage formula"), within 0..max (with what the unit carries - rules' maxHpOf), and 0 when knocked out. */
 function hpProblems(units: Unit[], label: (unit: Unit) => string): string[] {
   return units.flatMap((u) => {
+    const maxHp = maxHpOf(u);
     const bad =
       u.hp % 5 !== 0 ||
       u.hp < 0 ||
-      u.hp > u.maxHp ||
+      u.hp > maxHp ||
       (u.knockedOut && u.hp !== 0);
     return bad
       ? [
-          `${label(u)} has ${u.hp}/${u.maxHp} HP${u.knockedOut ? " (knocked out)" : ""}`,
+          `${label(u)} has ${u.hp}/${maxHp} HP${u.knockedOut ? " (knocked out)" : ""}`,
         ]
       : [];
   });

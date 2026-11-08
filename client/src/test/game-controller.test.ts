@@ -3,6 +3,7 @@ import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
 
 import {
   attachBuff,
+  maxHpOf,
   isBigAttack,
   resolveAttack,
   resolveHeal,
@@ -798,6 +799,25 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
   };
 }
 
+/** A piece of gear named `name` whose buff raises max HP x1.1, as database.xml's resist helm and plates do. */
+function maxHpGear(name: string, equipCategory: string): PowerupInfo {
+  return item({
+    itemClass: "Gear",
+    equipCategory,
+    buff: {
+      ...buff(name),
+      effects: [
+        {
+          kind: "modifyStat",
+          stat: "maxHitpoints",
+          mode: "multiply",
+          value: 1.1,
+        },
+      ],
+    },
+  });
+}
+
 /** Units' own sounds. The squire's are only ever loaded, never played, the same way as the banner's. */
 const UNIT_SOUNDS = new Map<string, UnitSounds>([
   [
@@ -872,6 +892,9 @@ const POWERUPS = new Map<string, PowerupInfo>([
       buff: buff("armor"),
     }),
   ],
+  // Gear with database.xml's max HP effect, x1.1 (100 on a 1000 HP unit).
+  ["resistHelm", maxHpGear("resistHelm", "helm")],
+  ["spikePlate", maxHpGear("spikePlate", "armor")],
   [
     "potion",
     item({
@@ -3910,6 +3933,24 @@ test("a preplaced one-use item leaves nothing and heals nothing: setup equips it
   deepEqual([unit("knight").hp, unit("knight").buffs], [500, []]);
 });
 
+test("a preplaced unit's max HP gear raises its HP with it - a helm and a plate put a 1000 HP knight on 1200 of 1200 - and its healthFraction is a share of that", async () => {
+  const { unit } = await board([
+    placed("knight", 2, 2, 0, { equip: ["resistHelm", "spikePlate"] }),
+    placed("orc", 6, 2, 1, { healthFraction: 0.5, equip: ["resistHelm"] }),
+  ]);
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [1200, 1200]);
+  deepEqual([unit("orc").hp, maxHpOf(unit("orc"))], [550, 1100]);
+});
+
+test("equipping max HP gear raises the unit's HP by as much, and undo takes it off again", async () => {
+  const { game, unit } = await board(STANDARD, {}, { hand: ["resistHelm"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [1100, 1100]);
+  game.undo();
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [1000, 1000]);
+});
+
 test("a preplaced <equip> naming no item is skipped with a warning, and a power leaves nothing", async () => {
   const { unit, log } = await board([
     placed("knight", 2, 2, 0, { equip: ["ghostgear", "inferno", "sword"] }),
@@ -4088,6 +4129,22 @@ test("Soul Harvest shares what it took among your units as if there were three m
     ok(log.includes(`${name} gains 65 HP (max 1065).`));
   }
   deepEqual([unit("crystal").maxHp, unit("crystal").hp], [1000, 1000]);
+});
+
+test("Soul Harvest grows the max HP a unit's gear gives it, and its log says so", async () => {
+  const { game, log, unit } = await board(
+    [
+      placed("knight", 2, 2, 0, { equip: ["resistHelm"] }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  // 400 / (1 + 3) = 100, onto the helm's 1100.
+  deepEqual([maxHpOf(unit("knight")), unit("knight").hp], [1200, 1200]);
+  ok(log.includes("knight gains 100 HP (max 1200)."));
 });
 
 test("a unit Soul Harvest heals fills its bar a second after the cast, then its +number and three crosses float up", async () => {
@@ -4724,6 +4781,27 @@ test("a crystal looks whole at full health, cracked above half, and broken up at
   );
 });
 
+test("a crystal's look is by the max HP its gear gives it", async () => {
+  const { frames, game } = await board(
+    [
+      placed("crystal", 1, 0, 1, {
+        equip: ["resistHelm"],
+        healthFraction: 0.95,
+      }),
+    ],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["crystal"],
+  );
+  // 1045 of 1100: 95 percent.
+  equal(
+    pictureOf(frames.at(-1)!.poses.get(game.game.units[0]!.id)),
+    "cracked-hd.png",
+  );
+});
+
 test("a crystal blows apart as it's knocked out: its destruction effect in front of it, from the hit", async () => {
   const fetched = recordFetches();
   const { game, frames, advance } = await board(
@@ -4872,6 +4950,18 @@ test("at rest a unit stands in IdleFull at full health, Idle when hurt, and Idle
   deepEqual(
     game.game.units.map((u) => clip(u)),
     ["IdleFull", "Idle", "IdleWeak", "Idle", "IdleWeak"],
+  );
+});
+
+test("at rest, full and weak are by the max HP a unit's gear gives it", async () => {
+  const { game, clip } = await artBoard([
+    // 1045 of 1100, and 550 of 1100.
+    placed("knight", 1, 1, 0, { equip: ["resistHelm"], healthFraction: 0.95 }),
+    placed("archer", 2, 1, 0, { equip: ["resistHelm"], healthFraction: 0.5 }),
+  ]);
+  deepEqual(
+    game.game.units.map((u) => clip(u)),
+    ["Idle", "IdleWeak"],
   );
 });
 
@@ -8993,6 +9083,16 @@ const STOMP = "sound/KO_Player_Stomp.mp3";
 const wraithBoard = () =>
   board(GRAVEYARD, {}, {}, [], { ...WRAITH_ART, ...PUPPET_ART }, ["wraith"]);
 
+test("a consume's log gives the wraith's max HP with its gear on", async () => {
+  const { game, log } = await board([
+    placed("wraith", 2, 2, 0, { equip: ["resistHelm"] }),
+    placed("orc", 3, 2, 1, { knockedOut: true }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  ok(log.includes("wraith consumes orc (max HP 1200, Power 350). AP: 4"));
+});
+
 test("a wraith can take aim at a knocked-out body, the enemy's or its own side's", async () => {
   const { game, unit } = await board(GRAVEYARD);
   game.handleTileClick(2, 2);
@@ -10859,6 +10959,19 @@ test("a side with a pool shows its percentage; one without shows how many units 
   );
 });
 
+test("a pool's percentage is of the max HP its units' gear gives them", async () => {
+  const { frames } = await bannerBoard([
+    ...STANDARD,
+    placed("crystal", 2, 1, 1, {
+      victoryHealthPool: true,
+      equip: ["resistHelm"],
+      healthFraction: 0.95,
+    }),
+  ]);
+  // 1045 of 1100.
+  equal(sidesOf(frames.at(-1)!)[1]!.number, "95%");
+});
+
 test("with the victory pool switched off, both sides count their units", async () => {
   const { frames } = await bannerBoard(WITH_CRYSTAL, {
     useVictoryHealthPool: false,
@@ -11655,6 +11768,17 @@ test("a type with no strings falls back on its own name and class, and an empty 
   equal(content.name, "bioMage");
   equal(content.className, "Caster");
   equal(content.help, "");
+});
+
+test("a card shows the max HP a unit's gear gives it", async () => {
+  const b = await bioBoard([
+    placed("knight", 2, 2, 0, { equip: ["resistHelm", "spikePlate"] }),
+  ]);
+  doubleTap(b, 2, 2);
+  const { content } = biosIn(b.advance(0))[0]!;
+  equal(content.hp, "1200/");
+  deepEqual(content.maxHp, { text: "1200", tone: "up" });
+  equal(content.fill, 1);
 });
 
 test("a card shows a unit's stats as they stand, not its type's: HP lost, a buff, a square", async () => {

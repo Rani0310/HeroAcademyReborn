@@ -1,6 +1,6 @@
 import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
 import type { GameState, Unit } from "./state.js";
-import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
+import { inBounds, unitAt, roundToFive, createUnit, maxHpOf } from "./state.js";
 import {
   blockerOf,
   mitigate,
@@ -508,7 +508,7 @@ interface ChainHop {
  */
 function healRank(unit: Unit): number {
   if (unit.knockedOut) return 0;
-  return unit.hp < unit.maxHp ? 1 : 2;
+  return unit.hp < maxHpOf(unit) ? 1 : 2;
 }
 
 /**
@@ -1119,7 +1119,7 @@ export function resolveAttack(
     power = Math.trunc(
       power *
         Math.fround(spec.corpseExplosion) *
-        Math.fround(target.maxHp / target.stats.hitpoints),
+        Math.fround(maxHpOf(target) / target.stats.hitpoints),
     );
   }
   const {
@@ -1230,7 +1230,7 @@ export function resolveAttack(
     );
     leechHeal = Math.min(
       wanted,
-      attacker.maxHp + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
+      maxHpOf(attacker) + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
     );
   }
   const attackerHpAfter = attackerHpBefore + leechHeal;
@@ -1238,8 +1238,8 @@ export function resolveAttack(
     events.push({
       type: "maxHp",
       unitId: attacker.id,
-      before: attacker.maxHp,
-      after: attacker.maxHp + gained * SOUL_LEECH_MAX_HP,
+      before: maxHpOf(attacker),
+      after: maxHpOf(attacker) + gained * SOUL_LEECH_MAX_HP,
     });
   }
   if (leechHeal > 0) {
@@ -1559,7 +1559,7 @@ export function resolveAreaCast(
     : [];
   for (const t of transfers) {
     if (t.maxHpGain > 0) {
-      const before = state.units.find((u) => u.id === t.unitId)!.maxHp;
+      const before = maxHpOf(state.units.find((u) => u.id === t.unitId)!);
       events.push({
         type: "maxHp",
         unitId: t.unitId,
@@ -1625,7 +1625,7 @@ function transferToAllies(
   if (share <= 0) return [];
   return allies.map((ally) => {
     const maxHpGain = transfer.raisesMaxHp ? share : 0;
-    const maxHp = ally.maxHp + maxHpGain;
+    const maxHp = maxHpOf(ally) + maxHpGain;
     const hpAfter = ally.knockedOut
       ? Math.min(
           maxHp,

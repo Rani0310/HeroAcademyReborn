@@ -1,4 +1,5 @@
 import type { Board, GridPos, Unit } from "@heroacademy/rules";
+import { maxHpOf } from "@heroacademy/rules";
 import type { AttachmentImage, PuppetPose } from "./puppet-loader.js";
 import type { BitmapFont } from "@heroacademy/assets";
 import { measureBitmapText } from "@heroacademy/assets";
@@ -3196,8 +3197,9 @@ export class Renderer {
     const barX = anchorX - barWidth / 2;
     const barY = anchorY - ts * HEALTH_BAR_HEIGHT_ABOVE_FEET;
 
-    const healthFraction = Math.max(0, hp / unit.maxHp);
-    const effectFraction = Math.max(0, effectHp / unit.maxHp);
+    const maxHp = maxHpOf(unit);
+    const healthFraction = Math.max(0, hp / maxHp);
+    const effectFraction = Math.max(0, effectHp / maxHp);
 
     if (images.background) {
       ctx.drawImage(images.background, barX, barY, barWidth, barHeight);

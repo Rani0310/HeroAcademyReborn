@@ -33,6 +33,9 @@ import {
   resolveAreaCast,
   applyAreaCastResult,
   attachBuff,
+  equipGear,
+  applyStartingHealth,
+  maxHpOf,
   stompUnder,
   apForStomp,
   resolveItemHeal,
@@ -1833,27 +1836,28 @@ export class GameController {
         placement.player,
         placement.x,
         placement.y,
-        placement.healthFraction,
       );
       // Then what the puzzle has it carrying, each item going on as a dock
       // item equips, but with nothing to see or hear: setup equips it
       // through the same routine with no action behind it (FUN_00477630
-      // at 0x47787d, FUN_0044bef0 with 0). That's still at full health -
-      // its healthFraction comes after (0x4778ac) - so a heal item heals
-      // nothing, and a one-use one leaves nothing on it.
+      // at 0x47787d, FUN_0044bef0 with 0). That's still at full health, so
+      // a heal item heals nothing, a one-use one leaves nothing on it, and
+      // a max-HP item tops it up to its new max (see equipGear).
       for (const typeName of placement.equip) {
         const item = powerups.get(typeName);
         if (!item) {
           ui.log(`(warning: no item entry for "${typeName}")`);
         } else if (item.buff && !item.consumedOnUse) {
-          attachBuff(unit, item.buff, unit.id);
+          equipGear(unit, item.buff, unit.id);
         }
       }
-      // A healthFraction that leaves it nothing has made it a body already
-      // (createUnit), still wearing its gear. That's no knockout an onKO
-      // trigger sees - each shipped one is made later, with its section,
-      // counting from 0 - so it isn't counted: challenge 124's onKO
-      // count="4" is for the four of its five still standing.
+      // Its healthFraction comes after (0x4778ac), against the max HP its
+      // gear gave it. One that leaves it nothing makes it a body, still
+      // wearing its gear. That's no knockout an onKO trigger sees - each
+      // shipped one is made later, with its section, counting from 0 - so
+      // it isn't counted: challenge 124's onKO count="4" is for the four
+      // of its five still standing.
+      applyStartingHealth(unit, placement.healthFraction);
       if (placement.knockedOut) {
         unit.hp = 0;
         unit.knockedOut = true;
@@ -2538,7 +2542,7 @@ export class GameController {
   #poseCategories(unit: Unit): Set<string> {
     const categories = this.#equipCategories(unit);
     categories.add(
-      healthCategory(this.#poseHp(unit, this.#animMs), unit.maxHp),
+      healthCategory(this.#poseHp(unit, this.#animMs), maxHpOf(unit)),
     );
     if (unit.charge > 0) categories.add(CHARGE_CATEGORY);
     if (this.#beamTarget(unit)) categories.add(LINK_CATEGORY);
@@ -4028,7 +4032,7 @@ export class GameController {
       magical,
       rangeWord: lookupString("Range:"),
       hp: unit ? unit.hp : stats.hitpoints,
-      maxHp: unit ? unit.maxHp : stats.hitpoints,
+      maxHp: unit ? maxHpOf(unit) : stats.hitpoints,
       baseMaxHp: stats.hitpoints,
       power: unit ? effectiveStat(this.game, unit, "power") : stats.power,
       basePower: stats.power,
@@ -4101,11 +4105,11 @@ export class GameController {
     return show ? healthBarOpacity(show, this.#animMs) : null;
   }
 
-  /** `player`'s victory pool: the units the puzzle placed into it (see #victoryPoolUnitIds) that are still on the board. */
-  #victoryPool(player: number): Unit[] {
-    return this.game.units.filter(
-      (u) => u.player === player && this.#victoryPoolUnitIds.has(u.id),
-    );
+  /** `player`'s victory pool: the HP and max HP (with what each carries - see rules' maxHpOf) of the units the puzzle placed into it (see #victoryPoolUnitIds) that are still on the board. */
+  #victoryPool(player: number): { hp: number; maxHp: number }[] {
+    return this.game.units
+      .filter((u) => u.player === player && this.#victoryPoolUnitIds.has(u.id))
+      .map((u) => ({ hp: u.hp, maxHp: maxHpOf(u) }));
   }
 
   /** How many units `player` still has, for its banner - see player-banner.ts's unitCount. Only the human holds tiles here, in the rack and the chest. */
@@ -4874,12 +4878,13 @@ export class GameController {
     const celebration = this.#celebrationAnim(unit, puppet);
     if (celebration) return celebration;
     const hp = this.#poseHp(unit, animMs);
-    if (hp >= unit.maxHp) return "IdleFull";
+    const maxHp = maxHpOf(unit);
+    if (hp >= maxHp) return "IdleFull";
     const weakFraction =
       unit.stats.inanimate || this.#victoryPoolUnitIds.has(unit.id)
         ? INANIMATE_IDLE_WEAK_HP_FRACTION
         : IDLE_WEAK_HP_FRACTION;
-    if (hp <= unit.maxHp * weakFraction) return "IdleWeak";
+    if (hp <= maxHp * weakFraction) return "IdleWeak";
     return "Idle";
   }
 
@@ -5778,7 +5783,7 @@ export class GameController {
     if (healed) applyHealResult(this.game, healed);
     const revived = healed?.hits.some((h) => h.revived) ?? false;
     if (info.buff && !info.consumedOnUse) {
-      attachBuff(target, info.buff, target.id);
+      equipGear(target, info.buff, target.id);
     }
     if (info.deploySound) playSound(info.deploySound);
     if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
@@ -5866,7 +5871,7 @@ export class GameController {
       this.ui.log(
         t.revived
           ? `${ally.typeName} is revived with ${t.hpAfter} HP.`
-          : `${ally.typeName} gains ${t.hpAfter - t.hpBefore} HP (max ${ally.maxHp}).`,
+          : `${ally.typeName} gains ${t.hpAfter - t.hpBefore} HP (max ${maxHpOf(ally)}).`,
       );
     }
     const delayOf = (unitId: number) =>
@@ -6473,7 +6478,7 @@ export class GameController {
         : consuming
           ? `${attacker.typeName} consumes ${defender.typeName}` +
             (result.soulsGained > 0
-              ? ` (max HP ${attacker.maxHp}, Power ${effectiveStat(this.game, attacker, "power")})`
+              ? ` (max HP ${maxHpOf(attacker)}, Power ${effectiveStat(this.game, attacker, "power")})`
               : "") +
             `. AP: ${this.game.ap}`
           : `${attacker.typeName} attacks ${defender.typeName} ` +

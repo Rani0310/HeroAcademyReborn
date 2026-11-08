@@ -21,6 +21,7 @@ import {
   healSpec,
   buffSpec,
   ongoingSpec,
+  armorSpec,
 } from "./fixtures.js";
 
 const healerStats = (heal = {}, over: Parameters<typeof unitStats>[0] = {}) =>
@@ -1458,4 +1459,90 @@ test("endBrokenLinks: a link whose ally was killed outright is left dangling, as
   medic.linkedTo = 999;
   deepEqual(endBrokenLinks(gameState([medic]), check()), []);
   equal(medic.linkedTo, 999);
+});
+
+// --- the max HP gear gives (MaxHitpoints) -----------------------------------
+
+/** A 1000 HP unit of player 0 in armor (1100 max), at `hp` - its type's full 1000 unless given. */
+function armored(x: number, y: number, hp = 1000): Unit {
+  const unit = createUnit("armored", unitStats({ hitpoints: 1000 }), 0, x, y);
+  attachBuff(unit, armorSpec(), unit.id);
+  unit.hp = hp;
+  unit.knockedOut = hp <= 0;
+  return unit;
+}
+
+test("computeHealTargets / resolveHeal: an ally at its type's Hitpoints is still hurt under the max its gear gives, and heals up to it", () => {
+  const healer = createUnit("h", healerStats(), 0, 0, 0);
+  const ally = armored(1, 0);
+  const state = gameState([healer, ally]);
+  deepEqual(
+    computeHealTargets(state, healer).map((u) => u.id),
+    [ally.id],
+  );
+  equal(resolveHeal(state, healer.id, ally.id).hits[0].hpAfter, 1100);
+});
+
+test("computeHealTargets: the medic's linked ally at its type's Hitpoints is still hurt under its gear's max, so it's offered", () => {
+  const medic = createUnit("tf2a-medic", medicStats(), 0, 0, 0);
+  const ally = armored(1, 0);
+  link(medic, ally);
+  equal(computeHealTargets(gameState([medic, ally]), medic).length, 1);
+});
+
+test("resolveHeal: a chain link at its type's Hitpoints but under its gear's max is hurt - ranked over a nearer full one, and kept at the chain's end", () => {
+  const healer = shaman(0, 0);
+  const target = createUnit("t", unitStats(), 0, 1, 0, 0.5);
+  const full = createUnit("full", unitStats(), 0, 2, 0);
+  const geared = armored(1, 2);
+  const state = gameState([healer, target, full, geared]);
+  deepEqual(healedIds(resolveHeal(state, healer.id, target.id)), [
+    [target.id, 400, false],
+    [geared.id, 100, false],
+  ]);
+});
+
+test("resolveHeal: a binding heal fills its healer up to the max its gear gives", () => {
+  const paladin = createUnit(
+    "pal",
+    healerStats({ bindingHeal: 0.5 }, { hitpoints: 1000 }),
+    0,
+    0,
+    0,
+  );
+  attachBuff(paladin, armorSpec(), paladin.id);
+  const ally = createUnit("a", unitStats(), 0, 1, 0, 0.1);
+  equal(
+    resolveHeal(gameState([paladin, ally]), paladin.id, ally.id).bindingHeal,
+    100,
+  );
+});
+
+test("resolveHeal: a revive is capped at the max HP the body's gear gives", () => {
+  // 600 x 2 = 1200, all of it at a revive fraction of 1.
+  const healer = createUnit(
+    "h",
+    healerStats({ reviveFraction: 1 }, { power: 600 }),
+    0,
+    0,
+    0,
+  );
+  const body = armored(1, 0, 0);
+  equal(
+    resolveHeal(gameState([healer, body]), healer.id, body.id).hits[0].hpAfter,
+    1100,
+  );
+});
+
+test("resolveItemHeal: heals and revives up to the max HP the target's gear gives", () => {
+  const hurt = armored(1, 1, 600);
+  equal(
+    resolveItemHeal(gameState([hurt]), hurt.id, 1000, 0).hits[0].hpAfter,
+    1100,
+  );
+  const body = armored(1, 1, 0);
+  equal(
+    resolveItemHeal(gameState([body]), body.id, 2000, 1).hits[0].hpAfter,
+    1100,
+  );
 });

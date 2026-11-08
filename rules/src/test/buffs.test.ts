@@ -7,6 +7,7 @@ import {
   consumeBuffs,
   dropEndOfTurnBuffs,
   attachBuff,
+  equipGear,
   crystalDamageBonus,
   assaultSquareCount,
 } from "../buffs.js";
@@ -16,6 +17,7 @@ import {
   buffSpec,
   gameSettings,
   gameState,
+  armorSpec,
 } from "./fixtures.js";
 import type { BuffSpec, StatKey } from "../types.js";
 import type { Unit } from "../state.js";
@@ -315,6 +317,63 @@ test("attachBuff: pushes the spec onto the unit's buffs with its source", () => 
   const spec = buffSpec({ name: "weaponBuff" });
   attachBuff(unit, spec, unit.id);
   deepEqual(unit.buffs, [{ spec, sourceUnitId: unit.id }]);
+});
+
+test("equipGear: attaches like attachBuff, and a max HP gain raises the HP by as much", () => {
+  const knight = withBuffs({ hitpoints: 1000 }, []);
+  const armor = armorSpec();
+  equipGear(knight, armor, knight.id);
+  deepEqual(knight.buffs, [{ spec: armor, sourceUnitId: knight.id }]);
+  equal(knight.hp, 1100);
+  equipGear(knight, armorSpec({ name: "resistHelm" }), knight.id);
+  equal(knight.hp, 1200);
+
+  // A hurt unit gains it too, from where it is.
+  const hurt = withBuffs({ hitpoints: 1000 }, []);
+  hurt.hp = 500;
+  equipGear(hurt, armor, hurt.id);
+  equal(hurt.hp, 600);
+});
+
+test("equipGear: the gain is rounded to 5, and the HP stays within the new max", () => {
+  // 830 x 1.1 = 913: each piece's 83 rounds to 85, but two only make the
+  // max 830 + 166 = 996, rounded to 995.
+  const unit = withBuffs({ hitpoints: 830 }, []);
+  equipGear(unit, armorSpec(), unit.id);
+  equal(unit.hp, 915);
+  equipGear(unit, armorSpec({ name: "resistHelm" }), unit.id);
+  equal(unit.hp, 995);
+});
+
+test("equipGear: gear with no max HP gain, or a loss, leaves the HP be", () => {
+  const unit = withBuffs({ hitpoints: 1000 }, []);
+  unit.hp = 700;
+  equipGear(unit, buffSpec({ name: "weaponBuff" }), unit.id);
+  equipGear(
+    unit,
+    buffSpec({
+      name: "monkDebuff",
+      effects: [
+        {
+          kind: "modifyStat",
+          stat: "maxHitpoints",
+          mode: "multiply",
+          value: 0.75,
+        },
+      ],
+    }),
+    unit.id,
+  );
+  equal(unit.hp, 700);
+  equal(unit.buffs.length, 2);
+});
+
+test("effectiveStat: a MaxHitpoints effect bends no combat stat", () => {
+  const unit = withBuffs({ power: 300, defense: 10, resist: 5 }, [armorSpec()]);
+  deepEqual(
+    (["power", "defense", "resist"] as const).map((stat) => eff(unit, stat)),
+    [300, 10, 5],
+  );
 });
 
 // --- ally auras (the paladin's Defiance) -------------------------------------

@@ -31,6 +31,22 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
   };
 }
 
+/** Gear like the shipped armor: max HP x1.1 (`<Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect>`), 100 on a 1000 HP unit. */
+export function armorSpec(over: Partial<BuffSpec> = {}): BuffSpec {
+  return buffSpec({
+    name: "armor",
+    effects: [
+      {
+        kind: "modifyStat",
+        stat: "maxHitpoints",
+        mode: "multiply",
+        value: 1.1,
+      },
+    ],
+    ...over,
+  });
+}
+
 export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
   return {
     reviveFraction: 0,

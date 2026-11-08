@@ -1,4 +1,4 @@
-import { inBounds } from "@heroacademy/rules";
+import { inBounds, maxHpOf } from "@heroacademy/rules";
 import type { GameState, Unit } from "@heroacademy/rules";
 import type { PowerupInfo } from "./types.js";
 
@@ -61,7 +61,7 @@ function canEquip(
   if (unit.stats.notEquippable && !item.overrideEquippable) return false;
   if (item.deployRelation === "ally") {
     if (unit.player !== player) return false;
-    if (item.deployDamaged && unit.hp >= unit.maxHp) return false;
+    if (item.deployDamaged && unit.hp >= maxHpOf(unit)) return false;
   } else if (item.deployRelation === "enemy" && unit.player === player) {
     return false;
   }

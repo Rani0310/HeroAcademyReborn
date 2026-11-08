@@ -12,7 +12,7 @@ import type {
   BuffSpec,
   BuffEffect,
   BuffConsume,
-  StatKey,
+  BuffStatKey,
 } from "@heroacademy/rules";
 import {
   fetchXML,
@@ -266,10 +266,11 @@ function parseUnitAura(
   };
 }
 
-const STAT_BY_TARGET: Record<string, StatKey> = {
+const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   Power: "power",
   Defense: "defense",
   Resist: "resist",
+  MaxHitpoints: "maxHitpoints",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
