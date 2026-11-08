@@ -3302,6 +3302,59 @@ Ported:
 Not ported: a nested puppet's `CornerOffset` and `Size` (none of the three
 has one), and a puppet attachment inside a puppet attachment (none exists).
 
+### Which attachment a part shows: gear and clip overrides (confirmed 2026-11-07)
+
+Found after the user saw the knight's resistHelm (`EquipCategory`
+`trinket`) drawn wrong: his face and his open helmet showing with the helm's
+plume. `puppetLogic/PuppetViewerV3.java` already did it right. Read from raw
+disassembly:
+
+- **Names become ids.** The part parser (`0x492f96`-`0x49311e`) turns each
+  attachment name into an id with `FUN_0049c060`, a global table
+  (`0x59f454`) that makes a new entry for a name it hasn't seen. An empty
+  name gets no id. A part's empty `defaultAttachment` is left unset
+  (`0x492faa`), and a `<Replacement>` with an empty `attachment` gets -1
+  (`0x4930c3`-`0x4930c8`). Each replacement is stored on the part as a
+  (category id, attachment id) pair (`0x4930fe`-`0x49311e`).
+- **Gear.** The instance's active categories are a list at `+0x16c`:
+  `FUN_0049a830` adds one, `0x49a880` removes one, and both re-resolve the
+  parts (`FUN_00499090`). A part takes the first replacement whose
+  category is active, or else its default (`FUN_004931d0`).
+- **Clip overrides beat gear.** `FUN_00499090` first looks for the part in
+  the instance's override list (`+0x14c`, (part, attachment) pairs, newest
+  first, `0x49912c`-`0x499145`), and uses that attachment if there is one
+  (`0x499390`).
+- **An override uses the gear too.** When an `OverrideAttachment` tag fires
+  (`0x4997fa`-`0x49982e`), its attachment comes from `FUN_00497f50(tag,
+  +0x16c)`: the first of the tag's own `<Replacement>`s whose category is
+  active, or else the tag's `Attachment`. So a unit wearing the resistHelm
+  keeps it through every clip's face. The knight's Damaged wince is the
+  helm's squint, and his knockout is the helm's dead eyes.
+- **No attachment, no sprite.** If the resolved id isn't the part's current
+  one, the old sprite goes (`0x4991c4`-`0x49920f`). A new one is made only
+  for an id of 0 or more (`0x499214`). An empty name's -1 hides the part.
+  So the resistHelm's `Hat` → `""` takes his open helmet off under the
+  visor.
+- **An override lasts its clip.** Each one's index is noted at `+0x15c`
+  (`0x499833`-`0x499843`). When the next clip starts (`0x4994f2`),
+  `FUN_0049a7b0` retires them all (`FUN_0049a440`), which re-resolves the
+  parts.
+- **Parse-time rules.** An `OverrideAttachment` tag with an empty
+  `Attachment` fails to parse (`0x497d41`-`0x497d88`), and a tag's empty
+  `<Replacement>` becomes a `\xff` sentinel name (`FUN_00498750`). No
+  shipped puppet has either. Of the shipped empty names, 16 are part
+  replacements, like the knight's `Hat`. No shipped puppet names an
+  attachment it doesn't have.
+
+Ported in `client/src/puppet-loader.ts`: `poseAt` resolves each override
+tag through its own replacements with the unit's categories
+(`activeOverrides`), the loader preloads those replacements' art, and an
+attachment resolved to `""` draws nothing. The remake used to resolve
+overrides with no categories, and to draw a part's default in place of
+`""`. Not ported: the remake still draws a part's default when the art
+for the attachment it should show failed to load. The original has no such
+fallback, and no shipped puppet relies on one.
+
 ### Clip cross-fades (confirmed 2026-10-25)
 
 The user saw the TF2 medic's gun tip jump as he ubercharged an ally, where
