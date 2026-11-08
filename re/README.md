@@ -886,6 +886,37 @@ less (`0x4aeb9e`). So the original's rack is empty there. The remake's
 loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
 of 0 in the shipped data.
 
+### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
+
+The user's checks of the original: The Runaround's (126) poisoner knocks
+out the heavy (110 HP) and the medic (80) and leaves neither its poison
+nor a combo wisp. Join Us's (121) ninja keeps the one wisp the poisoner
+gave it when the shadow knocks it out: no second.
+
+- The damage comes first (`FUN_00448a70`, `0x446ef6`) and knocks the unit
+  out (state 9) before the AttachProto loop (`0x446fb6`).
+- Each one goes on through `FUN_0044bef0`, which starts with the can-equip
+  check `FUN_0044b7d0`. For a unit that isn't standing (`FUN_0044e5f0`:
+  state 9 or 10) it refuses anything whose type lacks `+0x198 & 4`
+  (`0x44b8a6`-`0x44b8b5`), which `<CanRevive>` sets (`0x490175`). No
+  attack's AttachProto has it.
+- OnePerCaster's removal comes before the equip (`0x44cd37`), so the
+  Monk's knocking-out hit still takes his debuff off its last wearer.
+- What the unit already wears stays: the knockout takes no buffs off, and
+  the KnockedOut reaction (`0x44a6b8`) hides no auras. Only a Death does
+  (see the stomp section).
+
+No shipped power attaches anything (the cast case of `FUN_0042bb40` has no
+attach call), so a cast's `attachOnHit` follows the same rule only for the
+remake's own tests. Ported in `rules/src/combat.ts` `resolveHits`.
+
+Not explained yet: the user saw Teamwork Counts' knight and Shields are
+Down's paladin lose their wisps as they went down. Both of those knockouts
+win the board; Join Us's doesn't. The win (`FUN_004a0710`) ends the game
+(`FUN_0045bad0`), refreshes the HUD and starts the celebration
+(`FUN_00482260`, which skips knocked-out units). None of those ends the
+turn (`FUN_0045a030`, the EndOfTurn drop) or touches auras.
+
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 
 Read from raw disassembly. The engineer's ShortHelp says "Higher bonus
@@ -1572,7 +1603,12 @@ Ported: moving or deploying onto a body (`rules/src/stomp.ts` `stompAt()`,
 called by `applyMove` and by the client's `#move`/`#deploy`), the Death clip
 and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
 trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
-`death` event). Attacking a body is ported for the wraith only (next
+`death` event). The Death's clearing of the aura slots is ported too
+(2026-11-08, `GameController` `render()`): a fading body shows no auras
+from its fade's start, so its combo wisps play their exit then. A body
+that's only knocked out keeps its auras, wisps included: the KnockedOut
+case (`0x44a6b8`) hides none, and the record still counts its combo
+debuffs (`FUN_0044bce0`, `0x42d6cd`). Attacking a body is ported for the wraith only (next
 section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
 raising or exploding a body, and body expiry. The train's `AutoStomp`
 and `Vaporize` are ported (see "The TF2 train").

@@ -2354,9 +2354,10 @@ test("resolveAreaCast: does not mutate the input state", () => {
   equal(JSON.stringify(state), snapshot);
 });
 
-test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnHit buffs into the state", () => {
+test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnHit buffs into the state - on a unit left standing, not one it knocked out", () => {
   const unit = createUnit("u", unitStats({ hitpoints: 100 }), 1, 5, 2);
-  const state = gameState([unit]);
+  const sturdy = createUnit("s", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([unit, sturdy]);
   const debuff = physicalWeakness();
 
   const result = resolveAreaCast(
@@ -2380,12 +2381,44 @@ test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnH
   equal(after.knockedOut, true);
   equal(state.koCount, 1);
   equal(after.x, 6);
+  deepEqual(after.buffs, [], "a body takes no equip");
+  const standing = findUnit(state, sturdy.id);
   deepEqual(
-    after.buffs.map((b) => b.spec.name),
+    standing.buffs.map((b) => b.spec.name),
     [debuff.name],
   );
   // A dock item has no attacking unit to credit - the hit unit is its own source.
-  equal(after.buffs[0].sourceUnitId, unit.id);
+  equal(standing.buffs[0].sourceUnitId, sturdy.id);
+});
+
+test("a hit that knocks its unit out puts nothing on it - the poisoner's last blow - while one it leaves standing gets it all", () => {
+  const poisoner = shaolin(3, 2, {
+    attachOnHit: [comboDebuff, physicalWeakness()],
+  });
+  const low = createUnit("low", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  low.hp = 80;
+  const state = gameState([poisoner, low]);
+  const result = resolveAttack(state, poisoner.id, low.id);
+  equal(result.hits[0].knockedOut, true);
+  deepEqual(result.attached, []);
+  ok(!result.events.some((e) => e.type === "buffAttached"));
+  low.hp = 1000;
+  deepEqual(
+    resolveAttack(state, poisoner.id, low.id).attached.map((a) => a.spec.name),
+    ["comboDebuff", physicalWeakness().name],
+  );
+});
+
+test("the Monk's knocking-out hit still takes his debuff off the last unit he put it on", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const first = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 5, 3);
+  first.buffs.push({ spec: monkDebuff, sourceUnitId: monk.id });
+  const low = createUnit("low", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  low.hp = 50;
+  const state = gameState([monk, first, low]);
+  const result = resolveAttack(state, monk.id, low.id);
+  applyAttackResult(state, result);
+  deepEqual([first.buffs, low.buffs], [[], []]);
 });
 
 // --- Soul Harvest: a power's TransferToAllies --------------------------------

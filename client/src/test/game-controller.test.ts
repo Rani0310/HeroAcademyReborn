@@ -8571,6 +8571,36 @@ test("the wisps go with their debuffs as the turn ends, each playing its exit - 
   deepEqual(wisps(500), []);
 });
 
+test("a stomped body's wisps go as its Death starts, each playing its exit, rather than circling while it fades", async () => {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("ogre", 2, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "ogre"],
+  );
+  const ogre = b.unit("ogre");
+  ogre.buffs.push({ spec: COMBO, sourceUnitId: 99 });
+  const wisps = (ms: number) =>
+    (b.advance(ms).auraPoses.get(ogre.id) ?? [])
+      .filter((a) => a.zOrder === 1000)
+      .map((a) => a.pose[0]!.alpha);
+  wisps(10);
+  b.advance(3000);
+  equal(wisps(10).length, 1, "a body wears its wisps");
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(2, 2); // walks onto it
+  // 50ms at a time: circling on its loop until the stomp lands, then
+  // its 0.5s exit, then nothing - while the body is still fading.
+  const seen = Array.from({ length: 30 }, () => wisps(50));
+  const exit = seen.findIndex((w) => w[0] === 0.75);
+  ok(exit > 0, "circling until it's stomped");
+  ok(seen[exit - 1]![0]! < 0.75);
+  deepEqual(seen.slice(exit, exit + 10), Array(10).fill([0.75]));
+  deepEqual(seen.slice(exit + 10), Array(20 - exit).fill([]));
+});
+
 test("a unit with more combo debuffs than MaxCount still shows five wisps", async () => {
   const { ogre, wisps } = await wispBoard();
   ogre.buffs = [90, 91, 92, 93, 94, 95].map((sourceUnitId) => ({

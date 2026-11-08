@@ -921,6 +921,12 @@ function resolveHits(
             }
           }
         }
+        // A hit that knocks its unit out puts nothing on it: the equip
+        // routine refuses a body for anything without <CanRevive>
+        // (FUN_0044b7d0 at 0x44b8a6-0x44b8b5, type +0x198 & 4), and no
+        // attack's AttachProto has it. OnePerCaster's removal above comes
+        // first (FUN_0044cc70 at 0x44cd37), so it still happens.
+        if (hpAfter <= 0) continue;
         attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
         buffEvents.push({
           type: "buffAttached",

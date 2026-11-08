@@ -3085,7 +3085,15 @@ export class GameController {
       // #currentAnim holds a pending KnockedOut at plain Idle until the
       // attacker's impact frame, and the ring should land with that hit.
       const auraNames = new Set<string>();
-      const shownBuffs = this.#shownBuffs(unit);
+      // A body on its way out - stomped, or a <DiesOnKnockOut/> unit - shows
+      // none from the moment its Death starts: the anim player's Death case
+      // clears all 27 aura slots at that delay (FUN_00449820 at
+      // 0x44a9f8-0x44aa1c), its combo wisps playing their way out.
+      const dying = this.#fadingBodies.find((b) => b.unit === unit);
+      const shownBuffs =
+        dying && this.#animMs >= dying.fadeStartMs
+          ? []
+          : this.#shownBuffs(unit);
       for (const buff of shownBuffs) {
         if (buff.spec.aura) auraNames.add(buff.spec.aura);
       }
