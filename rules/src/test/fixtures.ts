@@ -158,6 +158,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       corpseExplosion: 0,
       cutdownBonus: 0,
       assaultBoost: 1,
+      aoeAttach: false,
       execute: false,
       repeatedAttackBonus: 0,
       backstabMultiplier: 0,

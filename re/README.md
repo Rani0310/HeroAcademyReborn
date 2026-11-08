@@ -613,6 +613,18 @@ client's `endTurn`), `client/src/data-loader.ts`, and
 `client/src/game-controller.ts` (`comboEffect()`, spawned in `#attack`,
 preloaded in `#preloadEffects`).
 
+**The Windblade's AOEAttach** (confirmed 2026-11-08). Her
+`<AttackInfo ... AOEAttach="true">` is a bool (FUN_0041d1c0) into AttackInfo
+`+0x70` (`0x48e5a0`-`0x48e5b7`). The resolver's attach loop puts an
+attack's AttachProtos on a hit unit when it's the one aimed at
+(`[ebp-0xa1]`) or the attack has `+0x70` (`0x446f6c`-`0x446f7f`). So every
+unit her chain hits takes her combo debuff: a wisp each, and one more step
+of combo for the next Shaolin to strike any of them. She's the only unit
+with it. A shield still eats her hit whole, debuff and all. Ported as
+`AttackSpec.aoeAttach` (`client/src/data-loader.ts`; `rules/src/combat.ts`
+`resolveHits`). On Shields are Down her first blow breaks the three
+shields; her second leaves a wisp on each.
+
 **The wisps** (confirmed 2026-11-07). A unit carrying combo debuffs has an
 orb circling it for each one: the `ComboDebuff` aura (type 25,
 `0x4271a7`), `<MaxCount>5</MaxCount>`. Read from raw disassembly:

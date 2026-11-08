@@ -396,6 +396,13 @@ export interface AttackSpec {
    */
   assaultBoost: number;
   /**
+   * `<AttackInfo AOEAttach="true">` (AttackInfo `+0x70`, parsed at
+   * 0x48e5b0; only the Shaolin Windblade): its AttachProtos go on every
+   * unit it hits - each link of her chain gets her combo debuff - not just
+   * the one it's aimed at (the resolver's attach loop, 0x446f6c-0x446f7f).
+   */
+  aoeAttach: boolean;
+  /**
    * Knocks out a Wounded unit outright (see queries.ts isWounded): "Can
    * instantly K.O. any Wounded (at or below 50% health) enemy unit. (25%
    * for crystals)". From `<AttackInfo execute=""/>` (the warrior),

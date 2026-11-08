@@ -45,7 +45,7 @@ const DB = `<database>
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
-                corpseExplosion="0.5" cutdownBonus="200" assaultBoost="1.25" execute="" RepeatedAttackBonus="50" BackstabMultiplier="4"
+                corpseExplosion="0.5" cutdownBonus="200" assaultBoost="1.25" AOEAttach="true" execute="" RepeatedAttackBonus="50" BackstabMultiplier="4"
                 ChargeCost="2">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
@@ -473,6 +473,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     corpseExplosion: 0.5,
     cutdownBonus: 200,
     assaultBoost: 1.25,
+    aoeAttach: true,
     execute: true, // the attribute's presence alone, value unread
     repeatedAttackBonus: 50,
     backstabMultiplier: 4,
@@ -492,6 +493,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("chainonly")!.attack.corpseExplosion, 0);
   equal(db.get("chainonly")!.attack.cutdownBonus, 0);
   equal(db.get("chainonly")!.attack.assaultBoost, 1);
+  equal(db.get("chainonly")!.attack.aoeAttach, false);
   equal(db.get("chainonly")!.attack.execute, false);
   equal(db.get("chainonly")!.attack.chargeCost, 0);
   deepEqual(db.get("chainonly")!.attack.chain, {
@@ -636,6 +638,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     corpseExplosion: 0,
     cutdownBonus: 0,
     assaultBoost: 1, // the AttackInfo constructor's
+    aoeAttach: false,
     execute: false,
     repeatedAttackBonus: 0,
     backstabMultiplier: 0,

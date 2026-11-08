@@ -652,8 +652,10 @@ interface HitResolutionParams {
   /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
   shoveOrigin: GridPos;
   attachOnHit: BuffSpec[];
-  /** The one unit `attachOnHit` goes on: an attack's own target. The original's resolver attaches an attack's AttachProto only to the unit it was aimed at (FUN_004460d0: 0x4465c7 flags it, 0x446f6c checks it), not to the rest of its blast or chain. Absent: every unit hit takes it (an area cast). */
+  /** The one unit `attachOnHit` goes on: an attack's own target. The original's resolver attaches an attack's AttachProto only to the unit it was aimed at (FUN_004460d0: 0x4465c7 flags it, 0x446f6c checks it), not to the rest of its blast or chain - unless `aoeAttach`. Absent: every unit hit takes it (an area cast). */
   attachTargetId?: number;
+  /** An attack's AttackSpec.aoeAttach: `attachOnHit` goes on every unit it hits, its target or not (0x446f75-0x446f7f). */
+  aoeAttach?: boolean;
   /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
@@ -760,6 +762,7 @@ function resolveHits(
     shoveOrigin,
     attachOnHit,
     attachTargetId,
+    aoeAttach = false,
     attachSourceId,
     crystalBonus = 0,
     cutdownBonus = 0,
@@ -875,9 +878,10 @@ function resolveHits(
       }
       // ...and staples on whatever this hit carries (priestess ->
       // weaken, bazooka -> physicalWeaknessDebuff) - an attack's only on
-      // the unit it was aimed at.
+      // the unit it was aimed at, unless it has AOEAttach (the
+      // Windblade's on every unit her chain hits).
       const attaches =
-        attachTargetId === undefined || unit.id === attachTargetId
+        attachTargetId === undefined || unit.id === attachTargetId || aoeAttach
           ? attachOnHit
           : [];
       for (const buffSpec of attaches) {
@@ -1218,6 +1222,7 @@ export function resolveAttack(
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
+      aoeAttach: spec.aoeAttach,
       attachSourceId: attacker.id,
       crystalBonus: crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,

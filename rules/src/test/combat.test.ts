@@ -1739,6 +1739,52 @@ test("OnePerCaster: the Monk's debuff on another unit comes off the first, a sec
   deepEqual([sources(a), sources(b)], [[other.id], [monk.id]]);
 });
 
+/** The Windblade: a chain of one more hop splitting two ways within 1 square, at half, AOEAttach - her combo debuff on every unit she hits. */
+const aoeWindblade = (x: number, y: number, aoeAttach = true) =>
+  shaolin(x, y, {
+    aoeAttach,
+    chain: {
+      radius: 1,
+      jumps: 1,
+      falloff: 0.5,
+      healOnly: false,
+      splitCount: 2,
+    },
+  });
+
+test("AOEAttach: the Windblade's combo debuff goes on every unit her chain hits, and each counts for the next Shaolin to strike it", () => {
+  const blade = aoeWindblade(2, 2);
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 3, 2);
+  const forkA = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const forkB = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 3, 3);
+  const state = gameState([blade, target, forkA, forkB]);
+  const result = resolveAttack(state, blade.id, target.id);
+  deepEqual(
+    result.attached.map((a) => [a.unitId, a.spec.name, a.sourceUnitId]),
+    [target, forkA, forkB].map((u) => [u.id, "comboDebuff", blade.id]),
+  );
+  applyAttackResult(state, result);
+  // The Monk on a fork: his strike is a combo of 2.
+  const monk = shaolin(5, 2);
+  state.units.push(monk);
+  equal(strike(state, monk, forkA).combo, 2);
+});
+
+test("AOEAttach: without it, an attack's chain links take nothing - only its target", () => {
+  const blade = aoeWindblade(2, 2, false);
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 3, 2);
+  const fork = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const result = resolveAttack(
+    gameState([blade, target, fork]),
+    blade.id,
+    target.id,
+  );
+  deepEqual(
+    result.attached.map((a) => a.unitId),
+    [target.id],
+  );
+});
+
 test("combo: the bonus goes in before Defense, unscaled by the ranged multiplier", () => {
   const target = createUnit(
     "t",
