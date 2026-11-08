@@ -1,4 +1,5 @@
 import type {
+  ActiveBuff,
   BuffSpec,
   GameState,
   GameSettings,
@@ -1579,6 +1580,12 @@ export class GameController {
   #premiumRingHeldUntilMs: Map<number, number> = new Map();
   /** Each unit's counted auras (`${unitId}:${aura}`), as last drawn - see countedAuraPoses. */
   #countedAuras: Map<string, CountedAura> = new Map();
+  /**
+   * Per unit id: the buffs its auras still show, each until an #animMs,
+   * oldest first - see #holdAuras/#shownBuffs.
+   */
+  #auraHolds: Map<number, { untilMs: number; buffs: readonly ActiveBuff[] }[]> =
+    new Map();
   /** The crystal debuff's two puppets, once loaded - see CRYSTAL_DEBUFF_FRONT and #loadCrystalDebuff. */
   #crystalDebuffPuppets: {
     front: AnimatedPuppet;
@@ -2465,6 +2472,45 @@ export class GameController {
    * sprite (sword/shield/helmet swap - see puppet-loader.ts's
    * `resolvePart`), not just its invisible stat buff.
    */
+  /** Every unit's buffs as they are now, for #holdAuras. */
+  #buffsNow(): Map<number, readonly ActiveBuff[]> {
+    return new Map(this.game.units.map((u) => [u.id, u.buffs.slice()]));
+  }
+
+  /**
+   * After an action: each unit goes on showing the auras it had in
+   * `before` until its part of the action lands,
+   * `delayOf(unitId)` seconds from now. The original brings each unit's
+   * auras into line with its record (FUN_00435120) at the record's own
+   * time: an attack's hit as it lands, its shot or chain hop included
+   * (0x42ed9c), a cast's (0x4303bd), a heal's at the clip's first Attack
+   * tag (0x42f662), a move's once the walk is over (0x42def8). A deploy
+   * and an equip do it at once (0x42d944, 0x42ffaa).
+   */
+  #holdAuras(
+    before: ReadonlyMap<number, readonly ActiveBuff[]>,
+    delayOf: (unitId: number) => number,
+  ): void {
+    for (const unit of this.game.units) {
+      // A unit the action made shows what it has from the start.
+      const was = before.get(unit.id);
+      if (!was) continue;
+      const holds = this.#auraHolds.get(unit.id) ?? [];
+      holds.push({
+        untilMs: this.#animMs + delayOf(unit.id) * 1000,
+        buffs: was,
+      });
+      this.#auraHolds.set(unit.id, holds);
+    }
+  }
+
+  /** The buffs `unit`'s auras show right now - see #holdAuras. */
+  #shownBuffs(unit: Unit): readonly ActiveBuff[] {
+    const holds = this.#auraHolds.get(unit.id);
+    while (holds?.length && holds[0].untilMs <= this.#animMs) holds.shift();
+    return holds?.length ? holds[0].buffs : unit.buffs;
+  }
+
   #equipCategories(unit: Unit): Set<string> {
     const categories = new Set<string>();
     for (const buff of unit.buffs) {
@@ -3024,7 +3070,8 @@ export class GameController {
       // #currentAnim holds a pending KnockedOut at plain Idle until the
       // attacker's impact frame, and the ring should land with that hit.
       const auraNames = new Set<string>();
-      for (const buff of unit.buffs) {
+      const shownBuffs = this.#shownBuffs(unit);
+      for (const buff of shownBuffs) {
         if (buff.spec.aura) auraNames.add(buff.spec.aura);
       }
       if (animName === "KnockedOut" || animName === "KnockedOutIdle") {
@@ -3143,7 +3190,7 @@ export class GameController {
         const key = `${unit.id}:${name}`;
         const count = Math.min(
           info.maxCount,
-          unit.buffs.filter((b) => b.spec.aura === name).length,
+          shownBuffs.filter((b) => b.spec.aura === name).length,
         );
         let counted = this.#countedAuras.get(key);
         if (!counted) {
@@ -5788,6 +5835,7 @@ export class GameController {
     );
     // A cast has no attacker, so it's never a big attack.
     const flinchOf = this.#flinches(result.hits, info.damageType, false);
+    const buffsBefore = this.#buffsNow();
     const died = applyAreaCastResult(this.game, result);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
@@ -5830,6 +5878,7 @@ export class GameController {
       flinchOf,
       healFlyoutDelayOf: (unitId) => delayOf(unitId) + HEAL_NUMBER_LAG_SECONDS,
     });
+    this.#holdAuras(buffsBefore, delayOf);
     for (const unitId of healed) {
       this.#spawnHealCrosses(
         this.#unitById(unitId)!,
@@ -6089,6 +6138,7 @@ export class GameController {
     // A body on the tile is stomped the moment the move resolves; its
     // visuals wait for the walker to arrive.
     const raging = this.#ragingIds();
+    const buffsBefore = this.#buffsNow();
     const { stomped, enraged } = stompUnder(this.game, unit, x, y);
     this.#narrateBloodrage(enraged);
     const price = this.game.settings.actionCosts.Move ?? 1;
@@ -6109,8 +6159,10 @@ export class GameController {
     this.#stomp(stomped, x, y, walkSeconds, unit, price);
     // A move never calms anyone.
     this.#showBloodrage(raging, walkSeconds, 0);
-    // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67).
+    // Halfway there, the crystals see it (FUN_0042d720 at 0x42de67); the
+    // auras once it's there (0x42dee9).
     this.#syncCrystalDebuffs(walkSeconds / 2);
+    this.#holdAuras(buffsBefore, () => walkSeconds);
     this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
     // Landed - its record done - once the walk is over.
     this.#sendTrains(
@@ -6402,6 +6454,7 @@ export class GameController {
     // applied: that takes it off the board.
     const stomped = result.stomped.map((id) => this.#unitById(id)!);
     const raging = this.#ragingIds();
+    const buffsBefore = this.#buffsNow();
     const died = applyAttackResult(this.game, result);
     const price = this.game.settings.actionCosts.Attack ?? 1;
     this.game.ap -= price;
@@ -6621,6 +6674,13 @@ export class GameController {
         slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
+    // Each unit it hit, as its hit lands; the attacker - its spent buffs
+    // - and anyone else at the clip's last Attack tag, the record's time
+    // before a shot's travel (0x42e9ae).
+    const hitIds = new Set(result.hits.map((hit) => hit.unitId));
+    this.#holdAuras(buffsBefore, (unitId) =>
+      hitIds.has(unitId) ? scheduleOf(unitId).delay : (tagTimes.at(-1) ?? 0),
+    );
     // At the clip's last Attack tag, with no shot's travel (FUN_0042d720
     // at 0x42f2cc; the time it stored at 0x42e6bf).
     this.#syncCrystalDebuffs(tagTimes.at(-1) ?? 0);
@@ -6673,6 +6733,15 @@ export class GameController {
 
     const result = resolveHeal(this.game, healer.id, target.id);
     const raging = this.#ragingIds();
+    // What it equips shows at once (see below); the rest waits.
+    const buffsBefore = this.#buffsNow();
+    for (const { unitId, spec, sourceUnitId } of result.attached) {
+      buffsBefore.set(unitId, [
+        // A heal only equips units already on the board.
+        ...buffsBefore.get(unitId)!,
+        { spec, sourceUnitId },
+      ]);
+    }
     applyHealResult(this.game, result);
     this.game.ap -= this.game.settings.actionCosts.Heal ?? 1;
     this.#showLinks(result.events);
@@ -6762,6 +6831,7 @@ export class GameController {
       );
     }
     this.#playEventReactions(result.events, () => windupDelay);
+    this.#holdAuras(buffsBefore, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
     // A heal that spent an enraged healer's Bloodrage calms it, and the
     // side, as its action finishes: the reaction player's Ability case runs

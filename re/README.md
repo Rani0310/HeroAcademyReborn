@@ -641,8 +641,36 @@ Ported in `client/src/game-controller.ts` (`countedAuraPoses`,
 `#countedAuras`, drawn with the unit's auras, and cleared by an undo to
 give the unanimated rebuild), `client/src/data-loader.ts`
 (`AuraInfo.maxCount`) and assets' `findAnim` (clip types matched ignoring
-case). Not ported: the hit's delay. The remake shows every aura as its buff
-goes on, at the click, rather than when the hit lands.
+case). They come and go at each unit's part of the action, as every aura
+does (below).
+
+**When an action's auras change** (confirmed 2026-11-07). Every unit an
+action touches has a record, and `FUN_00435120(record, delay)` brings that
+unit's auras into line with it at the delay. The ComboDebuff count comes
+from the record's `+0xc8`, and every other aura from the record's set at
+`+0x4c`: shown if there, hidden if not (types 0, 8 and 26 hide at once).
+The premium rings (types 2-5, 14, 24) are left to their own code. Each of
+`FUN_0042d720`'s cases calls it with its own record time:
+
+| Case | Call | Delay |
+| --- | --- | --- |
+| Deploy | `0x42d944` | 0 |
+| Move | `0x42def8` | the whole walk (`[esp+0x2c]`, set at `0x42dd85`) |
+| Attack | `0x42ed9c` | each record's hit: the clip's last Attack tag, plus a lone shot's travel (`0x42ecf8`) or a chain hop's depth × 0.15 (`0x42ebce`). The attacker's own record is the bare tag (`0x42e9b5`). |
+| Heal | `0x42f662` | the clip's first Attack tag (`0x42f5dc`) |
+| Equip | `0x42ffaa` | 0 |
+| CastPower | `0x4303bd` | each record's hit |
+
+A heal also puts on what it equips at once (`FUN_0043fae0` at `0x42f6df`,
+the Equip case's routine), so that aura shows before the rest.
+
+Ported in `client/src/game-controller.ts`: each action snapshots every
+unit's buffs before it applies (`#buffsNow`), and afterwards
+`#holdAuras` keeps each unit showing that snapshot until its delay. The
+delays come from what the remake already times each unit's hit reaction
+with. The aura drawing reads `#shownBuffs`. The remake used to show every
+change at the click: a hex's Weaken, a combo wisp, a spent scroll's glow
+going.
 
 **The combo potion** (confirmed 2026-11-07). A dock item for an ally:
 `<Effect type="heal">1000</Effect>`, `<Effect type="SuperCombo"/>`,

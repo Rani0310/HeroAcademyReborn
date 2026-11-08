@@ -295,6 +295,11 @@ const DATABASE = new Map<string, UnitStats>([
   ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
   // Another, with no BloodRage art to climb to.
   ["grunt", stats({ name: "grunt", bloodrage: RAGE })],
+  // Another, whose Bloodrage shows an aura.
+  [
+    "berserker",
+    stats({ name: "berserker", bloodrage: { ...RAGE, aura: "Weaken" } }),
+  ],
   // A Tribe healer, enraged the same way.
   [
     "mystic",
@@ -428,6 +433,20 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // The volley's two shots, fired two tiles.
   ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
+  // A slow shot whose hit leaves a debuff with an aura.
+  [
+    "slowhexer",
+    stats({
+      name: "slowhexer",
+      moveRange: 1,
+      minRange: 2,
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        attachOnHit: [{ ...buff("hexed"), aura: "Weaken" }],
+      },
+    }),
+  ],
   ...[
     "lobber",
     "grenadier",
@@ -1082,6 +1101,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ),
   // A tile a second: two tiles would take 2s.
   ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
+  ["slowhexer", projectile({ art: "test/arrow.png", speed: 60 })],
   // A big attack fires something else (the pyro's fireball)...
   [
     "pyro",
@@ -6542,6 +6562,25 @@ test("a slow shot is sped up so it never takes more than half a second", async (
   );
 });
 
+test("a shot's debuff shows its aura as the shot lands, its record's time - not as it's loosed", async () => {
+  const { game, unit, advance } = await board(
+    [placed("slowhexer", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    { ...PROJECTILE_ART, ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(orc), ["hexed"]);
+  const layers = (frame: RenderState) =>
+    aurasOn(frame, orc).map(([zOrder]) => zOrder);
+  deepEqual(layers(advance(499)), [], "the shot's half second in the air");
+  deepEqual(layers(advance(1)), [-1]);
+});
+
 test("a tumbling lob arcs a tile high and spins, landing in the time its arc sets, not its distance", async () => {
   // Three tiles away, but an Arc + Spin shot is timed as twice its one-tile
   // arc: two tiles, so 0.2s.
@@ -7194,6 +7233,83 @@ test("a harpooned unit changes ring as the harpoon hits, before the yank pulls i
   deepEqual(aurasOn(frame, orc), [POWER_RING]);
   ok(heard(CHIME), "the new square's entrance, from the hit");
   equal(frame.visualPositions.get(orc.id)!.x, 2, "still waiting on the yank");
+});
+
+/** A buff with an aura that the wearer's next power-using action spends - a scroll's kind. */
+const SPENT_FOCUS = {
+  spec: { ...buff("focus"), aura: "Weaken", consume: "onPowerAction" as const },
+};
+
+test("an attacker's aura for a buff its attack spends stays until the clip's last Attack tag, its record's time", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  knight.buffs = [{ ...SPENT_FOCUS, sourceUnitId: knight.id }];
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(knight.buffs, [], "spent at once in the rules");
+  deepEqual(aurasOn(advance(1), knight), [[-1, 0]], "still showing");
+  deepEqual(aurasOn(advance(498), knight), [[-1, 0]]);
+  deepEqual(aurasOn(advance(1), knight), []);
+});
+
+test("a healer's aura for a buff its heal spends stays until the clip's first Attack tag; what the heal equips shows at once", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("linker", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 7, 2, 1),
+    ],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["linker"],
+  );
+  const linker = unit("linker");
+  linker.buffs = [{ ...SPENT_FOCUS, sourceUnitId: linker.id }];
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  deepEqual(linker.buffs, []);
+  // Its box is its own puppet's, so only the aura's layer is checked.
+  const layers = (frame: RenderState) =>
+    aurasOn(frame, linker).map(([zOrder]) => zOrder);
+  deepEqual(layers(advance(1)), [-1]);
+  deepEqual(layers(advance(298)), [-1]);
+  deepEqual(layers(advance(1)), [], "0.3s: link/Ability's Attack tag");
+});
+
+test("a move's stomp shows the enraged side's Bloodrage auras once the walk is over", async () => {
+  const { game, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("berserker", 3, 2, 1, { knockedOut: true }),
+      placed("berserker", 6, 2, 1),
+    ],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["berserker"],
+  );
+  const standing = game.game.units.find(
+    (u) => u.typeName === "berserker" && !u.knockedOut,
+  )!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(standing.buffs.length, 1, "enraged at once in the rules");
+  deepEqual(aurasOn(advance(1), standing), []);
+  deepEqual(aurasOn(advance(298), standing), []);
+  deepEqual(aurasOn(advance(1), standing), [[-1, 0]], "a tile's 0.3s walk");
 });
 
 test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {
@@ -8315,19 +8431,22 @@ test("a unit the Shaolin strike wears a wisp for each combo debuff, spaced evenl
   deepEqual(wisps(10), [], "none yet");
 
   strikeFrom(1, 2);
-  deepEqual(wisps(10), [0.25], "the first spins in");
+  // It comes as the hit lands, 0.5s in (FUN_00435120 at 0x42ed9c).
+  deepEqual(wisps(10), [], "not before the hit");
+  deepEqual(wisps(490), [0.25], "the first spins in");
   // Halfway through the 0.15s glide from Play's end into the loop:
   // 0.075s into the loop (0.0375) mixed half and half with Play's 0.25.
-  nearAll(wisps(565), [0.14375]);
-  // From the click's own frame: Play's 0.5s, then 0.66s into the 2s loop.
+  nearAll(wisps(575), [0.14375]);
+  // Play's 0.5s, then 0.66s into the 2s loop.
   nearAll(wisps(585), [0.33]);
   advance(3000);
   await settle();
 
   strikeFrom(2, 3);
-  deepEqual(wisps(10), [0.25, 0.25], "both spin in again");
+  equal(wisps(10).length, 1, "just the first, until the second hit");
+  deepEqual(wisps(490), [0.25, 0.25], "both spin in again");
   // Half a loop apart: the second starts its loop 1s in.
-  nearAll(wisps(1150), [0.33, 0.83]);
+  nearAll(wisps(1160), [0.33, 0.83]);
 });
 
 test("the wisps go with their debuffs as the turn ends, each playing its exit - its own lower-case death clip - then gone", async () => {
@@ -9478,8 +9597,8 @@ test("a unit a spell kills outright fades from its own column's hit, not the spe
   equal(opacityAfter(640), undefined, "not hit yet");
   near(opacityAfter(60)!, 0.9, "0.05s into its 0.5s fade");
 });
-test("a spell's hit can leave a debuff on what it hits, shown by its aura, and the log says so", async () => {
-  const { game, log, frames, unit } = await board(
+test("a spell's hit can leave a debuff on what it hits, shown by its aura as the hit lands, and the log says so", async () => {
+  const { game, log, frames, unit, advance } = await board(
     STANDARD,
     {},
     { hand: ["hex"] },
@@ -9491,7 +9610,11 @@ test("a spell's hit can leave a debuff on what it hits, shown by its aura, and t
   game.handleTileClick(3, 2);
   deepEqual(buffNames(unit("orc")), ["hex"]);
   ok(log.includes("orc gains hex."));
-  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 0]]);
+  // A cast's hit lands 0.7s in (castHitDelay); its record's auras with it
+  // (FUN_00435120 at 0x4303bd).
+  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [], "not before its hit");
+  deepEqual(aurasOn(advance(699), unit("orc")), []);
+  deepEqual(aurasOn(advance(1), unit("orc")), [[-1, 0]]);
 });
 
 test("an attack that hits twice makes its target flinch at the first hit, and resolves at the second", async () => {
