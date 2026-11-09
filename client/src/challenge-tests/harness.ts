@@ -179,6 +179,7 @@ const soundGaps = new Map<string, string[]>();
 function isSoundGap(problem: string): boolean {
   return (
     /^missing: .*\.mp3$/.test(problem) ||
+    /^serve\.py wouldn't serve it: .*\.mp3$/.test(problem) ||
     problem.startsWith('console.warn: Sound "')
   );
 }
@@ -1001,7 +1002,13 @@ async function openBoard(
   if (!soundGaps.has(puzzleId)) {
     soundGaps.set(
       puzzleId,
-      [...missesNotProbes(misses, requested), ...warnings].filter(isSoundGap),
+      [
+        ...missesNotProbes(misses, requested),
+        ...disallowed(requested).map(
+          (rel) => `serve.py wouldn't serve it: ${rel}`,
+        ),
+        ...warnings,
+      ].filter(isSoundGap),
     );
   }
   return { board, close };
