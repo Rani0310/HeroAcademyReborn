@@ -80,6 +80,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     soulLeech: false,
     raiseDead: null,
     deploysOntoBodies: false,
+    deploysOnBoard: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -237,6 +238,16 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
+  // Shaped like the Shaolin bamboo: onto a body, but deployed on the board
+  // at large.
+  [
+    "boardblocker",
+    stats({
+      name: "boardblocker",
+      deploysOntoBodies: true,
+      deploysOnBoard: true,
+    }),
+  ],
   // The TF2 scout's free deploy, and a made-up unit that costs 2.
   ["scout", stats({ name: "scout", deployCost: 0 })],
   // The TF2 heavy's spin-up, here big enough on its own: each attack in a
@@ -3802,6 +3813,35 @@ test("readying a wraith, by tap or by drag, marks each body it can rise out of w
   game.endHandDrag(...tileCentre(4, 4), true);
   // A plain unit can't land on a body.
   game.handleHandClick(1);
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+});
+
+test("readying a bamboo lights every free tile outside the deploy zones, a body's too, and puts no reticle on the body - tapped or dragged", async () => {
+  const { game, frames } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["boardblocker"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  ok(game.deployTargets.has("4,2"), "the body's tile");
+  ok(game.deployTargets.has("5,3"), "any free tile");
+  ok(!game.deployTargets.has("2,2"), "not under someone standing");
+  ok(!game.deployTargets.has("0,1"), "nor in a deploy zone");
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+  game.handleHandClick(0); // put back
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+});
+
+test("a plain unit can land on a body in its own zone, with no reticle on it", async () => {
+  const [{ x, y }] = ZONE.filter((tile) => tile.player === 0);
+  const { game, frames } = await board(
+    [placed("orc", x!, y!, 1, { knockedOut: true })],
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  ok(game.deployTargets.has(`${x},${y}`));
   deepEqual(frames.at(-1)!.bodyDeployTargets, []);
 });
 

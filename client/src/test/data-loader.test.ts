@@ -98,6 +98,8 @@ const DB = `<database>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
 
+  <entity name="bamboolike"><DeployInfo DisallowDeployZone="">GameBoard</DeployInfo><DeployToEntityState>KnockedOut</DeployToEntityState></entity>
+
   <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/><NotSelectable/></entity>
 
   <entity name="paladinlike">
@@ -618,6 +620,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("nameless")!.raiseDead, null);
   equal(bare.deploysOntoBodies, false);
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
+  equal(bare.deploysOnBoard, false);
+  equal(db.get("wraithlike")!.deploysOnBoard, false);
+  equal(db.get("bamboolike")!.deploysOnBoard, true);
+  equal(db.get("bamboolike")!.deploysOntoBodies, true);
   deepEqual(bare.attack, {
     knockback: 0,
     rangedOnlyKnockback: false,

@@ -3689,13 +3689,15 @@ export class GameController {
     };
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
-    // ability reticle (FUN_00477d10 at 0x477f4d).
+    // ability reticle (FUN_00477d10 at 0x477f4d). That's the DeployZone
+    // case: a GameBoard unit (the bamboo) only lights the tile.
     const readied =
       this.#selectedHandIndex === null
         ? null
         : this.#hand[this.#selectedHandIndex];
+    const readiedStats = readied == null ? null : this.#database.get(readied);
     const ontoBodies =
-      readied != null && !!this.#database.get(readied)?.deploysOntoBodies;
+      !!readiedStats?.deploysOntoBodies && !readiedStats.deploysOnBoard;
     this.renderer.draw({
       units,
       tileGlow,
@@ -5643,11 +5645,13 @@ export class GameController {
       );
     }
 
+    const stats = this.#database.get(typeName);
     return unitDeployTiles(
       this.game,
       HUMAN_PLAYER,
       this.#deployZone,
-      !!this.#database.get(typeName)?.deploysOntoBodies,
+      !!stats?.deploysOntoBodies,
+      !!stats?.deploysOnBoard,
     );
   }
 

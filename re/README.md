@@ -1639,6 +1639,34 @@ section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
 raising or exploding a body, and body expiry. The train's `AutoStomp`
 and `Vaporize` are ported (see "The TF2 train").
 
+### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
+
+`FUN_00477d10`, which lights a readied tile's targets, switches on the
+type's `<DeployInfo>` kind (`[+0x214]+4`, parsed at `0x43c15d`-`0x43c20b`:
+DeployZone 0, Unit 1, GameBoard 2, RemoteDeploy 3; jump table `0x4786b0`).
+
+- **The ring.** Only the DeployZone case rings bodies: for a type with
+  `DeployToEntityState` (`+0x1f0` not −1, `0x477eb8`), each body the tile
+  check `FUN_00445610` passes gets the ability reticle (`FUN_0044b500`,
+  `0x477f4d`). That's the wraith. The GameBoard case for a unit
+  (`0x47804c`-`0x4780a6`) lights the tiles and marks nothing, so the
+  bamboo, which also has `DeployToEntityState`, rings no body. The user's
+  picture of The Runaround (126) in the original shows this.
+- **The tiles.** The tile check's kind 2 branch (`0x445848`) passes any
+  tile nobody's standing on, except, with `DisallowDeployZone` (`DeployInfo
+  +0xc & 0x40`, `0x43c3a6`), one in either side's deploy zone. A body whose
+  state matches `DeployToEntityState` passes earlier (`0x4456e2`) unless
+  it's a crystal's or in the other side's zone. So a bamboo in its own zone
+  can only go on a body there.
+
+The bamboo is the only unit deployed this way. Ported as
+`UnitStats.deploysOnBoard` (`client/src/data-loader.ts`), read by
+`unitDeployTiles` (`client/src/deploy-targets.ts`) and `GameController`'s
+`bodyDeployTargets`.
+
+Not ported: `<CanBeDeployedTo/>` (type `+0x199 & 0x40`, `0x4456f8`, only
+the phantom), which lets any unit be deployed onto a standing one.
+
 ### Wraith consume (confirmed 2026-09-29)
 
 Raw disassembly again. `<SoulLeech/>` sets EntityTypeInfo `+0x199 & 0x8`

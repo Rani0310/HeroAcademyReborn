@@ -100,6 +100,7 @@ export async function loadDatabase(
       raiseDead: null,
       deploysOntoBodies:
         childText(entityEl, "DeployToEntityState") === "KnockedOut",
+      deploysOnBoard: childText(entityEl, "DeployInfo") === "GameBoard",
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),

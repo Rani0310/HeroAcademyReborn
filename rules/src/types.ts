@@ -608,6 +608,14 @@ export interface UnitStats {
    */
   deploysOntoBodies: boolean;
   /**
+   * `<DeployInfo>GameBoard</DeployInfo>` on a unit (only the Shaolin
+   * bamboo, which also has DisallowDeployZone): deployed on any free tile
+   * outside the deploy zones rather than in one - see the client's
+   * deploy-targets.ts. It marks no body with the ability reticle:
+   * FUN_00477d10's GameBoard case just lights tiles (0x47804c-0x4780a6).
+   */
+  deploysOnBoard: boolean;
+  /**
    * `<RaiseDead>` (the necromancer): it can aim its attack at a
    * knocked-out body, ally or enemy, and raise a unit for its own side
    * where the body lay - see combat.ts's resolveAttack and re/README.md

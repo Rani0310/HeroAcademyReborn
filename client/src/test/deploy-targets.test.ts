@@ -306,6 +306,31 @@ test("unitDeployTiles: the free tiles of your own deploy zone, a body's included
   );
 });
 
+test("unitDeployTiles: a board-wide unit goes on any free tile in neither zone, and on bodies - its own zone's included, the enemy's not", () => {
+  const ally = createUnit("archer", stats(), 0, 4, 2);
+  const enemy = createUnit("knight", stats(), 1, 6, 0);
+  const inTheOpen = knockOut(createUnit("knight", stats(), 1, 5, 4));
+  const inOurZone = knockOut(createUnit("knight", stats(), 1, 0, 3));
+  const inTheirZone = knockOut(createUnit("knight", stats(), 1, 8, 3));
+  const crystal = knockOut(
+    createUnit("crystal", stats({ victoryUnit: true }), 1, 7, 4),
+  );
+  const tiles = unitDeployTiles(
+    game([ally, enemy, inTheOpen, inOurZone, inTheirZone, crystal]),
+    0,
+    ZONE,
+    true,
+    true,
+  );
+  // 45 tiles, less the 4 on the board in a zone and the 2 stood on, with
+  // the body in our zone back: a body's tile counts as free.
+  equal(tiles.size, 45 - 4 - 2 + 1);
+  for (const open of ["3,3", "5,4", "7,4", "0,3"]) ok(tiles.has(open), open);
+  for (const shut of ["4,2", "6,0", "0,1", "8,1", "8,3"]) {
+    ok(!tiles.has(shut), shut);
+  }
+});
+
 test("unitDeployTiles: a wraith also goes on any body outside the enemy's zone, not a crystal's", () => {
   const ally = knockOut(createUnit("archer", stats(), 0, 4, 2));
   const enemy = knockOut(createUnit("knight", stats(), 1, 6, 0));
