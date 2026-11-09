@@ -891,9 +891,21 @@ one fades as the hit lands. The old target has a record because
 `FUN_00478a10` makes one for each unit it takes the buff off. Ported by
 running `MonkDebuff` through `countedAuraPoses` with one slot (`auraSlots`
 in `client/src/game-controller.ts`), so it also replays Play as it comes.
-That routine serves every aura, but only the heart and the combo wisps go
-through it so far: the others still vanish when they end, and don't play
-Play as they come.
+That routine serves every aura, but only the heart, the combo wisps and
+the shield (below) go through it so far: the others still vanish when they
+end, and don't play Play as they come.
+
+**A shield breaking** (2026-11-08). `Shields` is aura type 7 (`0x42701b`),
+not one of the types `FUN_00435120` hides at once, so it goes the same way
+as the heart, at the hit's delay: `Sequence(Delay(delay), Death clip,
+Delay(clip's length), Hide)` (`0x43db62`-`0x43dba5`). The Death clip of
+`Civ/Dwarf/Effects/EngineerShield01` is `EngineerShieldDeath01`, 0.75s of
+the shield flying apart into its shards, with
+`sound/DWF_Engineer_Shield_Shatter.mp3` tagged at 0.0. On a chain each one
+breaks at its own hop. Ported by adding `Shields` to `SINGLE_SLOT_AURAS`
+(`client/src/game-controller.ts`), and playing the Death clip's sound tags
+there. Its `KnockedOut` clip, `EngineerShieldFade01`, isn't played by this
+route.
 
 Not ported:
 - The clamp in the other equips: the dock's and a heal's buffs. No unit

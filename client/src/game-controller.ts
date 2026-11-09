@@ -999,25 +999,28 @@ function crystalDebuffPose(
  * A counted aura on one unit (AuraInfo.maxCount - the Shaolin's combo
  * wisps): how many copies show, how many showed before its last change,
  * and when that change came - null for none since it was first seen.
+ * `exitT` is how far through its exit it had got last frame, for the sounds
+ * on that clip.
  */
 interface CountedAura {
   count: number;
   from: number;
   changedMs: number | null;
+  exitT?: number;
 }
 
-/** The Monk's heart, which fades as it leaves (see auraSlots). */
-const MONK_DEBUFF_AURA = "MonkDebuff";
+/** The auras that play out as they leave, though they have no MaxCount (see auraSlots): the Monk's heart fades, the Engineer's shield shatters. */
+const SINGLE_SLOT_AURAS = new Set(["MonkDebuff", "Shields"]);
 
 /**
  * How many copies of aura `name` go through countedAuraPoses: its MaxCount
- * for the combo wisps, and a single one for the Monk's heart, so it plays
- * its DebuffFade when his next hit takes it off (FUN_0043d920 with a count
- * of 0, 0x43db8c). Every other aura is 0: drawn looping, and just gone
- * when it goes.
+ * for the combo wisps, and a single one for the auras that play their Death
+ * clip when they go (FUN_0043d920 with a count of 0, 0x43db8c) - the Monk's
+ * heart its DebuffFade, a shield its shards. Every other aura is 0: drawn
+ * looping, and just gone when it goes.
  */
 function auraSlots(name: string, info: AuraInfo): number {
-  return name === MONK_DEBUFF_AURA ? 1 : info.maxCount;
+  return SINGLE_SLOT_AURAS.has(name) ? 1 : info.maxCount;
 }
 
 /** How long a clip action's cross-fade into the clip it hands over to takes (0x519e40, FUN_00497bb0). */
@@ -3241,6 +3244,19 @@ export class GameController {
         this.#countedAuras.set(key, counted);
         const auraPuppet = this.#auraPuppets.get(name);
         if (!puppet || !auraPuppet) continue;
+        // A shield's shatter, on its Death clip's first frame, comes with
+        // the shards.
+        if (counted.changedMs !== null && counted.count < counted.from) {
+          const exitT = (this.#animMs - counted.changedMs) / 1000;
+          for (const sound of crossedSoundTags(
+            auraPuppet.soundTags.Death,
+            counted.exitT,
+            exitT,
+          )) {
+            playSound(sound);
+          }
+          counted.exitT = exitT;
+        }
         const at = this.#auraOffset(
           unit,
           puppet,

@@ -167,6 +167,14 @@ const MONK_DEBUFF: BuffSpec = {
   onePerCaster: true,
 };
 
+/** The Engineer's shield: a barrier, spent on the next hit. */
+const SHIELDS: BuffSpec = {
+  ...buff("shield"),
+  aura: "Shields",
+  effects: [{ kind: "barrier", value: 1 }],
+  consume: "triggered",
+};
+
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
 const RAGE: BuffSpec = {
   ...buff("bloodrageBuff"),
@@ -896,6 +904,7 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // What the linker's link leaves on its ally (see DATABASE).
   ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
+  ["shield", item({ kind: "buff", buff: SHIELDS })],
   // A weapon a dual-wielder carries as its second (see DATABASE).
   [
     "twinsword",
@@ -1833,6 +1842,12 @@ const WISP_CLIPS: Record<string, string> = {
   Death: steadyClip(0.5, 192),
   Idle: FADE_IN_CLIP,
 };
+/** A shield: the wisp's art and clips, with the sound on its Death's first frame that the Engineer's has. */
+const SHATTER = "sound/Test_Shatter.mp3";
+const SHIELD_XML = WISP_XML.replace(
+  `<Anim type="death" name="wisp/Death"/>`,
+  `<Anim type="Death" name="wisp/Death"><Tag Time="0.0" Type="PlaySound" Filename="${SHATTER}"/></Anim>`,
+);
 /** The paladin's aura: the same ring, its art 5 left of and 15 below its node, as PaladinAura01's. */
 const DEFIANCE_XML = AURA_XML.replace(
   "<Puppet>",
@@ -2038,6 +2053,8 @@ const AURAS = new Map<string, AuraInfo>([
     "ComboDebuff",
     { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 5 },
   ],
+  // The Engineer's shield: no MaxCount either, and its exit has a sound.
+  ["Shields", { effect: "aura/shatter", zOrder: 800, offsetY: 0, maxCount: 0 }],
   // The Monk's heart: no MaxCount, on art that tells its clips apart.
   [
     "MonkDebuff",
@@ -2279,6 +2296,7 @@ beforeEach(() => {
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
       if (url.endsWith("/aura/defiance.Puppet")) return DEFIANCE_XML;
       if (url.endsWith("/aura/wisp.Puppet")) return WISP_XML;
+      if (url.endsWith("/aura/shatter.Puppet")) return SHIELD_XML;
       const wisp = /\/wisp\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
       if (wisp && WISP_CLIPS[wisp]) return WISP_CLIPS[wisp];
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
@@ -8678,6 +8696,70 @@ test("two Monks' debuffs on one unit show one heart, and it stays while either d
   equal(hearts(ogre, 10).length, 1);
   ogre.buffs.pop();
   equal(hearts(ogre, 1000).length, 1);
+});
+
+/** The Monk beside a shielded ogre and a bare orc, with `shields(unit, ms)` moving on `ms` and saying how opaque each shield on `unit` is - see WISP_XML. */
+async function shieldBoard() {
+  const b = await board(
+    [
+      placed("abbot", 2, 2),
+      placed("ogre", 3, 2, 1, { equip: ["shield"] }),
+      placed("orc", 2, 3, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["abbot", "ogre", "orc"],
+  );
+  const shields = (target: Unit, ms: number) =>
+    (b.advance(ms).auraPoses.get(target.id) ?? [])
+      .filter((a) => a.zOrder === 800)
+      .map((a) => a.pose[0]!.alpha);
+  return { ...b, shields };
+}
+
+test("a shield breaks as the hit lands: its Death clip plays through once, with its shatter, then it's gone", async () => {
+  const { game, unit, shields } = await shieldBoard();
+  const ogre = unit("ogre");
+  equal(shields(ogre, 10).length, 1, "worn from the start");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  ok(shields(ogre, 10)[0]! < 0.75, "still whole at the click");
+  ok(shields(ogre, 480)[0]! < 0.75, "and just before the hit");
+  equal(timesHeard(SHATTER), 0);
+  // The hit lands 0.5s in: its Death clip, at 0.75, for 0.5s, then gone.
+  deepEqual(shields(ogre, 20), [0.75]);
+  equal(timesHeard(SHATTER), 1, "shatters as it breaks");
+  deepEqual(shields(ogre, 490), [0.75]);
+  equal(timesHeard(SHATTER), 1, "once");
+  deepEqual(shields(ogre, 20), []);
+  deepEqual(shields(ogre, 1000), []);
+  equal(timesHeard(SHATTER), 1);
+});
+
+test("an undo puts a broken shield straight back, with no shards, sound or entrance", async () => {
+  const { game, unit, shields, advance } = await shieldBoard();
+  const ogre = unit("ogre");
+  shields(ogre, 10);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  shields(ogre, 10);
+  advance(3000);
+  await settle();
+  game.undo();
+  const [alpha] = shields(ogre, 10);
+  ok(alpha !== undefined && alpha !== 0.25 && alpha !== 0.75, "just its Idle");
+  equal(timesHeard(SHATTER), 1, "only the break itself");
+});
+
+test("a shield going on comes in with its Play, and doesn't shatter", async () => {
+  const { unit, shields } = await shieldBoard();
+  const orc = unit("orc");
+  deepEqual(shields(orc, 10), []);
+  orc.buffs.push({ spec: SHIELDS, sourceUnitId: 98 });
+  deepEqual(shields(orc, 10), [0.25]);
+  equal(timesHeard(SHATTER), 0);
 });
 
 test("a stomped body's wisps go as its Death starts, each playing its exit, rather than circling while it fades", async () => {
