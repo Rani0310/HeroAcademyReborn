@@ -761,6 +761,44 @@ test("draw: a unit's auras go behind or in front of it by zOrder, each where its
   nearAll(puppetDraws(calls, top)[0]!.scale, [-2, 2], "auras face with it");
 });
 
+test("draw: an aura's squash scales it about its node, leaving the rest of the unit alone", () => {
+  const { draw } = setup();
+  const u = unit(1, 2);
+  const [body, glow] = [image("body"), image("glow")];
+  const calls = draw({
+    units: [u],
+    poses: new Map([[u.id, pose(body)]]),
+    artOffsets: new Map([[u.id, { x: 0, y: 0 }]]),
+    auraPoses: new Map([
+      [
+        u.id,
+        [
+          {
+            pose: pose(glow),
+            zOrder: 1,
+            at: { x: 3, y: 4 },
+            squash: { x: 0.5, y: 2, about: { x: 5, y: -15 } },
+          },
+        ],
+      ],
+    ]),
+  });
+  const [cx, cy] = centre(1, 2) as [number, number];
+  const part = puppetDraws(calls, glow)[0]!;
+  const before = calls
+    .slice(0, part.saveIndex)
+    .filter((c) => !c.method.startsWith("set:"));
+  // At 2px a unit: its position 10 right of and 30 above the art's origin.
+  const [nodeX, nodeY] = [cx + 6 + 10, cy + 8 - 30];
+  equal(before.at(-1)!.method, "translate");
+  nearAll(before.at(-1)!.args as number[], [-nodeX, -nodeY]);
+  deepEqual(before.at(-2), { method: "scale", args: [0.5, 2] });
+  nearAll(before.at(-3)!.args as number[], [nodeX, nodeY]);
+  equal(before.at(-4)!.method, "save");
+  // Only the aura's: the body drew with none of it.
+  deepEqual(puppetDraws(calls, body)[0]!.scale, [2, 2]);
+});
+
 test("draw: a unit's helper icons go over its health bar, at their opacity and scale, each where its offset puts it, unmirrored", () => {
   const { draw } = setup();
   const blade = image("blade");

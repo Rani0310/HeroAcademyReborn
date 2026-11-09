@@ -891,9 +891,7 @@ one fades as the hit lands. The old target has a record because
 `FUN_00478a10` makes one for each unit it takes the buff off. Ported by
 running `MonkDebuff` through `countedAuraPoses` with one slot (`auraSlots`
 in `client/src/game-controller.ts`), so it also replays Play as it comes.
-That routine serves every aura, but only the heart, the combo wisps and
-the shield (below) go through it so far: the others still vanish when they
-end, and don't play Play as they come.
+That routine serves every aura (see "How every aura comes and goes").
 
 **A shield breaking** (2026-11-08). `Shields` is aura type 7 (`0x42701b`),
 not one of the types `FUN_00435120` hides at once, so it goes the same way
@@ -902,12 +900,73 @@ Delay(clip's length), Hide)` (`0x43db62`-`0x43dba5`). The Death clip of
 `Civ/Dwarf/Effects/EngineerShield01` is `EngineerShieldDeath01`, 0.75s of
 the shield flying apart into its shards, with
 `sound/DWF_Engineer_Shield_Shatter.mp3` tagged at 0.0. On a chain each one
-breaks at its own hop. Ported by adding `Shields` to `SINGLE_SLOT_AURAS`
-(`client/src/game-controller.ts`), and playing the Death clip's sound tags
-there. Its `KnockedOut` clip, `EngineerShieldFade01`, isn't played by this
-route.
+breaks at its own hop.
+
+**How every aura comes and goes** (2026-11-08). `FUN_00435120` brings all
+27 slots into line with the record, and the slot's own change is always
+`FUN_0043d920`. The Death reaction clears all 27 the same way (`0x44aa13`).
+The types, from the name table that ends at `0x4271ae` (its first, 0, is
+Power, and its last, 26, ComboPotionAura):
+
+| Type | Aura | Type | Aura |
+| --- | --- | --- | --- |
+| 0 | Power | 13 | PremiumSquareCrystalSpikes |
+| 1 | KnockedOut | 14 | PremiumSquareResist |
+| 2-5 | PremiumSquare Power, Defense, VictoryDamageSubtract, VictoryDamageAdd | 15 | Defiance |
+| 6 | Weaken | 16 | UberchargeInvincibility |
+| 7 | Shields | 17 | JarateDebuff |
+| 8 | PowerSmall | 18 | Ubercharge |
+| 9 | SpottingBuff | 19 | Highlight |
+| 10 | Beer | 20 | SpeedLines |
+| 11 | Bloodrage | 21-23 | Poisoner, SwordGirl, Monk debuffs |
+| 12 | ArmorDebuff | 24-26 | PremiumSquareSpeed, ComboDebuff, ComboPotionAura |
+
+A change, at its delay:
+
+- **Stops at the call.** `stopAllActions` runs on every node of the slot
+  when the change is scheduled (`0x43d970`), at the action's start. So an
+  aura about to change holds still until its delay is up.
+- **Coming:** `Sequence(Delay, Show, Spawn(ScaleTo(0.15, 1), Play))`,
+  handing over to Idle.
+- **Going, with a Death clip:** that clip, then Hide. KnockedOut, Beer,
+  ArmorDebuff, UberchargeInvincibility (with its own shatter sound),
+  Jarate, Ubercharge, the three Shaolin debuffs, the combo wisps and the
+  rings have one.
+- **Going, without one:** `Spawn(FadeTo(0.5, 0), ScaleTo(0.2, 1))`, then
+  Hide, from the pose it stopped on (`0x43dbb9`). Power, Weaken, PowerSmall,
+  SpottingBuff, Bloodrage, Defiance, SpeedLines, ComboPotionAura.
+- **Types 0 and 26** (a scroll's and combo potion's glow) squash:
+  `setScaleX(0.5)`, `setScaleY(2)` before they come, ScaleTo 1 over 0.15s
+  (`0x43d995`), and out to 0.3 x 3 over 0.2s as they go (`0x43dbf9`).
+- **Types 0, 8 and 26** hide with a delay of 0, so a spent scroll, meat
+  or potion's glow goes at the click (`0x435233`-`0x435250`). Every other
+  change keeps the record's delay.
+
+An action's record holds a bit for each aura: bit 1 (KnockedOut) for a
+unit in state 9, each buff's aura, and its type's own aura (Defiance) only
+in state 2, standing (`0x42a163`-`0x42a27c`). So a knockout brings the
+stars in with Play and fades the paladin's own ring out, each at the hit.
+
+**The rings** run through `FUN_0043f530` and `FUN_0043f5c0`, but into the
+same `FUN_0043d920`, so they play Death too. Moving, both the old square's
+exit and the new one's entrance are scheduled for the end of the walk
+(`0x42de42`, `0x42de62`, the delay at `[esp+0x2c]`): the unit keeps its old
+ring all the way, and swaps as it lands. The remake used to drop it at the
+click.
+
+Ported in `client/src/game-controller.ts`: `countedAuraPoses`, the aura
+loop in `render` (`AURAS_GONE_AT_ONCE`, `SQUASHED_AURAS`, `auraSquash`,
+`CountedAura.frozenMs`/`leaving`), `#premiumRingExits`, and `AuraDraw.squash`
+in `render.ts`.
 
 Not ported:
+- `0x43ecd2`: the view builder gives a unit's own aura an animated show, so
+  a paladin's ring plays Play when her view is built on the active side.
+- Holding still for a knockout's or revive's stars and the paladin's own
+  ring: they hold only for buffs.
+- `0x43f448`: a crystal (`<VictoryUnit/>`, `+0x199 & 4`, `0x490286`) only
+  ever shows slots 7, 12, 19 and 25: shields, armor debuff, highlight and
+  combo wisps. The remake draws any buff's aura on one.
 - The clamp in the other equips: the dock's and a heal's buffs. No unit
   is above its max when they go on, as the debuff brings it down itself.
 - OnePerCaster in the heal's attach (`0x448073`) and the knockout

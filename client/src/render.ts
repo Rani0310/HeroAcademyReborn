@@ -717,6 +717,8 @@ export interface AuraDraw {
   pose: PuppetPose;
   zOrder: number;
   at: { x: number; y: number };
+  /** The aura's node scaled about `about`, its position from `at`, in puppet units - a scroll's glow as it comes and goes. */
+  squash?: { x: number; y: number; about: { x: number; y: number } };
 }
 
 /** An item's own art, small, on the unit carrying it - see puppet-loader.ts's helperIconOffset. `at` is its origin from the tile's centre, in puppet units. */
@@ -3074,7 +3076,18 @@ export class Renderer {
         x: aura.at.x * size,
         y: aura.at.y * size,
       });
+      const { ctx } = this;
+      ctx.save();
+      if (aura.squash) {
+        const toPx = artTs / PUPPET_UNITS_PER_TILE;
+        const cx = at.x + aura.squash.about.x * toPx;
+        const cy = at.y + aura.squash.about.y * toPx;
+        ctx.translate(cx, cy);
+        ctx.scale(aura.squash.x, aura.squash.y);
+        ctx.translate(-cx, -cy);
+      }
       this.#drawPuppet(aura.pose, at.x, at.y, facing, artTs);
+      ctx.restore();
     };
     // Painter's order within the unit: negative-zOrder auras behind the
     // sprite, then the sprite, then the rest on top - each group by

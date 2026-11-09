@@ -999,28 +999,51 @@ function crystalDebuffPose(
  * A counted aura on one unit (AuraInfo.maxCount - the Shaolin's combo
  * wisps): how many copies show, how many showed before its last change,
  * and when that change came - null for none since it was first seen.
- * `exitT` is how far through its exit it had got last frame, for the sounds
- * on that clip.
+ * `leaving` is the pose each copy that went was stopped on, for an aura
+ * with no Death clip to fade out. `exitT` is how far through its exit it
+ * had got last frame, for the sounds on that clip. `frozenMs` is when a
+ * change still to land stopped it: the original schedules a change at the
+ * action's start and stops every node of that slot there (0x43d970), so it
+ * holds still until the change comes.
  */
 interface CountedAura {
   count: number;
   from: number;
   changedMs: number | null;
+  leaving: PuppetPose[];
   exitT?: number;
+  frozenMs?: number;
 }
 
-/** The auras that play out as they leave, though they have no MaxCount (see auraSlots): the Monk's heart fades, the Engineer's shield shatters. */
-const SINGLE_SLOT_AURAS = new Set(["MonkDebuff", "Shields"]);
+/** How long an aura with no Death clip takes to fade away (0x51f190, 0x43dbb9). */
+const AURA_FADE_SECONDS = 0.5;
 
 /**
- * How many copies of aura `name` go through countedAuraPoses: its MaxCount
- * for the combo wisps, and a single one for the auras that play their Death
- * clip when they go (FUN_0043d920 with a count of 0, 0x43db8c) - the Monk's
- * heart its DebuffFade, a shield its shards. Every other aura is 0: drawn
- * looping, and just gone when it goes.
+ * The auras FUN_00435120 hides at once rather than at the action's own
+ * delay (types 0, 8 and 26): a spent scroll, meat or combo potion's glow
+ * goes as the action starts.
  */
-function auraSlots(name: string, info: AuraInfo): number {
-  return SINGLE_SLOT_AURAS.has(name) ? 1 : info.maxCount;
+const AURAS_GONE_AT_ONCE = new Set(["Power", "PowerSmall", "ComboPotionAura"]);
+
+/** The auras FUN_0043d920 squashes as they come and go (types 0 and 26, 0x43d98c, 0x43dbd3). */
+const SQUASHED_AURAS = new Set(["Power", "ComboPotionAura"]);
+
+/** How `aura`'s node is scaled at `animMs`, if it is: an entrance from 0.5 x 2 back to normal over 0.15s (0x43d995), an exit out to 0.3 x 3 over 0.2s (0x43dbf9). */
+function auraSquash(
+  aura: CountedAura,
+  animMs: number,
+): { x: number; y: number } | undefined {
+  if (aura.changedMs === null) return undefined;
+  const since = (animMs - aura.changedMs) / 1000;
+  if (aura.count < aura.from) {
+    const done = Math.min(since / 0.2, 1);
+    return { x: 1 - 0.7 * done, y: 1 + 2 * done };
+  }
+  if (aura.count > aura.from && since < 0.15) {
+    const done = since / 0.15;
+    return { x: 0.5 + 0.5 * done, y: 2 - done };
+  }
+  return undefined;
 }
 
 /** How long a clip action's cross-fade into the clip it hands over to takes (0x519e40, FUN_00497bb0). */
@@ -1033,7 +1056,8 @@ const NEXT_CLIP_BLEND_SECONDS = 0.15;
  * circle evenly spaced. When the count changes, every copy still shown
  * plays Play from its start (0x43da29), then crosses into its Idle at
  * that phase over 0.15s (the clip action's hand-over, 0x497bb0); every
- * copy no longer shown plays Death from its start and goes (0x43db8c).
+ * copy no longer shown plays Death from its start and goes (0x43db8c), or
+ * fades out from where it stopped if its puppet has no Death (0x43dbb9).
  * First seen - a board opening, an undo - each just loops its Idle at its
  * phase, the original's unanimated path (0x43dab4).
  */
@@ -1079,9 +1103,18 @@ function countedAuraPoses(
       ),
     );
   }
-  if (since !== null && since < clipDuration(puppet, "Death")) {
-    for (let i = aura.count; i < aura.from; i++) {
-      poses.push(poseAt(puppet, "Death", since));
+  if (since === null) return poses;
+  const deathDur = clipDuration(puppet, "Death");
+  if (deathDur > 0) {
+    if (since < deathDur) {
+      for (let i = aura.count; i < aura.from; i++) {
+        poses.push(poseAt(puppet, "Death", since));
+      }
+    }
+  } else if (since < AURA_FADE_SECONDS) {
+    const opacity = 1 - since / AURA_FADE_SECONDS;
+    for (const pose of aura.leaving) {
+      poses.push(pose.map((p) => ({ ...p, alpha: p.alpha * opacity })));
     }
   }
   return poses;
@@ -1590,6 +1623,10 @@ export class GameController {
    * never plays. Cleared with each new entrance.
    */
   #premiumAuraSoundT: Map<number, number> = new Map();
+  /** The ring each unit drew last frame, to catch it going. */
+  #premiumRingShown: Map<number, string> = new Map();
+  /** A ring playing its Death off a unit that's left its square (0x43f655). */
+  #premiumRingExits: Map<number, { name: string; startMs: number }> = new Map();
   /**
    * Per unit id: #animMs until which its premium ring stays as it was, for
    * a unit a hit is about to knock back or knock out. Rules state has it on
@@ -3095,33 +3132,26 @@ export class GameController {
         }
       }
 
-      // Every status this unit is showing right now: one per buff aura it
-      // carries, plus "KnockedOut" once its fall animation is actually
-      // playing. KO is gated on animName, not the raw unit.knockedOut
-      // rules flag - that flag flips instantly on hit resolution, but
-      // #currentAnim holds a pending KnockedOut at plain Idle until the
-      // attacker's impact frame, and the ring should land with that hit.
-      const auraNames = new Set<string>();
       // A body on its way out - stomped, or a <DiesOnKnockOut/> unit - shows
       // none from the moment its Death starts: the anim player's Death case
       // clears all 27 aura slots at that delay (FUN_00449820 at
-      // 0x44a9f8-0x44aa1c), its combo wisps playing their way out.
+      // 0x44a9f8-0x44aa1c), each playing its way out.
       const dying = this.#fadingBodies.find((b) => b.unit === unit);
-      const shownBuffs =
-        dying && this.#animMs >= dying.fadeStartMs
-          ? []
-          : this.#shownBuffs(unit);
-      for (const buff of shownBuffs) {
-        if (buff.spec.aura) auraNames.add(buff.spec.aura);
-      }
-      if (animName === "KnockedOut" || animName === "KnockedOutIdle") {
-        auraNames.add(KO_AURA);
-      } else if (unit.stats.aura?.spec.aura) {
-        // Its own aura's ring while it's standing - the paladin's Defiance,
-        // under her: the unit view shows its type's own BuffInfo aura
-        // (0x43ec97), which only works while it isn't knocked out.
-        auraNames.add(unit.stats.aura.spec.aura);
-      }
+      const clearing = !!dying && this.#animMs >= dying.fadeStartMs;
+      const shownBuffs = clearing ? [] : this.#shownBuffs(unit);
+      // The aura that comes from its state and not a buff. "KnockedOut"
+      // once its fall animation is actually playing: gated on animName, not
+      // the raw unit.knockedOut rules flag - that flag flips instantly on
+      // hit resolution, but #currentAnim holds a pending KnockedOut at plain
+      // Idle until the attacker's impact frame, and the ring should land
+      // with that hit. Otherwise its own aura's ring while it's standing -
+      // the paladin's Defiance, under her: an action's record has it only
+      // for a unit that isn't knocked out (0x42a237).
+      const stateAura = clearing
+        ? undefined
+        : animName === "KnockedOut" || animName === "KnockedOutIdle"
+          ? KO_AURA
+          : unit.stats.aura?.spec.aura;
       // The coloured ring for a premium square the unit is standing on. Its
       // tile key is committed only once the unit has *stopped* moving there
       // (still mid-Move -> leave last frame's value be, so the ring stays
@@ -3164,45 +3194,40 @@ export class GameController {
         }
       }
       const committedPremiumKey = this.#premiumAuraTileKey.get(unit.id) ?? null;
-      const ringKey =
-        awaitingHit || committedPremiumKey === premiumKey
-          ? committedPremiumKey
-          : null;
+      // Leaving a square, it keeps the old ring for the whole walk: both
+      // the old ring's exit and the new one's entrance are scheduled for
+      // the walk's end (0x42de42, 0x42de62).
       const ringTile = this.game.premiumTiles.find(
-        (t) => `${t.x},${t.y}` === ringKey,
+        (t) => `${t.x},${t.y}` === committedPremiumKey,
       );
       const premiumAura = ringTile
         ? PREMIUM_SQUARE_AURA[ringTile.type.toLowerCase()]
         : undefined;
-      if (premiumAura) auraNames.add(premiumAura);
 
       // Each hangs off the unit's own box (see #auraOffset), so a unit
       // whose art didn't load shows none.
       const draws: AuraDraw[] = [];
-      for (const name of auraNames) {
-        const auraPuppet = this.#auraPuppets.get(name);
-        const info = this.#auras.get(name);
-        if (!puppet || !auraPuppet || !info || auraSlots(name, info) > 0) {
-          continue;
-        }
-        // A premium-square ring plays its one-shot "Play" entrance for that
-        // clip's own length once armed, then falls to the looping Idle;
-        // every other aura just loops Idle.
-        const playStart =
-          name === premiumAura
-            ? this.#premiumAuraPlayStartMs.get(unit.id)
-            : undefined;
+      const ringInfo = premiumAura ? this.#auras.get(premiumAura) : undefined;
+      const ringPuppet = premiumAura
+        ? this.#auraPuppets.get(premiumAura)
+        : undefined;
+      let ringDrawn: string | undefined;
+      if (puppet && ringPuppet && ringInfo) {
+        ringDrawn = premiumAura;
+        // A ring plays its one-shot "Play" entrance for that clip's own
+        // length once armed, then falls to the looping Idle.
+        const playStart = this.#premiumAuraPlayStartMs.get(unit.id);
         let clip: AnimName = "Idle";
         let localT: number;
         if (playStart !== undefined) {
-          const playDur = clipDuration(auraPuppet, "Play");
+          const playDur = clipDuration(ringPuppet, "Play");
           const elapsed = (this.#animMs - playStart) / 1000;
           if (playDur > 0 && elapsed < playDur) {
             clip = "Play";
             localT = elapsed;
             // Its landing chime (DWF_Premium_Square, Game_Land_Sword...).
             for (const sound of crossedSoundTags(
-              auraPuppet.soundTags.Play,
+              ringPuppet.soundTags.Play,
               this.#premiumAuraSoundT.get(unit.id),
               localT,
             )) {
@@ -3211,39 +3236,94 @@ export class GameController {
             this.#premiumAuraSoundT.set(unit.id, localT);
           } else {
             this.#premiumAuraPlayStartMs.delete(unit.id);
-            const idleDur = clipDuration(auraPuppet, "Idle");
+            const idleDur = clipDuration(ringPuppet, "Idle");
             localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
           }
         } else {
-          const idleDur = clipDuration(auraPuppet, "Idle");
+          const idleDur = clipDuration(ringPuppet, "Idle");
           localT = idleDur > 0 ? (this.#animMs / 1000) % idleDur : 0;
         }
         draws.push({
-          pose: poseAt(auraPuppet, clip, localT),
-          zOrder: info.zOrder,
-          at: this.#auraOffset(unit, puppet, auraPuppet, info.offsetY, facing),
+          pose: poseAt(ringPuppet, clip, localT),
+          zOrder: ringInfo.zOrder,
+          at: this.#auraOffset(
+            unit,
+            puppet,
+            ringPuppet,
+            ringInfo.offsetY,
+            facing,
+          ),
         });
       }
-      // A counted aura - the Shaolin's combo wisps - shows a copy for each
-      // buff of it, up to its MaxCount, and keeps drawing those on their way
-      // out after the buffs go. Seen at 0 too, so its first buff spins in.
-      for (const [name, info] of this.#auras) {
-        const slots = auraSlots(name, info);
-        if (slots <= 0) continue;
-        const key = `${unit.id}:${name}`;
-        const count = Math.min(
-          slots,
-          shownBuffs.filter((b) => b.spec.aura === name).length,
-        );
-        let counted = this.#countedAuras.get(key);
-        if (!counted) {
-          counted = { count, from: count, changedMs: null };
-        } else if (counted.count !== count) {
-          counted = { count, from: counted.count, changedMs: this.#animMs };
+      // The ring it just left plays its Death and goes (0x43f655).
+      const lastRing = this.#premiumRingShown.get(unit.id);
+      if (lastRing && lastRing !== ringDrawn) {
+        this.#premiumRingExits.set(unit.id, {
+          name: lastRing,
+          startMs: this.#animMs,
+        });
+      }
+      if (ringDrawn) this.#premiumRingShown.set(unit.id, ringDrawn);
+      else this.#premiumRingShown.delete(unit.id);
+      const ringExit = this.#premiumRingExits.get(unit.id);
+      if (ringExit && puppet) {
+        const exitPuppet = this.#auraPuppets.get(ringExit.name)!;
+        const exitInfo = this.#auras.get(ringExit.name)!;
+        const t = (this.#animMs - ringExit.startMs) / 1000;
+        if (t < clipDuration(exitPuppet, "Death")) {
+          draws.push({
+            pose: poseAt(exitPuppet, "Death", t),
+            zOrder: exitInfo.zOrder,
+            at: this.#auraOffset(
+              unit,
+              puppet,
+              exitPuppet,
+              exitInfo.offsetY,
+              facing,
+            ),
+          });
+        } else {
+          this.#premiumRingExits.delete(unit.id);
         }
-        this.#countedAuras.set(key, counted);
+      }
+      // Every other aura goes through the original's one routine
+      // (FUN_0043d920): a copy for each buff of it, up to its MaxCount -
+      // one, for all but the combo wisps - playing Play as it comes and
+      // going by its Death clip or a fade, drawn on its way out after its
+      // buffs have gone. Seen at 0 too, so its first buff comes in.
+      for (const [name, info] of this.#auras) {
         const auraPuppet = this.#auraPuppets.get(name);
         if (!puppet || !auraPuppet) continue;
+        const slots = Math.max(info.maxCount, 1);
+        const showing = (buffs: readonly ActiveBuff[]) =>
+          name === stateAura
+            ? 1
+            : Math.min(slots, buffs.filter((b) => b.spec.aura === name).length);
+        const count = AURAS_GONE_AT_ONCE.has(name)
+          ? Math.min(showing(shownBuffs), showing(unit.buffs))
+          : showing(shownBuffs);
+        const key = `${unit.id}:${name}`;
+        let counted = this.#countedAuras.get(key);
+        if (!counted) {
+          counted = { count, from: count, changedMs: null, leaving: [] };
+        } else if (counted.count !== count) {
+          const stoppedMs = counted.frozenMs ?? this.#animMs;
+          counted = {
+            count,
+            from: counted.count,
+            changedMs: this.#animMs,
+            leaving: countedAuraPoses(counted, auraPuppet, stoppedMs).slice(
+              count,
+              counted.count,
+            ),
+          };
+        }
+        this.#countedAuras.set(key, counted);
+        if (showing(clearing ? [] : unit.buffs) !== count) {
+          counted.frozenMs ??= this.#animMs;
+        } else {
+          delete counted.frozenMs;
+        }
         // A shield's shatter, on its Death clip's first frame, comes with
         // the shards.
         if (counted.changedMs !== null && counted.count < counted.from) {
@@ -3264,12 +3344,30 @@ export class GameController {
           info.offsetY,
           facing,
         );
+        const squash = SQUASHED_AURAS.has(name)
+          ? auraSquash(counted, this.#animMs)
+          : undefined;
         for (const pose of countedAuraPoses(
           counted,
           auraPuppet,
-          this.#animMs,
+          counted.frozenMs ?? this.#animMs,
         )) {
-          draws.push({ pose, zOrder: info.zOrder, at });
+          draws.push({
+            pose,
+            zOrder: info.zOrder,
+            at,
+            // The node scales about its own position, where it stands off
+            // the art by the puppet's corner offset.
+            ...(squash && {
+              squash: {
+                ...squash,
+                about: {
+                  x: facing * auraPuppet.cornerOffset.x,
+                  y: -auraPuppet.cornerOffset.y,
+                },
+              },
+            }),
+          });
         }
       }
       // A crystal's debuff, behind it and in front of it, the two puppets
@@ -5482,6 +5580,8 @@ export class GameController {
     this.#premiumAuraTileKey.clear();
     this.#premiumAuraPlayStartMs.clear();
     this.#premiumAuraSoundT.clear();
+    this.#premiumRingShown.clear();
+    this.#premiumRingExits.clear();
     // The crystal debuff snaps to the restored board with no entrance
     // (FUN_0042af30 at 0x42baa6, and the undo/reset buttons at 0x47ebae).
     this.#syncCrystalDebuffs(null);

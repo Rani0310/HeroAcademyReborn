@@ -175,6 +175,16 @@ const SHIELDS: BuffSpec = {
   consume: "triggered",
 };
 
+/** The three kinds of glow a power-using action spends: each hides at once, the first and last squashing as they go. */
+const glow = (name: string, aura: string): BuffSpec => ({
+  ...buff(name),
+  aura,
+  consume: "onPowerAction",
+});
+const SCROLL_GLOW = glow("scrollGlow", "Power");
+const MEAT_GLOW = glow("meatGlow", "PowerSmall");
+const POTION_GLOW = glow("potionGlow", "ComboPotionAura");
+
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
 const RAGE: BuffSpec = {
   ...buff("bloodrageBuff"),
@@ -905,6 +915,16 @@ const POWERUPS = new Map<string, PowerupInfo>([
   // What the linker's link leaves on its ally (see DATABASE).
   ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
   ["shield", item({ kind: "buff", buff: SHIELDS })],
+  [
+    "risingCharm",
+    item({
+      kind: "buff",
+      buff: { ...buff("risingCharm"), aura: "RisingExit" },
+    }),
+  ],
+  ["scrollGlow", item({ kind: "buff", buff: SCROLL_GLOW })],
+  ["meatGlow", item({ kind: "buff", buff: MEAT_GLOW })],
+  ["potionGlow", item({ kind: "buff", buff: POTION_GLOW })],
   // A weapon a dual-wielder carries as its second (see DATABASE).
   [
     "twinsword",
@@ -1842,6 +1862,11 @@ const WISP_CLIPS: Record<string, string> = {
   Death: steadyClip(0.5, 192),
   Idle: FADE_IN_CLIP,
 };
+/** The wisp, but with a Death clip that's opaque by degrees, to show it playing on. */
+const RISING_EXIT_XML = WISP_XML.replace(
+  `<Anim type="death" name="wisp/Death"/>`,
+  `<Anim type="Death" name="aura/FadeIn"/>`,
+);
 /** A shield: the wisp's art and clips, with the sound on its Death's first frame that the Engineer's has. */
 const SHATTER = "sound/Test_Shatter.mp3";
 const SHIELD_XML = WISP_XML.replace(
@@ -2033,6 +2058,21 @@ const VOLLEY_XML = TEST_PUPPET_XML.replace(
 /** The board's aura table: which effect, drawn behind (< 0) or in front, how high. */
 const AURAS = new Map<string, AuraInfo>([
   ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15, maxCount: 0 }],
+  // A ring with a Death clip, on art that tells its clips apart.
+  [
+    "PremiumSquareResist",
+    { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 0 },
+  ],
+  // Glows: no Death clip, and art 5 left of and 15 below the node.
+  ["Power", { effect: "aura/defiance", zOrder: 70, offsetY: 0, maxCount: 0 }],
+  [
+    "PowerSmall",
+    { effect: "aura/defiance", zOrder: 71, offsetY: 0, maxCount: 0 },
+  ],
+  [
+    "ComboPotionAura",
+    { effect: "aura/defiance", zOrder: 72, offsetY: 0, maxCount: 0 },
+  ],
   [
     "PremiumSquarePower",
     { effect: "aura/power", zOrder: 1000, offsetY: 0, maxCount: 0 },
@@ -2052,6 +2092,11 @@ const AURAS = new Map<string, AuraInfo>([
   [
     "ComboDebuff",
     { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 5 },
+  ],
+  // A Death clip you can watch playing on.
+  [
+    "RisingExit",
+    { effect: "aura/risingExit", zOrder: 801, offsetY: 0, maxCount: 0 },
   ],
   // The Engineer's shield: no MaxCount either, and its exit has a sound.
   ["Shields", { effect: "aura/shatter", zOrder: 800, offsetY: 0, maxCount: 0 }],
@@ -2296,6 +2341,8 @@ beforeEach(() => {
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
       if (url.endsWith("/aura/defiance.Puppet")) return DEFIANCE_XML;
       if (url.endsWith("/aura/wisp.Puppet")) return WISP_XML;
+      if (url.endsWith("/aura/ko.Puppet")) return WISP_XML;
+      if (url.endsWith("/aura/risingExit.Puppet")) return RISING_EXIT_XML;
       if (url.endsWith("/aura/shatter.Puppet")) return SHIELD_XML;
       const wisp = /\/wisp\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
       if (wisp && WISP_CLIPS[wisp]) return WISP_CLIPS[wisp];
@@ -7432,7 +7479,9 @@ test("an attacker's aura for a buff its attack spends stays until the clip's las
   deepEqual(knight.buffs, [], "spent at once in the rules");
   deepEqual(aurasOn(advance(1), knight), [[-1, 0]], "still showing");
   deepEqual(aurasOn(advance(498), knight), [[-1, 0]]);
-  deepEqual(aurasOn(advance(1), knight), []);
+  deepEqual(aurasOn(advance(1), knight), [[-1, 0]], "fading from here");
+  deepEqual(aurasOn(advance(499), knight), [[-1, 0]]);
+  deepEqual(aurasOn(advance(1), knight), [], "gone 0.5s after the Attack tag");
 });
 
 test("a healer's aura for a buff its heal spends stays until the clip's first Attack tag; what the heal equips shows at once", async () => {
@@ -7459,7 +7508,9 @@ test("a healer's aura for a buff its heal spends stays until the clip's first At
     aurasOn(frame, linker).map(([zOrder]) => zOrder);
   deepEqual(layers(advance(1)), [-1]);
   deepEqual(layers(advance(298)), [-1]);
-  deepEqual(layers(advance(1)), [], "0.3s: link/Ability's Attack tag");
+  deepEqual(layers(advance(1)), [-1], "0.3s: link/Ability's Attack tag");
+  deepEqual(layers(advance(499)), [-1], "fading");
+  deepEqual(layers(advance(1)), [], "gone 0.5s after it");
 });
 
 test("a move's stomp shows the enraged side's Bloodrage auras once the walk is over", async () => {
@@ -8725,8 +8776,9 @@ test("a shield breaks as the hit lands: its Death clip plays through once, with 
   equal(shields(ogre, 10).length, 1, "worn from the start");
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
-  ok(shields(ogre, 10)[0]! < 0.75, "still whole at the click");
-  ok(shields(ogre, 480)[0]! < 0.75, "and just before the hit");
+  const whole = shields(ogre, 10);
+  ok(whole[0]! < 0.75, "still whole at the click");
+  deepEqual(shields(ogre, 480), whole, "stopped there, until the hit");
   equal(timesHeard(SHATTER), 0);
   // The hit lands 0.5s in: its Death clip, at 0.75, for 0.5s, then gone.
   deepEqual(shields(ogre, 20), [0.75]);
@@ -8760,6 +8812,279 @@ test("a shield going on comes in with its Play, and doesn't shatter", async () =
   orc.buffs.push({ spec: SHIELDS, sourceUnitId: 98 });
   deepEqual(shields(orc, 10), [0.25]);
   equal(timesHeard(SHATTER), 0);
+});
+
+/** A knight wearing `item`, beside an orc, and an orc carrying nothing but the art's reason to load. */
+async function glowBoard(item: string, zOrder: number) {
+  const b = await board(
+    [
+      placed("knight", 2, 2, 0, { equip: [item] }),
+      placed("orc", 3, 2, 1),
+      placed("knight", 2, 4, 0),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  const [wearer, , bare] = b.game.game.units;
+  const on = (u: Unit, ms: number) =>
+    (b.advance(ms).auraPoses.get(u.id) ?? []).filter(
+      (a) => a.zOrder === zOrder,
+    );
+  return { ...b, wearer: wearer!, bare: bare!, on };
+}
+
+for (const [item, aura, zOrder, squashes] of [
+  ["scrollGlow", "Power", 70, true],
+  ["meatGlow", "PowerSmall", 71, false],
+  ["potionGlow", "ComboPotionAura", 72, true],
+] as const) {
+  test(`a spent ${aura} glow goes at the click, not at the hit, fading out from where it stopped`, async () => {
+    const { game, wearer, on, advance } = await glowBoard(item, zOrder);
+    advance(1000);
+    equal(on(wearer, 10).length, 1);
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    deepEqual(wearer.buffs, []);
+    const start = on(wearer, 0);
+    const alpha = start[0]!.pose[0]!.alpha;
+    ok(alpha > 0);
+    const halfway = on(wearer, 100);
+    near(halfway[0]!.pose[0]!.alpha, alpha * 0.8);
+    if (squashes) {
+      deepEqual(start[0]!.squash, { x: 1, y: 1, about: { x: 5, y: -15 } });
+      const { x, y } = halfway[0]!.squash!;
+      near(x, 0.65);
+      near(y, 2);
+    } else {
+      equal(halfway[0]!.squash, undefined);
+    }
+    const late = on(wearer, 300);
+    near(late[0]!.pose[0]!.alpha, alpha * 0.2);
+    if (squashes) {
+      near(late[0]!.squash!.x, 0.3, "held once there");
+      near(late[0]!.squash!.y, 3);
+    }
+    equal(on(wearer, 100).length, 0, "gone");
+  });
+}
+
+test("a scroll's glow comes in squashed, back to normal over 0.15s", async () => {
+  const { bare, on } = await glowBoard("scrollGlow", 70);
+  deepEqual(on(bare, 10), []);
+  bare.buffs.push({ spec: SCROLL_GLOW, sourceUnitId: bare.id });
+  const at = (ms: number) => on(bare, ms)[0]!.squash;
+  deepEqual(at(1), { x: 0.5, y: 2, about: { x: 5, y: -15 } });
+  const halfway = at(75)!;
+  near(halfway.x, 0.75);
+  near(halfway.y, 1.5);
+  equal(at(75), undefined);
+});
+
+test("a buff's aura with no Death clip stops at the click and fades from that pose as the hit lands", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  knight.buffs = [{ ...SPENT_FOCUS, sourceUnitId: knight.id }];
+  const alpha = (ms: number) =>
+    advance(ms).auraPoses.get(knight.id)![0]!.pose[0]!.alpha;
+  alpha(0); // Seen, playing its entrance...
+  alpha(1000); // ...and on its Idle, whose alpha goes on rising.
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const stopped = alpha(1);
+  ok(stopped > 0);
+  equal(alpha(498), stopped, "held still through the windup");
+  equal(alpha(1), stopped, "the hit: from just there");
+  near(alpha(250), stopped / 2);
+});
+
+test("a hit that knocks a unit out brings its stars in with Play as it lands", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  const orc = unit("orc");
+  const stars = (ms: number) =>
+    (advance(ms).auraPoses.get(orc.id) ?? [])
+      .filter((a) => a.zOrder === 1)
+      .map((a) => a.pose[0]!.alpha);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const seen = Array.from({ length: 40 }, () => stars(50));
+  const first = seen.findIndex((s) => s.length > 0);
+  ok(first > 0, "none before the hit");
+  deepEqual(seen[first], [0.25], "Play");
+  ok(seen.at(-1)![0]! !== 0.25, "then its Idle");
+});
+
+test("a stomped body's knocked-out stars play their Death, and it doesn't take up its own aura again", async () => {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("paladin", 2, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "paladin"],
+  );
+  const body = b.unit("paladin");
+  const onLayer = (frame: RenderState, z: number) =>
+    (frame.auraPoses.get(body.id) ?? [])
+      .filter((a) => a.zOrder === z)
+      .map((a) => a.pose[0]!.alpha);
+  equal(onLayer(b.advance(10), 1).length, 1, "first seen, just there");
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(2, 2); // walks onto it
+  const frames = Array.from({ length: 30 }, () => b.advance(50));
+  const stars = frames.map((f) => onLayer(f, 1));
+  const exit = stars.findIndex((s) => s[0] === 0.75);
+  ok(exit > 0, "there until it's stomped");
+  deepEqual(stars.slice(exit, exit + 10), Array(10).fill([0.75]));
+  deepEqual(stars.slice(exit + 10), Array(20 - exit).fill([]));
+  deepEqual(
+    frames.flatMap((f) => onLayer(f, -10)),
+    [],
+    "no Defiance on a body",
+  );
+});
+
+test("an aura on a stomped body plays its Death clip on: the body's still carrying the buff, but its slots are clearing", async () => {
+  const b = await board(
+    [
+      placed("sifu", 1, 2),
+      placed("ogre", 2, 2, 1, { knockedOut: true, equip: ["risingCharm"] }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "ogre"],
+  );
+  const body = b.unit("ogre");
+  const exit = (ms: number) =>
+    (b.advance(ms).auraPoses.get(body.id) ?? [])
+      .filter((a) => a.zOrder === 801)
+      .map((a) => a.pose[0]?.alpha ?? 0); // Clear parts drop out of a pose.
+  exit(10);
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(2, 2); // walks onto it
+  equal(body.buffs.length, 1, "still on it, in the rules");
+  const seen = Array.from({ length: 30 }, () => exit(50));
+  const atFirst = seen.findIndex((a) => a[0] === 0);
+  ok(atFirst > 0, "its Death clip, from the start");
+  ok(seen[atFirst + 5]![0]! > 0, "and on through it");
+});
+
+test("a paladin knocked out fades her own ring away as the hit lands", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("paladin", 3, 2, 1, { healthFraction: 0.1 }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "paladin"],
+  );
+  const paladin = unit("paladin");
+  const ring = (ms: number) =>
+    (advance(ms).auraPoses.get(paladin.id) ?? []).filter(
+      (a) => a.zOrder === -10,
+    );
+  equal(ring(10).length, 1);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(ring(490).length, 1, "before the hit");
+  const start = ring(10);
+  equal(start.length, 1, "on its way out");
+  ok(ring(250)[0]!.pose[0]!.alpha < start[0]!.pose[0]!.alpha, "going");
+  // A knockout slows the clock for a moment, so step on past it.
+  deepEqual(Array.from({ length: 40 }, () => ring(100)).at(-1), [], "gone");
+});
+
+test("a ring stays through the walk off its square, and plays its Death as the unit lands", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 0)],
+    {},
+    { premiumTiles: [{ type: "Resist", x: 2, y: 0 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  const ring = (ms: number) =>
+    (advance(ms).auraPoses.get(knight.id) ?? [])
+      .filter((a) => a.zOrder === 1000)
+      .map((a) => a.pose[0]!.alpha);
+  equal(ring(10).length, 1, "on the square");
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  const seen = Array.from({ length: 130 }, () => ring(10));
+  const exit = seen.findIndex((r) => r[0] === 0.75);
+  ok(exit > 10, "there for the walk");
+  ok(seen.slice(0, exit).every((r) => r.length === 1 && r[0]! < 0.75));
+  deepEqual(seen.slice(exit, exit + 49), Array(49).fill([0.75]));
+  deepEqual(seen.at(exit + 51), []);
+});
+
+/** A knight at (2,0), and how opaque each ring on it is `ms` from now - see WISP_XML. */
+async function ringBoard(square: { x: number; y: number }) {
+  const b = await board(
+    [placed("knight", 2, 0)],
+    {},
+    { premiumTiles: [{ type: "Resist", ...square }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = b.unit("knight");
+  const ring = (ms: number) =>
+    (b.advance(ms).auraPoses.get(knight.id) ?? [])
+      .filter((a) => a.zOrder === 1000)
+      .map((a) => a.pose[0]!.alpha);
+  return { ...b, ring };
+}
+
+test("an undo cuts a ring's exit short, and puts the ring straight back", async () => {
+  const { game, ring } = await ringBoard({ x: 2, y: 0 });
+  ring(10);
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  const seen = Array.from({ length: 80 }, () => ring(10));
+  ok(
+    seen.some((r) => r[0] === 0.75),
+    "on its way out",
+  );
+  game.undo();
+  const back = ring(1);
+  equal(back.length, 1, "the ring, with no exit beside it");
+  ok(back[0]! !== 0.75);
+});
+
+test("an undo of a walk onto a square doesn't send that square's ring off", async () => {
+  const { game, ring, advance } = await ringBoard({ x: 2, y: 2 });
+  deepEqual(ring(10), []);
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  advance(3000);
+  equal(ring(10).length, 1, "on the square");
+  await settle();
+  game.undo();
+  deepEqual(ring(1), []);
 });
 
 test("a stomped body's wisps go as its Death starts, each playing its exit, rather than circling while it fades", async () => {
