@@ -85,6 +85,8 @@ function carrying(unit: Unit, ...names: string[]): Unit {
         consume: "never",
         consumesAllOthers: false,
         unequipWithOngoingEnd: false,
+        onePerCasterPerUnit: false,
+        onePerCaster: false,
       },
       sourceUnitId: unit.id,
     });
@@ -230,6 +232,24 @@ test("canPlayItemOn: the potion - a hurt or knocked-out ally, never one at full 
   ok(can(createUnit("hurt", stats(), 0, 0, 0, 0.5), "potion", potion));
   ok(can(knockOut(createUnit("down", stats(), 0, 0, 0)), "potion", potion));
 
+  // An ally at its type's HP, but under the max its gear gives, is hurt.
+  const geared = createUnit("geared", stats(), 0, 0, 0);
+  geared.buffs.push({
+    spec: {
+      name: "helm",
+      effects: [
+        {
+          kind: "modifyStat",
+          stat: "maxHitpoints",
+          mode: "multiply",
+          value: 1.1,
+        },
+      ],
+    } as Unit["buffs"][number]["spec"],
+    sourceUnitId: geared.id,
+  });
+  ok(can(geared, "potion", potion));
+
   // A heal that can't revive leaves the knocked-out alone.
   const meat = item({ kind: "buff", heal: { amount: 700, reviveFraction: 0 } });
   ok(!can(knockOut(createUnit("down", stats(), 0, 0, 0)), "meat", meat));
@@ -284,6 +304,31 @@ test("unitDeployTiles: the free tiles of your own deploy zone, a body's included
     [...unitDeployTiles(game([blocker, body]), 0, ZONE, false)],
     ["0,3"],
   );
+});
+
+test("unitDeployTiles: a board-wide unit goes on any free tile in neither zone, and on bodies - its own zone's included, the enemy's not", () => {
+  const ally = createUnit("archer", stats(), 0, 4, 2);
+  const enemy = createUnit("knight", stats(), 1, 6, 0);
+  const inTheOpen = knockOut(createUnit("knight", stats(), 1, 5, 4));
+  const inOurZone = knockOut(createUnit("knight", stats(), 1, 0, 3));
+  const inTheirZone = knockOut(createUnit("knight", stats(), 1, 8, 3));
+  const crystal = knockOut(
+    createUnit("crystal", stats({ victoryUnit: true }), 1, 7, 4),
+  );
+  const tiles = unitDeployTiles(
+    game([ally, enemy, inTheOpen, inOurZone, inTheirZone, crystal]),
+    0,
+    ZONE,
+    true,
+    true,
+  );
+  // 45 tiles, less the 4 on the board in a zone and the 2 stood on, with
+  // the body in our zone back: a body's tile counts as free.
+  equal(tiles.size, 45 - 4 - 2 + 1);
+  for (const open of ["3,3", "5,4", "7,4", "0,3"]) ok(tiles.has(open), open);
+  for (const shut of ["4,2", "6,0", "0,1", "8,1", "8,3"]) {
+    ok(!tiles.has(shut), shut);
+  }
 });
 
 test("unitDeployTiles: a wraith also goes on any body outside the enemy's zone, not a crystal's", () => {

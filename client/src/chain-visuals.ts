@@ -45,7 +45,7 @@ const LAUNCH_GROW_SECONDS = 0.15;
 /** ...holds for this long, then fades out over the same again (0x519ebc). */
 const LAUNCH_HOLD_SECONDS = 0.2;
 
-/** One flicker of the bolt from chain link `hop` to link `hop + 1`. */
+/** One flicker of the bolt of chain hop `hop`, in list order. */
 export interface BoltFlicker {
   hop: number;
   /** 0 draws <LaunchArt>, 1 draws <LaunchArt2> - they alternate. */
@@ -59,7 +59,7 @@ export interface BoltFlicker {
   fadeOutSeconds: number;
 }
 
-/** The <Art> burst on chain link `hop + 1`, as the bolt reaches it. */
+/** The <Art> burst on the unit chain hop `hop` reaches, as the bolt gets there. */
 export interface ChainBurst {
   hop: number;
   /** Starting scale - see TAPER_FLOOR. */
@@ -69,30 +69,35 @@ export interface ChainBurst {
 }
 
 /**
- * How long after the chain's first hop hop `hop` starts. `staggered` is
- * true for an attack - its hops go one after another - and false for a
- * heal, whose hops all fire together: the original only staggers a hop
- * whose target is on the other side from the caster.
+ * How long after the chain's first hop a hop `depth` hops in starts - its
+ * record's depth, not its place in the list (FUN_004339d0 at 0x433e56, as
+ * the hit's own delay at 0x42ebb3), so the Windblade's two forks go
+ * together. `staggered` is true for an attack - its hops go one after
+ * another - and false for a heal, whose hops all fire together: the
+ * original only staggers a hop whose target is on the other side from the
+ * caster.
  */
-export function chainHopSeconds(hop: number, staggered: boolean): number {
-  return staggered ? hop * CHAIN_HOP_STAGGER_SECONDS : 0;
+export function chainHopSeconds(depth: number, staggered: boolean): number {
+  return staggered ? depth * CHAIN_HOP_STAGGER_SECONDS : 0;
 }
 
 /**
- * Every flicker and burst of a chain with `hops` hops, the first starting
- * `baseSeconds` from now (the attack's own impact frame) - see
- * chainHopSeconds for `staggered`.
+ * Every flicker and burst of a chain whose hops are `depths` hops in (see
+ * chainHopSeconds), in list order, the first starting `baseSeconds` from
+ * now (the attack's own impact frame). The taper goes by place in the
+ * list, the hops left over the whole count (0x433dd4).
  */
 export function chainSchedule(
-  hops: number,
+  depths: readonly number[],
   baseSeconds: number,
   staggered: boolean,
 ): { flickers: BoltFlicker[]; bursts: ChainBurst[] } {
   const flickers: BoltFlicker[] = [];
   const bursts: ChainBurst[] = [];
+  const hops = depths.length;
   for (let hop = 0; hop < hops; hop++) {
     const taper = ((hops - hop) / hops) * (1 - TAPER_FLOOR) + TAPER_FLOOR;
-    const hopStart = baseSeconds + chainHopSeconds(hop, staggered);
+    const hopStart = baseSeconds + chainHopSeconds(depths[hop], staggered);
     for (let i = 0; i < CHAIN_FLICKERS; i++) {
       flickers.push({
         hop,

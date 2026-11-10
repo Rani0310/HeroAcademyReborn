@@ -17,6 +17,7 @@ import {
 } from "./ally-ability.js";
 import { stompUnder } from "./stomp.js";
 import { positionsOf, sendTrains } from "./train.js";
+import { dropEndOfTurnBuffs } from "./buffs.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -152,6 +153,7 @@ export function applyMoveVerbose(
 
   if (next.ap <= 0) {
     refillCharges(next, next.activePlayer);
+    dropEndOfTurnBuffs(next);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
     next.ap = next.settings.actionPointsPerTurn;
     // A new turn starts a new list of actions.

@@ -5,6 +5,7 @@
 import type {
   BuffSpec,
   AttackSpec,
+  BonusRange,
   PremiumTile,
   TransferToAllies,
 } from "@heroacademy/rules";
@@ -85,6 +86,8 @@ export interface PowerupInfo {
   buff: BuffSpec | null;
   power: number;
   aoeRadius: number;
+  /** `<BonusRange>`: the box of squares a power's blast reaches on top of `aoeRadius`, as offsets from the square aimed at (see rules' UnitStats.bonusRange) - the dragon's `XMin="-3" XMax="0"`, the three squares before it. All 0 for every other power. */
+  bonusRange: BonusRange;
   damageType: string;
   attack: AttackSpec;
   /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */
@@ -279,6 +282,13 @@ export interface AuraInfo {
   zOrder: number;
   /** how far above the bottom edge of the unit's box it hangs, in points - two puppet units each (see puppet-loader.ts's auraOffset). */
   offsetY: number;
+  /**
+   * `<MaxCount>`: above 0, the aura shows one copy of its effect for each
+   * buff of it the unit carries, up to this many, spaced evenly round its
+   * Idle loop - the Shaolin's combo wisps, 5 (see game-controller.ts's
+   * countedAuraPoses). 0 (absent): one copy, however many it carries.
+   */
+  maxCount: number;
 }
 
 /** One `<preplace>` entry from a puzzle XML file: a unit placed on the board before the player does anything. */
@@ -288,7 +298,7 @@ export interface PreplacedUnit {
   x: number;
   y: number;
   player: number;
-  /** 1.0 = full health. Clamped to at least 1 HP when the unit is created, so 0 means "1 HP". */
+  /** 1.0 = full health. One whose share of its max HP rounds to 0 starts knocked out, as in the original (see rules' createUnit) - challenge 126's bodies to stomp are `healthFraction="0.0"`. */
   healthFraction: number;
   /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
   knockedOut: boolean;
@@ -302,6 +312,14 @@ export interface PreplacedUnit {
   enraged: boolean;
   /** `victoryHealthPool="true"`: its HP counts toward its side's victory pool - every one in the shipped puzzles is a crystal. The client only uses it for the unit's IdleWeak threshold (see game-controller.ts's INANIMATE_IDLE_WEAK_HP_FRACTION). */
   victoryHealthPool: boolean;
+  /**
+   * Its `<equip>` children, in order: the gear and buffs it starts out
+   * carrying ("armor", "weapon", "resistHelm" on Teamwork Counts' knight).
+   * The original's preplace parser collects each one's text, skipping an
+   * empty one (0x4912b0-0x4912ec, into its record's `+0x30`), and puzzle
+   * setup equips them in turn (FUN_00477630 at 0x477823-0x4778aa).
+   */
+  equip: string[];
 }
 
 /**

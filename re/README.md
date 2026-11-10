@@ -431,11 +431,9 @@ float32(multipliers) + flat)`. Neither the ranged multiplier nor a
   splash's share scales it, and Defense/Resist then mitigate it with the
   rest.
 - **Other terms in the same flat bonus**: the warrior's execute (next
-  section), and two not ported yet:
-  - `FUN_0044bde0(attacker)`, which walks the attacker's buffs. Not read.
-  - For a `<ComboCapable/>` attacker (type-info `0x19e` bit 1, the five
-    Shaolin units): `trunc(float32(2^(n-2)) × 200)` with `n` from
-    `FUN_0044cf10`, when `n > 1`.
+  section), the Shaolin's combo (see "The Shaolin's Combination Strike"),
+  and one not ported yet: `FUN_0044bde0(attacker)`, which walks the
+  attacker's buffs. Not read.
 
 - **The ring.** The attack-target ring picker `FUN_0044b530` gives a
   target the second reticle (frame 1, `AttackReticle2`, red with gold
@@ -495,9 +493,8 @@ and `#attack`'s `cutsDown`. `#attack` also spawns the Ability clip's
 bone-less effects, and `#preloadEffects` loads them. The rules use
 `<Inanimate/>` alone for the 0.25 limit: every `victoryHealthPool` unit
 in the shipped puzzles is a crystal (124 preplaces), and those are all
-Inanimate. Max HP is `Unit.maxHp`, which doesn't include the
-`MaxHitpoints` gear buffs (armour ×1.1 and others). The buff loader still
-drops those.
+Inanimate. Max HP is the getter's, gear included (rules' `maxHpOf`; see
+"Gear's max HP").
 
 ### The warrior's execute (confirmed 2026-10-12)
 
@@ -542,6 +539,480 @@ Ported in `rules/src/combat.ts` `resolveHits()` (its `execute` param and
 `client/src/data-loader.ts`. The ring, the clip and the effect preload
 are in `client/src/game-controller.ts`, beside cutdown's (`executes` in
 `render()` and in `#attack`).
+
+### The Shaolin's Combination Strike (confirmed 2026-11-05)
+
+The Shaolin team bonus. Its help text: "Each unique unit that damages an
+opponent in the same turn deals successively higher damage." Read from raw
+disassembly:
+
+- **Data.** All five Shaolin units have `<ComboCapable/>` (type-info
+  `0x19e` bit 1) and an `<AttachProto>comboDebuff</AttachProto>` on their
+  attack. `comboDebuff` is a buff with `<Effect type="Combo"/>` (effect
+  type 12), `ConsumeType EndOfTurn`, `<OnePerCasterPerUnit/>` and
+  `<MultiEquip/>`.
+- **The debuff goes on** with the attack's other AttachProtos
+  (`0x446f65`-`0x446fb6`), only to the aimed-at unit, after its damage is
+  worked out. `FUN_0044cc70` makes it for the **attacker's** player
+  (`FUN_00456b70` → `FUN_00443300` stores it at `+0x2c`), and puts the
+  attacker's id in its source, `+0x58` (`0x44cd25`). The attach check
+  `FUN_0044b8d0(target, proto, attacker)` refuses a second one from the
+  same caster (`OnePerCasterPerUnit`, BuffInfo `+0x21`,
+  `0x44b9ad`-`0x44b9c3`). A different caster's goes on only for a type
+  with a flag in `0x19c & 6` (`0x44babe`). comboDebuff's `<MultiEquip/>`
+  is the likely one; the tag-to-bit mapping isn't traced.
+- **The count** (`FUN_0044cf10(attacker, target)`). It walks the target's
+  buffs and keeps those whose BuffInfo has an effect of type 12. It pushes
+  each one's source into a list (a plain `push_back`, `FUN_004363f0`). The
+  count is that list's length, but **0** when the attacker's own id is in
+  it (`0x44d106`-`0x44d117`). It adds 1 when the attacker carries a type-13
+  (SuperCombo) buff (`FUN_0044bb70(attacker, 0xd)`, the combo potion), then
+  1 more. So `n` is one more than the other Shaolin units that have already
+  struck the target this turn, and a unit's second strike on the same
+  target is `n = 1`.
+- **Damage** (`FUN_004460d0` at `0x446d65`, inside the per-hit loop, for
+  the unit hit, a chain link included). When `n > 1`, the hit's flat bonus
+  `[ebp-0xdc]` gets `trunc(float32(2^(n-2)) × 200)`. `_CIpow` is called
+  with 2.0 (`0x52c168`), and 200.0 is a double at `0x52c1e0`. That gives
+  +200, +400, +800 and so on. It joins `P × multipliers` before the trunc,
+  like cutdown's, so it's mitigated but not scaled.
+- **Records.** The hit unit's record gets `n` at `+0xcc` (`0x446dc9`;
+  the serializer's `mComboChainLength`). When `n > 1` the attacker's
+  record gets bit 4 of its bit set (`0x446deb`), which forces a **big
+  attack** (see "Hit reactions and big attacks"). A Shadow at its base 100
+  Power throws "Impending Doom!" on a combo of 2.
+- **The number.** The attack visuals' per-record loop calls
+  `FUN_00435630(record, delay)` at `0x42edbe`, right after GainBloodRage's
+  `FUN_00435280`, at the same delay, which is the record's hit time. For
+  `2 <= n <= 7` it streams `n` onto `"Civ/Shaolin/Effects/Combo0"`
+  (`0x51d730`), and the plain spawner `FUN_00434ff0` puts that puppet at
+  the unit's position, z 2000. `Combo02`-`Combo07` each show their number
+  (`Combo_Two`...`Combo_Seven`) over slashes, on the one `Combo` clip.
+  `ComboKO.Puppet` sits beside them, but nothing in the binary names it.
+- **It wears off** at the end of the attacker's own turn. `FUN_0044c870`
+  removes an EndOfTurn buff whose `+0x2c` is the player ending the turn
+  (see "Bloodrage"). Only `comboDebuff` is EndOfTurn.
+
+"Teamwork Counts" (challenge120) is built on it. The knight wears its
+preplaced armor, weapon and resist helm (Defense 40, Resist 20, and
+1200/1200 HP; see "A puzzle's preplaced gear" and "Gear's max HP").
+Played through the harness (2026-11-08), the Windblade first (120), then
+the Poisoner (combo 2, 320, Plague Dart), then the Monk (combo 3, Kung Fu
+Fighting) leave it on 100. The Monk has to go first: his hit and his
+debuff take it to 950 (see "The Monk's debuff"), the Poisoner's combo 2
+to 630, and the Windblade's combo 3 (660 through the Poisoner's −50) knocks
+it out on the last AP. A rules search finds 8 such lines without the
+rack's scroll, all Monk, Poisoner, Windblade, and one wins through the
+harness. The original deals no scroll there (see "The Monk's debuff").
+
+Ported in `rules/src/combat.ts` (`comboCount()`, `comboBonus()`, the
+OnePerCasterPerUnit check and `Hit.combo` in `resolveHits()`),
+`rules/src/queries.ts` `isBigAttack()`'s `hits`, `rules/src/buffs.ts`
+`dropEndOfTurnBuffs()` (run at the turn's end by `moves.ts` and the
+client's `endTurn`), `client/src/data-loader.ts`, and
+`client/src/game-controller.ts` (`comboEffect()`, spawned in `#attack`,
+preloaded in `#preloadEffects`).
+
+**The Windblade's AOEAttach** (confirmed 2026-11-08). Her
+`<AttackInfo ... AOEAttach="true">` is a bool (FUN_0041d1c0) into AttackInfo
+`+0x70` (`0x48e5a0`-`0x48e5b7`). The resolver's attach loop puts an
+attack's AttachProtos on a hit unit when it's the one aimed at
+(`[ebp-0xa1]`) or the attack has `+0x70` (`0x446f6c`-`0x446f7f`). So every
+unit her chain hits takes her combo debuff: a wisp each, and one more step
+of combo for the next Shaolin to strike any of them. She's the only unit
+with it. A shield still eats her hit whole, debuff and all. Ported as
+`AttackSpec.aoeAttach` (`client/src/data-loader.ts`; `rules/src/combat.ts`
+`resolveHits`). On Shields are Down her first blow breaks the three
+shields; her second leaves a wisp on each.
+
+**The wisps** (confirmed 2026-11-07). A unit carrying combo debuffs has an
+orb circling it for each one: the `ComboDebuff` aura (type 25,
+`0x4271a7`), `<MaxCount>5</MaxCount>`. Read from raw disassembly:
+
+- **One node per debuff, all the same puppet.** The aura slot builder
+  (`FUN_0043d5a0`) makes `MaxCount` nodes of the row's one effect,
+  `ComboWisp` (a single orb), hidden, at the aura's place (`0x43d6b6`-
+  `0x43d829`). `ComboWisp02`-`05`, with two to five orbs each, are never
+  loaded.
+- **The count.** `FUN_0043d920(slot, animate, delay, ..., count)` gives up
+  on a count above MaxCount or the same as now (`0x43d930`-`0x43d93c`).
+  Adding a buff of the aura calls it with the slot's count + 1 (`0x43f4e6`),
+  at the hit's delay.
+- **Spaced round the loop.** Node `i` of `count` runs `Idle` from `i /
+  count` of the way through (`0x43da05`, the clip action's start fraction,
+  `FUN_00497870` → `0x497b70`). Idle turns the orb's master bone a full
+  circle in 1.5s, so the orbs are evenly spaced.
+- **A change, animated.** Every node still shown stops and replays `Play`
+  (0x1e, 0.5s: the orb spirals in from 120° and half size, fading up) from
+  its start. As that action ends it hands over to `Idle` at the node's
+  `i / count` phase, looping, with a 0.15s cross-fade (`0x497bb0`). Every
+  node no longer shown plays `Death` (0x15, the wisp's lower-case `death`,
+  matched by `_stricmp` in `FUN_00404120`) from its start, then hides
+  (`0x43db62`-`0x43dba5`). The board's resets (`0x42b489`, `0x44b4b0`) pass
+  0, so a turn's end sends them all out this way.
+- **Unanimated** (a view rebuilt): each shown node just loops `Idle` at its
+  phase (`0x43dab4`).
+
+Ported in `client/src/game-controller.ts` (`countedAuraPoses`,
+`#countedAuras`, drawn with the unit's auras, and cleared by an undo to
+give the unanimated rebuild), `client/src/data-loader.ts`
+(`AuraInfo.maxCount`) and assets' `findAnim` (clip types matched ignoring
+case). They come and go at each unit's part of the action, as every aura
+does (below).
+
+**When an action's auras change** (confirmed 2026-11-07). Every unit an
+action touches has a record, and `FUN_00435120(record, delay)` brings that
+unit's auras into line with it at the delay. The ComboDebuff count comes
+from the record's `+0xc8`, and every other aura from the record's set at
+`+0x4c`: shown if there, hidden if not (types 0, 8 and 26 hide at once).
+The premium rings (types 2-5, 14, 24) are left to their own code. Each of
+`FUN_0042d720`'s cases calls it with its own record time:
+
+| Case | Call | Delay |
+| --- | --- | --- |
+| Deploy | `0x42d944` | 0 |
+| Move | `0x42def8` | the whole walk (`[esp+0x2c]`, set at `0x42dd85`) |
+| Attack | `0x42ed9c` | each record's hit: the clip's last Attack tag, plus a lone shot's travel (`0x42ecf8`) or a chain hop's depth × 0.15 (`0x42ebce`). The attacker's own record is the bare tag (`0x42e9b5`). |
+| Heal | `0x42f662` | the clip's first Attack tag (`0x42f5dc`) |
+| Equip | `0x42ffaa` | 0 |
+| CastPower | `0x4303bd` | each record's hit |
+
+A heal also puts on what it equips at once (`FUN_0043fae0` at `0x42f6df`,
+the Equip case's routine), so that aura shows before the rest.
+
+Ported in `client/src/game-controller.ts`: each action snapshots every
+unit's buffs before it applies (`#buffsNow`), and afterwards
+`#holdAuras` keeps each unit showing that snapshot until its delay. The
+delays come from what the remake already times each unit's hit reaction
+with. The aura drawing reads `#shownBuffs`. The remake used to show every
+change at the click: a hex's Weaken, a combo wisp, a spent scroll's glow
+going.
+
+**The combo potion** (confirmed 2026-11-07). A dock item for an ally:
+`<Effect type="heal">1000</Effect>`, `<Effect type="SuperCombo"/>`,
+`<ConsumeType>Attack</ConsumeType>`, its `ComboPotionAura` and a helper
+icon.
+
+- **The heal** happens as it goes on, like any consumable's.
+- **The +1.** Its carrier's strikes count one further along a combo (the
+  `FUN_0044bb70(attacker, 0xd)` above). So its first strike on a unit is
+  a 2, with the +200, the big attack and the number. A repeat strike on a
+  unit it has already hit is a 2 too.
+- **When it's used up.** The parser numbers the ConsumeTypes in table
+  order (`0x48ca94`-`0x48cc64`): Use 0, Action 1, Damaged 2, Triggered 3,
+  PowerUsingAction 4, ZeroShields 5, DamagedPhysical 6, ActionOrMove 7,
+  ActionOrDamage 8, ActionOrMoveOrDamage 9, EndOfTurn 10, EndOfEnemyTurn
+  11, Move 12, Attack 13. The carrier's buff burn `FUN_0044e890(a, b)`
+  always takes 1, 7, 8 and 9. It takes 4 only with `a`, and 13 only with
+  `b` (`0x44e939`-`0x44e988`). The attack resolver passes `b` = 1
+  (`0x447b14`); the heal (`0x4485b0`) and the ally ability (`0x448845`)
+  pass 0. So the potion goes with its carrier's next attack, whatever
+  that attack hits, a raise or a consume included.
+
+Ported in `rules/src/combat.ts` (`comboCount`'s potion, and
+`resolveAttack` spending a `consume: "onAttack"` buff) and
+`client/src/data-loader.ts` (`SuperCombo`, `ConsumeType Attack`). Not
+ported: ConsumeType Action and its mixes (1, 7-9), which the Windblade's
+`swordGirlDebuff` uses; the remake still reads them as never wearing off.
+
+### A puzzle's preplaced gear (confirmed 2026-11-05)
+
+A `<preplace>` can list `<equip>` children: Teamwork Counts' knight wears
+armor, a weapon and a resist helm, and Shields are Down!'s three enemies
+each a shield. Read from raw disassembly:
+
+- **Parsing** (`0x4912a3`-`0x491300`). The preplace parser walks the
+  element's children. For each `equip` (`0x523ccc`) with non-empty text,
+  it appends that text to a string list at the record's `+0x30`. An empty
+  `<equip></equip>` is skipped (`0x4912dc`). Two Super Challenge Pack
+  boards (527, 529) have one.
+- **Setup** (`FUN_00477630`). After making the unit and placing it, it
+  copies that list (`FUN_00479180`, `0x477827`). For each name it looks
+  the type up (`FUN_0043a9b0`), makes one for the unit's player
+  (`FUN_00456b70`), and equips it with `FUN_0044bef0(unit, item, 0)`
+  (`0x47787d`). That's the in-game equip routine, given no action, so
+  there's no record and nothing to see or hear. A name that matches no
+  type is skipped. Only after the gear does it apply `healthFraction`
+  (`0x4778ac`), against the max HP with the gear on.
+- **What that means.** Each item is on at full health. A heal item heals
+  nothing, so a one-use one (`ConsumeType Use`) leaves nothing on the
+  unit. The rest leave their buff, just as a dock item does.
+
+Ported in `client/src/data-loader.ts` (`PreplacedUnit.equip`) and the
+`GameController` constructor. It equips each item's buff with rules'
+`equipGear`, sourced to the unit itself as a dock item's is, so max HP
+gear tops the unit up (see "Gear's max HP"). Then it applies the
+`healthFraction` (`applyStartingHealth`). Its helper icon art
+(`#loadPuppets`) and its aura (`#auraNamesInUse`) load with the board,
+since no tile of it need be in the rack. Not ported: `FUN_0044bef0`'s
+replacing of same-category gear, which no shipped preplace needs.
+
+### A puzzle's knocked-out starts (confirmed 2026-11-06)
+
+A `<preplace>` with `healthFraction="0.0"` starts as a body. Thread the
+Needle's (123) soldier, Finish Them's (124) chieftain and The Runaround's
+(126) five bodies to stomp are all set this way, as are many in the Super
+Challenge Pack. Read from raw disassembly of `FUN_00477630`, after the
+gear:
+
+- **The share** (`0x4778ac`-`0x477922`). Only a fraction below 1 does
+  anything (`fcomp` with 1.0, `test ah, 0x41`). The share is
+  `trunc(maxHP × fraction)`, against the max HP with the gear on
+  (`FUN_0044dbf0`). It's skipped if it's above the max or already the HP.
+  Otherwise the HP becomes the share rounded to 5 (`/5.0`, `+0.5`, floor,
+  `×5.0`).
+- **The knockout** (`0x477920`). At 0 or below, it calls the knockout
+  routine `FUN_00448ee0`, the one damage uses. That routine sets state 9
+  (`0x449099`) and zeroes the unit's charges (`+0x54`, `0x449075`). It
+  takes no buffs off, so the gear stays on the body. It isn't the death
+  routine `FUN_0044f810`, so a `<DiesOnKnockOut/>` type (phantom, bamboo)
+  stays as a body too.
+- **No trigger counts it.** All 75 shipped `<onKO>`s and `<onStomp>`s are
+  inside a `<section>`, so each counts from when the script sets that
+  section: the parse (`0x4a4010`) zeroes the counter, after setup is over.
+  The boards are built for that. Finish Them's `<onKO count="4">` is for
+  the four of its five enemies still standing. Challenge 526's
+  `<onKO count="3">` starts with all five enemies down.
+
+Ported in `rules/src/state.ts` (`createUnit`): such a unit starts with
+0 HP, knocked out. The `GameController` constructor doesn't add it to
+`koCount`, which the remake's triggers count from the game's start. The
+remake used to keep these units standing at 1 HP. The heal sandbox boards
+now start their units on `0.005`, which leaves each on 5 HP. Not ported:
+zeroing the charges, which none of the remake's knockouts do yet. Only the
+SpikyMediumCrystal has any.
+
+### Gear's max HP (confirmed 2026-11-08)
+
+Seven shipped items raise max HP with `<Effect type="modifyStat"
+target="MaxHitpoints">`: armor, resistHelm, runicThreading, spikePlate,
+blastPlate and tf2-hat ×1.1, and manaVial +50. The Monk's `monkDebuff`
+lowers it ×0.75. Teamwork Counts' (120) knight starts in armor and a
+resist helm, so it's 1200/1200. Read from raw disassembly:
+
+- **The getter** (`FUN_0044dbf0(unit, onlyGains)`). For each gear or buff
+  the unit carries (type 1 or 2, `0x44dc98`), it applies that item's buff
+  (`+0x1fc`) to the type's own Hitpoints (`+0x134`) through `FUN_0048ce00`
+  and truncates (`0x44dcdb`). It adds the difference from the Hitpoints to
+  a sum. With `onlyGains` set, a difference of 0 or below is skipped
+  (`0x44dce2`-`0x44dcf3`). The result is round5 of the sum plus the
+  max-HP bonus `+0x60` (`0x44dd22`-`0x44dd52`). Each piece works off the
+  bare Hitpoints, so two ×1.1s on a 1000 HP knight are 100 each, not 210.
+- **Equipping** (`FUN_0044bef0`, `0x44c03c`-`0x44c089`). After it attaches
+  the buff, the routine works out that item's difference the same way. If
+  it's above 0, it hands it to the HP pool `FUN_004490e0`, which rounds it
+  to 5 and caps at the new max. So gear put on a unit at full health
+  leaves it at full health, and a hurt unit gains the same amount. A loss
+  doesn't touch the HP. A preplace's gear goes through the same routine
+  before its `healthFraction` (see "A puzzle's preplaced gear").
+- **Who reads it.** 66 calls in 25 functions; 62 pass `onlyGains` 0.
+  Among them: the HP pool's
+  cap (`FUN_004490e0`), so every heal, revive and leech; the heal target
+  test (`FUN_004450d0`) and the full-health test (`FUN_0044eb30`); the
+  Wounded test (`FUN_0044e610`); the HP fraction (`FUN_0044dfb0`) behind
+  the rest pose and the health category; the victory pool
+  (`FUN_0042a050`); the resolver (`FUN_004460d0`), for the corpse
+  explosion; and setup (`FUN_00477630`). The bio card's max HP row is the
+  getter too (see "The unit bio"). The other 4 (`0x42a0ef`, `0x42a37f`,
+  `0x42d34b`, `0x43f6e9`) are the health bar's: see "The Monk's debuff".
+
+Ported in `rules/src/state.ts` (`maxHpGain`, `maxHpOf`,
+`applyStartingHealth`) and `rules/src/buffs.ts` (`equipGear`), with
+`Unit.maxHp` kept as the type's Hitpoints plus `+0x60`. Every rules and
+client reader of max HP now uses `maxHpOf`, except where a unit is newly
+raised and carries nothing. The challenge harness checks HP against it
+too. `client/src/data-loader.ts`
+reads `MaxHitpoints` as the `maxHitpoints` stat. The dock's equip and a
+preplace's gear both use `equipGear`. The manaVial's +50 is on now too,
+since it stays on its unit (no ConsumeType). Losses count too, since
+2026-11-08 (`maxHpOf(unit, onlyGains)`; see "The Monk's debuff").
+
+### The Monk's debuff (confirmed 2026-11-08)
+
+The Shaolin Monk's hit puts on `monkDebuff`: max HP ×0.75, `<OnePerCaster/>`.
+It's the one shipped loss of max HP. The user's footage of the original
+shows the Monk's hit on Teamwork Counts' knight as 250, with the end of his
+bar striped. Read from raw disassembly:
+
+- **The loss.** The getter applies ×0.75 to the type's own Hitpoints, so
+  it takes a quarter of those off: the knight's 1200 becomes 950.
+- **The hit, then the equip.** The resolver calls the damage function
+  (`FUN_00448a70`, `0x446ef6`) before the AttachProto loop
+  (`FUN_0044cc70`, `0x446fb6`), so the Monk's 120 lands against the old
+  max: 1080. `FUN_0044cc70` then equips the debuff through
+  `FUN_0044bef0`. Its max-HP step only calls the pool for a gain
+  (`0x44c07e`), but for any item of type buff (2; gear is 1, parsed at
+  `0x490ba1`-`0x490bbf`) it goes on to apply the buff's `heal` effects
+  (type 1) to the HP and hands the difference to the pool, 0 or not
+  (`0x44c0ac`-`0x44c106`). The pool clamps to the max with the debuff now
+  on, so the knight drops to 950: 250 in all, the number the action's
+  record shows.
+- **The pool.** `FUN_004490e0(unit, change)` rounds the change to 5
+  (`×−5.0` at `0x52c5e0` makes the damage function's call negative), adds
+  it, and clamps to 0..max (flag 0) (`0x449137`-`0x449165`). The damage
+  function calls it only for damage above 0 (`0x448e81`), and returns the
+  HP taken, which is what the leech counts. So a hit on a unit above its
+  max (its armor just destroyed, say) brings it down to the max at least.
+- **One per caster.** OnePerCaster is BuffInfo `+0x20` (`0x48cd44`).
+  Before the equip, `FUN_0044cc70` calls the board's vfunc `+0xdc`
+  (`FUN_00478a10`, vtable `0x5211d4`) with the proto, the caster and −1. It
+  runs `FUN_0044c7b0(unit, proto, caster, 0)` on every unit, which takes
+  the first matching buff from that caster off (`0x44c7f8`-`0x44c858`). A
+  second Monk hit on the same unit replaces the first, and a hit on
+  another unit moves it.
+- **The bar** (`FUN_00486eb0(percent, animate, delay, maxPercent)`). The
+  four flag-1 calls store max(flag 0) ÷ max(flag 1) as `maxPercent`. The
+  fill is `percent × min(maxPercent, 100) × 0.01` (`0x486f0f`-`0x486f3a`):
+  HP over the max without the loss, so 950 fills 79% of the knight's bar.
+  The `HP_Debuff.png` progress timer (`+0x110`, z 5, scaled to the main
+  fill's size, filling the other way, `0x486d4c`-`0x486e81`) is set to
+  `100 − maxPercent` with the same delay (`FUN_004871f0`,
+  `0x487098`-`0x4870c0`): the lost 21% striped at the bar's end.
+
+Ported in `rules/src/state.ts` (`maxHpOf` counts losses; `onlyGains` for
+the bar) and `rules/src/combat.ts` `resolveHits`: the pool's cap on a hit
+that does damage, OnePerCaster's removal, and the clamp to the max once
+the hit's buffs are on (`buffsAfter`). `BuffSpec.onePerCaster`
+(`rules/src/types.ts`) is read by `client/src/data-loader.ts`. The bar is
+filled against `maxHpOf(unit, true)` and the loss drawn in
+`HP_Debuff.png` from the far end (`client/src/render.ts`
+`#drawHealthBar`, `RenderState.healthBarLoss`). The controller works the
+loss out from the buffs each unit shows (`#shownBuffs`), so it comes with
+the hit, as the aura does. The bio card's max HP row shows 950 in the
+lowered tone.
+
+**The heart leaving** (2026-11-08). `FUN_00435120` hides an aura that's
+left a unit's record through `FUN_0043f500` -> `FUN_0043d920(slot, animate,
+delay, 1, 0)`. A node going out runs `Sequence(Delay(delay), ...)` into its
+puppet's `Death` clip if it has one (type 0x15, `0x43db8c`), which for the
+heart (`Civ/Shaolin/Effects/DebuffHP`) is `DebuffFade`, and otherwise a 0.5s
+fade (`0x43dbb9`). So when the Monk hits a new target, his heart on the old
+one fades as the hit lands. The old target has a record because
+`FUN_00478a10` makes one for each unit it takes the buff off. Ported by
+running `MonkDebuff` through `countedAuraPoses` with one slot (`auraSlots`
+in `client/src/game-controller.ts`), so it also replays Play as it comes.
+That routine serves every aura (see "How every aura comes and goes").
+
+**A shield breaking** (2026-11-08). `Shields` is aura type 7 (`0x42701b`),
+not one of the types `FUN_00435120` hides at once, so it goes the same way
+as the heart, at the hit's delay: `Sequence(Delay(delay), Death clip,
+Delay(clip's length), Hide)` (`0x43db62`-`0x43dba5`). The Death clip of
+`Civ/Dwarf/Effects/EngineerShield01` is `EngineerShieldDeath01`, 0.75s of
+the shield flying apart into its shards, with
+`sound/DWF_Engineer_Shield_Shatter.mp3` tagged at 0.0. On a chain each one
+breaks at its own hop.
+
+**How every aura comes and goes** (2026-11-08). `FUN_00435120` brings all
+27 slots into line with the record, and the slot's own change is always
+`FUN_0043d920`. The Death reaction clears all 27 the same way (`0x44aa13`).
+The types, from the name table that ends at `0x4271ae` (its first, 0, is
+Power, and its last, 26, ComboPotionAura):
+
+| Type | Aura | Type | Aura |
+| --- | --- | --- | --- |
+| 0 | Power | 13 | PremiumSquareCrystalSpikes |
+| 1 | KnockedOut | 14 | PremiumSquareResist |
+| 2-5 | PremiumSquare Power, Defense, VictoryDamageSubtract, VictoryDamageAdd | 15 | Defiance |
+| 6 | Weaken | 16 | UberchargeInvincibility |
+| 7 | Shields | 17 | JarateDebuff |
+| 8 | PowerSmall | 18 | Ubercharge |
+| 9 | SpottingBuff | 19 | Highlight |
+| 10 | Beer | 20 | SpeedLines |
+| 11 | Bloodrage | 21-23 | Poisoner, SwordGirl, Monk debuffs |
+| 12 | ArmorDebuff | 24-26 | PremiumSquareSpeed, ComboDebuff, ComboPotionAura |
+
+A change, at its delay:
+
+- **Stops at the call.** `stopAllActions` runs on every node of the slot
+  when the change is scheduled (`0x43d970`), at the action's start. So an
+  aura about to change holds still until its delay is up.
+- **Coming:** `Sequence(Delay, Show, Spawn(ScaleTo(0.15, 1), Play))`,
+  handing over to Idle.
+- **Going, with a Death clip:** that clip, then Hide. KnockedOut, Beer,
+  ArmorDebuff, UberchargeInvincibility (with its own shatter sound),
+  Jarate, Ubercharge, the three Shaolin debuffs, the combo wisps and the
+  rings have one.
+- **Going, without one:** `Spawn(FadeTo(0.5, 0), ScaleTo(0.2, 1))`, then
+  Hide, from the pose it stopped on (`0x43dbb9`). Power, Weaken, PowerSmall,
+  SpottingBuff, Bloodrage, Defiance, SpeedLines, ComboPotionAura.
+- **Types 0 and 26** (a scroll's and combo potion's glow) squash:
+  `setScaleX(0.5)`, `setScaleY(2)` before they come, ScaleTo 1 over 0.15s
+  (`0x43d995`), and out to 0.3 x 3 over 0.2s as they go (`0x43dbf9`).
+- **Types 0, 8 and 26** hide with a delay of 0, so a spent scroll, meat
+  or potion's glow goes at the click (`0x435233`-`0x435250`). Every other
+  change keeps the record's delay.
+
+An action's record holds a bit for each aura: bit 1 (KnockedOut) for a
+unit in state 9, each buff's aura, and its type's own aura (Defiance) only
+in state 2, standing (`0x42a163`-`0x42a27c`). So a knockout brings the
+stars in with Play and fades the paladin's own ring out, each at the hit.
+
+**The rings** run through `FUN_0043f530` and `FUN_0043f5c0`, but into the
+same `FUN_0043d920`, so they play Death too. Moving, both the old square's
+exit and the new one's entrance are scheduled for the end of the walk
+(`0x42de42`, `0x42de62`, the delay at `[esp+0x2c]`): the unit keeps its old
+ring all the way, and swaps as it lands. The remake used to drop it at the
+click.
+
+Ported in `client/src/game-controller.ts`: `countedAuraPoses`, the aura
+loop in `render` (`AURAS_GONE_AT_ONCE`, `SQUASHED_AURAS`, `auraSquash`,
+`CountedAura.frozenMs`/`leaving`), `#premiumRingExits`, and `AuraDraw.squash`
+in `render.ts`.
+
+Not ported:
+- `0x43ecd2`: the view builder gives a unit's own aura an animated show, so
+  a paladin's ring plays Play when her view is built on the active side.
+- Holding still for a knockout's or revive's stars and the paladin's own
+  ring: they hold only for buffs.
+- `0x43f448`: a crystal (`<VictoryUnit/>`, `+0x199 & 4`, `0x490286`) only
+  ever shows slots 7, 12, 19 and 25: shields, armor debuff, highlight and
+  combo wisps. The remake draws any buff's aura on one.
+- The clamp in the other equips: the dock's and a heal's buffs. No unit
+  is above its max when they go on, as the debuff brings it down itself.
+- OnePerCaster in the heal's attach (`0x448073`) and the knockout
+  routine (`0x44fb19`, all casters). Nothing shipped goes on that way.
+- `FUN_0044c630`'s clamp (`0x44c6c4`-`0x44c6ee`). When an item whose
+  type has Hitpoints above 0 comes off, HP drops to the new max.
+- A heal chain link above its max. The original's pool would bring it
+  down to the max; the remake skips any link it would take HP from.
+
+**The scroll.** Teamwork Counts' `<tile name="scroll">0</tile>` is a
+count, as 125's `dragon` 2 is. The per-tile parser reads it with `strtol`
+(`FUN_004ada80`), and the deck builder `FUN_004aea20` skips a row of 0 or
+less (`0x4aeb9e`). So the original's rack is empty there. The remake's
+loader turns 0 into 1 (`parseHand`); not fixed yet. It's the only count
+of 0 in the shipped data.
+
+### A hit that knocks its unit out puts nothing on it (confirmed 2026-11-08)
+
+The user's checks of the original: The Runaround's (126) poisoner knocks
+out the heavy (110 HP) and the medic (80) and leaves neither its poison
+nor a combo wisp. Join Us's (121) ninja keeps the one wisp the poisoner
+gave it when the shadow knocks it out: no second.
+
+- The damage comes first (`FUN_00448a70`, `0x446ef6`) and knocks the unit
+  out (state 9) before the AttachProto loop (`0x446fb6`).
+- Each one goes on through `FUN_0044bef0`, which starts with the can-equip
+  check `FUN_0044b7d0`. For a unit that isn't standing (`FUN_0044e5f0`:
+  state 9 or 10) it refuses anything whose type lacks `+0x198 & 4`
+  (`0x44b8a6`-`0x44b8b5`), which `<CanRevive>` sets (`0x490175`). No
+  attack's AttachProto has it.
+- OnePerCaster's removal comes before the equip (`0x44cd37`), so the
+  Monk's knocking-out hit still takes his debuff off its last wearer.
+- What the unit already wears stays: the knockout takes no buffs off, and
+  the KnockedOut reaction (`0x44a6b8`) hides no auras. Only a Death does
+  (see the stomp section).
+
+No shipped power attaches anything (the cast case of `FUN_0042bb40` has no
+attach call), so a cast's `attachOnHit` follows the same rule only for the
+remake's own tests. Ported in `rules/src/combat.ts` `resolveHits`.
+
+Not explained yet: the user saw Teamwork Counts' knight and Shields are
+Down's paladin lose their wisps as they went down. Both of those knockouts
+win the board; Join Us's doesn't. The win (`FUN_004a0710`) ends the game
+(`FUN_0045bad0`), refreshes the HUD and starts the celebration
+(`FUN_00482260`, which skips knocked-out units). None of those ends the
+turn (`FUN_0045a030`, the EndOfTurn drop) or touches auras.
 
 ### Crystal squares and the engineer's PremiumBonus (confirmed 2026-10-07)
 
@@ -596,6 +1067,48 @@ Two ordinary 1.2 dwarves would only reach 1040.
 
 Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
 `premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
+
+### The assault boost (confirmed 2026-11-07)
+
+The TF2 demoman's `<AttackInfo assaultBoost="1.25">` ("Bonus damage
+against crystals") multiplies his hits on a crystal. The sniper's `0.5`
+halves his. Read from raw disassembly of the resolver (`FUN_004460d0`):
+
+- **The field.** AttackInfo `+0x44`, parsed by name (`0x5233b8`, used at
+  `0x48e298`). The constructor sets it to 1.0 (`0x48dc34`), as it does
+  chainFalloff and AOEDamageConservation, so a unit without one hits a
+  crystal at ×1.
+- **Who it's for** (`0x446a5a`-`0x446abd`). For each victim the factor
+  `[ebp-0xc4]` starts at 1.0. It becomes the attacker's assaultBoost only
+  for a victim in its owner's victory pool (`FUN_0044eae0`) that is also
+  the unit aimed at. For a standing victim, the flag `[ebp-0xa1]` is set
+  to that at `0x4465c7` and isn't touched again before `0x446aa5`. A
+  crystal caught in the blast takes no boost.
+- **What it scales.** It goes into the hit's float product with its
+  share, pierce, chain falloff and melee/ranged multiplier (`0x446ea6`),
+  and into the crystal squares' bonus with the share and chain falloff
+  (`0x446ecf`).
+
+Thread the Needle (challenge123) needs it. A search of every 5-AP line on
+the rules engine finds one win, in either crystal order:
+
+1. The poisoner knocks the demoman out at 3,3.
+2. The Shadow raises him for your side (`<RaiseDead PreserveTargetType="true">`).
+3. He moves onto the Speed square at 4,2 (+2 move).
+4. From there he walks four squares to the soldier's body on 8,2. That
+   stomp gives the walk's point back (`<APForStomp/>`), and 8,2 is a Power
+   square.
+5. He blows up each crystal in turn: (300 + 300 from the monk's Assault
+   Boost square) × 1.25 = 750, against their 720.
+
+Without the boost each blast is 600, and there's no win. Ported in
+`rules/src/combat.ts` `resolveHits` (`AttackSpec.assaultBoost`, read by
+the client loader).
+
+On Teamwork, Please (challenge103) the sniper's 0.5 halves his shot at
+the 400 HP crystal to 100. The medic has to take it, and 14 lines the
+remake's earlier search found, with the sniper's shot finishing the
+crystal, don't win.
 
 ### The crystal debuff (confirmed 2026-10-07)
 
@@ -743,6 +1256,51 @@ challenge083 (Wizard Dance) is only winnable if the last hop from (5,3)
 goes to (6,2), 45° off the bolt's heading, not (4,2) at 135°; the engine's
 earlier lowest-unit-id tie-break made it unwinnable.
 
+**The split** (confirmed 2026-11-06). The Windblade's
+`chainSplitCount="2"` (`chainJumps="1"`, `chainFalloff="0.5"`) forks her
+blade off its target to the two best enemies beside it. Read from raw
+disassembly of `FUN_0044eb30`:
+
+- **The gather.** Each entry in the list is 0x14 bytes: the unit, then
+  the entry it came from (`+0xc`) and its depth, `chainJumps` less the
+  jumps left (`+0x10`). Reaching a unit that's listed already only
+  rewrites those two, and the gather still carries on from it.
+- **The fork** (`0x44eee8`-`0x44ef3d`). With any candidates, it takes one
+  jump off (`0x44ef05`). Then it recurses into the first
+  `min(chainSplitCount, candidates)` of the sorted candidates (`+0x3c`,
+  `0x44ef0b`), one after the other, so the list is depth first. What a
+  unit can choose from is fixed when it's reached. A unit an earlier
+  branch lists in the meantime is still recursed into.
+- **The damage** goes by list position, as above. The resolver's loop
+  index `[ebp-0xf4]` (set at `0x446569`, stepped at `0x447575`) is how
+  many times the factor is multiplied in (`0x446b95`). That factor is
+  `(FUN_0044e160 × 0.1 + 1.0) × chainFalloff` (`0x446b84`-`0x446ba1`).
+  `FUN_0044e160` is the attacker's RoleBonus, 0.0 for the wizard and, by
+  the type constructor's default, for the Windblade, so the factor is just
+  the falloff. Her second fork takes a quarter.
+- **The visuals.** The resolver copies each entry's parent and depth into
+  the hit's record (`+0xbc`/`+0xc0`, `0x447522`-`0x447536`); the target's
+  parent is the attacker (`0x4462c8`). A chain hit's delay is depth ×
+  0.15s (`0x42ebb3`, `0x52c2a8`). The bolt routine `FUN_004339d0` looks up
+  each unit's record (`FUN_004314a0`, `0x433c7d`) and draws its bolt from
+  the record's parent (`+0xbc`, `0x433c88`), starting depth × 0.15s in for
+  an attack (`0x433e4a`-`0x433e64`; a heal's all start at once). Its taper
+  still goes by place in the list, the hops left over the whole count
+  (`0x433dd4`). So both of her forks come off the paladin together, the
+  second a little thinner, as a screenshot of the original shows.
+
+On Shields are Down! (challenge122) her first blow, at the paladin on 5,2,
+forks to the grenadier on 6,3 and the bazooka on 6,1. They tie on distance
+and angle, so the higher row is listed first. All three shields break. The
+remake used to follow one path, and the bazooka kept its shield.
+
+Ported in `rules/src/combat.ts` `chainArc` (`ChainSpec.splitCount`, read
+by the client loader, and each link's `Hit.chainLink`), and the client's
+`#attack`/`#spawnChain` and `chain-visuals.ts` `chainSchedule`, which
+draw each bolt from its parent and time each hop and hit by its depth.
+The remake used to draw each bolt from the unit listed before it, a hop
+later each time.
+
 ### Ranged attack blocking (confirmed 2026-09-26)
 
 Allies never block a shot; only enemies do. The attack/heal targeting check
@@ -810,8 +1368,8 @@ both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
 choice in `client/src/game-controller.ts`. Heals share the check, but no
 healer has a BonusRange, so the heal targeting doesn't use it. Not
 ported: the crouch ("crouched attacks do bonus damage", the
-`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn)
-and his `assaultBoost`.
+`tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn).
+His `assaultBoost` is ported (see "The assault boost").
 
 ### The TF2 pyro's pierce (confirmed 2026-10-26)
 
@@ -1142,10 +1700,43 @@ Ported: moving or deploying onto a body (`rules/src/stomp.ts` `stompAt()`,
 called by `applyMove` and by the client's `#move`/`#deploy`), the Death clip
 and 0.5s fade, the default burst and sound, the puzzle `<onStomp count="..">`
 trigger, and `DiesOnKnockOut` (`rules/src/combat.ts` `applyHits()`, with a
-`death` event). Attacking a body is ported for the wraith only (next
+`death` event). The Death's clearing of the aura slots is ported too
+(2026-11-08, `GameController` `render()`): a fading body shows no auras
+from its fade's start, so its combo wisps play their exit then. A body
+that's only knocked out keeps its auras, wisps included: the KnockedOut
+case (`0x44a6b8`) hides none, and the record still counts its combo
+debuffs (`FUN_0044bce0`, `0x42d6cd`). Attacking a body is ported for the wraith only (next
 section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
 raising or exploding a body, and body expiry. The train's `AutoStomp`
 and `Vaporize` are ported (see "The TF2 train").
+
+### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
+
+`FUN_00477d10`, which lights a readied tile's targets, switches on the
+type's `<DeployInfo>` kind (`[+0x214]+4`, parsed at `0x43c15d`-`0x43c20b`:
+DeployZone 0, Unit 1, GameBoard 2, RemoteDeploy 3; jump table `0x4786b0`).
+
+- **The ring.** Only the DeployZone case rings bodies: for a type with
+  `DeployToEntityState` (`+0x1f0` not −1, `0x477eb8`), each body the tile
+  check `FUN_00445610` passes gets the ability reticle (`FUN_0044b500`,
+  `0x477f4d`). That's the wraith. The GameBoard case for a unit
+  (`0x47804c`-`0x4780a6`) lights the tiles and marks nothing, so the
+  bamboo, which also has `DeployToEntityState`, rings no body. The user's
+  picture of The Runaround (126) in the original shows this.
+- **The tiles.** The tile check's kind 2 branch (`0x445848`) passes any
+  tile nobody's standing on, except, with `DisallowDeployZone` (`DeployInfo
+  +0xc & 0x40`, `0x43c3a6`), one in either side's deploy zone. A body whose
+  state matches `DeployToEntityState` passes earlier (`0x4456e2`) unless
+  it's a crystal's or in the other side's zone. So a bamboo in its own zone
+  can only go on a body there.
+
+The bamboo is the only unit deployed this way. Ported as
+`UnitStats.deploysOnBoard` (`client/src/data-loader.ts`), read by
+`unitDeployTiles` (`client/src/deploy-targets.ts`) and `GameController`'s
+`bodyDeployTargets`.
+
+Not ported: `<CanBeDeployedTo/>` (type `+0x199 & 0x40`, `0x4456f8`, only
+the phantom), which lets any unit be deployed onto a standing one.
 
 ### Wraith consume (confirmed 2026-09-29)
 
@@ -1836,8 +2427,8 @@ Any type that isn't a unit (type `+8`, `0x441300`) leaves the builder at the
 header's rule, `0x441305`, for one more label (`0x442f6f`-`0x443161`, for kinds
 1 to 3; iOS `0x106ba0`-`0x106e28`):
 
-| piece | art / text                                                       | where    | anchor |
-| ----- | ---------------------------------------------------------------- | -------- | ------ |
+| piece | art / text                                                        | where    | anchor |
+| ----- | ----------------------------------------------------------------- | -------- | ------ |
 | help  | `Entity_x_ShortHelp`, (180×(H−67−10), 16), `kAlignTopLeft`, wraps | (17, 67) | (0, 1) |
 
 No HP, no stats, no wide rule. `H` is the card's height. 67 is the same value
@@ -3053,6 +3644,60 @@ Ported:
 Not ported: a nested puppet's `CornerOffset` and `Size` (none of the three
 has one), and a puppet attachment inside a puppet attachment (none exists).
 
+### Which attachment a part shows: gear and clip overrides (confirmed 2026-11-07)
+
+Found after the user saw the knight's resistHelm (`EquipCategory`
+`trinket`) drawn wrong: his face and his open helmet showing with the helm's
+plume. `puppetLogic/PuppetViewerV3.java` already did it right. Read from raw
+disassembly:
+
+- **Names become ids.** The part parser (`0x492f96`-`0x49311e`) turns each
+  attachment name into an id with `FUN_0049c060`, a global table
+  (`0x59f454`) that makes a new entry for a name it hasn't seen. An empty
+  name gets no id. A part's empty `defaultAttachment` is left unset
+  (`0x492faa`), and a `<Replacement>` with an empty `attachment` gets -1
+  (`0x4930c3`-`0x4930c8`). Each replacement is stored on the part as a
+  (category id, attachment id) pair (`0x4930fe`-`0x49311e`).
+- **Gear.** The instance's active categories are a list at `+0x16c`:
+  `FUN_0049a830` adds one, `0x49a880` removes one, and both re-resolve the
+  parts (`FUN_00499090`). A part takes the first replacement whose
+  category is active, or else its default (`FUN_004931d0`).
+- **Clip overrides beat gear.** `FUN_00499090` first looks for the part in
+  the instance's override list (`+0x14c`, (part, attachment) pairs, newest
+  first, `0x49912c`-`0x499145`), and uses that attachment if there is one
+  (`0x499390`).
+- **An override uses the gear too.** When an `OverrideAttachment` tag fires
+  (`0x4997fa`-`0x49982e`), its attachment comes from `FUN_00497f50(tag,
+  +0x16c)`: the first of the tag's own `<Replacement>`s whose category is
+  active, or else the tag's `Attachment`. So a unit wearing the resistHelm
+  keeps it through every clip's face. The knight's Damaged wince is the
+  helm's squint, and his knockout is the helm's dead eyes.
+- **No attachment, no sprite.** If the resolved id isn't the part's current
+  one, the old sprite goes (`0x4991c4`-`0x49920f`). A new one is made only
+  for an id of 0 or more (`0x499214`). An empty name's -1 hides the part.
+  So the resistHelm's `Hat` → `""` takes his open helmet off under the
+  visor.
+- **An override lasts its clip.** Each one's index is noted at `+0x15c`
+  (`0x499833`-`0x499843`). When the next clip starts (`0x4994f2`),
+  `FUN_0049a7b0` retires them all (`FUN_0049a440`), which re-resolves the
+  parts.
+- **Parse-time rules.** An `OverrideAttachment` tag with an empty
+  `Attachment` fails to parse (`0x497d41`-`0x497d88`), and a tag's empty
+  `<Replacement>` becomes a `\xff` sentinel name (`FUN_00498750`). No
+  shipped puppet has either. Of the shipped empty names, 16 are part
+  replacements, like the knight's `Hat`. No shipped puppet names an
+  attachment it doesn't have.
+
+Ported in `client/src/puppet-loader.ts`: `poseAt` resolves each override
+tag through its own replacements with the unit's categories
+(`activeOverrides`), the loader preloads those replacements' art, and an
+attachment resolved to `""` draws nothing. The remake used to resolve
+overrides with no categories, and to draw a part's default in place of
+`""`. It also drew the default when the art for the attachment it should
+show failed to load. The original has no such fallback, and no shipped
+puppet relies on one, so that's gone too (2026-11-07): a missing picture
+leaves the part blank, with the loader's warning saying why.
+
 ### Clip cross-fades (confirmed 2026-10-25)
 
 The user saw the TF2 medic's gun tip jump as he ubercharged an ally, where
@@ -3313,6 +3958,51 @@ calls (`FUN_00435120`/`FUN_00435280`):
 Ported in `client/src/game-controller.ts` `castHitDelay()`, and the train
 case in `trainHitDelay()` (see "The TF2 train"). The heal case is `#castPower`'s
 `CAST_HEAL_SECONDS` (see "Soul Harvest").
+
+### The dragon's line (confirmed 2026-11-06)
+
+The Shaolin dragon (Power 600, Magic, `AOERadius` 0) breathes down a row:
+`<BonusRange XMin="-3" XMax="0" Y="0"/>`, `<AsymmetricTargeting/>` and
+`<AttackInfo AOEDamageConservation="0.75"/>`. Read from raw disassembly of
+the CastPower case (`FUN_0042bb40` case 8):
+
+- **The box.** Before its gather (board vtable `0x68`, `FUN_00453320`,
+  called at `0x42c2ca`), the case passes the power type's BonusRange as two
+  corners, `(XMin, YMin)` and `(XMax, YMax)` (`0x42c268`-`0x42c29f`). That's
+  the same path the train's column takes (see "The TF2 train").
+- **Turned round for player 1.** `<AsymmetricTargeting/>` sets type flag
+  `+0x19e & 4` (`0x48fefd`, string `0x5237d8`). With it, and the power's
+  player (`+0x2c`) 1, the corners become `(-XMax, YMin)` and
+  `(-XMin, YMax)` (`0x42c216`-`0x42c266`). So player 0's dragon covers the
+  square aimed at and the three to its left; player 1's, the three to its
+  right. The flag's one other reader, `0x4308ca` in the cast visuals, sets
+  a flag for the same case before the deploy effect is made, which is
+  likely its mirroring.
+- **The share** (`FUN_0044e760`, called at `0x42c53e` with the unit's
+  square and the square aimed at). 1.0 on the square itself. Otherwise,
+  for a type without `whirlwind` (`+0x75`), it's the conservation (`+0x4c`)
+  multiplied in once per square of distance. The distance is the larger of
+  `|dx|` and `|dy|` (`0x44e7bd`-`0x44e7d7`), in float32 steps. For the
+  dragon that's 600, 450, 337 and 253 down the line, before Resist and the
+  rounding to 5. Every other power but the Pulverizer leaves conservation
+  at 1. The Pulverizer's radius-1 splash is only ever 1 square off, so its
+  share is the flat ⅓ the remake already gave it.
+
+Ported in `rules/src/combat.ts` (`AreaCastSpec.aoeDamageConservation`,
+`asymmetricTargeting`, the box in `resolveAreaCast`), and
+`client/src/data-loader.ts` (`PowerupInfo.bonusRange`) into the
+GameController's `#castPower`. The remake used to give a dock power no
+box, so the dragon hit only the square it was dropped on. The timing was
+already ported (see "When" above). Not ported in the client: anything for
+a player-1 caster, since only player 0 casts there. Once one can, the
+client has to read `<AsymmetricTargeting/>` and pass it, and mirror the
+effect.
+
+On Dragon Breath (challenge125) this wins with all five AP: the dragon on
+6,2 (priestess and impaler down, the necromancer at 5,2 on 350), the dragon
+on 7,3 (priestess and impaler down, the necromancer at 5,3 on 145), the
+poisoner on the necromancer at 5,2, the sword on the one at 5,3 (its hit
+carries on to 5,2 for the combo), and the monk on the impaler at 2,2.
 
 ### The typhoon: a cast's push, and its sweep (confirmed 2026-10-12)
 

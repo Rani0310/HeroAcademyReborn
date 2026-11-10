@@ -140,7 +140,7 @@ export function createUnit(
   y: number,
   healthFraction = 1.0,
 ): Unit {
-  return {
+  const unit: Unit = {
     id: nextUnitId++,
     typeName,
     stats,
@@ -148,16 +148,69 @@ export function createUnit(
     x,
     y,
     maxHp: stats.hitpoints,
-    // The original starts a unit on trunc(max * fraction), rounded to a
-    // multiple of 5 (a 0.34 priestess starts on 270, not 272). It knocks a
-    // unit whose share rounds to 0 out instead; this keeps it standing at 1.
-    hp: Math.max(1, roundToFive(Math.trunc(stats.hitpoints * healthFraction))),
+    hp: stats.hitpoints,
     knockedOut: false,
     buffs: [],
     soulsConsumed: 0,
     charge: stats.maxCharge,
     linkedTo: null,
   };
+  applyStartingHealth(unit, healthFraction);
+  return unit;
+}
+
+/**
+ * How much `spec` adds to `unit`'s max HP: its MaxHitpoints effects
+ * applied to the unit's type's own Hitpoints alone, the whole-number
+ * difference - armor's ×1.1 on a 1000 HP knight is 100. The original's
+ * max-HP getter (FUN_0044dbf0) works each buff out this way on its own
+ * (`FUN_0048ce00` on the type's Hitpoints, truncated at 0x44dcdb), so two
+ * ×1.1s add 100 each, not 210.
+ */
+export function maxHpGain(unit: Unit, spec: BuffSpec): number {
+  const base = unit.stats.hitpoints;
+  let value = base;
+  for (const effect of spec.effects) {
+    if (effect.kind === "modifyStat" && effect.stat === "maxHitpoints") {
+      value =
+        effect.mode === "add" ? value + effect.value : value * effect.value;
+    }
+  }
+  return Math.trunc(value) - base;
+}
+
+/**
+ * `unit`'s max HP with what it carries: `maxHp` (its type's Hitpoints and
+ * what it has grown by - a wraith's consumes, a Tribe unit's Bloodrage,
+ * the original's `+0x60`) plus each buff's maxHpGain, rounded to 5
+ * (FUN_0044dbf0 at 0x44dd22-0x44dd52). A loss counts too - the Monk's
+ * debuff takes a quarter of the type's Hitpoints off - unless `onlyGains`,
+ * which skips any buff that would lower it (0x44dce2-0x44dcf3). 62 of the
+ * getter's 66 calls count losses; the 4 that don't are the health bar's
+ * (see client render.ts #drawHealthBar).
+ */
+export function maxHpOf(unit: Unit, onlyGains = false): number {
+  let gear = 0;
+  for (const { spec } of unit.buffs) {
+    const gain = maxHpGain(unit, spec);
+    if (gain > 0 || !onlyGains) gear += gain;
+  }
+  return roundToFive(unit.maxHp + gear);
+}
+
+/**
+ * Puts `unit` on its share of its max HP, as a puzzle's `healthFraction`
+ * does: trunc(max * fraction), rounded to a multiple of 5 (a 0.34
+ * priestess starts on 270, not 272), against the max HP with what it
+ * carries - the original applies it after a preplace's gear
+ * (FUN_00477630 at 0x4778ac-0x477922, the getter FUN_0044dbf0). A share
+ * that rounds to 0 knocks it out, through the KO routine FUN_00448ee0
+ * (0x477920): it starts as a body. A fraction of 1 or more leaves it be.
+ */
+export function applyStartingHealth(unit: Unit, fraction: number): void {
+  if (fraction >= 1) return;
+  unit.hp = roundToFive(Math.trunc(maxHpOf(unit) * fraction));
+  unit.knockedOut = unit.hp <= 0;
 }
 
 export function unitAt(state: GameState, x: number, y: number): Unit | null {

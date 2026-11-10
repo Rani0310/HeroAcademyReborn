@@ -12,7 +12,8 @@
 // point"), which is what makes room for six or seven actions. Either the
 // medic shoots the near archer out and walks onto its body, the sniper
 // shoots the far one out along the row (re/README.md "The TF2 sniper's
-// row"), and the two of them take the crystal; or the pyro walks round to
+// row"), and the medic takes the crystal - the sniper's own shot at it is
+// halved (re/README.md "The assault boost"); or the pyro walks round to
 // 5,2 and flames down the row (re/README.md "The TF2 pyro's pierce"),
 // linked by the medic or not; or it walks right round to 7,4 and flames
 // up column 7 through a knight to the crystal. The heavy never comes into
@@ -399,14 +400,14 @@ async function plays(board: Board, line: Line): Promise<void> {
  * the crystal's 400 between them.
  */
 const TEAMWORK: Line = {
-  name: "wins: the medic shoots the near archer out and walks onto its body, the sniper shoots the far one out, and the medic and the sniper break the crystal between them",
+  name: "wins: the medic shoots the near archer out and walks onto its body, the sniper shoots the far one out, and the medic breaks the crystal",
   acts: [
     needles(4, 0),
     stomps(MEDIC, "5,2", "3,2", 4, 1),
     aimBot(FAR_ARCHER, 400, 3, 1),
     aimBot(FAR_ARCHER, 200, 2, 1),
     medicHitsCrystal("5,2", 400, 1, 2),
-    aimBot(CRYSTAL, 200, 0, 2),
+    medicHitsCrystal("5,2", 200, 0, 2),
   ],
   falling: [CRYSTAL],
   stingHeard: true,
@@ -416,50 +417,11 @@ const TEAMWORK: Line = {
 // one line for each position the winning blow is struck from, and each
 // blow from there.
 const OTHER_WINS: Line[] = [
-  // The medic and the sniper, the medic shooting first, the order of the
-  // rest and who takes the crystal varying. Stepping onto the far
-  // archer's body at 6,2 too, the medic swings at the crystal beside it.
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, then the medic shoots the crystal twice",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      medicHitsCrystal("5,2", 400, 1, 2),
-      medicHitsCrystal("5,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the sniper shoots the crystal, the medic walks onto the body at 6,2, then the medic shoots the crystal",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      stomps(MEDIC, "6,2", "5,2", 1, 2),
-      medicHitsCrystal("6,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the medic shoots the crystal, the medic walks onto the body at 6,2, then the sniper shoots the crystal",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      medicHitsCrystal("5,2", 400, 1, 2),
-      stomps(MEDIC, "6,2", "5,2", 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
+  // The medic and the sniper, the medic shooting first and taking the
+  // crystal: the sniper's assaultBoost of 0.5 halves his shot at it to 100
+  // (re/README.md "The assault boost"), too little to finish it. Stepping
+  // onto the far archer's body at 6,2 too, the medic swings at the crystal
+  // beside it.
   {
     name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the medic walks onto the body at 6,2, then the medic shoots the crystal twice",
     acts: [
@@ -470,164 +432,6 @@ const OTHER_WINS: Line[] = [
       stomps(MEDIC, "6,2", "5,2", 2, 2),
       medicHitsCrystal("6,2", 400, 1, 2),
       medicHitsCrystal("6,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the medic walks onto the body at 6,2, the medic shoots the crystal, then the sniper shoots the crystal",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      stomps(MEDIC, "6,2", "5,2", 2, 2),
-      medicHitsCrystal("6,2", 400, 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the medic walks onto the body at 6,2, the sniper shoots the crystal, then the medic shoots the crystal",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      stomps(MEDIC, "6,2", "5,2", 2, 2),
-      aimBot(CRYSTAL, 400, 1, 2),
-      medicHitsCrystal("6,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the medic walks onto the body at 6,2, then the sniper shoots the crystal twice",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      stomps(MEDIC, "6,2", "5,2", 2, 2),
-      aimBot(CRYSTAL, 400, 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, the sniper shoots the crystal, then the medic shoots the crystal",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      medicHitsCrystal("5,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2 twice, then the sniper shoots the crystal twice",
-    acts: [
-      needles(4, 0),
-      stomps(MEDIC, "5,2", "3,2", 4, 1),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2, the sniper shoots the crystal, then the medic shoots the crystal",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      stomps(MEDIC, "5,2", "3,2", 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      medicHitsCrystal("5,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2, the medic walks onto the body at 5,2, the sniper shoots archer@6,2, then the sniper shoots the crystal twice",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      stomps(MEDIC, "5,2", "3,2", 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2 twice, the medic walks onto the body at 5,2, the sniper shoots the crystal, then the medic shoots the crystal",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      stomps(MEDIC, "5,2", "3,2", 2, 2),
-      aimBot(CRYSTAL, 400, 1, 2),
-      medicHitsCrystal("5,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2 twice, the medic walks onto the body at 5,2, then the sniper shoots the crystal twice",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      stomps(MEDIC, "5,2", "3,2", 2, 2),
-      aimBot(CRYSTAL, 400, 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2 twice, the sniper shoots the crystal, the medic walks onto the body at 5,2, then the medic shoots the crystal",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      stomps(MEDIC, "5,2", "3,2", 1, 2),
-      medicHitsCrystal("5,2", 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2 twice, the sniper shoots the crystal, the medic walks onto the body at 5,2, then the sniper shoots the crystal",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      stomps(MEDIC, "5,2", "3,2", 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
-    ],
-    falling: [CRYSTAL],
-    stingHeard: true,
-  },
-  {
-    name: "the medic shoots archer@5,2, the sniper shoots archer@6,2 twice, then the sniper shoots the crystal twice",
-    acts: [
-      needles(4, 0),
-      aimBot(FAR_ARCHER, 400, 3, 1),
-      aimBot(FAR_ARCHER, 200, 2, 1),
-      aimBot(CRYSTAL, 400, 1, 2),
-      aimBot(CRYSTAL, 200, 0, 2),
     ],
     falling: [CRYSTAL],
     stingHeard: true,

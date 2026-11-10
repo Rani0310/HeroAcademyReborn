@@ -12,7 +12,7 @@ import type {
   BuffSpec,
   BuffEffect,
   BuffConsume,
-  StatKey,
+  BuffStatKey,
 } from "@heroacademy/rules";
 import {
   fetchXML,
@@ -100,6 +100,7 @@ export async function loadDatabase(
       raiseDead: null,
       deploysOntoBodies:
         childText(entityEl, "DeployToEntityState") === "KnockedOut",
+      deploysOnBoard: childText(entityEl, "DeployInfo") === "GameBoard",
       cantTeleportWith: hasChild(entityEl, "CantTeleportWith"),
       inanimate: hasChild(entityEl, "Inanimate"),
       victoryUnit: hasChild(entityEl, "VictoryUnit"),
@@ -121,6 +122,7 @@ export async function loadDatabase(
       ),
       canDualWield: hasChild(entityEl, "CanDualWield"),
       ongoing: parseOngoing(entityEl),
+      comboCapable: hasChild(entityEl, "ComboCapable"),
     });
   }
   for (const entityEl of children(doc.documentElement, "entity")) {
@@ -214,7 +216,7 @@ export async function loadUnitSounds(
  * engineer, whose `AttachHealProto` names one (`tf2-gun`): the original
  * looks a proto up by name whatever its type (FUN_0043a9b0, from the stat
  * loader at 0x48fc70). `<BuffInfo><Effect>` types the rules engine can't
- * model yet (heal, redirect, physicalEvasion, Combo, ...) and stat
+ * model yet (heal, redirect, physicalEvasion, SuperCombo, ...) and stat
  * targets other than Power/Defense/Resist are dropped; the entity is
  * still kept for whatever effects remain.
  */
@@ -243,6 +245,8 @@ function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
     unequipWithOngoingEnd: info
       ? hasChild(info, "UnequipWithOngoingEnd")
       : false,
+    onePerCasterPerUnit: info ? hasChild(info, "OnePerCasterPerUnit") : false,
+    onePerCaster: info ? hasChild(info, "OnePerCaster") : false,
   };
 }
 
@@ -264,10 +268,11 @@ function parseUnitAura(
   };
 }
 
-const STAT_BY_TARGET: Record<string, StatKey> = {
+const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   Power: "power",
   Defense: "defense",
   Resist: "resist",
+  MaxHitpoints: "maxHitpoints",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
@@ -279,6 +284,14 @@ function parseBuffEffects(infoEl: Element): BuffEffect[] {
         kind: "barrier",
         value: parseFloat(text(el)) || 0,
       });
+      continue;
+    }
+    if (type === "Combo") {
+      out.push({ kind: "combo" });
+      continue;
+    }
+    if (type === "SuperCombo") {
+      out.push({ kind: "superCombo" });
       continue;
     }
     if (type === "modifyStat") {
@@ -309,6 +322,10 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "onDamaged";
     case "DamagedPhysical":
       return "onDamagedPhysical";
+    case "EndOfTurn":
+      return "endOfTurn";
+    case "Attack":
+      return "onAttack";
     default:
       return "never";
   }
@@ -394,8 +411,7 @@ function parseAllyAbility(entityEl: Element): AllyAbilitySpec | null {
  * block. A missing block (or missing attribute) means the unit has none
  * of these - a plain melee attacker. Only the attributes the rules
  * engine's combat pipeline consumes so far are pulled out; the many
- * others (chainSplitCount, chainHealOnly, BackstabMultiplier, ...) stay
- * in the XML until they're wired up.
+ * others stay in the XML until they're wired up.
  */
 function parseAttackSpec(
   entityEl: Element,
@@ -417,6 +433,7 @@ function parseAttackSpec(
         jumps,
         falloff: attrFloat(el, "chainFalloff", 1),
         healOnly: el.hasAttribute("chainHealOnly"),
+        splitCount: attrInt(el, "chainSplitCount", 1),
       };
     }
   }
@@ -441,6 +458,8 @@ function parseAttackSpec(
     aoeReplaceWithBlockers: flag("AOEReplaceWithBlockers"),
     corpseExplosion: el ? attrFloat(el, "corpseExplosion", 0) : 0,
     cutdownBonus: el ? attrInt(el, "cutdownBonus", 0) : 0,
+    assaultBoost: el ? attrFloat(el, "assaultBoost", 1) : 1,
+    aoeAttach: flag("AOEAttach"),
     repeatedAttackBonus: el ? attrInt(el, "RepeatedAttackBonus", 0) : 0,
     backstabMultiplier: el ? attrFloat(el, "BackstabMultiplier", 0) : 0,
     // Set by the attribute's mere presence (0x48e439): execute="".
@@ -601,6 +620,7 @@ export async function loadPowerups(
       buff: type === "power" ? null : parseBuffSpec(entityEl, name),
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
+      bonusRange: parseBonusRange(entityEl),
       damageType: childText(entityEl, "DamageType") ?? "physical",
       attack: parseAttackSpec(entityEl, buffs),
       equipAnim: childText(entityEl, "EquipAnim"),
@@ -630,6 +650,7 @@ export async function loadAuras(url: string): Promise<Map<string, AuraInfo>> {
       effect: childText(el, "Effect") ?? "",
       zOrder: childInt(el, "ZOrder", 0),
       offsetY: childInt(el, "OffsetY", 0),
+      maxCount: childInt(el, "MaxCount", 0),
     });
   }
   return byType;
@@ -881,6 +902,9 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
     knockedOut: el.getAttribute("knockedOut") === "true",
     enraged: el.getAttribute("enraged") === "true",
     victoryHealthPool: el.getAttribute("victoryHealthPool") === "true",
+    equip: children(el, "equip")
+      .map((equipEl) => text(equipEl))
+      .filter((name) => name !== ""),
   }));
 
   const premiumTilesEl =

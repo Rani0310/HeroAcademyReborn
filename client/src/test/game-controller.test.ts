@@ -3,6 +3,7 @@ import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
 
 import {
   attachBuff,
+  maxHpOf,
   isBigAttack,
   resolveAttack,
   resolveHeal,
@@ -79,6 +80,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     soulLeech: false,
     raiseDead: null,
     deploysOntoBodies: false,
+    deploysOnBoard: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -94,6 +96,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
     ongoing: null,
+    comboCapable: false,
     attack: {
       knockback: 0,
       leechPct: 0,
@@ -112,6 +115,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      assaultBoost: 1,
       execute: false,
       repeatedAttackBonus: 0,
       backstabMultiplier: 0,
@@ -134,6 +138,8 @@ const buff = (name: string): BuffSpec => ({
   consume: "never",
   consumesAllOthers: false,
   unequipWithOngoingEnd: false,
+  onePerCasterPerUnit: false,
+  onePerCaster: false,
 });
 /** What a linking heal leaves on the ally it links to, while the link lasts - the TF2 medic's ubercharge. */
 const UBER: BuffSpec = {
@@ -141,6 +147,43 @@ const UBER: BuffSpec = {
   aura: "Uber",
   unequipWithOngoingEnd: true,
 };
+
+/** The Shaolin's combo debuff: Combo, gone as the turn ends, one per caster per unit. */
+const COMBO: BuffSpec = {
+  ...buff("comboDebuff"),
+  aura: "ComboDebuff",
+  effects: [{ kind: "combo" }],
+  consume: "endOfTurn",
+  onePerCasterPerUnit: true,
+};
+
+/** The Shaolin Monk's debuff: max HP x0.75, its caster's one out at a time. */
+const MONK_DEBUFF: BuffSpec = {
+  ...buff("monkDebuff"),
+  aura: "MonkDebuff",
+  effects: [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 0.75 },
+  ],
+  onePerCaster: true,
+};
+
+/** The Engineer's shield: a barrier, spent on the next hit. */
+const SHIELDS: BuffSpec = {
+  ...buff("shield"),
+  aura: "Shields",
+  effects: [{ kind: "barrier", value: 1 }],
+  consume: "triggered",
+};
+
+/** The three kinds of glow a power-using action spends: each hides at once, the first and last squashing as they go. */
+const glow = (name: string, aura: string): BuffSpec => ({
+  ...buff(name),
+  aura,
+  consume: "onPowerAction",
+});
+const SCROLL_GLOW = glow("scrollGlow", "Power");
+const MEAT_GLOW = glow("meatGlow", "PowerSmall");
+const POTION_GLOW = glow("potionGlow", "ComboPotionAura");
 
 /** The Tribe's Bloodrage: Power x1.5, spent by the next power-using action, and every other one with it. */
 const RAGE: BuffSpec = {
@@ -213,6 +256,16 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["knight", stats({ name: "knight", moveRange: 2 })],
+  // Shaped like the Shaolin bamboo: onto a body, but deployed on the board
+  // at large.
+  [
+    "boardblocker",
+    stats({
+      name: "boardblocker",
+      deploysOntoBodies: true,
+      deploysOnBoard: true,
+    }),
+  ],
   // The TF2 scout's free deploy, and a made-up unit that costs 2.
   ["scout", stats({ name: "scout", deployCost: 0 })],
   // The TF2 heavy's spin-up, here big enough on its own: each attack in a
@@ -283,6 +336,11 @@ const DATABASE = new Map<string, UnitStats>([
   ["warrior", stats({ name: "warrior", bloodrage: RAGE })],
   // Another, with no BloodRage art to climb to.
   ["grunt", stats({ name: "grunt", bloodrage: RAGE })],
+  // Another, whose Bloodrage shows an aura.
+  [
+    "berserker",
+    stats({ name: "berserker", bloodrage: { ...RAGE, aura: "Weaken" } }),
+  ],
   // A Tribe healer, enraged the same way.
   [
     "mystic",
@@ -416,6 +474,20 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // The volley's two shots, fired two tiles.
   ["volleyer", stats({ name: "volleyer", maxRange: 2 })],
+  // A slow shot whose hit leaves a debuff with an aura.
+  [
+    "slowhexer",
+    stats({
+      name: "slowhexer",
+      moveRange: 1,
+      minRange: 2,
+      maxRange: 3,
+      attack: {
+        ...stats().attack,
+        attachOnHit: [{ ...buff("hexed"), aura: "Weaken" }],
+      },
+    }),
+  ],
   ...[
     "lobber",
     "grenadier",
@@ -463,7 +535,13 @@ const DATABASE = new Map<string, UnitStats>([
       },
       attack: {
         ...stats().attack,
-        chain: { radius: 2, jumps: 1, falloff: 1, healOnly: true },
+        chain: {
+          radius: 2,
+          jumps: 1,
+          falloff: 1,
+          healOnly: true,
+          splitCount: 1,
+        },
       },
     } as Partial<UnitStats>),
   ],
@@ -474,7 +552,13 @@ const DATABASE = new Map<string, UnitStats>([
       maxRange: 3,
       attack: {
         ...stats().attack,
-        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+        chain: {
+          radius: 2,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 1,
+        },
       },
     }),
   ],
@@ -486,8 +570,33 @@ const DATABASE = new Map<string, UnitStats>([
       maxRange: 3,
       attack: {
         ...stats().attack,
-        chain: { radius: 2, jumps: 1, falloff: 0.5, healOnly: false },
+        chain: {
+          radius: 2,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 1,
+        },
         leechPct: 0.5,
+      },
+    }),
+  ],
+  // The Windblade: her chain forks off its target to the two best enemies
+  // beside it.
+  [
+    "windblade",
+    stats({
+      name: "windblade",
+      maxRange: 2,
+      attack: {
+        ...stats().attack,
+        chain: {
+          radius: 1,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 2,
+        },
       },
     }),
   ],
@@ -515,6 +624,24 @@ const DATABASE = new Map<string, UnitStats>([
   ],
   // Enough HP that even a raging axe leaves it above half.
   ["ogre", stats({ name: "ogre", hitpoints: 4000 })],
+  // Two Shaolin units: ComboCapable, each hit leaving a combo debuff.
+  ...["sifu", "disciple"].map((name): [string, UnitStats] => [
+    name,
+    stats({
+      name,
+      comboCapable: true,
+      attack: { ...stats().attack, attachOnHit: [COMBO] },
+    }),
+  ]),
+  // A Shaolin Monk: his hit leaves his max HP debuff.
+  [
+    "abbot",
+    stats({
+      name: "abbot",
+      comboCapable: true,
+      attack: { ...stats().attack, attachOnHit: [MONK_DEBUFF] },
+    }),
+  ],
   // The warrior: knocks out a Wounded unit outright.
   [
     "executioner",
@@ -706,8 +833,11 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     buff: null,
     power: 0,
     aoeRadius: 0,
+    bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
     damageType: "physical",
-    attack: stats().attack,
+    // A cast's blast falls off by its conservation, which the AttackInfo
+    // constructor starts at 1 - the full hit - as the loader does.
+    attack: { ...stats().attack, aoeDamageConservation: 1 },
     equipAnim: null,
     equipCategory: null,
     deployEffect: null,
@@ -716,6 +846,25 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     pickUpSound: null,
     ...over,
   };
+}
+
+/** A piece of gear named `name` whose buff raises max HP x1.1, as database.xml's resist helm and plates do. */
+function maxHpGear(name: string, equipCategory: string): PowerupInfo {
+  return item({
+    itemClass: "Gear",
+    equipCategory,
+    buff: {
+      ...buff(name),
+      effects: [
+        {
+          kind: "modifyStat",
+          stat: "maxHitpoints",
+          mode: "multiply",
+          value: 1.1,
+        },
+      ],
+    },
+  });
 }
 
 /** Units' own sounds. The squire's are only ever loaded, never played, the same way as the banner's. */
@@ -765,6 +914,17 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // What the linker's link leaves on its ally (see DATABASE).
   ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
+  ["shield", item({ kind: "buff", buff: SHIELDS })],
+  [
+    "risingCharm",
+    item({
+      kind: "buff",
+      buff: { ...buff("risingCharm"), aura: "RisingExit" },
+    }),
+  ],
+  ["scrollGlow", item({ kind: "buff", buff: SCROLL_GLOW })],
+  ["meatGlow", item({ kind: "buff", buff: MEAT_GLOW })],
+  ["potionGlow", item({ kind: "buff", buff: POTION_GLOW })],
   // A weapon a dual-wielder carries as its second (see DATABASE).
   [
     "twinsword",
@@ -792,6 +952,9 @@ const POWERUPS = new Map<string, PowerupInfo>([
       buff: buff("armor"),
     }),
   ],
+  // Gear with database.xml's max HP effect, x1.1 (100 on a 1000 HP unit).
+  ["resistHelm", maxHpGear("resistHelm", "helm")],
+  ["spikePlate", maxHpGear("spikePlate", "armor")],
   [
     "potion",
     item({
@@ -804,6 +967,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
       deploySound: "sound/Potion.mp3",
     }),
   ],
+  // database.xml's combo potion: heals its ally 1000, and stays on it -
+  // its next strike one further along a combo - until its next attack.
+  [
+    "comboPotion",
+    item({
+      kind: "buff",
+      heal: { amount: 1000, reviveFraction: 0 },
+      buff: {
+        ...buff("comboPotion"),
+        effects: [{ kind: "superCombo" }],
+        consume: "onAttack",
+      },
+    }),
+  ],
   [
     "inferno",
     item({
@@ -814,6 +991,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
       aoeRadius: 1,
       damageType: "magic",
       deploySound: "sound/Inferno.mp3",
+    }),
+  ],
+  // database.xml's dragon: 600 at the square aimed at and the three before
+  // it, falling off by 0.75 a square.
+  [
+    "dragon",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 600,
+      damageType: "magic",
+      bonusRange: { xMin: -3, xMax: 0, yMin: 0, yMax: 0 },
+      attack: { ...stats().attack, aoeDamageConservation: 0.75 },
     }),
   ],
   // Triples its wearer's power: enough for a big attack.
@@ -833,23 +1024,20 @@ const POWERUPS = new Map<string, PowerupInfo>([
     "scroll",
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
-  // The two powers whose hits land column by column (see castHitDelay),
-  // each reaching a tile either side of where it's cast; the typhoon also
+  // The other power whose hits land column by column (see castHitDelay),
+  // besides the dragon: reaching a tile either side of where it's cast, it
   // pushes what it hits two squares aside.
-  ...["dragon", "typhoon"].map(
-    (name) =>
-      [
-        name,
-        item({
-          kind: "power",
-          deployTarget: "gameBoard",
-          deployRelation: null,
-          power: 100,
-          aoeRadius: 1,
-          attack: { ...stats().attack, knockback: name === "typhoon" ? 2 : 0 },
-        }),
-      ] as const,
-  ),
+  [
+    "typhoon",
+    item({
+      kind: "power",
+      deployTarget: "gameBoard",
+      deployRelation: null,
+      power: 100,
+      aoeRadius: 1,
+      attack: { ...item({}).attack, knockback: 2 },
+    }),
+  ],
   // The real typhoon's kind: a push that does no damage.
   [
     "gust",
@@ -982,7 +1170,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
     "sorcerer",
     projectile({ art: "test/arrow.png", launchArt: "fx/flame.Puppet" }),
   ],
-  ...["wizard", "stormleech"].map(
+  ...["wizard", "stormleech", "windblade"].map(
     (name) =>
       [
         name,
@@ -996,6 +1184,7 @@ const PROJECTILES = new Map<string, ProjectileSpec>([
   ),
   // A tile a second: two tiles would take 2s.
   ["slowpoke", projectile({ art: "test/arrow.png", speed: 60 })],
+  ["slowhexer", projectile({ art: "test/arrow.png", speed: 60 })],
   // A big attack fires something else (the pyro's fireball)...
   [
     "pyro",
@@ -1058,6 +1247,7 @@ function placed(
     knockedOut: false,
     enraged: false,
     victoryHealthPool: false,
+    equip: [],
     ...over,
   };
 }
@@ -1650,6 +1840,39 @@ const AURA_XML = `<Puppet>
   <Anim type="Idle" name="aura/FadeIn"/>
 </Puppet>`;
 const AURA_ART = { "aura/ring.png": { w: 40, h: 20 } };
+/**
+ * The combo wisp: one orb, its clips telling themselves apart by how
+ * opaque it is - Play a steady quarter, the exit (typed "death", in lower
+ * case, as the real one is) three quarters, and Idle fading in over its 2s
+ * loop, so a copy's alpha says how far round it is.
+ */
+const WISP_XML = `<Puppet>
+  <Attachment name="orb" textureName="aura/ring.png"/>
+  <Part type="Orb" bone="BoneFade" defaultAttachment="orb"/>
+  <Anim type="Play" name="wisp/Play"/>
+  <Anim type="Idle" name="wisp/Idle"/>
+  <Anim type="death" name="wisp/Death"/>
+</Puppet>`;
+const steadyClip = (seconds: number, alpha: number) =>
+  `<clip name="c"><node name="BoneFade">` +
+  `<frame time="0" alpha="${alpha}"/><frame time="${seconds}" alpha="${alpha}"/>` +
+  `</node></clip>`;
+const WISP_CLIPS: Record<string, string> = {
+  Play: steadyClip(0.5, 64),
+  Death: steadyClip(0.5, 192),
+  Idle: FADE_IN_CLIP,
+};
+/** The wisp, but with a Death clip that's opaque by degrees, to show it playing on. */
+const RISING_EXIT_XML = WISP_XML.replace(
+  `<Anim type="death" name="wisp/Death"/>`,
+  `<Anim type="Death" name="aura/FadeIn"/>`,
+);
+/** A shield: the wisp's art and clips, with the sound on its Death's first frame that the Engineer's has. */
+const SHATTER = "sound/Test_Shatter.mp3";
+const SHIELD_XML = WISP_XML.replace(
+  `<Anim type="death" name="wisp/Death"/>`,
+  `<Anim type="Death" name="wisp/Death"><Tag Time="0.0" Type="PlaySound" Filename="${SHATTER}"/></Anim>`,
+);
 /** The paladin's aura: the same ring, its art 5 left of and 15 below its node, as PaladinAura01's. */
 const DEFIANCE_XML = AURA_XML.replace(
   "<Puppet>",
@@ -1834,13 +2057,54 @@ const VOLLEY_XML = TEST_PUPPET_XML.replace(
 );
 /** The board's aura table: which effect, drawn behind (< 0) or in front, how high. */
 const AURAS = new Map<string, AuraInfo>([
-  ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15 }],
-  ["PremiumSquarePower", { effect: "aura/power", zOrder: 1000, offsetY: 0 }],
-  ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30 }],
-  ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5 }],
-  ["PremiumSquareDefense", { effect: "aura/still", zOrder: 1000, offsetY: 0 }],
-  ["Defiance", { effect: "aura/defiance", zOrder: -10, offsetY: 0 }],
-  ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0 }],
+  ["KnockedOut", { effect: "aura/ko", zOrder: 1, offsetY: 15, maxCount: 0 }],
+  // A ring with a Death clip, on art that tells its clips apart.
+  [
+    "PremiumSquareResist",
+    { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 0 },
+  ],
+  // Glows: no Death clip, and art 5 left of and 15 below the node.
+  ["Power", { effect: "aura/defiance", zOrder: 70, offsetY: 0, maxCount: 0 }],
+  [
+    "PowerSmall",
+    { effect: "aura/defiance", zOrder: 71, offsetY: 0, maxCount: 0 },
+  ],
+  [
+    "ComboPotionAura",
+    { effect: "aura/defiance", zOrder: 72, offsetY: 0, maxCount: 0 },
+  ],
+  [
+    "PremiumSquarePower",
+    { effect: "aura/power", zOrder: 1000, offsetY: 0, maxCount: 0 },
+  ],
+  ["Weaken", { effect: "aura/weaken", zOrder: -1, offsetY: 30, maxCount: 0 }],
+  ["Shield", { effect: "aura/shield", zOrder: 2, offsetY: 5, maxCount: 0 }],
+  [
+    "PremiumSquareDefense",
+    { effect: "aura/still", zOrder: 1000, offsetY: 0, maxCount: 0 },
+  ],
+  [
+    "Defiance",
+    { effect: "aura/defiance", zOrder: -10, offsetY: 0, maxCount: 0 },
+  ],
+  ["Uber", { effect: "aura/uber", zOrder: 100, offsetY: 0, maxCount: 0 }],
+  // The Shaolin's combo wisps: a copy per debuff, up to five.
+  [
+    "ComboDebuff",
+    { effect: "aura/wisp", zOrder: 1000, offsetY: 0, maxCount: 5 },
+  ],
+  // A Death clip you can watch playing on.
+  [
+    "RisingExit",
+    { effect: "aura/risingExit", zOrder: 801, offsetY: 0, maxCount: 0 },
+  ],
+  // The Engineer's shield: no MaxCount either, and its exit has a sound.
+  ["Shields", { effect: "aura/shatter", zOrder: 800, offsetY: 0, maxCount: 0 }],
+  // The Monk's heart: no MaxCount, on art that tells its clips apart.
+  [
+    "MonkDebuff",
+    { effect: "aura/wisp", zOrder: 900, offsetY: 15, maxCount: 0 },
+  ],
 ]);
 /** A power square's overlay art. */
 const PREMIUM_TILES = new Map<string, PremiumTileInfo>([
@@ -1967,7 +2231,11 @@ beforeEach(() => {
       if (/\/test\/(chieftain|puller|reckless)\.Puppet$/.test(url)) {
         return CHIEF_XML;
       }
-      if (/\/test\/(axethrower|executioner|witch)\.Puppet$/.test(url)) {
+      if (
+        /\/test\/(axethrower|executioner|witch|sifu|disciple)\.Puppet$/.test(
+          url,
+        )
+      ) {
         return AXE_XML;
       }
       if (url.endsWith("/test/crystal.Puppet")) return CRYSTAL_XML;
@@ -2020,6 +2288,15 @@ beforeEach(() => {
       if (url.endsWith("/Civ/Orcs/Effects/Typhoon01.Puppet")) {
         return fxXml("typhoon");
       }
+      const comboStep = /\/Civ\/Shaolin\/Effects\/Combo0(\d)\.Puppet$/.exec(
+        url,
+      )?.[1];
+      if (comboStep) {
+        return fxXml("combo").replace(
+          "test/body.png",
+          `test/combo${comboStep}.png`,
+        );
+      }
       if (url.endsWith("/Civ/Orcs/Effects/WitchCorpseExplosion01.Puppet")) {
         return fxXml("corpse");
       }
@@ -2063,6 +2340,12 @@ beforeEach(() => {
       }
       if (url.endsWith("/Effects/Door01.Puppet")) return DOOR_XML;
       if (url.endsWith("/aura/defiance.Puppet")) return DEFIANCE_XML;
+      if (url.endsWith("/aura/wisp.Puppet")) return WISP_XML;
+      if (url.endsWith("/aura/ko.Puppet")) return WISP_XML;
+      if (url.endsWith("/aura/risingExit.Puppet")) return RISING_EXIT_XML;
+      if (url.endsWith("/aura/shatter.Puppet")) return SHIELD_XML;
+      const wisp = /\/wisp\/(\w+)\.PuppetAnim$/.exec(url)?.[1];
+      if (wisp && WISP_CLIPS[wisp]) return WISP_CLIPS[wisp];
       if (/\/aura\/\w+\.Puppet$/.test(url)) return AURA_XML;
       if (url.endsWith("/FadeIn.PuppetAnim")) return FADE_IN_CLIP;
       const clip = /\/(?:test|fx|proj|door|aura|sorc)\/(\w+)\.PuppetAnim$/.exec(
@@ -2553,6 +2836,8 @@ test("a hit that changes no health shows no health bar", async () => {
       consume: "triggered",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
+      onePerCasterPerUnit: false,
+      onePerCaster: false,
     },
     sourceUnitId: orc.id,
   });
@@ -3596,6 +3881,35 @@ test("readying a wraith, by tap or by drag, marks each body it can rise out of w
   deepEqual(frames.at(-1)!.bodyDeployTargets, []);
 });
 
+test("readying a bamboo lights every free tile outside the deploy zones, a body's too, and puts no reticle on the body - tapped or dragged", async () => {
+  const { game, frames } = await board(
+    [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
+    {},
+    { hand: ["boardblocker"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  ok(game.deployTargets.has("4,2"), "the body's tile");
+  ok(game.deployTargets.has("5,3"), "any free tile");
+  ok(!game.deployTargets.has("2,2"), "not under someone standing");
+  ok(!game.deployTargets.has("0,1"), "nor in a deploy zone");
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+  game.handleHandClick(0); // put back
+  game.beginHandDrag(0, ...tileCentre(4, 4));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+});
+
+test("a plain unit can land on a body in its own zone, with no reticle on it", async () => {
+  const [{ x, y }] = ZONE.filter((tile) => tile.player === 0);
+  const { game, frames } = await board(
+    [placed("orc", x!, y!, 1, { knockedOut: true })],
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  ok(game.deployTargets.has(`${x},${y}`));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+});
+
 test("a plain unit isn't offered a body to deploy onto", async () => {
   const { game } = await board(
     [placed("knight", 2, 2), placed("orc", 4, 2, 1, { knockedOut: true })],
@@ -3725,6 +4039,57 @@ test("equipping gear puts it on the unit for 1 AP with its sound, and undo takes
   equal(game.rack[0], "sword");
 });
 
+test("a preplaced unit starts out wearing its <equip>s, in order and self-sourced, with nothing heard or logged", async () => {
+  const { unit, log } = await board([
+    placed("knight", 2, 2, 0, { equip: ["sword", "armor"] }),
+    placed("orc", 6, 2, 1),
+  ]);
+  const knight = unit("knight");
+  deepEqual(
+    knight.buffs.map((b) => [b.spec.name, b.sourceUnitId]),
+    [
+      ["sword", knight.id],
+      ["armor", knight.id],
+    ],
+  );
+  deepEqual(unit("orc").buffs, []);
+  ok(!heard("sound/Equip_Sword.mp3"));
+  ok(!log.some((line) => line.includes("equips")));
+});
+
+test("a preplaced one-use item leaves nothing and heals nothing: setup equips it at full health, before the healthFraction", async () => {
+  const { unit } = await board([
+    placed("knight", 2, 2, 0, { healthFraction: 0.5, equip: ["potion"] }),
+  ]);
+  deepEqual([unit("knight").hp, unit("knight").buffs], [500, []]);
+});
+
+test("a preplaced unit's max HP gear raises its HP with it - a helm and a plate put a 1000 HP knight on 1200 of 1200 - and its healthFraction is a share of that", async () => {
+  const { unit } = await board([
+    placed("knight", 2, 2, 0, { equip: ["resistHelm", "spikePlate"] }),
+    placed("orc", 6, 2, 1, { healthFraction: 0.5, equip: ["resistHelm"] }),
+  ]);
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [1200, 1200]);
+  deepEqual([unit("orc").hp, maxHpOf(unit("orc"))], [550, 1100]);
+});
+
+test("equipping max HP gear raises the unit's HP by as much, and undo takes it off again", async () => {
+  const { game, unit } = await board(STANDARD, {}, { hand: ["resistHelm"] });
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [1100, 1100]);
+  game.undo();
+  deepEqual([unit("knight").hp, maxHpOf(unit("knight"))], [1000, 1000]);
+});
+
+test("a preplaced <equip> naming no item is skipped with a warning, and a power leaves nothing", async () => {
+  const { unit, log } = await board([
+    placed("knight", 2, 2, 0, { equip: ["ghostgear", "inferno", "sword"] }),
+  ]);
+  deepEqual(buffNames(unit("knight")), ["sword"]);
+  ok(log.includes('(warning: no item entry for "ghostgear")'));
+});
+
 test("a unit already wearing a piece of gear isn't offered another the same", async () => {
   const { game } = await board(STANDARD, {}, { hand: ["sword", "sword"] });
   game.handleHandClick(0);
@@ -3792,6 +4157,28 @@ test("a spell cast on the board can go anywhere, and hits the enemies where it l
       .startsWith(`inferno explodes at (3,2) for ${lost} total damage`),
   );
   ok(heard("sound/Inferno.mp3"), "its sound plays as it's cast");
+});
+
+test("the dragon breathes down a line: the square it's dropped on and the three before it, each a quarter less than the next", async () => {
+  const { game } = await board(
+    [
+      placed("knight", 0, 0),
+      ...[1, 2, 3, 4, 5].map((x) => placed("orc", x, 2, 1)),
+      placed("orc", 4, 3, 1),
+    ],
+    {},
+    { hand: ["dragon"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(4, 2);
+  const hpAt = (x: number, y: number) =>
+    game.game.units.find((u) => u.x === x && u.y === y)!.hp;
+  // 600 x 0.421875, 0.5625, 0.75 and 1, each rounded to 5.
+  deepEqual(
+    [1, 2, 3, 4, 5].map((x) => hpAt(x, 2)),
+    [745, 665, 550, 400, 1000],
+  );
+  equal(hpAt(4, 3), 1000, "nothing off its line");
 });
 
 test("a spell's hit lands 0.7s after it's cast, and only then does the bar drop", async () => {
@@ -3873,6 +4260,22 @@ test("Soul Harvest shares what it took among your units as if there were three m
     ok(log.includes(`${name} gains 65 HP (max 1065).`));
   }
   deepEqual([unit("crystal").maxHp, unit("crystal").hp], [1000, 1000]);
+});
+
+test("Soul Harvest grows the max HP a unit's gear gives it, and its log says so", async () => {
+  const { game, log, unit } = await board(
+    [
+      placed("knight", 2, 2, 0, { equip: ["resistHelm"] }),
+      placed("orc", 3, 2, 1),
+    ],
+    {},
+    { hand: ["harvest"] },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(3, 2);
+  // 400 / (1 + 3) = 100, onto the helm's 1100.
+  deepEqual([maxHpOf(unit("knight")), unit("knight").hp], [1200, 1200]);
+  ok(log.includes("knight gains 100 HP (max 1200)."));
 });
 
 test("a unit Soul Harvest heals fills its bar a second after the cast, then its +number and three crosses float up", async () => {
@@ -4509,6 +4912,27 @@ test("a crystal looks whole at full health, cracked above half, and broken up at
   );
 });
 
+test("a crystal's look is by the max HP its gear gives it", async () => {
+  const { frames, game } = await board(
+    [
+      placed("crystal", 1, 0, 1, {
+        equip: ["resistHelm"],
+        healthFraction: 0.95,
+      }),
+    ],
+    {},
+    {},
+    [],
+    CRYSTAL_ART,
+    ["crystal"],
+  );
+  // 1045 of 1100: 95 percent.
+  equal(
+    pictureOf(frames.at(-1)!.poses.get(game.game.units[0]!.id)),
+    "cracked-hd.png",
+  );
+});
+
 test("a crystal blows apart as it's knocked out: its destruction effect in front of it, from the hit", async () => {
   const fetched = recordFetches();
   const { game, frames, advance } = await board(
@@ -4657,6 +5081,18 @@ test("at rest a unit stands in IdleFull at full health, Idle when hurt, and Idle
   deepEqual(
     game.game.units.map((u) => clip(u)),
     ["IdleFull", "Idle", "IdleWeak", "Idle", "IdleWeak"],
+  );
+});
+
+test("at rest, full and weak are by the max HP a unit's gear gives it", async () => {
+  const { game, clip } = await artBoard([
+    // 1045 of 1100, and 550 of 1100.
+    placed("knight", 1, 1, 0, { equip: ["resistHelm"], healthFraction: 0.95 }),
+    placed("archer", 2, 1, 0, { equip: ["resistHelm"], healthFraction: 0.5 }),
+  ]);
+  deepEqual(
+    game.game.units.map((u) => clip(u)),
+    ["Idle", "IdleWeak"],
   );
 });
 
@@ -4901,6 +5337,35 @@ test("a script's victory ends the challenge: the screen is told once, the win is
   equal(game.canUndo(), false);
   advance(1000);
   deepEqual(outcomes, ["victory"], "announced once, not every frame");
+});
+
+test("a preplace whose healthFraction leaves it nothing starts as a body, still wearing its gear, and no onKO counts it", async () => {
+  const { game, clip, outcomes, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 6, 2, 1, { healthFraction: 0, equip: ["sword"] }),
+      placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    { script: WIN_ON_KO },
+    [],
+    PUPPET_ART,
+    ["knight", "orc"],
+  );
+  const [body, standing] = game.game.units.filter((u) => u.typeName === "orc");
+  deepEqual(
+    [body!.hp, body!.knockedOut, buffNames(body!)],
+    [0, true, ["sword"]],
+  );
+  equal(clip(body!), "KnockedOutIdle");
+  equal(game.game.koCount, 0);
+  advance(1000);
+  deepEqual(outcomes, [], "not won from the start");
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(standing!.knockedOut, true);
+  equal(game.game.gameOver, "victory");
 });
 
 test("a script's defeat ends it too, and undoing the losing move puts the game back in play", async () => {
@@ -5304,6 +5769,8 @@ test("a hit a barrier soaks up shows no number, and says it was blocked", async 
       consume: "triggered",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
+      onePerCasterPerUnit: false,
+      onePerCaster: false,
     },
     sourceUnitId: orc.id,
   });
@@ -6317,6 +6784,25 @@ test("a slow shot is sped up so it never takes more than half a second", async (
   );
 });
 
+test("a shot's debuff shows its aura as the shot lands, its record's time - not as it's loosed", async () => {
+  const { game, unit, advance } = await board(
+    [placed("slowhexer", 0, 2), placed("orc", 2, 2, 1)],
+    {},
+    {},
+    [],
+    { ...PROJECTILE_ART, ...PUPPET_ART, ...AURA_ART },
+    ["orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(0, 2);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(orc), ["hexed"]);
+  const layers = (frame: RenderState) =>
+    aurasOn(frame, orc).map(([zOrder]) => zOrder);
+  deepEqual(layers(advance(499)), [], "the shot's half second in the air");
+  deepEqual(layers(advance(1)), [-1]);
+});
+
 test("a tumbling lob arcs a tile high and spins, landing in the time its arc sets, not its distance", async () => {
   // Three tiles away, but an Arc + Spin shot is timed as twice its one-tile
   // arc: two tiles, so 0.2s.
@@ -6548,6 +7034,50 @@ test("its bolt flickers across each hop as it goes, a burst flashing on each uni
   frame = advance(800);
   deepEqual(frame.chainBolts, [], "all faded");
   deepEqual(frame.effectFlashes, []);
+});
+
+test("a chain that forks draws both bolts off its target, and both hits land together", async () => {
+  // Shields are Down!'s layout: two dwarves diagonally beside the paladin.
+  const { game, frames, advance } = await board(
+    [
+      placed("windblade", 3, 2),
+      placed("orc", 5, 2, 1),
+      placed("orc", 6, 3, 1),
+      placed("orc", 6, 1, 1),
+    ],
+    {},
+    {},
+    [],
+    CHAIN_ART,
+  );
+  const [target, below, above] = game.game.units.filter(
+    (u) => u.typeName === "orc",
+  );
+  game.handleTileClick(3, 2);
+  game.handleTileClick(5, 2);
+  type At = { x: number; y: number };
+  const hop = (b: { from: At; to: At }) =>
+    `${b.from.x},${b.from.y}->${b.to.x},${b.to.y}`;
+
+  let frame = advance(10);
+  deepEqual(frame.chainBolts.map(hop), ["3,2->5,2"]);
+  frame = advance(150); // 0.16s: one hop in
+  deepEqual(frame.chainBolts.map(hop).sort(), [
+    "3,2->5,2",
+    "5,2->6,1",
+    "5,2->6,3",
+  ]);
+  // The forks' hits land in the same frame, a hop after the target's.
+  const landed = (u: { id: number }) =>
+    frames.at(-1)!.healthBarOpacity.has(u.id);
+  let ms = 160;
+  while (!landed(below!) && ms < 2000) {
+    ms += 10;
+    advance(10);
+  }
+  ok(landed(above!), "the second fork with the first");
+  ok(landed(target!));
+  ok(ms < 160 + 150, "not a hop later still");
 });
 
 test("a chain heal stands a fallen ally back up on the way, and says so", async () => {
@@ -6927,6 +7457,87 @@ test("a harpooned unit changes ring as the harpoon hits, before the yank pulls i
   equal(frame.visualPositions.get(orc.id)!.x, 2, "still waiting on the yank");
 });
 
+/** A buff with an aura that the wearer's next power-using action spends - a scroll's kind. */
+const SPENT_FOCUS = {
+  spec: { ...buff("focus"), aura: "Weaken", consume: "onPowerAction" as const },
+};
+
+test("an attacker's aura for a buff its attack spends stays until the clip's last Attack tag, its record's time", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  knight.buffs = [{ ...SPENT_FOCUS, sourceUnitId: knight.id }];
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  deepEqual(knight.buffs, [], "spent at once in the rules");
+  deepEqual(aurasOn(advance(1), knight), [[-1, 0]], "still showing");
+  deepEqual(aurasOn(advance(498), knight), [[-1, 0]]);
+  deepEqual(aurasOn(advance(1), knight), [[-1, 0]], "fading from here");
+  deepEqual(aurasOn(advance(499), knight), [[-1, 0]]);
+  deepEqual(aurasOn(advance(1), knight), [], "gone 0.5s after the Attack tag");
+});
+
+test("a healer's aura for a buff its heal spends stays until the clip's first Attack tag; what the heal equips shows at once", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("linker", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 7, 2, 1),
+    ],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["linker"],
+  );
+  const linker = unit("linker");
+  linker.buffs = [{ ...SPENT_FOCUS, sourceUnitId: linker.id }];
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  deepEqual(linker.buffs, []);
+  // Its box is its own puppet's, so only the aura's layer is checked.
+  const layers = (frame: RenderState) =>
+    aurasOn(frame, linker).map(([zOrder]) => zOrder);
+  deepEqual(layers(advance(1)), [-1]);
+  deepEqual(layers(advance(298)), [-1]);
+  deepEqual(layers(advance(1)), [-1], "0.3s: link/Ability's Attack tag");
+  deepEqual(layers(advance(499)), [-1], "fading");
+  deepEqual(layers(advance(1)), [], "gone 0.5s after it");
+});
+
+test("a move's stomp shows the enraged side's Bloodrage auras once the walk is over", async () => {
+  const { game, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("berserker", 3, 2, 1, { knockedOut: true }),
+      placed("berserker", 6, 2, 1),
+    ],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["berserker"],
+  );
+  const standing = game.game.units.find(
+    (u) => u.typeName === "berserker" && !u.knockedOut,
+  )!;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(standing.buffs.length, 1, "enraged at once in the rules");
+  deepEqual(aurasOn(advance(1), standing), []);
+  deepEqual(aurasOn(advance(298), standing), []);
+  deepEqual(aurasOn(advance(1), standing), [[-1, 0]], "a tile's 0.3s walk");
+});
+
 test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {
   const { game, frames, unit } = await board(
     STANDARD,
@@ -6939,6 +7550,18 @@ test("a buff with an aura shows it on the unit wearing it, drawn behind it", asy
   game.handleHandClick(0);
   game.handleTileClick(2, 2);
   deepEqual(aurasOn(frames.at(-1)!, unit("knight")), [[-1, 0]]);
+});
+
+test("a preplaced item's aura shows from the first frame, though no tile of it is in the rack", async () => {
+  const { frames, unit } = await board(
+    [placed("knight", 2, 2, 0, { equip: ["scroll"] })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  deepEqual(aurasOn(frames[0]!, unit("knight")), [[-1, 0]]);
 });
 
 test("a paladin wears her own aura's ring under her while she stands - not her allies, not once she's down", async () => {
@@ -7911,6 +8534,652 @@ test("an executing attacker's Ability clip effects load with the board", async (
   ok(fetched.some((url) => url.endsWith("/fx/axeCharge.Puppet")));
 });
 
+/** A sifu at (1,2) and a disciple at (2,3), with art, beside an ogre at (2,2) - and a combo number for each step. */
+async function comboBoard() {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("disciple", 2, 3), placed("ogre", 2, 2, 1)],
+    {},
+    {},
+    [],
+    {
+      ...PUPPET_ART,
+      ...Object.fromEntries(
+        [2, 3, 4, 5, 6, 7].map((n) => [`test/combo${n}.png`, { w: 10, h: 10 }]),
+      ),
+    },
+    ["sifu", "disciple"],
+  );
+  /** The unit on (x, y) strikes the ogre. */
+  const strikeFrom = (x: number, y: number) => {
+    b.game.handleTileClick(x, y);
+    b.game.handleTileClick(2, 2);
+  };
+  return { ...b, strikeFrom, ogre: b.unit("ogre") };
+}
+
+test("a Shaolin unit striking an enemy another struck this turn combos: 200 more, its AttackBig, and the number 2 where it lands", async () => {
+  const { strikeFrom, ogre, unit, clip, advance } = await comboBoard();
+  strikeFrom(1, 2);
+  equal(clip(unit("sifu")), "Attack", "the first strike is no combo");
+  equal(ogre.hp, 3700);
+  advance(3000);
+  await settle();
+  deepEqual(advance(10).castEffects, [], "and shows no number");
+
+  strikeFrom(2, 3);
+  equal(clip(unit("disciple")), "AttackBig");
+  equal(ogre.hp, 3200, "300 + 200");
+  await settle();
+  deepEqual(advance(499).castEffects, [], "not before the hit");
+  const [number, ...rest] = advance(10).castEffects;
+  deepEqual(rest, []);
+  deepEqual(
+    [number!.x, number!.y, number!.layer, pictureOf(number!.pose)],
+    [2, 2, "front", "combo2-hd.png"],
+  );
+});
+
+test("the combo potion heals its ally, and makes its next strike a combo of 2 - its AttackBig and the number - and that strike uses it up", async () => {
+  const { game, unit, clip, advance } = await board(
+    [placed("sifu", 1, 2, 0, { healthFraction: 0.5 }), placed("ogre", 2, 2, 1)],
+    {},
+    { hand: ["comboPotion"] },
+    [],
+    {
+      ...PUPPET_ART,
+      ...Object.fromEntries(
+        [2, 3, 4, 5, 6, 7].map((n) => [`test/combo${n}.png`, { w: 10, h: 10 }]),
+      ),
+    },
+    ["sifu"],
+  );
+  const [sifu, ogre] = [unit("sifu"), unit("ogre")];
+  game.handleHandClick(0);
+  game.handleTileClick(1, 2);
+  equal(sifu.hp, sifu.maxHp, "healed");
+  deepEqual(buffNames(sifu), ["comboPotion"]);
+  advance(3000);
+
+  game.handleTileClick(1, 2);
+  game.handleTileClick(2, 2);
+  equal(clip(sifu), "AttackBig", "a first strike, but a combo of 2");
+  equal(ogre.hp, 4000 - (300 + 200));
+  deepEqual(buffNames(sifu), [], "used up");
+  await settle();
+  advance(499);
+  const [number] = advance(10).castEffects;
+  equal(pictureOf(number!.pose), "combo2-hd.png");
+});
+
+test("a Shaolin combo past its seventh step still strikes harder, but shows no number", async () => {
+  const { strikeFrom, ogre, unit, clip, advance } = await comboBoard();
+  // Seven others have struck it this turn, and it's big enough to take it.
+  ogre.buffs = [90, 91, 92, 93, 94, 95, 96].map((sourceUnitId) => ({
+    spec: COMBO,
+    sourceUnitId,
+  }));
+  ogre.hp = ogre.maxHp = 20000;
+  strikeFrom(1, 2);
+  equal(clip(unit("sifu")), "AttackBig");
+  equal(ogre.hp, 20000 - (300 + 200 * 2 ** 6));
+  await settle();
+  advance(510);
+  await settle();
+  deepEqual(advance(10).castEffects, []);
+});
+
+/** The combo board again, with the ogre drawn and the wisps' art: `wisps(ms)` moves on `ms` and says how opaque each of the ogre's wisps is - see WISP_XML. */
+async function wispBoard() {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("disciple", 2, 3), placed("ogre", 2, 2, 1)],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "disciple", "ogre"],
+  );
+  const ogre = b.unit("ogre");
+  const strikeFrom = (x: number, y: number) => {
+    b.game.handleTileClick(x, y);
+    b.game.handleTileClick(2, 2);
+  };
+  const wisps = (ms: number) =>
+    (b.advance(ms).auraPoses.get(ogre.id) ?? []).map((a) => a.pose[0]!.alpha);
+  return { ...b, ogre, strikeFrom, wisps };
+}
+const nearAll = (actual: number[], expected: number[]) => {
+  equal(actual.length, expected.length);
+  expected.forEach((e, i) => near(actual[i]!, e));
+};
+
+test("a unit the Shaolin strike wears a wisp for each combo debuff, spaced evenly round their loop - each spinning in with its Play, then into its place", async () => {
+  const { strikeFrom, wisps, advance } = await wispBoard();
+  deepEqual(wisps(10), [], "none yet");
+
+  strikeFrom(1, 2);
+  // It comes as the hit lands, 0.5s in (FUN_00435120 at 0x42ed9c).
+  deepEqual(wisps(10), [], "not before the hit");
+  deepEqual(wisps(490), [0.25], "the first spins in");
+  // Halfway through the 0.15s glide from Play's end into the loop:
+  // 0.075s into the loop (0.0375) mixed half and half with Play's 0.25.
+  nearAll(wisps(575), [0.14375]);
+  // Play's 0.5s, then 0.66s into the 2s loop.
+  nearAll(wisps(585), [0.33]);
+  advance(3000);
+  await settle();
+
+  strikeFrom(2, 3);
+  equal(wisps(10).length, 1, "just the first, until the second hit");
+  deepEqual(wisps(490), [0.25, 0.25], "both spin in again");
+  // Half a loop apart: the second starts its loop 1s in.
+  nearAll(wisps(1160), [0.33, 0.83]);
+});
+
+test("the wisps go with their debuffs as the turn ends, each playing its exit - its own lower-case death clip - then gone", async () => {
+  const { game, strikeFrom, wisps, advance } = await wispBoard();
+  strikeFrom(1, 2);
+  wisps(10);
+  advance(3000);
+  game.endTurn();
+  deepEqual(wisps(10), [0.75]);
+  deepEqual(wisps(500), []);
+});
+
+/** The Monk beside two enemies, with `hearts(unit, ms)` moving on `ms` and saying how opaque each heart on `unit` is - see WISP_XML. */
+async function heartBoard() {
+  const b = await board(
+    [placed("abbot", 2, 2), placed("ogre", 3, 2, 1), placed("orc", 2, 3, 1)],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["abbot", "ogre", "orc"],
+  );
+  const hearts = (target: Unit, ms: number) =>
+    (b.advance(ms).auraPoses.get(target.id) ?? [])
+      .filter((a) => a.zOrder === 900)
+      .map((a) => a.pose[0]!.alpha);
+  return { ...b, hearts };
+}
+
+test("the Monk's heart fades off its last target as his hit lands on a new one, and comes up on that", async () => {
+  const { game, unit, hearts, advance } = await heartBoard();
+  const [ogre, orc] = [unit("ogre"), unit("orc")];
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  hearts(ogre, 10);
+  advance(3000);
+  await settle();
+  equal(hearts(ogre, 10).length, 1, "on its first target");
+
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(hearts(ogre, 10).length, 1, "still there before the hit");
+  ok(hearts(ogre, 480)[0]! < 0.75);
+  equal(hearts(orc, 0).length, 0, "not on the new one yet");
+  // The hit lands 0.5s in: its Death clip, at 0.75, for 0.5s, then gone.
+  deepEqual(hearts(ogre, 20), [0.75]);
+  deepEqual(hearts(orc, 0), [0.25], "and it spins in on the new target");
+  deepEqual(hearts(ogre, 490), [0.75]);
+  deepEqual(hearts(ogre, 20), []);
+});
+
+test("an undo puts the heart straight back, with no fade", async () => {
+  const { game, unit, hearts, advance } = await heartBoard();
+  const ogre = unit("ogre");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  hearts(ogre, 10);
+  advance(3000);
+  await settle();
+  game.undo();
+  deepEqual(hearts(ogre, 10), []);
+});
+
+test("two Monks' debuffs on one unit show one heart, and it stays while either does", async () => {
+  const { unit, hearts } = await heartBoard();
+  const ogre = unit("ogre");
+  hearts(ogre, 10);
+  ogre.buffs.push(
+    { spec: MONK_DEBUFF, sourceUnitId: 98 },
+    { spec: MONK_DEBUFF, sourceUnitId: 99 },
+  );
+  equal(hearts(ogre, 10).length, 1);
+  ogre.buffs.pop();
+  equal(hearts(ogre, 1000).length, 1);
+});
+
+/** The Monk beside a shielded ogre and a bare orc, with `shields(unit, ms)` moving on `ms` and saying how opaque each shield on `unit` is - see WISP_XML. */
+async function shieldBoard() {
+  const b = await board(
+    [
+      placed("abbot", 2, 2),
+      placed("ogre", 3, 2, 1, { equip: ["shield"] }),
+      placed("orc", 2, 3, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["abbot", "ogre", "orc"],
+  );
+  const shields = (target: Unit, ms: number) =>
+    (b.advance(ms).auraPoses.get(target.id) ?? [])
+      .filter((a) => a.zOrder === 800)
+      .map((a) => a.pose[0]!.alpha);
+  return { ...b, shields };
+}
+
+test("a shield breaks as the hit lands: its Death clip plays through once, with its shatter, then it's gone", async () => {
+  const { game, unit, shields } = await shieldBoard();
+  const ogre = unit("ogre");
+  equal(shields(ogre, 10).length, 1, "worn from the start");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const whole = shields(ogre, 10);
+  ok(whole[0]! < 0.75, "still whole at the click");
+  deepEqual(shields(ogre, 480), whole, "stopped there, until the hit");
+  equal(timesHeard(SHATTER), 0);
+  // The hit lands 0.5s in: its Death clip, at 0.75, for 0.5s, then gone.
+  deepEqual(shields(ogre, 20), [0.75]);
+  equal(timesHeard(SHATTER), 1, "shatters as it breaks");
+  deepEqual(shields(ogre, 490), [0.75]);
+  equal(timesHeard(SHATTER), 1, "once");
+  deepEqual(shields(ogre, 20), []);
+  deepEqual(shields(ogre, 1000), []);
+  equal(timesHeard(SHATTER), 1);
+});
+
+test("an undo puts a broken shield straight back, with no shards, sound or entrance", async () => {
+  const { game, unit, shields, advance } = await shieldBoard();
+  const ogre = unit("ogre");
+  shields(ogre, 10);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  shields(ogre, 10);
+  advance(3000);
+  await settle();
+  game.undo();
+  const [alpha] = shields(ogre, 10);
+  ok(alpha !== undefined && alpha !== 0.25 && alpha !== 0.75, "just its Idle");
+  equal(timesHeard(SHATTER), 1, "only the break itself");
+});
+
+test("a shield going on comes in with its Play, and doesn't shatter", async () => {
+  const { unit, shields } = await shieldBoard();
+  const orc = unit("orc");
+  deepEqual(shields(orc, 10), []);
+  orc.buffs.push({ spec: SHIELDS, sourceUnitId: 98 });
+  deepEqual(shields(orc, 10), [0.25]);
+  equal(timesHeard(SHATTER), 0);
+});
+
+/** A knight wearing `item`, beside an orc, and an orc carrying nothing but the art's reason to load. */
+async function glowBoard(item: string, zOrder: number) {
+  const b = await board(
+    [
+      placed("knight", 2, 2, 0, { equip: [item] }),
+      placed("orc", 3, 2, 1),
+      placed("knight", 2, 4, 0),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  const [wearer, , bare] = b.game.game.units;
+  const on = (u: Unit, ms: number) =>
+    (b.advance(ms).auraPoses.get(u.id) ?? []).filter(
+      (a) => a.zOrder === zOrder,
+    );
+  return { ...b, wearer: wearer!, bare: bare!, on };
+}
+
+for (const [item, aura, zOrder, squashes] of [
+  ["scrollGlow", "Power", 70, true],
+  ["meatGlow", "PowerSmall", 71, false],
+  ["potionGlow", "ComboPotionAura", 72, true],
+] as const) {
+  test(`a spent ${aura} glow goes at the click, not at the hit, fading out from where it stopped`, async () => {
+    const { game, wearer, on, advance } = await glowBoard(item, zOrder);
+    advance(1000);
+    equal(on(wearer, 10).length, 1);
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    deepEqual(wearer.buffs, []);
+    const start = on(wearer, 0);
+    const alpha = start[0]!.pose[0]!.alpha;
+    ok(alpha > 0);
+    const halfway = on(wearer, 100);
+    near(halfway[0]!.pose[0]!.alpha, alpha * 0.8);
+    if (squashes) {
+      deepEqual(start[0]!.squash, { x: 1, y: 1, about: { x: 5, y: -15 } });
+      const { x, y } = halfway[0]!.squash!;
+      near(x, 0.65);
+      near(y, 2);
+    } else {
+      equal(halfway[0]!.squash, undefined);
+    }
+    const late = on(wearer, 300);
+    near(late[0]!.pose[0]!.alpha, alpha * 0.2);
+    if (squashes) {
+      near(late[0]!.squash!.x, 0.3, "held once there");
+      near(late[0]!.squash!.y, 3);
+    }
+    equal(on(wearer, 100).length, 0, "gone");
+  });
+}
+
+test("a scroll's glow comes in squashed, back to normal over 0.15s", async () => {
+  const { bare, on } = await glowBoard("scrollGlow", 70);
+  deepEqual(on(bare, 10), []);
+  bare.buffs.push({ spec: SCROLL_GLOW, sourceUnitId: bare.id });
+  const at = (ms: number) => on(bare, ms)[0]!.squash;
+  deepEqual(at(1), { x: 0.5, y: 2, about: { x: 5, y: -15 } });
+  const halfway = at(75)!;
+  near(halfway.x, 0.75);
+  near(halfway.y, 1.5);
+  equal(at(75), undefined);
+});
+
+test("a buff's aura with no Death clip stops at the click and fades from that pose as the hit lands", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1)],
+    {},
+    // A scroll in hand loads the Weaken aura's art with the board.
+    { hand: ["scroll"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  knight.buffs = [{ ...SPENT_FOCUS, sourceUnitId: knight.id }];
+  const alpha = (ms: number) =>
+    advance(ms).auraPoses.get(knight.id)![0]!.pose[0]!.alpha;
+  alpha(0); // Seen, playing its entrance...
+  alpha(1000); // ...and on its Idle, whose alpha goes on rising.
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const stopped = alpha(1);
+  ok(stopped > 0);
+  equal(alpha(498), stopped, "held still through the windup");
+  equal(alpha(1), stopped, "the hit: from just there");
+  near(alpha(250), stopped / 2);
+});
+
+test("a hit that knocks a unit out brings its stars in with Play as it lands", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "orc"],
+  );
+  const orc = unit("orc");
+  const stars = (ms: number) =>
+    (advance(ms).auraPoses.get(orc.id) ?? [])
+      .filter((a) => a.zOrder === 1)
+      .map((a) => a.pose[0]!.alpha);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const seen = Array.from({ length: 40 }, () => stars(50));
+  const first = seen.findIndex((s) => s.length > 0);
+  ok(first > 0, "none before the hit");
+  deepEqual(seen[first], [0.25], "Play");
+  ok(seen.at(-1)![0]! !== 0.25, "then its Idle");
+});
+
+test("a stomped body's knocked-out stars play their Death, and it doesn't take up its own aura again", async () => {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("paladin", 2, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "paladin"],
+  );
+  const body = b.unit("paladin");
+  const onLayer = (frame: RenderState, z: number) =>
+    (frame.auraPoses.get(body.id) ?? [])
+      .filter((a) => a.zOrder === z)
+      .map((a) => a.pose[0]!.alpha);
+  equal(onLayer(b.advance(10), 1).length, 1, "first seen, just there");
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(2, 2); // walks onto it
+  const frames = Array.from({ length: 30 }, () => b.advance(50));
+  const stars = frames.map((f) => onLayer(f, 1));
+  const exit = stars.findIndex((s) => s[0] === 0.75);
+  ok(exit > 0, "there until it's stomped");
+  deepEqual(stars.slice(exit, exit + 10), Array(10).fill([0.75]));
+  deepEqual(stars.slice(exit + 10), Array(20 - exit).fill([]));
+  deepEqual(
+    frames.flatMap((f) => onLayer(f, -10)),
+    [],
+    "no Defiance on a body",
+  );
+});
+
+test("an aura on a stomped body plays its Death clip on: the body's still carrying the buff, but its slots are clearing", async () => {
+  const b = await board(
+    [
+      placed("sifu", 1, 2),
+      placed("ogre", 2, 2, 1, { knockedOut: true, equip: ["risingCharm"] }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "ogre"],
+  );
+  const body = b.unit("ogre");
+  const exit = (ms: number) =>
+    (b.advance(ms).auraPoses.get(body.id) ?? [])
+      .filter((a) => a.zOrder === 801)
+      .map((a) => a.pose[0]?.alpha ?? 0); // Clear parts drop out of a pose.
+  exit(10);
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(2, 2); // walks onto it
+  equal(body.buffs.length, 1, "still on it, in the rules");
+  const seen = Array.from({ length: 30 }, () => exit(50));
+  const atFirst = seen.findIndex((a) => a[0] === 0);
+  ok(atFirst > 0, "its Death clip, from the start");
+  ok(seen[atFirst + 5]![0]! > 0, "and on through it");
+});
+
+test("a paladin knocked out fades her own ring away as the hit lands", async () => {
+  const { game, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("paladin", 3, 2, 1, { healthFraction: 0.1 }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight", "paladin"],
+  );
+  const paladin = unit("paladin");
+  const ring = (ms: number) =>
+    (advance(ms).auraPoses.get(paladin.id) ?? []).filter(
+      (a) => a.zOrder === -10,
+    );
+  equal(ring(10).length, 1);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(ring(490).length, 1, "before the hit");
+  const start = ring(10);
+  equal(start.length, 1, "on its way out");
+  ok(ring(250)[0]!.pose[0]!.alpha < start[0]!.pose[0]!.alpha, "going");
+  // A knockout slows the clock for a moment, so step on past it.
+  deepEqual(Array.from({ length: 40 }, () => ring(100)).at(-1), [], "gone");
+});
+
+test("a ring stays through the walk off its square, and plays its Death as the unit lands", async () => {
+  const { game, unit, advance } = await board(
+    [placed("knight", 2, 0)],
+    {},
+    { premiumTiles: [{ type: "Resist", x: 2, y: 0 }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  const ring = (ms: number) =>
+    (advance(ms).auraPoses.get(knight.id) ?? [])
+      .filter((a) => a.zOrder === 1000)
+      .map((a) => a.pose[0]!.alpha);
+  equal(ring(10).length, 1, "on the square");
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  const seen = Array.from({ length: 130 }, () => ring(10));
+  const exit = seen.findIndex((r) => r[0] === 0.75);
+  ok(exit > 10, "there for the walk");
+  ok(seen.slice(0, exit).every((r) => r.length === 1 && r[0]! < 0.75));
+  deepEqual(seen.slice(exit, exit + 49), Array(49).fill([0.75]));
+  deepEqual(seen.at(exit + 51), []);
+});
+
+/** A knight at (2,0), and how opaque each ring on it is `ms` from now - see WISP_XML. */
+async function ringBoard(square: { x: number; y: number }) {
+  const b = await board(
+    [placed("knight", 2, 0)],
+    {},
+    { premiumTiles: [{ type: "Resist", ...square }] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = b.unit("knight");
+  const ring = (ms: number) =>
+    (b.advance(ms).auraPoses.get(knight.id) ?? [])
+      .filter((a) => a.zOrder === 1000)
+      .map((a) => a.pose[0]!.alpha);
+  return { ...b, ring };
+}
+
+test("an undo cuts a ring's exit short, and puts the ring straight back", async () => {
+  const { game, ring } = await ringBoard({ x: 2, y: 0 });
+  ring(10);
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  const seen = Array.from({ length: 80 }, () => ring(10));
+  ok(
+    seen.some((r) => r[0] === 0.75),
+    "on its way out",
+  );
+  game.undo();
+  const back = ring(1);
+  equal(back.length, 1, "the ring, with no exit beside it");
+  ok(back[0]! !== 0.75);
+});
+
+test("an undo of a walk onto a square doesn't send that square's ring off", async () => {
+  const { game, ring, advance } = await ringBoard({ x: 2, y: 2 });
+  deepEqual(ring(10), []);
+  game.handleTileClick(2, 0);
+  game.handleTileClick(2, 2);
+  advance(3000);
+  equal(ring(10).length, 1, "on the square");
+  await settle();
+  game.undo();
+  deepEqual(ring(1), []);
+});
+
+test("a stomped body's wisps go as its Death starts, each playing its exit, rather than circling while it fades", async () => {
+  const b = await board(
+    [placed("sifu", 1, 2), placed("ogre", 2, 2, 1, { knockedOut: true })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["sifu", "ogre"],
+  );
+  const ogre = b.unit("ogre");
+  ogre.buffs.push({ spec: COMBO, sourceUnitId: 99 });
+  const wisps = (ms: number) =>
+    (b.advance(ms).auraPoses.get(ogre.id) ?? [])
+      .filter((a) => a.zOrder === 1000)
+      .map((a) => a.pose[0]!.alpha);
+  wisps(10);
+  b.advance(3000);
+  equal(wisps(10).length, 1, "a body wears its wisps");
+  b.game.handleTileClick(1, 2);
+  b.game.handleTileClick(2, 2); // walks onto it
+  // 50ms at a time: circling on its loop until the stomp lands, then
+  // its 0.5s exit, then nothing - while the body is still fading.
+  const seen = Array.from({ length: 30 }, () => wisps(50));
+  const exit = seen.findIndex((w) => w[0] === 0.75);
+  ok(exit > 0, "circling until it's stomped");
+  ok(seen[exit - 1]![0]! < 0.75);
+  deepEqual(seen.slice(exit, exit + 10), Array(10).fill([0.75]));
+  deepEqual(seen.slice(exit + 10), Array(20 - exit).fill([]));
+});
+
+test("a unit with more combo debuffs than MaxCount still shows five wisps", async () => {
+  const { ogre, wisps } = await wispBoard();
+  ogre.buffs = [90, 91, 92, 93, 94, 95].map((sourceUnitId) => ({
+    spec: COMBO,
+    sourceUnitId,
+  }));
+  equal(wisps(10).length, 5);
+});
+
+test("a wisp whose Idle has no length holds that clip's opening frame once it's spun in, as a still aura does", async () => {
+  const ours = globalThis.fetch;
+  globalThis.fetch = ((input: unknown) =>
+    String(input).endsWith("/wisp/Idle.PuppetAnim")
+      ? Promise.resolve(new Response(STILL_CLIP))
+      : ours(input as RequestInfo)) as typeof fetch;
+  restore.push(() => {
+    globalThis.fetch = ours;
+  });
+  const { ogre, wisps } = await wispBoard();
+  ogre.buffs = [90, 91].map((sourceUnitId) => ({ spec: COMBO, sourceUnitId }));
+  wisps(10);
+  deepEqual(wisps(1000), [1, 1]);
+});
+
+test("after an undo the wisps left just circle, with no spin-in, as the original's rebuild does", async () => {
+  const { game, strikeFrom, wisps, advance } = await wispBoard();
+  strikeFrom(1, 2);
+  advance(3000);
+  await settle();
+  strikeFrom(2, 3);
+  advance(3000);
+  game.undo();
+  const [first] = wisps(10);
+  const [later] = wisps(100);
+  equal(wisps(0).length, 1);
+  // Play holds a steady quarter; the loop moves on.
+  near(later! - first!, 0.05);
+});
+
+test("a Shaolin unit's combo debuffs come off its targets as the turn ends", async () => {
+  const { game, strikeFrom, ogre, advance } = await comboBoard();
+  strikeFrom(1, 2);
+  advance(3000);
+  strikeFrom(2, 3);
+  equal(ogre.buffs.length, 2);
+  game.endTurn();
+  deepEqual(ogre.buffs, []);
+});
+
+test("a board with a Shaolin unit loads its combo numbers before play starts; one without doesn't", async () => {
+  const combos = (urls: string[]) =>
+    urls.filter((url) => url.includes("/Civ/Shaolin/Effects/Combo"));
+  let fetched = recordFetches();
+  await comboBoard();
+  deepEqual(
+    combos(fetched).map((url) => url.split("/").at(-1)),
+    [2, 3, 4, 5, 6, 7].map((n) => `Combo0${n}.Puppet`),
+  );
+  fetched = recordFetches();
+  await board([placed("executioner", 1, 2)]);
+  deepEqual(combos(fetched), []);
+});
+
 test("a witch's bodies take the second attack reticle, a standing enemy the first", async () => {
   const { game, frames } = await board(
     [
@@ -8382,6 +9651,16 @@ const STOMP = "sound/KO_Player_Stomp.mp3";
 const wraithBoard = () =>
   board(GRAVEYARD, {}, {}, [], { ...WRAITH_ART, ...PUPPET_ART }, ["wraith"]);
 
+test("a consume's log gives the wraith's max HP with its gear on", async () => {
+  const { game, log } = await board([
+    placed("wraith", 2, 2, 0, { equip: ["resistHelm"] }),
+    placed("orc", 3, 2, 1, { knockedOut: true }),
+  ]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  ok(log.includes("wraith consumes orc (max HP 1200, Power 350). AP: 4"));
+});
+
 test("a wraith can take aim at a knocked-out body, the enemy's or its own side's", async () => {
   const { game, unit } = await board(GRAVEYARD);
   game.handleTileClick(2, 2);
@@ -8511,6 +9790,7 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
     'Heal-cross art not found: "HealingCross"',
     'Swap smoke art not found: "NinjaSmoke_Top"',
     'Health-bar art not found: "background"',
+    'Health-bar art not found: "debuff"',
   ]) {
     ok(warned(text), text);
   }
@@ -8873,23 +10153,25 @@ test("a unit's art stands where its type's anchor hangs its puppet's box, mirror
 // --- more combat detail -------------------------------------------------------
 
 test("the dragon's breath lands 1.2s in on its own column and sooner a column off; the typhoon 0.3s in, a little later each column out", async () => {
-  const cast = async (power: string) => {
+  /** Casts `power` on (x, 2), with orcs on 3,2 and 4,2: the one in column `x` and the one a column off. */
+  const cast = async (power: string, x: number) => {
     const b = await board(
       [placed("knight", 0, 0), placed("orc", 3, 2, 1), placed("orc", 4, 2, 1)],
       {},
       { hand: [power] },
     );
+    const orcs = b.game.game.units.filter((u) => u.typeName === "orc");
+    const onColumn = orcs.find((u) => u.x === x)!;
+    const oneOff = orcs.find((u) => u !== onColumn)!;
     b.game.handleHandClick(0);
-    b.game.handleTileClick(3, 2);
-    const [onColumn, oneOff] = b.game.game.units.filter(
-      (u) => u.typeName === "orc",
-    );
+    b.game.handleTileClick(x, 2);
     const hit = (u: { id: number }) =>
       b.frames.at(-1)!.healthBarOpacity.has(u.id);
-    return { ...b, onColumn: onColumn!, oneOff: oneOff!, hit };
+    return { ...b, onColumn, oneOff, hit };
   };
 
-  let b = await cast("dragon");
+  // On 4,2: its line runs back over 3,2.
+  let b = await cast("dragon", 4);
   b.advance(640);
   equal(b.hit(b.oneOff), false);
   b.advance(20); // 0.66s: 0.9 - 0.25 a column
@@ -8903,7 +10185,7 @@ test("the dragon's breath lands 1.2s in on its own column and sooner a column of
   // the column each unit ends up in (the visuals read the unit's x after
   // the executor has moved it, 0x4302c5) - the orcs from 3,2 and 4,2 on
   // 5,2 and 6,2.
-  b = await cast("typhoon");
+  b = await cast("typhoon", 3);
   deepEqual([b.onColumn.x, b.oneOff.x], [5, 6]);
   b.advance(410);
   equal(b.hit(b.onColumn), false);
@@ -8979,13 +10261,13 @@ test("a unit a spell kills outright fades from its own column's hit, not the spe
   );
   const skeleton = unit("skeleton");
   game.handleHandClick(0);
-  game.handleTileClick(4, 2); // a column off: its hit lands at 0.65s
+  game.handleTileClick(6, 2); // a column past it: its hit lands at 0.65s
   const opacityAfter = (ms: number) => advance(ms).unitOpacity.get(skeleton.id);
   equal(opacityAfter(640), undefined, "not hit yet");
   near(opacityAfter(60)!, 0.9, "0.05s into its 0.5s fade");
 });
-test("a spell's hit can leave a debuff on what it hits, shown by its aura, and the log says so", async () => {
-  const { game, log, frames, unit } = await board(
+test("a spell's hit can leave a debuff on what it hits, shown by its aura as the hit lands, and the log says so", async () => {
+  const { game, log, frames, unit, advance } = await board(
     STANDARD,
     {},
     { hand: ["hex"] },
@@ -8997,7 +10279,11 @@ test("a spell's hit can leave a debuff on what it hits, shown by its aura, and t
   game.handleTileClick(3, 2);
   deepEqual(buffNames(unit("orc")), ["hex"]);
   ok(log.includes("orc gains hex."));
-  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [[-1, 0]]);
+  // A cast's hit lands 0.7s in (castHitDelay); its record's auras with it
+  // (FUN_00435120 at 0x4303bd).
+  deepEqual(aurasOn(frames.at(-1)!, unit("orc")), [], "not before its hit");
+  deepEqual(aurasOn(advance(699), unit("orc")), []);
+  deepEqual(aurasOn(advance(1), unit("orc")), [[-1, 0]]);
 });
 
 test("an attack that hits twice makes its target flinch at the first hit, and resolves at the second", async () => {
@@ -9100,7 +10386,7 @@ test("a spell's ending starts 2s after it's cast, in game time, even after an at
   game.handleTileClick(3, 2); // an attack that doesn't win
   advance(2000);
   game.handleHandClick(0);
-  game.handleTileClick(4, 0); // a column off the skeleton: its hit at 0.65s
+  game.handleTileClick(6, 0); // a column past the skeleton: its hit at 0.65s
   advance(650);
   advance(800); // its death's slow motion: 0.08s
   advance(1260); // 1.99s, its 0.5s fade long over
@@ -10242,6 +11528,19 @@ test("a side with a pool shows its percentage; one without shows how many units 
   );
 });
 
+test("a pool's percentage is of the max HP its units' gear gives them", async () => {
+  const { frames } = await bannerBoard([
+    ...STANDARD,
+    placed("crystal", 2, 1, 1, {
+      victoryHealthPool: true,
+      equip: ["resistHelm"],
+      healthFraction: 0.95,
+    }),
+  ]);
+  // 1045 of 1100.
+  equal(sidesOf(frames.at(-1)!)[1]!.number, "95%");
+});
+
 test("with the victory pool switched off, both sides count their units", async () => {
   const { frames } = await bannerBoard(WITH_CRYSTAL, {
     useVictoryHealthPool: false,
@@ -10368,6 +11667,35 @@ test("only a tap on one of your own pieces leaves the touch up: a tile in the ra
     "an empty slot",
   );
   equal(await held([0, 0, 0], WITH_CRYSTAL, ["crystal"]), false, "a crystal");
+});
+
+test("the Monk's debuff: the bar's end shows the quarter his hit took off the max, from the hit", async () => {
+  const { game, advance, unit } = await artBoard(
+    [placed("abbot", 2, 2), placed("orc", 3, 2, 1)],
+    ["abbot", "orc"],
+  );
+  const orc = unit("orc");
+  game.handleTileClick(2, 2);
+  // A touch puts the bars up; let go, and the attack goes in while the
+  // orc's still shows.
+  game.touchBegan(null, 3, 2);
+  advance(50);
+  game.touchEnded(true);
+  game.handleTileClick(3, 2);
+  // 300 off 1000 is 700, under the new 750: it keeps 700.
+  equal(orc.hp, 700);
+  const before = advance(60);
+  ok(before.healthBarOpacity.has(orc.id));
+  equal(before.healthBarLoss.has(orc.id), false, "not before the hit");
+  const after = advance(700);
+  equal(after.healthBarLoss.get(orc.id), 0.25, "from the hit");
+});
+
+test("the bar's striped end is HP_Debuff.png", async () => {
+  const { frames } = await board(STANDARD, {}, {}, [], {
+    "HP_Debuff.png": { w: 78, h: 11 },
+  });
+  equal(frames.at(-1)!.healthBarImages.debuff?.naturalWidth, 78);
 });
 
 test("a touch snaps every bar to its unit's health now, even mid-hit", async () => {
@@ -11040,6 +12368,17 @@ test("a type with no strings falls back on its own name and class, and an empty 
   equal(content.help, "");
 });
 
+test("a card shows the max HP a unit's gear gives it", async () => {
+  const b = await bioBoard([
+    placed("knight", 2, 2, 0, { equip: ["resistHelm", "spikePlate"] }),
+  ]);
+  doubleTap(b, 2, 2);
+  const { content } = biosIn(b.advance(0))[0]!;
+  equal(content.hp, "1200/");
+  deepEqual(content.maxHp, { text: "1200", tone: "up" });
+  equal(content.fill, 1);
+});
+
 test("a card shows a unit's stats as they stand, not its type's: HP lost, a buff, a square", async () => {
   const b = await bioBoard([placed("knight", 2, 2)], {
     premiumTiles: [{ type: "Speed", x: 2, y: 2 }],
@@ -11345,6 +12684,22 @@ test("nothing shows a helper icon until the board's touched: then what each unit
   frame = b.advance(50);
   equal(frame.helperIconOpacity, 0);
   equal(frame.helperIcons.size, 0);
+});
+
+test("a preplaced item's helper icon shows too: its art loads with the board, though no tile of it is in the rack", async () => {
+  const b = await board(
+    [
+      placed("knight", 2, 2, 0, { equip: ["iconblade"] }),
+      placed("orc", 6, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["knight", "orc", "iconblade"],
+  );
+  b.game.touchBegan(null, 5, 0);
+  equal(b.advance(100).helperIcons.get(b.unit("knight").id)!.length, 1);
 });
 
 test("a press partway through the icons' fade turns them round from where they've got to", async () => {

@@ -26,8 +26,26 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
+    onePerCaster: false,
     ...over,
   };
+}
+
+/** Gear like the shipped armor: max HP x1.1 (`<Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect>`), 100 on a 1000 HP unit. */
+export function armorSpec(over: Partial<BuffSpec> = {}): BuffSpec {
+  return buffSpec({
+    name: "armor",
+    effects: [
+      {
+        kind: "modifyStat",
+        stat: "maxHitpoints",
+        mode: "multiply",
+        value: 1.1,
+      },
+    ],
+    ...over,
+  });
 }
 
 export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
@@ -103,6 +121,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     soulLeech: false,
     raiseDead: null,
     deploysOntoBodies: false,
+    deploysOnBoard: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -118,6 +137,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
     ongoing: null,
+    comboCapable: false,
     ...rest,
     attack: {
       knockback: 0,
@@ -138,6 +158,8 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      assaultBoost: 1,
+      aoeAttach: false,
       execute: false,
       repeatedAttackBonus: 0,
       backstabMultiplier: 0,

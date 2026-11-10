@@ -244,7 +244,7 @@ test("the divisions: a plain click opens the division's screen, with the press s
   deepEqual(played, [PRESS_SOUND]); // and only the plain click sounds
 });
 
-test("the divisions: only the Council, Dark Elves, Dwarves, Tribe and Team Fortress open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
+test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress and Shaolin open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
   // Every division the shipped files list, by its real name.
   restoreFetch = mockFetch({
     ...ROUTES,
@@ -271,7 +271,7 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe and Team Fortr
       UNCHECKED,
       UNCHECKED,
       UNCHECKED,
-      LOCKED,
+      UNCHECKED,
       LOCKED,
     ],
   );
@@ -293,7 +293,7 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe and Team Fortr
     { screen: "challenges", pack: "meet-the-dwarves" },
     { screen: "challenges", pack: "meet-the-tribe" },
     { screen: "challenges", pack: "meet-team-fortress" },
-    "Meet the Shaolin isn't built yet.",
+    { screen: "challenges", pack: "meet-the-shaolin" },
     "Challenge Collection isn't built yet.",
   ]);
   ok(toast.classList.contains("visible"));

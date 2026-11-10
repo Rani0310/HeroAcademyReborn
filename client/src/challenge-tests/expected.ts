@@ -1,6 +1,6 @@
 // What every challenge shares, Meet the Council's, Meet the Dark Elves',
-// Meet the Dwarves', Meet the Tribe's and Meet Team Fortress's: the sounds
-// and notes they all use, Step builders
+// Meet the Dwarves', Meet the Tribe's, Meet Team Fortress's and Meet the
+// Shaolin's: the sounds and notes they all use, Step builders
 // for the ordinary cases, and the two stretches every one of them plays
 // the same way - running out of action points, and the ending after a
 // win. Each challenge's own file has the rest.
@@ -34,6 +34,14 @@
 // boards, with one action point left, the search only tried what could
 // still win: an attack, a dock item, or a walk onto a body or a train's
 // switch.
+//
+// Meet the Shaolin's boards were searched the same way, through the real
+// controller, trying everything offered at every action point except a
+// plain walk to an empty square on the last one (it can't knock out or
+// stomp anything, and every win needs one or the other). Lines and the
+// orders to test are picked as for the Tribe. Lines that use the dock's
+// scroll on Teamwork Counts (challenge120) aren't tested: the puzzle deals
+// none (see that file).
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
@@ -118,6 +126,8 @@ export const DWARVES = "meet-the-dwarves";
 export const TRIBE = "meet-the-tribe";
 /** Team Fortress's division, for nextBoard(). */
 export const TF2 = "meet-team-fortress";
+/** The Shaolin's division, for nextBoard(). */
+export const SHAOLIN = "meet-the-shaolin";
 
 /**
  * Three sounds TF2 puppets name that the shipped data doesn't have: the
@@ -134,6 +144,25 @@ export const TF2_SOUNDS_MISSING = [
   `missing: HeroAcademySteam/data/${file}`,
   `console.warn: Sound "${file}" can't be played: 404`,
 ]);
+
+/**
+ * Four sounds Shaolin puppets name that can't be had: the Shadow's two
+ * have no file, and two more are named without the folder or the right
+ * spelling (SHL_Death.mp3 outside sound/, which serve.py won't serve
+ * either). A board loads its side's whole deck, so every Shaolin board
+ * misses all four - a known gap on each of their tests.
+ */
+export const SHAOLIN_SOUNDS_MISSING = [
+  "sound/Chn-Shadow_Consume.mp3",
+  "sound/Chn-Shadow_Birth.mp3",
+  "sound/Shl_Damage.mp3",
+  "SHL_Death.mp3",
+]
+  .flatMap((file) => [
+    `missing: HeroAcademySteam/data/${file}`,
+    `console.warn: Sound "${file}" can't be played: 404`,
+  ])
+  .concat("serve.py wouldn't serve it: HeroAcademySteam/data/SHL_Death.mp3");
 
 /** Where "Next Challenge" goes: `puzzle`'s board, in the same division, `pack`. */
 export function nextBoard(puzzle: string, pack = "meet-the-council"): Route {
@@ -204,11 +233,18 @@ function startOf(unit: string): string {
  * A unit's Move clip plays footsteps, but for these: the phantom flies
  * (DE-Phantom.Puppet's Character_Movement_Flying), and the wraith's tier
  * puppets (DE-Wraith1-4.Puppet, the ones database.xml names) carry no
- * movement sound at all - only the unused DE-Wraith.Puppet has one.
+ * movement sound at all - only the unused DE-Wraith.Puppet has one. The
+ * Shaolin's own walk their own steps, except the Shadow, which floats
+ * in silence.
  */
 const MOVE_SOUNDS: Record<string, string[]> = {
   phantom: ["sound/Character_Movement_Flying.mp3"],
   wraith: [],
+  "sh-monk": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-poisoner": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-sword": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-taoist": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-shadow": [],
 };
 
 /**

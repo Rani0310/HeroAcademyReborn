@@ -1,6 +1,6 @@
 import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
-import type { GameState, Unit } from "./state.js";
-import { inBounds, unitAt, roundToFive, createUnit } from "./state.js";
+import type { GameState, Unit, ActiveBuff } from "./state.js";
+import { inBounds, unitAt, roundToFive, createUnit, maxHpOf } from "./state.js";
 import {
   blockerOf,
   mitigate,
@@ -30,9 +30,8 @@ import { soulsGained, SOUL_LEECH_MAX_HP } from "./soul-leech.js";
 // barrier absorption, and on-hit buff attach/consume (AttachProto,
 // ConsumeType). Chain jumps (wizard) would add more entries to `hits` the
 // same way AoE does; the rest of the pipeline doesn't change when they
-// do. Healing lives in heal.ts. Still TODO from <AttackInfo>: conditional
-// damage bonuses (backstab, assaultBoost, ...); cutdownBonus and execute
-// are done.
+// do. Healing lives in heal.ts. Of <AttackInfo>'s conditional damage
+// bonuses, backstab, assaultBoost, cutdownBonus and execute are done.
 
 /**
  * A structured record of one thing that happened during a move, for
@@ -99,6 +98,22 @@ export interface Hit {
   knockbackTo?: GridPos;
   /** True if a barrier buff ate the hit (damage forced to 0). */
   blockedByBarrier: boolean;
+  /** Where this hit stands in its unit's Combination Strike (see comboCount) - 0 when the striker isn't ComboCapable. From 2 it earns comboBonus and the client shows the number. */
+  combo: number;
+  /** For a chain's link after its target, where its bolt reaches it from (see chainArc). Absent for the target, whose bolt comes from the attacker, and for every other hit. */
+  chainLink?: ChainLink;
+}
+
+/**
+ * Where a chain's bolt reaches a unit from: the unit it forked off, and how
+ * many hops into the chain that is - FUN_0044eb30's `+0xc`/`+0x10`, which
+ * the resolver copies into the hit's record (`+0xbc`/`+0xc0`,
+ * 0x447522-0x447536). The visuals draw the bolt from that unit
+ * (FUN_004339d0 at 0x433c88) and land the hit 0.15s a hop in (0x42ebb3).
+ */
+export interface ChainLink {
+  fromId: number;
+  depth: number;
 }
 
 /** A buff to staple onto `unitId` when the result is applied. */
@@ -171,21 +186,35 @@ export interface AreaCastSpec {
   knockback: number;
   attachOnHit: BuffSpec[];
   /**
-   * For a power aimed at a unit rather than a tile (the Pulverizer): that
-   * unit takes the full hit and the rest of the blast `aoeDamageConservation`
-   * of it, and with `aoeOnlyAgainstCrystals` there's no rest of the blast
-   * unless the target is a crystal. Absent for a power dropped on a tile,
-   * where everything in the blast takes the full hit.
+   * For a power aimed at a unit rather than a tile (the Pulverizer): with
+   * `aoeOnlyAgainstCrystals` there's no rest of the blast unless that unit
+   * is a crystal. Absent for a power dropped on a tile.
    */
   primaryTarget?: {
     unitId: number;
-    aoeDamageConservation: number;
     aoeOnlyAgainstCrystals: boolean;
   };
+  /**
+   * The caster type's AOEDamageConservation. Each unit in the blast takes
+   * it to the power of its distance in squares from `impact` - the larger
+   * of the two offsets - so the square aimed at takes the full hit
+   * (FUN_0044e760, called with the unit's square and the impact at
+   * 0x42c53e). The dragon's 0.75 falls off down its line; the Pulverizer's
+   * splash, a square off its target, takes its ⅓. Absent: 1, the AttackInfo
+   * constructor's, and everyone takes the full hit.
+   */
+  aoeDamageConservation?: number;
   /** For a power that hands what its blast took to the caster's side (Soul Harvest). Absent for every other power. */
   transferToAllies?: TransferToAllies;
-  /** The caster type's `<BonusRange>` box (see UnitStats.bonusRange), which the blast reaches on top of `aoeRadius` - the train's column. Absent: no box, as for every dock power. */
+  /** The caster type's `<BonusRange>` box (see UnitStats.bonusRange), which the blast reaches on top of `aoeRadius` - the train's column, the dragon's line. Absent: no box. */
   bonusRange?: BonusRange;
+  /**
+   * `<AsymmetricTargeting/>` on the caster type (`+0x19e & 4`, 0x48fefd):
+   * for a player-1 caster the case turns `bonusRange` round left to right,
+   * to `-xMax..-xMin` (0x42c216-0x42c266), so the dragon's line runs back
+   * toward whichever side cast it.
+   */
+  asymmetricTargeting?: boolean;
   /** `<AutoStomp/>` on the caster type (see UnitStats.autoStomp): whoever the cast knocks out is stomped, and so is a body on `impact`. */
   autoStomp?: boolean;
   /** `<Vaporize/>` on the caster type (see UnitStats.vaporize): every body in the blast is stomped. */
@@ -296,6 +325,8 @@ export interface TargetShare {
   damageFactor: number;
   /** The most the hit may be before Defense/Resist - see CAST_ALLY_HP_FLOOR. Absent: no limit. */
   incomingCap?: number;
+  /** For a chain's link after its target: where its bolt comes from (see chainArc). */
+  link?: ChainLink;
 }
 
 /**
@@ -477,7 +508,7 @@ interface ChainHop {
  */
 function healRank(unit: Unit): number {
   if (unit.knockedOut) return 0;
-  return unit.hp < unit.maxHp ? 1 : 2;
+  return unit.hp < maxHpOf(unit) ? 1 : 2;
 }
 
 /**
@@ -513,8 +544,23 @@ function betterHop(a: ChainHop, b: ChainHop): boolean {
  * that keeps closest to the way the attack was thrown - the smallest angle
  * between caster -> target and last struck -> candidate - so the bolt
  * carries on across the board rather than doubling back (see betterHop).
- * Up to `chain.jumps` hops, each at `chain.falloff` times the previous
- * one's factor. Line of sight isn't checked - the bolt arcs unit to unit.
+ *
+ * Each link carries on to the best `chain.splitCount` of those, one after
+ * the other, each with one jump fewer - depth first, `chain.jumps` deep
+ * (0x44eee8-0x44ef3d). A split of 1, every chain but the Windblade's, is
+ * a single path; her 2 forks off her target to both enemies beside it.
+ * What a link has to choose from is fixed as it's reached, so a unit an
+ * earlier branch has listed since is still carried on from, but listed
+ * once. Each unit then takes `chain.falloff` once more than the one listed
+ * before it: the resolver counts the falloff by the unit's place in the
+ * list (`[ebp-0xf4]`, 0x446b95), not its depth - so the Windblade's second
+ * fork takes a quarter. Line of sight isn't checked - the bolt arcs unit
+ * to unit.
+ *
+ * Each link's `link` says where its bolt comes from: the unit it forked
+ * off, and how many hops in (see ChainLink), so both of the Windblade's
+ * forks come off her target at once. A unit reached again takes the later
+ * one, as the original rewrites its entry.
  */
 export function chainArc(
   state: GameState,
@@ -523,24 +569,23 @@ export function chainArc(
   chain: ChainSpec,
   canHeal?: (unit: Unit) => boolean,
 ): TargetShare[] {
-  const out: TargetShare[] = [];
-  const struck = new Set<number>([attacker.id, target.id]);
+  const links: Unit[] = [target];
+  const linkOf = new Map<Unit, ChainLink>();
   const useGrid = attacker.stats.attack.aoeUsesGridDistance;
   const heading = { x: target.x - attacker.x, y: target.y - attacker.y };
-  let from = target;
-  let factor = 1;
 
-  for (let jump = 0; jump < chain.jumps; jump++) {
-    let best: ChainHop | null = null;
+  const reach = (from: Unit, jumpsLeft: number): void => {
+    if (jumpsLeft < 1) return;
+    const hops: ChainHop[] = [];
     for (const unit of state.units) {
-      if (struck.has(unit.id)) continue;
+      if (links.includes(unit)) continue;
       if (canHeal) {
         if (unit.player !== attacker.player || !canHeal(unit)) continue;
       } else if (unit.knockedOut || unit.player === attacker.player) {
         continue;
       }
       if (!withinRadius(unit, from, chain.radius, useGrid)) continue;
-      const hop = {
+      hops.push({
         unit,
         rank: canHeal ? healRank(unit) : 0,
         dist: manhattanDistance(unit, from),
@@ -548,16 +593,25 @@ export function chainArc(
           x: unit.x - from.x,
           y: unit.y - from.y,
         }),
-      };
-      if (best === null || betterHop(hop, best)) best = hop;
+      });
     }
-    if (best === null) break;
+    hops.sort((a, b) => (betterHop(a, b) ? -1 : 1));
+    for (const { unit } of hops.slice(0, chain.splitCount)) {
+      if (!links.includes(unit)) links.push(unit);
+      linkOf.set(unit, {
+        fromId: from.id,
+        depth: chain.jumps - jumpsLeft + 1,
+      });
+      reach(unit, jumpsLeft - 1);
+    }
+  };
+  reach(target, chain.jumps);
+
+  let factor = 1;
+  return links.slice(1).map((unit) => {
     factor *= chain.falloff;
-    out.push({ unit: best.unit, damageFactor: factor });
-    struck.add(best.unit.id);
-    from = best.unit;
-  }
-  return out;
+    return { unit, damageFactor: factor, link: linkOf.get(unit) };
+  });
 }
 
 /**
@@ -598,8 +652,10 @@ interface HitResolutionParams {
   /** Ordinary knockback shoves away from the attacker; a radial/area one shoves away from the impact tile - either way, this is that origin. */
   shoveOrigin: GridPos;
   attachOnHit: BuffSpec[];
-  /** The one unit `attachOnHit` goes on: an attack's own target. The original's resolver attaches an attack's AttachProto only to the unit it was aimed at (FUN_004460d0: 0x4465c7 flags it, 0x446f6c checks it), not to the rest of its blast or chain. Absent: every unit hit takes it (an area cast). */
+  /** The one unit `attachOnHit` goes on: an attack's own target. The original's resolver attaches an attack's AttachProto only to the unit it was aimed at (FUN_004460d0: 0x4465c7 flags it, 0x446f6c checks it), not to the rest of its blast or chain - unless `aoeAttach`. Absent: every unit hit takes it (an area cast). */
   attachTargetId?: number;
+  /** An attack's AttackSpec.aoeAttach: `attachOnHit` goes on every unit it hits, its target or not (0x446f75-0x446f7f). */
+  aoeAttach?: boolean;
   /** Credited as each attached buff's caster; defaults to the hit unit itself (a bare-tile area cast has no attacking unit to credit). */
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
@@ -639,6 +695,45 @@ export function isBackstab(attacker: Unit, victim: Unit): boolean {
 const EXECUTE_BONUS = 1_000_000;
 
 /**
+ * The Shaolin's Combination Strike: "Each unique unit that damages an
+ * opponent in the same turn deals successively higher damage." Every
+ * Shaolin attack leaves a `comboDebuff` on the unit it's aimed at, one per
+ * caster, worn until that turn ends. A ComboCapable `attacker`'s hit on
+ * `victim` is then the n-th of its combo, where n is one more than the
+ * combo debuffs `victim` wears - or 1, when one of them is `attacker`'s
+ * own, as its second strike adds nothing (the original's FUN_0044cf10,
+ * which counts buffs with an effect of type 12, Combo, collecting their
+ * casters at `+0x58`). An `attacker` carrying the combo potion, whose
+ * SuperCombo is effect type 13, is one further along - `FUN_0044bb70(
+ * attacker, 0xd)` adds 1 - so even its first strike on a unit is the 2nd
+ * of a combo.
+ */
+export function comboCount(attacker: Unit, victim: Unit): number {
+  const casters = victim.buffs
+    .filter((b) => b.spec.effects.some((e) => e.kind === "combo"))
+    .map((b) => b.sourceUnitId);
+  const potion = attacker.buffs.some((b) =>
+    b.spec.effects.some((e) => e.kind === "superCombo"),
+  );
+  return (
+    (casters.includes(attacker.id) ? 0 : casters.length) + (potion ? 1 : 0) + 1
+  );
+}
+
+/** COMBO_BONUS doubles with each step of a combo past the first (a double, 0x52c1e0). */
+const COMBO_BONUS = 200;
+
+/**
+ * The flat damage the `n`-th hit of a combo gets on top:
+ * `trunc(float32(2^(n-2)) x 200)` from 2 on - 200, 400, 800... - and
+ * nothing before (FUN_004460d0 at 0x446d83-0x446dbd, `_CIpow` with 2.0
+ * at 0x52c168).
+ */
+export function comboBonus(n: number): number {
+  return n > 1 ? Math.trunc(Math.fround(2 ** (n - 2)) * COMBO_BONUS) : 0;
+}
+
+/**
  * The shared core of both `resolveAttack` and `resolveAreaCast`: mitigate
  * damage, absorb it with a barrier if the target has one, apply knockback,
  * flag KOs, staple on-hit buffs, and build the matching `GameEvent`s - for
@@ -667,6 +762,7 @@ function resolveHits(
     shoveOrigin,
     attachOnHit,
     attachTargetId,
+    aoeAttach = false,
     attachSourceId,
     crystalBonus = 0,
     cutdownBonus = 0,
@@ -684,30 +780,42 @@ function resolveHits(
   let hpRemoved = 0;
   let backstab = false;
 
-  for (const { unit, damageFactor, incomingCap } of targets) {
+  for (const { unit, damageFactor, incomingCap, link } of targets) {
     // The original multiplies every factor together (as a float32), scales
     // power by that, adds the hit's flat bonus, and truncates - one whole
     // number is what reaches mitigation (re/README.md "Damage formula").
     // The warrior's execute makes it EXECUTE_BONUS for a Wounded unit
     // (FUN_004460d0 at 0x446c5d); the axe thrower's cut-down bonus is
-    // added for one that isn't Wounded yet (0x446d20).
-    const flat = isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus;
+    // added for one that isn't Wounded yet (0x446d20); a Shaolin's combo
+    // bonus is added for whichever unit it strikes (0x446d65), counted
+    // on that unit's own combo debuffs, a chain's links too.
+    const combo = striker?.stats.comboCapable ? comboCount(striker, unit) : 0;
+    const flat =
+      (isWounded(unit) ? (execute ? EXECUTE_BONUS : 0) : cutdownBonus) +
+      comboBonus(combo);
     // A backstab multiplies in with the rest (0x446ea0).
     const stabbed = !!striker && isBackstab(striker, unit);
     if (stabbed) backstab = true;
     const stab = stabbed ? striker.stats.attack.backstabMultiplier : 1;
+    // So does the striker's assault boost, on the crystal its attack is
+    // aimed at (0x446aa5-0x446abd, 0x446ea6).
+    const assault =
+      !!striker && unit.stats.victoryUnit && unit.id === attachTargetId
+        ? striker.stats.attack.assaultBoost
+        : 1;
     const raw = Math.trunc(
-      power * Math.fround(multiplier * damageFactor * stab) + flat,
+      power * Math.fround(multiplier * damageFactor * stab * assault) + flat,
     );
     const incoming =
       incomingCap === undefined ? raw : Math.max(0, Math.min(raw, incomingCap));
     // A crystal takes the crystal squares' bonus on top, after its own
-    // Defense/Resist and scaled only by this hit's AoE/chain share - not
-    // the melee/ranged multiplier (FUN_004460d0 at 0x446eb7). A hit too
-    // weak to do anything gets none of it (FUN_00448a70 bails first).
+    // Defense/Resist and scaled only by this hit's AoE/chain share and the
+    // assault boost - not the melee/ranged multiplier (FUN_004460d0 at
+    // 0x446eb7-0x446ecf). A hit too weak to do anything gets none of it
+    // (FUN_00448a70 bails first).
     const bonus =
       unit.stats.victoryUnit && incoming >= 1
-        ? Math.trunc(crystalBonus * Math.fround(damageFactor))
+        ? Math.trunc(crystalBonus * Math.fround(damageFactor * assault))
         : 0;
     // Like every HP change, it lands on a multiple of 5 (see roundToFive):
     // the wizard's second chain hop, 112, takes 110.
@@ -737,14 +845,122 @@ function resolveHits(
       }
     }
 
+    // A hit that does anything goes through the HP pool (FUN_00448a70 at
+    // 0x448e81-0x448eba, FUN_004490e0), which keeps HP within 0 and the
+    // max HP: one on a unit above its max - its armor just destroyed -
+    // brings it down to the max at least.
     const hpBefore = unit.hp;
-    const hpAfter = Math.max(0, hpBefore - damage);
+    let hpAfter =
+      damage > 0
+        ? Math.min(maxHpOf(unit), Math.max(0, hpBefore - damage))
+        : hpBefore;
+    // The leech takes what the damage function returned (FUN_00448a70),
+    // not what the buffs below take on top.
+    hpRemoved += hpBefore - hpAfter;
+
+    // Its consume and attach events follow its damage event.
+    const buffEvents: GameEvent[] = [];
+    if (hpAfter < hpBefore) {
+      const removedHere: BuffRemoval[] = [];
+      const attachedHere: BuffAttachment[] = [];
+      // Taking damage burns the target's on-damage buffs
+      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
+      for (const buff of unit.buffs) {
+        const c = buff.spec.consume;
+        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
+          removedHere.push({ unitId: unit.id, buffName: buff.spec.name });
+          buffEvents.push({
+            type: "buffConsumed",
+            unitId: unit.id,
+            buffName: buff.spec.name,
+          });
+        }
+      }
+      // ...and staples on whatever this hit carries (priestess ->
+      // weaken, bazooka -> physicalWeaknessDebuff) - an attack's only on
+      // the unit it was aimed at, unless it has AOEAttach (the
+      // Windblade's on every unit her chain hits).
+      const attaches =
+        attachTargetId === undefined || unit.id === attachTargetId || aoeAttach
+          ? attachOnHit
+          : [];
+      for (const buffSpec of attaches) {
+        const sourceUnitId = attachSourceId ?? unit.id;
+        // A second combo debuff from the same caster doesn't go on
+        // (OnePerCasterPerUnit, FUN_0044b8d0).
+        if (
+          buffSpec.onePerCasterPerUnit &&
+          unit.buffs.some(
+            (b) =>
+              b.spec.name === buffSpec.name && b.sourceUnitId === sourceUnitId,
+          )
+        ) {
+          continue;
+        }
+        // A <OnePerCaster/> one (the Monk's debuff) first takes its
+        // caster's last one off whoever wears it, so a caster has one out
+        // at a time (FUN_0044cc70 at 0x44cd37, the board's FUN_00478a10 ->
+        // FUN_0044c7b0).
+        if (buffSpec.onePerCaster) {
+          for (const other of state.units) {
+            if (
+              other.buffs.some(
+                (b) =>
+                  b.spec.name === buffSpec.name &&
+                  b.sourceUnitId === sourceUnitId,
+              )
+            ) {
+              const removal = {
+                unitId: other.id,
+                buffName: buffSpec.name,
+                sourceUnitId,
+              };
+              if (other.id === unit.id) removedHere.push(removal);
+              else consumed.push(removal);
+              buffEvents.push({
+                type: "buffConsumed",
+                unitId: other.id,
+                buffName: buffSpec.name,
+              });
+            }
+          }
+        }
+        // A hit that knocks its unit out puts nothing on it: the equip
+        // routine refuses a body for anything without <CanRevive>
+        // (FUN_0044b7d0 at 0x44b8a6-0x44b8b5, type +0x198 & 4), and no
+        // attack's AttachProto has it. OnePerCaster's removal above comes
+        // first (FUN_0044cc70 at 0x44cd37), so it still happens.
+        if (hpAfter <= 0) continue;
+        attachedHere.push({ unitId: unit.id, spec: buffSpec, sourceUnitId });
+        buffEvents.push({
+          type: "buffAttached",
+          unitId: unit.id,
+          buffName: buffSpec.name,
+        });
+      }
+      // Each goes on through the equip routine, which runs a buff's HP
+      // through the pool even when it heals nothing (FUN_0044bef0 at
+      // 0x44c0ac-0x44c106): HP comes down to the max with it on. The
+      // Monk's debuff takes a 1200 HP knight's max to 950 as it lands, so
+      // his 120 hit on him at full leaves him on 950 - 250 in all.
+      if (attachedHere.length > 0) {
+        hpAfter = Math.min(
+          hpAfter,
+          maxHpOf({
+            ...unit,
+            buffs: buffsAfter(unit.buffs, removedHere, attachedHere),
+          }),
+        );
+      }
+      consumed.push(...removedHere);
+      attached.push(...attachedHere);
+    }
+
     // A hit reports the HP it actually took off, not its full size: a
     // 300 hit on a knight with 260 left shows 260. The original's damage
     // function returns the pool's actual change too (FUN_00448a70).
     damage = hpBefore - hpAfter;
     const knockedOut = hpAfter <= 0 && !unit.knockedOut;
-    hpRemoved += damage;
 
     const hit: Hit = {
       unitId: unit.id,
@@ -753,6 +969,8 @@ function resolveHits(
       hpAfter,
       knockedOut,
       blockedByBarrier,
+      combo,
+      ...(link && { chainLink: link }),
     };
 
     if (damage > 0) {
@@ -763,39 +981,7 @@ function resolveHits(
         hpBefore,
         hpAfter,
       });
-
-      // Taking damage burns the target's on-damage buffs
-      // (poisonerDebuff, physicalWeaknessDebuff, beer)...
-      for (const buff of unit.buffs) {
-        const c = buff.spec.consume;
-        if (c === "onDamaged" || (c === "onDamagedPhysical" && isPhysical)) {
-          consumed.push({ unitId: unit.id, buffName: buff.spec.name });
-          events.push({
-            type: "buffConsumed",
-            unitId: unit.id,
-            buffName: buff.spec.name,
-          });
-        }
-      }
-      // ...and staples on whatever this hit carries (priestess ->
-      // weaken, bazooka -> physicalWeaknessDebuff) - an attack's only on
-      // the unit it was aimed at.
-      const attaches =
-        attachTargetId === undefined || unit.id === attachTargetId
-          ? attachOnHit
-          : [];
-      for (const buffSpec of attaches) {
-        attached.push({
-          unitId: unit.id,
-          spec: buffSpec,
-          sourceUnitId: attachSourceId ?? unit.id,
-        });
-        events.push({
-          type: "buffAttached",
-          unitId: unit.id,
-          buffName: buffSpec.name,
-        });
-      }
+      events.push(...buffEvents);
     }
 
     // Knockback applies whether or not the hit was lethal - a killed unit
@@ -1004,7 +1190,7 @@ export function resolveAttack(
     power = Math.trunc(
       power *
         Math.fround(spec.corpseExplosion) *
-        Math.fround(target.maxHp / target.stats.hitpoints),
+        Math.fround(maxHpOf(target) / target.stats.hitpoints),
     );
   }
   const {
@@ -1036,6 +1222,7 @@ export function resolveAttack(
       shoveOrigin,
       attachOnHit: spec.attachOnHit,
       attachTargetId: target.id,
+      aoeAttach: spec.aoeAttach,
       attachSourceId: attacker.id,
       crystalBonus: crystalDamageBonus(view, attacker.player),
       cutdownBonus: spec.cutdownBonus,
@@ -1085,6 +1272,15 @@ export function resolveAttack(
       events.push({ type: "buffConsumed", ...removal });
     }
   }
+  // Its ConsumeType Attack ones - the combo potion - go with any attack,
+  // whatever it hit: the same burn's second argument, which only the
+  // resolver sets (1 at 0x447b14; a heal and an ally ability pass 0),
+  // takes ConsumeType 13 (0x44e971-0x44e97a).
+  for (const b of attacker.buffs.filter((b) => b.spec.consume === "onAttack")) {
+    const removal = { unitId: attacker.id, buffName: b.spec.name };
+    consumed.push(removal);
+    events.push({ type: "buffConsumed", ...removal });
+  }
   for (const removal of consumedAlongside(state, consumed)) {
     consumed.push(removal);
     events.push({ type: "buffConsumed", ...removal });
@@ -1106,7 +1302,7 @@ export function resolveAttack(
     );
     leechHeal = Math.min(
       wanted,
-      attacker.maxHp + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
+      maxHpOf(attacker) + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
     );
   }
   const attackerHpAfter = attackerHpBefore + leechHeal;
@@ -1114,8 +1310,8 @@ export function resolveAttack(
     events.push({
       type: "maxHp",
       unitId: attacker.id,
-      before: attacker.maxHp,
-      after: attacker.maxHp + gained * SOUL_LEECH_MAX_HP,
+      before: maxHpOf(attacker),
+      after: maxHpOf(attacker) + gained * SOUL_LEECH_MAX_HP,
     });
   }
   if (leechHeal > 0) {
@@ -1300,11 +1496,11 @@ function sweepAside(
 /**
  * Works out an AoE spell dropped straight onto a board tile with no
  * attacking unit (a dock "power" like inferno/typhoon) - every non-KO'd
- * enemy of the caster within `cast.aoeRadius` of `impact` takes the same
- * full hit (unlike an attacking unit's AoE, there's no single "primary"
- * target getting more than its splash neighbours - that's how these spells
- * actually read). The caster's own units are spared, as the action
- * executor's CastPower case (FUN_0042bb40 case 8,
+ * enemy of the caster within `cast.aoeRadius` of `impact`, or its
+ * `bonusRange` box, takes the hit, scaled by its distance from `impact`
+ * (see AreaCastSpec.aoeDamageConservation; every power but the dragon and
+ * the Pulverizer leaves it at 1, the full hit). The caster's own units are
+ * spared, as the action executor's CastPower case (FUN_0042bb40 case 8,
  * re/findings/steam_ally_ability_big_0042bb40.c) skips any unit on the
  * power's own team unless its AttackInfo has AOEFriendlyFire (`+0x54`).
  * Not ported: it also hits an `<AttackableByAll/>` unit (the bamboo) on
@@ -1314,9 +1510,10 @@ function sweepAside(
  *
  * The train (see train.ts) is a cast like any other, by its TrainHazard
  * type, and uses the rest of what the case does: a `bonusRange` box on top
- * of the radius (withinBlast), friendly fire that can't take one of the
- * caster's own units below CAST_ALLY_HP_FLOOR, and `vaporize`/`autoStomp`
- * stomps (see AreaCastResult.stomped).
+ * of the radius (withinBlast) - which the dragon has too, its line -
+ * friendly fire that can't take one of the caster's own units below
+ * CAST_ALLY_HP_FLOOR, and `vaporize`/`autoStomp` stomps (see
+ * AreaCastResult.stomped).
  */
 export function resolveAreaCast(
   state: GameState,
@@ -1331,20 +1528,24 @@ export function resolveAreaCast(
     if (!primary) throw new Error(`resolveAreaCast: no unit with id ${unitId}`);
     if (aoeOnlyAgainstCrystals && !primary.stats.victoryUnit) radius = 0;
   }
-  const box = cast.bonusRange ?? NO_BONUS_RANGE;
+  const { xMin, xMax, yMin, yMax } = cast.bonusRange ?? NO_BONUS_RANGE;
+  const box =
+    cast.asymmetricTargeting && cast.casterPlayer === 1
+      ? { xMin: -xMax, xMax: -xMin, yMin, yMax }
+      : { xMin, xMax, yMin, yMax };
   const blast = state.units.filter(
     (u) =>
       (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
       withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
   );
+  const conservation = cast.aoeDamageConservation ?? 1;
   const targets: TargetShare[] = blast
     .filter((u) => !u.knockedOut)
     .map((unit) => ({
       unit,
       damageFactor:
-        cast.primaryTarget && unit !== primary
-          ? cast.primaryTarget.aoeDamageConservation
-          : 1,
+        conservation **
+        Math.max(Math.abs(unit.x - impact.x), Math.abs(unit.y - impact.y)),
       incomingCap:
         unit.player === cast.casterPlayer
           ? unit.hp - CAST_ALLY_HP_FLOOR
@@ -1430,7 +1631,7 @@ export function resolveAreaCast(
     : [];
   for (const t of transfers) {
     if (t.maxHpGain > 0) {
-      const before = state.units.find((u) => u.id === t.unitId)!.maxHp;
+      const before = maxHpOf(state.units.find((u) => u.id === t.unitId)!);
       events.push({
         type: "maxHp",
         unitId: t.unitId,
@@ -1496,7 +1697,7 @@ function transferToAllies(
   if (share <= 0) return [];
   return allies.map((ally) => {
     const maxHpGain = transfer.raisesMaxHp ? share : 0;
-    const maxHp = ally.maxHp + maxHpGain;
+    const maxHp = maxHpOf(ally) + maxHpGain;
     const hpAfter = ally.knockedOut
       ? Math.min(
           maxHp,
@@ -1560,6 +1761,27 @@ function applyHits(
     if (unit) attachBuff(unit, spec, sourceUnitId);
   }
   return died;
+}
+
+/** `buffs` once `removals` are taken off (as dropBuffs takes them) and `attachments` put on, in that order - what a hit unit wears after it. */
+function buffsAfter(
+  buffs: readonly ActiveBuff[],
+  removals: readonly BuffRemoval[],
+  attachments: readonly BuffAttachment[],
+): ActiveBuff[] {
+  const after = buffs.slice();
+  for (const { buffName, sourceUnitId } of removals) {
+    const i = after.findIndex(
+      (b) =>
+        b.spec.name === buffName &&
+        (sourceUnitId === undefined || b.sourceUnitId === sourceUnitId),
+    );
+    if (i !== -1) after.splice(i, 1);
+  }
+  for (const { spec, sourceUnitId } of attachments) {
+    after.push({ spec, sourceUnitId });
+  }
+  return after;
 }
 
 /** Takes each of `removals` off its unit (mutating `state`): one buff of that name, the first it finds, for each. */

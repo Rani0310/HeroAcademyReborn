@@ -33,7 +33,7 @@ const DB = `<database>
     <MoveRange>3</MoveRange><MinRange>2</MinRange><MaxRange>2</MaxRange><AOERadius>1</AOERadius>
     <RoleBonus>1.5</RoleBonus><PremiumBonus>1.2</PremiumBonus><BigAttackMultiplierThreshold>1.6</BigAttackMultiplierThreshold><MaxCharge>3</MaxCharge><DeployCost>0</DeployCost><DamageType>magical</DamageType><ActionCost>2</ActionCost>
     <CanHeal bindingHeal="0.5" AllowFullHealthTarget="true" allowCrystalHealing="true" AttachHealProto="poison"/>
-    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/>
+    <CanRevive hpMultiplier="0.25"/><HealRangeMultiplier>1.5</HealRangeMultiplier><DiesOnKnockOut/><SoulLeech/><Bloodrage></Bloodrage><APForStomp/><AutoKnockback/><ComboCapable/>
     <Puppet>Civ/Human/Knight/Knight</Puppet>
     <SelectSound>sound/Game_Select_Character.mp3</SelectSound>
     <PickUpSound>sound/Game_Pickup_CharacterTile_Generic.mp3</PickUpSound>
@@ -41,11 +41,11 @@ const DB = `<database>
     <AttackInfo knockback="1" rangedOnlyKnockback="" leechPercentage="0.5" radialKnockback="true"
                 arcingKnockback="true" MagnetRange="2" Intercept="4" whirlwind=""
                 AOEDamageConservation="0.25" ignoresBlockers="" pierceMultiplier="0.5"
-                chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly=""
+                chainRadius="2" chainJumps="3" chainFalloff="0.6" chainHealOnly="" chainSplitCount="2"
                 meleeDamageMultiplier="0.5" rangedDamageMultiplier="0.75"
                 meleeAnim="AttackMelee" rangedAnim="AttackThrow"
                 AOEOnlyAtRange="true" AOEReplaceWithBlockers="true"
-                corpseExplosion="0.5" cutdownBonus="200" execute="" RepeatedAttackBonus="50" BackstabMultiplier="4"
+                corpseExplosion="0.5" cutdownBonus="200" assaultBoost="1.25" AOEAttach="true" execute="" RepeatedAttackBonus="50" BackstabMultiplier="4"
                 ChargeCost="2">
       <AttachProto>poison</AttachProto>
       <AttachProto>ghostbuff</AttachProto>
@@ -97,6 +97,8 @@ const DB = `<database>
     </Puppet>
     <DeployToEntityState>KnockedOut</DeployToEntityState>
   </entity>
+
+  <entity name="bamboolike"><DeployInfo DisallowDeployZone="">GameBoard</DeployInfo><DeployToEntityState>KnockedOut</DeployToEntityState></entity>
 
   <entity name="crystallike"><CantTeleportWith/><Inanimate/><VictoryUnit/><NotEquippable/><NotKnockbackable/><NotHealable/><IgnoresEquipClassRestrictions/><CanDualWield/><NotSelectable/></entity>
 
@@ -190,6 +192,10 @@ const DB = `<database>
   <entity name="b_dmg"><Type>buff</Type><BuffInfo><ConsumeType>Damaged</ConsumeType></BuffInfo></entity>
   <entity name="b_dmgp"><Type>buff</Type><BuffInfo><ConsumeType>DamagedPhysical</ConsumeType></BuffInfo></entity>
   <entity name="bloodrageBuff"><Type>buff</Type><BuffInfo><ConsumeType>PowerUsingAction</ConsumeType><ConsumesAllOthers/></BuffInfo></entity>
+  <entity name="comboDebuff"><Type>buff</Type><BuffInfo><Effect type="Combo"/><ConsumeType>EndOfTurn</ConsumeType><OnePerCasterPerUnit/></BuffInfo></entity>
+  <entity name="armorlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect></BuffInfo></entity>
+  <entity name="monklike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">0.75</Effect><OnePerCaster/></BuffInfo></entity>
+  <entity name="comboPotionlike"><Type>buff</Type><BuffInfo><Effect type="heal" target="Hitpoints" relativity="absolute">1000</Effect><Effect type="SuperCombo"/><ConsumeType>Attack</ConsumeType><Aura>ComboPotionAura</Aura></BuffInfo></entity>
 
   <entity name="weapon">
     <Type>gear</Type>
@@ -211,6 +217,15 @@ const DB = `<database>
     <DeployInfo>GameBoard</DeployInfo>
     <DeployEffect>Effects/FX-Inferno</DeployEffect>
     <AttackInfo knockback="2"><AttachProto>poison</AttachProto></AttackInfo>
+  </entity>
+
+  <entity name="dragonlike">
+    <Type>power</Type>
+    <Power>600</Power>
+    <AttackInfo AOEDamageConservation="0.75"/>
+    <AOERadius>0</AOERadius>
+    <BonusRange XMin="-3" XMax="0" Y="0"/>
+    <DeployInfo>GameBoard</DeployInfo>
   </entity>
 
   <entity name="shatter">
@@ -283,6 +298,8 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
   deepEqual(buffs.get("poison"), {
     name: "poison",
@@ -299,6 +316,8 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     ],
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
   // BuffInfo missing entirely
   deepEqual(buffs.get("plainbuff"), {
@@ -308,6 +327,8 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
   // BuffInfo present, no ConsumeType
   equal(buffs.get("buffNoConsume")!.consume, "never");
@@ -317,6 +338,24 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   equal(buffs.get("b_dmgp")!.consume, "onDamagedPhysical");
   // <ConsumesAllOthers/> (only bloodrageBuff has it)
   equal(buffs.get("bloodrageBuff")!.consumesAllOthers, true);
+  // The Shaolin's combo debuff: its Combo effect, gone at the turn's end,
+  // one per caster per unit.
+  const combo = buffs.get("comboDebuff")!;
+  deepEqual(combo.effects, [{ kind: "combo" }]);
+  equal(combo.consume, "endOfTurn");
+  equal(combo.onePerCasterPerUnit, true);
+  // The combo potion: its SuperCombo (the heal is the item's, not the
+  // buff's), used up by its carrier's next attack.
+  const potion = buffs.get("comboPotionlike")!;
+  deepEqual(potion.effects, [{ kind: "superCombo" }]);
+  equal(potion.consume, "onAttack");
+  // <OnePerCaster/>: the Monk's debuff, and only where it's written.
+  equal(buffs.get("monklike")!.onePerCaster, true);
+  equal(buffs.get("comboDebuff")!.onePerCaster, false);
+  // Gear's max HP: armor's MaxHitpoints x1.1.
+  deepEqual(buffs.get("armorlike")!.effects, [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
+  ]);
 });
 
 test("loadDatabase: an <Ongoing> heal - the TF2 medic's link - with what it leaves out starting as a type does, and what its link gives", async () => {
@@ -403,6 +442,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(knight.soulLeech, true);
   equal(knight.apForStomp, true);
   equal(knight.autoKnockback, true);
+  equal(knight.comboCapable, true);
   // <Bloodrage> means the bloodrageBuff spec itself.
   equal(knight.bloodrage, buffs.get("bloodrageBuff"));
   deepEqual(knight.heal, {
@@ -434,12 +474,14 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeReplaceWithBlockers: true,
     corpseExplosion: 0.5,
     cutdownBonus: 200,
+    assaultBoost: 1.25,
+    aoeAttach: true,
     execute: true, // the attribute's presence alone, value unread
     repeatedAttackBonus: 50,
     backstabMultiplier: 4,
     chargeCost: 2,
     attachOnHit: [buffs.get("poison")], // "ghostbuff" is unknown -> dropped
-    chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true },
+    chain: { radius: 2, jumps: 3, falloff: 0.6, healOnly: true, splitCount: 2 },
     meleeDamageMultiplier: 0.5,
     rangedDamageMultiplier: 0.75,
     meleeAnim: "AttackMelee",
@@ -452,6 +494,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("chainonly")!.attack.aoeDamageConservation, 1);
   equal(db.get("chainonly")!.attack.corpseExplosion, 0);
   equal(db.get("chainonly")!.attack.cutdownBonus, 0);
+  equal(db.get("chainonly")!.attack.assaultBoost, 1);
+  equal(db.get("chainonly")!.attack.aoeAttach, false);
   equal(db.get("chainonly")!.attack.execute, false);
   equal(db.get("chainonly")!.attack.chargeCost, 0);
   deepEqual(db.get("chainonly")!.attack.chain, {
@@ -459,6 +503,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     jumps: 2,
     falloff: 1,
     healOnly: false,
+    splitCount: 1, // the AttackInfo constructor's
   });
 
   // Heal-only-by-flag fallbacks: a bare <CanHeal/> can't revive, has no
@@ -527,6 +572,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
       consume: "never",
       consumesAllOthers: false,
       unequipWithOngoingEnd: false,
+      onePerCasterPerUnit: false,
+      onePerCaster: false,
     },
     range: 1,
   });
@@ -555,6 +602,7 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(bare.notKnockbackable, false);
   equal(bare.notHealable, false);
   equal(bare.autoKnockback, false);
+  equal(bare.comboCapable, false);
   equal(bare.aura, null);
   equal(bare.bloodrage, null);
   equal(bare.canDualWield, false);
@@ -572,6 +620,10 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
   equal(db.get("nameless")!.raiseDead, null);
   equal(bare.deploysOntoBodies, false);
   equal(db.get("wraithlike")!.deploysOntoBodies, true);
+  equal(bare.deploysOnBoard, false);
+  equal(db.get("wraithlike")!.deploysOnBoard, false);
+  equal(db.get("bamboolike")!.deploysOnBoard, true);
+  equal(db.get("bamboolike")!.deploysOntoBodies, true);
   deepEqual(bare.attack, {
     knockback: 0,
     rangedOnlyKnockback: false,
@@ -591,6 +643,8 @@ test("loadDatabase: reads stats, resolves AttachProto buffs, applies fallbacks",
     aoeReplaceWithBlockers: false,
     corpseExplosion: 0,
     cutdownBonus: 0,
+    assaultBoost: 1, // the AttackInfo constructor's
+    aoeAttach: false,
     execute: false,
     repeatedAttackBonus: 0,
     backstabMultiplier: 0,
@@ -638,6 +692,12 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(inferno.buff, null); // a "power" has no BuffInfo of its own
   deepEqual(inferno.attack.attachOnHit, [buffs.get("poison")]);
   equal(inferno.attack.knockback, 2);
+  deepEqual(inferno.bonusRange, { xMin: 0, xMax: 0, yMin: 0, yMax: 0 });
+
+  // The dragon's line: the three squares before the one aimed at.
+  const dragon = powerups.get("dragonlike")!;
+  deepEqual(dragon.bonusRange, { xMin: -3, xMax: 0, yMin: 0, yMax: 0 });
+  equal(dragon.attack.aoeDamageConservation, 0.75);
 
   const shatter = powerups.get("shatter")!;
   equal(shatter.kind, "power");
@@ -711,6 +771,8 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
     consume: "never",
     consumesAllOthers: false,
     unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
+    onePerCaster: false,
   });
 
   // <DeployInfo>DeployZone</DeployInfo> spelled out explicitly (as some
@@ -785,18 +847,26 @@ test("loadAuras: keyed by type, skips typeless rows, fills missing fields", asyn
   restore = mockFetch({
     "s.xml": `<settings>
       <Aura type="Weaken"><Effect>Effects/Weaken01</Effect><ZOrder>-1</ZOrder><OffsetY>12</OffsetY></Aura>
+      <Aura type="ComboDebuff"><MaxCount>5</MaxCount><Effect>Civ/Shaolin/Effects/ComboWisp</Effect></Aura>
       <Aura type="Shields"/>
       <Aura/>
     </settings>`,
   });
   const auras = await loadAuras("s.xml");
-  equal(auras.size, 2);
+  equal(auras.size, 3);
   deepEqual(auras.get("Weaken"), {
     effect: "Effects/Weaken01",
     zOrder: -1,
     offsetY: 12,
+    maxCount: 0,
   });
-  deepEqual(auras.get("Shields"), { effect: "", zOrder: 0, offsetY: 0 });
+  equal(auras.get("ComboDebuff")!.maxCount, 5);
+  deepEqual(auras.get("Shields"), {
+    effect: "",
+    zOrder: 0,
+    offsetY: 0,
+    maxCount: 0,
+  });
 });
 
 test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips incomplete rows", async () => {
@@ -1020,7 +1090,12 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       <includeTeam>orcs</includeTeam>
       <board>
         <Art gridOffsetX="-2.0" gridOffsetY="1.5">GameBoard02.pvr</Art>
-        <preplace name="knight" x="4" y="0" player="1"/>
+        <preplace name="knight" x="4" y="0" player="1">
+          <equip>armor</equip>
+          <equip> weapon </equip>
+          <equip></equip>
+          <equip>resistHelm</equip>
+        </preplace>
         <preplace name="witch" x="3" y="2" player="0" healthFraction="0.2" knockedOut="true" enraged="true"/>
         <preplace name="Crystal" x="0" y="2" player="0" victoryHealthPool="true"/>
         <premiumTiles><premiumTile type="Power" x="4" y="2"/><premiumTile type="SendTrain" x="1" y="3" linkTarget="3"/></premiumTiles>
@@ -1063,6 +1138,8 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       knockedOut: false,
       enraged: false,
       victoryHealthPool: false,
+      // In order, trimmed, the empty one left out.
+      equip: ["armor", "weapon", "resistHelm"],
     },
     {
       name: "witch",
@@ -1073,6 +1150,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       knockedOut: true,
       enraged: true,
       victoryHealthPool: false,
+      equip: [],
     },
     {
       name: "Crystal",
@@ -1083,6 +1161,7 @@ test("loadPuzzle: board art, preplaced units, premium tiles, teams, and script",
       knockedOut: false,
       enraged: false,
       victoryHealthPool: true,
+      equip: [],
     },
   ]);
   // A SendTrain square's linkTarget comes along; no other square has one.

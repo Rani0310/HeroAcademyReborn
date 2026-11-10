@@ -12,13 +12,14 @@ import {
   isBackstab,
 } from "../combat.js";
 import { mitigate, resolveDamage, computeAttackTargets } from "../queries.js";
-import { cloneState } from "../state.js";
+import { cloneState, maxHpOf } from "../state.js";
 import {
   createUnit,
   unitStats,
   gameState,
   gameSettings,
   buffSpec,
+  armorSpec,
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
@@ -1134,7 +1135,13 @@ test("chain: a jump hit takes no on-hit debuff - only the aimed unit does", () =
   const sword = createUnit(
     "sw",
     chainAttack({
-      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+      chain: {
+        radius: 1,
+        jumps: 1,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
       attachOnHit: [physicalWeakness()],
     }),
     0,
@@ -1356,6 +1363,42 @@ test("crystal squares: the bonus shares an AoE splash's cut but not the ranged m
   );
 });
 
+test("assault boost: the demoman's 1.25 multiplies a hit on the crystal he's aimed at, crystal squares' bonus and all, but not a crystal his splash catches", () => {
+  const demoman = createUnit(
+    "d",
+    unitStats({
+      power: 200,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5, assaultBoost: 1.25 },
+    }),
+    0,
+    1,
+    2,
+  );
+  const aimedAt = crystal(3, 2);
+  const beside = crystal(4, 2);
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 3, 1);
+  const ally = createUnit("b", unitStats(), 0, 0, 0);
+  const state = crystalBoard(
+    [demoman, aimedAt, beside, knight, ally],
+    [{ type: "VictoryDamageAdd", x: 0, y: 0 }],
+  );
+  const damageById = (at: number) =>
+    Object.fromEntries(hitsOf(state, demoman.id, at));
+
+  deepEqual(damageById(aimedAt.id), {
+    [aimedAt.id]: 625, // 200 x 1.25, + 300 x 1.25
+    [beside.id]: 250, // 200 x 0.5, + 300 x 0.5
+    [knight.id]: 100,
+  });
+  // Aimed at the knight, both crystals are only splashed.
+  deepEqual(damageById(knight.id), {
+    [knight.id]: 200,
+    [aimedAt.id]: 250,
+    [beside.id]: 250,
+  });
+});
+
 test("crystal squares: an enemy on a Crystal Boost square can cancel a weak hit on its crystal", () => {
   const attacker = createUnit("a", unitStats({ power: 100 }), 0, 5, 2);
   const target = crystal(6, 2);
@@ -1499,6 +1542,401 @@ test("cutdown: a unit without it gets nothing extra", () => {
     resolveAttack(gameState([thrower, target]), thrower.id, target.id).hits[0]
       .damage,
     200,
+  );
+});
+
+/** database.xml's `comboDebuff`: Combo, gone at the turn's end, one per caster per unit. */
+const comboDebuff = buffSpec({
+  name: "comboDebuff",
+  aura: "ComboDebuff",
+  effects: [{ kind: "combo" }],
+  consume: "endOfTurn",
+  onePerCasterPerUnit: true,
+});
+
+/** A Shaolin unit: 200 Power, melee, ComboCapable, leaving a comboDebuff with each hit. */
+const shaolin = (x: number, y: number, attack: Partial<AttackSpec> = {}) =>
+  createUnit(
+    "sh-monk",
+    unitStats({
+      power: 200,
+      comboCapable: true,
+      attack: { attachOnHit: [comboDebuff], ...attack },
+    }),
+    0,
+    x,
+    y,
+  );
+
+/** `attacker` strikes `target`, the result applied: that hit. */
+const strike = (
+  state: ReturnType<typeof gameState>,
+  attacker: { id: number },
+  target: { id: number },
+) => {
+  const result = resolveAttack(state, attacker.id, target.id);
+  applyAttackResult(state, result);
+  return result.hits[0];
+};
+
+test("combo: each further Shaolin unit to strike the same enemy adds 200, then 400, then 800", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const strikers = [shaolin(3, 2), shaolin(5, 2), shaolin(4, 1), shaolin(4, 3)];
+  const state = gameState([...strikers, target]);
+
+  deepEqual(
+    strikers.map((s) => {
+      const hit = strike(state, s, target);
+      return [hit.combo, hit.damage];
+    }),
+    [
+      [1, 200],
+      [2, 400],
+      [3, 600],
+      [4, 1000],
+    ],
+  );
+  equal(target.buffs.length, 4); // one debuff from each
+});
+
+test("combo: a unit's second strike adds nothing and leaves no second debuff, but the next unit's still counts", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const [a, b, c] = [shaolin(3, 2), shaolin(5, 2), shaolin(4, 1)];
+  const state = gameState([a, b, c, target]);
+
+  strike(state, a, target);
+  strike(state, b, target);
+  const again = strike(state, a, target);
+  deepEqual([again.combo, again.damage], [1, 200]);
+  deepEqual(
+    target.buffs.map((buff) => buff.sourceUnitId),
+    [a.id, b.id],
+  );
+  deepEqual([strike(state, c, target).combo], [3]);
+});
+
+/** database.xml's `monkDebuff`: max HP x0.75, its caster's one out at a time. */
+const monkDebuff = buffSpec({
+  name: "monkDebuff",
+  aura: "MonkDebuff",
+  effects: [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 0.75 },
+  ],
+  onePerCaster: true,
+});
+
+/** Teamwork Counts' knight: 1000 HP, Defense 40, in armor and a resist helm (1200 max). */
+const geared = (x: number, y: number) => {
+  const knight = createUnit(
+    "knight",
+    unitStats({ hitpoints: 1000, defense: 40 }),
+    1,
+    x,
+    y,
+  );
+  knight.buffs.push(
+    { spec: armorSpec(), sourceUnitId: knight.id },
+    { spec: armorSpec({ name: "resistHelm" }), sourceUnitId: knight.id },
+  );
+  knight.hp = 1200;
+  return knight;
+};
+
+test("the Monk's debuff: his hit on a full knight takes 120, then the debuff brings him down to his new max - 250 in all", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const knight = geared(4, 2);
+  const state = gameState([monk, knight]);
+  const result = resolveAttack(state, monk.id, knight.id);
+  deepEqual([result.hits[0].damage, result.hits[0].hpAfter], [250, 950]);
+  ok(
+    result.events.some(
+      (e) => e.type === "damage" && e.amount === 250 && e.hpAfter === 950,
+    ),
+  );
+  applyAttackResult(state, result);
+  deepEqual([knight.hp, maxHpOf(knight)], [950, 950]);
+});
+
+test("the Monk's debuff: a hurt unit already under the new max keeps what the hit left, and a knocked-out one stays at 0", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const knight = geared(4, 2);
+  knight.hp = 700;
+  const state = gameState([monk, knight]);
+  deepEqual(strike(state, monk, knight).hpAfter, 580); // 700 - 120
+  knight.hp = 100;
+  const blow = resolveAttack(state, monk.id, knight.id).hits[0];
+  deepEqual([blow.hpAfter, blow.knockedOut], [0, true]);
+});
+
+test("the Monk's debuff: the leech counts the hit's damage, not what the debuff takes on top", () => {
+  const monk = shaolin(4, 3, {
+    attachOnHit: [monkDebuff],
+    leechPct: 0.5,
+  });
+  monk.hp = 500;
+  const knight = geared(4, 2);
+  const result = resolveAttack(gameState([monk, knight]), monk.id, knight.id);
+  equal(result.hits[0].damage, 250);
+  equal(result.leechHeal, 60); // half of 120
+});
+
+test("a hit on a unit above its max HP takes it down to the max at least - the HP pool's cap - and one that does nothing leaves it", () => {
+  // Its armor gone (so no equip): 1100 left of a 1000 max.
+  const knight = createUnit("knight", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const striker = createUnit("s", unitStats({ power: 50 }), 0, 3, 2);
+  const state = gameState([striker, knight]);
+  const hitAt = (hp: number) => {
+    knight.hp = hp;
+    const { damage, hpAfter } = resolveAttack(state, striker.id, knight.id)
+      .hits[0];
+    return [damage, hpAfter];
+  };
+  // 50 off 1100 is 1050, held to 1000: it takes 100.
+  deepEqual(hitAt(1100), [100, 1000]);
+  // Under the max, it takes what it does.
+  deepEqual(hitAt(800), [50, 750]);
+  // A shield eats the hit: no change, so no cap.
+  knight.buffs.push({
+    spec: buffSpec({
+      name: "shield",
+      consume: "triggered",
+      effects: [{ kind: "barrier", value: 1 }],
+    }),
+    sourceUnitId: knight.id,
+  });
+  deepEqual(hitAt(1100), [0, 1100]);
+});
+
+test("OnePerCaster: the Monk's debuff on another unit comes off the first, a second on the same unit replaces it, and another Monk's stays", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const other = shaolin(3, 2, { attachOnHit: [monkDebuff] });
+  const a = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const b = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 5, 3);
+  const state = gameState([monk, other, a, b]);
+  const sources = (u: { buffs: { sourceUnitId: number }[] }) =>
+    u.buffs.map((buff) => buff.sourceUnitId);
+
+  strike(state, monk, a);
+  // The same Monk again: his first comes off as his second goes on, so a
+  // is held to one quarter less, not two.
+  const again = strike(state, monk, a);
+  deepEqual(sources(a), [monk.id]);
+  equal(again.hpAfter, 6750 - 200);
+  strike(state, other, a);
+  deepEqual(sources(a), [monk.id, other.id]);
+  equal(maxHpOf(a), 9000 - 2 * 2250);
+
+  const result = resolveAttack(state, monk.id, b.id);
+  ok(
+    result.events.some(
+      (e) =>
+        e.type === "buffConsumed" &&
+        e.unitId === a.id &&
+        e.buffName === "monkDebuff",
+    ),
+  );
+  applyAttackResult(state, result);
+  deepEqual([sources(a), sources(b)], [[other.id], [monk.id]]);
+});
+
+/** The Windblade: a chain of one more hop splitting two ways within 1 square, at half, AOEAttach - her combo debuff on every unit she hits. */
+const aoeWindblade = (x: number, y: number, aoeAttach = true) =>
+  shaolin(x, y, {
+    aoeAttach,
+    chain: {
+      radius: 1,
+      jumps: 1,
+      falloff: 0.5,
+      healOnly: false,
+      splitCount: 2,
+    },
+  });
+
+test("AOEAttach: the Windblade's combo debuff goes on every unit her chain hits, and each counts for the next Shaolin to strike it", () => {
+  const blade = aoeWindblade(2, 2);
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 3, 2);
+  const forkA = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const forkB = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 3, 3);
+  const state = gameState([blade, target, forkA, forkB]);
+  const result = resolveAttack(state, blade.id, target.id);
+  deepEqual(
+    result.attached.map((a) => [a.unitId, a.spec.name, a.sourceUnitId]),
+    [target, forkA, forkB].map((u) => [u.id, "comboDebuff", blade.id]),
+  );
+  applyAttackResult(state, result);
+  // The Monk on a fork: his strike is a combo of 2.
+  const monk = shaolin(5, 2);
+  state.units.push(monk);
+  equal(strike(state, monk, forkA).combo, 2);
+});
+
+test("AOEAttach: without it, an attack's chain links take nothing - only its target", () => {
+  const blade = aoeWindblade(2, 2, false);
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 3, 2);
+  const fork = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const result = resolveAttack(
+    gameState([blade, target, fork]),
+    blade.id,
+    target.id,
+  );
+  deepEqual(
+    result.attached.map((a) => a.unitId),
+    [target.id],
+  );
+});
+
+test("combo: the bonus goes in before Defense, unscaled by the ranged multiplier", () => {
+  const target = createUnit(
+    "t",
+    unitStats({ hitpoints: 9000, defense: 50 }),
+    1,
+    4,
+    2,
+  );
+  const first = shaolin(3, 2);
+  const archer = shaolin(4, 0, { rangedDamageMultiplier: 0.5 });
+  archer.stats.maxRange = 2;
+  const state = gameState([first, archer, target]);
+
+  strike(state, first, target);
+  // trunc(200 x 0.5 + 200) = 300, then half of it blocked.
+  equal(strike(state, archer, target).damage, 150);
+});
+
+test("combo: a chain's link is counted on its own unit's debuffs, and gets the whole bonus", () => {
+  const sword = createUnit(
+    "sh-sword",
+    {
+      ...chainAttack({
+        chain: {
+          radius: 1,
+          jumps: 1,
+          falloff: 0.5,
+          healOnly: false,
+          splitCount: 1,
+        },
+        attachOnHit: [comboDebuff],
+      }),
+      power: 200,
+      damageType: "physical",
+      comboCapable: true,
+    },
+    0,
+    0,
+    2,
+  );
+  const aimed = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const linked = createUnit("b", unitStats({ hitpoints: 9000 }), 1, 5, 2);
+  // Two others have already struck the link this turn; nobody the aimed unit.
+  linked.buffs = [
+    { spec: comboDebuff, sourceUnitId: 90 },
+    { spec: comboDebuff, sourceUnitId: 91 },
+  ];
+  const result = resolveAttack(
+    gameState([sword, aimed, linked]),
+    sword.id,
+    aimed.id,
+  );
+  deepEqual(
+    result.hits.map((hit) => [hit.unitId, hit.combo, hit.damage]),
+    [
+      [aimed.id, 1, 200],
+      [linked.id, 3, 500], // trunc(200 x 0.5 + 400)
+    ],
+  );
+});
+
+test("combo: only combo debuffs count, not whatever else the enemy wears", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  target.buffs = [
+    { spec: buffSpec({ name: "monkDebuff" }), sourceUnitId: 90 },
+    { spec: comboDebuff, sourceUnitId: 91 },
+  ];
+  const monk = shaolin(3, 2);
+  equal(
+    resolveAttack(gameState([monk, target]), monk.id, target.id).hits[0].combo,
+    2,
+  );
+});
+
+test("combo: an attacker that isn't ComboCapable neither scores one nor counts toward one", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  target.buffs = [{ spec: comboDebuff, sourceUnitId: 90 }];
+  const knight = createUnit("knight", unitStats({ power: 200 }), 0, 3, 2);
+  const hit = resolveAttack(gameState([knight, target]), knight.id, target.id)
+    .hits[0];
+  deepEqual([hit.combo, hit.damage], [0, 200]);
+});
+
+test("combo: a hit a barrier eats leaves no debuff, so the next unit's hit doesn't count it", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  target.buffs = [
+    {
+      spec: buffSpec({
+        name: "shield",
+        effects: [{ kind: "barrier", value: 1 }],
+        consume: "triggered",
+      }),
+      sourceUnitId: target.id,
+    },
+  ];
+  const [a, b] = [shaolin(3, 2), shaolin(5, 2)];
+  const state = gameState([a, b, target]);
+
+  equal(strike(state, a, target).blockedByBarrier, true);
+  deepEqual([strike(state, b, target).combo], [1]);
+});
+
+/** database.xml's `comboPotion`, as it's left on its carrier: SuperCombo, used up by the next attack. */
+const comboPotion = buffSpec({
+  name: "comboPotion",
+  aura: "ComboPotionAura",
+  effects: [{ kind: "superCombo" }],
+  consume: "onAttack",
+});
+const drink = (unit: ReturnType<typeof createUnit>) =>
+  unit.buffs.push({ spec: comboPotion, sourceUnitId: unit.id });
+
+test("combo potion: its carrier's strike is one further along - a first strike is a 2, a repeat strike a 2, and after another unit's a 3", () => {
+  const target = createUnit("t", unitStats({ hitpoints: 9000 }), 1, 4, 2);
+  const [a, b] = [shaolin(3, 2), shaolin(5, 2)];
+  const state = gameState([a, b, target]);
+
+  drink(a);
+  const first = strike(state, a, target);
+  deepEqual([first.combo, first.damage], [2, 400]);
+  drink(a);
+  deepEqual([strike(state, a, target).combo], [2]);
+  strike(state, b, target);
+
+  const fresh = createUnit("f", unitStats({ hitpoints: 9000 }), 1, 4, 3);
+  state.units.push(fresh);
+  strike(state, b, fresh);
+  drink(a);
+  deepEqual([strike(state, a, fresh).combo], [3]);
+});
+
+test("combo potion: the carrier's next attack uses it up, whatever it hits - a raise that hits nobody too - where a PowerUsingAction buff stays", () => {
+  const scroll = buffSpec({ name: "scroll", consume: "onPowerAction" });
+  const raiser = shaolin(2, 2, {});
+  raiser.stats = { ...raiser.stats, maxRange: 3, raiseDead: { raises: null } };
+  drink(raiser);
+  raiser.buffs.push({ spec: scroll, sourceUnitId: raiser.id });
+  const fallen = body(1, 3, 2);
+  const state = gameState([raiser, fallen]);
+
+  const result = resolveAttack(state, raiser.id, fallen.id);
+  deepEqual(result.hits, []);
+  deepEqual(result.consumed, [{ unitId: raiser.id, buffName: "comboPotion" }]);
+  ok(
+    result.events.some(
+      (e) => e.type === "buffConsumed" && e.buffName === "comboPotion",
+    ),
+  );
+  applyAttackResult(state, result);
+  deepEqual(
+    raiser.buffs.map((b) => b.spec.name),
+    ["scroll"],
   );
 });
 
@@ -1677,11 +2115,8 @@ test("resolveAreaCast: aimed at a unit (Pulverizer) - a crystal target splashes,
         aoeFriendlyFire: false,
         knockback: 0,
         attachOnHit: [],
-        primaryTarget: {
-          unitId: primaryId,
-          aoeDamageConservation: 0.5,
-          aoeOnlyAgainstCrystals: true,
-        },
+        primaryTarget: { unitId: primaryId, aoeOnlyAgainstCrystals: true },
+        aoeDamageConservation: 0.5,
       },
     ).hits.map((h) => [h.unitId, h.damage]);
 
@@ -1719,11 +2154,8 @@ test("resolveAreaCast: aimed at a unit without AOEOnlyAgainstCrystals, the blast
       aoeFriendlyFire: false,
       knockback: 0,
       attachOnHit: [],
-      primaryTarget: {
-        unitId: unit.id,
-        aoeDamageConservation: 0.5,
-        aoeOnlyAgainstCrystals: false,
-      },
+      primaryTarget: { unitId: unit.id, aoeOnlyAgainstCrystals: false },
+      aoeDamageConservation: 0.5,
     },
   ).hits.map((h) => h.damage);
   deepEqual(hits, [600, 300]);
@@ -1968,9 +2400,10 @@ test("resolveAreaCast: does not mutate the input state", () => {
   equal(JSON.stringify(state), snapshot);
 });
 
-test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnHit buffs into the state", () => {
+test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnHit buffs into the state - on a unit left standing, not one it knocked out", () => {
   const unit = createUnit("u", unitStats({ hitpoints: 100 }), 1, 5, 2);
-  const state = gameState([unit]);
+  const sturdy = createUnit("s", unitStats({ hitpoints: 1000 }), 1, 3, 2);
+  const state = gameState([unit, sturdy]);
   const debuff = physicalWeakness();
 
   const result = resolveAreaCast(
@@ -1994,12 +2427,44 @@ test("applyAreaCastResult: writes hp, knockback, KO count, and staples attachOnH
   equal(after.knockedOut, true);
   equal(state.koCount, 1);
   equal(after.x, 6);
+  deepEqual(after.buffs, [], "a body takes no equip");
+  const standing = findUnit(state, sturdy.id);
   deepEqual(
-    after.buffs.map((b) => b.spec.name),
+    standing.buffs.map((b) => b.spec.name),
     [debuff.name],
   );
   // A dock item has no attacking unit to credit - the hit unit is its own source.
-  equal(after.buffs[0].sourceUnitId, unit.id);
+  equal(standing.buffs[0].sourceUnitId, sturdy.id);
+});
+
+test("a hit that knocks its unit out puts nothing on it - the poisoner's last blow - while one it leaves standing gets it all", () => {
+  const poisoner = shaolin(3, 2, {
+    attachOnHit: [comboDebuff, physicalWeakness()],
+  });
+  const low = createUnit("low", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  low.hp = 80;
+  const state = gameState([poisoner, low]);
+  const result = resolveAttack(state, poisoner.id, low.id);
+  equal(result.hits[0].knockedOut, true);
+  deepEqual(result.attached, []);
+  ok(!result.events.some((e) => e.type === "buffAttached"));
+  low.hp = 1000;
+  deepEqual(
+    resolveAttack(state, poisoner.id, low.id).attached.map((a) => a.spec.name),
+    ["comboDebuff", physicalWeakness().name],
+  );
+});
+
+test("the Monk's knocking-out hit still takes his debuff off the last unit he put it on", () => {
+  const monk = shaolin(4, 3, { attachOnHit: [monkDebuff] });
+  const first = createUnit("a", unitStats({ hitpoints: 9000 }), 1, 5, 3);
+  first.buffs.push({ spec: monkDebuff, sourceUnitId: monk.id });
+  const low = createUnit("low", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  low.hp = 50;
+  const state = gameState([monk, first, low]);
+  const result = resolveAttack(state, monk.id, low.id);
+  applyAttackResult(state, result);
+  deepEqual([first.buffs, low.buffs], [[], []]);
 });
 
 // --- Soul Harvest: a power's TransferToAllies --------------------------------
@@ -2231,6 +2696,25 @@ test("resolveAreaCast: a power with no TransferToAllies shares nothing", () => {
   deepEqual(castHarvest(gameState([ally!, enemy]), 400, null).transfers, []);
 });
 
+test("resolveAreaCast: a harvest grows the max HP an ally's gear gives, and fills up to it", () => {
+  const [ally] = allies(1);
+  ally!.buffs.push({ spec: armorSpec(), sourceUnitId: ally!.id });
+  ally!.hp = 880; // 800 x 1.1
+  const enemy = createUnit("e", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  // 400 / 4 = 100.
+  const result = castHarvest(gameState([ally!, enemy]), 400);
+  equal(result.transfers[0]!.hpAfter, 980);
+  ok(
+    result.events.some(
+      (e) =>
+        e.type === "maxHp" &&
+        e.unitId === ally!.id &&
+        e.before === 880 &&
+        e.after === 980,
+    ),
+  );
+});
+
 test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up off the KO count", () => {
   const [standing] = allies(1);
   const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
@@ -2267,7 +2751,13 @@ const chainAttack = (over = {}) =>
     power: 300,
     damageType: "Magic",
     attack: {
-      chain: { radius: 1, jumps: 2, falloff: 0.75, healOnly: false },
+      chain: {
+        radius: 1,
+        jumps: 2,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
       ...over,
     },
   });
@@ -2292,11 +2782,100 @@ test("chain: bolt jumps to nearby enemies, damage falling off per hop", () => {
   ok(!result.hits.some((h) => h.unitId === far.id));
 });
 
+/** database.xml's Windblade: Power 200, her blade forking off its target to the two best enemies beside it, at half each time. */
+const windblade = (chain = {}) =>
+  unitStats({
+    power: 200,
+    attack: {
+      chain: {
+        radius: 1,
+        jumps: 1,
+        falloff: 0.5,
+        healOnly: false,
+        splitCount: 2,
+        ...chain,
+      },
+    },
+  });
+test("chain: a split of 2 forks to both enemies beside the target, and each takes the falloff once more than the one listed before it", () => {
+  // Shields are Down!: the paladin, and the two dwarves diagonally beside
+  // it. They tie on distance and angle, so the higher row is listed first.
+  const sword = createUnit("sword", windblade(), 0, 3, 2);
+  const paladin = enemyAt(5, 2);
+  const below = enemyAt(6, 3);
+  const above = enemyAt(6, 1);
+  const hits = (...others: ReturnType<typeof enemyAt>[]) =>
+    hitsOf(gameState([sword, paladin, ...others]), sword.id, paladin.id);
+  deepEqual(hits(below, above), [
+    [paladin.id, 200],
+    [below.id, 100],
+    [above.id, 50],
+  ]);
+  // Both bolts come off the paladin, one hop in: they land together.
+  const fork = { fromId: paladin.id, depth: 1 };
+  deepEqual(
+    resolveAttack(
+      gameState([sword, paladin, below, above]),
+      sword.id,
+      paladin.id,
+    ).hits.map((h) => h.chainLink),
+    [undefined, fork, fork],
+  );
+
+  // Only the best two: one straight ahead is nearer than either.
+  const ahead = enemyAt(6, 2);
+  deepEqual(hits(below, above, ahead), [
+    [paladin.id, 200],
+    [ahead.id, 100],
+    [below.id, 50],
+  ]);
+});
+
+test("chain: a split goes depth first, and a unit another branch already listed is carried on from but listed once", () => {
+  const sword = createUnit("sword", windblade({ jumps: 2 }), 0, 0, 2);
+  const target = enemyAt(4, 2);
+  const ahead = enemyAt(5, 2); // 1 from target, straight on
+  const beyond = enemyAt(6, 2); // 1 from ahead only
+  const side = enemyAt(4, 1); // 1 from target; 2 from ahead, diagonally
+  const past = enemyAt(4, 0); // 1 from side only
+  const state = gameState([sword, target, ahead, beyond, side, past]);
+  // The target picks ahead and side. Ahead goes first, and side is in
+  // reach of it too, so ahead lists beyond and then side. Then the
+  // target's turn for side: listed already, but it carries on to past.
+  deepEqual(hitsOf(state, sword.id, target.id), [
+    [target.id, 200],
+    [ahead.id, 100],
+    [beyond.id, 50],
+    [side.id, 25],
+    [past.id, 10], // 12.5 -> 12 -> 10
+  ]);
+  // Side's bolt is the target's, the later reach of it: the original
+  // rewrites a listed unit's parent and depth.
+  deepEqual(
+    resolveAttack(state, sword.id, target.id).hits.map((h) => h.chainLink),
+    [
+      undefined,
+      { fromId: target.id, depth: 1 },
+      { fromId: ahead.id, depth: 2 },
+      { fromId: target.id, depth: 1 },
+      { fromId: side.id, depth: 2 },
+    ],
+  );
+});
+
 test("chain: a 200-power wizard's bolt deals 200 / 150 / 110, as in the original", () => {
   const wizard = unitStats({
     power: 200,
     damageType: "Magic",
-    attack: { chain: { radius: 1, jumps: 2, falloff: 0.75, healOnly: false } },
+    attack: {
+      chain: {
+        radius: 1,
+        jumps: 2,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
+    },
   });
   const wiz = createUnit("wiz", wizard, 0, 0, 2);
   const warriors = [4, 5, 6].map((x) =>
@@ -2418,7 +2997,13 @@ test("chain: the nearer hop wins even when it doubles back", () => {
 
 test("chain: an exact tie goes to the hop the gather reaches last - the higher row, then the higher column", () => {
   const oneJump = chainAttack({
-    chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+    chain: {
+      radius: 1,
+      jumps: 1,
+      falloff: 0.75,
+      healOnly: false,
+      splitCount: 1,
+    },
   });
   // Thrown along the row: straight up and straight down are both 90 degrees
   // off - the upper one (higher y) wins, whatever the ids.
@@ -2451,7 +3036,13 @@ test("chain: a jump hit still carries knockback", () => {
   const wiz = createUnit(
     "wiz",
     chainAttack({
-      chain: { radius: 1, jumps: 1, falloff: 0.75, healOnly: false },
+      chain: {
+        radius: 1,
+        jumps: 1,
+        falloff: 0.75,
+        healOnly: false,
+        splitCount: 1,
+      },
       knockback: 1,
     }),
     0,
@@ -2474,7 +3065,13 @@ test("chain: a healOnly chain (shaman) doesn't arc when attacking", () => {
   const shaman = createUnit(
     "sh",
     chainAttack({
-      chain: { radius: 2, jumps: 2, falloff: 0.5, healOnly: true },
+      chain: {
+        radius: 2,
+        jumps: 2,
+        falloff: 0.5,
+        healOnly: true,
+        splitCount: 1,
+      },
     }),
     0,
     0,
@@ -2830,6 +3427,20 @@ test("corpse explosion: a body whose max HP had grown blows up that much harder"
   );
   // trunc(200 x 0.5 x 1100/800) = 137, onto a multiple of 5.
   equal(result.hits[0].damage, 135);
+});
+
+test("corpse explosion: a body's gear counts in its max HP - armor's x1.1", () => {
+  const caster = witch(2, 2);
+  const fallen = body(1, 4, 2, unitStats({ hitpoints: 800 }));
+  fallen.buffs.push({ spec: armorSpec(), sourceUnitId: fallen.id });
+  const beside = createUnit("b", unitStats(), 1, 5, 2);
+  const result = resolveAttack(
+    gameState([caster, fallen, beside]),
+    caster.id,
+    fallen.id,
+  );
+  // trunc(200 x 0.5 x 880/800) = 110.
+  equal(result.hits[0].damage, 110);
 });
 
 test("corpse explosion: the witch's Power is her effective Power - a Power square's included", () => {
@@ -3621,6 +4232,72 @@ test("resolveAreaCast: a BonusRange box reaches its offsets from the impact, gro
     }),
     ids(units[1], units[2], units[3], beside),
   );
+});
+
+/** database.xml's dragon: Power 600 at the square aimed at and the three before it, falling off by 0.75 a square. */
+const DRAGON = {
+  power: 600,
+  aoeFriendlyFire: false,
+  bonusRange: { xMin: -3, xMax: 0, yMin: 0, yMax: 0 },
+  aoeDamageConservation: 0.75,
+};
+
+test("resolveAreaCast: each unit takes the conservation to the power of its squares from the impact - the dragon's line, 600 down to 255", () => {
+  const row = [1, 2, 3, 4, 5].map((x) =>
+    createUnit("u", unitStats({ hitpoints: 1000 }), 1, x, 2),
+  );
+  const below = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 4, 3);
+  const hits = columnCast(
+    gameState([...row, below]),
+    { x: 4, y: 2 },
+    DRAGON,
+  ).hits.map((h) => [h.unitId, h.damage]);
+  // 600 x 0.421875, 0.5625, 0.75 and 1: 253, 337, 450 and 600, each
+  // rounded to 5. Nothing past the impact or off its row.
+  deepEqual(hits, [
+    [row[0]!.id, 255],
+    [row[1]!.id, 335],
+    [row[2]!.id, 450],
+    [row[3]!.id, 600],
+  ]);
+});
+
+test("resolveAreaCast: a unit's squares from the impact are the larger offset, so a diagonal neighbour is one away", () => {
+  const at = createUnit("a", unitStats({ hitpoints: 1000 }), 1, 4, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 1000 }), 1, 5, 2);
+  const corner = createUnit("c", unitStats({ hitpoints: 1000 }), 1, 5, 3);
+  const hits = columnCast(
+    gameState([at, beside, corner]),
+    { x: 4, y: 2 },
+    {
+      aoeRadius: 1,
+      bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+      aoeDamageConservation: 0.5,
+    },
+  ).hits.map((h) => h.damage);
+  deepEqual(hits, [400, 200, 200]);
+});
+
+test("resolveAreaCast: AsymmetricTargeting turns the box round for a player-1 caster, and only then", () => {
+  const row = [1, 2, 3, 4, 5, 6, 7].map((x) =>
+    createUnit("u", unitStats({ hitpoints: 1000 }), 2, x, 2),
+  );
+  const state = gameState(row);
+  const line = (casterPlayer: number, asymmetricTargeting: boolean) =>
+    columnCast(
+      state,
+      { x: 4, y: 2 },
+      {
+        ...DRAGON,
+        casterPlayer,
+        asymmetricTargeting,
+      },
+    ).hits.map((h) => h.unitId);
+  const at = (...xs: number[]) => xs.map((x) => row[x - 1]!.id);
+
+  deepEqual(line(0, true), at(1, 2, 3, 4));
+  deepEqual(line(1, true), at(4, 5, 6, 7));
+  deepEqual(line(1, false), at(1, 2, 3, 4));
 });
 
 test("resolveAreaCast: friendly fire never takes the caster's own unit below 100 HP - the hit is held before Defense", () => {

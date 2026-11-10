@@ -19,6 +19,7 @@ import {
   gameState,
   gameSettings,
   buffSpec,
+  armorSpec,
 } from "./fixtures.js";
 
 test("manhattanDistance", () => {
@@ -317,6 +318,24 @@ test("isBigAttack: effective Power at least base Power x the threshold", () => {
   equal(isBigAttack(gameState([knight]), knight), true);
 });
 
+test("isBigAttack: a hit that's the second or later of a Shaolin combo makes it big, whatever its Power", () => {
+  const shadow = createUnit("sh-shadow", unitStats({ power: 100 }), 0, 0, 0);
+  const state = gameState([shadow]);
+  const hits = (...combos: number[]) =>
+    combos.map((combo) => ({
+      unitId: 1,
+      damage: 100,
+      hpBefore: 1000,
+      hpAfter: 900,
+      knockedOut: false,
+      blockedByBarrier: false,
+      combo,
+    }));
+  equal(isBigAttack(state, shadow, hits(1)), false);
+  equal(isBigAttack(state, shadow, hits(0, 0)), false);
+  equal(isBigAttack(state, shadow, hits(1, 2)), true); // a chain's link
+});
+
 test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", () => {
   const withPowerAdd = (value: number) => {
     const unit = createUnit(
@@ -430,12 +449,19 @@ test("isWounded: at or below half its max HP", () => {
   unit.maxHp = 1100;
   equal(at(555), false);
   equal(at(550), true);
+
+  // With its gear's too: a 1000 HP unit in armor, at 550 of 1100.
+  const armored = createUnit("a", unitStats({ hitpoints: 1000 }), 0, 0, 0);
+  armored.buffs.push({ spec: armorSpec(), sourceUnitId: armored.id });
+  armored.hp = 550;
+  equal(isWounded(armored), true);
 });
 
 test("isWounded: the fraction is a float32, so a hair over half rounds down to it", () => {
-  // 2^24 + 1 over 2^25 is 0.5 + 2^-25, which a float32 can't hold.
-  const unit = createUnit("u", unitStats({ hitpoints: 2 ** 25 }), 0, 0, 0);
-  unit.hp = 2 ** 24 + 1;
+  // 5 x 2^24 + 1 over 5 x 2^25 (a max HP on a multiple of 5, as the
+  // getter leaves it) is 0.5 + 1/(5 x 2^25), which a float32 can't hold.
+  const unit = createUnit("u", unitStats({ hitpoints: 5 * 2 ** 25 }), 0, 0, 0);
+  unit.hp = 5 * 2 ** 24 + 1;
   equal(isWounded(unit), true);
 });
 

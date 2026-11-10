@@ -1,6 +1,6 @@
 import type { GameState, Unit } from "./state.js";
 import type { BuffSpec } from "./types.js";
-import { unitAt, roundToFive } from "./state.js";
+import { unitAt, roundToFive, maxHpOf } from "./state.js";
 import { manhattanDistance, hasLineOfSight } from "./queries.js";
 import { effectiveStat, attachBuff } from "./buffs.js";
 import type {
@@ -56,7 +56,7 @@ export function healPower(state: GameState, unit: Unit): number {
 
 /** Whether `unit` is standing at full health - what a heal's chain drops off its end (FUN_0044eb30: HP over max HP == 1.0). */
 function isFullHealth(unit: Unit): boolean {
-  return !unit.knockedOut && unit.hp >= unit.maxHp;
+  return !unit.knockedOut && unit.hp >= maxHpOf(unit);
 }
 
 /** Whether `unit` already carries a `spec`, from anyone. */
@@ -86,7 +86,7 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
   if (
     !heal.allowFullHealthLinkedTarget &&
     healer.linkedTo === ally.id &&
-    !(ally.hp < ally.maxHp && healer.stats.roleBonus > 0)
+    !(ally.hp < maxHpOf(ally) && healer.stats.roleBonus > 0)
   ) {
     return false;
   }
@@ -95,7 +95,7 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
     return heal.reviveFraction > 0 && !unitAt(state, ally.x, ally.y);
   }
   return (
-    ally.hp < ally.maxHp ||
+    ally.hp < maxHpOf(ally) ||
     heal.allowFullHealthTarget ||
     heal.attachOnHeal.length > 0
   );
@@ -245,7 +245,7 @@ export function resolveHeal(
       // down: the original skips its state change when the applied delta
       // isn't positive.
       const hpAfter = Math.min(
-        unit.maxHp,
+        maxHpOf(unit),
         roundToFive(
           Math.trunc(Math.trunc(full * damageFactor) * heal.reviveFraction),
         ),
@@ -264,7 +264,7 @@ export function resolveHeal(
       continue;
     }
     const wanted = roundToFive(Math.trunc(full * damageFactor));
-    const amount = Math.min(wanted, unit.maxHp - unit.hp);
+    const amount = Math.min(wanted, maxHpOf(unit) - unit.hp);
     const hpAfter = unit.hp + amount;
     lastAmount = amount;
     // A full-health chain link takes nothing; skip the no-op entirely
@@ -311,7 +311,7 @@ export function resolveHeal(
   const healerHpBefore = healer.hp;
   const bindingHeal = Math.min(
     roundToFive(Math.trunc(restored * heal.bindingHeal)),
-    healer.maxHp - healerHpBefore,
+    maxHpOf(healer) - healerHpBefore,
   );
   const healerHpAfter = healerHpBefore + bindingHeal;
   if (bindingHeal > 0) {
@@ -438,7 +438,7 @@ export function resolveItemHeal(
   const events: GameEvent[] = [];
   if (target.knockedOut) {
     const hpAfter = Math.min(
-      target.maxHp,
+      maxHpOf(target),
       roundToFive(Math.trunc(amount * reviveFraction)),
     );
     if (hpAfter > 0) {
@@ -452,7 +452,7 @@ export function resolveItemHeal(
       events.push({ type: "revive", unitId: target.id, hpAfter });
     }
   } else {
-    const restored = Math.min(roundToFive(amount), target.maxHp - target.hp);
+    const restored = Math.min(roundToFive(amount), maxHpOf(target) - target.hp);
     const hpAfter = target.hp + restored;
     hits.push({
       unitId: target.id,

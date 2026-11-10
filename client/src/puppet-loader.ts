@@ -82,11 +82,8 @@ const IDENTITY_KEY = {
   sy: 1,
   alpha: 256,
 };
-// OverrideAttachment tags are always resolved with no active categories at
-// load time (this just preloads every attachment a tag could ever swap
-// to - see loadAnimatedPuppet - it doesn't know yet which unit or gear
-// will use this puppet); poseAt()'s default for callers that don't carry
-// any equip state either (dock/hand tiles, auras, cast effects).
+// poseAt()'s default for callers that don't carry any equip state (dock/hand
+// tiles, auras, cast effects).
 const NO_ACTIVE_CATEGORIES: ReadonlySet<string> = new Set();
 
 /**
@@ -554,8 +551,13 @@ export async function loadAnimatedPuppet(
     const tags = anim.tags.filter((t) => t.type === "OverrideAttachment");
     if (tags.length > 0) {
       overrideTags[name] = tags;
-      for (const tag of tags)
-        neededAttachmentNames.add(resolveTag(tag, NO_ACTIVE_CATEGORIES));
+      // Its own look, and the one each category swaps it to: the knight's
+      // wince under his resistHelm is the helm's own squint.
+      for (const tag of tags) {
+        neededAttachmentNames.add(tag.attachment);
+        for (const r of tag.replacements)
+          neededAttachmentNames.add(r.attachment);
+      }
     }
     const sounds = anim.tags.filter((t) => t.type === "PlaySound");
     if (sounds.length > 0) soundTags[name] = sounds;
@@ -713,19 +715,27 @@ export async function loadEffect(path: string): Promise<AnimatedPuppet> {
  * Which attachment each part (keyed by Part.type, e.g. "Eyes") should
  * show at time `t`, per `tags`' OverrideAttachment entries whose Time has
  * already passed - ported from PuppetViewerV3.java's activeOverrides().
- * `tags` is already time-sorted (see assets/parse.ts), so later matches
- * simply overwrite earlier ones as this walks forward, same as the
- * original's map-overwrite approach.
+ * Each tag resolves through its own `<Replacement>`s for the categories
+ * the unit has on - the original's FUN_00497f50, called with the
+ * instance's categories as the tag fires (0x499807), and V3's: the
+ * knight's IdleWeak worried face is his resistHelm's worried eyes while he
+ * wears one. An override beats the part's own gear (FUN_00499090 checks
+ * the override list first, 0x49912c) and lasts its clip (the next clip
+ * retires it, 0x4994f2), as here. `tags` is already
+ * time-sorted (see assets/parse.ts), so later matches simply overwrite
+ * earlier ones as this walks forward, same as the original's
+ * map-overwrite approach.
  */
 function activeOverrides(
   tags: Tag[] | undefined,
   t: number,
+  activeCategories: ReadonlySet<string>,
 ): Map<string, string> {
   const out = new Map<string, string>();
   if (!tags) return out;
   for (const tag of tags) {
     if (tag.time > t + 1e-6) continue;
-    out.set(tag.part, resolveTag(tag, NO_ACTIVE_CATEGORIES));
+    out.set(tag.part, resolveTag(tag, activeCategories));
   }
   return out;
 }
@@ -774,8 +784,8 @@ export function crossedTags(
  * format's convention for hiding a part) are left out, same as a one-off
  * static sample would do. Each part's attachment - and so its texture -
  * can differ per frame if `animName`'s clip overrides it (see
- * activeOverrides()); falls back to the part's own default if the
- * override target didn't load for some reason.
+ * activeOverrides()). A part whose attachment didn't load shows nothing
+ * (the loader has already warned about it).
  */
 export function poseAt(
   puppet: AnimatedPuppet,
@@ -796,7 +806,11 @@ export function poseAt(
     ? (puppet.clips[blend.name] ?? puppet.clips.Idle)
     : undefined;
 
-  const overrides = activeOverrides(puppet.overrideTags[animName], t);
+  const overrides = activeOverrides(
+    puppet.overrideTags[animName],
+    t,
+    activeCategories,
+  );
 
   const pose: PuppetPose = [];
   for (const part of puppet.parts) {
@@ -837,9 +851,13 @@ export function poseAt(
       }
       continue;
     }
-    const loaded =
-      puppet.images.get(attachmentName) ??
-      puppet.images.get(part.defaultAttachment);
+    // A part whose attachment has no picture shows nothing - not its
+    // default, which would hide a missing file behind a look that's nearly
+    // right. That includes an empty name: the knight's resistHelm swaps his
+    // open helmet (Hat) for "" under its visor. The original parses one to
+    // no attachment at all (-1, 0x4930c8) and makes no sprite for that
+    // (FUN_00499090 at 0x499214); PuppetViewerV3 skips it too.
+    const loaded = puppet.images.get(attachmentName);
     if (!loaded) continue;
 
     const ops = scaledOps(

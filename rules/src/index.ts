@@ -10,6 +10,7 @@ export type {
   GameSettings,
   GridPos,
   StatKey,
+  BuffStatKey,
   BuffEffect,
   BuffConsume,
   BuffSpec,
@@ -28,12 +29,17 @@ export {
   enemyUnitsOf,
   cloneState,
   noteAction,
+  maxHpGain,
+  maxHpOf,
+  applyStartingHealth,
 } from "./state.js";
 export {
   effectiveStat,
   barrierCharges,
   consumeBuffs,
+  dropEndOfTurnBuffs,
   attachBuff,
+  equipGear,
   assaultSquareCount,
 } from "./buffs.js";
 export {

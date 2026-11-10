@@ -6,21 +6,30 @@
 /** The base stats a buff can bend. Kept to the three combat stats for now. */
 export type StatKey = "power" | "defense" | "resist";
 
+/** What a buff's `modifyStat` can bend: a combat stat, or the unit's max HP (`target="MaxHitpoints"`, the gear's ×1.1s - see state.ts maxHpOf). */
+export type BuffStatKey = StatKey | "maxHitpoints";
+
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
  * effects sum onto the base, then all `multiply` effects compound); a
- * `barrier` absorbs the next hit outright. Buff `<Effect>` types the
- * engine can't model yet (redirect, physicalEvasion, Combo, ...) are
- * dropped at load time, so this union stays small.
+ * `barrier` absorbs the next hit outright; a `combo` (effect type 12,
+ * only `comboDebuff`'s) marks its wearer as hit by its caster this turn,
+ * for the Shaolin's Combination Strike, and a `superCombo` (type 13, only
+ * the combo potion's) puts its wearer's strikes one further along it (see
+ * combat.ts comboCount). Buff `<Effect>` types the engine can't model yet
+ * (redirect, physicalEvasion, ...) are dropped at load time, so this union
+ * stays small.
  */
 export type BuffEffect =
   | {
       kind: "modifyStat";
-      stat: StatKey;
+      stat: BuffStatKey;
       mode: "add" | "multiply";
       value: number;
     }
-  | { kind: "barrier"; value: number };
+  | { kind: "barrier"; value: number }
+  | { kind: "combo" }
+  | { kind: "superCombo" };
 
 /**
  * When a buff wears off, from `<ConsumeType>`:
@@ -28,11 +37,21 @@ export type BuffEffect =
  * - `onPowerAction` - after the wearer makes an attack (weaken, scroll)
  * - `onDamaged` / `onDamagedPhysical` - when the wearer next takes
  *   (physical) damage (poisoner, physicalWeaknessDebuff)
+ * - `endOfTurn` - when the turn it was put on in ends (comboDebuff; see
+ *   buffs.ts dropEndOfTurnBuffs)
+ * - `onAttack` - after the wearer's next attack, whatever it hits (the
+ *   combo potion; see combat.ts resolveAttack)
  * - `never` - stays until removed some other way (or the ConsumeType
  *   isn't one the engine handles yet)
  */
 export type BuffConsume =
-  "triggered" | "onPowerAction" | "onDamaged" | "onDamagedPhysical" | "never";
+  | "triggered"
+  | "onPowerAction"
+  | "onDamaged"
+  | "onDamagedPhysical"
+  | "endOfTurn"
+  | "onAttack"
+  | "never";
 
 /**
  * A `<Type>buff</Type>` entity from database.xml, reduced to its
@@ -58,6 +77,22 @@ export interface BuffSpec {
    * heal.ts endBrokenLinks.
    */
   unequipWithOngoingEnd: boolean;
+  /**
+   * `<OnePerCasterPerUnit/>` (BuffInfo `+0x21`, only `comboDebuff`): a unit
+   * already wearing one its caster put there can't be given another by
+   * the same caster - the attach check FUN_0044b8d0 refuses it
+   * (0x44b9ad-0x44b9c3, 0x44bab5). Other casters' still go on.
+   */
+  onePerCasterPerUnit: boolean;
+  /**
+   * `<OnePerCaster/>` (BuffInfo `+0x20`, parsed at 0x48cd44; monkDebuff,
+   * and the shield and spottingBuff items): its caster has one out at a
+   * time. An attack's hit that puts one on takes the caster's last one off
+   * every unit first (FUN_0044cc70 at 0x44cd37). The heal's attach
+   * (0x448073) and the knockout routine (0x44fb19) check it too, but
+   * nothing shipped goes on that way; the dock's equip doesn't.
+   */
+  onePerCaster: boolean;
 }
 
 /**
@@ -108,6 +143,13 @@ export interface ChainSpec {
    * `<AttackInfo chainHealOnly="">` (shaman).
    */
   healOnly: boolean;
+  /**
+   * How many of the best next links each link carries on to, from
+   * `<AttackInfo chainSplitCount="..">` (`+0x3c`): 1 by default, a single
+   * path. The Windblade's 2 forks her blade off her target to the two
+   * enemies beside it (see combat.ts chainArc).
+   */
+  splitCount: number;
 }
 
 /**
@@ -344,6 +386,23 @@ export interface AttackSpec {
    */
   cutdownBonus: number;
   /**
+   * What a hit on the crystal the attack is aimed at is multiplied by: the
+   * TF2 demoman's 1.25 ("Bonus damage against crystals"), the sniper's 0.5.
+   * From `<AttackInfo assaultBoost="..">`, AttackInfo `+0x44`, 1.0 by
+   * default (0x48dc34). The resolver takes it only for a victim in its
+   * owner's victory pool that's the unit aimed at (0x446a6e-0x446abd), not
+   * a crystal caught in the splash, and multiplies it into both the hit
+   * and the crystal squares' bonus (0x446ea6, 0x446ecf).
+   */
+  assaultBoost: number;
+  /**
+   * `<AttackInfo AOEAttach="true">` (AttackInfo `+0x70`, parsed at
+   * 0x48e5b0; only the Shaolin Windblade): its AttachProtos go on every
+   * unit it hits - each link of her chain gets her combo debuff - not just
+   * the one it's aimed at (the resolver's attach loop, 0x446f6c-0x446f7f).
+   */
+  aoeAttach: boolean;
+  /**
    * Knocks out a Wounded unit outright (see queries.ts isWounded): "Can
    * instantly K.O. any Wounded (at or below 50% health) enemy unit. (25%
    * for crystals)". From `<AttackInfo execute=""/>` (the warrior),
@@ -549,6 +608,14 @@ export interface UnitStats {
    */
   deploysOntoBodies: boolean;
   /**
+   * `<DeployInfo>GameBoard</DeployInfo>` on a unit (only the Shaolin
+   * bamboo, which also has DisallowDeployZone): deployed on any free tile
+   * outside the deploy zones rather than in one - see the client's
+   * deploy-targets.ts. It marks no body with the ability reticle:
+   * FUN_00477d10's GameBoard case just lights tiles (0x47804c-0x4780a6).
+   */
+  deploysOnBoard: boolean;
+  /**
    * `<RaiseDead>` (the necromancer): it can aim its attack at a
    * knocked-out body, ally or enemy, and raise a unit for its own side
    * where the body lay - see combat.ts's resolveAttack and re/README.md
@@ -624,6 +691,12 @@ export interface UnitStats {
   ignoresEquipClassRestrictions: boolean;
   /** `<Ongoing>`: the TF2 medic's link (see `OngoingSpec`). Null for every other type. */
   ongoing: OngoingSpec | null;
+  /**
+   * `<ComboCapable/>` (type-info `0x19e` bit 1): the five Shaolin units.
+   * Its hits get the team's Combination Strike bonus (see combat.ts
+   * comboCount).
+   */
+  comboCapable: boolean;
 }
 
 export interface GameSettings {
