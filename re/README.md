@@ -3321,9 +3321,9 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
     game's anim-name list ends at `Idle2`, with GainBloodRage the only
     rage clip), and `bloodrageBuff` has no `<UnequipAnim>` (`+0x290`, which
     `FUN_00440010` would play at the action's finish). A calmed unit just
-    goes back to its normal puppet as the action finishes: an attack's
-    `#actionEndsMs`, or a heal's lead-in + Ability clip +
-    `ABILITY_FOLLOW_THROUGH_SECONDS`.
+    goes back to its normal puppet as the action finishes: an attack's or
+    a heal's `#actionEndsMs` (for a heal, its lead-in + Ability clip +
+    `ABILITY_FOLLOW_THROUGH_SECONDS`).
 - **The stomp burst.** `FUN_00434d60` uses
   `Civ/Orcs/Effects/CorpseStompBR01` when the body's owner's civ (player
   `+0x10`) is the one named `orcs` (`0x51d698`, `0x434e7b`-`0x434ea5`).
@@ -4609,6 +4609,13 @@ ship Damaged, and the port falls back to it.
   - **A power cast**: the cast case runs `CCDelayTime(2.0)` then the "done"
     call on the cast's own tile (`0x4301a8`), however its hits land. The
     train hazard (`TrainHazard`) goes through `FUN_00435980` instead.
+  - **A heal**: the healer's Ability goes through the reaction player's
+    Ability case (`0x44aa27`), which builds its "done" call at `0x44aa47`
+    and puts it at the end of the sequence decoded in the raise's notes
+    ("When it finishes"): the 0.05s scale, the 0.01s turn, the Ability clip,
+    the 0.01s turn back, the prologue's delay (taken as 0). So an
+    `onUnitHealed` win starts 0.07s after the healer's Ability clip, however
+    long the crosses and number keep floating.
   - All of this runs on the scheduler, so a knockout's slow motion
     (below) stretches it.
   - `<victory/>` is `FUN_004a0710` -> `FUN_00482260`. That stops the
@@ -4621,8 +4628,8 @@ ship Damaged, and the port falls back to it.
   - So a void monk's or necromancer's winning blow leaves a crystal about
     a third of a second into its 2.46s KO, a little over a second after
     the hit counting the slow motion.
-  - Not traced: when a move, deploy or heal finishes (they have their own
-    "done" calls, at `0x449cd4`, `0x449c06` and `0x44aa47`).
+  - Not traced: when a move or deploy finishes (they have their own "done"
+    calls, at `0x449cd4` and `0x449c06`), nor a dock item's equip.
   - The remake still starts the attack clip as the action starts. The
     original starts it 0.06s in, after the scale and the turn, while the
     hits still count from the action's start.
@@ -4669,8 +4676,9 @@ ship Damaged, and the port falls back to it.
 Ported in `client/src/game-controller.ts` (`healthCategory`,
 `defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#actionEndsMs`,
 `ATTACK_LEAD_IN_SECONDS`, `ATTACK_FOLLOW_THROUGH_SECONDS`,
-`CAST_ACTION_SECONDS`). Any other action still waits for every fall and
-fade to finish, as before.
+`CAST_ACTION_SECONDS`; a heal's from 2026-11-11, with
+`ABILITY_FOLLOW_THROUGH_SECONDS`). Any other action still waits for every
+fall and fade to finish, as before.
 
 ### iOS screen navigation (confirmed 2026-09-27)
 

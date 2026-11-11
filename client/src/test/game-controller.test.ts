@@ -5647,6 +5647,33 @@ test("an attacker whose knockback arcs takes 0.39s longer to finish, so its win 
   deepEqual(outcomes, ["victory"]);
 });
 
+test("a winning heal starts the ending as its healer's sequence ends, 0.07s after its Ability", async () => {
+  const { game, outcomes, advance } = await board(
+    [
+      placed("sorcerer", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: { main: [node("onUnitHealed", {}, [node("victory")])] },
+      },
+    },
+    [],
+    PUPPET_ART,
+    ["sorcerer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  // Its 0.3s Ability, with 0.06s before it and 0.01s after.
+  advance(365);
+  deepEqual(outcomes, [], "still finishing");
+  advance(10);
+  deepEqual(outcomes, ["victory"]);
+});
+
 test("once it's over the winners cheer and the losers slump, while a knocked-out unit stays down", async () => {
   const { game, unit, clip, advance } = await board(
     WINNABLE,

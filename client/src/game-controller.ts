@@ -1695,17 +1695,19 @@ export class GameController {
   /** #animMs when the challenge was won or lost, i.e. when the celebration started. Null while it is still being played - and back to null if an undo takes the game back out of its ending. */
   #gameOverStartMs: number | null = null;
   /**
-   * #animMs when the latest action finishes, for an attack or a cast;
-   * null after any other kind of action. The original only hands an
-   * action's knockouts to the puzzle triggers - and so only starts the
-   * ending they set off - once the action's acting entity reports it's
-   * done: a CCCallFuncND (0x4367f0) at the end of its sequence calls the
-   * Game's slot 4 (FUN_00456c50), which finishes the record
+   * #animMs when the latest action finishes, for an attack, a heal or a
+   * cast; null after any other kind of action. The original only hands an
+   * action's knockouts and heals to the puzzle triggers - and so only
+   * starts the ending they set off - once the action's acting entity
+   * reports it's done: a CCCallFuncND (0x4367f0) at the end of its sequence
+   * calls the Game's slot 4 (FUN_00456c50), which finishes the record
    * (FUN_0042a920) and dispatches it (FUN_0049f7b0). For an attack that's
    * the attacker's sequence around its clip (ATTACK_LEAD_IN_SECONDS,
-   * ATTACK_FOLLOW_THROUGH_SECONDS), for a cast a flat CAST_ACTION_SECONDS,
-   * so a crystal's destruction is still playing when the celebration
-   * starts. Both are game time, which a knockout's slow motion stretches.
+   * ATTACK_FOLLOW_THROUGH_SECONDS), for a heal the healer's around its
+   * Ability (ABILITY_FOLLOW_THROUGH_SECONDS), for a cast a flat
+   * CAST_ACTION_SECONDS, so a crystal's destruction is still playing when
+   * the celebration starts. All are game time, which a knockout's slow
+   * motion stretches.
    */
   #actionEndsMs: number | null = null;
   /** The celebration puppets for this frame's outcome, in draw order - resolved from GAME_OVER_EFFECT_PUPPETS once the game ends (they are preloaded in the background from start(), so this is usually already a cache hit). */
@@ -4472,11 +4474,11 @@ export class GameController {
     }
     if (this.#gameOverStartMs !== null) return;
     // Rules state says the challenge is over the instant the killing blow
-    // resolves, which is well before anything on screen agrees. An attack
-    // or a cast ends it as its action finishes - see #actionEndsMs - with
-    // the beaten maybe still falling and a crystal still blowing apart. Any
-    // other action (a move, a stomp) waits for the board to settle, which
-    // isn't traced in the original.
+    // resolves, which is well before anything on screen agrees. An attack,
+    // a heal or a cast ends it as its action finishes - see #actionEndsMs -
+    // with the beaten maybe still falling and a crystal still blowing
+    // apart. Any other action (a move, a stomp) waits for the board to
+    // settle, which isn't traced in the original.
     const ready =
       this.#actionEndsMs !== null
         ? this.#animMs >= this.#actionEndsMs
@@ -7037,17 +7039,20 @@ export class GameController {
       }
       this.#spawnHealCrosses(unit, windupDelay + HEAL_NUMBER_LAG_SECONDS);
     }
-    // A heal that spent an enraged healer's Bloodrage calms it, and the
-    // side, as its action finishes: the reaction player's Ability case runs
-    // the attack's lead-in, the clip and its follow-through before the
-    // "done" call (0x44aa27, see ABILITY_FOLLOW_THROUGH_SECONDS).
-    this.#showBloodrage(
-      raging,
-      0,
+    // The heal finishes as the healer's sequence does: the reaction player's
+    // Ability case runs the attack's lead-in, the clip and its
+    // follow-through before its "done" call (0x44aa27, the call built at
+    // 0x44aa47; see ABILITY_FOLLOW_THROUGH_SECONDS). Only then does the
+    // original hand the heal to the puzzle's triggers, so a win it sets off
+    // waits for the healer (#actionEndsMs).
+    const healSeconds =
       ATTACK_LEAD_IN_SECONDS +
-        (healerPuppet ? clipDuration(healerPuppet, "Ability") : 0) +
-        ABILITY_FOLLOW_THROUGH_SECONDS,
-    );
+      (healerPuppet ? clipDuration(healerPuppet, "Ability") : 0) +
+      ABILITY_FOLLOW_THROUGH_SECONDS;
+    this.#actionEndsMs = this.#animMs + healSeconds * 1000;
+    // A heal that spent an enraged healer's Bloodrage calms it, and the
+    // side, as its action finishes.
+    this.#showBloodrage(raging, 0, healSeconds);
     // As the heal lands: its clip's first Attack tag (FUN_0042d720 at
     // 0x42f5d9).
     this.#syncCrystalDebuffs(windupDelay);
@@ -8158,7 +8163,7 @@ export class GameController {
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
     this.#teleports.clear();
-    // Only an attack or a cast sets this again - see #actionEndsMs.
+    // Only an attack, a heal or a cast sets this again - see #actionEndsMs.
     this.#actionEndsMs = null;
     this.history.push({
       state: cloneState(this.game),
