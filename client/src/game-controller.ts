@@ -653,8 +653,10 @@ function healthBarOpacity(show: HealthBarShow, nowMs: number): number | null {
 // the time it's given and runs FUN_00431a00 at the same moment. That puts
 // Effects/SoulLeech01 on an attacker healing off its own leech, and three
 // floating HealingCross.png sprites on any other unit it heals (see
-// HEAL_CROSS_OFFSETS_POINTS). The remake draws the crosses for a power's
-// TransferToAllies (Soul Harvest) only so far.
+// HEAL_CROSS_OFFSETS_POINTS). A heal and a dock item also run FUN_00431a00
+// themselves, earlier, so most of what they heal gets two sets (see #heal
+// and EQUIP_HEAL_CROSS_SECONDS). The remake draws the crosses for those
+// and for a power's TransferToAllies (Soul Harvest); SoulLeech01 not yet.
 // The floating damage/heal numbers' two bitmap fonts, named exactly as the
 // original names them where it builds its label pool (10 of each):
 //   CCLabelBMFont::labelWithString("+300", "damageflyout.fnt")
@@ -691,6 +693,15 @@ const HEAL_CROSS_MIN_SCALE = 0.1;
 const HEAL_CROSS_GROW_SECONDS = 0.15;
 /** When a unit a power heals reacts, rather than as the blast reaches it: the cast visuals give a record whose HP went up 1.0s (0x4302b7). */
 const CAST_HEAL_SECONDS = 1;
+/**
+ * When a dock item heals or revives a unit: the Equip case of the action
+ * visuals (FUN_0042d720) puts FUN_00431a00's plus signs on it 0.25s after
+ * it's dropped (0x52c1cc, 0x42ff94), and gives its number at 0.5s
+ * (0x51f190, 0x42ff33), which brings a second set HEAL_NUMBER_LAG_SECONDS
+ * on. The remake still shows that number at once; only the crosses wait.
+ */
+const EQUIP_HEAL_CROSS_SECONDS = 0.25;
+const EQUIP_HEAL_NUMBER_SECONDS = 0.5;
 /** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
 const IMPACT_EFFECT_AT = {
   x: 0,
@@ -5946,7 +5957,21 @@ export class GameController {
     if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
       this.#playAnim(target, info.equipAnim);
     }
-    if (healed) this.#playEventReactions(healed.events, () => 0);
+    if (healed) {
+      this.#playEventReactions(healed.events, () => 0);
+      // Two sets of plus signs (see EQUIP_HEAL_CROSS_SECONDS) on a unit the
+      // item healed or stood back up - its one event, if any: a unit it
+      // found at full health gained nothing, and the Equip case skips that
+      // (FUN_0042d720 at 0x42fefd).
+      for (const { unitId } of healed.events) {
+        const unit = this.#unitById(unitId)!;
+        this.#spawnHealCrosses(unit, EQUIP_HEAL_CROSS_SECONDS);
+        this.#spawnHealCrosses(
+          unit,
+          EQUIP_HEAL_NUMBER_SECONDS + HEAL_NUMBER_LAG_SECONDS,
+        );
+      }
+    }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_EQUIP_SECONDS);
     this.ui.log(
       revived
@@ -6995,6 +7020,23 @@ export class GameController {
     this.#playEventReactions(result.events, () => windupDelay);
     this.#holdAuras(buffsBefore, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
+    // FUN_00431a00's plus signs (see HEAL_CROSS_OFFSETS_POINTS), on each
+    // unit whose HP the heal raised - a shield, an upgrade or a link raises
+    // none, and the Heal case skips those (FUN_0042d720 at 0x42f6e8). Every
+    // one gets a set with its number, HEAL_NUMBER_LAG_SECONDS after the heal
+    // lands (FUN_00434280 at 0x42f773). One healed as it stands gets another
+    // as the heal lands (0x42f75e); a revived one doesn't (0x42f736 jumps
+    // past it), nor does the healer's own binding heal (0x42f6f2). Neither
+    // healer that binds - the paladin, the TF2 medic - leeches, or its own
+    // set would be Effects/SoulLeech01 (FUN_00431a00 at 0x431a63).
+    for (const ev of result.events) {
+      if (ev.type !== "heal" && ev.type !== "revive") continue;
+      const unit = this.#unitById(ev.unitId)!;
+      if (ev.type === "heal" && ev.unitId !== healer.id) {
+        this.#spawnHealCrosses(unit, windupDelay);
+      }
+      this.#spawnHealCrosses(unit, windupDelay + HEAL_NUMBER_LAG_SECONDS);
+    }
     // A heal that spent an enraged healer's Bloodrage calms it, and the
     // side, as its action finishes: the reaction player's Ability case runs
     // the attack's lead-in, the clip and its follow-through before the

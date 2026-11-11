@@ -4432,6 +4432,177 @@ test("undo takes the heal crosses off with everything else", async () => {
   equal(advance(10).healCrosses.length, 0);
 });
 
+/** How many heal crosses `frame` draws over the unit at `x`,`y`. */
+const crossesOn = (frame: RenderState, x: number, y: number) =>
+  frame.healCrosses.filter((c) => c.x === x && c.y === y).length;
+/** The heal crosses `frame` draws that have only just started, by where they are. */
+const crossesStarting = (frame: RenderState) =>
+  frame.healCrosses
+    .filter((c) => c.alpha === 0)
+    .map((c) => [c.x, c.y, c.offsetPoints.x, c.offsetPoints.y]);
+
+test("a heal puts two sets of crosses on the ally it heals: one as it lands, at the healer's first Attack tag, and one with its number 0.3s on", async () => {
+  const { game, advance } = await board(
+    [
+      placed("sorcerer", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...CROSS_ART },
+    ["sorcerer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(advance(299).healCrosses.length, 0, "not before its Ability's 0.3s");
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  // 0.6s: the first set's third cross and the second set's first start
+  // together, with the first set's other two still up.
+  const frame = advance(300);
+  equal(frame.healCrosses.length, 4);
+  deepEqual(crossesStarting(frame), [
+    [2, 3, 15, 10],
+    [2, 3, 0, -10],
+  ]);
+  equal(advance(699).healCrosses.length, 1, "the second set's last");
+  equal(advance(1).healCrosses.length, 0, "gone at 1.3s");
+});
+
+test("a healer's revive puts one set of crosses on the unit, with its number 0.3s after the heal lands", async () => {
+  const { game, advance } = await board(
+    [placed("sorcerer", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...CROSS_ART },
+    ["sorcerer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  ok(!game.game.units[1]!.knockedOut);
+  equal(advance(599).healCrosses.length, 0, "none as it lands");
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  equal(advance(300).healCrosses.length, 3, "one set, all three up");
+  equal(advance(400).healCrosses.length, 0);
+});
+
+test("a binding heal puts one set of crosses on its healer, with its number, and two on the ally it heals", async () => {
+  const { game, advance } = await board(
+    [
+      placed("binder", 2, 2, 0, { healthFraction: 0.5 }),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    CROSS_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  let frame = advance(299);
+  equal(crossesOn(frame, 2, 2), 0, "nothing on the healer as the heal lands");
+  equal(crossesOn(frame, 2, 3), 2, "the ally's first set is under way");
+  frame = advance(1);
+  equal(crossesOn(frame, 2, 2), 1, "the healer's set comes with its number");
+  equal(crossesOn(frame, 2, 3), 4, "as the ally's second does");
+});
+
+test("a chain heal puts both sets of crosses on every ally it reaches", async () => {
+  const { game, advance } = await board(
+    [
+      placed("shaman", 0, 2),
+      placed("archer", 1, 2, 0, { healthFraction: 0.5 }),
+      placed("knight", 2, 2, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    { ...CHAIN_ART, ...CROSS_ART },
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  let frame = advance(10);
+  deepEqual([crossesOn(frame, 1, 2), crossesOn(frame, 2, 2)], [1, 1]);
+  frame = advance(290);
+  deepEqual([crossesOn(frame, 1, 2), crossesOn(frame, 2, 2)], [4, 4]);
+});
+
+test("a potion puts a set of crosses on the ally it heals 0.25s after it's dropped, and another at 0.8s, 0.3s after the original's number", async () => {
+  const { game, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    { hand: ["potion"] },
+    [],
+    CROSS_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  equal(advance(249).healCrosses.length, 0);
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  deepEqual(crossesStarting(advance(550)), [[2, 3, 0, -10]]);
+  equal(advance(699).healCrosses.length, 1, "the second set's last");
+  equal(advance(1).healCrosses.length, 0, "gone at 1.5s");
+});
+
+test("a potion that stands a unit up gives it both sets of crosses too", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    { hand: ["potion"] },
+    [],
+    CROSS_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  ok(!game.game.units[1]!.knockedOut);
+  equal(advance(249).healCrosses.length, 0);
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  deepEqual(crossesStarting(advance(550)), [[2, 3, 0, -10]]);
+});
+
+/** The most heal crosses any frame draws over the next `ms`, a frame every 10ms. */
+const mostCrosses = (advance: (ms: number) => RenderState, ms: number) => {
+  let most = 0;
+  for (let t = 0; t < ms; t += 10) {
+    most = Math.max(most, advance(10).healCrosses.length);
+  }
+  return most;
+};
+
+test("an item on a unit at full health, or a heal that only shields, puts no crosses up", async () => {
+  const item = await board(
+    [placed("knight", 2, 2), placed("orc", 5, 2, 1)],
+    {},
+    { hand: ["comboPotion"] },
+    [],
+    CROSS_ART,
+  );
+  item.game.handleHandClick(0);
+  item.game.handleTileClick(2, 2);
+  ok(item.log.includes("knight equips comboPotion. AP: 4"));
+  equal(mostCrosses(item.advance, 2000), 0);
+
+  const shield = await board(
+    [
+      placed("warden", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    CROSS_ART,
+  );
+  shield.game.handleTileClick(2, 2);
+  shield.game.handleTileClick(2, 3);
+  ok(shield.log.includes("warden shields archer. AP: 4"));
+  equal(mostCrosses(shield.advance, 2000), 0);
+});
+
 // --- ending the turn, the chest and the door ------------------------------
 
 /** Eight tiles: six on the rack, "armor" and "pulverizer" waiting in the chest. */

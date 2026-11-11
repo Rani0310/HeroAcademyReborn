@@ -639,7 +639,7 @@ orb circling it for each one: the `ComboDebuff` aura (type 25,
   Adding a buff of the aura calls it with the slot's count + 1 (`0x43f4e6`),
   at the hit's delay.
 - **Spaced round the loop.** Node `i` of `count` runs `Idle` from `i /
-  count` of the way through (`0x43da05`, the clip action's start fraction,
+count` of the way through (`0x43da05`, the clip action's start fraction,
   `FUN_00497870` → `0x497b70`). Idle turns the orb's master bone a full
   circle in 1.5s, so the orbs are evenly spaced.
 - **A change, animated.** Every node still shown stops and replays `Play`
@@ -668,14 +668,14 @@ from the record's `+0xc8`, and every other aura from the record's set at
 The premium rings (types 2-5, 14, 24) are left to their own code. Each of
 `FUN_0042d720`'s cases calls it with its own record time:
 
-| Case | Call | Delay |
-| --- | --- | --- |
-| Deploy | `0x42d944` | 0 |
-| Move | `0x42def8` | the whole walk (`[esp+0x2c]`, set at `0x42dd85`) |
-| Attack | `0x42ed9c` | each record's hit: the clip's last Attack tag, plus a lone shot's travel (`0x42ecf8`) or a chain hop's depth × 0.15 (`0x42ebce`). The attacker's own record is the bare tag (`0x42e9b5`). |
-| Heal | `0x42f662` | the clip's first Attack tag (`0x42f5dc`) |
-| Equip | `0x42ffaa` | 0 |
-| CastPower | `0x4303bd` | each record's hit |
+| Case      | Call       | Delay                                                                                                                                                                                     |
+| --------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy    | `0x42d944` | 0                                                                                                                                                                                         |
+| Move      | `0x42def8` | the whole walk (`[esp+0x2c]`, set at `0x42dd85`)                                                                                                                                          |
+| Attack    | `0x42ed9c` | each record's hit: the clip's last Attack tag, plus a lone shot's travel (`0x42ecf8`) or a chain hop's depth × 0.15 (`0x42ebce`). The attacker's own record is the bare tag (`0x42e9b5`). |
+| Heal      | `0x42f662` | the clip's first Attack tag (`0x42f5dc`)                                                                                                                                                  |
+| Equip     | `0x42ffaa` | 0                                                                                                                                                                                         |
+| CastPower | `0x4303bd` | each record's hit                                                                                                                                                                         |
 
 A heal also puts on what it equips at once (`FUN_0043fae0` at `0x42f6df`,
 the Equip case's routine), so that aura shows before the rest.
@@ -908,18 +908,18 @@ breaks at its own hop.
 The types, from the name table that ends at `0x4271ae` (its first, 0, is
 Power, and its last, 26, ComboPotionAura):
 
-| Type | Aura | Type | Aura |
-| --- | --- | --- | --- |
-| 0 | Power | 13 | PremiumSquareCrystalSpikes |
-| 1 | KnockedOut | 14 | PremiumSquareResist |
-| 2-5 | PremiumSquare Power, Defense, VictoryDamageSubtract, VictoryDamageAdd | 15 | Defiance |
-| 6 | Weaken | 16 | UberchargeInvincibility |
-| 7 | Shields | 17 | JarateDebuff |
-| 8 | PowerSmall | 18 | Ubercharge |
-| 9 | SpottingBuff | 19 | Highlight |
-| 10 | Beer | 20 | SpeedLines |
-| 11 | Bloodrage | 21-23 | Poisoner, SwordGirl, Monk debuffs |
-| 12 | ArmorDebuff | 24-26 | PremiumSquareSpeed, ComboDebuff, ComboPotionAura |
+| Type | Aura                                                                  | Type  | Aura                                             |
+| ---- | --------------------------------------------------------------------- | ----- | ------------------------------------------------ |
+| 0    | Power                                                                 | 13    | PremiumSquareCrystalSpikes                       |
+| 1    | KnockedOut                                                            | 14    | PremiumSquareResist                              |
+| 2-5  | PremiumSquare Power, Defense, VictoryDamageSubtract, VictoryDamageAdd | 15    | Defiance                                         |
+| 6    | Weaken                                                                | 16    | UberchargeInvincibility                          |
+| 7    | Shields                                                               | 17    | JarateDebuff                                     |
+| 8    | PowerSmall                                                            | 18    | Ubercharge                                       |
+| 9    | SpottingBuff                                                          | 19    | Highlight                                        |
+| 10   | Beer                                                                  | 20    | SpeedLines                                       |
+| 11   | Bloodrage                                                             | 21-23 | Poisoner, SwordGirl, Monk debuffs                |
+| 12   | ArmorDebuff                                                           | 24-26 | PremiumSquareSpeed, ComboDebuff, ComboPotionAura |
 
 A change, at its delay:
 
@@ -960,6 +960,7 @@ loop in `render` (`AURAS_GONE_AT_ONCE`, `SQUASHED_AURAS`, `auraSquash`,
 in `render.ts`.
 
 Not ported:
+
 - `0x43ecd2`: the view builder gives a unit's own aura an animated show, so
   a paladin's ring plays Play when her view is built on the active side.
 - Holding still for a knockout's or revive's stars and the paladin's own
@@ -1725,7 +1726,7 @@ DeployZone 0, Unit 1, GameBoard 2, RemoteDeploy 3; jump table `0x4786b0`).
   picture of The Runaround (126) in the original shows this.
 - **The tiles.** The tile check's kind 2 branch (`0x445848`) passes any
   tile nobody's standing on, except, with `DisallowDeployZone` (`DeployInfo
-  +0xc & 0x40`, `0x43c3a6`), one in either side's deploy zone. A body whose
++0xc & 0x40`, `0x43c3a6`), one in either side's deploy zone. A body whose
   state matches `DeployToEntityState` passes earlier (`0x4456e2`) unless
   it's a crystal's or in the other side's zone. So a bamboo in its own zone
   can only go on a body there.
@@ -1884,14 +1885,46 @@ in the cast case of the action executor (`FUN_0042bb40`,
     0 and scale 0.1, then runs `Sequence(Delay(0.15 × i), Spawn(MoveBy(0.4,
 (0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
 Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
-    (`0x431b07`-`0x431e5a`). These are the green plus signs.
+    (`0x431b07`-`0x431e5a`). These are the green plus signs. Cross i's
+    delay is the time handed in plus 0.15 × i (`0x431e2e`-`0x431e3b`).
+  - It does nothing for a type with no AttackInfo (`+0x204` null,
+    `0x431a51`). That never applies to a unit: the entity parser gives
+    every `unit` and `power` type a default one as it reads `<Type>`
+    (`0x48f345`-`0x48f376`, type enum from `FUN_00490b70`: unit 0, gear 1,
+    buff 2, power 3, projectile 4, effect 5), tag or no tag. So the cleric
+    and the crystals, which have no `<AttackInfo>`, still get crosses.
+- **Who calls `FUN_00431a00`** (confirmed 2026-11-11). Besides
+  `FUN_00434280` (`0x4342fe`), three cases of the action visuals
+  (`FUN_0042d720`) call it themselves. So most heals get
+  two sets of crosses, the second 0.3s after the first:
+  - **Heal** (`0x42f645`-`0x42f87e`), for each record. A change of 0 (a
+    shield, an upgrade, a link) gets nothing (`0x42f6e8`). The healer's own
+    record (`0x42f6ee`, `[esp+0x40]` is the actor, `0x42d7a0`), a binding
+    heal, gets only its number. A revived unit (before-state 9) gets
+    Revived and the ReviveBack/Front effects, then its number
+    (`0x42f736`). Anyone else gets an idle refresh, a set at `t`
+    (`0x42f75e`), then its number. `t` is the heal clip's first Attack
+    tag, 0.52s if none (`0x52c680`, `0x42f5dc`). The number at `t` brings
+    the second set at `t` + 0.3.
+  - **Equip** (`0x42fee0`-`0x42ffaa`), for a gain only (`0x42fefd`). The
+    number is given at 0.5s (`0x51f190`, `0x42ff33`), then a set at 0.25s
+    (`0x52c1cc`, `0x42ff94`), revived or not. So sets at 0.25s and 0.8s.
+  - **Attack** (`0x42f13d`-`0x42f17b`), for a gain. The number at
+    T = the record's time + 0.15 + 0.12 (`0x42f144`, `0x42f152`), then a
+    call at T. Every gain an attack makes in the shipped data is a
+    leeching attacker's own (the wraith's consume too: its
+    leechPercentage is 0.333), so both calls give SoulLeech01, not
+    crosses.
+  - **Move** (`0x42df8c`) and **CastPower** (`0x4306a1`) only call
+    `FUN_00434280`: one set, with the number.
 
 Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
 `applyAreaCastResult()`, `client/src/data-loader.ts`
 `parseTransferToAllies()`, and the client: `#castPower` (the 1.0s and 0.3s,
 the log), `#playEventReactions` ("+" on every green number, and its
 `healFlyoutDelayOf`), `#spawnHealCrosses` and `render.ts`
-`#drawHealCrosses()`.
+`#drawHealCrosses()`. The Heal and Equip cases' crosses are ported in
+`#heal` and `#equip` (`EQUIP_HEAL_CROSS_SECONDS`), 2026-11-11.
 
 - **The health bar** is a fraction: `FUN_00435070` hands the bar
   (`FUN_00486eb0`) HP fraction × 100. So a unit at full health stays full when its
@@ -1907,9 +1940,11 @@ gives **+135** on each, the number the user saw in the original.
 
 Not ported:
 
-- the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech);
+- the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech),
+  and the potion's number at 0.5s (the remake shows it at once; only its
+  crosses wait);
 - SoulLeech01 on a leeching attacker;
-- the crosses on any heal but a transfer;
+- a heal clip with no Attack tag landing at 0.52s (the remake uses 0);
 - the leech's own crystal exclusion (see "Wraith consume");
 - friendly fire mixed with a transfer, which no shipped power has.
 
@@ -3668,7 +3703,7 @@ disassembly:
   (`0x499390`).
 - **An override uses the gear too.** When an `OverrideAttachment` tag fires
   (`0x4997fa`-`0x49982e`), its attachment comes from `FUN_00497f50(tag,
-  +0x16c)`: the first of the tag's own `<Replacement>`s whose category is
++0x16c)`: the first of the tag's own `<Replacement>`s whose category is
   active, or else the tag's `Attachment`. So a unit wearing the resistHelm
   keeps it through every clip's face. The knight's Damaged wince is the
   helm's squint, and his knockout is the helm's dead eyes.
