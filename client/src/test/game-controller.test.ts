@@ -3051,6 +3051,44 @@ test("a challenge won by knocking out a knight ignores other knockouts, and wins
   equal(log.includes("Defeat."), false);
 });
 
+test("a challenge won by healing allies to full counts a healer's heal and a potion's, each its own action", async () => {
+  // challenge517's shape: <onUnitHealed count="2" threshold="1.0">.
+  const { game, log, outcomes, unit, advance } = await board(
+    [
+      placed("cleric", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.95 }),
+      placed("knight", 1, 2, 0, { healthFraction: 0.8 }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {
+      hand: ["potion"],
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: {
+          main: [
+            node("onUnitHealed", { count: "2", threshold: "1.0" }, [
+              node("sendTag", { tagName: "Winning" }),
+              node("victory"),
+            ]),
+          ],
+        },
+      },
+    },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(unit("archer").hp, 1000, "the cleric heals it to full");
+  advance(2000);
+  deepEqual(outcomes, [], "one heal of the two");
+  game.handleHandClick(0);
+  game.handleTileClick(1, 2);
+  equal(unit("knight").hp, 1000, "the potion heals it to full");
+  advance(2000);
+  deepEqual(outcomes, ["victory"]);
+  ok(log.includes("Victory!"));
+});
+
 test("undo takes a knockout back off the tally a script counts, so the same knockout counts again", async () => {
   const { game, outcomes, advance } = await board(
     [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],

@@ -1,4 +1,4 @@
-import type { GameState } from "@heroacademy/rules";
+import type { GameState, Unit } from "@heroacademy/rules";
 import { test } from "node:test";
 import { equal, deepEqual, ok } from "node:assert/strict";
 
@@ -54,6 +54,7 @@ function engine(
     koCountByType: {},
     stompCount: 0,
     ap: 5,
+    units: [],
     ...game,
   } as unknown as GameState;
   return { eng: new PuzzleEngine(state, data, ui), ui, state };
@@ -433,4 +434,258 @@ test("section untilTag: onAPRemaining fires once, onUndo only right after an und
   (state as { ap: number }).ap = 0;
   eng.checkSectionTriggers(false);
   equal(state.gameOver, "defeat");
+});
+
+// --- onUnitHealed ----------------------------------------------------------
+
+/** A unit the heal trigger reads: its type, and its HP out of a 1000 max. */
+const unitOf = (id: number, typeName: string, hp: number) =>
+  ({
+    id,
+    typeName,
+    hp,
+    maxHp: 1000,
+    stats: { hitpoints: 1000 },
+    buffs: [],
+  }) as unknown as Unit;
+
+/**
+ * An engine started on `units` with `trigger` (plus `extra`) in section
+ * "Win", entered. `hp(id, value)` sets a unit's HP the way an action would.
+ */
+function healBoard(
+  trigger: ScriptNode,
+  units: Unit[],
+  extra: Record<string, ScriptNode[]> = {},
+) {
+  const board = engine(
+    { sections: { Win: [trigger], ...extra } },
+    { units: units.map((u) => ({ ...u })) },
+  );
+  board.eng.start();
+  board.eng.enterSection("Win");
+  const hp = (id: number, value: number) => {
+    board.state.units.find((u) => u.id === id)!.hp = value;
+  };
+  return { ...board, hp, rec: board.ui as RecUI };
+}
+
+test("section onUnitHealed with a count: a unit an action heals to its threshold counts, and the trigger fires on reaching the count", () => {
+  // challenge512's win: <onUnitHealed count="3" threshold="1.0">.
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "3", threshold: "1.0" }, "", [n("victory")]),
+    [
+      unitOf(1, "archer", 500),
+      unitOf(2, "knight", 500),
+      unitOf(3, "cleric", 900),
+    ],
+  );
+  hp(1, 800);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "up, but not to full: nothing");
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "one");
+  hp(2, 1000);
+  hp(3, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory", "two more in one action: three");
+});
+
+test("section onUnitHealed: a unit that's hurt, that stays as it was, or that's new since the last check isn't healed", () => {
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "1", threshold: "1.0" }, "", [n("victory")]),
+    [unitOf(1, "archer", 500), unitOf(2, "knight", 1000)],
+  );
+  hp(1, 300);
+  state.units.push(unitOf(3, "wizard", 1000)); // deployed, at full health
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null);
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory", "healed from 300 to full");
+});
+
+test("section onUnitHealed with a protoName and no count: only that type counts, and every one of those heals fires it", () => {
+  // challenge504's win: <onUnitHealed protoName="chieftain" threshold="1.0">.
+  const { eng, rec, hp } = healBoard(
+    n("onUnitHealed", { protoName: "chieftain", threshold: "1.0" }, "", [
+      n("hideAllDialogs"),
+    ]),
+    [unitOf(1, "warrior", 700), unitOf(2, "chieftain", 850)],
+  );
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  equal(rec.hidden, 0, "a warrior isn't a chieftain");
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(rec.hidden, 1);
+  hp(2, 600);
+  eng.checkSectionTriggers();
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(rec.hidden, 2, "again, healed to full again");
+});
+
+test("section onUnitHealed with no threshold counts any heal", () => {
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "1" }, "", [n("victory")]),
+    [unitOf(1, "archer", 500)],
+  );
+  hp(1, 505);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onUnitHealed counts against the max HP with what the unit carries, and a body that gets up counts from 0", () => {
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "2", threshold: "1.0" }, "", [n("victory")]),
+    [
+      // A helm's 1.1 max: 1000 isn't full for this knight.
+      {
+        ...unitOf(1, "knight", 900),
+        buffs: [
+          {
+            spec: {
+              name: "resistHelm",
+              effects: [
+                {
+                  kind: "modifyStat",
+                  stat: "maxHitpoints",
+                  mode: "multiply",
+                  value: 1.1,
+                },
+              ],
+            },
+            sourceUnitId: 1,
+          },
+        ],
+      } as unknown as Unit,
+      { ...unitOf(2, "archer", 0), knockedOut: true } as unknown as Unit,
+    ],
+  );
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "one: the archer, revived on full health");
+  hp(1, 1100);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory", "two: the knight, full at 1100");
+});
+
+test("section onUnitHealed with a count fires at the count, not on the heals after it", () => {
+  const { eng, rec, hp } = healBoard(
+    n("onUnitHealed", { count: "1", threshold: "1.0" }, "", [
+      n("hideAllDialogs"),
+    ]),
+    [unitOf(1, "archer", 500), unitOf(2, "knight", 500)],
+  );
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  equal(rec.hidden, 1);
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(rec.hidden, 1, "a second heal is past the count");
+});
+
+test("section onUnitHealed: an undo forgets every heal counted before it, and its HP coming back isn't a heal", () => {
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "2", threshold: "1.0" }, "", [n("victory")]),
+    [
+      unitOf(1, "archer", 500),
+      unitOf(2, "knight", 1000),
+      unitOf(3, "cleric", 500),
+    ],
+  );
+  hp(1, 1000);
+  eng.checkSectionTriggers(); // one
+  hp(2, 400); // the knight is hit...
+  eng.checkSectionTriggers();
+  hp(2, 1000); // ...and an undo puts it back
+  eng.checkSectionTriggers(true);
+  equal(state.gameOver, null, "the undo healed no one");
+  hp(3, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "the archer's heal is forgotten: one, not two");
+  hp(1, 500);
+  eng.checkSectionTriggers();
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory", "two since the undo");
+});
+
+test("section onUnitHealed: setting a section starts its count again", () => {
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "2", threshold: "1.0" }, "", [n("victory")]),
+    [
+      unitOf(1, "archer", 500),
+      unitOf(2, "knight", 500),
+      unitOf(3, "cleric", 500),
+    ],
+    { Elsewhere: [] },
+  );
+  hp(1, 1000);
+  eng.checkSectionTriggers(); // one
+  eng.enterSection("Elsewhere");
+  eng.enterSection("Win");
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "one since it was set again");
+  hp(3, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onUnitHealed: a heal before its section is set never counts", () => {
+  const { eng, state } = engine(
+    {
+      sections: {
+        Win: [
+          n("onUnitHealed", { count: "1", threshold: "1.0" }, "", [
+            n("victory"),
+          ]),
+        ],
+      },
+    },
+    { units: [unitOf(1, "archer", 500), unitOf(2, "knight", 500)] },
+  );
+  eng.start();
+  state.units[0]!.hp = 1000;
+  eng.checkSectionTriggers(); // no section yet
+  eng.enterSection("Win");
+  equal(state.gameOver, null);
+  state.units[1]!.hp = 1000;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onUnitHealed: once it wins, the rest of that action's heals don't win again", () => {
+  const { eng, state, rec, hp } = healBoard(
+    n("onUnitHealed", { threshold: "1.0" }, "", [n("victory")]),
+    [unitOf(1, "archer", 500), unitOf(2, "knight", 500)],
+  );
+  hp(1, 1000);
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+  deepEqual(rec.logs, ["Victory!"]);
+});
+
+test("section onUnitHealed: a heal while the script runs a section it doesn't have never counts later", () => {
+  // The tutorials' <setSection name="none"/>: a section no <section> defines.
+  const { eng, state, hp } = healBoard(
+    n("onUnitHealed", { count: "2", threshold: "1.0" }, "", [n("victory")]),
+    [unitOf(1, "archer", 500), unitOf(2, "knight", 500), unitOf(3, "cleric", 500)],
+  );
+  eng.enterSection("none");
+  hp(1, 1000);
+  eng.checkSectionTriggers();
+  eng.enterSection("Win");
+  hp(2, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "the knight's is the only one");
+  hp(3, 1000);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
 });

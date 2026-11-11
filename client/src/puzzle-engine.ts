@@ -1,4 +1,5 @@
-import type { GameState } from "@heroacademy/rules";
+import { maxHpOf } from "@heroacademy/rules";
+import type { GameState, Unit } from "@heroacademy/rules";
 import { lookupString } from "./strings.js";
 import type { PuzzleData, ScriptNode } from "./types.js";
 
@@ -93,6 +94,19 @@ export class PuzzleEngine {
   hiddenUi = new Set<string>();
   /** The hint arrow the script is currently showing, or null - see ArrowHint and game-controller.ts's #arrowDraw(). */
   arrow: ArrowHint | null = null;
+  /** Every unit's HP fraction, by id, as the last check found it - see #healedSinceLastCheck. */
+  #hpFractions = new Map<number, number>();
+  /**
+   * How many heals each `<onUnitHealed>` has counted so far, by its node:
+   * the original's PuzzleHealTrigger counter (`+0x34`). Its reset (vtable
+   * slot 2, 0x4a3c40) zeroes it, and two things call that: a section being
+   * set, which resets every trigger in it (FUN_0049d360 calls
+   * PuzzleSectionTrigger's 0x4a2d50), and any undo (the trigger's onUndo,
+   * 0x4a4210). The original's undo restores a snapshot rather than
+   * replaying the turn (FUN_0042af30), so an undo forgets the heals before
+   * it too, not just the one it takes back.
+   */
+  #healCounts = new Map<ScriptNode, number>();
 
   constructor(game: GameState, puzzleData: PuzzleData, ui: PuzzleUI) {
     this.game = game;
@@ -107,10 +121,15 @@ export class PuzzleEngine {
 
   /**
    * Re-evaluates the active section's conditions. Call this after
-   * anything that could satisfy one: a move, an attack, or an undo.
+   * anything that could satisfy one - a move, an attack, a heal, a tile
+   * from the dock - or an undo, once for each.
    * @param justUndid true if this check is happening right after an undo
    */
   checkSectionTriggers(justUndid = false): void {
+    // Before anything else, so an action no section sees (the game already
+    // over, no section set yet, or one the script doesn't have - the
+    // tutorials' "none") is never counted later.
+    const healed = this.#healedSinceLastCheck(justUndid);
     if (this.game.gameOver) return;
     const sectionName = this.activeSection;
     if (!sectionName) return;
@@ -118,8 +137,40 @@ export class PuzzleEngine {
     if (!nodes) return;
 
     for (const node of nodes) {
-      this.#evaluateSectionNode(sectionName, node, justUndid);
+      this.#evaluateSectionNode(sectionName, node, justUndid, healed);
     }
+  }
+
+  /**
+   * The units whose HP fraction rose since the last check, each with the
+   * fraction it's on now. That's what the original's heal trigger reads off
+   * an action's records after it (FUN_0049f7b0 hands each action to every
+   * section, 0x49f8e5): a record notes its unit's fraction as the action
+   * first touches it (`+0x10`, the record constructor's FUN_0042a050) and
+   * again once it's done (`+0x14`, FUN_0042d270). One check follows every
+   * action, so two checks apart is one action apart - and a section is
+   * only ever entered through a check, so the first count is from there. A
+   * unit that wasn't there last time is a deploy, which the original sees
+   * going from full to full (a unit starts on its Hitpoints, FUN_00443300
+   * at 0x443354): unchanged. After an undo nothing has risen - it put HP
+   * back, it healed no one - and every count starts again (see
+   * #healCounts).
+   */
+  #healedSinceLastCheck(
+    justUndid: boolean,
+  ): { unit: Unit; fraction: number }[] {
+    const before = this.#hpFractions;
+    this.#hpFractions = hpFractions(this.game);
+    if (justUndid) {
+      this.#healCounts.clear();
+      return [];
+    }
+    return this.game.units.flatMap((unit) => {
+      const now = this.#hpFractions.get(unit.id)!;
+      return now > (before.get(unit.id) ?? now)
+        ? [{ unit, fraction: now }]
+        : [];
+    });
   }
 
   /**
@@ -169,6 +220,10 @@ export class PuzzleEngine {
   }
 
   enterSection(name: string): void {
+    // Its heal counts start again (see #healCounts). The original skips
+    // that for a section that's already active (0x49d3b9), which only the
+    // tutorials ever set again, and none of them counts heals.
+    this.#healCounts.clear();
     this.activeSection = name;
     this.checkSectionTriggers();
   }
@@ -224,6 +279,7 @@ export class PuzzleEngine {
     sectionName: string,
     node: ScriptNode,
     justUndid: boolean,
+    healed: { unit: Unit; fraction: number }[],
   ): void {
     if (node.tag === "onKO") {
       // The original's PuzzleKOTrigger (parse 0x4a4010, count 0x4a4190):
@@ -242,6 +298,23 @@ export class PuzzleEngine {
         knockouts >= Number(count ?? 1),
         node.body,
       );
+    } else if (node.tag === "onUnitHealed") {
+      // The original's PuzzleHealTrigger (parse 0x4a3a30, count 0x4a3c50):
+      // each unit an action heals to at least `threshold` of its max HP
+      // (0 if absent; 1.0, full health, in every shipped script), of type
+      // `protoName` if it names one, adds one to its count. It fires when
+      // the count reaches `count`, or on every one without a count (-1).
+      // Either side's units count.
+      const { protoName, threshold, count } = node.attrs;
+      const wanted = count === undefined ? -1 : Number(count);
+      for (const { unit, fraction } of healed) {
+        if (fraction < Number(threshold ?? 0)) continue;
+        if (protoName !== undefined && unit.typeName !== protoName) continue;
+        const counted = (this.#healCounts.get(node) ?? 0) + 1;
+        this.#healCounts.set(node, counted);
+        if (wanted === -1 || counted === wanted) this.runNodes(node.body);
+        if (this.game.gameOver) return;
+      }
     } else if (node.tag === "onStomp") {
       // puzzle005's tutorial stomp leaves `count` off: the first one does it.
       this.#runOnce(
@@ -286,6 +359,15 @@ export class PuzzleEngine {
     this.oneShotTriggersFired.add(key);
     this.runNodes(body);
   }
+}
+
+/**
+ * Every unit's HP as a share of its max HP with what it carries, by id -
+ * what the original's records note (FUN_0042a050, FUN_0042d270: HP over
+ * FUN_0044dbf0's max). A knocked-out body is on 0.
+ */
+function hpFractions(game: GameState): Map<number, number> {
+  return new Map(game.units.map((unit) => [unit.id, unit.hp / maxHpOf(unit)]));
 }
 
 /** How a `<showDialog>` node wants to be shown - see DialogOptions. */

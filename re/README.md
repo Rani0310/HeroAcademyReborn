@@ -121,6 +121,47 @@ survive as data even though their symbol-table entries are gone.
     start rather than from when the trigger was set up, and a no-count
     trigger fires on the first matching knockout only, since every
     shipped one ends the challenge.
+  - **`onUnitHealed`** (`PuzzleHealTrigger`, confirmed 2026-11-11; vtable
+    `0x524bec`, RTTI type descriptor `0x59bbd4`). Six Super Challenge
+    Pack boards win with it (504, 508, 512, 513, 517, 528), all with
+    `threshold="1.0"`, and with a `count` (number of heroes) or a
+    `protoName` (the chieftain, the heavy).
+    - Parse (`0x4a3a30`): `protoName` into `+0x14`, `threshold` (atof)
+      into float `+0x30` (0.0 if absent), `count` (atoi) into `+0x38`
+      (-1 if absent), counter `+0x34` zeroed.
+    - Count (vtable slot 5, `0x4a3c50`), handed each action: for every
+      record (`action+0x50`) whose HP fraction after (`+0x14`) is above
+      its fraction before (`+0x10`) and at least `threshold`, of type
+      `protoName` if one is set, the counter goes up, and the trigger
+      fires when `count` is -1 or the counter equals it. Either side's
+      units count.
+    - The fractions are HP over max HP with gear (`FUN_0044dbf0`). A
+      record's before is taken as the record is made (the constructor
+      `0x429eb0` calls `FUN_0042a050`, `0x42a0cb`), the first time the
+      action touches the unit; its after once the action is done
+      (`FUN_0042d270`, `0x42d324`, every record). A deploy's record is
+      made before the unit is placed, but a unit starts on its full
+      Hitpoints (`FUN_00443300`, `0x443354`), so a deploy is full to full
+      and never counts.
+    - Who hands it actions: `FUN_0049f7b0(action)`, from the action
+      visuals' sequencing (`0x42a962`, `0x42aa60`) and `FUN_00457720`
+      (`0x457d59`). It also raises onKO (slot 6) for a record that went
+      from above 0 to 0 or below, and onStomp (slot 7) for one with the
+      stomp flag (`+0x34`), then gives the action to every section's
+      slot 5 (`PuzzleSectionTrigger` vtable `0x524a84`; `0x4a2e30`
+      passes it on to the section's triggers when it's active).
+    - Reset (slot 2, `0x4a3c40`, counter to 0). Two callers: a section
+      being set, which resets every trigger in it (`FUN_0049d360` calls
+      the section's slot 2, `0x4a2d50`, unless it's already active), and
+      undo: the heal and KO triggers' onUndo (slot 12, `0x4a4210`) is
+      their reset. The original's undo restores a snapshot (`FUN_0042af30`)
+      rather than replaying the turn, so an undo forgets every heal
+      counted before it, not just the one it takes back.
+
+    Ported in `client/src/puzzle-engine.ts`: each check (one per action)
+    compares every unit's HP fraction with the last check's, and an undo
+    zeroes its count. The remake's onKO still counts from the rules'
+    state, so an undo there only takes back its own knockout.
 - **Backend**: `TurnProcessor.cfg` shows the original game talked to a
   RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
   `HA_TurnProcessor`) for authoritative turn resolution — this was an
