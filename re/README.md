@@ -1793,8 +1793,23 @@ tooltip "move instantly to any other Teleporter square". Boards 501, 503,
 Ported in `rules/src/queries.ts` (`isTeleporterSquare`, `computeMoveRange`)
 and the client's `game-controller.ts` (`TELEPORTER_SCHEDULE`,
 `TELEPORTER_DONE_SECONDS`, `TELEPORT_EFFECT`, `#move`, and `Teleport01` in
-the effect preload on a board with a Teleporter square). Not traced: what
-the board's `0xd8` check refuses.
+the effect preload on a board with a Teleporter square).
+
+**The board's `0xd8` check** (traced 2026-11-11) is `GameBoard`'s slot
+`0xd8` (vtable `0x5211d4`), `FUN_00478990(side, square)`: whether the square
+is in `side`'s deploy zone. It reads the tile list the puzzle parser keeps
+from `<deployZone>` (board record `+0x24`, `0x4916f4`-`0x491727`; `+0x20`
+holds the premium squares) and compares x and y only, so a tile's own
+`player` would be ignored (no shipped one has one). For side 1 it mirrors
+x first (`width - x - 1`, `0x4789ba`). A deploy asks about the deployer's
+own side (`0x4458a5`), so side 0 is the zone as listed and side 1 its
+mirror. The move check asks about `1 - player` (`0x445506`): **no unit can
+move onto the other side's deploy zone**, teleport or walk. 50 shipped
+puzzles list a zone, so on each the player's units can't step onto its
+mirror (column 8 for a column-0 zone). The attack-target check
+(`FUN_00444aa0`, `0x444be4` and `0x444c81`) asks the same about a
+knocked-out or gone target, gated by type flags, which isn't followed up
+here. Not ported: the remake's `computeMoveRange` still allows those moves.
 
 ### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
 
