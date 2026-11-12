@@ -3399,12 +3399,32 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
       for a unit that's knocked out) and swaps the look at the action's
       finish, as the original does, but lets the fall play on through the
       swap rather than cutting it, as with GainBloodRage above.
-    - **Not checked:** whether the replaced GainBloodRage's Time 0 tags
-      (the `FX-GainBloodRage` burst and `ORC_Rage`) still fire in the
-      original. `FUN_00499410` ends by updating the instance by 0
-      (`0x4994fb`, vtable `0x523f5c` +0xc, `FUN_004998b0`), and whether
-      that fires a tag at exactly 0 hasn't been read. The remake fires
-      neither.
+    - **The replaced GainBloodRage fires none of its tags**, so there's
+      no `FX-GainBloodRage` burst and no `ORC_Rage` (confirmed
+      2026-11-11, as the user remembered it). Three reasons:
+      - **Both clips start on the same tick and the same node.** The
+        default case of `FUN_00449820` (`0x44ae52`, taken by anim `0x2f`)
+        runs `CCSequence(CCDelayTime(delay), anim action)` on the view's
+        node. The KO case (`0x44a6b8`, anims `0x13`/`0x14`) runs
+        `CCSequence(CCDelayTime(delay), CCSpawn(slide, fall),
+        KnockedOutIdle)` (`0x44a775`-`0x44a790`) on the same node, with
+        the same delay.
+      - **Starting a clip fires nothing.** The anim action's per-frame
+        update (vtable `0x523ec0` slot 3, `0x45c810`) is an empty
+        `ret 4`. Its start (`0x497b70`) calls `FUN_00499410`, which sets
+        the clip's time to 0 and updates the instance by 0 (`0x4994fb`,
+        vtable `0x523f5c` +0xc, `FUN_004998b0`). That update runs the tags
+        between the old and new time (`FUN_00499510`, `0x499a53`). Its
+        collector `FUN_00498650` keeps a tag only when
+        `from ≤ time < to` (`0x498694`-`0x4986c2`: a tag at `to` is
+        skipped), so from 0 to 0 runs none.
+      - **Tags come only from the current clip** (`+0x110`/`+0x114`). A
+        clip's Time 0 tags run on the instance's next real update, and
+        by then the fall has replaced GainBloodRage. The blend keeps the
+        old clip only for its pose (`+0x11c`).
+
+      The remake fires neither, and the felled-rager test checks there's
+      no burst.
     - **Found, not fixed:** read the same way, the loop also puts a hit
       unit's flinch (its Damaged reaction, through the same `0x42ef64`
       call) over GainBloodRage for a teammate the blast hurts but doesn't

@@ -3637,6 +3637,15 @@ test("a Tribe unit the witch's blast fells as it enrages it plays its fall, not 
   equal(clip(felled), "KnockedOut");
   equal(rageLook(frame, felled), "calm");
   equal(clip(teammate), "GainBloodRage", "one the blast missed still rages");
+  await settle();
+  frame = advance(0);
+  const burstsAt = (x: number) =>
+    frame.castEffects.filter((e) => e.x === x && e.y === 2).length;
+  deepEqual(
+    [burstsAt(4), burstsAt(6)],
+    [0, 1],
+    "no rage burst on the felled one: its GainBloodRage never ran a frame",
+  );
   frame = run(880); // 1.09s
   equal(rageLook(frame, felled), "calm", "until the attack finishes");
   frame = run(20); // 1.11s
