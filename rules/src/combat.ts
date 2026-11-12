@@ -1863,8 +1863,8 @@ export function applyAttackResult(
  * units it killed outright - see `applyHits`. Its stomps then take their
  * units off the board for good (stomp.ts stompAt, which counts them), and
  * the Bloodrage they set off goes on. Then the caster's side takes its
- * transfers: max HP, HP, and a revived unit stood back up (and taken off
- * `koCount`, as a healer's revive is).
+ * transfers: max HP, HP, and a revived unit stood back up (still counted
+ * in `koCount`, as a healer's revive is).
  */
 export function applyAreaCastResult(
   state: GameState,
@@ -1886,10 +1886,7 @@ export function applyAreaCastResult(
     if (!ally) continue;
     ally.maxHp += t.maxHpGain;
     ally.hp = t.hpAfter;
-    if (t.revived) {
-      ally.knockedOut = false;
-      state.koCount--;
-    }
+    if (t.revived) ally.knockedOut = false;
   }
   return died;
 }

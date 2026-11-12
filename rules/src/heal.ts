@@ -487,7 +487,7 @@ export function resolveItemHeal(
 
 /**
  * Writes a HealResult into `state` (mutating it): HP restored, knocked-out
- * units stood back up (and taken off `koCount`), the healer's spent buffs
+ * units stood back up (still counted in `koCount`), the healer's spent buffs
  * dropped, buffs stapled on, the healer's binding heal or its new link.
  * Meant to run on a state the caller already owns/cloned.
  */
@@ -499,10 +499,7 @@ export function applyHealResult(state: GameState, result: HealResult): void {
     const unit = state.units.find((u) => u.id === hit.unitId);
     if (!unit) continue;
     unit.hp = hit.hpAfter;
-    if (hit.revived && unit.knockedOut) {
-      unit.knockedOut = false;
-      state.koCount--;
-    }
+    if (hit.revived && unit.knockedOut) unit.knockedOut = false;
   }
   dropBuffs(state, result.consumed);
   for (const { unitId, spec, sourceUnitId } of result.attached) {

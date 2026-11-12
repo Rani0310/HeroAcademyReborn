@@ -121,6 +121,12 @@ survive as data even though their symbol-table entries are gone.
     start rather than from when the trigger was set up, and a no-count
     trigger fires on the first matching knockout only, since every
     shipped one ends the challenge.
+    Nothing takes the counter back down: a revive (a heal, the potion,
+    Soul Harvest) doesn't undo a knockout. The remake's rules used to
+    take one off `koCount` for each revive, so on challenge521 "Get Up!"
+    the potion and the shaman's chain (three revives) left it at -3, and
+    the three winning knockouts only brought it back to 0. Fixed
+    2026-11-11: `koCount` only counts up, as `koCountByType` already did.
   - **`onUnitHealed`** (`PuzzleHealTrigger`, confirmed 2026-11-11; vtable
     `0x524bec`, RTTI type descriptor `0x59bbd4`). Six Super Challenge
     Pack boards win with it (504, 508, 512, 513, 517, 528), all with

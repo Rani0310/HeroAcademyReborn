@@ -2794,7 +2794,7 @@ test("resolveAreaCast: a harvest grows the max HP an ally's gear gives, and fill
   );
 });
 
-test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up off the KO count", () => {
+test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up, still counted as a KO", () => {
   const [standing] = allies(1);
   const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
   down.hp = 0;
@@ -2810,7 +2810,7 @@ test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revive
       [880, 80, false],
     ],
   );
-  equal(state.koCount, 0);
+  equal(state.koCount, 1, "a revive doesn't take its knockout back");
 });
 
 test("applyAreaCastResult: a transfer for a unit no longer on the board is skipped", () => {

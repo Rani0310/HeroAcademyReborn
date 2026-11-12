@@ -516,7 +516,7 @@ test("resolveHeal: a revive stands the unit up at reviveFraction of the heal amo
   applyHealResult(state, result);
   equal(downed.knockedOut, false);
   equal(downed.hp, 100);
-  equal(state.koCount, 0);
+  equal(state.koCount, 1, "a revive doesn't take its knockout back");
   equal(bystander.hp, 300);
 });
 
@@ -663,7 +663,7 @@ test("resolveItemHeal: revives a knocked-out target at amount x reviveFraction (
   applyHealResult(state, result);
   equal(down.knockedOut, false);
   equal(down.hp, 100);
-  equal(state.koCount, 0);
+  equal(state.koCount, 1, "a revive doesn't take its knockout back");
 
   // An item that can't revive does nothing to a body.
   const down2 = createUnit("d2", unitStats(), 0, 2, 1);

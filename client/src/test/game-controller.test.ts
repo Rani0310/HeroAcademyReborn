@@ -4471,7 +4471,7 @@ test("Soul Harvest revives a knocked-out unit of yours on its share: it gets up 
   game.handleTileClick(3, 2);
   const archer = unit("archer");
   deepEqual([archer.knockedOut, archer.maxHp, archer.hp], [false, 1080, 80]);
-  equal(game.game.koCount, 0);
+  equal(game.game.koCount, 1, "a revive doesn't take its knockout back");
   ok(log.includes("archer is revived with 80 HP."));
   equal(advance(999).healthBarOpacity.has(archer.id), false);
   equal(clip(archer), "KnockedOutIdle");
@@ -5599,6 +5599,27 @@ test("a script's victory ends the challenge: the screen is told once, the win is
   equal(game.canUndo(), false);
   advance(1000);
   deepEqual(outcomes, ["victory"], "announced once, not every frame");
+});
+
+test("a revive doesn't take a knockout back from onKO: the next knockout still counts", async () => {
+  // challenge521's shape: the potion stands a body up before the KOs.
+  const { game, outcomes, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0 }),
+      placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    { hand: ["potion"], script: WIN_ON_KO },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  equal(unit("archer").knockedOut, false, "the potion revives it");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").knockedOut, true);
+  advance(3000);
+  deepEqual(outcomes, ["victory"]);
 });
 
 test("a preplace whose healthFraction leaves it nothing starts as a body, still wearing its gear, and no onKO counts it", async () => {
