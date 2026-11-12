@@ -1096,9 +1096,33 @@ Two ordinary 1.2 dwarves would only reach 1040.
   incoming hit is below 1. A total of 0 or less does no damage. When V > 0
   it also calls `FUN_00402b70(0)` with id 6, which only appends to a global
   id list (bookkeeping, not gameplay).
-- **Spells too.** The cast path (`FUN_0042bb40`, `0x42c4f0`-`0x42c511`)
-  calls the same function for a crystal it hits. The remake doesn't do
-  that yet.
+- **Spells too** (traced 2026-11-11, from challenge529 "Traitors"). The
+  cast path (`FUN_0042bb40`) works out V for each unit its blast hits,
+  starting from 0 (`[ebp-0x74]`, `0x42c4c3`):
+  - **For whom.** V is for the player whose turn it is: `[ebp-0x6c]` is
+    the game's (`0x59edb8`) players list `+0x30` at index `+0x28`
+    (`0x42bbf9`-`0x42bc19`), and `FUN_0045bd10` takes its `+0xc`
+    (`0x42c511`). For a dock power that's the caster. A train can be the
+    other side's.
+  - **Who gets it.** It depends on the power's AttackInfo `+0x53`, which
+    is `AOEOnlyAgainstCrystals` (the parser stores it there,
+    `0x48e354`-`0x48e367`):
+    - **With it (the Pulverizer):** every unit in the blast gets V when
+      the unit aimed at (`[ebp-0x94]`) is a crystal (`FUN_0044eae0`,
+      `0x42c4d5`-`0x42c4f7`). That's the spies beside the crystal, not
+      just the crystal.
+    - **Without it:** each unit gets V only if it's a crystal itself
+      (`0x42c4f9`).
+  - **How much.** `trunc(V × share)` goes in as the damage function's 4th
+    argument (`0x42c5bf`-`0x42c5db`), with the same share as the Power.
+    So, as with attacks, it's added after Defense and Resist.
+
+  On challenge529 the TF2 engineer that stomps the heavy is standing on
+  the 2,2 square (300), so the Pulverizer on the MediumCrystal does
+  600 + 300 to the crystal and 199 + 99 (300 after rounding) to each spy
+  beside it, felling the two spies on 260 and winning. Without the bonus
+  they're left on 60.
+
 - **Not settled: 419 or 420.** PremiumBonus is a float32, and 1.4 as a
   float32 is 1.39999998. With the x87 at double precision (MSVC's default),
   `trunc(300 * 1.4f)` is 419 and `trunc(20 * 1.4f)` is 27. At single
@@ -1108,7 +1132,9 @@ Two ordinary 1.2 dwarves would only reach 1040.
   on 1160), but an engineer on a Defense square would show it.
 
 Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
-`premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
+`premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`, with
+the casts' in `resolveAreaCast()` (`crystalBonusForAll` for the Pulverizer
+on a crystal).
 
 ### The assault boost (confirmed 2026-11-07)
 
@@ -1760,13 +1786,13 @@ tooltip "move instantly to any other Teleporter square". Boards 501, 503,
 `gameboards.xml`. Read from raw disassembly:
 
 - **Where a unit can go.** The move check `FUN_00445430(unit in eax, pos in
-  ebx)` first wants the unit standing (state 2). Then it takes either:
+ebx)` first wants the unit standing (state 2). Then it takes either:
   - `pos` within the move range by Manhattan distance (`FUN_0044de70`); or
   - the unit's own square and `pos` both premium type 7 (`FUN_0048b180`
     looks each up, `+0xc` is the type), with a move range above 0
     (`0x4454bf`-`0x4454e8`). The distance doesn't matter.
-  Either way the board's `0xd8` refusal and the stomp check
-  (`FUN_00445a30`) follow, as for any move.
+    Either way the board's `0xd8` refusal and the stomp check
+    (`FUN_00445a30`) follow, as for any move.
 - **What a teleport looks like.** The Move case of the action visuals
   (`0x42dc80`) checks the move's from-square (`+0x2c`) and to-square
   (`+0x3c`) for type 7. If both are, it calls `FUN_00431670` instead of
@@ -3407,7 +3433,7 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
         runs `CCSequence(CCDelayTime(delay), anim action)` on the view's
         node. The KO case (`0x44a6b8`, anims `0x13`/`0x14`) runs
         `CCSequence(CCDelayTime(delay), CCSpawn(slide, fall),
-        KnockedOutIdle)` (`0x44a775`-`0x44a790`) on the same node, with
+KnockedOutIdle)` (`0x44a775`-`0x44a790`) on the same node, with
         the same delay.
       - **Starting a clip fires nothing.** The anim action's per-frame
         update (vtable `0x523ec0` slot 3, `0x45c810`) is an empty
@@ -3425,6 +3451,7 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
 
       The remake fires neither, and the felled-rager test checks there's
       no burst.
+
     - **Found, not fixed:** read the same way, the loop also puts a hit
       unit's flinch (its Damaged reaction, through the same `0x42ef64`
       call) over GainBloodRage for a teammate the blast hurts but doesn't
@@ -4430,7 +4457,9 @@ the dragged item's type (`EntityTypeInfo+0x8`: 0 unit, 1 gear, 2 buff,
 **The Pulverizer**'s effect comes from its data: 600 physical,
 `AOEOnlyAgainstCrystals` (the executor zeroes the radius unless the target
 is a crystal), `AOEDamageConservation` ⅓ for the splash, and
-`DestroyInventoryClass="Gear: Armor"` (matched against the item `<Class>`).
+`DestroyInventoryClass="Gear: Armor"` (matched against the item `<Class>`). Aimed at a
+crystal, its whole blast also takes the crystal squares' bonus (see
+"Spells too" under the crystal squares).
 
 Ported in `client/src/deploy-targets.ts` (targeting), `rules/src/combat.ts`
 (`resolveAreaCast`'s `primaryTarget`) and `rules/src/heal.ts`

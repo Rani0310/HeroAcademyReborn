@@ -660,6 +660,8 @@ interface HitResolutionParams {
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
   crystalBonus?: number;
+  /** Whether every unit hit gets `crystalBonus`, not just a crystal: a Pulverizer aimed at a crystal (see resolveAreaCast). Defaults to false. */
+  crystalBonusForAll?: boolean;
   /** The flat damage a hit on a unit that isn't Wounded gets on top - an attack's AttackSpec.cutdownBonus. Defaults to 0. */
   cutdownBonus?: number;
   /** Whether a hit on a Wounded unit gets EXECUTE_BONUS on top - an attack's AttackSpec.execute. Defaults to false. */
@@ -765,6 +767,7 @@ function resolveHits(
     aoeAttach = false,
     attachSourceId,
     crystalBonus = 0,
+    crystalBonusForAll = false,
     cutdownBonus = 0,
     execute = false,
     striker,
@@ -812,9 +815,10 @@ function resolveHits(
     // Defense/Resist and scaled only by this hit's AoE/chain share and the
     // assault boost - not the melee/ranged multiplier (FUN_004460d0 at
     // 0x446eb7-0x446ecf). A hit too weak to do anything gets none of it
-    // (FUN_00448a70 bails first).
+    // (FUN_00448a70 bails first). With `crystalBonusForAll`, the units
+    // around the crystal get it too.
     const bonus =
-      unit.stats.victoryUnit && incoming >= 1
+      (crystalBonusForAll || unit.stats.victoryUnit) && incoming >= 1
         ? Math.trunc(crystalBonus * Math.fround(damageFactor * assault))
         : 0;
     // Like every HP change, it lands on a multiple of 5 (see roundToFive):
@@ -1570,6 +1574,17 @@ export function resolveAreaCast(
     knockback: 0,
     shoveOrigin: impact,
     attachOnHit: cast.attachOnHit,
+    // The crystal squares count for the player whose turn it is
+    // (FUN_0042bb40's current player, 0x42bbf9-0x42bc19; FUN_0045bd10 at
+    // 0x42c511), whoever's cast it is. A power that only spreads around a
+    // crystal (AOEOnlyAgainstCrystals, AttackInfo +0x53) gives it to every
+    // unit in its blast when aimed at one (0x42c4d5-0x42c4f7); any other
+    // cast gives it to each crystal it hits (0x42c4f9). Each unit gets it
+    // at its share of the blast (0x42c5bf-0x42c5db).
+    crystalBonus: crystalDamageBonus(state, state.activePlayer),
+    crystalBonusForAll:
+      !!cast.primaryTarget?.aoeOnlyAgainstCrystals &&
+      !!primary?.stats.victoryUnit,
   });
   const { hits, attached, consumed } = resolved;
   // Whoever an AutoStomp cast knocks out is stomped as it falls

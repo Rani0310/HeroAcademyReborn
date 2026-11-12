@@ -23,6 +23,7 @@ import {
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
+import type { GameState } from "../state.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -2159,6 +2160,84 @@ test("resolveAreaCast: aimed at a unit without AOEOnlyAgainstCrystals, the blast
     },
   ).hits.map((h) => h.damage);
   deepEqual(hits, [600, 300]);
+});
+
+/** The Pulverizer (600, a ½ splash here) aimed at `primaryId`, cast by player 0 at (6,2). */
+const pulverize = (state: GameState, primaryId: number) =>
+  resolveAreaCast(
+    state,
+    { x: 6, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 600,
+      damageType: "physical",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+      primaryTarget: { unitId: primaryId, aoeOnlyAgainstCrystals: true },
+      aoeDamageConservation: 0.5,
+    },
+  ).hits.map((h) => h.damage);
+
+test("crystal squares: a Pulverizer aimed at a crystal gives every unit in its blast the bonus, at its share", () => {
+  const target = crystal(6, 2);
+  const spy = createUnit("s", unitStats({ hitpoints: 800 }), 1, 7, 1);
+  const ally = createUnit("a", unitStats(), 0, 2, 2);
+  const state = crystalBoard(
+    [target, spy, ally],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  // The crystal 600 + 300; the spy 300 + 300 * 0.5.
+  deepEqual(pulverize(state, target.id), [900, 450]);
+});
+
+test("crystal squares: a Pulverizer aimed at anything but a crystal hits alone, and gets no bonus", () => {
+  const target = createUnit("u", unitStats({ hitpoints: 800 }), 1, 6, 2);
+  const ally = createUnit("a", unitStats(), 0, 2, 2);
+  const state = crystalBoard(
+    [target, ally],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  deepEqual(pulverize(state, target.id), [600]);
+});
+
+test("crystal squares: any other cast gives the bonus to each crystal it hits, and no one else", () => {
+  const target = crystal(6, 2, { defense: 20 });
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 7, 2);
+  const engineer = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 2, 2);
+  const state = crystalBoard(
+    [target, knight, engineer],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  const hits = resolveAreaCast(
+    state,
+    { x: 6, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 300,
+      damageType: "physical",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  ).hits.map((h) => h.damage);
+  // The crystal 300 less 20%, + 300 * 1.4; the knight just the 300.
+  deepEqual(hits, [660, 300]);
+});
+
+test("crystal squares: a cast counts the squares of the side whose turn it is, not the caster's", () => {
+  const target = crystal(6, 2);
+  const ally = createUnit("a", unitStats(), 0, 2, 2);
+  const state = crystalBoard(
+    [target, ally],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  state.activePlayer = 1; // a train player 0 sent on player 1's turn
+  deepEqual(pulverize(state, target.id), [600]);
 });
 
 test("resolveAreaCast: a unit outside the radius is untouched", () => {
