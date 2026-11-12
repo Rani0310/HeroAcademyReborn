@@ -109,14 +109,12 @@ test("computeHealTargets: a knocked-out healer or a unit with no heal has none",
   equal(computeHealTargets(gameState([knight, ally]), knight).length, 0);
 });
 
-test("computeHealTargets: line of sight - an enemy in between blocks the heal, an ally doesn't", () => {
+test("computeHealTargets: nothing in between blocks a heal - an enemy no more than an ally", () => {
+  // challenge528: the priestess heals past the void monks in her way.
   const healer = createUnit("h", healerStats(), 0, 0, 0);
-  const blocker = createUnit("b", unitStats(), 1, 1, 0);
+  const enemy = createUnit("e", unitStats(), 1, 1, 0);
   const ally = createUnit("a", unitStats(), 0, 2, 0, 0.5);
-  const state = gameState([healer, blocker, ally]);
-  equal(computeHealTargets(state, healer).length, 0);
-
-  blocker.player = 0;
+  const state = gameState([healer, enemy, ally]);
   deepEqual(
     computeHealTargets(state, healer).map((u) => u.id),
     [ally.id],

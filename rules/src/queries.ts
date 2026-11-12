@@ -149,8 +149,9 @@ export function blockerOf(
  * Whether `unit` can reach `to` without an enemy standing in the way (see
  * blockerOf). An attack with `ignoresBlockers` skips the check (the original
  * also skips it for `pierceMultiplier > 0`, which only the TF2 pyro sets,
- * and it carries `ignoresBlockers` too). Attacks and heals share it, as they
- * share the original's targeting check FUN_00444aa0.
+ * and it carries `ignoresBlockers` too). Only attacks have it - the
+ * original's attack targeting check, FUN_00444aa0. A heal doesn't (see
+ * heal.ts computeHealTargets).
  */
 export function hasLineOfSight(
   state: GameState,

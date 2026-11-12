@@ -1415,6 +1415,33 @@ returns false (`00445096`) and sets the caller's out-flag for the "blocked"
 icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
 exemption isn't ported; only the TF2 spy's buff has it.
 
+### A heal's reach (confirmed 2026-11-12)
+
+Seen in the original by the user on Order Matters (528): the priestess
+lights the impaler and the heavy for her heal past the void monks in
+between, where the remake didn't. Read from raw disassembly:
+
+- **The heal check** `FUN_004450d0(target, checkRange, ...)` measures only
+  the reach when asked to (`0x4453a2`-`0x4453d2`):
+  trunc(MaxRange (`FUN_0044dff0`) × HealRangeMultiplier (`+0x170`))
+  against the Manhattan distance (`FUN_0044e6e0`). Then it checks
+  HealingDrain (`+0x164`). It reads no MinRange (`+0x148`), and it makes
+  no blocker test.
+- **The blocker test** `FUN_0044f440` has two callers: the attack check
+  `FUN_00444aa0` (`0x44508d`) and the attack's victim gather
+  `FUN_00445cd0` (`0x445f3a`).
+- **Who asks the heal check.** The action dispatcher tries the attack
+  check first and then the heal check (`0x444a07`, `0x444a31`). The target
+  highlighter (`0x478533`), the shaman's chain (`0x44f1b2`), the heal
+  resolver (`0x447fd3`) and the cast case (`0x42c0cd`) also call it, and
+  none of them adds a blocker test. So nothing standing in between
+  blocks a heal, an enemy no more than an ally.
+
+Fixed in `rules/src/heal.ts` `computeHealTargets` (it used to apply the
+attack's `hasLineOfSight`). Not changed: it still applies the healer's
+MinRange, which the original doesn't, but no shipped healer has one
+above 1.
+
 ### The TF2 sniper's row (confirmed 2026-10-25)
 
 The sniper's help says "Can target enemies anywhere in his row". He has
@@ -1450,8 +1477,8 @@ targeting check `FUN_00444aa0`:
 Ported in `rules/src/queries.ts` `inAttackReach()` (used by
 `computeAttackTargets()`, keeping the remake's MinRange floor under
 both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
-choice in `client/src/game-controller.ts`. Heals share the check, but no
-healer has a BonusRange, so the heal targeting doesn't use it. Not
+choice in `client/src/game-controller.ts`. Heals don't go through this
+check at all (see "A heal's reach" below). Not
 ported: the crouch ("crouched attacks do bonus damage", the
 `tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn).
 His `assaultBoost` is ported (see "The assault boost").

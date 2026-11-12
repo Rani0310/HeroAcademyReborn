@@ -1,7 +1,7 @@
 import type { GameState, Unit } from "./state.js";
 import type { BuffSpec } from "./types.js";
 import { unitAt, roundToFive, maxHpOf } from "./state.js";
-import { manhattanDistance, hasLineOfSight } from "./queries.js";
+import { manhattanDistance } from "./queries.js";
 import { effectiveStat, attachBuff } from "./buffs.js";
 import type {
   BuffAttachment,
@@ -103,7 +103,7 @@ function canHealTarget(state: GameState, healer: Unit, ally: Unit): boolean {
 
 /**
  * Every ally `unit` could heal or revive right now: within
- * minRange..healRange (Manhattan distance), with a clear line of sight,
+ * minRange..healRange (Manhattan distance), whatever stands in between,
  * and only where the heal would actually achieve something - it restores
  * HP to someone (directly or down its chain), revives them, attaches a
  * buff or links to them. Knocked-out allies are only offered when the unit
@@ -126,7 +126,11 @@ export function computeHealTargets(state: GameState, unit: Unit): Unit[] {
     if (!canHealTarget(state, unit, ally)) return false;
     const distance = manhattanDistance(unit, ally);
     if (distance < unit.stats.minRange || distance > range) return false;
-    if (!hasLineOfSight(state, unit, ally)) return false;
+    // No line of sight: the original's heal check (FUN_004450d0) only
+    // measures the reach (0x4453a2-0x4453d2), and neither the action
+    // dispatcher (0x444a31) nor the target highlighter (0x478533) adds the
+    // attack's blocker test (FUN_0044f440, called only from the attack
+    // check FUN_00444aa0 and the victim gather FUN_00445cd0).
 
     const result = resolveHeal(state, unit.id, ally.id);
     return (
