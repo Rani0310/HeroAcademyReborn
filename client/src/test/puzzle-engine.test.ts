@@ -150,11 +150,11 @@ test("runNode: victory and defeat set gameOver and log", () => {
 
 test("runNode: setSection enters the named section and evaluates it", () => {
   const { eng, state } = engine({
-    sections: { Win: [n("onKO", { count: "0" }, "", [n("victory")])] },
+    sections: { Win: [n("onStomp", { count: "0" }, "", [n("victory")])] },
   });
   eng.runNode(n("setSection", { name: "Win" }));
   equal(eng.activeSection, "Win");
-  equal(state.gameOver, "victory"); // 0 KOs already meets threshold 0
+  equal(state.gameOver, "victory"); // 0 stomps already meets threshold 0
 });
 
 test("runNode: sendTag records the tag and fires matching named handlers", () => {
@@ -284,27 +284,107 @@ test("checkSectionTriggers: bails out on game over, no active section, or unknow
   ok(true); // reaching here without throwing is the assertion
 });
 
-test("section onKO: fires its body once when koCount reaches the threshold", () => {
+/** Sets the rules' knockout tallies on `state` - what an action leaves them at. */
+const knockouts = (
+  state: GameState,
+  koCount: number,
+  koCountByType: Record<string, number> = {},
+) => Object.assign(state, { koCount, koCountByType });
+
+test("section onKO: counts the knockouts from when its section is set, and fires when it reaches its count", () => {
   const { eng, state } = engine({
     sections: { Win: [n("onKO", { count: "2" }, "", [n("victory")])] },
   });
+  eng.start();
+  knockouts(state, 1); // before the section: the original's is reset as it's set
+  eng.checkSectionTriggers();
   eng.enterSection("Win");
-  equal(state.gameOver, null); // 0 KOs, threshold 2
-
-  (state as { koCount: number }).koCount = 2;
+  knockouts(state, 2);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "one since the section");
+  knockouts(state, 3);
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
+});
 
-  (state as { gameOver: string | null }).gameOver = null;
-  eng.checkSectionTriggers(); // still 2 KOs: an edge that already fired
-  equal(state.gameOver, null);
-
-  // ...but an undo that puts the KO count back under the threshold re-arms
-  // it, so winning again wins again.
-  (state as { koCount: number }).koCount = 1;
+test("section onKO: an undo zeroes its count, forgetting the knockouts before it too", () => {
+  const { eng, state } = engine({
+    sections: { Win: [n("onKO", { count: "3" }, "", [n("victory")])] },
+  });
+  eng.enterSection("Win");
+  knockouts(state, 1);
   eng.checkSectionTriggers();
+  knockouts(state, 2);
+  eng.checkSectionTriggers();
+  knockouts(state, 1); // the undo takes the second back
+  eng.checkSectionTriggers(true);
+  knockouts(state, 2);
+  eng.checkSectionTriggers();
+  knockouts(state, 3);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "two since the undo, though three are down");
+  knockouts(state, 4);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, "victory");
+});
+
+test("section onKO: an action's knockouts each count, and a count fires once, as it's reached", () => {
+  const { eng, state, ui } = engine({
+    sections: { S: [n("onKO", { count: "2" }, "", [n("hideAllDialogs")])] },
+  });
+  eng.enterSection("S");
+  knockouts(state, 3); // three at once: the count passes 2 on the way
+  eng.checkSectionTriggers();
+  equal((ui as RecUI).hidden, 1);
+  knockouts(state, 4);
+  eng.checkSectionTriggers();
+  equal((ui as RecUI).hidden, 1, "not again past it");
+});
+
+test("section onKO with no count fires on every knockout, until one ends the game", () => {
+  const { eng, state, ui } = engine({
+    sections: { S: [n("onKO", {}, "", [n("hideAllDialogs")])] },
+  });
+  eng.enterSection("S");
+  knockouts(state, 2);
+  eng.checkSectionTriggers();
+  equal((ui as RecUI).hidden, 2);
+
+  const won = engine({ sections: { S: [n("onKO", {}, "", [n("victory")])] } });
+  won.eng.enterSection("S");
+  knockouts(won.state, 2);
+  won.eng.checkSectionTriggers();
+  deepEqual((won.ui as RecUI).logs, ["Victory!"], "once: the game's over");
+});
+
+test("section onKO: setting its section again starts its count again", () => {
+  const { eng, state } = engine({
+    sections: {
+      S: [n("onKO", { count: "2" }, "", [n("victory")])],
+      T: [],
+    },
+  });
+  eng.enterSection("S");
+  knockouts(state, 1);
+  eng.checkSectionTriggers();
+  eng.enterSection("T");
+  eng.enterSection("S");
+  knockouts(state, 2);
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "one since it was set again");
+});
+
+test("section onKO: a body the board starts with is no knockout, though the rules count it", () => {
+  // A sandbox's knockedOut="true" preplace, counted as the board is built
+  // - after the engine is made, before it starts.
+  const { eng, state } = engine({
+    sections: { S: [n("onKO", { count: "1" }, "", [n("victory")])] },
+  });
+  knockouts(state, 2);
+  eng.start();
+  eng.enterSection("S");
   equal(state.gameOver, null);
-  (state as { koCount: number }).koCount = 2;
+  knockouts(state, 3);
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
 });
@@ -340,6 +420,9 @@ test("section onKO with a protoName and a count: that many of that type", () => 
   Object.assign(state, { koCount: 3, koCountByType: { Crystal: 1, orc: 2 } });
   eng.checkSectionTriggers();
   equal(state.gameOver, null, "three down, but one crystal");
+  Object.assign(state, { koCount: 4, koCountByType: { Crystal: 1, orc: 3 } });
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "an orc's knockout isn't a crystal's");
   Object.assign(state, { koCount: 4, koCountByType: { Crystal: 2, orc: 2 } });
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
@@ -371,8 +454,10 @@ test("section onStomp: fires at its count, or on the first stomp when it has non
   (state as { stompCount: number }).stompCount = 3;
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
-
   (state as { gameOver: string | null }).gameOver = null;
+  eng.checkSectionTriggers();
+  equal(state.gameOver, null, "still 3: an edge that already fired");
+
   (state as { stompCount: number }).stompCount = 0;
   eng.enterSection("First");
   equal(state.gameOver, null);

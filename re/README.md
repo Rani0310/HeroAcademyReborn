@@ -113,15 +113,26 @@ survive as data even though their symbol-table entries are gone.
     knockout (`0x4a4190`), a trigger with a `protoName` ignores a unit
     whose type isn't named that. Otherwise the counter goes up, and the
     trigger fires when `count` is -1 (every matching knockout) or the
-    counter equals `count`. Slot 2 (`0x4a4200`) zeroes the counter. 18
-    shipped scripts use `protoName` ("Crystal", "knight", "wizard"), all
-    to win, and puzzle005 has a bare `<onKO>`. Ported in
-    `client/src/puzzle-engine.ts`, counting from the rules'
-    `koCountByType`. Two differences: the remake counts from the game's
-    start rather than from when the trigger was set up, and a no-count
-    trigger fires on the first matching knockout only, since every
-    shipped one ends the challenge.
-    Nothing takes the counter back down: a revive (a heal, the potion,
+    counter equals `count`. Slot 2 (`0x4a4200`) zeroes the counter, and
+    slot 12 (`0x4a4210`, its onUndo) calls slot 2. Setting a section
+    resets its triggers. Any undo or reset of the turn does too: the
+    undo buttons' handler (`0x47ebe3`) calls `FUN_0049fac0`, which gives
+    every section slot 12, and an active section (`0x4a3060`, `+0x30`)
+    passes it to each trigger. So after an undo the knockouts still on
+    the board stop counting, and a board that needs all its enemies down
+    can only be won from a full reset of the turn. 18 shipped scripts use
+    `protoName` ("Crystal", "knight", "wizard"), all to win, and puzzle005
+    has a bare `<onKO>`.
+
+    Ported in `client/src/puzzle-engine.ts` (2026-11-11): each `<onKO>`
+    has its own count. It's zeroed when its section is set and on any
+    undo, and goes up for each knockout since the last check, read off
+    the rise in the rules' `koCount`/`koCountByType`, which only count up
+    (a revive takes nothing back). It fires when the count equals
+    `count`, or on every knockout without one. Bodies the board starts
+    with are left out (the baseline is taken in `start()`).
+
+    Nothing but a reset takes the counter down: a revive (a heal, the potion,
     Soul Harvest) doesn't undo a knockout. The remake's rules used to
     take one off `koCount` for each revive, so on challenge521 "Get Up!"
     the potion and the shaman's chain (three revives) left it at -3, and
@@ -166,8 +177,7 @@ survive as data even though their symbol-table entries are gone.
 
     Ported in `client/src/puzzle-engine.ts`: each check (one per action)
     compares every unit's HP fraction with the last check's, and an undo
-    zeroes its count. The remake's onKO still counts from the rules'
-    state, so an undo there only takes back its own knockout.
+    zeroes its count. The remake's onKO works the same way (see above).
 - **Backend**: `TurnProcessor.cfg` shows the original game talked to a
   RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
   `HA_TurnProcessor`) for authoritative turn resolution — this was an
@@ -823,7 +833,8 @@ gear:
 
 Ported in `rules/src/state.ts` (`createUnit`): such a unit starts with
 0 HP, knocked out. The `GameController` constructor doesn't add it to
-`koCount`, which the remake's triggers count from the game's start. The
+`koCount`, and the triggers only count knockouts after the board is set
+up anyway. The
 remake used to keep these units standing at 1 HP. The heal sandbox boards
 now start their units on `0.005`, which leaves each on 5 HP. Not ported:
 zeroing the charges, which none of the remake's knockouts do yet. Only the

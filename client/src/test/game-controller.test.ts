@@ -5622,6 +5622,39 @@ test("a revive doesn't take a knockout back from onKO: the next knockout still c
   deepEqual(outcomes, ["victory"]);
 });
 
+test("an undo zeroes an onKO's count: the knockouts before it no longer count", async () => {
+  const { game, outcomes, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+      placed("knight", 2, 4),
+      placed("orc", 3, 4, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    {
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: {
+          main: [node("onKO", { count: "2" }, [node("victory")])],
+        },
+      },
+    },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 4);
+  game.handleTileClick(2, 3); // a walk...
+  game.undo(); // ...taken back
+  game.handleTileClick(2, 4);
+  game.handleTileClick(3, 4);
+  deepEqual(
+    game.game.units.filter((u) => u.typeName === "orc").map((u) => u.knockedOut),
+    [true, true],
+  );
+  advance(3000);
+  deepEqual(outcomes, [], "one knockout since the undo");
+});
+
 test("a preplace whose healthFraction leaves it nothing starts as a body, still wearing its gear, and no onKO counts it", async () => {
   const { game, clip, outcomes, advance } = await board(
     [
