@@ -6,8 +6,13 @@
 /** The base stats a buff can bend. Kept to the three combat stats for now. */
 export type StatKey = "power" | "defense" | "resist";
 
-/** What a buff's `modifyStat` can bend: a combat stat, or the unit's max HP (`target="MaxHitpoints"`, the gear's ×1.1s - see state.ts maxHpOf). */
-export type BuffStatKey = StatKey | "maxHitpoints";
+/**
+ * What a buff's `modifyStat` can bend: a combat stat, the unit's max HP
+ * (`target="MaxHitpoints"`, the gear's ×1.1s - see state.ts maxHpOf), or
+ * how far it moves (`target="MoveRange"`, effect target 16 - the
+ * sandvich's +2; see queries.ts effectiveMoveRange).
+ */
+export type BuffStatKey = StatKey | "maxHitpoints" | "moveRange";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`
@@ -41,6 +46,8 @@ export type BuffEffect =
  *   buffs.ts dropEndOfTurnBuffs)
  * - `onAttack` - after the wearer's next attack, whatever it hits (the
  *   combo potion; see combat.ts resolveAttack)
+ * - `onMove` - after the wearer's next move of its own, not a knockback
+ *   (the sandvich; see moves.ts applyMoveVerbose)
  * - `never` - stays until removed some other way (or the ConsumeType
  *   isn't one the engine handles yet)
  */
@@ -51,6 +58,7 @@ export type BuffConsume =
   | "onDamagedPhysical"
   | "endOfTurn"
   | "onAttack"
+  | "onMove"
   | "never";
 
 /**

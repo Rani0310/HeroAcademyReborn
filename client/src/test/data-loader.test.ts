@@ -196,6 +196,7 @@ const DB = `<database>
   <entity name="armorlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect></BuffInfo></entity>
   <entity name="monklike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">0.75</Effect><OnePerCaster/></BuffInfo></entity>
   <entity name="comboPotionlike"><Type>buff</Type><BuffInfo><Effect type="heal" target="Hitpoints" relativity="absolute">1000</Effect><Effect type="SuperCombo"/><ConsumeType>Attack</ConsumeType><Aura>ComboPotionAura</Aura></BuffInfo></entity>
+  <entity name="sandvichlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MoveRange" relativity="absolute">2</Effect><Effect type="heal" target="Hitpoints" relativity="absolute">500</Effect><ConsumeType>Move</ConsumeType><Aura>SpeedLines</Aura></BuffInfo></entity>
 
   <entity name="weapon">
     <Type>gear</Type>
@@ -351,6 +352,12 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   const potion = buffs.get("comboPotionlike")!;
   deepEqual(potion.effects, [{ kind: "superCombo" }]);
   equal(potion.consume, "onAttack");
+  // The sandvich: +2 MoveRange, used up by its carrier's next move.
+  const sandvich = buffs.get("sandvichlike")!;
+  deepEqual(sandvich.effects, [
+    { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+  ]);
+  equal(sandvich.consume, "onMove");
   // <OnePerCaster/>: the Monk's debuff, and only where it's written.
   equal(buffs.get("monklike")!.onePerCaster, true);
   equal(buffs.get("comboDebuff")!.onePerCaster, false);

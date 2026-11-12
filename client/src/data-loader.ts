@@ -273,6 +273,7 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   Defense: "defense",
   Resist: "resist",
   MaxHitpoints: "maxHitpoints",
+  MoveRange: "moveRange",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
@@ -326,6 +327,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "endOfTurn";
     case "Attack":
       return "onAttack";
+    case "Move":
+      return "onMove";
     default:
       return "never";
   }

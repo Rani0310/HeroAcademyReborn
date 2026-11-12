@@ -1040,6 +1040,23 @@ const POWERUPS = new Map<string, PowerupInfo>([
     "scroll",
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
   ],
+  // database.xml's sandvich: heals 500 and adds 2 to its ally's next move,
+  // which uses it up. Its aura is the one these tests have art for.
+  [
+    "sandvich",
+    item({
+      kind: "buff",
+      heal: { amount: 500, reviveFraction: 0 },
+      buff: {
+        ...buff("sandvich"),
+        aura: "Weaken",
+        effects: [
+          { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+        ],
+        consume: "onMove",
+      },
+    }),
+  ],
   // The other power whose hits land column by column (see castHitDelay),
   // besides the dragon: reaching a tile either side of where it's cast, it
   // pushes what it hits two squares aside.
@@ -8266,6 +8283,41 @@ test("a move's stomp shows the enraged side's Bloodrage auras once the walk is o
   deepEqual(aurasOn(advance(1), standing), []);
   deepEqual(aurasOn(advance(298), standing), []);
   deepEqual(aurasOn(advance(1), standing), [[-1, 0]], "a tile's 0.3s walk");
+});
+
+test("a sandvich takes its wearer two squares further on its next move, which uses it up: gone at once, its aura fading once it's there", async () => {
+  const { game, log, unit, advance } = await board(
+    [placed("knight", 2, 2)],
+    {},
+    { hand: ["sandvich"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(knight), ["sandvich"]);
+  advance(1000); // the equip is over
+  game.handleTileClick(2, 2);
+  ok(game.moveRange.has("6,2"), "its 2 and the sandvich's 2");
+  ok(!game.moveRange.has("7,2"));
+  game.handleTileClick(6, 2);
+  deepEqual([knight.x, knight.y], [6, 2]);
+  deepEqual(buffNames(knight), [], "used up by the move");
+  ok(log.includes("knight's sandvich wears off."));
+  // Four tiles' walk, 1.2s, then its 0.5s fade.
+  const alpha = (ms: number) =>
+    advance(ms).auraPoses.get(knight.id)![0]!.pose[0]!.alpha;
+  const stopped = alpha(1);
+  ok(stopped > 0);
+  equal(alpha(1198), stopped, "held through the walk");
+  equal(alpha(1), stopped, "there: fading from just there");
+  near(alpha(250), stopped / 2);
+  deepEqual(aurasOn(advance(250), knight), [], "gone");
+  game.handleTileClick(6, 2);
+  ok(!game.moveRange.has("2,2"), "back to its own 2");
+  ok(game.moveRange.has("4,2"));
 });
 
 test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {

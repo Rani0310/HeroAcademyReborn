@@ -2,7 +2,7 @@ import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import type { Hit } from "./combat.js";
 import { inBounds, unitAt, enemyUnitsOf, maxHpOf } from "./state.js";
-import { effectiveStat } from "./buffs.js";
+import { effectiveStat, applyStatEffects } from "./buffs.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
 // see ../../src/rules.js and re/README.md ("Combat/targeting system") for
@@ -18,6 +18,12 @@ export function manhattanDistance(a: GridPos, b: GridPos): number {
  * of any unit standing on this square by 2" (the original's own tooltip,
  * HeroAcademySteam/itactics/en.lproj/Localizable.strings). Speed isn't a combat StatKey so
  * it lives here rather than in effectiveStat().
+ *
+ * Then each buff it carries bends it, in the order they went on, truncated
+ * after each - the sandvich's +2 (`modifyStat` target `MoveRange`). The
+ * original's move-range getter FUN_0044de70 does the square first
+ * (0x44decb), then runs every buff's effects on target 16 through
+ * FUN_0048ce00 (0x44ded0-0x44df89). It asks no auras.
  */
 export function effectiveMoveRange(state: GameState, unit: Unit): number {
   const onSpeedTile = state.premiumTiles.some(
@@ -26,7 +32,11 @@ export function effectiveMoveRange(state: GameState, unit: Unit): number {
   const bonus = onSpeedTile
     ? (state.settings.premiumTileAmounts.speed ?? 0)
     : 0;
-  return unit.stats.moveRange + bonus;
+  let range = unit.stats.moveRange + bonus;
+  for (const { spec } of unit.buffs) {
+    range = Math.trunc(applyStatEffects(range, spec, "moveRange"));
+  }
+  return range;
 }
 
 /** Whether (x, y) is a Teleporter premium square. */

@@ -38,6 +38,7 @@ import {
   applyStartingHealth,
   maxHpOf,
   stompUnder,
+  consumeBuffs,
   apForStomp,
   resolveItemHeal,
   assaultSquareCount,
@@ -6529,6 +6530,17 @@ export class GameController {
       isTeleporterSquare(this.game, x, y);
     unit.x = x;
     unit.y = y;
+    // What it carried for this move is used up (see rules' applyMoveVerbose);
+    // its aura goes once it's there (#holdAuras below).
+    this.#narrateBuffs(
+      consumeBuffs(unit, "onMove").map(
+        (buffName): GameEvent => ({
+          type: "buffConsumed",
+          unitId: unit.id,
+          buffName,
+        }),
+      ),
+    );
     let walkSeconds = 0;
     let doneSeconds: number;
     if (teleport) {

@@ -17,7 +17,7 @@ import {
 } from "./ally-ability.js";
 import { stompUnder } from "./stomp.js";
 import { positionsOf, sendTrains } from "./train.js";
-import { dropEndOfTurnBuffs } from "./buffs.js";
+import { dropEndOfTurnBuffs, consumeBuffs } from "./buffs.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -82,7 +82,8 @@ export function applyMove(state: GameState, move: Move): GameState {
  * `applyMove` plus the flat list of what happened (damage, knockback,
  * leech, KOs, heals, revives, teleports, stomps, the Bloodrage a stomp sets
  * off, the trains it sends - see train.ts). `events` is empty for
- * `endTurn`, and for a `move` unless it stomps someone or sends a train.
+ * `endTurn`, and for a `move` unless it stomps someone, uses up a buff or
+ * sends a train.
  * The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
@@ -112,6 +113,13 @@ export function applyMoveVerbose(
     ];
     unit.x = move.x;
     unit.y = move.y;
+    // Then whatever it carries for its next move is used up - the
+    // sandvich's +2. The original's move (FUN_00448870) moves the unit,
+    // then calls FUN_0044e9b0 with 0 (0x4488f7), which takes ConsumeType
+    // Move; a knockback passes 1 (0x450d25), which keeps them.
+    for (const buffName of consumeBuffs(unit, "onMove")) {
+      events.push({ type: "buffConsumed", unitId: unit.id, buffName });
+    }
     next.ap -= next.settings.actionCosts.Move ?? 1;
     noteAction(next, null);
     check = { actorId: unit.id, kind: "move", targetId: null };

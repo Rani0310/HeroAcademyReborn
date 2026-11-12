@@ -1442,6 +1442,48 @@ attack's `hasLineOfSight`). Not changed: it still applies the healer's
 MinRange, which the original doesn't, but no shipped healer has one
 above 1.
 
+### The sandvich (confirmed 2026-11-12)
+
+`tf2-sandwich` is a dock buff for an ally: `<Effect type="heal">500`, a
+`modifyStat` on `MoveRange` +2 (absolute), `<ConsumeType>Move</ConsumeType>`
+and the `SpeedLines` aura (settings.xml: `Civ/TF2/Effects/SandvichSpeed01`).
+Its help says "Heals an ally for 500 health and adds 2 range to next
+movement." Read from raw disassembly:
+
+- **The target.** The effect parser numbers `modifyStat` targets in
+  table order (`0x48c54c`-`0x48c75b`, stored at the effect's `+0x8`):
+  Hitpoints 0, MaxHitpoints 1, Power 2, Defense 3, Resist 4, Charge 5,
+  RoleBonus 6, TeamBonus 7, PremiumBonus 8, Shields 9, PhysicalWeakness
+  10, Spikes 11, RangedSpikes 12, SplashReduction 13, NonVictoryDamage 14,
+  MoveRange 16, UnmodifiedPower 17, AttackRange 18. There's no 15.
+- **The move range.** The getter `FUN_0044de70` starts from the type's
+  MoveRange (`+0x144`). It adds the Speed square through `FUN_0048b1e0`
+  (premium type 6, `0x44decb`), then runs each buff the unit carries (the
+  item's class 1 or 2) through `FUN_0048ce00` on target 16
+  (`0x44ded0`-`0x44df89`), truncating after each. It asks no auras. The
+  move check `FUN_00445430` compares the Manhattan distance against it
+  (`0x44547f`).
+- **When it's used up.** ConsumeType Move is 12 (see "The combo potion").
+  `FUN_0044e9b0(unit, forced)` takes a buff's item (class 2) off when its
+  type is ActionOrMove 7 or ActionOrMoveOrDamage 9, or Move 12 when
+  `forced` is 0 (`0x44ea66`-`0x44ea85`). The move action `FUN_00448870`
+  moves the unit and then calls it with 0 (`0x4488f7`). The knockback
+  `FUN_00450b20` calls it with 1 (`0x450d25`). So the sandvich goes with
+  its carrier's next move of its own, teleports included, and a push
+  leaves it on. It's the move it's used up on that gets the +2: the check
+  comes first.
+- **Its aura** goes with the rest of the move's auras once the walk is
+  over (`0x42def8`).
+
+Ported in `rules/src/queries.ts` (`effectiveMoveRange`),
+`rules/src/moves.ts` (`applyMoveVerbose` spending a `consume: "onMove"`
+buff), the client's `game-controller.ts` (`#move`, the same) and
+`client/src/data-loader.ts` (target `MoveRange`, ConsumeType `Move`). Not
+ported: ActionOrMove and ActionOrMoveOrDamage (7, 9). Only the TF2
+sniper's `tf2a-snipeBuff` (UnmodifiedPower +250) is 9, and it goes on
+through his `<AutoAttach endOfMyTurn="true">`, which the remake doesn't
+have either.
+
 ### The TF2 sniper's row (confirmed 2026-10-25)
 
 The sniper's help says "Can target enemies anywhere in his row". He has

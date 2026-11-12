@@ -76,6 +76,56 @@ test("effectiveMoveRange: a Speed premium square under the unit adds its bonus",
   );
 });
 
+test("effectiveMoveRange: each buff's MoveRange bends it after the square, in order, truncated after each - the sandvich's +2", () => {
+  const sandvich = buffSpec({
+    name: "tf2-sandwich",
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+      // Another stat's effect leaves it be.
+      { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+    ],
+    consume: "onMove",
+  });
+  const unit = createUnit("u", unitStats({ moveRange: 3 }), 0, 2, 2);
+  unit.buffs.push({ spec: sandvich, sourceUnitId: unit.id });
+  equal(effectiveMoveRange(gameState([unit]), unit), 5);
+
+  // No shipped buff multiplies it, but one would apply after the ones
+  // before it, truncating: (3 + 2 + 2) x 1.5 = 10.5 -> 10 on a Speed
+  // square, where the square counts first. Square last would be 9; the
+  // buffs the other way round, 3 x 1.5 = 4 then + 2 + 2 = 8.
+  const stretch = buffSpec({
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "multiply", value: 1.5 },
+    ],
+  });
+  unit.buffs.push({ spec: stretch, sourceUnitId: unit.id });
+  equal(
+    effectiveMoveRange(
+      gameState([unit], { premiumTiles: [{ type: "Speed", x: 2, y: 2 }] }),
+      unit,
+    ),
+    10,
+  );
+});
+
+test("computeMoveRange: a sandvich's +2 reaches two squares further", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  unit.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+      ],
+      consume: "onMove",
+    }),
+    sourceUnitId: unit.id,
+  });
+  const range = computeMoveRange(gameState([unit]), unit);
+  ok(range.has("3,0"));
+  ok(range.has("1,2"));
+  ok(!range.has("4,0"));
+});
+
 test("computeMoveRange: a Speed square extends the BFS by its bonus", () => {
   const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
   const reach = computeMoveRange(
