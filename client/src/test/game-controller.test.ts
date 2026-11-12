@@ -5674,6 +5674,28 @@ test("a winning heal starts the ending as its healer's sequence ends, 0.07s afte
   deepEqual(outcomes, ["victory"]);
 });
 
+test("a winning dock item starts the ending as its tile's sequence ends, 0.95s after it's dropped", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 2, 2, 0, { healthFraction: 0.5 })],
+    {},
+    {
+      hand: ["potion"],
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: { main: [node("onUnitHealed", {}, [node("victory")])] },
+      },
+    },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  // Its pop, hold, shrink and wait.
+  advance(940);
+  deepEqual(outcomes, [], "still finishing");
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+});
+
 test("once it's over the winners cheer and the losers slump, while a knocked-out unit stays down", async () => {
   const { game, unit, clip, advance } = await board(
     WINNABLE,

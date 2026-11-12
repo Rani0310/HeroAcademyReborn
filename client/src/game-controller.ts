@@ -702,6 +702,18 @@ const CAST_HEAL_SECONDS = 1;
  */
 const EQUIP_HEAL_CROSS_SECONDS = 0.25;
 const EQUIP_HEAL_NUMBER_SECONDS = 0.5;
+/**
+ * How long a dock item's equip takes to finish, in game seconds. The Equip
+ * case of FUN_0042d720 runs a sequence on the item's own tile: a 0.1s
+ * CCScaleTo to 1.2, a 0.2s CCDelayTime, a 0.15s shrink to nothing as it
+ * fades out (a CCSpawn of CCScaleTo and CCFadeTo), a 0.5s CCDelayTime, and
+ * then the "done" call (0x42fcaa) that finishes the action (#actionEndsMs).
+ * That's its branch for an item left equipped: FUN_0044bef0 sets state 7
+ * on every item it equips, a one-use one included (0x44c3dd). The other
+ * branch, for an item already gone (state 10, 0x42fa2d), isn't one an
+ * equip leaves.
+ */
+const EQUIP_ACTION_SECONDS = 0.1 + 0.2 + 0.15 + 0.5;
 /** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
 const IMPACT_EFFECT_AT = {
   x: 0,
@@ -1695,8 +1707,9 @@ export class GameController {
   /** #animMs when the challenge was won or lost, i.e. when the celebration started. Null while it is still being played - and back to null if an undo takes the game back out of its ending. */
   #gameOverStartMs: number | null = null;
   /**
-   * #animMs when the latest action finishes, for an attack, a heal or a
-   * cast; null after any other kind of action. The original only hands an
+   * #animMs when the latest action finishes, for an attack, a heal, a dock
+   * item's equip or a cast; null after any other kind of action. The
+   * original only hands an
    * action's knockouts and heals to the puzzle triggers - and so only
    * starts the ending they set off - once the action's acting entity
    * reports it's done: a CCCallFuncND (0x4367f0) at the end of its sequence
@@ -1704,7 +1717,8 @@ export class GameController {
    * (FUN_0042a920) and dispatches it (FUN_0049f7b0). For an attack that's
    * the attacker's sequence around its clip (ATTACK_LEAD_IN_SECONDS,
    * ATTACK_FOLLOW_THROUGH_SECONDS), for a heal the healer's around its
-   * Ability (ABILITY_FOLLOW_THROUGH_SECONDS), for a cast a flat
+   * Ability (ABILITY_FOLLOW_THROUGH_SECONDS), for an equip the item tile's
+   * own (EQUIP_ACTION_SECONDS), for a cast a flat
    * CAST_ACTION_SECONDS, so a crystal's destruction is still playing when
    * the celebration starts. All are game time, which a knockout's slow
    * motion stretches.
@@ -4475,10 +4489,10 @@ export class GameController {
     if (this.#gameOverStartMs !== null) return;
     // Rules state says the challenge is over the instant the killing blow
     // resolves, which is well before anything on screen agrees. An attack,
-    // a heal or a cast ends it as its action finishes - see #actionEndsMs -
-    // with the beaten maybe still falling and a crystal still blowing
-    // apart. Any other action (a move, a stomp) waits for the board to
-    // settle, which isn't traced in the original.
+    // a heal, an equip or a cast ends it as its action finishes - see
+    // #actionEndsMs - with the beaten maybe still falling and a crystal
+    // still blowing apart. Any other action (a move, a stomp) waits for the
+    // board to settle, which isn't traced in the original.
     const ready =
       this.#actionEndsMs !== null
         ? this.#animMs >= this.#actionEndsMs
@@ -5975,6 +5989,7 @@ export class GameController {
       }
     }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_EQUIP_SECONDS);
+    this.#actionEndsMs = this.#animMs + EQUIP_ACTION_SECONDS * 1000;
     this.ui.log(
       revived
         ? `${typeName} revives ${target.typeName}. AP: ${this.game.ap}`
@@ -8163,7 +8178,8 @@ export class GameController {
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
     this.#teleports.clear();
-    // Only an attack, a heal or a cast sets this again - see #actionEndsMs.
+    // Only an attack, a heal, an equip or a cast sets this again - see
+    // #actionEndsMs.
     this.#actionEndsMs = null;
     this.history.push({
       state: cloneState(this.game),

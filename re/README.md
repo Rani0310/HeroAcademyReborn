@@ -4616,6 +4616,30 @@ ship Damaged, and the port falls back to it.
     the 0.01s turn back, the prologue's delay (taken as 0). So an
     `onUnitHealed` win starts 0.07s after the healer's Ability clip, however
     long the crosses and number keep floating.
+  - **A dock item's equip** (confirmed 2026-11-11): executor case 6
+    (`0x42c159`) equips it with `FUN_0044bef0`. Whatever the item, that
+    ends by setting the item entity's state (`+0x30`) to 7 unless it is
+    already 7 or 10 (`0x44c3a0`-`0x44c3dd`). That includes a one-use buff
+    (ConsumeType Use, 0), which `FUN_0044c630` takes off its unit first
+    (`0x44c38c`). The Equip case of the visuals then branches on that state
+    (`0x42fa2d`), running a sequence on the item's tile node whose last
+    step is the "done" call:
+    - Not gone (7), the branch a local equip takes (`0x42fc6b`): the tile
+      moves to the unit's position. Then `CCScaleTo(0.1, 1.2)`,
+      `CCDelayTime(0.2)`, `CCSpawn(CCScaleTo(0.15, 0), CCFadeTo(0.15, 0))`,
+      `CCDelayTime(0.5)` and the "done" call (`0x42fcaa`). That's 0.95s.
+      A gear item (`<Type>gear</Type>`, type `+0x8` = 1) also gets
+      `Effects/GearUpgrade01` (`0x42fe57`).
+    - Gone (10, `0x42fa3a`): the tile moves onto the unit's node, centred
+      at z + 1000. Then `CCDelayTime(0.1)`, a 0.5s
+      `CCSpawn(CCEaseOut(CCFadeOut(0.5), 2), CCScaleTo(0.5, 1.2))`,
+      `CCDelayTime(0.5)` and the "done" call (`0x42fbae`). That's 1.1s. The
+      only writers of state 10 are `FUN_0044f810` (bodies), the cast case
+      (`0x42ca57`) and `Graveyard`'s slot 43 (`0x4861a0`); none of them
+      runs in an equip.
+    - The `<Type>` parser (`0x490b70`) numbers unit 0, gear 1, buff 2,
+      power 3. `FUN_0044bef0` takes its heal and consume path only for a
+      buff (`0x44c091`).
   - All of this runs on the scheduler, so a knockout's slow motion
     (below) stretches it.
   - `<victory/>` is `FUN_004a0710` -> `FUN_00482260`. That stops the
@@ -4629,7 +4653,7 @@ ship Damaged, and the port falls back to it.
     a third of a second into its 2.46s KO, a little over a second after
     the hit counting the slow motion.
   - Not traced: when a move or deploy finishes (they have their own "done"
-    calls, at `0x449cd4` and `0x449c06`), nor a dock item's equip.
+    calls, at `0x449cd4` and `0x449c06`).
   - The remake still starts the attack clip as the action starts. The
     original starts it 0.06s in, after the scale and the turn, while the
     hits still count from the action's start.
@@ -4677,8 +4701,9 @@ Ported in `client/src/game-controller.ts` (`healthCategory`,
 `defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#actionEndsMs`,
 `ATTACK_LEAD_IN_SECONDS`, `ATTACK_FOLLOW_THROUGH_SECONDS`,
 `CAST_ACTION_SECONDS`; a heal's from 2026-11-11, with
-`ABILITY_FOLLOW_THROUGH_SECONDS`). Any other action still waits for every
-fall and fade to finish, as before.
+`ABILITY_FOLLOW_THROUGH_SECONDS`, and a dock item's, `EQUIP_ACTION_SECONDS`).
+Any other action still waits for every fall and fade to finish, as before.
+Not ported: the item tile's own pop and shrink, and `GearUpgrade01`.
 
 ### iOS screen navigation (confirmed 2026-09-27)
 
