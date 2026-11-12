@@ -1520,9 +1520,12 @@ from raw disassembly:
     a StopOnDamage link of its own ends.
 - **What it looks like.** The attacker's record carries the HP change.
   The attack's reaction loop plays no reaction clip for the actor's own
-  record (`0x42ee77`), so the attacker doesn't flinch. Its damage number
-  shows at the record's delay + 0.12s, and another 0.2s (`0x52c210`) when
-  the record is the actor's (`0x42f05b`-`0x42f061`).
+  record (`0x42ee77`), so the attacker doesn't flinch. Its health bar
+  moves at the record's delay + 0.12s, like every record's
+  (`FUN_00435070`, `0x42f1f0`-`0x42f214`). That's with the victim's bar,
+  so the damage shows with the hit, as the user saw in the original
+  (2026-11-12). Only its damage number waits another 0.2s (`0x52c210`),
+  added when the record is the actor's (`0x42f05b`-`0x42f061`).
 
 Ported in `rules/src/queries.ts` (`spikesFraction`), `rules/src/combat.ts`
 (`resolveHits`' `spikesBack`, and `resolveAttack` settling it with the
@@ -1530,8 +1533,10 @@ leech into `AttackResult.spiked`, its own hit through `resolveHits`,
 `SPIKES_FLOOR_HP`), `rules/src/moves.ts` (the link check sees it),
 `client/src/data-loader.ts` (target `Spikes`) and the client's `#attack`.
 The client plays the attacker's damage at the clip's last Attack tag, the
-time the remake already gives the attacker's record. It plays the bar
-with the number (`ACTOR_FLYOUT_EXTRA_SECONDS`), and no flinch
+time the remake already gives the attacker's record. Its bar moves 0.12s
+on, with the victim's, and its number `ACTOR_FLYOUT_EXTRA_SECONDS` after
+that (`#playEventReactions`' `numberLag`; at first the bar waited with
+the number, which the user saw as late). It plays no flinch
 (`#playEventReactions`' `flinches: false`). Not ported:
 
 - the CrystalSpikes premium square, which no shipped board has;

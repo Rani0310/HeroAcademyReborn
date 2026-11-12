@@ -7113,15 +7113,13 @@ export class GameController {
     );
     // What its victims' spikes did to the attacker plays on its own record,
     // at the clip's last Attack tag before a shot's travel (0x42e9ae): its
-    // bar with its number, which shows ACTOR_FLYOUT_EXTRA_SECONDS after a
-    // hit's would, and no flinch.
+    // bar 0.12s on, with a hit's, its number ACTOR_FLYOUT_EXTRA_SECONDS
+    // after that, and no flinch.
     if (result.spiked) {
       const recordSeconds = tagTimes.at(-1) ?? 0;
       this.#playEventReactions(result.spiked.events, () => recordSeconds, {
-        flyoutDelayOf: () =>
-          recordSeconds +
-          DAMAGE_FLYOUT_DELAY_SECONDS +
-          ACTOR_FLYOUT_EXTRA_SECONDS,
+        flyoutDelayOf: () => recordSeconds + DAMAGE_FLYOUT_DELAY_SECONDS,
+        numberLag: ACTOR_FLYOUT_EXTRA_SECONDS,
         flinches: false,
       });
       if (result.spiked.hit.damage > 0) {
@@ -8038,6 +8036,7 @@ export class GameController {
       shoveDelay,
       slowMotionDelayOf = delayOf,
       flinches = true,
+      numberLag = 0,
     }: {
       died?: Unit[];
       flinchOf?: (unitId: number) => AnimName;
@@ -8050,6 +8049,13 @@ export class GameController {
       slowMotionDelayOf?: (unitId: number) => number;
       /** False for the action's own unit's record, which the attack's reaction loop plays no flinch for (FUN_0042d720 at 0x42ee77) - an attacker its victims' spikes hurt. */
       flinches?: boolean;
+      /**
+       * How much later than its bar a damage number shows, in seconds: the
+       * attacker's own, ACTOR_FLYOUT_EXTRA_SECONDS. The number waits
+       * (0x42f061), the bar doesn't: FUN_00435070 takes every record's
+       * delay + 0.12 (0x42f1f0-0x42f214).
+       */
+      numberLag?: number;
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
@@ -8139,7 +8145,7 @@ export class GameController {
           unit,
           String(ev.amount),
           DAMAGE_FLYOUT_FONT,
-          this.#animMs + flyoutDelayOf(ev.unitId) * 1000,
+          this.#animMs + (flyoutDelayOf(ev.unitId) + numberLag) * 1000,
         );
       } else {
         const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;

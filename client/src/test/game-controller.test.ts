@@ -6300,7 +6300,7 @@ test("a hit's damage floats up over the defender in the damage font, 0.12s after
   equal(advance(850).flyouts.length, 0, "gone");
 });
 
-test("spikes hurt the attacker on its own record: its bar and number 0.2s after a hit's would show, and no flinch", async () => {
+test("spikes hurt the attacker on its own record: its bar with the hit's, its number 0.2s after, and no flinch", async () => {
   const { game, frames, unit, clips, advance, log } = await board(
     [
       placed("knight", 2, 2),
@@ -6323,24 +6323,25 @@ test("spikes hurt the attacker on its own record: its bar and number 0.2s after 
   ok(log.includes(`knight takes ${lost} back from spikes.`));
   const numberOn = (frame: RenderState, u: Unit) =>
     frame.flyouts.filter((f) => f.x === u.x && f.y === u.y).map((f) => f.text);
-  // The knight's Attack tag is at 0.5s: the orc's number at 0.62s, his
-  // own 0.2s after that.
-  let frame = advance(620);
+  // The knight's Attack tag is at 0.5s: both bars move at 0.62s with the
+  // orc's number, his own number 0.2s after that.
+  let frame = advance(619);
+  equal(frame.displayHp.get(knight.id), 1000, "his bar waits for the hit");
+  frame = advance(2);
   deepEqual(numberOn(frame, orc).length, 1);
+  ok(frame.displayHp.get(knight.id)! < 1000, "then drains with the orc's");
   deepEqual(numberOn(frame, knight), []);
-  frame = advance(199);
-  deepEqual(numberOn(frame, knight), []);
-  equal(frame.displayHp.get(knight.id), 1000, "his bar waits with it");
+  frame = advance(198);
+  deepEqual(numberOn(frame, knight), [], "his number waits");
   frame = advance(2); // 0.82s, a hair over in floating point
   deepEqual(numberOn(frame, knight), [String(lost)]);
-  ok(frame.displayHp.get(knight.id)! < 1000, "draining from there");
   frame = advance(1000);
   equal(frame.displayHp.get(knight.id) ?? knight.hp, knight.hp);
   ok(!clips(knight).includes("Damaged"), "he doesn't flinch");
   ok(clips(orc).includes("Damaged"));
 });
 
-test("with no clip to time it, an attacker's spike damage shows 0.32s in; one its shield eats says nothing", async () => {
+test("with no clip to time it, an attacker's spike damage drains its bar 0.12s in and shows its number 0.32s in; one its shield eats says nothing", async () => {
   const { game, advance, log } = await board(
     [
       placed("knight", 2, 2),
@@ -6359,11 +6360,13 @@ test("with no clip to time it, an attacker's spike damage shows 0.32s in; one it
   game.handleTileClick(bare!.x, bare!.y);
   game.handleTileClick(3, 2);
   const lost = 1000 - bare!.hp;
+  equal(advance(119).displayHp.get(bare!.id), 1000);
+  ok(advance(2).displayHp.get(bare!.id)! < 1000);
   const numbers = (ms: number) =>
     advance(ms)
       .flyouts.filter((f) => f.x === 2 && f.y === 2)
       .map((f) => f.text);
-  deepEqual(numbers(319), []);
+  deepEqual(numbers(197), []);
   deepEqual(numbers(2), [String(lost)]);
 
   advance(3000);
