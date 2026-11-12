@@ -2240,6 +2240,140 @@ test("crystal squares: a cast counts the squares of the side whose turn it is, n
   deepEqual(pulverize(state, target.id), [600]);
 });
 
+/** The TF2 respawn token aimed at (1,1), cast by player 0: a respawn power, `radius` squares wide, with `room` dock slots free. */
+const respawnAt = (
+  state: GameState,
+  { radius = 0, room = 1, aoeFriendlyFire = false } = {},
+) =>
+  resolveAreaCast(
+    state,
+    { x: 1, y: 1 },
+    {
+      casterPlayer: 0,
+      power: 0,
+      damageType: "physical",
+      aoeRadius: radius,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire,
+      knockback: 0,
+      attachOnHit: [],
+      respawn: { room },
+    },
+  );
+/** A unit of player `player`'s knocked out on (x,y), with an 800 HP type. */
+const fallen = (x: number, y: number, player = 0) => {
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), player, x, y);
+  unit.hp = 0;
+  unit.knockedOut = true;
+  return unit;
+};
+
+test("resolveAreaCast: a respawn sends a knocked-out ally to the dock, everything it carries off, on its type's Hitpoints", () => {
+  const down = fallen(1, 1);
+  down.buffs.push(
+    { spec: armorSpec(), sourceUnitId: down.id },
+    { spec: buffSpec({ name: "scroll" }), sourceUnitId: 7 },
+  );
+  const state = gameState([down], { koCount: 1 });
+  const result = respawnAt(state);
+  deepEqual(result.respawned, [
+    { unitId: down.id, hpAfter: 800, toDock: true },
+  ]);
+  deepEqual(
+    [result.hits, result.stomped, result.transfers, result.events],
+    [[], [], [], []],
+  );
+  applyAreaCastResult(state, result);
+  deepEqual(state.units, [], "off the board");
+  deepEqual(
+    [down.buffs, down.hp, down.knockedOut],
+    [[], 800, false],
+    "a tile again: nothing on it, full, standing",
+  );
+  equal(state.koCount, 1, "its knockout still counted");
+});
+
+test("resolveAreaCast: a respawn takes every unit of the caster's side in its blast, standing or not, and never touches the other side's", () => {
+  const down = fallen(1, 1);
+  const hurt = createUnit("h", unitStats({ hitpoints: 800 }), 0, 2, 1);
+  hurt.hp = 300;
+  const enemy = createUnit("e", unitStats({ hitpoints: 800 }), 1, 1, 2);
+  enemy.hp = 300;
+  const enemyBody = fallen(0, 1, 1);
+  const state = gameState([down, hurt, enemy, enemyBody]);
+  const result = respawnAt(state, { radius: 1, room: 6 });
+  deepEqual(
+    result.respawned.map((r) => [r.unitId, r.hpAfter]),
+    [
+      [down.id, 800],
+      [hurt.id, 800],
+    ],
+  );
+  deepEqual(result.hits, [], "the enemy isn't hit");
+  deepEqual(result.stomped, [], "nor its body stomped");
+
+  // With AOEFriendlyFire, the other side's come back to their own dock too.
+  deepEqual(
+    respawnAt(state, { radius: 1, room: 6, aoeFriendlyFire: true })
+      .respawned.map((r) => r.unitId),
+    [down.id, hurt.id, enemy.id, enemyBody.id],
+  );
+});
+
+test("resolveAreaCast: a respawned unit keeps its bonus max HP, and only takes its type's Hitpoints", () => {
+  const down = fallen(1, 1);
+  down.maxHp = 880; // Soul Harvest's share
+  const state = gameState([down]);
+  applyAreaCastResult(state, respawnAt(state));
+  deepEqual([down.maxHp, down.hp], [880, 800]);
+});
+
+test("resolveAreaCast: a respawn's HP lands on a multiple of 5, and is left alone when it's above the max or already the HP", () => {
+  const odd = fallen(1, 1);
+  odd.stats = unitStats({ hitpoints: 803 });
+  odd.maxHp = 803;
+  equal(respawnAt(gameState([odd])).respawned[0]!.hpAfter, 805);
+
+  const shrunk = fallen(1, 1);
+  shrunk.maxHp = 500; // below its type's 800
+  equal(respawnAt(gameState([shrunk])).respawned[0]!.hpAfter, 0);
+
+  const full = createUnit("f", unitStats({ hitpoints: 803 }), 0, 1, 1);
+  full.hp = 803;
+  equal(respawnAt(gameState([full])).respawned[0]!.hpAfter, 803);
+});
+
+test("resolveAreaCast: with no dock slot free, a respawned unit stays where it lies, stripped, on its new HP", () => {
+  const first = fallen(1, 1);
+  const second = fallen(2, 1);
+  second.buffs.push({ spec: buffSpec(), sourceUnitId: second.id });
+  const state = gameState([first, second]);
+  const result = respawnAt(state, { radius: 1, room: 1 });
+  deepEqual(
+    result.respawned.map((r) => [r.unitId, r.toDock]),
+    [
+      [first.id, true],
+      [second.id, false],
+    ],
+  );
+  applyAreaCastResult(state, result);
+  deepEqual(state.units, [second]);
+  deepEqual(
+    [second.buffs, second.hp, second.knockedOut],
+    [[], 800, true],
+  );
+});
+
+test("resolveAreaCast: a respawned unit's ConsumesAllOthers buff takes its side's others with it, on its side's turn", () => {
+  const down = fallen(1, 1);
+  down.buffs.push({ spec: BLOODRAGE, sourceUnitId: 9 });
+  const teammate = createUnit("t", unitStats(), 0, 5, 1);
+  teammate.buffs.push({ spec: BLOODRAGE, sourceUnitId: 9 });
+  const state = gameState([down, teammate], { activePlayer: 0 });
+  applyAreaCastResult(state, respawnAt(state));
+  deepEqual(teammate.buffs, []);
+});
+
 test("resolveAreaCast: a unit outside the radius is untouched", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
   const far = createUnit("f", unitStats({ hitpoints: 800 }), 0, 8, 2);

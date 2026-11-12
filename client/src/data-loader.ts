@@ -617,6 +617,11 @@ export async function loadPowerups(
           .querySelector(":scope > AttackInfo")
           ?.getAttribute("DestroyInventoryClass") ?? null,
       transferToAllies: parseTransferToAllies(entityEl),
+      deployCost: childInt(entityEl, "DeployCost", 1),
+      respawn:
+        entityEl
+          .querySelector(":scope > CanRevive")
+          ?.hasAttribute("RespawnRevive") ?? false,
       buff: type === "power" ? null : parseBuffSpec(entityEl, name),
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),

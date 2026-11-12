@@ -783,6 +783,9 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["twinblade", stats({ name: "twinblade", canDualWield: true })],
+  // A TF2 unit the respawn token sends back to the dock (TROOPER_XML),
+  // with Hitpoints that aren't a multiple of 5: a respawn rounds them.
+  ["trooper", stats({ name: "trooper", hitpoints: 803 })],
   ["mage", stats({ name: "mage", damageType: "magic" })],
   ["target", stats({ name: "target" })],
   ["armored", stats({ name: "armored", defense: 10 })],
@@ -830,6 +833,8 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     consumedOnUse: false,
     destroysGearClass: null,
     transferToAllies: null,
+    deployCost: 1,
+    respawn: false,
     buff: null,
     power: 0,
     aoeRadius: 0,
@@ -979,6 +984,17 @@ const POWERUPS = new Map<string, PowerupInfo>([
         effects: [{ kind: "superCombo" }],
         consume: "onAttack",
       },
+    }),
+  ],
+  // database.xml's TF2 respawn token: free, on a knocked-out ally, which it
+  // sends back to the dock.
+  [
+    "respawnToken",
+    item({
+      kind: "power",
+      deployTargetState: "dead",
+      deployCost: 0,
+      respawn: true,
     }),
   ],
   [
@@ -1501,6 +1517,19 @@ const TILE_ART = {
   "tile/picked.png": { w: 10, h: 10 },
   "tile/asleep.png": { w: 10, h: 10 },
 };
+/** A tile whose 0.5s Revived clip shows "revived" and plays its own sound at 0, as every TF2 unit's plays Game_Revive. */
+const TROOPER_XML = TILE_PUPPET_XML.replace(
+  '<Attachment name="asleep" textureName="tile/asleep.png"/>',
+  '<Attachment name="asleep" textureName="tile/asleep.png"/>' +
+    '<Attachment name="revived" textureName="tile/revived.png"/>',
+).replace(
+  "</Puppet>",
+  '<Anim type="Revived" name="test/Revived">' +
+    '<Tag Type="OverrideAttachment" Time="0" Part="Body" Attachment="revived"/>' +
+    '<Tag Type="PlaySound" Time="0" Filename="sound/Trooper_Revive.mp3"/>' +
+    "</Anim></Puppet>",
+);
+const TROOPER_ART = { ...TILE_ART, "tile/revived.png": { w: 10, h: 10 } };
 /** The test puppet plus every attack variant (each landing at 0.5s, like its Attack), every flinch, and a Death. */
 const CHAMPION_XML = TEST_PUPPET_XML.replace(
   "</Puppet>",
@@ -2191,6 +2220,7 @@ beforeEach(() => {
       if (trainClip) return clipXml(TRAIN_CLIP_SECONDS[trainClip]!);
       if (url.endsWith("/test/gunner.Puppet")) return GUNNER_XML;
       if (url.endsWith("/test/tile.Puppet")) return TILE_PUPPET_XML;
+      if (url.endsWith("/test/trooper.Puppet")) return TROOPER_XML;
       if (
         /\/test\/(champion|brawler|dancer|twinblade|mage|target|armored)\.Puppet$/.test(
           url,
@@ -5518,6 +5548,156 @@ test("a knockout while the board is slowed doesn't slow it again", async () => {
   equal(game.game.units.length, 2, "both chained to and gone");
   near(opacityIn(advance(400), struck), 0.84, "0.08s of its fade");
   near(opacityIn(advance(100), struck), 0.64, "full speed again");
+});
+
+// --- the respawn token ------------------------------------------------------
+
+/**
+ * A trooper's body on (2,2) in armor, an orc to face, and a dock of `hand`,
+ * with ZONE to deploy onto. With `art`, the trooper is drawn with
+ * TROOPER_XML.
+ */
+async function respawnBoard(
+  hand: string[] = ["respawnToken", "knight"],
+  art = true,
+  civs: CivInfo[] = [],
+) {
+  const b = await board(
+    [
+      placed("trooper", 2, 2, 0, { healthFraction: 0, equip: ["armor"] }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    { hand, deployZone: ZONE },
+    civs,
+    art ? TROOPER_ART : {},
+    art ? ["trooper"] : [],
+  );
+  return { ...b, body: b.unit("trooper") };
+}
+/** Plays the dock's slot `slot` onto (x, y). */
+const play = (game: GameController, slot: number, x: number, y: number) => {
+  game.handleHandClick(slot);
+  game.handleTileClick(x, y);
+};
+
+test("the respawn token is free, and sends a knocked-out ally back to the dock, all it wore taken off, on its Hitpoints", async () => {
+  const { game, log, body } = await respawnBoard();
+  game.game.ap = 0;
+  play(game, 0, 2, 2);
+  equal(game.game.units.includes(body), false, "off the board");
+  deepEqual(game.rack.slice(0, 2), ["trooper", "knight"], "in the token's slot");
+  equal(game.game.ap, 0, "free");
+  deepEqual(
+    [body.buffs, body.hp, body.knockedOut],
+    [[], 805, false],
+    "its 803 Hitpoints, to the 5",
+  );
+  ok(log.includes("respawnToken is played at (2,2). AP: 0"));
+  ok(log.includes("trooper respawns into the dock."));
+  ok(!log.some((line) => line.includes("explodes")));
+});
+
+test("a respawned tile plays its Revived clip in the dock as it lands, sound and all, then rests", async () => {
+  const { game, advance } = await respawnBoard();
+  play(game, 0, 2, 2);
+  equal(timesHeard("sound/Trooper_Revive.mp3"), 1);
+  equal(lookOf(advance(0).handPoses.get(0)), "revived");
+  equal(lookOf(advance(490).handPoses.get(0)), "revived", "0.49s in");
+  notEqual(lookOf(advance(20).handPoses.get(0)), "revived", "0.51s: done");
+});
+
+test("a respawned tile readied while it revives shows its Select", async () => {
+  const { game, advance } = await respawnBoard();
+  play(game, 0, 2, 2);
+  game.handleHandClick(0);
+  equal(lookOf(advance(300).handPoses.get(0)), "selected");
+});
+
+test("a respawned unit deployed again comes back as itself: its bonus max HP, on the HP the respawn left it", async () => {
+  const { game, body } = await respawnBoard(undefined, false);
+  body.maxHp = 1100; // Soul Harvest's share
+  play(game, 0, 2, 2);
+  play(game, 0, 0, 0);
+  const back = game.game.units.find((u) => u.typeName === "trooper")!;
+  deepEqual(
+    [back.x, back.y, back.maxHp, back.hp, back.knockedOut, back.buffs],
+    [0, 0, 1100, 805, false, []],
+    "a fresh one would be on 803 of 803",
+  );
+  equal(game.game.ap, 4, "the tile's own price");
+  deepEqual(game.rack.slice(0, 2), [null, "knight"]);
+});
+
+test("a respawned unit goes into the dock's lowest free slot, and undo takes it all back, the tile that was there resting again", async () => {
+  const { game, advance, body } = await respawnBoard(["trooper", "respawnToken"]);
+  play(game, 0, 0, 0); // a fresh trooper: slot 0 empties
+  play(game, 1, 2, 2);
+  deepEqual(game.rack.slice(0, 2), ["trooper", null], "the lowest slot free");
+  game.undo();
+  deepEqual(game.rack.slice(0, 2), [null, "respawnToken"]);
+  const restored = game.game.units.find((u) => u.id === body.id)!;
+  deepEqual(
+    [restored.x, restored.y, restored.knockedOut, buffNames(restored)],
+    [2, 2, true, ["armor"]],
+    "the body as it lay",
+  );
+  game.undo();
+  deepEqual(game.rack.slice(0, 2), ["trooper", "respawnToken"]);
+  notEqual(lookOf(advance(0).handPoses.get(0)), "revived", "a fresh tile");
+});
+
+test("an undone deploy of a respawned unit puts it back in the dock as itself", async () => {
+  const { game, body } = await respawnBoard(undefined, false);
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  play(game, 0, 0, 0);
+  game.undo();
+  deepEqual(game.rack.slice(0, 2), ["trooper", "knight"]);
+  play(game, 0, 0, 1);
+  equal(game.game.units.find((u) => u.typeName === "trooper")!.maxHp, 1100);
+});
+
+test("a respawned tile swapped into the chest comes back out a fresh one: the chest only holds names", async () => {
+  const { game, body } = await respawnBoard(
+    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    false,
+  );
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  game.swapHandTile(0);
+  game.endTurn();
+  const drawn = game.rack[0]!;
+  play(game, 0, 0, 0);
+  equal(
+    game.game.units.find((u) => u.x === 0 && u.y === 0 && u.typeName === drawn)!
+      .maxHp,
+    DATABASE.get(drawn)!.hitpoints,
+  );
+});
+
+test("a respawned unit's tile, once played, leaves nothing behind in its slot", async () => {
+  const { game, body } = await respawnBoard(
+    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    false,
+  );
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  play(game, 0, 0, 0);
+  game.endTurn(); // the chest's knight lands in the empty slot
+  equal(game.rack[0], "knight");
+  play(game, 0, 0, 1);
+  equal(game.game.units.find((u) => u.x === 0 && u.y === 1)!.maxHp, 1000);
+});
+
+test("a fresh opening hand forgets the units respawned into the old one", async () => {
+  const { game, body } = await respawnBoard(undefined, false, [COUNCIL]);
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  game.dealOpeningHand();
+  equal(game.rack[0], "knight");
+  play(game, 0, 0, 0);
+  equal(game.game.units.find((u) => u.x === 0 && u.y === 0)!.maxHp, 1000);
 });
 
 // --- winning and losing ----------------------------------------------------

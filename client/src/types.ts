@@ -82,6 +82,15 @@ export interface PowerupInfo {
   destroysGearClass: string | null;
   /** `<TransferToAllies>`: the share of its blast's damage a power hands to the caster's side (Soul Harvest), or null. */
   transferToAllies: TransferToAllies | null;
+  /**
+   * `<DeployCost>`, 1 when absent: what a power costs to cast. The
+   * original's CastPower price is replaced by it once the target checks
+   * pass (0x4447e4). Only the TF2 respawn token's is 0. A gear or buff
+   * pays the Deploy price instead (see game-controller.ts's #deployCost).
+   */
+  deployCost: number;
+  /** `<CanRevive RespawnRevive="">`: a power that sends the caster's units in its blast back to the dock (rules' AreaCastSpec.respawn) - the TF2 respawn token. */
+  respawn: boolean;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;

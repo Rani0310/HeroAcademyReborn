@@ -219,6 +219,23 @@ export interface AreaCastSpec {
   autoStomp?: boolean;
   /** `<Vaporize/>` on the caster type (see UnitStats.vaporize): every body in the blast is stomped. */
   vaporize?: boolean;
+  /**
+   * For a power with `<CanRevive RespawnRevive="">` (the TF2 respawn
+   * token, type `+0x198 & 4` and `+0x19d & 8`, 0x490175-0x4901a6): it
+   * sends the caster's units in its blast back to the dock instead of
+   * hitting anyone (see respawnCast). `room` is how many of the caster's
+   * dock slots are free. Absent for every other cast.
+   */
+  respawn?: { room: number };
+}
+
+/** What a respawn cast does to one unit - see respawnCast. */
+export interface Respawn {
+  unitId: number;
+  /** Its HP from now on: its type's Hitpoints (FUN_00449180), or its old HP when that's above its max or already it. */
+  hpAfter: number;
+  /** Whether it goes into the dock: false only when the dock had no slot left for it, and it stays where it lay. */
+  toDock: boolean;
 }
 
 /**
@@ -274,6 +291,8 @@ export interface AreaCastResult {
   /** The Bloodrage those stomps set off, the caster's side stomping (see stomp.ts bloodrageFor). */
   enraged: BuffAttachment[];
   events: GameEvent[];
+  /** The units a respawn cast sends back to the dock (see AreaCastSpec.respawn), in blast order. Empty for every other cast. */
+  respawned: Respawn[];
 }
 
 /**
@@ -1537,6 +1556,14 @@ export function resolveAreaCast(
     cast.asymmetricTargeting && cast.casterPlayer === 1
       ? { xMin: -xMax, xMax: -xMin, yMin, yMax }
       : { xMin, xMax, yMin, yMax };
+  if (cast.respawn) {
+    const own = state.units.filter(
+      (u) =>
+        (u.player === cast.casterPlayer || cast.aoeFriendlyFire) &&
+        withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
+    );
+    return respawnCast(state, own, cast.respawn.room);
+  }
   const blast = state.units.filter(
     (u) =>
       (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
@@ -1676,6 +1703,65 @@ export function resolveAreaCast(
     stomped: stomped.map((u) => u.id),
     enraged,
     events,
+    respawned: [],
+  };
+}
+
+/**
+ * A respawn cast (the TF2 respawn token): the cast case of the action
+ * executor (FUN_0042bb40) checks for one first, for each unit in the
+ * blast, standing or not (0x42c35e-0x42c404). A unit of the other side is
+ * skipped outright, unless the power has AOEFriendlyFire (AttackInfo
+ * `+0x54`), so no one is hit and no body is stomped. Each of `units` is
+ * respawned:
+ * - everything it carries comes off, gear and buffs, through the
+ *   buff-removal routine (FUN_0044c930 -> FUN_0044c630), so a
+ *   ConsumesAllOthers buff takes its side's others with it (see
+ *   consumedAlongside);
+ * - its HP is set to its type's Hitpoints (FUN_00449180 with type
+ *   `+0x134`): rounded to 5, unless that's above its max HP - which keeps
+ *   any bonus it had - or already its HP;
+ * - it moves off the board into its player's dock (the board's slot
+ *   0x98, 0x454150), where it's an ordinary tile again (state 1, the
+ *   dock's 0x4af50e). The dock takes it in its lowest free slot (0x452a40
+ *   scans from 0), and the cast has taken the power out of its own slot
+ *   by then (0x42c18b). With no slot free the move fails: it stays where
+ *   it lay, stripped, on its new HP.
+ * `room` is how many dock slots are free.
+ */
+function respawnCast(
+  state: GameState,
+  units: readonly Unit[],
+  room: number,
+): AreaCastResult {
+  const stripped: BuffRemoval[] = units.flatMap((unit) =>
+    unit.buffs.map(({ spec, sourceUnitId }) => ({
+      unitId: unit.id,
+      buffName: spec.name,
+      sourceUnitId,
+    })),
+  );
+  const respawned = units.map((unit, i): Respawn => {
+    const hitpoints = unit.stats.hitpoints;
+    const max = roundToFive(unit.maxHp);
+    return {
+      unitId: unit.id,
+      hpAfter:
+        hitpoints > max || hitpoints === unit.hp
+          ? unit.hp
+          : roundToFive(hitpoints),
+      toDock: i < room,
+    };
+  });
+  return {
+    hits: [],
+    attached: [],
+    consumed: [...stripped, ...consumedAlongside(state, stripped)],
+    transfers: [],
+    stomped: [],
+    enraged: [],
+    events: [],
+    respawned,
   };
 }
 
@@ -1864,7 +1950,9 @@ export function applyAttackResult(
  * units off the board for good (stomp.ts stompAt, which counts them), and
  * the Bloodrage they set off goes on. Then the caster's side takes its
  * transfers: max HP, HP, and a revived unit stood back up (still counted
- * in `koCount`, as a healer's revive is).
+ * in `koCount`, as a healer's revive is). Last, each respawned unit takes
+ * its new HP, and one going to the dock leaves the board, standing - the
+ * caller puts it in the dock.
  */
 export function applyAreaCastResult(
   state: GameState,
@@ -1887,6 +1975,13 @@ export function applyAreaCastResult(
     ally.maxHp += t.maxHpGain;
     ally.hp = t.hpAfter;
     if (t.revived) ally.knockedOut = false;
+  }
+  for (const { unitId, hpAfter, toDock } of result.respawned) {
+    const unit = state.units.find((u) => u.id === unitId)!;
+    unit.hp = hpAfter;
+    if (!toDock) continue;
+    unit.knockedOut = false;
+    state.units = state.units.filter((u) => u !== unit);
   }
   return died;
 }

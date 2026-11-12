@@ -226,6 +226,14 @@ import {
 } from "./hit-reaction.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
+/** One undo point: the rules state, and what lives on the controller beside it - the dock, the chest, and the units respawned into the dock (see #dockUnits). */
+interface HistoryEntry {
+  state: GameState;
+  hand: Rack;
+  deck: string[];
+  dockUnits: Map<number, Unit>;
+}
+
 interface UnitAnim {
   name: AnimName;
   startMs: number;
@@ -1356,8 +1364,8 @@ export class GameController {
   allyAbilityTargets: Unit[] = [];
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
-  /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
-  history: { state: GameState; hand: Rack; deck: string[] }[] = [];
+  /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside, with its respawned units - see #dockUnits). */
+  history: HistoryEntry[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
@@ -1383,6 +1391,16 @@ export class GameController {
   #boardArtFile: string | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - render.ts draws the first few onto the dock. Their puppets load alongside the board units' in #loadPuppets(). */
   #hand: Rack;
+  /**
+   * The units the TF2 respawn token sent back to the dock, by the slot
+   * their tile is in. The original moves the entity itself into the dock
+   * (rules' respawnCast), so it comes back as itself when it's deployed
+   * again: its bonus max HP, the HP the respawn left it on, its consumed
+   * souls (see #deploy). A slot's entry goes with its tile.
+   */
+  #dockUnits = new Map<number, Unit>();
+  /** When each respawned tile started its Revived clip in the dock, by slot - see render()'s hand poses. */
+  #dockRevivals = new Map<number, number>();
   /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock, and so #deploy() can build the unit. */
   #database: Map<string, UnitStats>;
   /** database.xml `<Type>gear/buff/power</Type>` entities by name - what deploying a non-unit dock tile actually does (see PowerupInfo). Absent from this map = a plain unit, deployed the old way. */
@@ -3478,14 +3496,23 @@ export class GameController {
       if (!puppet) return;
       const selected =
         i === this.#selectedHandIndex && this.#handSelectStartMs !== null;
+      // A respawned tile plays its Revived clip through once as it lands.
+      const revivedMs = this.#dockRevivals.get(i);
+      const reviving =
+        revivedMs !== undefined &&
+        this.#animMs - revivedMs < clipDuration(puppet, "Revived") * 1000;
       const clip: AnimName = selected
         ? "Select"
-        : this.tilesAsleep
-          ? "Sleep"
-          : "IdleFull";
+        : reviving
+          ? "Revived"
+          : this.tilesAsleep
+            ? "Sleep"
+            : "IdleFull";
       const elapsed = selected
         ? (this.#animMs - (this.#handSelectStartMs as number)) / 1000
-        : this.#animMs / 1000;
+        : reviving
+          ? (this.#animMs - revivedMs) / 1000
+          : this.#animMs / 1000;
       const dur = clipDuration(puppet, clip);
       const localT = dur > 0 ? elapsed % dur : 0;
       handPoses.set(
@@ -5426,6 +5453,8 @@ export class GameController {
     );
     this.#deck = dealt.deck;
     this.#hand = dealt.hand;
+    this.#dockUnits.clear();
+    this.#dockRevivals.clear();
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
@@ -5512,6 +5541,10 @@ export class GameController {
     const result = returnTileToChest(this.#deck, this.#hand, index);
     this.#deck = result.deck;
     this.#hand = result.hand;
+    // The chest only holds type names: a respawned unit swapped into it
+    // comes back out as a fresh one.
+    this.#dockUnits.delete(index);
+    this.#dockRevivals.delete(index);
     this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
     playSound(DOOR_SWAP_SOUND);
     this.#clearHandSelection();
@@ -5572,7 +5605,7 @@ export class GameController {
   }
 
   /** Puts `snapshot` back as the live state and drops every in-flight animation - the shared tail of undo() and resetTurn(). */
-  #restore(snapshot: { state: GameState; hand: Rack; deck: string[] }): void {
+  #restore(snapshot: HistoryEntry): void {
     // Mutate the existing `game` object in place rather than reassigning
     // `this.game` - PuzzleEngine was constructed with a reference to this
     // exact object, and swapping it out from under that reference would
@@ -5588,6 +5621,8 @@ export class GameController {
     // Hand lives on this controller, not in GameState - restore it from the
     // same snapshot so an undone deploy puts the tile back on the dock.
     this.#hand = snapshot.hand;
+    this.#dockUnits = snapshot.dockUnits;
+    this.#dockRevivals.clear();
     // Same for the chest behind the door - an undone swap has to put the
     // tile it swapped away back where it came from.
     this.#deck = snapshot.deck;
@@ -5885,9 +5920,18 @@ export class GameController {
         this.#clearHandSelection();
         return;
       }
+      const respawned = this.#dockUnits.get(handIndex);
       this.#consumeHandSlot(handIndex, cost);
       const before = positionsOf(this.game);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+      if (respawned) {
+        // The original deploys the same entity it sent to the dock (see
+        // #dockUnits): what the respawn left it with comes back with it.
+        unit.maxHp = respawned.maxHp;
+        unit.hp = respawned.hp;
+        unit.soulsConsumed = respawned.soulsConsumed;
+        unit.charge = respawned.charge;
+      }
       const raging = this.#ragingIds();
       const { stomped, enraged } = stompUnder(this.game, unit, x, y);
       this.#stomp(stomped, x, y, 0, unit, cost);
@@ -5954,6 +5998,8 @@ export class GameController {
     // shuffle along - and stays that way until the turn ends and the door
     // throws a replacement into it.
     this.#hand = this.#hand.map((tile, i) => (i === handIndex ? null : tile));
+    this.#dockUnits.delete(handIndex);
+    this.#dockRevivals.delete(handIndex);
     this.game.ap -= cost;
   }
 
@@ -6069,12 +6115,42 @@ export class GameController {
         aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
         bonusRange: info.bonusRange,
+        // The token's own slot is free by now, as the original takes the
+        // power out of the dock before it casts (0x42c18b).
+        respawn: info.respawn
+          ? { room: this.#hand.filter((tile) => tile === null).length }
+          : undefined,
       },
     );
     // A cast has no attacker, so it's never a big attack.
     const flinchOf = this.#flinches(result.hits, info.damageType, false);
     const buffsBefore = this.#buffsNow();
+    const docked = result.respawned
+      .filter((r) => r.toDock)
+      .map((r) => this.#unitById(r.unitId)!);
     const died = applyAreaCastResult(this.game, result);
+    // Each unit it respawned goes into the lowest free dock slot (rules'
+    // respawnCast), a tile again, and plays its Revived clip there at once:
+    // its view is moved to the slot and plays anim 24 at no delay
+    // (FUN_0042d720 at 0x430513-0x430550, a record now in state 1).
+    for (const unit of docked) {
+      const slot = this.#hand.indexOf(null);
+      this.#hand = this.#hand.map((tile, i) =>
+        i === slot ? unit.typeName : tile,
+      );
+      this.#dockUnits.set(slot, unit);
+      this.#dockRevivals.set(slot, this.#animMs);
+      // Its clip's sound comes with it: every shipped Revived clip's is at
+      // 0 (Game_Revive, or the Shaolin's JiangHu_Revive).
+      const puppet = this.#animatedPuppets.get(unit.typeName);
+      for (const sound of crossedSoundTags(
+        puppet?.soundTags.Revived,
+        undefined,
+        0,
+      )) {
+        playSound(sound);
+      }
+    }
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
     const strip = info.destroysGearClass;
@@ -6090,9 +6166,14 @@ export class GameController {
 
     const totalDamage = result.hits.reduce((sum, h) => sum + h.damage, 0);
     this.ui.log(
-      `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
-        `(placeholder formula). AP: ${this.game.ap}`,
+      info.respawn
+        ? `${typeName} is played at (${x},${y}). AP: ${this.game.ap}`
+        : `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
+            `(placeholder formula). AP: ${this.game.ap}`,
     );
+    for (const unit of docked) {
+      this.ui.log(`${unit.typeName} respawns into the dock.`);
+    }
     // The caster's side, each taking its share of what the blast took
     // (Soul Harvest). One the share heals or revives reacts a second after
     // the cast, its number and plus signs a moment later.
@@ -6278,11 +6359,17 @@ export class GameController {
    * What placing hand tile `typeName` costs. A unit pays its own
    * `<DeployCost>` (UnitStats.deployCost), as in the original's action
    * dispatcher (FUN_00444720, 0x4448e8); one the database doesn't know, the
-   * type default of 1. A dock item pays settings.xml's Deploy price.
+   * type default of 1. A power pays its own `<DeployCost>` too, which
+   * replaces CastPower's price once its target checks pass (0x4447e4): 1
+   * for every power but the TF2 respawn token. A gear or buff pays
+   * settings.xml's Deploy price.
    */
   #deployCost(typeName: string): number {
-    if (this.#powerups.has(typeName)) {
-      return this.game.settings.actionCosts.Deploy ?? 1;
+    const item = this.#powerups.get(typeName);
+    if (item) {
+      return item.kind === "power"
+        ? item.deployCost
+        : (this.game.settings.actionCosts.Deploy ?? 1);
     }
     return this.#database.get(typeName)?.deployCost ?? 1;
   }
@@ -8272,6 +8359,8 @@ export class GameController {
       state: cloneState(this.game),
       hand: [...this.#hand],
       deck: [...this.#deck],
+      // Nothing changes a respawned unit while its tile waits in the dock.
+      dockUnits: new Map(this.#dockUnits),
     });
     // Anything but an attack ends a unit's run of attacks (rules'
     // noteAction); an attack adds itself to the run once it's resolved

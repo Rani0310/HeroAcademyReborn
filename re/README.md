@@ -2860,11 +2860,94 @@ and `render.ts` `#drawUnit` (`RenderState.unitScales`).
 Ported in `client/src/data-loader.ts` (`UnitStats.deployCost`) and
 `game-controller.ts` (`#deployCost`, `#canDeploy`, `AP_SPAWN_EFFECT`). A
 unit tile can be readied, and placed, when the AP covers its own cost.
-Not ported: a dock item still pays settings.xml's Deploy price (1). In the
-original, gear and buffs pay Equip's (also 1, `0x444979`) and powers
-their DeployCost, which is 1 for every power except the respawn token,
-whose revive isn't ported. The remake still won't let a tile be picked
-up without the AP to place it.
+A power pays its own DeployCost (`PowerupInfo.deployCost`, 2026-11-12),
+which is 1 for every power except the respawn token. Not ported: gear and
+buffs still pay settings.xml's Deploy price (1), where the original
+charges Equip's (also 1, `0x444979`). The remake still won't let a tile
+be picked up without the AP to place it.
+
+### The TF2 respawn token (confirmed 2026-11-12)
+
+`tf2-RespawnToken` is a power: `<DeployCost>0`, `<DeployInfo
+victoryUnit="false" dead="" relation="ally">Unit`, `<DeployEffect>`
+`Civ/TF2/Effects/FX-Respawn`, and `<CanRevive RespawnRevive=""
+hpMultiplier="1.0"/>`. Used by The Fast Lane (515), Game Over, Man!
+(522) and Order Matters (528). Read from raw disassembly:
+
+- **The flags.** `<CanRevive>` sets type flag `+0x198` bit 4 and reads
+  `hpMultiplier` into `+0x174`. A `RespawnRevive` attribute on it also
+  sets `+0x19d` bit 8 (`0x490163`-`0x4901a6`). `<CanRespawn/>` is a
+  different flag, `+0x19d` bit 0x10, which lets a knocked-out piece be
+  selected. No shipped type has it. The respawn never reads
+  `hpMultiplier`.
+- **The price and the target.** It's free (see "What a deploy costs")
+  and goes on a knocked-out ally that isn't a crystal (see "Where dock
+  items can be played").
+- **The token leaves first.** The CastPower case takes the power out of
+  its own container before anything else (`[ebp-0x34]` slot `0x80`,
+  `0x42c18b`), so its dock slot is free from then on.
+- **The respawn** (the cast case of `FUN_0042bb40`, `0x42c35e`-`0x42c404`).
+  For each unit in the blast, before the KO and damage paths, a power
+  with both flags (`0x42c367`, `0x42c37a`) does this. There's no state
+  check, so a standing unit would go too. The token's blast is its one
+  square, though, and it can only be aimed at a body.
+  - A unit of the other side is skipped outright unless the power has
+    AOEFriendlyFire (`[AttackInfo+0x54]`), so nothing is hit or stomped.
+  - Its record (`FUN_004314e0`) stores in `+0x94` the first piece of gear
+    it carries with an `EquipCategory` (`+0x288`) (`FUN_0044f730`). Buffs
+    (`<Type>` 2) are skipped.
+  - Everything it carries comes off, gear and buffs, each through the
+    buff-removal routine (`FUN_0044c930` → `FUN_0044c630`), so a
+    ConsumesAllOthers buff takes the rest of its side's with it.
+  - Its HP is set to its type's Hitpoints (`FUN_00449180` with type
+    `+0x134`). That rounds to 5, and does nothing if the value is above
+    the max HP (`FUN_0044dbf0`, now without gear but keeping the bonus at
+    `+0x60`) or is already the HP. Its state isn't touched.
+  - It moves into its player's dock: the board's slot `0x98`
+    (`0x454150`) with the player's rack (`player+0x1c`, found by
+    `FUN_0044eab0`). The rack takes it only with a free slot (`+0x60`,
+    `+0x40` = `0x452a40`, which scans from slot 0), and its on-add hook
+    (`+0xac`, `0x4af4d0`) sets its state to 1, an ordinary tile. With no
+    slot free the move fails, and it stays where it lay, stripped, on
+    its new HP.
+- **What it looks like.** The power's DeploySound, and its DeployEffect on
+  the square aimed at, as for any power. The cast visuals then handle a
+  record whose state is now 1 (`0x4304e4`). Unless the turn has been
+  submitted (Game vfunc `+0x38`, `+0xa84` bit 0, never in a challenge;
+  then it's `Death`), all at no delay:
+  - the unit's view is moved to its dock slot (the rack's `+0x38`, the
+    view's `+0x48`);
+  - it plays anim 24, `Revived` (`0x430550`), whose `Game_Revive.mp3` tag
+    is at 0 in every shipped clip;
+  - `FUN_00431e90` puts the revive's back and front splashes on it;
+  - `Civ/TF2/Effects/APSpawn01`, the "+AP" puff, is spawned 10 above it
+    (`0x43059f`).
+
+  When the action finishes, `FUN_0042ab20` gives the record's `+0x94`
+  gear to `FUN_00440010`. That plays the gear's `UnequipAnim` (`+0x290`)
+  unless the unit is in state 9, and resets its equip-category look.
+  The only shipped `UnequipAnim` is on the sniper's `snipeBuff`, a buff,
+  which `+0x94` never holds.
+- **Afterwards** it's a tile like any other, deployed for its own price.
+  It's the same entity, so it keeps its bonus max HP and consumed souls.
+  The record's after fraction (`FUN_0042d270`) is now its full HP over
+  its max, 1.0 without a bonus, so `onUnitHealed` counts a respawn as a
+  heal to full.
+
+Ported in `rules/src/combat.ts` (`AreaCastSpec.respawn`, `respawnCast`,
+`applyAreaCastResult`), `client/src/data-loader.ts` (`PowerupInfo.respawn`,
+`deployCost`) and `game-controller.ts`: `#castPower` puts the unit in the
+lowest free slot, `#dockUnits` keeps its identity for the redeploy and
+for undo, and the dock tile plays `Revived` with its sound
+(`#dockRevivals`). Not ported:
+
+- the revive splashes and the "+AP" puff at the dock slot (the remake has
+  no way yet to place an effect at a dock slot);
+- `onUnitHealed` counting a respawn (the remake's heal check only sees
+  units on the board; none of the three boards' heal triggers can reach
+  it);
+- the remake's chest holds type names only, so a respawned tile swapped
+  into it comes back out a fresh unit.
 
 ### Puppet scale (confirmed 2026-09-29)
 
@@ -4482,9 +4565,9 @@ Ported in `client/src/deploy-targets.ts` (targeting), `rules/src/combat.ts`
 (`resolveAreaCast`'s `primaryTarget`) and `rules/src/heal.ts`
 (`resolveItemHeal`, for the consumables' `<Effect type="heal">`; the potion
 revives at 1000 × 0.1). The wraith's deploy onto a body is ported too
-(see "Wraith consume"). Not ported: the other unit-deploy extras (phantom,
-bamboo), the TF2 respawn token's revive and remote deploy, and the
-spotting-buff crystal override.
+(see "Wraith consume"), and so is the TF2 respawn token (see "The TF2
+respawn token"). Not ported: the other unit-deploy extras (phantom,
+bamboo), `RemoteDeploy`, and the spotting-buff crystal override.
 
 ### Hit reactions and big attacks (confirmed 2026-09-27)
 

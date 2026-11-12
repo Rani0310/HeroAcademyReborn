@@ -63,6 +63,7 @@ export type {
   AttackResult,
   AreaCastSpec,
   AreaCastResult,
+  Respawn,
   TransferToAllies,
   AllyTransfer,
 } from "./combat.js";

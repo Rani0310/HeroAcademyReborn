@@ -265,7 +265,9 @@ const DB = `<database>
 
   <entity name="respawnlike">
     <Type>power</Type>
+    <DeployCost>0</DeployCost>
     <DeployInfo victoryUnit="false" dead="" relation="ally">Unit</DeployInfo>
+    <CanRevive RespawnRevive="" hpMultiplier="1.0"/>
   </entity>
 
   <entity name="drink">
@@ -741,7 +743,15 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(potion.equipsOverExisting, true);
   equal(potion.consumedOnUse, true);
   deepEqual(potion.heal, { amount: 1000, reviveFraction: 0.1 });
-  equal(powerups.get("respawnlike")!.deployTargetState, "dead");
+  // The TF2 respawn token: free, and it respawns. A power without either
+  // costs 1, and a CanRevive alone (Soul Harvest's) doesn't respawn.
+  const respawn = powerups.get("respawnlike")!;
+  deepEqual(
+    [respawn.deployTargetState, respawn.deployCost, respawn.respawn],
+    ["dead", 0, true],
+  );
+  deepEqual([inferno.deployCost, inferno.respawn], [1, false]);
+  equal(powerups.get("harvestlike")!.respawn, false);
   const stackable = powerups.get("stackable")!;
   equal(stackable.deployTargetState, "any");
   equal(stackable.equipsOverExisting, true);
