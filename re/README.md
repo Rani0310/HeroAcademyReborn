@@ -3376,6 +3376,39 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
     OverrideAttachment tags at 0.25s (the warrior's `EyesEnrage` and
     `HeadEnrage`), so playing it through on the old puppet hands over
     seamlessly to the BloodRage one.
+  - **Enraged and felled by the same hit** (traced 2026-11-11, from
+    challenge511 "Congregate, Detonate", where the witch's blast fells the
+    body's teammates beside it). Stomping the body enrages them while
+    they still stand, and the blast then knocks them out. The attack's
+    reaction loop handles each record in this order: GainBloodRage
+    (`FUN_00435280`, `0x42edad`), which checks nothing about state, and
+    then the hit reaction at the same delay (`0x42ef64`, anim `0x13` for
+    a unit that went from standing to state 9, `0x42ede0`-`0x42edeb`).
+    Each one is a `CCSequence` of the delay and a puppet-anim action
+    (vtable `0x523ec0`, built by `FUN_00497870`, whose start at
+    `0x497b70` calls `FUN_00499410`). Both start on the same tick, so the
+    fall replaces GainBloodRage. The look swaps only at the action's
+    finish, in `FUN_0042ab20` (the only other caller of `FUN_00434af0` in
+    an action's visuals is the wraith's Consume, `0x42e3dd`), which puts
+    a state-9 record to KnockedOutIdle (anim `0x14`, `0x42abc6`) with a
+    0.15s blend. The BloodRage puppets' falls have their own faces (the
+    warrior's KO01 shows `EyesEnrageDead`). On challenge511 the witch's
+    action finishes 0.32s into the warrior's 0.67s fall, so the original
+    cuts the fall there.
+    - **The remake plays the fall** (`#showBloodrage` skips GainBloodRage
+      for a unit that's knocked out) and swaps the look at the action's
+      finish, as the original does, but lets the fall play on through the
+      swap rather than cutting it, as with GainBloodRage above.
+    - **Not checked:** whether the replaced GainBloodRage's Time 0 tags
+      (the `FX-GainBloodRage` burst and `ORC_Rage`) still fire in the
+      original. `FUN_00499410` ends by updating the instance by 0
+      (`0x4994fb`, vtable `0x523f5c` +0xc, `FUN_004998b0`), and whether
+      that fires a tag at exactly 0 hasn't been read. The remake fires
+      neither.
+    - **Found, not fixed:** read the same way, the loop also puts a hit
+      unit's flinch (its Damaged reaction, through the same `0x42ef64`
+      call) over GainBloodRage for a teammate the blast hurts but doesn't
+      fell. The remake still plays GainBloodRage there.
   - **Calming has no clip of its own.** No Tribe puppet has one (the
     game's anim-name list ends at `Idle2`, with GainBloodRage the only
     rage clip), and `bloodrageBuff` has no `<UnequipAnim>` (`+0x290`, which

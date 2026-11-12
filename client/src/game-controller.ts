@@ -6333,6 +6333,15 @@ export class GameController {
    * unit back to rest as it does, which reads as cutting the clip short;
    * see re/README.md "Bloodrage".
    *
+   * A unit it enraged and knocked out - the witch's blast, felling the
+   * body's teammates beside it - plays no GainBloodRage: the attack's
+   * reaction loop plays its fall after GainBloodRage at the same delay
+   * (0x42edad, then 0x42ef64), which replaces it. It takes its BloodRage
+   * look at `calmSeconds`, as the action finishes (FUN_0042ab20), and its
+   * fall plays on through the swap; the original puts it straight to
+   * KnockedOutIdle there with a 0.15s blend (0x42abc6), which reads as
+   * cutting the fall short.
+   *
    * Each unit it calmed - spending its rage, or the side's - keeps its
    * BloodRage look until `calmSeconds`, as the action finishes. There's no
    * clip for that: no Tribe puppet has one, and the buff has no
@@ -6347,7 +6356,7 @@ export class GameController {
       const was = before.has(unit.id);
       if (carriesBloodrage(unit) === was) continue;
       let lookSeconds = calmSeconds;
-      if (!was) {
+      if (!was && !unit.knockedOut) {
         this.#playAnim(unit, "GainBloodRage", undefined, gainSeconds);
         const puppet = this.#unitPuppet(unit);
         lookSeconds =

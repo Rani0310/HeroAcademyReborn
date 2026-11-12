@@ -3607,6 +3607,47 @@ test("a wraith eating a fallen Tribe unit sets its teammates raging at the bite,
   equal(rageLook(frames.at(-1)!, teammate), "angry");
 });
 
+test("a Tribe unit the witch's blast fells as it enrages it plays its fall, not GainBloodRage, and looks angry from the attack's finish", async () => {
+  const { game, advance, clip, clips } = await board(
+    [
+      placed("witch", 1, 2),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 4, 2, 1, { healthFraction: 0.1 }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...RAGE_ART },
+    ["witch", "warrior"],
+  );
+  const [, , felled, teammate] = game.game.units as [Unit, Unit, Unit, Unit];
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  ok(felled.knockedOut, "the blast fells it");
+  // The hit at 0.2s slows the game to a tenth for 0.8s, so the attack's
+  // finish - 0.38s of game time, 0.06 + the 0.3s Ability + 0.02 - comes
+  // at 1.1s, and the 0.8s fall's end at 0.2 + 0.8 + 0.72 = 1.72s. In
+  // 10ms frames, since one frame runs at the speed it starts at.
+  const run = (ms: number) => {
+    for (let t = 10; t < ms; t += 10) advance(10);
+    return advance(10);
+  };
+  let frame = run(210);
+  equal(clip(felled), "KnockedOut");
+  equal(rageLook(frame, felled), "calm");
+  equal(clip(teammate), "GainBloodRage", "one the blast missed still rages");
+  frame = run(880); // 1.09s
+  equal(rageLook(frame, felled), "calm", "until the attack finishes");
+  frame = run(20); // 1.11s
+  equal(rageLook(frame, felled), "angry");
+  equal(clip(felled), "KnockedOut", "its fall plays on");
+  frame = run(620); // 1.73s
+  equal(clip(felled), "KnockedOutIdle");
+  equal(rageLook(frame, felled), "angry");
+  deepEqual(clips(felled), ["IdleWeak", "KnockedOut", "KnockedOutIdle"]);
+});
+
 test("GainBloodRage spawns its own burst on the enraged unit", async () => {
   const { game, advance } = await fallenTribe();
   game.handleTileClick(2, 2);
