@@ -290,6 +290,22 @@ export function mitigate(
   return Math.trunc((1 - blocked) * incoming);
 }
 
+/**
+ * The share of the HP a hit takes off `unit` that its spikes send back at
+ * the attacker: the spike armor's 33 gives 0.33. The original's
+ * FUN_0044dad0 starts from 0 and runs each buff it carries through its
+ * effects on target 11 (Spikes), truncating after each, then returns
+ * min(1, that x the same 0.01 mitigation uses), as a float32. No auras,
+ * and no type's own.
+ */
+export function spikesFraction(unit: Pick<Unit, "buffs">): number {
+  let spikes = 0;
+  for (const { spec } of unit.buffs) {
+    spikes = Math.trunc(applyStatEffects(spikes, spec, "spikes"));
+  }
+  return Math.fround(Math.min(1, spikes * MITIGATION_PER_POINT));
+}
+
 /** The HP fraction at or below which a unit is Wounded (0x51f190). */
 const WOUNDED_HP_FRACTION = 0.5;
 /** The same for an `<Inanimate/>` unit (0x52c1cc). */

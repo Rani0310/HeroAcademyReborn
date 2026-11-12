@@ -4,6 +4,7 @@ import { inBounds, unitAt, roundToFive, createUnit, maxHpOf } from "./state.js";
 import {
   blockerOf,
   mitigate,
+  spikesFraction,
   manhattanDistance,
   isWounded,
   lungeLanding,
@@ -158,14 +159,34 @@ export interface AttackResult {
    * `raise` event can name it; applyAttackResult puts a copy on the board.
    */
   raised: Unit | null;
-  /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises). */
+  /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises), less what its victims' spikes sent back. */
   leechHeal: number;
+  /** What its victims' spikes did to the attacker, when they sent back more than it leeched - see resolveAttack. Null otherwise. */
+  spiked: SpikeResult | null;
   attackerHpBefore: number;
   attackerHpAfter: number;
   attached: BuffAttachment[];
   consumed: BuffRemoval[];
   events: GameEvent[];
 }
+
+/**
+ * The hit an attacker takes from its victims' spikes (see resolveAttack),
+ * and that hit's own events: its damage, or a shield eating it, and what
+ * it wears off. They're kept apart from the attack's own `events`, since
+ * the original plays them on the attacker's record (see the client's
+ * #attack).
+ */
+export interface SpikeResult {
+  hit: Hit;
+  events: GameEvent[];
+}
+
+/**
+ * The least HP the spikes leave an attacker on (FUN_004460d0 at 0x4476eb):
+ * one already on less takes nothing from them.
+ */
+export const SPIKES_FLOOR_HP = 100;
 
 /**
  * A dock "power" tile's (inferno, typhoon, ...) area-of-effect stats - the
@@ -772,6 +793,8 @@ function resolveHits(
   consumed: BuffRemoval[];
   /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
   hpRemoved: number;
+  /** What the units' spikes send back at the striker, summed over every hit - see spikesFraction. Only an attack uses it. */
+  spikesBack: number;
   /** Whether any hit was a backstab (see isBackstab). */
   backstab: boolean;
 } {
@@ -800,6 +823,7 @@ function resolveHits(
   const shoveClaimed = new Set<string>();
   const hits: Hit[] = [];
   let hpRemoved = 0;
+  let spikesBack = 0;
   let backstab = false;
 
   for (const { unit, damageFactor, incomingCap, link } of targets) {
@@ -879,7 +903,8 @@ function resolveHits(
         : hpBefore;
     // The leech takes what the damage function returned (FUN_00448a70),
     // not what the buffs below take on top.
-    hpRemoved += hpBefore - hpAfter;
+    const taken = hpBefore - hpAfter;
+    hpRemoved += taken;
 
     // Its consume and attach events follow its damage event.
     const buffEvents: GameEvent[] = [];
@@ -977,6 +1002,15 @@ function resolveHits(
       }
       consumed.push(...removedHere);
       attached.push(...attachedHere);
+      // Its spikes send their share of that back, with its buffs as this
+      // hit left them: the attack resolver asks FUN_0044dad0 after the
+      // hit's damage, debuffs and knockback (FUN_004460d0 at
+      // 0x44747e-0x4474a7), and a knockout takes no gear off.
+      spikesBack += Math.trunc(
+        spikesFraction({
+          buffs: buffsAfter(unit.buffs, removedHere, attachedHere),
+        }) * taken,
+      );
     }
 
     // A hit reports the HP it actually took off, not its full size: a
@@ -1068,7 +1102,7 @@ function resolveHits(
     hits.push(hit);
   }
 
-  return { hits, events, attached, consumed, hpRemoved, backstab };
+  return { hits, events, attached, consumed, hpRemoved, spikesBack, backstab };
 }
 
 /**
@@ -1222,6 +1256,7 @@ export function resolveAttack(
     attached,
     consumed,
     hpRemoved,
+    spikesBack,
     backstab,
   } = resolveHits(
     view,
@@ -1312,23 +1347,46 @@ export function resolveAttack(
   const attackerHpBefore = attacker.hp;
   let leechHeal = 0;
   let gained = 0;
+  // The leech and the spikes settle together (FUN_004460d0 at
+  // 0x447675-0x4476da): what the leech gives, less what the spikes send
+  // back.
+  let net = -spikesBack;
   if (spec.leechPct > 0 && !attacker.knockedOut) {
     // A wraith's consume only pays out here, inside the leech step
     // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
     // takes the same amount on top.
     gained = soulsGained(attacker, aimedAtBody.length);
-    // Off the HP the hits actually took, truncated, then onto a multiple
-    // of 5 like any HP change (FUN_004460d0 at 0044768f), up to the max
-    // HP the consume just raised.
-    const wanted = roundToFive(
-      Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP,
-    );
+    // Off the HP the hits actually took, truncated (0044768f).
+    net += Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
+  }
+  if (net > 0) {
+    // Then onto a multiple of 5 like any HP change, up to the max HP the
+    // consume just raised (0x447709).
     leechHeal = Math.min(
-      wanted,
+      roundToFive(net),
       maxHpOf(attacker) + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
     );
   }
-  const attackerHpAfter = attackerHpBefore + leechHeal;
+  // More sent back than leeched hurts the attacker. The rest goes through
+  // the damage routine on it (0x44772c) as a hit of its own damage type,
+  // so its own Defense or Resist takes its share, and a shield eats it.
+  // It never takes the attacker below SPIKES_FLOOR_HP, and does nothing to
+  // one already below (0x4476e8-0x447700).
+  let spiked: SpikeResult | null = null;
+  if (net < 0 && attackerHpBefore > SPIKES_FLOOR_HP) {
+    const back = resolveHits(view, [{ unit: striker, damageFactor: 1 }], {
+      power: Math.min(-net, attackerHpBefore - SPIKES_FLOOR_HP),
+      damageType: attacker.stats.damageType,
+      knockback: 0,
+      shoveOrigin: striker,
+      attachOnHit: [],
+    });
+    consumed.push(...back.consumed);
+    spiked = { hit: back.hits[0]!, events: back.events };
+  }
+  const attackerHpAfter = spiked
+    ? spiked.hit.hpAfter
+    : attackerHpBefore + leechHeal;
   if (gained > 0) {
     events.push({
       type: "maxHp",
@@ -1359,6 +1417,7 @@ export function resolveAttack(
     soulsGained: gained,
     raised,
     leechHeal,
+    spiked,
     attackerHpBefore,
     attackerHpAfter,
     attached: [...enraged, ...attached],
@@ -1905,7 +1964,8 @@ export function dropBuffs(
 /**
  * Writes an AttackResult into `state` (mutating it): everything `applyHits`
  * does, plus stomping the body it was aimed at (see stomp.ts), growing a
- * wraith that consumed it, healing the attacker for leech and taking the
+ * wraith that consumed it, healing the attacker for leech (or hurting it
+ * with its victims' spikes) and taking the
  * attack's `chargeCost` off its charges (0x4461e2). Meant to run
  * on a state the caller already owns/cloned. Returns the units the attack
  * killed outright (`<DiesOnKnockOut/>`), which are no longer in
@@ -1915,7 +1975,11 @@ export function applyAttackResult(
   state: GameState,
   result: AttackResult,
 ): Unit[] {
-  const died = applyHits(state, result);
+  const died = applyHits(state, {
+    ...result,
+    // The attacker's own hit from its victims' spikes lands with the rest.
+    hits: result.spiked ? [...result.hits, result.spiked.hit] : result.hits,
+  });
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }

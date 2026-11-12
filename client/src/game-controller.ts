@@ -214,6 +214,8 @@ import {
 } from "./teleport-swap.js";
 import type { TeleportSchedule } from "./teleport-swap.js";
 import {
+  ACTOR_FLYOUT_EXTRA_SECONDS,
+  DAMAGE_FLYOUT_DELAY_SECONDS,
   SHOVE_SECONDS,
   attackAnim,
   arcingHop,
@@ -7109,6 +7111,25 @@ export class GameController {
         slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
+    // What its victims' spikes did to the attacker plays on its own record,
+    // at the clip's last Attack tag before a shot's travel (0x42e9ae): its
+    // bar with its number, which shows ACTOR_FLYOUT_EXTRA_SECONDS after a
+    // hit's would, and no flinch.
+    if (result.spiked) {
+      const recordSeconds = tagTimes.at(-1) ?? 0;
+      this.#playEventReactions(result.spiked.events, () => recordSeconds, {
+        flyoutDelayOf: () =>
+          recordSeconds +
+          DAMAGE_FLYOUT_DELAY_SECONDS +
+          ACTOR_FLYOUT_EXTRA_SECONDS,
+        flinches: false,
+      });
+      if (result.spiked.hit.damage > 0) {
+        this.ui.log(
+          `${attacker.typeName} takes ${result.spiked.hit.damage} back from spikes.`,
+        );
+      }
+    }
     // Each unit it hit, as its hit lands; the attacker - its spent buffs
     // - and anyone else at the clip's last Attack tag, the record's time
     // before a shot's travel (0x42e9ae).
@@ -7146,7 +7167,7 @@ export class GameController {
         actorId: attacker.id,
         kind: "attack",
         targetId: defender.id,
-        events: result.events,
+        events: [...result.events, ...(result.spiked?.events ?? [])],
       },
       (this.#actionEndsMs - this.#animMs) / 1000,
     );
@@ -8016,6 +8037,7 @@ export class GameController {
       hop = false,
       shoveDelay,
       slowMotionDelayOf = delayOf,
+      flinches = true,
     }: {
       died?: Unit[];
       flinchOf?: (unitId: number) => AnimName;
@@ -8026,6 +8048,8 @@ export class GameController {
       hop?: boolean;
       shoveDelay?: number;
       slowMotionDelayOf?: (unitId: number) => number;
+      /** False for the action's own unit's record, which the attack's reaction loop plays no flinch for (FUN_0042d720 at 0x42ee77) - an attacker its victims' spikes hurt. */
+      flinches?: boolean;
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
@@ -8158,7 +8182,7 @@ export class GameController {
     // of its final reaction below. It's the unit's own flinch each time,
     // or plain Damaged ahead of a KO or death fall (FUN_0044af60).
     for (const ev of events) {
-      if (ev.type !== "damage") continue;
+      if (ev.type !== "damage" || !flinches) continue;
       const earlier = earlierHitsOf(ev.unitId);
       if (earlier.length === 0) {
         this.#earlierFlinches.delete(ev.unitId);
@@ -8241,7 +8265,7 @@ export class GameController {
 
     // Everything else the blast damaged flinches in place.
     for (const ev of events) {
-      if (ev.type !== "damage") continue;
+      if (ev.type !== "damage" || !flinches) continue;
       if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
       const hurt = this.#unitById(ev.unitId);
       if (hurt) {

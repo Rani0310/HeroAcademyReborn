@@ -854,7 +854,11 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
 }
 
 /** A piece of gear named `name` whose buff raises max HP x1.1, as database.xml's resist helm and plates do. */
-function maxHpGear(name: string, equipCategory: string): PowerupInfo {
+function maxHpGear(
+  name: string,
+  equipCategory: string,
+  ...more: BuffSpec["effects"]
+): PowerupInfo {
   return item({
     itemClass: "Gear",
     equipCategory,
@@ -867,6 +871,7 @@ function maxHpGear(name: string, equipCategory: string): PowerupInfo {
           mode: "multiply",
           value: 1.1,
         },
+        ...more,
       ],
     },
   });
@@ -959,7 +964,16 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // Gear with database.xml's max HP effect, x1.1 (100 on a 1000 HP unit).
   ["resistHelm", maxHpGear("resistHelm", "helm")],
-  ["spikePlate", maxHpGear("spikePlate", "armor")],
+  // And database.xml's spike armor sends a third of a hit back.
+  [
+    "spikePlate",
+    maxHpGear("spikePlate", "armor", {
+      kind: "modifyStat",
+      stat: "spikes",
+      mode: "add",
+      value: 33,
+    }),
+  ],
   [
     "potion",
     item({
@@ -6286,6 +6300,81 @@ test("a hit's damage floats up over the defender in the damage font, 0.12s after
   equal(advance(850).flyouts.length, 0, "gone");
 });
 
+test("spikes hurt the attacker on its own record: its bar and number 0.2s after a hit's would show, and no flinch", async () => {
+  const { game, frames, unit, clips, advance, log } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1, { equip: ["spikePlate"] }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...FLYOUT_ART },
+    ["knight", "orc"],
+  );
+  const knight = unit("knight");
+  const orc = unit("orc");
+  const back = resolveAttack(game.game, knight.id, orc.id).spiked!.hit.damage;
+  ok(back > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - knight.hp;
+  equal(lost, back);
+  ok(log.includes(`knight takes ${lost} back from spikes.`));
+  const numberOn = (frame: RenderState, u: Unit) =>
+    frame.flyouts.filter((f) => f.x === u.x && f.y === u.y).map((f) => f.text);
+  // The knight's Attack tag is at 0.5s: the orc's number at 0.62s, his
+  // own 0.2s after that.
+  let frame = advance(620);
+  deepEqual(numberOn(frame, orc).length, 1);
+  deepEqual(numberOn(frame, knight), []);
+  frame = advance(199);
+  deepEqual(numberOn(frame, knight), []);
+  equal(frame.displayHp.get(knight.id), 1000, "his bar waits with it");
+  frame = advance(2); // 0.82s, a hair over in floating point
+  deepEqual(numberOn(frame, knight), [String(lost)]);
+  ok(frame.displayHp.get(knight.id)! < 1000, "draining from there");
+  frame = advance(1000);
+  equal(frame.displayHp.get(knight.id) ?? knight.hp, knight.hp);
+  ok(!clips(knight).includes("Damaged"), "he doesn't flinch");
+  ok(clips(orc).includes("Damaged"));
+});
+
+test("with no clip to time it, an attacker's spike damage shows 0.32s in; one its shield eats says nothing", async () => {
+  const { game, advance, log } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1, { equip: ["spikePlate"] }),
+      placed("knight", 2, 0, 0, { equip: ["shield"] }),
+      placed("orc", 3, 0, 1, { equip: ["spikePlate"] }),
+    ],
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  const [bare, shielded] = game.game.units.filter(
+    (u) => u.typeName === "knight",
+  );
+  game.handleTileClick(bare!.x, bare!.y);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - bare!.hp;
+  const numbers = (ms: number) =>
+    advance(ms)
+      .flyouts.filter((f) => f.x === 2 && f.y === 2)
+      .map((f) => f.text);
+  deepEqual(numbers(319), []);
+  deepEqual(numbers(2), [String(lost)]);
+
+  advance(3000);
+  const said = log.length;
+  game.handleTileClick(shielded!.x, shielded!.y);
+  game.handleTileClick(3, 0);
+  equal(shielded!.hp, 1000);
+  deepEqual(shielded!.buffs, []);
+  ok(!log.slice(said).some((line) => line.includes("back from spikes")));
+});
+
 test("a spell's damage number shows as its hit lands", async () => {
   const { game, unit, advance } = await board(
     STANDARD,
@@ -6527,6 +6616,29 @@ test("a link ends when its healer attacks", async () => {
   game.handleTileClick(2, 2);
   game.handleTileClick(4, 2);
   ok(log.includes("linker's link to recruit ends."));
+});
+
+test("a link ends when its healer's victim's spikes hurt it, though its attack alone wouldn't end it", async () => {
+  const spiked = await board([
+    ...INFIRMARY.slice(0, 3),
+    placed("orc", 4, 2, 1, { equip: ["spikePlate"] }),
+  ]);
+  const plain = await board(INFIRMARY);
+  for (const { game, unit } of [spiked, plain]) {
+    const linker = unit("linker");
+    linker.stats = {
+      ...linker.stats,
+      ongoing: { ...linker.stats.ongoing!, stopOnAttack: false },
+    };
+    game.handleTileClick(2, 2);
+    game.handleTileClick(2, 3);
+    game.handleTileClick(2, 2);
+    game.handleTileClick(4, 2);
+  }
+  ok(spiked.unit("linker").hp < 1000);
+  equal(spiked.unit("linker").linkedTo, null);
+  ok(spiked.log.includes("linker's link to recruit ends."));
+  equal(plain.unit("linker").linkedTo, plain.unit("recruit").id);
 });
 
 test("a link ends when its ally walks more than 3 squares off - not when it stays within them", async () => {

@@ -126,7 +126,7 @@ export function applyMoveVerbose(
   } else if (move.kind === "attack") {
     const result = resolveAttack(next, move.unitId, move.targetId);
     applyAttackResult(next, result);
-    events = result.events;
+    events = [...result.events, ...(result.spiked?.events ?? [])];
     next.ap -= next.settings.actionCosts.Attack ?? 1;
     noteAction(next, move.unitId);
     check = { actorId: move.unitId, kind: "attack", targetId: move.targetId };

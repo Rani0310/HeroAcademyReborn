@@ -13,6 +13,7 @@ import {
   isBigAttack,
   isWounded,
   lungeLanding,
+  spikesFraction,
 } from "../queries.js";
 import {
   createUnit,
@@ -124,6 +125,30 @@ test("computeMoveRange: a sandvich's +2 reaches two squares further", () => {
   ok(range.has("3,0"));
   ok(range.has("1,2"));
   ok(!range.has("4,0"));
+});
+
+test("spikesFraction: each buff's Spikes in order, truncated after each, as a float32 share capped at 1", () => {
+  const spikes = (mode: "add" | "multiply", value: number) => ({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "spikes", mode, value },
+        // Another stat's effect leaves it be.
+        { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+      ],
+    }),
+    sourceUnitId: 0,
+  });
+  equal(spikesFraction({ buffs: [] }), 0);
+  // The spike armor's 33 x 0.01f, a hair under 0.33.
+  equal(spikesFraction({ buffs: [spikes("add", 33)] }), 0.32999998331069946);
+  // 33 x 1.5 = 49.5 -> 49, + 33 = 82; untruncated it would be 82.5.
+  equal(
+    spikesFraction({
+      buffs: [spikes("add", 33), spikes("multiply", 1.5), spikes("add", 33)],
+    }),
+    Math.fround(82 * Math.fround(0.01)),
+  );
+  equal(spikesFraction({ buffs: [spikes("add", 150)] }), 1);
 });
 
 test("computeMoveRange: a Speed square extends the BFS by its bonus", () => {

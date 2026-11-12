@@ -10,9 +10,11 @@ export type StatKey = "power" | "defense" | "resist";
  * What a buff's `modifyStat` can bend: a combat stat, the unit's max HP
  * (`target="MaxHitpoints"`, the gear's ×1.1s - see state.ts maxHpOf), or
  * how far it moves (`target="MoveRange"`, effect target 16 - the
- * sandvich's +2; see queries.ts effectiveMoveRange).
+ * sandvich's +2; see queries.ts effectiveMoveRange), or how much of a
+ * hit it sends back (`target="Spikes"`, effect target 11 - the spike
+ * armor's 33; see queries.ts spikesFraction).
  */
-export type BuffStatKey = StatKey | "maxHitpoints" | "moveRange";
+export type BuffStatKey = StatKey | "maxHitpoints" | "moveRange" | "spikes";
 
 /**
  * One line of a buff's effect. `modifyStat` bends a base stat (all `add`

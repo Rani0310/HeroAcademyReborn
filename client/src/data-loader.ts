@@ -274,6 +274,7 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   Resist: "resist",
   MaxHitpoints: "maxHitpoints",
   MoveRange: "moveRange",
+  Spikes: "spikes",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {

@@ -442,6 +442,27 @@ test("applyMoveVerbose: a move uses up its mover's onMove buffs - the sandvich -
   deepEqual(knocked.buffs.map((b) => b.spec.name), ["tf2-sandwich"]);
 });
 
+test("applyMoveVerbose: an attack's events end with what its victims' spikes did to the attacker", () => {
+  const spikes = buffSpec({
+    effects: [{ kind: "modifyStat", stat: "spikes", mode: "add", value: 33 }],
+  });
+  const attacker = createUnit("a", unitStats({ power: 160 }), 0, 0, 0);
+  const warrior = createUnit("w", unitStats(), 1, 1, 0);
+  warrior.buffs.push({ spec: spikes, sourceUnitId: warrior.id });
+  const { state, events } = applyMoveVerbose(
+    gameState([attacker, warrior], { ap: 5, activePlayer: 0 }),
+    { kind: "attack", unitId: attacker.id, targetId: warrior.id },
+  );
+  deepEqual(events.at(-1), {
+    type: "damage",
+    unitId: attacker.id,
+    amount: 50,
+    hpBefore: 1000,
+    hpAfter: 950,
+  });
+  equal(state.units[0]!.hp, 950);
+});
+
 test("refillCharges: only the given side's standing units, each back to its own full charges", () => {
   const spent = createUnit("barbed", barbed, 0, 2, 2);
   const twoCharges = createUnit("two", unitStats({ maxCharge: 2 }), 0, 3, 3);

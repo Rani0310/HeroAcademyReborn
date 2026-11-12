@@ -319,6 +319,205 @@ test("leech: a kill only feeds the HP its target had left", () => {
   equal(result.leechHeal, 50); // half of the 100 it actually took, not of 300
 });
 
+/** The spike armor's Spikes (database.xml's spikePlate: 33), without its max HP. */
+const spikePlate = (over: Partial<BuffSpec> = {}): BuffSpec =>
+  buffSpec({
+    name: "spikePlate",
+    effects: [{ kind: "modifyStat", stat: "spikes", mode: "add", value: 33 }],
+    ...over,
+  });
+/** A 1000 HP unit of player 1 at (x, 0) wearing `spec`. */
+const spikedAt = (x: number, spec: BuffSpec = spikePlate()) => {
+  const unit = createUnit("warrior", unitStats(), 1, x, 0);
+  unit.buffs.push({ spec, sourceUnitId: unit.id });
+  return unit;
+};
+
+test("spikes: a hit on a spiked unit sends 33% of what it took back at the attacker, through the attacker's own Defense", () => {
+  // Challenge 517's paladin: 160 on the spiked warrior.
+  const paladin = createUnit(
+    "paladin",
+    unitStats({ power: 160, defense: 20, resist: 50 }),
+    0,
+    0,
+    0,
+  );
+  const warrior = spikedAt(1);
+  const state = gameState([paladin, warrior]);
+
+  const result = resolveAttack(state, paladin.id, warrior.id);
+  equal(result.hits[0].damage, 160);
+  // trunc(0.33 x 160) = 52, less her 20% Defense: 41, onto a multiple of 5.
+  deepEqual(result.spiked, {
+    hit: {
+      unitId: paladin.id,
+      damage: 40,
+      hpBefore: 1000,
+      hpAfter: 960,
+      knockedOut: false,
+      blockedByBarrier: false,
+      combo: 0,
+    },
+    events: [
+      {
+        type: "damage",
+        unitId: paladin.id,
+        amount: 40,
+        hpBefore: 1000,
+        hpAfter: 960,
+      },
+    ],
+  });
+  equal(result.attackerHpAfter, 960);
+  equal(result.leechHeal, 0);
+  ok(
+    !result.events.some((e) => e.unitId === paladin.id),
+    "kept apart from the attack's own events",
+  );
+  applyAttackResult(state, result);
+  equal(findUnit(state, paladin.id).hp, 960);
+  equal(findUnit(state, warrior.id).hp, 840);
+});
+
+test("spikes: 0.33 is a float32 a hair under it, so 100 taken sends back 32", () => {
+  const attacker = createUnit("a", unitStats({ power: 100 }), 0, 0, 0);
+  const warrior = spikedAt(1);
+  const result = resolveAttack(
+    gameState([attacker, warrior]),
+    attacker.id,
+    warrior.id,
+  );
+  equal(result.spiked!.hit.damage, 30, "32 onto a multiple of 5, not 33's 35");
+});
+
+test("spikes: a magic attacker's come back through its Resist", () => {
+  const cleric = createUnit(
+    "cleric",
+    unitStats({ power: 160, damageType: "Magic", defense: 50, resist: 20 }),
+    0,
+    0,
+    0,
+  );
+  const warrior = spikedAt(1);
+  const result = resolveAttack(
+    gameState([cleric, warrior]),
+    cleric.id,
+    warrior.id,
+  );
+  equal(result.spiked!.hit.damage, 40); // 52 less 20%, not 50%'s 25
+});
+
+test("spikes: never take the attacker below 100 HP, and leave one at or under it alone", () => {
+  const hit = (hp: number) => {
+    const attacker = createUnit("a", unitStats({ power: 300 }), 0, 0, 0);
+    attacker.hp = hp;
+    const warrior = spikedAt(1);
+    const state = gameState([attacker, warrior]);
+    const result = resolveAttack(state, attacker.id, warrior.id);
+    applyAttackResult(state, result);
+    return { result, hp: findUnit(state, attacker.id).hp };
+  };
+  // 98 back, but only 20 of it fits above 100.
+  const { result, hp } = hit(120);
+  equal(result.spiked!.hit.damage, 20);
+  equal(hp, 100);
+  for (const at of [100, 90]) {
+    const low = hit(at);
+    equal(low.result.spiked, null);
+    equal(low.result.attackerHpAfter, at);
+    equal(low.hp, at);
+  }
+});
+
+test("spikes: every unit the attack hits sends back its share, with its buffs as the hit left them", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 200,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5 },
+    }),
+    0,
+    0,
+    1,
+  );
+  const target = spikedAt(1);
+  target.y = 1;
+  const beside = spikedAt(1); // (1, 0): 100 of the splash
+  // One whose spikes come off as it's hurt sends nothing back.
+  const brittle = spikedAt(1, spikePlate({ consume: "onDamaged" }));
+  brittle.y = 2;
+  const result = resolveAttack(
+    gameState([attacker, target, beside, brittle]),
+    attacker.id,
+    target.id,
+  );
+  deepEqual(
+    result.hits.map((h) => h.damage),
+    [200, 100, 100],
+  );
+  // 65 + 32 = 97, onto a multiple of 5.
+  equal(result.spiked!.hit.damage, 95);
+});
+
+test("spikes: a spiked unit the hit knocks out still sends its share - its gear stays on", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 0, 0);
+  const warrior = spikedAt(1);
+  warrior.hp = 100;
+  const result = resolveAttack(
+    gameState([attacker, warrior]),
+    attacker.id,
+    warrior.id,
+  );
+  equal(result.hits[0].knockedOut, true);
+  equal(result.spiked!.hit.damage, 30); // 32 of the 100 it had
+});
+
+test("spikes: the leech and the spikes settle together - a heal of what's left, or damage", () => {
+  const leecher = (leechPct: number) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 300, attack: { leechPct } }),
+      0,
+      0,
+      0,
+    );
+    attacker.hp = 500;
+    const warrior = spikedAt(1);
+    return resolveAttack(
+      gameState([attacker, warrior]),
+      attacker.id,
+      warrior.id,
+    );
+  };
+  // 150 leeched, 98 back: 52, onto a multiple of 5.
+  const more = leecher(0.5);
+  equal(more.leechHeal, 50);
+  equal(more.spiked, null);
+  equal(more.attackerHpAfter, 550);
+  ok(more.events.some((e) => e.type === "heal" && e.amount === 50));
+  // 60 leeched, 98 back: 38 of damage.
+  const less = leecher(0.2);
+  equal(less.leechHeal, 0);
+  ok(!less.events.some((e) => e.type === "heal"));
+  equal(less.spiked!.hit.damage, 40);
+  equal(less.attackerHpAfter, 460);
+});
+
+test("spikes: a shield on the attacker eats what they send back, and goes", () => {
+  const attacker = createUnit("a", unitStats({ power: 160 }), 0, 0, 0);
+  attacker.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const warrior = spikedAt(1);
+  const state = gameState([attacker, warrior]);
+  const result = resolveAttack(state, attacker.id, warrior.id);
+  equal(result.spiked!.hit.damage, 0);
+  equal(result.spiked!.hit.blockedByBarrier, true);
+  deepEqual(eventTypes(result.spiked!.events), ["blocked", "buffConsumed"]);
+  applyAttackResult(state, result);
+  deepEqual(findUnit(state, attacker.id).buffs, []);
+  equal(findUnit(state, attacker.id).hp, 1000);
+});
+
 test("a killing blow reports only the HP its target had left", () => {
   // Ladder Climb: the cleric (200 magic) on the Power square hits for 300,
   // but the enemy knight is down to 260.

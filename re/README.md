@@ -1484,6 +1484,62 @@ sniper's `tf2a-snipeBuff` (UnmodifiedPower +250) is 9, and it goes on
 through his `<AutoAttach endOfMyTurn="true">`, which the remake doesn't
 have either.
 
+### Spike armor (confirmed 2026-11-12)
+
+`spikePlate` is gear: MaxHitpoints ×1.1 and a `modifyStat` on `Spikes`
++33 (absolute). Its help says "Deals 33% of damage back to attackers and
+increases health by 10%." Hit Me, Heal Me (517) preplaces it on an enemy
+warrior, and Placement is Key (525) on the player's own chieftain. Read
+from raw disassembly:
+
+- **The share.** `FUN_0044dad0(unit)` starts from 0 and runs each buff the
+  unit carries (the item's class 1 or 2) through `FUN_0048ce00` on target
+  11, Spikes (`0x44db7a`), truncating after each. It returns
+  min(1, that × the double at `0x52c1a8`), stored as a float32. That
+  double is the same 0.01f mitigation uses, so 33 gives
+  0.32999998, and 100 HP taken sends back 32, not 33. No auras, and no
+  type's own.
+- **Who sends it.** It has one caller: the attack resolver `FUN_004460d0`,
+  in its per-victim loop (`0x44747e`). After each victim's damage,
+  debuffs and knockback, it adds trunc(share × the HP the damage routine
+  took, `[ebp-0xc8]`) to `[ebp-0xf0]` (`0x44749c`-`0x4474a7`). So every
+  unit the attack hits sends back its own share, a blast's or a chain's
+  too, with its buffs as that hit left them. A victim knocked out by it
+  still does, since the knockout takes no gear off. A crystal victim adds
+  the CrystalSpikes premium's share the same way (board vtable `0xd4`,
+  `0x4474b1`-`0x4474f0`). A cast (`FUN_0042bb40`) never asks.
+- **Where it goes** (`0x447675`-`0x447731`). The leech and the spikes
+  settle as one figure: trunc(TeamBonus × HP sum × leechPercentage), less
+  the spikes' total.
+  - Above 0, the attacker heals it through the HP pool.
+  - Below 0, an attacker on less than 100 HP takes nothing (`0x4476eb`).
+    Otherwise it takes the rest, at most what leaves it on 100, through the
+    damage routine `FUN_00448a70` with its own DamageType (`+0x160`).
+    That's an ordinary hit on it: its own Defense or Resist takes their
+    share, a shield or Ubercharge stops it, its Damaged buffs wear off, and
+    a StopOnDamage link of its own ends.
+- **What it looks like.** The attacker's record carries the HP change.
+  The attack's reaction loop plays no reaction clip for the actor's own
+  record (`0x42ee77`), so the attacker doesn't flinch. Its damage number
+  shows at the record's delay + 0.12s, and another 0.2s (`0x52c210`) when
+  the record is the actor's (`0x42f05b`-`0x42f061`).
+
+Ported in `rules/src/queries.ts` (`spikesFraction`), `rules/src/combat.ts`
+(`resolveHits`' `spikesBack`, and `resolveAttack` settling it with the
+leech into `AttackResult.spiked`, its own hit through `resolveHits`,
+`SPIKES_FLOOR_HP`), `rules/src/moves.ts` (the link check sees it),
+`client/src/data-loader.ts` (target `Spikes`) and the client's `#attack`.
+The client plays the attacker's damage at the clip's last Attack tag, the
+time the remake already gives the attacker's record. It plays the bar
+with the number (`ACTOR_FLYOUT_EXTRA_SECONDS`), and no flinch
+(`#playEventReactions`' `flinches: false`). Not ported:
+
+- the CrystalSpikes premium square, which no shipped board has;
+- RangedSpikes (target 12, the unused `blastPlate`'s 50), which this getter
+  doesn't read;
+- an attacker that its own spikes knock out. Only negative Defense could
+  amplify the damage that far. The original plays it no fall either.
+
 ### The TF2 sniper's row (confirmed 2026-10-25)
 
 The sniper's help says "Can target enemies anywhere in his row". He has
