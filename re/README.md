@@ -2939,10 +2939,14 @@ Ported in `rules/src/combat.ts` (`AreaCastSpec.respawn`, `respawnCast`,
 `deployCost`) and `game-controller.ts`: `#castPower` puts the unit in the
 lowest free slot, `#dockUnits` keeps its identity for the redeploy and
 for undo, and the dock tile plays `Revived` with its sound
-(`#dockRevivals`). Not ported:
+(`#dockRevivals`). `#dockRespawned` puts the revive's splashes and the
+"+AP" on the dock tile (2026-11-12, from the user's picture of the
+original): an effect placement's `dock` hangs it from the slot's piece
+(`render.ts` `handSlotPoint`) at the dock's tile size, drawn with the
+dock's tiles (`#drawDockEffects`), behind or over them by layer. The dock's
+tile size is still the by-eye `HAND_TILE_SIZE_FRACTION`, so the effects are
+as far off as the tiles. Not ported:
 
-- the revive splashes and the "+AP" puff at the dock slot (the remake has
-  no way yet to place an effect at a dock slot);
 - `onUnitHealed` counting a respawn (the remake's heal check only sees
   units on the board; none of the three boards' heal triggers can reach
   it);

@@ -5561,20 +5561,27 @@ async function respawnBoard(
   hand: string[] = ["respawnToken", "knight"],
   art = true,
   civs: CivInfo[] = [],
+  /** More types drawn with their test puppets: the revive's splashes, a knight. */
+  puppets: string[] = [],
+  bodyType = "trooper",
 ) {
   const b = await board(
     [
-      placed("trooper", 2, 2, 0, { healthFraction: 0, equip: ["armor"] }),
+      placed(bodyType, 2, 2, 0, { healthFraction: 0, equip: ["armor"] }),
       placed("orc", 5, 2, 1),
     ],
     {},
     { hand, deployZone: ZONE },
     civs,
     art ? TROOPER_ART : {},
-    art ? ["trooper"] : [],
+    art ? ["trooper", ...puppets] : [],
   );
-  return { ...b, body: b.unit("trooper") };
+  return { ...b, body: b.unit(bodyType) };
 }
+/** The effects on dock tiles in `frame`, once their loads have settled. */
+const dockEffectsIn = (frame: RenderState) =>
+  frame.castEffects.filter((e) => e.dock);
+const REVIVE_SPLASHES = ["reviveBackEffect", "reviveFrontEffect"];
 /** Plays the dock's slot `slot` onto (x, y). */
 const play = (game: GameController, slot: number, x: number, y: number) => {
   game.handleHandClick(slot);
@@ -5605,6 +5612,66 @@ test("a respawned tile plays its Revived clip in the dock as it lands, sound and
   equal(lookOf(advance(0).handPoses.get(0)), "revived");
   equal(lookOf(advance(490).handPoses.get(0)), "revived", "0.49s in");
   notEqual(lookOf(advance(20).handPoses.get(0)), "revived", "0.51s: done");
+});
+
+test("a respawned tile gets the revive's splashes behind and in front of it, and the +AP over it, on its dock slot, at once", async () => {
+  const { game, advance } = await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
+  play(game, 0, 2, 2);
+  await settle();
+  const fx = dockEffectsIn(advance(0));
+  deepEqual(
+    fx.map((e) => [e.layer, e.dock!.slot]),
+    [
+      ["back", 0],
+      ["front", 0],
+      ["front", 0],
+    ],
+  );
+  deepEqual(fx[1]!.offsetUnits, fx[0]!.offsetUnits, "the splashes share a spot");
+  deepEqual(fx[2]!.dock, fx[0]!.dock, "all from the tile's own point");
+});
+
+test("a respawned knight's splashes stand where a revive's do on the board: (anchor - 0.5) of its box from its node", async () => {
+  const { game, advance } = await respawnBoard(
+    ["respawnToken"],
+    true,
+    [],
+    ["knight", ...REVIVE_SPLASHES],
+    "knight",
+  );
+  play(game, 0, 2, 2);
+  await settle();
+  const [back, front] = dockEffectsIn(advance(0));
+  // As on the board: (0.35 - 0.5) x 100 = 15 left, then the splash's own
+  // CornerOffset (-50, 0).
+  deepEqual([back!.offsetUnits, front!.offsetUnits], [
+    { x: 35, y: 0 },
+    { x: 35, y: 0 },
+  ]);
+});
+
+test("a respawn with no splash art still shows the +AP; a tile with no art shows nothing", async () => {
+  const { game, advance } = await respawnBoard();
+  play(game, 0, 2, 2);
+  await settle();
+  deepEqual(
+    dockEffectsIn(advance(0)).map((e) => e.layer),
+    ["front"],
+    "the +AP alone",
+  );
+
+  const bare = await respawnBoard(undefined, false);
+  play(bare.game, 0, 2, 2);
+  await settle();
+  deepEqual(dockEffectsIn(bare.advance(0)), []);
+});
+
+test("a respawn power's revive splashes load with the board", async () => {
+  const fetched = recordFetches();
+  await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
+  for (const entity of REVIVE_SPLASHES) {
+    ok(fetched.some((url) => url.endsWith(`/test/${entity}.Puppet`)), entity);
+  }
 });
 
 test("a respawned tile readied while it revives shows its Select", async () => {

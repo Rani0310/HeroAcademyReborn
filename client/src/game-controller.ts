@@ -425,6 +425,8 @@ interface ActiveCastEffect {
  * see #loadAndPushCastEffect.
  */
 type EffectPlacement = {
+  /** On a dock tile instead of a board tile - see render.ts's CastEffectDraw.dock. */
+  dock?: { slot: number; art: { x: number; y: number } };
   /** The point, in puppet units from the tile's centre (+y down). Absent: the centre itself, a unit's position - where the plain spawner puts a stomp, a crystal's destruction or a wraith's entrance (each caller hands it the unit node's getPosition, e.g. 0x434ec7), and a power its effect (the cast tile's centre, board vtable 0x38, 0x430852). */
   offsetUnits?: { x: number; y: number };
   facing?: 1 | -1;
@@ -2145,10 +2147,16 @@ export class GameController {
         directPaths.add(AP_STOMP_EFFECT);
         directPaths.add(AP_REGEN_EFFECT);
       }
-      // The respawn token (a power, never deployed as a unit) is free too,
-      // so it loads this for nothing.
+      // The respawn token is free too, and its respawn shows it as well,
+      // with the revive's splashes (see #dockRespawned).
       if (this.#database.get(typeName)?.deployCost === 0) {
         directPaths.add(AP_SPAWN_EFFECT);
+      }
+      if (this.#powerups.get(typeName)?.respawn) {
+        for (const entity of [REVIVE_BACK_ENTITY, REVIVE_FRONT_ENTITY]) {
+          const path = this.#puppetPaths.get(entity);
+          if (path) directPaths.add(path);
+        }
       }
       if (typeName === TYPHOON) directPaths.add(TYPHOON_EFFECT);
       if (this.#database.get(typeName)?.victoryUnit) {
@@ -6129,28 +6137,7 @@ export class GameController {
       .filter((r) => r.toDock)
       .map((r) => this.#unitById(r.unitId)!);
     const died = applyAreaCastResult(this.game, result);
-    // Each unit it respawned goes into the lowest free dock slot (rules'
-    // respawnCast), a tile again, and plays its Revived clip there at once:
-    // its view is moved to the slot and plays anim 24 at no delay
-    // (FUN_0042d720 at 0x430513-0x430550, a record now in state 1).
-    for (const unit of docked) {
-      const slot = this.#hand.indexOf(null);
-      this.#hand = this.#hand.map((tile, i) =>
-        i === slot ? unit.typeName : tile,
-      );
-      this.#dockUnits.set(slot, unit);
-      this.#dockRevivals.set(slot, this.#animMs);
-      // Its clip's sound comes with it: every shipped Revived clip's is at
-      // 0 (Game_Revive, or the Shaolin's JiangHu_Revive).
-      const puppet = this.#animatedPuppets.get(unit.typeName);
-      for (const sound of crossedSoundTags(
-        puppet?.soundTags.Revived,
-        undefined,
-        0,
-      )) {
-        playSound(sound);
-      }
-    }
+    for (const unit of docked) this.#dockRespawned(unit);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
     const strip = info.destroysGearClass;
@@ -6222,6 +6209,64 @@ export class GameController {
         events: result.events,
       },
       CAST_ACTION_SECONDS,
+    );
+  }
+
+  /**
+   * Puts `unit`, which a respawn cast just took off the board (rules'
+   * respawnCast), into the lowest free dock slot, a tile again, and shows
+   * it arriving there at once. Its view is moved to the slot (the cast
+   * visuals for a record now in state 1, FUN_0042d720 at 0x430513-0x4305a4,
+   * all at no delay), where it plays anim 24, Revived. `FUN_00431e90` puts
+   * the revive's back and front splashes on it (see reviveSplashPoint),
+   * and APSpawn01, the "+AP", is spawned on its node in front of it.
+   */
+  #dockRespawned(unit: Unit): void {
+    const slot = this.#hand.indexOf(null);
+    this.#hand = this.#hand.map((tile, i) =>
+      i === slot ? unit.typeName : tile,
+    );
+    this.#dockUnits.set(slot, unit);
+    this.#dockRevivals.set(slot, this.#animMs);
+    // Its clip's sound comes with it: every shipped Revived clip's is at
+    // 0 (Game_Revive, or the Shaolin's JiangHu_Revive).
+    const puppet = this.#animatedPuppets.get(unit.typeName);
+    for (const sound of crossedSoundTags(
+      puppet?.soundTags.Revived,
+      undefined,
+      0,
+    )) {
+      playSound(sound);
+    }
+    const anchor = this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    // A tile with no puppet draws nothing, so neither do its effects.
+    if (!puppet) return;
+    const dock = { slot, art: artOffset(puppet, anchor, 1) };
+    const splash = { dock, offsetUnits: reviveSplashPoint(puppet, anchor) };
+    for (const [entity, layer] of [
+      [REVIVE_BACK_ENTITY, "back"],
+      [REVIVE_FRONT_ENTITY, "front"],
+    ] as const) {
+      void this.#loadAndPushCastEffect(
+        this.#puppetPaths.get(entity) ?? null,
+        0,
+        0,
+        0,
+        layer,
+        true,
+        1,
+        splash,
+      );
+    }
+    void this.#loadAndPushCastEffect(
+      AP_SPAWN_EFFECT,
+      0,
+      0,
+      0,
+      "front",
+      true,
+      1,
+      { dock },
     );
   }
 

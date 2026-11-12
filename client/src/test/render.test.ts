@@ -1943,6 +1943,52 @@ test("draw: the tile rack sits centred on the bottom edge, its hand tiles standi
   deepEqual(drawsOf(calls, loading), []);
 });
 
+test("draw: an effect on a dock tile hangs from its slot's piece at the rack's size, behind or over the tiles by layer, unmirrored", () => {
+  const { draw } = setup();
+  const tile = image("tile");
+  const backFx = image("dockBack");
+  const frontFx = image("dockFront");
+  const calls = draw({
+    tileRackImage: RACK(),
+    hand: ["Knight"],
+    handIsUnit: [true],
+    handPoses: new Map([[0, pose(tile)]]),
+    castEffects: [
+      {
+        layer: "back",
+        pose: pose(backFx),
+        x: 4,
+        y: 4,
+        scale: 1,
+        offsetUnits: { x: 10, y: -20 },
+        facing: -1,
+        dock: { slot: 0, art: { x: 10, y: 20 } },
+      },
+      {
+        layer: "front",
+        pose: pose(frontFx),
+        x: 4,
+        y: 4,
+        scale: 0.5,
+        offsetUnits: { x: 0, y: 0 },
+        dock: { slot: 0, art: { x: 0, y: 0 } },
+      },
+    ],
+  });
+  ok(drawIndex(calls, backFx) < drawIndex(calls, tile));
+  ok(drawIndex(calls, tile) < drawIndex(calls, frontFx));
+  // The slot's piece stands its art's (10, 20) back from (550, 982), at
+  // 0.9px a unit, and the effect 10 right of and 20 up from that.
+  const back = puppetDraws(calls, backFx);
+  equal(back.length, 1, "not on the board too");
+  nearAll(back[0]!.anchor, [550, 946]);
+  nearAll(back[0]!.scale, [0.9, 0.9], "a dock tile faces right");
+  const front = puppetDraws(calls, frontFx);
+  equal(front.length, 1);
+  nearAll(front[0]!.anchor, [550, 982]);
+  nearAll(front[0]!.scale, [0.45, 0.45]);
+});
+
 test("draw: with no rack art there's no rack and no hand", () => {
   const { draw } = setup();
   const tile = image("tile");

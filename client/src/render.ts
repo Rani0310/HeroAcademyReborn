@@ -842,6 +842,14 @@ export interface CastEffectDraw {
   aimAt?: GridPos;
   /** With `aimAt`: the point in the puppet's own art (puppet units, +y up) it emits from, which is put on the launch point - its CornerOffset (see puppet-loader.ts's AnimatedPuppet.cornerOffset). */
   aimOrigin?: { x: number; y: number };
+  /**
+   * Set for an effect on a dock tile (a respawned unit's): it hangs from
+   * the point slot `slot`'s piece stands on (see handSlotPoint; `art` is
+   * that piece's art offset), at the dock's tile size, instead of from a
+   * board tile - `x`/`y` are unused. Drawn with the dock's tiles, its
+   * `layer` behind or over them.
+   */
+  dock?: { slot: number; art: { x: number; y: number } };
 }
 
 /**
@@ -2326,6 +2334,7 @@ export class Renderer {
   #drawCastEffects(state: RenderState, layer: "back" | "front"): void {
     for (const effect of state.castEffects) {
       if (effect.layer !== layer || effect.pose.length === 0) continue;
+      if (effect.dock) continue; // see #drawDockEffects
       const ts = this.#localTileSize(effect.x, effect.y);
       const at = this.#fromTileCentre(effect, effect.offsetUnits);
       if (!effect.aimAt) {
@@ -2723,16 +2732,41 @@ export class Renderer {
     w: number,
     h: number,
   ): void {
-    const { ctx } = this;
     const slotWidth = w / TILE_RACK_SLOT_COUNT;
     const ts = slotWidth * HAND_TILE_SIZE_FRACTION;
     const feetY = y + h * (1 - HAND_TILE_FEET_ABOVE_DOCK_BOTTOM_FRACTION);
+    this.#drawDockEffects(state, "back");
     for (let i = 0; i < TILE_RACK_SLOT_COUNT; i++) {
       const pose = state.handPoses.get(i);
       if (!pose || pose.length === 0) continue;
       const isUnit = state.handIsUnit[i] ?? true;
       const anchorY = isUnit ? feetY : feetY - ts * HAND_NON_UNIT_LIFT_FRACTION;
       this.#drawPuppet(pose, x + slotWidth * (i + 0.5), anchorY, 1, ts);
+    }
+    this.#drawDockEffects(state, "front");
+  }
+
+  /**
+   * The effects on dock tiles (CastEffectDraw.dock): each from its slot's
+   * piece's point (handSlotPoint), `offsetUnits` puppet units off it, at
+   * the dock's tile size - the same place on the tile as on a board unit.
+   * Called while the dock is drawn, so its layout is cached.
+   */
+  #drawDockEffects(state: RenderState, layer: "back" | "front"): void {
+    const dock = this.#dockLayout!;
+    const ts = (dock.w / TILE_RACK_SLOT_COUNT) * HAND_TILE_SIZE_FRACTION;
+    const pxPerUnit = ts / PUPPET_UNITS_PER_TILE;
+    for (const effect of state.castEffects) {
+      if (!effect.dock || effect.layer !== layer) continue;
+      const at = this.handSlotPoint(effect.dock.slot, effect.dock.art)!;
+      this.#drawPuppet(
+        effect.pose,
+        at.x + effect.offsetUnits.x * pxPerUnit,
+        at.y + effect.offsetUnits.y * pxPerUnit,
+        // A dock tile faces right, as player 0's units do.
+        1,
+        ts * effect.scale,
+      );
     }
   }
 
