@@ -15,6 +15,7 @@ import {
   inBounds,
   cloneState,
   computeMoveRange,
+  isTeleporterSquare,
   computeAttackTargets,
   manhattanDistance,
   resolveAttack,
@@ -830,6 +831,32 @@ const TYPHOON = "typhoon";
  * (0x430822).
  */
 const TYPHOON_EFFECT = "Civ/Orcs/Effects/Typhoon01";
+/**
+ * A move from one Teleporter square to another. The Move case of
+ * FUN_0042d720 checks the two squares, not the distance (0x42dcf7-0x42dd3b),
+ * and hands such a move to FUN_00431670 instead of the walk. That runs a
+ * sequence on the unit's node:
+ * - a 0.2s CCScaleTo to 1, which only waits;
+ * - a 0.1s CCFadeOut;
+ * - 0.001s CCMoveTos off the board and onto the far square;
+ * - a 0.001s CCFadeIn;
+ * - its Deploy clip (anim type 6);
+ * - a 0.4s CCDelayTime (TELEPORTER_DONE_SECONDS), then the "done" call that
+ *   finishes the move.
+ * It also spawns Effects/Teleport01 (named at 0x51d454) at once on both
+ * squares, TELEPORT_EFFECT_DROP_POINTS below each square's centre (board
+ * vtable 0x38, 0x52c268) and in front of the unit (its z + 10). It writes
+ * its delay, 0, back as the move's time (0x431943), so what the Move case
+ * times to the walk - the stomp, the crystals, the auras - happens at once.
+ */
+const TELEPORTER_SCHEDULE: TeleportSchedule = {
+  vanish: 0.2,
+  fade: 0.1,
+  arrive: 0.2 + 0.1 + 0.001 + 0.001 + 0.001,
+};
+const TELEPORTER_DONE_SECONDS = 0.4;
+const TELEPORT_EFFECT = "Effects/Teleport01";
+const TELEPORT_EFFECT_DROP_POINTS = 12;
 /** The witch's corpse explosion, on the body: plain `.Puppet`s named in the binary at 0x51d2fc, and 0x51d2d0 for a big attack (0x42efae). */
 const WITCH_CORPSE_EXPLOSION = "Civ/Orcs/Effects/WitchCorpseExplosion01";
 const WITCH_CORPSE_EXPLOSION_BIG = "Civ/Orcs/Effects/WitchCorpseExplosionBig01";
@@ -1505,7 +1532,8 @@ export class GameController {
    * swap's timing (see teleport-swap.ts), counted from `startMs`.
    * applyAllyAbilityResult has already put it on its new tile in rules
    * state; until `schedule.arrive` render() keeps drawing it on `from` -
-   * fading out there, then not at all.
+   * fading out there, then not at all. A move between Teleporter squares
+   * goes through here too, on TELEPORTER_SCHEDULE.
    */
   #teleports: Map<
     number,
@@ -1708,9 +1736,9 @@ export class GameController {
   #gameOverStartMs: number | null = null;
   /**
    * #animMs when the latest action finishes, for an attack, a heal, a dock
-   * item's equip or a cast; null after any other kind of action. The
-   * original only hands an
-   * action's knockouts and heals to the puzzle triggers - and so only
+   * item's equip, a teleport or a cast; null after any other kind of
+   * action (or a train sets it - see #sendTrains). The original only hands
+   * an action's knockouts and heals to the puzzle triggers - and so only
    * starts the ending they set off - once the action's acting entity
    * reports it's done: a CCCallFuncND (0x4367f0) at the end of its sequence
    * calls the Game's slot 4 (FUN_00456c50), which finishes the record
@@ -1718,7 +1746,8 @@ export class GameController {
    * the attacker's sequence around its clip (ATTACK_LEAD_IN_SECONDS,
    * ATTACK_FOLLOW_THROUGH_SECONDS), for a heal the healer's around its
    * Ability (ABILITY_FOLLOW_THROUGH_SECONDS), for an equip the item tile's
-   * own (EQUIP_ACTION_SECONDS), for a cast a flat
+   * own (EQUIP_ACTION_SECONDS), for a teleport the unit's
+   * (TELEPORTER_SCHEDULE), for a cast a flat
    * CAST_ACTION_SECONDS, so a crystal's destruction is still playing when
    * the celebration starts. All are game time, which a knockout's slow
    * motion stretches.
@@ -2086,6 +2115,11 @@ export class GameController {
         : []),
       ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
       ...this.#trainPuppetPaths(),
+      ...(this.game.premiumTiles.some((t) =>
+        isTeleporterSquare(this.game, t.x, t.y),
+      )
+        ? [TELEPORT_EFFECT]
+        : []),
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
@@ -4489,10 +4523,10 @@ export class GameController {
     if (this.#gameOverStartMs !== null) return;
     // Rules state says the challenge is over the instant the killing blow
     // resolves, which is well before anything on screen agrees. An attack,
-    // a heal, an equip or a cast ends it as its action finishes - see
-    // #actionEndsMs - with the beaten maybe still falling and a crystal
-    // still blowing apart. Any other action (a move, a stomp) waits for the
-    // board to settle, which isn't traced in the original.
+    // a heal, an equip, a teleport or a cast ends it as its action finishes
+    // - see #actionEndsMs - with the beaten maybe still falling and a
+    // crystal still blowing apart. Any other action (a walk, a stomp) waits
+    // for the board to settle, which isn't traced in the original.
     const ready =
       this.#actionEndsMs !== null
         ? this.#animMs >= this.#actionEndsMs
@@ -6347,19 +6381,59 @@ export class GameController {
     this.#narrateBloodrage(enraged);
     const price = this.game.settings.actionCosts.Move ?? 1;
     this.game.ap -= price;
+    // From one Teleporter square to another, however near: no walk (see
+    // TELEPORTER_SCHEDULE).
+    const teleport =
+      isTeleporterSquare(this.game, from.x, from.y) &&
+      isTeleporterSquare(this.game, x, y);
     unit.x = x;
     unit.y = y;
-    // The Move clip itself doesn't move the puppet - BoneRoot has no
-    // translation in it, it's an in-place walk cycle (checked directly
-    // against Move01.PuppetAnim). This is what actually walks the sprite
-    // across tiles: render.ts's #currentAnim interpolates draw position
-    // between `from` and the unit's now-updated x/y over the clip's
-    // duration, purely a visual overlay on top of the instant rules-side
-    // move above. #currentFacing() reads this same from/to to turn the
-    // unit toward the direction it's walking, for as long as this Move is
-    // active.
-    this.#playAnim(unit, "Move", { from, to: { x, y } });
-    const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
+    let walkSeconds = 0;
+    let doneSeconds: number;
+    if (teleport) {
+      this.#teleports.set(unit.id, {
+        from,
+        startMs: this.#animMs,
+        schedule: TELEPORTER_SCHEDULE,
+      });
+      this.#playAnim(unit, "Deploy", undefined, TELEPORTER_SCHEDULE.arrive);
+      for (const tile of [from, { x, y }]) {
+        void this.#loadAndPushCastEffect(
+          TELEPORT_EFFECT,
+          tile.x,
+          tile.y,
+          0,
+          "front",
+          true,
+          1,
+          {
+            offsetUnits: {
+              x: 0,
+              y: TELEPORT_EFFECT_DROP_POINTS * HD_PX_PER_POINT,
+            },
+          },
+        );
+      }
+      const puppet = this.#unitPuppet(unit);
+      doneSeconds =
+        TELEPORTER_SCHEDULE.arrive +
+        (puppet ? clipDuration(puppet, "Deploy") : 0) +
+        TELEPORTER_DONE_SECONDS;
+      this.#actionEndsMs = this.#animMs + doneSeconds * 1000;
+    } else {
+      // The Move clip itself doesn't move the puppet - BoneRoot has no
+      // translation in it, it's an in-place walk cycle (checked directly
+      // against Move01.PuppetAnim). This is what actually walks the sprite
+      // across tiles: render.ts's #currentAnim interpolates draw position
+      // between `from` and the unit's now-updated x/y over the clip's
+      // duration, purely a visual overlay on top of the instant rules-side
+      // move above. #currentFacing() reads this same from/to to turn the
+      // unit toward the direction it's walking, for as long as this Move is
+      // active.
+      this.#playAnim(unit, "Move", { from, to: { x, y } });
+      walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
+      doneSeconds = walkSeconds;
+    }
     this.#stomp(stomped, x, y, walkSeconds, unit, price);
     // A move never calms anyone.
     this.#showBloodrage(raging, walkSeconds, 0);
@@ -6367,12 +6441,16 @@ export class GameController {
     // auras once it's there (0x42dee9).
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.#holdAuras(buffsBefore, () => walkSeconds);
-    this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
-    // Landed - its record done - once the walk is over.
+    this.ui.log(
+      teleport
+        ? `${unit.typeName} teleports to (${x},${y}). AP: ${this.game.ap}`
+        : `${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`,
+    );
+    // Landed - its record done - once the walk, or the teleport, is over.
     this.#sendTrains(
       before,
       { actorId: unit.id, kind: "move", targetId: null, events: [] },
-      walkSeconds,
+      doneSeconds,
     );
     // A move puts the unit down, as the original's does: its attack
     // tutorial (puzzle003) answers a move with the same "Select either the
@@ -8178,8 +8256,8 @@ export class GameController {
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
     this.#teleports.clear();
-    // Only an attack, a heal, an equip or a cast sets this again - see
-    // #actionEndsMs.
+    // Only an attack, a heal, an equip, a teleport, a cast or a train sets
+    // this again - see #actionEndsMs.
     this.#actionEndsMs = null;
     this.history.push({
       state: cloneState(this.game),

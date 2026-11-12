@@ -2254,6 +2254,9 @@ beforeEach(() => {
       if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
         return fxXml("wraithSpawn");
       }
+      if (url.endsWith("/Effects/Teleport01.Puppet")) {
+        return fxXml("teleport");
+      }
       if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
         return fxXml("apSpawn");
       }
@@ -6777,6 +6780,124 @@ test("a swap costs whatever the settings price it at, and without the AP there's
   }));
   game.handleTileClick(0, 0);
   deepEqual(game.allyAbilityTargets, []);
+});
+
+// --- Teleporter squares ---------------------------------------------------------
+
+/** Teleporter squares at these tiles. */
+const teleporterSquares = (...tiles: [number, number][]) =>
+  tiles.map(([x, y]) => ({ type: "teleporter", x, y }));
+
+test("a unit on a Teleporter square teleports to any other: it fades out, reappears there with its Deploy clip, and Teleport01 goes off on both squares at once", async () => {
+  const { game, log, unit, clip, advance } = await board(
+    [placed("knight", 1, 1), placed("orc", 8, 4, 1)],
+    {},
+    { premiumTiles: teleporterSquares([1, 1], [7, 3]) },
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleTileClick(1, 1);
+  ok(game.moveRange.has("7,3"), "however far");
+  game.handleTileClick(7, 3);
+  deepEqual(at(knight), [7, 3]);
+  equal(game.game.ap, 4);
+  ok(log.includes("knight teleports to (7,3). AP: 4"));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  let frame = advance(0);
+  deepEqual(
+    frame.castEffects.map((e) => [e.x, e.y, e.layer, e.offsetUnits]),
+    [
+      // 12 points below each square's centre, 2 units a point.
+      [1, 1, "front", { x: 0, y: 24 }],
+      [7, 3, "front", { x: 0, y: 24 }],
+    ],
+  );
+  deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 1 });
+  equal(frame.unitOpacity.get(knight.id), 1);
+  frame = advance(250); // fading out from 0.2s
+  near(frame.unitOpacity.get(knight.id)!, 0.5);
+  frame = advance(51); // 0.301s: gone, and still on the square it left
+  equal(frame.unitOpacity.get(knight.id), 0);
+  deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 1 });
+  equal(clip(knight), "IdleFull", "no walk, and nothing yet on arrival");
+  frame = advance(9); // 0.31s: there, since 0.303s
+  equal(frame.visualPositions.has(knight.id), false);
+  equal(frame.unitOpacity.has(knight.id), false);
+  equal(clip(knight), "Deploy");
+});
+
+test("a move between two Teleporter squares teleports however near they are; a step off one walks", async () => {
+  const { game, unit, clips } = await board(
+    [placed("knight", 1, 1), placed("archer", 4, 4), placed("orc", 8, 4, 1)],
+    {},
+    { premiumTiles: teleporterSquares([1, 1], [2, 1], [4, 4]) },
+    [],
+    PUPPET_ART,
+    ["knight", "archer"],
+  );
+  game.handleTileClick(1, 1);
+  game.handleTileClick(2, 1);
+  equal(clips(unit("knight")).includes("Move"), false);
+  game.handleTileClick(4, 4);
+  game.handleTileClick(4, 3);
+  deepEqual(clips(unit("archer")).slice(-1), ["Move"]);
+});
+
+test("a teleport stomps a body on the far square at once, as it sets off", async () => {
+  const { game, unit, clip, advance } = await board(
+    [
+      placed("knight", 1, 1),
+      placed("target", 7, 3, 1, { knockedOut: true }),
+      placed("orc", 8, 4, 1),
+    ],
+    {},
+    { premiumTiles: teleporterSquares([1, 1], [7, 3]) },
+    [],
+    PUPPET_ART,
+    ["target"],
+  );
+  const body = unit("target");
+  game.handleTileClick(1, 1);
+  game.handleTileClick(7, 3);
+  advance(10);
+  equal(clip(body), "Death");
+});
+
+test("a teleport's move is over once its Deploy clip is, and 0.4s more", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 1, 1), placed("orc", 8, 4, 1)],
+    { actionPointsPerTurn: 1 },
+    {
+      premiumTiles: teleporterSquares([1, 1], [7, 3]),
+      script: LOSE_ON_NO_AP,
+    },
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  game.handleTileClick(1, 1);
+  game.handleTileClick(7, 3);
+  equal(game.game.gameOver, "defeat", "lost as far as the rules go");
+  // 0.303s to get there, its 0.4s Deploy, then 0.4s.
+  advance(1095);
+  deepEqual(outcomes, [], "still finishing");
+  advance(20);
+  deepEqual(outcomes, ["defeat"]);
+});
+
+test("Teleport01 loads with the board only when it has a Teleporter square", async () => {
+  const loads = async (
+    premiumTiles: { type: string; x: number; y: number }[],
+  ) => {
+    const fetched = recordFetches();
+    await board(STANDARD, {}, { premiumTiles });
+    return fetched.some((url) => url.endsWith("/Effects/Teleport01.Puppet"));
+  };
+  equal(await loads(teleporterSquares([0, 0])), true);
+  equal(await loads([{ type: "Power", x: 0, y: 0 }]), false);
 });
 
 // --- knockback --------------------------------------------------------------

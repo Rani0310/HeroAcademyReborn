@@ -29,11 +29,29 @@ export function effectiveMoveRange(state: GameState, unit: Unit): number {
   return unit.stats.moveRange + bonus;
 }
 
+/** Whether (x, y) is a Teleporter premium square. */
+export function isTeleporterSquare(
+  state: GameState,
+  x: number,
+  y: number,
+): boolean {
+  return state.premiumTiles.some(
+    (t) => t.x === x && t.y === y && t.type.toLowerCase() === "teleporter",
+  );
+}
+
 /**
  * Every tile `unit` could move to this turn: a breadth-first search
  * outward from its position, up to its MoveRange in steps. Occupied
  * tiles can be passed through (they don't block traversal) but can't
  * be the tile the unit ends its move on.
+ *
+ * A unit standing on a Teleporter square can also move to any other one,
+ * however far ("move instantly to any other Teleporter square"). The
+ * original's move check (FUN_00445430) takes a move that's within range,
+ * or one from a Teleporter (premium type 7) to another by a unit whose
+ * move range is above 0 (0x4454bf-0x4454e8). Either way the square must be
+ * free or hold a body to stomp.
  * @returns "x,y" keys
  */
 export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
@@ -62,6 +80,14 @@ export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
       stepsToReach.set(key, steps + 1);
       queue.push(next);
       if (!unitAt(state, next.x, next.y)) reachable.add(key); // can pass through but not stop on an occupied tile
+    }
+  }
+  if (range > 0 && isTeleporterSquare(state, unit.x, unit.y)) {
+    // Its own square isn't free: it's standing on it.
+    for (const { x, y } of state.premiumTiles) {
+      if (isTeleporterSquare(state, x, y) && !unitAt(state, x, y)) {
+        reachable.add(`${x},${y}`);
+      }
     }
   }
   return reachable;

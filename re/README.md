@@ -1752,6 +1752,50 @@ section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
 raising or exploding a body, and body expiry. The train's `AutoStomp`
 and `Vaporize` are ported (see "The TF2 train").
 
+### Teleporter squares (confirmed 2026-11-11)
+
+Settings.xml's `<premiumTile type="Teleporter">` (premium type 7) has the
+tooltip "move instantly to any other Teleporter square". Boards 501, 503,
+506, 509, 513, 514, 517 and 518 have them, and so does a versus board in
+`gameboards.xml`. Read from raw disassembly:
+
+- **Where a unit can go.** The move check `FUN_00445430(unit in eax, pos in
+  ebx)` first wants the unit standing (state 2). Then it takes either:
+  - `pos` within the move range by Manhattan distance (`FUN_0044de70`); or
+  - the unit's own square and `pos` both premium type 7 (`FUN_0048b180`
+    looks each up, `+0xc` is the type), with a move range above 0
+    (`0x4454bf`-`0x4454e8`). The distance doesn't matter.
+  Either way the board's `0xd8` refusal and the stomp check
+  (`FUN_00445a30`) follow, as for any move.
+- **What a teleport looks like.** The Move case of the action visuals
+  (`0x42dc80`) checks the move's from-square (`+0x2c`) and to-square
+  (`+0x3c`) for type 7. If both are, it calls `FUN_00431670` instead of
+  playing the Move clip (`0x42dde8`). So a move between two adjacent
+  Teleporter squares teleports too. `FUN_00431670`:
+  - sets the unit's z for the far square and runs this on its node:
+    `CCScaleTo(0.2, 1)` (a wait), `CCFadeOut(0.1)`, `CCMoveTo(0.001)` off
+    the board to (1000, 1000), `CCMoveTo(0.001)` onto the far square,
+    `CCFadeIn(0.001)`, its Deploy clip (anim type 6, through
+    `FUN_00497870`, so no entrance pop), `CCDelayTime(0.4)`, then the "done"
+    call (`0x4316ef`) that finishes the move;
+  - spawns `Effects/Teleport01` (`0x51d454`) through `FUN_00434ff0` at once,
+    on both squares: 12 points (`0x52c268`) below each one's centre (board
+    vtable `0x38`), at the unit's z + 10. Its Play has
+    `DWF_Teleport_Core.mp3` at 0;
+  - writes its delay, 0, back as the move's time (`0x431943`). The rest of
+    the Move case times things to that: the crystals at half of it, the
+    auras (`FUN_00435120`), and a stomped body's Death, burst and callback.
+    So all of those happen as the teleport starts.
+- `TeleportActivate01`, `TeleportBeam01` and `PremiumTile_Teleport`'s
+  `<activationSound>` aren't named in the binary. The square's overlay is
+  the generic `<gridSlotOverlay>`.
+
+Ported in `rules/src/queries.ts` (`isTeleporterSquare`, `computeMoveRange`)
+and the client's `game-controller.ts` (`TELEPORTER_SCHEDULE`,
+`TELEPORTER_DONE_SECONDS`, `TELEPORT_EFFECT`, `#move`, and `Teleport01` in
+the effect preload on a board with a Teleporter square). Not traced: what
+the board's `0xd8` check refuses.
+
 ### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
 
 `FUN_00477d10`, which lights a readied tile's targets, switches on the

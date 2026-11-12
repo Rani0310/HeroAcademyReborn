@@ -44,6 +44,7 @@ export {
 } from "./buffs.js";
 export {
   manhattanDistance,
+  isTeleporterSquare,
   computeMoveRange,
   effectiveMoveRange,
   hasLineOfSight,

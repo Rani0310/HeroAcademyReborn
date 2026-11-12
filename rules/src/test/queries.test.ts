@@ -3,6 +3,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
   manhattanDistance,
+  isTeleporterSquare,
   effectiveMoveRange,
   computeMoveRange,
   hasLineOfSight,
@@ -98,6 +99,75 @@ test("computeMoveRange: BFS out to moveRange, staying on the board", () => {
   ok(!reach.has("0,0")); // its own tile isn't a destination
   ok(!reach.has("-1,0")); // off board
   equal(reach.size, 2);
+});
+
+/** Teleporter squares at these tiles, spelled the way the boards do (both spellings ship). */
+const teleporters = (...tiles: [number, number][]) =>
+  tiles.map(([x, y], i) => ({
+    type: i % 2 ? "Teleporter" : "teleporter",
+    x,
+    y,
+  }));
+
+test("isTeleporterSquare: only a Teleporter square, in either case", () => {
+  const state = gameState([], {
+    premiumTiles: [
+      ...teleporters([1, 1], [5, 3]),
+      { type: "Speed", x: 2, y: 2 },
+    ],
+  });
+  equal(isTeleporterSquare(state, 1, 1), true);
+  equal(isTeleporterSquare(state, 5, 3), true);
+  equal(isTeleporterSquare(state, 2, 2), false, "another kind of square");
+  equal(isTeleporterSquare(state, 1, 2), false, "no square");
+});
+
+test("computeMoveRange: from a Teleporter square, every other one however far, on top of its walk", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], {
+      premiumTiles: [
+        ...teleporters([0, 0], [8, 4], [4, 2]),
+        { type: "Speed", x: 6, y: 0 },
+      ],
+    }),
+    unit,
+  );
+  deepEqual([...reach].sort(), ["0,1", "1,0", "4,2", "8,4"]);
+});
+
+test("computeMoveRange: off a Teleporter square, the far ones are out of reach", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 1, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: teleporters([0, 0], [8, 4]) }),
+    unit,
+  );
+  ok(reach.has("0,0"), "an adjacent one is still a plain step");
+  ok(!reach.has("8,4"));
+});
+
+test("computeMoveRange: a far Teleporter square must be free, or hold a body to stomp", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const standing = createUnit("s", unitStats(), 1, 8, 4);
+  const body = createUnit("b", unitStats(), 1, 8, 0);
+  body.knockedOut = true;
+  const reach = computeMoveRange(
+    gameState([unit, standing, body], {
+      premiumTiles: teleporters([0, 0], [8, 4], [8, 0]),
+    }),
+    unit,
+  );
+  ok(!reach.has("8,4"), "a standing unit's");
+  ok(reach.has("8,0"), "a body's");
+});
+
+test("computeMoveRange: a unit with no move range can't teleport either", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 0 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: teleporters([0, 0], [8, 4]) }),
+    unit,
+  );
+  equal(reach.size, 0);
 });
 
 test("computeMoveRange: can pass through an occupied tile but not stop on it", () => {
