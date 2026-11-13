@@ -5900,8 +5900,9 @@ test("a revive doesn't take a knockout back from onKO: the next knockout still c
   deepEqual(outcomes, ["victory"]);
 });
 
-test("an undo zeroes an onKO's count: the knockouts before it no longer count", async () => {
-  const { game, outcomes, advance } = await board(
+/** Two orcs a knight's hit each knocks out, and a script that wins on two knockouts. */
+const twoOrcs = () =>
+  board(
     [
       placed("knight", 2, 2),
       placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
@@ -5918,6 +5919,9 @@ test("an undo zeroes an onKO's count: the knockouts before it no longer count", 
       },
     },
   );
+
+test("an undo puts an onKO's count back: the knockouts still down keep counting", async () => {
+  const { game, outcomes, advance } = await twoOrcs();
   game.handleTileClick(2, 2);
   game.handleTileClick(3, 2);
   game.handleTileClick(2, 4);
@@ -5925,12 +5929,41 @@ test("an undo zeroes an onKO's count: the knockouts before it no longer count", 
   game.undo(); // ...taken back
   game.handleTileClick(2, 4);
   game.handleTileClick(3, 4);
-  deepEqual(
-    game.game.units.filter((u) => u.typeName === "orc").map((u) => u.knockedOut),
-    [true, true],
-  );
   advance(3000);
-  deepEqual(outcomes, [], "one knockout since the undo");
+  deepEqual(outcomes, ["victory"], "the first orc still counted");
+});
+
+test("an undo takes the knockout it undoes off an onKO's count, so doing it again counts it once", async () => {
+  const { game, outcomes, advance } = await twoOrcs();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.undo();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(3000);
+  deepEqual(outcomes, [], "one knockout, counted once");
+  game.handleTileClick(2, 4);
+  game.handleTileClick(3, 4);
+  advance(3000);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a reset of the turn starts an onKO's count again, with the knockouts it takes back", async () => {
+  const { game, outcomes, advance } = await twoOrcs();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 4);
+  game.handleTileClick(2, 3);
+  game.resetTurn();
+  equal(game.game.units.filter((u) => u.knockedOut).length, 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(3000);
+  deepEqual(outcomes, [], "one since the reset");
+  game.handleTileClick(2, 4);
+  game.handleTileClick(3, 4);
+  advance(3000);
+  deepEqual(outcomes, ["victory"]);
 });
 
 test("a preplace whose healthFraction leaves it nothing starts as a body, still wearing its gear, and no onKO counts it", async () => {

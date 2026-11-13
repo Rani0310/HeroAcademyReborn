@@ -102,6 +102,7 @@ import type {
 } from "./render.js";
 import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
+import type { TriggerCounts } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import {
   computeBlockedTargets,
@@ -235,6 +236,8 @@ interface HistoryEntry {
   hand: Rack;
   deck: string[];
   dockUnits: Map<number, Unit>;
+  /** What the script's triggers had counted before the action, for an undo to put back - see PuzzleEngine.restoreCounts. */
+  triggerCounts: TriggerCounts;
 }
 
 interface UnitAnim {
@@ -5701,6 +5704,9 @@ export class GameController {
     this.#snapPoolBars();
     this.#clearHandSelection();
     this.#deselect();
+    // The knockouts and heals the script had counted before the undone
+    // action count still, rather than starting again as the original's do.
+    this.engine.restoreCounts(snapshot.triggerCounts);
     this.engine.checkSectionTriggers(/* justUndid */ true);
     this.#refresh();
   }
@@ -8462,6 +8468,7 @@ export class GameController {
       deck: [...this.#deck],
       // Nothing changes a respawned unit while its tile waits in the dock.
       dockUnits: new Map(this.#dockUnits),
+      triggerCounts: this.engine.saveCounts(),
     });
     // Anything but an attack ends a unit's run of attacks (rules'
     // noteAction); an attack adds itself to the run once it's resolved

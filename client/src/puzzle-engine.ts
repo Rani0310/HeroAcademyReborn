@@ -59,6 +59,15 @@ export interface PuzzleUI {
 }
 
 /**
+ * What every `<onKO>` and `<onUnitHealed>` has counted, by node - see
+ * PuzzleEngine.saveCounts.
+ */
+export interface TriggerCounts {
+  ko: ReadonlyMap<ScriptNode, number>;
+  heal: ReadonlyMap<ScriptNode, number>;
+}
+
+/**
  * Interprets the Puzzle*Trigger / Puzzle*Result DSL found in the
  * original challenge XML files (see re/README.md for where this
  * vocabulary comes from). Only the tags challenge000.xml actually uses
@@ -99,12 +108,10 @@ export class PuzzleEngine {
   /**
    * How many heals each `<onUnitHealed>` has counted so far, by its node:
    * the original's PuzzleHealTrigger counter (`+0x34`). Its reset (vtable
-   * slot 2, 0x4a3c40) zeroes it, and two things call that: a section being
-   * set, which resets every trigger in it (FUN_0049d360 calls
-   * PuzzleSectionTrigger's 0x4a2d50), and any undo (the trigger's onUndo,
-   * 0x4a4210). The original's undo restores a snapshot rather than
-   * replaying the turn (FUN_0042af30), so an undo forgets the heals before
-   * it too, not just the one it takes back.
+   * slot 2, 0x4a3c40) zeroes it as its section is set (FUN_0049d360 calls
+   * PuzzleSectionTrigger's 0x4a2d50). The original zeroes it on any undo
+   * too (the trigger's onUndo, 0x4a4210); the remake puts back what it was
+   * before the undone action instead - see restoreCounts.
    */
   #healCounts = new Map<ScriptNode, number>();
   /** The rules' knockout tallies as the last check found them - see #knockoutsSinceLastCheck. */
@@ -112,11 +119,11 @@ export class PuzzleEngine {
   /**
    * How many knockouts each `<onKO>` has counted so far, by its node: the
    * original's PuzzleKOTrigger counter (`+0x30`). Its reset (slot 2,
-   * 0x4a4200) zeroes it, and the same two things call that as for
-   * #healCounts: a section being set, and any undo or reset of the turn
-   * (the undo buttons' 0x47ebe3 -> FUN_0049fac0 -> the active section's
-   * slot 12, 0x4a3060 -> the trigger's, 0x4a4210). So an undo forgets
-   * the knockouts before it too.
+   * 0x4a4200) zeroes it as its section is set, as for #healCounts, and on
+   * any undo or reset of the turn (the undo buttons' 0x47ebe3 ->
+   * FUN_0049fac0 -> the active section's slot 12, 0x4a3060 -> the
+   * trigger's, 0x4a4210) - which the remake doesn't copy (see
+   * restoreCounts).
    */
   #koCounts = new Map<ScriptNode, number>();
 
@@ -135,6 +142,30 @@ export class PuzzleEngine {
   start(): void {
     this.#koTallies = koTallies(this.game);
     this.runNodes(this.data.script.onStart);
+  }
+
+  /**
+   * The counts every `<onKO>` and `<onUnitHealed>` has reached, for the
+   * caller to keep with each step of its undo history (taken before the
+   * action) and hand back to restoreCounts.
+   */
+  saveCounts(): TriggerCounts {
+    return { ko: new Map(this.#koCounts), heal: new Map(this.#healCounts) };
+  }
+
+  /**
+   * Puts back counts saveCounts took: an undo's, before the check it makes
+   * (`checkSectionTriggers(true)`). The original zeroes every count on any
+   * undo instead (see #koCounts), so the knockouts and heals still on the
+   * board after one never count again: a board that needs three knockouts
+   * can't be won after taking back a stray move, short of resetting the
+   * whole turn. The remake puts back what they were before the undone
+   * action, a deliberate difference from the original (the user's call,
+   * 2026-11-12). A reset of the turn puts back the turn's first.
+   */
+  restoreCounts(counts: TriggerCounts): void {
+    this.#koCounts = new Map(counts.ko);
+    this.#healCounts = new Map(counts.heal);
   }
 
   /**
@@ -166,16 +197,13 @@ export class PuzzleEngine {
    * an action leaves on 0 HP (FUN_0049f7b0), and the rules count each of
    * those in `koCount`/`koCountByType`, which only go up - so the rise
    * since the last check is that action's knockouts. An undo takes them
-   * back down; after one there's nothing new, and every count starts again
-   * (see #koCounts).
+   * back down; after one there's nothing new (its counts are put back -
+   * see restoreCounts).
    */
   #knockoutsSinceLastCheck(justUndid: boolean): KoTallies {
     const before = this.#koTallies;
     this.#koTallies = koTallies(this.game);
-    if (justUndid) {
-      this.#koCounts.clear();
-      return { total: 0, byType: {} };
-    }
+    if (justUndid) return { total: 0, byType: {} };
     const byType: Record<string, number> = {};
     for (const [type, now] of Object.entries(this.#koTallies.byType)) {
       byType[type] = now - (before.byType[type] ?? 0);
@@ -195,18 +223,14 @@ export class PuzzleEngine {
    * unit that wasn't there last time is a deploy, which the original sees
    * going from full to full (a unit starts on its Hitpoints, FUN_00443300
    * at 0x443354): unchanged. After an undo nothing has risen - it put HP
-   * back, it healed no one - and every count starts again (see
-   * #healCounts).
+   * back, it healed no one (its counts are put back - see restoreCounts).
    */
   #healedSinceLastCheck(
     justUndid: boolean,
   ): { unit: Unit; fraction: number }[] {
     const before = this.#hpFractions;
     this.#hpFractions = hpFractions(this.game);
-    if (justUndid) {
-      this.#healCounts.clear();
-      return [];
-    }
+    if (justUndid) return [];
     return this.game.units.flatMap((unit) => {
       const now = this.#hpFractions.get(unit.id)!;
       return now > (before.get(unit.id) ?? now)

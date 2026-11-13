@@ -120,17 +120,29 @@ survive as data even though their symbol-table entries are gone.
     every section slot 12, and an active section (`0x4a3060`, `+0x30`)
     passes it to each trigger. So after an undo the knockouts still on
     the board stop counting, and a board that needs all its enemies down
-    can only be won from a full reset of the turn. 18 shipped scripts use
-    `protoName` ("Crystal", "knight", "wizard"), all to win, and puzzle005
-    has a bare `<onKO>`.
+    can only be won from a full reset of the turn. The undo itself
+    (`FUN_00457a90`) snaps each undone action back, newest first
+    (`FUN_0042af30` at `0x457dae`). It re-runs none of the actions kept,
+    and the handler zeroes the counters after it returns, so nothing
+    counts them again. 18 shipped scripts use `protoName` ("Crystal",
+    "knight", "wizard"), all to win, and puzzle005 has a bare `<onKO>`.
 
     Ported in `client/src/puzzle-engine.ts` (2026-11-11): each `<onKO>`
-    has its own count. It's zeroed when its section is set and on any
-    undo, and goes up for each knockout since the last check, read off
-    the rise in the rules' `koCount`/`koCountByType`, which only count up
-    (a revive takes nothing back). It fires when the count equals
-    `count`, or on every knockout without one. Bodies the board starts
-    with are left out (the baseline is taken in `start()`).
+    has its own count. It's zeroed when its section is set, and goes up
+    for each knockout since the last check, read off the rise in the
+    rules' `koCount`/`koCountByType`, which only count up (a revive takes
+    nothing back). It fires when the count equals `count`, or on every
+    knockout without one. Bodies the board starts with are left out (the
+    baseline is taken in `start()`).
+
+    **Not copied: the undo's reset** (the user's call, 2026-11-12, after
+    Easily Distracted, challenge518, wouldn't end once a stray teleport had
+    been taken back). It reads as a bug the original never fixed. The
+    remake's undo puts each `<onKO>` and `<onUnitHealed>` count back to
+    what it was before the action it takes back. The controller keeps
+    `PuzzleEngine.saveCounts()` in every undo step and hands it to
+    `restoreCounts()`. A reset of the turn puts back the turn's first, and
+    a section being set still starts them again.
 
     Nothing but a reset takes the counter down: a revive (a heal, the potion,
     Soul Harvest) doesn't undo a knockout. The remake's rules used to
@@ -176,8 +188,9 @@ survive as data even though their symbol-table entries are gone.
       counted before it, not just the one it takes back.
 
     Ported in `client/src/puzzle-engine.ts`: each check (one per action)
-    compares every unit's HP fraction with the last check's, and an undo
-    zeroes its count. The remake's onKO works the same way (see above).
+    compares every unit's HP fraction with the last check's. Unlike the
+    original, an undo puts its count back to before the undone action
+    rather than zeroing it, the same as onKO's (see above).
 - **Backend**: `TurnProcessor.cfg` shows the original game talked to a
   RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
   `HA_TurnProcessor`) for authoritative turn resolution — this was an

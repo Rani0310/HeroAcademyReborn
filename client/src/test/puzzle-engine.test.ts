@@ -307,23 +307,30 @@ test("section onKO: counts the knockouts from when its section is set, and fires
   equal(state.gameOver, "victory");
 });
 
-test("section onKO: an undo zeroes its count, forgetting the knockouts before it too", () => {
+test("section onKO: an undo puts its count back to before the undone action, so the knockouts still down keep counting", () => {
   const { eng, state } = engine({
     sections: { Win: [n("onKO", { count: "3" }, "", [n("victory")])] },
   });
   eng.enterSection("Win");
   knockouts(state, 1);
   eng.checkSectionTriggers();
+  const beforeSecond = eng.saveCounts();
   knockouts(state, 2);
   eng.checkSectionTriggers();
   knockouts(state, 1); // the undo takes the second back
+  eng.restoreCounts(beforeSecond);
   eng.checkSectionTriggers(true);
   knockouts(state, 2);
   eng.checkSectionTriggers();
-  knockouts(state, 3);
+  equal(state.gameOver, null, "two, the first still counted");
+  // Undone to the same point again: the saved counts are its own.
+  knockouts(state, 1);
+  eng.restoreCounts(beforeSecond);
+  eng.checkSectionTriggers(true);
+  knockouts(state, 2);
   eng.checkSectionTriggers();
-  equal(state.gameOver, null, "two since the undo, though three are down");
-  knockouts(state, 4);
+  equal(state.gameOver, null, "still two");
+  knockouts(state, 3);
   eng.checkSectionTriggers();
   equal(state.gameOver, "victory");
 });
@@ -674,7 +681,7 @@ test("section onUnitHealed with a count fires at the count, not on the heals aft
   equal(rec.hidden, 1, "a second heal is past the count");
 });
 
-test("section onUnitHealed: an undo forgets every heal counted before it, and its HP coming back isn't a heal", () => {
+test("section onUnitHealed: an undo puts its count back to before the undone action, and its HP coming back isn't a heal", () => {
   const { eng, state, hp } = healBoard(
     n("onUnitHealed", { count: "2", threshold: "1.0" }, "", [n("victory")]),
     [
@@ -685,19 +692,16 @@ test("section onUnitHealed: an undo forgets every heal counted before it, and it
   );
   hp(1, 1000);
   eng.checkSectionTriggers(); // one
+  const beforeHit = eng.saveCounts();
   hp(2, 400); // the knight is hit...
   eng.checkSectionTriggers();
   hp(2, 1000); // ...and an undo puts it back
+  eng.restoreCounts(beforeHit);
   eng.checkSectionTriggers(true);
   equal(state.gameOver, null, "the undo healed no one");
   hp(3, 1000);
   eng.checkSectionTriggers();
-  equal(state.gameOver, null, "the archer's heal is forgotten: one, not two");
-  hp(1, 500);
-  eng.checkSectionTriggers();
-  hp(1, 1000);
-  eng.checkSectionTriggers();
-  equal(state.gameOver, "victory", "two since the undo");
+  equal(state.gameOver, "victory", "the archer's heal still counts: two");
 });
 
 test("section onUnitHealed: setting a section starts its count again", () => {
