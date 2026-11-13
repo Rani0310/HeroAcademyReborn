@@ -4525,8 +4525,39 @@ Ported in `rules/src/combat.ts` (`sweepAside()`, called by
 (`TYPHOON_EFFECT`, spawned in `#castPower` and loaded in
 `#preloadEffects`; `#flinches` gives an unhurt pushed unit Damaged;
 `#playEventReactions` slides a pushed body in KnockedOutIdle, and
-`#currentAnim` keeps it lying until then). Not confirmed: whether a body blocks a push. The
-port follows the attack shove's rule (it doesn't).
+`#currentAnim` keeps it lying until then).
+
+**What a push may enter** (traced 2026-11-12). Every push goes through the
+knockback applier `FUN_00450b20`: an attack's knockback, the chieftain's
+pull, the scout's AutoKnockback and a cast's sweep. It walks a square at a
+time and asks the board's slot `0x8c` (`FUN_00478810`, vtable `0x5211d4`)
+about each square, stopping before the first it refuses (`0x450c5b`).
+`FUN_00478810(unit, square)`:
+
+- **First, for everyone** (`0x478824`): `FUN_00452fc0` refuses a square
+  off the board, or one whose grid cell holds a unit other than the one
+  being pushed (slot `0x58`, `FUN_004531d0`, the cell array at board
+  `+0x14`). Bodies are in that grid: the move check finds a body to stomp
+  through slot `0x54`, which reads the same cell through `0x58`. So **a
+  body blocks a push**, standing or lying, the same as a standing unit
+  does.
+- **Then by the pushed unit's state** (jump table `0x4788b4`/`0x4788c4`):
+  - state 9, a body: allowed. So a body goes into any empty square.
+  - states 2-5: the move check `FUN_00445430`. It refuses anything but
+    state 2. It refuses a square farther from where the unit stands than
+    its move range, unless it's a Teleporter-to-Teleporter step. It
+    refuses the other side's deploy zone (slot `0xd8`, the same ban moves
+    have). No shipped knockbackable unit has a MoveRange under 2, so the
+    range never cuts a shipped push short, but the deploy-zone ban can.
+  - state 1 (the dock): the deploy-tile check `FUN_00445610`.
+  - states 6-8: refused.
+
+Not ported. The remake lets a push pass over and land on a body: the
+attack shove's `resolveShove` uses `unitAt`, which skips bodies, and
+`sweepAside`'s blocker test skips them too. It doesn't apply the
+deploy-zone ban to pushes either. Pain Train's typhoon lines come out the
+same either way, because the farthest unit moves first. The bodies at 3,3
+and 5,3 slide clear before the engineer reaches them.
 
 ### The TF2 train (confirmed 2026-10-25)
 
