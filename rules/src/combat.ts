@@ -314,6 +314,8 @@ export interface AreaCastResult {
   events: GameEvent[];
   /** The units a respawn cast sends back to the dock (see AreaCastSpec.respawn), in blast order. Empty for every other cast. */
   respawned: Respawn[];
+  /** The bodies a push moved (see sweepAside): knocked out before the cast, so no hit carries their square. */
+  pushedBodies: { unitId: number; to: GridPos }[];
 }
 
 /**
@@ -1501,9 +1503,9 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
 
 /**
  * Where a cast's push - a power with knockback above 0: the typhoon, the
- * TF2 bomb cart - sends each unit it `hits`, by id; units it doesn't move
- * are left out. The original's FUN_00436030, run after every hit is
- * applied:
+ * TF2 bomb cart - sends each of `movers`, by id; units it doesn't move
+ * are left out. `down` are the ones the cast itself knocked out. The
+ * original's FUN_00436030, run after every hit is applied:
  *
  * - Farthest from the cast's column first (an exchange sort on
  *   |x - cast x|), each move landing before the next, so a unit can slide
@@ -1523,31 +1525,28 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  *   original's move check (vtable 0x8c) isn't traced.
  *
  * Every unit the cast landed on is pushed, whatever a shield did with its
- * hit: the executor lists each one after its damage (0x42c6fc).
+ * hit: the executor lists each one after its damage (0x42c6fc). So is a
+ * body already lying in the blast that the cast doesn't stomp: the
+ * per-target loop sends it straight to the list (0x42c450 -> 0x42c6f9).
  */
 function sweepAside(
   state: GameState,
   impact: GridPos,
-  hits: Hit[],
+  movers: readonly Unit[],
+  down: ReadonlySet<number>,
   distance: number,
   gone: ReadonlySet<number>,
 ): Map<number, GridPos> {
   const moved = new Map<number, GridPos>();
-  const knockedOut = new Set(
-    hits.filter((h) => h.knockedOut).map((h) => h.unitId),
-  );
-  const unitOf = (id: number) => state.units.find((u) => u.id === id)!;
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
   const blocked = (x: number, y: number, mover: Unit) =>
     state.units.some((u) => {
-      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+      if (u === mover || u.knockedOut || down.has(u.id)) return false;
       const at = posOf(u);
       return at.x === x && at.y === y;
     });
   const out = (u: Unit) => Math.abs(u.x - impact.x);
-  const order = hits
-    .map((h) => unitOf(h.unitId))
-    .sort((a, b) => out(b) - out(a));
+  const order = [...movers].sort((a, b) => out(b) - out(a));
   const lastColumn = state.board.width - 1;
   for (const unit of order) {
     if (unit.stats.notKnockbackable || gone.has(unit.id)) continue;
@@ -1710,16 +1709,24 @@ export function resolveAreaCast(
   ]);
   // Only a push: the executor runs the sweep for a power whose knockback
   // is above 0 (FUN_0042bb40 at 0x42c755), and nothing for a pull - which
-  // sweepAside's walk already gives, taking no step for 0 or below.
+  // sweepAside's walk already gives, taking no step for 0 or below. The
+  // bodies lying in the blast go with the units it hit.
+  const pushedBodies: AreaCastResult["pushedBodies"] = [];
   for (const [unitId, to] of sweepAside(
     state,
     impact,
-    hits,
+    [
+      ...targets.map((t) => t.unit),
+      ...blast.filter((u) => u.knockedOut && !bodies.includes(u)),
+    ],
+    down,
     cast.knockback,
     gone,
   )) {
     const unit = state.units.find((u) => u.id === unitId)!;
-    hits.find((h) => h.unitId === unitId)!.knockbackTo = to;
+    const hit = hits.find((h) => h.unitId === unitId);
+    if (hit) hit.knockbackTo = to;
+    else pushedBodies.push({ unitId, to });
     events.push({
       type: "knockback",
       unitId,
@@ -1763,6 +1770,7 @@ export function resolveAreaCast(
     enraged,
     events,
     respawned: [],
+    pushedBodies,
   };
 }
 
@@ -1821,6 +1829,7 @@ function respawnCast(
     enraged: [],
     events: [],
     respawned,
+    pushedBodies: [],
   };
 }
 
@@ -2023,6 +2032,11 @@ export function applyAreaCastResult(
   result: AreaCastResult,
 ): Unit[] {
   const died = applyHits(state, result);
+  for (const { unitId, to } of result.pushedBodies) {
+    const body = state.units.find((u) => u.id === unitId)!;
+    body.x = to.x;
+    body.y = to.y;
+  }
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }

@@ -4467,7 +4467,14 @@ disassembly:
   the only other one. A cast never pushes radially.
 - **Who.** Every unit the cast landed on. The per-target loop adds each
   one to a list (`0x5a31a8`, `0x42c70a`) after its damage, whatever a
-  shield did with the hit.
+  shield did with the hit. A body already lying in the blast goes on the
+  list too (corrected 2026-11-12, from the user's line on Hero Soldier,
+  challenge509). For a unit in state 9 the loop (`0x42c450`) only checks
+  for a stomp: Vaporize (`+0x199 & 0x80`), or AutoStomp on the square
+  aimed at. A body it doesn't stomp jumps straight to `0x42c6f9`, which
+  lists it. So the typhoon pushes bodies, and on 509 the witch's body,
+  which the soldier's rocket left on 4,2, goes onto the 6,2 Teleporter
+  square.
 - **Order.** An exchange sort on |x − cast x|, farthest first (`0x4360c7`).
   Each push lands before the next, so a unit can slide into the square the
   one ahead of it just left. Ties never interact: same distance means a
@@ -4503,17 +4510,22 @@ disassembly:
   feet point (0.85 down the tile) with no CornerOffset.
 - **The units.** A typhoon does no damage. A pushed unit plays plain
   Damaged as it slides (a no-HP hit on a moved unit, `FUN_00429d90`), in
-  0.1s, at its hit time. An unpushed one does nothing.
+  0.1s, at its hit time. A pushed body plays KnockedOutIdle (anim `0x14`)
+  instead, when its record's state is 9 (`0x43063f`-`0x430665`). That's
+  the reaction player's KO case, so it moves in a fall's 0.1s
+  (`0x44a6e0`) and lies still. An unpushed one does nothing.
 
 On "Pain Train" (challenge046) a typhoon cast at 2,3 pushes the four
 dwarves on row 3 from columns 3-6 to 5-8. The grenadier slides at about
 0.48s and the engineer at about 0.66s.
 
 Ported in `rules/src/combat.ts` (`sweepAside()`, called by
-`resolveAreaCast()` in place of the old radial push) and
-`client/src/game-controller.ts` (`TYPHOON_EFFECT`, spawned in
-`#castPower` and loaded in `#preloadEffects`; `#flinches` gives an unhurt
-pushed unit Damaged). Not confirmed: whether a body blocks a push. The
+`resolveAreaCast()` in place of the old radial push, and its
+`pushedBodies` since 2026-11-12) and `client/src/game-controller.ts`
+(`TYPHOON_EFFECT`, spawned in `#castPower` and loaded in
+`#preloadEffects`; `#flinches` gives an unhurt pushed unit Damaged;
+`#playEventReactions` slides a pushed body in KnockedOutIdle, and
+`#currentAnim` keeps it lying until then). Not confirmed: whether a body blocks a push. The
 port follows the attack shove's rule (it doesn't).
 
 ### The TF2 train (confirmed 2026-10-25)

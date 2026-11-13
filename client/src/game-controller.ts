@@ -4874,7 +4874,8 @@ export class GameController {
         const isMove = anim.name === "Move" && anim.from && anim.to;
         // A knockback rides its flinch (any of the Damaged clips - see
         // hit-reaction.ts - or KnockedOut fall, or Death for a unit that
-        // dies on knockout, if the hit was lethal) but also carries a
+        // dies on knockout, if the hit was lethal, or KnockedOutIdle for a
+        // body a cast's push moves) but also carries a
         // from/to, so the sprite moves to the tile applyAttackResult
         // already put it on (see #attack). The move starts with the clip
         // and eases across in its own short time (shoveSeconds), not the
@@ -4884,7 +4885,8 @@ export class GameController {
         const isShove =
           (isDamagedAnim(anim.name) ||
             anim.name === "KnockedOut" ||
-            anim.name === "Death") &&
+            anim.name === "Death" ||
+            anim.name === "KnockedOutIdle") &&
           !!anim.from &&
           !!anim.to;
         // A chieftain's lunge rides his AttackMove the same way, eased in
@@ -5018,11 +5020,13 @@ export class GameController {
         // ...except a unit waiting on its own Revived clip, which is still
         // lying there - standing it up would be early, exactly the thing
         // #pendingRevives exists to prevent. Same for a stomped body
-        // waiting on its Death clip until its stomper lands.
+        // waiting on its Death clip until its stomper lands, and a body
+        // waiting on a cast's push.
         const pending = this.#pendingRevives.get(unit.id);
         const lying =
           (pending !== undefined && animMs < pending) ||
-          this.#fadingBodies.some((b) => b.unit === unit && b.lying);
+          this.#fadingBodies.some((b) => b.unit === unit && b.lying) ||
+          anim.name === "KnockedOutIdle";
         const waiting: AnimName = lying
           ? "KnockedOutIdle"
           : this.#standingPose(unit, puppet, animMs);
@@ -8255,11 +8259,21 @@ export class GameController {
       this.#slowDown(slowMotionDelayOf(id));
     }
 
-    // Surviving units that were knocked back move over their flinch.
+    // Surviving units that were knocked back move over their flinch. A body
+    // a cast's push moved lies still as it slides: the cast's visuals give
+    // a moved record that lost no HP KnockedOutIdle (anim 0x14) when it's a
+    // body (0x43063f-0x430665), and a fall's move takes 0.1s (0x44a6e0).
     for (const [id, slide] of slideByUnit) {
       if (koIds.has(id)) continue;
       const shoved = this.#unitById(id);
-      if (shoved) {
+      if (shoved?.knockedOut) {
+        this.#playAnim(
+          shoved,
+          "KnockedOutIdle",
+          { ...slide, shoveSeconds: SHOVE_SECONDS },
+          reactionDelayOf(id),
+        );
+      } else if (shoved) {
         this.#playAnim(
           shoved,
           flinchOf!(id),

@@ -2751,6 +2751,67 @@ test("resolveAreaCast: a unit the cast kills outright is gone - it neither moves
   ok(result.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
 });
 
+test("resolveAreaCast: a body already lying in the blast is pushed with the units it hits; the caster's own and a stomped one stay", () => {
+  // Hero Soldier (challenge509): the soldier's rocket left the witch's body
+  // on 4,2, and the typhoon goes on column 3.
+  const body = (x: number, y: number, player = 1) => {
+    const unit = createUnit("witch", unitStats(), player, x, y);
+    unit.hp = 0;
+    unit.knockedOut = true;
+    return unit;
+  };
+  const witch = body(4, 2);
+  const shaman = createUnit("shaman", unitStats(), 1, 2, 0);
+  const ours = body(5, 3, 0);
+  const state = gameState([witch, shaman, ours]);
+  const result = typhoon(state, { x: 3, y: 2 });
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [shaman.id],
+    "no hit on a body",
+  );
+  deepEqual(result.pushedBodies, [{ unitId: witch.id, to: { x: 6, y: 2 } }]);
+  deepEqual(
+    result.events.filter((e) => e.type === "knockback"),
+    [
+      {
+        type: "knockback",
+        unitId: shaman.id,
+        from: { x: 2, y: 0 },
+        to: { x: 0, y: 0 },
+      },
+      {
+        type: "knockback",
+        unitId: witch.id,
+        from: { x: 4, y: 2 },
+        to: { x: 6, y: 2 },
+      },
+    ],
+  );
+  applyAreaCastResult(state, result);
+  deepEqual(
+    [witch.x, witch.y, witch.hp, witch.knockedOut],
+    [6, 2, 0, true],
+  );
+  deepEqual([ours.x, ours.y], [5, 3]);
+
+  // A cast that stomps the bodies in its blast takes them off instead.
+  const vaporized = body(4, 2);
+  const vapor = resolveAreaCast(gameState([vaporized]), { x: 3, y: 2 }, {
+    casterPlayer: 0,
+    power: 0,
+    damageType: "Magic",
+    aoeRadius: 10,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: false,
+    knockback: 2,
+    attachOnHit: [],
+    vaporize: true,
+  });
+  deepEqual(vapor.stomped, [vaporized.id]);
+  deepEqual(vapor.pushedBodies, []);
+});
+
 test("resolveAreaCast: a cast with no push, or a pull, moves nobody", () => {
   const unit = createUnit("u", unitStats(), 1, 6, 2);
   for (const knockback of [0, -1]) {

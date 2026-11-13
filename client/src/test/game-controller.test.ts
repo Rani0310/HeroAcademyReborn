@@ -11146,6 +11146,37 @@ test("a unit a push moves without hurting it slides over a plain Damaged", async
   equal(clip(orc), "Damaged");
 });
 
+test("a body a push moves slides there lying down, with no flinch", async () => {
+  const { game, clips, unit, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1, { healthFraction: 0 })],
+    {},
+    { hand: ["gust"] },
+    [],
+    PUPPET_ART,
+    ["orc"],
+  );
+  const orc = unit("orc");
+  equal(orc.knockedOut, true);
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual([orc.x, orc.y, orc.hp, orc.knockedOut], [6, 2, 0, true]);
+  let frame = advance(699); // its hit: 0.7s for any power but the typhoon and dragon
+  deepEqual(frame.visualPositions.get(orc.id), { x: 4, y: 2 }, "still there");
+  const sliding = advance(51).visualPositions.get(orc.id)!;
+  ok(sliding.x > 4 && sliding.x < 6 && sliding.y === 2, "on its way");
+  frame = advance(50);
+  deepEqual(
+    frame.visualPositions.get(orc.id) ?? { x: orc.x, y: orc.y },
+    { x: 6, y: 2 },
+    "there in 0.1s",
+  );
+  deepEqual(
+    [...new Set(clips(orc))],
+    ["KnockedOutIdle"],
+    "lying the whole time, never standing or flinching",
+  );
+});
+
 test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {
   const { game, unit, advance } = await board(
     [
