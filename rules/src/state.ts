@@ -93,6 +93,12 @@ export interface GameState {
   activePlayer: number;
   /** AP remaining for activePlayer this turn. */
   ap: number;
+  /**
+   * Knockouts so far, for a puzzle's `<onKO count="..">`. A revive doesn't
+   * take one back: the original's KO trigger only counts up, one for each
+   * unit an action leaves on 0 HP (PuzzleKOTrigger, 0x4a4190, raised by
+   * FUN_0049f7b0), and only a reset zeroes it.
+   */
   koCount: number;
   /**
    * Those knockouts by the knocked-out unit's type name ("knight": 1), for

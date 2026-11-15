@@ -196,6 +196,8 @@ const DB = `<database>
   <entity name="armorlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect></BuffInfo></entity>
   <entity name="monklike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">0.75</Effect><OnePerCaster/></BuffInfo></entity>
   <entity name="comboPotionlike"><Type>buff</Type><BuffInfo><Effect type="heal" target="Hitpoints" relativity="absolute">1000</Effect><Effect type="SuperCombo"/><ConsumeType>Attack</ConsumeType><Aura>ComboPotionAura</Aura></BuffInfo></entity>
+  <entity name="spikelike"><Type>gear</Type><BuffInfo><Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect><Effect type="modifyStat" target="Spikes" relativity="absolute">33</Effect></BuffInfo></entity>
+  <entity name="sandvichlike"><Type>buff</Type><BuffInfo><Effect type="modifyStat" target="MoveRange" relativity="absolute">2</Effect><Effect type="heal" target="Hitpoints" relativity="absolute">500</Effect><ConsumeType>Move</ConsumeType><Aura>SpeedLines</Aura></BuffInfo></entity>
 
   <entity name="weapon">
     <Type>gear</Type>
@@ -265,7 +267,9 @@ const DB = `<database>
 
   <entity name="respawnlike">
     <Type>power</Type>
+    <DeployCost>0</DeployCost>
     <DeployInfo victoryUnit="false" dead="" relation="ally">Unit</DeployInfo>
+    <CanRevive RespawnRevive="" hpMultiplier="1.0"/>
   </entity>
 
   <entity name="drink">
@@ -349,6 +353,17 @@ test("loadBuffs: parses buff and gear entities, skipping the rest, with per-fiel
   const potion = buffs.get("comboPotionlike")!;
   deepEqual(potion.effects, [{ kind: "superCombo" }]);
   equal(potion.consume, "onAttack");
+  // The sandvich: +2 MoveRange, used up by its carrier's next move.
+  const sandvich = buffs.get("sandvichlike")!;
+  deepEqual(sandvich.effects, [
+    { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+  ]);
+  equal(sandvich.consume, "onMove");
+  // The spike armor: its max HP, and Spikes 33.
+  deepEqual(buffs.get("spikelike")!.effects, [
+    { kind: "modifyStat", stat: "maxHitpoints", mode: "multiply", value: 1.1 },
+    { kind: "modifyStat", stat: "spikes", mode: "add", value: 33 },
+  ]);
   // <OnePerCaster/>: the Monk's debuff, and only where it's written.
   equal(buffs.get("monklike")!.onePerCaster, true);
   equal(buffs.get("comboDebuff")!.onePerCaster, false);
@@ -741,7 +756,15 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   equal(potion.equipsOverExisting, true);
   equal(potion.consumedOnUse, true);
   deepEqual(potion.heal, { amount: 1000, reviveFraction: 0.1 });
-  equal(powerups.get("respawnlike")!.deployTargetState, "dead");
+  // The TF2 respawn token: free, and it respawns. A power without either
+  // costs 1, and a CanRevive alone (Soul Harvest's) doesn't respawn.
+  const respawn = powerups.get("respawnlike")!;
+  deepEqual(
+    [respawn.deployTargetState, respawn.deployCost, respawn.respawn],
+    ["dead", 0, true],
+  );
+  deepEqual([inferno.deployCost, inferno.respawn], [1, false]);
+  equal(powerups.get("harvestlike")!.respawn, false);
   const stackable = powerups.get("stackable")!;
   equal(stackable.deployTargetState, "any");
   equal(stackable.equipsOverExisting, true);

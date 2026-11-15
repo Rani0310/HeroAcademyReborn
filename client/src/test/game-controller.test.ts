@@ -783,6 +783,9 @@ const DATABASE = new Map<string, UnitStats>([
     }),
   ],
   ["twinblade", stats({ name: "twinblade", canDualWield: true })],
+  // A TF2 unit the respawn token sends back to the dock (TROOPER_XML),
+  // with Hitpoints that aren't a multiple of 5: a respawn rounds them.
+  ["trooper", stats({ name: "trooper", hitpoints: 803 })],
   ["mage", stats({ name: "mage", damageType: "magic" })],
   ["target", stats({ name: "target" })],
   ["armored", stats({ name: "armored", defense: 10 })],
@@ -830,6 +833,8 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
     consumedOnUse: false,
     destroysGearClass: null,
     transferToAllies: null,
+    deployCost: 1,
+    respawn: false,
     buff: null,
     power: 0,
     aoeRadius: 0,
@@ -849,7 +854,11 @@ function item(over: Partial<PowerupInfo>): PowerupInfo {
 }
 
 /** A piece of gear named `name` whose buff raises max HP x1.1, as database.xml's resist helm and plates do. */
-function maxHpGear(name: string, equipCategory: string): PowerupInfo {
+function maxHpGear(
+  name: string,
+  equipCategory: string,
+  ...more: BuffSpec["effects"]
+): PowerupInfo {
   return item({
     itemClass: "Gear",
     equipCategory,
@@ -862,6 +871,7 @@ function maxHpGear(name: string, equipCategory: string): PowerupInfo {
           mode: "multiply",
           value: 1.1,
         },
+        ...more,
       ],
     },
   });
@@ -954,7 +964,16 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // Gear with database.xml's max HP effect, x1.1 (100 on a 1000 HP unit).
   ["resistHelm", maxHpGear("resistHelm", "helm")],
-  ["spikePlate", maxHpGear("spikePlate", "armor")],
+  // And database.xml's spike armor sends a third of a hit back.
+  [
+    "spikePlate",
+    maxHpGear("spikePlate", "armor", {
+      kind: "modifyStat",
+      stat: "spikes",
+      mode: "add",
+      value: 33,
+    }),
+  ],
   [
     "potion",
     item({
@@ -979,6 +998,17 @@ const POWERUPS = new Map<string, PowerupInfo>([
         effects: [{ kind: "superCombo" }],
         consume: "onAttack",
       },
+    }),
+  ],
+  // database.xml's TF2 respawn token: free, on a knocked-out ally, which it
+  // sends back to the dock.
+  [
+    "respawnToken",
+    item({
+      kind: "power",
+      deployTargetState: "dead",
+      deployCost: 0,
+      respawn: true,
     }),
   ],
   [
@@ -1023,6 +1053,23 @@ const POWERUPS = new Map<string, PowerupInfo>([
   [
     "scroll",
     item({ kind: "buff", buff: { ...buff("scroll"), aura: "Weaken" } }),
+  ],
+  // database.xml's sandvich: heals 500 and adds 2 to its ally's next move,
+  // which uses it up. Its aura is the one these tests have art for.
+  [
+    "sandvich",
+    item({
+      kind: "buff",
+      heal: { amount: 500, reviveFraction: 0 },
+      buff: {
+        ...buff("sandvich"),
+        aura: "Weaken",
+        effects: [
+          { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+        ],
+        consume: "onMove",
+      },
+    }),
   ],
   // The other power whose hits land column by column (see castHitDelay),
   // besides the dragon: reaching a tile either side of where it's cast, it
@@ -1501,6 +1548,19 @@ const TILE_ART = {
   "tile/picked.png": { w: 10, h: 10 },
   "tile/asleep.png": { w: 10, h: 10 },
 };
+/** A tile whose 0.5s Revived clip shows "revived" and plays its own sound at 0, as every TF2 unit's plays Game_Revive. */
+const TROOPER_XML = TILE_PUPPET_XML.replace(
+  '<Attachment name="asleep" textureName="tile/asleep.png"/>',
+  '<Attachment name="asleep" textureName="tile/asleep.png"/>' +
+    '<Attachment name="revived" textureName="tile/revived.png"/>',
+).replace(
+  "</Puppet>",
+  '<Anim type="Revived" name="test/Revived">' +
+    '<Tag Type="OverrideAttachment" Time="0" Part="Body" Attachment="revived"/>' +
+    '<Tag Type="PlaySound" Time="0" Filename="sound/Trooper_Revive.mp3"/>' +
+    "</Anim></Puppet>",
+);
+const TROOPER_ART = { ...TILE_ART, "tile/revived.png": { w: 10, h: 10 } };
 /** The test puppet plus every attack variant (each landing at 0.5s, like its Attack), every flinch, and a Death. */
 const CHAMPION_XML = TEST_PUPPET_XML.replace(
   "</Puppet>",
@@ -2191,6 +2251,7 @@ beforeEach(() => {
       if (trainClip) return clipXml(TRAIN_CLIP_SECONDS[trainClip]!);
       if (url.endsWith("/test/gunner.Puppet")) return GUNNER_XML;
       if (url.endsWith("/test/tile.Puppet")) return TILE_PUPPET_XML;
+      if (url.endsWith("/test/trooper.Puppet")) return TROOPER_XML;
       if (
         /\/test\/(champion|brawler|dancer|twinblade|mage|target|armored)\.Puppet$/.test(
           url,
@@ -2253,6 +2314,9 @@ beforeEach(() => {
       }
       if (url.endsWith("/Effects/WraithSpawn01.Puppet")) {
         return fxXml("wraithSpawn");
+      }
+      if (url.endsWith("/Effects/Teleport01.Puppet")) {
+        return fxXml("teleport");
       }
       if (url.endsWith("/Civ/TF2/Effects/APSpawn01.Puppet")) {
         return fxXml("apSpawn");
@@ -3051,6 +3115,44 @@ test("a challenge won by knocking out a knight ignores other knockouts, and wins
   equal(log.includes("Defeat."), false);
 });
 
+test("a challenge won by healing allies to full counts a healer's heal and a potion's, each its own action", async () => {
+  // challenge517's shape: <onUnitHealed count="2" threshold="1.0">.
+  const { game, log, outcomes, unit, advance } = await board(
+    [
+      placed("cleric", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.95 }),
+      placed("knight", 1, 2, 0, { healthFraction: 0.8 }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {
+      hand: ["potion"],
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: {
+          main: [
+            node("onUnitHealed", { count: "2", threshold: "1.0" }, [
+              node("sendTag", { tagName: "Winning" }),
+              node("victory"),
+            ]),
+          ],
+        },
+      },
+    },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(unit("archer").hp, 1000, "the cleric heals it to full");
+  advance(2000);
+  deepEqual(outcomes, [], "one heal of the two");
+  game.handleHandClick(0);
+  game.handleTileClick(1, 2);
+  equal(unit("knight").hp, 1000, "the potion heals it to full");
+  advance(2000);
+  deepEqual(outcomes, ["victory"]);
+  ok(log.includes("Victory!"));
+});
+
 test("undo takes a knockout back off the tally a script counts, so the same knockout counts again", async () => {
   const { game, outcomes, advance } = await board(
     [placed("knight", 2, 2), placed("orc", 3, 2, 1, { healthFraction: 0.2 })],
@@ -3564,6 +3666,56 @@ test("a wraith eating a fallen Tribe unit sets its teammates raging at the bite,
   equal(rageLook(frames.at(-1)!, teammate), "calm");
   advance(20); // 1.96s: 0.7 + 1.25
   equal(rageLook(frames.at(-1)!, teammate), "angry");
+});
+
+test("a Tribe unit the witch's blast fells as it enrages it plays its fall, not GainBloodRage, and looks angry from the attack's finish", async () => {
+  const { game, advance, clip, clips } = await board(
+    [
+      placed("witch", 1, 2),
+      placed("warrior", 3, 2, 1, { knockedOut: true }),
+      placed("warrior", 4, 2, 1, { healthFraction: 0.1 }),
+      placed("warrior", 6, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...RAGE_ART },
+    ["witch", "warrior"],
+  );
+  const [, , felled, teammate] = game.game.units as [Unit, Unit, Unit, Unit];
+  game.handleTileClick(1, 2);
+  game.handleTileClick(3, 2);
+  ok(felled.knockedOut, "the blast fells it");
+  // The hit at 0.2s slows the game to a tenth for 0.8s, so the attack's
+  // finish - 0.38s of game time, 0.06 + the 0.3s Ability + 0.02 - comes
+  // at 1.1s, and the 0.8s fall's end at 0.2 + 0.8 + 0.72 = 1.72s. In
+  // 10ms frames, since one frame runs at the speed it starts at.
+  const run = (ms: number) => {
+    for (let t = 10; t < ms; t += 10) advance(10);
+    return advance(10);
+  };
+  let frame = run(210);
+  equal(clip(felled), "KnockedOut");
+  equal(rageLook(frame, felled), "calm");
+  equal(clip(teammate), "GainBloodRage", "one the blast missed still rages");
+  await settle();
+  frame = advance(0);
+  const burstsAt = (x: number) =>
+    frame.castEffects.filter((e) => e.x === x && e.y === 2).length;
+  deepEqual(
+    [burstsAt(4), burstsAt(6)],
+    [0, 1],
+    "no rage burst on the felled one: its GainBloodRage never ran a frame",
+  );
+  frame = run(880); // 1.09s
+  equal(rageLook(frame, felled), "calm", "until the attack finishes");
+  frame = run(20); // 1.11s
+  equal(rageLook(frame, felled), "angry");
+  equal(clip(felled), "KnockedOut", "its fall plays on");
+  frame = run(620); // 1.73s
+  equal(clip(felled), "KnockedOutIdle");
+  equal(rageLook(frame, felled), "angry");
+  deepEqual(clips(felled), ["IdleWeak", "KnockedOut", "KnockedOutIdle"]);
 });
 
 test("GainBloodRage spawns its own burst on the enraged unit", async () => {
@@ -4380,7 +4532,7 @@ test("Soul Harvest revives a knocked-out unit of yours on its share: it gets up 
   game.handleTileClick(3, 2);
   const archer = unit("archer");
   deepEqual([archer.knockedOut, archer.maxHp, archer.hp], [false, 1080, 80]);
-  equal(game.game.koCount, 0);
+  equal(game.game.koCount, 1, "a revive doesn't take its knockout back");
   ok(log.includes("archer is revived with 80 HP."));
   equal(advance(999).healthBarOpacity.has(archer.id), false);
   equal(clip(archer), "KnockedOutIdle");
@@ -4430,6 +4582,177 @@ test("undo takes the heal crosses off with everything else", async () => {
   equal(advance(1300).healCrosses.length, 2);
   game.undo();
   equal(advance(10).healCrosses.length, 0);
+});
+
+/** How many heal crosses `frame` draws over the unit at `x`,`y`. */
+const crossesOn = (frame: RenderState, x: number, y: number) =>
+  frame.healCrosses.filter((c) => c.x === x && c.y === y).length;
+/** The heal crosses `frame` draws that have only just started, by where they are. */
+const crossesStarting = (frame: RenderState) =>
+  frame.healCrosses
+    .filter((c) => c.alpha === 0)
+    .map((c) => [c.x, c.y, c.offsetPoints.x, c.offsetPoints.y]);
+
+test("a heal puts two sets of crosses on the ally it heals: one as it lands, at the healer's first Attack tag, and one with its number 0.3s on", async () => {
+  const { game, advance } = await board(
+    [
+      placed("sorcerer", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...CROSS_ART },
+    ["sorcerer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(advance(299).healCrosses.length, 0, "not before its Ability's 0.3s");
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  // 0.6s: the first set's third cross and the second set's first start
+  // together, with the first set's other two still up.
+  const frame = advance(300);
+  equal(frame.healCrosses.length, 4);
+  deepEqual(crossesStarting(frame), [
+    [2, 3, 15, 10],
+    [2, 3, 0, -10],
+  ]);
+  equal(advance(699).healCrosses.length, 1, "the second set's last");
+  equal(advance(1).healCrosses.length, 0, "gone at 1.3s");
+});
+
+test("a healer's revive puts one set of crosses on the unit, with its number 0.3s after the heal lands", async () => {
+  const { game, advance } = await board(
+    [placed("sorcerer", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...CROSS_ART },
+    ["sorcerer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  ok(!game.game.units[1]!.knockedOut);
+  equal(advance(599).healCrosses.length, 0, "none as it lands");
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  equal(advance(300).healCrosses.length, 3, "one set, all three up");
+  equal(advance(400).healCrosses.length, 0);
+});
+
+test("a binding heal puts one set of crosses on its healer, with its number, and two on the ally it heals", async () => {
+  const { game, advance } = await board(
+    [
+      placed("binder", 2, 2, 0, { healthFraction: 0.5 }),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    CROSS_ART,
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  let frame = advance(299);
+  equal(crossesOn(frame, 2, 2), 0, "nothing on the healer as the heal lands");
+  equal(crossesOn(frame, 2, 3), 2, "the ally's first set is under way");
+  frame = advance(1);
+  equal(crossesOn(frame, 2, 2), 1, "the healer's set comes with its number");
+  equal(crossesOn(frame, 2, 3), 4, "as the ally's second does");
+});
+
+test("a chain heal puts both sets of crosses on every ally it reaches", async () => {
+  const { game, advance } = await board(
+    [
+      placed("shaman", 0, 2),
+      placed("archer", 1, 2, 0, { healthFraction: 0.5 }),
+      placed("knight", 2, 2, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {},
+    [],
+    { ...CHAIN_ART, ...CROSS_ART },
+  );
+  game.handleTileClick(0, 2);
+  game.handleTileClick(1, 2);
+  let frame = advance(10);
+  deepEqual([crossesOn(frame, 1, 2), crossesOn(frame, 2, 2)], [1, 1]);
+  frame = advance(290);
+  deepEqual([crossesOn(frame, 1, 2), crossesOn(frame, 2, 2)], [4, 4]);
+});
+
+test("a potion puts a set of crosses on the ally it heals 0.25s after it's dropped, and another at 0.8s, 0.3s after the original's number", async () => {
+  const { game, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    { hand: ["potion"] },
+    [],
+    CROSS_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  equal(advance(249).healCrosses.length, 0);
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  deepEqual(crossesStarting(advance(550)), [[2, 3, 0, -10]]);
+  equal(advance(699).healCrosses.length, 1, "the second set's last");
+  equal(advance(1).healCrosses.length, 0, "gone at 1.5s");
+});
+
+test("a potion that stands a unit up gives it both sets of crosses too", async () => {
+  const { game, advance } = await board(
+    [placed("knight", 2, 2), placed("archer", 2, 3, 0, { knockedOut: true })],
+    {},
+    { hand: ["potion"] },
+    [],
+    CROSS_ART,
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  ok(!game.game.units[1]!.knockedOut);
+  equal(advance(249).healCrosses.length, 0);
+  deepEqual(crossesStarting(advance(1)), [[2, 3, 0, -10]]);
+  deepEqual(crossesStarting(advance(550)), [[2, 3, 0, -10]]);
+});
+
+/** The most heal crosses any frame draws over the next `ms`, a frame every 10ms. */
+const mostCrosses = (advance: (ms: number) => RenderState, ms: number) => {
+  let most = 0;
+  for (let t = 0; t < ms; t += 10) {
+    most = Math.max(most, advance(10).healCrosses.length);
+  }
+  return most;
+};
+
+test("an item on a unit at full health, or a heal that only shields, puts no crosses up", async () => {
+  const item = await board(
+    [placed("knight", 2, 2), placed("orc", 5, 2, 1)],
+    {},
+    { hand: ["comboPotion"] },
+    [],
+    CROSS_ART,
+  );
+  item.game.handleHandClick(0);
+  item.game.handleTileClick(2, 2);
+  ok(item.log.includes("knight equips comboPotion. AP: 4"));
+  equal(mostCrosses(item.advance, 2000), 0);
+
+  const shield = await board(
+    [
+      placed("warden", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    CROSS_ART,
+  );
+  shield.game.handleTileClick(2, 2);
+  shield.game.handleTileClick(2, 3);
+  ok(shield.log.includes("warden shields archer. AP: 4"));
+  equal(mostCrosses(shield.advance, 2000), 0);
 });
 
 // --- ending the turn, the chest and the door ------------------------------
@@ -5258,6 +5581,223 @@ test("a knockout while the board is slowed doesn't slow it again", async () => {
   near(opacityIn(advance(100), struck), 0.64, "full speed again");
 });
 
+// --- the respawn token ------------------------------------------------------
+
+/**
+ * A trooper's body on (2,2) in armor, an orc to face, and a dock of `hand`,
+ * with ZONE to deploy onto. With `art`, the trooper is drawn with
+ * TROOPER_XML.
+ */
+async function respawnBoard(
+  hand: string[] = ["respawnToken", "knight"],
+  art = true,
+  civs: CivInfo[] = [],
+  /** More types drawn with their test puppets: the revive's splashes, a knight. */
+  puppets: string[] = [],
+  bodyType = "trooper",
+) {
+  const b = await board(
+    [
+      placed(bodyType, 2, 2, 0, { healthFraction: 0, equip: ["armor"] }),
+      placed("orc", 5, 2, 1),
+    ],
+    {},
+    { hand, deployZone: ZONE },
+    civs,
+    art ? TROOPER_ART : {},
+    art ? ["trooper", ...puppets] : [],
+  );
+  return { ...b, body: b.unit(bodyType) };
+}
+/** The effects on dock tiles in `frame`, once their loads have settled. */
+const dockEffectsIn = (frame: RenderState) =>
+  frame.castEffects.filter((e) => e.dock);
+const REVIVE_SPLASHES = ["reviveBackEffect", "reviveFrontEffect"];
+/** Plays the dock's slot `slot` onto (x, y). */
+const play = (game: GameController, slot: number, x: number, y: number) => {
+  game.handleHandClick(slot);
+  game.handleTileClick(x, y);
+};
+
+test("the respawn token is free, and sends a knocked-out ally back to the dock, all it wore taken off, on its Hitpoints", async () => {
+  const { game, log, body } = await respawnBoard();
+  game.game.ap = 0;
+  play(game, 0, 2, 2);
+  equal(game.game.units.includes(body), false, "off the board");
+  deepEqual(game.rack.slice(0, 2), ["trooper", "knight"], "in the token's slot");
+  equal(game.game.ap, 0, "free");
+  deepEqual(
+    [body.buffs, body.hp, body.knockedOut],
+    [[], 805, false],
+    "its 803 Hitpoints, to the 5",
+  );
+  ok(log.includes("respawnToken is played at (2,2). AP: 0"));
+  ok(log.includes("trooper respawns into the dock."));
+  ok(!log.some((line) => line.includes("explodes")));
+});
+
+test("a respawned tile plays its Revived clip in the dock as it lands, sound and all, then rests", async () => {
+  const { game, advance } = await respawnBoard();
+  play(game, 0, 2, 2);
+  equal(timesHeard("sound/Trooper_Revive.mp3"), 1);
+  equal(lookOf(advance(0).handPoses.get(0)), "revived");
+  equal(lookOf(advance(490).handPoses.get(0)), "revived", "0.49s in");
+  notEqual(lookOf(advance(20).handPoses.get(0)), "revived", "0.51s: done");
+});
+
+test("a respawned tile gets the revive's splashes behind and in front of it, and the +AP over it, on its dock slot, at once", async () => {
+  const { game, advance } = await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
+  play(game, 0, 2, 2);
+  await settle();
+  const fx = dockEffectsIn(advance(0));
+  deepEqual(
+    fx.map((e) => [e.layer, e.dock!.slot]),
+    [
+      ["back", 0],
+      ["front", 0],
+      ["front", 0],
+    ],
+  );
+  deepEqual(fx[1]!.offsetUnits, fx[0]!.offsetUnits, "the splashes share a spot");
+  deepEqual(fx[2]!.dock, fx[0]!.dock, "all from the tile's own point");
+});
+
+test("a respawned knight's splashes stand where a revive's do on the board: (anchor - 0.5) of its box from its node", async () => {
+  const { game, advance } = await respawnBoard(
+    ["respawnToken"],
+    true,
+    [],
+    ["knight", ...REVIVE_SPLASHES],
+    "knight",
+  );
+  play(game, 0, 2, 2);
+  await settle();
+  const [back, front] = dockEffectsIn(advance(0));
+  // As on the board: (0.35 - 0.5) x 100 = 15 left, then the splash's own
+  // CornerOffset (-50, 0).
+  deepEqual([back!.offsetUnits, front!.offsetUnits], [
+    { x: 35, y: 0 },
+    { x: 35, y: 0 },
+  ]);
+});
+
+test("a respawn with no splash art still shows the +AP; a tile with no art shows nothing", async () => {
+  const { game, advance } = await respawnBoard();
+  play(game, 0, 2, 2);
+  await settle();
+  deepEqual(
+    dockEffectsIn(advance(0)).map((e) => e.layer),
+    ["front"],
+    "the +AP alone",
+  );
+
+  const bare = await respawnBoard(undefined, false);
+  play(bare.game, 0, 2, 2);
+  await settle();
+  deepEqual(dockEffectsIn(bare.advance(0)), []);
+});
+
+test("a respawn power's revive splashes load with the board", async () => {
+  const fetched = recordFetches();
+  await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
+  for (const entity of REVIVE_SPLASHES) {
+    ok(fetched.some((url) => url.endsWith(`/test/${entity}.Puppet`)), entity);
+  }
+});
+
+test("a respawned tile readied while it revives shows its Select", async () => {
+  const { game, advance } = await respawnBoard();
+  play(game, 0, 2, 2);
+  game.handleHandClick(0);
+  equal(lookOf(advance(300).handPoses.get(0)), "selected");
+});
+
+test("a respawned unit deployed again comes back as itself: its bonus max HP, on the HP the respawn left it", async () => {
+  const { game, body } = await respawnBoard(undefined, false);
+  body.maxHp = 1100; // Soul Harvest's share
+  play(game, 0, 2, 2);
+  play(game, 0, 0, 0);
+  const back = game.game.units.find((u) => u.typeName === "trooper")!;
+  deepEqual(
+    [back.x, back.y, back.maxHp, back.hp, back.knockedOut, back.buffs],
+    [0, 0, 1100, 805, false, []],
+    "a fresh one would be on 803 of 803",
+  );
+  equal(game.game.ap, 4, "the tile's own price");
+  deepEqual(game.rack.slice(0, 2), [null, "knight"]);
+});
+
+test("a respawned unit goes into the dock's lowest free slot, and undo takes it all back, the tile that was there resting again", async () => {
+  const { game, advance, body } = await respawnBoard(["trooper", "respawnToken"]);
+  play(game, 0, 0, 0); // a fresh trooper: slot 0 empties
+  play(game, 1, 2, 2);
+  deepEqual(game.rack.slice(0, 2), ["trooper", null], "the lowest slot free");
+  game.undo();
+  deepEqual(game.rack.slice(0, 2), [null, "respawnToken"]);
+  const restored = game.game.units.find((u) => u.id === body.id)!;
+  deepEqual(
+    [restored.x, restored.y, restored.knockedOut, buffNames(restored)],
+    [2, 2, true, ["armor"]],
+    "the body as it lay",
+  );
+  game.undo();
+  deepEqual(game.rack.slice(0, 2), ["trooper", "respawnToken"]);
+  notEqual(lookOf(advance(0).handPoses.get(0)), "revived", "a fresh tile");
+});
+
+test("an undone deploy of a respawned unit puts it back in the dock as itself", async () => {
+  const { game, body } = await respawnBoard(undefined, false);
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  play(game, 0, 0, 0);
+  game.undo();
+  deepEqual(game.rack.slice(0, 2), ["trooper", "knight"]);
+  play(game, 0, 0, 1);
+  equal(game.game.units.find((u) => u.typeName === "trooper")!.maxHp, 1100);
+});
+
+test("a respawned tile swapped into the chest comes back out a fresh one: the chest only holds names", async () => {
+  const { game, body } = await respawnBoard(
+    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    false,
+  );
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  game.swapHandTile(0);
+  game.endTurn();
+  const drawn = game.rack[0]!;
+  play(game, 0, 0, 0);
+  equal(
+    game.game.units.find((u) => u.x === 0 && u.y === 0 && u.typeName === drawn)!
+      .maxHp,
+    DATABASE.get(drawn)!.hitpoints,
+  );
+});
+
+test("a respawned unit's tile, once played, leaves nothing behind in its slot", async () => {
+  const { game, body } = await respawnBoard(
+    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    false,
+  );
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  play(game, 0, 0, 0);
+  game.endTurn(); // the chest's knight lands in the empty slot
+  equal(game.rack[0], "knight");
+  play(game, 0, 0, 1);
+  equal(game.game.units.find((u) => u.x === 0 && u.y === 1)!.maxHp, 1000);
+});
+
+test("a fresh opening hand forgets the units respawned into the old one", async () => {
+  const { game, body } = await respawnBoard(undefined, false, [COUNCIL]);
+  body.maxHp = 1100;
+  play(game, 0, 2, 2);
+  game.dealOpeningHand();
+  equal(game.rack[0], "knight");
+  play(game, 0, 0, 0);
+  equal(game.game.units.find((u) => u.x === 0 && u.y === 0)!.maxHp, 1000);
+});
+
 // --- winning and losing ----------------------------------------------------
 
 const node = (
@@ -5337,6 +5877,93 @@ test("a script's victory ends the challenge: the screen is told once, the win is
   equal(game.canUndo(), false);
   advance(1000);
   deepEqual(outcomes, ["victory"], "announced once, not every frame");
+});
+
+test("a revive doesn't take a knockout back from onKO: the next knockout still counts", async () => {
+  // challenge521's shape: the potion stands a body up before the KOs.
+  const { game, outcomes, unit, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0 }),
+      placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    { hand: ["potion"], script: WIN_ON_KO },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 3);
+  equal(unit("archer").knockedOut, false, "the potion revives it");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  equal(unit("orc").knockedOut, true);
+  advance(3000);
+  deepEqual(outcomes, ["victory"]);
+});
+
+/** Two orcs a knight's hit each knocks out, and a script that wins on two knockouts. */
+const twoOrcs = () =>
+  board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1, { healthFraction: 0.2 }),
+      placed("knight", 2, 4),
+      placed("orc", 3, 4, 1, { healthFraction: 0.2 }),
+    ],
+    {},
+    {
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: {
+          main: [node("onKO", { count: "2" }, [node("victory")])],
+        },
+      },
+    },
+  );
+
+test("an undo puts an onKO's count back: the knockouts still down keep counting", async () => {
+  const { game, outcomes, advance } = await twoOrcs();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 4);
+  game.handleTileClick(2, 3); // a walk...
+  game.undo(); // ...taken back
+  game.handleTileClick(2, 4);
+  game.handleTileClick(3, 4);
+  advance(3000);
+  deepEqual(outcomes, ["victory"], "the first orc still counted");
+});
+
+test("an undo takes the knockout it undoes off an onKO's count, so doing it again counts it once", async () => {
+  const { game, outcomes, advance } = await twoOrcs();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.undo();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(3000);
+  deepEqual(outcomes, [], "one knockout, counted once");
+  game.handleTileClick(2, 4);
+  game.handleTileClick(3, 4);
+  advance(3000);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a reset of the turn starts an onKO's count again, with the knockouts it takes back", async () => {
+  const { game, outcomes, advance } = await twoOrcs();
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 4);
+  game.handleTileClick(2, 3);
+  game.resetTurn();
+  equal(game.game.units.filter((u) => u.knockedOut).length, 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(3000);
+  deepEqual(outcomes, [], "one since the reset");
+  game.handleTileClick(2, 4);
+  game.handleTileClick(3, 4);
+  advance(3000);
+  deepEqual(outcomes, ["victory"]);
 });
 
 test("a preplace whose healthFraction leaves it nothing starts as a body, still wearing its gear, and no onKO counts it", async () => {
@@ -5434,6 +6061,55 @@ test("an attacker whose knockback arcs takes 0.39s longer to finish, so its win 
   advance(800);
   advance(880); // 1.46s: the 1s swing, then 0.06s before and 0.41s after
   deepEqual(outcomes, []);
+  advance(20);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a winning heal starts the ending as its healer's sequence ends, 0.07s after its Ability", async () => {
+  const { game, outcomes, advance } = await board(
+    [
+      placed("sorcerer", 2, 2),
+      placed("archer", 2, 3, 0, { healthFraction: 0.5 }),
+    ],
+    {},
+    {
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: { main: [node("onUnitHealed", {}, [node("victory")])] },
+      },
+    },
+    [],
+    PUPPET_ART,
+    ["sorcerer"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(2, 3);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  // Its 0.3s Ability, with 0.06s before it and 0.01s after.
+  advance(365);
+  deepEqual(outcomes, [], "still finishing");
+  advance(10);
+  deepEqual(outcomes, ["victory"]);
+});
+
+test("a winning dock item starts the ending as its tile's sequence ends, 0.95s after it's dropped", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 2, 2, 0, { healthFraction: 0.5 })],
+    {},
+    {
+      hand: ["potion"],
+      script: {
+        onStart: [node("setSection", { name: "main" })],
+        sections: { main: [node("onUnitHealed", {}, [node("victory")])] },
+      },
+    },
+  );
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  equal(game.game.gameOver, "victory", "won as far as the rules go");
+  // Its pop, hold, shrink and wait.
+  advance(940);
+  deepEqual(outcomes, [], "still finishing");
   advance(20);
   deepEqual(outcomes, ["victory"]);
 });
@@ -5655,6 +6331,84 @@ test("a hit's damage floats up over the defender in the damage font, 0.12s after
   deepEqual([number!.rise, number!.alpha], [0, 0], "starting out");
   equal(advance(850).flyouts[0]!.alpha, 1, "halfway through its 1.7s");
   equal(advance(850).flyouts.length, 0, "gone");
+});
+
+test("spikes hurt the attacker on its own record: its bar with the hit's, its number 0.2s after, and no flinch", async () => {
+  const { game, frames, unit, clips, advance, log } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1, { equip: ["spikePlate"] }),
+    ],
+    {},
+    {},
+    [],
+    { ...PUPPET_ART, ...FLYOUT_ART },
+    ["knight", "orc"],
+  );
+  const knight = unit("knight");
+  const orc = unit("orc");
+  const back = resolveAttack(game.game, knight.id, orc.id).spiked!.hit.damage;
+  ok(back > 0);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - knight.hp;
+  equal(lost, back);
+  ok(log.includes(`knight takes ${lost} back from spikes.`));
+  const numberOn = (frame: RenderState, u: Unit) =>
+    frame.flyouts.filter((f) => f.x === u.x && f.y === u.y).map((f) => f.text);
+  // The knight's Attack tag is at 0.5s: both bars move at 0.62s with the
+  // orc's number, his own number 0.2s after that.
+  let frame = advance(619);
+  equal(frame.displayHp.get(knight.id), 1000, "his bar waits for the hit");
+  frame = advance(2);
+  deepEqual(numberOn(frame, orc).length, 1);
+  ok(frame.displayHp.get(knight.id)! < 1000, "then drains with the orc's");
+  deepEqual(numberOn(frame, knight), []);
+  frame = advance(198);
+  deepEqual(numberOn(frame, knight), [], "his number waits");
+  frame = advance(2); // 0.82s, a hair over in floating point
+  deepEqual(numberOn(frame, knight), [String(lost)]);
+  frame = advance(1000);
+  equal(frame.displayHp.get(knight.id) ?? knight.hp, knight.hp);
+  ok(!clips(knight).includes("Damaged"), "he doesn't flinch");
+  ok(clips(orc).includes("Damaged"));
+});
+
+test("with no clip to time it, an attacker's spike damage drains its bar 0.12s in and shows its number 0.32s in; one its shield eats says nothing", async () => {
+  const { game, advance, log } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1, { equip: ["spikePlate"] }),
+      placed("knight", 2, 0, 0, { equip: ["shield"] }),
+      placed("orc", 3, 0, 1, { equip: ["spikePlate"] }),
+    ],
+    {},
+    {},
+    [],
+    FLYOUT_ART,
+  );
+  const [bare, shielded] = game.game.units.filter(
+    (u) => u.typeName === "knight",
+  );
+  game.handleTileClick(bare!.x, bare!.y);
+  game.handleTileClick(3, 2);
+  const lost = 1000 - bare!.hp;
+  equal(advance(119).displayHp.get(bare!.id), 1000);
+  ok(advance(2).displayHp.get(bare!.id)! < 1000);
+  const numbers = (ms: number) =>
+    advance(ms)
+      .flyouts.filter((f) => f.x === 2 && f.y === 2)
+      .map((f) => f.text);
+  deepEqual(numbers(197), []);
+  deepEqual(numbers(2), [String(lost)]);
+
+  advance(3000);
+  const said = log.length;
+  game.handleTileClick(shielded!.x, shielded!.y);
+  game.handleTileClick(3, 0);
+  equal(shielded!.hp, 1000);
+  deepEqual(shielded!.buffs, []);
+  ok(!log.slice(said).some((line) => line.includes("back from spikes")));
 });
 
 test("a spell's damage number shows as its hit lands", async () => {
@@ -5898,6 +6652,29 @@ test("a link ends when its healer attacks", async () => {
   game.handleTileClick(2, 2);
   game.handleTileClick(4, 2);
   ok(log.includes("linker's link to recruit ends."));
+});
+
+test("a link ends when its healer's victim's spikes hurt it, though its attack alone wouldn't end it", async () => {
+  const spiked = await board([
+    ...INFIRMARY.slice(0, 3),
+    placed("orc", 4, 2, 1, { equip: ["spikePlate"] }),
+  ]);
+  const plain = await board(INFIRMARY);
+  for (const { game, unit } of [spiked, plain]) {
+    const linker = unit("linker");
+    linker.stats = {
+      ...linker.stats,
+      ongoing: { ...linker.stats.ongoing!, stopOnAttack: false },
+    };
+    game.handleTileClick(2, 2);
+    game.handleTileClick(2, 3);
+    game.handleTileClick(2, 2);
+    game.handleTileClick(4, 2);
+  }
+  ok(spiked.unit("linker").hp < 1000);
+  equal(spiked.unit("linker").linkedTo, null);
+  ok(spiked.log.includes("linker's link to recruit ends."));
+  equal(plain.unit("linker").linkedTo, plain.unit("recruit").id);
 });
 
 test("a link ends when its ally walks more than 3 squares off - not when it stays within them", async () => {
@@ -6519,6 +7296,124 @@ test("a swap costs whatever the settings price it at, and without the AP there's
   }));
   game.handleTileClick(0, 0);
   deepEqual(game.allyAbilityTargets, []);
+});
+
+// --- Teleporter squares ---------------------------------------------------------
+
+/** Teleporter squares at these tiles. */
+const teleporterSquares = (...tiles: [number, number][]) =>
+  tiles.map(([x, y]) => ({ type: "teleporter", x, y }));
+
+test("a unit on a Teleporter square teleports to any other: it fades out, reappears there with its Deploy clip, and Teleport01 goes off on both squares at once", async () => {
+  const { game, log, unit, clip, advance } = await board(
+    [placed("knight", 1, 1), placed("orc", 8, 4, 1)],
+    {},
+    { premiumTiles: teleporterSquares([1, 1], [7, 3]) },
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleTileClick(1, 1);
+  ok(game.moveRange.has("7,3"), "however far");
+  game.handleTileClick(7, 3);
+  deepEqual(at(knight), [7, 3]);
+  equal(game.game.ap, 4);
+  ok(log.includes("knight teleports to (7,3). AP: 4"));
+  await new Promise((resolve) => setImmediate(resolve));
+
+  let frame = advance(0);
+  deepEqual(
+    frame.castEffects.map((e) => [e.x, e.y, e.layer, e.offsetUnits]),
+    [
+      // 12 points below each square's centre, 2 units a point.
+      [1, 1, "front", { x: 0, y: 24 }],
+      [7, 3, "front", { x: 0, y: 24 }],
+    ],
+  );
+  deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 1 });
+  equal(frame.unitOpacity.get(knight.id), 1);
+  frame = advance(250); // fading out from 0.2s
+  near(frame.unitOpacity.get(knight.id)!, 0.5);
+  frame = advance(51); // 0.301s: gone, and still on the square it left
+  equal(frame.unitOpacity.get(knight.id), 0);
+  deepEqual(frame.visualPositions.get(knight.id), { x: 1, y: 1 });
+  equal(clip(knight), "IdleFull", "no walk, and nothing yet on arrival");
+  frame = advance(9); // 0.31s: there, since 0.303s
+  equal(frame.visualPositions.has(knight.id), false);
+  equal(frame.unitOpacity.has(knight.id), false);
+  equal(clip(knight), "Deploy");
+});
+
+test("a move between two Teleporter squares teleports however near they are; a step off one walks", async () => {
+  const { game, unit, clips } = await board(
+    [placed("knight", 1, 1), placed("archer", 4, 4), placed("orc", 8, 4, 1)],
+    {},
+    { premiumTiles: teleporterSquares([1, 1], [2, 1], [4, 4]) },
+    [],
+    PUPPET_ART,
+    ["knight", "archer"],
+  );
+  game.handleTileClick(1, 1);
+  game.handleTileClick(2, 1);
+  equal(clips(unit("knight")).includes("Move"), false);
+  game.handleTileClick(4, 4);
+  game.handleTileClick(4, 3);
+  deepEqual(clips(unit("archer")).slice(-1), ["Move"]);
+});
+
+test("a teleport stomps a body on the far square at once, as it sets off", async () => {
+  const { game, unit, clip, advance } = await board(
+    [
+      placed("knight", 1, 1),
+      placed("target", 7, 3, 1, { knockedOut: true }),
+      placed("orc", 8, 4, 1),
+    ],
+    {},
+    { premiumTiles: teleporterSquares([1, 1], [7, 3]) },
+    [],
+    PUPPET_ART,
+    ["target"],
+  );
+  const body = unit("target");
+  game.handleTileClick(1, 1);
+  game.handleTileClick(7, 3);
+  advance(10);
+  equal(clip(body), "Death");
+});
+
+test("a teleport's move is over once its Deploy clip is, and 0.4s more", async () => {
+  const { game, outcomes, advance } = await board(
+    [placed("knight", 1, 1), placed("orc", 8, 4, 1)],
+    { actionPointsPerTurn: 1 },
+    {
+      premiumTiles: teleporterSquares([1, 1], [7, 3]),
+      script: LOSE_ON_NO_AP,
+    },
+    [],
+    PUPPET_ART,
+    ["knight"],
+  );
+  game.handleTileClick(1, 1);
+  game.handleTileClick(7, 3);
+  equal(game.game.gameOver, "defeat", "lost as far as the rules go");
+  // 0.303s to get there, its 0.4s Deploy, then 0.4s.
+  advance(1095);
+  deepEqual(outcomes, [], "still finishing");
+  advance(20);
+  deepEqual(outcomes, ["defeat"]);
+});
+
+test("Teleport01 loads with the board only when it has a Teleporter square", async () => {
+  const loads = async (
+    premiumTiles: { type: string; x: number; y: number }[],
+  ) => {
+    const fetched = recordFetches();
+    await board(STANDARD, {}, { premiumTiles });
+    return fetched.some((url) => url.endsWith("/Effects/Teleport01.Puppet"));
+  };
+  equal(await loads(teleporterSquares([0, 0])), true);
+  equal(await loads([{ type: "Power", x: 0, y: 0 }]), false);
 });
 
 // --- knockback --------------------------------------------------------------
@@ -7536,6 +8431,41 @@ test("a move's stomp shows the enraged side's Bloodrage auras once the walk is o
   deepEqual(aurasOn(advance(1), standing), []);
   deepEqual(aurasOn(advance(298), standing), []);
   deepEqual(aurasOn(advance(1), standing), [[-1, 0]], "a tile's 0.3s walk");
+});
+
+test("a sandvich takes its wearer two squares further on its next move, which uses it up: gone at once, its aura fading once it's there", async () => {
+  const { game, log, unit, advance } = await board(
+    [placed("knight", 2, 2)],
+    {},
+    { hand: ["sandvich"] },
+    [],
+    { ...PUPPET_ART, ...AURA_ART },
+    ["knight"],
+  );
+  const knight = unit("knight");
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual(buffNames(knight), ["sandvich"]);
+  advance(1000); // the equip is over
+  game.handleTileClick(2, 2);
+  ok(game.moveRange.has("6,2"), "its 2 and the sandvich's 2");
+  ok(!game.moveRange.has("7,2"));
+  game.handleTileClick(6, 2);
+  deepEqual([knight.x, knight.y], [6, 2]);
+  deepEqual(buffNames(knight), [], "used up by the move");
+  ok(log.includes("knight's sandvich wears off."));
+  // Four tiles' walk, 1.2s, then its 0.5s fade.
+  const alpha = (ms: number) =>
+    advance(ms).auraPoses.get(knight.id)![0]!.pose[0]!.alpha;
+  const stopped = alpha(1);
+  ok(stopped > 0);
+  equal(alpha(1198), stopped, "held through the walk");
+  equal(alpha(1), stopped, "there: fading from just there");
+  near(alpha(250), stopped / 2);
+  deepEqual(aurasOn(advance(250), knight), [], "gone");
+  game.handleTileClick(6, 2);
+  ok(!game.moveRange.has("2,2"), "back to its own 2");
+  ok(game.moveRange.has("4,2"));
 });
 
 test("a buff with an aura shows it on the unit wearing it, drawn behind it", async () => {
@@ -10247,6 +11177,37 @@ test("a unit a push moves without hurting it slides over a plain Damaged", async
   equal(clip(orc), "IdleFull", "not yet");
   advance(260);
   equal(clip(orc), "Damaged");
+});
+
+test("a body a push moves slides there lying down, with no flinch", async () => {
+  const { game, clips, unit, advance } = await board(
+    [placed("knight", 0, 0), placed("orc", 4, 2, 1, { healthFraction: 0 })],
+    {},
+    { hand: ["gust"] },
+    [],
+    PUPPET_ART,
+    ["orc"],
+  );
+  const orc = unit("orc");
+  equal(orc.knockedOut, true);
+  game.handleHandClick(0);
+  game.handleTileClick(2, 2);
+  deepEqual([orc.x, orc.y, orc.hp, orc.knockedOut], [6, 2, 0, true]);
+  let frame = advance(699); // its hit: 0.7s for any power but the typhoon and dragon
+  deepEqual(frame.visualPositions.get(orc.id), { x: 4, y: 2 }, "still there");
+  const sliding = advance(51).visualPositions.get(orc.id)!;
+  ok(sliding.x > 4 && sliding.x < 6 && sliding.y === 2, "on its way");
+  frame = advance(50);
+  deepEqual(
+    frame.visualPositions.get(orc.id) ?? { x: orc.x, y: orc.y },
+    { x: 6, y: 2 },
+    "there in 0.1s",
+  );
+  deepEqual(
+    [...new Set(clips(orc))],
+    ["KnockedOutIdle"],
+    "lying the whole time, never standing or flinching",
+  );
 });
 
 test("a unit a spell kills outright fades from its own column's hit, not the spell's", async () => {

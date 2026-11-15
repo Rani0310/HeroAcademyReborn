@@ -23,6 +23,7 @@ import {
 } from "./fixtures.js";
 import type { GameEvent, TransferToAllies } from "../combat.js";
 import type { AttackSpec, BuffSpec } from "../types.js";
+import type { GameState } from "../state.js";
 
 const eventTypes = (evs: GameEvent[]) => evs.map((e) => e.type);
 const findUnit = (s: ReturnType<typeof gameState>, id: number) =>
@@ -316,6 +317,205 @@ test("leech: a kill only feeds the HP its target had left", () => {
   );
   equal(result.hits[0].damage, 100); // the 300 hit only had 100 HP to take
   equal(result.leechHeal, 50); // half of the 100 it actually took, not of 300
+});
+
+/** The spike armor's Spikes (database.xml's spikePlate: 33), without its max HP. */
+const spikePlate = (over: Partial<BuffSpec> = {}): BuffSpec =>
+  buffSpec({
+    name: "spikePlate",
+    effects: [{ kind: "modifyStat", stat: "spikes", mode: "add", value: 33 }],
+    ...over,
+  });
+/** A 1000 HP unit of player 1 at (x, 0) wearing `spec`. */
+const spikedAt = (x: number, spec: BuffSpec = spikePlate()) => {
+  const unit = createUnit("warrior", unitStats(), 1, x, 0);
+  unit.buffs.push({ spec, sourceUnitId: unit.id });
+  return unit;
+};
+
+test("spikes: a hit on a spiked unit sends 33% of what it took back at the attacker, through the attacker's own Defense", () => {
+  // Challenge 517's paladin: 160 on the spiked warrior.
+  const paladin = createUnit(
+    "paladin",
+    unitStats({ power: 160, defense: 20, resist: 50 }),
+    0,
+    0,
+    0,
+  );
+  const warrior = spikedAt(1);
+  const state = gameState([paladin, warrior]);
+
+  const result = resolveAttack(state, paladin.id, warrior.id);
+  equal(result.hits[0].damage, 160);
+  // trunc(0.33 x 160) = 52, less her 20% Defense: 41, onto a multiple of 5.
+  deepEqual(result.spiked, {
+    hit: {
+      unitId: paladin.id,
+      damage: 40,
+      hpBefore: 1000,
+      hpAfter: 960,
+      knockedOut: false,
+      blockedByBarrier: false,
+      combo: 0,
+    },
+    events: [
+      {
+        type: "damage",
+        unitId: paladin.id,
+        amount: 40,
+        hpBefore: 1000,
+        hpAfter: 960,
+      },
+    ],
+  });
+  equal(result.attackerHpAfter, 960);
+  equal(result.leechHeal, 0);
+  ok(
+    !result.events.some((e) => e.unitId === paladin.id),
+    "kept apart from the attack's own events",
+  );
+  applyAttackResult(state, result);
+  equal(findUnit(state, paladin.id).hp, 960);
+  equal(findUnit(state, warrior.id).hp, 840);
+});
+
+test("spikes: 0.33 is a float32 a hair under it, so 100 taken sends back 32", () => {
+  const attacker = createUnit("a", unitStats({ power: 100 }), 0, 0, 0);
+  const warrior = spikedAt(1);
+  const result = resolveAttack(
+    gameState([attacker, warrior]),
+    attacker.id,
+    warrior.id,
+  );
+  equal(result.spiked!.hit.damage, 30, "32 onto a multiple of 5, not 33's 35");
+});
+
+test("spikes: a magic attacker's come back through its Resist", () => {
+  const cleric = createUnit(
+    "cleric",
+    unitStats({ power: 160, damageType: "Magic", defense: 50, resist: 20 }),
+    0,
+    0,
+    0,
+  );
+  const warrior = spikedAt(1);
+  const result = resolveAttack(
+    gameState([cleric, warrior]),
+    cleric.id,
+    warrior.id,
+  );
+  equal(result.spiked!.hit.damage, 40); // 52 less 20%, not 50%'s 25
+});
+
+test("spikes: never take the attacker below 100 HP, and leave one at or under it alone", () => {
+  const hit = (hp: number) => {
+    const attacker = createUnit("a", unitStats({ power: 300 }), 0, 0, 0);
+    attacker.hp = hp;
+    const warrior = spikedAt(1);
+    const state = gameState([attacker, warrior]);
+    const result = resolveAttack(state, attacker.id, warrior.id);
+    applyAttackResult(state, result);
+    return { result, hp: findUnit(state, attacker.id).hp };
+  };
+  // 98 back, but only 20 of it fits above 100.
+  const { result, hp } = hit(120);
+  equal(result.spiked!.hit.damage, 20);
+  equal(hp, 100);
+  for (const at of [100, 90]) {
+    const low = hit(at);
+    equal(low.result.spiked, null);
+    equal(low.result.attackerHpAfter, at);
+    equal(low.hp, at);
+  }
+});
+
+test("spikes: every unit the attack hits sends back its share, with its buffs as the hit left them", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({
+      power: 200,
+      aoeRadius: 1,
+      attack: { aoeDamageConservation: 0.5 },
+    }),
+    0,
+    0,
+    1,
+  );
+  const target = spikedAt(1);
+  target.y = 1;
+  const beside = spikedAt(1); // (1, 0): 100 of the splash
+  // One whose spikes come off as it's hurt sends nothing back.
+  const brittle = spikedAt(1, spikePlate({ consume: "onDamaged" }));
+  brittle.y = 2;
+  const result = resolveAttack(
+    gameState([attacker, target, beside, brittle]),
+    attacker.id,
+    target.id,
+  );
+  deepEqual(
+    result.hits.map((h) => h.damage),
+    [200, 100, 100],
+  );
+  // 65 + 32 = 97, onto a multiple of 5.
+  equal(result.spiked!.hit.damage, 95);
+});
+
+test("spikes: a spiked unit the hit knocks out still sends its share - its gear stays on", () => {
+  const attacker = createUnit("a", unitStats({ power: 300 }), 0, 0, 0);
+  const warrior = spikedAt(1);
+  warrior.hp = 100;
+  const result = resolveAttack(
+    gameState([attacker, warrior]),
+    attacker.id,
+    warrior.id,
+  );
+  equal(result.hits[0].knockedOut, true);
+  equal(result.spiked!.hit.damage, 30); // 32 of the 100 it had
+});
+
+test("spikes: the leech and the spikes settle together - a heal of what's left, or damage", () => {
+  const leecher = (leechPct: number) => {
+    const attacker = createUnit(
+      "a",
+      unitStats({ power: 300, attack: { leechPct } }),
+      0,
+      0,
+      0,
+    );
+    attacker.hp = 500;
+    const warrior = spikedAt(1);
+    return resolveAttack(
+      gameState([attacker, warrior]),
+      attacker.id,
+      warrior.id,
+    );
+  };
+  // 150 leeched, 98 back: 52, onto a multiple of 5.
+  const more = leecher(0.5);
+  equal(more.leechHeal, 50);
+  equal(more.spiked, null);
+  equal(more.attackerHpAfter, 550);
+  ok(more.events.some((e) => e.type === "heal" && e.amount === 50));
+  // 60 leeched, 98 back: 38 of damage.
+  const less = leecher(0.2);
+  equal(less.leechHeal, 0);
+  ok(!less.events.some((e) => e.type === "heal"));
+  equal(less.spiked!.hit.damage, 40);
+  equal(less.attackerHpAfter, 460);
+});
+
+test("spikes: a shield on the attacker eats what they send back, and goes", () => {
+  const attacker = createUnit("a", unitStats({ power: 160 }), 0, 0, 0);
+  attacker.buffs = [{ spec: shield(), sourceUnitId: 999 }];
+  const warrior = spikedAt(1);
+  const state = gameState([attacker, warrior]);
+  const result = resolveAttack(state, attacker.id, warrior.id);
+  equal(result.spiked!.hit.damage, 0);
+  equal(result.spiked!.hit.blockedByBarrier, true);
+  deepEqual(eventTypes(result.spiked!.events), ["blocked", "buffConsumed"]);
+  applyAttackResult(state, result);
+  deepEqual(findUnit(state, attacker.id).buffs, []);
+  equal(findUnit(state, attacker.id).hp, 1000);
 });
 
 test("a killing blow reports only the HP its target had left", () => {
@@ -2161,6 +2361,218 @@ test("resolveAreaCast: aimed at a unit without AOEOnlyAgainstCrystals, the blast
   deepEqual(hits, [600, 300]);
 });
 
+/** The Pulverizer (600, a ½ splash here) aimed at `primaryId`, cast by player 0 at (6,2). */
+const pulverize = (state: GameState, primaryId: number) =>
+  resolveAreaCast(
+    state,
+    { x: 6, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 600,
+      damageType: "physical",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+      primaryTarget: { unitId: primaryId, aoeOnlyAgainstCrystals: true },
+      aoeDamageConservation: 0.5,
+    },
+  ).hits.map((h) => h.damage);
+
+test("crystal squares: a Pulverizer aimed at a crystal gives every unit in its blast the bonus, at its share", () => {
+  const target = crystal(6, 2);
+  const spy = createUnit("s", unitStats({ hitpoints: 800 }), 1, 7, 1);
+  const ally = createUnit("a", unitStats(), 0, 2, 2);
+  const state = crystalBoard(
+    [target, spy, ally],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  // The crystal 600 + 300; the spy 300 + 300 * 0.5.
+  deepEqual(pulverize(state, target.id), [900, 450]);
+});
+
+test("crystal squares: a Pulverizer aimed at anything but a crystal hits alone, and gets no bonus", () => {
+  const target = createUnit("u", unitStats({ hitpoints: 800 }), 1, 6, 2);
+  const ally = createUnit("a", unitStats(), 0, 2, 2);
+  const state = crystalBoard(
+    [target, ally],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  deepEqual(pulverize(state, target.id), [600]);
+});
+
+test("crystal squares: any other cast gives the bonus to each crystal it hits, and no one else", () => {
+  const target = crystal(6, 2, { defense: 20 });
+  const knight = createUnit("k", unitStats({ hitpoints: 800 }), 1, 7, 2);
+  const engineer = createUnit("e", unitStats({ premiumBonus: 1.4 }), 0, 2, 2);
+  const state = crystalBoard(
+    [target, knight, engineer],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  const hits = resolveAreaCast(
+    state,
+    { x: 6, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 300,
+      damageType: "physical",
+      aoeRadius: 1,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 0,
+      attachOnHit: [],
+    },
+  ).hits.map((h) => h.damage);
+  // The crystal 300 less 20%, + 300 * 1.4; the knight just the 300.
+  deepEqual(hits, [660, 300]);
+});
+
+test("crystal squares: a cast counts the squares of the side whose turn it is, not the caster's", () => {
+  const target = crystal(6, 2);
+  const ally = createUnit("a", unitStats(), 0, 2, 2);
+  const state = crystalBoard(
+    [target, ally],
+    [{ type: "VictoryDamageAdd", x: 2, y: 2 }],
+  );
+  state.activePlayer = 1; // a train player 0 sent on player 1's turn
+  deepEqual(pulverize(state, target.id), [600]);
+});
+
+/** The TF2 respawn token aimed at (1,1), cast by player 0: a respawn power, `radius` squares wide, with `room` dock slots free. */
+const respawnAt = (
+  state: GameState,
+  { radius = 0, room = 1, aoeFriendlyFire = false } = {},
+) =>
+  resolveAreaCast(
+    state,
+    { x: 1, y: 1 },
+    {
+      casterPlayer: 0,
+      power: 0,
+      damageType: "physical",
+      aoeRadius: radius,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire,
+      knockback: 0,
+      attachOnHit: [],
+      respawn: { room },
+    },
+  );
+/** A unit of player `player`'s knocked out on (x,y), with an 800 HP type. */
+const fallen = (x: number, y: number, player = 0) => {
+  const unit = createUnit("u", unitStats({ hitpoints: 800 }), player, x, y);
+  unit.hp = 0;
+  unit.knockedOut = true;
+  return unit;
+};
+
+test("resolveAreaCast: a respawn sends a knocked-out ally to the dock, everything it carries off, on its type's Hitpoints", () => {
+  const down = fallen(1, 1);
+  down.buffs.push(
+    { spec: armorSpec(), sourceUnitId: down.id },
+    { spec: buffSpec({ name: "scroll" }), sourceUnitId: 7 },
+  );
+  const state = gameState([down], { koCount: 1 });
+  const result = respawnAt(state);
+  deepEqual(result.respawned, [
+    { unitId: down.id, hpAfter: 800, toDock: true },
+  ]);
+  deepEqual(
+    [result.hits, result.stomped, result.transfers, result.events],
+    [[], [], [], []],
+  );
+  applyAreaCastResult(state, result);
+  deepEqual(state.units, [], "off the board");
+  deepEqual(
+    [down.buffs, down.hp, down.knockedOut],
+    [[], 800, false],
+    "a tile again: nothing on it, full, standing",
+  );
+  equal(state.koCount, 1, "its knockout still counted");
+});
+
+test("resolveAreaCast: a respawn takes every unit of the caster's side in its blast, standing or not, and never touches the other side's", () => {
+  const down = fallen(1, 1);
+  const hurt = createUnit("h", unitStats({ hitpoints: 800 }), 0, 2, 1);
+  hurt.hp = 300;
+  const enemy = createUnit("e", unitStats({ hitpoints: 800 }), 1, 1, 2);
+  enemy.hp = 300;
+  const enemyBody = fallen(0, 1, 1);
+  const state = gameState([down, hurt, enemy, enemyBody]);
+  const result = respawnAt(state, { radius: 1, room: 6 });
+  deepEqual(
+    result.respawned.map((r) => [r.unitId, r.hpAfter]),
+    [
+      [down.id, 800],
+      [hurt.id, 800],
+    ],
+  );
+  deepEqual(result.hits, [], "the enemy isn't hit");
+  deepEqual(result.stomped, [], "nor its body stomped");
+
+  // With AOEFriendlyFire, the other side's come back to their own dock too.
+  deepEqual(
+    respawnAt(state, { radius: 1, room: 6, aoeFriendlyFire: true })
+      .respawned.map((r) => r.unitId),
+    [down.id, hurt.id, enemy.id, enemyBody.id],
+  );
+});
+
+test("resolveAreaCast: a respawned unit keeps its bonus max HP, and only takes its type's Hitpoints", () => {
+  const down = fallen(1, 1);
+  down.maxHp = 880; // Soul Harvest's share
+  const state = gameState([down]);
+  applyAreaCastResult(state, respawnAt(state));
+  deepEqual([down.maxHp, down.hp], [880, 800]);
+});
+
+test("resolveAreaCast: a respawn's HP lands on a multiple of 5, and is left alone when it's above the max or already the HP", () => {
+  const odd = fallen(1, 1);
+  odd.stats = unitStats({ hitpoints: 803 });
+  odd.maxHp = 803;
+  equal(respawnAt(gameState([odd])).respawned[0]!.hpAfter, 805);
+
+  const shrunk = fallen(1, 1);
+  shrunk.maxHp = 500; // below its type's 800
+  equal(respawnAt(gameState([shrunk])).respawned[0]!.hpAfter, 0);
+
+  const full = createUnit("f", unitStats({ hitpoints: 803 }), 0, 1, 1);
+  full.hp = 803;
+  equal(respawnAt(gameState([full])).respawned[0]!.hpAfter, 803);
+});
+
+test("resolveAreaCast: with no dock slot free, a respawned unit stays where it lies, stripped, on its new HP", () => {
+  const first = fallen(1, 1);
+  const second = fallen(2, 1);
+  second.buffs.push({ spec: buffSpec(), sourceUnitId: second.id });
+  const state = gameState([first, second]);
+  const result = respawnAt(state, { radius: 1, room: 1 });
+  deepEqual(
+    result.respawned.map((r) => [r.unitId, r.toDock]),
+    [
+      [first.id, true],
+      [second.id, false],
+    ],
+  );
+  applyAreaCastResult(state, result);
+  deepEqual(state.units, [second]);
+  deepEqual(
+    [second.buffs, second.hp, second.knockedOut],
+    [[], 800, true],
+  );
+});
+
+test("resolveAreaCast: a respawned unit's ConsumesAllOthers buff takes its side's others with it, on its side's turn", () => {
+  const down = fallen(1, 1);
+  down.buffs.push({ spec: BLOODRAGE, sourceUnitId: 9 });
+  const teammate = createUnit("t", unitStats(), 0, 5, 1);
+  teammate.buffs.push({ spec: BLOODRAGE, sourceUnitId: 9 });
+  const state = gameState([down, teammate], { activePlayer: 0 });
+  applyAreaCastResult(state, respawnAt(state));
+  deepEqual(teammate.buffs, []);
+});
+
 test("resolveAreaCast: a unit outside the radius is untouched", () => {
   const center = createUnit("c", unitStats({ hitpoints: 800 }), 1, 4, 2);
   const far = createUnit("f", unitStats({ hitpoints: 800 }), 0, 8, 2);
@@ -2337,6 +2749,67 @@ test("resolveAreaCast: a unit the cast kills outright is gone - it neither moves
     "6,1",
   ]);
   ok(result.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
+});
+
+test("resolveAreaCast: a body already lying in the blast is pushed with the units it hits; the caster's own and a stomped one stay", () => {
+  // Hero Soldier (challenge509): the soldier's rocket left the witch's body
+  // on 4,2, and the typhoon goes on column 3.
+  const body = (x: number, y: number, player = 1) => {
+    const unit = createUnit("witch", unitStats(), player, x, y);
+    unit.hp = 0;
+    unit.knockedOut = true;
+    return unit;
+  };
+  const witch = body(4, 2);
+  const shaman = createUnit("shaman", unitStats(), 1, 2, 0);
+  const ours = body(5, 3, 0);
+  const state = gameState([witch, shaman, ours]);
+  const result = typhoon(state, { x: 3, y: 2 });
+  deepEqual(
+    result.hits.map((h) => h.unitId),
+    [shaman.id],
+    "no hit on a body",
+  );
+  deepEqual(result.pushedBodies, [{ unitId: witch.id, to: { x: 6, y: 2 } }]);
+  deepEqual(
+    result.events.filter((e) => e.type === "knockback"),
+    [
+      {
+        type: "knockback",
+        unitId: shaman.id,
+        from: { x: 2, y: 0 },
+        to: { x: 0, y: 0 },
+      },
+      {
+        type: "knockback",
+        unitId: witch.id,
+        from: { x: 4, y: 2 },
+        to: { x: 6, y: 2 },
+      },
+    ],
+  );
+  applyAreaCastResult(state, result);
+  deepEqual(
+    [witch.x, witch.y, witch.hp, witch.knockedOut],
+    [6, 2, 0, true],
+  );
+  deepEqual([ours.x, ours.y], [5, 3]);
+
+  // A cast that stomps the bodies in its blast takes them off instead.
+  const vaporized = body(4, 2);
+  const vapor = resolveAreaCast(gameState([vaporized]), { x: 3, y: 2 }, {
+    casterPlayer: 0,
+    power: 0,
+    damageType: "Magic",
+    aoeRadius: 10,
+    aoeUsesGridDistance: false,
+    aoeFriendlyFire: false,
+    knockback: 2,
+    attachOnHit: [],
+    vaporize: true,
+  });
+  deepEqual(vapor.stomped, [vaporized.id]);
+  deepEqual(vapor.pushedBodies, []);
 });
 
 test("resolveAreaCast: a cast with no push, or a pull, moves nobody", () => {
@@ -2715,7 +3188,7 @@ test("resolveAreaCast: a harvest grows the max HP an ally's gear gives, and fill
   );
 });
 
-test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up off the KO count", () => {
+test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revived one up, still counted as a KO", () => {
   const [standing] = allies(1);
   const down = createUnit("a", unitStats({ hitpoints: 800 }), 0, 1, 0);
   down.hp = 0;
@@ -2731,7 +3204,7 @@ test("applyAreaCastResult: writes each ally's max HP and HP, and stands a revive
       [880, 80, false],
     ],
   );
-  equal(state.koCount, 0);
+  equal(state.koCount, 1, "a revive doesn't take its knockout back");
 });
 
 test("applyAreaCastResult: a transfer for a unit no longer on the board is skipped", () => {

@@ -138,10 +138,24 @@ function sweep(square: string): Step {
   });
 }
 
-/** The typhoon once the rest are down: only the engineer is left to sweep, over the bazooka's body - bodies don't block - to 4,3. */
+/**
+ * The typhoon once the rest are down: the engineer sweeps over the bazooka's
+ * body - bodies don't block - to 4,3, and the bodies of the bazooka and the
+ * grenadier slide two squares left with it, lying still (the cast pushes a
+ * body it doesn't stomp, re/README.md "The typhoon: a cast's push, and its
+ * sweep").
+ */
 const SWEEPS_ENGINEER: Step = acted(1, 3, 0, {
-  units: { [ENGINEER]: { at: ["6,3", "4,3"] } },
-  clips: { [ENGINEER]: ["Damaged", "IdleWeak"] },
+  units: {
+    "bazooka@5,3": { at: ["5,3", "3,3"] },
+    "grenadier@3,3": { at: ["3,3", "1,3"] },
+    [ENGINEER]: { at: ["6,3", "4,3"] },
+  },
+  clips: {
+    "bazooka@5,3": ["KnockedOutIdle", "KnockedOutIdle"],
+    "grenadier@3,3": ["KnockedOutIdle", "KnockedOutIdle"],
+    [ENGINEER]: ["Damaged", "IdleWeak"],
+  },
   sounds: [
     "sound/ORC_Horn_Pickup.mp3",
     "sound/ORC_Horn_Deploy.mp3",
@@ -622,7 +636,11 @@ describe("challenge046 Pain Train", () => {
         deepEqual(await board.act(`typhoon at ${square}`), SWEEPS_ENGINEER);
         deepEqual(await board.wheel(), {
           ...step(1, {
-            units: { [ENGINEER]: { at: ["4,3", "6,3"] } },
+            units: {
+              "bazooka@5,3": { at: ["3,3", "5,3"] },
+              "grenadier@3,3": { at: ["1,3", "3,3"] },
+              [ENGINEER]: { at: ["4,3", "6,3"] },
+            },
             sounds: [WHEEL],
           }),
           ap: [1, 2],

@@ -1108,7 +1108,16 @@ function soundTagProblems(
       const duration = clipDuration(run.puppet, run.name);
       const playedThrough =
         i < runs.length - 1 && reached >= duration - FRAME_MS / 1000;
+      // The same clip carrying on in another puppet (a look swapped
+      // mid-clip, as Bloodrage's calming does to a falling warrior): the
+      // tags it had already passed were the run before's to play.
+      const before = runs[i - 1];
+      const carriedOnFrom =
+        before?.name === run.name && before.startMs === run.startMs
+          ? Math.min(...run.samples.map((s) => s.localT))
+          : -Infinity;
       for (const tag of run.puppet.soundTags[run.name] ?? []) {
+        if (tag.time < carriedOnFrom) continue;
         const crossing = run.samples.find((s) => s.localT >= tag.time);
         if (!crossing) {
           if (playedThrough) {

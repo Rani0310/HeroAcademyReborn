@@ -113,14 +113,84 @@ survive as data even though their symbol-table entries are gone.
     knockout (`0x4a4190`), a trigger with a `protoName` ignores a unit
     whose type isn't named that. Otherwise the counter goes up, and the
     trigger fires when `count` is -1 (every matching knockout) or the
-    counter equals `count`. Slot 2 (`0x4a4200`) zeroes the counter. 18
-    shipped scripts use `protoName` ("Crystal", "knight", "wizard"), all
-    to win, and puzzle005 has a bare `<onKO>`. Ported in
-    `client/src/puzzle-engine.ts`, counting from the rules'
-    `koCountByType`. Two differences: the remake counts from the game's
-    start rather than from when the trigger was set up, and a no-count
-    trigger fires on the first matching knockout only, since every
-    shipped one ends the challenge.
+    counter equals `count`. Slot 2 (`0x4a4200`) zeroes the counter, and
+    slot 12 (`0x4a4210`, its onUndo) calls slot 2. Setting a section
+    resets its triggers. Any undo or reset of the turn does too: the
+    undo buttons' handler (`0x47ebe3`) calls `FUN_0049fac0`, which gives
+    every section slot 12, and an active section (`0x4a3060`, `+0x30`)
+    passes it to each trigger. So after an undo the knockouts still on
+    the board stop counting, and a board that needs all its enemies down
+    can only be won from a full reset of the turn. The undo itself
+    (`FUN_00457a90`) snaps each undone action back, newest first
+    (`FUN_0042af30` at `0x457dae`). It re-runs none of the actions kept,
+    and the handler zeroes the counters after it returns, so nothing
+    counts them again. 18 shipped scripts use `protoName` ("Crystal",
+    "knight", "wizard"), all to win, and puzzle005 has a bare `<onKO>`.
+
+    Ported in `client/src/puzzle-engine.ts` (2026-11-11): each `<onKO>`
+    has its own count. It's zeroed when its section is set, and goes up
+    for each knockout since the last check, read off the rise in the
+    rules' `koCount`/`koCountByType`, which only count up (a revive takes
+    nothing back). It fires when the count equals `count`, or on every
+    knockout without one. Bodies the board starts with are left out (the
+    baseline is taken in `start()`).
+
+    **Not copied: the undo's reset** (the user's call, 2026-11-12, after
+    Easily Distracted, challenge518, wouldn't end once a stray teleport had
+    been taken back). It reads as a bug the original never fixed. The
+    remake's undo puts each `<onKO>` and `<onUnitHealed>` count back to
+    what it was before the action it takes back. The controller keeps
+    `PuzzleEngine.saveCounts()` in every undo step and hands it to
+    `restoreCounts()`. A reset of the turn puts back the turn's first, and
+    a section being set still starts them again.
+
+    Nothing but a reset takes the counter down: a revive (a heal, the potion,
+    Soul Harvest) doesn't undo a knockout. The remake's rules used to
+    take one off `koCount` for each revive, so on challenge521 "Get Up!"
+    the potion and the shaman's chain (three revives) left it at -3, and
+    the three winning knockouts only brought it back to 0. Fixed
+    2026-11-11: `koCount` only counts up, as `koCountByType` already did.
+  - **`onUnitHealed`** (`PuzzleHealTrigger`, confirmed 2026-11-11; vtable
+    `0x524bec`, RTTI type descriptor `0x59bbd4`). Six Super Challenge
+    Pack boards win with it (504, 508, 512, 513, 517, 528), all with
+    `threshold="1.0"`, and with a `count` (number of heroes) or a
+    `protoName` (the chieftain, the heavy).
+    - Parse (`0x4a3a30`): `protoName` into `+0x14`, `threshold` (atof)
+      into float `+0x30` (0.0 if absent), `count` (atoi) into `+0x38`
+      (-1 if absent), counter `+0x34` zeroed.
+    - Count (vtable slot 5, `0x4a3c50`), handed each action: for every
+      record (`action+0x50`) whose HP fraction after (`+0x14`) is above
+      its fraction before (`+0x10`) and at least `threshold`, of type
+      `protoName` if one is set, the counter goes up, and the trigger
+      fires when `count` is -1 or the counter equals it. Either side's
+      units count.
+    - The fractions are HP over max HP with gear (`FUN_0044dbf0`). A
+      record's before is taken as the record is made (the constructor
+      `0x429eb0` calls `FUN_0042a050`, `0x42a0cb`), the first time the
+      action touches the unit; its after once the action is done
+      (`FUN_0042d270`, `0x42d324`, every record). A deploy's record is
+      made before the unit is placed, but a unit starts on its full
+      Hitpoints (`FUN_00443300`, `0x443354`), so a deploy is full to full
+      and never counts.
+    - Who hands it actions: `FUN_0049f7b0(action)`, from the action
+      visuals' sequencing (`0x42a962`, `0x42aa60`) and `FUN_00457720`
+      (`0x457d59`). It also raises onKO (slot 6) for a record that went
+      from above 0 to 0 or below, and onStomp (slot 7) for one with the
+      stomp flag (`+0x34`), then gives the action to every section's
+      slot 5 (`PuzzleSectionTrigger` vtable `0x524a84`; `0x4a2e30`
+      passes it on to the section's triggers when it's active).
+    - Reset (slot 2, `0x4a3c40`, counter to 0). Two callers: a section
+      being set, which resets every trigger in it (`FUN_0049d360` calls
+      the section's slot 2, `0x4a2d50`, unless it's already active), and
+      undo: the heal and KO triggers' onUndo (slot 12, `0x4a4210`) is
+      their reset. The original's undo restores a snapshot (`FUN_0042af30`)
+      rather than replaying the turn, so an undo forgets every heal
+      counted before it, not just the one it takes back.
+
+    Ported in `client/src/puzzle-engine.ts`: each check (one per action)
+    compares every unit's HP fraction with the last check's. Unlike the
+    original, an undo puts its count back to before the undone action
+    rather than zeroing it, the same as onKO's (see above).
 - **Backend**: `TurnProcessor.cfg` shows the original game talked to a
   RabbitMQ/AMQP backend (`localhost:5672`, exchange/queue
   `HA_TurnProcessor`) for authoritative turn resolution — this was an
@@ -639,7 +709,7 @@ orb circling it for each one: the `ComboDebuff` aura (type 25,
   Adding a buff of the aura calls it with the slot's count + 1 (`0x43f4e6`),
   at the hit's delay.
 - **Spaced round the loop.** Node `i` of `count` runs `Idle` from `i /
-  count` of the way through (`0x43da05`, the clip action's start fraction,
+count` of the way through (`0x43da05`, the clip action's start fraction,
   `FUN_00497870` → `0x497b70`). Idle turns the orb's master bone a full
   circle in 1.5s, so the orbs are evenly spaced.
 - **A change, animated.** Every node still shown stops and replays `Play`
@@ -668,14 +738,14 @@ from the record's `+0xc8`, and every other aura from the record's set at
 The premium rings (types 2-5, 14, 24) are left to their own code. Each of
 `FUN_0042d720`'s cases calls it with its own record time:
 
-| Case | Call | Delay |
-| --- | --- | --- |
-| Deploy | `0x42d944` | 0 |
-| Move | `0x42def8` | the whole walk (`[esp+0x2c]`, set at `0x42dd85`) |
-| Attack | `0x42ed9c` | each record's hit: the clip's last Attack tag, plus a lone shot's travel (`0x42ecf8`) or a chain hop's depth × 0.15 (`0x42ebce`). The attacker's own record is the bare tag (`0x42e9b5`). |
-| Heal | `0x42f662` | the clip's first Attack tag (`0x42f5dc`) |
-| Equip | `0x42ffaa` | 0 |
-| CastPower | `0x4303bd` | each record's hit |
+| Case      | Call       | Delay                                                                                                                                                                                     |
+| --------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy    | `0x42d944` | 0                                                                                                                                                                                         |
+| Move      | `0x42def8` | the whole walk (`[esp+0x2c]`, set at `0x42dd85`)                                                                                                                                          |
+| Attack    | `0x42ed9c` | each record's hit: the clip's last Attack tag, plus a lone shot's travel (`0x42ecf8`) or a chain hop's depth × 0.15 (`0x42ebce`). The attacker's own record is the bare tag (`0x42e9b5`). |
+| Heal      | `0x42f662` | the clip's first Attack tag (`0x42f5dc`)                                                                                                                                                  |
+| Equip     | `0x42ffaa` | 0                                                                                                                                                                                         |
+| CastPower | `0x4303bd` | each record's hit                                                                                                                                                                         |
 
 A heal also puts on what it equips at once (`FUN_0043fae0` at `0x42f6df`,
 the Equip case's routine), so that aura shows before the rest.
@@ -776,7 +846,8 @@ gear:
 
 Ported in `rules/src/state.ts` (`createUnit`): such a unit starts with
 0 HP, knocked out. The `GameController` constructor doesn't add it to
-`koCount`, which the remake's triggers count from the game's start. The
+`koCount`, and the triggers only count knockouts after the board is set
+up anyway. The
 remake used to keep these units standing at 1 HP. The heal sandbox boards
 now start their units on `0.005`, which leaves each on 5 HP. Not ported:
 zeroing the charges, which none of the remake's knockouts do yet. Only the
@@ -908,18 +979,18 @@ breaks at its own hop.
 The types, from the name table that ends at `0x4271ae` (its first, 0, is
 Power, and its last, 26, ComboPotionAura):
 
-| Type | Aura | Type | Aura |
-| --- | --- | --- | --- |
-| 0 | Power | 13 | PremiumSquareCrystalSpikes |
-| 1 | KnockedOut | 14 | PremiumSquareResist |
-| 2-5 | PremiumSquare Power, Defense, VictoryDamageSubtract, VictoryDamageAdd | 15 | Defiance |
-| 6 | Weaken | 16 | UberchargeInvincibility |
-| 7 | Shields | 17 | JarateDebuff |
-| 8 | PowerSmall | 18 | Ubercharge |
-| 9 | SpottingBuff | 19 | Highlight |
-| 10 | Beer | 20 | SpeedLines |
-| 11 | Bloodrage | 21-23 | Poisoner, SwordGirl, Monk debuffs |
-| 12 | ArmorDebuff | 24-26 | PremiumSquareSpeed, ComboDebuff, ComboPotionAura |
+| Type | Aura                                                                  | Type  | Aura                                             |
+| ---- | --------------------------------------------------------------------- | ----- | ------------------------------------------------ |
+| 0    | Power                                                                 | 13    | PremiumSquareCrystalSpikes                       |
+| 1    | KnockedOut                                                            | 14    | PremiumSquareResist                              |
+| 2-5  | PremiumSquare Power, Defense, VictoryDamageSubtract, VictoryDamageAdd | 15    | Defiance                                         |
+| 6    | Weaken                                                                | 16    | UberchargeInvincibility                          |
+| 7    | Shields                                                               | 17    | JarateDebuff                                     |
+| 8    | PowerSmall                                                            | 18    | Ubercharge                                       |
+| 9    | SpottingBuff                                                          | 19    | Highlight                                        |
+| 10   | Beer                                                                  | 20    | SpeedLines                                       |
+| 11   | Bloodrage                                                             | 21-23 | Poisoner, SwordGirl, Monk debuffs                |
+| 12   | ArmorDebuff                                                           | 24-26 | PremiumSquareSpeed, ComboDebuff, ComboPotionAura |
 
 A change, at its delay:
 
@@ -960,6 +1031,7 @@ loop in `render` (`AURAS_GONE_AT_ONCE`, `SQUASHED_AURAS`, `auraSquash`,
 in `render.ts`.
 
 Not ported:
+
 - `0x43ecd2`: the view builder gives a unit's own aura an animated show, so
   a paladin's ring plays Play when her view is built on the active side.
 - Holding still for a knockout's or revive's stars and the paladin's own
@@ -1054,9 +1126,33 @@ Two ordinary 1.2 dwarves would only reach 1040.
   incoming hit is below 1. A total of 0 or less does no damage. When V > 0
   it also calls `FUN_00402b70(0)` with id 6, which only appends to a global
   id list (bookkeeping, not gameplay).
-- **Spells too.** The cast path (`FUN_0042bb40`, `0x42c4f0`-`0x42c511`)
-  calls the same function for a crystal it hits. The remake doesn't do
-  that yet.
+- **Spells too** (traced 2026-11-11, from challenge529 "Traitors"). The
+  cast path (`FUN_0042bb40`) works out V for each unit its blast hits,
+  starting from 0 (`[ebp-0x74]`, `0x42c4c3`):
+  - **For whom.** V is for the player whose turn it is: `[ebp-0x6c]` is
+    the game's (`0x59edb8`) players list `+0x30` at index `+0x28`
+    (`0x42bbf9`-`0x42bc19`), and `FUN_0045bd10` takes its `+0xc`
+    (`0x42c511`). For a dock power that's the caster. A train can be the
+    other side's.
+  - **Who gets it.** It depends on the power's AttackInfo `+0x53`, which
+    is `AOEOnlyAgainstCrystals` (the parser stores it there,
+    `0x48e354`-`0x48e367`):
+    - **With it (the Pulverizer):** every unit in the blast gets V when
+      the unit aimed at (`[ebp-0x94]`) is a crystal (`FUN_0044eae0`,
+      `0x42c4d5`-`0x42c4f7`). That's the spies beside the crystal, not
+      just the crystal.
+    - **Without it:** each unit gets V only if it's a crystal itself
+      (`0x42c4f9`).
+  - **How much.** `trunc(V × share)` goes in as the damage function's 4th
+    argument (`0x42c5bf`-`0x42c5db`), with the same share as the Power.
+    So, as with attacks, it's added after Defense and Resist.
+
+  On challenge529 the TF2 engineer that stomps the heavy is standing on
+  the 2,2 square (300), so the Pulverizer on the MediumCrystal does
+  600 + 300 to the crystal and 199 + 99 (300 after rounding) to each spy
+  beside it, felling the two spies on 260 and winning. Without the bonus
+  they're left on 60.
+
 - **Not settled: 419 or 420.** PremiumBonus is a float32, and 1.4 as a
   float32 is 1.39999998. With the x87 at double precision (MSVC's default),
   `trunc(300 * 1.4f)` is 419 and `trunc(20 * 1.4f)` is 27. At single
@@ -1066,7 +1162,9 @@ Two ordinary 1.2 dwarves would only reach 1040.
   on 1160), but an engineer on a Defense square would show it.
 
 Implemented in `rules/src/buffs.ts` `crystalDamageBonus()` (the walk) and
-`premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`.
+`premiumTileAmount()` (the helper), and `combat.ts` `resolveHits()`, with
+the casts' in `resolveAreaCast()` (`crystalBonusForAll` for the Pulverizer
+on a crystal).
 
 ### The assault boost (confirmed 2026-11-07)
 
@@ -1330,6 +1428,136 @@ returns false (`00445096`) and sets the caller's out-flag for the "blocked"
 icon. Ported as `rules/src/queries.ts` `hasLineOfSight()`. The untargettable
 exemption isn't ported; only the TF2 spy's buff has it.
 
+### A heal's reach (confirmed 2026-11-12)
+
+Seen in the original by the user on Order Matters (528): the priestess
+lights the impaler and the heavy for her heal past the void monks in
+between, where the remake didn't. Read from raw disassembly:
+
+- **The heal check** `FUN_004450d0(target, checkRange, ...)` measures only
+  the reach when asked to (`0x4453a2`-`0x4453d2`):
+  trunc(MaxRange (`FUN_0044dff0`) × HealRangeMultiplier (`+0x170`))
+  against the Manhattan distance (`FUN_0044e6e0`). Then it checks
+  HealingDrain (`+0x164`). It reads no MinRange (`+0x148`), and it makes
+  no blocker test.
+- **The blocker test** `FUN_0044f440` has two callers: the attack check
+  `FUN_00444aa0` (`0x44508d`) and the attack's victim gather
+  `FUN_00445cd0` (`0x445f3a`).
+- **Who asks the heal check.** The action dispatcher tries the attack
+  check first and then the heal check (`0x444a07`, `0x444a31`). The target
+  highlighter (`0x478533`), the shaman's chain (`0x44f1b2`), the heal
+  resolver (`0x447fd3`) and the cast case (`0x42c0cd`) also call it, and
+  none of them adds a blocker test. So nothing standing in between
+  blocks a heal, an enemy no more than an ally.
+
+Fixed in `rules/src/heal.ts` `computeHealTargets` (it used to apply the
+attack's `hasLineOfSight`). Not changed: it still applies the healer's
+MinRange, which the original doesn't, but no shipped healer has one
+above 1.
+
+### The sandvich (confirmed 2026-11-12)
+
+`tf2-sandwich` is a dock buff for an ally: `<Effect type="heal">500`, a
+`modifyStat` on `MoveRange` +2 (absolute), `<ConsumeType>Move</ConsumeType>`
+and the `SpeedLines` aura (settings.xml: `Civ/TF2/Effects/SandvichSpeed01`).
+Its help says "Heals an ally for 500 health and adds 2 range to next
+movement." Read from raw disassembly:
+
+- **The target.** The effect parser numbers `modifyStat` targets in
+  table order (`0x48c54c`-`0x48c75b`, stored at the effect's `+0x8`):
+  Hitpoints 0, MaxHitpoints 1, Power 2, Defense 3, Resist 4, Charge 5,
+  RoleBonus 6, TeamBonus 7, PremiumBonus 8, Shields 9, PhysicalWeakness
+  10, Spikes 11, RangedSpikes 12, SplashReduction 13, NonVictoryDamage 14,
+  MoveRange 16, UnmodifiedPower 17, AttackRange 18. There's no 15.
+- **The move range.** The getter `FUN_0044de70` starts from the type's
+  MoveRange (`+0x144`). It adds the Speed square through `FUN_0048b1e0`
+  (premium type 6, `0x44decb`), then runs each buff the unit carries (the
+  item's class 1 or 2) through `FUN_0048ce00` on target 16
+  (`0x44ded0`-`0x44df89`), truncating after each. It asks no auras. The
+  move check `FUN_00445430` compares the Manhattan distance against it
+  (`0x44547f`).
+- **When it's used up.** ConsumeType Move is 12 (see "The combo potion").
+  `FUN_0044e9b0(unit, forced)` takes a buff's item (class 2) off when its
+  type is ActionOrMove 7 or ActionOrMoveOrDamage 9, or Move 12 when
+  `forced` is 0 (`0x44ea66`-`0x44ea85`). The move action `FUN_00448870`
+  moves the unit and then calls it with 0 (`0x4488f7`). The knockback
+  `FUN_00450b20` calls it with 1 (`0x450d25`). So the sandvich goes with
+  its carrier's next move of its own, teleports included, and a push
+  leaves it on. It's the move it's used up on that gets the +2: the check
+  comes first.
+- **Its aura** goes with the rest of the move's auras once the walk is
+  over (`0x42def8`).
+
+Ported in `rules/src/queries.ts` (`effectiveMoveRange`),
+`rules/src/moves.ts` (`applyMoveVerbose` spending a `consume: "onMove"`
+buff), the client's `game-controller.ts` (`#move`, the same) and
+`client/src/data-loader.ts` (target `MoveRange`, ConsumeType `Move`). Not
+ported: ActionOrMove and ActionOrMoveOrDamage (7, 9). Only the TF2
+sniper's `tf2a-snipeBuff` (UnmodifiedPower +250) is 9, and it goes on
+through his `<AutoAttach endOfMyTurn="true">`, which the remake doesn't
+have either.
+
+### Spike armor (confirmed 2026-11-12)
+
+`spikePlate` is gear: MaxHitpoints ×1.1 and a `modifyStat` on `Spikes`
++33 (absolute). Its help says "Deals 33% of damage back to attackers and
+increases health by 10%." Hit Me, Heal Me (517) preplaces it on an enemy
+warrior, and Placement is Key (525) on the player's own chieftain. Read
+from raw disassembly:
+
+- **The share.** `FUN_0044dad0(unit)` starts from 0 and runs each buff the
+  unit carries (the item's class 1 or 2) through `FUN_0048ce00` on target
+  11, Spikes (`0x44db7a`), truncating after each. It returns
+  min(1, that × the double at `0x52c1a8`), stored as a float32. That
+  double is the same 0.01f mitigation uses, so 33 gives
+  0.32999998, and 100 HP taken sends back 32, not 33. No auras, and no
+  type's own.
+- **Who sends it.** It has one caller: the attack resolver `FUN_004460d0`,
+  in its per-victim loop (`0x44747e`). After each victim's damage,
+  debuffs and knockback, it adds trunc(share × the HP the damage routine
+  took, `[ebp-0xc8]`) to `[ebp-0xf0]` (`0x44749c`-`0x4474a7`). So every
+  unit the attack hits sends back its own share, a blast's or a chain's
+  too, with its buffs as that hit left them. A victim knocked out by it
+  still does, since the knockout takes no gear off. A crystal victim adds
+  the CrystalSpikes premium's share the same way (board vtable `0xd4`,
+  `0x4474b1`-`0x4474f0`). A cast (`FUN_0042bb40`) never asks.
+- **Where it goes** (`0x447675`-`0x447731`). The leech and the spikes
+  settle as one figure: trunc(TeamBonus × HP sum × leechPercentage), less
+  the spikes' total.
+  - Above 0, the attacker heals it through the HP pool.
+  - Below 0, an attacker on less than 100 HP takes nothing (`0x4476eb`).
+    Otherwise it takes the rest, at most what leaves it on 100, through the
+    damage routine `FUN_00448a70` with its own DamageType (`+0x160`).
+    That's an ordinary hit on it: its own Defense or Resist takes their
+    share, a shield or Ubercharge stops it, its Damaged buffs wear off, and
+    a StopOnDamage link of its own ends.
+- **What it looks like.** The attacker's record carries the HP change.
+  The attack's reaction loop plays no reaction clip for the actor's own
+  record (`0x42ee77`), so the attacker doesn't flinch. Its health bar
+  moves at the record's delay + 0.12s, like every record's
+  (`FUN_00435070`, `0x42f1f0`-`0x42f214`). That's with the victim's bar,
+  so the damage shows with the hit, as the user saw in the original
+  (2026-11-12). Only its damage number waits another 0.2s (`0x52c210`),
+  added when the record is the actor's (`0x42f05b`-`0x42f061`).
+
+Ported in `rules/src/queries.ts` (`spikesFraction`), `rules/src/combat.ts`
+(`resolveHits`' `spikesBack`, and `resolveAttack` settling it with the
+leech into `AttackResult.spiked`, its own hit through `resolveHits`,
+`SPIKES_FLOOR_HP`), `rules/src/moves.ts` (the link check sees it),
+`client/src/data-loader.ts` (target `Spikes`) and the client's `#attack`.
+The client plays the attacker's damage at the clip's last Attack tag, the
+time the remake already gives the attacker's record. Its bar moves 0.12s
+on, with the victim's, and its number `ACTOR_FLYOUT_EXTRA_SECONDS` after
+that (`#playEventReactions`' `numberLag`; at first the bar waited with
+the number, which the user saw as late). It plays no flinch
+(`#playEventReactions`' `flinches: false`). Not ported:
+
+- the CrystalSpikes premium square, which no shipped board has;
+- RangedSpikes (target 12, the unused `blastPlate`'s 50), which this getter
+  doesn't read;
+- an attacker that its own spikes knock out. Only negative Defense could
+  amplify the damage that far. The original plays it no fall either.
+
 ### The TF2 sniper's row (confirmed 2026-10-25)
 
 The sniper's help says "Can target enemies anywhere in his row". He has
@@ -1365,8 +1593,8 @@ targeting check `FUN_00444aa0`:
 Ported in `rules/src/queries.ts` `inAttackReach()` (used by
 `computeAttackTargets()`, keeping the remake's MinRange floor under
 both), `client/src/sides.ts` `computeBlockedTargets()` and the reticle
-choice in `client/src/game-controller.ts`. Heals share the check, but no
-healer has a BonusRange, so the heal targeting doesn't use it. Not
+choice in `client/src/game-controller.ts`. Heals don't go through this
+check at all (see "A heal's reach" below). Not
 ported: the crouch ("crouched attacks do bonus damage", the
 `tf2a-snipeBuff` his `<AutoAttach>` puts on him at the end of his turn).
 His `assaultBoost` is ported (see "The assault boost").
@@ -1710,6 +1938,65 @@ section). Not ported: `CannotStomp`, the orcs/TF2 variants and bonuses,
 raising or exploding a body, and body expiry. The train's `AutoStomp`
 and `Vaporize` are ported (see "The TF2 train").
 
+### Teleporter squares (confirmed 2026-11-11)
+
+Settings.xml's `<premiumTile type="Teleporter">` (premium type 7) has the
+tooltip "move instantly to any other Teleporter square". Boards 501, 503,
+506, 509, 513, 514, 517 and 518 have them, and so does a versus board in
+`gameboards.xml`. Read from raw disassembly:
+
+- **Where a unit can go.** The move check `FUN_00445430(unit in eax, pos in
+ebx)` first wants the unit standing (state 2). Then it takes either:
+  - `pos` within the move range by Manhattan distance (`FUN_0044de70`); or
+  - the unit's own square and `pos` both premium type 7 (`FUN_0048b180`
+    looks each up, `+0xc` is the type), with a move range above 0
+    (`0x4454bf`-`0x4454e8`). The distance doesn't matter.
+    Either way the board's `0xd8` refusal and the stomp check
+    (`FUN_00445a30`) follow, as for any move.
+- **What a teleport looks like.** The Move case of the action visuals
+  (`0x42dc80`) checks the move's from-square (`+0x2c`) and to-square
+  (`+0x3c`) for type 7. If both are, it calls `FUN_00431670` instead of
+  playing the Move clip (`0x42dde8`). So a move between two adjacent
+  Teleporter squares teleports too. `FUN_00431670`:
+  - sets the unit's z for the far square and runs this on its node:
+    `CCScaleTo(0.2, 1)` (a wait), `CCFadeOut(0.1)`, `CCMoveTo(0.001)` off
+    the board to (1000, 1000), `CCMoveTo(0.001)` onto the far square,
+    `CCFadeIn(0.001)`, its Deploy clip (anim type 6, through
+    `FUN_00497870`, so no entrance pop), `CCDelayTime(0.4)`, then the "done"
+    call (`0x4316ef`) that finishes the move;
+  - spawns `Effects/Teleport01` (`0x51d454`) through `FUN_00434ff0` at once,
+    on both squares: 12 points (`0x52c268`) below each one's centre (board
+    vtable `0x38`), at the unit's z + 10. Its Play has
+    `DWF_Teleport_Core.mp3` at 0;
+  - writes its delay, 0, back as the move's time (`0x431943`). The rest of
+    the Move case times things to that: the crystals at half of it, the
+    auras (`FUN_00435120`), and a stomped body's Death, burst and callback.
+    So all of those happen as the teleport starts.
+- `TeleportActivate01`, `TeleportBeam01` and `PremiumTile_Teleport`'s
+  `<activationSound>` aren't named in the binary. The square's overlay is
+  the generic `<gridSlotOverlay>`.
+
+Ported in `rules/src/queries.ts` (`isTeleporterSquare`, `computeMoveRange`)
+and the client's `game-controller.ts` (`TELEPORTER_SCHEDULE`,
+`TELEPORTER_DONE_SECONDS`, `TELEPORT_EFFECT`, `#move`, and `Teleport01` in
+the effect preload on a board with a Teleporter square).
+
+**The board's `0xd8` check** (traced 2026-11-11) is `GameBoard`'s slot
+`0xd8` (vtable `0x5211d4`), `FUN_00478990(side, square)`: whether the square
+is in `side`'s deploy zone. It reads the tile list the puzzle parser keeps
+from `<deployZone>` (board record `+0x24`, `0x4916f4`-`0x491727`; `+0x20`
+holds the premium squares) and compares x and y only, so a tile's own
+`player` would be ignored (no shipped one has one). For side 1 it mirrors
+x first (`width - x - 1`, `0x4789ba`). A deploy asks about the deployer's
+own side (`0x4458a5`), so side 0 is the zone as listed and side 1 its
+mirror. The move check asks about `1 - player` (`0x445506`): **no unit can
+move onto the other side's deploy zone**, teleport or walk. 50 shipped
+puzzles list a zone, so on each the player's units can't step onto its
+mirror (column 8 for a column-0 zone). The attack-target check
+(`FUN_00444aa0`, `0x444be4` and `0x444c81`) asks the same about a
+knocked-out or gone target, gated by type flags, which isn't followed up
+here. Not ported: the remake's `computeMoveRange` still allows those moves.
+
 ### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
 
 `FUN_00477d10`, which lights a readied tile's targets, switches on the
@@ -1725,7 +2012,7 @@ DeployZone 0, Unit 1, GameBoard 2, RemoteDeploy 3; jump table `0x4786b0`).
   picture of The Runaround (126) in the original shows this.
 - **The tiles.** The tile check's kind 2 branch (`0x445848`) passes any
   tile nobody's standing on, except, with `DisallowDeployZone` (`DeployInfo
-  +0xc & 0x40`, `0x43c3a6`), one in either side's deploy zone. A body whose
++0xc & 0x40`, `0x43c3a6`), one in either side's deploy zone. A body whose
   state matches `DeployToEntityState` passes earlier (`0x4456e2`) unless
   it's a crystal's or in the other side's zone. So a bamboo in its own zone
   can only go on a body there.
@@ -1884,14 +2171,46 @@ in the cast case of the action executor (`FUN_0042bb40`,
     0 and scale 0.1, then runs `Sequence(Delay(0.15 × i), Spawn(MoveBy(0.4,
 (0,45)), Sequence(FadeIn 0.1, Delay 0.2, FadeOut 0.1),
 Sequence(ScaleTo(0.15, 1), ScaleTo(0.25, 0.1))))`
-    (`0x431b07`-`0x431e5a`). These are the green plus signs.
+    (`0x431b07`-`0x431e5a`). These are the green plus signs. Cross i's
+    delay is the time handed in plus 0.15 × i (`0x431e2e`-`0x431e3b`).
+  - It does nothing for a type with no AttackInfo (`+0x204` null,
+    `0x431a51`). That never applies to a unit: the entity parser gives
+    every `unit` and `power` type a default one as it reads `<Type>`
+    (`0x48f345`-`0x48f376`, type enum from `FUN_00490b70`: unit 0, gear 1,
+    buff 2, power 3, projectile 4, effect 5), tag or no tag. So the cleric
+    and the crystals, which have no `<AttackInfo>`, still get crosses.
+- **Who calls `FUN_00431a00`** (confirmed 2026-11-11). Besides
+  `FUN_00434280` (`0x4342fe`), three cases of the action visuals
+  (`FUN_0042d720`) call it themselves. So most heals get
+  two sets of crosses, the second 0.3s after the first:
+  - **Heal** (`0x42f645`-`0x42f87e`), for each record. A change of 0 (a
+    shield, an upgrade, a link) gets nothing (`0x42f6e8`). The healer's own
+    record (`0x42f6ee`, `[esp+0x40]` is the actor, `0x42d7a0`), a binding
+    heal, gets only its number. A revived unit (before-state 9) gets
+    Revived and the ReviveBack/Front effects, then its number
+    (`0x42f736`). Anyone else gets an idle refresh, a set at `t`
+    (`0x42f75e`), then its number. `t` is the heal clip's first Attack
+    tag, 0.52s if none (`0x52c680`, `0x42f5dc`). The number at `t` brings
+    the second set at `t` + 0.3.
+  - **Equip** (`0x42fee0`-`0x42ffaa`), for a gain only (`0x42fefd`). The
+    number is given at 0.5s (`0x51f190`, `0x42ff33`), then a set at 0.25s
+    (`0x52c1cc`, `0x42ff94`), revived or not. So sets at 0.25s and 0.8s.
+  - **Attack** (`0x42f13d`-`0x42f17b`), for a gain. The number at
+    T = the record's time + 0.15 + 0.12 (`0x42f144`, `0x42f152`), then a
+    call at T. Every gain an attack makes in the shipped data is a
+    leeching attacker's own (the wraith's consume too: its
+    leechPercentage is 0.333), so both calls give SoulLeech01, not
+    crosses.
+  - **Move** (`0x42df8c`) and **CastPower** (`0x4306a1`) only call
+    `FUN_00434280`: one set, with the number.
 
 Ported in `rules/src/combat.ts` `resolveAreaCast()`/`transferToAllies()`/
 `applyAreaCastResult()`, `client/src/data-loader.ts`
 `parseTransferToAllies()`, and the client: `#castPower` (the 1.0s and 0.3s,
 the log), `#playEventReactions` ("+" on every green number, and its
 `healFlyoutDelayOf`), `#spawnHealCrosses` and `render.ts`
-`#drawHealCrosses()`.
+`#drawHealCrosses()`. The Heal and Equip cases' crosses are ported in
+`#heal` and `#equip` (`EQUIP_HEAL_CROSS_SECONDS`), 2026-11-11.
 
 - **The health bar** is a fraction: `FUN_00435070` hands the bar
   (`FUN_00486eb0`) HP fraction × 100. So a unit at full health stays full when its
@@ -1907,9 +2226,11 @@ gives **+135** on each, the number the user saw in the original.
 
 Not ported:
 
-- the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech);
+- the 0.3s lag on other heal numbers (a cleric's, a potion's, the leech),
+  and the potion's number at 0.5s (the remake shows it at once; only its
+  crosses wait);
 - SoulLeech01 on a leeching attacker;
-- the crosses on any heal but a transfer;
+- a heal clip with no Attack tag landing at 0.52s (the remake uses 0);
 - the leech's own crystal exclusion (see "Wraith consume");
 - friendly fire mixed with a transfer, which no shipped power has.
 
@@ -2682,11 +3003,98 @@ and `render.ts` `#drawUnit` (`RenderState.unitScales`).
 Ported in `client/src/data-loader.ts` (`UnitStats.deployCost`) and
 `game-controller.ts` (`#deployCost`, `#canDeploy`, `AP_SPAWN_EFFECT`). A
 unit tile can be readied, and placed, when the AP covers its own cost.
-Not ported: a dock item still pays settings.xml's Deploy price (1). In the
-original, gear and buffs pay Equip's (also 1, `0x444979`) and powers
-their DeployCost, which is 1 for every power except the respawn token,
-whose revive isn't ported. The remake still won't let a tile be picked
-up without the AP to place it.
+A power pays its own DeployCost (`PowerupInfo.deployCost`, 2026-11-12),
+which is 1 for every power except the respawn token. Not ported: gear and
+buffs still pay settings.xml's Deploy price (1), where the original
+charges Equip's (also 1, `0x444979`). The remake still won't let a tile
+be picked up without the AP to place it.
+
+### The TF2 respawn token (confirmed 2026-11-12)
+
+`tf2-RespawnToken` is a power: `<DeployCost>0`, `<DeployInfo
+victoryUnit="false" dead="" relation="ally">Unit`, `<DeployEffect>`
+`Civ/TF2/Effects/FX-Respawn`, and `<CanRevive RespawnRevive=""
+hpMultiplier="1.0"/>`. Used by The Fast Lane (515), Game Over, Man!
+(522) and Order Matters (528). Read from raw disassembly:
+
+- **The flags.** `<CanRevive>` sets type flag `+0x198` bit 4 and reads
+  `hpMultiplier` into `+0x174`. A `RespawnRevive` attribute on it also
+  sets `+0x19d` bit 8 (`0x490163`-`0x4901a6`). `<CanRespawn/>` is a
+  different flag, `+0x19d` bit 0x10, which lets a knocked-out piece be
+  selected. No shipped type has it. The respawn never reads
+  `hpMultiplier`.
+- **The price and the target.** It's free (see "What a deploy costs")
+  and goes on a knocked-out ally that isn't a crystal (see "Where dock
+  items can be played").
+- **The token leaves first.** The CastPower case takes the power out of
+  its own container before anything else (`[ebp-0x34]` slot `0x80`,
+  `0x42c18b`), so its dock slot is free from then on.
+- **The respawn** (the cast case of `FUN_0042bb40`, `0x42c35e`-`0x42c404`).
+  For each unit in the blast, before the KO and damage paths, a power
+  with both flags (`0x42c367`, `0x42c37a`) does this. There's no state
+  check, so a standing unit would go too. The token's blast is its one
+  square, though, and it can only be aimed at a body.
+  - A unit of the other side is skipped outright unless the power has
+    AOEFriendlyFire (`[AttackInfo+0x54]`), so nothing is hit or stomped.
+  - Its record (`FUN_004314e0`) stores in `+0x94` the first piece of gear
+    it carries with an `EquipCategory` (`+0x288`) (`FUN_0044f730`). Buffs
+    (`<Type>` 2) are skipped.
+  - Everything it carries comes off, gear and buffs, each through the
+    buff-removal routine (`FUN_0044c930` → `FUN_0044c630`), so a
+    ConsumesAllOthers buff takes the rest of its side's with it.
+  - Its HP is set to its type's Hitpoints (`FUN_00449180` with type
+    `+0x134`). That rounds to 5, and does nothing if the value is above
+    the max HP (`FUN_0044dbf0`, now without gear but keeping the bonus at
+    `+0x60`) or is already the HP. Its state isn't touched.
+  - It moves into its player's dock: the board's slot `0x98`
+    (`0x454150`) with the player's rack (`player+0x1c`, found by
+    `FUN_0044eab0`). The rack takes it only with a free slot (`+0x60`,
+    `+0x40` = `0x452a40`, which scans from slot 0), and its on-add hook
+    (`+0xac`, `0x4af4d0`) sets its state to 1, an ordinary tile. With no
+    slot free the move fails, and it stays where it lay, stripped, on
+    its new HP.
+- **What it looks like.** The power's DeploySound, and its DeployEffect on
+  the square aimed at, as for any power. The cast visuals then handle a
+  record whose state is now 1 (`0x4304e4`). Unless the turn has been
+  submitted (Game vfunc `+0x38`, `+0xa84` bit 0, never in a challenge;
+  then it's `Death`), all at no delay:
+  - the unit's view is moved to its dock slot (the rack's `+0x38`, the
+    view's `+0x48`);
+  - it plays anim 24, `Revived` (`0x430550`), whose `Game_Revive.mp3` tag
+    is at 0 in every shipped clip;
+  - `FUN_00431e90` puts the revive's back and front splashes on it;
+  - `Civ/TF2/Effects/APSpawn01`, the "+AP" puff, is spawned 10 above it
+    (`0x43059f`).
+
+  When the action finishes, `FUN_0042ab20` gives the record's `+0x94`
+  gear to `FUN_00440010`. That plays the gear's `UnequipAnim` (`+0x290`)
+  unless the unit is in state 9, and resets its equip-category look.
+  The only shipped `UnequipAnim` is on the sniper's `snipeBuff`, a buff,
+  which `+0x94` never holds.
+- **Afterwards** it's a tile like any other, deployed for its own price.
+  It's the same entity, so it keeps its bonus max HP and consumed souls.
+  The record's after fraction (`FUN_0042d270`) is now its full HP over
+  its max, 1.0 without a bonus, so `onUnitHealed` counts a respawn as a
+  heal to full.
+
+Ported in `rules/src/combat.ts` (`AreaCastSpec.respawn`, `respawnCast`,
+`applyAreaCastResult`), `client/src/data-loader.ts` (`PowerupInfo.respawn`,
+`deployCost`) and `game-controller.ts`: `#castPower` puts the unit in the
+lowest free slot, `#dockUnits` keeps its identity for the redeploy and
+for undo, and the dock tile plays `Revived` with its sound
+(`#dockRevivals`). `#dockRespawned` puts the revive's splashes and the
+"+AP" on the dock tile (2026-11-12, from the user's picture of the
+original): an effect placement's `dock` hangs it from the slot's piece
+(`render.ts` `handSlotPoint`) at the dock's tile size, drawn with the
+dock's tiles (`#drawDockEffects`), behind or over them by layer. The dock's
+tile size is still the by-eye `HAND_TILE_SIZE_FRACTION`, so the effects are
+as far off as the tiles. Not ported:
+
+- `onUnitHealed` counting a respawn (the remake's heal check only sees
+  units on the board; none of the three boards' heal triggers can reach
+  it);
+- the remake's chest holds type names only, so a respawned tile swapped
+  into it comes back out a fresh unit.
 
 ### Puppet scale (confirmed 2026-09-29)
 
@@ -3241,13 +3649,67 @@ PowerUsingAction` and `<ConsumesAllOthers/>`. Read from raw disassembly:
     OverrideAttachment tags at 0.25s (the warrior's `EyesEnrage` and
     `HeadEnrage`), so playing it through on the old puppet hands over
     seamlessly to the BloodRage one.
+  - **Enraged and felled by the same hit** (traced 2026-11-11, from
+    challenge511 "Congregate, Detonate", where the witch's blast fells the
+    body's teammates beside it). Stomping the body enrages them while
+    they still stand, and the blast then knocks them out. The attack's
+    reaction loop handles each record in this order: GainBloodRage
+    (`FUN_00435280`, `0x42edad`), which checks nothing about state, and
+    then the hit reaction at the same delay (`0x42ef64`, anim `0x13` for
+    a unit that went from standing to state 9, `0x42ede0`-`0x42edeb`).
+    Each one is a `CCSequence` of the delay and a puppet-anim action
+    (vtable `0x523ec0`, built by `FUN_00497870`, whose start at
+    `0x497b70` calls `FUN_00499410`). Both start on the same tick, so the
+    fall replaces GainBloodRage. The look swaps only at the action's
+    finish, in `FUN_0042ab20` (the only other caller of `FUN_00434af0` in
+    an action's visuals is the wraith's Consume, `0x42e3dd`), which puts
+    a state-9 record to KnockedOutIdle (anim `0x14`, `0x42abc6`) with a
+    0.15s blend. The BloodRage puppets' falls have their own faces (the
+    warrior's KO01 shows `EyesEnrageDead`). On challenge511 the witch's
+    action finishes 0.32s into the warrior's 0.67s fall, so the original
+    cuts the fall there.
+    - **The remake plays the fall** (`#showBloodrage` skips GainBloodRage
+      for a unit that's knocked out) and swaps the look at the action's
+      finish, as the original does, but lets the fall play on through the
+      swap rather than cutting it, as with GainBloodRage above.
+    - **The replaced GainBloodRage fires none of its tags**, so there's
+      no `FX-GainBloodRage` burst and no `ORC_Rage` (confirmed
+      2026-11-11, as the user remembered it). Three reasons:
+      - **Both clips start on the same tick and the same node.** The
+        default case of `FUN_00449820` (`0x44ae52`, taken by anim `0x2f`)
+        runs `CCSequence(CCDelayTime(delay), anim action)` on the view's
+        node. The KO case (`0x44a6b8`, anims `0x13`/`0x14`) runs
+        `CCSequence(CCDelayTime(delay), CCSpawn(slide, fall),
+KnockedOutIdle)` (`0x44a775`-`0x44a790`) on the same node, with
+        the same delay.
+      - **Starting a clip fires nothing.** The anim action's per-frame
+        update (vtable `0x523ec0` slot 3, `0x45c810`) is an empty
+        `ret 4`. Its start (`0x497b70`) calls `FUN_00499410`, which sets
+        the clip's time to 0 and updates the instance by 0 (`0x4994fb`,
+        vtable `0x523f5c` +0xc, `FUN_004998b0`). That update runs the tags
+        between the old and new time (`FUN_00499510`, `0x499a53`). Its
+        collector `FUN_00498650` keeps a tag only when
+        `from ≤ time < to` (`0x498694`-`0x4986c2`: a tag at `to` is
+        skipped), so from 0 to 0 runs none.
+      - **Tags come only from the current clip** (`+0x110`/`+0x114`). A
+        clip's Time 0 tags run on the instance's next real update, and
+        by then the fall has replaced GainBloodRage. The blend keeps the
+        old clip only for its pose (`+0x11c`).
+
+      The remake fires neither, and the felled-rager test checks there's
+      no burst.
+
+    - **Found, not fixed:** read the same way, the loop also puts a hit
+      unit's flinch (its Damaged reaction, through the same `0x42ef64`
+      call) over GainBloodRage for a teammate the blast hurts but doesn't
+      fell. The remake still plays GainBloodRage there.
   - **Calming has no clip of its own.** No Tribe puppet has one (the
     game's anim-name list ends at `Idle2`, with GainBloodRage the only
     rage clip), and `bloodrageBuff` has no `<UnequipAnim>` (`+0x290`, which
     `FUN_00440010` would play at the action's finish). A calmed unit just
-    goes back to its normal puppet as the action finishes: an attack's
-    `#actionEndsMs`, or a heal's lead-in + Ability clip +
-    `ABILITY_FOLLOW_THROUGH_SECONDS`.
+    goes back to its normal puppet as the action finishes: an attack's or
+    a heal's `#actionEndsMs` (for a heal, its lead-in + Ability clip +
+    `ABILITY_FOLLOW_THROUGH_SECONDS`).
 - **The stomp burst.** `FUN_00434d60` uses
   `Civ/Orcs/Effects/CorpseStompBR01` when the body's owner's civ (player
   `+0x10`) is the one named `orcs` (`0x51d698`, `0x434e7b`-`0x434ea5`).
@@ -3668,7 +4130,7 @@ disassembly:
   (`0x499390`).
 - **An override uses the gear too.** When an `OverrideAttachment` tag fires
   (`0x4997fa`-`0x49982e`), its attachment comes from `FUN_00497f50(tag,
-  +0x16c)`: the first of the tag's own `<Replacement>`s whose category is
++0x16c)`: the first of the tag's own `<Replacement>`s whose category is
   active, or else the tag's `Attachment`. So a unit wearing the resistHelm
   keeps it through every clip's face. The knight's Damaged wince is the
   helm's squint, and his knockout is the helm's dead eyes.
@@ -4018,7 +4480,14 @@ disassembly:
   the only other one. A cast never pushes radially.
 - **Who.** Every unit the cast landed on. The per-target loop adds each
   one to a list (`0x5a31a8`, `0x42c70a`) after its damage, whatever a
-  shield did with the hit.
+  shield did with the hit. A body already lying in the blast goes on the
+  list too (corrected 2026-11-12, from the user's line on Hero Soldier,
+  challenge509). For a unit in state 9 the loop (`0x42c450`) only checks
+  for a stomp: Vaporize (`+0x199 & 0x80`), or AutoStomp on the square
+  aimed at. A body it doesn't stomp jumps straight to `0x42c6f9`, which
+  lists it. So the typhoon pushes bodies, and on 509 the witch's body,
+  which the soldier's rocket left on 4,2, goes onto the 6,2 Teleporter
+  square.
 - **Order.** An exchange sort on |x − cast x|, farthest first (`0x4360c7`).
   Each push lands before the next, so a unit can slide into the square the
   one ahead of it just left. Ties never interact: same distance means a
@@ -4054,18 +4523,54 @@ disassembly:
   feet point (0.85 down the tile) with no CornerOffset.
 - **The units.** A typhoon does no damage. A pushed unit plays plain
   Damaged as it slides (a no-HP hit on a moved unit, `FUN_00429d90`), in
-  0.1s, at its hit time. An unpushed one does nothing.
+  0.1s, at its hit time. A pushed body plays KnockedOutIdle (anim `0x14`)
+  instead, when its record's state is 9 (`0x43063f`-`0x430665`). That's
+  the reaction player's KO case, so it moves in a fall's 0.1s
+  (`0x44a6e0`) and lies still. An unpushed one does nothing.
 
 On "Pain Train" (challenge046) a typhoon cast at 2,3 pushes the four
 dwarves on row 3 from columns 3-6 to 5-8. The grenadier slides at about
 0.48s and the engineer at about 0.66s.
 
 Ported in `rules/src/combat.ts` (`sweepAside()`, called by
-`resolveAreaCast()` in place of the old radial push) and
-`client/src/game-controller.ts` (`TYPHOON_EFFECT`, spawned in
-`#castPower` and loaded in `#preloadEffects`; `#flinches` gives an unhurt
-pushed unit Damaged). Not confirmed: whether a body blocks a push. The
-port follows the attack shove's rule (it doesn't).
+`resolveAreaCast()` in place of the old radial push, and its
+`pushedBodies` since 2026-11-12) and `client/src/game-controller.ts`
+(`TYPHOON_EFFECT`, spawned in `#castPower` and loaded in
+`#preloadEffects`; `#flinches` gives an unhurt pushed unit Damaged;
+`#playEventReactions` slides a pushed body in KnockedOutIdle, and
+`#currentAnim` keeps it lying until then).
+
+**What a push may enter** (traced 2026-11-12). Every push goes through the
+knockback applier `FUN_00450b20`: an attack's knockback, the chieftain's
+pull, the scout's AutoKnockback and a cast's sweep. It walks a square at a
+time and asks the board's slot `0x8c` (`FUN_00478810`, vtable `0x5211d4`)
+about each square, stopping before the first it refuses (`0x450c5b`).
+`FUN_00478810(unit, square)`:
+
+- **First, for everyone** (`0x478824`): `FUN_00452fc0` refuses a square
+  off the board, or one whose grid cell holds a unit other than the one
+  being pushed (slot `0x58`, `FUN_004531d0`, the cell array at board
+  `+0x14`). Bodies are in that grid: the move check finds a body to stomp
+  through slot `0x54`, which reads the same cell through `0x58`. So **a
+  body blocks a push**, standing or lying, the same as a standing unit
+  does.
+- **Then by the pushed unit's state** (jump table `0x4788b4`/`0x4788c4`):
+  - state 9, a body: allowed. So a body goes into any empty square.
+  - states 2-5: the move check `FUN_00445430`. It refuses anything but
+    state 2. It refuses a square farther from where the unit stands than
+    its move range, unless it's a Teleporter-to-Teleporter step. It
+    refuses the other side's deploy zone (slot `0xd8`, the same ban moves
+    have). No shipped knockbackable unit has a MoveRange under 2, so the
+    range never cuts a shipped push short, but the deploy-zone ban can.
+  - state 1 (the dock): the deploy-tile check `FUN_00445610`.
+  - states 6-8: refused.
+
+Not ported. The remake lets a push pass over and land on a body: the
+attack shove's `resolveShove` uses `unitAt`, which skips bodies, and
+`sweepAside`'s blocker test skips them too. It doesn't apply the
+deploy-zone ban to pushes either. Pain Train's typhoon lines come out the
+same either way, because the farthest unit moves first. The bodies at 3,3
+and 5,3 slide clear before the engineer reaches them.
 
 ### The TF2 train (confirmed 2026-10-25)
 
@@ -4242,15 +4747,17 @@ the dragged item's type (`EntityTypeInfo+0x8`: 0 unit, 1 gear, 2 buff,
 **The Pulverizer**'s effect comes from its data: 600 physical,
 `AOEOnlyAgainstCrystals` (the executor zeroes the radius unless the target
 is a crystal), `AOEDamageConservation` ⅓ for the splash, and
-`DestroyInventoryClass="Gear: Armor"` (matched against the item `<Class>`).
+`DestroyInventoryClass="Gear: Armor"` (matched against the item `<Class>`). Aimed at a
+crystal, its whole blast also takes the crystal squares' bonus (see
+"Spells too" under the crystal squares).
 
 Ported in `client/src/deploy-targets.ts` (targeting), `rules/src/combat.ts`
 (`resolveAreaCast`'s `primaryTarget`) and `rules/src/heal.ts`
 (`resolveItemHeal`, for the consumables' `<Effect type="heal">`; the potion
 revives at 1000 × 0.1). The wraith's deploy onto a body is ported too
-(see "Wraith consume"). Not ported: the other unit-deploy extras (phantom,
-bamboo), the TF2 respawn token's revive and remote deploy, and the
-spotting-buff crystal override.
+(see "Wraith consume"), and so is the TF2 respawn token (see "The TF2
+respawn token"). Not ported: the other unit-deploy extras (phantom,
+bamboo), `RemoteDeploy`, and the spotting-buff crystal override.
 
 ### Hit reactions and big attacks (confirmed 2026-09-27)
 
@@ -4533,6 +5040,37 @@ ship Damaged, and the port falls back to it.
   - **A power cast**: the cast case runs `CCDelayTime(2.0)` then the "done"
     call on the cast's own tile (`0x4301a8`), however its hits land. The
     train hazard (`TrainHazard`) goes through `FUN_00435980` instead.
+  - **A heal**: the healer's Ability goes through the reaction player's
+    Ability case (`0x44aa27`), which builds its "done" call at `0x44aa47`
+    and puts it at the end of the sequence decoded in the raise's notes
+    ("When it finishes"): the 0.05s scale, the 0.01s turn, the Ability clip,
+    the 0.01s turn back, the prologue's delay (taken as 0). So an
+    `onUnitHealed` win starts 0.07s after the healer's Ability clip, however
+    long the crosses and number keep floating.
+  - **A dock item's equip** (confirmed 2026-11-11): executor case 6
+    (`0x42c159`) equips it with `FUN_0044bef0`. Whatever the item, that
+    ends by setting the item entity's state (`+0x30`) to 7 unless it is
+    already 7 or 10 (`0x44c3a0`-`0x44c3dd`). That includes a one-use buff
+    (ConsumeType Use, 0), which `FUN_0044c630` takes off its unit first
+    (`0x44c38c`). The Equip case of the visuals then branches on that state
+    (`0x42fa2d`), running a sequence on the item's tile node whose last
+    step is the "done" call:
+    - Not gone (7), the branch a local equip takes (`0x42fc6b`): the tile
+      moves to the unit's position. Then `CCScaleTo(0.1, 1.2)`,
+      `CCDelayTime(0.2)`, `CCSpawn(CCScaleTo(0.15, 0), CCFadeTo(0.15, 0))`,
+      `CCDelayTime(0.5)` and the "done" call (`0x42fcaa`). That's 0.95s.
+      A gear item (`<Type>gear</Type>`, type `+0x8` = 1) also gets
+      `Effects/GearUpgrade01` (`0x42fe57`).
+    - Gone (10, `0x42fa3a`): the tile moves onto the unit's node, centred
+      at z + 1000. Then `CCDelayTime(0.1)`, a 0.5s
+      `CCSpawn(CCEaseOut(CCFadeOut(0.5), 2), CCScaleTo(0.5, 1.2))`,
+      `CCDelayTime(0.5)` and the "done" call (`0x42fbae`). That's 1.1s. The
+      only writers of state 10 are `FUN_0044f810` (bodies), the cast case
+      (`0x42ca57`) and `Graveyard`'s slot 43 (`0x4861a0`); none of them
+      runs in an equip.
+    - The `<Type>` parser (`0x490b70`) numbers unit 0, gear 1, buff 2,
+      power 3. `FUN_0044bef0` takes its heal and consume path only for a
+      buff (`0x44c091`).
   - All of this runs on the scheduler, so a knockout's slow motion
     (below) stretches it.
   - `<victory/>` is `FUN_004a0710` -> `FUN_00482260`. That stops the
@@ -4545,8 +5083,8 @@ ship Damaged, and the port falls back to it.
   - So a void monk's or necromancer's winning blow leaves a crystal about
     a third of a second into its 2.46s KO, a little over a second after
     the hit counting the slow motion.
-  - Not traced: when a move, deploy or heal finishes (they have their own
-    "done" calls, at `0x449cd4`, `0x449c06` and `0x44aa47`).
+  - Not traced: when a move or deploy finishes (they have their own "done"
+    calls, at `0x449cd4` and `0x449c06`).
   - The remake still starts the attack clip as the action starts. The
     original starts it 0.06s in, after the scale and the turn, while the
     hits still count from the action's start.
@@ -4593,8 +5131,10 @@ ship Damaged, and the port falls back to it.
 Ported in `client/src/game-controller.ts` (`healthCategory`,
 `defeatedAnim`, `CRYSTAL_DESTRUCTION_EFFECT`, `#actionEndsMs`,
 `ATTACK_LEAD_IN_SECONDS`, `ATTACK_FOLLOW_THROUGH_SECONDS`,
-`CAST_ACTION_SECONDS`). Any other action still waits for every fall and
-fade to finish, as before.
+`CAST_ACTION_SECONDS`; a heal's from 2026-11-11, with
+`ABILITY_FOLLOW_THROUGH_SECONDS`, and a dock item's, `EQUIP_ACTION_SECONDS`).
+Any other action still waits for every fall and fade to finish, as before.
+Not ported: the item tile's own pop and shrink, and `GearUpgrade01`.
 
 ### iOS screen navigation (confirmed 2026-09-27)
 

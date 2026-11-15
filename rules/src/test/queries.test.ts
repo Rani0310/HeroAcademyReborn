@@ -3,6 +3,7 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
   manhattanDistance,
+  isTeleporterSquare,
   effectiveMoveRange,
   computeMoveRange,
   hasLineOfSight,
@@ -12,6 +13,7 @@ import {
   isBigAttack,
   isWounded,
   lungeLanding,
+  spikesFraction,
 } from "../queries.js";
 import {
   createUnit,
@@ -75,6 +77,80 @@ test("effectiveMoveRange: a Speed premium square under the unit adds its bonus",
   );
 });
 
+test("effectiveMoveRange: each buff's MoveRange bends it after the square, in order, truncated after each - the sandvich's +2", () => {
+  const sandvich = buffSpec({
+    name: "tf2-sandwich",
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+      // Another stat's effect leaves it be.
+      { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+    ],
+    consume: "onMove",
+  });
+  const unit = createUnit("u", unitStats({ moveRange: 3 }), 0, 2, 2);
+  unit.buffs.push({ spec: sandvich, sourceUnitId: unit.id });
+  equal(effectiveMoveRange(gameState([unit]), unit), 5);
+
+  // No shipped buff multiplies it, but one would apply after the ones
+  // before it, truncating: (3 + 2 + 2) x 1.5 = 10.5 -> 10 on a Speed
+  // square, where the square counts first. Square last would be 9; the
+  // buffs the other way round, 3 x 1.5 = 4 then + 2 + 2 = 8.
+  const stretch = buffSpec({
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "multiply", value: 1.5 },
+    ],
+  });
+  unit.buffs.push({ spec: stretch, sourceUnitId: unit.id });
+  equal(
+    effectiveMoveRange(
+      gameState([unit], { premiumTiles: [{ type: "Speed", x: 2, y: 2 }] }),
+      unit,
+    ),
+    10,
+  );
+});
+
+test("computeMoveRange: a sandvich's +2 reaches two squares further", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  unit.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+      ],
+      consume: "onMove",
+    }),
+    sourceUnitId: unit.id,
+  });
+  const range = computeMoveRange(gameState([unit]), unit);
+  ok(range.has("3,0"));
+  ok(range.has("1,2"));
+  ok(!range.has("4,0"));
+});
+
+test("spikesFraction: each buff's Spikes in order, truncated after each, as a float32 share capped at 1", () => {
+  const spikes = (mode: "add" | "multiply", value: number) => ({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "spikes", mode, value },
+        // Another stat's effect leaves it be.
+        { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+      ],
+    }),
+    sourceUnitId: 0,
+  });
+  equal(spikesFraction({ buffs: [] }), 0);
+  // The spike armor's 33 x 0.01f, a hair under 0.33.
+  equal(spikesFraction({ buffs: [spikes("add", 33)] }), 0.32999998331069946);
+  // 33 x 1.5 = 49.5 -> 49, + 33 = 82; untruncated it would be 82.5.
+  equal(
+    spikesFraction({
+      buffs: [spikes("add", 33), spikes("multiply", 1.5), spikes("add", 33)],
+    }),
+    Math.fround(82 * Math.fround(0.01)),
+  );
+  equal(spikesFraction({ buffs: [spikes("add", 150)] }), 1);
+});
+
 test("computeMoveRange: a Speed square extends the BFS by its bonus", () => {
   const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
   const reach = computeMoveRange(
@@ -98,6 +174,75 @@ test("computeMoveRange: BFS out to moveRange, staying on the board", () => {
   ok(!reach.has("0,0")); // its own tile isn't a destination
   ok(!reach.has("-1,0")); // off board
   equal(reach.size, 2);
+});
+
+/** Teleporter squares at these tiles, spelled the way the boards do (both spellings ship). */
+const teleporters = (...tiles: [number, number][]) =>
+  tiles.map(([x, y], i) => ({
+    type: i % 2 ? "Teleporter" : "teleporter",
+    x,
+    y,
+  }));
+
+test("isTeleporterSquare: only a Teleporter square, in either case", () => {
+  const state = gameState([], {
+    premiumTiles: [
+      ...teleporters([1, 1], [5, 3]),
+      { type: "Speed", x: 2, y: 2 },
+    ],
+  });
+  equal(isTeleporterSquare(state, 1, 1), true);
+  equal(isTeleporterSquare(state, 5, 3), true);
+  equal(isTeleporterSquare(state, 2, 2), false, "another kind of square");
+  equal(isTeleporterSquare(state, 1, 2), false, "no square");
+});
+
+test("computeMoveRange: from a Teleporter square, every other one however far, on top of its walk", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], {
+      premiumTiles: [
+        ...teleporters([0, 0], [8, 4], [4, 2]),
+        { type: "Speed", x: 6, y: 0 },
+      ],
+    }),
+    unit,
+  );
+  deepEqual([...reach].sort(), ["0,1", "1,0", "4,2", "8,4"]);
+});
+
+test("computeMoveRange: off a Teleporter square, the far ones are out of reach", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 1, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: teleporters([0, 0], [8, 4]) }),
+    unit,
+  );
+  ok(reach.has("0,0"), "an adjacent one is still a plain step");
+  ok(!reach.has("8,4"));
+});
+
+test("computeMoveRange: a far Teleporter square must be free, or hold a body to stomp", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const standing = createUnit("s", unitStats(), 1, 8, 4);
+  const body = createUnit("b", unitStats(), 1, 8, 0);
+  body.knockedOut = true;
+  const reach = computeMoveRange(
+    gameState([unit, standing, body], {
+      premiumTiles: teleporters([0, 0], [8, 4], [8, 0]),
+    }),
+    unit,
+  );
+  ok(!reach.has("8,4"), "a standing unit's");
+  ok(reach.has("8,0"), "a body's");
+});
+
+test("computeMoveRange: a unit with no move range can't teleport either", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 0 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: teleporters([0, 0], [8, 4]) }),
+    unit,
+  );
+  equal(reach.size, 0);
 });
 
 test("computeMoveRange: can pass through an occupied tile but not stop on it", () => {

@@ -95,7 +95,8 @@ function dartsOut(target: string, hp: number, ap: number, ko: number): Step {
 
 /**
  * The Taoist revives the Shadow, at 100 HP: heal Power x the RoleBonus x
- * hpMultiplier 0.25. A revive takes one off the knockout count.
+ * hpMultiplier 0.25. A revive takes nothing off the knockout count: the
+ * original's only counts up (re/README.md "onKO").
  */
 const REVIVES_SHADOW: Step = {
   ...step(2, {
@@ -113,11 +114,11 @@ const REVIVES_SHADOW: Step = {
     ],
     flyouts: [`+100 over ${SHADOW}`],
   }),
-  koCount: [2, 1],
+  koCount: [2, 2],
 };
 
 /** The Shadow, weak now, raises the scout. The Step shows the old unit gone; the new one takes the same label. */
-const RAISES_SCOUT: Step = after(1, 1, {
+const RAISES_SCOUT: Step = after(1, 2, {
   units: { [SCOUT]: { removed: true } },
   clips: {
     [SHADOW]: ["IdleActive", "Ability", "IdleWeak"],
@@ -150,7 +151,7 @@ function stomps(
       sounds: [SELECT, PONDER, STEPS, ...(vanishes ? [VANISH] : []), STOMP],
     }),
     ap: [1, 1],
-    koCount: [1, 1],
+    koCount: [2, 2],
   };
 }
 
@@ -169,7 +170,7 @@ const BAMBOO_LANDS: Step = winning(
         STOMP,
       ],
     }),
-    koCount: [1, 1],
+    koCount: [2, 2],
   },
   [SHADOW, TAOIST, MONK, POISONER, SWORD, SCOUT, BAMBOO],
 );

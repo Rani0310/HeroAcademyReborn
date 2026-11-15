@@ -2,7 +2,7 @@ import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import type { Hit } from "./combat.js";
 import { inBounds, unitAt, enemyUnitsOf, maxHpOf } from "./state.js";
-import { effectiveStat } from "./buffs.js";
+import { effectiveStat, applyStatEffects } from "./buffs.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
 // see ../../src/rules.js and re/README.md ("Combat/targeting system") for
@@ -18,6 +18,12 @@ export function manhattanDistance(a: GridPos, b: GridPos): number {
  * of any unit standing on this square by 2" (the original's own tooltip,
  * HeroAcademySteam/itactics/en.lproj/Localizable.strings). Speed isn't a combat StatKey so
  * it lives here rather than in effectiveStat().
+ *
+ * Then each buff it carries bends it, in the order they went on, truncated
+ * after each - the sandvich's +2 (`modifyStat` target `MoveRange`). The
+ * original's move-range getter FUN_0044de70 does the square first
+ * (0x44decb), then runs every buff's effects on target 16 through
+ * FUN_0048ce00 (0x44ded0-0x44df89). It asks no auras.
  */
 export function effectiveMoveRange(state: GameState, unit: Unit): number {
   const onSpeedTile = state.premiumTiles.some(
@@ -26,7 +32,22 @@ export function effectiveMoveRange(state: GameState, unit: Unit): number {
   const bonus = onSpeedTile
     ? (state.settings.premiumTileAmounts.speed ?? 0)
     : 0;
-  return unit.stats.moveRange + bonus;
+  let range = unit.stats.moveRange + bonus;
+  for (const { spec } of unit.buffs) {
+    range = Math.trunc(applyStatEffects(range, spec, "moveRange"));
+  }
+  return range;
+}
+
+/** Whether (x, y) is a Teleporter premium square. */
+export function isTeleporterSquare(
+  state: GameState,
+  x: number,
+  y: number,
+): boolean {
+  return state.premiumTiles.some(
+    (t) => t.x === x && t.y === y && t.type.toLowerCase() === "teleporter",
+  );
 }
 
 /**
@@ -34,6 +55,13 @@ export function effectiveMoveRange(state: GameState, unit: Unit): number {
  * outward from its position, up to its MoveRange in steps. Occupied
  * tiles can be passed through (they don't block traversal) but can't
  * be the tile the unit ends its move on.
+ *
+ * A unit standing on a Teleporter square can also move to any other one,
+ * however far ("move instantly to any other Teleporter square"). The
+ * original's move check (FUN_00445430) takes a move that's within range,
+ * or one from a Teleporter (premium type 7) to another by a unit whose
+ * move range is above 0 (0x4454bf-0x4454e8). Either way the square must be
+ * free or hold a body to stomp.
  * @returns "x,y" keys
  */
 export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
@@ -62,6 +90,14 @@ export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
       stepsToReach.set(key, steps + 1);
       queue.push(next);
       if (!unitAt(state, next.x, next.y)) reachable.add(key); // can pass through but not stop on an occupied tile
+    }
+  }
+  if (range > 0 && isTeleporterSquare(state, unit.x, unit.y)) {
+    // Its own square isn't free: it's standing on it.
+    for (const { x, y } of state.premiumTiles) {
+      if (isTeleporterSquare(state, x, y) && !unitAt(state, x, y)) {
+        reachable.add(`${x},${y}`);
+      }
     }
   }
   return reachable;
@@ -123,8 +159,9 @@ export function blockerOf(
  * Whether `unit` can reach `to` without an enemy standing in the way (see
  * blockerOf). An attack with `ignoresBlockers` skips the check (the original
  * also skips it for `pierceMultiplier > 0`, which only the TF2 pyro sets,
- * and it carries `ignoresBlockers` too). Attacks and heals share it, as they
- * share the original's targeting check FUN_00444aa0.
+ * and it carries `ignoresBlockers` too). Only attacks have it - the
+ * original's attack targeting check, FUN_00444aa0. A heal doesn't (see
+ * heal.ts computeHealTargets).
  */
 export function hasLineOfSight(
   state: GameState,
@@ -251,6 +288,22 @@ export function mitigate(
       : effectiveStat(state, defender, "defense");
   const blocked = Math.fround(Math.min(1, stat * MITIGATION_PER_POINT));
   return Math.trunc((1 - blocked) * incoming);
+}
+
+/**
+ * The share of the HP a hit takes off `unit` that its spikes send back at
+ * the attacker: the spike armor's 33 gives 0.33. The original's
+ * FUN_0044dad0 starts from 0 and runs each buff it carries through its
+ * effects on target 11 (Spikes), truncating after each, then returns
+ * min(1, that x the same 0.01 mitigation uses), as a float32. No auras,
+ * and no type's own.
+ */
+export function spikesFraction(unit: Pick<Unit, "buffs">): number {
+  let spikes = 0;
+  for (const { spec } of unit.buffs) {
+    spikes = Math.trunc(applyStatEffects(spikes, spec, "spikes"));
+  }
+  return Math.fround(Math.min(1, spikes * MITIGATION_PER_POINT));
 }
 
 /** The HP fraction at or below which a unit is Wounded (0x51f190). */

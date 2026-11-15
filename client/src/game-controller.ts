@@ -15,6 +15,7 @@ import {
   inBounds,
   cloneState,
   computeMoveRange,
+  isTeleporterSquare,
   computeAttackTargets,
   manhattanDistance,
   resolveAttack,
@@ -37,6 +38,7 @@ import {
   applyStartingHealth,
   maxHpOf,
   stompUnder,
+  consumeBuffs,
   apForStomp,
   resolveItemHeal,
   assaultSquareCount,
@@ -100,6 +102,7 @@ import type {
 } from "./render.js";
 import type { BitmapFont, Tag } from "@heroacademy/assets";
 import { PuzzleEngine } from "./puzzle-engine.js";
+import type { TriggerCounts } from "./puzzle-engine.js";
 import { HUMAN_PLAYER } from "./config.js";
 import {
   computeBlockedTargets,
@@ -212,6 +215,8 @@ import {
 } from "./teleport-swap.js";
 import type { TeleportSchedule } from "./teleport-swap.js";
 import {
+  ACTOR_FLYOUT_EXTRA_SECONDS,
+  DAMAGE_FLYOUT_DELAY_SECONDS,
   SHOVE_SECONDS,
   attackAnim,
   arcingHop,
@@ -225,6 +230,16 @@ import {
 } from "./hit-reaction.js";
 
 /** One unit's current animation: what's playing, since when, and (Move only) the walk it's interpolating. */
+/** One undo point: the rules state, and what lives on the controller beside it - the dock, the chest, and the units respawned into the dock (see #dockUnits). */
+interface HistoryEntry {
+  state: GameState;
+  hand: Rack;
+  deck: string[];
+  dockUnits: Map<number, Unit>;
+  /** What the script's triggers had counted before the action, for an undo to put back - see PuzzleEngine.restoreCounts. */
+  triggerCounts: TriggerCounts;
+}
+
 interface UnitAnim {
   name: AnimName;
   startMs: number;
@@ -416,6 +431,8 @@ interface ActiveCastEffect {
  * see #loadAndPushCastEffect.
  */
 type EffectPlacement = {
+  /** On a dock tile instead of a board tile - see render.ts's CastEffectDraw.dock. */
+  dock?: { slot: number; art: { x: number; y: number } };
   /** The point, in puppet units from the tile's centre (+y down). Absent: the centre itself, a unit's position - where the plain spawner puts a stomp, a crystal's destruction or a wraith's entrance (each caller hands it the unit node's getPosition, e.g. 0x434ec7), and a power its effect (the cast tile's centre, board vtable 0x38, 0x430852). */
   offsetUnits?: { x: number; y: number };
   facing?: 1 | -1;
@@ -653,8 +670,10 @@ function healthBarOpacity(show: HealthBarShow, nowMs: number): number | null {
 // the time it's given and runs FUN_00431a00 at the same moment. That puts
 // Effects/SoulLeech01 on an attacker healing off its own leech, and three
 // floating HealingCross.png sprites on any other unit it heals (see
-// HEAL_CROSS_OFFSETS_POINTS). The remake draws the crosses for a power's
-// TransferToAllies (Soul Harvest) only so far.
+// HEAL_CROSS_OFFSETS_POINTS). A heal and a dock item also run FUN_00431a00
+// themselves, earlier, so most of what they heal gets two sets (see #heal
+// and EQUIP_HEAL_CROSS_SECONDS). The remake draws the crosses for those
+// and for a power's TransferToAllies (Soul Harvest); SoulLeech01 not yet.
 // The floating damage/heal numbers' two bitmap fonts, named exactly as the
 // original names them where it builds its label pool (10 of each):
 //   CCLabelBMFont::labelWithString("+300", "damageflyout.fnt")
@@ -691,6 +710,27 @@ const HEAL_CROSS_MIN_SCALE = 0.1;
 const HEAL_CROSS_GROW_SECONDS = 0.15;
 /** When a unit a power heals reacts, rather than as the blast reaches it: the cast visuals give a record whose HP went up 1.0s (0x4302b7). */
 const CAST_HEAL_SECONDS = 1;
+/**
+ * When a dock item heals or revives a unit: the Equip case of the action
+ * visuals (FUN_0042d720) puts FUN_00431a00's plus signs on it 0.25s after
+ * it's dropped (0x52c1cc, 0x42ff94), and gives its number at 0.5s
+ * (0x51f190, 0x42ff33), which brings a second set HEAL_NUMBER_LAG_SECONDS
+ * on. The remake still shows that number at once; only the crosses wait.
+ */
+const EQUIP_HEAL_CROSS_SECONDS = 0.25;
+const EQUIP_HEAL_NUMBER_SECONDS = 0.5;
+/**
+ * How long a dock item's equip takes to finish, in game seconds. The Equip
+ * case of FUN_0042d720 runs a sequence on the item's own tile: a 0.1s
+ * CCScaleTo to 1.2, a 0.2s CCDelayTime, a 0.15s shrink to nothing as it
+ * fades out (a CCSpawn of CCScaleTo and CCFadeTo), a 0.5s CCDelayTime, and
+ * then the "done" call (0x42fcaa) that finishes the action (#actionEndsMs).
+ * That's its branch for an item left equipped: FUN_0044bef0 sets state 7
+ * on every item it equips, a one-use one included (0x44c3dd). The other
+ * branch, for an item already gone (state 10, 0x42fa2d), isn't one an
+ * equip leaves.
+ */
+const EQUIP_ACTION_SECONDS = 0.1 + 0.2 + 0.15 + 0.5;
 /** Where a shot's `<ImpactEffect>` is put, in puppet units from its target's tile centre (+y down): the spot the shot lands on, the target's position 8 points up (FUN_00432a10 at 0x432ced, the point it hands the plain spawner at 0x433350). */
 const IMPACT_EFFECT_AT = {
   x: 0,
@@ -807,6 +847,32 @@ const TYPHOON = "typhoon";
  * (0x430822).
  */
 const TYPHOON_EFFECT = "Civ/Orcs/Effects/Typhoon01";
+/**
+ * A move from one Teleporter square to another. The Move case of
+ * FUN_0042d720 checks the two squares, not the distance (0x42dcf7-0x42dd3b),
+ * and hands such a move to FUN_00431670 instead of the walk. That runs a
+ * sequence on the unit's node:
+ * - a 0.2s CCScaleTo to 1, which only waits;
+ * - a 0.1s CCFadeOut;
+ * - 0.001s CCMoveTos off the board and onto the far square;
+ * - a 0.001s CCFadeIn;
+ * - its Deploy clip (anim type 6);
+ * - a 0.4s CCDelayTime (TELEPORTER_DONE_SECONDS), then the "done" call that
+ *   finishes the move.
+ * It also spawns Effects/Teleport01 (named at 0x51d454) at once on both
+ * squares, TELEPORT_EFFECT_DROP_POINTS below each square's centre (board
+ * vtable 0x38, 0x52c268) and in front of the unit (its z + 10). It writes
+ * its delay, 0, back as the move's time (0x431943), so what the Move case
+ * times to the walk - the stomp, the crystals, the auras - happens at once.
+ */
+const TELEPORTER_SCHEDULE: TeleportSchedule = {
+  vanish: 0.2,
+  fade: 0.1,
+  arrive: 0.2 + 0.1 + 0.001 + 0.001 + 0.001,
+};
+const TELEPORTER_DONE_SECONDS = 0.4;
+const TELEPORT_EFFECT = "Effects/Teleport01";
+const TELEPORT_EFFECT_DROP_POINTS = 12;
 /** The witch's corpse explosion, on the body: plain `.Puppet`s named in the binary at 0x51d2fc, and 0x51d2d0 for a big attack (0x42efae). */
 const WITCH_CORPSE_EXPLOSION = "Civ/Orcs/Effects/WitchCorpseExplosion01";
 const WITCH_CORPSE_EXPLOSION_BIG = "Civ/Orcs/Effects/WitchCorpseExplosionBig01";
@@ -1306,8 +1372,8 @@ export class GameController {
   allyAbilityTargets: Unit[] = [];
   /** "x,y" keys of deploy-zone tiles a readied hand tile can be placed on right now (empty ones) - empty unless #selectedHandIndex is set. */
   deployTargets: Set<string> = new Set();
-  /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside). */
-  history: { state: GameState; hand: Rack; deck: string[] }[] = [];
+  /** full GameState + hand snapshots for undo (hand lives on this controller, not in GameState, so it's snapshotted alongside, with its respawned units - see #dockUnits). */
+  history: HistoryEntry[] = [];
   /** Puppet + clips per unit type name, populated asynchronously by start(). */
   #animatedPuppets: Map<string, AnimatedPuppet> = new Map();
   #puppetPaths: Map<string, string>;
@@ -1333,6 +1399,16 @@ export class GameController {
   #boardArtFile: string | null;
   /** The human player's dock/hand tile types, in order (see PuzzleData.hand) - render.ts draws the first few onto the dock. Their puppets load alongside the board units' in #loadPuppets(). */
   #hand: Rack;
+  /**
+   * The units the TF2 respawn token sent back to the dock, by the slot
+   * their tile is in. The original moves the entity itself into the dock
+   * (rules' respawnCast), so it comes back as itself when it's deployed
+   * again: its bonus max HP, the HP the respawn left it on, its consumed
+   * souls (see #deploy). A slot's entry goes with its tile.
+   */
+  #dockUnits = new Map<number, Unit>();
+  /** When each respawned tile started its Revived clip in the dock, by slot - see render()'s hand poses. */
+  #dockRevivals = new Map<number, number>();
   /** database.xml stats by type name - kept so render() can tell a hand tile's `<Type>` (unit vs. gear/buff), which changes how it's anchored on the dock, and so #deploy() can build the unit. */
   #database: Map<string, UnitStats>;
   /** database.xml `<Type>gear/buff/power</Type>` entities by name - what deploying a non-unit dock tile actually does (see PowerupInfo). Absent from this map = a plain unit, deployed the old way. */
@@ -1482,7 +1558,8 @@ export class GameController {
    * swap's timing (see teleport-swap.ts), counted from `startMs`.
    * applyAllyAbilityResult has already put it on its new tile in rules
    * state; until `schedule.arrive` render() keeps drawing it on `from` -
-   * fading out there, then not at all.
+   * fading out there, then not at all. A move between Teleporter squares
+   * goes through here too, on TELEPORTER_SCHEDULE.
    */
   #teleports: Map<
     number,
@@ -1684,17 +1761,22 @@ export class GameController {
   /** #animMs when the challenge was won or lost, i.e. when the celebration started. Null while it is still being played - and back to null if an undo takes the game back out of its ending. */
   #gameOverStartMs: number | null = null;
   /**
-   * #animMs when the latest action finishes, for an attack or a cast;
-   * null after any other kind of action. The original only hands an
-   * action's knockouts to the puzzle triggers - and so only starts the
-   * ending they set off - once the action's acting entity reports it's
-   * done: a CCCallFuncND (0x4367f0) at the end of its sequence calls the
-   * Game's slot 4 (FUN_00456c50), which finishes the record
+   * #animMs when the latest action finishes, for an attack, a heal, a dock
+   * item's equip, a teleport or a cast; null after any other kind of
+   * action (or a train sets it - see #sendTrains). The original only hands
+   * an action's knockouts and heals to the puzzle triggers - and so only
+   * starts the ending they set off - once the action's acting entity
+   * reports it's done: a CCCallFuncND (0x4367f0) at the end of its sequence
+   * calls the Game's slot 4 (FUN_00456c50), which finishes the record
    * (FUN_0042a920) and dispatches it (FUN_0049f7b0). For an attack that's
    * the attacker's sequence around its clip (ATTACK_LEAD_IN_SECONDS,
-   * ATTACK_FOLLOW_THROUGH_SECONDS), for a cast a flat CAST_ACTION_SECONDS,
-   * so a crystal's destruction is still playing when the celebration
-   * starts. Both are game time, which a knockout's slow motion stretches.
+   * ATTACK_FOLLOW_THROUGH_SECONDS), for a heal the healer's around its
+   * Ability (ABILITY_FOLLOW_THROUGH_SECONDS), for an equip the item tile's
+   * own (EQUIP_ACTION_SECONDS), for a teleport the unit's
+   * (TELEPORTER_SCHEDULE), for a cast a flat
+   * CAST_ACTION_SECONDS, so a crystal's destruction is still playing when
+   * the celebration starts. All are game time, which a knockout's slow
+   * motion stretches.
    */
   #actionEndsMs: number | null = null;
   /** The celebration puppets for this frame's outcome, in draw order - resolved from GAME_OVER_EFFECT_PUPPETS once the game ends (they are preloaded in the background from start(), so this is usually already a cache hit). */
@@ -2059,6 +2141,11 @@ export class GameController {
         : []),
       ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
       ...this.#trainPuppetPaths(),
+      ...(this.game.premiumTiles.some((t) =>
+        isTeleporterSquare(this.game, t.x, t.y),
+      )
+        ? [TELEPORT_EFFECT]
+        : []),
     ]);
     for (const typeName of this.#boardTypeNames()) {
       if (typeName === WRAITH) directPaths.add(WRAITH_SPAWN_EFFECT);
@@ -2066,10 +2153,16 @@ export class GameController {
         directPaths.add(AP_STOMP_EFFECT);
         directPaths.add(AP_REGEN_EFFECT);
       }
-      // The respawn token (a power, never deployed as a unit) is free too,
-      // so it loads this for nothing.
+      // The respawn token is free too, and its respawn shows it as well,
+      // with the revive's splashes (see #dockRespawned).
       if (this.#database.get(typeName)?.deployCost === 0) {
         directPaths.add(AP_SPAWN_EFFECT);
+      }
+      if (this.#powerups.get(typeName)?.respawn) {
+        for (const entity of [REVIVE_BACK_ENTITY, REVIVE_FRONT_ENTITY]) {
+          const path = this.#puppetPaths.get(entity);
+          if (path) directPaths.add(path);
+        }
       }
       if (typeName === TYPHOON) directPaths.add(TYPHOON_EFFECT);
       if (this.#database.get(typeName)?.victoryUnit) {
@@ -3417,14 +3510,23 @@ export class GameController {
       if (!puppet) return;
       const selected =
         i === this.#selectedHandIndex && this.#handSelectStartMs !== null;
+      // A respawned tile plays its Revived clip through once as it lands.
+      const revivedMs = this.#dockRevivals.get(i);
+      const reviving =
+        revivedMs !== undefined &&
+        this.#animMs - revivedMs < clipDuration(puppet, "Revived") * 1000;
       const clip: AnimName = selected
         ? "Select"
-        : this.tilesAsleep
-          ? "Sleep"
-          : "IdleFull";
+        : reviving
+          ? "Revived"
+          : this.tilesAsleep
+            ? "Sleep"
+            : "IdleFull";
       const elapsed = selected
         ? (this.#animMs - (this.#handSelectStartMs as number)) / 1000
-        : this.#animMs / 1000;
+        : reviving
+          ? (this.#animMs - revivedMs) / 1000
+          : this.#animMs / 1000;
       const dur = clipDuration(puppet, clip);
       const localT = dur > 0 ? elapsed % dur : 0;
       handPoses.set(
@@ -4461,11 +4563,11 @@ export class GameController {
     }
     if (this.#gameOverStartMs !== null) return;
     // Rules state says the challenge is over the instant the killing blow
-    // resolves, which is well before anything on screen agrees. An attack
-    // or a cast ends it as its action finishes - see #actionEndsMs - with
-    // the beaten maybe still falling and a crystal still blowing apart. Any
-    // other action (a move, a stomp) waits for the board to settle, which
-    // isn't traced in the original.
+    // resolves, which is well before anything on screen agrees. An attack,
+    // a heal, an equip, a teleport or a cast ends it as its action finishes
+    // - see #actionEndsMs - with the beaten maybe still falling and a
+    // crystal still blowing apart. Any other action (a walk, a stomp) waits
+    // for the board to settle, which isn't traced in the original.
     const ready =
       this.#actionEndsMs !== null
         ? this.#animMs >= this.#actionEndsMs
@@ -4775,7 +4877,8 @@ export class GameController {
         const isMove = anim.name === "Move" && anim.from && anim.to;
         // A knockback rides its flinch (any of the Damaged clips - see
         // hit-reaction.ts - or KnockedOut fall, or Death for a unit that
-        // dies on knockout, if the hit was lethal) but also carries a
+        // dies on knockout, if the hit was lethal, or KnockedOutIdle for a
+        // body a cast's push moves) but also carries a
         // from/to, so the sprite moves to the tile applyAttackResult
         // already put it on (see #attack). The move starts with the clip
         // and eases across in its own short time (shoveSeconds), not the
@@ -4785,7 +4888,8 @@ export class GameController {
         const isShove =
           (isDamagedAnim(anim.name) ||
             anim.name === "KnockedOut" ||
-            anim.name === "Death") &&
+            anim.name === "Death" ||
+            anim.name === "KnockedOutIdle") &&
           !!anim.from &&
           !!anim.to;
         // A chieftain's lunge rides his AttackMove the same way, eased in
@@ -4919,11 +5023,13 @@ export class GameController {
         // ...except a unit waiting on its own Revived clip, which is still
         // lying there - standing it up would be early, exactly the thing
         // #pendingRevives exists to prevent. Same for a stomped body
-        // waiting on its Death clip until its stomper lands.
+        // waiting on its Death clip until its stomper lands, and a body
+        // waiting on a cast's push.
         const pending = this.#pendingRevives.get(unit.id);
         const lying =
           (pending !== undefined && animMs < pending) ||
-          this.#fadingBodies.some((b) => b.unit === unit && b.lying);
+          this.#fadingBodies.some((b) => b.unit === unit && b.lying) ||
+          anim.name === "KnockedOutIdle";
         const waiting: AnimName = lying
           ? "KnockedOutIdle"
           : this.#standingPose(unit, puppet, animMs);
@@ -5365,6 +5471,8 @@ export class GameController {
     );
     this.#deck = dealt.deck;
     this.#hand = dealt.hand;
+    this.#dockUnits.clear();
+    this.#dockRevivals.clear();
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
@@ -5451,6 +5559,10 @@ export class GameController {
     const result = returnTileToChest(this.#deck, this.#hand, index);
     this.#deck = result.deck;
     this.#hand = result.hand;
+    // The chest only holds type names: a respawned unit swapped into it
+    // comes back out as a fresh one.
+    this.#dockUnits.delete(index);
+    this.#dockRevivals.delete(index);
     this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
     playSound(DOOR_SWAP_SOUND);
     this.#clearHandSelection();
@@ -5511,7 +5623,7 @@ export class GameController {
   }
 
   /** Puts `snapshot` back as the live state and drops every in-flight animation - the shared tail of undo() and resetTurn(). */
-  #restore(snapshot: { state: GameState; hand: Rack; deck: string[] }): void {
+  #restore(snapshot: HistoryEntry): void {
     // Mutate the existing `game` object in place rather than reassigning
     // `this.game` - PuzzleEngine was constructed with a reference to this
     // exact object, and swapping it out from under that reference would
@@ -5527,6 +5639,8 @@ export class GameController {
     // Hand lives on this controller, not in GameState - restore it from the
     // same snapshot so an undone deploy puts the tile back on the dock.
     this.#hand = snapshot.hand;
+    this.#dockUnits = snapshot.dockUnits;
+    this.#dockRevivals.clear();
     // Same for the chest behind the door - an undone swap has to put the
     // tile it swapped away back where it came from.
     this.#deck = snapshot.deck;
@@ -5590,6 +5704,9 @@ export class GameController {
     this.#snapPoolBars();
     this.#clearHandSelection();
     this.#deselect();
+    // The knockouts and heals the script had counted before the undone
+    // action count still, rather than starting again as the original's do.
+    this.engine.restoreCounts(snapshot.triggerCounts);
     this.engine.checkSectionTriggers(/* justUndid */ true);
     this.#refresh();
   }
@@ -5824,9 +5941,18 @@ export class GameController {
         this.#clearHandSelection();
         return;
       }
+      const respawned = this.#dockUnits.get(handIndex);
       this.#consumeHandSlot(handIndex, cost);
       const before = positionsOf(this.game);
       const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+      if (respawned) {
+        // The original deploys the same entity it sent to the dock (see
+        // #dockUnits): what the respawn left it with comes back with it.
+        unit.maxHp = respawned.maxHp;
+        unit.hp = respawned.hp;
+        unit.soulsConsumed = respawned.soulsConsumed;
+        unit.charge = respawned.charge;
+      }
       const raging = this.#ragingIds();
       const { stomped, enraged } = stompUnder(this.game, unit, x, y);
       this.#stomp(stomped, x, y, 0, unit, cost);
@@ -5893,6 +6019,8 @@ export class GameController {
     // shuffle along - and stays that way until the turn ends and the door
     // throws a replacement into it.
     this.#hand = this.#hand.map((tile, i) => (i === handIndex ? null : tile));
+    this.#dockUnits.delete(handIndex);
+    this.#dockRevivals.delete(handIndex);
     this.game.ap -= cost;
   }
 
@@ -5946,8 +6074,23 @@ export class GameController {
     if (!revived && info.equipAnim && isEquipAnimName(info.equipAnim)) {
       this.#playAnim(target, info.equipAnim);
     }
-    if (healed) this.#playEventReactions(healed.events, () => 0);
+    if (healed) {
+      this.#playEventReactions(healed.events, () => 0);
+      // Two sets of plus signs (see EQUIP_HEAL_CROSS_SECONDS) on a unit the
+      // item healed or stood back up - its one event, if any: a unit it
+      // found at full health gained nothing, and the Equip case skips that
+      // (FUN_0042d720 at 0x42fefd).
+      for (const { unitId } of healed.events) {
+        const unit = this.#unitById(unitId)!;
+        this.#spawnHealCrosses(unit, EQUIP_HEAL_CROSS_SECONDS);
+        this.#spawnHealCrosses(
+          unit,
+          EQUIP_HEAL_NUMBER_SECONDS + HEAL_NUMBER_LAG_SECONDS,
+        );
+      }
+    }
     this.#syncCrystalDebuffs(CRYSTAL_DEBUFF_EQUIP_SECONDS);
+    this.#actionEndsMs = this.#animMs + EQUIP_ACTION_SECONDS * 1000;
     this.ui.log(
       revived
         ? `${typeName} revives ${target.typeName}. AP: ${this.game.ap}`
@@ -5993,12 +6136,21 @@ export class GameController {
         aoeDamageConservation: info.attack.aoeDamageConservation,
         transferToAllies: info.transferToAllies ?? undefined,
         bonusRange: info.bonusRange,
+        // The token's own slot is free by now, as the original takes the
+        // power out of the dock before it casts (0x42c18b).
+        respawn: info.respawn
+          ? { room: this.#hand.filter((tile) => tile === null).length }
+          : undefined,
       },
     );
     // A cast has no attacker, so it's never a big attack.
     const flinchOf = this.#flinches(result.hits, info.damageType, false);
     const buffsBefore = this.#buffsNow();
+    const docked = result.respawned
+      .filter((r) => r.toDock)
+      .map((r) => this.#unitById(r.unitId)!);
     const died = applyAreaCastResult(this.game, result);
+    for (const unit of docked) this.#dockRespawned(unit);
     // The Pulverizer's other half: a direct hit on a unit destroys the gear
     // it wears of `destroysGearClass` ("Gear: Armor").
     const strip = info.destroysGearClass;
@@ -6014,9 +6166,14 @@ export class GameController {
 
     const totalDamage = result.hits.reduce((sum, h) => sum + h.damage, 0);
     this.ui.log(
-      `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
-        `(placeholder formula). AP: ${this.game.ap}`,
+      info.respawn
+        ? `${typeName} is played at (${x},${y}). AP: ${this.game.ap}`
+        : `${typeName} explodes at (${x},${y}) for ${totalDamage} total damage ` +
+            `(placeholder formula). AP: ${this.game.ap}`,
     );
+    for (const unit of docked) {
+      this.ui.log(`${unit.typeName} respawns into the dock.`);
+    }
     // The caster's side, each taking its share of what the blast took
     // (Soul Harvest). One the share heals or revives reacts a second after
     // the cast, its number and plus signs a moment later.
@@ -6065,6 +6222,64 @@ export class GameController {
         events: result.events,
       },
       CAST_ACTION_SECONDS,
+    );
+  }
+
+  /**
+   * Puts `unit`, which a respawn cast just took off the board (rules'
+   * respawnCast), into the lowest free dock slot, a tile again, and shows
+   * it arriving there at once. Its view is moved to the slot (the cast
+   * visuals for a record now in state 1, FUN_0042d720 at 0x430513-0x4305a4,
+   * all at no delay), where it plays anim 24, Revived. `FUN_00431e90` puts
+   * the revive's back and front splashes on it (see reviveSplashPoint),
+   * and APSpawn01, the "+AP", is spawned on its node in front of it.
+   */
+  #dockRespawned(unit: Unit): void {
+    const slot = this.#hand.indexOf(null);
+    this.#hand = this.#hand.map((tile, i) =>
+      i === slot ? unit.typeName : tile,
+    );
+    this.#dockUnits.set(slot, unit);
+    this.#dockRevivals.set(slot, this.#animMs);
+    // Its clip's sound comes with it: every shipped Revived clip's is at
+    // 0 (Game_Revive, or the Shaolin's JiangHu_Revive).
+    const puppet = this.#animatedPuppets.get(unit.typeName);
+    for (const sound of crossedSoundTags(
+      puppet?.soundTags.Revived,
+      undefined,
+      0,
+    )) {
+      playSound(sound);
+    }
+    const anchor = this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    // A tile with no puppet draws nothing, so neither do its effects.
+    if (!puppet) return;
+    const dock = { slot, art: artOffset(puppet, anchor, 1) };
+    const splash = { dock, offsetUnits: reviveSplashPoint(puppet, anchor) };
+    for (const [entity, layer] of [
+      [REVIVE_BACK_ENTITY, "back"],
+      [REVIVE_FRONT_ENTITY, "front"],
+    ] as const) {
+      void this.#loadAndPushCastEffect(
+        this.#puppetPaths.get(entity) ?? null,
+        0,
+        0,
+        0,
+        layer,
+        true,
+        1,
+        splash,
+      );
+    }
+    void this.#loadAndPushCastEffect(
+      AP_SPAWN_EFFECT,
+      0,
+      0,
+      0,
+      "front",
+      true,
+      1,
+      { dock },
     );
   }
 
@@ -6202,11 +6417,17 @@ export class GameController {
    * What placing hand tile `typeName` costs. A unit pays its own
    * `<DeployCost>` (UnitStats.deployCost), as in the original's action
    * dispatcher (FUN_00444720, 0x4448e8); one the database doesn't know, the
-   * type default of 1. A dock item pays settings.xml's Deploy price.
+   * type default of 1. A power pays its own `<DeployCost>` too, which
+   * replaces CastPower's price once its target checks pass (0x4447e4): 1
+   * for every power but the TF2 respawn token. A gear or buff pays
+   * settings.xml's Deploy price.
    */
   #deployCost(typeName: string): number {
-    if (this.#powerups.has(typeName)) {
-      return this.game.settings.actionCosts.Deploy ?? 1;
+    const item = this.#powerups.get(typeName);
+    if (item) {
+      return item.kind === "power"
+        ? item.deployCost
+        : (this.game.settings.actionCosts.Deploy ?? 1);
     }
     return this.#database.get(typeName)?.deployCost ?? 1;
   }
@@ -6257,6 +6478,15 @@ export class GameController {
    * unit back to rest as it does, which reads as cutting the clip short;
    * see re/README.md "Bloodrage".
    *
+   * A unit it enraged and knocked out - the witch's blast, felling the
+   * body's teammates beside it - plays no GainBloodRage: the attack's
+   * reaction loop plays its fall after GainBloodRage at the same delay
+   * (0x42edad, then 0x42ef64), which replaces it. It takes its BloodRage
+   * look at `calmSeconds`, as the action finishes (FUN_0042ab20), and its
+   * fall plays on through the swap; the original puts it straight to
+   * KnockedOutIdle there with a 0.15s blend (0x42abc6), which reads as
+   * cutting the fall short.
+   *
    * Each unit it calmed - spending its rage, or the side's - keeps its
    * BloodRage look until `calmSeconds`, as the action finishes. There's no
    * clip for that: no Tribe puppet has one, and the buff has no
@@ -6271,7 +6501,7 @@ export class GameController {
       const was = before.has(unit.id);
       if (carriesBloodrage(unit) === was) continue;
       let lookSeconds = calmSeconds;
-      if (!was) {
+      if (!was && !unit.knockedOut) {
         this.#playAnim(unit, "GainBloodRage", undefined, gainSeconds);
         const puppet = this.#unitPuppet(unit);
         lookSeconds =
@@ -6305,19 +6535,70 @@ export class GameController {
     this.#narrateBloodrage(enraged);
     const price = this.game.settings.actionCosts.Move ?? 1;
     this.game.ap -= price;
+    // From one Teleporter square to another, however near: no walk (see
+    // TELEPORTER_SCHEDULE).
+    const teleport =
+      isTeleporterSquare(this.game, from.x, from.y) &&
+      isTeleporterSquare(this.game, x, y);
     unit.x = x;
     unit.y = y;
-    // The Move clip itself doesn't move the puppet - BoneRoot has no
-    // translation in it, it's an in-place walk cycle (checked directly
-    // against Move01.PuppetAnim). This is what actually walks the sprite
-    // across tiles: render.ts's #currentAnim interpolates draw position
-    // between `from` and the unit's now-updated x/y over the clip's
-    // duration, purely a visual overlay on top of the instant rules-side
-    // move above. #currentFacing() reads this same from/to to turn the
-    // unit toward the direction it's walking, for as long as this Move is
-    // active.
-    this.#playAnim(unit, "Move", { from, to: { x, y } });
-    const walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
+    // What it carried for this move is used up (see rules' applyMoveVerbose);
+    // its aura goes once it's there (#holdAuras below).
+    this.#narrateBuffs(
+      consumeBuffs(unit, "onMove").map(
+        (buffName): GameEvent => ({
+          type: "buffConsumed",
+          unitId: unit.id,
+          buffName,
+        }),
+      ),
+    );
+    let walkSeconds = 0;
+    let doneSeconds: number;
+    if (teleport) {
+      this.#teleports.set(unit.id, {
+        from,
+        startMs: this.#animMs,
+        schedule: TELEPORTER_SCHEDULE,
+      });
+      this.#playAnim(unit, "Deploy", undefined, TELEPORTER_SCHEDULE.arrive);
+      for (const tile of [from, { x, y }]) {
+        void this.#loadAndPushCastEffect(
+          TELEPORT_EFFECT,
+          tile.x,
+          tile.y,
+          0,
+          "front",
+          true,
+          1,
+          {
+            offsetUnits: {
+              x: 0,
+              y: TELEPORT_EFFECT_DROP_POINTS * HD_PX_PER_POINT,
+            },
+          },
+        );
+      }
+      const puppet = this.#unitPuppet(unit);
+      doneSeconds =
+        TELEPORTER_SCHEDULE.arrive +
+        (puppet ? clipDuration(puppet, "Deploy") : 0) +
+        TELEPORTER_DONE_SECONDS;
+      this.#actionEndsMs = this.#animMs + doneSeconds * 1000;
+    } else {
+      // The Move clip itself doesn't move the puppet - BoneRoot has no
+      // translation in it, it's an in-place walk cycle (checked directly
+      // against Move01.PuppetAnim). This is what actually walks the sprite
+      // across tiles: render.ts's #currentAnim interpolates draw position
+      // between `from` and the unit's now-updated x/y over the clip's
+      // duration, purely a visual overlay on top of the instant rules-side
+      // move above. #currentFacing() reads this same from/to to turn the
+      // unit toward the direction it's walking, for as long as this Move is
+      // active.
+      this.#playAnim(unit, "Move", { from, to: { x, y } });
+      walkSeconds = tileDistance(from, { x, y }) * MOVE_SECONDS_PER_TILE;
+      doneSeconds = walkSeconds;
+    }
     this.#stomp(stomped, x, y, walkSeconds, unit, price);
     // A move never calms anyone.
     this.#showBloodrage(raging, walkSeconds, 0);
@@ -6325,12 +6606,16 @@ export class GameController {
     // auras once it's there (0x42dee9).
     this.#syncCrystalDebuffs(walkSeconds / 2);
     this.#holdAuras(buffsBefore, () => walkSeconds);
-    this.ui.log(`${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`);
-    // Landed - its record done - once the walk is over.
+    this.ui.log(
+      teleport
+        ? `${unit.typeName} teleports to (${x},${y}). AP: ${this.game.ap}`
+        : `${unit.typeName} moves to (${x},${y}). AP: ${this.game.ap}`,
+    );
+    // Landed - its record done - once the walk, or the teleport, is over.
     this.#sendTrains(
       before,
       { actorId: unit.id, kind: "move", targetId: null, events: [] },
-      walkSeconds,
+      doneSeconds,
     );
     // A move puts the unit down, as the original's does: its attack
     // tutorial (puzzle003) answers a move with the same "Select either the
@@ -6836,6 +7121,23 @@ export class GameController {
         slowMotionDelayOf: (unitId) => scheduleOf(unitId).delay,
       },
     );
+    // What its victims' spikes did to the attacker plays on its own record,
+    // at the clip's last Attack tag before a shot's travel (0x42e9ae): its
+    // bar 0.12s on, with a hit's, its number ACTOR_FLYOUT_EXTRA_SECONDS
+    // after that, and no flinch.
+    if (result.spiked) {
+      const recordSeconds = tagTimes.at(-1) ?? 0;
+      this.#playEventReactions(result.spiked.events, () => recordSeconds, {
+        flyoutDelayOf: () => recordSeconds + DAMAGE_FLYOUT_DELAY_SECONDS,
+        numberLag: ACTOR_FLYOUT_EXTRA_SECONDS,
+        flinches: false,
+      });
+      if (result.spiked.hit.damage > 0) {
+        this.ui.log(
+          `${attacker.typeName} takes ${result.spiked.hit.damage} back from spikes.`,
+        );
+      }
+    }
     // Each unit it hit, as its hit lands; the attacker - its spent buffs
     // - and anyone else at the clip's last Attack tag, the record's time
     // before a shot's travel (0x42e9ae).
@@ -6873,7 +7175,7 @@ export class GameController {
         actorId: attacker.id,
         kind: "attack",
         targetId: defender.id,
-        events: result.events,
+        events: [...result.events, ...(result.spiked?.events ?? [])],
       },
       (this.#actionEndsMs - this.#animMs) / 1000,
     );
@@ -6995,17 +7297,37 @@ export class GameController {
     this.#playEventReactions(result.events, () => windupDelay);
     this.#holdAuras(buffsBefore, () => windupDelay);
     this.#spawnHealEffects(healer, healerPuppet, result.events, windupDelay);
-    // A heal that spent an enraged healer's Bloodrage calms it, and the
-    // side, as its action finishes: the reaction player's Ability case runs
-    // the attack's lead-in, the clip and its follow-through before the
-    // "done" call (0x44aa27, see ABILITY_FOLLOW_THROUGH_SECONDS).
-    this.#showBloodrage(
-      raging,
-      0,
+    // FUN_00431a00's plus signs (see HEAL_CROSS_OFFSETS_POINTS), on each
+    // unit whose HP the heal raised - a shield, an upgrade or a link raises
+    // none, and the Heal case skips those (FUN_0042d720 at 0x42f6e8). Every
+    // one gets a set with its number, HEAL_NUMBER_LAG_SECONDS after the heal
+    // lands (FUN_00434280 at 0x42f773). One healed as it stands gets another
+    // as the heal lands (0x42f75e); a revived one doesn't (0x42f736 jumps
+    // past it), nor does the healer's own binding heal (0x42f6f2). Neither
+    // healer that binds - the paladin, the TF2 medic - leeches, or its own
+    // set would be Effects/SoulLeech01 (FUN_00431a00 at 0x431a63).
+    for (const ev of result.events) {
+      if (ev.type !== "heal" && ev.type !== "revive") continue;
+      const unit = this.#unitById(ev.unitId)!;
+      if (ev.type === "heal" && ev.unitId !== healer.id) {
+        this.#spawnHealCrosses(unit, windupDelay);
+      }
+      this.#spawnHealCrosses(unit, windupDelay + HEAL_NUMBER_LAG_SECONDS);
+    }
+    // The heal finishes as the healer's sequence does: the reaction player's
+    // Ability case runs the attack's lead-in, the clip and its
+    // follow-through before its "done" call (0x44aa27, the call built at
+    // 0x44aa47; see ABILITY_FOLLOW_THROUGH_SECONDS). Only then does the
+    // original hand the heal to the puzzle's triggers, so a win it sets off
+    // waits for the healer (#actionEndsMs).
+    const healSeconds =
       ATTACK_LEAD_IN_SECONDS +
-        (healerPuppet ? clipDuration(healerPuppet, "Ability") : 0) +
-        ABILITY_FOLLOW_THROUGH_SECONDS,
-    );
+      (healerPuppet ? clipDuration(healerPuppet, "Ability") : 0) +
+      ABILITY_FOLLOW_THROUGH_SECONDS;
+    this.#actionEndsMs = this.#animMs + healSeconds * 1000;
+    // A heal that spent an enraged healer's Bloodrage calms it, and the
+    // side, as its action finishes.
+    this.#showBloodrage(raging, 0, healSeconds);
     // As the heal lands: its clip's first Attack tag (FUN_0042d720 at
     // 0x42f5d9).
     this.#syncCrystalDebuffs(windupDelay);
@@ -7723,6 +8045,8 @@ export class GameController {
       hop = false,
       shoveDelay,
       slowMotionDelayOf = delayOf,
+      flinches = true,
+      numberLag = 0,
     }: {
       died?: Unit[];
       flinchOf?: (unitId: number) => AnimName;
@@ -7733,6 +8057,15 @@ export class GameController {
       hop?: boolean;
       shoveDelay?: number;
       slowMotionDelayOf?: (unitId: number) => number;
+      /** False for the action's own unit's record, which the attack's reaction loop plays no flinch for (FUN_0042d720 at 0x42ee77) - an attacker its victims' spikes hurt. */
+      flinches?: boolean;
+      /**
+       * How much later than its bar a damage number shows, in seconds: the
+       * attacker's own, ACTOR_FLYOUT_EXTRA_SECONDS. The number waits
+       * (0x42f061), the bar doesn't: FUN_00435070 takes every record's
+       * delay + 0.12 (0x42f1f0-0x42f214).
+       */
+      numberLag?: number;
     } = {},
   ): void {
     const hitMs = (unitId: number) => this.#animMs + delayOf(unitId) * 1000;
@@ -7822,7 +8155,7 @@ export class GameController {
           unit,
           String(ev.amount),
           DAMAGE_FLYOUT_FONT,
-          this.#animMs + flyoutDelayOf(ev.unitId) * 1000,
+          this.#animMs + (flyoutDelayOf(ev.unitId) + numberLag) * 1000,
         );
       } else {
         const amount = ev.type === "revive" ? ev.hpAfter : ev.amount;
@@ -7865,7 +8198,7 @@ export class GameController {
     // of its final reaction below. It's the unit's own flinch each time,
     // or plain Damaged ahead of a KO or death fall (FUN_0044af60).
     for (const ev of events) {
-      if (ev.type !== "damage") continue;
+      if (ev.type !== "damage" || !flinches) continue;
       const earlier = earlierHitsOf(ev.unitId);
       if (earlier.length === 0) {
         this.#earlierFlinches.delete(ev.unitId);
@@ -7932,11 +8265,21 @@ export class GameController {
       this.#slowDown(slowMotionDelayOf(id));
     }
 
-    // Surviving units that were knocked back move over their flinch.
+    // Surviving units that were knocked back move over their flinch. A body
+    // a cast's push moved lies still as it slides: the cast's visuals give
+    // a moved record that lost no HP KnockedOutIdle (anim 0x14) when it's a
+    // body (0x43063f-0x430665), and a fall's move takes 0.1s (0x44a6e0).
     for (const [id, slide] of slideByUnit) {
       if (koIds.has(id)) continue;
       const shoved = this.#unitById(id);
-      if (shoved) {
+      if (shoved?.knockedOut) {
+        this.#playAnim(
+          shoved,
+          "KnockedOutIdle",
+          { ...slide, shoveSeconds: SHOVE_SECONDS },
+          reactionDelayOf(id),
+        );
+      } else if (shoved) {
         this.#playAnim(
           shoved,
           flinchOf!(id),
@@ -7948,7 +8291,7 @@ export class GameController {
 
     // Everything else the blast damaged flinches in place.
     for (const ev of events) {
-      if (ev.type !== "damage") continue;
+      if (ev.type !== "damage" || !flinches) continue;
       if (koIds.has(ev.unitId) || slideByUnit.has(ev.unitId)) continue;
       const hurt = this.#unitById(ev.unitId);
       if (hurt) {
@@ -8116,12 +8459,16 @@ export class GameController {
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
     this.#teleports.clear();
-    // Only an attack or a cast sets this again - see #actionEndsMs.
+    // Only an attack, a heal, an equip, a teleport, a cast or a train sets
+    // this again - see #actionEndsMs.
     this.#actionEndsMs = null;
     this.history.push({
       state: cloneState(this.game),
       hand: [...this.#hand],
       deck: [...this.#deck],
+      // Nothing changes a respawned unit while its tile waits in the dock.
+      dockUnits: new Map(this.#dockUnits),
+      triggerCounts: this.engine.saveCounts(),
     });
     // Anything but an attack ends a unit's run of attacks (rules'
     // noteAction); an attack adds itself to the run once it's resolved

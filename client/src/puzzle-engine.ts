@@ -1,4 +1,5 @@
-import type { GameState } from "@heroacademy/rules";
+import { maxHpOf } from "@heroacademy/rules";
+import type { GameState, Unit } from "@heroacademy/rules";
 import { lookupString } from "./strings.js";
 import type { PuzzleData, ScriptNode } from "./types.js";
 
@@ -58,6 +59,15 @@ export interface PuzzleUI {
 }
 
 /**
+ * What every `<onKO>` and `<onUnitHealed>` has counted, by node - see
+ * PuzzleEngine.saveCounts.
+ */
+export interface TriggerCounts {
+  ko: ReadonlyMap<ScriptNode, number>;
+  heal: ReadonlyMap<ScriptNode, number>;
+}
+
+/**
  * Interprets the Puzzle*Trigger / Puzzle*Result DSL found in the
  * original challenge XML files (see re/README.md for where this
  * vocabulary comes from). Only the tags challenge000.xml actually uses
@@ -72,7 +82,7 @@ export class PuzzleEngine {
   /** tags sent so far via <sendTag>, e.g. "Winning" */
   sentTags = new Set<string>();
   /**
-   * Which edge-triggered conditions (onKO, onStomp, onAPRemaining) are currently
+   * Which edge-triggered conditions (onStomp, onAPRemaining) are currently
    * satisfied, so they fire on the way in and not on every check after.
    * A key is dropped again once its condition goes back to false, which is
    * what lets a condition re-fire later: reset the turn after running out
@@ -93,24 +103,83 @@ export class PuzzleEngine {
   hiddenUi = new Set<string>();
   /** The hint arrow the script is currently showing, or null - see ArrowHint and game-controller.ts's #arrowDraw(). */
   arrow: ArrowHint | null = null;
+  /** Every unit's HP fraction, by id, as the last check found it - see #healedSinceLastCheck. */
+  #hpFractions = new Map<number, number>();
+  /**
+   * How many heals each `<onUnitHealed>` has counted so far, by its node:
+   * the original's PuzzleHealTrigger counter (`+0x34`). Its reset (vtable
+   * slot 2, 0x4a3c40) zeroes it as its section is set (FUN_0049d360 calls
+   * PuzzleSectionTrigger's 0x4a2d50). The original zeroes it on any undo
+   * too (the trigger's onUndo, 0x4a4210); the remake puts back what it was
+   * before the undone action instead - see restoreCounts.
+   */
+  #healCounts = new Map<ScriptNode, number>();
+  /** The rules' knockout tallies as the last check found them - see #knockoutsSinceLastCheck. */
+  #koTallies: KoTallies;
+  /**
+   * How many knockouts each `<onKO>` has counted so far, by its node: the
+   * original's PuzzleKOTrigger counter (`+0x30`). Its reset (slot 2,
+   * 0x4a4200) zeroes it as its section is set, as for #healCounts, and on
+   * any undo or reset of the turn (the undo buttons' 0x47ebe3 ->
+   * FUN_0049fac0 -> the active section's slot 12, 0x4a3060 -> the
+   * trigger's, 0x4a4210) - which the remake doesn't copy (see
+   * restoreCounts).
+   */
+  #koCounts = new Map<ScriptNode, number>();
 
   constructor(game: GameState, puzzleData: PuzzleData, ui: PuzzleUI) {
     this.game = game;
     this.data = puzzleData;
     this.ui = ui;
+    this.#koTallies = koTallies(game);
   }
 
-  /** Runs the puzzle's `<onStart>` body. Call this once, right after construction. */
+  /**
+   * Runs the puzzle's `<onStart>` body. Call this once, right after
+   * construction, once the board is set up: a body it starts on is no
+   * knockout any trigger sees.
+   */
   start(): void {
+    this.#koTallies = koTallies(this.game);
     this.runNodes(this.data.script.onStart);
   }
 
   /**
+   * The counts every `<onKO>` and `<onUnitHealed>` has reached, for the
+   * caller to keep with each step of its undo history (taken before the
+   * action) and hand back to restoreCounts.
+   */
+  saveCounts(): TriggerCounts {
+    return { ko: new Map(this.#koCounts), heal: new Map(this.#healCounts) };
+  }
+
+  /**
+   * Puts back counts saveCounts took: an undo's, before the check it makes
+   * (`checkSectionTriggers(true)`). The original zeroes every count on any
+   * undo instead (see #koCounts), so the knockouts and heals still on the
+   * board after one never count again: a board that needs three knockouts
+   * can't be won after taking back a stray move, short of resetting the
+   * whole turn. The remake puts back what they were before the undone
+   * action, a deliberate difference from the original (the user's call,
+   * 2026-11-12). A reset of the turn puts back the turn's first.
+   */
+  restoreCounts(counts: TriggerCounts): void {
+    this.#koCounts = new Map(counts.ko);
+    this.#healCounts = new Map(counts.heal);
+  }
+
+  /**
    * Re-evaluates the active section's conditions. Call this after
-   * anything that could satisfy one: a move, an attack, or an undo.
+   * anything that could satisfy one - a move, an attack, a heal, a tile
+   * from the dock - or an undo, once for each.
    * @param justUndid true if this check is happening right after an undo
    */
   checkSectionTriggers(justUndid = false): void {
+    // Before anything else, so an action no section sees (the game already
+    // over, no section set yet, or one the script doesn't have - the
+    // tutorials' "none") is never counted later.
+    const healed = this.#healedSinceLastCheck(justUndid);
+    const knocked = this.#knockoutsSinceLastCheck(justUndid);
     if (this.game.gameOver) return;
     const sectionName = this.activeSection;
     if (!sectionName) return;
@@ -118,8 +187,56 @@ export class PuzzleEngine {
     if (!nodes) return;
 
     for (const node of nodes) {
-      this.#evaluateSectionNode(sectionName, node, justUndid);
+      this.#evaluateSectionNode(sectionName, node, justUndid, healed, knocked);
     }
+  }
+
+  /**
+   * The knockouts since the last check: in all, and by the knocked-out
+   * unit's type. The original raises its KO triggers once for each record
+   * an action leaves on 0 HP (FUN_0049f7b0), and the rules count each of
+   * those in `koCount`/`koCountByType`, which only go up - so the rise
+   * since the last check is that action's knockouts. An undo takes them
+   * back down; after one there's nothing new (its counts are put back -
+   * see restoreCounts).
+   */
+  #knockoutsSinceLastCheck(justUndid: boolean): KoTallies {
+    const before = this.#koTallies;
+    this.#koTallies = koTallies(this.game);
+    if (justUndid) return { total: 0, byType: {} };
+    const byType: Record<string, number> = {};
+    for (const [type, now] of Object.entries(this.#koTallies.byType)) {
+      byType[type] = now - (before.byType[type] ?? 0);
+    }
+    return { total: this.#koTallies.total - before.total, byType };
+  }
+
+  /**
+   * The units whose HP fraction rose since the last check, each with the
+   * fraction it's on now. That's what the original's heal trigger reads off
+   * an action's records after it (FUN_0049f7b0 hands each action to every
+   * section, 0x49f8e5): a record notes its unit's fraction as the action
+   * first touches it (`+0x10`, the record constructor's FUN_0042a050) and
+   * again once it's done (`+0x14`, FUN_0042d270). One check follows every
+   * action, so two checks apart is one action apart - and a section is
+   * only ever entered through a check, so the first count is from there. A
+   * unit that wasn't there last time is a deploy, which the original sees
+   * going from full to full (a unit starts on its Hitpoints, FUN_00443300
+   * at 0x443354): unchanged. After an undo nothing has risen - it put HP
+   * back, it healed no one (its counts are put back - see restoreCounts).
+   */
+  #healedSinceLastCheck(
+    justUndid: boolean,
+  ): { unit: Unit; fraction: number }[] {
+    const before = this.#hpFractions;
+    this.#hpFractions = hpFractions(this.game);
+    if (justUndid) return [];
+    return this.game.units.flatMap((unit) => {
+      const now = this.#hpFractions.get(unit.id)!;
+      return now > (before.get(unit.id) ?? now)
+        ? [{ unit, fraction: now }]
+        : [];
+    });
   }
 
   /**
@@ -169,6 +286,12 @@ export class PuzzleEngine {
   }
 
   enterSection(name: string): void {
+    // Its heal and knockout counts start again (see #healCounts and
+    // #koCounts). The original skips that for a section that's already
+    // active (0x49d3b9), which only the tutorials ever set again, and none
+    // of them counts heals or knockouts there.
+    this.#healCounts.clear();
+    this.#koCounts.clear();
     this.activeSection = name;
     this.checkSectionTriggers();
   }
@@ -224,24 +347,43 @@ export class PuzzleEngine {
     sectionName: string,
     node: ScriptNode,
     justUndid: boolean,
+    healed: { unit: Unit; fraction: number }[],
+    knocked: KoTallies,
   ): void {
     if (node.tag === "onKO") {
       // The original's PuzzleKOTrigger (parse 0x4a4010, count 0x4a4190):
-      // with a protoName it counts only knockouts of units of that type -
-      // "knight", "Crystal" - and without a count it fires on the first
-      // one (it leaves count at -1 and fires on every such knockout; each
-      // shipped one ends the challenge, so the first is the one that
-      // matters).
+      // each knockout - of a unit of type `protoName`, if it names one
+      // ("knight", "Crystal") - adds one to its count, and it fires when
+      // the count reaches `count`, or on every one without a count (-1).
       const { protoName, count } = node.attrs;
-      const knockouts =
+      const wanted = count === undefined ? -1 : Number(count);
+      const fresh =
         protoName === undefined
-          ? this.game.koCount
-          : (this.game.koCountByType[protoName] ?? 0);
-      this.#runOnce(
-        `${sectionName}:onKO`,
-        knockouts >= Number(count ?? 1),
-        node.body,
-      );
+          ? knocked.total
+          : (knocked.byType[protoName] ?? 0);
+      for (let i = 0; i < fresh; i++) {
+        const counted = (this.#koCounts.get(node) ?? 0) + 1;
+        this.#koCounts.set(node, counted);
+        if (wanted === -1 || counted === wanted) this.runNodes(node.body);
+        if (this.game.gameOver) return;
+      }
+    } else if (node.tag === "onUnitHealed") {
+      // The original's PuzzleHealTrigger (parse 0x4a3a30, count 0x4a3c50):
+      // each unit an action heals to at least `threshold` of its max HP
+      // (0 if absent; 1.0, full health, in every shipped script), of type
+      // `protoName` if it names one, adds one to its count. It fires when
+      // the count reaches `count`, or on every one without a count (-1).
+      // Either side's units count.
+      const { protoName, threshold, count } = node.attrs;
+      const wanted = count === undefined ? -1 : Number(count);
+      for (const { unit, fraction } of healed) {
+        if (fraction < Number(threshold ?? 0)) continue;
+        if (protoName !== undefined && unit.typeName !== protoName) continue;
+        const counted = (this.#healCounts.get(node) ?? 0) + 1;
+        this.#healCounts.set(node, counted);
+        if (wanted === -1 || counted === wanted) this.runNodes(node.body);
+        if (this.game.gameOver) return;
+      }
     } else if (node.tag === "onStomp") {
       // puzzle005's tutorial stomp leaves `count` off: the first one does it.
       this.#runOnce(
@@ -286,6 +428,26 @@ export class PuzzleEngine {
     this.oneShotTriggersFired.add(key);
     this.runNodes(body);
   }
+}
+
+/**
+ * Every unit's HP as a share of its max HP with what it carries, by id -
+ * what the original's records note (FUN_0042a050, FUN_0042d270: HP over
+ * FUN_0044dbf0's max). A knocked-out body is on 0.
+ */
+function hpFractions(game: GameState): Map<number, number> {
+  return new Map(game.units.map((unit) => [unit.id, unit.hp / maxHpOf(unit)]));
+}
+
+/** Knockouts: in all, and by the knocked-out unit's type name. */
+interface KoTallies {
+  total: number;
+  byType: Record<string, number>;
+}
+
+/** The rules' knockout tallies now (`koCount`, `koCountByType`), copied. */
+function koTallies(game: GameState): KoTallies {
+  return { total: game.koCount, byType: { ...game.koCountByType } };
 }
 
 /** How a `<showDialog>` node wants to be shown - see DialogOptions. */

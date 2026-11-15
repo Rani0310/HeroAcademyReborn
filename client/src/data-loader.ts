@@ -273,6 +273,8 @@ const STAT_BY_TARGET: Record<string, BuffStatKey> = {
   Defense: "defense",
   Resist: "resist",
   MaxHitpoints: "maxHitpoints",
+  MoveRange: "moveRange",
+  Spikes: "spikes",
 };
 
 function parseBuffEffects(infoEl: Element): BuffEffect[] {
@@ -326,6 +328,8 @@ function parseConsume(raw: string | null | undefined): BuffConsume {
       return "endOfTurn";
     case "Attack":
       return "onAttack";
+    case "Move":
+      return "onMove";
     default:
       return "never";
   }
@@ -617,6 +621,11 @@ export async function loadPowerups(
           .querySelector(":scope > AttackInfo")
           ?.getAttribute("DestroyInventoryClass") ?? null,
       transferToAllies: parseTransferToAllies(entityEl),
+      deployCost: childInt(entityEl, "DeployCost", 1),
+      respawn:
+        entityEl
+          .querySelector(":scope > CanRevive")
+          ?.hasAttribute("RespawnRevive") ?? false,
       buff: type === "power" ? null : parseBuffSpec(entityEl, name),
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),

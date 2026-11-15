@@ -101,6 +101,13 @@ export function isDamagedAnim(name: AnimName): boolean {
  */
 export const DAMAGE_FLYOUT_DELAY_SECONDS = 0.12;
 
+/**
+ * How much later still the number shows when it's the actor's own - an
+ * attacker hurt by its victims' spikes: the double 0.2 at 0x52c210, added
+ * at 0x42f061 when the record's unit is the action's (0x42f05b).
+ */
+export const ACTOR_FLYOUT_EXTRA_SECONDS = 0.2;
+
 /** When one attack's hits land on one target - see hitSchedule. */
 export interface HitSchedule {
   /** Seconds from the swing's start to each hit, in order. The last is the one the hit resolves on: health bar, knockback, KO. */

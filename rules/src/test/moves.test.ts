@@ -382,6 +382,87 @@ test("applyMove: the Shaolin's combo debuffs last the turn, and are gone once it
   deepEqual(enemyIn(state).buffs, []);
 });
 
+test("applyMoveVerbose: a move uses up its mover's onMove buffs - the sandvich - and says so; a knockback doesn't", () => {
+  const sandvich = buffSpec({
+    name: "tf2-sandwich",
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+    ],
+    consume: "onMove",
+  });
+  const other = buffSpec({ name: "armor" });
+  const heavy = createUnit("tf2-heavy", unitStats({ moveRange: 1 }), 0, 0, 0);
+  heavy.buffs.push(
+    { spec: sandvich, sourceUnitId: heavy.id },
+    { spec: other, sourceUnitId: heavy.id },
+  );
+  const state = gameState([heavy], { ap: 5, activePlayer: 0 });
+  ok(
+    generateMoves(state).some((m) => m.kind === "move" && m.x === 3),
+    "three squares with it on",
+  );
+
+  const { state: after, events } = applyMoveVerbose(state, {
+    kind: "move",
+    unitId: heavy.id,
+    x: 3,
+    y: 0,
+  });
+  const moved = after.units[0]!;
+  deepEqual(moved.buffs.map((b) => b.spec.name), ["armor"]);
+  deepEqual(events, [
+    { type: "buffConsumed", unitId: heavy.id, buffName: "tf2-sandwich" },
+  ]);
+  ok(
+    !generateMoves(after).some((m) => m.kind === "move" && m.x === 6),
+    "and one square again after",
+  );
+
+  // Knocked back, a unit keeps it for its own next move.
+  const soldier = createUnit(
+    "tf2-soldier",
+    unitStats({ power: 100, attack: { knockback: 1 } }),
+    1,
+    3,
+    0,
+  );
+  const target = createUnit(
+    "tf2-heavy",
+    unitStats({ hitpoints: 9000 }),
+    0,
+    4,
+    0,
+  );
+  target.buffs.push({ spec: sandvich, sourceUnitId: target.id });
+  const knocked = applyMove(
+    gameState([soldier, target], { ap: 5, activePlayer: 1 }),
+    { kind: "attack", unitId: soldier.id, targetId: target.id },
+  ).units.find((u) => u.id === target.id)!;
+  equal(knocked.x, 5, "pushed a square");
+  deepEqual(knocked.buffs.map((b) => b.spec.name), ["tf2-sandwich"]);
+});
+
+test("applyMoveVerbose: an attack's events end with what its victims' spikes did to the attacker", () => {
+  const spikes = buffSpec({
+    effects: [{ kind: "modifyStat", stat: "spikes", mode: "add", value: 33 }],
+  });
+  const attacker = createUnit("a", unitStats({ power: 160 }), 0, 0, 0);
+  const warrior = createUnit("w", unitStats(), 1, 1, 0);
+  warrior.buffs.push({ spec: spikes, sourceUnitId: warrior.id });
+  const { state, events } = applyMoveVerbose(
+    gameState([attacker, warrior], { ap: 5, activePlayer: 0 }),
+    { kind: "attack", unitId: attacker.id, targetId: warrior.id },
+  );
+  deepEqual(events.at(-1), {
+    type: "damage",
+    unitId: attacker.id,
+    amount: 50,
+    hpBefore: 1000,
+    hpAfter: 950,
+  });
+  equal(state.units[0]!.hp, 950);
+});
+
 test("refillCharges: only the given side's standing units, each back to its own full charges", () => {
   const spent = createUnit("barbed", barbed, 0, 2, 2);
   const twoCharges = createUnit("two", unitStats({ maxCharge: 2 }), 0, 3, 3);

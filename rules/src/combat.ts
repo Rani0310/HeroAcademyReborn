@@ -4,6 +4,7 @@ import { inBounds, unitAt, roundToFive, createUnit, maxHpOf } from "./state.js";
 import {
   blockerOf,
   mitigate,
+  spikesFraction,
   manhattanDistance,
   isWounded,
   lungeLanding,
@@ -158,14 +159,34 @@ export interface AttackResult {
    * `raise` event can name it; applyAttackResult puts a copy on the board.
    */
   raised: Unit | null;
-  /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises). */
+  /** HP the attacker regains from leech, a consume's heal included (already capped to its max HP, which a consume raises), less what its victims' spikes sent back. */
   leechHeal: number;
+  /** What its victims' spikes did to the attacker, when they sent back more than it leeched - see resolveAttack. Null otherwise. */
+  spiked: SpikeResult | null;
   attackerHpBefore: number;
   attackerHpAfter: number;
   attached: BuffAttachment[];
   consumed: BuffRemoval[];
   events: GameEvent[];
 }
+
+/**
+ * The hit an attacker takes from its victims' spikes (see resolveAttack),
+ * and that hit's own events: its damage, or a shield eating it, and what
+ * it wears off. They're kept apart from the attack's own `events`, since
+ * the original plays them on the attacker's record (see the client's
+ * #attack).
+ */
+export interface SpikeResult {
+  hit: Hit;
+  events: GameEvent[];
+}
+
+/**
+ * The least HP the spikes leave an attacker on (FUN_004460d0 at 0x4476eb):
+ * one already on less takes nothing from them.
+ */
+export const SPIKES_FLOOR_HP = 100;
 
 /**
  * A dock "power" tile's (inferno, typhoon, ...) area-of-effect stats - the
@@ -219,6 +240,23 @@ export interface AreaCastSpec {
   autoStomp?: boolean;
   /** `<Vaporize/>` on the caster type (see UnitStats.vaporize): every body in the blast is stomped. */
   vaporize?: boolean;
+  /**
+   * For a power with `<CanRevive RespawnRevive="">` (the TF2 respawn
+   * token, type `+0x198 & 4` and `+0x19d & 8`, 0x490175-0x4901a6): it
+   * sends the caster's units in its blast back to the dock instead of
+   * hitting anyone (see respawnCast). `room` is how many of the caster's
+   * dock slots are free. Absent for every other cast.
+   */
+  respawn?: { room: number };
+}
+
+/** What a respawn cast does to one unit - see respawnCast. */
+export interface Respawn {
+  unitId: number;
+  /** Its HP from now on: its type's Hitpoints (FUN_00449180), or its old HP when that's above its max or already it. */
+  hpAfter: number;
+  /** Whether it goes into the dock: false only when the dock had no slot left for it, and it stays where it lay. */
+  toDock: boolean;
 }
 
 /**
@@ -274,6 +312,10 @@ export interface AreaCastResult {
   /** The Bloodrage those stomps set off, the caster's side stomping (see stomp.ts bloodrageFor). */
   enraged: BuffAttachment[];
   events: GameEvent[];
+  /** The units a respawn cast sends back to the dock (see AreaCastSpec.respawn), in blast order. Empty for every other cast. */
+  respawned: Respawn[];
+  /** The bodies a push moved (see sweepAside): knocked out before the cast, so no hit carries their square. */
+  pushedBodies: { unitId: number; to: GridPos }[];
 }
 
 /**
@@ -660,6 +702,8 @@ interface HitResolutionParams {
   attachSourceId?: number;
   /** The flat damage a hit on a crystal gets on top, from the crystal squares (see crystalDamageBonus). Defaults to 0. */
   crystalBonus?: number;
+  /** Whether every unit hit gets `crystalBonus`, not just a crystal: a Pulverizer aimed at a crystal (see resolveAreaCast). Defaults to false. */
+  crystalBonusForAll?: boolean;
   /** The flat damage a hit on a unit that isn't Wounded gets on top - an attack's AttackSpec.cutdownBonus. Defaults to 0. */
   cutdownBonus?: number;
   /** Whether a hit on a Wounded unit gets EXECUTE_BONUS on top - an attack's AttackSpec.execute. Defaults to false. */
@@ -751,6 +795,8 @@ function resolveHits(
   consumed: BuffRemoval[];
   /** HP actually taken off, summed over every hit - a kill only counts what its target had left. */
   hpRemoved: number;
+  /** What the units' spikes send back at the striker, summed over every hit - see spikesFraction. Only an attack uses it. */
+  spikesBack: number;
   /** Whether any hit was a backstab (see isBackstab). */
   backstab: boolean;
 } {
@@ -765,6 +811,7 @@ function resolveHits(
     aoeAttach = false,
     attachSourceId,
     crystalBonus = 0,
+    crystalBonusForAll = false,
     cutdownBonus = 0,
     execute = false,
     striker,
@@ -778,6 +825,7 @@ function resolveHits(
   const shoveClaimed = new Set<string>();
   const hits: Hit[] = [];
   let hpRemoved = 0;
+  let spikesBack = 0;
   let backstab = false;
 
   for (const { unit, damageFactor, incomingCap, link } of targets) {
@@ -812,9 +860,10 @@ function resolveHits(
     // Defense/Resist and scaled only by this hit's AoE/chain share and the
     // assault boost - not the melee/ranged multiplier (FUN_004460d0 at
     // 0x446eb7-0x446ecf). A hit too weak to do anything gets none of it
-    // (FUN_00448a70 bails first).
+    // (FUN_00448a70 bails first). With `crystalBonusForAll`, the units
+    // around the crystal get it too.
     const bonus =
-      unit.stats.victoryUnit && incoming >= 1
+      (crystalBonusForAll || unit.stats.victoryUnit) && incoming >= 1
         ? Math.trunc(crystalBonus * Math.fround(damageFactor * assault))
         : 0;
     // Like every HP change, it lands on a multiple of 5 (see roundToFive):
@@ -856,7 +905,8 @@ function resolveHits(
         : hpBefore;
     // The leech takes what the damage function returned (FUN_00448a70),
     // not what the buffs below take on top.
-    hpRemoved += hpBefore - hpAfter;
+    const taken = hpBefore - hpAfter;
+    hpRemoved += taken;
 
     // Its consume and attach events follow its damage event.
     const buffEvents: GameEvent[] = [];
@@ -954,6 +1004,15 @@ function resolveHits(
       }
       consumed.push(...removedHere);
       attached.push(...attachedHere);
+      // Its spikes send their share of that back, with its buffs as this
+      // hit left them: the attack resolver asks FUN_0044dad0 after the
+      // hit's damage, debuffs and knockback (FUN_004460d0 at
+      // 0x44747e-0x4474a7), and a knockout takes no gear off.
+      spikesBack += Math.trunc(
+        spikesFraction({
+          buffs: buffsAfter(unit.buffs, removedHere, attachedHere),
+        }) * taken,
+      );
     }
 
     // A hit reports the HP it actually took off, not its full size: a
@@ -1045,7 +1104,7 @@ function resolveHits(
     hits.push(hit);
   }
 
-  return { hits, events, attached, consumed, hpRemoved, backstab };
+  return { hits, events, attached, consumed, hpRemoved, spikesBack, backstab };
 }
 
 /**
@@ -1199,6 +1258,7 @@ export function resolveAttack(
     attached,
     consumed,
     hpRemoved,
+    spikesBack,
     backstab,
   } = resolveHits(
     view,
@@ -1289,23 +1349,46 @@ export function resolveAttack(
   const attackerHpBefore = attacker.hp;
   let leechHeal = 0;
   let gained = 0;
+  // The leech and the spikes settle together (FUN_004460d0 at
+  // 0x447675-0x4476da): what the leech gives, less what the spikes send
+  // back.
+  let net = -spikesBack;
   if (spec.leechPct > 0 && !attacker.knockedOut) {
     // A wraith's consume only pays out here, inside the leech step
     // (FUN_00450d40, called at 004476c9): its max HP grows and the heal
     // takes the same amount on top.
     gained = soulsGained(attacker, aimedAtBody.length);
-    // Off the HP the hits actually took, truncated, then onto a multiple
-    // of 5 like any HP change (FUN_004460d0 at 0044768f), up to the max
-    // HP the consume just raised.
-    const wanted = roundToFive(
-      Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP,
-    );
+    // Off the HP the hits actually took, truncated (0044768f).
+    net += Math.trunc(hpRemoved * spec.leechPct) + gained * SOUL_LEECH_MAX_HP;
+  }
+  if (net > 0) {
+    // Then onto a multiple of 5 like any HP change, up to the max HP the
+    // consume just raised (0x447709).
     leechHeal = Math.min(
-      wanted,
+      roundToFive(net),
       maxHpOf(attacker) + gained * SOUL_LEECH_MAX_HP - attackerHpBefore,
     );
   }
-  const attackerHpAfter = attackerHpBefore + leechHeal;
+  // More sent back than leeched hurts the attacker. The rest goes through
+  // the damage routine on it (0x44772c) as a hit of its own damage type,
+  // so its own Defense or Resist takes its share, and a shield eats it.
+  // It never takes the attacker below SPIKES_FLOOR_HP, and does nothing to
+  // one already below (0x4476e8-0x447700).
+  let spiked: SpikeResult | null = null;
+  if (net < 0 && attackerHpBefore > SPIKES_FLOOR_HP) {
+    const back = resolveHits(view, [{ unit: striker, damageFactor: 1 }], {
+      power: Math.min(-net, attackerHpBefore - SPIKES_FLOOR_HP),
+      damageType: attacker.stats.damageType,
+      knockback: 0,
+      shoveOrigin: striker,
+      attachOnHit: [],
+    });
+    consumed.push(...back.consumed);
+    spiked = { hit: back.hits[0]!, events: back.events };
+  }
+  const attackerHpAfter = spiked
+    ? spiked.hit.hpAfter
+    : attackerHpBefore + leechHeal;
   if (gained > 0) {
     events.push({
       type: "maxHp",
@@ -1336,6 +1419,7 @@ export function resolveAttack(
     soulsGained: gained,
     raised,
     leechHeal,
+    spiked,
     attackerHpBefore,
     attackerHpAfter,
     attached: [...enraged, ...attached],
@@ -1419,9 +1503,9 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
 
 /**
  * Where a cast's push - a power with knockback above 0: the typhoon, the
- * TF2 bomb cart - sends each unit it `hits`, by id; units it doesn't move
- * are left out. The original's FUN_00436030, run after every hit is
- * applied:
+ * TF2 bomb cart - sends each of `movers`, by id; units it doesn't move
+ * are left out. `down` are the ones the cast itself knocked out. The
+ * original's FUN_00436030, run after every hit is applied:
  *
  * - Farthest from the cast's column first (an exchange sort on
  *   |x - cast x|), each move landing before the next, so a unit can slide
@@ -1441,31 +1525,28 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  *   original's move check (vtable 0x8c) isn't traced.
  *
  * Every unit the cast landed on is pushed, whatever a shield did with its
- * hit: the executor lists each one after its damage (0x42c6fc).
+ * hit: the executor lists each one after its damage (0x42c6fc). So is a
+ * body already lying in the blast that the cast doesn't stomp: the
+ * per-target loop sends it straight to the list (0x42c450 -> 0x42c6f9).
  */
 function sweepAside(
   state: GameState,
   impact: GridPos,
-  hits: Hit[],
+  movers: readonly Unit[],
+  down: ReadonlySet<number>,
   distance: number,
   gone: ReadonlySet<number>,
 ): Map<number, GridPos> {
   const moved = new Map<number, GridPos>();
-  const knockedOut = new Set(
-    hits.filter((h) => h.knockedOut).map((h) => h.unitId),
-  );
-  const unitOf = (id: number) => state.units.find((u) => u.id === id)!;
   const posOf = (u: Unit): GridPos => moved.get(u.id) ?? u;
   const blocked = (x: number, y: number, mover: Unit) =>
     state.units.some((u) => {
-      if (u === mover || u.knockedOut || knockedOut.has(u.id)) return false;
+      if (u === mover || u.knockedOut || down.has(u.id)) return false;
       const at = posOf(u);
       return at.x === x && at.y === y;
     });
   const out = (u: Unit) => Math.abs(u.x - impact.x);
-  const order = hits
-    .map((h) => unitOf(h.unitId))
-    .sort((a, b) => out(b) - out(a));
+  const order = [...movers].sort((a, b) => out(b) - out(a));
   const lastColumn = state.board.width - 1;
   for (const unit of order) {
     if (unit.stats.notKnockbackable || gone.has(unit.id)) continue;
@@ -1533,6 +1614,14 @@ export function resolveAreaCast(
     cast.asymmetricTargeting && cast.casterPlayer === 1
       ? { xMin: -xMax, xMax: -xMin, yMin, yMax }
       : { xMin, xMax, yMin, yMax };
+  if (cast.respawn) {
+    const own = state.units.filter(
+      (u) =>
+        (u.player === cast.casterPlayer || cast.aoeFriendlyFire) &&
+        withinBlast(u, impact, radius, box, cast.aoeUsesGridDistance),
+    );
+    return respawnCast(state, own, cast.respawn.room);
+  }
   const blast = state.units.filter(
     (u) =>
       (u.player !== cast.casterPlayer || cast.aoeFriendlyFire) &&
@@ -1570,6 +1659,17 @@ export function resolveAreaCast(
     knockback: 0,
     shoveOrigin: impact,
     attachOnHit: cast.attachOnHit,
+    // The crystal squares count for the player whose turn it is
+    // (FUN_0042bb40's current player, 0x42bbf9-0x42bc19; FUN_0045bd10 at
+    // 0x42c511), whoever's cast it is. A power that only spreads around a
+    // crystal (AOEOnlyAgainstCrystals, AttackInfo +0x53) gives it to every
+    // unit in its blast when aimed at one (0x42c4d5-0x42c4f7); any other
+    // cast gives it to each crystal it hits (0x42c4f9). Each unit gets it
+    // at its share of the blast (0x42c5bf-0x42c5db).
+    crystalBonus: crystalDamageBonus(state, state.activePlayer),
+    crystalBonusForAll:
+      !!cast.primaryTarget?.aoeOnlyAgainstCrystals &&
+      !!primary?.stats.victoryUnit,
   });
   const { hits, attached, consumed } = resolved;
   // Whoever an AutoStomp cast knocks out is stomped as it falls
@@ -1609,16 +1709,24 @@ export function resolveAreaCast(
   ]);
   // Only a push: the executor runs the sweep for a power whose knockback
   // is above 0 (FUN_0042bb40 at 0x42c755), and nothing for a pull - which
-  // sweepAside's walk already gives, taking no step for 0 or below.
+  // sweepAside's walk already gives, taking no step for 0 or below. The
+  // bodies lying in the blast go with the units it hit.
+  const pushedBodies: AreaCastResult["pushedBodies"] = [];
   for (const [unitId, to] of sweepAside(
     state,
     impact,
-    hits,
+    [
+      ...targets.map((t) => t.unit),
+      ...blast.filter((u) => u.knockedOut && !bodies.includes(u)),
+    ],
+    down,
     cast.knockback,
     gone,
   )) {
     const unit = state.units.find((u) => u.id === unitId)!;
-    hits.find((h) => h.unitId === unitId)!.knockbackTo = to;
+    const hit = hits.find((h) => h.unitId === unitId);
+    if (hit) hit.knockbackTo = to;
+    else pushedBodies.push({ unitId, to });
     events.push({
       type: "knockback",
       unitId,
@@ -1661,6 +1769,67 @@ export function resolveAreaCast(
     stomped: stomped.map((u) => u.id),
     enraged,
     events,
+    respawned: [],
+    pushedBodies,
+  };
+}
+
+/**
+ * A respawn cast (the TF2 respawn token): the cast case of the action
+ * executor (FUN_0042bb40) checks for one first, for each unit in the
+ * blast, standing or not (0x42c35e-0x42c404). A unit of the other side is
+ * skipped outright, unless the power has AOEFriendlyFire (AttackInfo
+ * `+0x54`), so no one is hit and no body is stomped. Each of `units` is
+ * respawned:
+ * - everything it carries comes off, gear and buffs, through the
+ *   buff-removal routine (FUN_0044c930 -> FUN_0044c630), so a
+ *   ConsumesAllOthers buff takes its side's others with it (see
+ *   consumedAlongside);
+ * - its HP is set to its type's Hitpoints (FUN_00449180 with type
+ *   `+0x134`): rounded to 5, unless that's above its max HP - which keeps
+ *   any bonus it had - or already its HP;
+ * - it moves off the board into its player's dock (the board's slot
+ *   0x98, 0x454150), where it's an ordinary tile again (state 1, the
+ *   dock's 0x4af50e). The dock takes it in its lowest free slot (0x452a40
+ *   scans from 0), and the cast has taken the power out of its own slot
+ *   by then (0x42c18b). With no slot free the move fails: it stays where
+ *   it lay, stripped, on its new HP.
+ * `room` is how many dock slots are free.
+ */
+function respawnCast(
+  state: GameState,
+  units: readonly Unit[],
+  room: number,
+): AreaCastResult {
+  const stripped: BuffRemoval[] = units.flatMap((unit) =>
+    unit.buffs.map(({ spec, sourceUnitId }) => ({
+      unitId: unit.id,
+      buffName: spec.name,
+      sourceUnitId,
+    })),
+  );
+  const respawned = units.map((unit, i): Respawn => {
+    const hitpoints = unit.stats.hitpoints;
+    const max = roundToFive(unit.maxHp);
+    return {
+      unitId: unit.id,
+      hpAfter:
+        hitpoints > max || hitpoints === unit.hp
+          ? unit.hp
+          : roundToFive(hitpoints),
+      toDock: i < room,
+    };
+  });
+  return {
+    hits: [],
+    attached: [],
+    consumed: [...stripped, ...consumedAlongside(state, stripped)],
+    transfers: [],
+    stomped: [],
+    enraged: [],
+    events: [],
+    respawned,
+    pushedBodies: [],
   };
 }
 
@@ -1804,7 +1973,8 @@ export function dropBuffs(
 /**
  * Writes an AttackResult into `state` (mutating it): everything `applyHits`
  * does, plus stomping the body it was aimed at (see stomp.ts), growing a
- * wraith that consumed it, healing the attacker for leech and taking the
+ * wraith that consumed it, healing the attacker for leech (or hurting it
+ * with its victims' spikes) and taking the
  * attack's `chargeCost` off its charges (0x4461e2). Meant to run
  * on a state the caller already owns/cloned. Returns the units the attack
  * killed outright (`<DiesOnKnockOut/>`), which are no longer in
@@ -1814,7 +1984,11 @@ export function applyAttackResult(
   state: GameState,
   result: AttackResult,
 ): Unit[] {
-  const died = applyHits(state, result);
+  const died = applyHits(state, {
+    ...result,
+    // The attacker's own hit from its victims' spikes lands with the rest.
+    hits: result.spiked ? [...result.hits, result.spiked.hit] : result.hits,
+  });
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }
@@ -1848,14 +2022,21 @@ export function applyAttackResult(
  * units it killed outright - see `applyHits`. Its stomps then take their
  * units off the board for good (stomp.ts stompAt, which counts them), and
  * the Bloodrage they set off goes on. Then the caster's side takes its
- * transfers: max HP, HP, and a revived unit stood back up (and taken off
- * `koCount`, as a healer's revive is).
+ * transfers: max HP, HP, and a revived unit stood back up (still counted
+ * in `koCount`, as a healer's revive is). Last, each respawned unit takes
+ * its new HP, and one going to the dock leaves the board, standing - the
+ * caller puts it in the dock.
  */
 export function applyAreaCastResult(
   state: GameState,
   result: AreaCastResult,
 ): Unit[] {
   const died = applyHits(state, result);
+  for (const { unitId, to } of result.pushedBodies) {
+    const body = state.units.find((u) => u.id === unitId)!;
+    body.x = to.x;
+    body.y = to.y;
+  }
   for (const body of state.units.filter((u) => result.stomped.includes(u.id))) {
     stompAt(state, body.x, body.y);
   }
@@ -1871,10 +2052,14 @@ export function applyAreaCastResult(
     if (!ally) continue;
     ally.maxHp += t.maxHpGain;
     ally.hp = t.hpAfter;
-    if (t.revived) {
-      ally.knockedOut = false;
-      state.koCount--;
-    }
+    if (t.revived) ally.knockedOut = false;
+  }
+  for (const { unitId, hpAfter, toDock } of result.respawned) {
+    const unit = state.units.find((u) => u.id === unitId)!;
+    unit.hp = hpAfter;
+    if (!toDock) continue;
+    unit.knockedOut = false;
+    state.units = state.units.filter((u) => u !== unit);
   }
   return died;
 }

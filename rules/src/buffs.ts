@@ -126,7 +126,7 @@ export function effectiveStat(
 }
 
 /** `value` with `spec`'s modifyStat effects on `stat` applied, in order. */
-function applyStatEffects(
+export function applyStatEffects(
   value: number,
   spec: BuffSpec,
   stat: BuffStatKey,
@@ -203,8 +203,9 @@ export function dropEndOfTurnBuffs(state: GameState): void {
 /**
  * Drops (mutating `unit.buffs`) the buffs whose `<ConsumeType>` matches
  * `trigger` and returns their specs' names, for the caller to turn into
- * events. dropEndOfTurnBuffs is the only caller - `resolveAttack` stays
- * pure and just records which triggers fired.
+ * events: dropEndOfTurnBuffs, and a move using up its mover's `onMove`
+ * ones (moves.ts applyMoveVerbose, and the client's own move) -
+ * `resolveAttack` stays pure and just records which triggers fired.
  */
 export function consumeBuffs(unit: Unit, trigger: BuffConsume): string[] {
   const kept: ActiveBuff[] = [];

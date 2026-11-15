@@ -168,7 +168,7 @@ test("the divisions: one row per division, each opening its own screen", async (
       // the pack's own name is a Localizable.strings key that renames it
       "Challenge Collection",
       "0/1",
-      LOCKED,
+      UNCHECKED,
     ],
   ]);
 });
@@ -195,7 +195,7 @@ test("the divisions: the tally counts beaten challenges, checking off a finished
       ["Tutorials", "1/1", LOCKED],
       ["Meet Team Fortress 2", "2/2", CHECKED],
       ["Meet the Council", "1/1", CHECKED],
-      ["Challenge Collection", "0/1", LOCKED],
+      ["Challenge Collection", "0/1", UNCHECKED],
     ],
   );
 });
@@ -244,7 +244,7 @@ test("the divisions: a plain click opens the division's screen, with the press s
   deepEqual(played, [PRESS_SOUND]); // and only the plain click sounds
 });
 
-test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress and Shaolin open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
+test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress, Shaolin and Super Challenge Pack open; any other has a padlock, and a plain click on it says it isn't built yet", async () => {
   // Every division the shipped files list, by its real name.
   restoreFetch = mockFetch({
     ...ROUTES,
@@ -272,7 +272,7 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress
       UNCHECKED,
       UNCHECKED,
       UNCHECKED,
-      LOCKED,
+      UNCHECKED,
     ],
   );
   const toast = find(".toast");
@@ -294,7 +294,7 @@ test("the divisions: only the Council, Dark Elves, Dwarves, Tribe, Team Fortress
     { screen: "challenges", pack: "meet-the-tribe" },
     { screen: "challenges", pack: "meet-team-fortress" },
     { screen: "challenges", pack: "meet-the-shaolin" },
-    "Challenge Collection isn't built yet.",
+    { screen: "challenges", pack: "super-challenge-pack" },
   ]);
   ok(toast.classList.contains("visible"));
   // Every row sounds the same, built or not.
