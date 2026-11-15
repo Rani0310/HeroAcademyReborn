@@ -19,7 +19,9 @@ import { attachBuff } from "./buffs.js";
 // The same routine hands out the orcs' Bloodrage: when the other side
 // stomps a body, each of its standing teammates whose type has
 // `<Bloodrage>` gets a `bloodrageBuff` (see bloodrageFor, and re/README.md
-// "Bloodrage").
+// "Bloodrage"). And TF2's: a stomper whose type has `<APForStomp/>` earns
+// its side an action point for an enemy body (see apForStomp, and
+// re/README.md "The TF2 stomp's action point").
 
 /**
  * Stomps whatever lies knocked out on (x, y): takes it off the board for
@@ -45,12 +47,14 @@ export function stompAt(state: GameState, x: number, y: number): Unit[] {
  * original's FUN_0044f810 at 0x44f993-0x44fb84. Nothing when the stomper
  * is on the body's own side (0x44f99e) or the body is a crystal
  * (0x44f97a), and never for a knocked-out teammate or a crystal. A unit
- * already carrying one gets another; nothing stops them stacking.
+ * already carrying one gets another; nothing stops them stacking. Only the
+ * stomper's side matters, so a stomper that isn't a unit on the board (a
+ * train) passes just that.
  */
 export function bloodrageFor(
   state: GameState,
   bodies: readonly Unit[],
-  stomper: Unit,
+  stomper: Pick<Unit, "player">,
 ): BuffAttachment[] {
   const out: BuffAttachment[] = [];
   for (const body of bodies) {
@@ -71,21 +75,51 @@ export function bloodrageFor(
 }
 
 /**
+ * The action points `stomper` earns its side by stomping `bodies`: one for
+ * each, when its type has `<APForStomp/>` (the TF2 team's bonus) - the
+ * original's FUN_0044f810 at 0x44fb8a-0x44fbee. Nothing for a body of the
+ * stomper's own side, a crystal (a unit in its owner's victory pool,
+ * FUN_0044eae0 - the crystal test bloodrageFor makes too) or a type that
+ * dies when knocked out (`+0x199 & 0x10`, so an attack that kills one
+ * outright earns nothing). FUN_00487fe0 adds them straight onto the
+ * player's AP, with no cap.
+ */
+export function apForStomp(
+  bodies: readonly Unit[],
+  stomper: Pick<Unit, "player" | "stats">,
+): number {
+  if (!stomper.stats.apForStomp) return 0;
+  return bodies.filter(
+    (body) =>
+      body.player !== stomper.player &&
+      !body.stats.victoryUnit &&
+      !body.stats.diesOnKnockOut,
+  ).length;
+}
+
+/**
  * Everything `stomper` landing on (x, y) - by moving or being deployed
  * there - does to what lies there: stompAt, then the Bloodrage it sets off
- * (bloodrageFor), attached at once. Returns both, for the caller's events
- * and visuals.
+ * (bloodrageFor), attached at once, and the action points it earns
+ * (apForStomp), added to `state.ap`. Returns all three, for the caller's
+ * events and visuals.
  */
 export function stompUnder(
   state: GameState,
   stomper: Unit,
   x: number,
   y: number,
-): { stomped: Unit[]; enraged: BuffAttachment[] } {
+): { stomped: Unit[]; enraged: BuffAttachment[]; ap: number } {
   const stomped = stompAt(state, x, y);
   const enraged = bloodrageFor(state, stomped, stomper);
   for (const { unitId, spec, sourceUnitId } of enraged) {
-    attachBuff(state.units.find((u) => u.id === unitId)!, spec, sourceUnitId);
+    attachBuff(
+      state.units.find((u) => u.id === unitId)!,
+      spec,
+      sourceUnitId,
+    );
   }
-  return { stomped, enraged };
+  const ap = apForStomp(stomped, stomper);
+  state.ap += ap;
+  return { stomped, enraged, ap };
 }

@@ -8,6 +8,7 @@ import type {
   UnitStats,
   AttackSpec,
   HealSpec,
+  OngoingSpec,
   AllyAbilitySpec,
   GameSettings,
   BuffSpec,
@@ -24,8 +25,27 @@ export function buffSpec(over: Partial<BuffSpec> = {}): BuffSpec {
     effects: [],
     consume: "never",
     consumesAllOthers: false,
+    unequipWithOngoingEnd: false,
+    onePerCasterPerUnit: false,
+    onePerCaster: false,
     ...over,
   };
+}
+
+/** Gear like the shipped armor: max HP x1.1 (`<Effect type="modifyStat" target="MaxHitpoints" relativity="multiply">1.1</Effect>`), 100 on a 1000 HP unit. */
+export function armorSpec(over: Partial<BuffSpec> = {}): BuffSpec {
+  return buffSpec({
+    name: "armor",
+    effects: [
+      {
+        kind: "modifyStat",
+        stat: "maxHitpoints",
+        mode: "multiply",
+        value: 1.1,
+      },
+    ],
+    ...over,
+  });
 }
 
 export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
@@ -34,7 +54,25 @@ export function healSpec(over: Partial<HealSpec> = {}): HealSpec {
     bindingHeal: 0,
     rangeMultiplier: 1,
     allowFullHealthTarget: false,
+    allowCrystalHealing: false,
     attachOnHeal: [],
+    linkedFullHealthAttach: null,
+    allowFullHealthLinkedTarget: true,
+    ...over,
+  };
+}
+
+/** The TF2 medic's `<Ongoing>` unless overridden. */
+export function ongoingSpec(over: Partial<OngoingSpec> = {}): OngoingSpec {
+  return {
+    heal: true,
+    range: 3,
+    stopOnMove: false,
+    stopOnAttack: true,
+    stopOnDamage: true,
+    dontStopOnLinkTarget: true,
+    linkArt: null,
+    linkArt2: null,
     ...over,
   };
 }
@@ -57,6 +95,7 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     name: "test",
     type: "unit",
     cls: "",
+    portrait: "",
     hitpoints: 1000,
     defense: 0,
     resist: 0,
@@ -65,30 +104,44 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
     minRange: 1,
     maxRange: 1,
     aoeRadius: 0,
+    bonusRange: { xMin: 0, xMax: 0, yMin: 0, yMax: 0 },
+    autoStomp: false,
+    vaporize: false,
     roleBonus: 1,
     premiumBonus: 1,
     bigAttackMultiplierThreshold: 2.5,
     maxCharge: 0,
+    deployCost: 1,
     damageType: "physical",
     actionCost: 1,
     heal: null,
     allyAbility: null,
     diesOnKnockOut: false,
+    apForStomp: false,
     soulLeech: false,
     raiseDead: null,
     deploysOntoBodies: false,
+    deploysOnBoard: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
+    keepsPlayerInGame: true,
+    notSelectable: false,
+    selectableOnlyOnTileRack: false,
     notKnockbackable: false,
+    notHealable: false,
+    autoKnockback: false,
     aura: null,
     bloodrage: null,
     notEquippable: false,
     ignoresEquipClassRestrictions: false,
     canDualWield: false,
+    ongoing: null,
+    comboCapable: false,
     ...rest,
     attack: {
       knockback: 0,
+      rangedOnlyKnockback: false,
       leechPct: 0,
       radialKnockback: false,
       arcingKnockback: false,
@@ -99,12 +152,17 @@ export function unitStats(over: UnitStatsOverrides = {}): UnitStats {
       aoeUsesGridDistance: false,
       aoeFriendlyFire: false,
       ignoresBlockers: false,
+      pierceMultiplier: 0,
       aoeOnlyAgainstCrystals: false,
       aoeOnlyAtRange: false,
       aoeReplaceWithBlockers: false,
       corpseExplosion: 0,
       cutdownBonus: 0,
+      assaultBoost: 1,
+      aoeAttach: false,
       execute: false,
+      repeatedAttackBonus: 0,
+      backstabMultiplier: 0,
       chargeCost: 0,
       attachOnHit: [],
       chain: null,
@@ -125,6 +183,7 @@ export function gameSettings(over: Partial<GameSettings> = {}): GameSettings {
     actionCosts: { Move: 1, Attack: 1, Heal: 1 },
     knockoutDeathThreshold: 1,
     premiumTileAmounts: { power: 100, defense: 20, resist: 20, speed: 2 },
+    useVictoryHealthPool: true,
     ...over,
   };
 }
@@ -142,12 +201,14 @@ export function gameState(
     board,
     settings,
     premiumTiles: [],
+    trainHazard: null,
     units,
     activePlayer: 0,
     ap: settings.actionPointsPerTurn,
     koCount: 0,
     koCountByType: {},
     stompCount: 0,
+    attackStreak: null,
     gameOver: null,
     ...over,
   };

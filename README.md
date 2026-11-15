@@ -1,9 +1,25 @@
-# Hero Academy remake — playable prototype
+# Hero Academy Reborn — playable prototype
 
 A working vertical slice: loads a real challenge XML file, renders the
 board, and lets you select/move/attack dark elf units against the
 preplaced human targets, tracking AP and KOs per the puzzle's win/loss
 script. See `re/README.md` for the reverse-engineering this is built on.
+
+## Legal
+
+An unofficial, non-commercial fan remake. It isn't made by, affiliated
+with or endorsed by Robot Entertainment, Inc., which made Hero Academy. The
+original game's art, animation, sound, music, fonts, text and data (kept
+under `Payload/` and `HeroAcademySteam/`) belong to Robot Entertainment and
+the others [LEGAL.md](LEGAL.md) names, and this project's license doesn't
+cover them or anything else in those two folders. The code and documentation written
+for the project are © 2026 Rani0310, under the GNU AGPL v3 or later
+([LICENSE](LICENSE)).
+
+[LEGAL.md](LEGAL.md) is the full notice. The game shows the same text at
+`legal.html`, through the home screen's Legal link, and
+`client/src/test/pages.test.ts` checks the two say the same thing, so a
+change to one goes in both.
 
 ## Run it
 
@@ -207,7 +223,10 @@ screen. The board is a screen of the stack too - see below.
   "Your turn" tab with their avatar, "Create Your First Game" and "Start a
   Game!". Until avatars and colours can be picked, every player is the
   Council knight in the home side's Blue. Its buttons show a "not built
-  yet" toast; games themselves need a game server.
+  yet" toast; games themselves need a game server. The one addition is a small
+  "Legal" link in the bottom-right corner (the logo's margins, mirrored),
+  which opens `legal.html`, the project's legal notice: a plain page of
+  its own with a link back, which loads none of the original's files.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -540,6 +559,20 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   cheer/defeated poses, plus the "you've run out of action points"
   banner and the arrow over the action-point wheel - see "Winning and
   losing" below.
+- The player banners across the top: each side's ribbon in its team
+  colour, "You" and "Opponent", a bar for the side's crystals (their
+  combined health, moving with each crystal's own bar and pulsing red
+  below a quarter), and, while the board is touched, each side's
+  percentage - or, for a side with no crystals, how many units it has
+  left. See `re/README.md` "The player banners".
+- Touching the board shows every unit's health bar with the banners'
+  numbers, and a tap on one of your own units or rack tiles leaves them
+  up until the next touch ends, as in the original. See `re/README.md`
+  "The touch and the tap hold".
+- Once a challenge is won, the board takes no more touches - not the
+  units, the rack, the wheel or the back button - leaving only the end
+  card's choices, as in the original. See `re/README.md` "The board after
+  a win".
 - Undo (snapshot-based, not a move-reversal stack).
 - Completion tracking (`progress.js`, localStorage-backed): winning a
   challenge marks it complete (on the same edge the celebration starts), and the Challenges menu shows the real

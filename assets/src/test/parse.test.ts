@@ -143,6 +143,7 @@ test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", (
       <Attachment name="head" textureName="Head.png" rotation="90" translationX="3" translationY="-4"/>
       <Attachment name="bare"/>
       <Attachment name="blank" rotation="" translationX="x"/>
+      <Attachment name="glow" puppetName="Effects/Glow" translationY="5"/>
     </Puppet>`),
   );
   deepEqual(p.attachments.get("head"), {
@@ -164,6 +165,15 @@ test("parsePuppet: attachment attributes parse, with per-attribute fallbacks", (
   const blank = p.attachments.get("blank")!;
   equal(blank.rotation, 0);
   equal(blank.tx, 0);
+  // a whole puppet in the attachment's place, with no texture
+  deepEqual(p.attachments.get("glow"), {
+    name: "glow",
+    texturePath: "",
+    rotation: 0,
+    tx: 0,
+    ty: 5,
+    puppetName: "Effects/Glow",
+  });
 });
 
 test("parsePuppet: attachments are found at any depth, parts only as direct children", () => {

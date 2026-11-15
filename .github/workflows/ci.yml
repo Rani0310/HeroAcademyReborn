@@ -37,3 +37,8 @@ jobs:
       # The harness asks serve.py what it would serve, so it needs python3,
       # which the runner image ships.
       - run: npm run test:challenges -w client
+
+      # serve.py --export, the folder Cloudflare Pages builds and uploads:
+      # exactly what serve.py serves (test_serve.py). Last, because it needs
+      # every workspace's dist/ built.
+      - run: python3 -B -m unittest test_serve

@@ -62,3 +62,12 @@ test("findAnim: returns the matching AnimRef, or null when absent", () => {
   equal(findAnim(puppet, "Attack"), attack);
   equal(findAnim(puppet, "KnockedOut"), null);
 });
+
+test("findAnim: matches the type ignoring case, as the original's table does - the combo wisps' 'death'", () => {
+  const death: AnimRef = {
+    type: "death",
+    name: "Civ/Shaolin/Effects/ComboWispDeath",
+    tags: [],
+  };
+  equal(findAnim({ anims: [death] } as Puppet, "Death"), death);
+});

@@ -1,15 +1,23 @@
 import type { GameState } from "./state.js";
-import { cloneState } from "./state.js";
+import { cloneState, noteAction } from "./state.js";
 import { computeMoveRange, computeAttackTargets } from "./queries.js";
 import type { GameEvent } from "./combat.js";
 import { resolveAttack, applyAttackResult } from "./combat.js";
-import { computeHealTargets, resolveHeal, applyHealResult } from "./heal.js";
+import type { LinkCheck } from "./heal.js";
+import {
+  computeHealTargets,
+  resolveHeal,
+  applyHealResult,
+  endBrokenLinks,
+} from "./heal.js";
 import {
   computeAllyAbilityTargets,
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
 import { stompUnder } from "./stomp.js";
+import { positionsOf, sendTrains } from "./train.js";
+import { dropEndOfTurnBuffs, consumeBuffs } from "./buffs.js";
 
 // A turn is up to `settings.actionPointsPerTurn` (5, per settings.xml)
 // atomic moves - not exactly that many, since a player can stop early.
@@ -73,8 +81,10 @@ export function applyMove(state: GameState, move: Move): GameState {
 /**
  * `applyMove` plus the flat list of what happened (damage, knockback,
  * leech, KOs, heals, revives, teleports, stomps, the Bloodrage a stomp sets
- * off). `events` is empty for
- * `endTurn`, and for a `move` unless it stomps someone. The client's
+ * off, the trains it sends - see train.ts). `events` is empty for
+ * `endTurn`, and for a `move` unless it stomps someone, uses up a buff or
+ * sends a train.
+ * The client's
  * animation layer and the puzzle engine's triggers consume this instead
  * of diffing states; AI search can ignore it and call `applyMove`.
  */
@@ -83,7 +93,11 @@ export function applyMoveVerbose(
   move: Move,
 ): { state: GameState; events: GameEvent[] } {
   const next = cloneState(state);
+  const before = positionsOf(next);
   let events: GameEvent[] = [];
+  // What the action did, for the link check that ends it - null for
+  // ending the turn, which isn't an action.
+  let check: Omit<LinkCheck, "events"> | null = null;
 
   if (move.kind === "move") {
     const unit = next.units.find((u) => u.id === move.unitId);
@@ -91,40 +105,67 @@ export function applyMoveVerbose(
     const { stomped, enraged } = stompUnder(next, unit, move.x, move.y);
     events = [
       ...stomped.map((u): GameEvent => ({ type: "stomp", unitId: u.id })),
-      ...enraged.map(
-        (a): GameEvent => ({
-          type: "buffAttached",
-          unitId: a.unitId,
-          buffName: a.spec.name,
-        }),
-      ),
+      ...enraged.map((a): GameEvent => ({
+        type: "buffAttached",
+        unitId: a.unitId,
+        buffName: a.spec.name,
+      })),
     ];
     unit.x = move.x;
     unit.y = move.y;
+    // Then whatever it carries for its next move is used up - the
+    // sandvich's +2. The original's move (FUN_00448870) moves the unit,
+    // then calls FUN_0044e9b0 with 0 (0x4488f7), which takes ConsumeType
+    // Move; a knockback passes 1 (0x450d25), which keeps them.
+    for (const buffName of consumeBuffs(unit, "onMove")) {
+      events.push({ type: "buffConsumed", unitId: unit.id, buffName });
+    }
     next.ap -= next.settings.actionCosts.Move ?? 1;
+    noteAction(next, null);
+    check = { actorId: unit.id, kind: "move", targetId: null };
   } else if (move.kind === "attack") {
     const result = resolveAttack(next, move.unitId, move.targetId);
     applyAttackResult(next, result);
-    events = result.events;
+    events = [...result.events, ...(result.spiked?.events ?? [])];
     next.ap -= next.settings.actionCosts.Attack ?? 1;
+    noteAction(next, move.unitId);
+    check = { actorId: move.unitId, kind: "attack", targetId: move.targetId };
   } else if (move.kind === "heal") {
     const result = resolveHeal(next, move.unitId, move.targetId);
     applyHealResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.Heal ?? 1;
+    noteAction(next, null);
+    check = { actorId: move.unitId, kind: "heal", targetId: move.targetId };
   } else if (move.kind === "allyAbility") {
     const result = resolveAllyAbility(next, move.unitId, move.targetId);
     applyAllyAbilityResult(next, result);
     events = result.events;
     next.ap -= next.settings.actionCosts.AllyAbility ?? 1;
+    noteAction(next, null);
+    check = { actorId: move.unitId, kind: "other", targetId: move.targetId };
   } else {
     next.ap = 0;
   }
 
+  if (check) {
+    // The executor sends any trains the action set off before it checks
+    // the links (FUN_0042bb40: 0x42cbec, then 0x42cc07), so what a train
+    // did counts there too.
+    const trains = sendTrains(next, before);
+    events = [...events, ...trains.events];
+    events.push(
+      ...endBrokenLinks(next, { ...check, events, gone: trains.stomped }),
+    );
+  }
+
   if (next.ap <= 0) {
     refillCharges(next, next.activePlayer);
+    dropEndOfTurnBuffs(next);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
     next.ap = next.settings.actionPointsPerTurn;
+    // A new turn starts a new list of actions.
+    noteAction(next, null);
   }
 
   return { state: next, events };

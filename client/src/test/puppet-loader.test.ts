@@ -21,8 +21,9 @@ import {
   crossedSoundTags,
   type AnimatedPuppet,
   type ClipCache,
+  helperIconOffset,
 } from "../puppet-loader.js";
-import { measureBitmapText } from "@heroacademy/assets";
+import { attachmentTransformOps, measureBitmapText } from "@heroacademy/assets";
 import { mockFetch, mockImages } from "./test-utils.js";
 
 let restoreFetch: (() => void) | undefined;
@@ -161,8 +162,110 @@ function puppet(): AnimatedPuppet {
     spawnEffectTags: {},
     attackHitTimes: { Attack: [0.6] },
     abilityTagTimes: {},
+    puppets: new Map(),
   };
 }
+
+/** An image with its size, for the poses that place one by it. */
+const sized = (w: number, h: number) =>
+  ({
+    width: w,
+    height: h,
+    naturalWidth: w,
+    naturalHeight: h,
+  }) as HTMLImageElement;
+
+test("poseAt: a part showing a whole puppet draws that puppet running its Idle loop on the clock it's handed - carried by the part as a sprite would be, from the attachment's point, at the part's alpha - and only while its category's on", () => {
+  const glow = sized(6, 6);
+  const glint = sized(4, 2);
+  const glowAttachment = { ...att(), name: "glow", tx: 1, ty: 2 };
+  const glintAttachment = { ...att(), name: "glint", rotation: 90 };
+  const muzzle = {
+    ...att(),
+    name: "muzzle",
+    texturePath: "",
+    tx: 3,
+    ty: 4,
+    puppetName: "fx/muzzle",
+  };
+  const sub: AnimatedPuppet = {
+    ...puppet(),
+    scale: { x: 2, y: 2 },
+    parts: [
+      { type: "Glow", bone: "B1", defaultAttachment: "glow", replacements: [] },
+      {
+        type: "Glint",
+        bone: "B2",
+        defaultAttachment: "glint",
+        replacements: [],
+      },
+    ],
+    images: new Map([
+      ["glow", { attachment: glowAttachment, image: glow, colorMask: null }],
+      ["glint", { attachment: glintAttachment, image: glint, colorMask: null }],
+    ]),
+    // A 2s Idle sliding the glow 20 along.
+    clips: {
+      Idle: clip(
+        { B1: [k({ time: 0, tx: 0 }), k({ time: 2, tx: 20 })], B2: [k()] },
+        2,
+      ),
+    },
+  };
+  const p = puppet();
+  p.parts = [
+    {
+      type: "Muzzle",
+      bone: "BoneMuzzle",
+      defaultAttachment: "",
+      replacements: [{ category: "link", attachment: "muzzle" }],
+    },
+  ];
+  p.puppets.set("muzzle", { attachment: muzzle, puppet: sub });
+  const key = k({ tx: 10, ty: 20, rot: 30, sx: 1.5, alpha: 128 });
+  p.clips = { Idle: clip({ BoneMuzzle: [key] }) };
+  const link = new Set(["link"]);
+  const place = attachmentTransformOps(key, muzzle, 0, 0);
+  const expected = (glowTx: number) => [
+    {
+      image: glow,
+      ops: [
+        ...place,
+        { op: "scale", sx: 2, sy: 2 },
+        ...attachmentTransformOps(k({ tx: glowTx }), glowAttachment, 6, 6),
+      ],
+      alpha: 0.5,
+    },
+    {
+      image: glint,
+      ops: [
+        ...place,
+        { op: "scale", sx: 2, sy: 2 },
+        ...attachmentTransformOps(k(), glintAttachment, 4, 2),
+      ],
+      alpha: 0.5,
+    },
+  ];
+
+  deepEqual(poseAt(p, "Idle", 0), [], "off without its category");
+  // Half a second on from a quarter of the way in: 1s into its Idle.
+  const pose = poseAt(p, "Idle", 0, link, null, { seconds: 0.5, phase: 0.25 });
+  deepEqual(pose, expected(10));
+  // Round the loop: 2.5s on from the top is 0.5s in.
+  deepEqual(
+    poseAt(p, "Idle", 0, link, null, { seconds: 2.5, phase: 0 }),
+    expected(5),
+  );
+  // Handed no clock, it stands at the top.
+  deepEqual(poseAt(p, "Idle", 0, link), expected(0));
+
+  // One with a zero-length Idle holds its one frame.
+  sub.clips = { Idle: clip({ B1: [k({ tx: 7 })], B2: [k()] }, 0) };
+  deepEqual(
+    poseAt(p, "Idle", 0, link, null, { seconds: 3, phase: 0.5 }),
+    expected(7),
+  );
+});
 
 test("poseAt: Idle pose drops hidden parts and parts whose attachment never loaded", () => {
   const p = puppet();
@@ -238,15 +341,16 @@ test("poseAt: an OverrideAttachment tag applies once its time has passed, not be
   );
 
   // t = 0.5: Head override active -> "wince"; Body override -> "grimace" is not
-  // loaded, so it falls back to the default "torso"
+  // loaded, so Body shows nothing - not its default "torso", which would
+  // hide the missing picture behind a look that's nearly right
   const late = poseAt(p, "Attack", 0.5);
   equal(late[0].image, p.images.get("wince")!.image);
-  // Body only has a BoneBody track in Idle, not Attack -> identity key, still drawn
-  ok(late.some((part) => part.image === p.images.get("torso")!.image));
+  ok(!late.some((part) => part.image === p.images.get("torso")!.image));
 });
 
 test("poseAt: a bone with no track in the clip uses the identity key (part still drawn)", () => {
   const p = puppet();
+  p.overrideTags.Attack = [overrideTag("Head", "wince", 0.2)];
   // Body has no BoneBody track in the Attack clip
   const pose = poseAt(p, "Attack", 0);
   ok(pose.some((part) => part.image === p.images.get("torso")!.image));
@@ -280,12 +384,43 @@ test("poseAt: an equipped trinket category makes an otherwise-invisible part (em
 
 test("poseAt: an OverrideAttachment tag beats an active equip category", () => {
   const p = puppet();
-  // Body's Attack override ("grimace") isn't loaded, so it falls back to
-  // resolvePart - armor active would normally swap it to armoredTorso, but
-  // this proves the override is even *checked* first (still ends up at the
-  // default only because "grimace" itself has no image).
+  // Body's Attack override ("grimace") wins over armor's armoredTorso -
+  // and as "grimace" has no picture, Body shows nothing at all.
   const pose = poseAt(p, "Attack", 0, new Set(["armor"]));
   ok(!pose.some((part) => part.image === p.images.get("armoredTorso")!.image));
+  ok(!pose.some((part) => part.image === p.images.get("torso")!.image));
+});
+
+test("poseAt: an OverrideAttachment tag takes its own Replacement for a category the unit has on, as V3 does - the knight's wince is his helm's", () => {
+  const p = puppet();
+  p.images.set("visor", { attachment: att(), image: image(), colorMask: null });
+  p.overrideTags.Attack = [
+    {
+      ...overrideTag("Head", "wince", 0.2),
+      replacements: [{ category: "trinket", attachment: "visor" }],
+    },
+  ];
+  const head = (categories?: Set<string>) =>
+    poseAt(p, "Attack", 0.5, categories)[0]!.image;
+  equal(head(), p.images.get("wince")!.image);
+  equal(head(new Set(["trinket"])), p.images.get("visor")!.image);
+  equal(head(new Set(["armor"])), p.images.get("wince")!.image);
+});
+
+test("poseAt: a part a category swaps to an empty name shows nothing - the knight's open helmet under his resistHelm", () => {
+  const p = puppet();
+  p.parts.push({
+    type: "Cap",
+    bone: "BoneHead",
+    defaultAttachment: "face",
+    replacements: [{ category: "trinket", attachment: "" }],
+  });
+  const faces = (categories?: Set<string>) =>
+    poseAt(p, "Idle", 0.5, categories).filter(
+      (part) => part.image === p.images.get("face")!.image,
+    ).length;
+  equal(faces(), 2, "Head and Cap");
+  equal(faces(new Set(["trinket"])), 1, "the Cap's gone");
 });
 
 test("poseAt: a part with a uniform mask draws a tinted copy right behind itself", () => {
@@ -357,6 +492,79 @@ test("poseAt: a puppet's own ScaleX/ScaleY sizes every part, tint included, abou
   after.forEach((part, i) => {
     deepEqual(part.ops, [{ op: "scale", sx: 0.85, sy: 0.9 }, ...before[i].ops]);
   });
+});
+
+/** The test puppet with just its head, on BoneHead, and these clips. */
+const headOnly = (clips: AnimatedPuppet["clips"]): AnimatedPuppet => ({
+  ...puppet(),
+  parts: [
+    {
+      type: "Head",
+      bone: "BoneHead",
+      defaultAttachment: "face",
+      replacements: [],
+    },
+  ],
+  clips,
+});
+
+test("poseAt: a clip it's fading out of mixes into each bone's key as current x (1 - weight) + previous x weight - rotation straight across, not the short way round, and a part hidden in the clip shown fading in with it", () => {
+  const p = headOnly({
+    Idle: clip({
+      BoneHead: [k({ rot: 170, tx: 10, ty: 20, sx: 2, sy: 4, alpha: 256 })],
+    }),
+    Attack: clip({
+      BoneHead: [k({ rot: -170, tx: 30, ty: 40, sx: 1, sy: 1, alpha: 0 })],
+    }),
+  });
+  const mixed = headOnly({
+    Idle: clip({
+      BoneHead: [
+        k({ rot: -85, tx: 25, ty: 35, sx: 1.25, sy: 1.75, alpha: 64 }),
+      ],
+    }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.25,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
+});
+
+test("poseAt: the clip it's fading out of is sampled at the fade's own time, and falls back to Idle when it wasn't loaded, as the clip shown does", () => {
+  const p = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 0 }), k({ time: 1, tx: 100 })] }),
+    Attack: clip({ BoneHead: [k({ tx: 300 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Move",
+      t: 0.5,
+      weight: 1,
+    }),
+    poseAt(p, "Idle", 0.5),
+  );
+});
+
+test("poseAt: a bone the clip it's fading out of has no track for mixes in the identity key", () => {
+  const p = headOnly({
+    Idle: clip({ BoneRoot: [k()] }),
+    Attack: clip({ BoneHead: [k({ tx: 8, sx: 3, sy: 3 })] }),
+  });
+  const mixed = headOnly({
+    Idle: clip({ BoneHead: [k({ tx: 4, sx: 2, sy: 2 })] }),
+  });
+  deepEqual(
+    poseAt(p, "Attack", 0, undefined, null, undefined, {
+      name: "Idle",
+      t: 0,
+      weight: 0.5,
+    }),
+    poseAt(mixed, "Idle", 0),
+  );
 });
 
 test("clipDuration: the clip's duration, or 0 when it was not loaded", () => {
@@ -505,6 +713,47 @@ test("reviveSplashPoint: (anchor - 0.5) of the box from the tile's centre, the s
 
 // --- auraOffset --------------------------------------------------------------
 
+test("helperIconOffset: from the middle of the unit's box by points, then the item's art at the icon's scale", () => {
+  // A knight's box, hung 0.22 up: its bottom-left corner 50 left of and 26.4
+  // below the tile's centre, its middle 33.6 above it.
+  const unit = { ...puppet(), size: { x: 100, y: 120 } };
+  const anchor = { x: 0.5, y: 0.22 };
+  // The weapon's: a 37x36 sword hung 0.5, 0.2 - its art 13.5 left of and 37.8
+  // above its own position.
+  const sword = {
+    ...puppet(),
+    size: { x: 37, y: 36 },
+    cornerOffset: { x: -5, y: -45 },
+  };
+  const swordAnchor = { x: 0.5, y: 0.2 };
+  const icon = { offsetX: -22, offsetY: 2, scale: 0.5 };
+  const { x, y } = helperIconOffset(unit, anchor, sword, swordAnchor, icon, 1);
+  // 44 left of the box's middle, half of the art's 13.5.
+  near(x, -44 - 6.75);
+  // 33.6 + 4 above the centre, half of the art's 37.8 above that.
+  near(y, -37.6 - 18.9);
+});
+
+test("helperIconOffset: facing left mirrors the icon's place about the tile's centre, but not its art's own offset", () => {
+  // Hung off-centre, so the box's middle is 15 right of the tile's centre,
+  // and 15 left of it when mirrored.
+  const unit = { ...puppet(), size: { x: 100, y: 120 } };
+  const anchor = { x: 0.35, y: 0.5 };
+  const sword = {
+    ...puppet(),
+    size: { x: 40, y: 40 },
+    cornerOffset: { x: -5, y: 0 },
+  };
+  const swordAnchor = { x: 0.5, y: 0.5 };
+  const icon = { offsetX: 22, offsetY: 0, scale: 0.5 };
+  // Its art 15 left of its position, wherever that is: half is 7.5.
+  const right = helperIconOffset(unit, anchor, sword, swordAnchor, icon, 1);
+  near(right.x, 15 + 44 - 7.5);
+  const left = helperIconOffset(unit, anchor, sword, swordAnchor, icon, -1);
+  near(left.x, -15 - 44 - 7.5);
+  near(left.y, right.y);
+});
+
 test("auraOffset: an aura hangs from the bottom edge of the unit's box under its position, raised OffsetY points, its art its own corner offset in", () => {
   // The paladin's box: 120 high, hung 0.22 of the way up - its bottom
   // edge 26.4 below the tile's centre. Her art's own corner offset plays
@@ -610,6 +859,7 @@ const PUPPET_XML = `<Puppet>
   <Attachment name="empty" textureName=""/>
   <Attachment name="brokentex" textureName="broken.png"/>
   <Attachment name="helmet" textureName="helmet.png"/>
+  <Attachment name="visor" textureName="visor.png"/>
   <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
   <Part type="Body" bone="BoneBody" defaultAttachment="brokentex"/>
   <Part type="Acc" bone="BoneAcc" defaultAttachment="empty"/>
@@ -620,7 +870,9 @@ const PUPPET_XML = `<Puppet>
   <Anim type="Idle" name="a/Idle"/>
   <Anim type="Attack" name="a/Attack">
     <Tag Type="Attack" Time="0.6"/>
-    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince"/>
+    <Tag Type="OverrideAttachment" Time="0.2" Part="Head" Attachment="wince">
+      <Replacement category="trinket" attachment="visor"/>
+    </Tag>
     <Tag Type="PlaySound" Time="0.6" Filename="sound/Attack.mp3"/>
     <Tag Type="PlaySound" Time="0.7" Filename="Mx_Stinger_Random"/>
     <Tag Type="SpawnEffectGroup" Time="0.1" Filename="Effects/FX-Glow"/>
@@ -644,6 +896,7 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
     "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/wince-hd.png": { w: 8, h: 8 },
     "HeroAcademySteam/data/helmet-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/visor-hd.png": { w: 8, h: 8 },
     // broken.png resolves to nothing (neither -hd nor base) -> warn + skip
   });
   restoreFetch = mockFetch({
@@ -728,6 +981,9 @@ test("loadAnimatedPuppet: loads present clips, preloads attachments, warns on fa
   deepEqual(p.size, { x: 0, y: 0 });
   ok(!p.clips.Move); // the 404 was swallowed
   ok(p.images.has("face") && p.images.has("wince") && p.images.has("helmet"));
+  // An override's look under a category loads with the rest: the knight's
+  // wince under his resistHelm is the helm's.
+  ok(p.images.has("visor"));
   ok(!p.images.has("brokentex"));
 });
 
@@ -934,6 +1190,50 @@ const TEXT_PUPPET_XML = `<Puppet>
   <Part type="Blank" bone="BoneBlank" defaultAttachment="blank"/>
   <Anim type="Idle" name="a/Idle"/>
 </Puppet>`;
+
+test("loadAnimatedPuppet: an attachment that's a whole puppet is loaded as one, and keeps a part that shows only it; one that won't load warns and is left out", async () => {
+  const warnings: string[] = [];
+  mock.method(console, "warn", (message: unknown) => {
+    warnings.push(String(message));
+  });
+  restoreImg = mockImages({
+    "HeroAcademySteam/data/face-hd.png": { w: 8, h: 8 },
+    "HeroAcademySteam/data/glow-hd.png": { w: 6, h: 6 },
+  });
+  restoreFetch = mockFetch({
+    "HeroAcademySteam/data/medic.Puppet": `<Puppet>
+      <Attachment name="face" textureName="face.png"/>
+      <Attachment name="muzzle" puppetName="fx/muzzle"/>
+      <Attachment name="haze" puppetName="fx/missing"/>
+      <Part type="Head" bone="BoneHead" defaultAttachment="face"/>
+      <Part type="01" bone="BoneLaunchpoint" defaultAttachment="">
+        <Replacement category="link" attachment="muzzle"/>
+      </Part>
+      <Part type="02" bone="BoneHaze" defaultAttachment="haze"/>
+      <Anim type="Idle" name="a/Idle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/fx/muzzle.Puppet": `<Puppet>
+      <Attachment name="glow" textureName="glow.png"/>
+      <Part type="Glow" bone="BoneGlow" defaultAttachment="glow"/>
+      <Anim type="Idle" name="fx/Muzzle"/>
+    </Puppet>`,
+    "HeroAcademySteam/data/a/Idle.PuppetAnim": CLIP_XML,
+    "HeroAcademySteam/data/fx/Muzzle.PuppetAnim": CLIP_XML,
+  });
+  const p = await loadAnimatedPuppet("medic");
+  deepEqual(
+    p.parts.map((part) => part.type),
+    ["Head", "01"],
+  );
+  deepEqual([...p.puppets.keys()], ["muzzle"]);
+  const muzzle = p.puppets.get("muzzle")!;
+  equal(muzzle.attachment.puppetName, "fx/muzzle");
+  deepEqual(
+    muzzle.puppet.parts.map((part) => part.type),
+    ["Glow"],
+  );
+  ok(warnings.some((w) => w.includes('attachment "haze" (fx/missing)')));
+});
 
 test("loadAnimatedPuppet: a text attachment is typed out instead of fetched", async () => {
   mock.method(console, "warn", () => {});

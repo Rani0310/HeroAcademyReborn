@@ -3,11 +3,14 @@ export type {
   AttackSpec,
   ChainSpec,
   HealSpec,
+  OngoingSpec,
   AllyAbilitySpec,
   RaiseDeadSpec,
+  BonusRange,
   GameSettings,
   GridPos,
   StatKey,
+  BuffStatKey,
   BuffEffect,
   BuffConsume,
   BuffSpec,
@@ -25,20 +28,28 @@ export {
   unitAt,
   enemyUnitsOf,
   cloneState,
+  noteAction,
+  maxHpGain,
+  maxHpOf,
+  applyStartingHealth,
 } from "./state.js";
 export {
   effectiveStat,
   barrierCharges,
   consumeBuffs,
+  dropEndOfTurnBuffs,
   attachBuff,
+  equipGear,
   assaultSquareCount,
 } from "./buffs.js";
 export {
   manhattanDistance,
+  isTeleporterSquare,
   computeMoveRange,
   effectiveMoveRange,
   hasLineOfSight,
   computeAttackTargets,
+  inAttackReach,
   mitigate,
   resolveDamage,
   isBigAttack,
@@ -52,6 +63,8 @@ export type {
   AttackResult,
   AreaCastSpec,
   AreaCastResult,
+  Respawn,
+  SpikeResult,
   TransferToAllies,
   AllyTransfer,
 } from "./combat.js";
@@ -60,8 +73,10 @@ export {
   applyAttackResult,
   resolveAreaCast,
   applyAreaCastResult,
+  CAST_ALLY_HP_FLOOR,
+  isBackstab,
 } from "./combat.js";
-export type { HealHit, HealResult } from "./heal.js";
+export type { HealHit, HealResult, LinkCheck } from "./heal.js";
 export {
   healRange,
   healPower,
@@ -69,6 +84,7 @@ export {
   resolveHeal,
   resolveItemHeal,
   applyHealResult,
+  endBrokenLinks,
 } from "./heal.js";
 export type { Teleport, AllyAbilityResult } from "./ally-ability.js";
 export {
@@ -77,7 +93,7 @@ export {
   resolveAllyAbility,
   applyAllyAbilityResult,
 } from "./ally-ability.js";
-export { stompAt, stompUnder, bloodrageFor } from "./stomp.js";
+export { stompAt, stompUnder, bloodrageFor, apForStomp } from "./stomp.js";
 export {
   SOUL_LEECH_MAX_CONSUMES,
   SOUL_LEECH_MAX_HP,
@@ -92,6 +108,14 @@ export {
   refillHand,
   returnTileToChest,
 } from "./deck.js";
+export type { TrainResult } from "./train.js";
+export {
+  SEND_TRAIN,
+  TRAIN_ROW,
+  positionsOf,
+  resolveTrain,
+  sendTrains,
+} from "./train.js";
 export type { Move } from "./moves.js";
 export {
   generateMoves,

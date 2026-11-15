@@ -5,6 +5,8 @@
 import type {
   BuffSpec,
   AttackSpec,
+  BonusRange,
+  PremiumTile,
   TransferToAllies,
 } from "@heroacademy/rules";
 
@@ -33,6 +35,17 @@ export interface CivInfo {
  * Art-only fields (`equipAnim`, `deployEffect`) live here rather than on
  * `@heroacademy/rules`' `UnitStats`, same reasoning as `loadPuppetPaths`.
  */
+/**
+ * `<HelperIconInfo>` (type `+0x210`, loaded at 0x48fa1f): where an item's own
+ * art shows on the unit carrying it while the board's touched, and how small.
+ * The offsets are in points - see puppet-loader.ts's helperIconOffset.
+ */
+export interface HelperIcon {
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+}
+
 export interface PowerupInfo {
   /** `<Type>`: gear (a sword, shield or helmet that stays on), a buff (a scroll, potion, drink...) or a power (a spell). Decides which of the original's checks its targets go through - see deploy-targets.ts. */
   kind: "gear" | "buff" | "power";
@@ -50,6 +63,8 @@ export interface PowerupInfo {
   deployDamaged: boolean;
   /** `<DeployInfo victoryUnit="true">`: a crystal may be the target (the Pulverizer); crystals are refused otherwise. */
   deployCrystals: boolean;
+  /** Its icon on the unit carrying it. Null for an item with none. */
+  helperIcon: HelperIcon | null;
   /** `<OverrideEquippableFlag/>`: may go on a unit whose type is `notEquippable`. */
   overrideEquippable: boolean;
   /** `<ReplaceEquip/>` or `<MultiEquip/>`: may go on a unit already carrying this same item, or (gear) another of its `equipCategory`. */
@@ -67,10 +82,21 @@ export interface PowerupInfo {
   destroysGearClass: string | null;
   /** `<TransferToAllies>`: the share of its blast's damage a power hands to the caster's side (Soul Harvest), or null. */
   transferToAllies: TransferToAllies | null;
+  /**
+   * `<DeployCost>`, 1 when absent: what a power costs to cast. The
+   * original's CastPower price is replaced by it once the target checks
+   * pass (0x4447e4). Only the TF2 respawn token's is 0. A gear or buff
+   * pays the Deploy price instead (see game-controller.ts's #deployCost).
+   */
+  deployCost: number;
+  /** `<CanRevive RespawnRevive="">`: a power that sends the caster's units in its blast back to the dock (rules' AreaCastSpec.respawn) - the TF2 respawn token. */
+  respawn: boolean;
   /** The `<BuffInfo>` to equip onto the target unit - gear/buff only, null for a "power". */
   buff: BuffSpec | null;
   power: number;
   aoeRadius: number;
+  /** `<BonusRange>`: the box of squares a power's blast reaches on top of `aoeRadius`, as offsets from the square aimed at (see rules' UnitStats.bonusRange) - the dragon's `XMin="-3" XMax="0"`, the three squares before it. All 0 for every other power. */
+  bonusRange: BonusRange;
   damageType: string;
   attack: AttackSpec;
   /** `<EquipAnim>` - the AnimName the target unit plays when this equips onto it, or null. */
@@ -143,6 +169,12 @@ export interface PremiumTileInfo {
    * (see game-controller.ts's `#premiumAuraSoundT`).
    */
   activationSound: string | null;
+  /**
+   * `<puppet>` - a puppet the board stands on every square of this type,
+   * settings record `+0x44` (parsed at 0x48ab6b): only SendTrain has one,
+   * its switch (Effects/Train/TrainSwitch01). Null for every other type.
+   */
+  puppet: string | null;
 }
 
 /**
@@ -259,6 +291,13 @@ export interface AuraInfo {
   zOrder: number;
   /** how far above the bottom edge of the unit's box it hangs, in points - two puppet units each (see puppet-loader.ts's auraOffset). */
   offsetY: number;
+  /**
+   * `<MaxCount>`: above 0, the aura shows one copy of its effect for each
+   * buff of it the unit carries, up to this many, spaced evenly round its
+   * Idle loop - the Shaolin's combo wisps, 5 (see game-controller.ts's
+   * countedAuraPoses). 0 (absent): one copy, however many it carries.
+   */
+  maxCount: number;
 }
 
 /** One `<preplace>` entry from a puzzle XML file: a unit placed on the board before the player does anything. */
@@ -268,7 +307,7 @@ export interface PreplacedUnit {
   x: number;
   y: number;
   player: number;
-  /** 1.0 = full health. Clamped to at least 1 HP when the unit is created, so 0 means "1 HP". */
+  /** 1.0 = full health. One whose share of its max HP rounds to 0 starts knocked out, as in the original (see rules' createUnit) - challenge 126's bodies to stomp are `healthFraction="0.0"`. */
   healthFraction: number;
   /** Starts the puzzle already knocked out (0 HP, lying on its tile) - e.g. a body for a healer to revive. */
   knockedOut: boolean;
@@ -282,6 +321,14 @@ export interface PreplacedUnit {
   enraged: boolean;
   /** `victoryHealthPool="true"`: its HP counts toward its side's victory pool - every one in the shipped puzzles is a crystal. The client only uses it for the unit's IdleWeak threshold (see game-controller.ts's INANIMATE_IDLE_WEAK_HP_FRACTION). */
   victoryHealthPool: boolean;
+  /**
+   * Its `<equip>` children, in order: the gear and buffs it starts out
+   * carrying ("armor", "weapon", "resistHelm" on Teamwork Counts' knight).
+   * The original's preplace parser collects each one's text, skipping an
+   * empty one (0x4912b0-0x4912ec, into its record's `+0x30`), and puzzle
+   * setup equips them in turn (FUN_00477630 at 0x477823-0x4778aa).
+   */
+  equip: string[];
 }
 
 /**
@@ -325,7 +372,8 @@ export interface PuzzleData {
   includeTeams: string[];
   boardArt: BoardArt | null;
   preplace: PreplacedUnit[];
-  premiumTiles: { type: string; x: number; y: number }[];
+  /** Its `<premiumTiles>`, a SendTrain square's `linkTarget` column included (see rules' PremiumTile). */
+  premiumTiles: PremiumTile[];
   /**
    * The human player's starting dock/hand: one entry per tile the player
    * can deploy, in order, from the puzzle's `<tileAllocation>` block (a

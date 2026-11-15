@@ -1,4 +1,4 @@
-import { inBounds } from "@heroacademy/rules";
+import { inBounds, maxHpOf } from "@heroacademy/rules";
 import type { GameState, Unit } from "@heroacademy/rules";
 import type { PowerupInfo } from "./types.js";
 
@@ -61,7 +61,7 @@ function canEquip(
   if (unit.stats.notEquippable && !item.overrideEquippable) return false;
   if (item.deployRelation === "ally") {
     if (unit.player !== player) return false;
-    if (item.deployDamaged && unit.hp >= unit.maxHp) return false;
+    if (item.deployDamaged && unit.hp >= maxHpOf(unit)) return false;
   } else if (item.deployRelation === "enemy" && unit.player === player) {
     return false;
   }
@@ -85,22 +85,36 @@ function canEquip(
  * `ontoBodies` - the wraith's `<DeployToEntityState>KnockedOut` - also any
  * tile on the board where a knocked-out body lies, as long as the body
  * isn't a crystal's and the tile isn't in the other side's deploy zone:
- * that case returns at 0x4456e2 without looking at the zone at all.
+ * that case returns at 0x4456e2 without looking at the zone at all. With
+ * `onBoard` - the bamboo's `<DeployInfo DisallowDeployZone="">GameBoard`,
+ * the only unit deployed that way - the zone tiles give way to every
+ * tile on the board nobody's standing on and that's in neither side's
+ * deploy zone (0x445848-0x445895).
  */
 export function unitDeployTiles(
   game: GameState,
   player: number,
   deployZone: readonly { x: number; y: number; player: number }[],
   ontoBodies: boolean,
+  onBoard = false,
 ): Set<string> {
   const tiles = new Set<string>();
   const standing = (x: number, y: number) =>
     game.units.some((u) => !u.knockedOut && u.x === x && u.y === y);
-  for (const tile of deployZone) {
-    if (tile.player !== player || !inBounds(game.board, tile.x, tile.y)) {
-      continue;
+  if (onBoard) {
+    for (let x = 0; x < game.board.width; x++) {
+      for (let y = 0; y < game.board.height; y++) {
+        const inAZone = deployZone.some((t) => t.x === x && t.y === y);
+        if (!inAZone && !standing(x, y)) tiles.add(`${x},${y}`);
+      }
     }
-    if (!standing(tile.x, tile.y)) tiles.add(`${tile.x},${tile.y}`);
+  } else {
+    for (const tile of deployZone) {
+      if (tile.player !== player || !inBounds(game.board, tile.x, tile.y)) {
+        continue;
+      }
+      if (!standing(tile.x, tile.y)) tiles.add(`${tile.x},${tile.y}`);
+    }
   }
   if (!ontoBodies) return tiles;
   for (const body of game.units) {

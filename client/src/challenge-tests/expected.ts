@@ -1,9 +1,9 @@
 // What every challenge shares, Meet the Council's, Meet the Dark Elves',
-// Meet the Dwarves' and Meet the Tribe's: the sounds and notes they all
-// use, Step builders
-// for the ordinary cases, and the two stretches every one of them plays
-// the same way - running out of action points, and the ending after a
-// win. Each challenge's own file has the rest.
+// Meet the Dwarves', Meet the Tribe's, Meet Team Fortress's, Meet the
+// Shaolin's and the Super Challenge Pack's: the sounds and notes they all
+// use, Step builders for the ordinary cases, and the two stretches every
+// one of them plays the same way - running out of action points, and the
+// ending after a win. Each challenge's own file has the rest.
 //
 // Each file tests every way to win its board that a search through the
 // real controller found: every line of up to five actions, except that it
@@ -26,11 +26,36 @@
 // typhoon can be cast on any of several squares to the same effect, so
 // rather than a line per square, a board with one casts it on each of them
 // in turn and takes it back with the wheel.
+//
+// Meet Team Fortress's boards were searched the Tribe's way, but for as
+// long as there was anything left to do rather than for five actions: a
+// TF2 unit wins an action point back for every body it stomps, and the
+// scout deploys for nothing, so a line can run to ten. On the bigger
+// boards, with one action point left, the search only tried what could
+// still win: an attack, a dock item, or a walk onto a body or a train's
+// switch.
+//
+// Meet the Shaolin's boards were searched the same way, through the real
+// controller, trying everything offered at every action point except a
+// plain walk to an empty square on the last one (it can't knock out or
+// stomp anything, and every win needs one or the other). Lines and the
+// orders to test are picked as for the Tribe. Lines that use the dock's
+// scroll on Teamwork Counts (challenge120) aren't tested: the puzzle deals
+// none (see that file).
+//
+// The Super Challenge Pack's boards were searched the same way, for as long
+// as there were action points: everything offered at every one, except a
+// plain walk to an empty square on the last (it can't knock out, heal or
+// stomp anything, and every win here needs one of those - a walk onto a
+// train's switch is still tried). Lines and the orders to test are picked as
+// for the Tribe, and where a typhoon does the same from any of several
+// squares, a test casts it on each in turn rather than a line per square.
 
 import { deepEqual, equal, ok } from "node:assert/strict";
 import { isCompleted } from "../progress.js";
 import type { Route } from "../routes.js";
 import type { Board, EndChoice, Step, UnitView } from "./harness.js";
+import type { AnimName } from "../puppet-loader.js";
 
 export const SELECT = "sound/Game_Select_Character.mp3";
 /** The board's background loop, playing from its first frame - the one sound a board has made by the time it's up. */
@@ -62,6 +87,29 @@ export const SCROLL_USED = "sound/Game_Use_Scroll.mp3";
 export const TEAM_KILL = "Knock out all the enemy heroes to win!";
 /** A crystal goal: "Challenge_Goal_CrystalKill". */
 export const CRYSTAL_KILL = "Destroy the enemy crystal to win!";
+// The Super Challenge Pack's other goals, each its own Challenge_Goal_ line.
+/** "Challenge_Goal_CrystalKill_Multi". */
+export const CRYSTALS_KILL = "Destroy all enemy crystals to win!";
+/** "Challenge_Goal_KnightKill". */
+export const KNIGHT_KILL = "Knock out the enemy knight to win!";
+/** "Challenge_Goal_WizardKill". */
+export const WIZARD_KILL = "Knock out the enemy wizard to win!";
+/** "Challenge_Goal_NinjaKill". */
+export const NINJA_KILL = "Knock out the enemy ninja to win!";
+/** "Challenge_Goal_TeamHeal". */
+export const TEAM_HEAL = "Fully heal all your heroes to win!";
+/** "Challenge_Goal_SingleHeal". */
+export const SINGLE_HEAL = "Fully heal a single hero to win!";
+/** "Challenge_Goal_HealTwo". */
+export const HEAL_TWO = "Fully heal two heroes to win!";
+/** "Challenge_Goal_HealHeavy". */
+export const HEAL_HEAVY = "Fully heal the heavy to win!";
+/** "Challenge_Goal_ChieftainHeal". */
+export const CHIEFTAIN_HEAL = "Fully heal the chieftain to win!";
+/** "Challenge_Goal_StompAll". */
+export const STOMP_ALL = "Stomp all enemy heroes to win!";
+/** "Challenge_Goal_StompThree". */
+export const STOMP_THREE = "Stomp three enemy heroes to win!";
 
 /** The note a challenge opens on: centred, tapped away. */
 export function goalNote(text: string) {
@@ -102,12 +150,75 @@ export const CRYSTALS_CANT_CELEBRATE = [
   "Crystal@7,2 showed Defeated, which it has no clip for",
 ];
 
+/** The same gap as CRYSTALS_CANT_CELEBRATE, for any `crystals` the ending sends `clip`. */
+export function cantCelebrate(
+  crystals: string[],
+  clip: "Cheer" | "Defeated",
+): string[] {
+  return crystals.map(
+    (crystal) => `${crystal} showed ${clip}, which it has no clip for`,
+  );
+}
+
 /** The Dark Elves' division, for nextBoard(). */
 export const DARK_ELVES = "meet-the-dark-elves";
 /** The Dwarves' division, for nextBoard(). */
 export const DWARVES = "meet-the-dwarves";
 /** The Tribe's division, for nextBoard(). */
 export const TRIBE = "meet-the-tribe";
+/** Team Fortress's division, for nextBoard(). */
+export const TF2 = "meet-team-fortress";
+/** The Shaolin's division, for nextBoard(). */
+export const SHAOLIN = "meet-the-shaolin";
+/** The Super Challenge Pack, for nextBoard(). */
+export const SUPER_PACK = "super-challenge-pack";
+
+/**
+ * Three sounds TF2 puppets name that the shipped data doesn't have: the
+ * spy's AttackBig and KnockedOut clips' (TF2-Spy.Puppet) and the scout's
+ * KnockedOut clip's (TF2-Scout.Puppet). A board loads its side's whole
+ * deck, which has both of them in it, so every TF2 board misses all three -
+ * a known gap on each of their tests.
+ */
+export const TF2_SOUNDS_MISSING = [
+  "sound/TF2-Scout_Death.mp3",
+  "sound/TF2-Spy_Attack_Throw_Spear.mp3",
+  "sound/TF2-Spy_Death.mp3",
+].flatMap((file) => [
+  `missing: HeroAcademySteam/data/${file}`,
+  `console.warn: Sound "${file}" can't be played: 404`,
+]);
+
+/**
+ * What a knocked-out TF2 spy adds to TF2_SOUNDS_MISSING: her KnockedOut
+ * clip's death sound is one of the files the data doesn't have, so it never
+ * plays when her fall gets to it.
+ */
+export function spyDeathsUnheard(spies: string[]): string[] {
+  return spies.map(
+    (spy) =>
+      `${spy}'s KnockedOut reached its sound/TF2-Spy_Death.mp3 tag (0.27s) but it didn't play`,
+  );
+}
+
+/**
+ * Four sounds Shaolin puppets name that can't be had: the Shadow's two
+ * have no file, and two more are named without the folder or the right
+ * spelling (SHL_Death.mp3 outside sound/, which serve.py won't serve
+ * either). A board loads its side's whole deck, so every Shaolin board
+ * misses all four - a known gap on each of their tests.
+ */
+export const SHAOLIN_SOUNDS_MISSING = [
+  "sound/Chn-Shadow_Consume.mp3",
+  "sound/Chn-Shadow_Birth.mp3",
+  "sound/Shl_Damage.mp3",
+  "SHL_Death.mp3",
+]
+  .flatMap((file) => [
+    `missing: HeroAcademySteam/data/${file}`,
+    `console.warn: Sound "${file}" can't be played: 404`,
+  ])
+  .concat("serve.py wouldn't serve it: HeroAcademySteam/data/SHL_Death.mp3");
 
 /** Where "Next Challenge" goes: `puzzle`'s board, in the same division, `pack`. */
 export function nextBoard(puzzle: string, pack = "meet-the-council"): Route {
@@ -178,27 +289,36 @@ function startOf(unit: string): string {
  * A unit's Move clip plays footsteps, but for these: the phantom flies
  * (DE-Phantom.Puppet's Character_Movement_Flying), and the wraith's tier
  * puppets (DE-Wraith1-4.Puppet, the ones database.xml names) carry no
- * movement sound at all - only the unused DE-Wraith.Puppet has one.
+ * movement sound at all - only the unused DE-Wraith.Puppet has one. The
+ * Shaolin's own walk their own steps, except the Shadow, which floats
+ * in silence.
  */
 const MOVE_SOUNDS: Record<string, string[]> = {
   phantom: ["sound/Character_Movement_Flying.mp3"],
   wraith: [],
+  "sh-monk": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-poisoner": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-sword": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-taoist": ["sound/JiangHu_mvmt_steps.mp3"],
+  "sh-shadow": [],
 };
 
 /**
  * A plain move: picked up (starting the ponder loop), walks (see
- * MOVE_SOUNDS), back to rest. `from` defaults to where the unit started.
- * Every move is picked up afresh: a move puts its unit down.
+ * MOVE_SOUNDS), back to rest - in `rest`, IdleFull unless it's hurt. `from`
+ * defaults to where the unit started. Every move is picked up afresh: a
+ * move puts its unit down.
  */
 export function moved(
   unit: string,
   to: string,
   ap: number,
   from = startOf(unit),
+  rest: AnimName = "IdleFull",
 ): Step {
   return step(ap, {
     units: { [unit]: { at: [from, to] } },
-    clips: { [unit]: ["IdleActive", "Move", "IdleFull"] },
+    clips: { [unit]: ["IdleActive", "Move", rest] },
     sounds: [SELECT, PONDER, ...(MOVE_SOUNDS[unit.split("@")[0]] ?? [STEPS])],
   });
 }
@@ -208,19 +328,21 @@ export function moved(
  * move more than once), which must not win: the fifth brings up the
  * out-of-AP note and an arrow at the wheel. A tap on the wheel takes the
  * last move back, and them with it; the last unit moving again (to
- * `again`) brings them back; a hold takes back the whole turn.
+ * `again`) brings them back; a hold takes back the whole turn. A hurt unit
+ * rests in the clip `rests` gives it (see moved()).
  */
 export async function runsOutOfActionPoints(
   board: Board,
   moves: [string, string][],
   again: string,
+  rests: Record<string, AnimName> = {},
 ): Promise<void> {
   const at = new Map<string, string>();
   const tileOf = (unit: string) => at.get(unit) ?? startOf(unit);
   let last = { unit: "", from: "", to: "" };
   for (const [i, [unit, to]] of moves.entries()) {
     const from = tileOf(unit);
-    const expected = moved(unit, to, 4 - i, from);
+    const expected = moved(unit, to, 4 - i, from, rests[unit]);
     deepEqual(
       await board.act(`${unit} moves to ${to}`),
       i < 4 ? expected : { ...expected, note: OUT_OF_AP, arrow: AT_THE_WHEEL },
@@ -236,7 +358,7 @@ export async function runsOutOfActionPoints(
     ap: [0, 1],
   });
   deepEqual(await board.act(`${last.unit} moves to ${again}`), {
-    ...moved(last.unit, again, 0, last.from),
+    ...moved(last.unit, again, 0, last.from, rests[last.unit]),
     note: OUT_OF_AP,
     arrow: AT_THE_WHEEL,
   });

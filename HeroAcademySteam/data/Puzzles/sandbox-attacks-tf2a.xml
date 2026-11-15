@@ -9,6 +9,9 @@
      it: a hit on that one is melee, which can be a different big attack -
      its AttackBigMelee, the ninja's stab instead of its throw, or a point-
      blank name like the archer's "Wasted Scroll".
+     The sniper (6,1) reaches his whole row: the knight beside him (7,1)
+     takes his AttackMelee, the medic's knight across the row (3,1) his
+     shot, and the one behind that (0,1) shows as blocked.
      The dock is all scrolls (Power x3, enough for every unit's big attack
      threshold): drop one on a unit and attack for its big attack, banner and
      all. A scroll is used up by that attack; long-press the AP wheel to

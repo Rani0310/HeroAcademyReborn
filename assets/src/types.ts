@@ -13,6 +13,12 @@ export interface Attachment {
   ty: number;
   /** A label the game types out itself instead of showing a texture - see TextSpec. Absent on every ordinary attachment. */
   text?: TextSpec;
+  /**
+   * `puppetName`: a whole puppet drawn in this attachment's place instead
+   * of a texture - the TF2 medic's and pyro's muzzle glows, the spy's
+   * haze. Absent on every ordinary attachment.
+   */
+  puppetName?: string;
 }
 
 /** One of the puppets' `<fillColor>`/`<outline>`/gradient-entry colours, 0-255 per channel. */
@@ -132,8 +138,14 @@ export interface Puppet {
   anims: AnimRef[];
 }
 
+/**
+ * `puppet`'s clip of animation type `type`. The type is matched ignoring
+ * case, as the original's type table does (`_stricmp`, FUN_00404120): the
+ * Shaolin combo wisps name their exit `death`, every other puppet `Death`.
+ */
 export function findAnim(puppet: Puppet, type: string): AnimRef | null {
-  return puppet.anims.find((a) => a.type === type) ?? null;
+  const wanted = type.toLowerCase();
+  return puppet.anims.find((a) => a.type.toLowerCase() === wanted) ?? null;
 }
 
 /** One keyframe of one bone. Values are as authored: +Y up, degrees, CCW. */

@@ -1,6 +1,6 @@
-import type { StatKey, BuffConsume, BuffSpec } from "./types.js";
+import type { StatKey, BuffStatKey, BuffConsume, BuffSpec } from "./types.js";
 import type { Unit, ActiveBuff, GameState } from "./state.js";
-import { roundToFive } from "./state.js";
+import { roundToFive, maxHpGain, maxHpOf } from "./state.js";
 import { SOUL_LEECH_POWER } from "./soul-leech.js";
 
 // Buff maths. A unit's stats are never read raw off `unit.stats` once
@@ -115,14 +115,21 @@ export function effectiveStat(
   }
 
   if (stat !== "power") return value + premium;
+  // Then RepeatedAttackBonus (the TF2 heavy's spin-up) for each attack it
+  // made in a row just before this action, before the rounding
+  // (FUN_0044d140 at 0x44d4fd-0x44d569).
+  const run = state.attackStreak;
+  if (run?.unitId === unit.id) {
+    value += unit.stats.attack.repeatedAttackBonus * run.count;
+  }
   return Math.max(0, roundToFive(value));
 }
 
 /** `value` with `spec`'s modifyStat effects on `stat` applied, in order. */
-function applyStatEffects(
+export function applyStatEffects(
   value: number,
   spec: BuffSpec,
-  stat: StatKey,
+  stat: BuffStatKey,
 ): number {
   for (const effect of spec.effects) {
     if (effect.kind === "modifyStat" && effect.stat === stat) {
@@ -146,6 +153,26 @@ export function attachBuff(
   unit.buffs.push({ spec, sourceUnitId });
 }
 
+/**
+ * Equips `spec` onto `unit` as the original's equip routine does
+ * (FUN_0044bef0): it goes on (attachBuff), and an item that raises max HP
+ * - armor, a resist helm - raises the HP the unit has by the same, through
+ * the HP pool (0x44c05b-0x44c089: rounded to 5, up to the new max). So a
+ * knight at full health stays at full health in his armor. One that
+ * lowers it leaves the HP be.
+ */
+export function equipGear(
+  unit: Unit,
+  spec: BuffSpec,
+  sourceUnitId: number,
+): void {
+  attachBuff(unit, spec, sourceUnitId);
+  const gain = maxHpGain(unit, spec);
+  if (gain > 0) {
+    unit.hp = Math.min(maxHpOf(unit), unit.hp + roundToFive(gain));
+  }
+}
+
 /** Total hits `unit`'s barrier buffs can absorb right now (0 = none). */
 export function barrierCharges(unit: Unit): number {
   let total = 0;
@@ -158,10 +185,27 @@ export function barrierCharges(unit: Unit): number {
 }
 
 /**
+ * Takes every `endOfTurn` buff off the board (mutating `state`), as a turn
+ * ends. The original's turn end (FUN_0044c870, for each unit) removes an
+ * EndOfTurn buff (ConsumeType 10) whose own player (`+0x2c`) is the one
+ * whose turn it was - and a buff that goes on with a hit is its
+ * attacker's (FUN_0044cc70 creates it for the attacker's player), so it
+ * was put on during that same turn. Only `comboDebuff` is EndOfTurn, and
+ * only a hit puts one on, so every one on the board at a turn's end is
+ * that player's.
+ */
+export function dropEndOfTurnBuffs(state: GameState): void {
+  for (const unit of state.units) {
+    consumeBuffs(unit, "endOfTurn");
+  }
+}
+
+/**
  * Drops (mutating `unit.buffs`) the buffs whose `<ConsumeType>` matches
  * `trigger` and returns their specs' names, for the caller to turn into
- * events. `applyAttackResult` is the only caller - `resolveAttack` stays
- * pure and just records which triggers fired.
+ * events: dropEndOfTurnBuffs, and a move using up its mover's `onMove`
+ * ones (moves.ts applyMoveVerbose, and the client's own move) -
+ * `resolveAttack` stays pure and just records which triggers fired.
  */
 export function consumeBuffs(unit: Unit, trigger: BuffConsume): string[] {
   const kept: ActiveBuff[] = [];

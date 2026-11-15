@@ -12,7 +12,13 @@ import {
   SOUL_LEECH_MAX_HP,
   SOUL_LEECH_POWER,
 } from "../soul-leech.js";
-import { createUnit, unitStats, gameState, buffSpec } from "./fixtures.js";
+import {
+  createUnit,
+  unitStats,
+  gameState,
+  buffSpec,
+  armorSpec,
+} from "./fixtures.js";
 
 /** The shipped wraith's stats: 800 HP, 250 magic Power, melee, a third of the damage back as leech. */
 const wraithStats = () =>
@@ -89,6 +95,27 @@ test("resolveAttack: a wraith's attack on a body stomps it, gains 100 max HP and
       source: "leech",
     },
   ]);
+});
+
+test("resolveAttack: a consume grows the max HP the wraith's gear gives, and heals up to it", () => {
+  // 800 x 1.1 = 880 in armor, at full.
+  const wraith = createUnit("wraith", wraithStats(), 0, 4, 2);
+  wraith.buffs.push({ spec: armorSpec(), sourceUnitId: wraith.id });
+  wraith.hp = 880;
+  const fallen = body(1, 5, 2);
+  const result = resolveAttack(
+    gameState([wraith, fallen]),
+    wraith.id,
+    fallen.id,
+  );
+  equal(result.leechHeal, 100);
+  equal(result.attackerHpAfter, 980);
+  deepEqual(result.events[1], {
+    type: "maxHp",
+    unitId: wraith.id,
+    before: 880,
+    after: 980,
+  });
 });
 
 test("applyAttackResult: a consume takes the body off the board and grows the wraith", () => {

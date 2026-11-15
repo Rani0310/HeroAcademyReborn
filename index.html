@@ -57,10 +57,11 @@
         src: url("Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf")
           format("truetype");
       }
-      /* The game's lighter lettering (BlambotFXProLightBB), for the small
-         print: the games list's details and its tab labels. */
+      /* The player banners' names on the board (render.ts), in the font
+         en.lproj/Localized.cfg names as the game's detailsFont. Their
+         numbers use the one above, its headerFont. */
       @font-face {
-        font-family: "Blambot Light";
+        font-family: "BlambotFXProLightBB";
         src: url("Payload/itactics.app/BlambotFXProLightBB.ttf")
           format("truetype");
       }
@@ -237,6 +238,47 @@
         display: flex;
         flex-direction: column;
         gap: calc(12 * var(--u));
+      }
+
+      /* The remake's link to its legal notice (legal.html) - the original
+         has nothing like it, so it's a small inactive menu button: their art
+         at the menu's scale (307 of its 356 wide), their lettering and
+         hover, but only a little wider than "Legal". The art's ends, 20 of
+         its pixels each side, are drawn whole as the borders; between them
+         it's a smooth shading, which is all that's narrowed. The 24 of room
+         either side of the text is the user's pick from mockups - roomier
+         than the original MainMenuButton's 10pt title insets, which end
+         right at the art's ends. It sits in the bottom-left corner at the
+         logo's margins (31 from the top, 41 from the right) mirrored. */
+      .home-screen .legal-link {
+        position: absolute;
+        left: calc(41 * var(--u));
+        bottom: calc(31 * var(--u));
+        display: flex;
+        align-items: center;
+        height: calc(86 * 307 / 356 * var(--u));
+        padding: 0 calc(24 * var(--u));
+        border-style: solid;
+        border-width: 0 calc(20 * 307 / 356 * var(--u));
+        border-image: url("HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png")
+          0 20 fill stretch;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(21 * var(--u));
+        letter-spacing: 0.03em;
+        color: #e4e9ee;
+        text-decoration: none;
+        text-shadow:
+          0 calc(2 * var(--u)) 0 #33454f,
+          0 calc(3 * var(--u)) calc(4 * var(--u)) rgba(0, 0, 0, 0.4);
+      }
+
+      /* Out over the borders too, to light the whole button as the menu's
+         do. */
+      .home-screen .legal-link:hover::after {
+        content: "";
+        position: absolute;
+        inset: 0 calc(-20 * 307 / 356 * var(--u));
+        background: rgba(255, 255, 255, 0.12);
       }
 
       .menu-button {
@@ -861,8 +903,8 @@
         background-blend-mode: multiply;
         -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
           0 0 / 100% 100%;
-        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
-          100% 100%;
+        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
+          0 / 100% 100%;
       }
 
       /* The tab's label: 67x16 points at (9, 85), black, centred, in the
@@ -1410,6 +1452,10 @@
           aria-label="Settings"
         ></button>
 
+        <!-- The remake's own addition: a link out to its legal notice, a
+             page of its own (legal.html), drawn as a menu button. -->
+        <a class="legal-link" href="legal.html">Legal</a>
+
         <div class="toast"></div>
       </div>
     </template>
@@ -1420,22 +1466,62 @@
         <div class="settings-rail right"></div>
         <div class="settings-navbar">
           <div class="settings-title"></div>
-          <button class="settings-icon settings-back" aria-label="Back"></button>
+          <button
+            class="settings-icon settings-back"
+            aria-label="Back"
+          ></button>
           <button
             class="settings-icon settings-news"
             data-action="news"
             aria-label="News"
           ></button>
         </div>
-        <button class="settings-button left at-42" data-action="create-account" data-when="signed-out">Create Account</button>
-        <button class="settings-button left at-42" data-action="set-password" data-when="signed-in">Set Password</button>
-        <button class="settings-button left at-86" data-action="login" data-when="signed-out">Login</button>
-        <button class="settings-button left at-86" data-action="log-out" data-when="signed-in">Log Out</button>
-        <button class="settings-button left at-227" data-action="credits">Credits</button>
-        <button class="settings-button left at-271" data-action="about">About</button>
-        <button class="settings-button right at-42" data-action="sound">Sound: ON</button>
-        <button class="settings-button right at-86" data-action="partial-undo">Partial Undo: OFF</button>
-        <button class="settings-button right at-130" data-action="first-turn-ap">First Turn AP: 5</button>
+        <button
+          class="settings-button left at-42"
+          data-action="create-account"
+          data-when="signed-out"
+        >
+          Create Account
+        </button>
+        <button
+          class="settings-button left at-42"
+          data-action="set-password"
+          data-when="signed-in"
+        >
+          Set Password
+        </button>
+        <button
+          class="settings-button left at-86"
+          data-action="login"
+          data-when="signed-out"
+        >
+          Login
+        </button>
+        <button
+          class="settings-button left at-86"
+          data-action="log-out"
+          data-when="signed-in"
+        >
+          Log Out
+        </button>
+        <button class="settings-button left at-227" data-action="credits">
+          Credits
+        </button>
+        <button class="settings-button left at-271" data-action="about">
+          About
+        </button>
+        <button class="settings-button right at-42" data-action="sound">
+          Sound: ON
+        </button>
+        <button class="settings-button right at-86" data-action="partial-undo">
+          Partial Undo: OFF
+        </button>
+        <button
+          class="settings-button right at-130"
+          data-action="first-turn-ap"
+        >
+          First Turn AP: 5
+        </button>
         <div class="toast" role="status" aria-live="polite"></div>
       </div>
     </template>
@@ -1445,7 +1531,10 @@
         <div class="games-list">
           <div class="games-section">
             <div class="games-row top">
-              <button class="games-cell games-first-game" data-action="create-game">
+              <button
+                class="games-cell games-first-game"
+                data-action="create-game"
+              >
                 <span class="games-cell-title">Create Your First Game</span>
               </button>
             </div>
@@ -1457,7 +1546,9 @@
                 <span class="games-start-icon facebook"></span>
                 <span class="games-start-icon create"></span>
                 <span class="games-start-icon twitter"></span>
-                <span class="games-start-label facebook">Challenge Friends</span>
+                <span class="games-start-label facebook"
+                  >Challenge Friends</span
+                >
                 <span class="games-start-label create">Create Game</span>
                 <span class="games-start-label twitter">Invite Followers</span>
               </div>
@@ -1478,7 +1569,11 @@
               ></button>
             </div>
             <div class="games-tab">
-              <button class="games-avatar" data-action="avatar" aria-label="Your avatar"></button>
+              <button
+                class="games-avatar"
+                data-action="avatar"
+                aria-label="Your avatar"
+              ></button>
               <span class="games-tab-label">Your turn</span>
             </div>
           </div>

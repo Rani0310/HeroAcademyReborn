@@ -3,14 +3,17 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 
 import {
   manhattanDistance,
+  isTeleporterSquare,
   effectiveMoveRange,
   computeMoveRange,
   hasLineOfSight,
   blockerOf,
   computeAttackTargets,
+  inAttackReach,
   isBigAttack,
   isWounded,
   lungeLanding,
+  spikesFraction,
 } from "../queries.js";
 import {
   createUnit,
@@ -18,6 +21,7 @@ import {
   gameState,
   gameSettings,
   buffSpec,
+  armorSpec,
 } from "./fixtures.js";
 
 test("manhattanDistance", () => {
@@ -73,6 +77,80 @@ test("effectiveMoveRange: a Speed premium square under the unit adds its bonus",
   );
 });
 
+test("effectiveMoveRange: each buff's MoveRange bends it after the square, in order, truncated after each - the sandvich's +2", () => {
+  const sandvich = buffSpec({
+    name: "tf2-sandwich",
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+      // Another stat's effect leaves it be.
+      { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+    ],
+    consume: "onMove",
+  });
+  const unit = createUnit("u", unitStats({ moveRange: 3 }), 0, 2, 2);
+  unit.buffs.push({ spec: sandvich, sourceUnitId: unit.id });
+  equal(effectiveMoveRange(gameState([unit]), unit), 5);
+
+  // No shipped buff multiplies it, but one would apply after the ones
+  // before it, truncating: (3 + 2 + 2) x 1.5 = 10.5 -> 10 on a Speed
+  // square, where the square counts first. Square last would be 9; the
+  // buffs the other way round, 3 x 1.5 = 4 then + 2 + 2 = 8.
+  const stretch = buffSpec({
+    effects: [
+      { kind: "modifyStat", stat: "moveRange", mode: "multiply", value: 1.5 },
+    ],
+  });
+  unit.buffs.push({ spec: stretch, sourceUnitId: unit.id });
+  equal(
+    effectiveMoveRange(
+      gameState([unit], { premiumTiles: [{ type: "Speed", x: 2, y: 2 }] }),
+      unit,
+    ),
+    10,
+  );
+});
+
+test("computeMoveRange: a sandvich's +2 reaches two squares further", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  unit.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
+      ],
+      consume: "onMove",
+    }),
+    sourceUnitId: unit.id,
+  });
+  const range = computeMoveRange(gameState([unit]), unit);
+  ok(range.has("3,0"));
+  ok(range.has("1,2"));
+  ok(!range.has("4,0"));
+});
+
+test("spikesFraction: each buff's Spikes in order, truncated after each, as a float32 share capped at 1", () => {
+  const spikes = (mode: "add" | "multiply", value: number) => ({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "spikes", mode, value },
+        // Another stat's effect leaves it be.
+        { kind: "modifyStat", stat: "power", mode: "add", value: 100 },
+      ],
+    }),
+    sourceUnitId: 0,
+  });
+  equal(spikesFraction({ buffs: [] }), 0);
+  // The spike armor's 33 x 0.01f, a hair under 0.33.
+  equal(spikesFraction({ buffs: [spikes("add", 33)] }), 0.32999998331069946);
+  // 33 x 1.5 = 49.5 -> 49, + 33 = 82; untruncated it would be 82.5.
+  equal(
+    spikesFraction({
+      buffs: [spikes("add", 33), spikes("multiply", 1.5), spikes("add", 33)],
+    }),
+    Math.fround(82 * Math.fround(0.01)),
+  );
+  equal(spikesFraction({ buffs: [spikes("add", 150)] }), 1);
+});
+
 test("computeMoveRange: a Speed square extends the BFS by its bonus", () => {
   const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
   const reach = computeMoveRange(
@@ -96,6 +174,75 @@ test("computeMoveRange: BFS out to moveRange, staying on the board", () => {
   ok(!reach.has("0,0")); // its own tile isn't a destination
   ok(!reach.has("-1,0")); // off board
   equal(reach.size, 2);
+});
+
+/** Teleporter squares at these tiles, spelled the way the boards do (both spellings ship). */
+const teleporters = (...tiles: [number, number][]) =>
+  tiles.map(([x, y], i) => ({
+    type: i % 2 ? "Teleporter" : "teleporter",
+    x,
+    y,
+  }));
+
+test("isTeleporterSquare: only a Teleporter square, in either case", () => {
+  const state = gameState([], {
+    premiumTiles: [
+      ...teleporters([1, 1], [5, 3]),
+      { type: "Speed", x: 2, y: 2 },
+    ],
+  });
+  equal(isTeleporterSquare(state, 1, 1), true);
+  equal(isTeleporterSquare(state, 5, 3), true);
+  equal(isTeleporterSquare(state, 2, 2), false, "another kind of square");
+  equal(isTeleporterSquare(state, 1, 2), false, "no square");
+});
+
+test("computeMoveRange: from a Teleporter square, every other one however far, on top of its walk", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], {
+      premiumTiles: [
+        ...teleporters([0, 0], [8, 4], [4, 2]),
+        { type: "Speed", x: 6, y: 0 },
+      ],
+    }),
+    unit,
+  );
+  deepEqual([...reach].sort(), ["0,1", "1,0", "4,2", "8,4"]);
+});
+
+test("computeMoveRange: off a Teleporter square, the far ones are out of reach", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 1, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: teleporters([0, 0], [8, 4]) }),
+    unit,
+  );
+  ok(reach.has("0,0"), "an adjacent one is still a plain step");
+  ok(!reach.has("8,4"));
+});
+
+test("computeMoveRange: a far Teleporter square must be free, or hold a body to stomp", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const standing = createUnit("s", unitStats(), 1, 8, 4);
+  const body = createUnit("b", unitStats(), 1, 8, 0);
+  body.knockedOut = true;
+  const reach = computeMoveRange(
+    gameState([unit, standing, body], {
+      premiumTiles: teleporters([0, 0], [8, 4], [8, 0]),
+    }),
+    unit,
+  );
+  ok(!reach.has("8,4"), "a standing unit's");
+  ok(reach.has("8,0"), "a body's");
+});
+
+test("computeMoveRange: a unit with no move range can't teleport either", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 0 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], { premiumTiles: teleporters([0, 0], [8, 4]) }),
+    unit,
+  );
+  equal(reach.size, 0);
 });
 
 test("computeMoveRange: can pass through an occupied tile but not stop on it", () => {
@@ -181,6 +328,85 @@ test("computeAttackTargets: enemies within min..max range and in sight", () => {
   equal(ids[0], inRange.id);
 });
 
+/** The TF2 sniper: MaxRange 1 and `<BonusRange X="7"/>` - his whole row. */
+const sniperStats = (over: Parameters<typeof unitStats>[0] = {}) =>
+  unitStats({
+    maxRange: 1,
+    bonusRange: { xMin: -7, xMax: 7, yMin: 0, yMax: 0 },
+    ...over,
+  });
+
+test("inAttackReach: a BonusRange reaches along the unit's own row, out to MaxRange plus the box's edge on each side", () => {
+  const sniper = createUnit("sniper", sniperStats(), 0, 4, 2);
+  // His row, both ways, to the board's edges and beyond: 1 + 7 = 8.
+  for (const x of [0, 1, 2, 3, 5, 6, 7, 8]) {
+    ok(inAttackReach(sniper, { x, y: 2 }), `${x},2`);
+  }
+  const atEdge = createUnit("s", sniperStats(), 0, 0, 2);
+  ok(inAttackReach(atEdge, { x: 8, y: 2 }), "8 away");
+  ok(!inAttackReach(atEdge, { x: 9, y: 2 }), "9 away");
+  // Nowhere else beyond his MaxRange: not his column, not a diagonal.
+  ok(inAttackReach(sniper, { x: 4, y: 3 }), "beside him, MaxRange");
+  ok(!inAttackReach(sniper, { x: 4, y: 4 }), "two up");
+  ok(!inAttackReach(sniper, { x: 5, y: 3 }), "diagonal");
+  ok(!inAttackReach(sniper, { x: 7, y: 3 }), "a row off");
+});
+
+test("inAttackReach: each side of the box counts on its own side, and Y reaches up and down the column", () => {
+  // The dragon's kind of box: three more to the left, none to the right.
+  const lefty = createUnit(
+    "l",
+    unitStats({
+      maxRange: 1,
+      bonusRange: { xMin: -3, xMax: 0, yMin: -1, yMax: 2 },
+    }),
+    0,
+    4,
+    1,
+  );
+  ok(inAttackReach(lefty, { x: 0, y: 1 }), "1 + 3 to the left");
+  ok(!inAttackReach(lefty, { x: 6, y: 1 }), "only 1 to the right");
+  ok(inAttackReach(lefty, { x: 4, y: 4 }), "1 + 2 up");
+  ok(!inAttackReach(lefty, { x: 4, y: 5 }), "not 4 up");
+  ok(inAttackReach(lefty, { x: 4, y: -1 }), "1 + 1 down");
+  ok(!inAttackReach(lefty, { x: 4, y: -2 }), "not 3 down");
+});
+
+test("inAttackReach: no box adds nothing, and MinRange still holds", () => {
+  const plain = createUnit("p", unitStats({ maxRange: 2 }), 0, 4, 2);
+  ok(inAttackReach(plain, { x: 6, y: 2 }));
+  ok(!inAttackReach(plain, { x: 7, y: 2 }));
+  const choosy = createUnit(
+    "c",
+    sniperStats({ minRange: 2, maxRange: 3 }),
+    0,
+    4,
+    2,
+  );
+  ok(!inAttackReach(choosy, { x: 5, y: 2 }), "under its MinRange");
+  ok(inAttackReach(choosy, { x: 8, y: 2 }), "along the row past MaxRange");
+});
+
+test("computeAttackTargets: the sniper aims at any enemy in his row - the first one there, as an enemy in between still blocks the shot", () => {
+  const sniper = createUnit("sniper", sniperStats(), 0, 0, 2);
+  const near = createUnit("near", unitStats(), 1, 3, 2);
+  const behind = createUnit("behind", unitStats(), 1, 7, 2);
+  const otherRow = createUnit("other", unitStats(), 1, 5, 3);
+  const ally = createUnit("ally", unitStats(), 0, 2, 2);
+  const state = gameState([sniper, near, behind, otherRow, ally]);
+
+  // Past his own ally, which never blocks.
+  deepEqual(
+    computeAttackTargets(state, sniper).map((t) => t.id),
+    [near.id],
+  );
+  state.units = state.units.filter((u) => u !== near);
+  deepEqual(
+    computeAttackTargets(state, sniper).map((t) => t.id),
+    [behind.id],
+  );
+});
+
 test("computeAttackTargets: a unit blocking line of sight is not attackable", () => {
   const shooter = createUnit("s", unitStats({ maxRange: 4 }), 0, 0, 0);
   const wall = createUnit("wall", unitStats(), 1, 2, 0);
@@ -235,6 +461,24 @@ test("isBigAttack: effective Power at least base Power x the threshold", () => {
     },
   ];
   equal(isBigAttack(gameState([knight]), knight), true);
+});
+
+test("isBigAttack: a hit that's the second or later of a Shaolin combo makes it big, whatever its Power", () => {
+  const shadow = createUnit("sh-shadow", unitStats({ power: 100 }), 0, 0, 0);
+  const state = gameState([shadow]);
+  const hits = (...combos: number[]) =>
+    combos.map((combo) => ({
+      unitId: 1,
+      damage: 100,
+      hpBefore: 1000,
+      hpAfter: 900,
+      knockedOut: false,
+      blockedByBarrier: false,
+      combo,
+    }));
+  equal(isBigAttack(state, shadow, hits(1)), false);
+  equal(isBigAttack(state, shadow, hits(0, 0)), false);
+  equal(isBigAttack(state, shadow, hits(1, 2)), true); // a chain's link
 });
 
 test("isBigAttack: the threshold is a float32, so 1.6 x 100 is just over 160", () => {
@@ -350,12 +594,19 @@ test("isWounded: at or below half its max HP", () => {
   unit.maxHp = 1100;
   equal(at(555), false);
   equal(at(550), true);
+
+  // With its gear's too: a 1000 HP unit in armor, at 550 of 1100.
+  const armored = createUnit("a", unitStats({ hitpoints: 1000 }), 0, 0, 0);
+  armored.buffs.push({ spec: armorSpec(), sourceUnitId: armored.id });
+  armored.hp = 550;
+  equal(isWounded(armored), true);
 });
 
 test("isWounded: the fraction is a float32, so a hair over half rounds down to it", () => {
-  // 2^24 + 1 over 2^25 is 0.5 + 2^-25, which a float32 can't hold.
-  const unit = createUnit("u", unitStats({ hitpoints: 2 ** 25 }), 0, 0, 0);
-  unit.hp = 2 ** 24 + 1;
+  // 5 x 2^24 + 1 over 5 x 2^25 (a max HP on a multiple of 5, as the
+  // getter leaves it) is 0.5 + 1/(5 x 2^25), which a float32 can't hold.
+  const unit = createUnit("u", unitStats({ hitpoints: 5 * 2 ** 25 }), 0, 0, 0);
+  unit.hp = 5 * 2 ** 24 + 1;
   equal(isWounded(unit), true);
 });
 
@@ -425,4 +676,30 @@ test("computeAttackTargets: a unit with charges to spare still aims", () => {
   crystal.charge = 2;
   const enemy = createUnit("e", unitStats(), 1, 3, 2);
   equal(computeAttackTargets(gameState([crystal, enemy]), crystal).length, 1);
+});
+
+test("isBigAttack: a run of attacks can lift Power past the threshold - the TF2 heavy's second shot under an ubercharge", () => {
+  const heavy = createUnit(
+    "heavy",
+    unitStats({
+      power: 100,
+      bigAttackMultiplierThreshold: 1.6,
+      attack: { repeatedAttackBonus: 50 },
+    }),
+    0,
+    0,
+    0,
+  );
+  heavy.buffs.push({
+    spec: buffSpec({
+      effects: [
+        { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
+      ],
+    }),
+    sourceUnitId: heavy.id,
+  });
+  const state = gameState([heavy]);
+  equal(isBigAttack(state, heavy), false, "150 of 160");
+  state.attackStreak = { unitId: heavy.id, count: 1 };
+  equal(isBigAttack(state, heavy), true, "200");
 });

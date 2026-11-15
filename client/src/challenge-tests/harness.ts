@@ -23,6 +23,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { Unit } from "@heroacademy/rules";
+import { maxHpOf } from "@heroacademy/rules";
 import { clearStorage, mockFetch, mockImages } from "../test/test-utils.js";
 import { contextFor } from "../test/test-setup.js";
 import { startGame } from "../bootstrap.js";
@@ -111,6 +112,26 @@ function pngSize(file: string): { w: number; h: number } {
   return { w: view.getUint32(16), h: view.getUint32(20) };
 }
 
+/** A JPEG's size, from its frame header: walks its segments to the first SOF marker, big-endian height then width after the segment's length and precision. */
+function jpegSize(file: string): { w: number; h: number } {
+  const bytes = readFileSync(file);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 2; // past the start-of-image marker
+  for (;;) {
+    const marker = view.getUint8(at + 1);
+    const isFrame =
+      marker >= 0xc0 &&
+      marker <= 0xcf &&
+      marker !== 0xc4 &&
+      marker !== 0xc8 &&
+      marker !== 0xcc;
+    if (isFrame) {
+      return { w: view.getUint16(at + 7), h: view.getUint16(at + 5) };
+    }
+    at += 2 + view.getUint16(at + 2);
+  }
+}
+
 /**
  * Asks serve.py itself, so there's no second copy of its rules to drift:
  * `manifest` for the /api/textures answer, `disallowed` for which of
@@ -144,6 +165,24 @@ function askServe(
 let textureManifest: string | undefined;
 /** serve.py's paths already asked about, and its answer. */
 const allowed = new Map<string, boolean>();
+
+/**
+ * By board, what was wrong with its sounds the first time it opened in
+ * this run: the files missing, and sound.ts's warnings about them.
+ * sound.ts fetches a file once per page, however many boards want it, so
+ * a board opened again never asks for it again - but it's no less
+ * missing, and later openings report it too.
+ */
+const soundGaps = new Map<string, string[]>();
+
+/** Which of a board's problems are about its sounds' files - see soundGaps. */
+function isSoundGap(problem: string): boolean {
+  return (
+    /^missing: .*\.mp3$/.test(problem) ||
+    /^serve\.py wouldn't serve it: .*\.mp3$/.test(problem) ||
+    problem.startsWith('console.warn: Sound "')
+  );
+}
 
 /** SoundSets.xml's sets, the same file sound.ts plays from - for which files a tag naming a set can play. */
 let soundSets: Map<string, SoundSet> | undefined;
@@ -480,8 +519,10 @@ async function openBoard(
       misses.push(rel);
       return undefined;
     }
-    if (!rel.toLowerCase().endsWith(".png")) {
-      misses.push(`${rel} (not a PNG, so its size isn't read)`);
+    const lower = rel.toLowerCase();
+    if (lower.endsWith(".jpg")) return jpegSize(file);
+    if (!lower.endsWith(".png")) {
+      misses.push(`${rel} (not a PNG or JPEG, so its size isn't read)`);
       return undefined;
     }
     return pngSize(file);
@@ -885,7 +926,7 @@ async function openBoard(
       game.game.units.map((u) => ({
         unit: label(u),
         hp: u.hp,
-        maxHp: u.maxHp,
+        maxHp: maxHpOf(u),
         knockedOut: u.knockedOut,
         clip: clips.get(u.id)?.at(-1)?.name,
       })),
@@ -941,18 +982,35 @@ async function openBoard(
     },
     stop,
     problems: () => [
-      ...missesNotProbes(misses, requested),
-      ...caseOnly.map((rel) => `only matches on disk in another case: ${rel}`),
-      ...disallowed(requested).map(
-        (rel) => `serve.py wouldn't serve it: ${rel}`,
-      ),
-      ...warnings,
-      ...clipProblems(clips, labelOfId),
-      ...soundTagProblems(clips, labelOfId, seenUnits, renderTimes),
-      ...lateSounds(),
-      ...hpProblems(game.game.units, label),
+      ...new Set([
+        ...missesNotProbes(misses, requested),
+        ...caseOnly.map(
+          (rel) => `only matches on disk in another case: ${rel}`,
+        ),
+        ...disallowed(requested).map(
+          (rel) => `serve.py wouldn't serve it: ${rel}`,
+        ),
+        ...warnings,
+        ...(soundGaps.get(puzzleId) ?? []),
+        ...clipProblems(clips, labelOfId),
+        ...soundTagProblems(clips, labelOfId, seenUnits, renderTimes),
+        ...lateSounds(),
+        ...hpProblems(game.game.units, label),
+      ]),
     ],
   };
+  if (!soundGaps.has(puzzleId)) {
+    soundGaps.set(
+      puzzleId,
+      [
+        ...missesNotProbes(misses, requested),
+        ...disallowed(requested).map(
+          (rel) => `serve.py wouldn't serve it: ${rel}`,
+        ),
+        ...warnings,
+      ].filter(isSoundGap),
+    );
+  }
   return { board, close };
 }
 
@@ -1050,7 +1108,16 @@ function soundTagProblems(
       const duration = clipDuration(run.puppet, run.name);
       const playedThrough =
         i < runs.length - 1 && reached >= duration - FRAME_MS / 1000;
+      // The same clip carrying on in another puppet (a look swapped
+      // mid-clip, as Bloodrage's calming does to a falling warrior): the
+      // tags it had already passed were the run before's to play.
+      const before = runs[i - 1];
+      const carriedOnFrom =
+        before?.name === run.name && before.startMs === run.startMs
+          ? Math.min(...run.samples.map((s) => s.localT))
+          : -Infinity;
       for (const tag of run.puppet.soundTags[run.name] ?? []) {
+        if (tag.time < carriedOnFrom) continue;
         const crossing = run.samples.find((s) => s.localT >= tag.time);
         if (!crossing) {
           if (playedThrough) {
@@ -1100,17 +1167,18 @@ function lateSounds(): string[] {
   ];
 }
 
-/** HP the original could never show: always a multiple of 5 (re/README.md "Damage formula"), within 0..max, and 0 when knocked out. */
+/** HP the original could never show: always a multiple of 5 (re/README.md "Damage formula"), within 0..max (with what the unit carries - rules' maxHpOf), and 0 when knocked out. */
 function hpProblems(units: Unit[], label: (unit: Unit) => string): string[] {
   return units.flatMap((u) => {
+    const maxHp = maxHpOf(u);
     const bad =
       u.hp % 5 !== 0 ||
       u.hp < 0 ||
-      u.hp > u.maxHp ||
+      u.hp > maxHp ||
       (u.knockedOut && u.hp !== 0);
     return bad
       ? [
-          `${label(u)} has ${u.hp}/${u.maxHp} HP${u.knockedOut ? " (knocked out)" : ""}`,
+          `${label(u)} has ${u.hp}/${maxHp} HP${u.knockedOut ? " (knocked out)" : ""}`,
         ]
       : [];
   });

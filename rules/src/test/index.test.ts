@@ -17,6 +17,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "attachBuff",
     "assaultSquareCount",
     "manhattanDistance",
+    "isTeleporterSquare",
     "computeMoveRange",
     "hasLineOfSight",
     "computeAttackTargets",
