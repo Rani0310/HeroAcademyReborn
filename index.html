@@ -241,25 +241,30 @@
       }
 
       /* The remake's link to its legal notice (legal.html) - the original
-         has nothing like it, so it's a small inactive menu button: their art
-         at the menu's scale (307 of its 356 wide), their lettering and
-         hover, but only a little wider than "Legal". The art's ends, 20 of
-         its pixels each side, are drawn whole as the borders; between them
-         it's a smooth shading, which is all that's narrowed. The 24 of room
-         either side of the text is the user's pick from mockups - roomier
-         than the original MainMenuButton's 10pt title insets, which end
-         right at the art's ends. It sits in the bottom-left corner at the
-         logo's margins (31 from the top, 41 from the right) mirrored. */
+         has nothing like it, so it's a small inactive menu button: their art,
+         lettering and hover, but only a little wider than "Legal". It's the
+         next button along the gear's row, matched to the gear: the art's
+         plate (its rows 11 to 74 - below that is drop shadow) drawn as tall
+         as the gear's (rows 43 to 104 of its art, so 62 / 64), level with
+         it, and one slot along the row (the original's 44-point step) with
+         its plate as far into the slot as the gear's (37 of its art). Above
+         the gear, whose art's clear edges reach over it. The art's ends, 20
+         of its pixels each side, are drawn whole as the borders; between
+         them it's a smooth shading, which is all that's narrowed. The 24 of
+         room either side of the text is the user's pick from mockups -
+         roomier than the original MainMenuButton's 10pt title insets, which
+         end right at the art's ends. */
       .home-screen .legal-link {
         position: absolute;
-        left: calc(41 * var(--u));
-        bottom: calc(31 * var(--u));
+        z-index: 3;
+        left: calc((-6 * 2 + 44 * 2 + 37 - 12 * 62 / 64) * var(--u));
+        top: calc(((261 + 64) * 2 + 43 - 11 * 62 / 64) * var(--u));
         display: flex;
         align-items: center;
-        height: calc(86 * 307 / 356 * var(--u));
+        height: calc(86 * 62 / 64 * var(--u));
         padding: 0 calc(24 * var(--u));
         border-style: solid;
-        border-width: 0 calc(20 * 307 / 356 * var(--u));
+        border-width: 0 calc(20 * 62 / 64 * var(--u));
         border-image: url("HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png")
           0 20 fill stretch;
         font-family: "Blambot Heavy", sans-serif;
@@ -277,7 +282,7 @@
       .home-screen .legal-link:hover::after {
         content: "";
         position: absolute;
-        inset: 0 calc(-20 * 307 / 356 * var(--u));
+        inset: 0 calc(-20 * 62 / 64 * var(--u));
         background: rgba(255, 255, 255, 0.12);
       }
 
