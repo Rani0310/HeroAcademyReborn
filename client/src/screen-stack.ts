@@ -16,6 +16,8 @@ export interface Screen {
   element: HTMLElement;
   /** Called as it becomes the screen on top, before any slide. */
   onShow?(): void;
+  /** Called once it's all the way on as the screen on top: after its slide, or straight after onShow with none. */
+  onShown?(): void;
   /** Called as it stops being the screen on top - covered, or leaving - before any slide. */
   onHide?(): void;
   /** Called once it has left the stack for good. */
@@ -134,6 +136,7 @@ export class ScreenStack {
       this.#entries = [{ depth, route, screen }];
       this.#history.replaceState({ depth, route }, "", routeUrl(route));
       screen.onShow?.();
+      screen.onShown?.();
     });
   }
 
@@ -160,6 +163,7 @@ export class ScreenStack {
       this.#frame.append(screen.element);
       top.screen.onHide?.();
       screen.onShow?.();
+      screen.onShown?.();
       this.#drop(top);
       this.#entries[this.#entries.length - 1] = {
         depth: top.depth,
@@ -224,6 +228,7 @@ export class ScreenStack {
     top.screen.onHide?.();
     screen.onShow?.();
     await this.#animate(top.screen.element, screen.element, "pop");
+    screen.onShown?.();
     this.#drop(top);
     this.#entries = [{ depth: top.depth, route, screen }];
     this.#history.replaceState({ depth: top.depth, route }, "", routeUrl(route));
@@ -265,6 +270,7 @@ export class ScreenStack {
     from.screen.onHide?.();
     screen.onShow?.();
     await this.#animate(from.screen.element, screen.element, "push");
+    screen.onShown?.();
     // Kept, as it was, for coming back to - just out of sight and out of reach.
     from.screen.element.classList.add("covered");
   }
@@ -282,6 +288,7 @@ export class ScreenStack {
     top.screen.onHide?.();
     target.screen.onShow?.();
     await this.#animate(top.screen.element, target.screen.element, "pop");
+    target.screen.onShown?.();
     for (const entry of this.#entries.filter((e) => e.depth > depth)) {
       this.#drop(entry);
     }

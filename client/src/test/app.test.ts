@@ -928,7 +928,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       url: "/games/g-1",
       body: undefined,
     });
-    answer(Response.json({ game: BOBS_GAME, tiles: ADAS_TILES }));
+    answer(Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }));
     await settle();
     // The board loads behind the indicator, over the list.
     ok(loadingShown());
@@ -940,14 +940,14 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     const game = games.at(-1)!;
     const { screen, submit, ...options } = game.options;
     // Ada made the game: home, on the left, her turn; Bob's team isn't
-    // picked yet, and there's no board before the first turn.
+    // picked yet, and there's no turn to play back before the first.
     deepEqual(options, {
       matchBoard: 2,
       player: 0,
       civName: "orcs",
       opponentCivName: undefined,
       tiles: ADAS_TILES,
-      board: null,
+      lastTurn: null,
       yourTurn: true,
     });
     equal(typeof submit, "function", "with Submit");
@@ -971,7 +971,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       server.requests.filter((request) => request.url === "/games/g-1").length,
       2,
     );
-    answer(Response.json({ game: BOBS_GAME, tiles: ADAS_TILES }));
+    answer(Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }));
     await settle();
     games.at(-1)!.load();
     await settle();
@@ -989,7 +989,7 @@ test("startApp: a game's Submit sends the turn to the games server behind Submit
     url === "/games"
       ? Response.json({ games: [BOBS_GAME] })
       : url === "/games/g-1"
-        ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES })
+        ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null })
         : new Promise((resolve) => (answer = resolve)),
   );
   try {
@@ -1122,6 +1122,14 @@ test("startApp: a game that can't be opened says why on your games: the server f
   setSearch("");
 });
 
+/** Bob's last turn: he walked a unit, on the game's fresh board. */
+const LAST_TURN = {
+  seat: 0,
+  board: { units: [], ap: 2 },
+  start: null,
+  actions: [{ kind: "move", from: [1, 1], to: [2, 1] }],
+};
+
 test("startApp: a game's address fetches the game and opens its board, fielding your own seat's team; one that can't be opened shows your games in its place; signed out, the home screen", async () => {
   // Bob's game, from Ada's side in seat 1, on her turn.
   const fromSeatOne = {
@@ -1138,7 +1146,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       ? Response.json({
           game: fromSeatOne,
           tiles: ADAS_TILES,
-          board: { seat: 0, board: { units: [], ap: 2 } },
+          board: LAST_TURN,
         })
       : url === "/games"
         ? Response.json({ games: [BOBS_GAME] })
@@ -1152,14 +1160,14 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     await settle();
     const game = games.at(-1)!;
     const { screen, submit, ...options } = game.options;
-    // Away, on the right, against Bob's orcs, on the board his turn left.
+    // Away, on the right, against Bob's orcs, his last turn played back.
     deepEqual(options, {
       matchBoard: 2,
       player: 1,
       civName: "humans",
       opponentCivName: "orcs",
       tiles: ADAS_TILES,
-      board: { units: [], ap: 2 },
+      lastTurn: LAST_TURN,
       yourTurn: true,
     });
     equal(typeof submit, "function");

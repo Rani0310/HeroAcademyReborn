@@ -65,7 +65,7 @@ function setup(slide?: Slide) {
   const history = new FakeHistory();
   const disposed: string[] = [];
   const slides: string[] = [];
-  /** Each screen shown and hidden, in order. */
+  /** Each screen shown, all the way shown and hidden, and each slide, in order. */
   const turns: string[] = [];
   const stack = new ScreenStack(
     frame,
@@ -75,6 +75,7 @@ function setup(slide?: Slide) {
       return {
         element,
         onShow: () => turns.push(`show ${nameOf(route)}`),
+        onShown: () => turns.push(`shown ${nameOf(route)}`),
         onHide: () => turns.push(`hide ${nameOf(route)}`),
         dispose: () => disposed.push(nameOf(route)),
       };
@@ -83,6 +84,7 @@ function setup(slide?: Slide) {
       (async (from, to, direction) => {
         ok(frame.classList.contains("sliding")); // deaf to input meanwhile
         slides.push(`${direction} ${from.dataset.name}->${to.dataset.name}`);
+        turns.push("slide");
       }),
     history,
   );
@@ -100,7 +102,8 @@ test("start: shows the first screen as the only one, at depth 0", async () => {
   const { history, stack, shown, turns } = setup();
   await stack.start(HOME);
   deepEqual(shown(), ["home"]);
-  deepEqual(turns, ["show home"]);
+  // No slide to wait for: it's all the way on at once.
+  deepEqual(turns, ["show home", "shown home"]);
   deepEqual(history.state, { depth: 0, route: HOME });
   deepEqual(history.calls, ["replace index.html"]);
   deepEqual(stack.route, HOME);
@@ -119,7 +122,15 @@ test("push: slides the new screen in, as a new history entry, keeping the old on
   await stack.push(MENU);
   deepEqual(shown(), ["home (covered)", "menu"]);
   deepEqual(slides, ["push home->menu"]);
-  deepEqual(turns, ["show home", "hide home", "show menu"]);
+  // All the way on once it's slid in.
+  deepEqual(turns, [
+    "show home",
+    "shown home",
+    "hide home",
+    "show menu",
+    "slide",
+    "shown menu",
+  ]);
   deepEqual(history.state, { depth: 1, route: MENU });
   equal(history.calls.at(-1), "push index.html?screen=challenges");
   ok(!frame.classList.contains("sliding"));
@@ -133,7 +144,11 @@ test("replace: swaps the top screen with no slide, in the same history entry", a
   await stack.replace(NEXT);
   deepEqual(shown(), ["tutorials (covered)", "puzzle002"]);
   deepEqual(slides, ["push tutorials->puzzle001"]); // and nothing for the swap
-  deepEqual(turns.slice(-2), ["hide puzzle001", "show puzzle002"]);
+  deepEqual(turns.slice(-3), [
+    "hide puzzle001",
+    "show puzzle002",
+    "shown puzzle002",
+  ]);
   deepEqual(disposed, ["puzzle001"]);
   deepEqual(history.state, { depth: 1, route: NEXT });
   equal(
@@ -167,7 +182,7 @@ test("back: with a screen underneath, it's the browser's back - and its popstate
   deepEqual(slides.at(-1), "pop menu->home");
   deepEqual(shown(), ["home"]);
   deepEqual(disposed, ["menu"]);
-  deepEqual(turns.slice(-2), ["hide menu", "show home"]);
+  deepEqual(turns.slice(-4), ["hide menu", "show home", "slide", "shown home"]);
   deepEqual(stack.route, HOME);
 });
 
@@ -176,7 +191,14 @@ test("back: opened straight onto a screen, it goes up to the one above it, in th
   await stack.start(PACK);
   await stack.back();
   deepEqual(slides, ["pop tutorials->menu"]);
-  deepEqual(turns, ["show tutorials", "hide tutorials", "show menu"]);
+  deepEqual(turns, [
+    "show tutorials",
+    "shown tutorials",
+    "hide tutorials",
+    "show menu",
+    "slide",
+    "shown menu",
+  ]);
   deepEqual(shown(), ["menu"]);
   deepEqual(disposed, ["tutorials"]);
   deepEqual(history.state, { depth: 0, route: MENU });
@@ -236,7 +258,14 @@ test("backTo: a screen that isn't on the stack is made afresh and slid in as a p
   await stack.start(BOARD);
   await stack.backTo(MENU);
   deepEqual(slides, ["pop puzzle001->menu"]);
-  deepEqual(turns, ["show puzzle001", "hide puzzle001", "show menu"]);
+  deepEqual(turns, [
+    "show puzzle001",
+    "shown puzzle001",
+    "hide puzzle001",
+    "show menu",
+    "slide",
+    "shown menu",
+  ]);
   deepEqual(shown(), ["menu"]);
   deepEqual(disposed, ["puzzle001"]);
   deepEqual(history.state, { depth: 0, route: MENU });

@@ -17,7 +17,9 @@ import type {
 } from "@heroacademy/rules";
 import {
   GameController,
+  type LastTurn,
   type SavedBoard,
+  type TurnAction,
   returnedTiles,
   submitGlowAlpha,
   SUBMIT_GLOW_HALF_SECONDS,
@@ -9540,6 +9542,348 @@ test("submitGlowAlpha: full, down to half over half a second, back up over the n
   equal(submitGlowAlpha(750), 1 - (1 - 127 / 255) / 2);
   equal(submitGlowAlpha(1000), 1);
   equal(submitGlowAlpha(1500), 127 / 255);
+});
+
+// --- an online game's replay ------------------------------------------------
+
+/** The replay's film strip and fast-forward, as they'd load. */
+const REPLAY_ART = {
+  "Replay_ReplayBar.png": { w: 734, h: 102 },
+  "UI_FFButton.png": { w: 136, h: 150 },
+  "UI_FFButton_Pressed.png": { w: 136, h: 150 },
+};
+
+/**
+ * The home player's turn on `preplace`, as their game sends it, as the
+ * game's first (begun on the fresh board): `play` does what it does.
+ */
+async function homeTurn(
+  play: (game: GameController) => void,
+  preplace: PreplacedUnit[] = STANDARD,
+  puzzleOver: Partial<PuzzleData> = {},
+): Promise<LastTurn> {
+  const { game } = await board(preplace, {}, puzzleOver, [], {}, [], {
+    submit: "ready",
+  });
+  play(game);
+  const { board: end, actions } = game.endTurnToSend();
+  return {
+    seat: 0,
+    start: null,
+    actions: actions as TurnAction[],
+    board: end as unknown as SavedBoard,
+  };
+}
+
+/** The away player's board on `preplace`, their turn next, with its dock, door, wheel, Submit and replay art, and their own rack dealt. */
+async function awayBoard(
+  preplace: PreplacedUnit[] = STANDARD,
+  puzzleOver: Partial<PuzzleData> = {},
+  puppets: string[] = [],
+  art: Record<string, { w: number; h: number }> = {},
+) {
+  const b = await board(
+    preplace,
+    {},
+    puzzleOver,
+    [],
+    {
+      ...REPLAY_ART,
+      ...SUBMIT_ART,
+      ...WHEEL_ART,
+      ...DOOR_ART,
+      "TileRack.png": { w: 600, h: 150 },
+      ...art,
+    },
+    puppets,
+    { submit: "ready", player: 1 },
+  );
+  b.game.dealTiles(["orc", null, null, null, null, null], ["orc"]);
+  return b;
+}
+
+/** Home walks the knight a square, then the archer. */
+const twoWalks = (game: GameController) => {
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+};
+
+/** `units` as a turn sends them. */
+const asSent = (units: Unit[]) => JSON.parse(JSON.stringify(units));
+
+test("set up to play back, the board goes back to how the turn began, its player's to act on a fresh turn's AP, and the dock, its tiles, the door, the wheel and Submit make way for the film strip and fast-forward - with nothing played till it's started", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance, unit } = await awayBoard();
+  const before = advance(0);
+  ok(before.tileRackImage && before.door && before.apWheel, "all there");
+  ok(before.submitButton);
+  equal(before.replay, null, "and no film strip");
+  equal(game.replaying, false);
+
+  game.prepareReplay(turn);
+  equal(game.replaying, true);
+  deepEqual([game.game.activePlayer, game.game.ap], [0, 5]);
+  let frame = advance(0);
+  deepEqual(
+    [frame.tileRackImage, frame.door, frame.apWheel, frame.submitButton],
+    [null, null, null, null],
+  );
+  ok(srcOf(frame.replay!.bar).endsWith("/Replay_ReplayBar-hd.png"));
+  ok(srcOf(frame.replay!.fastForward).endsWith("/UI_FFButton-hd.png"));
+  frame = advance(1000);
+  deepEqual(at(unit("knight")), [2, 2], "where it began, still");
+  ok(frame.replay);
+});
+
+test("started, the turn plays one action after another, each as the last one's over, then the board goes down as the turn left it, with the player's own rack and dock back", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance, unit } = await awayBoard(
+    STANDARD,
+    {},
+    ["knight", "archer"],
+    PUPPET_ART,
+  );
+  game.prepareReplay(turn);
+  game.startReplay();
+  // Started again, it doesn't start over.
+  game.startReplay();
+  deepEqual(at(unit("knight")), [1, 2], "the first, at once");
+  deepEqual(at(unit("archer")), [2, 3]);
+  advance(290);
+  deepEqual(at(unit("archer")), [2, 3], "the knight's still walking");
+  advance(20);
+  deepEqual(at(unit("archer")), [1, 3], "then the archer");
+  equal(game.replaying, true);
+  advance(310);
+  equal(game.replaying, false, "over after the last");
+  deepEqual(asSent(game.game.units), turn.board.units);
+  deepEqual([game.game.activePlayer, game.game.ap], [1, 5], "their turn");
+  deepEqual(game.rack, ["orc", null, null, null, null, null]);
+  const frame = advance(0);
+  ok(frame.tileRackImage && frame.submitButton);
+  equal(frame.replay, null);
+});
+
+test("the replay's art: a piece that won't load warns and isn't drawn - fast-forward held with no pressed art stays as it is - and a board with no Submit loads none", async () => {
+  const turn = await homeTurn(twoWalks);
+  const bare = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "ready",
+    player: 1,
+  });
+  for (const file of [
+    "Replay_ReplayBar.png",
+    "UI_FFButton.png",
+    "UI_FFButton_Pressed.png",
+  ]) {
+    ok(warned(`Replay art not found: "${file}"`), file);
+  }
+  bare.game.prepareReplay(turn);
+  deepEqual(bare.advance(0).replay, { bar: null, fastForward: null });
+
+  const unpressed = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { "UI_FFButton.png": { w: 136, h: 150 } },
+    [],
+    { submit: "ready", player: 1 },
+  );
+  unpressed.game.prepareReplay(turn);
+  unpressed.game.setFastForwardPressed(true);
+  ok(
+    srcOf(unpressed.advance(0).replay!.fastForward).endsWith(
+      "/UI_FFButton-hd.png",
+    ),
+  );
+
+  const fetched = recordFetches();
+  await board();
+  ok(!fetched.some((url) => url.includes("Replay_ReplayBar")));
+  ok(!fetched.some((url) => url.includes("UI_FFButton")));
+});
+
+test("a board that isn't playing a turn back has nothing to start, skip, or show", async () => {
+  const { game, advance } = await awayBoard();
+  game.startReplay();
+  game.skipReplay();
+  game.setFastForwardPressed(true);
+  equal(game.replaying, false);
+  equal(advance(0).replay, null);
+});
+
+test("fast-forward, held, shows pressed; let go, the rest of the turn isn't played: the board goes straight to how it left it", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance, unit } = await awayBoard(
+    STANDARD,
+    {},
+    ["knight", "archer"],
+    PUPPET_ART,
+  );
+  game.prepareReplay(turn);
+  game.startReplay();
+  game.setFastForwardPressed(true);
+  ok(
+    srcOf(advance(0).replay!.fastForward).endsWith(
+      "/UI_FFButton_Pressed-hd.png",
+    ),
+  );
+  game.skipReplay();
+  equal(game.replaying, false);
+  deepEqual(at(unit("archer")), [1, 3], "there at once, not walked");
+  deepEqual(asSent(game.game.units), turn.board.units);
+  // The next turn played back starts with it up.
+  game.prepareReplay(turn);
+  ok(srcOf(advance(0).replay!.fastForward).endsWith("/UI_FFButton-hd.png"));
+});
+
+test("a turn that did nothing has nothing to play back: its board just goes down", async () => {
+  const turn = await homeTurn(() => {});
+  const { game } = await awayBoard();
+  game.prepareReplay(turn);
+  equal(game.replaying, false);
+  deepEqual([game.game.activePlayer, game.game.ap], [1, 5]);
+  deepEqual(asSent(game.game.units), turn.board.units);
+});
+
+test("the turn's own tiles are played as its player's: a unit from their slot onto their side, gear onto their unit, a spell on the board - each waiting for the last, and the player's own rack and chest left alone", async () => {
+  const turn = await homeTurn(
+    (game) => {
+      play(game, 1, 0, 1);
+      play(game, 0, 2, 2);
+      play(game, 2, 3, 2);
+    },
+    STANDARD,
+    { hand: ["sword", "knight", "inferno"], deployZone: ZONE },
+  );
+  const { game, advance, unit } = await awayBoard(STANDARD, {
+    deployZone: ZONE,
+  });
+  const knightAt = (x: number, y: number) =>
+    game.game.units.find((u) => u.x === x && u.y === y)!;
+  game.prepareReplay(turn);
+  game.startReplay();
+  deepEqual([knightAt(0, 1).typeName, knightAt(0, 1).player], ["knight", 0]);
+  // Their own still, all the while - their banner counts them.
+  deepEqual(
+    [game.rack, game.chest],
+    [["orc", null, null, null, null, null], ["orc"]],
+  );
+  advance(0);
+  deepEqual(buffNames(knightAt(2, 2)), ["sword"]);
+  equal(unit("orc").hp, 1000, "the gear's still going on");
+  advance(5000);
+  ok(unit("orc").hp < 1000, "the spell");
+  equal(game.replaying, true);
+  advance(5000);
+  equal(game.replaying, false);
+  deepEqual(game.rack, ["orc", null, null, null, null, null]);
+});
+
+test("a unit of theirs waiting in their dock comes back out of it as theirs, as it left", async () => {
+  const saved = await savedBoard();
+  const respawned = { ...saved.units[0]!, id: 9001, hp: 777, player: 0 };
+  const { game } = await awayBoard(WITH_CRYSTAL, { deployZone: ZONE });
+  game.prepareReplay({
+    seat: 0,
+    start: { ...saved, dockUnits: { 0: [[1, respawned]], 1: [] } },
+    actions: [{ kind: "deploy", slot: 1, tile: "knight", at: [0, 1] }],
+    board: saved,
+  });
+  game.startReplay();
+  const back = game.game.units.find((u) => u.x === 0 && u.y === 1)!;
+  deepEqual([back.player, back.hp], [0, 777]);
+});
+
+test("a replayed attack, heal or ally ability finds its target on the square it aimed at, as a tap would", async () => {
+  const attack = await homeTurn((game) => {
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+  });
+  const fight = await awayBoard();
+  fight.game.prepareReplay(attack);
+  fight.game.startReplay();
+  ok(fight.unit("orc").hp < 1000, "the orc is hit");
+
+  const heal = await homeTurn((game) => {
+    game.handleTileClick(2, 2);
+    game.handleTileClick(2, 3);
+  }, CLINIC);
+  const clinic = await awayBoard(CLINIC);
+  const hurt = clinic.unit("archer").hp;
+  clinic.game.prepareReplay(heal);
+  clinic.game.startReplay();
+  ok(clinic.unit("archer").hp > hurt, "the archer is healed");
+
+  const swap = await homeTurn((game) => {
+    game.handleTileClick(0, 0);
+    game.handleTileClick(5, 4);
+  }, DOJO);
+  const dojo = await awayBoard(DOJO);
+  dojo.game.prepareReplay(swap);
+  dojo.game.startReplay();
+  deepEqual(at(dojo.unit("ninja")), [5, 4], "the ninja swaps in");
+});
+
+test("an action that doesn't fit the board warns and is skipped, and the rest still plays: a swap through the door shows nothing, only spends its AP", async () => {
+  const turn = await homeTurn((game) => {
+    game.handleTileClick(2, 3);
+    game.handleTileClick(1, 3);
+  });
+  const { game, advance, unit } = await awayBoard();
+  const misfits: TurnAction[] = [
+    { kind: "move", from: [6, 4], to: [6, 3] },
+    { kind: "attack", from: [2, 2], at: [0, 0] },
+    { kind: "deploy", slot: 0, tile: "knight", at: [4, 4] },
+  ];
+  game.prepareReplay({
+    ...turn,
+    actions: [...misfits, { kind: "swap", slot: 0 }, ...turn.actions],
+  });
+  game.startReplay();
+  advance(0);
+  advance(0);
+  deepEqual(
+    warnings.mock.calls
+      .map((call) => call.arguments)
+      .filter(([text]) => text === "A replayed action doesn't fit the board:"),
+    misfits.map((misfit) => [
+      "A replayed action doesn't fit the board:",
+      misfit,
+    ]),
+  );
+  advance(0);
+  equal(game.game.ap, 4, "the swap's AP, and nothing else");
+  advance(0);
+  deepEqual(at(unit("archer")), [1, 3], "then the walk");
+  equal(game.replaying, true);
+  advance(0);
+  equal(game.replaying, false);
+});
+
+test("the next action waits while a body's still going down: a walk onto one waits out the stomped body's fade", async () => {
+  const turn = await homeTurn(
+    (game) => {
+      game.handleTileClick(2, 2);
+      game.handleTileClick(1, 2);
+      game.handleTileClick(2, 3);
+      game.handleTileClick(1, 3);
+    },
+    [...STANDARD, placed("orc", 1, 2, 1, { knockedOut: true })],
+  );
+  const { game, advance, unit } = await awayBoard([
+    ...STANDARD,
+    placed("orc", 1, 2, 1, { knockedOut: true }),
+  ]);
+  game.prepareReplay(turn);
+  game.startReplay();
+  // 0.3s on the walk, then 0.5s of fading.
+  advance(790);
+  deepEqual(at(unit("archer")), [2, 3]);
+  advance(20);
+  deepEqual(at(unit("archer")), [1, 3]);
 });
 
 // --- big-attack banners ------------------------------------------------------

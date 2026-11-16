@@ -240,8 +240,18 @@ screen. The board is a screen of the stack too - see below.
   "Loading Game..." and opens its board with the original's battle cry
   (`gotoGame`): the game's board, the player's team, and the tiles the
   server dealt them (`?screen=game&id=<id>`, whose back goes to the
-  games), set out as the last turn left it. As in the original, the board
-  never turns round: home's units are on the left in Blue, away's on the
+  games). Its last turn plays back first, whoever took it, as the
+  original's does every time a game's board opens (re/README.md "The
+  replay"): the board goes back to how the turn began, the dock, the
+  door, the wheel and Submit make way for the film strip (245 points in,
+  25 up) and fast-forward (76 in, 26 up, where the wheel was), and once
+  the board's all the way on screen the turn's actions play one after
+  another, with everything they show and sound, each starting as the
+  last one's over; then the board goes down as the turn left it, the
+  dock and the rest back. Fast-forward skips what's left; nothing else on
+  the board answers a press meanwhile but back. A turn that did nothing
+  has nothing to play: its board just goes down. As in the original, the
+  board never turns round: home's units are on the left in Blue, away's on the
   right in Red, and only "You" moves, onto the player's own banner; the
   away player plays side 1, deploying on the right. On the player's turn
   they get a fresh turn's AP; on the opponent's, the board shows the AP
@@ -260,8 +270,8 @@ screen. The board is a screen of the stack too - see below.
   greys out with the board only to look at. Out of AP, Submit's glow
   pulses, as the original's does. A send that fails asks again, saying
   why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
-  its grow-in, and the opponent's turn played back (the board jumps to
-  how they left it). An invitation the player hasn't answered opens the
+  its grow-in, and the in-game menu's Replay to watch the last turn
+  again. An invitation the player hasn't answered opens the
   team picker in its invitation form instead (the original's
   `gotoAcceptScreen`): titled "Invitation", headed "<name> has invited you
   to play", with Accept! (behind "Accepting") and Decline (behind

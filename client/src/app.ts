@@ -48,7 +48,7 @@ import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
-import type { SavedBoard } from "./game-controller.js";
+import type { LastTurn } from "./game-controller.js";
 import type { StartGame } from "./board-screen.js";
 import { loadingHud } from "./loading-hud.js";
 import { listenForPresses, playPressSound } from "./sound.js";
@@ -303,7 +303,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
             {
               matchBoard: game.game.board,
               // Played from the player's own seat (home on the left, away
-              // on the right), on the board as the last turn left it.
+              // on the right), the last turn played back first.
               player: game.game.you,
               civName: game.game.players.find((p) => p.seat === game.game.you)!
                 .team!,
@@ -311,7 +311,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
                 game.game.players.find((p) => p.seat !== game.game.you)!.team ??
                 undefined,
               tiles: game.tiles!,
-              board: (game.board?.board as SavedBoard | undefined) ?? null,
+              lastTurn: game.board as unknown as LastTurn | null,
               yourTurn: game.game.turn === game.game.you,
               // Submit, behind "Submitting..." as the original's is: the
               // rack topped back up, or what went wrong.

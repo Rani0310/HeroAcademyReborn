@@ -321,6 +321,24 @@ const SUBMIT_CENTER_POINTS = { fromRight: 41, fromBottom: 25 };
  * whole art would reach over the dock's last slot.
  */
 const SUBMIT_PLATE = { left: 63, top: 45, right: 194, bottom: 136 };
+
+/**
+ * The replay's film strip (Replay_ReplayBar.png) and fast-forward button
+ * (UI_FFButton.png), centred where GameScene puts them, in cocos points
+ * from the screen's bottom left: (245, 25), the 245.0 at 0x52c69c and the
+ * 25.0 at 0x52c5c0 (0x47bb79), and (76, 26), the 76.0 at 0x52c698 and the
+ * 26.0 at 0x52c244 (0x47bbf4) - the AP wheel's spot, which the replay puts
+ * away. Doubled into -hd pixels like the wheel's, the art drawn at its own
+ * size.
+ */
+const REPLAY_BAR_CENTER_POINTS = { x: 245, y: 25 };
+const FAST_FORWARD_CENTER_POINTS = { x: 76, y: 26 };
+/**
+ * The part of fast-forward's 136x150 art a press lands on: its plate, the
+ * box round every pixel of UI_FFButton-hd.png more than half opaque, as
+ * Submit's (SUBMIT_PLATE) - the same kind of button (FUN_00428ad0).
+ */
+const FAST_FORWARD_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };
 const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 
 // The script-driven hint arrow (TutorialArrow01.png - a white arrow with a
@@ -389,6 +407,14 @@ export interface GameOverEffectDraw {
 export interface BackButtonDraw {
   /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
   image: HTMLImageElement;
+}
+
+/** A turn being played back on an online game's board - see game-controller.ts's #replayDraw. Either art is null when it didn't load, and isn't drawn. */
+export interface ReplayDraw {
+  /** The film strip over where the dock was, Replay_ReplayBar.png. */
+  bar: HTMLImageElement | null;
+  /** Fast-forward, UI_FFButton.png - its _Pressed twin while it's held. */
+  fastForward: HTMLImageElement | null;
 }
 
 /** Submit, on an online game's board - see game-controller.ts's #submitButtonDraw. */
@@ -1084,6 +1110,8 @@ export interface RenderState {
   backButton: BackButtonDraw | null;
   /** Submit, bottom right - null on a board with none (anything but an online game's), or when its art didn't load. */
   submitButton?: SubmitButtonDraw | null;
+  /** A turn being played back - null when none is (and on any board but an online game's). */
+  replay?: ReplayDraw | null;
   /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
   playerBanner: PlayerBannerDraw | null;
   /** The unit bio cards up this frame: none, one, or a desktop card fading out as the next comes up. */
@@ -1127,6 +1155,8 @@ export class Renderer {
   #doorDrawn = false;
   /** Submit's art last drawn, cached by #drawSubmitButton each frame so pixelOnSubmitButton() can hit-test it. Null when there's no button. */
   #submitButtonImage: HTMLImageElement | null = null;
+  /** Fast-forward's art last drawn, cached by #drawReplay each frame so pixelOnFastForward() can hit-test it. Null when there's no button. */
+  #fastForwardImage: HTMLImageElement | null = null;
   /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
   #backButtonImage: HTMLImageElement | null = null;
 
@@ -1378,6 +1408,7 @@ export class Renderer {
     this.#drawTileFlights(state);
     this.#drawApWheel(state);
     this.#drawSubmitButton(state);
+    this.#drawReplay(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
     // Over the board and its chrome: the celebration is the whole screen's
@@ -2220,6 +2251,52 @@ export class Renderer {
       pixelX <= x + SUBMIT_PLATE.right &&
       pixelY >= y + SUBMIT_PLATE.top &&
       pixelY <= y + SUBMIT_PLATE.bottom
+    );
+  }
+
+  /** `image`'s top-left corner with its centre at `center`, in cocos points from the screen's bottom left (doubled into -hd pixels). */
+  #cornerAtPoints(
+    image: HTMLImageElement,
+    center: { x: number; y: number },
+  ): GridPos {
+    return {
+      x: center.x * HD_PX_PER_POINT - image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        center.y * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws a replay's film strip, and fast-forward over it - see ReplayDraw. */
+  #drawReplay(state: RenderState): void {
+    const replay = state.replay ?? null;
+    this.#fastForwardImage = replay?.fastForward ?? null;
+    if (!replay) return;
+    for (const [image, center] of [
+      [replay.bar, REPLAY_BAR_CENTER_POINTS],
+      [replay.fastForward, FAST_FORWARD_CENTER_POINTS],
+    ] as const) {
+      if (!image) continue;
+      const { x, y } = this.#cornerAtPoints(image, center);
+      this.ctx.drawImage(image, x, y);
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on fast-forward's plate
+   * (FAST_FORWARD_PLATE), so bootstrap.ts can route the press there.
+   * Always false with no button drawn.
+   */
+  pixelOnFastForward(pixelX: number, pixelY: number): boolean {
+    const image = this.#fastForwardImage;
+    if (!image) return false;
+    const { x, y } = this.#cornerAtPoints(image, FAST_FORWARD_CENTER_POINTS);
+    return (
+      pixelX >= x + FAST_FORWARD_PLATE.left &&
+      pixelX <= x + FAST_FORWARD_PLATE.right &&
+      pixelY >= y + FAST_FORWARD_PLATE.top &&
+      pixelY <= y + FAST_FORWARD_PLATE.bottom
     );
   }
 

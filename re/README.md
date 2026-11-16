@@ -2682,7 +2682,13 @@ The remake records its own actions instead of the original's
 (`TurnAction` in `client/src/game-controller.ts`): the unit an action
 used named by the square it stood on, a deploy by its slot, tile and
 square, a swap through the door by its slot alone. The server keeps
-the last turn's actions with the board it began as.
+the last turn's actions with the board it began as. The board plays
+them back (`prepareReplay` as it loads, `startReplay` once its screen
+has slid all the way in, the original's set-game and enter-transition)
+through the same code the player's own actions take, each starting as
+the last one's done: at `#actionEndsMs` for an attack, heal, equip,
+teleport, cast or train (the original's "done" call), otherwise once no
+unit is mid-clip and nothing is still going down.
 
 ### The unit bio (confirmed 2026-11-02)
 

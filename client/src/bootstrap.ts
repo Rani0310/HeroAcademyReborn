@@ -29,7 +29,7 @@ import { loadTexture, loadTextureManifest } from "./puppet-loader.js";
 import type {
   BoardObserver,
   GameController,
-  SavedBoard,
+  LastTurn,
 } from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
@@ -77,6 +77,11 @@ export const SUBMIT_SOUNDS = {
   submit: "sound/Game_Submit_Round.mp3",
   cancel: "sound/Game_Cancel_Submission.mp3",
 };
+/**
+ * Fast-forward's press, played as it's let go like Submit's: the button's
+ * Generic_Push_Button.mp3 (0x47bc7f).
+ */
+export const FAST_FORWARD_SOUND = "sound/Generic_Push_Button.mp3";
 /** A PointerEvent's `buttons` bit for the right mouse button. */
 const RIGHT_BUTTON = 2;
 
@@ -163,6 +168,8 @@ export interface RunningGame {
   ui: DomUI;
   /** Stops it for good - its frame loop, anything still scheduled, and its looping victory theme - for a board leaving the page. */
   stop(): void;
+  /** The board's on screen, slid all the way in: an online game's last turn starts playing back (GameController.startReplay). */
+  shown(): void;
 }
 
 /**
@@ -214,8 +221,12 @@ export interface GameOptions {
   player?: number;
   /** The other side's civ, for an online game (see GameController). */
   opponentCivName?: string;
-  /** An online game's board as its last turn left it, put back once the board's set up; none before the first turn. */
-  board?: SavedBoard | null;
+  /**
+   * An online game's last turn - none before the first: once the board's
+   * set up, it goes back to how the turn began, to play back when it's on
+   * screen (GameController.prepareReplay), then as the turn left it.
+   */
+  lastTurn?: LastTurn | null;
   /** The challenge tests' window on the board - see GameController's BoardObserver. */
   observer?: BoardObserver;
   /**
@@ -313,7 +324,11 @@ export async function startGame(
       BACK_BUTTON_SOUND,
       ...Object.values(ENDING_CHOICE_SOUNDS),
       ...(options.submit
-        ? [SUBMIT_PRESS_SOUND, ...Object.values(SUBMIT_SOUNDS)]
+        ? [
+            SUBMIT_PRESS_SOUND,
+            ...Object.values(SUBMIT_SOUNDS),
+            FAST_FORWARD_SOUND,
+          ]
         : []),
     ]),
     Promise.all(ENDING_CARD_ART.map(loadTexture)),
@@ -391,6 +406,8 @@ export async function startGame(
   // and sliding off cancels it (and un-presses the art).
   let backPress = false;
   let submitPress = false;
+  // The same for fast-forward, during a replay.
+  let fastForwardPress = false;
   const submit = options.submit;
 
   /**
@@ -461,6 +478,16 @@ export async function startGame(
       playSound(BACK_BUTTON_SOUND);
       return;
     }
+    // While a turn plays back, the board only looks: fast-forward is all
+    // there is to press (re/README.md "The replay").
+    if (game.replaying) {
+      if (game.renderer.pixelOnFastForward(x, y)) {
+        canvas.setPointerCapture(event.pointerId);
+        fastForwardPress = true;
+        game.setFastForwardPressed(true);
+      }
+      return;
+    }
     if (
       game.submitState === "ready" &&
       game.renderer.pixelOnSubmitButton(x, y)
@@ -515,6 +542,10 @@ export async function startGame(
       submitPress = false;
       game.setSubmitPressed(false);
     }
+    if (fastForwardPress && !game.renderer.pixelOnFastForward(x, y)) {
+      fastForwardPress = false;
+      game.setFastForwardPressed(false);
+    }
     if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
       clearTimeout(wheelPress.timer);
       wheelPress.done = true;
@@ -550,6 +581,15 @@ export async function startGame(
       if (event.type !== "pointerup") return;
       playSound(SUBMIT_PRESS_SOUND);
       confirmSubmit(submit!);
+      return;
+    }
+    if (fastForwardPress) {
+      fastForwardPress = false;
+      game.setFastForwardPressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      playSound(FAST_FORWARD_SOUND);
+      game.skipReplay();
       return;
     }
     if (wheelPress) {
@@ -591,7 +631,7 @@ export async function startGame(
   // tiles the server dealt.
   if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
   else if (matchBoard !== undefined) game.dealOpeningHand();
-  if (options.board) game.loadBoard(options.board);
+  if (options.lastTurn) game.prepareReplay(options.lastTurn);
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 
@@ -611,6 +651,9 @@ export async function startGame(
       cancelAnimationFrame(frame);
       cancelEnding();
       game.dispose();
+    },
+    shown() {
+      game.startReplay();
     },
   };
 }

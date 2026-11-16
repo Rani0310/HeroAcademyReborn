@@ -2310,6 +2310,44 @@ test("pixelOnSubmitButton: its plate only - not the art's empty edges - and only
   equal(renderer.pixelOnSubmitButton(1518, 950), false);
 });
 
+test("draw: a replay's film strip sits centred 245 points in and 25 up, fast-forward over it 76 in and 26 up, each at its art's own size - and a piece that didn't load isn't drawn", () => {
+  const { draw } = setup();
+  const bar = image("bar", 734, 102);
+  const fastForward = image("ff", 136, 150);
+  // Centred on (490, 1000 - 50) and (152, 1000 - 52).
+  let calls = draw({ replay: { bar, fastForward } });
+  deepEqual(drawsOf(calls, bar), [[123, 899]]);
+  deepEqual(drawsOf(calls, fastForward), [[84, 873]]);
+  ok(drawIndex(calls, fastForward) > drawIndex(calls, bar), "over the strip");
+  calls = draw({ replay: { bar: null, fastForward } });
+  deepEqual(drawsOf(calls, fastForward), [[84, 873]]);
+  calls = draw({ replay: { bar, fastForward: null } });
+  deepEqual(drawsOf(calls, bar), [[123, 899]]);
+  // No replay, nothing drawn.
+  calls = draw({ replay: null });
+  deepEqual([drawsOf(calls, bar), drawsOf(calls, fastForward)], [[], []]);
+});
+
+test("pixelOnFastForward: its plate only - not the art's empty edges - and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  const fastForward = image("ff", 136, 150);
+  equal(renderer.pixelOnFastForward(152, 948), false, "nothing drawn yet");
+  draw({ replay: { bar: null, fastForward } });
+  // The plate is (36, 42) to (100, 106) of the art at (84, 873).
+  equal(renderer.pixelOnFastForward(152, 948), true);
+  equal(renderer.pixelOnFastForward(120, 915), true, "top-left corner");
+  equal(renderer.pixelOnFastForward(184, 979), true, "bottom-right corner");
+  equal(renderer.pixelOnFastForward(119, 948), false);
+  equal(renderer.pixelOnFastForward(185, 948), false);
+  equal(renderer.pixelOnFastForward(152, 914), false);
+  equal(renderer.pixelOnFastForward(152, 980), false);
+  equal(renderer.pixelOnFastForward(90, 880), false, "the art's edge");
+  draw({ replay: { bar: image("bar", 734, 102), fastForward: null } });
+  equal(renderer.pixelOnFastForward(152, 948), false, "a strip, no button");
+  draw();
+  equal(renderer.pixelOnFastForward(152, 948), false);
+});
+
 test("pixelOnBackButton: the button's box, only while it's drawn", () => {
   const { renderer, draw } = setup();
   equal(renderer.pixelOnBackButton(50, 50), false, "no button drawn yet");

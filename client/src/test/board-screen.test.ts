@@ -29,9 +29,13 @@ afterEach(() => mock.restoreAll());
 test("a board that loads: its game starts in the screen, and stops once it leaves the stack", async () => {
   const started: GameOptions[] = [];
   let stops = 0;
+  let shows = 0;
   const start: StartGame = async (options) => {
     started.push(options);
-    return { stop: () => stops++ } as unknown as RunningGame;
+    return {
+      stop: () => stops++,
+      shown: () => shows++,
+    } as unknown as RunningGame;
   };
   let leaves = 0;
   const replacedWith: Route[] = [];
@@ -52,6 +56,11 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   // Its game has the canvas inside it, not one on the page.
   ok(screen.element.querySelector("canvas#board"));
   equal(document.querySelector("canvas#board"), null);
+
+  // All the way on screen, its game is told: a last turn plays back then.
+  equal(shows, 0);
+  screen.onShown!();
+  equal(shows, 1);
 
   started[0].screen!.leave();
   equal(leaves, 1);

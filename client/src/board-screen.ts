@@ -26,7 +26,7 @@ export type BoardGame = Pick<
   | "yourTurn"
   | "player"
   | "opponentCivName"
-  | "board"
+  | "lastTurn"
 >;
 
 /**
@@ -49,11 +49,11 @@ export async function createBoardScreen(
     true,
   ) as HTMLElement;
   try {
-    const { stop } = await start({
+    const { stop, shown } = await start({
       ...game,
       screen: { element, ...actions },
     });
-    return { element, dispose: stop };
+    return { element, dispose: stop, onShown: shown };
   } catch (error) {
     console.error(error);
     new DomUI(element).showDialog(

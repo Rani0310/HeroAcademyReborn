@@ -152,6 +152,8 @@ class FakeController {
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
     pixelOnSubmitButton: (x: number, y: number) =>
       x >= 600 && x < 800 && y >= 600,
+    // Where the wheel is: a replay puts the wheel away for it.
+    pixelOnFastForward: (x: number, y: number) => x >= 800 && y >= 600,
     pixelToHandSlot: (x: number, y: number) =>
       y >= 600 && x < 600 ? Math.floor(x / 100) : null,
     pixelToTile: (x: number, y: number) => ({
@@ -196,8 +198,19 @@ class FakeController {
   dealTiles(rack: unknown, deck: unknown) {
     this.lifecycle.push(`deal ${JSON.stringify({ rack, deck })}`);
   }
-  loadBoard(board: unknown) {
-    this.lifecycle.push(`load ${JSON.stringify(board)}`);
+  /** Whether a last turn is playing back - set by a test. */
+  replaying = false;
+  prepareReplay(turn: unknown) {
+    this.lifecycle.push(`replay ${JSON.stringify(turn)}`);
+  }
+  startReplay() {
+    this.lifecycle.push("replay started");
+  }
+  skipReplay() {
+    this.calls.push("replay skipped");
+  }
+  setFastForwardPressed(pressed: boolean) {
+    this.calls.push(`fast-forward ${pressed ? "pressed" : "released"}`);
   }
   render() {
     this.renders++;
@@ -511,15 +524,20 @@ test("an online game's match: starts with the tiles its server dealt, rather tha
   running.stop();
 });
 
-test("an online game's board: played from the player's own side against the opponent's civ, on the board as the last turn left it - and on the opponent's turn, waiting", async () => {
-  const board = { units: [], ap: 3 };
+test("an online game's board: played from the player's own side against the opponent's civ, its last turn set up to play back once the tiles are dealt, and played once the board's on screen - and on the opponent's turn, waiting", async () => {
+  const lastTurn = {
+    seat: 0,
+    start: null,
+    actions: [{ kind: "swap" as const, slot: 0 }],
+    board: { units: [], ap: 3 } as never,
+  };
   const { running, game } = await started({
     matchBoard: 1,
     civName: "orcs",
     opponentCivName: "humans",
     player: 1,
     tiles: { rack: ["axe"], deck: [] },
-    board: board as never,
+    lastTurn,
     yourTurn: false,
     submit: async () => "never",
     screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
@@ -528,20 +546,21 @@ test("an online game's board: played from the player's own side against the oppo
     [game.options.player, game.options.opponentCivName, game.options.submit],
     [1, "humans", "waiting"],
   );
-  // The board goes down once the tiles are dealt.
   deepEqual(game.lifecycle, [
     "start",
     'deal {"rack":["axe"],"deck":[]}',
-    `load ${JSON.stringify(board)}`,
+    `replay ${JSON.stringify(lastTurn)}`,
   ]);
+  running.shown();
+  equal(game.lifecycle.at(-1), "replay started");
   running.stop();
 
-  // No board yet (the first turn): nothing to load.
+  // No turn yet (the game's first): nothing to play back.
   const fresh = await started({
     matchBoard: 1,
     civName: "orcs",
     tiles: { rack: ["axe"], deck: [] },
-    board: null,
+    lastTurn: null,
     screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
   });
   deepEqual(fresh.game.lifecycle, ["start", 'deal {"rack":["axe"],"deck":[]}']);
@@ -701,6 +720,60 @@ test("Submit: an online game's board has it, and only that; pressed and let go, 
   } finally {
     restore();
   }
+});
+
+test("during a replay only fast-forward answers a press (and back): held, then let go on it, it sounds and skips the rest", async () => {
+  const { running, game, input } = await onlineBoard(async () => "never");
+  game.replaying = true;
+  played.length = 0;
+  input.down(850, 650);
+  ok(input.captured());
+  deepEqual(game.calls, ["fast-forward pressed"]);
+  input.up(850, 650);
+  ok(!input.captured());
+  deepEqual(game.calls, [
+    "fast-forward pressed",
+    "fast-forward released",
+    "replay skipped",
+  ]);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  // Nothing else on the board does a thing: Submit, the dock, a tile.
+  game.calls.length = 0;
+  for (const [x, y] of [
+    [700, 650],
+    [150, 650],
+    [350, 250],
+  ]) {
+    input.down(x!, y!);
+    input.up(x!, y!);
+  }
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  // Back still leaves.
+  input.down(50, 50);
+  input.up(50, 50);
+  deepEqual(game.calls, ["back pressed", "back released"]);
+  running.stop();
+});
+
+test("fast-forward slid off before it's let go, or the press taken away, skips nothing", async () => {
+  const { running, game, input } = await onlineBoard(async () => "never");
+  game.replaying = true;
+  input.down(850, 650);
+  input.move(860, 660);
+  deepEqual(game.calls, ["fast-forward pressed"], "still on it");
+  input.move(500, 650);
+  input.up(500, 650);
+  input.down(850, 650);
+  input.cancel(850, 650);
+  deepEqual(game.calls, [
+    "fast-forward pressed",
+    "fast-forward released",
+    "fast-forward pressed",
+    "fast-forward released",
+  ]);
+  ok(!input.captured());
+  running.stop();
 });
 
 test("Submit with no AP left asks with no warning", async () => {

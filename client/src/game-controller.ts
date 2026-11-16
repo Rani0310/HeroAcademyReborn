@@ -80,6 +80,7 @@ import type {
   BackButtonDraw,
   DoorDraw,
   SubmitButtonDraw,
+  ReplayDraw,
   GameOverEffectDraw,
   TileFlightDraw,
   HealthBarImages,
@@ -1379,6 +1380,18 @@ export type TurnAction =
   | { kind: "deploy"; slot: number; tile: string; at: Square }
   | { kind: "swap"; slot: number };
 
+/** An online game's last turn, to play back - see GameController.prepareReplay. */
+export interface LastTurn {
+  /** Whose turn it was: their side. */
+  seat: number;
+  /** The board as it began - null on the game's first, which began on the fresh board. */
+  start: SavedBoard | null;
+  /** What it did, in order. */
+  actions: TurnAction[];
+  /** The board as it left it. */
+  board: SavedBoard;
+}
+
 /**
  * The tiles a turn put back into the chest through the door: what `chest`
  * holds now beyond what the server `dealt` it, each as often as it was put
@@ -1904,6 +1917,25 @@ export class GameController {
    */
   #turnActions: TurnAction[] = [];
   /**
+   * The last turn being played back (see prepareReplay), or null: what's
+   * left to play of it, whether it's playing yet (startReplay), and the
+   * board it ends on.
+   */
+  #replay: {
+    actions: TurnAction[];
+    next: number;
+    playing: boolean;
+    end: SavedBoard;
+  } | null = null;
+  /** The replay's film strip and fast-forward button (and it held down) - see #loadReplayArt. */
+  #replayImages: {
+    bar: HTMLImageElement | null;
+    fastForward: HTMLImageElement | null;
+    fastForwardPressed: HTMLImageElement | null;
+  } = { bar: null, fastForward: null, fastForwardPressed: null };
+  /** Whether fast-forward is held down - see setFastForwardPressed. */
+  #fastForwardPressed = false;
+  /**
    * Called once when a challenge's ending actually starts (see
    * #syncGameOverEffects), and again with null if an undo puts the game
    * back in play. bootstrap.ts hangs the end-of-challenge buttons off
@@ -2174,6 +2206,7 @@ export class GameController {
       this.#loadApWheelArt(),
       this.#loadBackButtonArt(),
       this.#loadSubmitButtonArt(),
+      this.#loadReplayArt(),
       this.#loadArrowArt(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
@@ -2539,6 +2572,42 @@ export class GameController {
       load("UI_SubmitButtonOverlay.png"),
     ]);
     this.#submitImages = { normal, pressed, disabled, overlay };
+  }
+
+  /**
+   * Loads the replay's film strip and fast-forward button - see
+   * #replayImages - on an online game's board, where a turn can be played
+   * back. A missing piece warns and isn't drawn.
+   */
+  async #loadReplayArt(): Promise<void> {
+    if (!this.#submit) return;
+    const load = async (file: string) => {
+      const img = await loadTexture(file);
+      if (!img) console.warn(`Replay art not found: "${file}"`);
+      return img;
+    };
+    const [bar, fastForward, fastForwardPressed] = await Promise.all([
+      load("Replay_ReplayBar.png"),
+      load("UI_FFButton.png"),
+      load("UI_FFButton_Pressed.png"),
+    ]);
+    this.#replayImages = { bar, fastForward, fastForwardPressed };
+  }
+
+  /**
+   * The replay's film strip and fast-forward button for this frame - the
+   * pressed art while it's held - or null when no turn is being played
+   * back (see ReplayDraw).
+   */
+  #replayDraw(): ReplayDraw | null {
+    if (!this.#replay) return null;
+    const { bar, fastForward, fastForwardPressed } = this.#replayImages;
+    return {
+      bar,
+      fastForward: this.#fastForwardPressed
+        ? (fastForwardPressed ?? fastForward)
+        : fastForward,
+    };
   }
 
   /** Loads the academy door beside the dock - see #doorPuppet. */
@@ -3213,6 +3282,8 @@ export class GameController {
     // passes through.
     this.#syncGameOverEffects();
     this.#syncBoardMusic();
+    // A replay plays its next action as the last one's over.
+    if (this.#replay?.playing && this.#actionDone()) this.#stepReplay();
     // A card held as the win lands goes with it, even if the mouse never
     // moves again to report it.
     if (this.boardLocked) this.#holdUnitBio(null);
@@ -4077,6 +4148,7 @@ export class GameController {
     const readiedStats = readied == null ? null : this.#database.get(readied);
     const ontoBodies =
       !!readiedStats?.deploysOntoBodies && !readiedStats.deploysOnBoard;
+    const replaying = this.#replay !== null;
     this.renderer.draw({
       units,
       tileGlow,
@@ -4112,7 +4184,9 @@ export class GameController {
       deployZone: this.#deployZone,
       deployZoneImage: this.#deployZoneImage,
       deployTargets: this.deployTargets,
-      tileRackImage: this.#tileRackImage,
+      // A replay puts the dock away, its tiles and all (0x452240), for the
+      // film strip (#replayDraw): with no dock, no tile on it is drawn.
+      tileRackImage: replaying ? null : this.#tileRackImage,
       hand: this.#hand,
       handIsUnit: this.#hand.map(
         (name) =>
@@ -4146,13 +4220,15 @@ export class GameController {
       banners,
       healCrosses,
       healCrossImage: this.#healCrossImage,
-      door: this.#doorDraw(),
+      // And the door, the wheel and Submit (0x483ea0).
+      door: replaying ? null : this.#doorDraw(),
       playerBanner: this.#playerBannerDraw(),
       unitBios: this.#unitBioDraws(),
       tileFlights: this.#tileFlightDraws(),
-      apWheel: this.#apWheelDraw(nowMs),
+      apWheel: replaying ? null : this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
-      submitButton: this.#submitButtonDraw(nowMs),
+      submitButton: replaying ? null : this.#submitButtonDraw(nowMs),
+      replay: this.#replayDraw(),
       arrow: this.#arrowDraw(),
       gameOverEffects: this.#gameOverEffectDraws(),
       resetFlash:
@@ -4983,21 +5059,7 @@ export class GameController {
     return {
       rack: [...this.#hand],
       returned: returnedTiles(this.#dealtDeck, this.#deck),
-      board: JSON.parse(
-        JSON.stringify({
-          units: this.game.units,
-          ap: this.game.ap,
-          koCount: this.game.koCount,
-          koCountByType: this.game.koCountByType,
-          stompCount: this.game.stompCount,
-          gameOver: this.game.gameOver,
-          victoryPool: [...this.#victoryPoolUnitIds],
-          dockUnits: {
-            [this.#me]: [...this.#dockUnits],
-            [1 - this.#me]: this.#opponentDockUnits,
-          },
-        } satisfies SavedBoard),
-      ) as Turn["board"],
+      board: this.#savedBoard() as unknown as Turn["board"],
       actions: JSON.parse(JSON.stringify(this.#turnActions)) as Turn["actions"],
     };
   }
@@ -5016,6 +5078,48 @@ export class GameController {
    */
   loadBoard(board: SavedBoard): void {
     const myTurn = this.#submit !== "waiting";
+    this.#putBoard(
+      board,
+      myTurn ? this.#me : 1 - this.#me,
+      myTurn ? this.game.settings.actionPointsPerTurn : board.ap,
+      this.#me,
+    );
+  }
+
+  /**
+   * The board as it stands, as a turn sends it (endTurnToSend): its own
+   * copy, so the board can change on without changing it.
+   */
+  #savedBoard(): SavedBoard {
+    return JSON.parse(
+      JSON.stringify({
+        units: this.game.units,
+        ap: this.game.ap,
+        koCount: this.game.koCount,
+        koCountByType: this.game.koCountByType,
+        stompCount: this.game.stompCount,
+        gameOver: this.game.gameOver,
+        victoryPool: [...this.#victoryPoolUnitIds],
+        dockUnits: {
+          [this.#me]: [...this.#dockUnits],
+          [1 - this.#me]: this.#opponentDockUnits,
+        },
+      } satisfies SavedBoard),
+    ) as SavedBoard;
+  }
+
+  /**
+   * Puts `board` down (see loadBoard) for `activePlayer` to act on with
+   * `ap`, side `dockSide`'s units waiting in the dock. Units made from now
+   * on number past its own (rules' continueUnitIds), and there's nothing
+   * to undo.
+   */
+  #putBoard(
+    board: SavedBoard,
+    activePlayer: number,
+    ap: number,
+    dockSide: number,
+  ): void {
     continueUnitIds(board.units);
     this.#victoryPoolUnitIds = new Set(board.victoryPool);
     this.#opponentDockUnits = board.dockUnits[1 - this.#me] ?? [];
@@ -5023,21 +5127,193 @@ export class GameController {
       state: {
         ...this.game,
         units: board.units,
-        ap: myTurn ? this.game.settings.actionPointsPerTurn : board.ap,
+        ap,
         koCount: board.koCount,
         koCountByType: board.koCountByType,
         stompCount: board.stompCount,
         attackStreak: null,
         gameOver: board.gameOver,
-        activePlayer: myTurn ? this.#me : 1 - this.#me,
+        activePlayer,
       },
       hand: this.#hand,
       deck: this.#deck,
-      dockUnits: new Map(board.dockUnits[this.#me] ?? []),
+      dockUnits: new Map(board.dockUnits[dockSide] ?? []),
       triggerCounts: this.engine.saveCounts(),
       turnActions: [],
     });
     this.history.length = 0;
+  }
+
+  /**
+   * Sets an online game's last turn up to play back, as the original does
+   * whenever a game's board opens, whoever's turn it was (re/README.md "The
+   * replay"): the board goes back to how the turn began, for its player to
+   * act on with a fresh turn's AP and their dock's units waiting, and the
+   * dock, the door, the wheel and Submit make way for the film strip and
+   * fast-forward. startReplay plays it. A turn that did nothing has
+   * nothing to play, and its board just goes down (loadBoard), as the
+   * original starts the turn with nothing recorded (0x457920).
+   */
+  prepareReplay(turn: LastTurn): void {
+    if (turn.actions.length === 0) {
+      this.loadBoard(turn.board);
+      return;
+    }
+    const start = turn.start ?? this.#savedBoard();
+    this.#replay = {
+      actions: turn.actions,
+      next: 0,
+      playing: false,
+      end: turn.board,
+    };
+    this.#putBoard(
+      start,
+      turn.seat,
+      this.game.settings.actionPointsPerTurn,
+      turn.seat,
+    );
+  }
+
+  /** Whether a last turn is being played back (prepareReplay) - meanwhile bootstrap.ts takes no press on the board but fast-forward's. */
+  get replaying(): boolean {
+    return this.#replay !== null;
+  }
+
+  /**
+   * Starts playing the prepared turn (prepareReplay), once the board's on
+   * screen - the original's as its scene finishes coming in (0x47c600).
+   * Each action plays as the last one ends (#actionDone, checked every
+   * frame), and after the last the board goes down as the turn left it.
+   */
+  startReplay(): void {
+    if (!this.#replay || this.#replay.playing) return;
+    this.#replay.playing = true;
+    this.#stepReplay();
+  }
+
+  /**
+   * Fast-forward (the original's skip, 0x457dd0): what's left of the turn
+   * isn't played, and the board goes straight to how it left it.
+   */
+  skipReplay(): void {
+    if (this.#replay) this.#endReplay();
+  }
+
+  /** Holds fast-forward down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
+  setFastForwardPressed(pressed: boolean): void {
+    this.#fastForwardPressed = pressed;
+  }
+
+  /** Plays the replay's next action - or, after its last, ends it. */
+  #stepReplay(): void {
+    const replay = this.#replay!;
+    const action = replay.actions[replay.next];
+    if (!action) {
+      this.#endReplay();
+      return;
+    }
+    replay.next += 1;
+    this.#playAction(action);
+  }
+
+  /**
+   * The replay's over: the board goes down as the turn left it (loadBoard)
+   * - the original starts the turn there (0x457e00), and puts the dock, the
+   * door, the wheel and Submit back (0x484040).
+   */
+  #endReplay(): void {
+    const { end } = this.#replay!;
+    this.#replay = null;
+    this.#fastForwardPressed = false;
+    this.loadBoard(end);
+  }
+
+  /**
+   * Plays one action of a replayed turn as it was done, with all it shows
+   * and sounds, by the same code a player's own takes - minus selecting
+   * anything: its unit is the one standing on the square it names, and its
+   * target the one the rules offer that unit on the square it aimed at, as
+   * a tap finds it (handleTileClick); a tile is played from the slot it
+   * was played from, where it went, if it can go there - out of a rack of
+   * its own, since this player's rack and chest are their own still, and
+   * their banner counts what's in them (#unitCount). One that
+   * doesn't fit the board warns and is skipped - the board the turn left
+   * goes down at the end either way. A swap through the door shows
+   * nothing: the door's put away, and the tile isn't told.
+   */
+  #playAction(action: TurnAction): void {
+    if (action.kind === "swap") {
+      this.game.ap -= this.game.settings.actionCosts.Swap ?? 1;
+      return;
+    }
+    const skip = () =>
+      console.warn("A replayed action doesn't fit the board:", action);
+    if (action.kind === "deploy") {
+      const [x, y] = action.at;
+      if (!this.#deployTargetsFor(action.tile).has(`${x},${y}`)) {
+        skip();
+        return;
+      }
+      const own = this.#hand;
+      this.#hand = own.map(() => null);
+      this.#hand[action.slot] = action.tile;
+      this.#deploy(action.slot, x, y);
+      this.#hand = own;
+      return;
+    }
+    const unit = unitAt(this.game, action.from[0], action.from[1]);
+    if (!unit) {
+      skip();
+      return;
+    }
+    if (action.kind === "move") {
+      this.#move(unit, action.to[0], action.to[1]);
+      return;
+    }
+    const [x, y] = action.at;
+    const targets =
+      action.kind === "attack"
+        ? computeAttackTargets(this.game, unit)
+        : action.kind === "heal"
+          ? computeHealTargets(this.game, unit)
+          : computeAllyAbilityTargets(this.game, unit);
+    const target = targets.find((t) => t.x === x && t.y === y);
+    if (!target) {
+      skip();
+    } else if (action.kind === "attack") {
+      this.#attack(unit, target);
+    } else if (action.kind === "heal") {
+      this.#heal(unit, target);
+    } else {
+      this.#allyAbility(unit, target);
+    }
+  }
+
+  /**
+   * Whether the action played last is over, for a replay's next to start:
+   * the original plays them back to back, each as the last one's visuals
+   * report done (re/README.md "The replay"). An attack, a heal, an equip, a
+   * teleport, a cast or a train is done as its acting entity's sequence
+   * is (#actionEndsMs); any other action once no unit is still in a clip
+   * it set off and nothing is still going down (#stillDying).
+   */
+  #actionDone(): boolean {
+    if (this.#actionEndsMs !== null) return this.#animMs >= this.#actionEndsMs;
+    if (this.#stillDying()) return false;
+    return !this.game.units.some((unit) => this.#inClip(unit));
+  }
+
+  /**
+   * Whether `unit` is in (or waiting to start) a clip something set off -
+   * not one it rests in. Sampled as a frame would (#currentAnim), which
+   * drops one that's over and starts what follows it. A unit with no
+   * puppet has no clip to be in.
+   */
+  #inClip(unit: Unit): boolean {
+    const puppet = this.#unitPuppet(unit);
+    if (!puppet) return false;
+    this.#currentAnim(unit, puppet, this.#animMs);
+    return this.#animState.has(unit.id);
   }
 
   /**
@@ -6187,7 +6463,8 @@ export class GameController {
    * Pulverizer the enemy units and crystals it can hit, gear and buffs the
    * units that can take them. A plain unit lights up the free tiles of the
    * deploy zone, and a wraith every body it can rise out of too - see
-   * deploy-targets.ts's unitDeployTiles.
+   * deploy-targets.ts's unitDeployTiles. For the side whose turn it is:
+   * the player's own, or in a replay the turn's player's (#playAction).
    */
   #deployTargetsFor(typeName: string): Set<string> {
     const info = this.#powerups.get(typeName);
@@ -6196,7 +6473,7 @@ export class GameController {
         this.game,
         typeName,
         info,
-        this.#me,
+        this.game.activePlayer,
         this.#powerups,
       );
     }
@@ -6204,7 +6481,7 @@ export class GameController {
     const stats = this.#database.get(typeName);
     return unitDeployTiles(
       this.game,
-      this.#me,
+      this.game.activePlayer,
       this.#deployZone,
       !!stats?.deploysOntoBodies,
       !!stats?.deploysOnBoard,
@@ -6238,14 +6515,16 @@ export class GameController {
     const info = this.#powerups.get(typeName);
     if (info?.deployTarget === "unit") {
       // A lit tile always has its target: #deployTargetsFor lit it by the
-      // same rules (deploy-targets.ts).
+      // same rules (deploy-targets.ts). A replayed one is played as the
+      // side whose turn it was (#playAction): it's theirs, not this
+      // player's, if it was the opponent's turn.
       const target = itemTargetAt(
         this.game,
         x,
         y,
         typeName,
         info,
-        this.#me,
+        this.game.activePlayer,
         this.#powerups,
       )!;
       this.#consumeHandSlot(handIndex, cost, x, y);
@@ -6267,7 +6546,7 @@ export class GameController {
       const respawned = this.#dockUnits.get(handIndex);
       this.#consumeHandSlot(handIndex, cost, x, y);
       const before = positionsOf(this.game);
-      const unit = createUnit(typeName, stats, this.#me, x, y);
+      const unit = createUnit(typeName, stats, this.game.activePlayer, x, y);
       if (respawned) {
         // The original deploys the same entity it sent to the dock (see
         // #dockUnits): what the respawn left it with comes back with it.
@@ -6454,7 +6733,7 @@ export class GameController {
       this.game,
       { x, y },
       {
-        casterPlayer: this.#me,
+        casterPlayer: this.game.activePlayer,
         power: info.power,
         damageType: info.damageType,
         aoeRadius: info.aoeRadius,
