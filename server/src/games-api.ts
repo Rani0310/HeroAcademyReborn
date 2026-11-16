@@ -5,6 +5,7 @@
 //   GET  /games/<id>          one of their games, with their own tiles
 //   POST /games/<id>/accept   accept its invitation: {"team": "<civ>"}
 //   POST /games/<id>/decline  decline its invitation
+//   POST /games/<id>/turn     take a turn: {"rack", "returned", "board"}
 //   GET  /players/<nickname>  look a player up before starting a game with
 //                             them, as the original's Create Game does
 //                             (Game/getUserRecordByNickname)
@@ -28,13 +29,19 @@ import {
   listGames,
   openGame,
   startGame,
+  takeTurn,
   type AnswerResult,
+  type Turn,
 } from "./games.js";
 
 export const GAMES_PATH = "/games";
 export const PLAYERS_PATH = "/players";
 /** The most a request body may be: a new game's is a few dozen bytes. */
 export const MAX_BODY_BYTES = 16 * 1024;
+/** The most a turn's body may be: it carries the whole board, a few kilobytes. */
+export const MAX_TURN_BYTES = 512 * 1024;
+/** The longest a tile's name may be in a turn: civs.xml's are a dozen letters or so. */
+export const MAX_TILE_NAME = 64;
 
 export interface GamesApiOptions {
   provider: Provider;
@@ -69,7 +76,7 @@ export function isApiRequest(url: string): boolean {
 type ApiRoute =
   | { kind: "games" }
   | { kind: "game"; id: string }
-  | { kind: "accept" | "decline"; id: string }
+  | { kind: "accept" | "decline" | "turn"; id: string }
   | { kind: "player"; nickname: string };
 
 /** `path`, one isApiRequest let through, as what it asks for. */
@@ -80,7 +87,7 @@ function apiRoute(path: string): ApiRoute | null {
   if (top === "games") {
     // A game, or answering its invitation.
     if (answer === undefined) return { kind: "game", id: item };
-    if (answer === "accept" || answer === "decline") {
+    if (answer === "accept" || answer === "decline" || answer === "turn") {
       return { kind: answer, id: item };
     }
     return null;
@@ -155,9 +162,9 @@ export function createGamesApi({
       const methods =
         route.kind === "games"
           ? ["GET", "POST"]
-          : route.kind === "accept" || route.kind === "decline"
-            ? ["POST"]
-            : ["GET"];
+          : route.kind === "game" || route.kind === "player"
+            ? ["GET"]
+            : ["POST"];
 
       // A browser asks first before sending a token or JSON from the game's
       // site; only the game's sites get a yes (`cors` above).
@@ -211,15 +218,48 @@ export function createGamesApi({
         return;
       }
 
-      // Starting a game, or accepting one's invitation: both name a team.
+      // Starting a game, accepting one's invitation, or taking a turn.
       let body: unknown;
       try {
-        body = JSON.parse(await readBody(request));
+        body = JSON.parse(
+          await readBody(
+            request,
+            route.kind === "turn" ? MAX_TURN_BYTES : MAX_BODY_BYTES,
+          ),
+        );
       } catch (error) {
         if (error instanceof BodyTooLarge) {
           refuse(413, "too-large", "That request is too large.");
         } else {
           refuse(400, "bad-request", "That request isn't JSON.");
+        }
+        return;
+      }
+      if (route.kind === "turn") {
+        const turn = asTurn(body, data.rackSize);
+        if (!turn) {
+          refuse(400, "bad-request", "That isn't a turn.");
+          return;
+        }
+        const result = await takeTurn(
+          db,
+          accountId,
+          route.id,
+          turn,
+          data.rackSize,
+          random,
+        );
+        if (result.ok) send(200, { game: result.game, tiles: result.tiles });
+        else if (result.problem === "no-such-game") {
+          refuse(404, "no-such-game", "That game isn't one of yours.");
+        } else if (result.problem === "not-your-turn") {
+          refuse(409, "not-your-turn", "It isn't your turn in that game.");
+        } else {
+          refuse(
+            409,
+            "not-your-tiles",
+            "Those tiles weren't in your rack to put back.",
+          );
         }
         return;
       }
@@ -295,13 +335,43 @@ async function signedIn(
 
 class BodyTooLarge extends Error {}
 
-/** Reads a request's body as text, refusing anything over MAX_BODY_BYTES. */
-async function readBody(request: IncomingMessage): Promise<string> {
+/**
+ * `body` as a turn, if it is one: a rack of `rackSize` slots, each a tile's
+ * name or null; the tiles put back, each a name; and the board, an object.
+ */
+function asTurn(body: unknown, rackSize: number): Turn | null {
+  const { rack, returned, board } = (body ?? {}) as Record<string, unknown>;
+  const tile = (name: unknown) =>
+    typeof name === "string" && name.length > 0 && name.length <= MAX_TILE_NAME;
+  if (
+    !Array.isArray(rack) ||
+    rack.length !== rackSize ||
+    !rack.every((slot) => slot === null || tile(slot)) ||
+    !Array.isArray(returned) ||
+    !returned.every(tile) ||
+    typeof board !== "object" ||
+    board === null ||
+    Array.isArray(board)
+  ) {
+    return null;
+  }
+  return {
+    rack: rack as Turn["rack"],
+    returned: returned as string[],
+    board: board as Turn["board"],
+  };
+}
+
+/** Reads a request's body as text, refusing anything over `limit` bytes. */
+async function readBody(
+  request: IncomingMessage,
+  limit: number,
+): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw new BodyTooLarge();
+    if (size > limit) throw new BodyTooLarge();
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");

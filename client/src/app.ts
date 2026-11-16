@@ -33,6 +33,7 @@ import {
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
+  sendOnlineTurn,
   startOnlineGame,
   type Answer,
   type OpenedGame,
@@ -303,6 +304,19 @@ export function startApp(startBoard: StartGame): ScreenStack {
               civName: game.game.players.find((p) => p.seat === game.game.you)!
                 .team!,
               tiles: game.tiles!,
+              // Submit, behind "Submitting..." as the original's is: the
+              // rack topped back up, or what went wrong.
+              submit: (turn) =>
+                hud
+                  .during(
+                    sendOnlineTurn(browserSignInDeps(), route.id, turn),
+                    "Submitting...",
+                  )
+                  .then((answer) => {
+                    if (answer.ok) return answer.value.tiles;
+                    signOutIf(answer);
+                    return answer.message;
+                  }),
             },
             boardActions,
             startBoard,

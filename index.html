@@ -2002,6 +2002,90 @@
         background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
       }
 
+      /* Submit's confirmation, on an online game's board (the original's
+         submit popup on its base popup, 0x171f90/0x1aa4e8), laid out as
+         the iPad app's: screen-sized, over UI/FullScreenFade stretched
+         across it; the message in a 320x42-point box centred 110 points
+         above the middle, red (255, 50, 50), in the game's default font at
+         36 points, shrinking to fit (dom-ui.ts) down to 16; "Submit Turn"
+         on a Button-290 centred 40 points above the middle, and Cancel on
+         a Button-186 40 below, labelled as the end card's are (32 and 26
+         points, rgb(250, 250, 250), 6 points in each side). In the -hd
+         art's own pixels, the box is 640x84 at (192, 122), the large
+         button 580x114 at (222, 247), the small one 382x80 at (321, 424).
+         The original grows the popup in as it opens; this shows it at
+         once. Its "Submit With Taunt" button isn't here: taunts aren't
+         built. */
+      #submit-confirm {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        display: none;
+        background-image: url("HeroAcademySteam/data/UI/FullScreenFade-hd.png");
+        background-size: 100% 100%;
+      }
+      #submit-confirm.visible {
+        display: block;
+      }
+      .submit-confirm-message {
+        position: absolute;
+        left: calc(192 * var(--u));
+        top: calc(122 * var(--u));
+        width: calc(640 * var(--u));
+        height: calc(84 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .submit-confirm-text {
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(var(--message-size, 72) * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(255, 50, 50);
+      }
+      #submit-confirm button {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        padding: 0 calc(12 * var(--u));
+        border: none;
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        font-family: "Blambot Heavy", sans-serif;
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(250, 250, 250);
+      }
+      .submit-confirm-submit {
+        left: calc(222 * var(--u));
+        top: calc(247 * var(--u));
+        width: calc(580 * var(--u));
+        height: calc(114 * var(--u));
+        font-size: calc(64 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-290-hd.png");
+      }
+      .submit-confirm-cancel {
+        left: calc(321 * var(--u));
+        top: calc(424 * var(--u));
+        width: calc(382 * var(--u));
+        height: calc(80 * var(--u));
+        font-size: calc(52 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+      }
+      .submit-confirm-submit:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
+      }
+      .submit-confirm-cancel:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
+      }
+
       /* --- "Loading Game..." -------------------------------------------- */
 
       /* The iPad app's loading indicator (see client/src/loading-hud.ts and
@@ -2481,6 +2565,13 @@
           </div>
         </div>
         <div id="ending-choices"></div>
+        <div id="submit-confirm">
+          <div class="submit-confirm-message">
+            <span class="submit-confirm-text"></span>
+          </div>
+          <button class="submit-confirm-submit"></button>
+          <button class="submit-confirm-cancel"></button>
+        </div>
         <template id="ending-choice-template">
           <button></button>
         </template>

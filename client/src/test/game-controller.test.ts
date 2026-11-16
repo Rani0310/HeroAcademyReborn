@@ -15,7 +15,13 @@ import type {
   Unit,
   UnitStats,
 } from "@heroacademy/rules";
-import { GameController } from "../game-controller.js";
+import {
+  GameController,
+  returnedTiles,
+  submitGlowAlpha,
+  SUBMIT_GLOW_HALF_SECONDS,
+  SUBMIT_GLOW_LOW,
+} from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { PuppetPose } from "../puppet-loader.js";
 import { sampleTileFlight } from "../tile-flight.js";
@@ -2452,7 +2458,7 @@ async function board(
   /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
   puppets: string[] = [],
   /** The constructor's own options, over the board's defaults (rng: always the first choice). */
-  options: { civName?: string; rng?: () => number } = {},
+  options: { civName?: string; rng?: () => number; submit?: boolean } = {},
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -5661,6 +5667,14 @@ test("the respawn token is free, and sends a knocked-out ally back to the dock, 
   ok(log.includes("respawnToken is played at (2,2). AP: 0"));
   ok(log.includes("trooper respawns into the dock."));
   ok(!log.some((line) => line.includes("explodes")));
+});
+
+test("a respawned unit waiting in the dock goes with the board sent, slot and all", async () => {
+  const { game, body } = await respawnBoard();
+  play(game, 0, 2, 2);
+  const { board: sent, rack } = game.endTurnToSend();
+  deepEqual(rack.slice(0, 2), ["trooper", "knight"]);
+  deepEqual(sent.dockUnits, [[0, JSON.parse(JSON.stringify(body))]]);
 });
 
 test("a respawned tile plays its Revived clip in the dock as it lands, sound and all, then rests", async () => {
@@ -9030,6 +9044,186 @@ test("with no pressed art a held button keeps its normal look, and with no art t
 
   ({ game, advance } = await board());
   equal(advance(0).backButton, null);
+});
+
+// --- Submit, on an online game's board ----------------------------------------
+
+const SUBMIT_ART = {
+  "UI_SubmitButton.png": { w: 256, h: 180 },
+  "UI_SubmitButton_Pressed.png": { w: 256, h: 180 },
+  "UI_SubmitButtonDis.png": { w: 256, h: 180 },
+  "UI_SubmitButtonOverlay.png": { w: 256, h: 180 },
+};
+
+/** A board with Submit and its art, and Submit's look each frame. */
+async function submitBoard(
+  art: Record<string, { w: number; h: number }> = SUBMIT_ART,
+) {
+  const b = await board(STANDARD, {}, {}, [], art, [], { submit: true });
+  const look = (frame: RenderState) => {
+    const button = frame.submitButton!;
+    return {
+      image: srcOf(button.image).split("/").at(-1),
+      overlay: button.overlay && {
+        image: srcOf(button.overlay.image).split("/").at(-1),
+        alpha: button.overlay.alpha,
+      },
+    };
+  };
+  return { ...b, look };
+}
+
+test("Submit: ready on the player's turn, held while pressed, greyed once the turn's sent; a board without it has none", async () => {
+  const { game, frames, advance, look } = await submitBoard();
+  equal(game.submitState, "ready");
+  deepEqual(look(frames.at(-1)!), {
+    image: "UI_SubmitButton-hd.png",
+    overlay: null,
+  });
+  game.setSubmitPressed(true);
+  equal(look(advance(0)).image, "UI_SubmitButton_Pressed-hd.png");
+  game.setSubmitPressed(false);
+  equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
+  game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(game.submitState, "waiting");
+  equal(look(advance(0)).image, "UI_SubmitButtonDis-hd.png");
+
+  const plain = await board(STANDARD, {}, {}, [], SUBMIT_ART);
+  equal(plain.game.submitState, null);
+  equal(plain.advance(0).submitButton, null);
+});
+
+test("Submit glows once the player's out of AP, pulsing down to half and back every second - but not once the turn's sent", async () => {
+  const { game, advance, look } = await submitBoard();
+  game.game.ap = 0;
+  deepEqual(look(advance(0)).overlay, {
+    image: "UI_SubmitButtonOverlay-hd.png",
+    alpha: 1,
+  });
+  equal(look(advance(250)).overlay!.alpha, submitGlowAlpha(250));
+  equal(look(advance(250)).overlay!.alpha, SUBMIT_GLOW_LOW);
+  equal(look(advance(500)).overlay!.alpha, 1);
+  // AP back (an undo), the glow's off - and starts afresh next time.
+  game.game.ap = 1;
+  equal(look(advance(300)).overlay, null);
+  game.game.ap = 0;
+  equal(look(advance(300)).overlay!.alpha, 1);
+  game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(look(advance(0)).overlay, null);
+});
+
+test("Submit with missing art: held or greyed it keeps its plain look, it doesn't glow, and with no plain art there's no button - each missing piece warning", async () => {
+  let { game, advance, look } = await submitBoard({
+    "UI_SubmitButton.png": { w: 256, h: 180 },
+  });
+  game.game.ap = 0;
+  game.setSubmitPressed(true);
+  deepEqual(look(advance(0)), {
+    image: "UI_SubmitButton-hd.png",
+    overlay: null,
+  });
+  game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
+  for (const file of [
+    "UI_SubmitButton_Pressed.png",
+    "UI_SubmitButtonDis.png",
+    "UI_SubmitButtonOverlay.png",
+  ]) {
+    ok(warned(`Submit-button art not found: "${file}"`), file);
+  }
+  ({ game, advance } = await submitBoard({}));
+  equal(game.submitState, "ready");
+  equal(advance(0).submitButton, null);
+});
+
+test("ending a turn to send it: the rack as it stands, the tiles put back through the door, and the board, with nothing left to undo", async () => {
+  const { game, unit } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.dealTiles(
+    ["knight", "archer", "sword", "potion", "knight", null],
+    ["orc", "inferno", "knight"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.swapHandTile(4);
+  game.swapHandTile(0);
+  game.handleTileClick(1, 1);
+  const turn = game.endTurnToSend();
+  deepEqual(turn.rack, [null, "archer", "sword", "potion", null, null]);
+  // Each as often as it went back: one knight was already in the chest.
+  deepEqual(turn.returned, ["knight", "knight"]);
+  equal(game.canUndo(), false);
+  equal(game.selectedUnit, null);
+  const knight = unit("knight");
+  deepEqual(turn.board, {
+    units: JSON.parse(JSON.stringify(game.game.units)),
+    ap: game.game.ap,
+    koCount: 0,
+    koCountByType: {},
+    stompCount: 0,
+    gameOver: null,
+    dockUnits: [],
+  });
+  // Its own copy: the board can change on without changing what was sent.
+  knight.hp = 1;
+  notEqual((turn.board.units as { hp: number }[])[0]!.hp, 1);
+  notEqual(turn.rack, game.rack);
+});
+
+test("ending a turn to send it grows a Barbed Crystal's thorns back, takes the turn's combo debuffs off, and starts a unit's attack run afresh", async () => {
+  const barbed = await barbedBoard();
+  barbed.game.handleTileClick(1, 2);
+  barbed.game.handleTileClick(3, 2);
+  barbed.advance(1100);
+  barbed.game.endTurnToSend();
+  barbed.advance(0);
+  equal(barbed.thorny(), true);
+
+  const combo = await comboBoard();
+  combo.strikeFrom(1, 2);
+  combo.advance(3000);
+  combo.strikeFrom(2, 3);
+  combo.game.endTurnToSend();
+  deepEqual(combo.ogre.buffs, []);
+
+  const spin = await spinBoard();
+  spin.shoot();
+  spin.game.endTurnToSend();
+  deepEqual(spin.shoot(), [100, false]);
+});
+
+test("the turn sent: the server's topped-up rack comes out of the door into the empty slots, the chest is what it dealt, and nothing's put back next time", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.dealTiles(["knight", null, "sword", null, null, null], ["orc"]);
+  game.turnSent({
+    rack: ["knight", "potion", "sword", "inferno", "orc", null],
+    deck: ["archer"],
+  });
+  deepEqual(game.rack, ["knight", "potion", "sword", "inferno", "orc", null]);
+  deepEqual(game.chest, ["archer"]);
+  equal(game.flyingTiles, 3);
+  deepEqual(
+    advance(0).tileFlights.map((flight) => flight.slot),
+    [1, 3, 4],
+  );
+  deepEqual(game.endTurnToSend().returned, []);
+});
+
+test("returnedTiles: what the chest holds beyond what was dealt, each as often", () => {
+  deepEqual(returnedTiles([], []), []);
+  deepEqual(returnedTiles(["a", "b"], ["b", "a"]), []);
+  deepEqual(returnedTiles(["a"], ["a", "a", "c"]), ["a", "c"]);
+  deepEqual(returnedTiles(["a", "a"], ["c", "a"]), ["c"]);
+});
+
+test("submitGlowAlpha: full, down to half over half a second, back up over the next, and round again", () => {
+  equal(SUBMIT_GLOW_HALF_SECONDS, 0.5);
+  equal(SUBMIT_GLOW_LOW, 127 / 255);
+  equal(submitGlowAlpha(0), 1);
+  equal(submitGlowAlpha(250), 1 - (1 - 127 / 255) / 2);
+  equal(submitGlowAlpha(500), 127 / 255);
+  equal(submitGlowAlpha(750), 1 - (1 - 127 / 255) / 2);
+  equal(submitGlowAlpha(1000), 1);
+  equal(submitGlowAlpha(1500), 127 / 255);
 });
 
 // --- big-attack banners ------------------------------------------------------

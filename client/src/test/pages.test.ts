@@ -242,6 +242,26 @@ test("every games-list row art games.ts can pick has its rule in index.html's st
   }
 });
 
+test("Submit's art, its confirmation's fade and buttons, and its sounds are files serve.py serves", () => {
+  for (const file of [
+    "HeroAcademySteam/data/UI_SubmitButton-hd.png",
+    "HeroAcademySteam/data/UI_SubmitButton_Pressed-hd.png",
+    "HeroAcademySteam/data/UI_SubmitButtonDis-hd.png",
+    "HeroAcademySteam/data/UI_SubmitButtonOverlay-hd.png",
+    "HeroAcademySteam/data/UI/FullScreenFade-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-Glow-hd.png",
+    "HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3",
+    "HeroAcademySteam/data/sound/Game_Submit_Round.mp3",
+    "HeroAcademySteam/data/sound/Game_Cancel_Submission.mp3",
+  ]) {
+    ok(readRoot(file) !== undefined, file);
+    ok(served(file), `${file} is served`);
+  }
+});
+
 /**
  * Where a button's plate is in its art (a repo path): the box round every
  * pixel that's mostly opaque and not its shadow's black, edges inclusive.

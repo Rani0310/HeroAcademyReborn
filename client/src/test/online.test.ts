@@ -11,6 +11,7 @@ import {
   lookUpPlayer,
   NOT_LOGGED_IN,
   openOnlineGame,
+  sendOnlineTurn,
   startOnlineGame,
   type OnlineGame,
   type ServerDeps,
@@ -247,6 +248,26 @@ test("declineOnlineGame: posts to the game's decline address (id escaped), and a
     message: "That game isn't an invitation you can answer.",
     signedOut: false,
   });
+});
+
+test("sendOnlineTurn: posts the turn as JSON to the game's turn address (id escaped), and answers with the game and the rack topped back up", async () => {
+  rememberTokens(TOKENS);
+  const tiles = { rack: ["axe", "witch"], deck: ["spear"] };
+  const { deps, requests } = server(() =>
+    Response.json({ game: { ...GAME, turn: 1 }, tiles }),
+  );
+  const turn = { rack: ["axe", null], returned: ["orc"], board: { ap: 0 } };
+  deepEqual(await sendOnlineTurn(deps, "g 1", turn), {
+    ok: true,
+    value: { game: { ...GAME, turn: 1 }, tiles },
+  });
+  equal(requests[0]!.url, `${SERVER}/games/g%201/turn`);
+  equal(requests[0]!.init.method, "POST");
+  deepEqual(requests[0]!.init.headers, {
+    "content-type": "application/json",
+    authorization: "Bearer at-1",
+  });
+  deepEqual(JSON.parse(requests[0]!.init.body as string), turn);
 });
 
 test("startOnlineGame: posts the opponent and the team as JSON, and answers with the game", async () => {

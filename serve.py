@@ -176,6 +176,10 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/TF2a-Symbol-hd.png",
     "HeroAcademySteam/data/UI/SH-Symbol-hd.png",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+    # Submit's confirmation on an online game's board (index.html's
+    # #submit-confirm): the fade behind it. Its buttons' art is the end
+    # card's, above.
+    "HeroAcademySteam/data/UI/FullScreenFade-hd.png",
     # The team picker (index.html's .select-team-*): its bars, the gradient
     # over its emblems and the frame round the middle one, the Team Page
     # and Buy buttons (BuyButton, pressed, and bought), the red Cancel

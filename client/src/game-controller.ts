@@ -78,6 +78,7 @@ import type {
   ArrowTarget,
   BackButtonDraw,
   DoorDraw,
+  SubmitButtonDraw,
   GameOverEffectDraw,
   TileFlightDraw,
   HealthBarImages,
@@ -154,6 +155,7 @@ import type {
   UnitSounds,
 } from "./types.js";
 import type { DomUI } from "./dom-ui.js";
+import type { Tiles, Turn } from "./online.js";
 import {
   loadAnimatedPuppet,
   loadBitmapFont,
@@ -1339,6 +1341,40 @@ export interface BoardObserver {
 }
 
 /**
+ * The tiles a turn put back into the chest through the door: what `chest`
+ * holds now beyond what the server `dealt` it, each as often as it was put
+ * back.
+ */
+export function returnedTiles(
+  dealt: readonly string[],
+  chest: readonly string[],
+): string[] {
+  const left = [...dealt];
+  return chest.filter((tile) => {
+    const at = left.indexOf(tile);
+    if (at < 0) return true;
+    left.splice(at, 1);
+    return false;
+  });
+}
+
+/** How long each half of Submit's glow pulse takes: 0.5 s (the 0.5 at 0x51f190, 0x481444). */
+export const SUBMIT_GLOW_HALF_SECONDS = 0.5;
+/** How faint the glow fades to: 127 of 255 (0x48144f). */
+export const SUBMIT_GLOW_LOW = 127 / 255;
+
+/**
+ * The glow's opacity `ms` into its pulse: from full down to half over the
+ * first half-second, back up over the next, and round again.
+ */
+export function submitGlowAlpha(ms: number): number {
+  const half = SUBMIT_GLOW_HALF_SECONDS * 1000;
+  const t = (ms % (2 * half)) / half;
+  const fade = t <= 1 ? t : 2 - t;
+  return 1 - (1 - SUBMIT_GLOW_LOW) * fade;
+}
+
+/**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
  * named method here, so main.ts only has to wire DOM events to these -
@@ -1796,6 +1832,25 @@ export class GameController {
   /** Whether the back button is being held right now - bootstrap.ts sets this from the pointer, and it only swaps which of #backButtonImages is drawn. */
   #backButtonPressed = false;
   /**
+   * Submit, on an online game's board (the original's GameScene button at
+   * +0x140): "ready" on the player's turn, "waiting" once it's been sent
+   * and it's the opponent's. Null on any other board, which has none.
+   */
+  #submit: "ready" | "waiting" | null;
+  /** Whether Submit is being held right now - bootstrap.ts sets this from the pointer. */
+  #submitPressed = false;
+  /** Submit's art: plain, held, greyed, and the glow over it - loaded by start() on a board that has the button. */
+  #submitImages: {
+    normal: HTMLImageElement | null;
+    pressed: HTMLImageElement | null;
+    disabled: HTMLImageElement | null;
+    overlay: HTMLImageElement | null;
+  } = { normal: null, pressed: null, disabled: null, overlay: null };
+  /** When Submit's glow began pulsing (out of AP on the player's turn), or null while it's off. */
+  #submitGlowStartMs: number | null = null;
+  /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
+  #dealtDeck: string[] = [];
+  /**
    * Called once when a challenge's ending actually starts (see
    * #syncGameOverEffects), and again with null if an undo puts the game
    * back in play. bootstrap.ts hangs the end-of-challenge buttons off
@@ -1897,7 +1952,13 @@ export class GameController {
      * where deck randomness comes from (a seeded source makes a deal
      * reproducible). `observer` is for the challenge tests only.
      */
-    options: { civName?: string; rng?: Rng; observer?: BoardObserver } = {},
+    options: {
+      civName?: string;
+      rng?: Rng;
+      observer?: BoardObserver;
+      /** An online game's board, with Submit to send each turn. */
+      submit?: boolean;
+    } = {},
   ) {
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
@@ -1946,6 +2007,7 @@ export class GameController {
     // fields dark elves against humans).
     this.#rng = options.rng ?? Math.random;
     this.#observer = options.observer;
+    this.#submit = options.submit ? "ready" : null;
     this.#civ = options.civName
       ? (civs.get(options.civName) ?? null)
       : inferCiv(civs.values(), [
@@ -2031,6 +2093,7 @@ export class GameController {
       this.#loadDoor(),
       this.#loadApWheelArt(),
       this.#loadBackButtonArt(),
+      this.#loadSubmitButtonArt(),
       this.#loadArrowArt(),
       this.#loadDeployZoneIcon(),
       this.#loadPremiumTileArt(),
@@ -2376,6 +2439,23 @@ export class GameController {
       load("UI_BackButton_Pressed.png"),
     ]);
     this.#backButtonImages = { normal, pressed };
+  }
+
+  /** Loads Submit's art - see #submitImages - on a board that has the button. A missing piece warns; with no plain art there's no button. */
+  async #loadSubmitButtonArt(): Promise<void> {
+    if (!this.#submit) return;
+    const load = async (file: string) => {
+      const img = await loadTexture(file);
+      if (!img) console.warn(`Submit-button art not found: "${file}"`);
+      return img;
+    };
+    const [normal, pressed, disabled, overlay] = await Promise.all([
+      load("UI_SubmitButton.png"),
+      load("UI_SubmitButton_Pressed.png"),
+      load("UI_SubmitButtonDis.png"),
+      load("UI_SubmitButtonOverlay.png"),
+    ]);
+    this.#submitImages = { normal, pressed, disabled, overlay };
   }
 
   /** Loads the academy door beside the dock - see #doorPuppet. */
@@ -3989,6 +4069,7 @@ export class GameController {
       tileFlights: this.#tileFlightDraws(),
       apWheel: this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
+      submitButton: this.#submitButtonDraw(nowMs),
       arrow: this.#arrowDraw(),
       gameOverEffects: this.#gameOverEffectDraws(),
       resetFlash:
@@ -4790,6 +4871,97 @@ export class GameController {
     this.#backButtonPressed = pressed;
   }
 
+  /** Submit's state - see #submit. */
+  get submitState(): "ready" | "waiting" | null {
+    return this.#submit;
+  }
+
+  /** Holds Submit down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
+  setSubmitPressed(pressed: boolean): void {
+    this.#submitPressed = pressed;
+  }
+
+  /**
+   * Ends the player's turn to send it, as the original's end of a turn does
+   * (0x45a030, behind Submit's confirmation): their units' charges grow
+   * back (rules' refillCharges), the turn's combo debuffs come off (rules'
+   * dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
+   * turn: the rack as it stands, the tiles that went back into the chest
+   * through the door, and the board.
+   */
+  endTurnToSend(): Turn {
+    refillCharges(this.game, this.game.activePlayer);
+    dropEndOfTurnBuffs(this.game);
+    noteAction(this.game, null);
+    this.history.length = 0;
+    this.#clearHandSelection();
+    this.#deselect();
+    this.#refresh();
+    return {
+      rack: [...this.#hand],
+      returned: returnedTiles(this.#dealtDeck, this.#deck),
+      board: JSON.parse(
+        JSON.stringify({
+          units: this.game.units,
+          ap: this.game.ap,
+          koCount: this.game.koCount,
+          koCountByType: this.game.koCountByType,
+          stompCount: this.game.stompCount,
+          gameOver: this.game.gameOver,
+          dockUnits: [...this.#dockUnits],
+        }),
+      ) as Turn["board"],
+    };
+  }
+
+  /**
+   * The turn's been sent: the rack the server topped back up comes out of
+   * the door into the gaps, as a turn's end throws them (see endTurn), and
+   * Submit greys out until the opponent has had theirs.
+   */
+  turnSent({ rack, deck }: Tiles): void {
+    const drawn = rack.flatMap((tile, slot) =>
+      tile !== null && this.#hand[slot] === null ? [{ tile, slot }] : [],
+    );
+    this.#hand = [...rack];
+    this.#deck = [...deck];
+    this.#dealtDeck = [...deck];
+    this.#submit = "waiting";
+    this.#throwFromDoor(drawn);
+    this.#refresh();
+  }
+
+  /**
+   * Which Submit art this frame shows, and its glow: greyed once the turn's
+   * sent; otherwise held while pressed, and - once the player's out of AP -
+   * with the glow over it pulsing, down to half and back every second
+   * (0x481444: a forever-repeating FadeTo 127 then 255, 0.5 s each). Null
+   * on a board with no Submit, or when its art didn't load.
+   */
+  #submitButtonDraw(nowMs: number): SubmitButtonDraw | null {
+    const { normal, pressed, disabled, overlay } = this.#submitImages;
+    if (!this.#submit || !normal) return null;
+    const glowing = this.#submit === "ready" && this.game.ap === 0;
+    if (!glowing) this.#submitGlowStartMs = null;
+    else this.#submitGlowStartMs ??= nowMs;
+    const image =
+      this.#submit === "waiting"
+        ? (disabled ?? normal)
+        : this.#submitPressed
+          ? (pressed ?? normal)
+          : normal;
+    return {
+      image,
+      overlay:
+        glowing && overlay
+          ? {
+              image: overlay,
+              alpha: submitGlowAlpha(nowMs - this.#submitGlowStartMs!),
+            }
+          : null,
+    };
+  }
+
   /** Samples the action-point wheel for this frame, first starting any gem animations the AP has changed since the last one - every AP change (spend, undo, reset) goes through here, so nothing else has to remember to. */
   #apWheelDraw(nowMs: number): ApWheelDraw | null {
     const { background, arrow, gem } = this.#apWheelImages;
@@ -5484,6 +5656,7 @@ export class GameController {
    */
   dealTiles(rack: Rack, deck: readonly string[]): void {
     this.#takeTiles([...rack], [...deck]);
+    this.#dealtDeck = [...deck];
     this.ui.log(`Dealt ${rack.filter((tile) => tile !== null).join(", ")}`);
     this.#refresh();
   }
@@ -5529,18 +5702,7 @@ export class GameController {
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
-    // The door opens and throws each drawn tile back to its slot - whether
-    // it was swapped away this turn or spent on the board, they all come
-    // out of the same doorway.
-    this.#doorOpenStartMs = this.#animMs;
-    this.#doorSoundT = undefined;
-    this.#tileFlights = filled.drawn.map(({ tile, slot }, i) => ({
-      typeName: tile,
-      launched: false,
-      slot,
-      startMs:
-        this.#animMs + (TILE_LAUNCH_SECONDS + i * TILE_STAGGER_SECONDS) * 1000,
-    }));
+    this.#throwFromDoor(filled.drawn);
     this.ui.log(
       filled.drawn.length
         ? `Turn ended. Drew ${filled.drawn.map((d) => d.tile).join(", ")}. ${this.#deck.length} left in the chest.`
@@ -5550,6 +5712,23 @@ export class GameController {
     this.#snapPoolBars();
     this.#refresh();
     return filled.drawn.map((d) => d.tile);
+  }
+
+  /**
+   * The door opens and throws each drawn tile back to its slot - whether it
+   * was swapped away this turn or spent on the board, they all come out of
+   * the same doorway.
+   */
+  #throwFromDoor(drawn: readonly { tile: string; slot: number }[]): void {
+    this.#doorOpenStartMs = this.#animMs;
+    this.#doorSoundT = undefined;
+    this.#tileFlights = drawn.map(({ tile, slot }, i) => ({
+      typeName: tile,
+      launched: false,
+      slot,
+      startMs:
+        this.#animMs + (TILE_LAUNCH_SECONDS + i * TILE_STAGGER_SECONDS) * 1000,
+    }));
   }
 
   /**

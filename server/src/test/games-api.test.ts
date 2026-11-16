@@ -23,6 +23,7 @@ import {
   createGamesApi,
   isApiRequest,
   MAX_BODY_BYTES,
+  MAX_TURN_BYTES,
   type GamesApiOptions,
 } from "../games-api.js";
 import { migrate } from "../migrations.js";
@@ -206,7 +207,7 @@ describe("the games API", () => {
     const adasOne = await call(`/games/${game.id}`, ada);
     assert.equal(adasOne.status, 200);
     const { tiles, ...adasRest } = adasOne.body;
-    assert.deepEqual(adasRest, { game });
+    assert.deepEqual(adasRest, { game, board: null });
     assert.equal(tiles.rack.length, 3);
     assert.deepEqual(
       [...tiles.rack, ...tiles.deck].sort(),
@@ -214,7 +215,11 @@ describe("the games API", () => {
     );
     const bobsOne = await call(`/games/${game.id}`, bob);
     assert.equal(bobsOne.status, 200);
-    assert.deepEqual(bobsOne.body, { game: { ...game, you: 1 }, tiles: null });
+    assert.deepEqual(bobsOne.body, {
+      game: { ...game, you: 1 },
+      tiles: null,
+      board: null,
+    });
     // The list carries nobody's tiles.
     assert.ok(!JSON.stringify(adas.body).includes("rack"));
 
@@ -378,6 +383,7 @@ describe("the games API", () => {
       ["/games/some-game", "POST", "GET"],
       ["/games/some-game/accept", "GET", "POST"],
       ["/games/some-game/decline", "PUT", "POST"],
+      ["/games/some-game/turn", "GET", "POST"],
     ]) {
       const response = await call(path, ada, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
@@ -541,6 +547,130 @@ describe("the games API", () => {
     });
     assert.equal(asked.status, 204);
     assert.equal(asked.headers.get("access-control-allow-methods"), "POST");
+  });
+
+  /** Ada's game with Bob, accepted by Bob with the Tribe: his turn, his tiles. */
+  async function acceptedByBob(): Promise<{
+    id: string;
+    rack: (string | null)[];
+  }> {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    await call(`/games/${body.game.id}/accept`, bob, {
+      method: "POST",
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    const { tiles } = (await call(`/games/${body.game.id}`, bob)).body;
+    return { id: body.game.id, rack: tiles.rack };
+  }
+
+  const sendTurn = (id: string, account: Account, turn: unknown) =>
+    call(`/games/${id}/turn`, account, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof turn === "string" ? turn : JSON.stringify(turn),
+    });
+
+  it("takes a turn: the rack topped back up, the board kept for both players, and the other player's turn", async () => {
+    const { id, rack } = await acceptedByBob();
+    // Bob played his first tile and put his second back through the door.
+    const board = { units: [{ id: 7, typeName: "axe", x: 1, y: 2 }] };
+    const sent = await sendTurn(id, bob, {
+      rack: [null, null, rack[2]],
+      returned: [rack[1]],
+      board,
+    });
+    assert.equal(sent.status, 200);
+    assert.equal(sent.headers.get("cache-control"), "no-store");
+    assert.equal(sent.body.game.turn, 0);
+    assert.equal(sent.body.game.turnCount, 1);
+    assert.equal(sent.body.tiles.rack.length, 3);
+    assert.equal(sent.body.tiles.rack[2], rack[2]);
+    assert.ok(!sent.body.tiles.rack.includes(null));
+    // His rack and deck now hold every tile of his team's but the one he
+    // played: the one he put back is in there to be drawn again.
+    const left = [...DATA.decks.get("orcs")!];
+    left.splice(left.indexOf(rack[0]!), 1);
+    assert.deepEqual(
+      [...sent.body.tiles.rack, ...sent.body.tiles.deck].sort(),
+      left.sort(),
+    );
+    const adas = await call(`/games/${id}`, ada);
+    assert.deepEqual(adas.body.board, { seat: 1, board });
+    assert.equal(adas.body.game.turn, 0);
+    // His turn is over.
+    const again = await sendTurn(id, bob, {
+      rack: [null, null, null],
+      returned: [],
+      board,
+    });
+    assert.equal(again.status, 409);
+    assert.deepEqual(again.body, {
+      error: "not-your-turn",
+      message: "It isn't your turn in that game.",
+    });
+  });
+
+  it("refuses a turn that isn't one, tiles not in the rack, and a game not theirs", async () => {
+    const { id, rack } = await acceptedByBob();
+    const good = { rack: [null, null, null], returned: [], board: {} };
+    for (const turn of [
+      "{",
+      "null",
+      {},
+      { ...good, rack: [null, null] },
+      { ...good, rack: "abc" },
+      { ...good, rack: [null, null, 5] },
+      { ...good, rack: [null, null, ""] },
+      { ...good, rack: [null, null, "x".repeat(65)] },
+      { ...good, returned: "axe" },
+      { ...good, returned: [7] },
+      { ...good, board: null },
+      { ...good, board: [] },
+      { ...good, board: "board" },
+    ]) {
+      const refused = await sendTurn(id, bob, turn);
+      assert.equal(refused.status, 400, JSON.stringify(turn));
+      assert.equal(refused.body.error, "bad-request");
+    }
+    const notHis = await sendTurn(id, bob, { ...good, returned: ["knight"] });
+    assert.equal(notHis.status, 409);
+    assert.deepEqual(notHis.body, {
+      error: "not-your-tiles",
+      message: "Those tiles weren't in your rack to put back.",
+    });
+    const cys = await sendTurn(id, cy, good);
+    assert.equal(cys.status, 404);
+    assert.equal(cys.body.error, "no-such-game");
+    // A tile name right at the limit is still one.
+    const longest = await sendTurn(id, bob, {
+      ...good,
+      rack: [null, null, "x".repeat(64)],
+    });
+    assert.equal(longest.status, 200);
+    assert.equal(rack.length, 3);
+  });
+
+  it("takes a turn's body up to its own, larger limit", async () => {
+    const { id } = await acceptedByBob();
+    // Past a new game's 16 KB, well within a turn's 512.
+    const big = { padding: "x".repeat(MAX_BODY_BYTES * 2) };
+    const taken = await sendTurn(id, bob, {
+      rack: [null, null, null],
+      returned: [],
+      board: big,
+    });
+    assert.equal(taken.status, 200);
+    const { id: other } = await acceptedByBob();
+    const tooBig = await sendTurn(other, bob, {
+      rack: [null, null, null],
+      returned: [],
+      board: { padding: "x".repeat(MAX_TURN_BYTES) },
+    });
+    assert.equal(tooBig.status, 413);
+    assert.equal(tooBig.body.error, "too-large");
   });
 
   it("looks a player up by nickname, whatever its case, answering with how they spell it", async () => {

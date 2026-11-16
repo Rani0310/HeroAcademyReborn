@@ -20,7 +20,12 @@ const RIG_PAGE = `
     <div id="dialog-box"><div id="dialog-text"></div></div>
   </div>
   <div id="ending-choices"></div>
-  <template id="ending-choice-template"><button></button></template>`;
+  <template id="ending-choice-template"><button></button></template>
+  <div id="submit-confirm">
+    <div class="submit-confirm-message"><span class="submit-confirm-text"></span></div>
+    <button class="submit-confirm-submit"></button>
+    <button class="submit-confirm-cancel"></button>
+  </div>`;
 
 /** The app's board screen, shaped like index.html's #board-template. */
 function boardScreen(): HTMLElement {
@@ -51,6 +56,9 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
         `"Next Challenge" = "Next Challenge";`,
         `"Next Tutorial" = "Next Tutorial";`,
         `"Back" = "Back";`,
+        `"Submit Turn" = "Submit Turn";`,
+        `"Cancel" = "Cancel";`,
+        `"You have unspent action points!" = "You have unspent action points!";`,
         `"Continue" = "Continue";`,
       ].join("\n"),
     ),
@@ -124,7 +132,12 @@ class FakeController {
   readonly ui: DomUI;
   readonly challengeId: string;
   readonly puzzle: PuzzleData;
-  readonly options: { civName?: string; rng?: unknown; observer?: unknown };
+  readonly options: {
+    civName?: string;
+    rng?: unknown;
+    observer?: unknown;
+    submit?: boolean;
+  };
   /** start(), dealOpeningHand() and dealTiles(), in the order they were called. */
   readonly lifecycle: string[] = [];
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
@@ -135,6 +148,8 @@ class FakeController {
   renderer = {
     pixelOnBackButton: (x: number, y: number) => x < 100 && y < 100,
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
+    pixelOnSubmitButton: (x: number, y: number) =>
+      x >= 600 && x < 800 && y >= 600,
     pixelToHandSlot: (x: number, y: number) =>
       y >= 600 && x < 600 ? Math.floor(x / 100) : null,
     pixelToTile: (x: number, y: number) => ({
@@ -153,8 +168,26 @@ class FakeController {
       civName?: string;
       rng?: unknown;
       observer?: unknown;
+      submit?: boolean;
     };
+    this.submitState = this.options.submit ? "ready" : null;
     FakeController.built.push(this);
+  }
+  /** Submit, as the board shows it, and the AP its confirmation reads. */
+  submitState: "ready" | "waiting" | null;
+  game = { ap: 2 };
+  /** The turns ended to send, and the racks taken back after. */
+  readonly sent: string[] = [];
+  setSubmitPressed(pressed: boolean) {
+    this.calls.push(`submit ${pressed ? "pressed" : "released"}`);
+  }
+  endTurnToSend() {
+    this.sent.push("turn ended");
+    return { rack: ["axe"], returned: [], board: { ap: this.game.ap } };
+  }
+  turnSent(tiles: unknown) {
+    this.sent.push(`sent, then ${JSON.stringify(tiles)}`);
+    this.submitState = "waiting";
   }
   async start() {
     this.started = true;
@@ -555,6 +588,229 @@ test("the back button: presses with its sound, and on release the app's board le
   input.up(40, 40);
   ok(!input.captured());
   deepEqual(game.calls, ["back pressed", "back released"]);
+  equal(leaves, 1);
+  running.stop();
+});
+
+// --- Submit, on an online game's board -----------------------------------
+
+/** document.fonts, stood in for while a test needs it: every font is in at once. */
+function withFonts(): () => void {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { load: async () => [] },
+  });
+  return () => {
+    delete (document as Partial<Document> & { fonts?: unknown }).fonts;
+  };
+}
+
+/** An online game's board, its Submit sending each turn through `send`. */
+async function onlineBoard(send: GameOptions["submit"]) {
+  const element = boardScreen();
+  const b = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    submit: send,
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  const confirm = element.querySelector<HTMLElement>("#submit-confirm")!;
+  const find = (selector: string) =>
+    confirm.querySelector<HTMLElement>(selector)!;
+  return {
+    ...b,
+    confirm,
+    shown: () => confirm.classList.contains("visible"),
+    message: () => find(".submit-confirm-text").textContent,
+    labels: () => [
+      find(".submit-confirm-submit").textContent,
+      find(".submit-confirm-cancel").textContent,
+    ],
+    press: (which: "submit" | "cancel") =>
+      find(`.submit-confirm-${which}`).click(),
+  };
+}
+
+test("Submit: an online game's board has it, and only that; pressed and let go, it sounds and asks to confirm, warning of AP left", async () => {
+  const restore = withFonts();
+  try {
+    const plain = await started({ puzzleId: "challenge100" });
+    equal(plain.game.submitState, null);
+    plain.running.stop();
+
+    const { running, game, input, shown, message, labels } = await onlineBoard(
+      async () => "never",
+    );
+    equal(game.options.submit, true);
+    equal(game.submitState, "ready");
+    played.length = 0;
+    input.down(700, 650);
+    ok(input.captured());
+    deepEqual(game.calls, ["submit pressed"]);
+    equal(shown(), false, "not until it's let go");
+    input.up(700, 650);
+    ok(!input.captured());
+    deepEqual(game.calls, ["submit pressed", "submit released"]);
+    deepEqual(played, [
+      "HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3",
+    ]);
+    ok(shown());
+    equal(message(), "You have unspent action points!");
+    deepEqual(labels(), ["Submit Turn", "Cancel"]);
+    deepEqual(game.sent, [], "nothing sent yet");
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit with no AP left asks with no warning", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, input, message } = await onlineBoard(
+      async () => "never",
+    );
+    game.game.ap = 0;
+    input.down(700, 650);
+    input.up(700, 650);
+    equal(message(), "");
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit Turn ends the turn and sends it, with its sound; the rack that comes back goes on the board", async () => {
+  const restore = withFonts();
+  try {
+    let answer!: (tiles: { rack: string[]; deck: string[] } | string) => void;
+    const turns: unknown[] = [];
+    const { running, game, input, shown, press } = await onlineBoard((turn) => {
+      turns.push(turn);
+      return new Promise((resolve) => (answer = resolve));
+    });
+    input.down(700, 650);
+    input.up(700, 650);
+    played.length = 0;
+    press("submit");
+    deepEqual(played, ["HeroAcademySteam/data/sound/Game_Submit_Round.mp3"]);
+    equal(shown(), false);
+    deepEqual(game.sent, ["turn ended"]);
+    deepEqual(turns, [{ rack: ["axe"], returned: [], board: { ap: 2 } }]);
+    answer({ rack: ["axe", "witch"], deck: [] });
+    await settle();
+    deepEqual(game.sent, [
+      "turn ended",
+      'sent, then {"rack":["axe","witch"],"deck":[]}',
+    ]);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("a turn that can't be sent asks again, saying why", async () => {
+  const restore = withFonts();
+  try {
+    const answers: (string | { rack: string[]; deck: string[] })[] = [
+      "Failed to connect to the server.\nPlease try again later.",
+      { rack: ["axe"], deck: [] },
+    ];
+    const { running, game, input, shown, message, press } = await onlineBoard(
+      async () => answers.shift()!,
+    );
+    input.down(700, 650);
+    input.up(700, 650);
+    press("submit");
+    await settle();
+    ok(shown());
+    equal(
+      message(),
+      "Failed to connect to the server.\nPlease try again later.",
+    );
+    press("submit");
+    await settle();
+    equal(shown(), false);
+    deepEqual(game.sent, [
+      "turn ended",
+      "turn ended",
+      'sent, then {"rack":["axe"],"deck":[]}',
+    ]);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Cancel takes the confirmation away with its sound, sending nothing", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, input, shown, press } = await onlineBoard(
+      async () => "never",
+    );
+    input.down(700, 650);
+    input.up(700, 650);
+    played.length = 0;
+    press("cancel");
+    deepEqual(played, [
+      "HeroAcademySteam/data/sound/Game_Cancel_Submission.mp3",
+    ]);
+    equal(shown(), false);
+    deepEqual(game.sent, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit: sliding off it, or a cancelled press, lets it go without asking", async () => {
+  const { running, game, input, shown } = await onlineBoard(
+    async () => "never",
+  );
+  input.down(700, 650);
+  input.move(750, 700); // still on it
+  input.move(300, 300); // off it
+  input.up(300, 300);
+  input.down(700, 650);
+  input.cancel(700, 650);
+  deepEqual(game.calls, [
+    "submit pressed",
+    "submit released",
+    "submit pressed",
+    "submit released",
+  ]);
+  equal(shown(), false);
+  deepEqual(
+    played.filter((file) => file.includes("Begin_Battle")),
+    [],
+  );
+  running.stop();
+});
+
+test("once the turn's sent, the board only looks: Submit, the wheel, the dock and the board take no presses - but back still leaves", async () => {
+  let leaves = 0;
+  const element = boardScreen();
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    submit: async () => "never",
+    screen: { element, leave: () => leaves++, replaceWith: () => {} },
+  });
+  game.submitState = "waiting";
+  for (const [x, y] of [
+    [700, 650],
+    [850, 650],
+    [150, 650],
+    [350, 250],
+  ] as const) {
+    input.down(x, y);
+    input.up(x, y);
+  }
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  input.down(40, 40);
+  input.up(40, 40);
   equal(leaves, 1);
   running.stop();
 });

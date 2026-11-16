@@ -11,6 +11,7 @@ import {
   listGames,
   openGame,
   startGame,
+  takeTurn,
   type Game,
   type Tiles,
 } from "../games.js";
@@ -321,17 +322,174 @@ describe("games", () => {
     });
   });
 
+  describe("takeTurn", () => {
+    const BOBS: Tiles = {
+      rack: ["orc", "axe", "orc"],
+      deck: ["witch", "spear", "meat", "typhoon"],
+    };
+    const BOARD = { units: [{ id: 1, x: 2, y: 3 }], ap: 0 };
+
+    /** Ada's game with Bob, which Bob has accepted: his turn first. */
+    async function accepted(): Promise<Game> {
+      const game = await started(ada, "Bob-the-Brave");
+      assert.ok((await acceptGame(db, bob.id, game.id, "orcs", BOBS)).ok);
+      return game;
+    }
+
+    it("takes the player's turn: what they put back goes back in their deck, their rack's topped back up from it at random, the board is kept, and it's the other player's turn", async () => {
+      const game = await accepted();
+      const before = Date.now();
+      // Bob played the axe and put an orc back through the door.
+      const result = await takeTurn(
+        db,
+        bob.id,
+        game.id,
+        { rack: [null, null, "orc"], returned: ["orc"], board: BOARD },
+        3,
+        () => 0,
+      );
+      assert.ok(result.ok);
+      // Drawn from the front, as the randomness says: witch, then spear.
+      assert.deepEqual(result.tiles, {
+        rack: ["witch", "spear", "orc"],
+        deck: ["meat", "typhoon", "orc"],
+      });
+      assert.equal(result.game.turn, 0);
+      assert.equal(result.game.turnCount, 1);
+      assert.ok(result.game.lastTurnAt instanceof Date);
+      assert.ok(Math.abs(result.game.lastTurnAt.getTime() - before) < 60_000);
+      // Kept for both players, with whose turn it was; Bob's new tiles are his.
+      const bobs = (await openGame(db, bob.id, game.id))!;
+      assert.deepEqual(bobs.tiles, result.tiles);
+      assert.deepEqual(bobs.board, { seat: 1, board: BOARD });
+      const adas = (await openGame(db, ada.id, game.id))!;
+      assert.deepEqual(adas.board, { seat: 1, board: BOARD });
+      assert.deepEqual(adas.tiles, TILES);
+      assert.equal(adas.game.turn, 0);
+
+      // Then Ada's turn, which hands it back.
+      const next = await takeTurn(
+        db,
+        ada.id,
+        game.id,
+        { rack: TILES.rack, returned: [], board: { ap: 5 } },
+        3,
+        () => 0,
+      );
+      assert.ok(next.ok);
+      assert.equal(next.game.turn, 1);
+      assert.equal(next.game.turnCount, 2);
+      // Ada's empty slot filled from her deck.
+      assert.deepEqual(next.tiles, {
+        rack: ["knight", "wizard", "archer"],
+        deck: ["cleric"],
+      });
+      assert.deepEqual((await openGame(db, bob.id, game.id))!.board, {
+        seat: 0,
+        board: { ap: 5 },
+      });
+    });
+
+    it("takes a turn only on the player's own turn, with a team, in a game still going; and nobody else's", async () => {
+      const turn = { rack: [null, null, null], returned: [], board: BOARD };
+      const take = (who: Account, id: string) =>
+        takeTurn(db, who.id, id, turn, 3, () => 0);
+      // Before Bob has accepted: no tiles yet.
+      const invited = await started(ada, "Bob-the-Brave");
+      assert.deepEqual(await take(bob, invited.id), {
+        ok: false,
+        problem: "not-your-turn",
+      });
+      // On Bob's turn, Ada can't.
+      const game = await accepted();
+      assert.deepEqual(await take(ada, game.id), {
+        ok: false,
+        problem: "not-your-turn",
+      });
+      // A declined game is over.
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      assert.deepEqual(await take(bob, declined.id), {
+        ok: false,
+        problem: "not-your-turn",
+      });
+      // A game that's ended, even on a turn the player still has tiles for.
+      const ended = await accepted();
+      await db.query("UPDATE games SET is_complete = true WHERE id = $1", [
+        ended.id,
+      ]);
+      assert.deepEqual(await take(bob, ended.id), {
+        ok: false,
+        problem: "not-your-turn",
+      });
+      // Someone not in it, or a game that isn't one.
+      for (const result of [await take(cy, game.id), await take(bob, "nope")]) {
+        assert.deepEqual(result, { ok: false, problem: "no-such-game" });
+      }
+      // None of it changed Bob's game.
+      const after = (await openGame(db, bob.id, game.id))!;
+      assert.equal(after.game.turnCount, 0);
+      assert.equal(after.board, null);
+      assert.deepEqual(after.tiles, BOBS);
+    });
+
+    it("refuses tiles put back that the rack didn't hold - each no more often than it held it - changing nothing", async () => {
+      const game = await accepted();
+      for (const returned of [
+        ["knight"],
+        ["axe", "axe"],
+        ["orc", "orc", "orc"],
+      ]) {
+        assert.deepEqual(
+          await takeTurn(
+            db,
+            bob.id,
+            game.id,
+            { rack: [null, null, null], returned, board: BOARD },
+            3,
+            () => 0,
+          ),
+          { ok: false, problem: "not-your-tiles" },
+          returned.join(),
+        );
+      }
+      const after = (await openGame(db, bob.id, game.id))!;
+      assert.equal(after.game.turn, 1);
+      assert.deepEqual(after.tiles, BOBS);
+      // Both orcs is fine: the rack held two.
+      assert.ok(
+        (
+          await takeTurn(
+            db,
+            bob.id,
+            game.id,
+            {
+              rack: [null, "axe", null],
+              returned: ["orc", "orc"],
+              board: BOARD,
+            },
+            3,
+            () => 0,
+          )
+        ).ok,
+      );
+    });
+  });
+
   describe("openGame", () => {
     it("opens a game with the asking player's own tiles: the creator's as dealt, the invited player's none yet", async () => {
       const game = await started(ada, "Bob-the-Brave");
+      // No turn yet: no board.
       assert.deepEqual(await openGame(db, ada.id, game.id), {
         game,
         tiles: TILES,
+        board: null,
       });
       // Bob hasn't picked a team: no tiles, and never Ada's.
       assert.deepEqual(await openGame(db, bob.id, game.id), {
         game: { ...game, you: 1 },
         tiles: null,
+        board: null,
       });
     });
 

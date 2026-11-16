@@ -78,10 +78,55 @@ export interface Tiles {
   deck: string[];
 }
 
-/** A game opened: it, and the player's own tiles in it (null until they've picked a team). */
+/** The board as a turn left it: whose turn it was (their seat), and the board as their game described it (GameController's endTurnToSend). */
+export interface BoardState {
+  seat: number;
+  board: Record<string, unknown>;
+}
+
+/** A game opened: it, the player's own tiles in it (null until they've picked a team), and the board as the last turn left it (null before the first). */
 export interface OpenedGame {
   game: OnlineGame;
   tiles: Tiles | null;
+  board: BoardState | null;
+}
+
+/** A turn, as the board sends it (GameController's endTurnToSend). */
+export interface Turn {
+  /** The rack as the turn left it (null in an empty slot). */
+  rack: Rack;
+  /** The tiles put back into the chest through the door. */
+  returned: string[];
+  /** The board as the turn left it. */
+  board: Record<string, unknown>;
+}
+
+/** A turn taken: the game, now the opponent's turn, and the player's rack topped back up. */
+export interface TurnTaken {
+  game: OnlineGame;
+  tiles: Tiles;
+}
+
+/**
+ * Sends the player's turn in game `id`: the original's Submit, once
+ * confirmed. The server tops their rack back up from their deck and makes
+ * it the opponent's turn.
+ */
+export function sendOnlineTurn(
+  deps: ServerDeps,
+  id: string,
+  turn: Turn,
+): Promise<Answer<TurnTaken>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/turn`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(turn),
+    },
+    (body) => body as TurnTaken,
+  );
 }
 
 /**

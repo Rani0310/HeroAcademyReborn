@@ -2274,6 +2274,42 @@ test("draw: the back button sits in the top-left corner at the menus' size", () 
   deepEqual(drawsOf(calls, back), [[15.625, 12.5, 106.25, 117.1875]]);
 });
 
+test("draw: Submit sits 41 points in from the right edge and 25 up from the bottom, at its art's own size, its glow over it at its opacity", () => {
+  const { draw } = setup();
+  const submit = image("submit", 256, 180);
+  const glow = image("glow", 256, 180);
+  // Centred on (1600 - 82, 1000 - 50).
+  let calls = draw({ submitButton: { image: submit, overlay: null } });
+  deepEqual(drawsOf(calls, submit), [[1390, 860]]);
+  calls = draw({
+    submitButton: { image: submit, overlay: { image: glow, alpha: 0.7 } },
+  });
+  const at = drawIndex(calls, glow);
+  ok(at > drawIndex(calls, submit), "over the button");
+  deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.7] });
+  deepEqual(calls[at]!.args, [glow, 1390, 860]);
+  // No button, nothing drawn.
+  calls = draw({ submitButton: null });
+  deepEqual(drawsOf(calls, submit), []);
+});
+
+test("pixelOnSubmitButton: its plate only - not the art's empty edges - and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  equal(renderer.pixelOnSubmitButton(1518, 950), false, "nothing drawn yet");
+  draw({ submitButton: { image: image("submit", 256, 180), overlay: null } });
+  // The plate is (63, 45) to (194, 136) of the art at (1390, 860).
+  equal(renderer.pixelOnSubmitButton(1518, 950), true);
+  equal(renderer.pixelOnSubmitButton(1453, 905), true, "top-left corner");
+  equal(renderer.pixelOnSubmitButton(1584, 996), true, "bottom-right corner");
+  equal(renderer.pixelOnSubmitButton(1452, 950), false);
+  equal(renderer.pixelOnSubmitButton(1585, 950), false);
+  equal(renderer.pixelOnSubmitButton(1518, 904), false);
+  equal(renderer.pixelOnSubmitButton(1518, 997), false);
+  equal(renderer.pixelOnSubmitButton(1400, 870), false, "the art's edge");
+  draw();
+  equal(renderer.pixelOnSubmitButton(1518, 950), false);
+});
+
 test("pixelOnBackButton: the button's box, only while it's drawn", () => {
   const { renderer, draw } = setup();
   equal(renderer.pixelOnBackButton(50, 50), false, "no button drawn yet");

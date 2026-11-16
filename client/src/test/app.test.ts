@@ -938,12 +938,13 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     );
     equal(location.search, "?screen=game&id=g-1");
     const game = games.at(-1)!;
-    const { screen, ...options } = game.options;
+    const { screen, submit, ...options } = game.options;
     deepEqual(options, {
       matchBoard: 2,
       civName: "orcs",
       tiles: ADAS_TILES,
     });
+    equal(typeof submit, "function", "with Submit");
     game.load();
     await settle();
     ok(!loadingShown());
@@ -969,6 +970,71 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     games.at(-1)!.load();
     await settle();
     deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a game's Submit sends the turn to the games server behind Submitting..., answering with the rack topped back up - or what went wrong, signed out forgetting you", async () => {
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer((method, url) =>
+    url === "/games"
+      ? Response.json({ games: [BOBS_GAME] })
+      : url === "/games/g-1"
+        ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES })
+        : new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    const turn = { rack: ["axe", null, null], returned: [], board: { ap: 0 } };
+    const sent = game.options.submit!(turn);
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Submitting...]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games/g-1/turn",
+      body: turn,
+    });
+    const tiles = { rack: ["axe", "witch", "spear"], deck: [] };
+    answer(Response.json({ game: { ...BOBS_GAME, turn: 1 }, tiles }));
+    deepEqual(await sent, tiles);
+    await settle();
+    ok(!loadingShown());
+
+    // The server's words when it refuses; signed out, those words too, and
+    // forgotten.
+    const refused = game.options.submit!(turn);
+    await settle();
+    answer(
+      Response.json(
+        { error: "not-your-turn", message: "It isn't your turn in that game." },
+        { status: 409 },
+      ),
+    );
+    equal(await refused, "It isn't your turn in that game.");
+    ok(localStorage.getItem(PLAYER_KEY));
+    const signedOut = game.options.submit!(turn);
+    await settle();
+    answer(
+      Response.json(
+        { error: "not-signed-in", message: "Not logged in." },
+        { status: 401 },
+      ),
+    );
+    equal(await signedOut, "Not logged in.");
+    equal(localStorage.getItem(PLAYER_KEY), null);
   } finally {
     server.restore();
   }
@@ -1042,12 +1108,13 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     });
     await settle();
     const game = games.at(-1)!;
-    const { screen, ...options } = game.options;
+    const { screen, submit, ...options } = game.options;
     deepEqual(options, {
       matchBoard: 2,
       civName: "humans",
       tiles: ADAS_TILES,
     });
+    equal(typeof submit, "function");
     game.load();
     await settle();
     deepEqual(frame(), ["board"]);

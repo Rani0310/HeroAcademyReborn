@@ -43,7 +43,10 @@ export const FAILED_TO_LOAD_GAME =
  * board - or what stops it: the original shows the rest to watch, which
  * isn't built.
  */
-export function openRoute({ game, tiles }: OpenedGame): Route | string {
+export function openRoute({
+  game,
+  tiles,
+}: Pick<OpenedGame, "game" | "tiles">): Route | string {
   if (game.complete) return NOT_BUILT.get("watch")!;
   if (tiles === null) return { screen: "invitation", id: game.id };
   if (game.turn !== game.you) return NOT_BUILT.get("watch")!;

@@ -38,7 +38,7 @@ import { routeUrl } from "./routes.js";
 import type { Route } from "./routes.js";
 import type { Rng } from "@heroacademy/rules";
 import type { GameBoard, PuzzleData } from "./types.js";
-import type { Tiles } from "./online.js";
+import type { Tiles, Turn } from "./online.js";
 
 /**
  * How long after a win the end-of-challenge buttons appear. The
@@ -63,6 +63,16 @@ const ENDING_CHOICE_SOUNDS: Record<EndingChoice["size"], string> = {
 
 /** The board's back button's press, preloaded the same way - see startGame. */
 const BACK_BUTTON_SOUND = "sound/UI_Front_End_Back_Option.mp3";
+/**
+ * Submit's own press sound, played as it's let go (the button class plays
+ * its sound on release): UI_Front_End_Begin_Battle (0xfac08 at 0xd06c2).
+ */
+export const SUBMIT_PRESS_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
+/** The confirmation's sounds: its Submit Turn, and its Cancel (0xd464c-0xd467e). */
+export const SUBMIT_SOUNDS = {
+  submit: "sound/Game_Submit_Round.mp3",
+  cancel: "sound/Game_Cancel_Submission.mp3",
+};
 /** A PointerEvent's `buttons` bit for the right mouse button. */
 const RIGHT_BUTTON = 2;
 
@@ -184,6 +194,13 @@ export interface GameOptions {
   tiles?: Tiles;
   /** Seeded randomness for deck deals, so a rig can replay one. */
   rng?: Rng;
+  /**
+   * An online game's Submit: sends a turn the player has confirmed (behind
+   * the app's "Submitting..."), answering with their rack topped back up,
+   * or what to tell them if it couldn't be sent. Without it, the board has
+   * no Submit.
+   */
+  submit?: (turn: Turn) => Promise<Tiles | string>;
   /** The challenge tests' window on the board - see GameController's BoardObserver. */
   observer?: BoardObserver;
   /**
@@ -277,7 +294,13 @@ export async function startGame(
     // presses are heard the moment they're pressed, rather than once they
     // have loaded. GameController.start() preloads the board's own sounds;
     // these are the buttons this file wires up.
-    preloadSounds([BACK_BUTTON_SOUND, ...Object.values(ENDING_CHOICE_SOUNDS)]),
+    preloadSounds([
+      BACK_BUTTON_SOUND,
+      ...Object.values(ENDING_CHOICE_SOUNDS),
+      ...(options.submit
+        ? [SUBMIT_PRESS_SOUND, ...Object.values(SUBMIT_SOUNDS)]
+        : []),
+    ]),
     Promise.all(ENDING_CARD_ART.map(loadTexture)),
   ]);
 
@@ -297,7 +320,12 @@ export async function startGame(
     unitSounds,
     projectiles,
     civs,
-    { civName: options.civName, rng: options.rng, observer: options.observer },
+    {
+      civName: options.civName,
+      rng: options.rng,
+      observer: options.observer,
+      submit: options.submit !== undefined,
+    },
   );
 
   // The canvas is CSS-scaled to fit the window (see index.html's
@@ -340,6 +368,38 @@ export async function startGame(
   // any button, it only fires if the pointer is still on it at release,
   // and sliding off cancels it (and un-presses the art).
   let backPress = false;
+  let submitPress = false;
+  const submit = options.submit;
+
+  /**
+   * Submit's confirmation (the original's submit popup on its base popup,
+   * 0x1aa4e8): "Submit Turn" and Cancel, warning when there's AP left -
+   * or saying why the last try didn't go. Submit Turn ends the turn and
+   * sends it; Cancel just closes it.
+   */
+  const confirmSubmit = (send: (turn: Turn) => Promise<Tiles | string>) => {
+    const left =
+      game.game.ap > 0 ? lookupString("You have unspent action points!") : "";
+    const ask = (message: string) =>
+      ui.showSubmitConfirm({
+        message,
+        submitLabel: lookupString("Submit Turn"),
+        cancelLabel: lookupString("Cancel"),
+        submit: () => {
+          playSound(SUBMIT_SOUNDS.submit);
+          ui.hideSubmitConfirm();
+          void send(game.endTurnToSend()).then((sent) => {
+            if (typeof sent === "string") ask(sent);
+            else game.turnSent(sent);
+          });
+        },
+        cancel: () => {
+          playSound(SUBMIT_SOUNDS.cancel);
+          ui.hideSubmitConfirm();
+        },
+      });
+    ask(left);
+  };
 
   // The desktop's unit bio follows the right mouse button: every move and
   // change of it reports where the mouse is and whether that's down, so a
@@ -379,6 +439,18 @@ export async function startGame(
       playSound(BACK_BUTTON_SOUND);
       return;
     }
+    if (
+      game.submitState === "ready" &&
+      game.renderer.pixelOnSubmitButton(x, y)
+    ) {
+      canvas.setPointerCapture(event.pointerId);
+      submitPress = true;
+      game.setSubmitPressed(true);
+      return;
+    }
+    // Once the turn's sent, the board only looks: nothing on it, in the
+    // dock or on the wheel answers a touch, until it's the player's turn.
+    if (game.submitState === "waiting") return;
     if (game.renderer.pixelOnApWheel(x, y)) {
       canvas.setPointerCapture(event.pointerId);
       const held = {
@@ -417,6 +489,10 @@ export async function startGame(
       backPress = false;
       game.setBackButtonPressed(false);
     }
+    if (submitPress && !game.renderer.pixelOnSubmitButton(x, y)) {
+      submitPress = false;
+      game.setSubmitPressed(false);
+    }
     if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
       clearTimeout(wheelPress.timer);
       wheelPress.done = true;
@@ -443,6 +519,15 @@ export async function startGame(
       // the art but goes nowhere.
       if (event.type !== "pointerup") return;
       leave();
+      return;
+    }
+    if (submitPress) {
+      submitPress = false;
+      game.setSubmitPressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      playSound(SUBMIT_PRESS_SOUND);
+      confirmSubmit(submit!);
       return;
     }
     if (wheelPress) {

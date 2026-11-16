@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { refillHand, type Rack, type Rng } from "@heroacademy/rules";
 import { findAccountByNickname } from "./accounts.js";
-import type { Database } from "./database.js";
+import type { Database, Queryable } from "./database.js";
 
 /**
  * How a game came about. The original's records say CUSTOM for a game
@@ -124,32 +124,148 @@ export function listGames(db: Database, accountId: string): Promise<Game[]> {
 
 /** The game `id`, if `accountId` is playing in it; undefined otherwise. */
 export async function findGame(
-  db: Database,
+  db: Queryable,
   accountId: string,
   id: string,
 ): Promise<Game | undefined> {
   return (await gamesOf(db, accountId, id))[0];
 }
 
+/** The board as a turn left it: whose turn it was, and the client's own description of the board. */
+export interface BoardState {
+  seat: number;
+  board: Record<string, unknown>;
+}
+
+/** A game opened to play: it, the asking player's own tiles, and the board as the last turn left it. */
+export interface OpenedGame {
+  game: Game;
+  /** Null until they've picked a team. */
+  tiles: Tiles | null;
+  /** Null before the first turn. */
+  board: BoardState | null;
+}
+
 /**
- * The game `id` and `accountId`'s own tiles in it (null until they've
- * picked a team), if they're playing in it; undefined otherwise. Their
- * opponent's tiles never leave the server.
+ * The game `id`, `accountId`'s own tiles in it, and its board, if they're
+ * playing in it; undefined otherwise. Their opponent's tiles never leave
+ * the server.
  */
 export async function openGame(
   db: Database,
   accountId: string,
   id: string,
-): Promise<{ game: Game; tiles: Tiles | null } | undefined> {
+): Promise<OpenedGame | undefined> {
   const game = await findGame(db, accountId, id);
   if (!game) return undefined;
-  const { rows } = await db.query<{ rack: Rack | null; deck: string[] | null }>(
-    "SELECT rack, deck FROM game_players WHERE game_id = $1 AND seat = $2",
+  const { rows } = await db.query<{
+    rack: Rack | null;
+    deck: string[] | null;
+    board_state: BoardState | null;
+  }>(
+    `SELECT p.rack, p.deck, g.board_state
+     FROM game_players p JOIN games g ON g.id = p.game_id
+     WHERE p.game_id = $1 AND p.seat = $2`,
     [id, game.you],
   );
   // The rack and the deck are dealt together, so both are there or neither.
-  const { rack, deck } = rows[0]!;
-  return { game, tiles: rack === null ? null : { rack, deck: deck! } };
+  const { rack, deck, board_state } = rows[0]!;
+  return {
+    game,
+    tiles: rack === null ? null : { rack, deck: deck! },
+    board: board_state,
+  };
+}
+
+/** A turn as the client sends it. */
+export interface Turn {
+  /** The player's rack as the turn left it (null in an empty slot). */
+  rack: Rack;
+  /** The tiles they put back in the chest through the door, to go back in their deck. */
+  returned: string[];
+  /** The board as the turn left it. */
+  board: Record<string, unknown>;
+}
+
+export type TurnResult =
+  | { ok: true; game: Game; tiles: Tiles }
+  | { ok: false; problem: "no-such-game" | "not-your-turn" | "not-your-tiles" };
+
+/**
+ * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
+ * they put back go back in their deck, their rack is topped back up from it
+ * at random (rules' refillHand, as the end of a turn does), the board is
+ * kept as they left it, and it's the other player's turn. Only on their
+ * own turn, with a team, in a game still going; and they can only put
+ * back tiles their rack held.
+ */
+export async function takeTurn(
+  db: Database,
+  accountId: string,
+  id: string,
+  turn: Turn,
+  rackSize: number,
+  rng: Rng,
+): Promise<TurnResult> {
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.query<{
+      seat: number;
+      rack: Rack;
+      deck: string[];
+    }>(
+      `SELECT p.seat, p.rack, p.deck
+       FROM game_players p JOIN games g ON g.id = p.game_id
+       WHERE p.game_id = $1 AND p.account_id = $2
+         AND p.seat = g.current_turn_player AND p.rack IS NOT NULL
+         AND NOT g.is_complete
+       FOR UPDATE OF g`,
+      [id, accountId],
+    );
+    const mine = rows[0];
+    if (!mine) {
+      const game = await findGame(tx, accountId, id);
+      return game
+        ? { ok: false as const, problem: "not-your-turn" as const }
+        : { ok: false as const, problem: "no-such-game" as const };
+    }
+    if (!heldIn(turn.returned, mine.rack)) {
+      return { ok: false as const, problem: "not-your-tiles" as const };
+    }
+    const filled = refillHand(
+      [...mine.deck, ...turn.returned],
+      turn.rack,
+      rackSize,
+      rng,
+    );
+    await tx.query(
+      `UPDATE game_players SET rack = $3::jsonb, deck = $4::jsonb
+       WHERE game_id = $1 AND seat = $2`,
+      [id, mine.seat, JSON.stringify(filled.hand), JSON.stringify(filled.deck)],
+    );
+    await tx.query(
+      `UPDATE games SET current_turn_player = 1 - current_turn_player,
+         turn_count = turn_count + 1, last_turn_at = now(),
+         board_state = $2::jsonb
+       WHERE id = $1`,
+      [id, JSON.stringify({ seat: mine.seat, board: turn.board })],
+    );
+    return {
+      ok: true as const,
+      game: (await findGame(tx, accountId, id))!,
+      tiles: { rack: filled.hand, deck: filled.deck },
+    };
+  });
+}
+
+/** Whether every tile in `tiles` comes out of `rack`, each at most as often as the rack held it. */
+function heldIn(tiles: readonly string[], rack: Rack): boolean {
+  const left = rack.filter((tile) => tile !== null);
+  return tiles.every((tile) => {
+    const at = left.indexOf(tile);
+    if (at < 0) return false;
+    left.splice(at, 1);
+    return true;
+  });
 }
 
 export type AnswerResult =
@@ -241,7 +357,7 @@ type PlayerRow = GamePlayer & { game_id: string };
 
 /** `accountId`'s games: all of them, or just `id`. */
 async function gamesOf(
-  db: Database,
+  db: Queryable,
   accountId: string,
   id: string | null,
 ): Promise<Game[]> {

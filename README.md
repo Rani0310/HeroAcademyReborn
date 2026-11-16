@@ -238,7 +238,16 @@ screen. The board is a screen of the stack too - see below.
   "Loading Game..." and, on the player's turn, opens its board with the
   original's battle cry (`gotoGame`): the game's board, the player's team,
   and the tiles the server dealt them (`?screen=game&id=<id>`, whose back
-  goes to the games). An invitation the player hasn't answered opens the
+  goes to the games). Its Submit, bottom right where the original's sits
+  (41 points in, 25 up), plays its battle cry and asks to confirm ("Submit
+  Turn" or Cancel, with "You have unspent action points!" when there are):
+  confirmed, the turn ends (charges grow back, the turn's combo debuffs
+  come off, nothing left to undo) and goes to the server behind
+  "Submitting...", the topped-up rack comes out of the door, and Submit
+  greys out with the board only to look at. Out of AP, Submit's glow
+  pulses, as the original's does. A send that fails asks again, saying
+  why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
+  its grow-in, and the opponent seeing the board as it was left (next). An invitation the player hasn't answered opens the
   team picker in its invitation form instead (the original's
   `gotoAcceptScreen`): titled "Invitation", headed "<name> has invited you
   to play", with Accept! (behind "Accepting") and Decline (behind
@@ -468,6 +477,7 @@ start a game against another player by nickname, and see their games:
 | `GET /games/<id>`         | One of the player's games, with their own tiles: `{"game", "tiles"}`          |
 | `POST /games/<id>/accept` | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack     |
 | `POST /games/<id>/decline`| Declines its invitation: the game ends, declined                              |
+| `POST /games/<id>/turn`   | Takes a turn: `{"rack", "returned", "board"}`, topping the rack back up       |
 | `GET /players/<nickname>` | Looks a player up before a game with them, as the original's Create Game does |
 
 Every request carries the access token the game got from signing in
@@ -497,7 +507,17 @@ random source), and the rack and what's left of the deck are kept with
 their seat. Only `GET /games/<id>` hands them out, and only to that
 player (`tiles` is null for a player who hasn't picked a team yet).
 
-Not yet: turns, matchmaking, and a cap on how
+A turn (`POST /games/<id>/turn`, on the player's own turn only) carries
+the rack as the turn left it, the tiles put back through the door, and
+the board as the client describes it. The tiles put back must have been
+in the rack (each no more often than it held it); they go back in the
+deck, the rack is topped back up from it at random as the end of a turn
+does, the board is kept with the seat that left it (`GET /games/<id>`
+hands it out as `board`), and it's the other player's turn. The server
+has no rules of its own yet, so it takes the board as the client
+describes it; only the tiles are its own.
+
+Not yet: matchmaking, a game's end, and a cap on how
 many games a player can have going (the original had one, but its number
 was set by its server, which is gone).
 

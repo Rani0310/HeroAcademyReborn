@@ -306,6 +306,21 @@ const DOOR_COUNT_COLOR = "#191919";
 // its 1x size), not in the canvas's own buffer pixels the way the dock and
 // the wheel are - #backButtonRect() converts.
 const DESIGN_SCREEN_WIDTH = 1024;
+
+/**
+ * Submit's centre, in cocos points in from the screen's right edge and up
+ * from its bottom: GameScene puts it at (winWidth - 41, 25) - the 41.0 at
+ * 0x52c6b8 and the 25.0 at 0x52c5c0 (0x47a289), the same in the iOS build
+ * (0xd05be). Doubled into -hd pixels like the wheel's, its art drawn at its
+ * own size.
+ */
+const SUBMIT_CENTER_POINTS = { fromRight: 41, fromBottom: 25 };
+/**
+ * The part of Submit's 256x180 art a press lands on: its plate, the box
+ * round every pixel of UI_SubmitButton-hd.png more than half opaque. The
+ * whole art would reach over the dock's last slot.
+ */
+const SUBMIT_PLATE = { left: 63, top: 45, right: 194, bottom: 136 };
 const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 
 // The script-driven hint arrow (TutorialArrow01.png - a white arrow with a
@@ -374,6 +389,14 @@ export interface GameOverEffectDraw {
 export interface BackButtonDraw {
   /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
   image: HTMLImageElement;
+}
+
+/** Submit, on an online game's board - see game-controller.ts's #submitButtonDraw. */
+export interface SubmitButtonDraw {
+  /** UI_SubmitButton.png, its _Pressed twin while it's held, or UI_SubmitButtonDis.png once the turn's sent. */
+  image: HTMLImageElement;
+  /** UI_SubmitButtonOverlay.png at `alpha`, while it glows; null otherwise. */
+  overlay: { image: HTMLImageElement; alpha: number } | null;
 }
 
 /** A tile in flight from the door to its dock slot - see game-controller.ts's #tileFlights. */
@@ -1059,6 +1082,8 @@ export interface RenderState {
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
   /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
   backButton: BackButtonDraw | null;
+  /** Submit, bottom right - null on a board with none (anything but an online game's), or when its art didn't load. */
+  submitButton?: SubmitButtonDraw | null;
   /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
   playerBanner: PlayerBannerDraw | null;
   /** The unit bio cards up this frame: none, one, or a desktop card fading out as the next comes up. */
@@ -1100,6 +1125,8 @@ export class Renderer {
   #apWheelBackground: HTMLImageElement | null = null;
   /** Whether a door was actually drawn on the last frame - pixelOnDoor() only hit-tests one that's on screen. */
   #doorDrawn = false;
+  /** Submit's art last drawn, cached by #drawSubmitButton each frame so pixelOnSubmitButton() can hit-test it. Null when there's no button. */
+  #submitButtonImage: HTMLImageElement | null = null;
   /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
   #backButtonImage: HTMLImageElement | null = null;
 
@@ -1350,6 +1377,7 @@ export class Renderer {
     this.#drawDoor(state);
     this.#drawTileFlights(state);
     this.#drawApWheel(state);
+    this.#drawSubmitButton(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
     // Over the board and its chrome: the celebration is the whole screen's
@@ -2147,6 +2175,52 @@ export class Renderer {
     if (!button) return;
     const { x, y, width, height } = this.#backButtonRect();
     this.ctx.drawImage(button.image, x, y, width, height);
+  }
+
+  /** Submit's art's top-left corner this frame, from its centre (see SUBMIT_CENTER_POINTS). */
+  #submitButtonCorner(image: HTMLImageElement): GridPos {
+    return {
+      x:
+        this.canvas.width -
+        SUBMIT_CENTER_POINTS.fromRight * HD_PX_PER_POINT -
+        image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        SUBMIT_CENTER_POINTS.fromBottom * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws Submit, and its glow over it - see SubmitButtonDraw. */
+  #drawSubmitButton(state: RenderState): void {
+    const button = state.submitButton ?? null;
+    this.#submitButtonImage = button?.image ?? null;
+    if (!button) return;
+    const { x, y } = this.#submitButtonCorner(button.image);
+    this.ctx.drawImage(button.image, x, y);
+    if (button.overlay) {
+      this.ctx.save();
+      this.ctx.globalAlpha = button.overlay.alpha;
+      this.ctx.drawImage(button.overlay.image, x, y);
+      this.ctx.restore();
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Submit's plate (SUBMIT_PLATE), so
+   * bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnSubmitButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#submitButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#submitButtonCorner(image);
+    return (
+      pixelX >= x + SUBMIT_PLATE.left &&
+      pixelX <= x + SUBMIT_PLATE.right &&
+      pixelY >= y + SUBMIT_PLATE.top &&
+      pixelY <= y + SUBMIT_PLATE.bottom
+    );
   }
 
   /** The wheel's activation flash, over everything - the original stretches this 16px white square 100x across the whole screen. */

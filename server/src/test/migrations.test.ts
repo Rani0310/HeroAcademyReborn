@@ -145,6 +145,8 @@ describe("migrate", () => {
         ["is_complete", "boolean", "NO", "false"],
         // How a finished game ended.
         ["outcome", "text", "YES", null],
+        // The board as the last turn left it.
+        ["board_state", "jsonb", "YES", null],
       ]);
       assert.deepEqual(await columns("game_players"), [
         ["game_id", "text", "NO", null],

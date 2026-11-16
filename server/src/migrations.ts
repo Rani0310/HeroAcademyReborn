@@ -66,6 +66,10 @@ export const MIGRATIONS: readonly string[] = [
   // 5: how a finished game ended, null while it's going: 'declined' when
   // the invited player turned it down.
   `ALTER TABLE games ADD COLUMN outcome text CHECK (outcome IN ('declined'));`,
+  // 6: the board as the last turn left it, and whose turn that was:
+  // {"seat": 0 or 1, "board": the client's own description of it}. Null
+  // before the first turn.
+  `ALTER TABLE games ADD COLUMN board_state jsonb;`,
 ];
 
 /**

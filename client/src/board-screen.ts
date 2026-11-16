@@ -18,7 +18,7 @@ export type BoardActions = Omit<BoardScreen, "element">;
 /** Which game a board screen plays: a puzzle, or a match on a game board, and the team fielded - see GameOptions. */
 export type BoardGame = Pick<
   GameOptions,
-  "puzzleId" | "matchBoard" | "civName" | "tiles"
+  "puzzleId" | "matchBoard" | "civName" | "tiles" | "submit"
 >;
 
 /**
