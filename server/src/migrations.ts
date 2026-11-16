@@ -35,6 +35,30 @@ export const MIGRATIONS: readonly string[] = [
    );
    CREATE UNIQUE INDEX accounts_email ON accounts (lower(email));
    CREATE UNIQUE INDEX accounts_nickname ON accounts (lower(nickname));`,
+
+  // 3: games between two players, after the original's game records
+  // (creation_method, current_turn_player, turn_count, last_turn_datetime,
+  // is_complete) and their players (one per seat, with their civ_name).
+  // Seat 0 started the game and moves first; seat 1's team is chosen when
+  // they accept, so it starts out empty.
+  `CREATE TABLE games (
+     id text PRIMARY KEY,
+     board integer NOT NULL,
+     creation_method text NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     current_turn_player integer NOT NULL DEFAULT 0,
+     turn_count integer NOT NULL DEFAULT 0,
+     last_turn_at timestamptz,
+     is_complete boolean NOT NULL DEFAULT false
+   );
+   CREATE TABLE game_players (
+     game_id text NOT NULL REFERENCES games (id),
+     seat integer NOT NULL CHECK (seat IN (0, 1)),
+     account_id text NOT NULL REFERENCES accounts (id),
+     team text,
+     PRIMARY KEY (game_id, seat)
+   );
+   CREATE INDEX game_players_account_id ON game_players (account_id);`,
 ];
 
 /**

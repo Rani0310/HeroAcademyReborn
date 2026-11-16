@@ -112,5 +112,73 @@ describe("migrate", () => {
         ],
       );
     });
+
+    it("build the games' tables: a game, and its two seats' players", async () => {
+      await migrate(db);
+      const columns = async (table: string) =>
+        (
+          await db.query<{
+            column_name: string;
+            data_type: string;
+            is_nullable: string;
+            column_default: string | null;
+          }>(
+            `SELECT column_name, data_type, is_nullable, column_default
+             FROM information_schema.columns
+             WHERE table_name = $1 ORDER BY ordinal_position`,
+            [table],
+          )
+        ).rows.map((row) => [
+          row.column_name,
+          row.data_type,
+          row.is_nullable,
+          row.column_default,
+        ]);
+      assert.deepEqual(await columns("games"), [
+        ["id", "text", "NO", null],
+        ["board", "integer", "NO", null],
+        ["creation_method", "text", "NO", null],
+        ["created_at", "timestamp with time zone", "NO", "now()"],
+        ["current_turn_player", "integer", "NO", "0"],
+        ["turn_count", "integer", "NO", "0"],
+        ["last_turn_at", "timestamp with time zone", "YES", null],
+        ["is_complete", "boolean", "NO", "false"],
+      ]);
+      assert.deepEqual(await columns("game_players"), [
+        ["game_id", "text", "NO", null],
+        ["seat", "integer", "NO", null],
+        ["account_id", "text", "NO", null],
+        ["team", "text", "YES", null],
+      ]);
+
+      // Only seats 0 and 1, one player each, and only real games and
+      // accounts.
+      await db.query(
+        "INSERT INTO accounts (id, email, nickname, password_hash) VALUES ('a1', 'a@example.com', 'Abel', 'x')",
+      );
+      await db.query(
+        "INSERT INTO games (id, board, creation_method) VALUES ('g1', 0, 'custom')",
+      );
+      const seat = (game: string, seat: number, account: string) =>
+        db.query(
+          "INSERT INTO game_players (game_id, seat, account_id) VALUES ($1, $2, $3)",
+          [game, seat, account],
+        );
+      await seat("g1", 0, "a1");
+      await assert.rejects(seat("g1", 2, "a1"), /game_players_seat_check/);
+      await assert.rejects(seat("g1", 0, "a1"), /game_players_pkey/);
+      await assert.rejects(seat("g2", 1, "a1"), /game_players_game_id_fkey/);
+      await assert.rejects(
+        seat("g1", 1, "nobody"),
+        /game_players_account_id_fkey/,
+      );
+      const { rows } = await db.query(
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'game_players' ORDER BY indexname",
+      );
+      assert.deepEqual(
+        rows.map((row) => row.indexname),
+        ["game_players_account_id", "game_players_pkey"],
+      );
+    });
   });
 });

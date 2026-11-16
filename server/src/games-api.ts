@@ -1,0 +1,200 @@
+// The games API the game calls:
+//
+//   GET  /games       the signed-in player's games
+//   POST /games       start one: {"opponent": "<nickname>", "team": "<civ>"}
+//   GET  /games/<id>  one of their games
+//
+// Every request carries the access token the game got from signing in
+// (Authorization: Bearer <token>), and that alone says who the player is.
+// Answers are JSON; a refusal is {"error": "<code>", "message": "..."},
+// worded as the original's own alerts where it had one. Only the game's own
+// sites may call it from a browser.
+import { randomInt } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type Provider from "oidc-provider";
+import type { Database } from "./database.js";
+import type { GameData } from "./game-data.js";
+import { findGame, listGames, startGame } from "./games.js";
+
+export const GAMES_PATH = "/games";
+/** The most a request body may be: a new game's is a few dozen bytes. */
+export const MAX_BODY_BYTES = 16 * 1024;
+
+export interface GamesApiOptions {
+  provider: Provider;
+  db: Database;
+  /** The game's sites (scheme, host and port), the only ones a browser may call from. */
+  origins: string[];
+  data: GameData;
+  /**
+   * Picks a new game's board from 0 to `count` - 1. At random by default,
+   * as the original's game setup does (FUN_00477630 at 0x477651).
+   */
+  pickBoard?: (count: number) => number;
+}
+
+/** Whether `url` is the API's: /games, or something under /games/. */
+export function isGamesRequest(url: string): boolean {
+  const path = new URL(url, "http://localhost").pathname;
+  return path === GAMES_PATH || path.startsWith(`${GAMES_PATH}/`);
+}
+
+export function createGamesApi({
+  provider,
+  db,
+  origins,
+  data,
+  pickBoard = randomInt,
+}: GamesApiOptions): (
+  request: IncomingMessage,
+  response: ServerResponse,
+) => Promise<void> {
+  return async (request, response) => {
+    const origin = request.headers.origin;
+    const cors: Record<string, string> =
+      origin !== undefined && origins.includes(origin)
+        ? { "access-control-allow-origin": origin, vary: "Origin" }
+        : { vary: "Origin" };
+    const send = (
+      status: number,
+      body: unknown,
+      headers: Record<string, string> = {},
+    ) => {
+      response.writeHead(status, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        ...cors,
+        ...headers,
+      });
+      response.end(JSON.stringify(body));
+    };
+    const refuse = (
+      status: number,
+      error: string,
+      message: string,
+      headers?: Record<string, string>,
+    ) => send(status, { error, message }, headers);
+
+    try {
+      const path = new URL(request.url!, "http://localhost").pathname;
+      const id = path === GAMES_PATH ? null : path.slice(GAMES_PATH.length + 1);
+      if (id === "" || id?.includes("/")) {
+        refuse(404, "not-found", "There's nothing here.");
+        return;
+      }
+      const methods = id === null ? ["GET", "POST"] : ["GET"];
+
+      // A browser asks first before sending a token or JSON from the game's
+      // site; only the game's sites get a yes (`cors` above).
+      if (request.method === "OPTIONS") {
+        response.writeHead(204, {
+          ...cors,
+          "access-control-allow-methods": methods.join(", "),
+          "access-control-allow-headers": "authorization, content-type",
+          "access-control-max-age": "600",
+        });
+        response.end();
+        return;
+      }
+      if (!methods.includes(request.method!)) {
+        refuse(405, "method-not-allowed", "That can't be done here.", {
+          allow: methods.join(", "),
+        });
+        return;
+      }
+
+      const accountId = await signedIn(provider, request.headers.authorization);
+      if (!accountId) {
+        refuse(401, "not-signed-in", "Not logged in.", {
+          "www-authenticate": "Bearer",
+        });
+        return;
+      }
+
+      if (id !== null) {
+        const game = await findGame(db, accountId, id);
+        if (game) send(200, { game });
+        else refuse(404, "no-such-game", "That game isn't one of yours.");
+        return;
+      }
+      if (request.method === "GET") {
+        send(200, { games: await listGames(db, accountId) });
+        return;
+      }
+
+      // Starting a game.
+      let body: unknown;
+      try {
+        body = JSON.parse(await readBody(request));
+      } catch (error) {
+        if (error instanceof BodyTooLarge) {
+          refuse(413, "too-large", "That request is too large.");
+        } else {
+          refuse(400, "bad-request", "That request isn't JSON.");
+        }
+        return;
+      }
+      const { opponent, team } = (body ?? {}) as Record<string, unknown>;
+      if (typeof opponent !== "string" || typeof team !== "string") {
+        refuse(
+          400,
+          "bad-request",
+          "A new game needs an opponent's nickname and a team.",
+        );
+        return;
+      }
+      if (!data.teams.includes(team)) {
+        refuse(400, "no-such-team", "There's no team by that name.");
+        return;
+      }
+      const result = await startGame(
+        db,
+        accountId,
+        opponent,
+        team,
+        pickBoard(data.boards),
+      );
+      if (result.ok) send(201, { game: result.game });
+      else if (result.problem === "no-such-player") {
+        refuse(404, "no-such-player", "Invalid player name.");
+      } else {
+        refuse(409, "yourself", "You can't start a game with yourself.");
+      }
+    } catch (error) {
+      // Something unexpected (the database went away): log it and say so.
+      // Every answer above is sent as its handler's last act, so nothing
+      // has been sent yet.
+      console.error("Games request failed:", error);
+      refuse(500, "server-error", "Something went wrong on the server.");
+    }
+  };
+}
+
+/**
+ * The account an `Authorization: Bearer <token>` header's access token was
+ * issued to, if it's one this server issued and it's still good (not
+ * expired, not revoked); undefined otherwise.
+ */
+async function signedIn(
+  provider: Provider,
+  header: string | undefined,
+): Promise<string | undefined> {
+  const match = /^Bearer (\S+)$/.exec(header ?? "");
+  if (!match) return undefined;
+  const token = await provider.AccessToken.find(match[1]);
+  return token?.accountId;
+}
+
+class BodyTooLarge extends Error {}
+
+/** Reads a request's body as text, refusing anything over MAX_BODY_BYTES. */
+async function readBody(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) throw new BodyTooLarge();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}

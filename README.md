@@ -400,6 +400,37 @@ Not yet: limits on repeated wrong passwords, email verification (emails
 show as unverified), password reset and 2FA. oidc-provider's development login (which signs anyone in as
 anyone) is switched off.
 
+### Games
+
+The same server keeps the online games. So far a signed-in player can
+start a game against another player by nickname, and see their games:
+
+| Request          | Does                                                                     |
+| ---------------- | ------------------------------------------------------------------------ |
+| `GET /games`     | The player's games, the latest turn (or newest game) first              |
+| `POST /games`    | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`      |
+| `GET /games/<id>` | One of the player's games                                                |
+
+Every request carries the access token the game got from signing in
+(`Authorization: Bearer <token>`), and that alone says who the player
+is: nothing in a request can name another player's games. Only the
+game's own sites (those in `GAME_REDIRECT_URIS`) may call it from a
+browser. A game (`games.ts`) is modelled on the original's game records
+(`creation_method`, `current_turn_player`, `turn_count`, `is_complete`,
+and a team per player): the creator takes seat 0 and moves first, as in
+the original, whose board opens for the creator as soon as the game
+exists; the opponent's team is empty until they accept (not built yet).
+The board is picked at random from all of `gameboards.xml`'s boards, as
+the original's game setup does (`FUN_00477630`). Refusals use the
+original's words: "Invalid player name.", "You can't start a game with
+yourself.", "Not logged in.". The team names and the number of boards are
+read from the repo's `civs.xml` and `gameboards.xml` (`game-data.ts`), not
+copied into the server.
+
+Not yet: accepting or declining, turns, matchmaking, and a cap on how
+many games a player can have going (the original had one, but its number
+was set by its server, which is gone).
+
 | File              | Owns                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | `config.ts`       | Reads and checks every setting from environment variables                               |
@@ -412,7 +443,10 @@ anyone) is switched off.
 | `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider            |
 | `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look      |
 | `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                   |
-| `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, everything else to the provider |
+| `games.ts`        | Games: starting one against a nickname, and a player's own games                        |
+| `games-api.ts`    | `/games`: the games API, its sign-in check and which sites may call it                  |
+| `game-data.ts`    | The team names and board count, read from the repo's `civs.xml` and `gameboards.xml`    |
+| `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, `/games`, the rest to the provider |
 | `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                            |
 | `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                           |
 

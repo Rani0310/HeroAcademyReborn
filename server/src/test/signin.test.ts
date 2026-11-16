@@ -216,6 +216,57 @@ describe("signing in", () => {
     });
   });
 
+  it("gives the game an access token that opens the player's games, from the game's own site", async () => {
+    const browser = new Browser(base);
+    const { verifier, address } = await signInPage(browser);
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    const response = await fetch(`${base}/games`, {
+      headers: {
+        authorization: `Bearer ${tokens.access_token}`,
+        origin: new URL(TEST_REDIRECT_URI).origin,
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get("access-control-allow-origin"),
+      new URL(TEST_REDIRECT_URI).origin,
+    );
+    assert.deepEqual(await response.json(), { games: [] });
+
+    // And starts one, against another player, with one of civs.xml's
+    // teams, on one of gameboards.xml's seven boards.
+    const opponent = await createAccount(db, {
+      email: "grace@example.com",
+      nickname: "Grace_H",
+      password: "correct horse",
+      confirmPassword: "correct horse",
+    });
+    assert.ok(opponent.ok);
+    const started = await fetch(`${base}/games`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      body: JSON.stringify({ opponent: "Grace_H", team: "shaolin" }),
+    });
+    assert.equal(started.status, 201);
+    const { game } = (await started.json()) as {
+      game: { board: number; players: unknown[] };
+    };
+    assert.ok(
+      Number.isInteger(game.board) && game.board >= 0 && game.board < 7,
+    );
+    assert.deepEqual(game.players, [
+      { seat: 0, nickname: "Ada_99", team: "shaolin" },
+      { seat: 1, nickname: "Grace_H", team: null },
+    ]);
+  });
+
   it("lets the game learn the email, marked unverified, when it asks", async () => {
     const browser = new Browser(base);
     const { verifier, response } = await connect(browser, {

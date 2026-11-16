@@ -1,0 +1,439 @@
+// The games API over HTTP, with real access tokens: minted through the
+// sign-in server's own token model (signin.test.ts gets one by signing in
+// for real), so the API's sign-in check is the real one.
+import {
+  after,
+  afterEach,
+  before,
+  beforeEach,
+  describe,
+  it,
+  mock,
+} from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import type Provider from "oidc-provider";
+import { createAccount, type Account } from "../accounts.js";
+import { createApp } from "../app.js";
+import { readConfig } from "../config.js";
+import { openDatabase, type Database } from "../database.js";
+import {
+  createGamesApi,
+  isGamesRequest,
+  MAX_BODY_BYTES,
+  type GamesApiOptions,
+} from "../games-api.js";
+import { migrate } from "../migrations.js";
+import { createProvider, GAME_CLIENT_ID } from "../provider.js";
+import { startTestDatabase, testEnv, type TestDatabase } from "./test-utils.js";
+
+const GAME_SITE = "http://localhost:8420";
+const DATA = { teams: ["humans", "orcs"], boards: 7 };
+
+describe("the games API", () => {
+  let database: TestDatabase;
+  let db: Database;
+  let provider: Provider;
+  let base: string;
+  let ada: Account;
+  let bob: Account;
+  let cy: Account;
+  /** The board count each new game's board was picked from. */
+  let picks: number[];
+  const servers: Server[] = [];
+
+  /** Serves `createApp` with a games API made from `options` on top of the real ones. */
+  async function serve(
+    options: Partial<GamesApiOptions> = {},
+  ): Promise<string> {
+    const api = createGamesApi({
+      provider,
+      db,
+      origins: [GAME_SITE],
+      data: DATA,
+      pickBoard: (count) => {
+        picks.push(count);
+        return 4;
+      },
+      ...options,
+    });
+    const server = createApp(provider, db, api).listen(0);
+    await once(server, "listening");
+    servers.push(server);
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }
+
+  async function player(nickname: string): Promise<Account> {
+    const created = await createAccount(db, {
+      email: `${nickname}@example.com`,
+      nickname,
+      password: "correct horse",
+      confirmPassword: "correct horse",
+    });
+    assert.ok(created.ok);
+    return created.account;
+  }
+
+  /** An access token for `account`, as signing in to the game gives one. */
+  async function tokenFor(account: Account, exp?: number): Promise<string> {
+    const client = await provider.Client.find(GAME_CLIENT_ID);
+    // What signing in leaves behind: the player's grant to the game, and
+    // a token under it.
+    const grant = new provider.Grant({
+      accountId: account.id,
+      clientId: GAME_CLIENT_ID,
+    });
+    grant.addOIDCScope("openid profile");
+    const token = new provider.AccessToken({
+      accountId: account.id,
+      client: client!,
+      grantId: await grant.save(),
+      gty: "authorization_code",
+      scope: "openid profile",
+    });
+    if (exp !== undefined) token.exp = exp;
+    return token.save();
+  }
+
+  /** A request to the API as `account` (or no one), from the game's site. */
+  async function call(
+    path: string,
+    account: Account | null,
+    init: RequestInit = {},
+  ): Promise<{ status: number; body: any; headers: Headers }> {
+    const headers = new Headers(init.headers);
+    headers.set("origin", GAME_SITE);
+    if (account)
+      headers.set("authorization", `Bearer ${await tokenFor(account)}`);
+    const response = await fetch(`${base}${path}`, { ...init, headers });
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: text === "" ? undefined : JSON.parse(text),
+      headers: response.headers,
+    };
+  }
+
+  const start = (account: Account, body: unknown) =>
+    call("/games", account, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  before(async () => {
+    database = await startTestDatabase();
+    db = openDatabase(database.url);
+    await migrate(db);
+    provider = createProvider(readConfig(testEnv(database.url)), db);
+    ada = await player("Ada_99");
+    bob = await player("Bob-the-Brave");
+    cy = await player("Cyrano");
+    base = await serve();
+  });
+
+  beforeEach(async () => {
+    picks = [];
+    await db.query("DELETE FROM game_players");
+    await db.query("DELETE FROM games");
+  });
+
+  afterEach(() => mock.restoreAll());
+
+  after(async () => {
+    for (const server of servers) {
+      server.close();
+      await once(server, "close");
+    }
+    await db.close();
+    await database.stop();
+  });
+
+  it("starts a game against a nickname: the board picked from all of gameboards.xml's, the creator in seat 0 to move first", async () => {
+    const { status, body, headers } = await start(ada, {
+      opponent: "bob-the-brave",
+      team: "orcs",
+    });
+    assert.equal(status, 201);
+    assert.equal(headers.get("content-type"), "application/json");
+    assert.equal(headers.get("cache-control"), "no-store");
+    assert.deepEqual(picks, [7]);
+    const { id, createdAt, ...rest } = body.game;
+    assert.equal(typeof id, "string");
+    assert.ok(Math.abs(Date.parse(createdAt) - Date.now()) < 60_000);
+    assert.deepEqual(rest, {
+      board: 4,
+      method: "custom",
+      turn: 0,
+      turnCount: 0,
+      lastTurnAt: null,
+      complete: false,
+      you: 0,
+      players: [
+        { seat: 0, nickname: "Ada_99", team: "orcs" },
+        { seat: 1, nickname: "Bob-the-Brave", team: null },
+      ],
+    });
+  });
+
+  it("lists a player's games and shows one, each as that player sees it - and nobody else's", async () => {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const game = body.game;
+
+    const adas = await call("/games", ada);
+    assert.equal(adas.status, 200);
+    assert.deepEqual(adas.body, { games: [game] });
+
+    const bobs = await call("/games", bob);
+    assert.deepEqual(bobs.body, { games: [{ ...game, you: 1 }] });
+    const bobsOne = await call(`/games/${game.id}`, bob);
+    assert.equal(bobsOne.status, 200);
+    assert.deepEqual(bobsOne.body, { game: { ...game, you: 1 } });
+
+    assert.deepEqual((await call("/games", cy)).body, { games: [] });
+    const cys = await call(`/games/${game.id}`, cy);
+    assert.equal(cys.status, 404);
+    assert.deepEqual(cys.body, {
+      error: "no-such-game",
+      message: "That game isn't one of yours.",
+    });
+    // A query string doesn't change what's asked for.
+    assert.deepEqual((await call("/games?all=1", ada)).body, { games: [game] });
+  });
+
+  it("refuses the opponents the original refused, starting nothing", async () => {
+    const nobody = await start(ada, { opponent: "Nobody", team: "humans" });
+    assert.equal(nobody.status, 404);
+    assert.deepEqual(nobody.body, {
+      error: "no-such-player",
+      message: "Invalid player name.",
+    });
+    const yourself = await start(ada, { opponent: "ADA_99", team: "humans" });
+    assert.equal(yourself.status, 409);
+    assert.deepEqual(yourself.body, {
+      error: "yourself",
+      message: "You can't start a game with yourself.",
+    });
+    assert.deepEqual((await call("/games", ada)).body, { games: [] });
+  });
+
+  it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {
+    const cases: [unknown, number, string][] = [
+      [{ opponent: "Bob-the-Brave", team: "pirates" }, 400, "no-such-team"],
+      [{ opponent: "Bob-the-Brave" }, 400, "bad-request"],
+      [{ opponent: 7, team: "humans" }, 400, "bad-request"],
+      ["null", 400, "bad-request"],
+      ["{not json", 400, "bad-request"],
+      ["x".repeat(MAX_BODY_BYTES + 1), 413, "too-large"],
+    ];
+    for (const [body, status, error] of cases) {
+      const response = await start(ada, body);
+      assert.equal(response.status, status, String(body).slice(0, 40));
+      assert.equal(response.body.error, error);
+    }
+    assert.deepEqual(picks, []);
+    assert.deepEqual((await call("/games", ada)).body, { games: [] });
+  });
+
+  it("takes a body right up to the limit", async () => {
+    const body = JSON.stringify({ opponent: "Bob-the-Brave", team: "humans" });
+    const padded = body.padEnd(MAX_BODY_BYTES, " ");
+    assert.equal(padded.length, MAX_BODY_BYTES);
+    assert.equal((await start(ada, padded)).status, 201);
+  });
+
+  it("answers no one who isn't signed in: no token, another scheme, a token it never issued, a revoked or expired one", async () => {
+    const token = await tokenFor(ada);
+    const revoked = await tokenFor(ada);
+    await (await provider.AccessToken.find(revoked))!.destroy();
+    const expired = await tokenFor(ada, Math.floor(Date.now() / 1000) - 60);
+    for (const authorization of [
+      undefined,
+      `Basic ${token}`,
+      "Bearer",
+      `Bearer ${token} extra`,
+      "Bearer not-a-token",
+      `Bearer ${revoked}`,
+      `Bearer ${expired}`,
+    ]) {
+      for (const [path, method] of [
+        ["/games", "GET"],
+        ["/games", "POST"],
+        ["/games/some-game", "GET"],
+      ]) {
+        const response = await fetch(`${base}${path}`, {
+          method,
+          headers: authorization ? { authorization } : {},
+          body:
+            method === "POST"
+              ? '{"opponent":"Bob-the-Brave","team":"humans"}'
+              : undefined,
+        });
+        assert.equal(
+          response.status,
+          401,
+          `${authorization} ${method} ${path}`,
+        );
+        assert.equal(response.headers.get("www-authenticate"), "Bearer");
+        assert.deepEqual(await response.json(), {
+          error: "not-signed-in",
+          message: "Not logged in.",
+        });
+      }
+    }
+    // The same token, sent properly, is good.
+    const good = await fetch(`${base}/games`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(good.status, 200);
+    assert.deepEqual(picks, []);
+  });
+
+  it("lets the game's own site call it from a browser, and no other site", async () => {
+    for (const [path, methods] of [
+      ["/games", "GET, POST"],
+      ["/games/some-game", "GET"],
+    ]) {
+      const asked = await fetch(`${base}${path}`, {
+        method: "OPTIONS",
+        headers: {
+          origin: GAME_SITE,
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "authorization, content-type",
+        },
+      });
+      assert.equal(asked.status, 204);
+      assert.equal(asked.headers.get("access-control-allow-origin"), GAME_SITE);
+      assert.equal(asked.headers.get("access-control-allow-methods"), methods);
+      assert.equal(
+        asked.headers.get("access-control-allow-headers"),
+        "authorization, content-type",
+      );
+      assert.equal(asked.headers.get("access-control-max-age"), "600");
+      assert.equal(asked.headers.get("vary"), "Origin");
+    }
+    const elsewhere = await fetch(`${base}/games`, {
+      method: "OPTIONS",
+      headers: { origin: "https://evil.example" },
+    });
+    assert.equal(elsewhere.status, 204);
+    assert.equal(elsewhere.headers.get("access-control-allow-origin"), null);
+
+    // Answers carry the same: the game's site may read them, others not.
+    const fromGame = await call("/games", ada);
+    assert.equal(
+      fromGame.headers.get("access-control-allow-origin"),
+      GAME_SITE,
+    );
+    assert.equal(fromGame.headers.get("vary"), "Origin");
+    const fromElsewhere = await fetch(`${base}/games`, {
+      headers: {
+        origin: "https://evil.example",
+        authorization: `Bearer ${await tokenFor(ada)}`,
+      },
+    });
+    assert.equal(
+      fromElsewhere.headers.get("access-control-allow-origin"),
+      null,
+    );
+    assert.equal(fromElsewhere.headers.get("vary"), "Origin");
+    const noSite = await fetch(`${base}/games`, {
+      headers: { authorization: `Bearer ${await tokenFor(ada)}` },
+    });
+    assert.equal(noSite.headers.get("access-control-allow-origin"), null);
+  });
+
+  it("does only what each address offers, whoever asks", async () => {
+    for (const [path, method, allow] of [
+      ["/games", "PUT", "GET, POST"],
+      ["/games", "DELETE", "GET, POST"],
+      ["/games/some-game", "POST", "GET"],
+    ]) {
+      const response = await call(path, ada, { method });
+      assert.equal(response.status, 405, `${method} ${path}`);
+      assert.equal(response.headers.get("allow"), allow);
+      assert.equal(response.body.error, "method-not-allowed");
+    }
+    for (const path of ["/games/", "/games/a/b"]) {
+      const response = await call(path, ada);
+      assert.equal(response.status, 404, path);
+      assert.deepEqual(response.body, {
+        error: "not-found",
+        message: "There's nothing here.",
+      });
+    }
+  });
+
+  it("says when something goes wrong on the server, and logs it", async () => {
+    const failure = new Error("the database went away");
+    const logged = mock.method(console, "error", () => {});
+    const broken = await serve({
+      provider: {
+        AccessToken: {
+          find: async () => {
+            throw failure;
+          },
+        },
+      } as unknown as Provider,
+    });
+    const response = await fetch(`${broken}/games`, {
+      headers: { authorization: "Bearer anything" },
+    });
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), {
+      error: "server-error",
+      message: "Something went wrong on the server.",
+    });
+    assert.deepEqual(logged.mock.calls[0].arguments, [
+      "Games request failed:",
+      failure,
+    ]);
+  });
+
+  it("picks boards at random by default, from 0 to one less than the count", async () => {
+    const seen = new Set<number>();
+    const randomBase = await serve({
+      pickBoard: undefined,
+      data: { ...DATA, boards: 2 },
+    });
+    for (let i = 0; i < 40; i++) {
+      const response = await fetch(`${randomBase}/games`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await tokenFor(ada)}` },
+        body: JSON.stringify({ opponent: "Bob-the-Brave", team: "humans" }),
+      });
+      const { game } = (await response.json()) as { game: { board: number } };
+      seen.add(game.board);
+    }
+    assert.deepEqual([...seen].sort(), [0, 1]);
+  });
+});
+
+describe("isGamesRequest", () => {
+  it("is /games and what's under it, with or without a query", () => {
+    for (const url of [
+      "/games",
+      "/games?x=1",
+      "/games/",
+      "/games/abc",
+      "/games/a/b",
+    ]) {
+      assert.equal(isGamesRequest(url), true, url);
+    }
+    for (const url of [
+      "/gamesx",
+      "/game",
+      "/",
+      "/me",
+      "/interaction/games",
+      "/art/games",
+    ]) {
+      assert.equal(isGamesRequest(url), false, url);
+    }
+  });
+});

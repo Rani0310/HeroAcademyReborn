@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { openDatabase } from "./database.js";
+import { readGameData } from "./game-data.js";
+import { createGamesApi } from "./games-api.js";
 import { migrate } from "./migrations.js";
 import { createProvider } from "./provider.js";
 
@@ -19,6 +21,8 @@ export async function main(
   env: Record<string, string | undefined>,
 ): Promise<RunningServer> {
   const config = readConfig(env);
+  // Before the database: a deploy missing the game's data files stops here.
+  const data = await readGameData();
   const db = openDatabase(config.databaseUrl);
   try {
     const applied = await migrate(db);
@@ -30,7 +34,15 @@ export async function main(
     throw error;
   }
 
-  const server = createApp(createProvider(config, db), db);
+  const provider = createProvider(config, db);
+  const games = createGamesApi({
+    provider,
+    db,
+    // The sites the game's sign-in returns to are the game's own.
+    origins: config.redirectUris.map((uri) => new URL(uri).origin),
+    data,
+  });
+  const server = createApp(provider, db, games);
   server.listen(config.port);
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
