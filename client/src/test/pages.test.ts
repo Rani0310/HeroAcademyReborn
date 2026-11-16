@@ -144,6 +144,31 @@ test("index.html declares the player banners' two fonts, by the names render.ts 
   }
 });
 
+test("every font index.html's styles ask for is one it declares, or the system's own", () => {
+  const css = [...parseRoot("index.html").querySelectorAll("style")]
+    .map((sheet) => sheet.textContent)
+    .join("\n");
+  const declared = new Set(
+    [...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*"([^"]+)"/g)].map(
+      ([, family]) => family!,
+    ),
+  );
+  // A name asked for but never declared silently falls back to the next
+  // in the list - how the games list's labels came to be in sans-serif.
+  const wanted = [
+    ...css
+      .replace(/@font-face\s*\{[^}]*\}/g, "")
+      .matchAll(/font-family:\s*([^;]+);/g),
+  ].flatMap(([, list]) =>
+    [...list!.matchAll(/"([^"]+)"/g)].map(([, family]) => family!),
+  );
+  ok(wanted.length > 0);
+  deepEqual(
+    wanted.filter((family) => !declared.has(family)),
+    [],
+  );
+});
+
 /**
  * Where a button's plate is in its art (a repo path): the box round every
  * pixel that's mostly opaque and not its shadow's black, edges inclusive.
