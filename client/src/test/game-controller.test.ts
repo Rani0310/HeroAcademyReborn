@@ -1842,6 +1842,7 @@ const ORCS: CivInfo = {
   name: "orcs",
   id: 3,
   actionsPerTurn: 5,
+  emblem: "",
   deck: ["warrior"],
 };
 // Every other type hangs from the default anchor, the middle of its box.
@@ -4986,6 +4987,7 @@ const COUNCIL: CivInfo = {
   name: "humans",
   id: 0,
   actionsPerTurn: 5,
+  emblem: "",
   deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
 };
 
@@ -5013,6 +5015,7 @@ test("a board told which civ it's fielding deals from that civ's deck, not the o
     name: "elves",
     id: 1,
     actionsPerTurn: 5,
+    emblem: "",
     deck: ["orc", "orc", "orc", "orc", "orc", "orc", "potion"],
   };
   let { game } = await board(STANDARD, {}, {}, [COUNCIL, elves], {}, [], {
@@ -11806,7 +11809,13 @@ test("a rack tile whose rest and pick-up clips have no length holds their openin
 });
 
 test("a door whose Idle has no length holds its opening frame", async () => {
-  const tf2: CivInfo = { name: "tf2a", id: 9, actionsPerTurn: 5, deck: [] };
+  const tf2: CivInfo = {
+    name: "tf2a",
+    id: 9,
+    actionsPerTurn: 5,
+    emblem: "",
+    deck: [],
+  };
   const { advance } = await board(
     STANDARD,
     {},

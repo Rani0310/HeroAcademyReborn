@@ -237,10 +237,27 @@ screen. The board is a screen of the stack too - see below.
   nickname and pressing Go (or Enter) puts up "Validating Nickname..." while
   the games server is asked whether there's such a player, and says why not
   if there isn't ("Invalid player name.", "You can't start a game with
-  yourself.", or that the server couldn't be reached). The team picker it
-  then opens isn't built yet, so for now it says so. Random Opponent and
-  Facebook say they aren't built yet; the original's fourth row, Pass and
-  Play, is hidden in its nib and left out.
+  yourself.", or that the server couldn't be reached), or opens the team
+  picker for that player, below. Random Opponent and Facebook say they
+  aren't built yet; the original's fourth row, Pass and Play, is hidden in
+  its nib and left out.
+- The team picker (`select-team.ts`) - the original's
+  SelectTeamViewController at its iPad layout (its nib, hackyIpadScale's
+  shifted fit, then viewDidLoad's moves down): "Start game with
+  <nickname>", both players' avatars, and a strip of the teams' emblems
+  (civs.xml's largeEmblemImage) to drag sideways, one page each, with
+  Random in the middle of the list and the strip starting on it. As it
+  moves, each emblem is scaled by how far it is from the middle (1.4 there,
+  0.8 from 90 pixels away, updateInfo:'s curve), "Selection:" names the
+  picked team (the string table's Civ_<team>_DisplayName), Team Page goes
+  dim for Random, and a tap on an emblem brings it to the middle. The Buy
+  button shows the bought tick, as every team is owned here. The line under
+  it counts the player's unfinished games with that opponent. Create!
+  puts up "Creating" while the server starts the game - with a team picked
+  at random for Random - then goes back to the games screen, as the
+  original's gameCreated does. Cancel goes back to Create Game. How the
+  strip settles on a page, and how fast a flick has to be to move on one,
+  are UIKit's own scroll view in the original, so those are a stand-in.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one

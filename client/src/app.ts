@@ -20,7 +20,16 @@ import {
 } from "./account.js";
 import { createGamesScreen } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
-import { lookUpPlayer } from "./online.js";
+import {
+  activeGamesWith,
+  listOnlineGames,
+  lookUpPlayer,
+  startOnlineGame,
+} from "./online.js";
+import { createSelectTeamScreen } from "./select-team.js";
+import { loadCivs } from "./data-loader.js";
+import { lookupString } from "./strings.js";
+import { PATHS } from "./config.js";
 import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
@@ -68,6 +77,14 @@ export function startApp(startBoard: StartGame): ScreenStack {
     rememberPlayer(result.player);
     rememberTokens(result.tokens);
     return undefined;
+  };
+
+  /** Signed out on the server: so here too, and Play will ask to sign in again. */
+  const signOutIf = (failure: { signedOut: boolean }) => {
+    if (failure.signedOut) {
+      player = null;
+      forgetPlayer();
+    }
   };
 
   const createHome = () =>
@@ -135,15 +152,60 @@ export function startApp(startBoard: StartGame): ScreenStack {
                       "Validating Nickname...",
                     )
                     .then((answer) => {
-                      // Signed out on the server: so here too, and Play
-                      // will ask to sign in again.
-                      if (!answer.ok && answer.signedOut) {
-                        player = null;
-                        forgetPlayer();
-                      }
+                      if (!answer.ok) signOutIf(answer);
                       return answer;
                     }),
-                pickTeam: () => "Picking a team isn't built yet.",
+                pickTeam: (opponent) =>
+                  void stack.push({ screen: "new-game", opponent }),
+              },
+              playPressSound,
+            )
+          : createHome();
+      case "new-game":
+        // The team names come out of the string table, which loads with
+        // the menu, and the teams out of civs.xml.
+        await menu;
+        return player
+          ? createSelectTeamScreen(
+              template("select-team-template"),
+              {
+                opponent: route.opponent,
+                teams: [...(await loadCivs(PATHS.civs)).values()].map(
+                  (civ) => ({
+                    name: civ.name,
+                    displayName: lookupString(`Civ_${civ.name}_DisplayName`),
+                    emblem: PATHS.data(civ.emblem),
+                  }),
+                ),
+                currentGames: listOnlineGames(browserSignInDeps()).then(
+                  (answer) =>
+                    answer.ok
+                      ? activeGamesWith(answer.value, route.opponent)
+                      : null,
+                ),
+              },
+              {
+                back: () => void stack.back(),
+                create: (team) =>
+                  hud
+                    .during(
+                      startOnlineGame(
+                        browserSignInDeps(),
+                        route.opponent,
+                        team,
+                      ),
+                      "Creating",
+                    )
+                    .then((answer) => {
+                      if (answer.ok) {
+                        // As the original's gameCreated: back to the games
+                        // list, where the new game is.
+                        void stack.backTo({ screen: "games" });
+                        return undefined;
+                      }
+                      signOutIf(answer);
+                      return answer.message;
+                    }),
               },
               playPressSound,
             )

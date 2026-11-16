@@ -40,6 +40,70 @@ export function lookUpPlayer(
   );
 }
 
+/** A game on the server, as the player asking sees it (server/src/games.ts's Game). */
+export interface OnlineGame {
+  id: string;
+  /** Which of gameboards.xml's boards it's on. */
+  board: number;
+  method: "custom";
+  createdAt: string;
+  /** The seat whose turn it is. */
+  turn: number;
+  turnCount: number;
+  lastTurnAt: string | null;
+  complete: boolean;
+  /** The asking player's own seat. */
+  you: number;
+  players: { seat: number; nickname: string; team: string | null }[];
+}
+
+/** The player's games, the latest turn (or newest game) first. */
+export function listOnlineGames(deps: ServerDeps): Promise<Answer<OnlineGame[]>> {
+  return call(
+    deps,
+    "/games",
+    {},
+    (body) => (body as { games: OnlineGame[] }).games,
+  );
+}
+
+/**
+ * How many of `games` the player has going with `opponent` (any case): the
+ * team picker's "You have one active game with ..." line.
+ */
+export function activeGamesWith(games: OnlineGame[], opponent: string): number {
+  const name = opponent.toLowerCase();
+  return games.filter(
+    (game) =>
+      !game.complete &&
+      game.players.some(
+        (player) =>
+          player.seat !== game.you && player.nickname.toLowerCase() === name,
+      ),
+  ).length;
+}
+
+/**
+ * Starts a game against `opponent` with the player fielding `team` (a
+ * civs.xml name): the original's Create! (createGameWorker).
+ */
+export function startOnlineGame(
+  deps: ServerDeps,
+  opponent: string,
+  team: string,
+): Promise<Answer<OnlineGame>> {
+  return call(
+    deps,
+    "/games",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ opponent, team }),
+    },
+    (body) => (body as { game: OnlineGame }).game,
+  );
+}
+
 /** One request to the server, with the token, its answer read by `read`. */
 async function call<T>(
   deps: ServerDeps,

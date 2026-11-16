@@ -22,8 +22,15 @@ const ROUTES = {
       <puzzle filename="puzzle001"/>
     </category>`,
   "HeroAcademySteam/itactics/en.lproj/Localizable.strings": {
-    bytes: utf16leBytes(`"Super Challenges" = "Challenges";\n`),
+    bytes: utf16leBytes(
+      `"Super Challenges" = "Challenges";\n"Civ_humans_DisplayName" = "Council";\n"Civ_orcs_DisplayName" = "The Tribe";\n`,
+    ),
   },
+  // Two teams, for the team picker.
+  "HeroAcademySteam/data/civs.xml": `<civs>
+      <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage></civ>
+      <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage></civ>
+    </civs>`,
   // The menus' press sounds, each served as its own address - what the
   // fake AudioContext below "decodes" it to.
   ...Object.fromEntries(
@@ -72,6 +79,20 @@ const PAGE = `
       <button class="games-back"></button>
       <button data-action="news"></button>
       <button data-action="create-game"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="select-team-template">
+    <div class="screen select-team-screen">
+      <div class="select-team-heading"></div>
+      <div class="select-team-strip"><div class="select-team-track"></div></div>
+      <div class="select-team-name"></div>
+      <button class="select-team-team-page"></button>
+      <div class="select-team-current-games"></div>
+      <button class="select-team-back"></button>
+      <button class="select-team-news"></button>
+      <button class="select-team-cancel"></button>
+      <button class="select-team-create"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -147,11 +168,13 @@ const frame = () =>
           ? "games"
           : screen.classList.contains("create-game-screen")
             ? "create-game"
+            : screen.classList.contains("select-team-screen")
+              ? "new-game"
           : screen.classList.contains("settings-screen")
             ? "settings"
             : "menu";
     const title = screen.querySelector(
-      ".topbar-title, .games-title, .settings-title, .create-game-title",
+      ".topbar-title, .games-title, .settings-title, .create-game-title, .select-team-heading",
     )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -506,7 +529,7 @@ test("startApp: the gear opens settings, whose Login and Create Account open the
   }
 });
 
-test("startApp: Create Game opens from your games; Go looks the nickname up on the games server behind Validating Nickname..., then says the team picker isn't built yet", async () => {
+test("startApp: Create Game opens from your games; Go looks the nickname up on the games server behind Validating Nickname..., and says why when there's no such player", async () => {
   await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
   (top().querySelector("[data-action=create-game]") as HTMLElement).click();
   await settle();
@@ -540,16 +563,18 @@ test("startApp: Create Game opens from your games; Go looks the nickname up on t
         authorization: "Bearer at-1",
       },
     ]);
-    answer(Response.json({ player: { nickname: "Bob-the-Brave" } }));
+    answer(
+      Response.json(
+        { error: "no-such-player", message: "Invalid player name." },
+        { status: 404 },
+      ),
+    );
     await settle();
   } finally {
     globalThis.fetch = realFetch;
   }
   ok(!loadingShown());
-  equal(
-    top().querySelector(".toast")!.textContent,
-    "Picking a team isn't built yet.",
-  );
+  equal(top().querySelector(".toast")!.textContent, "Invalid player name.");
 
   (top().querySelector(".create-game-back") as HTMLElement).click();
   await settle();
@@ -638,6 +663,194 @@ test("startApp: Create Game's other problems leave the player signed in", async 
     nickname: "Ada_99",
   });
   clearStorage();
+  setSearch("");
+});
+
+/**
+ * Stands in for the games server: each request's method, address and body,
+ * answered by `answer`.
+ */
+function fakeGamesServer(
+  answer: (method: string, url: string) => Response | Promise<Response>,
+) {
+  const realFetch = globalThis.fetch;
+  const requests: { method: string; url: string; body: unknown }[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (!url.startsWith(ACCOUNTS_SERVER)) return realFetch(input, init);
+    const method = init?.method ?? "GET";
+    requests.push({
+      method,
+      url: url.slice(ACCOUNTS_SERVER.length),
+      body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+    });
+    return answer(method, url.slice(ACCOUNTS_SERVER.length));
+  }) as typeof fetch;
+  return { requests, restore: () => (globalThis.fetch = realFetch) };
+}
+
+const BOBS_GAME = {
+  id: "g-1",
+  board: 2,
+  method: "custom",
+  createdAt: "2026-11-15T00:00:00.000Z",
+  turn: 0,
+  turnCount: 0,
+  lastTurnAt: null,
+  complete: false,
+  you: 0,
+  players: [
+    { seat: 0, nickname: "Ada_99", team: "orcs" },
+    { seat: 1, nickname: "Bob-the-Brave", team: null },
+  ],
+};
+
+/** Signed in on your games, through Create Game and Go to the team picker for Bob-the-Brave. */
+async function openTeamPicker(
+  answer: (method: string, url: string) => Response | Promise<Response>,
+  // One game going with Bob, one finished with him, and one with someone
+  // else: only the first counts as an active game with him.
+  games: () => Response = () =>
+    Response.json({
+      games: [
+        BOBS_GAME,
+        { ...BOBS_GAME, id: "g-2", complete: true },
+        {
+          ...BOBS_GAME,
+          id: "g-3",
+          players: [
+            { seat: 0, nickname: "Ada_99", team: "orcs" },
+            { seat: 1, nickname: "Cyrano", team: null },
+          ],
+        },
+      ],
+    }),
+) {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  const server = fakeGamesServer((method, url) => {
+    if (url.startsWith("/players/")) {
+      return Response.json({ player: { nickname: "Bob-the-Brave" } });
+    }
+    if (method === "GET" && url === "/games") return games();
+    return answer(method, url);
+  });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  (top().querySelector(".create-game-field") as HTMLInputElement).value =
+    "bob-the-brave";
+  (top().querySelector("form") as HTMLFormElement).requestSubmit();
+  await settle();
+  return server;
+}
+
+test("startApp: Go opens the team picker for the player found, with civs.xml's teams and how many games you have with them; Create! starts the game behind Creating, then goes back to your games", async () => {
+  mock.method(Math, "random", () => 0);
+  let created!: (response: Response) => void;
+  const server = await openTeamPicker(
+    () => new Promise((resolve) => (created = resolve)),
+  );
+  try {
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'create-game "Create a Game" (covered)',
+      'new-game "Start game with Bob-the-Brave"',
+    ]);
+    equal(location.search, "?screen=new-game&opponent=Bob-the-Brave");
+    // Two teams: Random between them, and the strip starts on it.
+    deepEqual(
+      [...top().querySelectorAll(".select-team-emblem")].map((img) =>
+        img.getAttribute("src"),
+      ),
+      [
+        "HeroAcademySteam/data/UI/Hum-Emblem-hd.png",
+        "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+        "HeroAcademySteam/data/UI/OR-Emblem-hd.png",
+      ],
+    );
+    equal(top().querySelector(".select-team-name")!.textContent, "Random");
+    equal(
+      top().querySelector(".select-team-current-games")!.textContent,
+      "You have one active game with Bob-the-Brave.",
+    );
+
+    // Create!, with Random picked: a team at random (Math.random 0: the first).
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Creating]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games",
+      body: { opponent: "Bob-the-Brave", team: "humans" },
+    });
+    created(Response.json({ game: BOBS_GAME }, { status: 201 }));
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  equal(location.search, "?screen=games");
+  clearStorage();
+});
+
+test("startApp: Create! that the server refuses says why and stays on the picker; signed out, it forgets the player too", async () => {
+  const refused = await openTeamPicker(() =>
+    Response.json(
+      { error: "yourself", message: "You can't start a game with yourself." },
+      { status: 409 },
+    ),
+  );
+  try {
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+  } finally {
+    refused.restore();
+  }
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "You can't start a game with yourself.",
+  );
+  ok(top().classList.contains("select-team-screen"));
+  ok(localStorage.getItem(PLAYER_KEY));
+  // Its back goes back to Create Game.
+  (top().querySelector(".select-team-back") as HTMLElement).click();
+  await settle();
+  ok(top().classList.contains("create-game-screen"));
+
+  const signedOut = await openTeamPicker(() =>
+    Response.json({ error: "not-signed-in", message: "Not logged in." }, { status: 401 }),
+  );
+  try {
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+  } finally {
+    signedOut.restore();
+  }
+  equal(top().querySelector(".toast")!.textContent, "Not logged in.");
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  setSearch("");
+});
+
+test("startApp: the team picker's current-games line stays empty when your games can't be fetched", async () => {
+  const server = await openTeamPicker(
+    () => new Response("", { status: 500 }),
+    () => new Response("down", { status: 503 }),
+  );
+  server.restore();
+  ok(top().classList.contains("select-team-screen"));
+  equal(top().querySelector(".select-team-current-games")!.textContent, "");
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: the team picker's address, signed out, opens the home screen in its place", async () => {
+  await startSignedIn("?screen=new-game&opponent=Bob", null);
+  deepEqual(frame(), ["home"]);
   setSearch("");
 });
 

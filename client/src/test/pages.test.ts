@@ -169,6 +169,31 @@ test("every font index.html's styles ask for is one it declares, or the system's
   );
 });
 
+test("the team picker's art, and every team's emblem civs.xml names, are files serve.py serves", () => {
+  const civs = readRoot("HeroAcademySteam/data/civs.xml");
+  const emblems = [...civs.matchAll(/<largeEmblemImage>([^<]+)</g)].map(
+    ([, path]) => `HeroAcademySteam/data/${path!}`,
+  );
+  equal(emblems.length, 6);
+  for (const file of [
+    ...emblems,
+    "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelectMiddleBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Gradient-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Highlight-hd.png",
+    "HeroAcademySteam/data/UI/BuyButton-hd.png",
+    "HeroAcademySteam/data/UI/BuyButtonPressed-hd.png",
+    "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+  ]) {
+    ok(served(file), `${file} is served`);
+  }
+});
+
 /**
  * Where a button's plate is in its art (a repo path): the box round every
  * pixel that's mostly opaque and not its shadow's black, edges inclusive.

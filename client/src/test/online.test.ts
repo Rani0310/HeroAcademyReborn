@@ -3,9 +3,13 @@ import { deepEqual, equal } from "node:assert/strict";
 
 import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
 import {
+  activeGamesWith,
   FAILED_TO_CONNECT,
+  listOnlineGames,
   lookUpPlayer,
   NOT_LOGGED_IN,
+  startOnlineGame,
+  type OnlineGame,
   type ServerDeps,
 } from "../online.js";
 import { clearStorage } from "./test-utils.js";
@@ -143,4 +147,97 @@ test("lookUpPlayer: an unreachable or failing server is the original's failed-to
     signedOut: false,
   });
   equal(requests.length, 1, "only the renewal");
+});
+
+const GAME: OnlineGame = {
+  id: "g-1",
+  board: 4,
+  method: "custom",
+  createdAt: "2026-11-15T00:00:00.000Z",
+  turn: 0,
+  turnCount: 0,
+  lastTurnAt: null,
+  complete: false,
+  you: 0,
+  players: [
+    { seat: 0, nickname: "Ada_99", team: "orcs" },
+    { seat: 1, nickname: "Bob-the-Brave", team: null },
+  ],
+};
+
+test("listOnlineGames: the player's games, with the access token", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() => Response.json({ games: [GAME] }));
+  deepEqual(await listOnlineGames(deps), { ok: true, value: [GAME] });
+  equal(requests[0]!.url, `${SERVER}/games`);
+  deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
+  equal(requests[0]!.init.method, undefined);
+});
+
+test("startOnlineGame: posts the opponent and the team as JSON, and answers with the game", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() =>
+    Response.json({ game: GAME }, { status: 201 }),
+  );
+  deepEqual(await startOnlineGame(deps, "Bob-the-Brave", "orcs"), {
+    ok: true,
+    value: GAME,
+  });
+  equal(requests[0]!.url, `${SERVER}/games`);
+  equal(requests[0]!.init.method, "POST");
+  deepEqual(requests[0]!.init.headers, {
+    "content-type": "application/json",
+    authorization: "Bearer at-1",
+  });
+  deepEqual(JSON.parse(requests[0]!.init.body as string), {
+    opponent: "Bob-the-Brave",
+    team: "orcs",
+  });
+});
+
+test("startOnlineGame: a refusal is the server's own words for it", async () => {
+  rememberTokens(TOKENS);
+  const { deps } = server(() =>
+    Response.json(
+      { error: "no-such-team", message: "There's no team by that name." },
+      { status: 400 },
+    ),
+  );
+  deepEqual(await startOnlineGame(deps, "Bob", "pirates"), {
+    ok: false,
+    message: "There's no team by that name.",
+    signedOut: false,
+  });
+});
+
+test("activeGamesWith: the unfinished games against that opponent, whatever the case of their name", () => {
+  const games: OnlineGame[] = [
+    GAME,
+    { ...GAME, id: "g-2", complete: true },
+    { ...GAME, id: "g-3" },
+    // The player in the other seat: still a game with Bob.
+    {
+      ...GAME,
+      id: "g-4",
+      you: 1,
+      players: [
+        { seat: 0, nickname: "bob-the-brave", team: "humans" },
+        { seat: 1, nickname: "Ada_99", team: "orcs" },
+      ],
+    },
+    // Against someone else.
+    {
+      ...GAME,
+      id: "g-5",
+      players: [
+        { seat: 0, nickname: "Ada_99", team: "orcs" },
+        { seat: 1, nickname: "Cyrano", team: null },
+      ],
+    },
+  ];
+  equal(activeGamesWith(games, "BOB-THE-BRAVE"), 3);
+  equal(activeGamesWith(games, "Cyrano"), 1);
+  // The player's own nickname isn't an opponent.
+  equal(activeGamesWith(games, "Ada_99"), 0);
+  equal(activeGamesWith([], "Bob"), 0);
 });

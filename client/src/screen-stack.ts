@@ -40,6 +40,7 @@ export interface StackHistory {
   pushState(data: unknown, unused: string, url: string): void;
   replaceState(data: unknown, unused: string, url: string): void;
   back(): void;
+  go(delta: number): void;
 }
 
 /** What each of the stack's history entries carries: how deep in the stack it is, and its screen. */
@@ -186,22 +187,46 @@ export class ScreenStack {
         this.#history.back();
         return;
       }
-      const top = this.#top;
-      const parent = parentRoute(top.route);
-      if (!parent) return;
-      const screen = await this.#create(parent);
-      this.#frame.insertBefore(screen.element, top.screen.element);
-      top.screen.onHide?.();
-      screen.onShow?.();
-      await this.#animate(top.screen.element, screen.element, "pop");
-      this.#drop(top);
-      this.#entries = [{ depth: top.depth, route: parent, screen }];
-      this.#history.replaceState(
-        { depth: top.depth, route: parent },
-        "",
-        routeUrl(parent),
-      );
+      const parent = parentRoute(this.#top.route);
+      if (parent) await this.#popToFresh(parent);
     });
+  }
+
+  /**
+   * Goes back to `route`'s screen, however far down the stack it is: the
+   * iPad app's goBackToGamesList: once a game is made. On the stack, that's
+   * the browser's own back that far, whose popstate does the rest. Not on
+   * it (the page was opened on a screen above it), it's made afresh and
+   * slid in as a pop, in this same history entry, as back() does with
+   * nothing under the top screen.
+   */
+  backTo(route: Route): Promise<void> {
+    return this.#enqueue(async () => {
+      const top = this.#top;
+      // The nearest one under the top.
+      const target = this.#entries
+        .slice(0, -1)
+        .reverse()
+        .find((entry) => entry.route.screen === route.screen);
+      if (target) this.#history.go(target.depth - top.depth);
+      else await this.#popToFresh(route);
+    });
+  }
+
+  /**
+   * Replaces the whole stack with `route`'s screen, made afresh and slid in
+   * as a pop, in the top screen's history entry.
+   */
+  async #popToFresh(route: Route): Promise<void> {
+    const top = this.#top;
+    const screen = await this.#create(route);
+    this.#frame.insertBefore(screen.element, top.screen.element);
+    top.screen.onHide?.();
+    screen.onShow?.();
+    await this.#animate(top.screen.element, screen.element, "pop");
+    this.#drop(top);
+    this.#entries = [{ depth: top.depth, route, screen }];
+    this.#history.replaceState({ depth: top.depth, route }, "", routeUrl(route));
   }
 
   /**

@@ -33,6 +33,8 @@ const nameOf = (route: Route) =>
         ? route.puzzle
         : route.screen === "match"
           ? `match ${route.board}`
+          : route.screen === "new-game"
+            ? `new game with ${route.opponent}`
           : (route.pack ?? "menu");
 
 /** Records what the stack asks of the browser's history. */
@@ -49,6 +51,9 @@ class FakeHistory implements StackHistory {
   }
   back() {
     this.calls.push("back");
+  }
+  go(delta: number) {
+    this.calls.push(`go ${delta}`);
   }
 }
 
@@ -183,6 +188,57 @@ test("back: the home screen has nowhere to go", async () => {
   deepEqual(shown(), ["home"]);
   deepEqual(slides, []);
   deepEqual(history.calls, ["replace index.html"]);
+});
+
+test("backTo: a screen further down is the browser's back that far - and its popstate pops everything above it", async () => {
+  const { disposed, history, slides, stack, shown } = setup();
+  await stack.start(HOME);
+  await stack.push(MENU);
+  await stack.push(PACK);
+  await stack.push(BOARD);
+  await stack.backTo(HOME);
+  equal(history.calls.at(-1), "go -3");
+  // Nothing moves until popstate.
+  deepEqual(shown(), [
+    "home (covered)",
+    "menu (covered)",
+    "tutorials (covered)",
+    "puzzle001",
+  ]);
+
+  await stack.popState({ depth: 0, route: HOME });
+  deepEqual(slides.at(-1), "pop puzzle001->home");
+  deepEqual(shown(), ["home"]);
+  deepEqual(disposed, ["menu", "tutorials", "puzzle001"]);
+});
+
+test("backTo: matches by screen, the nearest under the top, and never the top itself", async () => {
+  const { history, stack } = setup();
+  await stack.start(HOME);
+  await stack.push(MENU);
+  await stack.push(PACK);
+  await stack.push(BOARD);
+  // MENU and PACK are both challenges screens: PACK is the nearer.
+  await stack.backTo({ screen: "challenges", pack: "anything" });
+  equal(history.calls.at(-1), "go -1");
+  // The top is a challenges screen too, but going back never stays put.
+  const second = setup();
+  await second.stack.start(MENU);
+  await second.stack.push(PACK);
+  await second.stack.backTo(MENU);
+  equal(second.history.calls.at(-1), "go -1");
+});
+
+test("backTo: a screen that isn't on the stack is made afresh and slid in as a pop, in the same history entry", async () => {
+  const { disposed, history, slides, stack, shown, turns } = setup();
+  await stack.start(BOARD);
+  await stack.backTo(MENU);
+  deepEqual(slides, ["pop puzzle001->menu"]);
+  deepEqual(turns, ["show puzzle001", "hide puzzle001", "show menu"]);
+  deepEqual(shown(), ["menu"]);
+  deepEqual(disposed, ["puzzle001"]);
+  deepEqual(history.state, { depth: 0, route: MENU });
+  equal(history.calls.at(-1), "replace index.html?screen=challenges");
 });
 
 test("popState: the browser's forward slides the screen back in, without a new history entry", async () => {

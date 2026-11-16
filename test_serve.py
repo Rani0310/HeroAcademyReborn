@@ -107,6 +107,13 @@ class ServingTest(unittest.TestCase):
             "/HeroAcademySteam/data/database.xml",
             "/HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "/Payload/itactics.app/Puzzles/challengesCategories.xml",
+            # The knight avatar's team-colour mask, and the team picker's art.
+            "/HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+            "/HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
+            "/HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+            "/HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
+            "/HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+            "/HeroAcademySteam/data/UI/TF2a-Emblem-hd.png",
             # A match's address, and the boards it's played on.
             "/index.html?screen=match&board=0&team=humans",
             "/HeroAcademySteam/data/gameboards.xml",

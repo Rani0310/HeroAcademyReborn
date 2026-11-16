@@ -48,6 +48,9 @@ export const PATHS = {
   // loadGameBoards. The Steam copy: the iOS one is a symlink into a data/
   // folder the extraction doesn't have.
   gameboards: `${ASSET_ROOT}/gameboards.xml`,
+  // Any other file under data/ a data file names by its path there (a
+  // team's emblem, from civs.xml).
+  data: (path: string) => `${ASSET_ROOT}/${path}`,
   // Which challenges belong to which pack ("Meet the Dark Elves", ...) and
   // in what order - the challenge menu's whole structure, see challenges.ts.
   // The iOS copy, for the reason IOS_PUZZLE_ROOT gives.

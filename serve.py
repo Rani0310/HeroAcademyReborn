@@ -151,6 +151,27 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/GamesList-Divider-hd.png",
     "HeroAcademySteam/data/UI/Button-GamesList-Glow-hd.png",
     "HeroAcademySteam/data/UI/GamesListTab-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+    # The team picker (index.html's .select-team-*): its bars, the gradient
+    # over its emblems and the frame round the middle one, the Team Page
+    # and Buy buttons (BuyButton, pressed, and bought), the red Cancel
+    # button, Random's emblem, and each team's (civs.xml's largeEmblemImage).
+    "HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelectMiddleBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Gradient-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Highlight-hd.png",
+    "HeroAcademySteam/data/UI/BuyButton-hd.png",
+    "HeroAcademySteam/data/UI/BuyButtonPressed-hd.png",
+    "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/Hum-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/DE-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/DW-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/OR-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/TF2a-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/SH-Emblem-hd.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).

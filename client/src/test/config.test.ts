@@ -22,6 +22,7 @@ test("PATHS: data files resolve under the extracted app bundle root", () => {
     "HeroAcademySteam/data/Puzzles/challenge042.xml",
   );
   equal(PATHS.gameboards, "HeroAcademySteam/data/gameboards.xml");
+  equal(PATHS.data("UI/Hum-Emblem-hd.png"), "HeroAcademySteam/data/UI/Hum-Emblem-hd.png");
   // the one game-data file read from the iOS side - see config.ts
   equal(
     PATHS.challengeCategories,

@@ -34,11 +34,8 @@ export interface CreateGameActions {
    * "Validating Nickname..." indicator while it asks.
    */
   lookUp(nickname: string): Promise<Answer<string>>;
-  /**
-   * Opens the team picker for a game against `opponent`, or answers with
-   * what to tell the player instead (while the team picker isn't built).
-   */
-  pickTeam(opponent: string): string | undefined;
+  /** Opens the team picker for a game against `opponent`. */
+  pickTeam(opponent: string): void;
 }
 
 /** Builds Create Game from index.html's #create-game-template. */
@@ -83,8 +80,8 @@ export function createCreateGameScreen(
     field.blur();
     void actions.lookUp(nickname).then((answer) => {
       asking = false;
-      const message = answer.ok ? actions.pickTeam(answer.value) : answer.message;
-      if (message !== undefined) toast.show(message);
+      if (answer.ok) actions.pickTeam(answer.value);
+      else toast.show(answer.message);
     });
   });
 

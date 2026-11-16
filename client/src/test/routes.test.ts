@@ -109,6 +109,18 @@ test("routeFromSearch and routeUrl: Create Game's address, which reads back; its
   deepEqual(parentRoute({ screen: "create-game" }), { screen: "games" });
 });
 
+test("routeFromSearch and routeUrl: the team picker's address, for its opponent, which reads back; its back goes to Create Game", () => {
+  const route = { screen: "new-game", opponent: "Bob the Brave" } as const;
+  equal(
+    routeUrl(route),
+    "index.html?screen=new-game&opponent=Bob%20the%20Brave",
+  );
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]!), route);
+  // Without an opponent, it's no screen at all.
+  deepEqual(routeFromSearch("?screen=new-game"), { screen: "home" });
+  deepEqual(parentRoute(route), { screen: "create-game" });
+});
+
 test("parentRoute: a match goes home", () => {
   deepEqual(parentRoute({ screen: "match", board: 0, team: "humans" }), {
     screen: "home",

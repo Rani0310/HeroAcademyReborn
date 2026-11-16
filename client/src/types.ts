@@ -14,6 +14,8 @@ export interface CivInfo {
   name: string;
   id: number;
   actionsPerTurn: number;
+  /** Its `<largeEmblemImage>`, under data/ ("UI/Hum-Emblem-hd.png"): the team picker's emblem. Empty if it has none. */
+  emblem: string;
   /**
    * Every tile this civ's deck holds, expanded from its `<tileAllocation>`
    * (3 knights, 3 archers, ... 28 in all for the humans) - one entry per

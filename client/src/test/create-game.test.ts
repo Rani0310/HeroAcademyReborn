@@ -30,7 +30,6 @@ function createGame(
     ok: true,
     value: n,
   }),
-  picked: string | undefined = undefined,
 ) {
   mock.timers.enable({ apis: ["setTimeout"] });
   setBody(realTemplate());
@@ -48,7 +47,6 @@ function createGame(
       },
       pickTeam: (opponent) => {
         teams.push(opponent);
-        return picked;
       },
     },
     (sound) => sounds.push(sound),
@@ -207,17 +205,6 @@ test("Create Game: a player who can't be found, or any other problem, is said, a
   await settle();
   equal(toast(), "Invalid player name.");
   deepEqual(teams, []);
-  screen.dispose!();
-});
-
-test("Create Game: what the team picker answers is said", async () => {
-  const { screen, go, settle, toast } = createGame(
-    async (n) => ({ ok: true, value: n }),
-    "Picking a team isn't built yet.",
-  );
-  go("Bob");
-  await settle();
-  equal(toast(), "Picking a team isn't built yet.");
   screen.dispose!();
 });
 
