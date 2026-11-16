@@ -25,6 +25,7 @@ export type {
 export {
   inBounds,
   createUnit,
+  continueUnitIds,
   unitAt,
   enemyUnitsOf,
   cloneState,

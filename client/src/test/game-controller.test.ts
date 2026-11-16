@@ -17,6 +17,7 @@ import type {
 } from "@heroacademy/rules";
 import {
   GameController,
+  type SavedBoard,
   returnedTiles,
   submitGlowAlpha,
   SUBMIT_GLOW_HALF_SECONDS,
@@ -2458,7 +2459,13 @@ async function board(
   /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
   puppets: string[] = [],
   /** The constructor's own options, over the board's defaults (rng: always the first choice). */
-  options: { civName?: string; rng?: () => number; submit?: boolean } = {},
+  options: {
+    civName?: string;
+    rng?: () => number;
+    submit?: "ready" | "waiting";
+    player?: number;
+    opponentCivName?: string;
+  } = {},
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -5018,6 +5025,20 @@ test("dealing an opening hand fills the rack from the civ's whole deck and start
   ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
 });
 
+test("the away player's own civ is recognised from side 1's units, not the home side's, and deals from its deck", async () => {
+  const { game } = await board(
+    [placed("knight", 2, 2), placed("warrior", 6, 2, 1)],
+    {},
+    {},
+    [COUNCIL, ORCS],
+    {},
+    [],
+    { player: 1 },
+  );
+  game.dealOpeningHand();
+  equal(game.rack[0], "warrior");
+});
+
 test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
   const elves: CivInfo = {
     name: "elves",
@@ -5674,7 +5695,10 @@ test("a respawned unit waiting in the dock goes with the board sent, slot and al
   play(game, 0, 2, 2);
   const { board: sent, rack } = game.endTurnToSend();
   deepEqual(rack.slice(0, 2), ["trooper", "knight"]);
-  deepEqual(sent.dockUnits, [[0, JSON.parse(JSON.stringify(body))]]);
+  deepEqual(sent.dockUnits, {
+    0: [[0, JSON.parse(JSON.stringify(body))]],
+    1: [],
+  });
 });
 
 test("a respawned tile plays its Revived clip in the dock as it lands, sound and all, then rests", async () => {
@@ -9059,7 +9083,7 @@ const SUBMIT_ART = {
 async function submitBoard(
   art: Record<string, { w: number; h: number }> = SUBMIT_ART,
 ) {
-  const b = await board(STANDARD, {}, {}, [], art, [], { submit: true });
+  const b = await board(STANDARD, {}, {}, [], art, [], { submit: "ready" });
   const look = (frame: RenderState) => {
     const button = frame.submitButton!;
     return {
@@ -9161,7 +9185,8 @@ test("ending a turn to send it: the rack as it stands, the tiles put back throug
     koCountByType: {},
     stompCount: 0,
     gameOver: null,
-    dockUnits: [],
+    victoryPool: [],
+    dockUnits: { 0: [], 1: [] },
   });
   // Its own copy: the board can change on without changing what was sent.
   knight.hp = 1;
@@ -9206,6 +9231,217 @@ test("the turn sent: the server's topped-up rack comes out of the door into the 
     [1, 3, 4],
   );
   deepEqual(game.endTurnToSend().returned, []);
+});
+
+// --- an online game's sides and saved boards --------------------------------
+
+test("the away player plays side 1, on the right: their units are the ones they select, and it's their AP", async () => {
+  const { game, unit } = await board(STANDARD, {}, {}, [], {}, [], {
+    player: 1,
+  });
+  equal(game.game.activePlayer, 1);
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, null, "the home side's knight isn't theirs");
+  game.handleTileClick(3, 2);
+  equal(game.selectedUnit, unit("orc"));
+});
+
+test("the away player deploys into the right-hand zone, the unit on their side", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+    [],
+    {},
+    [],
+    { player: 1 },
+  );
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["8,0", "8,1", "8,2"]));
+  game.handleTileClick(8, 1);
+  const deployed = game.game.units.find((u) => u.x === 8 && u.y === 1)!;
+  deepEqual([deployed.typeName, deployed.player], ["knight", 1]);
+});
+
+test("the banners: You goes on the away player's own side, the right", async () => {
+  const { frames } = await board(
+    WITH_CRYSTAL,
+    {},
+    {},
+    [],
+    PLAYER_BANNER_ART,
+    [],
+    {
+      player: 1,
+    },
+  );
+  deepEqual(
+    sidesOf(frames.at(-1)!).map((s) => s.name),
+    ["[Opponent]", "[You]"],
+  );
+});
+
+test("on the opponent's turn the board shows their side's turn, Submit waiting", async () => {
+  const { game } = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "waiting",
+  });
+  equal(game.submitState, "waiting");
+  equal(game.game.activePlayer, 1);
+  const away = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "waiting",
+    player: 1,
+  });
+  equal(away.game.game.activePlayer, 0);
+});
+
+test("an online game names the opponent's civ outright: a body of theirs bursts with the orcs' own effect though nothing on the board says orcs - and with a civ civs.xml doesn't know, with nothing", async () => {
+  const burst = async (opponentCivName: string) => {
+    const { game, advance } = await board(
+      [placed("knight", 2, 2), placed("knight", 3, 2, 1, { knockedOut: true })],
+      {},
+      {},
+      [ORCS],
+      RAGE_ART,
+      ["knight", "warrior"],
+      { opponentCivName },
+    );
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    advance(310);
+    await settle();
+    return advance(0).castEffects.some((e) => e.x === 3 && e.y === 2);
+  };
+  equal(await burst("orcs"), true);
+  equal(await burst("goblins"), false);
+});
+
+test("the away player's opponent is the home side: with no civ named, it's recognised from side 0's units, so a home body they stomp bursts with the orcs' effect", async () => {
+  const { game, advance } = await board(
+    [
+      placed("warrior", 0, 0),
+      placed("knight", 3, 2, 0, { knockedOut: true }),
+      placed("knight", 2, 2, 1),
+    ],
+    {},
+    {},
+    [ORCS],
+    RAGE_ART,
+    ["knight", "warrior"],
+    { player: 1 },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(310);
+  await settle();
+  ok(advance(0).castEffects.some((e) => e.x === 3 && e.y === 2));
+});
+
+test("an online opponent's whole deck is loaded before play starts - the board their last turn left can hold any of it - but a challenge's enemy plays nothing, so only its units on the board are", async () => {
+  const orcs: CivInfo = { ...ORCS, deck: ["warrior", "shaman"] };
+  const shamanLoaded = async (options: { opponentCivName?: string }) => {
+    const fetched = recordFetches();
+    await board(
+      [...STANDARD, placed("warrior", 6, 2, 1)],
+      {},
+      {},
+      [orcs],
+      {},
+      ["warrior", "shaman"],
+      options,
+    );
+    return fetched.some((url) => url.endsWith("/test/shaman.Puppet"));
+  };
+  equal(await shamanLoaded({ opponentCivName: "orcs" }), true);
+  equal(await shamanLoaded({}), false, "the warrior says orcs all the same");
+});
+
+/** A board saved by the home player's game at the end of a turn: the knight walked, and a crystal is in the away side's pool. */
+async function savedBoard(): Promise<SavedBoard> {
+  const { game } = await board(WITH_CRYSTAL, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  return game.endTurnToSend().board as unknown as SavedBoard;
+}
+
+test("loading a saved board: its units, counts and victory pools, a fresh turn's AP on the player's own turn, and nothing to undo", async () => {
+  const saved = await savedBoard();
+  equal(saved.ap, 4);
+  equal(saved.victoryPool.length, 1);
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    PLAYER_BANNER_ART,
+    [],
+    {
+      submit: "ready",
+      player: 1,
+    },
+  );
+  game.loadBoard(saved);
+  deepEqual(game.game.units, saved.units);
+  equal(game.game.ap, 5);
+  equal(game.game.activePlayer, 1);
+  equal(game.canUndo(), false);
+  // The crystal counts in the away side's pool, as it did on the board it came from.
+  const sent = game.endTurnToSend().board as unknown as SavedBoard;
+  deepEqual(sent.victoryPool, saved.victoryPool);
+  deepEqual(
+    [sent.koCount, sent.stompCount, sent.koCountByType, sent.gameOver],
+    [saved.koCount, saved.stompCount, saved.koCountByType, saved.gameOver],
+  );
+  ok(frames.length > 0);
+});
+
+test("loading a saved board on the opponent's turn shows the AP they had left", async () => {
+  const saved = { ...(await savedBoard()), ap: 2 };
+  const { game } = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "waiting",
+  });
+  game.loadBoard(saved);
+  equal(game.game.ap, 2);
+  equal(game.game.activePlayer, 1);
+});
+
+test("a unit deployed onto a loaded board numbers past every loaded one", async () => {
+  const saved = await savedBoard();
+  const high = { ...saved.units[0]!, id: 100_000, x: 6, y: 4 };
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+    [],
+    {},
+    [],
+    { submit: "ready" },
+  );
+  game.loadBoard({ ...saved, units: [...saved.units, high] });
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const deployed = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  ok(deployed.id > 100_000);
+});
+
+test("loading a saved board: the player's own waiting dock units go back in their dock, and the opponent's are sent back untouched", async () => {
+  const saved = await savedBoard();
+  const mine = { ...saved.units[0]!, id: 9001 };
+  const theirs = { ...saved.units[0]!, id: 9002, player: 0 };
+  const { game } = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "ready",
+    player: 1,
+  });
+  game.loadBoard({ ...saved, dockUnits: { 0: [[3, theirs]], 1: [[2, mine]] } });
+  deepEqual(game.endTurnToSend().board.dockUnits, {
+    0: [[3, theirs]],
+    1: [[2, mine]],
+  });
+  // A board with no side's dock units listed has none.
+  const bare = await board(STANDARD, {}, {}, [], {}, [], { submit: "ready" });
+  bare.game.loadBoard({ ...saved, dockUnits: {} });
+  deepEqual(bare.game.endTurnToSend().board.dockUnits, { 0: [], 1: [] });
 });
 
 test("returnedTiles: what the chest holds beyond what was dealt, each as often", () => {
@@ -14070,6 +14306,41 @@ test("an icon wears the colours of the side carrying it", async () => {
     const maskOf = (u: Unit) => frame.helperIcons.get(u.id)![0]!.pose[1]!.image;
     ok(maskOf(b.unit("knight")));
     notEqual(maskOf(b.unit("knight")), maskOf(b.unit("orc")));
+  } finally {
+    await colours("<PlayerColors><home/><away/></PlayerColors>");
+  }
+});
+
+test("the away player's rack tiles wear the away side's colours, the same as their units on the board", async () => {
+  const colours = async (xml: string) => {
+    const ours = globalThis.fetch;
+    mockFetch(() => xml);
+    try {
+      await loadPlayerColors("colors.xml");
+    } finally {
+      globalThis.fetch = ours;
+    }
+  };
+  await colours(`<PlayerColors>
+    <home><color name="Blue" red="45" green="130" blue="200"/></home>
+    <away><color name="Red" red="234" green="50" blue="50"/></away>
+  </PlayerColors>`);
+  try {
+    const b = await board(
+      [placed("knight", 2, 2), placed("knight", 6, 2, 1)],
+      {},
+      { hand: ["knight"] },
+      [],
+      { ...PUPPET_ART, "test/body_Color.png": { w: 10, h: 10 } },
+      ["knight"],
+      { player: 1 },
+    );
+    const frame = b.advance(0);
+    const [home, away] = b.game.game.units;
+    const maskOf = (pose: PuppetPose | undefined) => pose![1]!.image;
+    ok(maskOf(frame.handPoses.get(0)));
+    equal(maskOf(frame.handPoses.get(0)), maskOf(frame.poses.get(away!.id)));
+    notEqual(maskOf(frame.handPoses.get(0)), maskOf(frame.poses.get(home!.id)));
   } finally {
     await colours("<PlayerColors><home/><away/></PlayerColors>");
   }

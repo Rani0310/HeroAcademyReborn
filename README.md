@@ -232,13 +232,21 @@ screen. The board is a screen of the stack too - see below.
   hour ago", "3 days ago") and when the game was made. Each row's art
   depends on its place in its section and whether it's the player's turn.
   Until avatars and colours can be picked, every player is the Council
-  knight, in Blue for the player and Red for the opponent. Create Game (in
+  knight in their side's colour: the game's creator is home, in Blue, and
+  the invited player away, in Red (the original keeps a home and an away
+  colour, `LocalPlayerHomeColor` and `LocalPlayerAwayColor`). Create Game (in
   the header, and "Create Your First Game" and the Create Game in "Start a
   Game!") opens Create Game, below. Tapping a game fetches it behind
-  "Loading Game..." and, on the player's turn, opens its board with the
-  original's battle cry (`gotoGame`): the game's board, the player's team,
-  and the tiles the server dealt them (`?screen=game&id=<id>`, whose back
-  goes to the games). Its Submit, bottom right where the original's sits
+  "Loading Game..." and opens its board with the original's battle cry
+  (`gotoGame`): the game's board, the player's team, and the tiles the
+  server dealt them (`?screen=game&id=<id>`, whose back goes to the
+  games), set out as the last turn left it. As in the original, the board
+  never turns round: home's units are on the left in Blue, away's on the
+  right in Red, and only "You" moves, onto the player's own banner; the
+  away player plays side 1, deploying on the right. On the player's turn
+  they get a fresh turn's AP; on the opponent's, the board shows the AP
+  the opponent had left, Submit is greyed, and the board is only to look
+  at. Its Submit, bottom right where the original's sits
   (41 points in, 25 up), plays its battle cry and asks to confirm ("Submit
   Turn" or Cancel, with "You have unspent action points!" when there are):
   confirmed, the turn ends (charges grow back, the turn's combo debuffs
@@ -247,15 +255,16 @@ screen. The board is a screen of the stack too - see below.
   greys out with the board only to look at. Out of AP, Submit's glow
   pulses, as the original's does. A send that fails asks again, saying
   why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
-  its grow-in, and the opponent seeing the board as it was left (next). An invitation the player hasn't answered opens the
+  its grow-in, and the opponent's turn played back (the board jumps to
+  how they left it). An invitation the player hasn't answered opens the
   team picker in its invitation form instead (the original's
   `gotoAcceptScreen`): titled "Invitation", headed "<name> has invited you
   to play", with Accept! (behind "Accepting") and Decline (behind
   "Declining", with no question asked), both going back to the games, and
   the line under it counting the other games with that player. A declined
   game says "your invitation was declined by" or "you declined to compete
-  with". A game that isn't the player's turn, Customize Your Team (the
-  store) and the other buttons show a "not built yet" toast. Not
+  with". A finished game, Customize Your Team (the store) and the other
+  buttons show a "not built yet" toast. Not
   built yet: the original keeps a section's tab in sight as the list
   scrolls, and says how a game won or given up ended (until the server
   records that, such a game says "not sure what happened with", the
@@ -470,15 +479,15 @@ anyone) is switched off.
 The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname, and see their games:
 
-| Request                   | Does                                                                          |
-| ------------------------- | ----------------------------------------------------------------------------- |
-| `GET /games`              | The player's games, the latest turn (or newest game) first                    |
-| `POST /games`             | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`           |
-| `GET /games/<id>`         | One of the player's games, with their own tiles: `{"game", "tiles"}`          |
-| `POST /games/<id>/accept` | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack     |
-| `POST /games/<id>/decline`| Declines its invitation: the game ends, declined                              |
-| `POST /games/<id>/turn`   | Takes a turn: `{"rack", "returned", "board"}`, topping the rack back up       |
-| `GET /players/<nickname>` | Looks a player up before a game with them, as the original's Create Game does |
+| Request                    | Does                                                                          |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `GET /games`               | The player's games, the latest turn (or newest game) first                    |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`           |
+| `GET /games/<id>`          | One of the player's games, with their own tiles: `{"game", "tiles"}`          |
+| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack     |
+| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                              |
+| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board"}`, topping the rack back up       |
+| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player

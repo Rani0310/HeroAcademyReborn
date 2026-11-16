@@ -9,6 +9,7 @@ import type {
 } from "@heroacademy/rules";
 import {
   createUnit,
+  continueUnitIds,
   refillHand,
   returnTileToChest,
   unitAt,
@@ -1341,6 +1342,24 @@ export interface BoardObserver {
 }
 
 /**
+ * The board as an online game's turn leaves it - GameController's
+ * endTurnToSend - and as a later turn's loadBoard puts it back. Its units
+ * keep the sides they're on (0 home, on the left; 1 away, on the right).
+ */
+export interface SavedBoard {
+  units: Unit[];
+  ap: number;
+  koCount: number;
+  koCountByType: Record<string, number>;
+  stompCount: number;
+  gameOver: GameState["gameOver"];
+  /** The ids of the units in each side's victory pool (#victoryPoolUnitIds). */
+  victoryPool: number[];
+  /** Each side's units waiting in its dock, by slot (#dockUnits), by side. */
+  dockUnits: Record<number, [number, Unit][]>;
+}
+
+/**
  * The tiles a turn put back into the chest through the door: what `chest`
  * holds now beyond what the server `dealt` it, each as often as it was put
  * back.
@@ -1850,6 +1869,14 @@ export class GameController {
   #submitGlowStartMs: number | null = null;
   /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
   #dealtDeck: string[] = [];
+  /** The side the person at this board plays (see the constructor's options.player). */
+  readonly #me: number;
+  /**
+   * The opponent's units waiting in their dock (see #dockUnits), by slot,
+   * as a board loaded from their game left them: kept to send back
+   * untouched with this player's turn, so they're still there on theirs.
+   */
+  #opponentDockUnits: [number, Unit][] = [];
   /**
    * Called once when a challenge's ending actually starts (see
    * #syncGameOverEffects), and again with null if an undo puts the game
@@ -1881,6 +1908,13 @@ export class GameController {
   #civ: CivInfo | null;
   /** Which team the other side fields, recognised the same way from its preplaced units - for a stomp's burst (ORC_STOMP_EFFECT). Null if nothing matched. */
   #enemyCiv: CivInfo | null;
+  /**
+   * The tiles the other side can play onto this board: an online game's
+   * opponent (the `opponentCivName` option) plays from their team's whole
+   * deck, so any of it can show up on the board this player loads. A
+   * challenge's enemy plays nothing - only its preplaced units show.
+   */
+  #opponentDeck: readonly string[];
   /**
    * The tile chest (the binary's own `TileChest`, which the door is the
    * on-screen form of): tiles this player owns that aren't dealt out yet.
@@ -1956,17 +1990,30 @@ export class GameController {
       civName?: string;
       rng?: Rng;
       observer?: BoardObserver;
-      /** An online game's board, with Submit to send each turn. */
-      submit?: boolean;
+      /**
+       * An online game's board, with Submit to send each turn: "ready" on
+       * the player's turn, "waiting" on the opponent's.
+       */
+      submit?: "ready" | "waiting";
+      /**
+       * Which side the person at this board plays: 0, on the left, in a
+       * challenge and for an online game's home player; 1, on the right,
+       * for its away player. The board never turns round for them (re/
+       * README "Sides").
+       */
+      player?: number;
+      /** The other side's civ, when it's known outright (an online game's) rather than recognised from the board. */
+      opponentCivName?: string;
     } = {},
   ) {
+    this.#me = options.player ?? HUMAN_PLAYER;
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
       settings,
       premiumTiles: puzzle.premiumTiles,
       trainHazard: database.get(TRAIN_HAZARD) ?? null,
       units: [],
-      activePlayer: HUMAN_PLAYER,
+      activePlayer: this.#me,
       ap: settings.actionPointsPerTurn,
       koCount: 0,
       koCountByType: {},
@@ -2007,21 +2054,28 @@ export class GameController {
     // fields dark elves against humans).
     this.#rng = options.rng ?? Math.random;
     this.#observer = options.observer;
-    this.#submit = options.submit ? "ready" : null;
+    this.#submit = options.submit ?? null;
+    // On the opponent's turn, it's their AP the board shows.
+    if (this.#submit === "waiting") this.game.activePlayer = 1 - this.#me;
     this.#civ = options.civName
       ? (civs.get(options.civName) ?? null)
       : inferCiv(civs.values(), [
           ...puzzle.preplace
-            .filter((p) => p.player === HUMAN_PLAYER)
+            .filter((p) => p.player === this.#me)
             .map((p) => p.name),
           ...puzzle.hand,
         ]);
-    this.#enemyCiv = inferCiv(
-      civs.values(),
-      puzzle.preplace
-        .filter((p) => p.player !== HUMAN_PLAYER)
-        .map((p) => p.name),
-    );
+    this.#enemyCiv = options.opponentCivName
+      ? (civs.get(options.opponentCivName) ?? null)
+      : inferCiv(
+          civs.values(),
+          puzzle.preplace
+            .filter((p) => p.player !== this.#me)
+            .map((p) => p.name),
+        );
+    this.#opponentDeck = options.opponentCivName
+      ? (this.#enemyCiv?.deck ?? [])
+      : [];
 
     for (const placement of puzzle.preplace) {
       const stats = database.get(placement.name);
@@ -2118,10 +2172,12 @@ export class GameController {
 
   /**
    * Every type of tile this board can ever show: the units on it, the
-   * rack, the chest, and the civ's whole deck (dealOpeningHand deals from
-   * that). start() loads everything these can need before the board goes
-   * live, so nothing is fetched mid-game - a load then shows as art and
-   * sound arriving late, and as stutter while it arrives.
+   * rack, the chest, the civ's whole deck (dealOpeningHand deals from
+   * that), and an online opponent's whole deck (#opponentDeck - a board
+   * the last turn left, loaded after start(), holds what they played).
+   * start() loads everything these can need before the board goes live,
+   * so nothing is fetched mid-game - a load then shows as art and sound
+   * arriving late, and as stutter while it arrives.
    */
   #boardTypeNames(): Set<string> {
     const names = new Set(this.game.units.map((u) => u.typeName));
@@ -2129,6 +2185,7 @@ export class GameController {
       ...this.#hand,
       ...this.#deck,
       ...(this.#civ?.deck ?? []),
+      ...this.#opponentDeck,
     ]) {
       if (typeName !== null) names.add(typeName);
     }
@@ -3579,7 +3636,7 @@ export class GameController {
     // Every tile on the rack, in the air toward it, or being dragged off it
     // belongs to the person playing, so they all wear that side's uniform -
     // the same colour the units those tiles deploy into are drawn in.
-    const handColor = playerColor(HUMAN_PLAYER);
+    const handColor = playerColor(this.#me);
     const inFlight = this.#slotsInFlight();
     this.#hand.forEach((typeName, i) => {
       if (typeName === null) return;
@@ -4098,7 +4155,7 @@ export class GameController {
         tint: color && colour ? tintedMask(color, colour) : null,
         // A challenge's two sides (0x47d324): the human, and whoever
         // they're up against.
-        name: lookupString(player === HUMAN_PLAYER ? "You" : "Opponent"),
+        name: lookupString(player === this.#me ? "You" : "Opponent"),
         number: bannerNumber(
           this.#victoryPool(player),
           this.game.settings.useVictoryHealthPool,
@@ -4170,7 +4227,7 @@ export class GameController {
       return held != null && !this.#database.get(held)?.notSelectable;
     }
     const unit = unitAt(this.game, x, y);
-    if (unit?.player !== HUMAN_PLAYER) return false;
+    if (unit?.player !== this.#me) return false;
     const stats = this.#database.get(unit.typeName);
     return !stats?.notSelectable && !stats?.selectableOnlyOnTileRack;
   }
@@ -4450,7 +4507,7 @@ export class GameController {
 
   /** How many units `player` still has, for its banner - see player-banner.ts's unitCount. Only the human holds tiles here, in the rack and the chest. */
   #unitCount(player: number): number {
-    const tiles = player === HUMAN_PLAYER ? [...this.#hand, ...this.#deck] : [];
+    const tiles = player === this.#me ? [...this.#hand, ...this.#deck] : [];
     return unitCount(
       this.game.units,
       player,
@@ -4587,7 +4644,7 @@ export class GameController {
             "IdleFull",
             localT,
             undefined,
-            playerColor(HUMAN_PLAYER),
+            playerColor(this.#me),
             this.#attachmentClock(puppet),
           ),
           slot: flight.slot,
@@ -4854,7 +4911,7 @@ export class GameController {
     if (!outcome || this.#gameOverStartMs === null) return null;
     let pick = this.#celebrations.get(unit.id);
     if (!pick) {
-      const winner = outcome === "victory" ? HUMAN_PLAYER : 1 - HUMAN_PLAYER;
+      const winner = outcome === "victory" ? this.#me : 1 - this.#me;
       let name: AnimName = "Cheer";
       if (unit.player !== winner) {
         const drawn = defeatedAnim(this.#rng());
@@ -4908,10 +4965,51 @@ export class GameController {
           koCountByType: this.game.koCountByType,
           stompCount: this.game.stompCount,
           gameOver: this.game.gameOver,
-          dockUnits: [...this.#dockUnits],
-        }),
+          victoryPool: [...this.#victoryPoolUnitIds],
+          dockUnits: {
+            [this.#me]: [...this.#dockUnits],
+            [1 - this.#me]: this.#opponentDockUnits,
+          },
+        } satisfies SavedBoard),
       ) as Turn["board"],
     };
+  }
+
+  /**
+   * Puts the board as an online game's last turn left it - endTurnToSend's
+   * board, from either player's game: its units, its counts, the units in
+   * each side's victory pool, and each side's units waiting in their dock
+   * (this player's back in their dock; the opponent's kept to send back
+   * with this player's turn). On this player's turn they get a fresh
+   * turn's AP, settings.xml's actionPointsPerTurn (the original's first
+   * turn too: its "First Turn AP" setting defaults to that, 0x455cd3); on
+   * the opponent's, the board shows the AP they had left. Units made from
+   * now on number past the loaded ones (rules' continueUnitIds), and
+   * there's nothing to undo.
+   */
+  loadBoard(board: SavedBoard): void {
+    const myTurn = this.#submit !== "waiting";
+    continueUnitIds(board.units);
+    this.#victoryPoolUnitIds = new Set(board.victoryPool);
+    this.#opponentDockUnits = board.dockUnits[1 - this.#me] ?? [];
+    this.#restore({
+      state: {
+        ...this.game,
+        units: board.units,
+        ap: myTurn ? this.game.settings.actionPointsPerTurn : board.ap,
+        koCount: board.koCount,
+        koCountByType: board.koCountByType,
+        stompCount: board.stompCount,
+        attackStreak: null,
+        gameOver: board.gameOver,
+        activePlayer: myTurn ? this.#me : 1 - this.#me,
+      },
+      hand: this.#hand,
+      deck: this.#deck,
+      dockUnits: new Map(board.dockUnits[this.#me] ?? []),
+      triggerCounts: this.engine.saveCounts(),
+    });
+    this.history.length = 0;
   }
 
   /**
@@ -5605,7 +5703,7 @@ export class GameController {
     const allyTarget = this.allyAbilityTargets.find((u) => u === clickedUnit);
 
     if (!selected) {
-      if (clickedUnit?.player === HUMAN_PLAYER) this.#select(clickedUnit);
+      if (clickedUnit?.player === this.#me) this.#select(clickedUnit);
     } else if (clickedUnit === selected) {
       this.#deselect();
     } else if (target) {
@@ -5616,7 +5714,7 @@ export class GameController {
       this.#allyAbility(selected, allyTarget);
     } else if (this.moveRange.has(`${x},${y}`)) {
       this.#move(selected, x, y);
-    } else if (clickedUnit?.player === HUMAN_PLAYER) {
+    } else if (clickedUnit?.player === this.#me) {
       this.#select(clickedUnit);
     } else {
       this.#deselect();
@@ -6069,7 +6167,7 @@ export class GameController {
         this.game,
         typeName,
         info,
-        HUMAN_PLAYER,
+        this.#me,
         this.#powerups,
       );
     }
@@ -6077,7 +6175,7 @@ export class GameController {
     const stats = this.#database.get(typeName);
     return unitDeployTiles(
       this.game,
-      HUMAN_PLAYER,
+      this.#me,
       this.#deployZone,
       !!stats?.deploysOntoBodies,
       !!stats?.deploysOnBoard,
@@ -6118,7 +6216,7 @@ export class GameController {
         y,
         typeName,
         info,
-        HUMAN_PLAYER,
+        this.#me,
         this.#powerups,
       )!;
       this.#consumeHandSlot(handIndex, cost);
@@ -6140,7 +6238,7 @@ export class GameController {
       const respawned = this.#dockUnits.get(handIndex);
       this.#consumeHandSlot(handIndex, cost);
       const before = positionsOf(this.game);
-      const unit = createUnit(typeName, stats, HUMAN_PLAYER, x, y);
+      const unit = createUnit(typeName, stats, this.#me, x, y);
       if (respawned) {
         // The original deploys the same entity it sent to the dock (see
         // #dockUnits): what the respawn left it with comes back with it.
@@ -6317,7 +6415,7 @@ export class GameController {
       this.game,
       { x, y },
       {
-        casterPlayer: HUMAN_PLAYER,
+        casterPlayer: this.#me,
         power: info.power,
         damageType: info.damageType,
         aoeRadius: info.aoeRadius,
@@ -6846,8 +6944,7 @@ export class GameController {
       this.ui.log(`${unit.typeName} is stomped!`);
     }
     const earnsAp = apForStomp([bodies[0]!], stomper) > 0;
-    const owner =
-      bodies[0]!.player === HUMAN_PLAYER ? this.#civ : this.#enemyCiv;
+    const owner = bodies[0]!.player === this.#me ? this.#civ : this.#enemyCiv;
     void this.#loadAndPushCastEffect(
       earnsAp
         ? AP_STOMP_EFFECT

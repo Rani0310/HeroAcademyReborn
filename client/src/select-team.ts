@@ -145,6 +145,8 @@ export function createSelectTeamScreen(
 
   const invitation = options.invitation ?? false;
   if (invitation) {
+    // The player accepting is away, so red, and the inviter home, blue.
+    element.classList.add("invitation");
     // viewDidLoad's type 4: the NavBar's title and the buttons' labels too.
     find(".select-team-title").textContent = "Invitation";
     find(".select-team-heading").textContent =

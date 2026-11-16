@@ -939,10 +939,16 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     equal(location.search, "?screen=game&id=g-1");
     const game = games.at(-1)!;
     const { screen, submit, ...options } = game.options;
+    // Ada made the game: home, on the left, her turn; Bob's team isn't
+    // picked yet, and there's no board before the first turn.
     deepEqual(options, {
       matchBoard: 2,
+      player: 0,
       civName: "orcs",
+      opponentCivName: undefined,
       tiles: ADAS_TILES,
+      board: null,
+      yourTurn: true,
     });
     equal(typeof submit, "function", "with Submit");
     game.load();
@@ -1042,6 +1048,30 @@ test("startApp: a game's Submit sends the turn to the games server behind Submit
   setSearch("");
 });
 
+test("startApp: a game on the opponent's turn opens its board to look at, Submit waiting", async () => {
+  const server = await gamesWithBob(() =>
+    Response.json({
+      game: { ...BOBS_GAME, turn: 1 },
+      tiles: ADAS_TILES,
+      board: null,
+    }),
+  );
+  try {
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const game = games.at(-1)!;
+    equal(game.options.yourTurn, false);
+    equal(typeof game.options.submit, "function");
+    game.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
 test("startApp: a game that can't be opened says why on your games: the server failing, an invitation not yet accepted, signed out (which forgets you)", async () => {
   const cases: [() => Response, string, boolean][] = [
     [
@@ -1051,8 +1081,12 @@ test("startApp: a game that can't be opened says why on your games: the server f
     ],
     [
       () =>
-        Response.json({ game: { ...BOBS_GAME, turn: 1 }, tiles: ADAS_TILES }),
-      "Watching a game that isn't your turn isn't built yet.",
+        Response.json({
+          game: { ...BOBS_GAME, complete: true },
+          tiles: ADAS_TILES,
+          board: null,
+        }),
+      "Looking back at a finished game isn't built yet.",
       true,
     ],
     [
@@ -1096,7 +1130,11 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
   };
   const server = fakeGamesServer((method, url) =>
     url === "/games/g-1"
-      ? Response.json({ game: fromSeatOne, tiles: ADAS_TILES })
+      ? Response.json({
+          game: fromSeatOne,
+          tiles: ADAS_TILES,
+          board: { seat: 0, board: { units: [], ap: 2 } },
+        })
       : url === "/games"
         ? Response.json({ games: [BOBS_GAME] })
         : new Response("", { status: 404 }),
@@ -1109,10 +1147,15 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     await settle();
     const game = games.at(-1)!;
     const { screen, submit, ...options } = game.options;
+    // Away, on the right, against Bob's orcs, on the board his turn left.
     deepEqual(options, {
       matchBoard: 2,
+      player: 1,
       civName: "humans",
+      opponentCivName: "orcs",
       tiles: ADAS_TILES,
+      board: { units: [], ap: 2 },
+      yourTurn: true,
     });
     equal(typeof submit, "function");
     game.load();

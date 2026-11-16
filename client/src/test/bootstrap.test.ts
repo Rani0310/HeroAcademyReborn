@@ -136,7 +136,9 @@ class FakeController {
     civName?: string;
     rng?: unknown;
     observer?: unknown;
-    submit?: boolean;
+    submit?: "ready" | "waiting";
+    player?: number;
+    opponentCivName?: string;
   };
   /** start(), dealOpeningHand() and dealTiles(), in the order they were called. */
   readonly lifecycle: string[] = [];
@@ -164,13 +166,8 @@ class FakeController {
     this.puzzle = args[6] as PuzzleData;
     this.ui = args[7] as DomUI;
     this.challengeId = args[8] as string;
-    this.options = args[15] as {
-      civName?: string;
-      rng?: unknown;
-      observer?: unknown;
-      submit?: boolean;
-    };
-    this.submitState = this.options.submit ? "ready" : null;
+    this.options = args[15] as FakeController["options"];
+    this.submitState = this.options.submit ?? null;
     FakeController.built.push(this);
   }
   /** Submit, as the board shows it, and the AP its confirmation reads. */
@@ -198,6 +195,9 @@ class FakeController {
   }
   dealTiles(rack: unknown, deck: unknown) {
     this.lifecycle.push(`deal ${JSON.stringify({ rack, deck })}`);
+  }
+  loadBoard(board: unknown) {
+    this.lifecycle.push(`load ${JSON.stringify(board)}`);
   }
   render() {
     this.renders++;
@@ -511,6 +511,44 @@ test("an online game's match: starts with the tiles its server dealt, rather tha
   running.stop();
 });
 
+test("an online game's board: played from the player's own side against the opponent's civ, on the board as the last turn left it - and on the opponent's turn, waiting", async () => {
+  const board = { units: [], ap: 3 };
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    opponentCivName: "humans",
+    player: 1,
+    tiles: { rack: ["axe"], deck: [] },
+    board: board as never,
+    yourTurn: false,
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(
+    [game.options.player, game.options.opponentCivName, game.options.submit],
+    [1, "humans", "waiting"],
+  );
+  // The board goes down once the tiles are dealt.
+  deepEqual(game.lifecycle, [
+    "start",
+    'deal {"rack":["axe"],"deck":[]}',
+    `load ${JSON.stringify(board)}`,
+  ]);
+  running.stop();
+
+  // No board yet (the first turn): nothing to load.
+  const fresh = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    board: null,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(fresh.game.lifecycle, ["start", 'deal {"rack":["axe"],"deck":[]}']);
+  equal(fresh.game.options.submit, undefined, "and no Submit without one");
+  fresh.running.stop();
+});
+
 test("a match on a board the file doesn't have: fails to load, saying which", async () => {
   await rejects(
     start({ matchBoard: 7, civName: "orcs" }),
@@ -642,7 +680,7 @@ test("Submit: an online game's board has it, and only that; pressed and let go, 
     const { running, game, input, shown, message, labels } = await onlineBoard(
       async () => "never",
     );
-    equal(game.options.submit, true);
+    equal(game.options.submit, "ready");
     equal(game.submitState, "ready");
     played.length = 0;
     input.down(700, 650);

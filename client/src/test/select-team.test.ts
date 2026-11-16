@@ -186,7 +186,12 @@ test("an invitation: titled Invitation, headed with who invited, Accept! and Dec
     currentGames: Promise.resolve(2),
   });
   equal(find(".select-team-title").textContent, "Invitation");
-  equal(find(".select-team-heading").textContent, "Bob has invited you to play");
+  // The player answering is away, red; the inviter home, blue (index.html).
+  ok(screen.element.classList.contains("invitation"));
+  equal(
+    find(".select-team-heading").textContent,
+    "Bob has invited you to play",
+  );
   equal(find(".select-team-subheading").textContent, "Select a Team!");
   equal(find(".select-team-create").textContent, "Accept!");
   equal(find(".select-team-cancel").textContent, "Decline");
@@ -232,6 +237,7 @@ test("an invitation's Decline turns it down - silently, and once at a time - rat
 test("the picker: headed for the opponent, the teams' emblems in civs.xml's order with Random in the middle, starting on Random", () => {
   const { screen, find, emblems, scales, name, trackLeft } = picker();
   equal(find(".select-team-title").textContent, "New Game");
+  ok(!screen.element.classList.contains("invitation"));
   equal(find(".select-team-heading").textContent, "Start game with Bob");
   equal(find(".select-team-subheading").textContent, "Select a Team!");
   deepEqual(

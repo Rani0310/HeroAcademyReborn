@@ -472,9 +472,11 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
   );
   // Bob hasn't picked a team yet.
   equal(src(mine, ".games-symbol.remote"), UNKNOWN_SYMBOL);
-  ok(mine.querySelector(".games-opponent-avatar"));
+  // Bob is away: red. Cyrano, who made his game, is home: blue.
+  ok(mine.querySelector(".games-opponent-avatar.away"));
 
   equal(text(waiting, ".games-opponent"), "Cyrano");
+  ok(waiting.querySelector(".games-opponent-avatar.home"));
   equal(text(waiting, ".games-status"), "impatiently awaiting");
   equal(text(waiting, ".games-last-move"), "Last move: About a minute ago");
   // A team civs.xml doesn't know has the unknown symbol too.
@@ -491,7 +493,7 @@ test("createGamesScreen: a game's row shows both teams' symbols, VS, the opponen
       "games-cell-title games-opponent",
       "games-symbol local",
       "games-symbol remote",
-      "games-opponent-avatar",
+      "games-opponent-avatar away",
       "games-status",
       "games-last-move",
       "games-created",
@@ -640,7 +642,7 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
     [...NOT_BUILT.values()],
     [
       ...expected.map(([, message]) => message),
-      "Watching a game that isn't your turn isn't built yet.",
+      "Looking back at a finished game isn't built yet.",
     ],
   );
   screen.dispose!();
@@ -699,12 +701,14 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
   equal(find(".toast").textContent, "");
 });
 
-test("openRoute: an opened game goes to its board on the player's turn once they've a team; an invitation they haven't answered, to the team picker; the rest to watch", () => {
+test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team; an invitation they haven't answered, to the team picker; a finished game, nowhere yet", () => {
   const tiles = { rack: ["axe"], deck: [] };
-  deepEqual(openRoute({ game: game({ id: "g-5" }), tiles }), {
-    screen: "game",
-    id: "g-5",
-  });
+  for (const turn of [0, 1]) {
+    deepEqual(openRoute({ game: game({ id: "g-5", turn }), tiles }), {
+      screen: "game",
+      id: "g-5",
+    });
+  }
   // Invited, on their turn or not: answering it comes first.
   for (const turn of [0, 1]) {
     deepEqual(
@@ -712,16 +716,15 @@ test("openRoute: an opened game goes to its board on the player's turn once they
       { screen: "invitation", id: "g-6" },
     );
   }
-  const watch = "Watching a game that isn't your turn isn't built yet.";
-  equal(openRoute({ game: game({ turn: 1 }), tiles }), watch);
-  equal(openRoute({ game: game({ complete: true }), tiles }), watch);
+  const finished = "Looking back at a finished game isn't built yet.";
+  equal(openRoute({ game: game({ complete: true }), tiles }), finished);
   // A declined invitation is finished, not still to answer.
   equal(
     openRoute({
       game: game({ you: 1, complete: true, outcome: "declined" }),
       tiles: null,
     }),
-    watch,
+    finished,
   );
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });

@@ -138,6 +138,16 @@ export function roundToFive(amount: number): number {
   return Math.floor(amount / 5 + 0.5) * 5;
 }
 
+/**
+ * Makes every unit made from now on number past each of `units`: for a
+ * board loaded from elsewhere (an online game's, saved by another player's
+ * game, which numbered its own units), so a unit deployed onto it never
+ * takes a number one already has.
+ */
+export function continueUnitIds(units: readonly { id: number }[]): void {
+  for (const unit of units) nextUnitId = Math.max(nextUnitId, unit.id + 1);
+}
+
 export function createUnit(
   typeName: string,
   stats: UnitStats,

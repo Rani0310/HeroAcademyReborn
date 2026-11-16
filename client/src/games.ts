@@ -29,7 +29,7 @@ export const NOT_BUILT = new Map([
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
   ["store", "The store isn't built yet."],
-  ["watch", "Watching a game that isn't your turn isn't built yet."],
+  ["finished", "Looking back at a finished game isn't built yet."],
 ]);
 
 /** The original's failedToFetchGame alert: the game couldn't be fetched. */
@@ -39,17 +39,16 @@ export const FAILED_TO_LOAD_GAME =
 /**
  * Where an opened game goes, as the original's gotoGame sends it: an
  * invitation the player hasn't answered (no team picked yet) to the team
- * picker to accept it (gotoAcceptScreen), and a game on their turn to its
- * board - or what stops it: the original shows the rest to watch, which
- * isn't built.
+ * picker to accept it (gotoAcceptScreen), and a game still going to its
+ * board - to play on their turn, to look at on the opponent's - or what
+ * stops it: a finished game, which isn't built.
  */
 export function openRoute({
   game,
   tiles,
 }: Pick<OpenedGame, "game" | "tiles">): Route | string {
-  if (game.complete) return NOT_BUILT.get("watch")!;
+  if (game.complete) return NOT_BUILT.get("finished")!;
   if (tiles === null) return { screen: "invitation", id: game.id };
-  if (game.turn !== game.you) return NOT_BUILT.get("watch")!;
   return { screen: "game", id: game.id };
 }
 
@@ -457,7 +456,11 @@ function rowContents(
         name,
         local,
         remote,
-        make("span", "games-opponent-avatar"),
+        // In the opponent's own colour: home's blue, away's red.
+        make(
+          "span",
+          `games-opponent-avatar ${opponent.seat === 0 ? "home" : "away"}`,
+        ),
         make("span", "games-status", statusText(game)),
         make("span", "games-last-move", lastMoveText(game, now)),
         make("span", "games-created", createdText(game, now)),

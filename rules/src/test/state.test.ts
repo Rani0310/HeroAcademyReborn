@@ -4,6 +4,7 @@ import { equal, deepEqual } from "node:assert/strict";
 import {
   roundToFive,
   createUnit,
+  continueUnitIds,
   cloneState,
   noteAction,
   maxHpGain,
@@ -18,6 +19,17 @@ test("roundToFive: nearest multiple of 5", () => {
   equal(roundToFive(250), 250);
   equal(roundToFive(2), 0);
   equal(roundToFive(3), 5);
+});
+
+test("continueUnitIds: units made after it number past every one given - and never back below what's been made already", () => {
+  const before = createUnit("u", unitStats(), 0, 0, 0).id;
+  continueUnitIds([{ id: before + 50 }, { id: before + 20 }]);
+  equal(createUnit("u", unitStats(), 0, 0, 0).id, before + 51);
+  // Lower numbers don't wind the count back.
+  continueUnitIds([{ id: 1 }]);
+  equal(createUnit("u", unitStats(), 0, 0, 0).id, before + 52);
+  continueUnitIds([]);
+  equal(createUnit("u", unitStats(), 0, 0, 0).id, before + 53);
 });
 
 test("createUnit: a partial starting HP is truncated, then rounded to a multiple of 5", () => {

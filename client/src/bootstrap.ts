@@ -26,7 +26,11 @@ import {
 import { loadStrings } from "./strings.js";
 import { loadPlayerColors } from "./player-colors.js";
 import { loadTexture, loadTextureManifest } from "./puppet-loader.js";
-import type { BoardObserver, GameController } from "./game-controller.js";
+import type {
+  BoardObserver,
+  GameController,
+  SavedBoard,
+} from "./game-controller.js";
 import { DomUI, backHref, mustGetElement } from "./dom-ui.js";
 import { PATHS, activePuzzleId } from "./config.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "./ap-wheel.js";
@@ -201,6 +205,17 @@ export interface GameOptions {
    * no Submit.
    */
   submit?: (turn: Turn) => Promise<Tiles | string>;
+  /**
+   * An online game's: whether it's the player's turn (the default). On the
+   * opponent's, the board only looks, its Submit greyed.
+   */
+  yourTurn?: boolean;
+  /** The side the player plays - see GameController's options.player. */
+  player?: number;
+  /** The other side's civ, for an online game (see GameController). */
+  opponentCivName?: string;
+  /** An online game's board as its last turn left it, put back once the board's set up; none before the first turn. */
+  board?: SavedBoard | null;
   /** The challenge tests' window on the board - see GameController's BoardObserver. */
   observer?: BoardObserver;
   /**
@@ -324,7 +339,14 @@ export async function startGame(
       civName: options.civName,
       rng: options.rng,
       observer: options.observer,
-      submit: options.submit !== undefined,
+      submit:
+        options.submit === undefined
+          ? undefined
+          : options.yourTurn === false
+            ? "waiting"
+            : "ready",
+      player: options.player,
+      opponentCivName: options.opponentCivName,
     },
   );
 
@@ -569,6 +591,7 @@ export async function startGame(
   // tiles the server dealt.
   if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
   else if (matchBoard !== undefined) game.dealOpeningHand();
+  if (options.board) game.loadBoard(options.board);
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 

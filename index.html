@@ -922,8 +922,10 @@
       }
 
       /* The opponent's avatar, 50 points at (291, 11), facing the player's
-         (drawn mirrored): for now everyone's knight, in the away side's
-         Red, drawn as the tab's avatar is (.games-avatar). */
+         (drawn mirrored): for now everyone's knight, in the opponent's
+         side's colour - the home side's Blue for the player who made the
+         game, the away side's Red for the one who accepted - drawn as the
+         tab's avatar is (.games-avatar). */
       .games-opponent-avatar {
         position: absolute;
         left: calc(291 * 2 * var(--u));
@@ -941,12 +943,18 @@
         background:
           url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
             100% 100%,
-          rgb(234, 50, 50);
+          var(--team-colour);
         background-blend-mode: multiply;
         -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
           0 0 / 100% 100%;
         mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
           0 / 100% 100%;
+      }
+      .games-opponent-avatar.home {
+        --team-colour: rgb(45, 130, 200);
+      }
+      .games-opponent-avatar.away {
+        --team-colour: rgb(234, 50, 50);
       }
 
       /* "Customize Your Team"'s picture, where a game's avatar goes, the
@@ -1590,6 +1598,14 @@
       .select-team-avatar.right {
         left: calc((32 + 408 * 2) * var(--u));
         --team-colour: rgb(234, 50, 50);
+      }
+      /* Answering an invitation, the player is the away side, red, and the
+         one who invited them home, blue. */
+      .select-team-screen.invitation .select-team-avatar.left {
+        --team-colour: rgb(234, 50, 50);
+      }
+      .select-team-screen.invitation .select-team-avatar.right {
+        --team-colour: rgb(45, 130, 200);
       }
       .select-team-avatar::after {
         content: "";
