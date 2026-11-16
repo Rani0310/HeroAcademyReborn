@@ -653,6 +653,31 @@ test("startApp: opened straight onto a board, it loads behind the indicator, and
   equal(game.stops, 1);
 });
 
+test("startApp: a match's address plays its board with its team, loading behind the indicator, and back goes home", async () => {
+  const { startApp } = await import("../app.js");
+  setBody(PAGE);
+  setSearch("screen=match&board=2&team=dwarves");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  ok(loadingShown());
+  deepEqual(frame(), []);
+
+  const game = games.at(-1)!;
+  const { screen, ...options } = game.options;
+  deepEqual(options, { matchBoard: 2, civName: "dwarves" });
+  game.load();
+  await settle();
+  ok(!loadingShown());
+  deepEqual(frame(), ["board"]);
+
+  screen!.leave();
+  await settle();
+  deepEqual(frame(), ["home"]);
+  equal(location.search, "");
+  equal(game.stops, 1);
+});
+
 test("startApp: a menu that won't load still opens, saying why", async () => {
   const { startApp } = await import("../app.js");
   restoreFetch();

@@ -84,6 +84,9 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/civs.xml",
     "HeroAcademySteam/data/settings.xml",
     "HeroAcademySteam/data/PlayerColors.xml",
+    # The boards a two-player match is played on - see data-loader.ts's
+    # loadGameBoards.
+    "HeroAcademySteam/data/gameboards.xml",
     # The named sound sets a PlaySound tag can ask for - see sound.ts.
     "HeroAcademySteam/data/sound/SoundSets.xml",
     "HeroAcademySteam/data/UI/HeroAcademyLogo.png",

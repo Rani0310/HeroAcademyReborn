@@ -1,10 +1,11 @@
 import { test, before, after, beforeEach, afterEach, mock } from "node:test";
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 
 import { startGame } from "../bootstrap.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { GameController } from "../game-controller.js";
 import type { DomUI } from "../dom-ui.js";
+import type { PuzzleData } from "../types.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
 import { PATHS } from "../config.js";
 import { contextFor } from "./test-setup.js";
@@ -65,6 +66,16 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
     <puzzle filename="puzzle002"/>
   </category>`,
   "api/textures": JSON.stringify({ sdOnly: [], colorMasks: [] }),
+  // Two boards: a match on the second plays it.
+  [PATHS.gameboards]: `<gameboards>
+    <board><Art>GameBoard03.pvr</Art></board>
+    <board>
+      <Art gridOffsetX="-2.0">GameBoard02.pvr</Art>
+      <deployZone><tile x="0" y="4"/></deployZone>
+      <premiumTiles><premiumTile type="Power" x="2" y="2"/></premiumTiles>
+      <preplace name="Crystal" x="7" y="2" player="1" victoryHealthPool="true"/>
+    </board>
+  </gameboards>`,
 };
 const PUZZLE = "<puzzle><board/><script/></puzzle>";
 
@@ -112,7 +123,10 @@ class FakeController {
   readonly anchorPoints: Map<string, { x: number; y: number }>;
   readonly ui: DomUI;
   readonly challengeId: string;
+  readonly puzzle: PuzzleData;
   readonly options: { civName?: string; rng?: unknown; observer?: unknown };
+  /** start() and dealOpeningHand(), in the order they were called. */
+  readonly lifecycle: string[] = [];
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
   boardLocked = false;
   started = false;
@@ -132,6 +146,7 @@ class FakeController {
   constructor(...args: unknown[]) {
     this.canvas = args[0] as HTMLCanvasElement;
     this.anchorPoints = args[5] as Map<string, { x: number; y: number }>;
+    this.puzzle = args[6] as PuzzleData;
     this.ui = args[7] as DomUI;
     this.challengeId = args[8] as string;
     this.options = args[15] as {
@@ -143,6 +158,10 @@ class FakeController {
   }
   async start() {
     this.started = true;
+    this.lifecycle.push("start");
+  }
+  dealOpeningHand() {
+    this.lifecycle.push("deal");
   }
   render() {
     this.renders++;
@@ -397,7 +416,59 @@ test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the St
   equal(game.ui.overlay, document.getElementById("dialog-overlay"));
   equal(game.options.civName, "dwarves");
   equal(game.options.observer, observer);
+  // A puzzle's tiles are its own: nothing is dealt.
+  deepEqual(game.lifecycle, ["start"]);
   stop();
+});
+
+test("a match: plays gameboards.xml's board, fielding its team, which is dealt its opening rack once the board's set up", async () => {
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+
+  // The board itself, with none of a puzzle's script, tiles or teams.
+  deepEqual(game.puzzle, {
+    boardArt: { file: "GameBoard02", gridOffsetX: -2, gridOffsetY: 0 },
+    deployZone: [{ x: 0, y: 4, player: 0 }],
+    premiumTiles: [{ type: "Power", x: 2, y: 2 }],
+    preplace: [
+      {
+        name: "Crystal",
+        x: 7,
+        y: 2,
+        player: 1,
+        healthFraction: 1,
+        knockedOut: false,
+        enraged: false,
+        victoryHealthPool: true,
+        equip: [],
+      },
+    ],
+    includeTeams: [],
+    hand: [],
+    script: { onStart: [] },
+  });
+  equal(game.options.civName, "orcs");
+  deepEqual(game.lifecycle, ["start", "deal"]);
+  // Not a challenge: named for its board, with no puzzle file and no card
+  // (nothing looks up where a win would lead).
+  equal(game.challengeId, "gameboards.xml board 1");
+  ok(!fetched.some((url) => url.startsWith("HeroAcademySteam/data/Puzzles/")));
+  ok(!fetched.includes(PATHS.challengeCategories));
+  equal(game.onGameOver, null);
+
+  running.stop();
+  equal(game.disposed, 1);
+});
+
+test("a match on a board the file doesn't have: fails to load, saying which", async () => {
+  await rejects(
+    start({ matchBoard: 7, civName: "orcs" }),
+    new Error("gameboards.xml has no board 7"),
+  );
+  deepEqual(FakeController.built, []);
 });
 
 test("a dev rig: a loading screen that arrives after the board doesn't draw over it", async () => {

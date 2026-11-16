@@ -1,4 +1,5 @@
-// A challenge's board, a screen of the app (see app.ts). The iPad app pushes
+// A board - a challenge's, or a two-player match's - as a screen of the app
+// (see app.ts). The iPad app pushes
 // its board onto the same navigation stack as its menus, fully built before
 // it slides in (see re/README.md "iOS board loading"): so this resolves only
 // once the game is loaded and its first frame drawn, and the stack slides
@@ -14,9 +15,12 @@ export type StartGame = (options: GameOptions) => Promise<RunningGame>;
 /** Where a board screen can go: back, or on to another board in its place. */
 export type BoardActions = Omit<BoardScreen, "element">;
 
+/** Which game a board screen plays: a puzzle, or a match on a game board, and the team fielded - see GameOptions. */
+export type BoardGame = Pick<GameOptions, "puzzleId" | "matchBoard" | "civName">;
+
 /**
- * Builds `puzzle`'s board from `template` (index.html's #board-template)
- * and starts its game with `start`. Its back button, and the "Back" on the
+ * Builds `game`'s board from `template` (index.html's #board-template)
+ * and starts it with `start`. Its back button, and the "Back" on the
  * card a win brings up, both `leave`; the card's "Next Challenge" has it
  * `replaceWith` the next board. Leaving the stack stops the game.
  *
@@ -26,7 +30,7 @@ export type BoardActions = Omit<BoardScreen, "element">;
  */
 export async function createBoardScreen(
   template: HTMLTemplateElement,
-  puzzle: string,
+  game: BoardGame,
   actions: BoardActions,
   start: StartGame,
 ): Promise<Screen> {
@@ -35,7 +39,7 @@ export async function createBoardScreen(
   ) as HTMLElement;
   try {
     const { stop } = await start({
-      puzzleId: puzzle,
+      ...game,
       screen: { element, ...actions },
     });
     return { element, dispose: stop };

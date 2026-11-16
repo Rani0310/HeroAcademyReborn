@@ -37,7 +37,7 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   const replacedWith: Route[] = [];
   const screen = await createBoardScreen(
     template(),
-    "challenge082",
+    { puzzleId: "challenge082" },
     {
       leave: () => leaves++,
       replaceWith: (route) => replacedWith.push(route),
@@ -64,6 +64,24 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   equal(stops, 1);
 });
 
+test("a match's board: its game board and team are what its game starts with", async () => {
+  const started: GameOptions[] = [];
+  const screen = await createBoardScreen(
+    template(),
+    { matchBoard: 4, civName: "orcs" },
+    { leave: () => {}, replaceWith: () => {} },
+    async (options) => {
+      started.push(options);
+      return { stop: () => {} } as unknown as RunningGame;
+    },
+  );
+
+  equal(started.length, 1);
+  const { screen: inScreen, ...game } = started[0];
+  deepEqual(game, { matchBoard: 4, civName: "orcs" });
+  equal(inScreen!.element, screen.element);
+});
+
 test("a board that won't load: says why in its dialog box, and a tap there leaves", async () => {
   const errors: unknown[] = [];
   mock.method(console, "error", (error: unknown) => errors.push(error));
@@ -71,7 +89,7 @@ test("a board that won't load: says why in its dialog box, and a tap there leave
   let leaves = 0;
   const screen = await createBoardScreen(
     template(),
-    "challenge999",
+    { puzzleId: "challenge999" },
     { leave: () => leaves++, replaceWith: () => {} },
     async () => {
       throw failure;

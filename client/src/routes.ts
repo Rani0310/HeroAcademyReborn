@@ -19,7 +19,17 @@ export type Route =
    * (an old challenge.html link, a dev rig's puzzle), whose back goes to
    * the list of divisions instead.
    */
-  | { screen: "board"; pack: string | null; puzzle: string };
+  | { screen: "board"; pack: string | null; puzzle: string }
+  /**
+   * A two-player match on gameboards.xml's board `board` (0-based, in the
+   * file's order), the player fielding the civs.xml team named `team`.
+   * Only reached by its address for now: the Create Game screens that
+   * lead to it aren't built yet.
+   */
+  | { screen: "match"; board: number; team: string };
+
+/** The team a match's address fields when it names none: civs.xml's first. */
+export const DEFAULT_MATCH_TEAM = "humans";
 
 /** The screen `search` (a `location.search`) addresses. Anything unrecognised is the home screen. */
 export function routeFromSearch(search: string): Route {
@@ -39,6 +49,15 @@ export function routeFromSearch(search: string): Route {
       puzzle: params.get("id") ?? DEFAULT_PUZZLE,
     };
   }
+  if (screen === "match") {
+    // A board number that isn't one shows up as the board screen's "Failed
+    // to load" message, rather than quietly playing some other board.
+    return {
+      screen: "match",
+      board: Number(params.get("board") ?? 0),
+      team: params.get("team") ?? DEFAULT_MATCH_TEAM,
+    };
+  }
   return { screen: "home" };
 }
 
@@ -47,6 +66,9 @@ export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
   if (route.screen === "games") return "index.html?screen=games";
   if (route.screen === "settings") return "index.html?screen=settings";
+  if (route.screen === "match") {
+    return `index.html?screen=match&board=${route.board}&team=${encodeURIComponent(route.team)}`;
+  }
   const pack =
     route.pack === null ? "" : `&pack=${encodeURIComponent(route.pack)}`;
   if (route.screen === "board") {
@@ -58,12 +80,16 @@ export function routeUrl(route: Route): string {
 /**
  * The screen `route`'s back button leads to: a board goes back to the
  * division it's in, a division up to the list of divisions, that list (and
- * the games and settings screens) to the home screen, and the home screen
- * has none.
+ * the games and settings screens, and a match) to the home screen, and the
+ * home screen has none.
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
-  if (route.screen === "games" || route.screen === "settings") {
+  if (
+    route.screen === "games" ||
+    route.screen === "settings" ||
+    route.screen === "match"
+  ) {
     return { screen: "home" };
   }
   if (route.screen === "board") {

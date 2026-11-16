@@ -107,6 +107,9 @@ class ServingTest(unittest.TestCase):
             "/HeroAcademySteam/data/database.xml",
             "/HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "/Payload/itactics.app/Puzzles/challengesCategories.xml",
+            # A match's address, and the boards it's played on.
+            "/index.html?screen=match&board=0&team=humans",
+            "/HeroAcademySteam/data/gameboards.xml",
             # The player banners' art and their names' font.
             "/HeroAcademySteam/data/UI/PlayerBanner-hd.png",
             "/HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
@@ -216,6 +219,7 @@ class ExportTest(unittest.TestCase):
             "rules/dist/index.js",
             "assets/dist/index.js",
             "HeroAcademySteam/data/database.xml",
+            "HeroAcademySteam/data/gameboards.xml",
             "HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
             "Payload/itactics.app/BlambotFXProLightBB.ttf",

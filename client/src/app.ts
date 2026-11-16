@@ -123,16 +123,20 @@ export function startApp(startBoard: StartGame): ScreenStack {
           playPressSound,
         );
       case "board":
+      case "match":
         // The indicator's label comes out of the string table, which loads
         // with the menu.
         await menu;
         // Built behind the "Loading Game..." indicator, over whatever was
         // on screen, then slid in finished (see board-screen.ts) - or, for
-        // Next Challenge, put in the old board's place.
+        // Next Challenge, put in the old board's place. A match's board
+        // loads the same way.
         return hud.during(
           createBoardScreen(
             template("board-template"),
-            route.puzzle,
+            route.screen === "board"
+              ? { puzzleId: route.puzzle }
+              : { matchBoard: route.board, civName: route.team },
             {
               leave: () => void stack.back(),
               replaceWith: (next) => void stack.replace(next),

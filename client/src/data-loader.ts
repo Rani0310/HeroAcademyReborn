@@ -35,6 +35,7 @@ import type {
   BoardArt,
   ChallengeCategory,
   CivInfo,
+  GameBoard,
   PowerupInfo,
   PremiumTileInfo,
   ProjectileSpec,
@@ -899,7 +900,31 @@ export async function loadSettings(url: string): Promise<GameSettings> {
 export async function loadPuzzle(url: string): Promise<PuzzleData> {
   const doc = await fetchXML(url);
   const root = doc.documentElement;
-  const boardEl = requiredChild(root, "board");
+  return {
+    includeTeams: children(root, "includeTeam").map((el) => text(el)),
+    ...parseBoard(requiredChild(root, "board")),
+    hand: parseHand(root),
+    script: parseScript(requiredChild(root, "script")),
+  };
+}
+
+/**
+ * Loads gameboards.xml: the boards a two-player match is played on, in the
+ * file's order. Each `<board>` is a puzzle's `<board>`, and the original
+ * reads both with the one routine (`ProtoGameBoard`'s load, FUN_004914c0,
+ * called for this file by FUN_004a91a0 - see re/README.md), so they share
+ * parseBoard here too.
+ */
+export async function loadGameBoards(url: string): Promise<GameBoard[]> {
+  const doc = await fetchXML(url);
+  return children(doc.documentElement, "board").map(parseBoard);
+}
+
+/**
+ * One `<board>`: its art, the units it starts with, its premium squares
+ * and its deploy zone.
+ */
+function parseBoard(boardEl: Element): GameBoard {
   const boardArt = parseBoardArt(boardEl);
 
   const preplace = children(boardEl, "preplace").map((el) => ({
@@ -939,15 +964,7 @@ export async function loadPuzzle(url: string): Promise<PuzzleData> {
       }))
     : [];
 
-  return {
-    includeTeams: children(root, "includeTeam").map((el) => text(el)),
-    boardArt,
-    preplace,
-    premiumTiles,
-    hand: parseHand(root),
-    deployZone,
-    script: parseScript(requiredChild(root, "script")),
-  };
+  return { boardArt, preplace, premiumTiles, deployZone };
 }
 
 /**

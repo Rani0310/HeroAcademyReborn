@@ -44,6 +44,10 @@ export const PATHS = {
   loadingScreen: "HeroAcademySteam/html/UI/LoadingScreen_Full.png",
   strings: `${STRINGS_ROOT}/Localizable.strings`,
   puzzle: (name: string) => `${ASSET_ROOT}/Puzzles/${name}.xml`,
+  // The boards a two-player match is played on - see data-loader.ts's
+  // loadGameBoards. The Steam copy: the iOS one is a symlink into a data/
+  // folder the extraction doesn't have.
+  gameboards: `${ASSET_ROOT}/gameboards.xml`,
   // Which challenges belong to which pack ("Meet the Dark Elves", ...) and
   // in what order - the challenge menu's whole structure, see challenges.ts.
   // The iOS copy, for the reason IOS_PUZZLE_ROOT gives.

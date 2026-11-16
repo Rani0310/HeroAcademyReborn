@@ -20,6 +20,7 @@ import {
   loadPuppetUpgrades,
   loadSettings,
   loadPuzzle,
+  loadGameBoards,
   loadUnitSounds,
 } from "./data-loader.js";
 import { loadStrings } from "./strings.js";
@@ -36,6 +37,7 @@ import { lookupString } from "./strings.js";
 import { routeUrl } from "./routes.js";
 import type { Route } from "./routes.js";
 import type { Rng } from "@heroacademy/rules";
+import type { GameBoard, PuzzleData } from "./types.js";
 
 /**
  * How long after a win the end-of-challenge buttons appear. The
@@ -165,6 +167,13 @@ export interface BoardScreen {
 export interface GameOptions {
   /** Which puzzle file to load; defaults to the page's own ?id= (see config.ts). */
   puzzleId?: string;
+  /**
+   * Play a two-player match on gameboards.xml's board at this index
+   * (0-based, in the file's order) instead of a puzzle - see
+   * loadGameBoards. The player fields `civName`'s team, dealt an opening
+   * rack from its deck, and there's no end-of-challenge card.
+   */
+  matchBoard?: number;
   /** Field this civ rather than recognising one from the board - see GameController. */
   civName?: string;
   /** Seeded randomness for deck deals, so a rig can replay one. */
@@ -188,11 +197,16 @@ export async function startGame(
   Controller: typeof GameController,
   options: GameOptions = {},
 ): Promise<RunningGame> {
-  const { screen } = options;
+  const { screen, matchBoard } = options;
   const root = screen?.element ?? document;
   const ui = new DomUI(root);
   const canvas = mustGetElement("board", root) as HTMLCanvasElement;
-  const challengeId = options.puzzleId ?? activePuzzleId();
+  // A match isn't a challenge: this only names its board in the log. Its
+  // board has no script, so nothing in it can win and save it as one.
+  const challengeId =
+    matchBoard === undefined
+      ? (options.puzzleId ?? activePuzzleId())
+      : `gameboards.xml board ${matchBoard}`;
   const loading = screen ? null : showLoadingScreen(canvas);
   const leave = screen
     ? () => screen.leave()
@@ -232,11 +246,15 @@ export async function startGame(
     loadSettings(PATHS.settings),
     loadAuras(PATHS.settings),
     loadPremiumTileInfo(PATHS.settings),
-    loadPuzzle(PATHS.puzzle(challengeId)),
+    matchBoard === undefined
+      ? loadPuzzle(PATHS.puzzle(challengeId))
+      : loadGameBoards(PATHS.gameboards).then((boards) =>
+          matchPuzzle(boards, matchBoard),
+        ),
     loadCivs(PATHS.civs),
     // Where the end card leads, read now so the card needs nothing fetched
-    // when it comes up.
-    resolveEnding(challengeId),
+    // when it comes up. A match has no card.
+    matchBoard === undefined ? resolveEnding(challengeId) : null,
     // Populates the palettes player-colors.ts's playerColor() reads each
     // side's uniform colour from; nothing samples a pose before
     // game.start() below.
@@ -450,9 +468,14 @@ export async function startGame(
   canvas.addEventListener("pointerup", endPress);
   canvas.addEventListener("pointercancel", endPress);
 
-  const cancelEnding = wireEndingChoices(game, ui, screen, ending);
+  const cancelEnding = ending
+    ? wireEndingChoices(game, ui, screen, ending)
+    : () => {};
 
   await game.start();
+  // A match starts the way the deck test rig does: the team's whole deck
+  // into the chest, then the rack filled from it.
+  if (matchBoard !== undefined) game.dealOpeningHand();
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 
@@ -474,6 +497,17 @@ export async function startGame(
       game.dispose();
     },
   };
+}
+
+/**
+ * gameboards.xml's board `index` as the puzzle GameController plays: the
+ * board itself, with no script (a match has no goals or hints) and no fixed
+ * tiles (the player's come from their team's deck - see startGame).
+ */
+function matchPuzzle(boards: GameBoard[], index: number): PuzzleData {
+  const board = boards[index];
+  if (!board) throw new Error(`gameboards.xml has no board ${index}`);
+  return { ...board, includeTeams: [], hand: [], script: { onStart: [] } };
 }
 
 /**

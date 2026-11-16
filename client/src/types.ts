@@ -397,6 +397,16 @@ export interface PuzzleData {
 }
 
 /**
+ * One of gameboards.xml's boards, which a two-player match is played on:
+ * the same `<board>` a puzzle file has, read by the same parser (see
+ * data-loader.ts's loadGameBoards).
+ */
+export type GameBoard = Pick<
+  PuzzleData,
+  "boardArt" | "preplace" | "premiumTiles" | "deployZone"
+>;
+
+/**
  * One pack of challenges from challengesCategories.xml - the "Meet the
  * Dark Elves" / "Meet the Tribe" / ... divisions the challenge menu is
  * built out of. `puzzleIds` is the file's own ordering, which is not the

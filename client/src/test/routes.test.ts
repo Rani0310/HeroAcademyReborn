@@ -1,7 +1,15 @@
 import { test } from "node:test";
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 
-import { parentRoute, routeFromSearch, routeUrl } from "../routes.js";
+import {
+  DEFAULT_MATCH_TEAM,
+  parentRoute,
+  routeFromSearch,
+  routeUrl,
+} from "../routes.js";
+import type { Route } from "../routes.js";
+
+type Match = Extract<Route, { screen: "match" }>;
 
 test("routeFromSearch: your games, settings, the challenge menu, a division of it, a board, or else home", () => {
   deepEqual(routeFromSearch("?screen=games"), { screen: "games" });
@@ -71,6 +79,34 @@ test("routeUrl: a board's address, which routeFromSearch reads back", () => {
     routeUrl({ screen: "board", pack: null, puzzle: "sandbox humans" }),
     "index.html?screen=board&id=sandbox%20humans",
   );
+});
+
+test("routeFromSearch: a match - its board and team, the first board and civs.xml's first team when left out", () => {
+  deepEqual(routeFromSearch("?screen=match&board=5&team=tf2a"), {
+    screen: "match",
+    board: 5,
+    team: "tf2a",
+  });
+  deepEqual(routeFromSearch("?screen=match"), {
+    screen: "match",
+    board: 0,
+    team: "humans",
+  });
+  equal(DEFAULT_MATCH_TEAM, "humans");
+  // Not a board number: left for the board screen to refuse.
+  ok(Number.isNaN((routeFromSearch("?screen=match&board=x") as Match).board));
+});
+
+test("routeUrl: a match's address, which routeFromSearch reads back", () => {
+  const match = { screen: "match", board: 3, team: "dark elves" } as const;
+  equal(routeUrl(match), "index.html?screen=match&board=3&team=dark%20elves");
+  deepEqual(routeFromSearch(routeUrl(match).split("index.html")[1]), match);
+});
+
+test("parentRoute: a match goes home", () => {
+  deepEqual(parentRoute({ screen: "match", board: 0, team: "humans" }), {
+    screen: "home",
+  });
 });
 
 test("parentRoute: a board goes back to its division, or to the divisions when it has none", () => {

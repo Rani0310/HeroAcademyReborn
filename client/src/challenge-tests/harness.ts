@@ -654,7 +654,7 @@ async function openBoard(
   let running: RunningGame | undefined;
   const screen = await createBoardScreen(
     templateFromIndexHtml(),
-    puzzleId,
+    { puzzleId },
     {
       leave: () => exits.push("leave"),
       replaceWith: (route) => exits.push(route),

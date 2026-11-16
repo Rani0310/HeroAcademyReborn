@@ -278,6 +278,17 @@ screen. The board is a screen of the stack too - see below.
   `challenge.html` only forwards old `?id=` links here, with no division,
   so their back button goes to the list of divisions.
 
+  A two-player match's board is the same screen, at
+  `index.html?screen=match&board=<n>&team=<civ>`: `board` is one of the
+  seven boards in `gameboards.xml` (0-6, in the file's order; 0 when left
+  out) and `team` a `civs.xml` name (`humans`, `darkelves`, `dwarves`,
+  `orcs`, `tf2a` or `shaolin`; `humans` when left out). It sets up both
+  sides' crystals, the premium squares and both deploy zones, and deals
+  the team's opening rack from its deck. So far only the first player's
+  first turn can be played: the other team, End Turn handing over and a
+  winner are the next rounds, and nothing in the menus leads here yet.
+  Its back button goes home.
+
   The screen is nothing but the board, letterboxed in the same 1024x768
   box as the menus (see "One screen"): no title, no
   AP/KO line, no log pane. Those were scaffolding from before the board
