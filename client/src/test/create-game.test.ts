@@ -201,6 +201,7 @@ test("Create Game: a player who can't be found, or any other problem, is said, a
   const { screen, teams, go, settle, toast } = createGame(async () => ({
     ok: false,
     message: "Invalid player name.",
+    signedOut: false,
   }));
   go("Nobody");
   await settle();
@@ -228,7 +229,7 @@ test("Create Game: a second Go while the first is still being asked about asks n
   go("Bob");
   go("Bob");
   deepEqual(asked, ["Bob"]);
-  answer({ ok: false, message: "Invalid player name." });
+  answer({ ok: false, message: "Invalid player name.", signedOut: false });
   await settle();
   go("Bob");
   deepEqual(asked, ["Bob", "Bob"]);

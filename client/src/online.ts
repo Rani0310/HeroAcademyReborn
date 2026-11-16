@@ -7,7 +7,14 @@ import { accessToken, type SignInDeps } from "./account.js";
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
 export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
 
-export type Answer<T> = { ok: true; value: T } | { ok: false; message: string };
+export type Answer<T> =
+  | { ok: true; value: T }
+  | {
+      ok: false;
+      message: string;
+      /** Whether it's because the player isn't signed in any more: only signing in again helps. */
+      signedOut: boolean;
+    };
 
 /** The original's notLoggedIn alert: no tokens, or the server no longer takes them. */
 export const NOT_LOGGED_IN = "Not logged in.";
@@ -42,11 +49,9 @@ async function call<T>(
 ): Promise<Answer<T>> {
   const token = await accessToken(deps);
   if (!token.ok) {
-    return {
-      ok: false,
-      message:
-        token.reason === "signed-out" ? NOT_LOGGED_IN : FAILED_TO_CONNECT,
-    };
+    return token.reason === "signed-out"
+      ? signedOut()
+      : { ok: false, message: FAILED_TO_CONNECT, signedOut: false };
   }
   let response: Response;
   try {
@@ -58,10 +63,10 @@ async function call<T>(
       },
     });
   } catch {
-    return { ok: false, message: FAILED_TO_CONNECT };
+    return { ok: false, message: FAILED_TO_CONNECT, signedOut: false };
   }
   if (response.ok) return { ok: true, value: read(await response.json()) };
-  if (response.status === 401) return { ok: false, message: NOT_LOGGED_IN };
+  if (response.status === 401) return signedOut();
   // A refusal carries the server's words for it; anything else (a server
   // error, or a page that isn't the API's) is the server failing.
   const body = (await response.json().catch(() => null)) as {
@@ -73,5 +78,11 @@ async function call<T>(
       response.status < 500 && typeof body?.message === "string"
         ? body.message
         : FAILED_TO_CONNECT,
+    signedOut: false,
   };
+}
+
+/** The original's notLoggedIn: the player isn't signed in any more. */
+function signedOut(): { ok: false; message: string; signedOut: true } {
+  return { ok: false, message: NOT_LOGGED_IN, signedOut: true };
 }

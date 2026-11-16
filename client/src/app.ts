@@ -13,6 +13,7 @@ import {
   signInFailedMessage,
   type SignInStart,
   rememberedPlayer,
+  rememberedTokens,
   rememberPlayer,
   rememberTokens,
   signIn,
@@ -43,8 +44,10 @@ export function startApp(startBoard: StartGame): ScreenStack {
   listenForPresses();
   const hud = loadingHud(mustGetElement("loading-hud"));
   // Who's signed in, kept here too: a browser that won't store it still
-  // gets to its games after signing in, until the page closes.
-  let player = rememberedPlayer();
+  // gets to its games after signing in, until the page closes. A player
+  // remembered without tokens to play online with (signed in before the
+  // game kept them, or signed out by the server since) isn't signed in.
+  let player = rememberedTokens() ? rememberedPlayer() : null;
   let signingIn = false;
 
   /**
@@ -126,10 +129,20 @@ export function startApp(startBoard: StartGame): ScreenStack {
               {
                 back: () => void stack.back(),
                 lookUp: (nickname) =>
-                  hud.during(
-                    lookUpPlayer(browserSignInDeps(), nickname),
-                    "Validating Nickname...",
-                  ),
+                  hud
+                    .during(
+                      lookUpPlayer(browserSignInDeps(), nickname),
+                      "Validating Nickname...",
+                    )
+                    .then((answer) => {
+                      // Signed out on the server: so here too, and Play
+                      // will ask to sign in again.
+                      if (!answer.ok && answer.signedOut) {
+                        player = null;
+                        forgetPlayer();
+                      }
+                      return answer;
+                    }),
                 pickTeam: () => "Picking a team isn't built yet.",
               },
               playPressSound,

@@ -65,7 +65,11 @@ test("lookUpPlayer: a refusal is the server's own words for it", async () => {
     const { deps } = server(() =>
       Response.json({ error: "x", message }, { status }),
     );
-    deepEqual(await lookUpPlayer(deps, "Someone"), { ok: false, message });
+    deepEqual(await lookUpPlayer(deps, "Someone"), {
+      ok: false,
+      message,
+      signedOut: false,
+    });
   }
 });
 
@@ -74,6 +78,7 @@ test("lookUpPlayer: not logged in with no tokens, or when the server won't take 
   deepEqual(await lookUpPlayer(none.deps, "Bob"), {
     ok: false,
     message: NOT_LOGGED_IN,
+    signedOut: true,
   });
   deepEqual(none.requests, []);
   equal(NOT_LOGGED_IN, "Not logged in.");
@@ -86,6 +91,7 @@ test("lookUpPlayer: not logged in with no tokens, or when the server won't take 
   deepEqual(await lookUpPlayer(rejected.deps, "Bob"), {
     ok: false,
     message: NOT_LOGGED_IN,
+    signedOut: true,
   });
 
   // A renewal the server refuses signs the player out too.
@@ -96,6 +102,7 @@ test("lookUpPlayer: not logged in with no tokens, or when the server won't take 
   deepEqual(await lookUpPlayer(refused.deps, "Bob"), {
     ok: false,
     message: NOT_LOGGED_IN,
+    signedOut: true,
   });
   equal(refused.requests.length, 1, "only the renewal");
 });
@@ -121,6 +128,7 @@ test("lookUpPlayer: an unreachable or failing server is the original's failed-to
     deepEqual(await lookUpPlayer(deps, "Bob"), {
       ok: false,
       message: FAILED_TO_CONNECT,
+      signedOut: false,
     });
   }
 
@@ -132,6 +140,7 @@ test("lookUpPlayer: an unreachable or failing server is the original's failed-to
   deepEqual(await lookUpPlayer(deps, "Bob"), {
     ok: false,
     message: FAILED_TO_CONNECT,
+    signedOut: false,
   });
   equal(requests.length, 1, "only the renewal");
 });

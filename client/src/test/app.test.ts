@@ -340,14 +340,25 @@ function fakeSignIn(options: { blocked?: boolean } = {}) {
   };
 }
 
-/** Starts the app at `search`, with `player` (or nobody) signed in on this browser. */
+/** Tokens good for the next hour, as signing in leaves. */
+const freshTokens = () =>
+  JSON.stringify({
+    access: "at-1",
+    refresh: "rt-1",
+    expiresAt: Date.now() + 3600_000,
+  });
+
+/** Starts the app at `search`, with `player` (or nobody) signed in on this browser, and their tokens. */
 async function startSignedIn(
   search: string,
   player: { id: string; nickname: string } | null,
 ) {
   const { startApp } = await import("../app.js");
   clearStorage();
-  if (player) localStorage.setItem(PLAYER_KEY, JSON.stringify(player));
+  if (player) {
+    localStorage.setItem(PLAYER_KEY, JSON.stringify(player));
+    localStorage.setItem(TOKENS_KEY, freshTokens());
+  }
   setBody(PAGE);
   setSearch(search);
   window.history.replaceState(null, "", location.href);
@@ -497,14 +508,6 @@ test("startApp: the gear opens settings, whose Login and Create Account open the
 
 test("startApp: Create Game opens from your games; Go looks the nickname up on the games server behind Validating Nickname..., then says the team picker isn't built yet", async () => {
   await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
-  localStorage.setItem(
-    TOKENS_KEY,
-    JSON.stringify({
-      access: "at-1",
-      refresh: "rt-1",
-      expiresAt: Date.now() + 3600_000,
-    }),
-  );
   (top().querySelector("[data-action=create-game]") as HTMLElement).click();
   await settle();
   deepEqual(frame(), [`games "Ada_99's Games" (covered)`, 'create-game "Create a Game"']);
@@ -552,6 +555,90 @@ test("startApp: Create Game opens from your games; Go looks the nickname up on t
   await settle();
   deepEqual(frame(), [`games "Ada_99's Games"`]);
   clearStorage();
+});
+
+test("startApp: a player remembered without tokens to play online with isn't signed in: Play brings up the sign-in window", async () => {
+  // As someone who signed in before the game kept its tokens.
+  const { startApp } = await import("../app.js");
+  clearStorage();
+  localStorage.setItem(
+    PLAYER_KEY,
+    JSON.stringify({ id: "id-1", nickname: "Ada_99" }),
+  );
+  setBody(PAGE);
+  setSearch("");
+  window.history.replaceState(null, "", location.href);
+  startApp(startBoard);
+  await settle();
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+});
+
+test("startApp: Create Game, told by the server the player isn't signed in any more, says so and forgets them, so Play asks again", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { error: "not-signed-in", message: "Not logged in." },
+      { status: 401 },
+    )) as typeof fetch;
+  try {
+    (top().querySelector(".create-game-field") as HTMLInputElement).value =
+      "Bob";
+    (top().querySelector("form") as HTMLFormElement).requestSubmit();
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  equal(top().querySelector(".toast")!.textContent, "Not logged in.");
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  equal(localStorage.getItem(TOKENS_KEY), null);
+
+  // Back through the games to the home screen, where Play signs in again.
+  (top().querySelector(".create-game-back") as HTMLElement).click();
+  await settle();
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  setSearch("");
+});
+
+test("startApp: Create Game's other problems leave the player signed in", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json(
+      { error: "no-such-player", message: "Invalid player name." },
+      { status: 404 },
+    )) as typeof fetch;
+  try {
+    (top().querySelector(".create-game-field") as HTMLInputElement).value =
+      "Nobody";
+    (top().querySelector("form") as HTMLFormElement).requestSubmit();
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  equal(top().querySelector(".toast")!.textContent, "Invalid player name.");
+  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+  clearStorage();
+  setSearch("");
 });
 
 test("startApp: Create Game's address, signed out, opens the home screen in its place", async () => {
