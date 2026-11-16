@@ -34,9 +34,11 @@ export interface Game {
   /** When the last turn was sent, or null before the first. */
   lastTurnAt: Date | null;
   complete: boolean;
+  /** How a finished game ended: "declined" when the invited player turned it down; null while it's going. */
+  outcome: Outcome | null;
   /** The asking player's own seat. */
   you: number;
-  /** Seat 0 started the game and moves first; seat 1 was invited. */
+  /** Seat 0 started the game; seat 1 was invited, and moves first. */
   players: GamePlayer[];
 }
 
@@ -64,6 +66,9 @@ export function dealOpening(
   return { rack: dealt.hand, deck: dealt.deck };
 }
 
+/** How a game ended. */
+export type Outcome = "declined";
+
 export type StartResult =
   | { ok: true; game: Game }
   | { ok: false; problem: "no-such-player" | "yourself" };
@@ -72,8 +77,10 @@ export type StartResult =
  * Starts a game on `board` between `creatorId`, playing `team` with
  * `tiles` dealt from it, and the player whose nickname is `opponent` (any
  * case, as nicknames are unique ignoring it). The creator takes seat 0 and
- * the first turn, as in the original, whose board opens for the creator
- * the moment the game exists.
+ * the invited player seat 1, and the first turn is the invited player's:
+ * the user's call (2026-11-16). The original's server set whose turn it
+ * was, and it's gone; the Steam build opening the creator's board as soon
+ * as the game exists hints the creator went first there.
  */
 export async function startGame(
   db: Database,
@@ -90,7 +97,8 @@ export async function startGame(
   const id = randomUUID();
   await db.transaction(async (tx) => {
     await tx.query(
-      "INSERT INTO games (id, board, creation_method) VALUES ($1, $2, 'custom')",
+      `INSERT INTO games (id, board, creation_method, current_turn_player)
+       VALUES ($1, $2, 'custom', 1)`,
       [id, board],
     );
     await tx.query(
@@ -144,6 +152,78 @@ export async function openGame(
   return { game, tiles: rack === null ? null : { rack, deck: deck! } };
 }
 
+export type AnswerResult =
+  | { ok: true; game: Game }
+  | { ok: false; problem: "no-such-game" | "not-invited" };
+
+/**
+ * Accepts the invitation to game `id` for `accountId`, playing `team` with
+ * `tiles` dealt from it: the original's acceptGameWorker. Only the invited
+ * player can, once, while the game hasn't ended.
+ */
+export async function acceptGame(
+  db: Database,
+  accountId: string,
+  id: string,
+  team: string,
+  tiles: Tiles,
+): Promise<AnswerResult> {
+  const { rows } = await db.query(
+    `UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
+     FROM games g
+     WHERE ${INVITED_STILL} RETURNING p.seat`,
+    [
+      id,
+      accountId,
+      team,
+      JSON.stringify(tiles.rack),
+      JSON.stringify(tiles.deck),
+    ],
+  );
+  return answered(db, accountId, id, rows.length > 0);
+}
+
+/**
+ * Declines the invitation to game `id` for `accountId`: the original's
+ * declineGameWorker. The game ends, declined. As for accepting, only the
+ * invited player can, while it's still an invitation.
+ */
+export async function declineGame(
+  db: Database,
+  accountId: string,
+  id: string,
+): Promise<AnswerResult> {
+  const { rows } = await db.query(
+    `UPDATE games SET is_complete = true, outcome = 'declined'
+     WHERE id = $1 AND EXISTS (
+       SELECT 1 FROM game_players p, games g WHERE ${INVITED_STILL}
+     ) RETURNING id`,
+    [id, accountId],
+  );
+  return answered(db, accountId, id, rows.length > 0);
+}
+
+/**
+ * The invitation to game $1 that account $2 can still answer: they're in
+ * it with no team yet - which only the invited player can be, the creator
+ * having picked theirs to make it - in a game that hasn't ended.
+ */
+const INVITED_STILL = `p.game_id = g.id AND g.id = $1 AND p.account_id = $2
+  AND p.team IS NULL AND NOT g.is_complete`;
+
+/** The game after an answer (`took`: whether it was one that could be given), or why it couldn't be. */
+async function answered(
+  db: Database,
+  accountId: string,
+  id: string,
+  took: boolean,
+): Promise<AnswerResult> {
+  const game = await findGame(db, accountId, id);
+  if (!game) return { ok: false, problem: "no-such-game" };
+  if (!took) return { ok: false, problem: "not-invited" };
+  return { ok: true, game };
+}
+
 type GameRow = {
   id: string;
   board: number;
@@ -153,6 +233,7 @@ type GameRow = {
   turn_count: number;
   last_turn_at: Date | null;
   is_complete: boolean;
+  outcome: Outcome | null;
   you: number;
 };
 
@@ -186,6 +267,7 @@ async function gamesOf(
     turnCount: game.turn_count,
     lastTurnAt: game.last_turn_at,
     complete: game.is_complete,
+    outcome: game.outcome,
     you: game.you,
     players: players
       .filter((player) => player.game_id === game.id)

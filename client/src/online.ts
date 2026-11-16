@@ -53,6 +53,8 @@ export interface OnlineGame {
   turnCount: number;
   lastTurnAt: string | null;
   complete: boolean;
+  /** How a finished game ended: "declined" when the invited player turned it down; null while it's going. */
+  outcome: "declined" | null;
   /** The asking player's own seat. */
   you: number;
   players: { seat: number; nickname: string; team: string | null }[];
@@ -131,6 +133,41 @@ export function startOnlineGame(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ opponent, team }),
     },
+    (body) => (body as { game: OnlineGame }).game,
+  );
+}
+
+/**
+ * Accepts the invitation to game `id`, playing `team` (a civs.xml name):
+ * the original's Accept! (acceptGameWorker). The server deals the
+ * player's rack from that team's deck.
+ */
+export function acceptOnlineGame(
+  deps: ServerDeps,
+  id: string,
+  team: string,
+): Promise<Answer<OnlineGame>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/accept`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team }),
+    },
+    (body) => (body as { game: OnlineGame }).game,
+  );
+}
+
+/** Declines the invitation to game `id`: the original's Decline (declineGameWorker). */
+export function declineOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<OnlineGame>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/decline`,
+    { method: "POST" },
     (body) => (body as { game: OnlineGame }).game,
   );
 }

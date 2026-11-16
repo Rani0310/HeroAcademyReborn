@@ -4,7 +4,9 @@ import { createAccount, type Account } from "../accounts.js";
 import { openDatabase, type Database } from "../database.js";
 import { makeRng } from "@heroacademy/rules";
 import {
+  acceptGame,
   dealOpening,
+  declineGame,
   findGame,
   listGames,
   openGame,
@@ -80,7 +82,7 @@ describe("games", () => {
   }
 
   describe("startGame", () => {
-    it("starts a game on the board given: the creator in seat 0 with their team and the first turn, the opponent invited to seat 1", async () => {
+    it("starts a game on the board given: the creator in seat 0 with their team, the opponent invited to seat 1 with the first turn", async () => {
       const before = Date.now();
       const game = await started(ada, "Bob-the-Brave", "darkelves", 5);
       assert.match(
@@ -96,10 +98,11 @@ describe("games", () => {
           createdAt: undefined,
           board: 5,
           method: "custom",
-          turn: 0,
+          turn: 1,
           turnCount: 0,
           lastTurnAt: null,
           complete: false,
+          outcome: null,
           you: 0,
           players: [
             { seat: 0, nickname: "Ada_99", team: "darkelves" },
@@ -224,6 +227,97 @@ describe("games", () => {
         rack: ["a", null, null],
         deck: [],
       });
+    });
+  });
+
+  describe("answering an invitation", () => {
+    const BOBS: Tiles = { rack: ["orc", null], deck: ["potion"] };
+
+    it("accepts it for the invited player: their team and their tiles, still their move", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      const result = await acceptGame(db, bob.id, game.id, "orcs", BOBS);
+      assert.ok(result.ok);
+      assert.deepEqual(result.game, {
+        ...game,
+        you: 1,
+        players: [
+          { seat: 0, nickname: "Ada_99", team: "humans" },
+          { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+        ],
+      });
+      assert.equal(result.game.turn, 1);
+      assert.deepEqual((await openGame(db, bob.id, game.id))!.tiles, BOBS);
+      // Ada's are her own still.
+      assert.deepEqual((await openGame(db, ada.id, game.id))!.tiles, TILES);
+    });
+
+    it("declines it for the invited player: the game ends, declined, for both of them", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      const result = await declineGame(db, bob.id, game.id);
+      assert.ok(result.ok);
+      assert.deepEqual(result.game, {
+        ...game,
+        you: 1,
+        complete: true,
+        outcome: "declined",
+      });
+      assert.deepEqual(await findGame(db, ada.id, game.id), {
+        ...game,
+        complete: true,
+        outcome: "declined",
+      });
+      // Bob's seat is left without a team or tiles.
+      assert.equal((await openGame(db, bob.id, game.id))!.tiles, null);
+    });
+
+    it("answers only once: after accepting or declining, neither can be done", async () => {
+      const accepted = await started(ada, "Bob-the-Brave");
+      assert.ok((await acceptGame(db, bob.id, accepted.id, "orcs", BOBS)).ok);
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      for (const id of [accepted.id, declined.id]) {
+        assert.deepEqual(await acceptGame(db, bob.id, id, "orcs", BOBS), {
+          ok: false,
+          problem: "not-invited",
+        });
+        assert.deepEqual(await declineGame(db, bob.id, id), {
+          ok: false,
+          problem: "not-invited",
+        });
+      }
+      // Declining a game Bob had accepted changes nothing.
+      assert.equal((await findGame(db, bob.id, accepted.id))!.complete, false);
+    });
+
+    it("lets only the invited player answer: not the one who made it, nor anyone else", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      assert.deepEqual(await acceptGame(db, ada.id, game.id, "orcs", BOBS), {
+        ok: false,
+        problem: "not-invited",
+      });
+      assert.deepEqual(await declineGame(db, ada.id, game.id), {
+        ok: false,
+        problem: "not-invited",
+      });
+      for (const result of [
+        await acceptGame(db, cy.id, game.id, "orcs", BOBS),
+        await declineGame(db, cy.id, game.id),
+        await acceptGame(db, bob.id, "not-a-game", "orcs", BOBS),
+      ]) {
+        assert.deepEqual(result, { ok: false, problem: "no-such-game" });
+      }
+      // Nothing changed.
+      assert.deepEqual(await findGame(db, ada.id, game.id), game);
+      assert.equal((await openGame(db, bob.id, game.id))!.tiles, null);
+    });
+
+    it("answers only an invitation to that game, not another's", async () => {
+      const one = await started(ada, "Bob-the-Brave");
+      const two = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, one.id)).ok);
+      assert.equal((await findGame(db, bob.id, two.id))!.complete, false);
+      assert.ok((await acceptGame(db, bob.id, two.id, "orcs", BOBS)).ok);
+      assert.equal((await findGame(db, bob.id, one.id))!.players[1].team, null);
     });
   });
 

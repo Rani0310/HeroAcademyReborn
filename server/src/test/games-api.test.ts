@@ -159,7 +159,7 @@ describe("the games API", () => {
     await database.stop();
   });
 
-  it("starts a game against a nickname: the board picked from all of gameboards.xml's, the creator in seat 0 to move first", async () => {
+  it("starts a game against a nickname: the board picked from all of gameboards.xml's, the creator in seat 0, the opponent in seat 1 to move first", async () => {
     const { status, body, headers } = await start(ada, {
       opponent: "bob-the-brave",
       team: "orcs",
@@ -174,10 +174,11 @@ describe("the games API", () => {
     assert.deepEqual(rest, {
       board: 4,
       method: "custom",
-      turn: 0,
+      turn: 1,
       turnCount: 0,
       lastTurnAt: null,
       complete: false,
+      outcome: null,
       you: 0,
       players: [
         { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -375,13 +376,15 @@ describe("the games API", () => {
       ["/games", "PUT", "GET, POST"],
       ["/games", "DELETE", "GET, POST"],
       ["/games/some-game", "POST", "GET"],
+      ["/games/some-game/accept", "GET", "POST"],
+      ["/games/some-game/decline", "PUT", "POST"],
     ]) {
       const response = await call(path, ada, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
       assert.equal(response.headers.get("allow"), allow);
       assert.equal(response.body.error, "method-not-allowed");
     }
-    for (const path of ["/games/", "/games/a/b"]) {
+    for (const path of ["/games/", "/games/a/b", "/games/a/accept/c"]) {
       const response = await call(path, ada);
       assert.equal(response.status, 404, path);
       assert.deepEqual(response.body, {
@@ -389,6 +392,155 @@ describe("the games API", () => {
         message: "There's nothing here.",
       });
     }
+  });
+
+  it("accepts an invitation for the invited player: their team, and a rack dealt from its deck", async () => {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const accepted = await call(`/games/${body.game.id}/accept`, bob, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.headers.get("cache-control"), "no-store");
+    assert.deepEqual(accepted.body, {
+      game: {
+        ...body.game,
+        you: 1,
+        players: [
+          { seat: 0, nickname: "Ada_99", team: "humans" },
+          { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+        ],
+      },
+    });
+    const { tiles } = (await call(`/games/${body.game.id}`, bob)).body;
+    assert.equal(tiles.rack.length, 3);
+    assert.deepEqual(
+      [...tiles.rack, ...tiles.deck].sort(),
+      [...DATA.decks.get("orcs")!].sort(),
+    );
+    // Once only.
+    const again = await call(`/games/${body.game.id}/accept`, bob, {
+      method: "POST",
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(again.status, 409);
+    assert.deepEqual(again.body, {
+      error: "not-invited",
+      message: "That game isn't an invitation you can answer.",
+    });
+  });
+
+  it("declines an invitation for the invited player: the game ends, declined, for both", async () => {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const declined = await call(`/games/${body.game.id}/decline`, bob, {
+      method: "POST",
+    });
+    assert.equal(declined.status, 200);
+    assert.deepEqual(declined.body, {
+      game: { ...body.game, you: 1, complete: true, outcome: "declined" },
+    });
+    assert.deepEqual((await call("/games", ada)).body.games[0], {
+      ...body.game,
+      complete: true,
+      outcome: "declined",
+    });
+    const again = await call(`/games/${body.game.id}/decline`, bob, {
+      method: "POST",
+    });
+    assert.equal(again.status, 409);
+    assert.equal(again.body.error, "not-invited");
+  });
+
+  it("refuses answers that can't be given: from the one who made it, to a game not theirs, without a team or with one civs.xml hasn't", async () => {
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const id = body.game.id;
+    const post = (path: string, account: Account, data?: string) =>
+      call(path, account, { method: "POST", body: data });
+    const cases: [
+      Promise<{ status: number; body: any }>,
+      number,
+      string,
+      string,
+    ][] = [
+      [
+        post(`/games/${id}/accept`, ada, JSON.stringify({ team: "orcs" })),
+        409,
+        "not-invited",
+        "That game isn't an invitation you can answer.",
+      ],
+      [
+        post(`/games/${id}/decline`, ada),
+        409,
+        "not-invited",
+        "That game isn't an invitation you can answer.",
+      ],
+      [
+        post(`/games/${id}/accept`, cy, JSON.stringify({ team: "orcs" })),
+        404,
+        "no-such-game",
+        "That game isn't one of yours.",
+      ],
+      [
+        post(`/games/${id}/decline`, cy),
+        404,
+        "no-such-game",
+        "That game isn't one of yours.",
+      ],
+      [
+        post(`/games/${id}/accept`, bob, JSON.stringify({})),
+        400,
+        "bad-request",
+        "Accepting a game needs a team.",
+      ],
+      [
+        post(`/games/${id}/accept`, bob, JSON.stringify({ team: "pirates" })),
+        400,
+        "no-such-team",
+        "There's no team by that name.",
+      ],
+      [
+        post(`/games/${id}/accept`, bob, "{"),
+        400,
+        "bad-request",
+        "That request isn't JSON.",
+      ],
+    ];
+    for (const [response, status, error, message] of cases) {
+      const { status: got, body: refusal } = await response;
+      assert.equal(got, status, message);
+      assert.deepEqual(refusal, { error, message });
+    }
+    // None of it touched the invitation: Bob can still accept.
+    const accepted = await post(
+      `/games/${id}/accept`,
+      bob,
+      JSON.stringify({ team: "orcs" }),
+    );
+    assert.equal(accepted.status, 200);
+  });
+
+  it("answers an invitation only for someone signed in, and lets the game's site ask first", async () => {
+    const response = await call("/games/some-game/accept", null, {
+      method: "POST",
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(response.status, 401);
+    const asked = await fetch(`${base}/games/some-game/decline`, {
+      method: "OPTIONS",
+      headers: { origin: GAME_SITE },
+    });
+    assert.equal(asked.status, 204);
+    assert.equal(asked.headers.get("access-control-allow-methods"), "POST");
   });
 
   it("looks a player up by nickname, whatever its case, answering with how they spell it", async () => {

@@ -238,12 +238,18 @@ screen. The board is a screen of the stack too - see below.
   "Loading Game..." and, on the player's turn, opens its board with the
   original's battle cry (`gotoGame`): the game's board, the player's team,
   and the tiles the server dealt them (`?screen=game&id=<id>`, whose back
-  goes to the games). An invitation not yet accepted, a game that isn't
-  the player's turn, Customize Your Team (the store) and the other buttons
-  show a "not built yet" toast. Not
+  goes to the games). An invitation the player hasn't answered opens the
+  team picker in its invitation form instead (the original's
+  `gotoAcceptScreen`): titled "Invitation", headed "<name> has invited you
+  to play", with Accept! (behind "Accepting") and Decline (behind
+  "Declining", with no question asked), both going back to the games, and
+  the line under it counting the other games with that player. A declined
+  game says "your invitation was declined by" or "you declined to compete
+  with". A game that isn't the player's turn, Customize Your Team (the
+  store) and the other buttons show a "not built yet" toast. Not
   built yet: the original keeps a section's tab in sight as the list
-  scrolls, and says how a finished game ended (until the server records
-  that, a finished game says "not sure what happened with", the
+  scrolls, and says how a game won or given up ended (until the server
+  records that, such a game says "not sure what happened with", the
   original's words for an ending it doesn't know). The one addition is a small
   "Legal" link in the bottom-right corner (the logo's margins, mirrored),
   which opens `legal.html`, the project's legal notice: a plain page of
@@ -460,6 +466,8 @@ start a game against another player by nickname, and see their games:
 | `GET /games`              | The player's games, the latest turn (or newest game) first                    |
 | `POST /games`             | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`           |
 | `GET /games/<id>`         | One of the player's games, with their own tiles: `{"game", "tiles"}`          |
+| `POST /games/<id>/accept` | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack     |
+| `POST /games/<id>/decline`| Declines its invitation: the game ends, declined                              |
 | `GET /players/<nickname>` | Looks a player up before a game with them, as the original's Create Game does |
 
 Every request carries the access token the game got from signing in
@@ -468,9 +476,12 @@ is: nothing in a request can name another player's games. Only the
 game's own sites (those in `GAME_REDIRECT_URIS`) may call it from a
 browser. A game (`games.ts`) is modelled on the original's game records
 (`creation_method`, `current_turn_player`, `turn_count`, `is_complete`,
-and a team per player): the creator takes seat 0 and moves first, as in
-the original, whose board opens for the creator as soon as the game
-exists; the opponent's team is empty until they accept (not built yet).
+and a team per player): the creator takes seat 0 and the invited player
+seat 1, and the invited player moves first (the user's call: the
+original's server set whose turn it was, and it's gone); the opponent's
+team is empty until they accept: only they can answer, once, while the
+game is going. Accepting deals their rack from their team's deck;
+declining ends the game with the outcome "declined".
 The board is picked at random from all of `gameboards.xml`'s boards, as
 the original's game setup does (`FUN_00477630`). Refusals use the
 original's words: "Invalid player name.", "You can't start a game with
@@ -486,7 +497,7 @@ random source), and the rack and what's left of the deck are kept with
 their seat. Only `GET /games/<id>` hands them out, and only to that
 player (`tiles` is null for a player who hasn't picked a team yet).
 
-Not yet: accepting or declining, turns, matchmaking, and a cap on how
+Not yet: turns, matchmaking, and a cap on how
 many games a player can have going (the original had one, but its number
 was set by its server, which is gone).
 

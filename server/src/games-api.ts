@@ -2,7 +2,9 @@
 //
 //   GET  /games               the signed-in player's games
 //   POST /games               start one: {"opponent": "<nickname>", "team": "<civ>"}
-//   GET  /games/<id>          one of their games
+//   GET  /games/<id>          one of their games, with their own tiles
+//   POST /games/<id>/accept   accept its invitation: {"team": "<civ>"}
+//   POST /games/<id>/decline  decline its invitation
 //   GET  /players/<nickname>  look a player up before starting a game with
 //                             them, as the original's Create Game does
 //                             (Game/getUserRecordByNickname)
@@ -19,7 +21,15 @@ import { findAccountByNickname } from "./accounts.js";
 import type { Database } from "./database.js";
 import type { GameData } from "./game-data.js";
 import type { Rng } from "@heroacademy/rules";
-import { dealOpening, listGames, openGame, startGame } from "./games.js";
+import {
+  acceptGame,
+  dealOpening,
+  declineGame,
+  listGames,
+  openGame,
+  startGame,
+  type AnswerResult,
+} from "./games.js";
 
 export const GAMES_PATH = "/games";
 export const PLAYERS_PATH = "/players";
@@ -59,14 +69,23 @@ export function isApiRequest(url: string): boolean {
 type ApiRoute =
   | { kind: "games" }
   | { kind: "game"; id: string }
+  | { kind: "accept" | "decline"; id: string }
   | { kind: "player"; nickname: string };
 
 /** `path`, one isApiRequest let through, as what it asks for. */
 function apiRoute(path: string): ApiRoute | null {
   if (path === GAMES_PATH) return { kind: "games" };
-  const [, top, item, ...rest] = path.split("/");
+  const [, top, item, answer, ...rest] = path.split("/");
   if (item === "" || rest.length > 0) return null;
-  if (top === "games") return { kind: "game", id: item };
+  if (top === "games") {
+    // A game, or answering its invitation.
+    if (answer === undefined) return { kind: "game", id: item };
+    if (answer === "accept" || answer === "decline") {
+      return { kind: answer, id: item };
+    }
+    return null;
+  }
+  if (answer !== undefined) return null;
   try {
     return { kind: "player", nickname: decodeURIComponent(item) };
   } catch {
@@ -111,6 +130,19 @@ export function createGamesApi({
       message: string,
       headers?: Record<string, string>,
     ) => send(status, { error, message }, headers);
+    /** An invitation answered: the game as it now stands, or why it couldn't be. */
+    const answer = (result: AnswerResult) => {
+      if (result.ok) send(200, { game: result.game });
+      else if (result.problem === "no-such-game") {
+        refuse(404, "no-such-game", "That game isn't one of yours.");
+      } else {
+        refuse(
+          409,
+          "not-invited",
+          "That game isn't an invitation you can answer.",
+        );
+      }
+    };
 
     try {
       const route = apiRoute(
@@ -120,7 +152,12 @@ export function createGamesApi({
         refuse(404, "not-found", "There's nothing here.");
         return;
       }
-      const methods = route.kind === "games" ? ["GET", "POST"] : ["GET"];
+      const methods =
+        route.kind === "games"
+          ? ["GET", "POST"]
+          : route.kind === "accept" || route.kind === "decline"
+            ? ["POST"]
+            : ["GET"];
 
       // A browser asks first before sending a token or JSON from the game's
       // site; only the game's sites get a yes (`cors` above).
@@ -165,12 +202,16 @@ export function createGamesApi({
         } else send(200, { player: { nickname: player.nickname } });
         return;
       }
+      if (route.kind === "decline") {
+        answer(await declineGame(db, accountId, route.id));
+        return;
+      }
       if (request.method === "GET") {
         send(200, { games: await listGames(db, accountId) });
         return;
       }
 
-      // Starting a game.
+      // Starting a game, or accepting one's invitation: both name a team.
       let body: unknown;
       try {
         body = JSON.parse(await readBody(request));
@@ -183,6 +224,24 @@ export function createGamesApi({
         return;
       }
       const { opponent, team } = (body ?? {}) as Record<string, unknown>;
+      if (route.kind === "accept") {
+        if (typeof team !== "string") {
+          refuse(400, "bad-request", "Accepting a game needs a team.");
+        } else if (!data.teams.includes(team)) {
+          refuse(400, "no-such-team", "There's no team by that name.");
+        } else {
+          answer(
+            await acceptGame(
+              db,
+              accountId,
+              route.id,
+              team,
+              dealOpening(data.decks.get(team)!, data.rackSize, random),
+            ),
+          );
+        }
+        return;
+      }
       if (typeof opponent !== "string" || typeof team !== "string") {
         refuse(
           400,

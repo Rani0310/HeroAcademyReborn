@@ -68,6 +68,17 @@ export function currentGamesText(count: number, opponent: string): string {
 }
 
 /**
+ * The same line for an invitation, which is itself one of the `count`
+ * games the player has going with `opponent`: the others.
+ */
+export function otherGamesText(count: number, opponent: string): string {
+  const others = Math.max(count - 1, 0);
+  if (others === 0) return `You have no other active games with ${opponent}.`;
+  if (others === 1) return `You have one other active game with ${opponent}.`;
+  return `Other active games with ${opponent}: ${others}`;
+}
+
+/**
  * How long the strip takes to settle on a page once let go, and how fast a
  * release has to be moving to count as a flick on to the next page. UIKit's
  * paging scroll view does this itself, so there are no numbers of the
@@ -78,6 +89,13 @@ export const FLICK_SPEED = 0.5;
 
 export interface SelectTeamOptions {
   opponent: string;
+  /**
+   * Whether this is `opponent`'s invitation to answer (the original's type
+   * 4) rather than a new game: titled "Invitation", headed "<opponent> has
+   * invited you to play", with Accept! and Decline, and the games line
+   * counting the others.
+   */
+  invitation?: boolean;
   /** civs.xml's teams, in its order. */
   teams: Team[];
   /** How many games the player already has going with the opponent, once known (null if it can't be). */
@@ -93,11 +111,18 @@ export interface SelectTeamOptions {
 export interface SelectTeamActions {
   back(): void;
   /**
-   * Create!: starts the game with `team` (a civs.xml name). The app shows
-   * the "Creating" indicator meanwhile, and leaves for the games list once
-   * it's made; it answers with what to tell the player if it wasn't.
+   * Create! (or, for an invitation, Accept!): starts the game with `team`
+   * (a civs.xml name). The app shows the "Creating" (or "Accepting")
+   * indicator meanwhile, and leaves for the games list once it's done; it
+   * answers with what to tell the player if it wasn't.
    */
   create(team: string): Promise<string | undefined>;
+  /**
+   * Decline, an invitation's: turns it down, behind "Declining", and
+   * leaves for the games list; it answers with what to tell the player if
+   * it couldn't.
+   */
+  decline?(): Promise<string | undefined>;
 }
 
 /** Builds the team picker from index.html's #select-team-template. */
@@ -118,11 +143,23 @@ export function createSelectTeamScreen(
     element.querySelector<T>(selector)!;
   const toast = toaster(find(".toast"));
 
-  find(".select-team-heading").textContent = `Start game with ${opponent}`;
+  const invitation = options.invitation ?? false;
+  if (invitation) {
+    // viewDidLoad's type 4: the NavBar's title and the buttons' labels too.
+    find(".select-team-title").textContent = "Invitation";
+    find(".select-team-heading").textContent =
+      `${opponent} has invited you to play`;
+    find(".select-team-create").textContent = "Accept!";
+    find(".select-team-cancel").textContent = "Decline";
+  } else {
+    find(".select-team-heading").textContent = `Start game with ${opponent}`;
+  }
   const currentGames = find(".select-team-current-games");
   void options.currentGames.then((count) => {
     currentGames.textContent =
-      count === null ? "" : currentGamesText(count, opponent);
+      count === null
+        ? ""
+        : (invitation ? otherGamesText : currentGamesText)(count, opponent);
   });
 
   // The strip's pages: the teams, with Random in the middle.
@@ -262,8 +299,21 @@ export function createSelectTeamScreen(
   // Cancel does what the back button does (cancelButtonPressed calls
   // backButtonPressed, which only pops the screen), but makes no sound: the
   // back sound is the header button's own, and the original gives its
-  // MediumButtons none.
-  find(".select-team-cancel").addEventListener("click", () => actions.back());
+  // MediumButtons none. An invitation's is Decline, which turns it down
+  // (declineGameWorker), with no question asked first.
+  let declining = false;
+  find(".select-team-cancel").addEventListener("click", () => {
+    if (!invitation) {
+      actions.back();
+      return;
+    }
+    if (declining) return;
+    declining = true;
+    void actions.decline!().then((message) => {
+      declining = false;
+      if (message !== undefined) toast.show(message);
+    });
+  });
   teamPage.addEventListener("click", () => {
     toast.show(NOT_BUILT.get("team-page")!);
   });

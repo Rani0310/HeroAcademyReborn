@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   createSelectTeamScreen,
   currentGamesText,
+  otherGamesText,
   emblemScale,
   FLICK_SPEED,
   NOT_BUILT,
@@ -57,6 +58,7 @@ afterEach(() => {
 function picker(
   options: Partial<SelectTeamOptions> = {},
   create: (team: string) => Promise<string | undefined> = async () => undefined,
+  decline: () => Promise<string | undefined> = async () => undefined,
 ) {
   setBody(realTemplate());
   const frames: ((now: number) => void)[] = [];
@@ -64,6 +66,7 @@ function picker(
   const sounds: string[] = [];
   const created: string[] = [];
   let backed = 0;
+  let declined = 0;
   const screen = createSelectTeamScreen(
     document.getElementById("select-team-template") as HTMLTemplateElement,
     {
@@ -80,6 +83,10 @@ function picker(
       create: (team) => {
         created.push(team);
         return create(team);
+      },
+      decline: () => {
+        declined++;
+        return decline();
       },
     },
     (sound) => sounds.push(sound),
@@ -133,6 +140,7 @@ function picker(
     sounds,
     created,
     backed: () => backed,
+    declined: () => declined,
     setTime: (t: number) => (time = t),
     name: () => find(".select-team-name").textContent,
     trackLeft: () => find(".select-team-track").style.left,
@@ -162,6 +170,63 @@ test("currentGamesText: the original's lines for none, one and more", () => {
   equal(currentGamesText(0, "Bob"), "You have no active games with Bob.");
   equal(currentGamesText(1, "Bob"), "You have one active game with Bob.");
   equal(currentGamesText(4, "Bob"), "Active games with Bob: 4");
+});
+
+test("otherGamesText: an invitation's line counts the other games, leaving out the one it's for", () => {
+  equal(otherGamesText(0, "Bob"), "You have no other active games with Bob.");
+  equal(otherGamesText(1, "Bob"), "You have no other active games with Bob.");
+  equal(otherGamesText(2, "Bob"), "You have one other active game with Bob.");
+  equal(otherGamesText(5, "Bob"), "Other active games with Bob: 4");
+});
+
+test("an invitation: titled Invitation, headed with who invited, Accept! and Decline, and the other games counted", async () => {
+  const { screen, find, flush } = picker({
+    invitation: true,
+    // This invitation and one other.
+    currentGames: Promise.resolve(2),
+  });
+  equal(find(".select-team-title").textContent, "Invitation");
+  equal(find(".select-team-heading").textContent, "Bob has invited you to play");
+  equal(find(".select-team-subheading").textContent, "Select a Team!");
+  equal(find(".select-team-create").textContent, "Accept!");
+  equal(find(".select-team-cancel").textContent, "Decline");
+  await flush();
+  equal(
+    find(".select-team-current-games").textContent,
+    "You have one other active game with Bob.",
+  );
+  screen.dispose!();
+});
+
+test("an invitation's Accept! takes the team picked, as Create! does", async () => {
+  const { screen, find, created, flush } = picker({ invitation: true });
+  find(".select-team-create").click();
+  await flush();
+  deepEqual(created, [TEAMS[0]!.name]);
+  screen.dispose!();
+});
+
+test("an invitation's Decline turns it down - silently, and once at a time - rather than going back, and says what went wrong", async () => {
+  let answer!: (message?: string) => void;
+  const { screen, find, declined, backed, sounds, toast, flush } = picker(
+    { invitation: true },
+    async () => undefined,
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  find(".select-team-cancel").click();
+  find(".select-team-cancel").click();
+  equal(declined(), 1);
+  equal(backed(), 0);
+  deepEqual(sounds, []);
+  answer("Failed to connect to the server.\nPlease try again later.");
+  await flush();
+  equal(toast(), "Failed to connect to the server.\nPlease try again later.");
+  find(".select-team-cancel").click();
+  equal(declined(), 2);
+  answer();
+  await flush();
+  equal(backed(), 0);
+  screen.dispose!();
 });
 
 test("the picker: headed for the opponent, the teams' emblems in civs.xml's order with Random in the middle, starting on Random", () => {

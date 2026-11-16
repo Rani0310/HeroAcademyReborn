@@ -143,6 +143,8 @@ describe("migrate", () => {
         ["turn_count", "integer", "NO", "0"],
         ["last_turn_at", "timestamp with time zone", "YES", null],
         ["is_complete", "boolean", "NO", "false"],
+        // How a finished game ended.
+        ["outcome", "text", "YES", null],
       ]);
       assert.deepEqual(await columns("game_players"), [
         ["game_id", "text", "NO", null],
@@ -169,6 +171,12 @@ describe("migrate", () => {
         );
       await seat("g1", 0, "a1");
       await assert.rejects(seat("g1", 2, "a1"), /game_players_seat_check/);
+      // Only an ending the server knows.
+      await assert.rejects(
+        db.query("UPDATE games SET outcome = 'flipped' WHERE id = 'g1'"),
+        /games_outcome_check/,
+      );
+      await db.query("UPDATE games SET outcome = 'declined' WHERE id = 'g1'");
       await assert.rejects(seat("g1", 0, "a1"), /game_players_pkey/);
       await assert.rejects(seat("g2", 1, "a1"), /game_players_game_id_fkey/);
       await assert.rejects(

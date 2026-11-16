@@ -23,18 +23,24 @@ import {
   createGamesScreen,
   FAILED_TO_LOAD_GAME,
   FAILED_TO_RETRIEVE,
-  openProblem,
+  openRoute,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
+  acceptOnlineGame,
   activeGamesWith,
+  declineOnlineGame,
   listOnlineGames,
   lookUpPlayer,
   openOnlineGame,
   startOnlineGame,
+  type Answer,
   type OpenedGame,
 } from "./online.js";
-import { createSelectTeamScreen } from "./select-team.js";
+import {
+  createSelectTeamScreen,
+  type SelectTeamActions,
+} from "./select-team.js";
 import { loadCivs } from "./data-loader.js";
 import { lookupString } from "./strings.js";
 import { PATHS } from "./config.js";
@@ -99,17 +105,77 @@ export function startApp(startBoard: StartGame): ScreenStack {
   const opened = new Map<string, OpenedGame>();
 
   /**
-   * Fetches the game `id` behind "Loading Game...", and whether its board
-   * can be played: the game, or what to tell the player.
+   * Fetches the game `id` behind "Loading Game...": the game, or what to
+   * tell the player.
    */
   const fetchGame = async (id: string): Promise<OpenedGame | string> => {
-    const answer = await openOnlineGame(browserSignInDeps(), id);
-    if (!answer.ok) {
-      signOutIf(answer);
-      return answer.signedOut ? answer.message : FAILED_TO_LOAD_GAME;
-    }
-    return openProblem(answer.value) ?? answer.value;
+    const answer = await hud.during(
+      openOnlineGame(browserSignInDeps(), id),
+      "Loading Game...",
+    );
+    if (answer.ok) return answer.value;
+    signOutIf(answer);
+    return answer.signedOut ? answer.message : FAILED_TO_LOAD_GAME;
   };
+
+  /**
+   * The game `id`, for `route`'s screen (its board, or its invitation):
+   * the one the list just fetched, or - reached by its address - fetched
+   * now. Undefined if it can't be fetched, or isn't one that screen shows.
+   */
+  const gameFor = async (
+    route: Extract<Route, { screen: "game" | "invitation" }>,
+  ): Promise<OpenedGame | undefined> => {
+    const game = opened.get(route.id) ?? (await fetchGame(route.id));
+    opened.delete(route.id);
+    if (typeof game === "string") return undefined;
+    const to = openRoute(game);
+    return typeof to !== "string" && to.screen === route.screen
+      ? game
+      : undefined;
+  };
+
+  /**
+   * Does `work` behind the indicator labelled `label`, then - as the
+   * original's gameCreated and declineSuccessful do - goes back to the
+   * games list; or answers with what went wrong.
+   */
+  const thenGamesList = (work: Promise<Answer<unknown>>, label: string) =>
+    hud.during(work, label).then((answer) => {
+      if (answer.ok) {
+        void stack.backTo({ screen: "games" });
+        return undefined;
+      }
+      signOutIf(answer);
+      return answer.message;
+    });
+
+  /**
+   * The team picker against `opponent` (civs.xml's teams, named from the
+   * string table): a new game's, or an invitation's.
+   */
+  const createPicker = async (
+    opponent: string,
+    actions: Omit<SelectTeamActions, "back">,
+    invitation = false,
+  ) =>
+    createSelectTeamScreen(
+      template("select-team-template"),
+      {
+        opponent,
+        invitation,
+        teams: [...(await loadCivs(PATHS.civs)).values()].map((civ) => ({
+          name: civ.name,
+          displayName: lookupString(`Civ_${civ.name}_DisplayName`),
+          emblem: PATHS.data(civ.emblem),
+        })),
+        currentGames: listOnlineGames(browserSignInDeps()).then((answer) =>
+          answer.ok ? activeGamesWith(answer.value, opponent) : null,
+        ),
+      },
+      { back: () => void stack.back(), ...actions },
+      playPressSound,
+    );
 
   /** Signed out on the server: so here too, and Play will ask to sign in again. */
   const signOutIf = (failure: { signedOut: boolean }) => {
@@ -181,11 +247,14 @@ export function startApp(startBoard: StartGame): ScreenStack {
         // "Loading Game...", then gotoGame's battle cry and its board.
         openGame: async (id) => {
           await menu;
-          const game = await hud.during(fetchGame(id), "Loading Game...");
+          const game = await fetchGame(id);
           if (typeof game === "string") return game;
+          // Its board, or its invitation to answer.
+          const to = openRoute(game);
+          if (typeof to === "string") return to;
           opened.set(id, game);
           playPressSound(BEGIN_BATTLE_SOUND);
-          void stack.push({ screen: "game", id });
+          void stack.push(to);
           return undefined;
         },
       },
@@ -222,14 +291,10 @@ export function startApp(startBoard: StartGame): ScreenStack {
         // The board's indicator label, and the strings the board itself
         // shows, come out of the string table, which loads with the menu.
         await menu;
-        // The game the list just fetched - or, reached by its address, the
-        // game fetched now. One that can't be played yet, or can't be
-        // fetched, leaves the games list in its place.
-        const game =
-          opened.get(route.id) ??
-          (await hud.during(fetchGame(route.id), "Loading Game..."));
-        opened.delete(route.id);
-        if (typeof game === "string") return createGames(signedIn);
+        // One that can't be fetched, or can't be played yet, leaves the
+        // games list in its place.
+        const game = await gameFor(route);
+        if (!game) return createGames(signedIn);
         return hud.during(
           createBoardScreen(
             template("board-template"),
@@ -242,6 +307,31 @@ export function startApp(startBoard: StartGame): ScreenStack {
             boardActions,
             startBoard,
           ),
+        );
+      }
+      case "invitation": {
+        // As for a game's board.
+        if (!player) return createHome();
+        const signedIn = player;
+        await menu;
+        const game = await gameFor(route);
+        if (!game) return createGames(signedIn);
+        const id = route.id;
+        return createPicker(
+          game.game.players.find((p) => p.seat !== game.game.you)!.nickname,
+          {
+            create: (team) =>
+              thenGamesList(
+                acceptOnlineGame(browserSignInDeps(), id, team),
+                "Accepting",
+              ),
+            decline: () =>
+              thenGamesList(
+                declineOnlineGame(browserSignInDeps(), id),
+                "Declining",
+              ),
+          },
+          true,
         );
       }
       case "create-game":
@@ -272,49 +362,15 @@ export function startApp(startBoard: StartGame): ScreenStack {
         // the menu, and the teams out of civs.xml.
         await menu;
         return player
-          ? createSelectTeamScreen(
-              template("select-team-template"),
-              {
-                opponent: route.opponent,
-                teams: [...(await loadCivs(PATHS.civs)).values()].map(
-                  (civ) => ({
-                    name: civ.name,
-                    displayName: lookupString(`Civ_${civ.name}_DisplayName`),
-                    emblem: PATHS.data(civ.emblem),
-                  }),
+          ? createPicker(route.opponent, {
+              // As the original's gameCreated: back to the games list,
+              // where the new game is.
+              create: (team) =>
+                thenGamesList(
+                  startOnlineGame(browserSignInDeps(), route.opponent, team),
+                  "Creating",
                 ),
-                currentGames: listOnlineGames(browserSignInDeps()).then(
-                  (answer) =>
-                    answer.ok
-                      ? activeGamesWith(answer.value, route.opponent)
-                      : null,
-                ),
-              },
-              {
-                back: () => void stack.back(),
-                create: (team) =>
-                  hud
-                    .during(
-                      startOnlineGame(
-                        browserSignInDeps(),
-                        route.opponent,
-                        team,
-                      ),
-                      "Creating",
-                    )
-                    .then((answer) => {
-                      if (answer.ok) {
-                        // As the original's gameCreated: back to the games
-                        // list, where the new game is.
-                        void stack.backTo({ screen: "games" });
-                        return undefined;
-                      }
-                      signOutIf(answer);
-                      return answer.message;
-                    }),
-              },
-              playPressSound,
-            )
+            })
           : createHome();
       case "challenges":
         return createChallengesScreen(

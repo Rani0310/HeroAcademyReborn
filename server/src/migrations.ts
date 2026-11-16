@@ -63,6 +63,9 @@ export const MIGRATIONS: readonly string[] = [
   // JSON array, null in an empty slot) and what's left of their deck. Both
   // null until they've picked a team.
   `ALTER TABLE game_players ADD COLUMN rack jsonb, ADD COLUMN deck jsonb;`,
+  // 5: how a finished game ended, null while it's going: 'declined' when
+  // the invited player turned it down.
+  `ALTER TABLE games ADD COLUMN outcome text CHECK (outcome IN ('declined'));`,
 ];
 
 /**

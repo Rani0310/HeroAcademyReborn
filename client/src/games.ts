@@ -12,6 +12,7 @@
 // drawn as GameListCellContentView's drawRect: draws them.
 import type { Player } from "./account.js";
 import type { OnlineGame, OpenedGame } from "./online.js";
+import type { Route } from "./routes.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -28,7 +29,6 @@ export const NOT_BUILT = new Map([
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
   ["store", "The store isn't built yet."],
-  ["invitation", "Accepting invitations isn't built yet."],
   ["watch", "Watching a game that isn't your turn isn't built yet."],
 ]);
 
@@ -37,16 +37,17 @@ export const FAILED_TO_LOAD_GAME =
   "Failed to load game. Please try again later.";
 
 /**
- * What stops an opened game's board being played yet, or undefined if
- * nothing does: the player has to have picked a team (the original first
- * asks the invited player to accept, with their team), and it has to be
- * their turn in a game still going (the original shows the others to
- * watch).
+ * Where an opened game goes, as the original's gotoGame sends it: an
+ * invitation the player hasn't answered (no team picked yet) to the team
+ * picker to accept it (gotoAcceptScreen), and a game on their turn to its
+ * board - or what stops it: the original shows the rest to watch, which
+ * isn't built.
  */
-export function openProblem({ game, tiles }: OpenedGame): string | undefined {
-  if (tiles === null) return NOT_BUILT.get("invitation");
-  if (game.complete || game.turn !== game.you) return NOT_BUILT.get("watch");
-  return undefined;
+export function openRoute({ game, tiles }: OpenedGame): Route | string {
+  if (game.complete) return NOT_BUILT.get("watch")!;
+  if (tiles === null) return { screen: "invitation", id: game.id };
+  if (game.turn !== game.you) return NOT_BUILT.get("watch")!;
+  return { screen: "game", id: game.id };
 }
 
 /** The original's failedToGetGames alert: the games couldn't be fetched. */
@@ -138,11 +139,18 @@ export function rowArt(
 }
 
 /**
- * The line over the opponent's name. A finished game says how it ended in
- * the original ("you defeated", "you were defeated by" ...), which the
- * server doesn't say yet: its own words for an ending it doesn't know.
+ * The line over the opponent's name. A finished game says how it ended:
+ * a declined invitation as the original does; a game won or given up
+ * ("you defeated", "you were defeated by" ...) the server doesn't record
+ * yet, so for now the original's words for an ending it doesn't know.
  */
 export function statusText(game: OnlineGame): string {
+  if (game.outcome === "declined") {
+    // Only the invited player, seat 1, can decline.
+    return game.you === 1
+      ? "you declined to compete with"
+      : "your invitation was declined by";
+  }
   if (game.complete) return "not sure what happened with";
   return game.turn === game.you ? "ready to attack" : "impatiently awaiting";
 }

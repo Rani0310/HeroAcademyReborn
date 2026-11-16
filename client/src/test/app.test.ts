@@ -88,6 +88,7 @@ const PAGE = `
   </template>
   <template id="select-team-template">
     <div class="screen select-team-screen">
+      <div class="select-team-title">New Game</div>
       <div class="select-team-heading"></div>
       <div class="select-team-strip"><div class="select-team-track"></div></div>
       <div class="select-team-name"></div>
@@ -706,6 +707,7 @@ const BOBS_GAME = {
   turnCount: 0,
   lastTurnAt: null,
   complete: false,
+  outcome: null,
   you: 0,
   players: [
     { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -982,8 +984,9 @@ test("startApp: a game that can't be opened says why on your games: the server f
       true,
     ],
     [
-      () => Response.json({ game: { ...BOBS_GAME, you: 1 }, tiles: null }),
-      "Accepting invitations isn't built yet.",
+      () =>
+        Response.json({ game: { ...BOBS_GAME, turn: 1 }, tiles: ADAS_TILES }),
+      "Watching a game that isn't your turn isn't built yet.",
       true,
     ],
     [
@@ -1065,6 +1068,178 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     server.restore();
   }
   await startSignedIn("?screen=game&id=g-1", null);
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+  setSearch("");
+});
+
+/** Bob's invitation to Ada: his game, from her side in seat 1, her move, her team not yet picked. */
+const BOBS_INVITATION = {
+  ...BOBS_GAME,
+  you: 1,
+  turn: 1,
+  players: [
+    { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
+    { seat: 1, nickname: "Ada_99", team: null },
+  ],
+};
+
+/**
+ * Signed in on your games, with the games server answering for Bob's
+ * invitation (g-1) - and `answer` for the rest - and its row pressed.
+ */
+async function invitedByBob(
+  answer: (method: string, url: string) => Response | Promise<Response>,
+) {
+  const server = fakeGamesServer((method, url) => {
+    if (url === "/games") return Response.json({ games: [BOBS_INVITATION] });
+    if (url === "/games/g-1") {
+      return Response.json({ game: BOBS_INVITATION, tiles: null });
+    }
+    return answer(method, url);
+  });
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  await settle();
+  sounds.length = 0;
+  (top().querySelector(".games-game") as HTMLElement).click();
+  await settle();
+  return server;
+}
+
+test("startApp: an invitation's row opens the team picker to answer it, with the battle cry: Accept! sends the team picked behind Accepting, then goes back to your games", async () => {
+  mock.method(Math, "random", () => 0);
+  let accepted!: (response: Response) => void;
+  const server = await invitedByBob(
+    () => new Promise((resolve) => (accepted = resolve)),
+  );
+  try {
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'new-game "Bob-the-Brave has invited you to play"',
+    ]);
+    equal(location.search, "?screen=invitation&id=g-1");
+    equal(top().querySelector(".select-team-title")!.textContent, "Invitation");
+    equal(
+      top().querySelector(".select-team-current-games")!.textContent,
+      "You have no other active games with Bob-the-Brave.",
+    );
+    deepEqual(
+      sounds.map((sound) => sound.file),
+      ["HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3"],
+    );
+
+    // Random, picked at random (Math.random 0: the first team).
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Accepting]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games/g-1/accept",
+      body: { team: "humans" },
+    });
+    accepted(Response.json({ game: BOBS_INVITATION }));
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an invitation's Decline turns it down behind Declining, then goes back to your games", async () => {
+  let declined!: (response: Response) => void;
+  const server = await invitedByBob(
+    () => new Promise((resolve) => (declined = resolve)),
+  );
+  try {
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+    ok(loadingShown());
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Declining]",
+    );
+    deepEqual(server.requests.at(-1), {
+      method: "POST",
+      url: "/games/g-1/decline",
+      body: undefined,
+    });
+    declined(
+      Response.json({
+        game: { ...BOBS_INVITATION, complete: true, outcome: "declined" },
+      }),
+    );
+    await settle();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an answer the server refuses says why and stays on the invitation", async () => {
+  const server = await invitedByBob(() =>
+    Response.json(
+      {
+        error: "not-invited",
+        message: "That game isn't an invitation you can answer.",
+      },
+      { status: 409 },
+    ),
+  );
+  try {
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
+    await settle();
+  } finally {
+    server.restore();
+  }
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "That game isn't an invitation you can answer.",
+  );
+  ok(top().classList.contains("select-team-screen"));
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: an invitation's address opens the team picker for it; a game that isn't one shows your games in its place", async () => {
+  let one: unknown = { game: BOBS_INVITATION, tiles: null };
+  const server = fakeGamesServer((method, url) =>
+    url === "/games/g-1"
+      ? Response.json(one)
+      : url === "/games"
+        ? Response.json({ games: [] })
+        : new Response("", { status: 404 }),
+  );
+  try {
+    await startSignedIn("?screen=invitation&id=g-1", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    deepEqual(frame(), ['new-game "Bob-the-Brave has invited you to play"']);
+
+    // Already answered: Ada has a team and tiles now.
+    one = { game: BOBS_GAME, tiles: ADAS_TILES };
+    await startSignedIn("?screen=invitation&id=g-1", {
+      id: "id-1",
+      nickname: "Ada_99",
+    });
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  await startSignedIn("?screen=invitation&id=g-1", null);
   deepEqual(frame(), ["home"]);
   clearStorage();
   setSearch("");

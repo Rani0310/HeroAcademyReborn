@@ -9,7 +9,7 @@ import {
   lastMoveText,
   listRows,
   NOT_BUILT,
-  openProblem,
+  openRoute,
   rowArt,
   SECTION_LABELS,
   sectionOf,
@@ -79,6 +79,7 @@ function game(changes: Partial<OnlineGame> = {}): OnlineGame {
     turnCount: 0,
     lastTurnAt: null,
     complete: false,
+    outcome: null,
     you: 0,
     players: [
       { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -258,9 +259,18 @@ test("rowArt: by shape, whether it's the player's turn (NA- otherwise) and wheth
 
 // --- What a game's row says ----------------------------------------------
 
-test("statusText: ready to attack on the player's turn, impatiently awaiting otherwise, and the original's words for an ending it doesn't know", () => {
+test("statusText: ready to attack on the player's turn, impatiently awaiting otherwise, a declined invitation as the original says it to each side, and its words for an ending it doesn't know", () => {
   equal(statusText(game()), "ready to attack");
   equal(statusText(game({ turn: 1 })), "impatiently awaiting");
+  const declined = { complete: true, outcome: "declined" } as const;
+  equal(
+    statusText(game({ ...declined, you: 1 })),
+    "you declined to compete with",
+  );
+  equal(
+    statusText(game({ ...declined, you: 0 })),
+    "your invitation was declined by",
+  );
   equal(statusText(game({ complete: true })), "not sure what happened with");
 });
 
@@ -630,7 +640,6 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
     [...NOT_BUILT.values()],
     [
       ...expected.map(([, message]) => message),
-      "Accepting invitations isn't built yet.",
       "Watching a game that isn't your turn isn't built yet.",
     ],
   );
@@ -690,16 +699,30 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
   equal(find(".toast").textContent, "");
 });
 
-test("openProblem: an opened game plays on the player's turn once they've a team; the original asks the invited player to accept first, and shows the rest to watch", () => {
+test("openRoute: an opened game goes to its board on the player's turn once they've a team; an invitation they haven't answered, to the team picker; the rest to watch", () => {
   const tiles = { rack: ["axe"], deck: [] };
-  equal(openProblem({ game: game(), tiles }), undefined);
-  equal(
-    openProblem({ game: game({ you: 1 }), tiles: null }),
-    "Accepting invitations isn't built yet.",
-  );
+  deepEqual(openRoute({ game: game({ id: "g-5" }), tiles }), {
+    screen: "game",
+    id: "g-5",
+  });
+  // Invited, on their turn or not: answering it comes first.
+  for (const turn of [0, 1]) {
+    deepEqual(
+      openRoute({ game: game({ id: "g-6", you: 1, turn }), tiles: null }),
+      { screen: "invitation", id: "g-6" },
+    );
+  }
   const watch = "Watching a game that isn't your turn isn't built yet.";
-  equal(openProblem({ game: game({ turn: 1 }), tiles }), watch);
-  equal(openProblem({ game: game({ complete: true }), tiles }), watch);
+  equal(openRoute({ game: game({ turn: 1 }), tiles }), watch);
+  equal(openRoute({ game: game({ complete: true }), tiles }), watch);
+  // A declined invitation is finished, not still to answer.
+  equal(
+    openRoute({
+      game: game({ you: 1, complete: true, outcome: "declined" }),
+      tiles: null,
+    }),
+    watch,
+  );
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });
 

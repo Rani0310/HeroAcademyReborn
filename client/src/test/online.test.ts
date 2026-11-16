@@ -3,7 +3,9 @@ import { deepEqual, equal } from "node:assert/strict";
 
 import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
 import {
+  acceptOnlineGame,
   activeGamesWith,
+  declineOnlineGame,
   FAILED_TO_CONNECT,
   listOnlineGames,
   lookUpPlayer,
@@ -159,6 +161,7 @@ const GAME: OnlineGame = {
   turnCount: 0,
   lastTurnAt: null,
   complete: false,
+  outcome: null,
   you: 0,
   players: [
     { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -198,6 +201,50 @@ test("openOnlineGame: a game that isn't the player's is the server's own words f
   deepEqual(await openOnlineGame(deps, "g-9"), {
     ok: false,
     message: "That game isn't one of yours.",
+    signedOut: false,
+  });
+});
+
+test("acceptOnlineGame: posts the team as JSON to the game's accept address (id escaped), and answers with the game", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() => Response.json({ game: GAME }));
+  deepEqual(await acceptOnlineGame(deps, "g 1", "orcs"), {
+    ok: true,
+    value: GAME,
+  });
+  equal(requests[0]!.url, `${SERVER}/games/g%201/accept`);
+  equal(requests[0]!.init.method, "POST");
+  deepEqual(requests[0]!.init.headers, {
+    "content-type": "application/json",
+    authorization: "Bearer at-1",
+  });
+  deepEqual(JSON.parse(requests[0]!.init.body as string), { team: "orcs" });
+});
+
+test("declineOnlineGame: posts to the game's decline address (id escaped), and answers with the game; a refusal is the server's words", async () => {
+  rememberTokens(TOKENS);
+  const declined = { ...GAME, complete: true, outcome: "declined" as const };
+  const { deps, requests } = server(
+    () => Response.json({ game: declined }),
+    () =>
+      Response.json(
+        {
+          error: "not-invited",
+          message: "That game isn't an invitation you can answer.",
+        },
+        { status: 409 },
+      ),
+  );
+  deepEqual(await declineOnlineGame(deps, "g 1"), {
+    ok: true,
+    value: declined,
+  });
+  equal(requests[0]!.url, `${SERVER}/games/g%201/decline`);
+  equal(requests[0]!.init.method, "POST");
+  deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
+  deepEqual(await declineOnlineGame(deps, "g 1"), {
+    ok: false,
+    message: "That game isn't an invitation you can answer.",
     signedOut: false,
   });
 });

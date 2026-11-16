@@ -15,6 +15,8 @@ export type Route =
   | { screen: "new-game"; opponent: string }
   /** One of the player's games on the games server, its board opened (the original's gotoGame). */
   | { screen: "game"; id: string }
+  /** The team picker answering the invitation to game `id` (the original's gotoAcceptScreen). */
+  | { screen: "invitation"; id: string }
   /** Settings, behind the home screen's gear: the account, and the game's options. */
   | { screen: "settings" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
@@ -48,7 +50,9 @@ export function routeFromSearch(search: string): Route {
     return { screen: "new-game", opponent };
   }
   const id = params.get("id");
-  if (screen === "game" && id !== null) return { screen: "game", id };
+  if ((screen === "game" || screen === "invitation") && id !== null) {
+    return { screen, id };
+  }
   if (screen === "settings") return { screen: "settings" };
   if (screen === "challenges") {
     return { screen: "challenges", pack: params.get("pack") };
@@ -82,8 +86,8 @@ export function routeUrl(route: Route): string {
   if (route.screen === "new-game") {
     return `index.html?screen=new-game&opponent=${encodeURIComponent(route.opponent)}`;
   }
-  if (route.screen === "game") {
-    return `index.html?screen=game&id=${encodeURIComponent(route.id)}`;
+  if (route.screen === "game" || route.screen === "invitation") {
+    return `index.html?screen=${route.screen}&id=${encodeURIComponent(route.id)}`;
   }
   if (route.screen === "settings") return "index.html?screen=settings";
   if (route.screen === "match") {
@@ -101,12 +105,16 @@ export function routeUrl(route: Route): string {
  * The screen `route`'s back button leads to: a board goes back to the
  * division it's in, a division up to the list of divisions, that list (and
  * the games and settings screens, and a match) to the home screen, and the
- * home screen has none. Create Game and a game's board go back to the
- * games, and the team picker to Create Game.
+ * home screen has none. Create Game, a game's board and an invitation go
+ * back to the games, and the team picker to Create Game.
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
-  if (route.screen === "create-game" || route.screen === "game") {
+  if (
+    route.screen === "create-game" ||
+    route.screen === "game" ||
+    route.screen === "invitation"
+  ) {
     return { screen: "games" };
   }
   if (route.screen === "new-game") return { screen: "create-game" };
