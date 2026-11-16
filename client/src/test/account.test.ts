@@ -2,15 +2,20 @@ import { test, afterEach, beforeEach, mock } from "node:test";
 import { deepEqual, equal, match, ok } from "node:assert/strict";
 
 import {
+  accessToken,
   browserSignInDeps,
   CLIENT_ID,
   forgetPlayer,
   PLAYER_KEY,
+  RENEW_EARLY_MS,
   signInFailedMessage,
   rememberedPlayer,
+  rememberedTokens,
   rememberPlayer,
+  rememberTokens,
   SIGN_IN_CHANNEL,
   signIn,
+  TOKENS_KEY,
   WINDOW_CHECK_MS,
   type SignInDeps,
   type SignInReply,
@@ -22,6 +27,10 @@ import { breakStorage, clearStorage, mockFetch } from "./test-utils.js";
 const SERVER = "https://auth.example.com";
 const RETURN = "https://play.example.com/signed-in.html";
 const PLAYER = { sub: "id-1", nickname: "Ada_99" };
+/** The stand-in clock's time: every sign-in and renewal happens now. */
+const NOW = 1_700_000_000_000;
+/** What signing in leaves the game holding, from the stand-in server's /token. */
+const SIGNED_IN = { access: "at-1", refresh: "rt-1", expiresAt: NOW + 3600_000 };
 
 // Every sign-in checks its window on a timer: a real one would keep the
 // test process alive after a test that leaves a sign-in unfinished.
@@ -87,12 +96,18 @@ function fakeBrowser(
       if (url === `${SERVER}/token`) {
         return answers.token
           ? answers.token()
-          : Response.json({ access_token: "at-1", token_type: "Bearer" });
+          : Response.json({
+              access_token: "at-1",
+              refresh_token: "rt-1",
+              expires_in: 3600,
+              token_type: "Bearer",
+            });
       }
       return answers.me ? answers.me() : Response.json(PLAYER);
     }) as typeof fetch,
     server: SERVER,
     returnAddress: RETURN,
+    now: () => NOW,
   };
   return {
     deps,
@@ -180,9 +195,12 @@ test("signIn trades the code with the verifier its challenge was made from, then
   const params = await browser.request();
   browser.reply({ state: params.get("state"), code: "code-1" });
 
+  // And the tokens to play online with: the access token runs out an hour
+  // (the server's expires_in) from now.
   deepEqual(await pending, {
     ok: true,
     player: { id: "id-1", nickname: "Ada_99" },
+    tokens: SIGNED_IN,
   });
   ok(browser.channel.closed, "stops listening");
 
@@ -248,6 +266,7 @@ test("signIn takes a reply that arrives just after the window closed", async () 
   deepEqual(await pending, {
     ok: true,
     player: { id: "id-1", nickname: "Ada_99" },
+    tokens: SIGNED_IN,
   });
 });
 
@@ -318,9 +337,11 @@ test("browserSignInDeps uses the browser's window, a BroadcastChannel, fetch, an
 
   equal(deps.server, ACCOUNTS_SERVER);
   equal(deps.returnAddress, new URL("signed-in.html", location.href).href);
+  mock.method(Date, "now", () => 1234);
+  equal(deps.now(), 1234);
 });
 
-test("rememberPlayer and rememberedPlayer: this browser remembers who's signed in (who, not tokens)", () => {
+test("rememberPlayer and rememberedPlayer: this browser remembers who's signed in", () => {
   clearStorage();
   equal(rememberedPlayer(), null);
   rememberPlayer({ id: "id-1", nickname: "Ada_99" });
@@ -371,13 +392,200 @@ test("rememberPlayer and rememberedPlayer: a browser that won't let us store any
   }
 });
 
-test("forgetPlayer: Log Out - this browser forgets who was signed in", () => {
+test("forgetPlayer: Log Out - this browser forgets who was signed in, and their tokens", () => {
   rememberPlayer({ id: "id-1", nickname: "Ada_99" });
+  rememberTokens(SIGNED_IN);
   forgetPlayer();
   equal(rememberedPlayer(), null);
+  equal(rememberedTokens(), null);
   equal(localStorage.getItem(PLAYER_KEY), null);
+  equal(localStorage.getItem(TOKENS_KEY), null);
   forgetPlayer();
   equal(rememberedPlayer(), null);
+});
+
+// --- Tokens -------------------------------------------------------------
+
+test("rememberTokens and rememberedTokens: this browser keeps the tokens, apart from who it is", () => {
+  clearStorage();
+  equal(rememberedTokens(), null);
+  rememberTokens(SIGNED_IN);
+  deepEqual(rememberedTokens(), SIGNED_IN);
+  deepEqual(JSON.parse(localStorage.getItem(TOKENS_KEY)!), SIGNED_IN);
+  equal(localStorage.getItem(PLAYER_KEY), null);
+  clearStorage();
+});
+
+test("rememberedTokens: anything stored that isn't tokens counts as none, and it's read afresh each time", () => {
+  for (const stored of [
+    "not json",
+    "null",
+    "{}",
+    '{"access":"a","refresh":"r"}',
+    '{"access":"a","refresh":"r","expiresAt":"soon"}',
+    '{"access":1,"refresh":"r","expiresAt":5}',
+    '{"access":"a","refresh":null,"expiresAt":5}',
+  ]) {
+    localStorage.setItem(TOKENS_KEY, stored);
+    equal(rememberedTokens(), null, stored);
+  }
+  // Another tab renewing them shows up here at once.
+  localStorage.setItem(
+    TOKENS_KEY,
+    '{"access":"a","refresh":"r","expiresAt":5,"extra":true}',
+  );
+  deepEqual(rememberedTokens(), { access: "a", refresh: "r", expiresAt: 5 });
+  clearStorage();
+});
+
+test("rememberTokens: a browser that won't store them keeps them until the page closes, and Log Out drops them", () => {
+  const restore = breakStorage();
+  try {
+    rememberTokens(SIGNED_IN);
+    deepEqual(rememberedTokens(), SIGNED_IN);
+    forgetPlayer();
+    equal(rememberedTokens(), null);
+  } finally {
+    restore();
+  }
+});
+
+/** A stand-in server's /token for renewals: each answer in turn, and every request made. */
+function renewals(...answers: (() => Response | Promise<Response>)[]) {
+  const requests: { url: string; init: RequestInit }[] = [];
+  let time = NOW;
+  return {
+    requests,
+    setTime: (t: number) => (time = t),
+    deps: {
+      server: SERVER,
+      now: () => time,
+      fetch: (async (url: string, init: RequestInit) => {
+        requests.push({ url, init });
+        return answers.shift()!();
+      }) as typeof fetch,
+    },
+  };
+}
+
+const RENEWED = () =>
+  Response.json({
+    access_token: "at-2",
+    refresh_token: "rt-2",
+    expires_in: 3600,
+    token_type: "Bearer",
+  });
+
+test("accessToken: the access token held, until a minute before it runs out", async () => {
+  clearStorage();
+  rememberTokens(SIGNED_IN);
+  const server = renewals();
+  server.setTime(SIGNED_IN.expiresAt - RENEW_EARLY_MS - 1);
+  deepEqual(await accessToken(server.deps), { ok: true, token: "at-1" });
+  deepEqual(server.requests, []);
+  equal(RENEW_EARLY_MS, 60_000);
+  clearStorage();
+});
+
+test("accessToken: then trades the refresh token for a fresh pair, and keeps them", async () => {
+  clearStorage();
+  rememberTokens(SIGNED_IN);
+  const server = renewals(RENEWED);
+  const at = SIGNED_IN.expiresAt - RENEW_EARLY_MS;
+  server.setTime(at);
+  deepEqual(await accessToken(server.deps), { ok: true, token: "at-2" });
+  deepEqual(rememberedTokens(), {
+    access: "at-2",
+    refresh: "rt-2",
+    expiresAt: at + 3600_000,
+  });
+  const [request] = server.requests;
+  equal(request.url, `${SERVER}/token`);
+  equal(request.init.method, "POST");
+  const body = request.init.body as URLSearchParams;
+  deepEqual(Object.fromEntries(body), {
+    grant_type: "refresh_token",
+    refresh_token: "rt-1",
+    client_id: CLIENT_ID,
+  });
+  // The fresh one is good from here.
+  deepEqual(await accessToken(server.deps), { ok: true, token: "at-2" });
+  equal(server.requests.length, 1);
+  clearStorage();
+});
+
+test("accessToken: requests that need a renewal at once share one, as a refresh token works once", async () => {
+  clearStorage();
+  rememberTokens(SIGNED_IN);
+  const server = renewals(RENEWED, RENEWED);
+  server.setTime(SIGNED_IN.expiresAt);
+  const [a, b] = await Promise.all([
+    accessToken(server.deps),
+    accessToken(server.deps),
+  ]);
+  deepEqual(a, { ok: true, token: "at-2" });
+  deepEqual(b, { ok: true, token: "at-2" });
+  equal(server.requests.length, 1);
+  // Once it's done, a later renewal is a new one.
+  server.setTime(NOW + 10 * 3600_000);
+  await accessToken(server.deps);
+  equal(server.requests.length, 2);
+  clearStorage();
+});
+
+test("accessToken: signed out with no tokens, or once the server refuses to renew them - which forgets them, but not who it was", async () => {
+  clearStorage();
+  const none = renewals();
+  deepEqual(await accessToken(none.deps), { ok: false, reason: "signed-out" });
+  deepEqual(none.requests, []);
+
+  rememberPlayer({ id: "id-1", nickname: "Ada_99" });
+  rememberTokens(SIGNED_IN);
+  const refused = renewals(() =>
+    Response.json({ error: "invalid_grant" }, { status: 400 }),
+  );
+  refused.setTime(SIGNED_IN.expiresAt);
+  deepEqual(await accessToken(refused.deps), {
+    ok: false,
+    reason: "signed-out",
+  });
+  equal(rememberedTokens(), null);
+  deepEqual(rememberedPlayer(), { id: "id-1", nickname: "Ada_99" });
+  clearStorage();
+});
+
+test("accessToken: an unreachable or failing server keeps the tokens for another try", async () => {
+  for (const answer of [
+    () => Promise.reject(new TypeError("Failed to fetch")),
+    () => new Response("down", { status: 503 }),
+    () => new Response("oops", { status: 500 }),
+  ]) {
+    clearStorage();
+    rememberTokens(SIGNED_IN);
+    const server = renewals(answer);
+    server.setTime(SIGNED_IN.expiresAt);
+    deepEqual(await accessToken(server.deps), {
+      ok: false,
+      reason: "unreachable",
+    });
+    deepEqual(rememberedTokens(), SIGNED_IN);
+  }
+  clearStorage();
+});
+
+test("accessToken: a renewal refused on a browser that won't store anything drops the page's copy", async () => {
+  const restore = breakStorage();
+  try {
+    rememberTokens(SIGNED_IN);
+    const server = renewals(() =>
+      Response.json({ error: "invalid_grant" }, { status: 400 }),
+    );
+    server.setTime(SIGNED_IN.expiresAt);
+    await accessToken(server.deps);
+    equal(rememberedTokens(), null);
+  } finally {
+    restore();
+  }
 });
 
 test("forgetPlayer: a browser that won't let us touch storage doesn't make it fail", () => {

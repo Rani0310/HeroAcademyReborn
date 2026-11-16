@@ -143,3 +143,15 @@ export async function findAccount(
   );
   return rows[0];
 }
+
+/** The account whose nickname is `nickname`, whatever its case (nicknames are unique ignoring it). */
+export async function findAccountByNickname(
+  db: Database,
+  nickname: string,
+): Promise<Account | undefined> {
+  const { rows } = await db.query<Account>(
+    "SELECT id, email, nickname FROM accounts WHERE lower(nickname) = lower($1)",
+    [nickname],
+  );
+  return rows[0];
+}

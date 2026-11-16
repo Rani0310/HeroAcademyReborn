@@ -32,7 +32,9 @@ before(async () => {
   // A table that says it differently, so the label is seen to come from it.
   const restore = mockFetch({
     [STRINGS_URL]: {
-      bytes: utf16leBytes(`"Loading Game..." = "Loading The Game...";\n`),
+      bytes: utf16leBytes(
+        `"Loading Game..." = "Loading The Game...";\n"Validating Nickname..." = "Checking The Name...";\n`,
+      ),
     },
   });
   await loadStrings(STRINGS_URL);
@@ -71,6 +73,21 @@ test("during: up while the work runs, labelled from the string table; down once 
   finish("the board");
   equal(await shown, "the board");
   ok(!hudElement().classList.contains("visible"));
+});
+
+test("during: another label, from the string table too - Create Game's \"Validating Nickname...\"", async () => {
+  const hud = loadingHud(hudElement());
+  let finish!: () => void;
+  const shown = hud.during(
+    new Promise<void>((resolve) => (finish = resolve)),
+    "Validating Nickname...",
+  );
+  equal(text().textContent, "Checking The Name...");
+  finish();
+  await shown;
+  // The next board's says Loading Game... again.
+  await hud.during(settle());
+  equal(text().textContent, "Loading The Game...");
 });
 
 test("during: work that fails still takes it down, and fails the same way", async () => {

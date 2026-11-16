@@ -21,7 +21,7 @@ import { readConfig } from "../config.js";
 import { openDatabase, type Database } from "../database.js";
 import {
   createGamesApi,
-  isGamesRequest,
+  isApiRequest,
   MAX_BODY_BYTES,
   type GamesApiOptions,
 } from "../games-api.js";
@@ -369,6 +369,54 @@ describe("the games API", () => {
     }
   });
 
+  it("looks a player up by nickname, whatever its case, answering with how they spell it", async () => {
+    const found = await call("/players/bob-THE-brave", ada);
+    assert.equal(found.status, 200);
+    assert.equal(found.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.deepEqual(found.body, { player: { nickname: "Bob-the-Brave" } });
+    // An escaped name is read unescaped.
+    assert.deepEqual((await call("/players/%43yrano", ada)).body, {
+      player: { nickname: "Cyrano" },
+    });
+  });
+
+  it("refuses to look up a nickname no one has, or the player's own, as the original's Create Game did", async () => {
+    const nobody = await call("/players/Nobody", ada);
+    assert.equal(nobody.status, 404);
+    assert.deepEqual(nobody.body, {
+      error: "no-such-player",
+      message: "Invalid player name.",
+    });
+    const yourself = await call("/players/ada_99", ada);
+    assert.equal(yourself.status, 409);
+    assert.deepEqual(yourself.body, {
+      error: "yourself",
+      message: "You can't start a game with yourself.",
+    });
+  });
+
+  it("looks no one up for someone not signed in, and only answers GET there", async () => {
+    const response = await call("/players/Bob-the-Brave", null);
+    assert.equal(response.status, 401);
+    assert.equal(response.body.error, "not-signed-in");
+    const posted = await call("/players/Bob-the-Brave", ada, { method: "POST" });
+    assert.equal(posted.status, 405);
+    assert.equal(posted.headers.get("allow"), "GET");
+    const asked = await fetch(`${base}/players/Bob-the-Brave`, {
+      method: "OPTIONS",
+      headers: { origin: GAME_SITE },
+    });
+    assert.equal(asked.headers.get("access-control-allow-methods"), "GET");
+  });
+
+  it("finds nothing at a players address that names no one", async () => {
+    for (const path of ["/players/", "/players/a/b", "/players/%E0%A4%A"]) {
+      const response = await call(path, ada);
+      assert.equal(response.status, 404, path);
+      assert.equal(response.body.error, "not-found", path);
+    }
+  });
+
   it("says when something goes wrong on the server, and logs it", async () => {
     const failure = new Error("the database went away");
     const logged = mock.method(console, "error", () => {});
@@ -414,26 +462,31 @@ describe("the games API", () => {
   });
 });
 
-describe("isGamesRequest", () => {
-  it("is /games and what's under it, with or without a query", () => {
+describe("isApiRequest", () => {
+  it("is /games, what's under it and under /players/, with or without a query", () => {
     for (const url of [
       "/games",
       "/games?x=1",
       "/games/",
       "/games/abc",
       "/games/a/b",
+      "/players/",
+      "/players/Ada_99",
+      "/players/Ada_99?x=1",
     ]) {
-      assert.equal(isGamesRequest(url), true, url);
+      assert.equal(isApiRequest(url), true, url);
     }
     for (const url of [
       "/gamesx",
       "/game",
+      "/players",
+      "/playersx/Ada",
       "/",
       "/me",
       "/interaction/games",
       "/art/games",
     ]) {
-      assert.equal(isGamesRequest(url), false, url);
+      assert.equal(isApiRequest(url), false, url);
     }
   });
 });

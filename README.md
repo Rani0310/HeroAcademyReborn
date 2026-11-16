@@ -222,11 +222,25 @@ screen. The board is a screen of the stack too - see below.
   header, and the games list as a player with no games yet sees it - the
   "Your turn" tab with their avatar, "Create Your First Game" and "Start a
   Game!". Until avatars and colours can be picked, every player is the
-  Council knight in the home side's Blue. Its buttons show a "not built
-  yet" toast; games themselves need a game server. The one addition is a small
+  Council knight in the home side's Blue. Create Game (in the header, and
+  "Create Your First Game" and the Create Game in "Start a Game!") opens
+  Create Game, below; its other buttons show a "not built yet" toast, and
+  the games themselves aren't listed yet. The one addition is a small
   "Legal" link in the bottom-right corner (the logo's margins, mirrored),
   which opens `legal.html`, the project's legal notice: a plain page of
   its own with a link back, which loads none of the original's files.
+- Create Game (`create-game.ts`) - the original's
+  SelectGameTypeViewController at its iPad layout: its nib's rows ("By
+  Username:" with a field, "Search:" Random Opponent, "Friends:" Facebook,
+  each with its picture), placed as the iPad's hackyIpadScale places them,
+  under a NavBar titled "Create a Game". As in the original, typing a
+  nickname and pressing Go (or Enter) puts up "Validating Nickname..." while
+  the games server is asked whether there's such a player, and says why not
+  if there isn't ("Invalid player name.", "You can't start a game with
+  yourself.", or that the server couldn't be reached). The team picker it
+  then opens isn't built yet, so for now it says so. Random Opponent and
+  Facebook say they aren't built yet; the original's fourth row, Pass and
+  Play, is hidden in its nib and left out.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -410,6 +424,7 @@ start a game against another player by nickname, and see their games:
 | `GET /games`     | The player's games, the latest turn (or newest game) first              |
 | `POST /games`    | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`      |
 | `GET /games/<id>` | One of the player's games                                                |
+| `GET /players/<nickname>` | Looks a player up before a game with them, as the original's Create Game does |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -498,8 +513,12 @@ server sends the window back to
 code at `/token` with the PKCE verifier, and asks `/me` for the nickname.
 Only the game's own site can call those two from a browser (CORS: the
 sites in `GAME_REDIRECT_URIS`). The game remembers who signed in (their id
-and nickname, in `localStorage`) until Log Out; nothing in the game needs
-the tokens yet, so they aren't kept.
+and nickname, in `localStorage`) until Log Out, and keeps the tokens for
+the games server: the access token, good for an hour, and a refresh token
+that trades for a fresh pair a minute before that runs out (`accessToken`),
+so the player stays signed in for 14 days without the password. Each
+refresh token works once; one used twice ends that sign-in, so a stolen,
+already-used one is no good. Log Out forgets both.
 
 ### Settings
 

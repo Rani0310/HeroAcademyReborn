@@ -103,6 +103,12 @@ test("routeUrl: a match's address, which routeFromSearch reads back", () => {
   deepEqual(routeFromSearch(routeUrl(match).split("index.html")[1]), match);
 });
 
+test("routeFromSearch and routeUrl: Create Game's address, which reads back; its back goes to your games", () => {
+  deepEqual(routeFromSearch("?screen=create-game"), { screen: "create-game" });
+  equal(routeUrl({ screen: "create-game" }), "index.html?screen=create-game");
+  deepEqual(parentRoute({ screen: "create-game" }), { screen: "games" });
+});
+
 test("parentRoute: a match goes home", () => {
   deepEqual(parentRoute({ screen: "match", board: 0, team: "humans" }), {
     screen: "home",

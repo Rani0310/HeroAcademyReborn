@@ -1,0 +1,77 @@
+// The games server (server/src/games-api.ts) as the game calls it: every
+// request carries the signed-in player's access token (account.ts), and
+// every way one can go wrong comes back as what the original's own alert
+// said for it.
+import { accessToken, type SignInDeps } from "./account.js";
+
+/** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
+export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
+
+export type Answer<T> = { ok: true; value: T } | { ok: false; message: string };
+
+/** The original's notLoggedIn alert: no tokens, or the server no longer takes them. */
+export const NOT_LOGGED_IN = "Not logged in.";
+/** The original's failedRequest alert: the server can't be reached, or failed. */
+export const FAILED_TO_CONNECT =
+  "Failed to connect to the server.\nPlease try again later.";
+
+/**
+ * Looks up the player called `nickname` before a game is started with
+ * them, as the original's Create Game does (Game/getUserRecordByNickname):
+ * their nickname as they spell it, or why not ("Invalid player name.",
+ * "You can't start a game with yourself.").
+ */
+export function lookUpPlayer(
+  deps: ServerDeps,
+  nickname: string,
+): Promise<Answer<string>> {
+  return call(
+    deps,
+    `/players/${encodeURIComponent(nickname)}`,
+    {},
+    (body) => (body as { player: { nickname: string } }).player.nickname,
+  );
+}
+
+/** One request to the server, with the token, its answer read by `read`. */
+async function call<T>(
+  deps: ServerDeps,
+  path: string,
+  init: RequestInit,
+  read: (body: unknown) => T,
+): Promise<Answer<T>> {
+  const token = await accessToken(deps);
+  if (!token.ok) {
+    return {
+      ok: false,
+      message:
+        token.reason === "signed-out" ? NOT_LOGGED_IN : FAILED_TO_CONNECT,
+    };
+  }
+  let response: Response;
+  try {
+    response = await deps.fetch(`${deps.server}${path}`, {
+      ...init,
+      headers: {
+        ...(init.headers as Record<string, string>),
+        authorization: `Bearer ${token.token}`,
+      },
+    });
+  } catch {
+    return { ok: false, message: FAILED_TO_CONNECT };
+  }
+  if (response.ok) return { ok: true, value: read(await response.json()) };
+  if (response.status === 401) return { ok: false, message: NOT_LOGGED_IN };
+  // A refusal carries the server's words for it; anything else (a server
+  // error, or a page that isn't the API's) is the server failing.
+  const body = (await response.json().catch(() => null)) as {
+    message?: unknown;
+  } | null;
+  return {
+    ok: false,
+    message:
+      response.status < 500 && typeof body?.message === "string"
+        ? body.message
+        : FAILED_TO_CONNECT,
+  };
+}

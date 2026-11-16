@@ -1,0 +1,137 @@
+import { test, afterEach } from "node:test";
+import { deepEqual, equal } from "node:assert/strict";
+
+import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
+import {
+  FAILED_TO_CONNECT,
+  lookUpPlayer,
+  NOT_LOGGED_IN,
+  type ServerDeps,
+} from "../online.js";
+import { clearStorage } from "./test-utils.js";
+
+const SERVER = "https://api.example.com";
+const NOW = 1_700_000_000_000;
+const TOKENS = { access: "at-1", refresh: "rt-1", expiresAt: NOW + 3600_000 };
+
+afterEach(() => clearStorage());
+
+/** A stand-in server: each answer in turn, and every request made. */
+function server(...answers: (() => Response | Promise<Response>)[]) {
+  const requests: { url: string; init: RequestInit }[] = [];
+  const deps: ServerDeps = {
+    server: SERVER,
+    now: () => NOW,
+    fetch: (async (url: string, init: RequestInit) => {
+      requests.push({ url, init });
+      return answers.shift()!();
+    }) as typeof fetch,
+  };
+  return { deps, requests };
+}
+
+test("lookUpPlayer: asks the server for the player with the access token, and answers with their own spelling", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() =>
+    Response.json({ player: { nickname: "Bob-the-Brave" } }),
+  );
+  deepEqual(await lookUpPlayer(deps, "bob-the-brave"), {
+    ok: true,
+    value: "Bob-the-Brave",
+  });
+  equal(requests.length, 1);
+  equal(requests[0].url, `${SERVER}/players/bob-the-brave`);
+  deepEqual(requests[0].init.headers, { authorization: "Bearer at-1" });
+});
+
+test("lookUpPlayer: whatever's typed goes in the address escaped", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() =>
+    Response.json(
+      { error: "no-such-player", message: "Invalid player name." },
+      { status: 404 },
+    ),
+  );
+  await lookUpPlayer(deps, "a b/c?d");
+  equal(requests[0].url, `${SERVER}/players/a%20b%2Fc%3Fd`);
+});
+
+test("lookUpPlayer: a refusal is the server's own words for it", async () => {
+  for (const [status, message] of [
+    [404, "Invalid player name."],
+    [409, "You can't start a game with yourself."],
+  ] as const) {
+    rememberTokens(TOKENS);
+    const { deps } = server(() =>
+      Response.json({ error: "x", message }, { status }),
+    );
+    deepEqual(await lookUpPlayer(deps, "Someone"), { ok: false, message });
+  }
+});
+
+test("lookUpPlayer: not logged in with no tokens, or when the server won't take the token, without asking for the player", async () => {
+  const none = server();
+  deepEqual(await lookUpPlayer(none.deps, "Bob"), {
+    ok: false,
+    message: NOT_LOGGED_IN,
+  });
+  deepEqual(none.requests, []);
+  equal(NOT_LOGGED_IN, "Not logged in.");
+
+  rememberTokens(TOKENS);
+  // Any 401 means the token's no good, whatever else it says.
+  const rejected = server(() =>
+    Response.json({ error: "invalid_token" }, { status: 401 }),
+  );
+  deepEqual(await lookUpPlayer(rejected.deps, "Bob"), {
+    ok: false,
+    message: NOT_LOGGED_IN,
+  });
+
+  // A renewal the server refuses signs the player out too.
+  rememberTokens({ ...TOKENS, expiresAt: NOW + RENEW_EARLY_MS });
+  const refused = server(() =>
+    Response.json({ error: "invalid_grant" }, { status: 400 }),
+  );
+  deepEqual(await lookUpPlayer(refused.deps, "Bob"), {
+    ok: false,
+    message: NOT_LOGGED_IN,
+  });
+  equal(refused.requests.length, 1, "only the renewal");
+});
+
+test("lookUpPlayer: an unreachable or failing server is the original's failed-to-connect", async () => {
+  equal(
+    FAILED_TO_CONNECT,
+    "Failed to connect to the server.\nPlease try again later.",
+  );
+  for (const answer of [
+    () => Promise.reject(new TypeError("Failed to fetch")),
+    () =>
+      Response.json(
+        { error: "server-error", message: "boom" },
+        { status: 500 },
+      ),
+    () => new Response("<html>Bad Gateway</html>", { status: 502 }),
+    () => new Response("<html>Not Found</html>", { status: 404 }),
+    () => Response.json({ error: "x" }, { status: 400 }),
+  ]) {
+    rememberTokens(TOKENS);
+    const { deps } = server(answer);
+    deepEqual(await lookUpPlayer(deps, "Bob"), {
+      ok: false,
+      message: FAILED_TO_CONNECT,
+    });
+  }
+
+  // So is a renewal that can't get through.
+  rememberTokens({ ...TOKENS, expiresAt: NOW });
+  const { deps, requests } = server(() =>
+    Promise.reject(new TypeError("Failed to fetch")),
+  );
+  deepEqual(await lookUpPlayer(deps, "Bob"), {
+    ok: false,
+    message: FAILED_TO_CONNECT,
+  });
+  equal(requests.length, 1, "only the renewal");
+});

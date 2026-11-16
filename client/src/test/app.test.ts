@@ -9,7 +9,7 @@ import {
   utf16leBytes,
 } from "./test-utils.js";
 import { markCompleted } from "../progress.js";
-import { PLAYER_KEY, SIGN_IN_CHANNEL } from "../account.js";
+import { PLAYER_KEY, SIGN_IN_CHANNEL, TOKENS_KEY } from "../account.js";
 import { ACCOUNTS_SERVER } from "../config.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
@@ -71,6 +71,16 @@ const PAGE = `
       <div class="games-title"></div>
       <button class="games-back"></button>
       <button data-action="news"></button>
+      <button data-action="create-game"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="create-game-template">
+    <div class="screen create-game-screen">
+      <div class="create-game-title">Create a Game</div>
+      <button class="create-game-back"></button>
+      <button class="create-game-news"></button>
+      <form><input class="create-game-field"></form>
       <div class="toast"></div>
     </div>
   </template>
@@ -135,11 +145,13 @@ const frame = () =>
         ? "board"
         : screen.classList.contains("games-screen")
           ? "games"
+          : screen.classList.contains("create-game-screen")
+            ? "create-game"
           : screen.classList.contains("settings-screen")
             ? "settings"
             : "menu";
     const title = screen.querySelector(
-      ".topbar-title, .games-title, .settings-title",
+      ".topbar-title, .games-title, .settings-title, .create-game-title",
     )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
@@ -296,7 +308,11 @@ function fakeSignIn(options: { blocked?: boolean } = {}) {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === `${ACCOUNTS_SERVER}/token`) {
-      return Response.json({ access_token: "at-1" });
+      return Response.json({
+        access_token: "at-1",
+        refresh_token: "rt-1",
+        expires_in: 3600,
+      });
     }
     if (url === `${ACCOUNTS_SERVER}/me`) {
       return Response.json({ sub: "id-1", nickname: "Ada_99" });
@@ -371,6 +387,11 @@ test("startApp: Play, signed out, brings up the sign-in window straight away, th
     id: "id-1",
     nickname: "Ada_99",
   });
+  // With the tokens to play online with.
+  const tokens = JSON.parse(localStorage.getItem(TOKENS_KEY)!);
+  equal(tokens.access, "at-1");
+  equal(tokens.refresh, "rt-1");
+  ok(Math.abs(tokens.expiresAt - (Date.now() + 3600_000)) < 60_000);
 
   // Remembered: back home, Play goes straight to the games.
   (top().querySelector(".games-back") as HTMLElement).click();
@@ -474,8 +495,77 @@ test("startApp: the gear opens settings, whose Login and Create Account open the
   }
 });
 
+test("startApp: Create Game opens from your games; Go looks the nickname up on the games server behind Validating Nickname..., then says the team picker isn't built yet", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  localStorage.setItem(
+    TOKENS_KEY,
+    JSON.stringify({
+      access: "at-1",
+      refresh: "rt-1",
+      expiresAt: Date.now() + 3600_000,
+    }),
+  );
+  (top().querySelector("[data-action=create-game]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), [`games "Ada_99's Games" (covered)`, 'create-game "Create a Game"']);
+
+  const realFetch = globalThis.fetch;
+  const asked: { url: string; authorization: string | null }[] = [];
+  let answer!: (response: Response) => void;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    asked.push({
+      url: String(input),
+      authorization: new Headers(init?.headers).get("authorization"),
+    });
+    return new Promise<Response>((resolve) => (answer = resolve));
+  }) as typeof fetch;
+  try {
+    (top().querySelector(".create-game-field") as HTMLInputElement).value =
+      "bob-the-brave";
+    (top().querySelector("form") as HTMLFormElement).requestSubmit();
+    await settle();
+    ok(loadingShown(), "the indicator is up while it asks");
+    // Looked up in the string table (this page's has no entry for it, so
+    // it shows the key in brackets).
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Validating Nickname...]",
+    );
+    deepEqual(asked, [
+      {
+        url: `${ACCOUNTS_SERVER}/players/bob-the-brave`,
+        authorization: "Bearer at-1",
+      },
+    ]);
+    answer(Response.json({ player: { nickname: "Bob-the-Brave" } }));
+    await settle();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  ok(!loadingShown());
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Picking a team isn't built yet.",
+  );
+
+  (top().querySelector(".create-game-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+});
+
+test("startApp: Create Game's address, signed out, opens the home screen in its place", async () => {
+  await startSignedIn("?screen=create-game", null);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
+});
+
 test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again", async () => {
   await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  localStorage.setItem(
+    TOKENS_KEY,
+    JSON.stringify({ access: "at-1", refresh: "rt-1", expiresAt: 1 }),
+  );
   (top().querySelector("[data-action=settings]") as HTMLElement).click();
   await settle();
   deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
@@ -484,6 +574,7 @@ test("startApp: Log Out in settings signs this browser out, so Play brings up th
   await settle();
   deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
   equal(localStorage.getItem(PLAYER_KEY), null);
+  equal(localStorage.getItem(TOKENS_KEY), null);
 
   (top().querySelector(".settings-back") as HTMLElement).click();
   await settle();

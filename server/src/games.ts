@@ -3,6 +3,7 @@
 // sign-in (games-api.ts), never from anything a request says, so no one
 // can see a game they aren't in.
 import { randomUUID } from "node:crypto";
+import { findAccountByNickname } from "./accounts.js";
 import type { Database } from "./database.js";
 
 /**
@@ -55,11 +56,7 @@ export async function startGame(
   team: string,
   board: number,
 ): Promise<StartResult> {
-  const { rows } = await db.query<{ id: string }>(
-    "SELECT id FROM accounts WHERE lower(nickname) = lower($1)",
-    [opponent],
-  );
-  const invited = rows[0];
+  const invited = await findAccountByNickname(db, opponent);
   if (!invited) return { ok: false, problem: "no-such-player" };
   if (invited.id === creatorId) return { ok: false, problem: "yourself" };
 

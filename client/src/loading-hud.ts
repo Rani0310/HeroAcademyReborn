@@ -17,8 +17,13 @@ const LABEL_SIZE = 40;
 const LABEL_FONT = `${LABEL_SIZE}px "Blambot Heavy"`;
 
 export interface LoadingHud {
-  /** Shows the indicator until `work` settles, and hands back what it settled with. */
-  during<T>(work: Promise<T>): Promise<T>;
+  /**
+   * Shows the indicator until `work` settles, and hands back what it
+   * settled with. `label` is its text's key in the string table: "Loading
+   * Game..." for a board, or another screen's own (Create Game's
+   * "Validating Nickname...").
+   */
+  during<T>(work: Promise<T>, label?: string): Promise<T>;
 }
 
 /**
@@ -49,10 +54,10 @@ export function loadingHud(element: HTMLElement): LoadingHud {
   };
 
   return {
-    async during(work) {
+    async during(work, label = "Loading Game...") {
       // The indicator's text goes through the string table, as the game's
       // does (0x27ffe8).
-      text.textContent = lookupString("Loading Game...");
+      text.textContent = lookupString(label);
       element.classList.add("visible");
       void document.fonts.load(LABEL_FONT).then(fit);
       try {

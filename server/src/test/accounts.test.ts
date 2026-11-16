@@ -4,6 +4,7 @@ import {
   checkNewAccount,
   createAccount,
   findAccount,
+  findAccountByNickname,
   MAX_PASSWORD_LENGTH,
   signIn,
 } from "../accounts.js";
@@ -303,6 +304,22 @@ describe("accounts", () => {
         undefined,
       );
       assert.equal(await findAccount(db, "not an id"), undefined);
+    });
+  });
+
+  describe("findAccountByNickname", () => {
+    it("finds an account by its nickname whatever the case, and nothing for a nickname no one has", async () => {
+      const created = await createAccount(db, GOOD);
+      assert.ok(created.ok);
+      for (const nickname of ["Ada_99", "ada_99", "ADA_99"]) {
+        assert.deepEqual(
+          await findAccountByNickname(db, nickname),
+          created.account,
+          nickname,
+        );
+      }
+      assert.equal(await findAccountByNickname(db, "Ada_9"), undefined);
+      assert.equal(await findAccountByNickname(db, "Ada_99 "), undefined);
     });
   });
 });

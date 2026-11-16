@@ -5,6 +5,11 @@
 // and closes. The game then trades the one-time code for tokens and asks
 // who the player is. Nothing in the game waits on this: it only ever starts
 // from a press of Connect!, so playing offline is never affected.
+//
+// The tokens are kept, for the games the player plays online: an access
+// token for each request to the server (good for an hour), and a refresh
+// token that trades for a fresh pair when it runs out (good for 14 days,
+// and only once each) - see accessToken.
 import { ACCOUNTS_SERVER, SIGN_IN_RETURN_PAGE } from "./config.js";
 
 /** The game's name with the sign-in server (its GAME_CLIENT_ID). */
@@ -22,8 +27,26 @@ export interface Player {
   nickname: string;
 }
 
-/** Where this browser remembers who's signed in (just who: no tokens). */
+/** Where this browser remembers who's signed in. */
 export const PLAYER_KEY = "heroacademy:player";
+/** Where it keeps their tokens. */
+export const TOKENS_KEY = "heroacademy:tokens";
+
+/** What signing in leaves the game holding, to play online with. */
+export interface Tokens {
+  /** Sent with each request to the games server. */
+  access: string;
+  /** Trades for a fresh pair once `access` runs out; good once. */
+  refresh: string;
+  /** When `access` runs out, in milliseconds since 1970. */
+  expiresAt: number;
+}
+
+/**
+ * How long before its access token runs out the game trades it in, so a
+ * token never runs out on the way to the server.
+ */
+export const RENEW_EARLY_MS = 60_000;
 
 /**
  * The player signed in on this browser, or null. Anything stored that
@@ -42,13 +65,61 @@ export function rememberedPlayer(): Player | null {
     : null;
 }
 
-/** Forgets who's signed in on this browser (Log Out), if it can. */
+/** Forgets who's signed in on this browser, and their tokens (Log Out), if it can. */
 export function forgetPlayer(): void {
+  unstoredTokens = null;
   try {
     localStorage.removeItem(PLAYER_KEY);
+    localStorage.removeItem(TOKENS_KEY);
   } catch {
     // No storage, so nothing was remembered.
   }
+}
+
+/**
+ * The tokens, for a browser that won't store them: kept until the page
+ * closes, as the app keeps the player.
+ */
+let unstoredTokens: Tokens | null = null;
+
+/** Keeps `tokens` on this browser, if it can, and until the page closes either way. */
+export function rememberTokens(tokens: Tokens): void {
+  unstoredTokens = tokens;
+  try {
+    localStorage.setItem(TOKENS_KEY, JSON.stringify(tokens));
+  } catch {
+    // No storage: the page's own copy will do.
+  }
+}
+
+/**
+ * The tokens this browser holds, or null. Read afresh each time, so a
+ * renewal in another tab is picked up; anything stored that isn't tokens
+ * counts as none.
+ */
+export function rememberedTokens(): Tokens | null {
+  let stored: string | null;
+  try {
+    stored = localStorage.getItem(TOKENS_KEY);
+  } catch {
+    // A browser that won't let us read storage: the page's own copy.
+    return unstoredTokens;
+  }
+  let saved: Partial<Tokens> | null;
+  try {
+    saved = JSON.parse(stored ?? "null");
+  } catch {
+    return null;
+  }
+  return typeof saved?.access === "string" &&
+    typeof saved.refresh === "string" &&
+    typeof saved.expiresAt === "number"
+    ? {
+        access: saved.access,
+        refresh: saved.refresh,
+        expiresAt: saved.expiresAt,
+      }
+    : null;
 }
 
 /** Remembers `player` as signed in on this browser, if it can. */
@@ -64,7 +135,7 @@ export function rememberPlayer(player: Player): void {
 }
 
 export type SignInResult =
-  | { ok: true; player: Player }
+  | { ok: true; player: Player; tokens: Tokens }
   | {
       ok: false;
       /**
@@ -121,6 +192,8 @@ export interface SignInDeps {
   server: string;
   /** signed-in.html's full address, which must be one the server allows. */
   returnAddress: string;
+  /** The time, in milliseconds since 1970 (Date.now). */
+  now(): number;
 }
 
 /** The real browser's. */
@@ -132,6 +205,7 @@ export function browserSignInDeps(): SignInDeps {
     fetch: (input, init) => fetch(input, init),
     server: ACCOUNTS_SERVER,
     returnAddress: new URL(SIGN_IN_RETURN_PAGE, location.href).href,
+    now: () => Date.now(),
   };
 }
 
@@ -189,19 +263,104 @@ export async function signIn(
     }),
   });
   if (!tokens.ok) return { ok: false, reason: tokens.reason };
-  const { access_token } = (await tokens.response.json()) as {
-    access_token: string;
-  };
+  const held = tokensFrom(await tokens.response.json(), deps.now());
 
   const details = await call(deps, `${deps.server}/me`, {
-    headers: { authorization: `Bearer ${access_token}` },
+    headers: { authorization: `Bearer ${held.access}` },
   });
   if (!details.ok) return { ok: false, reason: details.reason };
   const { sub, nickname } = (await details.response.json()) as {
     sub: string;
     nickname: string;
   };
-  return { ok: true, player: { id: sub, nickname } };
+  return { ok: true, player: { id: sub, nickname }, tokens: held };
+}
+
+/** The server's /token answer, as the tokens the game keeps, received at `now`. */
+function tokensFrom(
+  answer: { access_token: string; refresh_token: string; expires_in: number },
+  now: number,
+): Tokens {
+  return {
+    access: answer.access_token,
+    refresh: answer.refresh_token,
+    expiresAt: now + answer.expires_in * 1000,
+  };
+}
+
+export type AccessResult =
+  | { ok: true; token: string }
+  | {
+      ok: false;
+      /**
+       * signed-out: no tokens, or the server refused to renew them (spent,
+       * expired, or signed out elsewhere) - only signing in again helps.
+       * unreachable: the server couldn't be reached, or failed; the tokens
+       * are kept for another try.
+       */
+      reason: "signed-out" | "unreachable";
+    };
+
+/** A renewal under way, which every request waiting on one shares: a refresh token works only once. */
+let renewing: Promise<AccessResult> | null = null;
+
+/**
+ * An access token to send to the games server: the one held, or, once it's
+ * about to run out, a fresh one traded for with the refresh token.
+ */
+export function accessToken(
+  deps: Pick<SignInDeps, "fetch" | "server" | "now">,
+): Promise<AccessResult> {
+  const held = rememberedTokens();
+  if (!held) return Promise.resolve({ ok: false, reason: "signed-out" });
+  if (deps.now() < held.expiresAt - RENEW_EARLY_MS) {
+    return Promise.resolve({ ok: true, token: held.access });
+  }
+  renewing ??= renew(deps, held).finally(() => {
+    renewing = null;
+  });
+  return renewing;
+}
+
+/** Trades `held`'s refresh token for a fresh pair, and keeps them. */
+async function renew(
+  deps: Pick<SignInDeps, "fetch" | "server" | "now">,
+  held: Tokens,
+): Promise<AccessResult> {
+  let response: Response;
+  try {
+    response = await deps.fetch(`${deps.server}/token`, {
+      method: "POST",
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: held.refresh,
+        client_id: CLIENT_ID,
+      }),
+    });
+  } catch {
+    return { ok: false, reason: "unreachable" };
+  }
+  // A 400 is the server saying no (invalid_grant): the refresh token is
+  // spent or expired, so these tokens are no good to anyone now. Anything
+  // else that isn't a yes is the server having trouble.
+  if (response.status === 400) {
+    forgetTokens();
+    return { ok: false, reason: "signed-out" };
+  }
+  if (!response.ok) return { ok: false, reason: "unreachable" };
+  const fresh = tokensFrom(await response.json(), deps.now());
+  rememberTokens(fresh);
+  return { ok: true, token: fresh.access };
+}
+
+/** Forgets the tokens, but not who was signed in: their games list can still say whose it is. */
+function forgetTokens(): void {
+  unstoredTokens = null;
+  try {
+    localStorage.removeItem(TOKENS_KEY);
+  } catch {
+    // No storage, so only the page's copy was held.
+  }
 }
 
 /**

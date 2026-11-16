@@ -10,7 +10,7 @@ import {
 import type Provider from "oidc-provider";
 import type { Database } from "./database.js";
 import { ART_PATH, createArt } from "./art.js";
-import { isGamesRequest } from "./games-api.js";
+import { isApiRequest } from "./games-api.js";
 import { createInteractions } from "./interactions.js";
 import { messagePage, PAGE_HEADERS } from "./pages.js";
 
@@ -24,7 +24,7 @@ const INTERACTIONS = "/interaction/";
 export function createApp(
   provider: Provider,
   db: Database,
-  /** The games API (games-api.ts), for /games and what's under it. */
+  /** The games API (games-api.ts), for /games, /players/ and what's under them. */
   games: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
 ): Server {
   const signIn = provider.callback();
@@ -39,7 +39,7 @@ export function createApp(
       void art(request.url!, response);
       return;
     }
-    if (isGamesRequest(request.url!)) {
+    if (isApiRequest(request.url!)) {
       void games(request, response);
       return;
     }

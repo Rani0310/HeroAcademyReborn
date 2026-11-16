@@ -1094,6 +1094,178 @@
         --t: 271;
       }
 
+      /* --- Create Game ------------------------------------------------- */
+
+      /* The original's SelectGameTypeViewController, as its iPad build lays
+         it out: the settings screen's background, rails and NavBar, titled
+         "Create a Game", over its nib's rows. Every one of the nib's views
+         keeps its size and has all four margins flexible (mask 45), so
+         hackyIpadScale grows each margin in proportion to it: a view --l
+         points from the left of the nib's 480 and --t down its 320, --w by
+         --h in size, ends up (l + 32l / (480 - w)) x 2 pixels across and
+         (t + 64t / (320 - h)) x 2 down, at twice its size. */
+      .create-game-screen {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
+      }
+      .create-game-screen .nib {
+        position: absolute;
+        z-index: 1;
+        box-sizing: border-box;
+        left: calc((var(--l) + 32 * var(--l) / (480 - var(--w))) * 2 * var(--u));
+        top: calc((var(--t) + 64 * var(--t) / (320 - var(--h))) * 2 * var(--u));
+        width: calc(var(--w) * 2 * var(--u));
+        height: calc(var(--h) * 2 * var(--u));
+        margin: 0;
+      }
+
+      /* The header, rails and back and news buttons, as on the settings
+         screen (.settings-navbar and the rest). */
+      .create-game-navbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: calc(1024 * var(--u));
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .create-game-title {
+        position: absolute;
+        left: calc((1024 - 568) / 2 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(568 * var(--u));
+        height: calc(50 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+      }
+      .create-game-icon {
+        position: absolute;
+        top: calc((-38 + 42) * var(--u));
+        width: calc(65 * var(--u));
+        height: calc(65 * var(--u));
+        margin-left: calc(36 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+      }
+      .create-game-icon::before {
+        content: "";
+        position: absolute;
+        left: calc(-36 * var(--u));
+        top: calc(-42 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        pointer-events: none;
+      }
+      .create-game-back {
+        left: calc(-4 * var(--u));
+      }
+      .create-game-back::before {
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      .create-game-back:active::before {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      .create-game-news {
+        left: calc((-4 + 85) * var(--u));
+      }
+      .create-game-news::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
+      }
+      .create-game-news:active::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
+      }
+      .create-game-rail {
+        position: absolute;
+        z-index: 1;
+        top: calc(74 * var(--u));
+        width: calc(32 * var(--u));
+        height: calc(694 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
+        background-position: right top;
+        background-size: calc(64 * var(--u)) calc(694 * var(--u));
+        background-repeat: no-repeat;
+      }
+      .create-game-rail.right {
+        left: calc((1024 - 32) * var(--u));
+        transform: scaleX(-1);
+      }
+
+      /* The rows' names: the nib's 110x21 labels, centred, 0.8 grey, in
+         the detailsFont (BlambotFXProLightBB) at height 18, doubled on the
+         iPad (viewDidLoad's fontForHeightWithName). */
+      .create-game-label {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(36 * var(--u));
+        line-height: 1;
+        color: rgb(203, 203, 203);
+        white-space: nowrap;
+      }
+
+      /* The nickname field: UIKit's rounded-rect text field (the nib's
+         border style 3), black text centred in the detailsFont at height 22,
+         doubled. viewDidLoad makes it 38 points high about its own centre,
+         after hackyIpadScale has doubled it, so it ends up 76 pixels high
+         and 7 higher than the nib's 62. UIKit draws its border and fill;
+         there's no art for it. */
+      .create-game-field {
+        top: calc(
+          ((var(--t) + 64 * var(--t) / (320 - var(--h))) * 2 + var(--h) - 38) *
+            var(--u)
+        ) !important;
+        height: calc(76 * var(--u)) !important;
+        padding: 0 calc(8 * var(--u));
+        border: calc(1 * var(--u)) solid rgb(204, 204, 204);
+        border-radius: calc(5 * var(--u));
+        background-color: #fff;
+        color: #000;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(44 * var(--u));
+        text-align: center;
+        outline: none;
+      }
+
+      /* MediumButton (-[MediumButton setup]): Button-186-hd.png, its own
+         size (382x80), lit by Button-186-Glow-hd.png while pressed. Its
+         title is white, in the headerFont (BlambotFXProHeavyLowerCapsBB) at
+         height 22, doubled, inside 10-point side insets, with a solid
+         0.2-grey shadow 1 point down and right (doubled on the iPad). */
+      .create-game-button {
+        padding: 0 calc(10 * var(--u));
+        border: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+        background-size: 100% 100%;
+        color: #fff;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(44 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 rgb(51, 51, 51);
+      }
+      .create-game-button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
+      }
+
+      /* Each row's picture: the nib's 50x50 image views (scale to fill),
+         doubled. */
+      .create-game-picture {
+        object-fit: fill;
+      }
+
       /* --- The board --------------------------------------------------- */
 
       /* The board fills the screen. Its drawing buffer stays 960x720 - the
@@ -1527,6 +1699,94 @@
         >
           First Turn AP: 5
         </button>
+        <div class="toast" role="status" aria-live="polite"></div>
+      </div>
+    </template>
+
+    <!-- Create Game: the original's SelectGameTypeViewController. Each
+         view's --l/--t/--w/--h are its nib frame's left, top, width and
+         height in points (see .create-game-screen .nib). Its fourth row,
+         "Handoff:" Pass and Play, is hidden in the nib and left out. -->
+    <template id="create-game-template">
+      <div class="screen create-game-screen">
+        <div class="create-game-rail"></div>
+        <div class="create-game-rail right"></div>
+        <div class="create-game-navbar">
+          <div class="create-game-title">Create a Game</div>
+          <button
+            class="create-game-icon create-game-back"
+            aria-label="Back"
+          ></button>
+          <button
+            class="create-game-icon create-game-news"
+            data-action="news"
+            aria-label="News"
+          ></button>
+        </div>
+        <form class="create-game-by-username">
+          <label
+            class="nib create-game-label"
+            for="create-game-opponent"
+            style="--l: 30; --t: 75; --w: 110; --h: 21"
+            >By Username:</label
+          >
+          <input
+            id="create-game-opponent"
+            class="nib create-game-field"
+            name="opponent"
+            type="text"
+            enterkeyhint="go"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            style="--l: 145; --t: 70; --w: 191; --h: 31"
+          />
+        </form>
+        <img
+          class="nib create-game-picture"
+          src="HeroAcademySteam/data/UI/Avatars/Avatar_Invite-hd.jpg"
+          alt=""
+          style="--l: 372; --t: 61; --w: 50; --h: 50"
+        />
+        <div
+          class="nib create-game-label"
+          style="--l: 30; --t: 156; --w: 110; --h: 21"
+        >
+          Search:
+        </div>
+        <button
+          class="nib create-game-button"
+          data-action="random"
+          style="--l: 145; --t: 147; --w: 191; --h: 40"
+        >
+          Random Opponent
+        </button>
+        <img
+          class="nib create-game-picture"
+          src="HeroAcademySteam/data/UI/Avatars/Avatar_Search-hd.jpg"
+          alt=""
+          style="--l: 372; --t: 142; --w: 50; --h: 50"
+        />
+        <div
+          class="nib create-game-label"
+          style="--l: 30; --t: 237; --w: 110; --h: 21"
+        >
+          Friends:
+        </div>
+        <button
+          class="nib create-game-button"
+          data-action="facebook"
+          style="--l: 145; --t: 228; --w: 191; --h: 40"
+        >
+          Facebook
+        </button>
+        <img
+          class="nib create-game-picture"
+          src="HeroAcademySteam/data/UI/Avatars/Avatar_Social-hd.jpg"
+          alt=""
+          style="--l: 372; --t: 223; --w: 50; --h: 50"
+        />
         <div class="toast" role="status" aria-live="polite"></div>
       </div>
     </template>

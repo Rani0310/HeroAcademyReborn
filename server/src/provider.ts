@@ -48,7 +48,9 @@ export function providerConfiguration(
         // for every client that has no secret).
         token_endpoint_auth_method: "none",
         redirect_uris: config.redirectUris,
-        grant_types: ["authorization_code"],
+        // Refresh tokens let the game stay signed in past an access
+        // token's hour without asking for the password again.
+        grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
       },
     ],
@@ -60,6 +62,14 @@ export function providerConfiguration(
       devInteractions: { enabled: false },
     },
     interactions: { policy: signInSteps() },
+    // The game is our own, so it always gets a refresh token (rather than
+    // only when it asks for offline_access, oidc-provider's default, which
+    // would also mean a consent step). A public client's refresh token is
+    // swapped for a new one each time it's used (oidc-provider's default
+    // rotateRefreshToken), and one used twice ends the whole sign-in.
+    async issueRefreshToken(_ctx, client) {
+      return client.grantTypeAllowed("refresh_token");
+    },
     // Only the game's own pages (the sites its return addresses are on)
     // may call the token and player-info endpoints from a browser. (The
     // game's client only takes http(s) return addresses, so none is on the
@@ -101,6 +111,8 @@ export function providerConfiguration(
       Grant: 14 * DAY,
       AccessToken: HOUR,
       IdToken: HOUR,
+      /** How long the game can stay signed in without the password: as long as its grant. */
+      RefreshToken: 14 * DAY,
     },
     // Errors the provider shows itself (a bad link, say) get our page.
     // (The provider has already set the status.)

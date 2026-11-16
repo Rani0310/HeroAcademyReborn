@@ -1,8 +1,11 @@
 // The games API the game calls:
 //
-//   GET  /games       the signed-in player's games
-//   POST /games       start one: {"opponent": "<nickname>", "team": "<civ>"}
-//   GET  /games/<id>  one of their games
+//   GET  /games               the signed-in player's games
+//   POST /games               start one: {"opponent": "<nickname>", "team": "<civ>"}
+//   GET  /games/<id>          one of their games
+//   GET  /players/<nickname>  look a player up before starting a game with
+//                             them, as the original's Create Game does
+//                             (Game/getUserRecordByNickname)
 //
 // Every request carries the access token the game got from signing in
 // (Authorization: Bearer <token>), and that alone says who the player is.
@@ -12,11 +15,13 @@
 import { randomInt } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
+import { findAccountByNickname } from "./accounts.js";
 import type { Database } from "./database.js";
 import type { GameData } from "./game-data.js";
 import { findGame, listGames, startGame } from "./games.js";
 
 export const GAMES_PATH = "/games";
+export const PLAYERS_PATH = "/players";
 /** The most a request body may be: a new game's is a few dozen bytes. */
 export const MAX_BODY_BYTES = 16 * 1024;
 
@@ -33,10 +38,34 @@ export interface GamesApiOptions {
   pickBoard?: (count: number) => number;
 }
 
-/** Whether `url` is the API's: /games, or something under /games/. */
-export function isGamesRequest(url: string): boolean {
+/** Whether `url` is the API's: /games, or something under /games/ or /players/. */
+export function isApiRequest(url: string): boolean {
   const path = new URL(url, "http://localhost").pathname;
-  return path === GAMES_PATH || path.startsWith(`${GAMES_PATH}/`);
+  return (
+    path === GAMES_PATH ||
+    path.startsWith(`${GAMES_PATH}/`) ||
+    path.startsWith(`${PLAYERS_PATH}/`)
+  );
+}
+
+/** What an API address asks for, or null for one under the API's paths that's nothing. */
+type ApiRoute =
+  | { kind: "games" }
+  | { kind: "game"; id: string }
+  | { kind: "player"; nickname: string };
+
+/** `path`, one isApiRequest let through, as what it asks for. */
+function apiRoute(path: string): ApiRoute | null {
+  if (path === GAMES_PATH) return { kind: "games" };
+  const [, top, item, ...rest] = path.split("/");
+  if (item === "" || rest.length > 0) return null;
+  if (top === "games") return { kind: "game", id: item };
+  try {
+    return { kind: "player", nickname: decodeURIComponent(item) };
+  } catch {
+    // A broken %-escape names no one.
+    return null;
+  }
 }
 
 export function createGamesApi({
@@ -76,13 +105,14 @@ export function createGamesApi({
     ) => send(status, { error, message }, headers);
 
     try {
-      const path = new URL(request.url!, "http://localhost").pathname;
-      const id = path === GAMES_PATH ? null : path.slice(GAMES_PATH.length + 1);
-      if (id === "" || id?.includes("/")) {
+      const route = apiRoute(
+        new URL(request.url!, "http://localhost").pathname,
+      );
+      if (!route) {
         refuse(404, "not-found", "There's nothing here.");
         return;
       }
-      const methods = id === null ? ["GET", "POST"] : ["GET"];
+      const methods = route.kind === "games" ? ["GET", "POST"] : ["GET"];
 
       // A browser asks first before sending a token or JSON from the game's
       // site; only the game's sites get a yes (`cors` above).
@@ -111,10 +141,18 @@ export function createGamesApi({
         return;
       }
 
-      if (id !== null) {
-        const game = await findGame(db, accountId, id);
+      if (route.kind === "game") {
+        const game = await findGame(db, accountId, route.id);
         if (game) send(200, { game });
         else refuse(404, "no-such-game", "That game isn't one of yours.");
+        return;
+      }
+      if (route.kind === "player") {
+        const player = await findAccountByNickname(db, route.nickname);
+        if (!player) refuse(404, "no-such-player", "Invalid player name.");
+        else if (player.id === accountId) {
+          refuse(409, "yourself", "You can't start a game with yourself.");
+        } else send(200, { player: { nickname: player.nickname } });
         return;
       }
       if (request.method === "GET") {

@@ -14,9 +14,12 @@ import {
   type SignInStart,
   rememberedPlayer,
   rememberPlayer,
+  rememberTokens,
   signIn,
 } from "./account.js";
 import { createGamesScreen } from "./games.js";
+import { createCreateGameScreen } from "./create-game.js";
+import { lookUpPlayer } from "./online.js";
 import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
@@ -60,6 +63,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
     if (!result.ok) return signInFailedMessage(result.reason);
     player = result.player;
     rememberPlayer(result.player);
+    rememberTokens(result.tokens);
     return undefined;
   };
 
@@ -107,7 +111,27 @@ export function startApp(startBoard: StartGame): ScreenStack {
           ? createGamesScreen(
               template("games-template"),
               player,
-              { back: () => void stack.back() },
+              {
+                back: () => void stack.back(),
+                createGame: () => void stack.push({ screen: "create-game" }),
+              },
+              playPressSound,
+            )
+          : createHome();
+      case "create-game":
+        // Signed out, as for the games: the home screen in its place.
+        return player
+          ? createCreateGameScreen(
+              template("create-game-template"),
+              {
+                back: () => void stack.back(),
+                lookUp: (nickname) =>
+                  hud.during(
+                    lookUpPlayer(browserSignInDeps(), nickname),
+                    "Validating Nickname...",
+                  ),
+                pickTeam: () => "Picking a team isn't built yet.",
+              },
               playPressSound,
             )
           : createHome();

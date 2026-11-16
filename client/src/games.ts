@@ -3,8 +3,8 @@
 // "<nickname>'s Games" and its four buttons, the side rails, the background,
 // and the games list as a player with no games yet sees it: the "Your
 // turn" tab with their avatar, "Create Your First Game" and "Start a Game!"
-// (index.html's #games-template and .games-* styles). Games themselves need
-// a game server to fill the list.
+// (index.html's #games-template and .games-* styles). Create Game opens
+// Create Game (create-game.ts); the games themselves aren't listed yet.
 import type { Player } from "./account.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
@@ -14,14 +14,9 @@ const SOUNDS = {
   press: "sound/Generic_Push_Button.mp3",
 };
 
-/**
- * What the buttons with nothing behind them yet say. "Create Your First
- * Game" and "Start a Game!"'s Create Game are the header's Create Game
- * (the original's createGameButtonPressed), so they say the same.
- */
+/** What the buttons with nothing behind them yet say. */
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
-  ["create-game", "Creating a game isn't built yet."],
   ["quick-game", "Quick games aren't built yet."],
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
@@ -31,6 +26,12 @@ export const NOT_BUILT = new Map([
 /** What the games screen can ask the app's navigation stack to do. */
 export interface GamesActions {
   back(): void;
+  /**
+   * Opens Create Game: the header's Create Game, "Create Your First Game"
+   * and "Start a Game!"'s Create Game all do (the original's
+   * createGameButtonPressed).
+   */
+  createGame(): void;
 }
 
 /** Builds the games screen for `player` from index.html's #games-template. */
@@ -56,10 +57,11 @@ export function createGamesScreen(
   });
   for (const button of element.querySelectorAll<HTMLElement>("[data-action]")) {
     // Matched on [data-action], so it's always there.
-    const message = NOT_BUILT.get(button.dataset.action as string)!;
+    const action = button.dataset.action as string;
     button.addEventListener("click", () => {
       pressSound(SOUNDS.press);
-      toast.show(message);
+      if (action === "create-game") actions.createGame();
+      else toast.show(NOT_BUILT.get(action)!);
     });
   }
 
