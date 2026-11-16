@@ -219,13 +219,27 @@ screen. The board is a screen of the stack too - see below.
   home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
   its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
-  header, and the games list as a player with no games yet sees it - the
-  "Your turn" tab with their avatar, "Create Your First Game" and "Start a
-  Game!". Until avatars and colours can be picked, every player is the
-  Council knight in the home side's Blue. Create Game (in the header, and
-  "Create Your First Game" and the Create Game in "Start a Game!") opens
-  Create Game, below; its other buttons show a "not built yet" toast, and
-  the games themselves aren't listed yet. The one addition is a small
+  header, and the games list. Each time the screen comes up it fetches the
+  player's games from the games server behind "Retrieving Games", as the
+  original does, and lays them out in its three sections, each with its
+  tab: "Your turn" (those games, then "Create Your First Game" for a player
+  with none, "Start a Game!", and "Customize Your Team" for a player with
+  some), "Waiting" and "Completed". A game's row is drawn as the
+  original's: both teams' symbols (civs.xml's emblemImage, or the "?" for
+  a player who hasn't picked yet) with "VS", the opponent's name (shrunk
+  to fit if it's long) and avatar, "ready to attack" or "impatiently
+  awaiting", when the last move was in the original's words ("About an
+  hour ago", "3 days ago") and when the game was made. Each row's art
+  depends on its place in its section and whether it's the player's turn.
+  Until avatars and colours can be picked, every player is the Council
+  knight, in Blue for the player and Red for the opponent. Create Game (in
+  the header, and "Create Your First Game" and the Create Game in "Start a
+  Game!") opens Create Game, below; opening a game, Customize Your Team
+  (the store) and the other buttons show a "not built yet" toast. Not
+  built yet: the original keeps a section's tab in sight as the list
+  scrolls, and says how a finished game ended (until the server records
+  that, a finished game says "not sure what happened with", the
+  original's words for an ending it doesn't know). The one addition is a small
   "Legal" link in the bottom-right corner (the logo's margins, mirrored),
   which opens `legal.html`, the project's legal notice: a plain page of
   its own with a link back, which loads none of the original's files.
@@ -436,11 +450,11 @@ anyone) is switched off.
 The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname, and see their games:
 
-| Request          | Does                                                                     |
-| ---------------- | ------------------------------------------------------------------------ |
-| `GET /games`     | The player's games, the latest turn (or newest game) first              |
-| `POST /games`    | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`      |
-| `GET /games/<id>` | One of the player's games                                                |
+| Request                   | Does                                                                          |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| `GET /games`              | The player's games, the latest turn (or newest game) first                    |
+| `POST /games`             | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`           |
+| `GET /games/<id>`         | One of the player's games                                                     |
 | `GET /players/<nickname>` | Looks a player up before a game with them, as the original's Create Game does |
 
 Every request carries the access token the game got from signing in
@@ -463,24 +477,24 @@ Not yet: accepting or declining, turns, matchmaking, and a cap on how
 many games a player can have going (the original had one, but its number
 was set by its server, which is gone).
 
-| File              | Owns                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `config.ts`       | Reads and checks every setting from environment variables                               |
-| `database.ts`     | The Postgres connection pool and transactions                                           |
-| `migrations.ts`   | The database's tables, as numbered steps that each run once                             |
-| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)             |
-| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes                 |
-| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up                        |
-| `passwords.ts`    | Argon2id password hashing                                                               |
-| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider            |
-| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look      |
-| `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                   |
-| `games.ts`        | Games: starting one against a nickname, and a player's own games                        |
-| `games-api.ts`    | `/games`: the games API, its sign-in check and which sites may call it                  |
-| `game-data.ts`    | The team names and board count, read from the repo's `civs.xml` and `gameboards.xml`    |
+| File              | Owns                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `config.ts`       | Reads and checks every setting from environment variables                                  |
+| `database.ts`     | The Postgres connection pool and transactions                                              |
+| `migrations.ts`   | The database's tables, as numbered steps that each run once                                |
+| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)                |
+| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes                    |
+| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up                           |
+| `passwords.ts`    | Argon2id password hashing                                                                  |
+| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider               |
+| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look         |
+| `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                      |
+| `games.ts`        | Games: starting one against a nickname, and a player's own games                           |
+| `games-api.ts`    | `/games`: the games API, its sign-in check and which sites may call it                     |
+| `game-data.ts`    | The team names and board count, read from the repo's `civs.xml` and `gameboards.xml`       |
 | `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, `/games`, the rest to the provider |
-| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                            |
-| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                           |
+| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                               |
+| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                              |
 
 ### Running it locally
 

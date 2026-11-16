@@ -142,15 +142,39 @@ ALLOWED_STEAM_DATA_FILES = {
     # The games and settings screens' side rails (index.html's .games-rail
     # and .settings-rail). Their header is HeaderBar-hd.png, above.
     "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
-    # The games list (index.html's .games-list): its rows, their pressed
-    # glows and dividers, the section's tab, and the knight avatar every
-    # player has for now, with its team-colour companion.
+    # The games list (index.html's .games-list): its rows' art for each
+    # shape and section, their pressed glows and dividers, the sections'
+    # tabs, the teams' symbols (civs.xml's emblemImage, and the one for a
+    # player who hasn't picked), and the knight avatar every player has for
+    # now, with its team-colour companion.
+    "HeroAcademySteam/data/UI/GamesList-TopBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-TopBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-TopBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-TopBarNoGames-hd.png",
     "HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-TopListBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-TopListBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-TopListBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-MidBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-MidBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-MidBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-MidBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-BotBar-hd.png",
     "HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-BotBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-BotBarNoGames-hd.png",
     "HeroAcademySteam/data/UI/GamesList-Glow-hd.png",
     "HeroAcademySteam/data/UI/GamesList-Divider-hd.png",
     "HeroAcademySteam/data/UI/Button-GamesList-Glow-hd.png",
     "HeroAcademySteam/data/UI/GamesListTab-hd.png",
+    "HeroAcademySteam/data/UI/GamesListTab-1Row-hd.png",
+    "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/HUM-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/DE-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/DW-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/TF2a-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/SH-Symbol-hd.png",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
     # The team picker (index.html's .select-team-*): its bars, the gradient
     # over its emblems and the frame round the middle one, the Team Page

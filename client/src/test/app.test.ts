@@ -26,11 +26,13 @@ const ROUTES = {
       `"Super Challenges" = "Challenges";\n"Civ_humans_DisplayName" = "Council";\n"Civ_orcs_DisplayName" = "The Tribe";\n`,
     ),
   },
-  // Two teams, for the team picker.
+  // Two teams, for the team picker and the games list.
   "HeroAcademySteam/data/civs.xml": `<civs>
-      <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage></civ>
-      <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage></civ>
+      <civ name="humans" ID="0"><largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage><emblemImage>UI/HUM-Symbol-hd.png</emblemImage></civ>
+      <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage><emblemImage>UI/OR-Symbol-hd.png</emblemImage></civ>
     </civs>`,
+  // The games server, for a player with no games yet.
+  [`${ACCOUNTS_SERVER}/games`]: JSON.stringify({ games: [] }),
   // The menus' press sounds, each served as its own address - what the
   // fake AudioContext below "decodes" it to.
   ...Object.fromEntries(
@@ -75,10 +77,11 @@ const PAGE = `
   </template>
   <template id="games-template">
     <div class="screen games-screen">
+      <div class="games-list"></div>
       <div class="games-title"></div>
       <button class="games-back"></button>
       <button data-action="news"></button>
-      <button data-action="create-game"></button>
+      <button class="games-create" data-action="create-game"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -795,7 +798,110 @@ test("startApp: Go opens the team picker for the player found, with civs.xml's t
   ok(!loadingShown());
   deepEqual(frame(), [`games "Ada_99's Games"`]);
   equal(location.search, "?screen=games");
+  // Back on the games list, it fetches them again: the new one's there.
+  deepEqual(server.requests.at(-1), {
+    method: "GET",
+    url: "/games",
+    body: undefined,
+  });
+  deepEqual(
+    [...top().querySelectorAll(".games-opponent")].map((name) => name.textContent),
+    ["Bob-the-Brave", "Cyrano", "Bob-the-Brave"],
+  );
   clearStorage();
+});
+
+test("startApp: your games come from the games server behind Retrieving Games, each with its teams' symbols from civs.xml", async () => {
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    ok(loadingShown(), "the indicator is up while it asks");
+    // Looked up in the string table (this page's has no entry for it).
+    equal(
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Retrieving Games]",
+    );
+    deepEqual(server.requests, [
+      { method: "GET", url: "/games", body: undefined },
+    ]);
+    answer(Response.json({ games: [BOBS_GAME] }));
+    await settle();
+  } finally {
+    server.restore();
+  }
+  ok(!loadingShown());
+  const row = top().querySelector(".games-game")!;
+  equal(row.querySelector(".games-opponent")!.textContent, "Bob-the-Brave");
+  deepEqual(
+    [...row.querySelectorAll(".games-symbol")].map((img) =>
+      img.getAttribute("src"),
+    ),
+    [
+      "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
+      "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png",
+    ],
+  );
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games that can't be fetched say so on the games screen; told you're signed out, it says that and forgets you", async () => {
+  const cases: [() => Response, string, boolean][] = [
+    [
+      () => new Response("down", { status: 503 }),
+      "Failed to retrieve games. Please try again later.",
+      true,
+    ],
+    [
+      () =>
+        Response.json(
+          { error: "not-signed-in", message: "Not logged in." },
+          { status: 401 },
+        ),
+      "Not logged in.",
+      false,
+    ],
+  ];
+  for (const [response, message, stillSignedIn] of cases) {
+    const server = fakeGamesServer(response);
+    try {
+      await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+      await settle();
+    } finally {
+      server.restore();
+    }
+    equal(top().querySelector(".toast")!.textContent, message);
+    equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
+    clearStorage();
+  }
+  setSearch("");
+});
+
+test("startApp: your games can't be shown without civs.xml's teams", async () => {
+  restoreFetch();
+  restoreFetch = mockFetch((url) =>
+    url.endsWith("civs.xml")
+      ? { status: 404 }
+      : (ROUTES as Record<string, (typeof ROUTES)[keyof typeof ROUTES]>)[url],
+  );
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+  } finally {
+    restoreFetch();
+    restoreFetch = mockFetch(ROUTES);
+  }
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Failed to retrieve games. Please try again later.",
+  );
+  ok(top().querySelector(".games-first-game"), "the list is as it was");
+  clearStorage();
+  setSearch("");
 });
 
 test("startApp: Create! that the server refuses says why and stays on the picker; signed out, it forgets the player too", async () => {

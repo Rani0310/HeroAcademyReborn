@@ -710,6 +710,7 @@ export async function loadCivs(url: string): Promise<Map<string, CivInfo>> {
       id: attrInt(civEl, "ID", 0),
       actionsPerTurn: childInt(civEl, "actionsPerTurn", 5),
       emblem: childText(civEl, "largeEmblemImage") ?? "",
+      symbol: childText(civEl, "emblemImage") ?? "",
       // Same `<tileAllocation>` block shape a puzzle's fixed hand uses -
       // here it's the whole deck rather than a starting dock.
       deck: parseHand(civEl),

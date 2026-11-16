@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 
+import { rowArt, UNKNOWN_SYMBOL } from "../games.js";
+
 /** The repo's root, where the pages are (this file runs from client/dist/test/). */
 const ROOT = new URL("../../../", import.meta.url);
 
@@ -189,6 +191,52 @@ test("the team picker's art, and every team's emblem civs.xml names, are files s
     "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+  ]) {
+    ok(served(file), `${file} is served`);
+  }
+});
+
+test("every games-list row art games.ts can pick has its rule in index.html's styles, and it and the rest of the list's art are files serve.py serves", () => {
+  const css = [...parseRoot("index.html").querySelectorAll("style")]
+    .map((sheet) => sheet.textContent)
+    .join("\n");
+  const arts = new Set<string>();
+  for (const shape of ["single", "top", "mid", "bottom"] as const) {
+    for (const yourTurn of [true, false]) {
+      for (const kind of [
+        "game",
+        "first-game",
+        "start-game",
+        "customize",
+      ] as const) {
+        arts.add(rowArt(shape, yourTurn, kind));
+      }
+    }
+  }
+  equal(arts.size, 16);
+  for (const art of arts) {
+    const file = `HeroAcademySteam/data/UI/GamesList-${art}-hd.png`;
+    match(
+      css,
+      new RegExp(
+        `\\.games-cell\\[data-art="${art}"\\] \\{\\s*background-image: url\\("${file}"\\);`,
+      ),
+      art,
+    );
+    ok(readRoot(file), file);
+    ok(served(file), `${file} is served`);
+  }
+  const civs = readRoot("HeroAcademySteam/data/civs.xml");
+  const symbols = [...civs.matchAll(/<emblemImage>([^<]+)</g)].map(
+    ([, path]) => `HeroAcademySteam/data/${path!}`,
+  );
+  equal(symbols.length, 6);
+  for (const file of [
+    ...symbols,
+    UNKNOWN_SYMBOL,
+    "HeroAcademySteam/data/UI/GamesListTab-1Row-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Avatar_Customize-hd.jpg",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
   ]) {
     ok(served(file), `${file} is served`);
   }

@@ -927,7 +927,7 @@ test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips 
 
 // --- civs.xml --------------------------------------------------------------
 
-test("loadCivs: per-faction info, its emblem, deck allocation, and an actionsPerTurn fallback", async () => {
+test("loadCivs: per-faction info, its emblem and symbol, deck allocation, and an actionsPerTurn fallback", async () => {
   restore = mockFetch({
     "c.xml": `<civs>
       <civ name="humans" ID="0">
@@ -948,15 +948,17 @@ test("loadCivs: per-faction info, its emblem, deck allocation, and an actionsPer
     id: 0,
     actionsPerTurn: 5,
     emblem: "UI/Hum-Emblem-hd.png",
+    symbol: "UI/HUM-Symbol-hd.png",
     deck: ["knight", "knight", "ninja"],
   });
-  // No <tileAllocation> at all -> an empty deck, not a failure; no emblem,
-  // none.
+  // No <tileAllocation> at all -> an empty deck, not a failure; no emblem
+  // or symbol, none.
   deepEqual(civs.get("orcs"), {
     name: "orcs",
     id: 1,
     actionsPerTurn: 5,
     emblem: "",
+    symbol: "",
     deck: [],
   });
 });

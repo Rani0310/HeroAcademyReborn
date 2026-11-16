@@ -18,7 +18,7 @@ import {
   rememberTokens,
   signIn,
 } from "./account.js";
-import { createGamesScreen } from "./games.js";
+import { createGamesScreen, FAILED_TO_RETRIEVE } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
   activeGamesWith,
@@ -134,6 +134,33 @@ export function startApp(startBoard: StartGame): ScreenStack {
               {
                 back: () => void stack.back(),
                 createGame: () => void stack.push({ screen: "create-game" }),
+                loadGames: async () => {
+                  // The indicator's label comes out of the string table,
+                  // which loads with the menu.
+                  await menu;
+                  const [answer, civs] = await hud.during(
+                    Promise.all([
+                      listOnlineGames(browserSignInDeps()),
+                      loadCivs(PATHS.civs).catch(() => null),
+                    ]),
+                    "Retrieving Games",
+                  );
+                  if (!answer.ok) {
+                    signOutIf(answer);
+                    // Only signing in again helps, so it says that.
+                    if (answer.signedOut) return answer.message;
+                  }
+                  if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
+                  return {
+                    games: answer.value,
+                    symbols: new Map(
+                      [...civs.values()].map((civ) => [
+                        civ.name,
+                        PATHS.data(civ.symbol),
+                      ]),
+                    ),
+                  };
+                },
               },
               playPressSound,
             )
