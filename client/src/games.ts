@@ -11,7 +11,7 @@
 // opponent, then the finished ones, each section with its tab. The rows are
 // drawn as GameListCellContentView's drawRect: draws them.
 import type { Player } from "./account.js";
-import type { OnlineGame } from "./online.js";
+import type { OnlineGame, OpenedGame } from "./online.js";
 import type { Screen } from "./screen-stack.js";
 import { toaster } from "./toast.js";
 
@@ -28,8 +28,26 @@ export const NOT_BUILT = new Map([
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
   ["store", "The store isn't built yet."],
-  ["open-game", "Opening games isn't built yet."],
+  ["invitation", "Accepting invitations isn't built yet."],
+  ["watch", "Watching a game that isn't your turn isn't built yet."],
 ]);
+
+/** The original's failedToFetchGame alert: the game couldn't be fetched. */
+export const FAILED_TO_LOAD_GAME =
+  "Failed to load game. Please try again later.";
+
+/**
+ * What stops an opened game's board being played yet, or undefined if
+ * nothing does: the player has to have picked a team (the original first
+ * asks the invited player to accept, with their team), and it has to be
+ * their turn in a game still going (the original shows the others to
+ * watch).
+ */
+export function openProblem({ game, tiles }: OpenedGame): string | undefined {
+  if (tiles === null) return NOT_BUILT.get("invitation");
+  if (game.complete || game.turn !== game.you) return NOT_BUILT.get("watch");
+  return undefined;
+}
 
 /** The original's failedToGetGames alert: the games couldn't be fetched. */
 export const FAILED_TO_RETRIEVE =
@@ -189,6 +207,12 @@ export interface GamesActions {
   createGame(): void;
   /** Fetches the player's games: the list, or what to tell the player if it couldn't. */
   loadGames(): Promise<GamesList | string>;
+  /**
+   * Opens the game `id`'s board: the original's loadGameButtonPressed,
+   * which fetches it first. Answers with what to tell the player if it
+   * can't.
+   */
+  openGame(id: string): Promise<string | undefined>;
 }
 
 export interface GamesOptions {
@@ -272,6 +296,17 @@ export function createGamesScreen(
     pressSound(SOUNDS.back);
     actions.back();
   });
+  /** Opening a game, one at a time. */
+  let opening = false;
+  const open = (id: string) => {
+    if (opening) return;
+    opening = true;
+    void actions.openGame(id).then((problem) => {
+      opening = false;
+      if (problem !== undefined && !disposed) toast.show(problem);
+    });
+  };
+
   // The header's buttons and the list's, which come and go with the list.
   element.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>(
@@ -280,9 +315,12 @@ export function createGamesScreen(
     if (!button) return;
     const action = button.dataset.action as string;
     // A game's row makes no sound of its own (loadGameButtonPressed).
-    if (action !== "open-game") pressSound(SOUNDS.press);
-    if (action === "create-game") actions.createGame();
-    else toast.show(NOT_BUILT.get(action)!);
+    if (action === "open-game") open(button.dataset.game!);
+    else {
+      pressSound(SOUNDS.press);
+      if (action === "create-game") actions.createGame();
+      else toast.show(NOT_BUILT.get(action)!);
+    }
   });
 
   return {

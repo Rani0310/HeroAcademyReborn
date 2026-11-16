@@ -59,6 +59,10 @@ export const MIGRATIONS: readonly string[] = [
      PRIMARY KEY (game_id, seat)
    );
    CREATE INDEX game_players_account_id ON game_players (account_id);`,
+  // 4: each player's tiles, kept here so only they see them: their rack (a
+  // JSON array, null in an empty slot) and what's left of their deck. Both
+  // null until they've picked a team.
+  `ALTER TABLE game_players ADD COLUMN rack jsonb, ADD COLUMN deck jsonb;`,
 ];
 
 /**

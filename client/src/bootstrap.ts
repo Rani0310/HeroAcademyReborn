@@ -38,6 +38,7 @@ import { routeUrl } from "./routes.js";
 import type { Route } from "./routes.js";
 import type { Rng } from "@heroacademy/rules";
 import type { GameBoard, PuzzleData } from "./types.js";
+import type { Tiles } from "./online.js";
 
 /**
  * How long after a win the end-of-challenge buttons appear. The
@@ -176,6 +177,11 @@ export interface GameOptions {
   matchBoard?: number;
   /** Field this civ rather than recognising one from the board - see GameController. */
   civName?: string;
+  /**
+   * A match's tiles, dealt by an online game's server rather than here
+   * (which keeps them from the opponent): the rack and the deck left.
+   */
+  tiles?: Tiles;
   /** Seeded randomness for deck deals, so a rig can replay one. */
   rng?: Rng;
   /** The challenge tests' window on the board - see GameController's BoardObserver. */
@@ -474,8 +480,10 @@ export async function startGame(
 
   await game.start();
   // A match starts the way the deck test rig does: the team's whole deck
-  // into the chest, then the rack filled from it.
-  if (matchBoard !== undefined) game.dealOpeningHand();
+  // into the chest, then the rack filled from it - or, online, with the
+  // tiles the server dealt.
+  if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
+  else if (matchBoard !== undefined) game.dealOpeningHand();
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 

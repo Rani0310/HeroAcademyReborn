@@ -2,6 +2,7 @@
 // request carries the signed-in player's access token (account.ts), and
 // every way one can go wrong comes back as what the original's own alert
 // said for it.
+import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
 
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
@@ -58,12 +59,42 @@ export interface OnlineGame {
 }
 
 /** The player's games, the latest turn (or newest game) first. */
-export function listOnlineGames(deps: ServerDeps): Promise<Answer<OnlineGame[]>> {
+export function listOnlineGames(
+  deps: ServerDeps,
+): Promise<Answer<OnlineGame[]>> {
   return call(
     deps,
     "/games",
     {},
     (body) => (body as { games: OnlineGame[] }).games,
+  );
+}
+
+/** The player's own tiles in a game: their rack (null in an empty slot) and what's left of their deck. */
+export interface Tiles {
+  rack: Rack;
+  deck: string[];
+}
+
+/** A game opened: it, and the player's own tiles in it (null until they've picked a team). */
+export interface OpenedGame {
+  game: OnlineGame;
+  tiles: Tiles | null;
+}
+
+/**
+ * Fetches the game `id` to play it, as the original's loadGameButtonPressed
+ * does (fetchGameWorker): the game and the player's own tiles.
+ */
+export function openOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<OpenedGame>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}`,
+    {},
+    (body) => body as OpenedGame,
   );
 }
 

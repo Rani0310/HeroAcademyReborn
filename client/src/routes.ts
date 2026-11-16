@@ -13,6 +13,8 @@ export type Route =
   | { screen: "create-game" }
   /** The team picker for a new game against `opponent` (the original's SelectTeamViewController). */
   | { screen: "new-game"; opponent: string }
+  /** One of the player's games on the games server, its board opened (the original's gotoGame). */
+  | { screen: "game"; id: string }
   /** Settings, behind the home screen's gear: the account, and the game's options. */
   | { screen: "settings" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
@@ -45,6 +47,8 @@ export function routeFromSearch(search: string): Route {
   if (screen === "new-game" && opponent !== null) {
     return { screen: "new-game", opponent };
   }
+  const id = params.get("id");
+  if (screen === "game" && id !== null) return { screen: "game", id };
   if (screen === "settings") return { screen: "settings" };
   if (screen === "challenges") {
     return { screen: "challenges", pack: params.get("pack") };
@@ -78,6 +82,9 @@ export function routeUrl(route: Route): string {
   if (route.screen === "new-game") {
     return `index.html?screen=new-game&opponent=${encodeURIComponent(route.opponent)}`;
   }
+  if (route.screen === "game") {
+    return `index.html?screen=game&id=${encodeURIComponent(route.id)}`;
+  }
   if (route.screen === "settings") return "index.html?screen=settings";
   if (route.screen === "match") {
     return `index.html?screen=match&board=${route.board}&team=${encodeURIComponent(route.team)}`;
@@ -94,12 +101,14 @@ export function routeUrl(route: Route): string {
  * The screen `route`'s back button leads to: a board goes back to the
  * division it's in, a division up to the list of divisions, that list (and
  * the games and settings screens, and a match) to the home screen, and the
- * home screen has none. Create Game goes back to the games, and its team
- * picker to Create Game.
+ * home screen has none. Create Game and a game's board go back to the
+ * games, and the team picker to Create Game.
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
-  if (route.screen === "create-game") return { screen: "games" };
+  if (route.screen === "create-game" || route.screen === "game") {
+    return { screen: "games" };
+  }
   if (route.screen === "new-game") return { screen: "create-game" };
   if (
     route.screen === "games" ||

@@ -5051,6 +5051,23 @@ test("with no random source given, the deal is drawn with Math.random", async ()
   deepEqual(game.chest, ["knight"], "the last tile left, each time");
 });
 
+test("tiles dealt somewhere else - an online game's server - go in the dock and the chest as they come, a fresh start with no undo", async () => {
+  const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  const rack = ["orc", null, "potion", "sword", null, "armor"];
+  const deck = ["knight", "inferno"];
+  game.dealTiles(rack, deck);
+  deepEqual(game.rack, rack);
+  deepEqual(game.chest, deck);
+  // Its own copies: changing the dock doesn't change what was handed in.
+  notEqual(game.rack, rack);
+  notEqual(game.chest, deck);
+  equal(game.canUndo(), false);
+  equal(game.selectedUnit, null);
+  ok(log.includes("Dealt orc, potion, sword, armor"));
+});
+
 test("with no civ to deal from, dealing does nothing", async () => {
   const { game } = await board(STANDARD, {}, { hand: ["sword"] });
   game.dealOpeningHand();
@@ -5630,7 +5647,11 @@ test("the respawn token is free, and sends a knocked-out ally back to the dock, 
   game.game.ap = 0;
   play(game, 0, 2, 2);
   equal(game.game.units.includes(body), false, "off the board");
-  deepEqual(game.rack.slice(0, 2), ["trooper", "knight"], "in the token's slot");
+  deepEqual(
+    game.rack.slice(0, 2),
+    ["trooper", "knight"],
+    "in the token's slot",
+  );
   equal(game.game.ap, 0, "free");
   deepEqual(
     [body.buffs, body.hp, body.knockedOut],
@@ -5652,7 +5673,12 @@ test("a respawned tile plays its Revived clip in the dock as it lands, sound and
 });
 
 test("a respawned tile gets the revive's splashes behind and in front of it, and the +AP over it, on its dock slot, at once", async () => {
-  const { game, advance } = await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
+  const { game, advance } = await respawnBoard(
+    undefined,
+    true,
+    [],
+    REVIVE_SPLASHES,
+  );
   play(game, 0, 2, 2);
   await settle();
   const fx = dockEffectsIn(advance(0));
@@ -5664,7 +5690,11 @@ test("a respawned tile gets the revive's splashes behind and in front of it, and
       ["front", 0],
     ],
   );
-  deepEqual(fx[1]!.offsetUnits, fx[0]!.offsetUnits, "the splashes share a spot");
+  deepEqual(
+    fx[1]!.offsetUnits,
+    fx[0]!.offsetUnits,
+    "the splashes share a spot",
+  );
   deepEqual(fx[2]!.dock, fx[0]!.dock, "all from the tile's own point");
 });
 
@@ -5681,10 +5711,13 @@ test("a respawned knight's splashes stand where a revive's do on the board: (anc
   const [back, front] = dockEffectsIn(advance(0));
   // As on the board: (0.35 - 0.5) x 100 = 15 left, then the splash's own
   // CornerOffset (-50, 0).
-  deepEqual([back!.offsetUnits, front!.offsetUnits], [
-    { x: 35, y: 0 },
-    { x: 35, y: 0 },
-  ]);
+  deepEqual(
+    [back!.offsetUnits, front!.offsetUnits],
+    [
+      { x: 35, y: 0 },
+      { x: 35, y: 0 },
+    ],
+  );
 });
 
 test("a respawn with no splash art still shows the +AP; a tile with no art shows nothing", async () => {
@@ -5707,7 +5740,10 @@ test("a respawn power's revive splashes load with the board", async () => {
   const fetched = recordFetches();
   await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
   for (const entity of REVIVE_SPLASHES) {
-    ok(fetched.some((url) => url.endsWith(`/test/${entity}.Puppet`)), entity);
+    ok(
+      fetched.some((url) => url.endsWith(`/test/${entity}.Puppet`)),
+      entity,
+    );
   }
 });
 
@@ -5734,7 +5770,10 @@ test("a respawned unit deployed again comes back as itself: its bonus max HP, on
 });
 
 test("a respawned unit goes into the dock's lowest free slot, and undo takes it all back, the tile that was there resting again", async () => {
-  const { game, advance, body } = await respawnBoard(["trooper", "respawnToken"]);
+  const { game, advance, body } = await respawnBoard([
+    "trooper",
+    "respawnToken",
+  ]);
   play(game, 0, 0, 0); // a fresh trooper: slot 0 empties
   play(game, 1, 2, 2);
   deepEqual(game.rack.slice(0, 2), ["trooper", null], "the lowest slot free");
@@ -5764,7 +5803,15 @@ test("an undone deploy of a respawned unit puts it back in the dock as itself", 
 
 test("a respawned tile swapped into the chest comes back out a fresh one: the chest only holds names", async () => {
   const { game, body } = await respawnBoard(
-    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    [
+      "respawnToken",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+    ],
     false,
   );
   body.maxHp = 1100;
@@ -5782,7 +5829,15 @@ test("a respawned tile swapped into the chest comes back out a fresh one: the ch
 
 test("a respawned unit's tile, once played, leaves nothing behind in its slot", async () => {
   const { game, body } = await respawnBoard(
-    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    [
+      "respawnToken",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+    ],
     false,
   );
   body.maxHp = 1100;
@@ -6341,10 +6396,7 @@ test("a hit's damage floats up over the defender in the damage font, 0.12s after
 
 test("spikes hurt the attacker on its own record: its bar with the hit's, its number 0.2s after, and no flinch", async () => {
   const { game, frames, unit, clips, advance, log } = await board(
-    [
-      placed("knight", 2, 2),
-      placed("orc", 3, 2, 1, { equip: ["spikePlate"] }),
-    ],
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { equip: ["spikePlate"] })],
     {},
     {},
     [],

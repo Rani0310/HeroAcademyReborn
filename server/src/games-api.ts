@@ -18,7 +18,8 @@ import type Provider from "oidc-provider";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database } from "./database.js";
 import type { GameData } from "./game-data.js";
-import { findGame, listGames, startGame } from "./games.js";
+import type { Rng } from "@heroacademy/rules";
+import { dealOpening, listGames, openGame, startGame } from "./games.js";
 
 export const GAMES_PATH = "/games";
 export const PLAYERS_PATH = "/players";
@@ -36,6 +37,12 @@ export interface GamesApiOptions {
    * as the original's game setup does (FUN_00477630 at 0x477651).
    */
   pickBoard?: (count: number) => number;
+  /**
+   * The randomness a new game's opening rack is dealt with, in [0, 1). The
+   * system's own secure source by default: a player who could guess it
+   * could work out their opponent's tiles.
+   */
+  random?: Rng;
 }
 
 /** Whether `url` is the API's: /games, or something under /games/ or /players/. */
@@ -74,6 +81,7 @@ export function createGamesApi({
   origins,
   data,
   pickBoard = randomInt,
+  random = () => randomInt(2 ** 32) / 2 ** 32,
 }: GamesApiOptions): (
   request: IncomingMessage,
   response: ServerResponse,
@@ -142,8 +150,10 @@ export function createGamesApi({
       }
 
       if (route.kind === "game") {
-        const game = await findGame(db, accountId, route.id);
-        if (game) send(200, { game });
+        // The game, with the asking player's own tiles (null until they've
+        // picked a team).
+        const opened = await openGame(db, accountId, route.id);
+        if (opened) send(200, opened);
         else refuse(404, "no-such-game", "That game isn't one of yours.");
         return;
       }
@@ -191,6 +201,7 @@ export function createGamesApi({
         opponent,
         team,
         pickBoard(data.boards),
+        dealOpening(data.decks.get(team)!, data.rackSize, random),
       );
       if (result.ok) send(201, { game: result.game });
       else if (result.problem === "no-such-player") {

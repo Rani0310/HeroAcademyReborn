@@ -30,7 +30,15 @@ import { createProvider, GAME_CLIENT_ID } from "../provider.js";
 import { startTestDatabase, testEnv, type TestDatabase } from "./test-utils.js";
 
 const GAME_SITE = "http://localhost:8420";
-const DATA = { teams: ["humans", "orcs"], boards: 7 };
+const DATA = {
+  teams: ["humans", "orcs"],
+  decks: new Map([
+    ["humans", ["knight", "knight", "archer", "wizard", "cleric"]],
+    ["orcs", ["axe", "axe", "witch", "spear"]],
+  ]),
+  rackSize: 3,
+  boards: 7,
+};
 
 describe("the games API", () => {
   let database: TestDatabase;
@@ -191,9 +199,23 @@ describe("the games API", () => {
 
     const bobs = await call("/games", bob);
     assert.deepEqual(bobs.body, { games: [{ ...game, you: 1 }] });
+    // One game comes with the asking player's own tiles: a rack of
+    // settings.xml's width dealt from their team's deck, and the rest of
+    // the deck. Bob hasn't picked a team, so has none - and never Ada's.
+    const adasOne = await call(`/games/${game.id}`, ada);
+    assert.equal(adasOne.status, 200);
+    const { tiles, ...adasRest } = adasOne.body;
+    assert.deepEqual(adasRest, { game });
+    assert.equal(tiles.rack.length, 3);
+    assert.deepEqual(
+      [...tiles.rack, ...tiles.deck].sort(),
+      [...DATA.decks.get("humans")!].sort(),
+    );
     const bobsOne = await call(`/games/${game.id}`, bob);
     assert.equal(bobsOne.status, 200);
-    assert.deepEqual(bobsOne.body, { game: { ...game, you: 1 } });
+    assert.deepEqual(bobsOne.body, { game: { ...game, you: 1 }, tiles: null });
+    // The list carries nobody's tiles.
+    assert.ok(!JSON.stringify(adas.body).includes("rack"));
 
     assert.deepEqual((await call("/games", cy)).body, { games: [] });
     const cys = await call(`/games/${game.id}`, cy);
@@ -399,7 +421,9 @@ describe("the games API", () => {
     const response = await call("/players/Bob-the-Brave", null);
     assert.equal(response.status, 401);
     assert.equal(response.body.error, "not-signed-in");
-    const posted = await call("/players/Bob-the-Brave", ada, { method: "POST" });
+    const posted = await call("/players/Bob-the-Brave", ada, {
+      method: "POST",
+    });
     assert.equal(posted.status, 405);
     assert.equal(posted.headers.get("allow"), "GET");
     const asked = await fetch(`${base}/players/Bob-the-Brave`, {
@@ -441,6 +465,48 @@ describe("the games API", () => {
       "Games request failed:",
       failure,
     ]);
+  });
+
+  it("deals a new game's rack with the randomness given, from the creator's team's deck", async () => {
+    // Always the first tile left in the deck.
+    const firstBase = await serve({ random: () => 0 });
+    const dealt = async (team: string) => {
+      const response = await fetch(`${firstBase}/games`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await tokenFor(ada)}` },
+        body: JSON.stringify({ opponent: "Bob-the-Brave", team }),
+      });
+      const { game } = (await response.json()) as { game: { id: string } };
+      const one = await fetch(`${firstBase}/games/${game.id}`, {
+        headers: { authorization: `Bearer ${await tokenFor(ada)}` },
+      });
+      return ((await one.json()) as { tiles: unknown }).tiles;
+    };
+    assert.deepEqual(await dealt("orcs"), {
+      rack: ["axe", "axe", "witch"],
+      deck: ["spear"],
+    });
+    assert.deepEqual(await dealt("humans"), {
+      rack: ["knight", "knight", "archer"],
+      deck: ["wizard", "cleric"],
+    });
+  });
+
+  it("deals at random by default: the same deck comes out in different orders", async () => {
+    const racks = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      const { body } = await start(ada, {
+        opponent: "Bob-the-Brave",
+        team: "humans",
+      });
+      const one = await call(`/games/${body.game.id}`, ada);
+      assert.equal(one.body.tiles.rack.length, 3);
+      for (const tile of one.body.tiles.rack) {
+        assert.ok(DATA.decks.get("humans")!.includes(tile));
+      }
+      racks.add(JSON.stringify(one.body.tiles.rack));
+    }
+    assert.ok(racks.size > 1);
   });
 
   it("picks boards at random by default, from 0 to one less than the count", async () => {

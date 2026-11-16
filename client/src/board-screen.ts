@@ -16,7 +16,10 @@ export type StartGame = (options: GameOptions) => Promise<RunningGame>;
 export type BoardActions = Omit<BoardScreen, "element">;
 
 /** Which game a board screen plays: a puzzle, or a match on a game board, and the team fielded - see GameOptions. */
-export type BoardGame = Pick<GameOptions, "puzzleId" | "matchBoard" | "civName">;
+export type BoardGame = Pick<
+  GameOptions,
+  "puzzleId" | "matchBoard" | "civName" | "tiles"
+>;
 
 /**
  * Builds `game`'s board from `template` (index.html's #board-template)

@@ -149,6 +149,9 @@ describe("migrate", () => {
         ["seat", "integer", "NO", null],
         ["account_id", "text", "NO", null],
         ["team", "text", "YES", null],
+        // Each player's own tiles, none until they've picked a team.
+        ["rack", "jsonb", "YES", null],
+        ["deck", "jsonb", "YES", null],
       ]);
 
       // Only seats 0 and 1, one player each, and only real games and

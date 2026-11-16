@@ -8,6 +8,7 @@ import {
   listOnlineGames,
   lookUpPlayer,
   NOT_LOGGED_IN,
+  openOnlineGame,
   startOnlineGame,
   type OnlineGame,
   type ServerDeps,
@@ -172,6 +173,33 @@ test("listOnlineGames: the player's games, with the access token", async () => {
   equal(requests[0]!.url, `${SERVER}/games`);
   deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
   equal(requests[0]!.init.method, undefined);
+});
+
+test("openOnlineGame: one game by its id (escaped), with the player's own tiles, with the access token", async () => {
+  rememberTokens(TOKENS);
+  const tiles = { rack: ["axe", null, "witch"], deck: ["spear"] };
+  const { deps, requests } = server(() => Response.json({ game: GAME, tiles }));
+  deepEqual(await openOnlineGame(deps, "g 1/2"), {
+    ok: true,
+    value: { game: GAME, tiles },
+  });
+  equal(requests[0]!.url, `${SERVER}/games/g%201%2F2`);
+  deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
+});
+
+test("openOnlineGame: a game that isn't the player's is the server's own words for it", async () => {
+  rememberTokens(TOKENS);
+  const { deps } = server(() =>
+    Response.json(
+      { error: "no-such-game", message: "That game isn't one of yours." },
+      { status: 404 },
+    ),
+  );
+  deepEqual(await openOnlineGame(deps, "g-9"), {
+    ok: false,
+    message: "That game isn't one of yours.",
+    signedOut: false,
+  });
 });
 
 test("startOnlineGame: posts the opponent and the team as JSON, and answers with the game", async () => {

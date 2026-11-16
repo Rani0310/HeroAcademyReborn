@@ -234,8 +234,13 @@ screen. The board is a screen of the stack too - see below.
   Until avatars and colours can be picked, every player is the Council
   knight, in Blue for the player and Red for the opponent. Create Game (in
   the header, and "Create Your First Game" and the Create Game in "Start a
-  Game!") opens Create Game, below; opening a game, Customize Your Team
-  (the store) and the other buttons show a "not built yet" toast. Not
+  Game!") opens Create Game, below. Tapping a game fetches it behind
+  "Loading Game..." and, on the player's turn, opens its board with the
+  original's battle cry (`gotoGame`): the game's board, the player's team,
+  and the tiles the server dealt them (`?screen=game&id=<id>`, whose back
+  goes to the games). An invitation not yet accepted, a game that isn't
+  the player's turn, Customize Your Team (the store) and the other buttons
+  show a "not built yet" toast. Not
   built yet: the original keeps a section's tab in sight as the list
   scrolls, and says how a finished game ended (until the server records
   that, a finished game says "not sure what happened with", the
@@ -454,7 +459,7 @@ start a game against another player by nickname, and see their games:
 | ------------------------- | ----------------------------------------------------------------------------- |
 | `GET /games`              | The player's games, the latest turn (or newest game) first                    |
 | `POST /games`             | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`           |
-| `GET /games/<id>`         | One of the player's games                                                     |
+| `GET /games/<id>`         | One of the player's games, with their own tiles: `{"game", "tiles"}`          |
 | `GET /players/<nickname>` | Looks a player up before a game with them, as the original's Create Game does |
 
 Every request carries the access token the game got from signing in
@@ -469,9 +474,17 @@ exists; the opponent's team is empty until they accept (not built yet).
 The board is picked at random from all of `gameboards.xml`'s boards, as
 the original's game setup does (`FUN_00477630`). Refusals use the
 original's words: "Invalid player name.", "You can't start a game with
-yourself.", "Not logged in.". The team names and the number of boards are
-read from the repo's `civs.xml` and `gameboards.xml` (`game-data.ts`), not
-copied into the server.
+yourself.", "Not logged in.". The team names, each team's deck (its
+`<tileAllocation>`), the rack size (`settings.xml`'s `<tileRackWidth>`)
+and the number of boards are read from the repo's data files
+(`game-data.ts`), not copied into the server.
+
+The server deals the tiles, so a player never gets their opponent's: a
+new game's creator is dealt an opening rack from their team's deck at
+random (the rules package's own `refillHand`, with the system's secure
+random source), and the rack and what's left of the deck are kept with
+their seat. Only `GET /games/<id>` hands them out, and only to that
+player (`tiles` is null for a player who hasn't picked a team yet).
 
 Not yet: accepting or declining, turns, matchmaking, and a cap on how
 many games a player can have going (the original had one, but its number
@@ -489,9 +502,9 @@ was set by its server, which is gone).
 | `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider               |
 | `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look         |
 | `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                      |
-| `games.ts`        | Games: starting one against a nickname, and a player's own games                           |
+| `games.ts`        | Games: starting one against a nickname, a player's own games, dealing and their tiles      |
 | `games-api.ts`    | `/games`: the games API, its sign-in check and which sites may call it                     |
-| `game-data.ts`    | The team names and board count, read from the repo's `civs.xml` and `gameboards.xml`       |
+| `game-data.ts`    | The teams, their decks, the rack size and board count, read from the repo's data files     |
 | `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, `/games`, the rest to the provider |
 | `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                               |
 | `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                              |

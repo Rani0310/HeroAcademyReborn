@@ -5469,17 +5469,34 @@ export class GameController {
       TILE_RACK_SLOT_COUNT,
       this.#rng,
     );
-    this.#deck = dealt.deck;
-    this.#hand = dealt.hand;
+    this.#takeTiles(dealt.hand, dealt.deck);
+    this.ui.log(
+      `Dealt ${dealt.drawn.length}: ${dealt.drawn.map((d) => d.tile).join(", ")}`,
+    );
+    this.#refresh();
+  }
+
+  /**
+   * Gives the player tiles dealt somewhere else - an online game's, by its
+   * server, which keeps them from the opponent: `rack` in the dock (null in
+   * an empty slot) and `deck` in the chest. Like dealOpeningHand, a new
+   * starting point, with no undo history behind it.
+   */
+  dealTiles(rack: Rack, deck: readonly string[]): void {
+    this.#takeTiles([...rack], [...deck]);
+    this.ui.log(`Dealt ${rack.filter((tile) => tile !== null).join(", ")}`);
+    this.#refresh();
+  }
+
+  /** Puts `hand` in the dock and `deck` in the chest, as a fresh deal. */
+  #takeTiles(hand: Rack, deck: string[]): void {
+    this.#deck = deck;
+    this.#hand = hand;
     this.#dockUnits.clear();
     this.#dockRevivals.clear();
     this.history.length = 0;
     this.#clearHandSelection();
     this.#deselect();
-    this.ui.log(
-      `Dealt ${dealt.drawn.length}: ${dealt.drawn.map((d) => d.tile).join(", ")}`,
-    );
-    this.#refresh();
   }
 
   /**
@@ -6251,7 +6268,8 @@ export class GameController {
     )) {
       playSound(sound);
     }
-    const anchor = this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
+    const anchor =
+      this.#anchorPoints.get(unit.typeName) ?? DEFAULT_ANCHOR_POINT;
     // A tile with no puppet draws nothing, so neither do its effects.
     if (!puppet) return;
     const dock = { slot, art: artOffset(puppet, anchor, 1) };
@@ -6545,13 +6563,11 @@ export class GameController {
     // What it carried for this move is used up (see rules' applyMoveVerbose);
     // its aura goes once it's there (#holdAuras below).
     this.#narrateBuffs(
-      consumeBuffs(unit, "onMove").map(
-        (buffName): GameEvent => ({
-          type: "buffConsumed",
-          unitId: unit.id,
-          buffName,
-        }),
-      ),
+      consumeBuffs(unit, "onMove").map((buffName): GameEvent => ({
+        type: "buffConsumed",
+        unitId: unit.id,
+        buffName,
+      })),
     );
     let walkSeconds = 0;
     let doneSeconds: number;

@@ -3,6 +3,7 @@
 // sign-in (games-api.ts), never from anything a request says, so no one
 // can see a game they aren't in.
 import { randomUUID } from "node:crypto";
+import { refillHand, type Rack, type Rng } from "@heroacademy/rules";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database } from "./database.js";
 
@@ -39,15 +40,40 @@ export interface Game {
   players: GamePlayer[];
 }
 
+/**
+ * A player's tiles, which only they get to see: their rack (null in an
+ * empty slot) and what's left of their deck, which their draws come out of
+ * at random.
+ */
+export interface Tiles {
+  rack: Rack;
+  deck: string[];
+}
+
+/**
+ * Deals an opening rack of `rackSize` tiles from a team's whole `deck`, at
+ * random (rules' refillHand, as the board's own deal does), leaving the
+ * rest as the deck.
+ */
+export function dealOpening(
+  deck: readonly string[],
+  rackSize: number,
+  rng: Rng,
+): Tiles {
+  const dealt = refillHand(deck, [], rackSize, rng);
+  return { rack: dealt.hand, deck: dealt.deck };
+}
+
 export type StartResult =
   | { ok: true; game: Game }
   | { ok: false; problem: "no-such-player" | "yourself" };
 
 /**
- * Starts a game on `board` between `creatorId`, playing `team`, and the
- * player whose nickname is `opponent` (any case, as nicknames are unique
- * ignoring it). The creator takes seat 0 and the first turn, as in the
- * original, whose board opens for the creator the moment the game exists.
+ * Starts a game on `board` between `creatorId`, playing `team` with
+ * `tiles` dealt from it, and the player whose nickname is `opponent` (any
+ * case, as nicknames are unique ignoring it). The creator takes seat 0 and
+ * the first turn, as in the original, whose board opens for the creator
+ * the moment the game exists.
  */
 export async function startGame(
   db: Database,
@@ -55,6 +81,7 @@ export async function startGame(
   opponent: string,
   team: string,
   board: number,
+  tiles: Tiles,
 ): Promise<StartResult> {
   const invited = await findAccountByNickname(db, opponent);
   if (!invited) return { ok: false, problem: "no-such-player" };
@@ -67,9 +94,16 @@ export async function startGame(
       [id, board],
     );
     await tx.query(
-      `INSERT INTO game_players (game_id, seat, account_id, team)
-       VALUES ($1, 0, $2, $3), ($1, 1, $4, NULL)`,
-      [id, creatorId, team, invited.id],
+      `INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
+       VALUES ($1, 0, $2, $3, $5::jsonb, $6::jsonb), ($1, 1, $4, NULL, NULL, NULL)`,
+      [
+        id,
+        creatorId,
+        team,
+        invited.id,
+        JSON.stringify(tiles.rack),
+        JSON.stringify(tiles.deck),
+      ],
     );
   });
   return { ok: true, game: (await findGame(db, creatorId, id))! };
@@ -87,6 +121,27 @@ export async function findGame(
   id: string,
 ): Promise<Game | undefined> {
   return (await gamesOf(db, accountId, id))[0];
+}
+
+/**
+ * The game `id` and `accountId`'s own tiles in it (null until they've
+ * picked a team), if they're playing in it; undefined otherwise. Their
+ * opponent's tiles never leave the server.
+ */
+export async function openGame(
+  db: Database,
+  accountId: string,
+  id: string,
+): Promise<{ game: Game; tiles: Tiles | null } | undefined> {
+  const game = await findGame(db, accountId, id);
+  if (!game) return undefined;
+  const { rows } = await db.query<{ rack: Rack | null; deck: string[] | null }>(
+    "SELECT rack, deck FROM game_players WHERE game_id = $1 AND seat = $2",
+    [id, game.you],
+  );
+  // The rack and the deck are dealt together, so both are there or neither.
+  const { rack, deck } = rows[0]!;
+  return { game, tiles: rack === null ? null : { rack, deck: deck! } };
 }
 
 type GameRow = {

@@ -125,7 +125,7 @@ class FakeController {
   readonly challengeId: string;
   readonly puzzle: PuzzleData;
   readonly options: { civName?: string; rng?: unknown; observer?: unknown };
-  /** start() and dealOpeningHand(), in the order they were called. */
+  /** start(), dealOpeningHand() and dealTiles(), in the order they were called. */
   readonly lifecycle: string[] = [];
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
   boardLocked = false;
@@ -162,6 +162,9 @@ class FakeController {
   }
   dealOpeningHand() {
     this.lifecycle.push("deal");
+  }
+  dealTiles(rack: unknown, deck: unknown) {
+    this.lifecycle.push(`deal ${JSON.stringify({ rack, deck })}`);
   }
   render() {
     this.renders++;
@@ -461,6 +464,18 @@ test("a match: plays gameboards.xml's board, fielding its team, which is dealt i
 
   running.stop();
   equal(game.disposed, 1);
+});
+
+test("an online game's match: starts with the tiles its server dealt, rather than dealing its own", async () => {
+  const tiles = { rack: ["axe", null, "witch"], deck: ["spear"] };
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(game.lifecycle, ["start", `deal ${JSON.stringify(tiles)}`]);
+  running.stop();
 });
 
 test("a match on a board the file doesn't have: fails to load, saying which", async () => {

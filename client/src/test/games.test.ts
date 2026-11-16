@@ -4,10 +4,12 @@ import { deepEqual, equal, ok } from "node:assert/strict";
 import {
   createdText,
   createGamesScreen,
+  FAILED_TO_LOAD_GAME,
   FAILED_TO_RETRIEVE,
   lastMoveText,
   listRows,
   NOT_BUILT,
+  openProblem,
   rowArt,
   SECTION_LABELS,
   sectionOf,
@@ -101,6 +103,8 @@ function gamesScreen() {
   let backed = 0;
   let created = 0;
   const fetches: ((answer: GamesList | string) => void)[] = [];
+  /** Each game asked to be opened, and how to answer it. */
+  const opens: { id: string; answer: (problem?: string) => void }[] = [];
   const screen = createGamesScreen(
     document.getElementById("games-template") as HTMLTemplateElement,
     { id: "id-1", nickname: "Ada_99" },
@@ -108,6 +112,8 @@ function gamesScreen() {
       back: () => backed++,
       createGame: () => created++,
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
+      openGame: (id) =>
+        new Promise((resolve) => opens.push({ id, answer: resolve })),
     },
     (sound) => sounds.push(sound),
     { now: () => NOW },
@@ -132,6 +138,7 @@ function gamesScreen() {
     screen,
     sounds,
     fetches,
+    opens,
     backed: () => backed,
     created: () => created,
     find,
@@ -577,7 +584,7 @@ test("createGamesScreen: Back goes back, with the back sound", () => {
   screen.dispose!();
 });
 
-test("createGamesScreen: the header's and the list's other buttons say they aren't built yet, each with the press sound - but a game's row, as the original's, makes none", async () => {
+test("createGamesScreen: the header's and the list's other buttons say they aren't built yet, each with the press sound", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, sounds, backed, created, fetches, find } = gamesScreen();
   screen.onShow!();
@@ -607,9 +614,6 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
     sounds,
     Array(expected.length).fill("sound/Generic_Push_Button.mp3"),
   );
-  find(".games-game .games-status").click();
-  equal(find(".toast").textContent, "Opening games isn't built yet.");
-  equal(sounds.length, expected.length);
   // A press on the list that isn't on a button does nothing - nor goes
   // wrong.
   const errors: unknown[] = [];
@@ -626,10 +630,77 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
     [...NOT_BUILT.values()],
     [
       ...expected.map(([, message]) => message),
-      "Opening games isn't built yet.",
+      "Accepting invitations isn't built yet.",
+      "Watching a game that isn't your turn isn't built yet.",
     ],
   );
   screen.dispose!();
+});
+
+test("createGamesScreen: a game's row opens that game, with no sound of its own (loadGameButtonPressed), one at a time; what stops it is said", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, sounds, fetches, opens, find, findAll } = gamesScreen();
+  screen.onShow!();
+  fetches[0]!({
+    games: [game({ id: "g-1" }), game({ id: "g-2" })],
+    symbols: SYMBOLS,
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  const [first, second] = findAll(".games-game") as [HTMLElement, HTMLElement];
+  first.querySelector<HTMLElement>(".games-status")!.click();
+  deepEqual(
+    opens.map((open) => open.id),
+    ["g-1"],
+  );
+  deepEqual(sounds, []);
+  // While it's opening, another press opens nothing more.
+  second.click();
+  equal(opens.length, 1);
+  opens[0]!.answer();
+  await Promise.resolve();
+  await Promise.resolve();
+  equal(find(".toast").textContent, "");
+
+  second.click();
+  deepEqual(
+    opens.map((open) => open.id),
+    ["g-1", "g-2"],
+  );
+  opens[1]!.answer("Failed to load game. Please try again later.");
+  await Promise.resolve();
+  await Promise.resolve();
+  equal(
+    find(".toast").textContent,
+    "Failed to load game. Please try again later.",
+  );
+  deepEqual(sounds, []);
+  screen.dispose!();
+});
+
+test("createGamesScreen: what stops a game opening, said after the screen is gone, isn't", async () => {
+  const { screen, fetches, opens, find } = gamesScreen();
+  screen.onShow!();
+  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  find(".games-game").click();
+  screen.dispose!();
+  opens[0]!.answer("Failed to load game. Please try again later.");
+  await settle();
+  equal(find(".toast").textContent, "");
+});
+
+test("openProblem: an opened game plays on the player's turn once they've a team; the original asks the invited player to accept first, and shows the rest to watch", () => {
+  const tiles = { rack: ["axe"], deck: [] };
+  equal(openProblem({ game: game(), tiles }), undefined);
+  equal(
+    openProblem({ game: game({ you: 1 }), tiles: null }),
+    "Accepting invitations isn't built yet.",
+  );
+  const watch = "Watching a game that isn't your turn isn't built yet.";
+  equal(openProblem({ game: game({ turn: 1 }), tiles }), watch);
+  equal(openProblem({ game: game({ complete: true }), tiles }), watch);
+  equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });
 
 test('createGamesScreen: the header\'s Create Game, "Create Your First Game" and "Start a Game!"\'s Create Game all open Create Game, with the press sound', () => {
@@ -666,6 +737,7 @@ test("createGamesScreen: how long ago things were is reckoned from the clock, by
       back: () => {},
       createGame: () => {},
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
+      openGame: async () => undefined,
     },
     () => {},
   );

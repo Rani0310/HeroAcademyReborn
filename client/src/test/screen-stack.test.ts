@@ -35,7 +35,9 @@ const nameOf = (route: Route) =>
           ? `match ${route.board}`
           : route.screen === "new-game"
             ? `new game with ${route.opponent}`
-          : (route.pack ?? "menu");
+            : route.screen === "game"
+              ? `game ${route.id}`
+              : (route.pack ?? "menu");
 
 /** Records what the stack asks of the browser's history. */
 class FakeHistory implements StackHistory {

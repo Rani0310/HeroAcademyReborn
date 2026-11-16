@@ -17,14 +17,22 @@ import {
   rememberPlayer,
   rememberTokens,
   signIn,
+  type Player,
 } from "./account.js";
-import { createGamesScreen, FAILED_TO_RETRIEVE } from "./games.js";
+import {
+  createGamesScreen,
+  FAILED_TO_LOAD_GAME,
+  FAILED_TO_RETRIEVE,
+  openProblem,
+} from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
   activeGamesWith,
   listOnlineGames,
   lookUpPlayer,
+  openOnlineGame,
   startOnlineGame,
+  type OpenedGame,
 } from "./online.js";
 import { createSelectTeamScreen } from "./select-team.js";
 import { loadCivs } from "./data-loader.js";
@@ -36,6 +44,9 @@ import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
 import { loadingHud } from "./loading-hud.js";
 import { listenForPresses, playPressSound } from "./sound.js";
+
+/** The battle cry a game's board opens with (the original's gotoGame). */
+export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
 
 /**
  * Wires up index.html and shows the screen its address names, with
@@ -79,6 +90,27 @@ export function startApp(startBoard: StartGame): ScreenStack {
     return undefined;
   };
 
+  /**
+   * The games the games list fetched to open, by id, for each one's board
+   * to start from without fetching it again. Each is used up by its board:
+   * coming back to the board later (forward in the history, say) fetches
+   * it afresh.
+   */
+  const opened = new Map<string, OpenedGame>();
+
+  /**
+   * Fetches the game `id` behind "Loading Game...", and whether its board
+   * can be played: the game, or what to tell the player.
+   */
+  const fetchGame = async (id: string): Promise<OpenedGame | string> => {
+    const answer = await openOnlineGame(browserSignInDeps(), id);
+    if (!answer.ok) {
+      signOutIf(answer);
+      return answer.signedOut ? answer.message : FAILED_TO_LOAD_GAME;
+    }
+    return openProblem(answer.value) ?? answer.value;
+  };
+
   /** Signed out on the server: so here too, and Play will ask to sign in again. */
   const signOutIf = (failure: { signedOut: boolean }) => {
     if (failure.signedOut) {
@@ -105,6 +137,61 @@ export function startApp(startBoard: StartGame): ScreenStack {
       playPressSound,
     );
 
+  /** What a board's own buttons do: back, and Next Challenge's swap. */
+  const boardActions = {
+    leave: () => void stack.back(),
+    replaceWith: (next: Route) => void stack.replace(next),
+  };
+
+  const createGames = (signedIn: Player) =>
+    createGamesScreen(
+      template("games-template"),
+      signedIn,
+      {
+        back: () => void stack.back(),
+        createGame: () => void stack.push({ screen: "create-game" }),
+        loadGames: async () => {
+          // The indicator's label comes out of the string table, which
+          // loads with the menu.
+          await menu;
+          const [answer, civs] = await hud.during(
+            Promise.all([
+              listOnlineGames(browserSignInDeps()),
+              loadCivs(PATHS.civs).catch(() => null),
+            ]),
+            "Retrieving Games",
+          );
+          if (!answer.ok) {
+            signOutIf(answer);
+            // Only signing in again helps, so it says that.
+            if (answer.signedOut) return answer.message;
+          }
+          if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
+          return {
+            games: answer.value,
+            symbols: new Map(
+              [...civs.values()].map((civ) => [
+                civ.name,
+                PATHS.data(civ.symbol),
+              ]),
+            ),
+          };
+        },
+        // As the original's loadGameButtonPressed: the game fetched behind
+        // "Loading Game...", then gotoGame's battle cry and its board.
+        openGame: async (id) => {
+          await menu;
+          const game = await hud.during(fetchGame(id), "Loading Game...");
+          if (typeof game === "string") return game;
+          opened.set(id, game);
+          playPressSound(BEGIN_BATTLE_SOUND);
+          void stack.push({ screen: "game", id });
+          return undefined;
+        },
+      },
+      playPressSound,
+    );
+
   const create = async (route: Route): Promise<Screen> => {
     switch (route.screen) {
       case "home":
@@ -127,44 +214,36 @@ export function startApp(startBoard: StartGame): ScreenStack {
         // Signed out, a games entry in the history (from a page that
         // couldn't remember who signed in) shows the home screen in its
         // place, where Play signs in.
-        return player
-          ? createGamesScreen(
-              template("games-template"),
-              player,
-              {
-                back: () => void stack.back(),
-                createGame: () => void stack.push({ screen: "create-game" }),
-                loadGames: async () => {
-                  // The indicator's label comes out of the string table,
-                  // which loads with the menu.
-                  await menu;
-                  const [answer, civs] = await hud.during(
-                    Promise.all([
-                      listOnlineGames(browserSignInDeps()),
-                      loadCivs(PATHS.civs).catch(() => null),
-                    ]),
-                    "Retrieving Games",
-                  );
-                  if (!answer.ok) {
-                    signOutIf(answer);
-                    // Only signing in again helps, so it says that.
-                    if (answer.signedOut) return answer.message;
-                  }
-                  if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
-                  return {
-                    games: answer.value,
-                    symbols: new Map(
-                      [...civs.values()].map((civ) => [
-                        civ.name,
-                        PATHS.data(civ.symbol),
-                      ]),
-                    ),
-                  };
-                },
-              },
-              playPressSound,
-            )
-          : createHome();
+        return player ? createGames(player) : createHome();
+      case "game": {
+        // Signed out, as for the games: the home screen in its place.
+        if (!player) return createHome();
+        const signedIn = player;
+        // The board's indicator label, and the strings the board itself
+        // shows, come out of the string table, which loads with the menu.
+        await menu;
+        // The game the list just fetched - or, reached by its address, the
+        // game fetched now. One that can't be played yet, or can't be
+        // fetched, leaves the games list in its place.
+        const game =
+          opened.get(route.id) ??
+          (await hud.during(fetchGame(route.id), "Loading Game..."));
+        opened.delete(route.id);
+        if (typeof game === "string") return createGames(signedIn);
+        return hud.during(
+          createBoardScreen(
+            template("board-template"),
+            {
+              matchBoard: game.game.board,
+              civName: game.game.players.find((p) => p.seat === game.game.you)!
+                .team!,
+              tiles: game.tiles!,
+            },
+            boardActions,
+            startBoard,
+          ),
+        );
+      }
       case "create-game":
         // Signed out, as for the games: the home screen in its place.
         return player
@@ -263,10 +342,7 @@ export function startApp(startBoard: StartGame): ScreenStack {
             route.screen === "board"
               ? { puzzleId: route.puzzle }
               : { matchBoard: route.board, civName: route.team },
-            {
-              leave: () => void stack.back(),
-              replaceWith: (next) => void stack.replace(next),
-            },
+            boardActions,
             startBoard,
           ),
         );

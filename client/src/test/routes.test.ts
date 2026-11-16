@@ -121,6 +121,17 @@ test("routeFromSearch and routeUrl: the team picker's address, for its opponent,
   deepEqual(parentRoute(route), { screen: "create-game" });
 });
 
+test("routeFromSearch/routeUrl: one of the player's games, by its id; without one, home", () => {
+  const route = { screen: "game", id: "g 1/2" } as const;
+  equal(routeUrl(route), "index.html?screen=game&id=g%201%2F2");
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]), route);
+  deepEqual(routeFromSearch("?screen=game"), { screen: "home" });
+});
+
+test("parentRoute: a game's board goes back to the games", () => {
+  deepEqual(parentRoute({ screen: "game", id: "g-1" }), { screen: "games" });
+});
+
 test("parentRoute: a match goes home", () => {
   deepEqual(parentRoute({ screen: "match", board: 0, team: "humans" }), {
     screen: "home",
