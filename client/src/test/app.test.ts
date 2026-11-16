@@ -1000,7 +1000,12 @@ test("startApp: a game's Submit sends the turn to the games server behind Submit
     const game = games.at(-1)!;
     game.load();
     await settle();
-    const turn = { rack: ["axe", null, null], returned: [], board: { ap: 0 } };
+    const turn = {
+      rack: ["axe", null, null],
+      returned: [],
+      board: { ap: 0 },
+      actions: [],
+    };
     const sent = game.options.submit!(turn);
     await settle();
     ok(loadingShown());

@@ -2619,6 +2619,71 @@ Not ported: the same lock after a loss. The original's loss card (with
 "Retry") locks the board the same way, but the remake has no loss card
 yet, and locking without one would leave no way off the board.
 
+### The replay (confirmed 2026-11-16, Steam build)
+
+A turn is a list of actions, played the same way live and in a replay.
+`Game` (0xb08 bytes, ctor `0x4552d0`, vtable `0x52082c`, the current one
+at `[0x59edb8]`, the board scene at `[0x59edbc]`) keeps the turn's
+actions in a vector at `+0x50`. A live action (`0x456ce0`) resolves
+(`FUN_0042bb40`), is appended there (`0x456d70`), sets flag bit 2 of
+`+0xa84` ("acted this turn") and runs the stepper (`0x457720`). The
+stepper hands the next unfinished action to the visuals (`0x42d720`);
+`Game`'s update (vtable +0x10, `0x456c50`) ticks each action and steps
+again when one finishes. Nothing waits between actions: the next starts
+when the last one's visuals end. That vector is what goes to the server
+(the boost-serialized `ServerTurn`/`ServerGameCommand`, with
+`CandidateAction`s and their `ActionResultInfo`s; the `RNG` is
+serialized too).
+
+`+0xa84` flags: bit 0 replaying (vtable +0x38, `0x455140`); bit 2 acted
+this turn (vtable +0x3c, `0x455150`); bit 3 set from a load parameter
+(`0x4b3a06`); bit 4 makes "is it my turn" always yes (`0x45a780`), a
+local game's.
+
+- **When it plays.** Opening a game's board (the scene's set-game,
+  `0x47d7xx`) rewinds it to the start of the recorded turn (vtable
+  +0x2c, `0x457a90`: each action, newest first, set to state 2 and
+  undone) and sets the scene's `+0x271`. As the scene comes in
+  (`0x47c600`), with `+0x271` set and bit 4 clear, it starts the replay
+  (vtable +0x28, `0x457920`); if there was nothing recorded, the turn
+  just starts (`0x459740`). So every opening of a game's board plays its
+  last recorded turn.
+- **Starting** (`0x457920`): not while one is playing; drops any action
+  under way; if `+0x50` has actions, the scene goes into replay mode
+  (`0x483ea0`), the board rewinds (vtable +0x2c), bit 0 is set and the
+  stepper runs.
+- **Replay mode** (`0x483ea0`, `setVisible` is vtable +0x78): hides
+  Submit (`+0x140`), Rematch (`+0x144`) and its overlay (`+0x220`), Next
+  Game (`+0x148`), the AP wheel (`+0x14c`) and `+0x280`; locks the local
+  player's rack and the door (`+0x60 = 1`, `0x452240(0)`); shows the film
+  strip, `Replay_ReplayBar.png` (`+0x224`, at (245, 25) points, made at
+  `0x47bb61`), and the fast-forward button, `UI_FFButton.png` /
+  `UI_FFButton_Pressed.png` (`+0x228`, at (76, 26) points - the AP
+  wheel's spot, (75, 26) - press sound `Generic_Push_Button.mp3`), unless
+  `Game+0xa68` is set.
+- **Fast-forward** (the button's handler `0x47ec10` -> `0x47e930`, shared
+  with the AP wheel's tap): while replaying, it skips (vtable +0x30,
+  `0x457dd0`: the scene stops what's playing, `0x4846d0`, then the replay
+  ends); otherwise the same tap is the wheel's reset of the turn
+  ("ResetTurn", "Actions Remaining").
+- **Ending** (vtable +0x34, `0x457e00`): clears bit 0, starts the turn
+  (`0x459740`), and the scene leaves replay mode (`0x484040`).
+- **The in-game menu** (`0x4a78f8`): Replay, Resign, Delete, Rematch and
+  the sound toggle. Replay reads "Replay (Resets Actions)" once the player
+  has acted this turn (bit 2) and plain "Replay" otherwise; it closes the
+  menu and starts the replay (`0x4a8370` -> `0x47e890`).
+- **Stats.** "Replay", "SkipReplay" and "ResetTurn" are Steam user stats
+  (`0x4b3d10`: `SteamUserStats()` read, plus one, stored); the iOS build
+  has the same names. Not ported.
+- **Unused art.** `Replay_Aura` and `Replay_Pause` are in the data but
+  neither binary names them.
+
+The remake records its own actions instead of the original's
+(`TurnAction` in `client/src/game-controller.ts`): the unit an action
+used named by the square it stood on, a deploy by its slot, tile and
+square, a swap through the door by its slot alone. The server keeps
+the last turn's actions with the board it began as.
+
 ### The unit bio (confirmed 2026-11-02)
 
 The card of a unit's name, class, stats and help text: `TooltipLayer`. Read

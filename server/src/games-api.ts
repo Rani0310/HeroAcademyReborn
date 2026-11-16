@@ -337,21 +337,27 @@ class BodyTooLarge extends Error {}
 
 /**
  * `body` as a turn, if it is one: a rack of `rackSize` slots, each a tile's
- * name or null; the tiles put back, each a name; and the board, an object.
+ * name or null; the tiles put back, each a name; the board, an object; and
+ * the actions, each an object.
  */
 function asTurn(body: unknown, rackSize: number): Turn | null {
-  const { rack, returned, board } = (body ?? {}) as Record<string, unknown>;
+  const { rack, returned, board, actions } = (body ?? {}) as Record<
+    string,
+    unknown
+  >;
   const tile = (name: unknown) =>
     typeof name === "string" && name.length > 0 && name.length <= MAX_TILE_NAME;
+  const object = (value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
   if (
     !Array.isArray(rack) ||
     rack.length !== rackSize ||
     !rack.every((slot) => slot === null || tile(slot)) ||
     !Array.isArray(returned) ||
     !returned.every(tile) ||
-    typeof board !== "object" ||
-    board === null ||
-    Array.isArray(board)
+    !object(board) ||
+    !Array.isArray(actions) ||
+    !actions.every(object)
   ) {
     return null;
   }
@@ -359,6 +365,7 @@ function asTurn(body: unknown, rackSize: number): Turn | null {
     rack: rack as Turn["rack"],
     returned: returned as string[],
     board: board as Turn["board"],
+    actions: actions as Turn["actions"],
   };
 }
 

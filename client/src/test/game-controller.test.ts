@@ -9194,6 +9194,86 @@ test("ending a turn to send it: the rack as it stands, the tiles put back throug
   notEqual(turn.rack, game.rack);
 });
 
+test("a turn sends what it did, in order, each unit named by the square it stood on: a deploy (slot, tile and square), an attack, a move, and a swap by its slot alone", async () => {
+  const { game } = await board(STANDARD, {}, { deployZone: ZONE }, [COUNCIL]);
+  game.dealTiles(["sword", "knight", "archer", null, null, null], ["orc"]);
+  play(game, 1, 0, 1);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.swapHandTile(2);
+  equal(game.game.ap, 1, "all four done");
+  const { actions } = game.endTurnToSend();
+  const done = [
+    { kind: "deploy", slot: 1, tile: "knight", at: [0, 1] },
+    { kind: "attack", from: [2, 2], at: [3, 2] },
+    { kind: "move", from: [2, 3], to: [1, 3] },
+    { kind: "swap", slot: 2 },
+  ];
+  deepEqual(actions, done);
+  // Sent again (a send that failed, tried again), it's the same turn.
+  deepEqual(game.endTurnToSend().actions, done);
+  // Its own copy: what the board does next doesn't change what was sent.
+  game.handleTileClick(1, 3);
+  game.handleTileClick(1, 4);
+  deepEqual(actions, done);
+});
+
+test("a tile played onto a unit or the board goes with the turn by the square it was played on: gear, a power on a unit, and a spell anywhere", async () => {
+  const deployed = async (game: GameController, x: number, y: number) => {
+    play(game, 0, x, y);
+    return game.endTurnToSend().actions;
+  };
+  const armed = await board(STANDARD, {}, { hand: ["sword"] });
+  deepEqual(await deployed(armed.game, 2, 2), [
+    { kind: "deploy", slot: 0, tile: "sword", at: [2, 2] },
+  ]);
+  const respawn = await respawnBoard();
+  deepEqual(await deployed(respawn.game, 2, 2), [
+    { kind: "deploy", slot: 0, tile: "respawnToken", at: [2, 2] },
+  ]);
+  const cast = await board(STANDARD, {}, { hand: ["inferno"] });
+  deepEqual(await deployed(cast.game, 3, 2), [
+    { kind: "deploy", slot: 0, tile: "inferno", at: [3, 2] },
+  ]);
+});
+
+test("a heal and an ally ability go with the turn too, healer and caster named by their squares", async () => {
+  const clinic = await board(CLINIC);
+  clinic.game.handleTileClick(2, 2);
+  clinic.game.handleTileClick(2, 3);
+  deepEqual(clinic.game.endTurnToSend().actions, [
+    { kind: "heal", from: [2, 2], at: [2, 3] },
+  ]);
+  const dojo = await board(DOJO);
+  dojo.game.handleTileClick(0, 0);
+  dojo.game.handleTileClick(5, 4);
+  deepEqual(dojo.game.endTurnToSend().actions, [
+    { kind: "allyAbility", from: [0, 0], at: [5, 4] },
+  ]);
+});
+
+test("an undo takes its action back off the turn, an action refused adds nothing, and a board loaded starts with nothing done", async () => {
+  const { game } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.dealTiles(["knight", null, null, null, null, null], []);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.undo();
+  // Nothing in the chest to swap with.
+  equal(game.swapHandTile(0), false);
+  deepEqual(game.endTurnToSend().actions, [
+    { kind: "move", from: [2, 2], to: [1, 2] },
+  ]);
+  const saved = await savedBoard();
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.loadBoard(saved);
+  deepEqual(game.endTurnToSend().actions, []);
+});
+
 test("ending a turn to send it grows a Barbed Crystal's thorns back, takes the turn's combo debuffs off, and starts a unit's attack run afresh", async () => {
   const barbed = await barbedBoard();
   barbed.game.handleTileClick(1, 2);

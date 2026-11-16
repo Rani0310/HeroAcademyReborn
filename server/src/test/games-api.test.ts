@@ -577,10 +577,15 @@ describe("the games API", () => {
     const { id, rack } = await acceptedByBob();
     // Bob played his first tile and put his second back through the door.
     const board = { units: [{ id: 7, typeName: "axe", x: 1, y: 2 }] };
+    const actions = [
+      { kind: "deploy", slot: 0, tile: rack[0], at: [1, 2] },
+      { kind: "swap", slot: 1 },
+    ];
     const sent = await sendTurn(id, bob, {
       rack: [null, null, rack[2]],
       returned: [rack[1]],
       board,
+      actions,
     });
     assert.equal(sent.status, 200);
     assert.equal(sent.headers.get("cache-control"), "no-store");
@@ -597,14 +602,16 @@ describe("the games API", () => {
       [...sent.body.tiles.rack, ...sent.body.tiles.deck].sort(),
       left.sort(),
     );
+    // With what he did, from the fresh board (the game's first turn).
     const adas = await call(`/games/${id}`, ada);
-    assert.deepEqual(adas.body.board, { seat: 1, board });
+    assert.deepEqual(adas.body.board, { seat: 1, board, start: null, actions });
     assert.equal(adas.body.game.turn, 0);
     // His turn is over.
     const again = await sendTurn(id, bob, {
       rack: [null, null, null],
       returned: [],
       board,
+      actions: [],
     });
     assert.equal(again.status, 409);
     assert.deepEqual(again.body, {
@@ -615,7 +622,12 @@ describe("the games API", () => {
 
   it("refuses a turn that isn't one, tiles not in the rack, and a game not theirs", async () => {
     const { id, rack } = await acceptedByBob();
-    const good = { rack: [null, null, null], returned: [], board: {} };
+    const good = {
+      rack: [null, null, null],
+      returned: [],
+      board: {},
+      actions: [{ kind: "swap", slot: 0 }],
+    };
     for (const turn of [
       "{",
       "null",
@@ -630,6 +642,11 @@ describe("the games API", () => {
       { ...good, board: null },
       { ...good, board: [] },
       { ...good, board: "board" },
+      { ...good, actions: undefined },
+      { ...good, actions: {} },
+      { ...good, actions: [null] },
+      { ...good, actions: [[]] },
+      { ...good, actions: ["swap"] },
     ]) {
       const refused = await sendTurn(id, bob, turn);
       assert.equal(refused.status, 400, JSON.stringify(turn));
@@ -661,6 +678,7 @@ describe("the games API", () => {
       rack: [null, null, null],
       returned: [],
       board: big,
+      actions: [],
     });
     assert.equal(taken.status, 200);
     const { id: other } = await acceptedByBob();
@@ -668,6 +686,7 @@ describe("the games API", () => {
       rack: [null, null, null],
       returned: [],
       board: { padding: "x".repeat(MAX_TURN_BYTES) },
+      actions: [],
     });
     assert.equal(tooBig.status, 413);
     assert.equal(tooBig.body.error, "too-large");

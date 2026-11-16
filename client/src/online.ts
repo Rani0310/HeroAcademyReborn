@@ -78,10 +78,17 @@ export interface Tiles {
   deck: string[];
 }
 
-/** The board as a turn left it: whose turn it was (their seat), and the board as their game described it (GameController's endTurnToSend). */
+/**
+ * The last turn: whose it was (their seat), and - as their game described
+ * them (GameController's endTurnToSend) - the board as it left it, the
+ * board as it began (null on the game's first turn, which began on the
+ * fresh board), and what was done on it, in order.
+ */
 export interface BoardState {
   seat: number;
   board: Record<string, unknown>;
+  start: Record<string, unknown> | null;
+  actions: Record<string, unknown>[];
 }
 
 /** A game opened: it, the player's own tiles in it (null until they've picked a team), and the board as the last turn left it (null before the first). */
@@ -99,6 +106,8 @@ export interface Turn {
   returned: string[];
   /** The board as the turn left it. */
   board: Record<string, unknown>;
+  /** What the turn did, in order. */
+  actions: Record<string, unknown>[];
 }
 
 /** A turn taken: the game, now the opponent's turn, and the player's rack topped back up. */

@@ -256,7 +256,12 @@ test("sendOnlineTurn: posts the turn as JSON to the game's turn address (id esca
   const { deps, requests } = server(() =>
     Response.json({ game: { ...GAME, turn: 1 }, tiles }),
   );
-  const turn = { rack: ["axe", null], returned: ["orc"], board: { ap: 0 } };
+  const turn = {
+    rack: ["axe", null],
+    returned: ["orc"],
+    board: { ap: 0 },
+    actions: [{ kind: "swap", slot: 1 }],
+  };
   deepEqual(await sendOnlineTurn(deps, "g 1", turn), {
     ok: true,
     value: { game: { ...GAME, turn: 1 }, tiles },

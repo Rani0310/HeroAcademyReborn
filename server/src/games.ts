@@ -131,10 +131,18 @@ export async function findGame(
   return (await gamesOf(db, accountId, id))[0];
 }
 
-/** The board as a turn left it: whose turn it was, and the client's own description of the board. */
+/**
+ * The last turn: whose turn it was, and the client's own descriptions of
+ * the board as the turn left it, the board as it began (the turn before's,
+ * or null on a game's first turn, which began on the fresh board), and
+ * what was done on it, in order - for the other player's game to play
+ * back, as the original's replay does.
+ */
 export interface BoardState {
   seat: number;
   board: Record<string, unknown>;
+  start: Record<string, unknown> | null;
+  actions: Record<string, unknown>[];
 }
 
 /** A game opened to play: it, the asking player's own tiles, and the board as the last turn left it. */
@@ -185,6 +193,8 @@ export interface Turn {
   returned: string[];
   /** The board as the turn left it. */
   board: Record<string, unknown>;
+  /** What the turn did, in order, as the client describes it. */
+  actions: Record<string, unknown>[];
 }
 
 export type TurnResult =
@@ -195,7 +205,8 @@ export type TurnResult =
  * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
  * they put back go back in their deck, their rack is topped back up from it
  * at random (rules' refillHand, as the end of a turn does), the board is
- * kept as they left it, and it's the other player's turn. Only on their
+ * kept as they left it - with the board it began as (the last turn's) and
+ * what they did on it - and it's the other player's turn. Only on their
  * own turn, with a team, in a game still going; and they can only put
  * back tiles their rack held.
  */
@@ -242,12 +253,15 @@ export async function takeTurn(
        WHERE game_id = $1 AND seat = $2`,
       [id, mine.seat, JSON.stringify(filled.hand), JSON.stringify(filled.deck)],
     );
+    // The last turn's board is where this one began.
     await tx.query(
       `UPDATE games SET current_turn_player = 1 - current_turn_player,
          turn_count = turn_count + 1, last_turn_at = now(),
-         board_state = $2::jsonb
+         board_state = jsonb_build_object(
+           'seat', $2::int, 'board', $3::jsonb,
+           'start', board_state->'board', 'actions', $4::jsonb)
        WHERE id = $1`,
-      [id, JSON.stringify({ seat: mine.seat, board: turn.board })],
+      [id, mine.seat, JSON.stringify(turn.board), JSON.stringify(turn.actions)],
     );
     return {
       ok: true as const,

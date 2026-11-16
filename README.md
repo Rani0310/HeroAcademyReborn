@@ -251,7 +251,12 @@ screen. The board is a screen of the stack too - see below.
   Turn" or Cancel, with "You have unspent action points!" when there are):
   confirmed, the turn ends (charges grow back, the turn's combo debuffs
   come off, nothing left to undo) and goes to the server behind
-  "Submitting...", the topped-up rack comes out of the door, and Submit
+  "Submitting...", with what it did in order (each deploy by its slot,
+  tile and square, each move, attack, heal or ally ability by the squares
+  its unit stood on and aimed at, each swap through the door by its slot
+  alone, so the tile stays private; an undo takes its action back off),
+  for the opponent's game to play back; the topped-up rack comes out of
+  the door, and Submit
   greys out with the board only to look at. Out of AP, Submit's glow
   pulses, as the original's does. A send that fails asks again, saying
   why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
@@ -479,15 +484,15 @@ anyone) is switched off.
 The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname, and see their games:
 
-| Request                    | Does                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------- |
-| `GET /games`               | The player's games, the latest turn (or newest game) first                    |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`           |
-| `GET /games/<id>`          | One of the player's games, with their own tiles: `{"game", "tiles"}`          |
-| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack     |
-| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                              |
-| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board"}`, topping the rack back up       |
-| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does |
+| Request                    | Does                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------ |
+| `GET /games`               | The player's games, the latest turn (or newest game) first                                 |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`                        |
+| `GET /games/<id>`          | One of the player's games, their own tiles and the last turn: `{"game", "tiles", "board"}` |
+| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                  |
+| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                           |
+| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up         |
+| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does              |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -517,14 +522,19 @@ their seat. Only `GET /games/<id>` hands them out, and only to that
 player (`tiles` is null for a player who hasn't picked a team yet).
 
 A turn (`POST /games/<id>/turn`, on the player's own turn only) carries
-the rack as the turn left it, the tiles put back through the door, and
-the board as the client describes it. The tiles put back must have been
-in the rack (each no more often than it held it); they go back in the
-deck, the rack is topped back up from it at random as the end of a turn
-does, the board is kept with the seat that left it (`GET /games/<id>`
-hands it out as `board`), and it's the other player's turn. The server
-has no rules of its own yet, so it takes the board as the client
-describes it; only the tiles are its own.
+the rack as the turn left it, the tiles put back through the door, the
+board as the client describes it, and what the turn did, in order (each
+action an object, as the client describes it). The tiles put back must
+have been in the rack (each no more often than it held it); they go back
+in the deck, the rack is topped back up from it at random as the end of
+a turn does, and it's the other player's turn. The last turn is kept
+for both players (`GET /games/<id>` hands it out as `board`): the seat
+that took it, the board as it left it, the board as it began (the turn
+before's, or null on the game's first turn, which began on the fresh
+board), and its actions, so the other player's game can play it back as
+the original's replay does. The server has no rules of its own yet, so
+it takes the board and the actions as the client describes them; only
+the tiles are its own.
 
 Not yet: matchmaking, a game's end, and a cap on how
 many games a player can have going (the original had one, but its number

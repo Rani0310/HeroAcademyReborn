@@ -241,6 +241,8 @@ interface HistoryEntry {
   dockUnits: Map<number, Unit>;
   /** What the script's triggers had counted before the action, for an undo to put back - see PuzzleEngine.restoreCounts. */
   triggerCounts: TriggerCounts;
+  /** The turn's actions before it (#turnActions), so an undo takes it back off. */
+  turnActions: TurnAction[];
 }
 
 interface UnitAnim {
@@ -1359,6 +1361,24 @@ export interface SavedBoard {
   dockUnits: Record<number, [number, Unit][]>;
 }
 
+/** A board square, [x, y]. */
+export type Square = [number, number];
+
+/**
+ * One thing a turn did, as an online game's turn sends it (endTurnToSend's
+ * actions), in the order done, for the other player's game to play back -
+ * the original keeps each turn's actions for its replay the same way
+ * (Game+0x50, played back by Game's vtable +0x28). A unit is named by the
+ * square it stood on, not its id: each game numbers the units deployed
+ * during the turn itself. A swap names the slot, not the tile: what went
+ * back through the door stays the player's own.
+ */
+export type TurnAction =
+  | { kind: "move"; from: Square; to: Square }
+  | { kind: "attack" | "heal" | "allyAbility"; from: Square; at: Square }
+  | { kind: "deploy"; slot: number; tile: string; at: Square }
+  | { kind: "swap"; slot: number };
+
 /**
  * The tiles a turn put back into the chest through the door: what `chest`
  * holds now beyond what the server `dealt` it, each as often as it was put
@@ -1877,6 +1897,12 @@ export class GameController {
    * untouched with this player's turn, so they're still there on theirs.
    */
   #opponentDockUnits: [number, Unit][] = [];
+  /**
+   * What this turn has done so far, in order (see TurnAction): each action
+   * adds itself as it starts (#pushHistory), an undo takes it back off, and
+   * endTurnToSend sends them with the turn. A new board starts it empty.
+   */
+  #turnActions: TurnAction[] = [];
   /**
    * Called once when a challenge's ending actually starts (see
    * #syncGameOverEffects), and again with null if an undo puts the game
@@ -4944,7 +4970,7 @@ export class GameController {
    * back (rules' refillCharges), the turn's combo debuffs come off (rules'
    * dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
    * turn: the rack as it stands, the tiles that went back into the chest
-   * through the door, and the board.
+   * through the door, the board, and what the turn did (#turnActions).
    */
   endTurnToSend(): Turn {
     refillCharges(this.game, this.game.activePlayer);
@@ -4972,6 +4998,7 @@ export class GameController {
           },
         } satisfies SavedBoard),
       ) as Turn["board"],
+      actions: JSON.parse(JSON.stringify(this.#turnActions)) as Turn["actions"],
     };
   }
 
@@ -5008,6 +5035,7 @@ export class GameController {
       deck: this.#deck,
       dockUnits: new Map(board.dockUnits[this.#me] ?? []),
       triggerCounts: this.engine.saveCounts(),
+      turnActions: [],
     });
     this.history.length = 0;
   }
@@ -5849,7 +5877,7 @@ export class GameController {
       return false;
     }
     const swapped = this.#hand[index] as string;
-    this.#pushHistory();
+    this.#pushHistory({ kind: "swap", slot: index });
     const result = returnTileToChest(this.#deck, this.#hand, index);
     this.#deck = result.deck;
     this.#hand = result.hand;
@@ -5938,6 +5966,7 @@ export class GameController {
     // Same for the chest behind the door - an undone swap has to put the
     // tile it swapped away back where it came from.
     this.#deck = snapshot.deck;
+    this.#turnActions = [...snapshot.turnActions];
     // Whatever was mid-animation no longer matches the restored state's
     // positions/HP - simplest safe thing is to drop it and let every unit
     // settle back into Idle, rather than interpolate from a now-wrong "from".
@@ -6219,14 +6248,14 @@ export class GameController {
         this.#me,
         this.#powerups,
       )!;
-      this.#consumeHandSlot(handIndex, cost);
+      this.#consumeHandSlot(handIndex, cost, x, y);
       if (info.kind === "power") {
         this.#castPower(info, typeName, target.x, target.y, target);
       } else {
         this.#equip(info, typeName, target);
       }
     } else if (info?.deployTarget === "gameBoard") {
-      this.#consumeHandSlot(handIndex, cost);
+      this.#consumeHandSlot(handIndex, cost, x, y);
       this.#castPower(info, typeName, x, y);
     } else {
       const stats = this.#database.get(typeName);
@@ -6236,7 +6265,7 @@ export class GameController {
         return;
       }
       const respawned = this.#dockUnits.get(handIndex);
-      this.#consumeHandSlot(handIndex, cost);
+      this.#consumeHandSlot(handIndex, cost, x, y);
       const before = positionsOf(this.game);
       const unit = createUnit(typeName, stats, this.#me, x, y);
       if (respawned) {
@@ -6306,9 +6335,19 @@ export class GameController {
     this.engine.checkSectionTriggers();
   }
 
-  /** Snapshots for undo, removes hand slot `handIndex`, and spends `cost` AP - the bookkeeping every #deploy() branch shares regardless of what the item actually does. */
-  #consumeHandSlot(handIndex: number, cost: number): void {
-    this.#pushHistory();
+  /** Snapshots for undo, removes hand slot `handIndex`, and spends `cost` AP - the bookkeeping every #deploy() branch shares regardless of what the item actually does - deploying its tile onto `x`,`y`. */
+  #consumeHandSlot(
+    handIndex: number,
+    cost: number,
+    x: number,
+    y: number,
+  ): void {
+    this.#pushHistory({
+      kind: "deploy",
+      slot: handIndex,
+      tile: this.#hand[handIndex]!,
+      at: [x, y],
+    });
     // The slot empties where it stands - the rest of the rack doesn't
     // shuffle along - and stays that way until the turn ends and the door
     // throws a replacement into it.
@@ -6819,7 +6858,7 @@ export class GameController {
   }
 
   #move(unit: Unit, x: number, y: number): void {
-    this.#pushHistory();
+    this.#pushHistory({ kind: "move", from: [unit.x, unit.y], to: [x, y] });
     const before = positionsOf(this.game);
     const from = { x: unit.x, y: unit.y };
     // A body on the tile is stomped the moment the move resolves; its
@@ -7003,7 +7042,14 @@ export class GameController {
   }
 
   #attack(attacker: Unit, defender: Unit): void {
-    this.#pushHistory(true);
+    this.#pushHistory(
+      {
+        kind: "attack",
+        from: [attacker.x, attacker.y],
+        at: [defender.x, defender.y],
+      },
+      true,
+    );
     const before = positionsOf(this.game);
     // A hit landing at melee range (adjacent) can play a distinct clip from
     // one landing farther out - database.xml's <AttackInfo meleeAnim="..."/
@@ -7484,7 +7530,11 @@ export class GameController {
    * rules/src/heal.ts do the actual work.
    */
   #heal(healer: Unit, target: Unit): void {
-    this.#pushHistory();
+    this.#pushHistory({
+      kind: "heal",
+      from: [healer.x, healer.y],
+      at: [target.x, target.y],
+    });
     this.#playAnim(healer, "Ability", undefined, 0, target.x, undefined, true);
 
     const result = resolveHeal(this.game, healer.id, target.id);
@@ -7638,7 +7688,11 @@ export class GameController {
    * the ally blinks over onto its old one.
    */
   #allyAbility(caster: Unit, target: Unit): void {
-    this.#pushHistory();
+    this.#pushHistory({
+      kind: "allyAbility",
+      from: [caster.x, caster.y],
+      at: [target.x, target.y],
+    });
     const casterTile = { x: caster.x, y: caster.y };
     const targetTile = { x: target.x, y: target.y };
 
@@ -8746,7 +8800,7 @@ export class GameController {
     );
   }
 
-  #pushHistory(attack = false): void {
+  #pushHistory(action: TurnAction, attack = false): void {
     // Every action starts here, and a swap still being staged ends now:
     // its units are already on their new tiles in rules state, and a walk
     // or attack from there shouldn't be drawn back on the old ones.
@@ -8761,7 +8815,9 @@ export class GameController {
       // Nothing changes a respawned unit while its tile waits in the dock.
       dockUnits: new Map(this.#dockUnits),
       triggerCounts: this.engine.saveCounts(),
+      turnActions: [...this.#turnActions],
     });
+    this.#turnActions.push(action);
     // Anything but an attack ends a unit's run of attacks (rules'
     // noteAction); an attack adds itself to the run once it's resolved
     // with the run so far. The original would count a heal right after

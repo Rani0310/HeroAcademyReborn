@@ -328,6 +328,10 @@ describe("games", () => {
       deck: ["witch", "spear", "meat", "typhoon"],
     };
     const BOARD = { units: [{ id: 1, x: 2, y: 3 }], ap: 0 };
+    const ACTIONS = [
+      { kind: "deploy", slot: 1, tile: "axe", at: [2, 3] },
+      { kind: "swap", slot: 0 },
+    ];
 
     /** Ada's game with Bob, which Bob has accepted: his turn first. */
     async function accepted(): Promise<Game> {
@@ -344,7 +348,12 @@ describe("games", () => {
         db,
         bob.id,
         game.id,
-        { rack: [null, null, "orc"], returned: ["orc"], board: BOARD },
+        {
+          rack: [null, null, "orc"],
+          returned: ["orc"],
+          board: BOARD,
+          actions: ACTIONS,
+        },
         3,
         () => 0,
       );
@@ -358,12 +367,14 @@ describe("games", () => {
       assert.equal(result.game.turnCount, 1);
       assert.ok(result.game.lastTurnAt instanceof Date);
       assert.ok(Math.abs(result.game.lastTurnAt.getTime() - before) < 60_000);
-      // Kept for both players, with whose turn it was; Bob's new tiles are his.
+      // Kept for both players, with whose turn it was and what was done -
+      // on the fresh board, the game's first turn; Bob's new tiles are his.
+      const last = { seat: 1, board: BOARD, start: null, actions: ACTIONS };
       const bobs = (await openGame(db, bob.id, game.id))!;
       assert.deepEqual(bobs.tiles, result.tiles);
-      assert.deepEqual(bobs.board, { seat: 1, board: BOARD });
+      assert.deepEqual(bobs.board, last);
       const adas = (await openGame(db, ada.id, game.id))!;
-      assert.deepEqual(adas.board, { seat: 1, board: BOARD });
+      assert.deepEqual(adas.board, last);
       assert.deepEqual(adas.tiles, TILES);
       assert.equal(adas.game.turn, 0);
 
@@ -372,7 +383,7 @@ describe("games", () => {
         db,
         ada.id,
         game.id,
-        { rack: TILES.rack, returned: [], board: { ap: 5 } },
+        { rack: TILES.rack, returned: [], board: { ap: 5 }, actions: [] },
         3,
         () => 0,
       );
@@ -384,14 +395,22 @@ describe("games", () => {
         rack: ["knight", "wizard", "archer"],
         deck: ["cleric"],
       });
+      // Her turn began on the board his left, and did nothing.
       assert.deepEqual((await openGame(db, bob.id, game.id))!.board, {
         seat: 0,
         board: { ap: 5 },
+        start: BOARD,
+        actions: [],
       });
     });
 
     it("takes a turn only on the player's own turn, with a team, in a game still going; and nobody else's", async () => {
-      const turn = { rack: [null, null, null], returned: [], board: BOARD };
+      const turn = {
+        rack: [null, null, null],
+        returned: [],
+        board: BOARD,
+        actions: [],
+      };
       const take = (who: Account, id: string) =>
         takeTurn(db, who.id, id, turn, 3, () => 0);
       // Before Bob has accepted: no tiles yet.
@@ -445,7 +464,7 @@ describe("games", () => {
             db,
             bob.id,
             game.id,
-            { rack: [null, null, null], returned, board: BOARD },
+            { rack: [null, null, null], returned, board: BOARD, actions: [] },
             3,
             () => 0,
           ),
@@ -467,6 +486,7 @@ describe("games", () => {
               rack: [null, "axe", null],
               returned: ["orc", "orc"],
               board: BOARD,
+              actions: [],
             },
             3,
             () => 0,
