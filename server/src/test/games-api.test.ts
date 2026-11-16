@@ -11,7 +11,7 @@ import {
   mock,
 } from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type Provider from "oidc-provider";
@@ -24,6 +24,7 @@ import {
   isApiRequest,
   MAX_BODY_BYTES,
   MAX_TURN_BYTES,
+  TURN_WAIT_MS,
   type GamesApiOptions,
 } from "../games-api.js";
 import { migrate } from "../migrations.js";
@@ -572,6 +573,99 @@ describe("the games API", () => {
       headers: { "content-type": "application/json" },
       body: typeof turn === "string" ? turn : JSON.stringify(turn),
     });
+
+  /** A turn that does nothing: Bob's rack as it stands, nothing put back. */
+  const nothing = (rack: (string | null)[]) => ({
+    rack,
+    returned: [],
+    board: { ap: 5 },
+    actions: [],
+  });
+
+  it("opened to wait past a turn count, a game already past it answers at once, as opening it does; held open, a wait lasts 25s", async () => {
+    const { id, rack } = await acceptedByBob();
+    await sendTurn(id, bob, nothing(rack));
+    const started = Date.now();
+    const waited = await call(`/games/${id}?after=0`, ada);
+    assert.ok(Date.now() - started < 1000, "at once");
+    assert.equal(waited.status, 200);
+    assert.equal(waited.body.game.turnCount, 1);
+    assert.deepEqual(waited.body, (await call(`/games/${id}`, ada)).body);
+    assert.equal(TURN_WAIT_MS, 25_000);
+  });
+
+  it("opened to wait past a turn count, a game not past it is held open till the other player's turn is taken, and then it's the game as they left it", async () => {
+    const { id, rack } = await acceptedByBob();
+    const waiting = call(`/games/${id}?after=0`, ada);
+    // Long enough for the wait to have started listening.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal((await sendTurn(id, bob, nothing(rack))).status, 200);
+    const taken = Date.now();
+    const answered = await waiting;
+    assert.ok(Date.now() - taken < 1000, "as soon as it's taken");
+    assert.equal(answered.status, 200);
+    assert.equal(answered.headers.get("cache-control"), "no-store");
+    assert.equal(answered.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.equal(answered.body.game.turnCount, 1);
+    assert.equal(answered.body.game.turn, 0, "Ada's turn now");
+    assert.deepEqual(answered.body.board.board, { ap: 5 });
+    assert.ok(answered.body.tiles, "with her own tiles");
+  });
+
+  it("a wait with nothing happening ends with nothing to say (204), for the board to ask again; a turn in another game doesn't end it", async () => {
+    base = await serve({ turnWaitMs: 300 });
+    const { id } = await acceptedByBob();
+    const other = await acceptedByBob();
+    const started = Date.now();
+    const waiting = call(`/games/${id}?after=0`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sendTurn(other.id, bob, nothing(other.rack));
+    const answered = await waiting;
+    const held = Date.now() - started;
+    assert.ok(held >= 290 && held < 1500, "held for the wait, and no longer");
+    assert.equal(answered.status, 204);
+    assert.equal(answered.headers.get("cache-control"), "no-store");
+    assert.equal(answered.headers.get("access-control-allow-origin"), GAME_SITE);
+  });
+
+  it("a wait past a count that isn't one is refused; and a game that isn't the player's isn't theirs to wait on either", async () => {
+    const { id } = await acceptedByBob();
+    for (const after of ["", "-1", "1.5", "one"]) {
+      const refused = await call(`/games/${id}?after=${after}`, ada);
+      assert.equal(refused.status, 400, after);
+      assert.deepEqual(refused.body, {
+        error: "bad-request",
+        message: "That isn't a turn to wait past.",
+      });
+    }
+    const turns = new EventEmitter();
+    base = await serve({ turns });
+    const notHers = await call(`/games/${id}?after=0`, cy);
+    assert.equal(notHers.status, 404);
+    assert.equal(notHers.body.error, "no-such-game");
+    assert.equal(turns.listenerCount(id), 0, "and nothing left listening");
+  });
+
+  it("a player who stops waiting leaves nothing listening for the turn; one answered at once doesn't either", async () => {
+    const turns = new EventEmitter();
+    base = await serve({ turns });
+    const { id } = await acceptedByBob();
+    const giveUp = new AbortController();
+    const waiting = call(`/games/${id}?after=0`, ada, {
+      signal: giveUp.signal,
+    }).catch((error: Error) => error.name);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(turns.listenerCount(id), 1, "listening while it waits");
+    giveUp.abort();
+    assert.equal(await waiting, "AbortError");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(turns.listenerCount(id), 0);
+    // Past the count already: answered, and nothing listening after.
+    const { rack } = (await call(`/games/${id}`, bob)).body.tiles;
+    await sendTurn(id, bob, nothing(rack));
+    assert.equal((await call(`/games/${id}?after=0`, ada)).status, 200);
+    assert.equal(turns.listenerCount(id), 0);
+  });
 
   it("takes a turn: the rack topped back up, the board kept for both players, and the other player's turn", async () => {
     const { id, rack } = await acceptedByBob();

@@ -8,7 +8,12 @@ import type { ScreenStack } from "./screen-stack.js";
 
 /** Starts the app, as index.html loads. `start` is app.ts's startApp. */
 export function appMain(start = startApp): ScreenStack {
-  return start(startBoard);
+  return start(startBoard, pause);
+}
+
+/** Waits `ms`, on the page's own clock. */
+export function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Starts a board screen's game, fetching the game's code first. */

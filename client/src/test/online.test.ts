@@ -11,6 +11,7 @@ import {
   lookUpPlayer,
   NOT_LOGGED_IN,
   openOnlineGame,
+  waitForTurn,
   sendOnlineTurn,
   startOnlineGame,
   type OnlineGame,
@@ -203,6 +204,27 @@ test("openOnlineGame: a game that isn't the player's is the server's own words f
     ok: false,
     message: "That game isn't one of yours.",
     signedOut: false,
+  });
+});
+
+test("waitForTurn: waits on the game (id escaped) for a turn past the count, giving up on the signal: the game once it's had one, or nothing (204) if the wait ran out", async () => {
+  rememberTokens(TOKENS);
+  const tiles = { rack: ["axe"], deck: [] };
+  const { deps, requests } = server(
+    () => Response.json({ game: { ...GAME, turnCount: 3 }, tiles, board: null }),
+    () => new Response(null, { status: 204 }),
+  );
+  const signal = new AbortController().signal;
+  deepEqual(await waitForTurn(deps, "g 1", 2, signal), {
+    ok: true,
+    value: { game: { ...GAME, turnCount: 3 }, tiles, board: null },
+  });
+  equal(requests[0]!.url, `${SERVER}/games/g%201?after=2`);
+  equal(requests[0]!.init.signal, signal);
+  deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
+  deepEqual(await waitForTurn(deps, "g 1", 2, signal), {
+    ok: true,
+    value: null,
   });
 });
 

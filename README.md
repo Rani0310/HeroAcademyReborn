@@ -253,7 +253,14 @@ screen. The board is a screen of the stack too - see below.
   cut short); then the board goes down as the turn left it, the dock and
   the rest back. Fast-forward skips what's left; nothing else on
   the board answers a press meanwhile but back. A turn that did nothing
-  has nothing to play: its board just goes down. As in the original, the
+  has nothing to play: its board just goes down. While a board's on the
+  opponent's turn (opened on it, or once its own is sent), it waits on
+  the server for theirs, and as soon as it's in, the game opens again in
+  the board's place, with no slide, behind "Loading Game...", to play it
+  back: what the original's board does when a push says the game it shows
+  has had a turn (its `handleNotification:foreground:` calls `gotoGame`).
+  A wait that fails asks again 5s later; leaving the board stops it. As
+  in the original, the
   board never turns round: home's units are on the left in Blue, away's on the
   right in Red, and only "You" moves, onto the player's own banner; the
   away player plays side 1, deploying on the right. On the player's turn
@@ -502,6 +509,7 @@ start a game against another player by nickname, and see their games:
 | `GET /games`               | The player's games, the latest turn (or newest game) first                                 |
 | `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`                        |
 | `GET /games/<id>`          | One of the player's games, their own tiles and the last turn: `{"game", "tiles", "board"}` |
+| `GET /games/<id>?after=<n>`| The same, once it's had a turn past `n`: held open till then, or 204 after 25s             |
 | `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                  |
 | `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                           |
 | `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up         |
@@ -548,6 +556,16 @@ board), and its actions, so the other player's game can play it back as
 the original's replay does. The server has no rules of its own yet, so
 it takes the board and the actions as the client describes them; only
 the tiles are its own.
+
+A board waiting on its opponent asks for its game with `?after=` its
+turn count, which the server holds open: it answers as soon as a turn
+is taken in that game (at once if one already has been), or with 204
+and nothing after `TURN_WAIT_MS` (25s, under the half-minute a proxy
+leaves a quiet request alone), for the board to ask again. A turn wakes
+the requests waiting on its game through an event emitter in this
+server's own memory (the `turns` option), so a second copy of the server
+behind the same address wouldn't hear the first's turns: Postgres's
+LISTEN/NOTIFY would be the way to share them.
 
 Not yet: matchmaking, a game's end, and a cap on how
 many games a player can have going (the original had one, but its number

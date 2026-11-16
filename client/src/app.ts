@@ -34,6 +34,7 @@ import {
   lookUpPlayer,
   openOnlineGame,
   sendOnlineTurn,
+  waitForTurn,
   startOnlineGame,
   type Answer,
   type OpenedGame,
@@ -57,11 +58,22 @@ import { listenForPresses, playPressSound } from "./sound.js";
 export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
 
 /**
- * Wires up index.html and shows the screen its address names, with
- * `startBoard` starting each board's game (app-main.ts hands in the real
- * one). Returns the stack, for tests to drive.
+ * How long a board waiting for its opponent's turn leaves it before asking
+ * the server again, after a wait that failed (the server out of reach,
+ * say). Ours: the original heard of a turn through Apple's pushes.
  */
-export function startApp(startBoard: StartGame): ScreenStack {
+export const TURN_WAIT_RETRY_MS = 5_000;
+
+/**
+ * Wires up index.html and shows the screen its address names, with
+ * `startBoard` starting each board's game and `pause` waiting a while
+ * (app-main.ts hands in the real ones). Returns the stack, for tests to
+ * drive.
+ */
+export function startApp(
+  startBoard: StartGame,
+  pause: (ms: number) => Promise<void>,
+): ScreenStack {
   const template = (id: string) => mustGetElement(id) as HTMLTemplateElement;
   // Loaded once, as the page opens, for every challenge-menu screen to
   // share - by the time Challenges is pressed it's usually in.
@@ -205,6 +217,44 @@ export function startApp(startBoard: StartGame): ScreenStack {
       playPressSound,
     );
 
+  /**
+   * While game `id`'s board is up on the opponent's turn: waits on the
+   * server for theirs - a turn past `after` - and once it's in, opens the
+   * game again in the board's place, with no slide, so the turn plays
+   * back: what the original's board does when a push says the game it
+   * shows has had a turn (iOS handleNotification:foreground:, 0x2a6391,
+   * calling gotoGame). A wait that ran out asks again at once; one that
+   * failed, TURN_WAIT_RETRY_MS later; signed out, it stops, and the player
+   * is forgotten. Answers a function that stops waiting.
+   */
+  const watchForTurn = (id: string, after: number): (() => void) => {
+    const stop = new AbortController();
+    const watch = async () => {
+      for (;;) {
+        const answer = await waitForTurn(
+          browserSignInDeps(),
+          id,
+          after,
+          stop.signal,
+        );
+        if (stop.signal.aborted) return;
+        if (answer.ok && answer.value) {
+          opened.set(id, answer.value);
+          void stack.replace({ screen: "game", id });
+          return;
+        }
+        if (!answer.ok) {
+          signOutIf(answer);
+          if (answer.signedOut) return;
+          await pause(TURN_WAIT_RETRY_MS);
+          if (stop.signal.aborted) return;
+        }
+      }
+    };
+    void watch();
+    return () => stop.abort();
+  };
+
   /** What a board's own buttons do: back, and Next Challenge's swap. */
   const boardActions = {
     leave: () => void stack.back(),
@@ -297,7 +347,13 @@ export function startApp(startBoard: StartGame): ScreenStack {
         // games list in its place.
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
-        return hud.during(
+        // On the opponent's turn the board waits for theirs (watchForTurn):
+        // from the start, if it opens on it, or from the turn it sends.
+        let stopWatching = () => {};
+        const watchFrom = (turnCount: number) => {
+          stopWatching = watchForTurn(route.id, turnCount);
+        };
+        const board = await hud.during(
           createBoardScreen(
             template("board-template"),
             {
@@ -322,7 +378,10 @@ export function startApp(startBoard: StartGame): ScreenStack {
                     "Submitting...",
                   )
                   .then((answer) => {
-                    if (answer.ok) return answer.value.tiles;
+                    if (answer.ok) {
+                      watchFrom(answer.value.game.turnCount);
+                      return answer.value.tiles;
+                    }
                     signOutIf(answer);
                     return answer.message;
                   }),
@@ -331,6 +390,15 @@ export function startApp(startBoard: StartGame): ScreenStack {
             startBoard,
           ),
         );
+        if (game.game.turn !== game.game.you) watchFrom(game.game.turnCount);
+        const { dispose } = board;
+        return {
+          ...board,
+          dispose: () => {
+            stopWatching();
+            dispose?.();
+          },
+        };
       }
       case "invitation": {
         // As for a game's board.

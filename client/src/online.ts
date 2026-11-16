@@ -155,6 +155,26 @@ export function openOnlineGame(
 }
 
 /**
+ * Waits on the server for the game `id` to have had a turn past `after`
+ * (its turn count): the game then, as openOnlineGame answers it, or null
+ * if the server's wait ran out with none (ask again). `signal` gives up
+ * waiting - the answer is then a failure, to be ignored.
+ */
+export function waitForTurn(
+  deps: ServerDeps,
+  id: string,
+  after: number,
+  signal: AbortSignal,
+): Promise<Answer<OpenedGame | null>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}?after=${after}`,
+    { signal },
+    (body) => body as OpenedGame | null,
+  );
+}
+
+/**
  * How many of `games` the player has going with `opponent` (any case): the
  * team picker's "You have one active game with ..." line.
  */
@@ -251,6 +271,8 @@ async function call<T>(
   } catch {
     return { ok: false, message: FAILED_TO_CONNECT, signedOut: false };
   }
+  // No content: an answer with nothing to say (a wait that saw nothing).
+  if (response.status === 204) return { ok: true, value: read(null) };
   if (response.ok) return { ok: true, value: read(await response.json()) };
   if (response.status === 401) return signedOut();
   // A refusal carries the server's words for it; anything else (a server

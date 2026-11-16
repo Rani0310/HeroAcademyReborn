@@ -16,6 +16,7 @@
 // worded as the original's own alerts where it had one. Only the game's own
 // sites may call it from a browser.
 import { randomInt } from "node:crypto";
+import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
 import { findAccountByNickname } from "./accounts.js";
@@ -42,6 +43,12 @@ export const MAX_BODY_BYTES = 16 * 1024;
 export const MAX_TURN_BYTES = 512 * 1024;
 /** The longest a tile's name may be in a turn: civs.xml's are a dozen letters or so. */
 export const MAX_TILE_NAME = 64;
+/**
+ * How long a game opened to wait for its next turn (`?after=`) is held
+ * open before the answer that nothing's happened yet, for the board to ask
+ * again: under the half-minute or so a proxy leaves a quiet request alone.
+ */
+export const TURN_WAIT_MS = 25_000;
 
 export interface GamesApiOptions {
   provider: Provider;
@@ -60,6 +67,14 @@ export interface GamesApiOptions {
    * could work out their opponent's tiles.
    */
   random?: Rng;
+  /** How long a wait for a game's next turn is held open - TURN_WAIT_MS by default. */
+  turnWaitMs?: number;
+  /**
+   * Where a turn taken says so, by its game's id, to the requests waiting
+   * on it. This server's own by default: requests to another copy of it
+   * wouldn't hear.
+   */
+  turns?: EventEmitter;
 }
 
 /** Whether `url` is the API's: /games, or something under /games/ or /players/. */
@@ -108,6 +123,8 @@ export function createGamesApi({
   data,
   pickBoard = randomInt,
   random = () => randomInt(2 ** 32) / 2 ** 32,
+  turnWaitMs = TURN_WAIT_MS,
+  turns = new EventEmitter().setMaxListeners(0),
 }: GamesApiOptions): (
   request: IncomingMessage,
   response: ServerResponse,
@@ -152,9 +169,8 @@ export function createGamesApi({
     };
 
     try {
-      const route = apiRoute(
-        new URL(request.url!, "http://localhost").pathname,
-      );
+      const url = new URL(request.url!, "http://localhost");
+      const route = apiRoute(url.pathname);
       if (!route) {
         refuse(404, "not-found", "There's nothing here.");
         return;
@@ -195,10 +211,39 @@ export function createGamesApi({
 
       if (route.kind === "game") {
         // The game, with the asking player's own tiles (null until they've
-        // picked a team).
+        // picked a team) - or, with `after`, once it's had a turn past that
+        // many: at once if it has, as soon as one's taken if not, or after
+        // turnWaitMs with nothing (204), to ask again. The original's board
+        // reopens its game when a push says it's had a turn (iOS
+        // handleNotification:foreground:, 0x2a6391).
+        const after = url.searchParams.get("after");
+        if (after !== null && !/^\d+$/.test(after)) {
+          refuse(400, "bad-request", "That isn't a turn to wait past.");
+          return;
+        }
+        // Listening before looking, so a turn taken in between isn't missed.
+        const wait =
+          after === null
+            ? null
+            : waitForTurn(turns, route.id, turnWaitMs, response);
+        // An answer sent now ends the wait with it (waitForTurn).
         const opened = await openGame(db, accountId, route.id);
-        if (opened) send(200, opened);
-        else refuse(404, "no-such-game", "That game isn't one of yours.");
+        if (!opened) {
+          refuse(404, "no-such-game", "That game isn't one of yours.");
+          return;
+        }
+        if (after === null || opened.game.turnCount > Number(after)) {
+          send(200, opened);
+          return;
+        }
+        // The player gave up waiting: nothing to say.
+        if (!(await wait!.done)) return;
+        const now = (await openGame(db, accountId, route.id))!;
+        if (now.game.turnCount > Number(after)) send(200, now);
+        else {
+          response.writeHead(204, { "cache-control": "no-store", ...cors });
+          response.end();
+        }
         return;
       }
       if (route.kind === "player") {
@@ -249,8 +294,11 @@ export function createGamesApi({
           data.rackSize,
           random,
         );
-        if (result.ok) send(200, { game: result.game, tiles: result.tiles });
-        else if (result.problem === "no-such-game") {
+        if (result.ok) {
+          send(200, { game: result.game, tiles: result.tiles });
+          // Anyone waiting on the game hears.
+          turns.emit(route.id);
+        } else if (result.problem === "no-such-game") {
           refuse(404, "no-such-game", "That game isn't one of yours.");
         } else if (result.problem === "not-your-turn") {
           refuse(409, "not-your-turn", "It isn't your turn in that game.");
@@ -316,6 +364,34 @@ export function createGamesApi({
       refuse(500, "server-error", "Something went wrong on the server.");
     }
   };
+}
+
+/**
+ * Waits for a turn in game `id` to be told on `turns`, or `ms` to pass:
+ * `done` resolves true then, or false if `response` closes first - the
+ * player stopped waiting, or it was answered some other way (a response
+ * closes once it's sent).
+ */
+function waitForTurn(
+  turns: EventEmitter,
+  id: string,
+  ms: number,
+  response: ServerResponse,
+): { done: Promise<boolean> } {
+  let finish!: (stillThere: boolean) => void;
+  const done = new Promise<boolean>((resolve) => (finish = resolve));
+  const end = (stillThere: boolean) => {
+    clearTimeout(timer);
+    turns.off(id, woken);
+    response.off("close", gone);
+    finish(stillThere);
+  };
+  const woken = () => end(true);
+  const gone = () => end(false);
+  const timer = setTimeout(woken, ms);
+  turns.on(id, woken);
+  response.on("close", gone);
+  return { done };
 }
 
 /**
