@@ -9667,6 +9667,8 @@ test("started, the turn plays one action after another, each as the last one's o
 });
 
 test("the replay's art: a piece that won't load warns and isn't drawn - fast-forward held with no pressed art stays as it is - and a board with no Submit loads none", async () => {
+  await board();
+  equal(warned("Replay art not found"), false, "no Submit, none tried");
   const turn = await homeTurn(twoWalks);
   const bare = await board(STANDARD, {}, {}, [], {}, [], {
     submit: "ready",
@@ -9698,11 +9700,6 @@ test("the replay's art: a piece that won't load warns and isn't drawn - fast-for
       "/UI_FFButton-hd.png",
     ),
   );
-
-  const fetched = recordFetches();
-  await board();
-  ok(!fetched.some((url) => url.includes("Replay_ReplayBar")));
-  ok(!fetched.some((url) => url.includes("UI_FFButton")));
 });
 
 test("a board that isn't playing a turn back has nothing to start, skip, or show", async () => {
@@ -9774,6 +9771,8 @@ test("the turn's own tiles are played as its player's: a unit from their slot on
   advance(0);
   deepEqual(buffNames(knightAt(2, 2)), ["sword"]);
   equal(unit("orc").hp, 1000, "the gear's still going on");
+  advance(500);
+  equal(unit("orc").hp, 1000, "still");
   advance(5000);
   ok(unit("orc").hp < 1000, "the spell");
   equal(game.replaying, true);
@@ -9792,6 +9791,7 @@ test("a unit of theirs waiting in their dock comes back out of it as theirs, as 
     actions: [{ kind: "deploy", slot: 1, tile: "knight", at: [0, 1] }],
     board: saved,
   });
+  equal(game.game.ap, 5, "a fresh turn's, not the 4 the board was left on");
   game.startReplay();
   const back = game.game.units.find((u) => u.x === 0 && u.y === 1)!;
   deepEqual([back.player, back.hp], [0, 777]);
@@ -9861,6 +9861,128 @@ test("an action that doesn't fit the board warns and is skipped, and the rest st
   equal(game.replaying, true);
   advance(0);
   equal(game.replaying, false);
+});
+
+/**
+ * Plays `turn` back on `b` for 5s in 50ms frames, and answers the first
+ * frame its next action had started by (`started` says) and the last
+ * frame `showing` was true of.
+ */
+async function pacing(
+  b: Awaited<ReturnType<typeof awayBoard>>,
+  turn: LastTurn,
+  showing: (frame: RenderState) => boolean,
+  started: () => boolean,
+) {
+  b.game.prepareReplay(turn);
+  b.game.startReplay();
+  await settle();
+  let start = -1;
+  let last = -1;
+  for (let i = 0; i < 100; i++) {
+    const frame = b.advance(50);
+    if (start < 0 && started()) start = i;
+    if (showing(frame)) last = i;
+  }
+  return { start, last };
+}
+
+/** Home's turn on STANDARD: the knight hits the orc, then the archer walks a square. */
+const hitThenWalk = (game: GameController) => {
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+};
+
+test("the next action waits for the whole of the last: a spell on nothing at all, for the cast's own 2s", async () => {
+  const turn = await homeTurn(
+    (game) => {
+      play(game, 0, 8, 4);
+      game.handleTileClick(2, 3);
+      game.handleTileClick(1, 3);
+    },
+    STANDARD,
+    { hand: ["inferno"] },
+  );
+  const { game, advance, unit } = await awayBoard();
+  game.prepareReplay(turn);
+  game.startReplay();
+  advance(1990);
+  deepEqual(at(unit("archer")), [2, 3]);
+  advance(10);
+  deepEqual(at(unit("archer")), [1, 3]);
+});
+
+test("the next action waits for the whole of the last: a hit's health bar, up until it's gone", async () => {
+  const turn = await homeTurn(hitThenWalk);
+  const b = await awayBoard();
+  const orc = b.unit("orc").id;
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => (frame.healthBarOpacity.get(orc) ?? 0) > 0,
+    () => b.game.game.units.some((u) => u.typeName === "archer" && u.x === 1),
+  );
+  ok(last > 0, "the bar shows");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's gone");
+});
+
+test("the next action waits for the whole of the last: a hit's damage number, floating till it's gone", async () => {
+  const turn = await homeTurn(hitThenWalk);
+  const b = await awayBoard(STANDARD, {}, [], FLYOUT_ART);
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => frame.flyouts.length > 0,
+    () => b.game.game.units.some((u) => u.typeName === "archer" && u.x === 1),
+  );
+  ok(last > 0, "the number floats");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's gone");
+});
+
+test("the next action waits for the whole of the last: a free deploy's +AP effect, playing till it's done", async () => {
+  const freeDeploy = { hand: ["scout"], deployZone: ZONE };
+  const turn = await homeTurn(
+    (game) => {
+      play(game, 0, 0, 2);
+      game.handleTileClick(2, 2);
+      game.handleTileClick(1, 2);
+    },
+    WITH_ARCHER_IN_ZONE,
+    freeDeploy,
+  );
+  const b = await awayBoard(WITH_ARCHER_IN_ZONE, freeDeploy);
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => frame.castEffects.length > 0,
+    () => b.game.game.units.some((u) => u.typeName === "knight" && u.x === 1),
+  );
+  ok(last > 0, "the effect plays");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's done");
+});
+
+test("the next action waits for the whole of the last: a ninja's swap, till its smoke's blown away", async () => {
+  const turn = await homeTurn((game) => {
+    game.handleTileClick(0, 0);
+    game.handleTileClick(5, 4);
+    game.handleTileClick(0, 0);
+    game.handleTileClick(1, 0);
+  }, DOJO);
+  const b = await awayBoard(DOJO, {}, [], SMOKE_ART);
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => frame.smokePuffs.length > 0,
+    () => b.game.game.units.some((u) => u.typeName === "knight" && u.x === 1),
+  );
+  ok(last > 0, "the smoke goes up");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's gone");
 });
 
 test("the next action waits while a body's still going down: a walk onto one waits out the stomped body's fade", async () => {

@@ -3282,8 +3282,6 @@ export class GameController {
     // passes through.
     this.#syncGameOverEffects();
     this.#syncBoardMusic();
-    // A replay plays its next action as the last one's over.
-    if (this.#replay?.playing && this.#actionDone()) this.#stepReplay();
     // A card held as the win lands goes with it, even if the mouse never
     // moves again to report it.
     if (this.boardLocked) this.#holdUnitBio(null);
@@ -4239,6 +4237,9 @@ export class GameController {
             }
           : null,
     });
+    // A replay plays its next action once all the last one set off is
+    // over - checked after the frame, which drops what's done.
+    if (this.#replay?.playing && this.#settled()) this.#stepReplay();
   }
 
   /**
@@ -5182,8 +5183,9 @@ export class GameController {
   /**
    * Starts playing the prepared turn (prepareReplay), once the board's on
    * screen - the original's as its scene finishes coming in (0x47c600).
-   * Each action plays as the last one ends (#actionDone, checked every
-   * frame), and after the last the board goes down as the turn left it.
+   * Each action plays once all the last one set off is over (#settled,
+   * checked every frame), and once the last one's is, the board goes down
+   * as the turn left it.
    */
   startReplay(): void {
     if (!this.#replay || this.#replay.playing) return;
@@ -5290,16 +5292,34 @@ export class GameController {
   }
 
   /**
-   * Whether the action played last is over, for a replay's next to start:
-   * the original plays them back to back, each as the last one's visuals
-   * report done (re/README.md "The replay"). An attack, a heal, an equip, a
-   * teleport, a cast or a train is done as its acting entity's sequence
-   * is (#actionEndsMs); any other action once no unit is still in a clip
-   * it set off and nothing is still going down (#stillDying).
+   * Whether everything the action played last set off has played out, for
+   * a replay's next action - or its end, when the board goes down as the
+   * turn left it - to wait for. The whole of each plays (the user's call,
+   * 2026-11-16): the original moves on at an action's own done
+   * (#actionEndsMs, re/README.md "The replay") while what it set off may
+   * still be going. So: that done; nothing still going down (#stillDying);
+   * no unit in a clip (#inClip); no damage or heal number still floating
+   * (FLYOUT_SECONDS from its hit), no health bar still up from a change
+   * (HEALTH_BAR_SHOWN_SECONDS), no spell or entrance effect still playing,
+   * and no swap's smoke still blowing away. Everything else an action
+   * shows is over before one of those: a shot before its hit lands, a
+   * swap's units back before its last puff's gone.
    */
-  #actionDone(): boolean {
-    if (this.#actionEndsMs !== null) return this.#animMs >= this.#actionEndsMs;
+  #settled(): boolean {
+    if (this.#actionEndsMs !== null && this.#animMs < this.#actionEndsMs) {
+      return false;
+    }
     if (this.#stillDying()) return false;
+    if (
+      this.#flyouts.length > 0 ||
+      this.#castEffects.length > 0 ||
+      this.#smokePuffs.length > 0
+    ) {
+      return false;
+    }
+    for (const unitId of this.#healthBarShows.keys()) {
+      if (this.#healthBarOpacityOf(unitId) !== null) return false;
+    }
     return !this.game.units.some((unit) => this.#inClip(unit));
   }
 

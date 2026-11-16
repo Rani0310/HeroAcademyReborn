@@ -246,9 +246,12 @@ screen. The board is a screen of the stack too - see below.
   door, the wheel and Submit make way for the film strip (245 points in,
   25 up) and fast-forward (76 in, 26 up, where the wheel was), and once
   the board's all the way on screen the turn's actions play one after
-  another, with everything they show and sound, each starting as the
-  last one's over; then the board goes down as the turn left it, the
-  dock and the rest back. Fast-forward skips what's left; nothing else on
+  another, with everything they show and sound, each starting once all
+  the last one set off has played out (its clips, falls, numbers, health
+  bars, effects and smoke - a little later than the original, which
+  moves on as the acting unit finishes: the user's call, so nothing's
+  cut short); then the board goes down as the turn left it, the dock and
+  the rest back. Fast-forward skips what's left; nothing else on
   the board answers a press meanwhile but back. A turn that did nothing
   has nothing to play: its board just goes down. As in the original, the
   board never turns round: home's units are on the left in Blue, away's on the
