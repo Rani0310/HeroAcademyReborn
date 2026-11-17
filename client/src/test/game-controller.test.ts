@@ -9099,6 +9099,87 @@ async function submitBoard(
   return { ...b, look };
 }
 
+/** Next Game's art, plain and held, with Submit's. */
+const NEXT_GAME_ART = {
+  ...SUBMIT_ART,
+  "UI/NextGameButton.png": { w: 142, h: 100 },
+  "UI/NextGameButton_Pressed.png": { w: 142, h: 100 },
+};
+/** What Next Game shows in `frame`: its art's file, and its words. */
+const nextGameLook = (frame: RenderState) =>
+  frame.nextGameButton && {
+    image: srcOf(frame.nextGameButton.image).split("/").at(-1),
+    label: frame.nextGameButton.label,
+  };
+
+test("Next Game: on the opponent's turn it stands in Submit's place - plain, held - with its words; taken away, the greyed Submit's back", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], NEXT_GAME_ART, [], {
+    submit: "waiting",
+  });
+  equal(game.nextGameShown, false);
+  equal(advance(0).nextGameButton, null);
+  game.setNextGame(true);
+  equal(game.nextGameShown, true);
+  let frame = advance(0);
+  deepEqual(nextGameLook(frame), {
+    image: "NextGameButton-hd.png",
+    label: "[Next\nGame]",
+  });
+  equal(frame.submitButton, null, "in Submit's place");
+  game.setNextGamePressed(true);
+  equal(nextGameLook(advance(0))!.image, "NextGameButton_Pressed-hd.png");
+  game.setNextGamePressed(false);
+  equal(nextGameLook(advance(0))!.image, "NextGameButton-hd.png");
+  game.setNextGame(false);
+  frame = advance(0);
+  equal(frame.nextGameButton, null);
+  ok(srcOf(frame.submitButton!.image).endsWith("/UI_SubmitButtonDis-hd.png"));
+});
+
+test("Next Game: never on the player's own turn, nor while a turn plays back - and with no art, there's no button", async () => {
+  const mine = await board(STANDARD, {}, {}, [], NEXT_GAME_ART, [], {
+    submit: "ready",
+  });
+  mine.game.setNextGame(true);
+  equal(mine.game.nextGameShown, false);
+  equal(mine.advance(0).nextGameButton, null);
+  ok(mine.advance(0).submitButton, "Submit, as ever");
+  // Sent: now it shows.
+  mine.game.endTurnToSend();
+  mine.game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  ok(mine.advance(0).nextGameButton);
+
+  const turn = await homeTurn(twoWalks);
+  const replay = await board(STANDARD, {}, {}, [], NEXT_GAME_ART, [], {
+    submit: "waiting",
+    player: 1,
+  });
+  replay.game.setNextGame(true);
+  replay.game.prepareReplay(turn);
+  equal(replay.advance(0).nextGameButton, null);
+
+  const bare = await board(STANDARD, {}, {}, [], SUBMIT_ART, [], {
+    submit: "waiting",
+  });
+  bare.game.setNextGame(true);
+  equal(bare.advance(0).nextGameButton, null);
+  ok(warned('Submit-button art not found: "UI/NextGameButton.png"'));
+
+  // No held art: held, it stays as it is.
+  const unheld = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { ...SUBMIT_ART, "UI/NextGameButton.png": { w: 142, h: 100 } },
+    [],
+    { submit: "waiting" },
+  );
+  unheld.game.setNextGame(true);
+  unheld.game.setNextGamePressed(true);
+  equal(nextGameLook(unheld.advance(0))!.image, "NextGameButton-hd.png");
+});
+
 test("Submit: ready on the player's turn, held while pressed, greyed once the turn's sent; a board without it has none", async () => {
   const { game, frames, advance, look } = await submitBoard();
   equal(game.submitState, "ready");

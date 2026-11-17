@@ -152,6 +152,9 @@ class FakeController {
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
     pixelOnSubmitButton: (x: number, y: number) =>
       x >= 600 && x < 800 && y >= 600,
+    // In Submit's place.
+    pixelOnNextGameButton: (x: number, y: number) =>
+      x >= 600 && x < 800 && y >= 600,
     // Where the wheel is: a replay puts the wheel away for it.
     pixelOnFastForward: (x: number, y: number) => x >= 800 && y >= 600,
     pixelToHandSlot: (x: number, y: number) =>
@@ -179,6 +182,15 @@ class FakeController {
   readonly sent: string[] = [];
   setSubmitPressed(pressed: boolean) {
     this.calls.push(`submit ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether Next Game is up, as setNextGame left it. */
+  nextGameShown = false;
+  setNextGame(shown: boolean) {
+    this.calls.push(`next game ${shown ? "up" : "down"}`);
+    this.nextGameShown = shown;
+  }
+  setNextGamePressed(pressed: boolean) {
+    this.calls.push(`next game ${pressed ? "pressed" : "released"}`);
   }
   endTurnToSend() {
     this.sent.push("turn ended");
@@ -773,6 +785,130 @@ test("fast-forward slid off before it's let go, or the press taken away, skips n
     "fast-forward released",
   ]);
   ok(!input.captured());
+  running.stop();
+});
+
+test("an online board opened on the opponent's turn asks whether there's a next game: with one, Next Game goes up in Submit's place, and pressed and let go on it, it sounds and goes there", async () => {
+  let goes = 0;
+  const asked: string[] = [];
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    nextGame: async () => {
+      asked.push("asked");
+      return () => goes++;
+    },
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  deepEqual(asked, ["asked"]);
+  deepEqual(game.calls, ["next game up"]);
+  game.calls.length = 0;
+  played.length = 0;
+  input.down(700, 650);
+  ok(input.captured());
+  deepEqual(game.calls, ["next game pressed"]);
+  equal(goes, 0, "not on the press");
+  input.up(700, 650);
+  ok(!input.captured());
+  deepEqual(game.calls, ["next game pressed", "next game released"]);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  equal(goes, 1);
+  running.stop();
+});
+
+test("Next Game slid off before it's let go, or the press taken away, goes nowhere", async () => {
+  let goes = 0;
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    nextGame: async () => () => goes++,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  game.calls.length = 0;
+  input.down(700, 650);
+  input.move(710, 660);
+  deepEqual(game.calls, ["next game pressed"], "still on it");
+  input.move(300, 300);
+  input.up(300, 300);
+  input.down(700, 650);
+  input.cancel(700, 650);
+  deepEqual(game.calls, [
+    "next game pressed",
+    "next game released",
+    "next game pressed",
+    "next game released",
+  ]);
+  equal(goes, 0);
+  running.stop();
+});
+
+test("on the player's own turn, a next game is asked about once their turn's sent; with none to go to - or an answer after the board's gone - nothing goes up", async () => {
+  const restore = withFonts();
+  try {
+    let answers: ((() => void) | null)[] = [null];
+    let asks = 0;
+    const element = boardScreen();
+    const { running, game, input } = await started({
+      matchBoard: 1,
+      civName: "orcs",
+      tiles: { rack: ["axe"], deck: [] },
+      submit: async () => ({ rack: ["axe"], deck: [] }),
+      nextGame: async () => {
+        asks++;
+        return answers.shift()!;
+      },
+      screen: { element, leave: () => {}, replaceWith: () => {} },
+    });
+    await settle();
+    equal(asks, 0, "her turn: not asked");
+    input.down(700, 650);
+    input.up(700, 650);
+    element.querySelector<HTMLElement>(".submit-confirm-submit")!.click();
+    await settle();
+    equal(asks, 1, "asked once it's sent");
+    ok(!game.calls.includes("next game up"), "none to go to");
+    running.stop();
+
+    // Answered after the board's stopped: nothing.
+    let answer!: (open: () => void) => void;
+    const late = await started({
+      matchBoard: 1,
+      civName: "orcs",
+      tiles: { rack: ["axe"], deck: [] },
+      yourTurn: false,
+      submit: async () => "never",
+      nextGame: () => new Promise((resolve) => (answer = resolve)),
+      screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+    });
+    late.running.stop();
+    answer(() => {});
+    await settle();
+    ok(!late.game.calls.includes("next game up"));
+    answers = [];
+  } finally {
+    restore();
+  }
+});
+
+test("a board with no Next Game to ask about (a challenge's) asks nothing on the opponent's turn either", async () => {
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  deepEqual(game.calls, []);
   running.stop();
 });
 

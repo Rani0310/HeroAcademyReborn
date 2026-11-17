@@ -78,10 +78,10 @@ export const SUBMIT_SOUNDS = {
   cancel: "sound/Game_Cancel_Submission.mp3",
 };
 /**
- * Fast-forward's press, played as it's let go like Submit's: the button's
- * Generic_Push_Button.mp3 (0x47bc7f).
+ * Fast-forward's press and Next Game's, each played as it's let go like
+ * Submit's: their buttons' Generic_Push_Button.mp3 (0x47bc7f, 0x47aa47).
  */
-export const FAST_FORWARD_SOUND = "sound/Generic_Push_Button.mp3";
+export const PUSH_BUTTON_SOUND = "sound/Generic_Push_Button.mp3";
 /** A PointerEvent's `buttons` bit for the right mouse button. */
 const RIGHT_BUTTON = 2;
 
@@ -222,6 +222,14 @@ export interface GameOptions {
   /** The other side's civ, for an online game (see GameController). */
   opponentCivName?: string;
   /**
+   * An online game's Next Game: asked, whenever the board goes to the
+   * opponent's turn (opened on it, or once a turn's sent), whether there's
+   * a game of the player's on their own turn to go to - answering with
+   * what goes to it, or null for none. With one, Next Game stands in
+   * Submit's place (GameController.setNextGame), and pressed, goes there.
+   */
+  nextGame?: () => Promise<(() => void) | null>;
+  /**
    * An online game's last turn - none before the first: once the board's
    * set up, it goes back to how the turn began, to play back when it's on
    * screen (GameController.prepareReplay), then as the turn left it.
@@ -327,7 +335,7 @@ export async function startGame(
         ? [
             SUBMIT_PRESS_SOUND,
             ...Object.values(SUBMIT_SOUNDS),
-            FAST_FORWARD_SOUND,
+            PUSH_BUTTON_SOUND,
           ]
         : []),
     ]),
@@ -408,6 +416,23 @@ export async function startGame(
   let submitPress = false;
   // The same for fast-forward, during a replay.
   let fastForwardPress = false;
+  // And for Next Game, with what it goes to once there's one to go to.
+  let nextGamePress = false;
+  let openNextGame: (() => void) | null = null;
+  // Once the board's stopped, a late answer about the next game does nothing.
+  let stopped = false;
+  /**
+   * Asks the app whether there's a game of the player's on their own turn
+   * to go to (options.nextGame), and puts Next Game up in Submit's place
+   * if there is.
+   */
+  const askForNextGame = () => {
+    void options.nextGame?.().then((open) => {
+      if (stopped || !open) return;
+      openNextGame = open;
+      game.setNextGame(true);
+    });
+  };
   const submit = options.submit;
 
   /**
@@ -429,7 +454,10 @@ export async function startGame(
           ui.hideSubmitConfirm();
           void send(game.endTurnToSend()).then((sent) => {
             if (typeof sent === "string") ask(sent);
-            else game.turnSent(sent);
+            else {
+              game.turnSent(sent);
+              askForNextGame();
+            }
           });
         },
         cancel: () => {
@@ -486,6 +514,12 @@ export async function startGame(
         fastForwardPress = true;
         game.setFastForwardPressed(true);
       }
+      return;
+    }
+    if (game.nextGameShown && game.renderer.pixelOnNextGameButton(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      nextGamePress = true;
+      game.setNextGamePressed(true);
       return;
     }
     if (
@@ -546,6 +580,10 @@ export async function startGame(
       fastForwardPress = false;
       game.setFastForwardPressed(false);
     }
+    if (nextGamePress && !game.renderer.pixelOnNextGameButton(x, y)) {
+      nextGamePress = false;
+      game.setNextGamePressed(false);
+    }
     if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
       clearTimeout(wheelPress.timer);
       wheelPress.done = true;
@@ -588,8 +626,17 @@ export async function startGame(
       game.setFastForwardPressed(false);
       canvas.releasePointerCapture(event.pointerId);
       if (event.type !== "pointerup") return;
-      playSound(FAST_FORWARD_SOUND);
+      playSound(PUSH_BUTTON_SOUND);
       game.skipReplay();
+      return;
+    }
+    if (nextGamePress) {
+      nextGamePress = false;
+      game.setNextGamePressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      playSound(PUSH_BUTTON_SOUND);
+      openNextGame!();
       return;
     }
     if (wheelPress) {
@@ -632,6 +679,7 @@ export async function startGame(
   if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
   else if (matchBoard !== undefined) game.dealOpeningHand();
   if (options.lastTurn) game.prepareReplay(options.lastTurn);
+  if (options.yourTurn === false) askForNextGame();
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);
 
@@ -648,6 +696,7 @@ export async function startGame(
     game,
     ui,
     stop() {
+      stopped = true;
       cancelAnimationFrame(frame);
       cancelEnding();
       game.dispose();

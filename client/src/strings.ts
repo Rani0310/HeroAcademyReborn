@@ -21,7 +21,9 @@ const ENTRY = /^"([^"]*)"\s*=\s*"([^"]*)";/gm;
 export function parseStrings(text: string): Map<string, string> {
   const parsed = new Map<string, string>();
   for (const [, key, value] of text.matchAll(ENTRY)) {
-    parsed.set(key, value.replaceAll("\\n", "\n"));
+    // The original's code asks for a key with its line break in it
+    // ("Next\nGame", 0x5214ec), which the file escapes as it does a value's.
+    parsed.set(key.replaceAll("\\n", "\n"), value.replaceAll("\\n", "\n"));
   }
   return parsed;
 }

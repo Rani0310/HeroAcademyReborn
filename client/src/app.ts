@@ -255,6 +255,37 @@ export function startApp(
     return () => stop.abort();
   };
 
+  /**
+   * Next Game, from a board on the opponent's turn: the player's first game
+   * on their own turn, as the original takes the first in its list
+   * (0x419cf0), from the server's list of their games - an invitation to
+   * answer among them; the board's own isn't, being on the opponent's - or
+   * null if there's none, or no list to be had. Going there fetches it
+   * behind "Loading Game..." and opens it in the board's place, as the
+   * original swaps its board's game (0x47f490); one that can't be fetched,
+   * or is over by then, leaves the board as it is.
+   */
+  const nextGame = async (): Promise<(() => void) | null> => {
+    const answer = await listOnlineGames(browserSignInDeps());
+    if (!answer.ok) {
+      signOutIf(answer);
+      return null;
+    }
+    const next = answer.value.find(
+      (game) => !game.complete && game.turn === game.you,
+    );
+    if (!next) return null;
+    return () =>
+      void (async () => {
+        const game = await fetchGame(next.id);
+        if (typeof game === "string") return;
+        const to = openRoute(game);
+        if (typeof to === "string") return;
+        opened.set(next.id, game);
+        void stack.replace(to);
+      })();
+  };
+
   /** What a board's own buttons do: back, and Next Challenge's swap. */
   const boardActions = {
     leave: () => void stack.back(),
@@ -369,6 +400,7 @@ export function startApp(
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
               yourTurn: game.game.turn === game.game.you,
+              nextGame,
               // Submit, behind "Submitting..." as the original's is: the
               // rack topped back up, or what went wrong.
               submit: (turn) =>

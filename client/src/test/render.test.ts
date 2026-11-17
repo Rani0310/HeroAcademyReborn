@@ -2348,6 +2348,75 @@ test("pixelOnFastForward: its plate only - not the art's empty edges - and only 
   equal(renderer.pixelOnFastForward(152, 948), false);
 });
 
+test("draw: Next Game stands in Submit's place, at its own art's size, its two lines centred over it in the header font and their colour", () => {
+  const { draw } = setup();
+  const next = image("next", 142, 100);
+  const calls = draw({
+    nextGameButton: { image: next, label: "Next\nGame" },
+  });
+  // Centred on (1600 - 82, 1000 - 50), as Submit is.
+  deepEqual(drawsOf(calls, next), [[1447, 900]]);
+  // Two 20-pixel lines (16 up, 4 down) round the plate's middle, 950.
+  const [first, second] = [textDraw(calls, "Next"), textDraw(calls, "Game")];
+  deepEqual(
+    [first.at, second.at],
+    [
+      [1518, 946],
+      [1518, 966],
+    ],
+  );
+  equal(first.font, '64px "BlambotFXProHeavyLowerCapsBB", sans-serif');
+  deepEqual(
+    [first.fill, first.align, first.baseline],
+    ["rgb(210, 220, 210)", "center", "alphabetic"],
+  );
+  ok(drawIndex(calls, next) < calls.findIndex((c) => c.args[0] === "Next"));
+});
+
+test("draw: Next Game's label comes down from 32 points until both lines fit inside the plate less 4 points each side and 7 top and bottom - but no further than 8", () => {
+  const { draw, ctx } = setup();
+  const next = image("next", 142, 100);
+  // A line as tall as the font's size: two fit the 72-pixel box at 36.
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 0.5,
+  };
+  let calls = draw({ nextGameButton: { image: next, label: "Next\nGame" } });
+  equal(
+    textDraw(calls, "Game").font,
+    '36px "BlambotFXProHeavyLowerCapsBB", sans-serif',
+  );
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 7.5,
+    descent: 2.5,
+    letter: 0.5,
+  };
+  calls = draw({ nextGameButton: { image: next, label: "Next\nGame" } });
+  equal(
+    textDraw(calls, "Game").font,
+    '16px "BlambotFXProHeavyLowerCapsBB", sans-serif',
+  );
+});
+
+test("pixelOnNextGameButton: its plate only, and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  equal(renderer.pixelOnNextGameButton(1518, 950), false, "nothing drawn yet");
+  draw({
+    nextGameButton: { image: image("next", 142, 100), label: "Next\nGame" },
+  });
+  // The plate is (5, 4) to (136, 95) of the art at (1447, 900).
+  equal(renderer.pixelOnNextGameButton(1518, 950), true);
+  equal(renderer.pixelOnNextGameButton(1452, 904), true, "top-left corner");
+  equal(renderer.pixelOnNextGameButton(1583, 995), true, "bottom-right corner");
+  equal(renderer.pixelOnNextGameButton(1451, 950), false);
+  equal(renderer.pixelOnNextGameButton(1584, 950), false);
+  equal(renderer.pixelOnNextGameButton(1518, 903), false);
+  equal(renderer.pixelOnNextGameButton(1518, 996), false);
+  draw();
+  equal(renderer.pixelOnNextGameButton(1518, 950), false);
+});
+
 test("pixelOnBackButton: the button's box, only while it's drawn", () => {
   const { renderer, draw } = setup();
   equal(renderer.pixelOnBackButton(50, 50), false, "no button drawn yet");

@@ -80,6 +80,7 @@ import type {
   BackButtonDraw,
   DoorDraw,
   SubmitButtonDraw,
+  NextGameButtonDraw,
   ReplayDraw,
   GameOverEffectDraw,
   TileFlightDraw,
@@ -1900,6 +1901,19 @@ export class GameController {
   } = { normal: null, pressed: null, disabled: null, overlay: null };
   /** When Submit's glow began pulsing (out of AP on the player's turn), or null while it's off. */
   #submitGlowStartMs: number | null = null;
+  /**
+   * Whether Next Game (the original's GameScene button at +0x148) stands
+   * in Submit's place: on the opponent's turn, with another game of the
+   * player's on theirs (0x481210 - see setNextGame).
+   */
+  #nextGame = false;
+  /** Whether Next Game is being held right now - bootstrap.ts sets this from the pointer. */
+  #nextGamePressed = false;
+  /** Next Game's art, plain and held (UI/NextGameButton.png, made at 0x47aa05) - loaded with Submit's. */
+  #nextGameImages: {
+    normal: HTMLImageElement | null;
+    pressed: HTMLImageElement | null;
+  } = { normal: null, pressed: null };
   /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
@@ -2557,7 +2571,7 @@ export class GameController {
     this.#backButtonImages = { normal, pressed };
   }
 
-  /** Loads Submit's art - see #submitImages - on a board that has the button. A missing piece warns; with no plain art there's no button. */
+  /** Loads Submit's art, and Next Game's in its place - see #submitImages and #nextGameImages - on a board that has the button. A missing piece warns; with no plain art there's no button. */
   async #loadSubmitButtonArt(): Promise<void> {
     if (!this.#submit) return;
     const load = async (file: string) => {
@@ -2565,13 +2579,17 @@ export class GameController {
       if (!img) console.warn(`Submit-button art not found: "${file}"`);
       return img;
     };
-    const [normal, pressed, disabled, overlay] = await Promise.all([
-      load("UI_SubmitButton.png"),
-      load("UI_SubmitButton_Pressed.png"),
-      load("UI_SubmitButtonDis.png"),
-      load("UI_SubmitButtonOverlay.png"),
-    ]);
+    const [normal, pressed, disabled, overlay, next, nextPressed] =
+      await Promise.all([
+        load("UI_SubmitButton.png"),
+        load("UI_SubmitButton_Pressed.png"),
+        load("UI_SubmitButtonDis.png"),
+        load("UI_SubmitButtonOverlay.png"),
+        load("UI/NextGameButton.png"),
+        load("UI/NextGameButton_Pressed.png"),
+      ]);
     this.#submitImages = { normal, pressed, disabled, overlay };
+    this.#nextGameImages = { normal: next, pressed: nextPressed };
   }
 
   /**
@@ -4226,6 +4244,7 @@ export class GameController {
       apWheel: replaying ? null : this.#apWheelDraw(nowMs),
       backButton: this.#backButtonDraw(),
       submitButton: replaying ? null : this.#submitButtonDraw(nowMs),
+      nextGameButton: replaying ? null : this.#nextGameButtonDraw(),
       replay: this.#replayDraw(),
       arrow: this.#arrowDraw(),
       gameOverEffects: this.#gameOverEffectDraws(),
@@ -5042,6 +5061,26 @@ export class GameController {
   }
 
   /**
+   * Puts Next Game in Submit's place, or takes it away: the original shows
+   * it, on a board that isn't on the player's turn, while one of their
+   * other games is (0x481210, counting them with 0x419ee0). It only shows
+   * while Submit would be greyed - not on the player's own turn.
+   */
+  setNextGame(shown: boolean): void {
+    this.#nextGame = shown;
+  }
+
+  /** Whether Next Game is up - bootstrap.ts takes a press on it then. */
+  get nextGameShown(): boolean {
+    return this.#nextGame && this.#submit === "waiting";
+  }
+
+  /** Holds Next Game down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
+  setNextGamePressed(pressed: boolean): void {
+    this.#nextGamePressed = pressed;
+  }
+
+  /**
    * Ends the player's turn to send it, as the original's end of a turn does
    * (0x45a030, behind Submit's confirmation): their units' charges grow
    * back (rules' refillCharges), the turn's combo debuffs come off (rules'
@@ -5362,7 +5401,7 @@ export class GameController {
    */
   #submitButtonDraw(nowMs: number): SubmitButtonDraw | null {
     const { normal, pressed, disabled, overlay } = this.#submitImages;
-    if (!this.#submit || !normal) return null;
+    if (!this.#submit || !normal || this.nextGameShown) return null;
     const glowing = this.#submit === "ready" && this.game.ap === 0;
     if (!glowing) this.#submitGlowStartMs = null;
     else this.#submitGlowStartMs ??= nowMs;
@@ -5381,6 +5420,20 @@ export class GameController {
               alpha: submitGlowAlpha(nowMs - this.#submitGlowStartMs!),
             }
           : null,
+    };
+  }
+
+  /**
+   * Next Game for this frame - held while pressed - with its label, the
+   * string table's "Next\nGame" (0x5214ec); null when it isn't up or its
+   * art didn't load.
+   */
+  #nextGameButtonDraw(): NextGameButtonDraw | null {
+    const { normal, pressed } = this.#nextGameImages;
+    if (!this.nextGameShown || !normal) return null;
+    return {
+      image: this.#nextGamePressed ? (pressed ?? normal) : normal,
+      label: lookupString("Next\nGame"),
     };
   }
 

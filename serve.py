@@ -180,6 +180,10 @@ ALLOWED_STEAM_DATA_FILES = {
     # #submit-confirm): the fade behind it. Its buttons' art is the end
     # card's, above.
     "HeroAcademySteam/data/UI/FullScreenFade-hd.png",
+    # Next Game, in Submit's place on an online game's board (render.ts),
+    # and held.
+    "HeroAcademySteam/data/UI/NextGameButton-hd.png",
+    "HeroAcademySteam/data/UI/NextGameButton_Pressed-hd.png",
     # The team picker (index.html's .select-team-*): its bars, the gradient
     # over its emblems and the frame round the middle one, the Team Page
     # and Buy buttons (BuyButton, pressed, and bought), the red Cancel

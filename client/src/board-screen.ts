@@ -27,6 +27,7 @@ export type BoardGame = Pick<
   | "player"
   | "opponentCivName"
   | "lastTurn"
+  | "nextGame"
 >;
 
 /**

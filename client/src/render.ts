@@ -323,6 +323,28 @@ const SUBMIT_CENTER_POINTS = { fromRight: 41, fromBottom: 25 };
 const SUBMIT_PLATE = { left: 63, top: 45, right: 194, bottom: 136 };
 
 /**
+ * Next Game stands in Submit's place, at its centre (the same
+ * (winWidth - 41, 25), 0x47a9ed), its plate the box round every pixel of
+ * UI/NextGameButton-hd.png more than half opaque, as Submit's.
+ */
+const NEXT_GAME_PLATE = { left: 5, top: 4, right: 136, bottom: 95 };
+/**
+ * Its label (the button's CCLabelTTF, FUN_00428ad0 at 0x428d8d): the
+ * HeaderFont setting (`0x59ee9c`, read at 0x4050f9 - en.lproj/Localized.cfg
+ * sets it to BlambotFXProHeavyLowerCapsBB), size 32 points down to 8, in
+ * colour (210, 220, 210) (0x47aa57), centred in the art less insets of 4
+ * points each side and 7 top and bottom (0x47a993): 63x36 points on the
+ * 71x50-point plate. Fitted as iOS fits a label (unit-bio.ts's
+ * fitBioFontSize), its lines and all: Steam's renderer fits by width
+ * alone, which leaves the two lines taller than the box.
+ */
+const NEXT_GAME_FONT = "BlambotFXProHeavyLowerCapsBB";
+const NEXT_GAME_FONT_POINTS = 32;
+const NEXT_GAME_MIN_FONT_POINTS = 8;
+const NEXT_GAME_LABEL_INSET_POINTS = { x: 4, y: 7 };
+const NEXT_GAME_LABEL_COLOR = "rgb(210, 220, 210)";
+
+/**
  * The replay's film strip (Replay_ReplayBar.png) and fast-forward button
  * (UI_FFButton.png), centred where GameScene puts them, in cocos points
  * from the screen's bottom left: (245, 25), the 245.0 at 0x52c69c and the
@@ -415,6 +437,14 @@ export interface ReplayDraw {
   bar: HTMLImageElement | null;
   /** Fast-forward, UI_FFButton.png - its _Pressed twin while it's held. */
   fastForward: HTMLImageElement | null;
+}
+
+/** Next Game, in Submit's place on an online game's board - see game-controller.ts's #nextGameButtonDraw. */
+export interface NextGameButtonDraw {
+  /** UI/NextGameButton.png, its _Pressed twin while it's held. */
+  image: HTMLImageElement;
+  /** Its words, one line to a line break. */
+  label: string;
 }
 
 /** Submit, on an online game's board - see game-controller.ts's #submitButtonDraw. */
@@ -1110,6 +1140,8 @@ export interface RenderState {
   backButton: BackButtonDraw | null;
   /** Submit, bottom right - null on a board with none (anything but an online game's), or when its art didn't load. */
   submitButton?: SubmitButtonDraw | null;
+  /** Next Game, in Submit's place - null when it isn't up (and on any board but an online game's). */
+  nextGameButton?: NextGameButtonDraw | null;
   /** A turn being played back - null when none is (and on any board but an online game's). */
   replay?: ReplayDraw | null;
   /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
@@ -1155,6 +1187,8 @@ export class Renderer {
   #doorDrawn = false;
   /** Submit's art last drawn, cached by #drawSubmitButton each frame so pixelOnSubmitButton() can hit-test it. Null when there's no button. */
   #submitButtonImage: HTMLImageElement | null = null;
+  /** Next Game's art last drawn, cached by #drawNextGameButton each frame so pixelOnNextGameButton() can hit-test it. Null when there's no button. */
+  #nextGameButtonImage: HTMLImageElement | null = null;
   /** Fast-forward's art last drawn, cached by #drawReplay each frame so pixelOnFastForward() can hit-test it. Null when there's no button. */
   #fastForwardImage: HTMLImageElement | null = null;
   /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
@@ -1408,6 +1442,7 @@ export class Renderer {
     this.#drawTileFlights(state);
     this.#drawApWheel(state);
     this.#drawSubmitButton(state);
+    this.#drawNextGameButton(state);
     this.#drawReplay(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
@@ -2251,6 +2286,77 @@ export class Renderer {
       pixelX <= x + SUBMIT_PLATE.right &&
       pixelY >= y + SUBMIT_PLATE.top &&
       pixelY <= y + SUBMIT_PLATE.bottom
+    );
+  }
+
+  /** Draws Next Game in Submit's place, its label fitted over it - see NEXT_GAME_FONT. */
+  #drawNextGameButton(state: RenderState): void {
+    const button = state.nextGameButton ?? null;
+    this.#nextGameButtonImage = button?.image ?? null;
+    if (!button) return;
+    const { ctx } = this;
+    const { x, y } = this.#submitButtonCorner(button.image);
+    ctx.drawImage(button.image, x, y);
+    const box = {
+      w:
+        button.image.naturalWidth -
+        2 * NEXT_GAME_LABEL_INSET_POINTS.x * HD_PX_PER_POINT,
+      h:
+        button.image.naturalHeight -
+        2 * NEXT_GAME_LABEL_INSET_POINTS.y * HD_PX_PER_POINT,
+    };
+    const font = (size: number) => `${size}px "${NEXT_GAME_FONT}", sans-serif`;
+    const size = fitBioFontSize(
+      button.label,
+      NEXT_GAME_FONT_POINTS * HD_PX_PER_POINT,
+      NEXT_GAME_MIN_FONT_POINTS * HD_PX_PER_POINT,
+      box,
+      (s) => {
+        ctx.font = font(s);
+        const metrics = ctx.measureText(button.label);
+        return {
+          widthOf: (line) => ctx.measureText(line).width,
+          ascent: metrics.fontBoundingBoxAscent,
+          descent: metrics.fontBoundingBoxDescent,
+        };
+      },
+    );
+    ctx.save();
+    ctx.font = font(size);
+    ctx.fillStyle = NEXT_GAME_LABEL_COLOR;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    const metrics = ctx.measureText(button.label);
+    const ascent = metrics.fontBoundingBoxAscent;
+    const lineHeight = ascent + metrics.fontBoundingBoxDescent;
+    const lines = button.label.split("\n");
+    // Its lines together, centred on the plate's centre.
+    const top =
+      y + button.image.naturalHeight / 2 - (lines.length * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(
+        line,
+        x + button.image.naturalWidth / 2,
+        top + i * lineHeight + ascent,
+      );
+    });
+    ctx.restore();
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Next Game's plate (NEXT_GAME_PLATE),
+   * so bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnNextGameButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#nextGameButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#submitButtonCorner(image);
+    return (
+      pixelX >= x + NEXT_GAME_PLATE.left &&
+      pixelX <= x + NEXT_GAME_PLATE.right &&
+      pixelY >= y + NEXT_GAME_PLATE.top &&
+      pixelY <= y + NEXT_GAME_PLATE.bottom
     );
   }
 

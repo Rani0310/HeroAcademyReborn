@@ -278,7 +278,15 @@ screen. The board is a screen of the stack too - see below.
   for the opponent's game to play back; the topped-up rack comes out of
   the door, and Submit
   greys out with the board only to look at. Out of AP, Submit's glow
-  pulses, as the original's does. A send that fails asks again, saying
+  pulses, as the original's does. On the opponent's turn (once a turn's
+  sent, or opened on theirs), if another of the player's games is on
+  theirs, Next Game stands in Submit's place instead (the original's
+  `0x481210`, counting games with `0x419ee0`): `UI/NextGameButton.png`
+  with "Next\nGame" over it in the HeaderFont, size 32 shrinking to 8 to
+  fit the plate less its insets, in (210, 220, 210). Let go on it, it
+  sounds `Generic_Push_Button` and opens the player's first game on their
+  own turn in the server's list (`0x419cf0`; an invitation to answer
+  counts) behind "Loading Game...", in the board's place. A send that fails asks again, saying
   why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
   its grow-in, and the in-game menu's Replay to watch the last turn
   again. An invitation the player hasn't answered opens the

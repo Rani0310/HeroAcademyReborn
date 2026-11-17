@@ -966,7 +966,8 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     );
     equal(location.search, "?screen=game&id=g-1");
     const game = games.at(-1)!;
-    const { screen, submit, ...options } = game.options;
+    const { screen, submit, nextGame, ...options } = game.options;
+    equal(typeof nextGame, "function");
     // Ada made the game: home, on the left, her turn; Bob's team isn't
     // picked yet, and there's no turn to play back before the first.
     deepEqual(options, {
@@ -1187,7 +1188,8 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     });
     await settle();
     const game = games.at(-1)!;
-    const { screen, submit, ...options } = game.options;
+    const { screen, submit, nextGame, ...options } = game.options;
+    equal(typeof nextGame, "function");
     // Away, on the right, against Bob's orcs, his last turn played back.
     deepEqual(options, {
       matchBoard: 2,
@@ -1445,6 +1447,140 @@ const BOBS_INVITATION = {
     { seat: 1, nickname: "Ada_99", team: null },
   ],
 };
+
+/** Ada's other games, as a list has them: finished, on its opponent's turn, then two on hers. */
+const ADAS_OTHER_GAMES = [
+  { ...WAITING_ON_BOB, id: "g-3", turn: 1, complete: true },
+  { ...WAITING_ON_BOB, id: "g-4", turn: 0 },
+  { ...WAITING_ON_BOB, id: "g-2", turn: 1 },
+  { ...WAITING_ON_BOB, id: "g-5", turn: 1 },
+];
+
+/** Ada's board for g-1, on Bob's turn, with the server answering the rest with `answer`; and its Next Game asked about. */
+async function waitingWithNextGame(
+  answer: (url: string) => Response | Promise<Response>,
+) {
+  const server = fakeGamesServer((method, url) =>
+    url === "/games/g-1"
+      ? Response.json({ game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null })
+      : url.startsWith("/games/g-1?after=")
+        ? new Promise<Response>(() => {})
+        : answer(url),
+  );
+  await startSignedIn("?screen=game&id=g-1", ADA);
+  await settle();
+  const board = games.at(-1)!;
+  board.load();
+  await settle();
+  return { server, board, next: await board.options.nextGame!() };
+}
+
+test("startApp: a board's Next Game is the player's first game on their own turn but this one, from the server's list; going there fetches it behind Loading Game... and opens it in the board's place", async () => {
+  let fetched!: (response: Response) => void;
+  const { server, board, next } = await waitingWithNextGame((url) =>
+    url === "/games"
+      ? Response.json({ games: [WAITING_ON_BOB, ...ADAS_OTHER_GAMES] })
+      : url === "/games/g-2"
+        ? new Promise<Response>((resolve) => (fetched = resolve))
+        : new Response("", { status: 404 }),
+  );
+  try {
+    ok(next);
+    const entries = window.history.length;
+    next!();
+    await settle();
+    ok(loadingShown());
+    equal(server.requests.at(-1)!.url, "/games/g-2");
+    fetched(
+      Response.json({
+        game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, board: 4 },
+        tiles: ADAS_TILES,
+        board: null,
+      }),
+    );
+    await settle();
+    const nextBoard = games.at(-1)!;
+    notEqual(nextBoard, board);
+    deepEqual(
+      [nextBoard.options.matchBoard, nextBoard.options.yourTurn],
+      [4, true],
+    );
+    nextBoard.load();
+    await settle();
+    deepEqual(frame(), ["board"]);
+    equal(board.stops, 1);
+    equal(window.history.length, entries, "in its place");
+    ok(location.search.includes("id=g-2"));
+    equal(
+      server.requests.filter((r) => r.url === "/games/g-2").length,
+      1,
+      "fetched once, for its board too",
+    );
+  } finally {
+    server.restore();
+  }
+});
+
+test("startApp: with no other game on the player's turn there's no Next Game; nor without a list - signed out, the player's forgotten", async () => {
+  const none = await waitingWithNextGame(() =>
+    Response.json({ games: [WAITING_ON_BOB, ADAS_OTHER_GAMES[0], ADAS_OTHER_GAMES[1]] }),
+  );
+  none.server.restore();
+  equal(none.next, null);
+  const down = await waitingWithNextGame(() => new Response("", { status: 500 }));
+  down.server.restore();
+  equal(down.next, null);
+  ok(localStorage.getItem(PLAYER_KEY), "still signed in");
+  const out = await waitingWithNextGame(() => new Response("", { status: 401 }));
+  out.server.restore();
+  equal(out.next, null);
+  equal(localStorage.getItem(PLAYER_KEY), null);
+});
+
+test("startApp: Next Game to a game that's over by the time it's fetched, or won't fetch, leaves the board as it is; to an invitation, it opens the invitation", async () => {
+  const fetches: Response[] = [
+    Response.json({
+      game: { ...WAITING_ON_BOB, id: "g-2", turn: 1, complete: true },
+      tiles: ADAS_TILES,
+      board: null,
+    }),
+    new Response("", { status: 500 }),
+  ];
+  const { server, next } = await waitingWithNextGame((url) =>
+    url === "/games"
+      ? Response.json({ games: [WAITING_ON_BOB, ...ADAS_OTHER_GAMES] })
+      : fetches.shift()!,
+  );
+  try {
+    const started = games.length;
+    next!();
+    await settle();
+    next!();
+    await settle();
+    equal(games.length, started, "no new board");
+    deepEqual(frame(), ["board"]);
+  } finally {
+    server.restore();
+  }
+  const invited = await waitingWithNextGame((url) =>
+    url === "/games"
+      ? Response.json({
+          games: [WAITING_ON_BOB, { ...BOBS_INVITATION, id: "g-6" }],
+        })
+      : Response.json({
+          game: { ...BOBS_INVITATION, id: "g-6" },
+          tiles: null,
+          board: null,
+        }),
+  );
+  try {
+    invited.next!();
+    await settle();
+    deepEqual(frame(), [`new-game "Bob-the-Brave has invited you to play"`]);
+  } finally {
+    invited.server.restore();
+  }
+});
 
 /**
  * Signed in on your games, with the games server answering for Bob's
