@@ -11,6 +11,7 @@ import {
 import { markCompleted } from "../progress.js";
 import { PLAYER_KEY, SIGN_IN_CHANNEL, TOKENS_KEY } from "../account.js";
 import { ACCOUNTS_SERVER } from "../config.js";
+import { TOLD_GAMES_TICK_MS } from "../games.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
 
@@ -264,6 +265,10 @@ Object.defineProperty(globalThis, "AudioContext", {
 
 let restoreFetch: () => void;
 before(() => {
+  // A games list up looks for games told to it every 5s (games.ts); a real
+  // interval would keep the tests from ever finishing, so all of them run
+  // on the mocked clock.
+  mock.timers.enable({ apis: ["setInterval"] });
   restoreFetch = mockFetch(ROUTES);
   mock.method(HTMLMediaElement.prototype, "play", () => Promise.resolve());
   // jsdom has no Web Animations: every slide finishes at once.
@@ -283,6 +288,7 @@ before(() => {
 after(() => {
   restoreFetch();
   mock.restoreAll();
+  mock.timers.reset();
   delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
   delete (document as Partial<Document> & { fonts?: unknown }).fonts;
   setSearch("");
@@ -1593,7 +1599,7 @@ test("startApp: a board built once its game has moved on opens again at once; on
   setSearch("");
 });
 
-test("startApp: your games list shows the player's games as they change while it's up, keeping its teams' symbols", async () => {
+test("startApp: your games list shows the player's games as they change while it's up, at its next look for them, keeping its teams' symbols", async () => {
   const watch = heldWaits();
   const cyranos = {
     ...BOBS_GAME,
@@ -1623,6 +1629,8 @@ test("startApp: your games list shows the player's games as they change while it
     deepEqual(names(list), ["Bob-the-Brave"]);
     watch.send([BOBS_GAME, cyranos], 1);
     await settle();
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    mock.timers.tick(TOLD_GAMES_TICK_MS);
     deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
     equal(
       list.querySelector(".games-symbol")!.getAttribute("src"),
@@ -1637,6 +1645,7 @@ test("startApp: your games list shows the player's games as they change while it
     await settle();
     watch.send([BOBS_GAME, cyranos, { ...cyranos, id: "g-3" }], 2);
     await settle();
+    mock.timers.tick(2000);
     deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
     equal(board.changes, 1, "the board is told instead");
 
@@ -1647,6 +1656,10 @@ test("startApp: your games list shows the player's games as they change while it
     deepEqual(names(list), ["Bob-the-Brave"]);
     watch.send([BOBS_GAME, cyranos], 3);
     await settle();
+    // Looking every 5s from when it came back, and only then.
+    mock.timers.tick(TOLD_GAMES_TICK_MS - 1);
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    mock.timers.tick(1);
     deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
     equal(board.changes, 1, "the board that's gone isn't");
 
@@ -1656,6 +1669,7 @@ test("startApp: your games list shows the player's games as they change while it
     deepEqual(frame(), ["home"]);
     watch.send([BOBS_GAME], 4);
     await settle();
+    mock.timers.tick(TOLD_GAMES_TICK_MS);
     deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
   } finally {
     server.restore();

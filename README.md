@@ -257,8 +257,10 @@ screen. The board is a screen of the stack too - see below.
   in, the game watches all their games on the server (one wait at a
   time, asked again as each answers), where the original heard of them
   through Apple's pushes (`handleNotification:foreground:`). Whatever
-  screen they're on hears of each change: the games list redraws itself
-  with the games as they now stand; a board whose opponent has taken
+  screen they're on hears of each change: the games list shows the games
+  as they now stand at its next look, every 5s (the original's
+  `checkForPushNotification` timer), skipping a look straight after the
+  list was scrolled; a board whose opponent has taken
   their turn opens its game again in its place, with no slide, behind
   "Loading Game...", to play it back (the original's board calls
   `gotoGame` for a push about its own game), and one whose game is over

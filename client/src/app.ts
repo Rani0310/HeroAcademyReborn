@@ -237,9 +237,10 @@ export function startApp(
    * accepted, declined, a turn taken), from before the first - and tells
    * the screens showing them. Ours, for the original's pushes (iOS
    * handleNotification:foreground:, 0x2a6391), whose board opens its game
-   * again for a push about it (re/README.md "Pushes"). A wait that ran out
-   * asks again at once; one that failed, GAMES_WAIT_RETRY_MS later; signed
-   * out, it stops (signOutIf).
+   * again for a push about it, and whose games list keeps one for its next
+   * look (re/README.md "Pushes"; games.ts TOLD_GAMES_TICK_MS). A wait that
+   * ran out asks again at once; one that failed, GAMES_WAIT_RETRY_MS later;
+   * signed out, it stops (signOutIf).
    */
   const watchGames = () => {
     // Started signed out only: at the start, or signing in.
@@ -363,7 +364,7 @@ export function startApp(
       },
       playPressSound,
     );
-    const { onShow } = screen;
+    const { onShow, onHide } = screen;
     // A screen always comes off the top (onHide) before it's let go.
     return {
       ...screen,
@@ -371,7 +372,10 @@ export function startApp(
         gamesListeners.add(screen.showGames);
         onShow();
       },
-      onHide: () => gamesListeners.delete(screen.showGames),
+      onHide: () => {
+        gamesListeners.delete(screen.showGames);
+        onHide();
+      },
     };
   };
 

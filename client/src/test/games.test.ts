@@ -16,6 +16,7 @@ import {
   shapeOf,
   statusText,
   timeAgo,
+  TOLD_GAMES_TICK_MS,
   UNKNOWN_SYMBOL,
   type GamesList,
   type Shape,
@@ -563,38 +564,143 @@ const shownRows = (findAll: (selector: string) => HTMLElement[]) =>
     row.querySelector(".games-symbol.local")!.getAttribute("src"),
   ]);
 
-test("createGamesScreen: games it's shown (showGames) take the list's place with no fetch, each team's symbol the one it last loaded", async () => {
-  const { screen, fetches, findAll } = gamesScreen();
-  screen.onShow();
-  fetches[0]!({ games: [game()], symbols: SYMBOLS });
-  await settle();
-  const cyrano = game({
+const ORCS = "HeroAcademySteam/data/UI/OR-Symbol-hd.png";
+const HUMANS = "HeroAcademySteam/data/UI/HUM-Symbol-hd.png";
+
+/** Ada_99's game (the Humans) with Cyrano (no team yet), her turn. */
+const cyrano = (team = "humans") =>
+  game({
     id: "g-2",
     players: [
-      { seat: 0, nickname: "Ada_99", team: "humans" },
+      { seat: 0, nickname: "Ada_99", team },
       { seat: 1, nickname: "Cyrano", team: null },
     ],
   });
-  screen.showGames([game(), cyrano]);
-  equal(fetches.length, 1);
+
+/** A games screen all the way on, showing Ada's game with Bob, fetched. */
+async function gamesScreenUp() {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const made = gamesScreen();
+  made.screen.onShow();
+  made.fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  made.screen.onShown!();
+  return made;
+}
+
+test("createGamesScreen: games it's shown (showGames) take the list's place at its next look for them - every 5s once it's all the way on (checkForPushNotification) - with no fetch, each team's symbol the one it last loaded; a look with none waiting leaves it be", async () => {
+  const { screen, fetches, findAll } = await gamesScreenUp();
+  screen.showGames([game(), cyrano()]);
+  mock.timers.tick(TOLD_GAMES_TICK_MS - 1);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  mock.timers.tick(1);
   deepEqual(shownRows(findAll), [
-    ["Bob-the-Brave", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
-    ["Cyrano", "HeroAcademySteam/data/UI/HUM-Symbol-hd.png"],
+    ["Bob-the-Brave", ORCS],
+    ["Cyrano", HUMANS],
   ]);
+  equal(fetches.length, 1);
+
+  // Nothing waiting: the rows stay as they are.
+  const [row] = findAll(".games-game");
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  equal(findAll(".games-game")[0], row);
+
+  // Told twice before a look: the newest.
+  screen.showGames([cyrano()]);
+  screen.showGames([game()]);
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  equal(TOLD_GAMES_TICK_MS, 5000);
+  screen.onHide();
   screen.dispose!();
 });
 
-test("createGamesScreen: games it's shown while a fetch is out are as new as the fetch's, or newer - so the fetch brings only its symbols; the next fetch's games count again", async () => {
+test("createGamesScreen: a look straight after the list was scrolled is skipped (mWasScrolled), its games left for the next; a skipped look forgets the scroll, games waiting or not", async () => {
+  const { screen, find, findAll } = await gamesScreenUp();
+  const scroll = () => find(".games-list").dispatchEvent(new Event("scroll"));
+  screen.showGames([game(), cyrano()]);
+  scroll();
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  // Scrolled again before the next: that one's skipped too.
+  scroll();
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", ORCS],
+    ["Cyrano", HUMANS],
+  ]);
+
+  // Scrolled with nothing waiting: the look after is skipped, and forgets it.
+  scroll();
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  screen.showGames([game()]);
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  screen.onHide();
+  screen.dispose!();
+});
+
+test("createGamesScreen: covered or leaving (onHide), it stops looking; all the way on again, it looks every 5s from then", async () => {
+  const { screen, findAll } = await gamesScreenUp();
+  mock.timers.tick(2000);
+  screen.showGames([game(), cyrano()]);
+  screen.onHide();
+  mock.timers.tick(TOLD_GAMES_TICK_MS * 3);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  screen.onShown!();
+  mock.timers.tick(TOLD_GAMES_TICK_MS - 1);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  mock.timers.tick(1);
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", ORCS],
+    ["Cyrano", HUMANS],
+  ]);
+  screen.onHide();
+  screen.dispose!();
+});
+
+test("createGamesScreen: games it's shown while a fetch is out are as new as the fetch's, or newer - so the fetch brings only its symbols, and shows them then; the next fetch's games count again, over any told before it", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
   const { screen, fetches, findAll } = gamesScreen();
   screen.onShow();
-  const cyrano = game({
-    id: "g-2",
-    players: [
-      { seat: 0, nickname: "Ada_99", team: "orcs" },
-      { seat: 1, nickname: "Cyrano", team: null },
-    ],
-  });
-  screen.showGames([game(), cyrano]);
+  screen.showGames([game(), cyrano("orcs")]);
+  // Not yet: a new player's list.
+  deepEqual(shownRows(findAll), []);
+  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", ORCS],
+    ["Cyrano", ORCS],
+  ]);
+  // They aren't still waiting.
+  screen.onShown!();
+  const [row] = findAll(".games-game");
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  equal(findAll(".games-game")[0], row);
+  screen.onHide();
+
+  // Told before the next fetch went out: the fetch's games are newer.
+  screen.showGames([game(), cyrano("orcs")]);
+  screen.onShow();
+  fetches[1]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  screen.onShown!();
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  screen.onHide();
+  screen.dispose!();
+});
+
+test("createGamesScreen: games it's shown while a fetch is out, and shown at a look before the fetch is in, stay - with the fetch's symbols", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const { screen, fetches, findAll } = gamesScreen();
+  screen.onShow();
+  screen.onShown!();
+  screen.showGames([game(), cyrano()]);
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
   deepEqual(shownRows(findAll), [
     ["Bob-the-Brave", UNKNOWN_SYMBOL],
     ["Cyrano", UNKNOWN_SYMBOL],
@@ -602,16 +708,28 @@ test("createGamesScreen: games it's shown while a fetch is out are as new as the
   fetches[0]!({ games: [game()], symbols: SYMBOLS });
   await settle();
   deepEqual(shownRows(findAll), [
-    ["Bob-the-Brave", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
-    ["Cyrano", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
+    ["Bob-the-Brave", ORCS],
+    ["Cyrano", HUMANS],
   ]);
+  screen.onHide();
+  screen.dispose!();
+});
 
+test("createGamesScreen: games it's shown are still shown at the next look when the fetch fails", async () => {
+  const { screen, fetches, findAll } = await gamesScreenUp();
+  screen.onHide();
   screen.onShow();
-  fetches[1]!({ games: [game()], symbols: SYMBOLS });
+  screen.showGames([game(), cyrano()]);
+  fetches[1]!(FAILED_TO_RETRIEVE);
   await settle();
+  deepEqual(shownRows(findAll), [["Bob-the-Brave", ORCS]]);
+  screen.onShown!();
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
   deepEqual(shownRows(findAll), [
-    ["Bob-the-Brave", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
+    ["Bob-the-Brave", ORCS],
+    ["Cyrano", HUMANS],
   ]);
+  screen.onHide();
   screen.dispose!();
 });
 

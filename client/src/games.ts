@@ -9,7 +9,9 @@
 // Games"), and lays them out as its GamesViewModel does (refresh:): the
 // games whose turn it is the player's, then the ones waiting on their
 // opponent, then the finished ones, each section with its tab. The rows are
-// drawn as GameListCellContentView's drawRect: draws them.
+// drawn as GameListCellContentView's drawRect: draws them. Games that
+// change while it's up are shown at its next look for them, every
+// TOLD_GAMES_TICK_MS - not one straight after the list was scrolled.
 import type { Player } from "./account.js";
 import type { OnlineGame, OpenedGame } from "./online.js";
 import type { Route } from "./routes.js";
@@ -51,6 +53,15 @@ export function openRoute({
   if (tiles === null) return { screen: "invitation", id: game.id };
   return { screen: "game", id: game.id };
 }
+
+/**
+ * How often a games screen all the way on looks for games told to it
+ * (showGames), and shows them: the original's checkForPushNotification, on
+ * the repeating 5-second timer viewDidAppear: starts (0x2995d8) and
+ * viewDidDisappear: stops, which skips a look if the list was scrolled
+ * since the last (mWasScrolled; re/README.md "Pushes").
+ */
+export const TOLD_GAMES_TICK_MS = 5_000;
 
 /** The original's failedToGetGames alert: the games couldn't be fetched. */
 export const FAILED_TO_RETRIEVE =
@@ -240,10 +251,12 @@ const NAME_FONT = `${NAME_SIZE}px "Blambot Heavy"`;
 export interface GamesScreen extends Screen {
   /** Fetches the games afresh (GamesActions.loadGames) and shows them. */
   onShow(): void;
+  /** Stops looking for games told to it (TOLD_GAMES_TICK_MS). */
+  onHide(): void;
   /**
-   * Shows `games` in place of the list's, with no fetch: they've changed
-   * (app.ts's watchGames). Each team's symbol is the one the screen last
-   * loaded.
+   * Shows `games` in place of the list's, with no fetch, at its next look
+   * for them (TOLD_GAMES_TICK_MS): they've changed (app.ts's watchGames).
+   * Each team's symbol is the one the screen last loaded.
    */
   showGames(games: OnlineGame[]): void;
 }
@@ -305,12 +318,34 @@ export function createGamesScreen(
   // What the list shows until the games come in: a new player's.
   render(shown);
 
+  /**
+   * Games told to the list (showGames) and not shown yet: the original's
+   * push, kept for its timer's next look (checkForPushNotification).
+   */
+  let waiting: OnlineGame[] | null = null;
+  /** Whether the list has been scrolled since the last look (mWasScrolled). */
+  let scrolled = false;
+  list.addEventListener("scroll", () => {
+    scrolled = true;
+  });
+  const look = () => {
+    if (scrolled) {
+      scrolled = false;
+      return;
+    }
+    if (waiting === null) return;
+    render({ ...shown, games: waiting });
+    waiting = null;
+  };
+  let looking: ReturnType<typeof setInterval> | undefined;
+
   let fetching = false;
   let disposed = false;
   /**
-   * Games told to the list (showGames) since its fetch went out: as new
-   * as the fetched ones or newer - anything newer than them is told too -
-   * so only the fetch's symbols are taken.
+   * Whether games have been told to the list (showGames) since its fetch
+   * went out: as new as the fetched ones or newer - anything newer than
+   * them is told too - so only the fetch's symbols are taken, with the
+   * newest games told, shown or not.
    */
   let told = false;
   const refresh = () => {
@@ -320,8 +355,14 @@ export function createGamesScreen(
     void actions.loadGames().then((answer) => {
       fetching = false;
       if (disposed) return;
-      if (typeof answer === "string") toast.show(answer);
-      else render(told ? { ...answer, games: shown.games } : answer);
+      if (typeof answer === "string") {
+        toast.show(answer);
+        return;
+      }
+      // Games still waiting were told after the fetch went out, and are the
+      // newest, or before it, and are no newer than its.
+      render(told ? { ...answer, games: waiting ?? shown.games } : answer);
+      waiting = null;
     });
   };
 
@@ -359,9 +400,13 @@ export function createGamesScreen(
   return {
     element,
     onShow: refresh,
+    onShown: () => {
+      looking = setInterval(look, TOLD_GAMES_TICK_MS);
+    },
+    onHide: () => clearInterval(looking),
     showGames: (games) => {
       told = true;
-      render({ ...shown, games });
+      waiting = games;
     },
     dispose: () => {
       disposed = true;

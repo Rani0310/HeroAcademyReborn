@@ -2693,7 +2693,7 @@ is later than the original, which starts the next action at the done
 while the last one's reactions may still be playing: the user asked for
 each action to play in full (2026-11-16).
 
-### Pushes (iOS build, partly traced 2026-11-16)
+### Pushes (iOS build, traced 2026-11-16 and 2026-11-17)
 
 The original heard of its games changing through Apple's push
 notifications, handled by `-[itacticsAppDelegate handleNotification:foreground:]`
@@ -2704,21 +2704,53 @@ then looks at the navigation controller's visible view controller:
   current game id at `0x7d6fb8`, with the flag at `0x7fe67c` bit 0
   clear) calls `gotoGame` (`0x26130c`): the game opens again, so its last
   turn plays back.
-- **The games list** (`GamesViewController`) only calls two functions on
-  a global object (`0x29f17c`, and `0x2a78e0` with 0, which `strdup`s a
-  string): it looks like it stores the push's game. How the list then
-  catches up isn't traced.
+- **The games list** (`GamesViewController`) stores the push's game id
+  in a global (`0x7eaefc`, its 64-bit `+0xc/+0x10`, set by `0x29f17c`)
+  and leaves it there; the list's own timer picks it up (below).
 - **The main menu** (`MainMenuViewController`) presses its own Games
   button (`gamesButtonPressed`).
+
+**The games list's timer.** `viewDidAppear:` starts a repeating 5-second
+`NSTimer` (`0x2995d8`: `scheduledTimerWithTimeInterval:5.0 ...
+selector:checkForPushNotification repeats:YES`, kept in
+`mPushNotificationTimer`), and `viewDidDisappear:` invalidates it.
+`checkForPushNotification` (`0x2998f5`):
+
+1. If `mWasScrolled` (ivar `0xbc`, set to 1 by every
+   `scrollViewDidScroll:`) is 1, it clears it and does nothing else.
+2. Otherwise, if the stored game id is above 0, it clears it and calls
+   `refreshButtonPressed` on the main thread, which calls
+   `getGamesFromServer`: the list fetched afresh.
+
+So a game changing shows up on the games list at the next tick, up to 5s
+after the push, and never straight after the player has scrolled it.
+
+**The list's other fetches** (all `getGamesFromServer`):
+
+- every `viewWillAppear:` (`0x299314`), unconditionally;
+- pull-to-refresh: `GamesListTableView` (`startPossiblePullRefresh`,
+  `showPossiblePullRefreshRelease`, `stopPossiblePullRefresh`, `refresh:`)
+  shows "Pull to refresh...", then "Release to refresh...", then
+  "Loading..." with a spinner, and calls its delegate's
+  `pullToRefreshTriggered` (`0x29d391`). Its look and thresholds aren't
+  traced yet;
+- `enterForeground:` (`0x29eba9`), if the list is on screen, no progress
+  HUD is up (`mProgressHUD`, `0xb4`), and `mLastUpdateTime` (`0xb8`) is at
+  least 5s ago.
+
+There's no refresh button on the list: `UI_RefreshButton-hd.png` is used
+by `ChatViewController` and `WebViewController`.
 
 The remake has no pushes. While a player's signed in, the app keeps one
 wait open on the games server (`GET /games?after=<version>`, see the
 README's "Games") and tells whatever's showing as their games change:
-the games list redraws with them; a board opens its game again once the
-opponent's turn is in, or gives way to the games list once the game's
-over; and a board on the opponent's turn asks again whether Next Game
-has somewhere to go. Not ported: the main menu opening the games list
-by itself when one of them changes.
+the games list keeps them for its next look, on the original's timer and
+with its scroll skip (`games.ts`, `TOLD_GAMES_TICK_MS`), and shows them
+with no fetch; a board opens its game again once the opponent's turn is
+in, or gives way to the games list once the game's over; and a board on
+the opponent's turn asks again whether Next Game has somewhere to go. Not
+ported: the main menu opening the games list by itself when one of them
+changes, pull-to-refresh, and the fetch on coming back to the app.
 
 ### The unit bio (confirmed 2026-11-02)
 
