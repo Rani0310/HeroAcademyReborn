@@ -38,6 +38,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "stompAt",
     "stompUnder",
     "bloodrageFor",
+    "winnerOf",
     "soulsGained",
     "generateMoves",
     "applyMove",

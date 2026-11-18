@@ -149,6 +149,8 @@ describe("migrate", () => {
         ["board_state", "jsonb", "YES", null],
         // When it last changed: one sequence for every game.
         ["change", "bigint", "NO", "nextval('game_changes'::regclass)"],
+        // The seat that won it.
+        ["winner", "integer", "YES", null],
       ]);
       assert.deepEqual(await columns("game_players"), [
         ["game_id", "text", "NO", null],
@@ -191,6 +193,25 @@ describe("migrate", () => {
         /games_outcome_check/,
       );
       await db.query("UPDATE games SET outcome = 'declined' WHERE id = 'g1'");
+      // Won, by seat 0 or 1 - and a winner only once it's won.
+      await assert.rejects(
+        db.query("UPDATE games SET outcome = 'won' WHERE id = 'g1'"),
+        /games_won_check/,
+      );
+      await assert.rejects(
+        db.query("UPDATE games SET winner = 1 WHERE id = 'g1'"),
+        /games_won_check/,
+      );
+      await assert.rejects(
+        db.query("UPDATE games SET outcome = 'won', winner = 2 WHERE id = 'g1'"),
+        /games_winner_check/,
+      );
+      await db.query("UPDATE games SET outcome = 'won', winner = 1 WHERE id = 'g1'");
+      await assert.rejects(
+        db.query("UPDATE games SET outcome = NULL WHERE id = 'g1'"),
+        /games_won_check/,
+      );
+      await db.query("UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'");
       await assert.rejects(seat("g1", 0, "a1"), /game_players_pkey/);
       await assert.rejects(seat("g2", 1, "a1"), /game_players_game_id_fkey/);
       await assert.rejects(

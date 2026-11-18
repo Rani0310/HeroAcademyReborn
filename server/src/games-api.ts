@@ -220,7 +220,12 @@ export function createGamesApi({
       if (route.kind === "game") {
         // The game, with the asking player's own tiles (null until they've
         // picked a team).
-        const opened = await openGame(db, accountId, route.id);
+        const opened = await openGame(
+          db,
+          accountId,
+          route.id,
+          data.keepsPlayerInGame,
+        );
         if (opened) send(200, opened);
         else refuse(404, "no-such-game", "That game isn't one of yours.");
         return;
@@ -304,7 +309,7 @@ export function createGamesApi({
           accountId,
           route.id,
           turn,
-          data.rackSize,
+          data,
           random,
         );
         if (result.ok) {
@@ -428,8 +433,9 @@ class BodyTooLarge extends Error {}
 
 /**
  * `body` as a turn, if it is one: a rack of `rackSize` slots, each a tile's
- * name or null; the tiles put back, each a name; the board, an object; and
- * the actions, each an object.
+ * name or null; the tiles put back, each a name; the board, an object with
+ * its units (each a seat's, a type's, with its HP and whether it's knocked
+ * out - what tells who's won); and the actions, each an object.
  */
 function asTurn(body: unknown, rackSize: number): Turn | null {
   const { rack, returned, board, actions } = (body ?? {}) as Record<
@@ -440,6 +446,20 @@ function asTurn(body: unknown, rackSize: number): Turn | null {
     typeof name === "string" && name.length > 0 && name.length <= MAX_TILE_NAME;
   const object = (value: unknown) =>
     typeof value === "object" && value !== null && !Array.isArray(value);
+  const unit = (value: unknown) => {
+    if (!object(value)) return false;
+    const { player, typeName, hp, knockedOut } = value as Record<
+      string,
+      unknown
+    >;
+    return (
+      (player === 0 || player === 1) &&
+      tile(typeName) &&
+      // JSON's numbers are all finite.
+      typeof hp === "number" &&
+      typeof knockedOut === "boolean"
+    );
+  };
   if (
     !Array.isArray(rack) ||
     rack.length !== rackSize ||
@@ -447,6 +467,8 @@ function asTurn(body: unknown, rackSize: number): Turn | null {
     !Array.isArray(returned) ||
     !returned.every(tile) ||
     !object(board) ||
+    !Array.isArray((board as Record<string, unknown>).units) ||
+    !((board as Record<string, unknown>).units as unknown[]).every(unit) ||
     !Array.isArray(actions) ||
     !actions.every(object)
   ) {

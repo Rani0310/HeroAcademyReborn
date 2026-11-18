@@ -2752,6 +2752,72 @@ the opponent's turn asks again whether Next Game has somewhere to go. Not
 ported: the main menu opening the games list by itself when one of them
 changes, pull-to-refresh, and the fetch on coming back to the app.
 
+### Winning a match (Steam build, traced 2026-11-17)
+
+How a two-player game decides who's won, from the Steam exe, with the
+Submit popup checked in the iOS build too. A challenge's ending is its
+script's (`<victory/>` and `<defeat/>`, see "The board after a win"); a
+match's is this check's.
+
+- **The check** (`FUN_0045ba00(game, &reason)`): only with
+  `useVictoryHealthPool` on (`0x5a0958`; off, it answers -1, nobody, at
+  once). For each player, a pool's current HP at or below 0 means they've
+  lost: the winner is the other player (`player+0xc == 0 ? 1 : 0`), reason
+  1. Both at 0 at once, the loop's last player (seat 1) is the last to set
+  it, so seat 0 wins. With no pool lost, it asks the units check; a winner
+  from that is reason 2. Otherwise -1.
+- **A pool's HP** (`FUN_004882e0`) adds up the current HP (`+0x38`) of
+  each entity in the player's pool list (`+0x28`..`+0x2c`) that's still in
+  the game's entity table; its max (`FUN_00488330`) adds up their max HP
+  (`FUN_0044dbf0`). Neither looks at knocked-out state. So a side whose
+  crystals are all gone has a pool of 0.
+- **The units check** (`FUN_0045a7d0`): no winner while the turn counter
+  (`Game+0xa80`: 1 at setup, `0x4553c2`, and one more as each turn ends,
+  `0x45a0ef`) is at most 1 - or at most 2 once the turn's been ended
+  (`+0xa84` bit 1, set by the end of a turn, `0x45a030`). Either way, no
+  one wins on units during, or straight after, the game's first turn.
+  With a shared chest (`0x5a09e7`, `splitTileChest`, off) holding tiles
+  (`Game+0x98`, its count at vfunc `+0x64`), nobody can. Otherwise it
+  counts the players who still have units (`FUN_004881b0`): exactly one,
+  and they've won; none or both, nobody has.
+- **Still having units** (`FUN_004881b0`): a unit that keeps its player in
+  (type flag `+0x198` bit 0, `<KeepsPlayerInGame/>`), neither knocked out
+  (state 9) nor gone (10), in the player's rack (`+0x1c`), on the board
+  (`game+0x9c`), or - with split chests - in their own chest (`+0x3c`).
+  The rack and board go through `FUN_00454880`, the banner's counter.
+- **Submit** (`FUN_0047daf0`): in a match (not `+0xa84` bit 4), a winner
+  that's the local player (`0x47db84`) brings up `0x439650` (a 0x130-byte
+  popup, not the 0x138-byte submit popup `0x4ac6e0`) with "Submit
+  Victory!", `Game_Submit_Round` and `Game_Cancel_Submission`, confirming
+  to the same send as Submit Turn (`0x47dc90`). In the iOS build that's
+  `0xd452c` -> `0x172de0`, which passes everything straight to the base
+  popup `0x171f90`: the large `Button-290` labelled "Submit Victory!" and
+  Cancel, with none of the submit popup's message line.
+- **Telling the server** (`0x47de5c`, after the end of the turn): the end
+  reason sent is none for no winner, 2 when the winner is the local
+  player, 3 otherwise - the games list's "you defeated" and "you were
+  defeated by".
+- **The celebration** (`FUN_00482260(won, 0)`, won from `0x459db0`)
+  starts once the server's answer to the send has the local player's
+  status (`+0x1c`) at 2 (`0x47e030`, setting `+0xa84` bit 3); as a replay
+  ends (`0x4841ca`) on a game that's over (`+0xa68`, or the server's game
+  `+0xa0`); and when a Resign goes through (`0x47f170`: `+0xa68` = 1, the
+  HUD refreshed, a defeat; a failure says "Failed to resign.").
+- `FUN_0045a880`, which the end of a turn calls with the winner, builds an
+  analytics record ("P0 health", "P1 health", "Winner", "Tiles
+  remaining"). Not ported.
+
+Ported in `rules/src/winner.ts` (`winnerOf`): the check, the pool, the
+units check and the turn guard. The remake's server asks it of every turn
+sent (`server/src/games.ts`, `takeTurn`), from the board's units and
+both players' racks and decks as it keeps them, and ends the game won
+(rather than taking an end reason from the client); a side's pool there
+is its crystals (`<VictoryUnit/>`), which is the same on every shipped
+board. The board asks it before sending (`GameController.wins`), told by
+the server only whether the opponent still holds a unit. Not ported: the
+shared-chest guard (every game deals split chests), the celebration and
+Resign (rounds of their own).
+
 ### The unit bio (confirmed 2026-11-02)
 
 The card of a unit's name, class, stats and help text: `TooltipLayer`. Read

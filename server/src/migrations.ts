@@ -77,6 +77,14 @@ export const MIGRATIONS: readonly string[] = [
   `CREATE SEQUENCE game_changes;
    ALTER TABLE games ADD COLUMN change bigint NOT NULL
      DEFAULT nextval('game_changes');`,
+  // 8: a game can end won, by the seat in winner - set when it is, and
+  // only then.
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN ('declined', 'won')),
+     ADD COLUMN winner integer CHECK (winner IN (0, 1)),
+     ADD CONSTRAINT games_won_check
+       CHECK ((outcome IS NOT DISTINCT FROM 'won') = (winner IS NOT NULL));`,
 ];
 
 /**

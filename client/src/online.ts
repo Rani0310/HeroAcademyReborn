@@ -53,8 +53,13 @@ export interface OnlineGame {
   turnCount: number;
   lastTurnAt: string | null;
   complete: boolean;
-  /** How a finished game ended: "declined" when the invited player turned it down; null while it's going. */
-  outcome: "declined" | null;
+  /**
+   * How a finished game ended: "declined" when the invited player turned
+   * it down, "won" when a turn won it; null while it's going.
+   */
+  outcome: "declined" | "won" | null;
+  /** The seat that won it, once it's won; null otherwise. */
+  winner: number | null;
   /** The asking player's own seat. */
   you: number;
   players: { seat: number; nickname: string; team: string | null }[];
@@ -96,6 +101,12 @@ export interface OpenedGame {
   game: OnlineGame;
   tiles: Tiles | null;
   board: BoardState | null;
+  /**
+   * Whether the opponent still holds a unit that keeps them in the game in
+   * their rack or chest, which only the server knows: for telling whether
+   * a turn wins (GameController.wins).
+   */
+  opponentHolding: boolean;
 }
 
 /** A turn, as the board sends it (GameController's endTurnToSend). */

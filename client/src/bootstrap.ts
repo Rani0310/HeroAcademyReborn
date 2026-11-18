@@ -228,6 +228,15 @@ export interface GameOptions {
   /** The other side's civ, for an online game (see GameController). */
   opponentCivName?: string;
   /**
+   * An online game's: which of its turns this is, from 1 (the first by
+   * default), and whether the opponent still holds a unit that keeps them
+   * in, in their rack or chest - the server's word, yes by default. Submit
+   * asks the board whether the turn wins (GameController.wins), to confirm
+   * it with "Submit Victory!".
+   */
+  turnNumber?: number;
+  opponentHolding?: boolean;
+  /**
    * An online game's Next Game: asked, whenever the board goes to the
    * opponent's turn (opened on it, or once a turn's sent), whether there's
    * a game of the player's on their own turn to go to - answering with
@@ -444,16 +453,24 @@ export async function startGame(
   /**
    * Submit's confirmation (the original's submit popup on its base popup,
    * 0x1aa4e8): "Submit Turn" and Cancel, warning when there's AP left -
-   * or saying why the last try didn't go. Submit Turn ends the turn and
-   * sends it; Cancel just closes it.
+   * or saying why the last try didn't go. A turn that wins the game has
+   * the bare base popup instead (0x172de0, 0xd452c): "Submit Victory!" and
+   * Cancel, with no warning. Submit ends the turn and sends it; Cancel
+   * just closes it.
    */
   const confirmSubmit = (send: (turn: Turn) => Promise<Tiles | string>) => {
+    const victory = game.wins(
+      options.opponentHolding ?? true,
+      options.turnNumber ?? 1,
+    );
     const left =
-      game.game.ap > 0 ? lookupString("You have unspent action points!") : "";
+      !victory && game.game.ap > 0
+        ? lookupString("You have unspent action points!")
+        : "";
     const ask = (message: string) =>
       ui.showSubmitConfirm({
         message,
-        submitLabel: lookupString("Submit Turn"),
+        submitLabel: lookupString(victory ? "Submit Victory!" : "Submit Turn"),
         cancelLabel: lookupString("Cancel"),
         submit: () => {
           playSound(SUBMIT_SOUNDS.submit);

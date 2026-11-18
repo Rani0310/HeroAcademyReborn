@@ -3,9 +3,10 @@
 // sign-in (games-api.ts), never from anything a request says, so no one
 // can see a game they aren't in.
 import { randomUUID } from "node:crypto";
-import { refillHand, type Rack, type Rng } from "@heroacademy/rules";
+import { refillHand, winnerOf, type Rack, type Rng } from "@heroacademy/rules";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database, Queryable } from "./database.js";
+import type { GameData } from "./game-data.js";
 
 /**
  * How a game came about. The original's records say CUSTOM for a game
@@ -34,8 +35,13 @@ export interface Game {
   /** When the last turn was sent, or null before the first. */
   lastTurnAt: Date | null;
   complete: boolean;
-  /** How a finished game ended: "declined" when the invited player turned it down; null while it's going. */
+  /**
+   * How a finished game ended: "declined" when the invited player turned
+   * it down, "won" when a turn won it; null while it's going.
+   */
   outcome: Outcome | null;
+  /** The seat that won it, once it's won; null otherwise. */
+  winner: number | null;
   /** The asking player's own seat. */
   you: number;
   /** Seat 0 started the game; seat 1 was invited, and moves first. */
@@ -67,7 +73,7 @@ export function dealOpening(
 }
 
 /** How a game ended. */
-export type Outcome = "declined";
+export type Outcome = "declined" | "won";
 
 export type StartResult =
   | { ok: true; game: Game }
@@ -180,37 +186,70 @@ export interface OpenedGame {
   tiles: Tiles | null;
   /** Null before the first turn. */
   board: BoardState | null;
+  /**
+   * Whether their opponent still holds a unit that keeps them in the game
+   * in their rack or chest: all the player's own game needs of the
+   * opponent's tiles to tell whether a turn wins (rules' winnerOf).
+   */
+  opponentHolding: boolean;
 }
 
 /**
  * The game `id`, `accountId`'s own tiles in it, and its board, if they're
  * playing in it; undefined otherwise. Their opponent's tiles never leave
- * the server.
+ * the server - only whether any of them is a unit of one of
+ * `keepsPlayerInGame`'s types.
  */
 export async function openGame(
   db: Database,
   accountId: string,
   id: string,
+  keepsPlayerInGame: ReadonlySet<string>,
 ): Promise<OpenedGame | undefined> {
   const game = await findGame(db, accountId, id);
   if (!game) return undefined;
   const { rows } = await db.query<{
+    seat: number;
     rack: Rack | null;
     deck: string[] | null;
     board_state: BoardState | null;
   }>(
-    `SELECT p.rack, p.deck, g.board_state
+    `SELECT p.seat, p.rack, p.deck, g.board_state
      FROM game_players p JOIN games g ON g.id = p.game_id
-     WHERE p.game_id = $1 AND p.seat = $2`,
-    [id, game.you],
+     WHERE p.game_id = $1`,
+    [id],
   );
+  const mine = rows.find((row) => row.seat === game.you)!;
+  const theirs = rows.find((row) => row.seat !== game.you)!;
   // The rack and the deck are dealt together, so both are there or neither.
-  const { rack, deck, board_state } = rows[0]!;
+  const { rack, deck, board_state } = mine;
   return {
     game,
     tiles: rack === null ? null : { rack, deck: deck! },
     board: board_state,
+    opponentHolding: holding(theirs, keepsPlayerInGame),
   };
+}
+
+/**
+ * Whether `tiles` - a rack and a deck, none yet before a team's picked -
+ * hold a unit of one of `keepsPlayerInGame`'s types.
+ */
+function holding(
+  tiles: { rack: Rack | null; deck: string[] | null },
+  keepsPlayerInGame: ReadonlySet<string>,
+): boolean {
+  return [...(tiles.rack ?? []), ...(tiles.deck ?? [])].some(
+    (tile) => tile !== null && keepsPlayerInGame.has(tile),
+  );
+}
+
+/** A unit on a turn's board, as far as the server reads it: whose, what type, its HP, and whether it's knocked out. */
+export interface BoardUnit {
+  player: number;
+  typeName: string;
+  hp: number;
+  knockedOut: boolean;
 }
 
 /** A turn as the client sends it. */
@@ -219,8 +258,8 @@ export interface Turn {
   rack: Rack;
   /** The tiles they put back in the chest through the door, to go back in their deck. */
   returned: string[];
-  /** The board as the turn left it. */
-  board: Record<string, unknown>;
+  /** The board as the turn left it: the client's own description of it, with its units. */
+  board: Record<string, unknown> & { units: BoardUnit[] };
   /** What the turn did, in order, as the client describes it. */
   actions: Record<string, unknown>[];
 }
@@ -228,6 +267,12 @@ export interface Turn {
 export type TurnResult =
   | { ok: true; game: Game; tiles: Tiles }
   | { ok: false; problem: "no-such-game" | "not-your-turn" | "not-your-tiles" };
+
+/** What a turn needs of the game data: the rack's size, and what tells who's won (rules' winnerOf). */
+export type TurnData = Pick<
+  GameData,
+  "rackSize" | "useVictoryHealthPool" | "keepsPlayerInGame" | "victoryUnits"
+>;
 
 /**
  * Takes `accountId`'s turn in game `id`: the original's Submit. The tiles
@@ -237,13 +282,18 @@ export type TurnResult =
  * what they did on it - and it's the other player's turn. Only on their
  * own turn, with a team, in a game still going; and they can only put
  * back tiles their rack held.
+ *
+ * If the turn wins the game, as rules' winnerOf works it out - from the
+ * board as they left it and both players' racks and decks as the server
+ * has them, not from anything the client says - the game's over, won by
+ * the winner. A side's pool is its crystals (data.victoryUnits).
  */
 export async function takeTurn(
   db: Database,
   accountId: string,
   id: string,
   turn: Turn,
-  rackSize: number,
+  data: TurnData,
   rng: Rng,
 ): Promise<TurnResult> {
   return db.transaction(async (tx) => {
@@ -251,8 +301,9 @@ export async function takeTurn(
       seat: number;
       rack: Rack;
       deck: string[];
+      turn_count: number;
     }>(
-      `SELECT p.seat, p.rack, p.deck
+      `SELECT p.seat, p.rack, p.deck, g.turn_count
        FROM game_players p JOIN games g ON g.id = p.game_id
        WHERE p.game_id = $1 AND p.account_id = $2
          AND p.seat = g.current_turn_player AND p.rack IS NOT NULL
@@ -273,9 +324,30 @@ export async function takeTurn(
     const filled = refillHand(
       [...mine.deck, ...turn.returned],
       turn.rack,
-      rackSize,
+      data.rackSize,
       rng,
     );
+    const { rows: theirs } = await tx.query<{
+      rack: Rack | null;
+      deck: string[] | null;
+    }>(
+      "SELECT rack, deck FROM game_players WHERE game_id = $1 AND seat = $2",
+      [id, 1 - mine.seat],
+    );
+    const held = [false, false] as [boolean, boolean];
+    held[mine.seat] = holding(
+      { rack: filled.hand, deck: filled.deck },
+      data.keepsPlayerInGame,
+    );
+    held[1 - mine.seat] = holding(theirs[0]!, data.keepsPlayerInGame);
+    const win = winnerOf({
+      units: turn.board.units,
+      inPool: (unit) => data.victoryUnits.has(unit.typeName),
+      holding: held,
+      turn: mine.turn_count + 1,
+      keepsPlayerInGame: (type) => data.keepsPlayerInGame.has(type),
+      useVictoryHealthPool: data.useVictoryHealthPool,
+    });
     await tx.query(
       `UPDATE game_players SET rack = $3::jsonb, deck = $4::jsonb
        WHERE game_id = $1 AND seat = $2`,
@@ -288,9 +360,18 @@ export async function takeTurn(
          change = nextval('game_changes'),
          board_state = jsonb_build_object(
            'seat', $2::int, 'board', $3::jsonb,
-           'start', board_state->'board', 'actions', $4::jsonb)
+           'start', board_state->'board', 'actions', $4::jsonb),
+         is_complete = $5::int IS NOT NULL,
+         outcome = CASE WHEN $5::int IS NULL THEN NULL ELSE 'won' END,
+         winner = $5::int
        WHERE id = $1`,
-      [id, mine.seat, JSON.stringify(turn.board), JSON.stringify(turn.actions)],
+      [
+        id,
+        mine.seat,
+        JSON.stringify(turn.board),
+        JSON.stringify(turn.actions),
+        win?.winner ?? null,
+      ],
     );
     return {
       ok: true as const,
@@ -399,6 +480,7 @@ type GameRow = {
   last_turn_at: Date | null;
   is_complete: boolean;
   outcome: Outcome | null;
+  winner: number | null;
   you: number;
 };
 
@@ -433,6 +515,7 @@ async function gamesOf(
     lastTurnAt: game.last_turn_at,
     complete: game.is_complete,
     outcome: game.outcome,
+    winner: game.winner,
     you: game.you,
     players: players
       .filter((player) => player.game_id === game.id)

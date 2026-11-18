@@ -40,7 +40,22 @@ const DATA = {
   ]),
   rackSize: 3,
   boards: 7,
+  useVictoryHealthPool: true,
+  keepsPlayerInGame: new Set(["knight", "archer", "wizard", "cleric", "axe", "witch", "spear"]),
+  victoryUnits: new Set(["MediumCrystal"]),
 };
+
+/** A unit on a turn's board, standing at full health. */
+const unit = (player: number, typeName: string, x: number, y: number) => ({
+  player,
+  typeName,
+  hp: 200,
+  knockedOut: false,
+  x,
+  y,
+});
+/** Each side's crystal: a board both sides are still in. */
+const CRYSTALS = [unit(0, "MediumCrystal", 2, 0), unit(1, "MediumCrystal", 6, 0)];
 
 describe("the games API", () => {
   let database: TestDatabase;
@@ -181,6 +196,7 @@ describe("the games API", () => {
       lastTurnAt: null,
       complete: false,
       outcome: null,
+      winner: null,
       you: 0,
       players: [
         { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -214,7 +230,8 @@ describe("the games API", () => {
     const adasOne = await call(`/games/${game.id}`, ada);
     assert.equal(adasOne.status, 200);
     const { tiles, ...adasRest } = adasOne.body;
-    assert.deepEqual(adasRest, { game, board: null });
+    // Bob has no tiles yet, so none that keep him in.
+    assert.deepEqual(adasRest, { game, board: null, opponentHolding: false });
     assert.equal(tiles.rack.length, 3);
     assert.deepEqual(
       [...tiles.rack, ...tiles.deck].sort(),
@@ -222,10 +239,12 @@ describe("the games API", () => {
     );
     const bobsOne = await call(`/games/${game.id}`, bob);
     assert.equal(bobsOne.status, 200);
+    // Only whether Ada holds a unit that keeps her in: she does.
     assert.deepEqual(bobsOne.body, {
       game: { ...game, you: 1 },
       tiles: null,
       board: null,
+      opponentHolding: true,
     });
     // The list carries nobody's tiles.
     assert.ok(!JSON.stringify(adas.body).includes("rack"));
@@ -594,7 +613,7 @@ describe("the games API", () => {
   const nothing = (rack: (string | null)[]) => ({
     rack,
     returned: [],
-    board: { ap: 5 },
+    board: { units: CRYSTALS, ap: 5 },
     actions: [],
   });
 
@@ -807,7 +826,7 @@ describe("the games API", () => {
   it("takes a turn: the rack topped back up, the board kept for both players, and the other player's turn", async () => {
     const { id, rack } = await acceptedByBob();
     // Bob played his first tile and put his second back through the door.
-    const board = { units: [{ id: 7, typeName: "axe", x: 1, y: 2 }] };
+    const board = { units: [...CRYSTALS, { id: 7, ...unit(1, "axe", 1, 2) }] };
     const actions = [
       { kind: "deploy", slot: 0, tile: rack[0], at: [1, 2] },
       { kind: "swap", slot: 1 },
@@ -856,9 +875,10 @@ describe("the games API", () => {
     const good = {
       rack: [null, null, null],
       returned: [],
-      board: {},
+      board: { units: CRYSTALS },
       actions: [{ kind: "swap", slot: 0 }],
     };
+    const crystal = CRYSTALS[0]!;
     for (const turn of [
       "{",
       "null",
@@ -873,6 +893,20 @@ describe("the games API", () => {
       { ...good, board: null },
       { ...good, board: [] },
       { ...good, board: "board" },
+      // Its units, each a seat's and a type's, with its HP and whether
+      // it's knocked out.
+      { ...good, board: {} },
+      { ...good, board: { units: {} } },
+      { ...good, board: { units: [null] } },
+      { ...good, board: { units: [[]] } },
+      { ...good, board: { units: [{ ...crystal, player: 2 }] } },
+      { ...good, board: { units: [{ ...crystal, player: "0" }] } },
+      { ...good, board: { units: [{ ...crystal, typeName: "" }] } },
+      { ...good, board: { units: [{ ...crystal, typeName: "x".repeat(65) }] } },
+      { ...good, board: { units: [{ ...crystal, hp: "200" }] } },
+      { ...good, board: { units: [{ ...crystal, hp: null }] } },
+      { ...good, board: { units: [{ ...crystal, hp: undefined }] } },
+      { ...good, board: { units: [{ ...crystal, knockedOut: 0 }] } },
       { ...good, actions: undefined },
       { ...good, actions: {} },
       { ...good, actions: [null] },
@@ -901,10 +935,41 @@ describe("the games API", () => {
     assert.equal(rack.length, 3);
   });
 
+  it("a turn that wins the game ends it, won by the player, as the server works it out from the board and the tiles it keeps - and both players hear of it", async () => {
+    const { id, rack } = await acceptedByBob();
+    const adas = call(`/games?after=${await versionOf(ada)}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Ada's crystal gone.
+    const sent = await sendTurn(id, bob, {
+      rack,
+      returned: [],
+      board: { units: [CRYSTALS[1]!, unit(1, "axe", 2, 0)] },
+      actions: [],
+    });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(
+      [sent.body.game.complete, sent.body.game.outcome, sent.body.game.winner],
+      [true, "won", 1],
+    );
+    const told = (await adas).body.games.find((game: any) => game.id === id);
+    assert.deepEqual([told.complete, told.outcome, told.winner], [true, "won", 1]);
+    // Over: no more turns.
+    const again = await sendTurn(id, ada, nothing([null, null, null]));
+    assert.equal(again.status, 409);
+    // A turn whose board says it won, but doesn't, wins nothing.
+    const other = await acceptedByBob();
+    const claimed = await sendTurn(other.id, bob, {
+      ...nothing(other.rack),
+      board: { units: CRYSTALS, gameOver: "victory", winner: 1 },
+    });
+    assert.equal(claimed.body.game.complete, false);
+    assert.equal(claimed.body.game.winner, null);
+  });
+
   it("takes a turn's body up to its own, larger limit", async () => {
     const { id } = await acceptedByBob();
     // Past a new game's 16 KB, well within a turn's 512.
-    const big = { padding: "x".repeat(MAX_BODY_BYTES * 2) };
+    const big = { units: CRYSTALS, padding: "x".repeat(MAX_BODY_BYTES * 2) };
     const taken = await sendTurn(id, bob, {
       rack: [null, null, null],
       returned: [],
@@ -916,7 +981,7 @@ describe("the games API", () => {
     const tooBig = await sendTurn(other, bob, {
       rack: [null, null, null],
       returned: [],
-      board: { padding: "x".repeat(MAX_TURN_BYTES) },
+      board: { units: CRYSTALS, padding: "x".repeat(MAX_TURN_BYTES) },
       actions: [],
     });
     assert.equal(tooBig.status, 413);

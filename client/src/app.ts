@@ -430,6 +430,11 @@ export function startApp(
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
               yourTurn: game.game.turn === game.game.you,
+              // For whether a turn wins ("Submit Victory!"): the one
+              // being played, and the server's word on the opponent's
+              // tiles.
+              turnNumber: game.game.turnCount + 1,
+              opponentHolding: game.opponentHolding,
               nextGame: nextGameFrom(route.id),
               // Submit, behind "Submitting..." as the original's is: the
               // rack topped back up, or what went wrong.

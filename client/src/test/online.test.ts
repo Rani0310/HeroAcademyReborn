@@ -164,6 +164,7 @@ const GAME: OnlineGame = {
   lastTurnAt: null,
   complete: false,
   outcome: null,
+  winner: null,
   you: 0,
   players: [
     { seat: 0, nickname: "Ada_99", team: "orcs" },

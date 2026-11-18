@@ -276,7 +276,11 @@ screen. The board is a screen of the stack too - see below.
   done something that still stands - undone back to nothing, it's greyed
   again - as the original's is (`0x481210`, its "acted this turn" flag);
   lit, it plays its battle cry and asks to confirm ("Submit
-  Turn" or Cancel, with "You have unspent action points!" when there are):
+  Turn" or Cancel, with "You have unspent action points!" when there are;
+  a turn that wins the game asks "Submit Victory!" or Cancel with no
+  warning, the original's bare base popup, the board telling from its own
+  units, the player's rack and chest, and the server's word on whether the
+  opponent still holds a unit - rules' `winnerOf`):
   confirmed, the turn ends (charges grow back, the turn's combo debuffs
   come off, nothing left to undo) and goes to the server behind
   "Submitting...", with what it did in order (each deploy by its slot,
@@ -304,14 +308,15 @@ screen. The board is a screen of the stack too - see below.
   `gotoAcceptScreen`): titled "Invitation", headed "<name> has invited you
   to play", with Accept! (behind "Accepting") and Decline (behind
   "Declining", with no question asked), both going back to the games, and
-  the line under it counting the other games with that player. A declined
-  game says "your invitation was declined by" or "you declined to compete
-  with". A finished game, Customize Your Team (the store) and the other
+  the line under it counting the other games with that player. A won
+  game says "you defeated" to its winner and "you were defeated by" to
+  the other player; a declined one, "your invitation was declined by" or
+  "you declined to compete with". A finished game, Customize Your Team (the store) and the other
   buttons show a "not built yet" toast. Not
   built yet: the original keeps a section's tab in sight as the list
-  scrolls, and says how a game won or given up ended (until the server
-  records that, such a game says "not sure what happened with", the
-  original's words for an ending it doesn't know). The one addition is a small
+  scrolls, and says how a game given up ended (until the server records
+  that, such a game says "not sure what happened with", the original's
+  words for an ending it doesn't know). The one addition is a small
   "Legal" link in the bottom-right corner (the logo's margins, mirrored),
   which opens `legal.html`, the project's legal notice: a plain page of
   its own with a link back, which loads none of the original's files.
@@ -522,16 +527,16 @@ anyone) is switched off.
 The same server keeps the online games. So far a signed-in player can
 start a game against another player by nickname, and see their games:
 
-| Request                    | Does                                                                                                  |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}` |
-| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s        |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`                                   |
-| `GET /games/<id>`          | One of the player's games, their own tiles and the last turn: `{"game", "tiles", "board"}`            |
-| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                             |
-| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                      |
-| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up                    |
-| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                         |
+| Request                    | Does                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
+| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`                                                                               |
+| `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
+| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
+| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
+| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
+| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
 
 Every request carries the access token the game got from signing in
 (`Authorization: Bearer <token>`), and that alone says who the player
@@ -544,14 +549,18 @@ seat 1, and the invited player moves first (the user's call: the
 original's server set whose turn it was, and it's gone); the opponent's
 team is empty until they accept: only they can answer, once, while the
 game is going. Accepting deals their rack from their team's deck;
-declining ends the game with the outcome "declined".
+declining ends the game with the outcome "declined", and a turn that
+wins it with the outcome "won" and its `winner`'s seat.
 The board is picked at random from all of `gameboards.xml`'s boards, as
 the original's game setup does (`FUN_00477630`). Refusals use the
 original's words: "Invalid player name.", "You can't start a game with
 yourself.", "Not logged in.". The team names, each team's deck (its
-`<tileAllocation>`), the rack size (`settings.xml`'s `<tileRackWidth>`)
-and the number of boards are read from the repo's data files
-(`game-data.ts`), not copied into the server.
+`<tileAllocation>`), the rack size (`settings.xml`'s `<tileRackWidth>`),
+whether a side's crystals are one pool (its `<useVictoryHealthPool>`),
+the number of boards, and which units keep a side in the game and which
+are crystals (`database.xml`'s `<KeepsPlayerInGame/>` and
+`<VictoryUnit/>`) are read from the repo's data files (`game-data.ts`),
+not copied into the server.
 
 The server deals the tiles, so a player never gets their opponent's: a
 new game's creator is dealt an opening rack from their team's deck at
@@ -571,9 +580,23 @@ for both players (`GET /games/<id>` hands it out as `board`): the seat
 that took it, the board as it left it, the board as it began (the turn
 before's, or null on the game's first turn, which began on the fresh
 board), and its actions, so the other player's game can play it back as
-the original's replay does. The server has no rules of its own yet, so
-it takes the board and the actions as the client describes them; only
-the tiles are its own.
+the original's replay does. The server doesn't play the turn itself, so
+it takes the board and the actions as the client describes them (the
+board must list its units: each one's seat, type, HP and whether it's
+knocked out); only the tiles are its own.
+
+Who's won is the server's to say, not the client's. After every turn it
+asks the rules package's `winnerOf` - the original's winner check
+(re/README.md "Winning a match") - of the board as the turn left it and
+both players' racks and decks as it keeps them: a side whose crystals
+(the `<VictoryUnit/>` types; every board places each side's into its
+pool, and no deck deals one) are down to 0 HP has lost; from the game's
+second turn, so has a side with no unit that keeps it in standing on
+the board and none in its rack or deck. When someone has won, the game's
+over, with the outcome "won" and the winner's seat (migration 8). The
+game asks the same of the board before sending a turn, to confirm it
+with "Submit Victory!", told by `GET /games/<id>` only whether the
+opponent holds such a unit (`opponentHolding`), never what.
 
 Every change to a game (started, accepted, declined, a turn taken)
 gives it the next number from one sequence (`game_changes`), and a
@@ -588,7 +611,8 @@ server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:
 Postgres's LISTEN/NOTIFY would be the way to share them.
 
-Not yet: matchmaking, a game's end, and a cap on how
+Not yet: matchmaking, the end of a game on the board (the celebration,
+and opening a finished game), Rematch, Resign, and a cap on how
 many games a player can have going (the original had one, but its number
 was set by its server, which is gone).
 

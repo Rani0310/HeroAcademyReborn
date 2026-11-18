@@ -81,6 +81,7 @@ function game(changes: Partial<OnlineGame> = {}): OnlineGame {
     lastTurnAt: null,
     complete: false,
     outcome: null,
+    winner: null,
     you: 0,
     players: [
       { seat: 0, nickname: "Ada_99", team: "orcs" },
@@ -260,7 +261,7 @@ test("rowArt: by shape, whether it's the player's turn (NA- otherwise) and wheth
 
 // --- What a game's row says ----------------------------------------------
 
-test("statusText: ready to attack on the player's turn, impatiently awaiting otherwise, a declined invitation as the original says it to each side, and its words for an ending it doesn't know", () => {
+test("statusText: ready to attack on the player's turn, impatiently awaiting otherwise, a won game and a declined invitation as the original says them to each side, and its words for an ending it doesn't know", () => {
   equal(statusText(game()), "ready to attack");
   equal(statusText(game({ turn: 1 })), "impatiently awaiting");
   const declined = { complete: true, outcome: "declined" } as const;
@@ -272,6 +273,18 @@ test("statusText: ready to attack on the player's turn, impatiently awaiting oth
     statusText(game({ ...declined, you: 0 })),
     "your invitation was declined by",
   );
+  // Won: the winner defeated the opponent; the loser was defeated by them
+  // - whoever's turn the game was left on.
+  for (const turn of [0, 1]) {
+    const won = { complete: true, outcome: "won", turn } as const;
+    equal(statusText(game({ ...won, winner: 0 })), "you defeated");
+    equal(statusText(game({ ...won, winner: 1 })), "you were defeated by");
+    equal(statusText(game({ ...won, winner: 1, you: 1 })), "you defeated");
+    equal(
+      statusText(game({ ...won, winner: 0, you: 1 })),
+      "you were defeated by",
+    );
+  }
   equal(statusText(game({ complete: true })), "not sure what happened with");
 });
 

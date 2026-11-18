@@ -152,12 +152,16 @@ export function rowArt(
 }
 
 /**
- * The line over the opponent's name. A finished game says how it ended:
- * a declined invitation as the original does; a game won or given up
- * ("you defeated", "you were defeated by" ...) the server doesn't record
- * yet, so for now the original's words for an ending it doesn't know.
+ * The line over the opponent's name. A finished game says how it ended,
+ * in the original's words for its end reasons: won (2, "you defeated") or
+ * lost (3, "you were defeated by"), and a declined invitation. One given
+ * up (4, "you gave up against") the server doesn't record yet, so any
+ * other ending has the original's words for one it doesn't know.
  */
 export function statusText(game: OnlineGame): string {
+  if (game.outcome === "won") {
+    return game.winner === game.you ? "you defeated" : "you were defeated by";
+  }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.
     return game.you === 1

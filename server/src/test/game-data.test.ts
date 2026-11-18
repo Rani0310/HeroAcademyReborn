@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   CIVS_FILE,
+  DATABASE_FILE,
   GAMEBOARDS_FILE,
   SETTINGS_FILE,
   readGameData,
@@ -27,17 +28,26 @@ describe("readGameData", () => {
        <tileRackWidth>5</tileRackWidth>
      </settings>`;
 
-  /** A repo root holding just these three files. */
+  const DATABASE = `<database>
+       <entity name="knight"><MaxHP>1000</MaxHP><KeepsPlayerInGame/></entity>
+       <entity  name="Crystal" ><VictoryUnit /><Inanimate/></entity>
+       <!-- <entity name="ghost"><KeepsPlayerInGame/></entity> -->
+       <entity name="potion"><Consumable/></entity>
+     </database>`;
+
+  /** A repo root holding just these four files. */
   async function repoWith(
     civs: string,
     gameboards: string,
     settings = SETTINGS,
+    database = DATABASE,
   ): Promise<URL> {
     const dir = await mkdtemp(join(root, "repo-"));
     for (const [file, text] of [
       [CIVS_FILE, civs],
       [GAMEBOARDS_FILE, gameboards],
       [SETTINGS_FILE, settings],
+      [DATABASE_FILE, database],
     ]) {
       await mkdir(join(dir, file, ".."), { recursive: true });
       await writeFile(join(dir, file), text);
@@ -46,12 +56,25 @@ describe("readGameData", () => {
   }
 
   it("reads the repo's own copy of the original's data", async () => {
-    const { decks, ...rest } = await readGameData();
+    const { decks, keepsPlayerInGame, victoryUnits, ...rest } =
+      await readGameData();
     assert.deepEqual(rest, {
       teams: ["humans", "darkelves", "dwarves", "orcs", "tf2a", "shaolin"],
       rackSize: 6,
       boards: 7,
+      useVictoryHealthPool: true,
     });
+    // Every hero keeps its side in - each deck's units among them - and
+    // the crystals are the victory units.
+    assert.equal(keepsPlayerInGame.size, 36);
+    for (const hero of ["knight", "wraith", "tf2a-spy", "sh-monk"])
+      assert.ok(keepsPlayerInGame.has(hero), hero);
+    for (const other of ["potion", "MediumCrystal", "tf2-Sentry", "bamboo"])
+      assert.ok(!keepsPlayerInGame.has(other), other);
+    assert.deepEqual(
+      [...victoryUnits],
+      ["Crystal", "MediumCrystal", "SmallCrystal", "SpikyMediumCrystal"],
+    );
     // Every team has a deck; the Council's is the 28 tiles the original deals from.
     assert.deepEqual([...decks.keys()], rest.teams);
     const humans = decks.get("humans")!;
@@ -95,13 +118,19 @@ describe("readGameData", () => {
          <boardgame/>
        </gameboards>`,
     );
-    const { decks, ...rest } = await readGameData(repo);
+    const { decks, keepsPlayerInGame, victoryUnits, ...rest } =
+      await readGameData(repo);
     assert.deepEqual(rest, {
       teams: ["humans", "orcs", "elves", "dwarves"],
       // The file's own, not the commented-out one.
       rackSize: 5,
       boards: 2,
+      // Not said: on, as the original takes it.
+      useVictoryHealthPool: true,
     });
+    // Each entity by its flags, leaving out commented-out ones.
+    assert.deepEqual([...keepsPlayerInGame], ["knight"]);
+    assert.deepEqual([...victoryUnits], ["Crystal"]);
     // Each team's deck is its own tileAllocation, a tile per count; a team
     // with none has an empty deck.
     assert.deepEqual(
@@ -113,6 +142,23 @@ describe("readGameData", () => {
         ["dwarves", ["gunner"]],
       ],
     );
+  });
+
+  it("reads useVictoryHealthPool as settings.xml says it: off only for false", async () => {
+    const pool = async (value: string) =>
+      (
+        await readGameData(
+          await repoWith(
+            "<civs/>",
+            "<gameboards/>",
+            `<settings><tileRackWidth>6</tileRackWidth>
+               <useVictoryHealthPool> ${value} </useVictoryHealthPool></settings>`,
+          ),
+        )
+      ).useVictoryHealthPool;
+    assert.equal(await pool("false"), false);
+    assert.equal(await pool("true"), true);
+    assert.equal(await pool(""), true);
   });
 
   it("refuses a settings.xml with no rack width", async () => {

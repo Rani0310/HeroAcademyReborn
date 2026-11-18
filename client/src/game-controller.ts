@@ -46,6 +46,7 @@ import {
   refillCharges,
   dropEndOfTurnBuffs,
   noteAction,
+  winnerOf,
   positionsOf,
   sendTrains,
   SEND_TRAIN,
@@ -5113,6 +5114,34 @@ export class GameController {
       board: this.#savedBoard() as unknown as Turn["board"],
       actions: JSON.parse(JSON.stringify(this.#turnActions)) as Turn["actions"],
     };
+  }
+
+  /**
+   * Whether the board as it stands has the player winning the game (rules'
+   * winnerOf): what the original's Submit asks before it sends a turn
+   * (0x47db84), to confirm it with "Submit Victory!". A side's pool is the
+   * units the board placed into it (#victoryPoolUnitIds); what keeps the
+   * player in is in their rack and chest as well as on the board, and
+   * what keeps the opponent in off the board is the server's word,
+   * `opponentHolding`, since their tiles never leave it. `turn` is which of
+   * the match's turns this is, from 1.
+   */
+  wins(opponentHolding: boolean, turn: number): boolean {
+    const keeps = (typeName: string) =>
+      this.#database.get(typeName)?.keepsPlayerInGame ?? false;
+    const holding: [boolean, boolean] = [opponentHolding, opponentHolding];
+    holding[this.#me] = [...this.#hand, ...this.#deck].some(
+      (tile) => tile !== null && keeps(tile),
+    );
+    const win = winnerOf({
+      units: this.game.units,
+      inPool: (unit) => this.#victoryPoolUnitIds.has(unit.id),
+      holding,
+      turn,
+      keepsPlayerInGame: keeps,
+      useVictoryHealthPool: this.game.settings.useVictoryHealthPool,
+    });
+    return win?.winner === this.#me;
   }
 
   /**

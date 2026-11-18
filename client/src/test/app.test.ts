@@ -984,7 +984,14 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       url: "/games/g-1",
       body: undefined,
     });
-    answer(Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }));
+    answer(
+      Response.json({
+        game: BOBS_GAME,
+        tiles: ADAS_TILES,
+        board: null,
+        opponentHolding: false,
+      }),
+    );
     await settle();
     // The board loads behind the indicator, over the list.
     ok(loadingShown());
@@ -997,7 +1004,9 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
     const { screen, submit, nextGame, ...options } = game.options;
     equal(typeof nextGame, "function");
     // Ada made the game: home, on the left, her turn; Bob's team isn't
-    // picked yet, and there's no turn to play back before the first.
+    // picked yet, and there's no turn to play back before the first. For
+    // whether a turn wins: the game's first, and the server's word that
+    // Bob holds no units.
     deepEqual(options, {
       matchBoard: 2,
       player: 0,
@@ -1006,6 +1015,8 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       tiles: ADAS_TILES,
       lastTurn: null,
       yourTurn: true,
+      turnNumber: 1,
+      opponentHolding: false,
     });
     equal(typeof submit, "function", "with Submit");
     game.load();
@@ -1193,6 +1204,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     ...BOBS_GAME,
     you: 1,
     turn: 1,
+    turnCount: 4,
     players: [
       { seat: 0, nickname: "Bob-the-Brave", team: "orcs" },
       { seat: 1, nickname: "Ada_99", team: "humans" },
@@ -1204,6 +1216,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
           game: fromSeatOne,
           tiles: ADAS_TILES,
           board: LAST_TURN,
+          opponentHolding: true,
         })
       : url === "/games"
         ? Response.json({ games: [BOBS_GAME] })
@@ -1218,7 +1231,8 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
     const game = games.at(-1)!;
     const { screen, submit, nextGame, ...options } = game.options;
     equal(typeof nextGame, "function");
-    // Away, on the right, against Bob's orcs, his last turn played back.
+    // Away, on the right, against Bob's orcs, his last turn played back:
+    // four turns in, so this is the fifth.
     deepEqual(options, {
       matchBoard: 2,
       player: 1,
@@ -1227,6 +1241,8 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       tiles: ADAS_TILES,
       lastTurn: LAST_TURN,
       yourTurn: true,
+      turnNumber: 5,
+      opponentHolding: true,
     });
     equal(typeof submit, "function");
     game.load();

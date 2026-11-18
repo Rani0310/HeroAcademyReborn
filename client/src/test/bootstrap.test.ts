@@ -57,6 +57,7 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
         `"Next Tutorial" = "Next Tutorial";`,
         `"Back" = "Back";`,
         `"Submit Turn" = "Submit Turn";`,
+        `"Submit Victory!" = "Submit Victory!";`,
         `"Cancel" = "Cancel";`,
         `"You have unspent action points!" = "You have unspent action points!";`,
         `"Continue" = "Continue";`,
@@ -193,6 +194,13 @@ class FakeController {
   }
   setNextGamePressed(pressed: boolean) {
     this.calls.push(`next game ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether the board has the player winning (GameController.wins) - set by a test - and what each ask of it was given. */
+  winning = false;
+  readonly winsAsked: [boolean, number][] = [];
+  wins(opponentHolding: boolean, turn: number) {
+    this.winsAsked.push([opponentHolding, turn]);
+    return this.winning;
   }
   endTurnToSend() {
     this.sent.push("turn ended");
@@ -676,8 +684,11 @@ function withFonts(): () => void {
   };
 }
 
-/** An online game's board, its Submit sending each turn through `send`. */
-async function onlineBoard(send: GameOptions["submit"]) {
+/** An online game's board, its Submit sending each turn through `send`, with `over` its other options. */
+async function onlineBoard(
+  send: GameOptions["submit"],
+  over: Partial<GameOptions> = {},
+) {
   const element = boardScreen();
   const b = await started({
     matchBoard: 1,
@@ -685,6 +696,7 @@ async function onlineBoard(send: GameOptions["submit"]) {
     tiles: { rack: ["axe"], deck: [] },
     submit: send,
     screen: { element, leave: () => {}, replaceWith: () => {} },
+    ...over,
   });
   const confirm = element.querySelector<HTMLElement>("#submit-confirm")!;
   const find = (selector: string) =>
@@ -1013,6 +1025,49 @@ test("Submit Turn ends the turn and sends it, with its sound; the rack that come
       'sent, then {"rack":["axe","witch"],"deck":[]}',
     ]);
     running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit on a turn that wins the game asks to confirm with Submit Victory! and Cancel, warning of nothing (the base popup) - the board asked with the turn's number and the server's word on the opponent's tiles - and sends it as Submit Turn does", async () => {
+  const restore = withFonts();
+  try {
+    const turns: unknown[] = [];
+    const { running, game, input, shown, message, labels, press } =
+      await onlineBoard(
+        async (turn) => {
+          turns.push(turn);
+          return { rack: ["axe"], deck: [] };
+        },
+        { turnNumber: 7, opponentHolding: false },
+      );
+    game.winning = true;
+    input.down(700, 650);
+    input.up(700, 650);
+    ok(shown());
+    deepEqual(game.winsAsked, [[false, 7]]);
+    equal(message(), "", "AP left or not");
+    deepEqual(labels(), ["Submit Victory!", "Cancel"]);
+    played.length = 0;
+    press("submit");
+    deepEqual(played, ["HeroAcademySteam/data/sound/Game_Submit_Round.mp3"]);
+    await settle();
+    deepEqual(game.sent, [
+      "turn ended",
+      'sent, then {"rack":["axe"],"deck":[]}',
+    ]);
+    equal(turns.length, 1);
+    running.stop();
+
+    // Not said: the first turn, and the opponent holding units - so only
+    // crystals could win it.
+    const plain = await onlineBoard(async () => "never");
+    plain.input.down(700, 650);
+    plain.input.up(700, 650);
+    deepEqual(plain.game.winsAsked, [[true, 1]]);
+    deepEqual(plain.labels(), ["Submit Turn", "Cancel"]);
+    plain.running.stop();
   } finally {
     restore();
   }

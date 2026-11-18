@@ -1,8 +1,10 @@
 // The few facts about the game itself that the server needs, read from the
 // repo's copy of the original's data rather than copied in here: which
 // teams there are and the tiles each one's deck holds (civs.xml), how many
-// tiles a rack holds (settings.xml), and how many boards a match can be
-// played on (gameboards.xml). The deploy has the whole repo, as for the art.
+// tiles a rack holds and whether a side's crystals are one pool
+// (settings.xml), how many boards a match can be played on
+// (gameboards.xml), and which units count toward who's won (database.xml).
+// The deploy has the whole repo, as for the art.
 import { readFile } from "node:fs/promises";
 import { buildDeck } from "@heroacademy/rules";
 import { REPO_ROOT } from "./art.js";
@@ -19,11 +21,27 @@ export interface GameData {
   rackSize: number;
   /** How many boards gameboards.xml has: a match's board is one of 0 to boards - 1. */
   boards: number;
+  /**
+   * settings.xml's `<useVictoryHealthPool>`: whether a side's crystals are
+   * one health pool, which it loses with - on unless it says false, as the
+   * original reads it (0x4a87e9).
+   */
+  useVictoryHealthPool: boolean;
+  /** The types that keep their side in the game: database.xml's entities with `<KeepsPlayerInGame/>`, every hero. */
+  keepsPlayerInGame: ReadonlySet<string>;
+  /**
+   * The types in a side's victory pool: database.xml's `<VictoryUnit/>`
+   * entities, the crystals. Every board places each side's crystals in its
+   * pool (gameboards.xml's `victoryHealthPool="true"`), and no deck deals
+   * one, so a side's crystals are its pool.
+   */
+  victoryUnits: ReadonlySet<string>;
 }
 
 export const CIVS_FILE = "HeroAcademySteam/data/civs.xml";
 export const SETTINGS_FILE = "HeroAcademySteam/data/settings.xml";
 export const GAMEBOARDS_FILE = "HeroAcademySteam/data/gameboards.xml";
+export const DATABASE_FILE = "HeroAcademySteam/data/database.xml";
 
 /**
  * Reads the game data from `root` (the repo by default). A missing file,
@@ -31,9 +49,10 @@ export const GAMEBOARDS_FILE = "HeroAcademySteam/data/gameboards.xml";
  * without them stops at startup instead of starting games it can't deal.
  */
 export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
-  const [civs, settings, gameboards] = await Promise.all(
-    [CIVS_FILE, SETTINGS_FILE, GAMEBOARDS_FILE].map(async (file) =>
-      withoutComments(await readFile(new URL(file, root), "utf8")),
+  const [civs, settings, gameboards, database] = await Promise.all(
+    [CIVS_FILE, SETTINGS_FILE, GAMEBOARDS_FILE, DATABASE_FILE].map(
+      async (file) =>
+        withoutComments(await readFile(new URL(file, root), "utf8")),
     ),
   );
   const decks = new Map<string, string[]>();
@@ -61,11 +80,26 @@ export async function readGameData(root: URL = REPO_ROOT): Promise<GameData> {
   if (rackSize === undefined) {
     throw new Error(`${SETTINGS_FILE} has no <tileRackWidth>.`);
   }
+  // Each <entity name="...">...</entity>, by the flags in it.
+  const keepsPlayerInGame = new Set<string>();
+  const victoryUnits = new Set<string>();
+  for (const [, name, body] of database.matchAll(
+    /<entity\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/entity>/g,
+  )) {
+    if (/<KeepsPlayerInGame\s*\/>/.test(body!)) keepsPlayerInGame.add(name!);
+    if (/<VictoryUnit\s*\/>/.test(body!)) victoryUnits.add(name!);
+  }
   return {
     teams: [...decks.keys()],
     decks,
     rackSize: Number(rackSize),
     boards: [...gameboards.matchAll(/<board\b/g)].length,
+    useVictoryHealthPool:
+      /<useVictoryHealthPool>\s*([^<]*?)\s*<\/useVictoryHealthPool>/.exec(
+        settings,
+      )?.[1] !== "false",
+    keepsPlayerInGame,
+    victoryUnits,
   };
 }
 

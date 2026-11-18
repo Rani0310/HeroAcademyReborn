@@ -9268,6 +9268,101 @@ test("Submit with missing art: held or greyed it keeps its plain look, it doesn'
   equal(advance(0).submitButton, null);
 });
 
+/**
+ * A board for who's won: each side's crystal in its pool (x 0 and 8 on the
+ * top row), one more of the away side's that isn't (8, 4), home's knight
+ * and away's orc - the player's tiles a sword and a potion, none of which
+ * keeps them in.
+ */
+async function winBoard(
+  over: Partial<GameSettings> = {},
+  options: { player?: number } = {},
+) {
+  const b = await board(
+    [
+      placed("crystal", 0, 0, 0, { victoryHealthPool: true }),
+      placed("crystal", 8, 0, 1, { victoryHealthPool: true }),
+      placed("crystal", 8, 4, 1),
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1),
+    ],
+    over,
+    {},
+    [],
+    {},
+    [],
+    options,
+  );
+  b.game.dealTiles(["sword", null, null, null, null, null], ["potion"]);
+  const at = (x: number, y: number) =>
+    b.game.game.units.find((u) => u.x === x && u.y === y)!;
+  return {
+    ...b,
+    /** Takes the unit at (x, y) off the board. */
+    gone: (x: number, y: number) => {
+      b.game.game.units = b.game.game.units.filter((u) => u !== at(x, y));
+    },
+    /** Knocks out the unit at (x, y). */
+    knockOut: (x: number, y: number) => {
+      Object.assign(at(x, y), { hp: 0, knockedOut: true });
+    },
+  };
+}
+
+test("wins: nobody's won with both sides' crystals and units on the board", async () => {
+  const { game } = await winBoard();
+  equal(game.wins(false, 5), false);
+});
+
+test("wins: the opponent's pool gone - the crystal the board put in it, not one it didn't - the player's won, from the first turn; the player's own gone, they haven't", async () => {
+  const away = await winBoard();
+  away.gone(8, 0);
+  equal(away.game.wins(true, 1), true);
+  const home = await winBoard();
+  home.gone(0, 0);
+  equal(home.game.wins(false, 5), false);
+});
+
+test("wins: from the second turn, the opponent with nothing standing (knocked out doesn't count) and nothing held, by the server's word, has lost", async () => {
+  const { game, knockOut } = await winBoard();
+  knockOut(3, 2);
+  equal(game.wins(false, 2), true);
+  equal(game.wins(true, 2), false, "holding units still");
+  equal(game.wins(false, 1), false, "the first turn");
+});
+
+test("wins: the player's own rack and chest keep them in - with nothing standing or held on either side, nobody's won", async () => {
+  const { game, knockOut } = await winBoard();
+  knockOut(3, 2);
+  knockOut(2, 2);
+  equal(game.wins(false, 2), false);
+  game.dealTiles(["sword", null, null, null, null, null], ["knight"]);
+  equal(game.wins(false, 2), true, "a knight in the chest");
+  game.dealTiles(["sword", "archer", null, null, null, null], []);
+  equal(game.wins(false, 2), true, "an archer in the rack");
+});
+
+test("wins: played from the away side, it's the home side's crystals and units that count against the player, and the away player's own tiles that keep them in", async () => {
+  const crystals = await winBoard({}, { player: 1 });
+  crystals.gone(0, 0);
+  equal(crystals.game.wins(true, 1), true);
+  const units = await winBoard({}, { player: 1 });
+  units.knockOut(2, 2);
+  units.knockOut(3, 2);
+  equal(units.game.wins(false, 2), false, "nobody left either side");
+  units.game.dealTiles(["orc", null, null, null, null, null], []);
+  equal(units.game.wins(false, 2), true);
+});
+
+test("wins: with useVictoryHealthPool off, nobody ever does", async () => {
+  const { game, gone, knockOut } = await winBoard({
+    useVictoryHealthPool: false,
+  });
+  gone(8, 0);
+  knockOut(3, 2);
+  equal(game.wins(false, 2), false);
+});
+
 test("ending a turn to send it: the rack as it stands, the tiles put back through the door, and the board, with nothing left to undo", async () => {
   const { game, unit } = await board(STANDARD, {}, {}, [COUNCIL]);
   game.dealTiles(
