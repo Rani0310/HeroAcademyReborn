@@ -5055,6 +5055,17 @@ export class GameController {
     return this.#submit;
   }
 
+  /**
+   * Whether Submit can be pressed: on the player's turn, once the turn has
+   * done something that still stands (#turnActions). The original lights
+   * it only then (0x481210, its Game's "acted this turn" flag, bit 2 of
+   * +0xa84: set by every action, 0x456d5c, and left set by an undo only
+   * while an action's still to undo, 0x4578ca). Greyed otherwise.
+   */
+  get submitEnabled(): boolean {
+    return this.#submit === "ready" && this.#turnActions.length > 0;
+  }
+
   /** Holds Submit down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
   setSubmitPressed(pressed: boolean): void {
     this.#submitPressed = pressed;
@@ -5393,20 +5404,21 @@ export class GameController {
   }
 
   /**
-   * Which Submit art this frame shows, and its glow: greyed once the turn's
-   * sent; otherwise held while pressed, and - once the player's out of AP -
-   * with the glow over it pulsing, down to half and back every second
-   * (0x481444: a forever-repeating FadeTo 127 then 255, 0.5 s each). Null
-   * on a board with no Submit, or when its art didn't load.
+   * Which Submit art this frame shows, and its glow: greyed until it can be
+   * pressed (submitEnabled - and so once the turn's sent); otherwise held
+   * while pressed, and - once the player's out of AP - with the glow over
+   * it pulsing, down to half and back every second (0x481444: a
+   * forever-repeating FadeTo 127 then 255, 0.5 s each). Null on a board
+   * with no Submit, or when its art didn't load.
    */
   #submitButtonDraw(nowMs: number): SubmitButtonDraw | null {
     const { normal, pressed, disabled, overlay } = this.#submitImages;
     if (!this.#submit || !normal || this.nextGameShown) return null;
-    const glowing = this.#submit === "ready" && this.game.ap === 0;
+    const glowing = this.submitEnabled && this.game.ap === 0;
     if (!glowing) this.#submitGlowStartMs = null;
     else this.#submitGlowStartMs ??= nowMs;
     const image =
-      this.#submit === "waiting"
+      !this.submitEnabled
         ? (disabled ?? normal)
         : this.#submitPressed
           ? (pressed ?? normal)

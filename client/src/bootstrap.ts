@@ -526,6 +526,9 @@ export async function startGame(
       game.submitState === "ready" &&
       game.renderer.pixelOnSubmitButton(x, y)
     ) {
+      // Greyed, until the turn's done something (submitEnabled): a press
+      // on it goes nowhere - not through to the board behind it.
+      if (!game.submitEnabled) return;
       canvas.setPointerCapture(event.pointerId);
       submitPress = true;
       game.setSubmitPressed(true);

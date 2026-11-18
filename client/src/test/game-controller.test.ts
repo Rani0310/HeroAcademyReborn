@@ -9180,28 +9180,48 @@ test("Next Game: never on the player's own turn, nor while a turn plays back - a
   equal(nextGameLook(unheld.advance(0))!.image, "NextGameButton-hd.png");
 });
 
-test("Submit: ready on the player's turn, held while pressed, greyed once the turn's sent; a board without it has none", async () => {
+test("Submit: on the player's turn, greyed until the turn's done something - then ready, held while pressed - greyed again once it's all undone, and once the turn's sent; a board without it has none", async () => {
   const { game, frames, advance, look } = await submitBoard();
   equal(game.submitState, "ready");
-  deepEqual(look(frames.at(-1)!), {
+  equal(game.submitEnabled, false);
+  equal(look(frames.at(-1)!).image, "UI_SubmitButtonDis-hd.png");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  equal(game.submitEnabled, true);
+  deepEqual(look(advance(0)), {
     image: "UI_SubmitButton-hd.png",
     overlay: null,
   });
+  // Undone, it's greyed again; a swap through the door does something too.
+  game.undo();
+  equal(game.submitEnabled, false);
+  equal(look(advance(0)).image, "UI_SubmitButtonDis-hd.png");
+  game.dealTiles(["knight", null, null, null, null, null], ["orc"]);
+  game.swapHandTile(0);
+  equal(game.submitEnabled, true);
   game.setSubmitPressed(true);
   equal(look(advance(0)).image, "UI_SubmitButton_Pressed-hd.png");
   game.setSubmitPressed(false);
   equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
   game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
   equal(game.submitState, "waiting");
+  equal(game.submitEnabled, false);
   equal(look(advance(0)).image, "UI_SubmitButtonDis-hd.png");
 
   const plain = await board(STANDARD, {}, {}, [], SUBMIT_ART);
   equal(plain.game.submitState, null);
+  equal(plain.game.submitEnabled, false);
   equal(plain.advance(0).submitButton, null);
 });
 
-test("Submit glows once the player's out of AP, pulsing down to half and back every second - but not once the turn's sent", async () => {
+test("Submit glows once the player's out of AP, pulsing down to half and back every second - but not while it's greyed, nor once the turn's sent", async () => {
   const { game, advance, look } = await submitBoard();
+  // Out of AP with nothing done: greyed, so no glow.
+  game.game.ap = 0;
+  equal(look(advance(0)).overlay, null);
+  game.game.ap = 5;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
   game.game.ap = 0;
   deepEqual(look(advance(0)).overlay, {
     image: "UI_SubmitButtonOverlay-hd.png",
@@ -9223,6 +9243,11 @@ test("Submit with missing art: held or greyed it keeps its plain look, it doesn'
   let { game, advance, look } = await submitBoard({
     "UI_SubmitButton.png": { w: 256, h: 180 },
   });
+  // Greyed with no greyed art.
+  equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
+  // Lit, out of AP and held, with no glow or held art.
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
   game.game.ap = 0;
   game.setSubmitPressed(true);
   deepEqual(look(advance(0)), {

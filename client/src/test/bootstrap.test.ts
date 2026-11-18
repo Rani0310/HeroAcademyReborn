@@ -177,6 +177,8 @@ class FakeController {
   }
   /** Submit, as the board shows it, and the AP its confirmation reads. */
   submitState: "ready" | "waiting" | null;
+  /** Whether Submit's lit - a test greys it. */
+  submitEnabled = true;
   game = { ap: 2 };
   /** The turns ended to send, and the racks taken back after. */
   readonly sent: string[] = [];
@@ -909,6 +911,20 @@ test("a board with no Next Game to ask about (a challenge's) asks nothing on the
   });
   await settle();
   deepEqual(game.calls, []);
+  running.stop();
+});
+
+test("Submit greyed on the player's turn (nothing done yet) takes a press and does nothing - not even to the board behind it", async () => {
+  const { running, game, input, shown } = await onlineBoard(
+    async () => "never",
+  );
+  game.submitEnabled = false;
+  input.down(700, 650);
+  input.up(700, 650);
+  ok(!input.captured());
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  equal(shown(), false);
   running.stop();
 });
 

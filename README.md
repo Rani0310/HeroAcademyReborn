@@ -267,7 +267,10 @@ screen. The board is a screen of the stack too - see below.
   they get a fresh turn's AP; on the opponent's, the board shows the AP
   the opponent had left, Submit is greyed, and the board is only to look
   at. Its Submit, bottom right where the original's sits
-  (41 points in, 25 up), plays its battle cry and asks to confirm ("Submit
+  (41 points in, 25 up), is greyed on the player's turn until the turn has
+  done something that still stands - undone back to nothing, it's greyed
+  again - as the original's is (`0x481210`, its "acted this turn" flag);
+  lit, it plays its battle cry and asks to confirm ("Submit
   Turn" or Cancel, with "You have unspent action points!" when there are):
   confirmed, the turn ends (charges grow back, the turn's combo debuffs
   come off, nothing left to undo) and goes to the server behind
