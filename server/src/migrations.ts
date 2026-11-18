@@ -70,6 +70,13 @@ export const MIGRATIONS: readonly string[] = [
   // {"seat": 0 or 1, "board": the client's own description of it}. Null
   // before the first turn.
   `ALTER TABLE games ADD COLUMN board_state jsonb;`,
+  // 7: when a game last changed - started, accepted, declined, a turn
+  // taken - as a number that only goes up, from one sequence for every
+  // game: a player's games stand at the highest of theirs, so a wait for
+  // their list can tell when it's moved on.
+  `CREATE SEQUENCE game_changes;
+   ALTER TABLE games ADD COLUMN change bigint NOT NULL
+     DEFAULT nextval('game_changes');`,
 ];
 
 /**

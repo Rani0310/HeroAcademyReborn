@@ -240,7 +240,7 @@ describe("signing in", () => {
       response.headers.get("access-control-allow-origin"),
       new URL(TEST_REDIRECT_URI).origin,
     );
-    assert.deepEqual(await response.json(), { games: [] });
+    assert.deepEqual(await response.json(), { games: [], version: 0 });
 
     // And starts one, against another player, with one of civs.xml's
     // teams, on one of gameboards.xml's seven boards.

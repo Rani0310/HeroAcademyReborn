@@ -12,6 +12,11 @@ import type { Screen } from "./screen-stack.js";
 /** Starts a game in a board screen - bootstrap.ts's startGame, which the app loads only once it's needed. */
 export type StartGame = (options: GameOptions) => Promise<RunningGame>;
 
+/** A board screen: a screen whose game can be told the player's games have changed (RunningGame.gamesChanged) - none for a board that never loaded. */
+export interface BoardScreenOf extends Screen {
+  gamesChanged?(): void;
+}
+
 /** Where a board screen can go: back, or on to another board in its place. */
 export type BoardActions = Omit<BoardScreen, "element">;
 
@@ -45,16 +50,16 @@ export async function createBoardScreen(
   game: BoardGame,
   actions: BoardActions,
   start: StartGame,
-): Promise<Screen> {
+): Promise<BoardScreenOf> {
   const element = template.content.firstElementChild!.cloneNode(
     true,
   ) as HTMLElement;
   try {
-    const { stop, shown } = await start({
+    const { stop, shown, gamesChanged } = await start({
       ...game,
       screen: { element, ...actions },
     });
-    return { element, dispose: stop, onShown: shown };
+    return { element, dispose: stop, onShown: shown, gamesChanged };
   } catch (error) {
     console.error(error);
     new DomUI(element).showDialog(

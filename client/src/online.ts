@@ -154,23 +154,29 @@ export function openOnlineGame(
   );
 }
 
+/** The player's games, and where they stand: a number that goes up as any of them changes. */
+export interface GamesAt {
+  games: OnlineGame[];
+  version: number;
+}
+
 /**
- * Waits on the server for the game `id` to have had a turn past `after`
- * (its turn count): the game then, as openOnlineGame answers it, or null
- * if the server's wait ran out with none (ask again). `signal` gives up
- * waiting - the answer is then a failure, to be ignored.
+ * The player's games and where they stand, once they've moved past
+ * `after` (any of them started, accepted, declined or had a turn) - at
+ * once for 0, before any game, if the player has any: null if the
+ * server's wait ran out with none (ask again). `signal` gives up waiting -
+ * the answer is then a failure, to be ignored.
  */
-export function waitForTurn(
+export function waitForGames(
   deps: ServerDeps,
-  id: string,
   after: number,
   signal: AbortSignal,
-): Promise<Answer<OpenedGame | null>> {
+): Promise<Answer<GamesAt | null>> {
   return call(
     deps,
-    `/games/${encodeURIComponent(id)}?after=${after}`,
+    `/games?after=${after}`,
     { signal },
-    (body) => body as OpenedGame | null,
+    (body) => body as GamesAt | null,
   );
 }
 

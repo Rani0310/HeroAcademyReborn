@@ -28,6 +28,8 @@ import {
   dealOpening,
   declineGame,
   listGames,
+  gamesVersion,
+  playersOf,
   openGame,
   startGame,
   takeTurn,
@@ -44,11 +46,11 @@ export const MAX_TURN_BYTES = 512 * 1024;
 /** The longest a tile's name may be in a turn: civs.xml's are a dozen letters or so. */
 export const MAX_TILE_NAME = 64;
 /**
- * How long a game opened to wait for its next turn (`?after=`) is held
- * open before the answer that nothing's happened yet, for the board to ask
+ * How long a wait for the player's games to change (`GET /games?after=`)
+ * is held open before the answer that nothing has yet, for the game to ask
  * again: under the half-minute or so a proxy leaves a quiet request alone.
  */
-export const TURN_WAIT_MS = 25_000;
+export const GAMES_WAIT_MS = 25_000;
 
 export interface GamesApiOptions {
   provider: Provider;
@@ -67,14 +69,14 @@ export interface GamesApiOptions {
    * could work out their opponent's tiles.
    */
   random?: Rng;
-  /** How long a wait for a game's next turn is held open - TURN_WAIT_MS by default. */
-  turnWaitMs?: number;
+  /** How long a wait for the player's games to change is held open - GAMES_WAIT_MS by default. */
+  waitMs?: number;
   /**
-   * Where a turn taken says so, by its game's id, to the requests waiting
-   * on it. This server's own by default: requests to another copy of it
-   * wouldn't hear.
+   * Where a change to a game says so, by each of its players' accounts, to
+   * their requests waiting on their games. This server's own by default:
+   * requests to another copy of it wouldn't hear.
    */
-  turns?: EventEmitter;
+  changes?: EventEmitter;
 }
 
 /** Whether `url` is the API's: /games, or something under /games/ or /players/. */
@@ -123,8 +125,8 @@ export function createGamesApi({
   data,
   pickBoard = randomInt,
   random = () => randomInt(2 ** 32) / 2 ** 32,
-  turnWaitMs = TURN_WAIT_MS,
-  turns = new EventEmitter().setMaxListeners(0),
+  waitMs = GAMES_WAIT_MS,
+  changes = new EventEmitter().setMaxListeners(0),
 }: GamesApiOptions): (
   request: IncomingMessage,
   response: ServerResponse,
@@ -154,10 +156,16 @@ export function createGamesApi({
       message: string,
       headers?: Record<string, string>,
     ) => send(status, { error, message }, headers);
-    /** An invitation answered: the game as it now stands, or why it couldn't be. */
-    const answer = (result: AnswerResult) => {
-      if (result.ok) send(200, { game: result.game });
-      else if (result.problem === "no-such-game") {
+    /** Tells everyone playing in game `id` it's changed - their waits on their games. */
+    const tell = async (id: string) => {
+      for (const account of await playersOf(db, id)) changes.emit(account);
+    };
+    /** An invitation to game `id` answered: the game as it now stands (and its players told), or why it couldn't be. */
+    const answer = async (result: AnswerResult, id: string) => {
+      if (result.ok) {
+        send(200, { game: result.game });
+        await tell(id);
+      } else if (result.problem === "no-such-game") {
         refuse(404, "no-such-game", "That game isn't one of yours.");
       } else {
         refuse(
@@ -211,39 +219,10 @@ export function createGamesApi({
 
       if (route.kind === "game") {
         // The game, with the asking player's own tiles (null until they've
-        // picked a team) - or, with `after`, once it's had a turn past that
-        // many: at once if it has, as soon as one's taken if not, or after
-        // turnWaitMs with nothing (204), to ask again. The original's board
-        // reopens its game when a push says it's had a turn (iOS
-        // handleNotification:foreground:, 0x2a6391).
-        const after = url.searchParams.get("after");
-        if (after !== null && !/^\d+$/.test(after)) {
-          refuse(400, "bad-request", "That isn't a turn to wait past.");
-          return;
-        }
-        // Listening before looking, so a turn taken in between isn't missed.
-        const wait =
-          after === null
-            ? null
-            : waitForTurn(turns, route.id, turnWaitMs, response);
-        // An answer sent now ends the wait with it (waitForTurn).
+        // picked a team).
         const opened = await openGame(db, accountId, route.id);
-        if (!opened) {
-          refuse(404, "no-such-game", "That game isn't one of yours.");
-          return;
-        }
-        if (after === null || opened.game.turnCount > Number(after)) {
-          send(200, opened);
-          return;
-        }
-        // The player gave up waiting: nothing to say.
-        if (!(await wait!.done)) return;
-        const now = (await openGame(db, accountId, route.id))!;
-        if (now.game.turnCount > Number(after)) send(200, now);
-        else {
-          response.writeHead(204, { "cache-control": "no-store", ...cors });
-          response.end();
-        }
+        if (opened) send(200, opened);
+        else refuse(404, "no-such-game", "That game isn't one of yours.");
         return;
       }
       if (route.kind === "player") {
@@ -255,11 +234,45 @@ export function createGamesApi({
         return;
       }
       if (route.kind === "decline") {
-        answer(await declineGame(db, accountId, route.id));
+        await answer(await declineGame(db, accountId, route.id), route.id);
         return;
       }
       if (request.method === "GET") {
-        send(200, { games: await listGames(db, accountId) });
+        // The player's games and where they stand (gamesVersion) - or, with
+        // `after`, once they've moved past that: at once if they have, as
+        // soon as one of them changes if not, or after waitMs with nothing
+        // (204), to ask again. The original heard of a change from a push
+        // (iOS handleNotification:foreground:, 0x2a6391; re/README.md
+        // "Pushes").
+        const after = url.searchParams.get("after");
+        if (after !== null && !/^\d+$/.test(after)) {
+          refuse(400, "bad-request", "That isn't a point to wait past.");
+          return;
+        }
+        // Listening before looking, so a change in between isn't missed;
+        // and an answer sent now ends the wait with it (waitForChange).
+        const wait =
+          after === null
+            ? null
+            : waitForChange(changes, accountId, waitMs, response);
+        // Where they stand first: the games can only be newer.
+        const games = async () => {
+          const version = await gamesVersion(db, accountId);
+          return { games: await listGames(db, accountId), version };
+        };
+        const now = await games();
+        if (after === null || now.version > Number(after)) {
+          send(200, now);
+          return;
+        }
+        // The player gave up waiting: nothing to say.
+        if (!(await wait!.done)) return;
+        const later = await games();
+        if (later.version > Number(after)) send(200, later);
+        else {
+          response.writeHead(204, { "cache-control": "no-store", ...cors });
+          response.end();
+        }
         return;
       }
 
@@ -296,8 +309,7 @@ export function createGamesApi({
         );
         if (result.ok) {
           send(200, { game: result.game, tiles: result.tiles });
-          // Anyone waiting on the game hears.
-          turns.emit(route.id);
+          await tell(route.id);
         } else if (result.problem === "no-such-game") {
           refuse(404, "no-such-game", "That game isn't one of yours.");
         } else if (result.problem === "not-your-turn") {
@@ -318,7 +330,7 @@ export function createGamesApi({
         } else if (!data.teams.includes(team)) {
           refuse(400, "no-such-team", "There's no team by that name.");
         } else {
-          answer(
+          await answer(
             await acceptGame(
               db,
               accountId,
@@ -326,6 +338,7 @@ export function createGamesApi({
               team,
               dealOpening(data.decks.get(team)!, data.rackSize, random),
             ),
+            route.id,
           );
         }
         return;
@@ -350,8 +363,10 @@ export function createGamesApi({
         pickBoard(data.boards),
         dealOpening(data.decks.get(team)!, data.rackSize, random),
       );
-      if (result.ok) send(201, { game: result.game });
-      else if (result.problem === "no-such-player") {
+      if (result.ok) {
+        send(201, { game: result.game });
+        await tell(result.game.id);
+      } else if (result.problem === "no-such-player") {
         refuse(404, "no-such-player", "Invalid player name.");
       } else {
         refuse(409, "yourself", "You can't start a game with yourself.");
@@ -367,14 +382,14 @@ export function createGamesApi({
 }
 
 /**
- * Waits for a turn in game `id` to be told on `turns`, or `ms` to pass:
- * `done` resolves true then, or false if `response` closes first - the
- * player stopped waiting, or it was answered some other way (a response
- * closes once it's sent).
+ * Waits for a change to `accountId`'s games to be told on `changes`, or
+ * `ms` to pass: `done` resolves true then, or false if `response` closes
+ * first - the player stopped waiting, or it was answered some other way (a
+ * response closes once it's sent).
  */
-function waitForTurn(
-  turns: EventEmitter,
-  id: string,
+function waitForChange(
+  changes: EventEmitter,
+  accountId: string,
   ms: number,
   response: ServerResponse,
 ): { done: Promise<boolean> } {
@@ -382,14 +397,14 @@ function waitForTurn(
   const done = new Promise<boolean>((resolve) => (finish = resolve));
   const end = (stillThere: boolean) => {
     clearTimeout(timer);
-    turns.off(id, woken);
+    changes.off(accountId, woken);
     response.off("close", gone);
     finish(stillThere);
   };
   const woken = () => end(true);
   const gone = () => end(false);
   const timer = setTimeout(woken, ms);
-  turns.on(id, woken);
+  changes.on(accountId, woken);
   response.on("close", gone);
   return { done };
 }

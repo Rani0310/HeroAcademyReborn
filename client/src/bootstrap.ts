@@ -170,6 +170,12 @@ export interface RunningGame {
   stop(): void;
   /** The board's on screen, slid all the way in: an online game's last turn starts playing back (GameController.startReplay). */
   shown(): void;
+  /**
+   * The player's games have changed (one came onto their turn, say): a
+   * board on the opponent's turn with no Next Game up asks again whether
+   * there's one to go to (GameOptions.nextGame).
+   */
+  gamesChanged(): void;
 }
 
 /**
@@ -706,6 +712,11 @@ export async function startGame(
     },
     shown() {
       game.startReplay();
+    },
+    gamesChanged() {
+      if (game.submitState === "waiting" && !game.nextGameShown) {
+        askForNextGame();
+      }
     },
   };
 }

@@ -135,14 +135,15 @@ const PAGE = `
 
 /**
  * Every game a board screen started, through startBoard below: what it was
- * asked for, a way to finish its load, and how many times it has been
- * stopped.
+ * asked for, a way to finish its load, how many times it has been stopped,
+ * and how many times told the player's games have changed.
  */
 const games: {
   options: GameOptions;
   load(): void;
   fail(): void;
   stops: number;
+  changes: number;
 }[] = [];
 
 /** Stands in for the real game (app-main.ts's): each one loads, or fails to, when the test says so. */
@@ -151,8 +152,12 @@ const startBoard: StartGame = (options) =>
     const game = {
       options,
       stops: 0,
+      changes: 0,
       load: () =>
-        resolve({ stop: () => game.stops++ } as unknown as RunningGame),
+        resolve({
+          stop: () => game.stops++,
+          gamesChanged: () => game.changes++,
+        } as unknown as RunningGame),
       fail: () => reject(new Error("no board")),
     };
     games.push(game);
@@ -689,10 +694,15 @@ test("startApp: Create Game's other problems leave the player signed in", async 
 
 /**
  * Stands in for the games server: each request's method, address and body,
- * answered by `answer`.
+ * answered by `answer` - but for the waits on the player's games
+ * (`/games?after=`, the app's watch on them), each kept apart with what
+ * it waits past and answered by `wait`: never, until it's given up on, by
+ * default.
  */
 function fakeGamesServer(
   answer: (method: string, url: string) => Response | Promise<Response>,
+  wait: (after: number) => Response | Promise<Response> = () =>
+    new Promise<Response>(() => {}),
 ) {
   const realFetch = globalThis.fetch;
   const requests: {
@@ -701,18 +711,24 @@ function fakeGamesServer(
     body: unknown;
     signal?: AbortSignal;
   }[] = [];
+  const waits: { after: number; signal: AbortSignal }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (!url.startsWith(ACCOUNTS_SERVER)) return realFetch(input, init);
     const method = init?.method ?? "GET";
-    requests.push({
-      method,
-      url: url.slice(ACCOUNTS_SERVER.length),
-      body:
-        init?.body === undefined ? undefined : JSON.parse(String(init.body)),
-      ...(init?.signal ? { signal: init.signal } : {}),
-    });
-    const answered = answer(method, url.slice(ACCOUNTS_SERVER.length));
+    const path = url.slice(ACCOUNTS_SERVER.length);
+    const after = /^\/games\?after=(\d+)$/.exec(path);
+    if (after) waits.push({ after: Number(after[1]), signal: init!.signal! });
+    else {
+      requests.push({
+        method,
+        url: path,
+        body:
+          init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+        ...(init?.signal ? { signal: init.signal } : {}),
+      });
+    }
+    const answered = after ? wait(Number(after[1])) : answer(method, path);
     // Given up on, it fails, as a real fetch does.
     const signal = init?.signal;
     if (!signal) return answered;
@@ -723,7 +739,11 @@ function fakeGamesServer(
       Promise.resolve(answered).then(resolve, reject);
     });
   }) as typeof fetch;
-  return { requests, restore: () => (globalThis.fetch = realFetch) };
+  return {
+    requests,
+    waits,
+    restore: () => (globalThis.fetch = realFetch),
+  };
 }
 
 const BOBS_GAME = {
@@ -913,6 +933,8 @@ test("startApp: your games that can't be fetched say so on the games screen; tol
     }
     equal(top().querySelector(".toast")!.textContent, message);
     equal(localStorage.getItem(PLAYER_KEY) !== null, stillSignedIn, message);
+    // Signed out, the watch on their games stops too.
+    equal(server.waits[0]!.signal.aborted, !stillSignedIn, message);
     clearStorage();
   }
   setSearch("");
@@ -1244,18 +1266,159 @@ const BOBS_TURN_TAKEN = {
   board: LAST_TURN,
 };
 const ADA = { id: "id-1", nickname: "Ada_99" };
-/** The waits for Bob's turn among `requests`. */
-const waitsIn = <T extends { url: string }>(requests: T[]) =>
-  requests.filter((r) => r.url.startsWith("/games/g-1?after="));
+/**
+ * Answers for the watch's waits, each held until the test sends it, in
+ * the order they were asked for.
+ */
+function heldWaits() {
+  const held: ((response: Response) => void)[] = [];
+  return {
+    wait: () => new Promise<Response>((resolve) => held.push(resolve)),
+    /** Answers the oldest wait still out: the player's `games`, at `version`. */
+    send: (games: unknown[], version: number) =>
+      held.shift()!(Response.json({ games, version })),
+    /** How many waits are out. */
+    out: () => held.length,
+  };
+}
 
-test("startApp: a board on the opponent's turn waits on the server for theirs, and once it's in opens the game again in its place - no slide, nothing fetched again - to play it back", async () => {
-  let bobMoves!: (response: Response) => void;
-  const server = fakeGamesServer((method, url) =>
+/** Bob's game g-1 for its board, from each fetch of it in turn. */
+const fetchesOfG1 =
+  (...answers: unknown[]) =>
+  (method: string, url: string) =>
     url === "/games/g-1"
-      ? Response.json({ game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null })
-      : url === "/games/g-1?after=1"
-        ? new Promise<Response>((resolve) => (bobMoves = resolve))
+      ? Response.json(answers.shift())
+      : new Response("", { status: 404 });
+
+test("startApp: signed in, the player's games are watched on the server from the start - from before the first, then past each change; a wait that runs out asks again at once, one that fails 5s later; signed out, it stops and forgets the player", async () => {
+  const answers: (() => Response)[] = [
+    () => Response.json({ games: [BOBS_GAME], version: 7 }),
+    () => new Response(null, { status: 204 }),
+    () => new Response("", { status: 500 }),
+    () => new Response("", { status: 401 }),
+  ];
+  const server = fakeGamesServer(
+    () => new Response("", { status: 404 }),
+    () => answers.shift()!(),
+  );
+  pauses.length = 0;
+  try {
+    await startSignedIn("", ADA);
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 7, 7],
+    );
+    deepEqual(
+      pauses.map((p) => p.ms),
+      [5000],
+    );
+    equal((await import("../app.js")).GAMES_WAIT_RETRY_MS, 5000);
+    pauses[0]!.end();
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 7, 7, 7],
+    );
+    equal(pauses.length, 1, "signed out: no pause");
+    equal(localStorage.getItem(PLAYER_KEY), null);
+    deepEqual(server.requests, [], "nothing else asked");
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+});
+
+test("startApp: signing in starts the watch on the player's games; Log Out stops it - a wait given up on, a pause going nowhere - and forgets them, for Next Game too", async () => {
+  // Her games: one on her turn to go to next. Then a wait that fails.
+  const answers: (() => Response)[] = [
+    () =>
+      Response.json({
+        games: [WAITING_ON_BOB, { ...WAITING_ON_BOB, id: "g-2", turn: 1 }],
+        version: 1,
+      }),
+    () => new Response("", { status: 500 }),
+  ];
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({
+            game: WAITING_ON_BOB,
+            tiles: ADAS_TILES,
+            board: null,
+          })
         : new Response("", { status: 404 }),
+    () => (answers.shift() ?? (() => new Promise<Response>(() => {})))(),
+  );
+  pauses.length = 0;
+  const logIn = async () => {
+    const signIn = fakeSignIn();
+    try {
+      (top().querySelector("[data-action=login]") as HTMLElement).click();
+      await signIn.finish();
+      while (
+        top().querySelector(".settings-title")!.textContent === "Settings"
+      ) {
+        await settle();
+      }
+    } finally {
+      signIn.restore();
+    }
+  };
+  const logOut = async () => {
+    (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+    await settle();
+  };
+  try {
+    const stack = await startSignedIn("?screen=game&id=g-1", ADA);
+    games.at(-1)!.load();
+    await settle();
+    ok(await games.at(-1)!.options.nextGame!(), "g-2's there to go to");
+    equal(server.waits.length, 2);
+    equal(pauses.length, 1, "the second wait failed");
+
+    // Logged out while it's paused, then in again: watched from before
+    // the first again, and the old pause goes nowhere.
+    await stack.push({ screen: "settings" });
+    await settle();
+    await logOut();
+    await logIn();
+    pauses[0]!.end();
+    await settle();
+    deepEqual(
+      server.waits.map((wait) => wait.after),
+      [0, 1, 0],
+    );
+    // Its games not in yet, and the last ones forgotten: no Next Game.
+    void stack.push({ screen: "game", id: "g-1" });
+    await settle();
+    games.at(-1)!.load();
+    await settle();
+    equal(await games.at(-1)!.options.nextGame!(), null);
+
+    // Logged out while it waits: the wait's given up on, with no pause.
+    await stack.back();
+    await settle();
+    equal(server.waits[2]!.signal.aborted, false);
+    await logOut();
+    equal(server.waits[2]!.signal.aborted, true);
+    equal(pauses.length, 1);
+    equal(server.waits.length, 3);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board on the opponent's turn opens again in its place once the player's games have their turn in - no slide - to play it back; other changes are told to the board, for its Next Game", async () => {
+  const watch = heldWaits();
+  const server = fakeGamesServer(
+    fetchesOfG1(
+      { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+      BOBS_TURN_TAKEN,
+    ),
+    watch.wait,
   );
   try {
     await startSignedIn("?screen=game&id=g-1", ADA);
@@ -1264,12 +1427,15 @@ test("startApp: a board on the opponent's turn waits on the server for theirs, a
     equal(waiting.options.yourTurn, false);
     waiting.load();
     await settle();
-    deepEqual(
-      server.requests.map((r) => r.url),
-      ["/games/g-1", "/games/g-1?after=1"],
-    );
+    // Another game's changed: g-1's as it opened.
+    watch.send([WAITING_ON_BOB, ADAS_OTHER_GAMES[2]], 3);
+    await settle();
+    equal(waiting.changes, 1, "told");
+    equal(games.at(-1), waiting, "not opened again");
+
     const entries = window.history.length;
-    bobMoves(Response.json(BOBS_TURN_TAKEN));
+    const slides = animations;
+    watch.send([BOBS_TURN_TAKEN.game, ADAS_OTHER_GAMES[2]], 4);
     await settle();
     const replayed = games.at(-1)!;
     notEqual(replayed, waiting);
@@ -1277,164 +1443,225 @@ test("startApp: a board on the opponent's turn waits on the server for theirs, a
       [replayed.options.lastTurn, replayed.options.yourTurn],
       [LAST_TURN, true],
     );
+    // Told again before it's in: it's opened just the once.
+    watch.send([BOBS_TURN_TAKEN.game], 5);
+    await settle();
+    equal(games.at(-1), replayed);
     replayed.load();
     await settle();
     deepEqual(frame(), ["board"]);
     equal(waiting.stops, 1, "the old board's game stopped");
+    equal(waiting.changes, 1, "and not told of it");
     equal(window.history.length, entries, "in its place");
-    // Her turn now: nothing fetched again, and nothing to wait for.
-    equal(server.requests.length, 2);
+    equal(animations, slides, "no slide");
+
+    // The same turn again is nothing new to the new board.
+    watch.send([BOBS_TURN_TAKEN.game], 6);
+    await settle();
+    equal(games.at(-1), replayed);
+    equal(replayed.changes, 1);
+    equal(waiting.changes, 1, "the old board isn't told any more");
+    equal(
+      server.requests.filter((r) => r.url === "/games/g-1").length,
+      2,
+    );
   } finally {
     server.restore();
   }
+  clearStorage();
+  setSearch("");
 });
 
-test("startApp: leaving a waiting board stops its wait - one that never loaded too; a board on the player's own turn doesn't wait at all", async () => {
-  const server = fakeGamesServer((method, url) =>
-    url === "/games/g-1"
-      ? Response.json({ game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null })
-      : url === "/games/g-1?after=1"
-        ? new Promise<Response>(() => {})
-        : url === "/games"
-          ? Response.json({ games: [] })
-          : new Response("", { status: 404 }),
+test("startApp: the player's own turn sent doesn't open their board again - it's told, for its Next Game - nor does a list without its game", async () => {
+  const watch = heldWaits();
+  const server = fakeGamesServer(
+    fetchesOfG1({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }),
+    watch.wait,
   );
   try {
-    const stack = await startSignedIn("?screen=game&id=g-1", ADA);
+    await startSignedIn("?screen=game&id=g-1", ADA);
     await settle();
-    games.at(-1)!.load();
+    const board = games.at(-1)!;
+    equal(board.options.yourTurn, true);
+    board.load();
     await settle();
-    const [wait] = waitsIn(server.requests);
-    equal(wait!.signal!.aborted, false);
-    pauses.length = 0;
-    games.at(-1)!.options.screen!.leave();
+    // Her turn in: a turn on, Bob's to take.
+    watch.send([{ ...BOBS_GAME, turn: 1, turnCount: 1 }], 2);
     await settle();
-    equal(wait!.signal!.aborted, true);
-    deepEqual(pauses, [], "a wait given up on isn't tried again");
-    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    watch.send([], 3);
+    await settle();
+    equal(games.at(-1), board);
+    equal(board.changes, 2);
+    deepEqual(frame(), ["board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
 
-    // A board that failed to load still waits, and stops as it goes.
+test("startApp: once a board's game is over - turned down, say - the games list takes the board's place; a board that never loaded too", async () => {
+  const over = { ...WAITING_ON_BOB, complete: true };
+  for (const loads of [true, false]) {
+    const watch = heldWaits();
+    const server = fakeGamesServer(
+      fetchesOfG1(
+        { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+        { game: over, tiles: ADAS_TILES, board: null },
+      ),
+      watch.wait,
+    );
     const logError = console.error;
     console.error = () => {};
-    void stack.push({ screen: "game", id: "g-1" });
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      if (loads) games.at(-1)!.load();
+      else games.at(-1)!.fail();
+      await settle();
+      // A change that isn't one for it: a board that never loaded has
+      // nothing to tell.
+      watch.send([WAITING_ON_BOB], 1);
+      await settle();
+      deepEqual(frame(), ["board"]);
+      watch.send([over], 2);
+      await settle();
+      deepEqual(frame(), [`games "Ada_99's Games"`], String(loads));
+    } finally {
+      console.error = logError;
+      server.restore();
+    }
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board built once its game has moved on opens again at once; one built before still watches it", async () => {
+  const watch = heldWaits();
+  const g1 = fetchesOfG1(
+    { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+    BOBS_TURN_TAKEN,
+    // Fetched as it was, after the list had Bob's turn in.
+    { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+    BOBS_TURN_TAKEN,
+  );
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games"
+        ? Response.json({ games: [WAITING_ON_BOB] })
+        : g1(method, url),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=games", ADA);
+    watch.send([WAITING_ON_BOB], 1);
     await settle();
-    games.at(-1)!.fail();
+    (top().querySelector(".games-game") as HTMLElement).click();
     await settle();
-    console.error = logError;
-    const [, failed] = waitsIn(server.requests);
-    equal(failed!.signal!.aborted, false);
-    await stack.back();
+    const waiting = games.at(-1)!;
+    waiting.load();
     await settle();
-    equal(failed!.signal!.aborted, true);
+    watch.send([BOBS_TURN_TAKEN.game], 2);
+    await settle();
+    const replayed = games.at(-1)!;
+    notEqual(replayed, waiting);
+    equal(replayed.options.yourTurn, true);
+    replayed.load();
+    await settle();
+
+    // Back on the list, and into the game again from a fetch behind the list.
+    (replayed.options.screen as { leave(): void }).leave();
+    await settle();
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    const stale = games.at(-1)!;
+    equal(stale.options.yourTurn, false);
+    stale.load();
+    await settle();
+    const again = games.at(-1)!;
+    notEqual(again, stale);
+    equal(again.options.yourTurn, true);
+    again.load();
+    await settle();
+    deepEqual(frame(), [`games "Ada_99's Games" (covered)`, "board"]);
+    equal(stale.stops, 1);
+    equal(stale.changes, 0);
   } finally {
     server.restore();
   }
-  // Her own turn: no wait.
-  const mine = fakeGamesServer(() =>
-    Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null }),
-  );
-  try {
-    await startSignedIn("?screen=game&id=g-1", ADA);
-    await settle();
-    games.at(-1)!.load();
-    await settle();
-    deepEqual(waitsIn(mine.requests), []);
-  } finally {
-    mine.restore();
-  }
+  clearStorage();
+  setSearch("");
 });
 
-test("startApp: a wait that runs out asks again at once; one that fails, 5s later - not once the board's gone; signed out, it stops and forgets the player", async () => {
-  const waits: (() => Response)[] = [
-    () => new Response(null, { status: 204 }),
-    () => new Response("", { status: 500 }),
-    () => new Response("", { status: 500 }),
-    () => new Response("", { status: 401 }),
-  ];
-  const server = fakeGamesServer((method, url) =>
-    url === "/games/g-1"
-      ? Response.json({ game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null })
-      : url === "/games/g-1?after=1"
-        ? waits.shift()!()
-        : url === "/games"
-          ? Response.json({ games: [] })
+test("startApp: your games list shows the player's games as they change while it's up, keeping its teams' symbols", async () => {
+  const watch = heldWaits();
+  const cyranos = {
+    ...BOBS_GAME,
+    id: "g-2",
+    players: [
+      { seat: 0, nickname: "Ada_99", team: "orcs" },
+      { seat: 1, nickname: "Cyrano", team: null },
+    ],
+  };
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games"
+        ? Response.json({ games: [BOBS_GAME] })
+        : url === "/games/g-1"
+          ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null })
           : new Response("", { status: 404 }),
+    watch.wait,
   );
-  pauses.length = 0;
-  try {
-    const stack = await startSignedIn("?screen=game&id=g-1", ADA);
-    await settle();
-    games.at(-1)!.load();
-    await settle();
-    // Ran out, asked again; failed, paused.
-    equal(waitsIn(server.requests).length, 2);
-    deepEqual(
-      pauses.map((p) => p.ms),
-      [5000],
+  const names = (screen: Element) =>
+    [...screen.querySelectorAll(".games-opponent")].map(
+      (name) => name.textContent,
     );
-    equal((await import("../app.js")).TURN_WAIT_RETRY_MS, 5000);
-    pauses[0]!.end();
+  try {
+    await startSignedIn("?screen=games", ADA);
     await settle();
-    // Failed again, paused again: then the board goes, and the pause ends.
-    equal(waitsIn(server.requests).length, 3);
-    equal(pauses.length, 2);
-    await stack.back();
+    const list = top();
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    watch.send([BOBS_GAME, cyranos], 1);
     await settle();
-    pauses[1]!.end();
-    await settle();
-    equal(waitsIn(server.requests).length, 3, "nothing asked once it's gone");
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+    equal(
+      list.querySelector(".games-symbol")!.getAttribute("src"),
+      "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
+    );
 
-    // Signed out: the last wait, and she's forgotten.
-    void stack.push({ screen: "game", id: "g-1" });
+    // Covered by a game's board: left as it is.
+    (list.querySelector(".games-game") as HTMLElement).click();
     await settle();
-    games.at(-1)!.load();
+    const board = games.at(-1)!;
+    board.load();
     await settle();
-    equal(waitsIn(server.requests).length, 4);
-    equal(pauses.length, 2, "no pause");
-    equal(localStorage.getItem(PLAYER_KEY), null);
+    watch.send([BOBS_GAME, cyranos, { ...cyranos, id: "g-3" }], 2);
+    await settle();
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+    equal(board.changes, 1, "the board is told instead");
+
+    // Back on it, it fetches them again, and is told again.
+    (games.at(-1)!.options.screen as { leave(): void }).leave();
+    await settle();
+    equal(top(), list);
+    deepEqual(names(list), ["Bob-the-Brave"]);
+    watch.send([BOBS_GAME, cyranos], 3);
+    await settle();
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
+    equal(board.changes, 1, "the board that's gone isn't");
+
+    // Gone: no more.
+    (list.querySelector(".games-back") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home"]);
+    watch.send([BOBS_GAME], 4);
+    await settle();
+    deepEqual(names(list), ["Bob-the-Brave", "Cyrano"]);
   } finally {
     server.restore();
   }
-});
-
-test("startApp: once a turn's sent, the board waits for the opponent's, from the turn it sent", async () => {
-  let sent!: (response: Response) => void;
-  const server = fakeGamesServer((method, url) =>
-    url === "/games/g-1"
-      ? Response.json({ game: BOBS_GAME, tiles: ADAS_TILES, board: null })
-      : url === "/games/g-1/turn"
-        ? new Promise<Response>((resolve) => (sent = resolve))
-        : new Promise<Response>(() => {}),
-  );
-  try {
-    await startSignedIn("?screen=game&id=g-1", ADA);
-    await settle();
-    const game = games.at(-1)!;
-    game.load();
-    await settle();
-    deepEqual(waitsIn(server.requests), [], "her turn");
-    const sending = game.options.submit!({
-      rack: ["axe", null, null],
-      returned: [],
-      board: { ap: 0 },
-      actions: [],
-    });
-    await settle();
-    sent(
-      Response.json({
-        game: { ...BOBS_GAME, turn: 1, turnCount: 1 },
-        tiles: ADAS_TILES,
-      }),
-    );
-    await sending;
-    await settle();
-    deepEqual(
-      waitsIn(server.requests).map((r) => r.url),
-      ["/games/g-1?after=1"],
-    );
-  } finally {
-    server.restore();
-  }
+  clearStorage();
+  setSearch("");
 });
 
 /** Bob's invitation to Ada: his game, from her side in seat 1, her move, her team not yet picked. */
@@ -1456,16 +1683,32 @@ const ADAS_OTHER_GAMES = [
   { ...WAITING_ON_BOB, id: "g-5", turn: 1 },
 ];
 
-/** Ada's board for g-1, on Bob's turn, with the server answering the rest with `answer`; and its Next Game asked about. */
+/**
+ * Ada's board for g-1, on Bob's turn, with her games as the watch has
+ * them - `list`, or none yet for null - and the server answering the rest
+ * with `answer`; and its Next Game asked about.
+ */
 async function waitingWithNextGame(
-  answer: (url: string) => Response | Promise<Response>,
+  list: unknown[] | null,
+  answer: (url: string) => Response | Promise<Response> = () =>
+    new Response("", { status: 404 }),
 ) {
-  const server = fakeGamesServer((method, url) =>
-    url === "/games/g-1"
-      ? Response.json({ game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null })
-      : url.startsWith("/games/g-1?after=")
-        ? new Promise<Response>(() => {})
+  let answered = false;
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({
+            game: WAITING_ON_BOB,
+            tiles: ADAS_TILES,
+            board: null,
+          })
         : answer(url),
+    // Answering its first wait only.
+    () => {
+      if (!list || answered) return new Promise<Response>(() => {});
+      answered = true;
+      return Response.json({ games: list, version: 1 });
+    },
   );
   await startSignedIn("?screen=game&id=g-1", ADA);
   await settle();
@@ -1475,12 +1718,13 @@ async function waitingWithNextGame(
   return { server, board, next: await board.options.nextGame!() };
 }
 
-test("startApp: a board's Next Game is the player's first game on their own turn but this one, from the server's list; going there fetches it behind Loading Game... and opens it in the board's place", async () => {
+test("startApp: a board's Next Game is the player's first game on their own turn but this one, from their games as last watched; going there fetches it behind Loading Game... and opens it in the board's place", async () => {
   let fetched!: (response: Response) => void;
-  const { server, board, next } = await waitingWithNextGame((url) =>
-    url === "/games"
-      ? Response.json({ games: [WAITING_ON_BOB, ...ADAS_OTHER_GAMES] })
-      : url === "/games/g-2"
+  const { server, board, next } = await waitingWithNextGame(
+    // g-1 as it was before her turn was in: hers.
+    [{ ...WAITING_ON_BOB, turn: 1, turnCount: 0 }, ...ADAS_OTHER_GAMES],
+    (url) =>
+      url === "/games/g-2"
         ? new Promise<Response>((resolve) => (fetched = resolve))
         : new Response("", { status: 404 }),
   );
@@ -1519,22 +1763,28 @@ test("startApp: a board's Next Game is the player's first game on their own turn
   } finally {
     server.restore();
   }
+  clearStorage();
+  setSearch("");
 });
 
-test("startApp: with no other game on the player's turn there's no Next Game; nor without a list - signed out, the player's forgotten", async () => {
-  const none = await waitingWithNextGame(() =>
-    Response.json({ games: [WAITING_ON_BOB, ADAS_OTHER_GAMES[0], ADAS_OTHER_GAMES[1]] }),
-  );
+test("startApp: with no other game on the player's turn there's no Next Game; nor before their games are in", async () => {
+  const none = await waitingWithNextGame([
+    WAITING_ON_BOB,
+    ADAS_OTHER_GAMES[0],
+    ADAS_OTHER_GAMES[1],
+  ]);
   none.server.restore();
   equal(none.next, null);
-  const down = await waitingWithNextGame(() => new Response("", { status: 500 }));
-  down.server.restore();
-  equal(down.next, null);
-  ok(localStorage.getItem(PLAYER_KEY), "still signed in");
-  const out = await waitingWithNextGame(() => new Response("", { status: 401 }));
-  out.server.restore();
-  equal(out.next, null);
-  equal(localStorage.getItem(PLAYER_KEY), null);
+  const notYet = await waitingWithNextGame(null);
+  notYet.server.restore();
+  equal(notYet.next, null);
+  deepEqual(
+    notYet.server.requests.map((r) => r.url),
+    ["/games/g-1"],
+    "nothing fetched for it",
+  );
+  clearStorage();
+  setSearch("");
 });
 
 test("startApp: Next Game to a game that's over by the time it's fetched, or won't fetch, leaves the board as it is; to an invitation, it opens the invitation", async () => {
@@ -1546,10 +1796,9 @@ test("startApp: Next Game to a game that's over by the time it's fetched, or won
     }),
     new Response("", { status: 500 }),
   ];
-  const { server, next } = await waitingWithNextGame((url) =>
-    url === "/games"
-      ? Response.json({ games: [WAITING_ON_BOB, ...ADAS_OTHER_GAMES] })
-      : fetches.shift()!,
+  const { server, next } = await waitingWithNextGame(
+    [WAITING_ON_BOB, ...ADAS_OTHER_GAMES],
+    () => fetches.shift()!,
   );
   try {
     const started = games.length;
@@ -1562,16 +1811,16 @@ test("startApp: Next Game to a game that's over by the time it's fetched, or won
   } finally {
     server.restore();
   }
-  const invited = await waitingWithNextGame((url) =>
-    url === "/games"
-      ? Response.json({
-          games: [WAITING_ON_BOB, { ...BOBS_INVITATION, id: "g-6" }],
-        })
-      : Response.json({
-          game: { ...BOBS_INVITATION, id: "g-6" },
-          tiles: null,
-          board: null,
-        }),
+  const invited = await waitingWithNextGame(
+    [WAITING_ON_BOB, { ...BOBS_INVITATION, id: "g-6" }],
+    (url) =>
+      url === "/games"
+        ? Response.json({ games: [] })
+        : Response.json({
+            game: { ...BOBS_INVITATION, id: "g-6" },
+            tiles: null,
+            board: null,
+          }),
   );
   try {
     invited.next!();
@@ -1580,6 +1829,8 @@ test("startApp: Next Game to a game that's over by the time it's fetched, or won
   } finally {
     invited.server.restore();
   }
+  clearStorage();
+  setSearch("");
 });
 
 /**

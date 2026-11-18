@@ -11,7 +11,7 @@ import {
   lookUpPlayer,
   NOT_LOGGED_IN,
   openOnlineGame,
-  waitForTurn,
+  waitForGames,
   sendOnlineTurn,
   startOnlineGame,
   type OnlineGame,
@@ -207,25 +207,27 @@ test("openOnlineGame: a game that isn't the player's is the server's own words f
   });
 });
 
-test("waitForTurn: waits on the game (id escaped) for a turn past the count, giving up on the signal: the game once it's had one, or nothing (204) if the wait ran out", async () => {
+test("waitForGames: the player's games and where they stand once they've moved past a point, giving up on the signal; nothing (204) if the wait ran out", async () => {
   rememberTokens(TOKENS);
-  const tiles = { rack: ["axe"], deck: [] };
   const { deps, requests } = server(
-    () => Response.json({ game: { ...GAME, turnCount: 3 }, tiles, board: null }),
+    () => Response.json({ games: [GAME], version: 7 }),
+    () => Response.json({ games: [GAME], version: 9 }),
     () => new Response(null, { status: 204 }),
   );
   const signal = new AbortController().signal;
-  deepEqual(await waitForTurn(deps, "g 1", 2, signal), {
+  deepEqual(await waitForGames(deps, 0, signal), {
     ok: true,
-    value: { game: { ...GAME, turnCount: 3 }, tiles, board: null },
+    value: { games: [GAME], version: 7 },
   });
-  equal(requests[0]!.url, `${SERVER}/games/g%201?after=2`);
+  equal(requests[0]!.url, `${SERVER}/games?after=0`);
   equal(requests[0]!.init.signal, signal);
   deepEqual(requests[0]!.init.headers, { authorization: "Bearer at-1" });
-  deepEqual(await waitForTurn(deps, "g 1", 2, signal), {
+  deepEqual(await waitForGames(deps, 7, signal), {
     ok: true,
-    value: null,
+    value: { games: [GAME], version: 9 },
   });
+  equal(requests[1]!.url, `${SERVER}/games?after=7`);
+  deepEqual(await waitForGames(deps, 9, signal), { ok: true, value: null });
 });
 
 test("acceptOnlineGame: posts the team as JSON to the game's accept address (id escaped), and answers with the game", async () => {

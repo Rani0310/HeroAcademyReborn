@@ -900,6 +900,51 @@ test("on the player's own turn, a next game is asked about once their turn's sen
   }
 });
 
+test("told the player's games have changed, a board on the opponent's turn with no Next Game up asks again whether there's one; not with Next Game up, nor on the player's own turn", async () => {
+  const answers: ((() => void) | null)[] = [null, () => {}];
+  let asks = 0;
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    nextGame: async () => {
+      asks++;
+      return answers.shift()!;
+    },
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  equal(asks, 1);
+  equal(game.nextGameShown, false, "none to go to yet");
+  running.gamesChanged();
+  await settle();
+  equal(asks, 2);
+  equal(game.nextGameShown, true);
+  running.gamesChanged();
+  await settle();
+  equal(asks, 2, "Next Game's up already");
+  running.stop();
+
+  let mine = 0;
+  const own = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    submit: async () => "never",
+    nextGame: async () => {
+      mine++;
+      return () => {};
+    },
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  own.running.gamesChanged();
+  await settle();
+  equal(mine, 0);
+  own.running.stop();
+});
+
 test("a board with no Next Game to ask about (a challenge's) asks nothing on the opponent's turn either", async () => {
   const { running, game } = await started({
     matchBoard: 1,

@@ -18,13 +18,13 @@ import type Provider from "oidc-provider";
 import { createAccount, type Account } from "../accounts.js";
 import { createApp } from "../app.js";
 import { readConfig } from "../config.js";
-import { openDatabase, type Database } from "../database.js";
+import { openDatabase, type Database, type Row } from "../database.js";
 import {
   createGamesApi,
   isApiRequest,
   MAX_BODY_BYTES,
   MAX_TURN_BYTES,
-  TURN_WAIT_MS,
+  GAMES_WAIT_MS,
   type GamesApiOptions,
 } from "../games-api.js";
 import { migrate } from "../migrations.js";
@@ -198,10 +198,16 @@ describe("the games API", () => {
 
     const adas = await call("/games", ada);
     assert.equal(adas.status, 200);
-    assert.deepEqual(adas.body, { games: [game] });
+    assert.deepEqual(adas.body.games, [game]);
+    // And where they stand, which a game's change moves on (see below).
+    assert.equal(typeof adas.body.version, "number");
+    assert.ok(adas.body.version > 0);
 
     const bobs = await call("/games", bob);
-    assert.deepEqual(bobs.body, { games: [{ ...game, you: 1 }] });
+    assert.deepEqual(bobs.body, {
+      games: [{ ...game, you: 1 }],
+      version: adas.body.version,
+    });
     // One game comes with the asking player's own tiles: a rack of
     // settings.xml's width dealt from their team's deck, and the rest of
     // the deck. Bob hasn't picked a team, so has none - and never Ada's.
@@ -224,7 +230,11 @@ describe("the games API", () => {
     // The list carries nobody's tiles.
     assert.ok(!JSON.stringify(adas.body).includes("rack"));
 
-    assert.deepEqual((await call("/games", cy)).body, { games: [] });
+    // With no games, they stand at 0.
+    assert.deepEqual((await call("/games", cy)).body, {
+      games: [],
+      version: 0,
+    });
     const cys = await call(`/games/${game.id}`, cy);
     assert.equal(cys.status, 404);
     assert.deepEqual(cys.body, {
@@ -232,7 +242,7 @@ describe("the games API", () => {
       message: "That game isn't one of yours.",
     });
     // A query string doesn't change what's asked for.
-    assert.deepEqual((await call("/games?all=1", ada)).body, { games: [game] });
+    assert.deepEqual((await call("/games?all=1", ada)).body, adas.body);
   });
 
   it("refuses the opponents the original refused, starting nothing", async () => {
@@ -248,7 +258,10 @@ describe("the games API", () => {
       error: "yourself",
       message: "You can't start a game with yourself.",
     });
-    assert.deepEqual((await call("/games", ada)).body, { games: [] });
+    assert.deepEqual((await call("/games", ada)).body, {
+      games: [],
+      version: 0,
+    });
   });
 
   it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {
@@ -266,7 +279,10 @@ describe("the games API", () => {
       assert.equal(response.body.error, error);
     }
     assert.deepEqual(picks, []);
-    assert.deepEqual((await call("/games", ada)).body, { games: [] });
+    assert.deepEqual((await call("/games", ada)).body, {
+      games: [],
+      version: 0,
+    });
   });
 
   it("takes a body right up to the limit", async () => {
@@ -582,44 +598,123 @@ describe("the games API", () => {
     actions: [],
   });
 
-  it("opened to wait past a turn count, a game already past it answers at once, as opening it does; held open, a wait lasts 25s", async () => {
-    const { id, rack } = await acceptedByBob();
-    await sendTurn(id, bob, nothing(rack));
-    const started = Date.now();
-    const waited = await call(`/games/${id}?after=0`, ada);
-    assert.ok(Date.now() - started < 1000, "at once");
-    assert.equal(waited.status, 200);
-    assert.equal(waited.body.game.turnCount, 1);
-    assert.deepEqual(waited.body, (await call(`/games/${id}`, ada)).body);
-    assert.equal(TURN_WAIT_MS, 25_000);
+  /** Where `account`'s games stand. */
+  const versionOf = async (account: Account): Promise<number> =>
+    (await call("/games", account)).body.version;
+
+  it("every change to a game moves its players' games on - started with them, accepted, a turn taken, declined - and nobody else's", async () => {
+    const before = await versionOf(ada);
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const started = await versionOf(ada);
+    assert.ok(started > before);
+    assert.equal(await versionOf(bob), started, "the same for both");
+    assert.equal(await versionOf(cy), 0);
+    await call(`/games/${body.game.id}/accept`, bob, {
+      method: "POST",
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    const accepted = await versionOf(ada);
+    assert.ok(accepted > started);
+    const { rack } = (await call(`/games/${body.game.id}`, bob)).body.tiles;
+    await sendTurn(body.game.id, bob, nothing(rack));
+    const turned = await versionOf(bob);
+    assert.ok(turned > accepted);
+    const declined = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const offered = await versionOf(bob);
+    await call(`/games/${declined.body.game.id}/decline`, bob, {
+      method: "POST",
+    });
+    assert.ok((await versionOf(ada)) > offered);
+    assert.equal(await versionOf(cy), 0);
+    // Refused, nothing moves.
+    const now = await versionOf(ada);
+    await call(`/games/${body.game.id}/accept`, bob, {
+      method: "POST",
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    assert.equal(await versionOf(ada), now);
   });
 
-  it("opened to wait past a turn count, a game not past it is held open till the other player's turn is taken, and then it's the game as they left it", async () => {
-    const { id, rack } = await acceptedByBob();
-    const waiting = call(`/games/${id}?after=0`, ada);
-    // Long enough for the wait to have started listening.
+  it("waiting past where the player's games stand: already past, it answers at once; held open, it answers as soon as one changes - an invitation to them, the opponent's turn - with them as they now are; a wait lasts 25s", async () => {
+    await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
+    const offered = await versionOf(bob);
+    const started = Date.now();
+    const atOnce = await call(`/games?after=${offered - 1}`, bob);
+    assert.ok(Date.now() - started < 1000);
+    assert.deepEqual(atOnce.body, (await call("/games", bob)).body);
+
+    // Bob waits; Ada invites him.
+    const waiting = call(`/games?after=${offered}`, bob);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal((await sendTurn(id, bob, nothing(rack))).status, 200);
-    const taken = Date.now();
+    const { body } = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const invited = Date.now();
     const answered = await waiting;
-    assert.ok(Date.now() - taken < 1000, "as soon as it's taken");
+    assert.ok(Date.now() - invited < 1000, "as soon as it's made");
     assert.equal(answered.status, 200);
     assert.equal(answered.headers.get("cache-control"), "no-store");
     assert.equal(answered.headers.get("access-control-allow-origin"), GAME_SITE);
-    assert.equal(answered.body.game.turnCount, 1);
-    assert.equal(answered.body.game.turn, 0, "Ada's turn now");
-    assert.deepEqual(answered.body.board.board, { ap: 5 });
-    assert.ok(answered.body.tiles, "with her own tiles");
+    assert.deepEqual(answered.body.games[0], { ...body.game, you: 1 });
+    assert.ok(answered.body.version > offered);
+
+    // Ada waits; Bob accepts.
+    const adas = call(`/games?after=${await versionOf(ada)}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await call(`/games/${body.game.id}/accept`, bob, {
+      method: "POST",
+      body: JSON.stringify({ team: "orcs" }),
+    });
+    const accepted = Date.now();
+    const withBob = (answered: { body: { games: { id: string }[] } }) =>
+      answered.body.games.find((game) => game.id === body.game.id) as any;
+    assert.equal(withBob(await adas).players[1].team, "orcs");
+    assert.ok(Date.now() - accepted < 1000, "as soon as it's accepted");
+
+    // Ada waits; Bob takes his turn.
+    const { rack } = (await call(`/games/${body.game.id}`, bob)).body.tiles;
+    const adasTurn = call(`/games?after=${await versionOf(ada)}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await sendTurn(body.game.id, bob, nothing(rack));
+    const moved = Date.now();
+    assert.equal(withBob(await adasTurn).turnCount, 1);
+    assert.ok(Date.now() - moved < 1000, "as soon as it's taken");
+
+    // Ada waits on another invitation of hers; Bob turns it down.
+    const turnedDown = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "humans",
+    });
+    const adasDecline = call(`/games?after=${await versionOf(ada)}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await call(`/games/${turnedDown.body.game.id}/decline`, bob, {
+      method: "POST",
+    });
+    const declined = Date.now();
+    const { body: last } = await adasDecline;
+    assert.equal(
+      last.games.find((game: any) => game.id === turnedDown.body.game.id)
+        .outcome,
+      "declined",
+    );
+    assert.ok(Date.now() - declined < 1000, "as soon as it's turned down");
+    assert.equal(GAMES_WAIT_MS, 25_000);
   });
 
-  it("a wait with nothing happening ends with nothing to say (204), for the board to ask again; a turn in another game doesn't end it", async () => {
-    base = await serve({ turnWaitMs: 300 });
-    const { id } = await acceptedByBob();
-    const other = await acceptedByBob();
+  it("a wait with nothing happening ends with nothing to say (204), for the game to ask again; a change to someone else's games doesn't end it", async () => {
+    base = await serve({ waitMs: 300 });
     const started = Date.now();
-    const waiting = call(`/games/${id}?after=0`, ada);
+    const waiting = call(`/games?after=${await versionOf(cy)}`, cy);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await sendTurn(other.id, bob, nothing(other.rack));
+    const { id, rack } = await acceptedByBob();
+    await sendTurn(id, bob, nothing(rack));
     const answered = await waiting;
     const held = Date.now() - started;
     assert.ok(held >= 290 && held < 1500, "held for the wait, and no longer");
@@ -628,43 +723,85 @@ describe("the games API", () => {
     assert.equal(answered.headers.get("access-control-allow-origin"), GAME_SITE);
   });
 
-  it("a wait past a count that isn't one is refused; and a game that isn't the player's isn't theirs to wait on either", async () => {
-    const { id } = await acceptedByBob();
+  it("a wait past a point that isn't one is refused; a player who stops waiting leaves nothing listening, and one answered at once doesn't either", async () => {
     for (const after of ["", "-1", "1.5", "one"]) {
-      const refused = await call(`/games/${id}?after=${after}`, ada);
+      const refused = await call(`/games?after=${after}`, ada);
       assert.equal(refused.status, 400, after);
       assert.deepEqual(refused.body, {
         error: "bad-request",
-        message: "That isn't a turn to wait past.",
+        message: "That isn't a point to wait past.",
       });
     }
-    const turns = new EventEmitter();
-    base = await serve({ turns });
-    const notHers = await call(`/games/${id}?after=0`, cy);
-    assert.equal(notHers.status, 404);
-    assert.equal(notHers.body.error, "no-such-game");
-    assert.equal(turns.listenerCount(id), 0, "and nothing left listening");
-  });
-
-  it("a player who stops waiting leaves nothing listening for the turn; one answered at once doesn't either", async () => {
-    const turns = new EventEmitter();
-    base = await serve({ turns });
-    const { id } = await acceptedByBob();
+    const changes = new EventEmitter();
+    let queries = 0;
+    base = await serve({
+      changes,
+      db: {
+        ...db,
+        query: <R extends Row>(text: string, params?: unknown[]) => {
+          queries++;
+          return db.query<R>(text, params);
+        },
+      },
+    });
     const giveUp = new AbortController();
-    const waiting = call(`/games/${id}?after=0`, ada, {
+    const waiting = call(`/games?after=${await versionOf(ada)}`, ada, {
       signal: giveUp.signal,
     }).catch((error: Error) => error.name);
     await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(turns.listenerCount(id), 1, "listening while it waits");
+    assert.equal(changes.listenerCount(ada.id), 1, "listening while it waits");
+    const asked = queries;
     giveUp.abort();
     assert.equal(await waiting, "AbortError");
     await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.equal(turns.listenerCount(id), 0);
-    // Past the count already: answered, and nothing listening after.
-    const { rack } = (await call(`/games/${id}`, bob)).body.tiles;
-    await sendTurn(id, bob, nothing(rack));
-    assert.equal((await call(`/games/${id}?after=0`, ada)).status, 200);
-    assert.equal(turns.listenerCount(id), 0);
+    assert.equal(changes.listenerCount(ada.id), 0);
+    assert.equal(queries, asked, "nothing looked up for a player who's gone");
+    // Past it already: answered, and nothing left listening.
+    await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
+    assert.equal((await call("/games?after=0", ada)).status, 200);
+    assert.equal(changes.listenerCount(ada.id), 0);
+  });
+
+  it("a wait answered by a change leaves no timer running", async () => {
+    base = await serve();
+    const timers = () =>
+      process.getActiveResourcesInfo().filter((kind) => kind === "Timeout")
+        .length;
+    const idle = timers();
+    const waiting = call(`/games?after=${await versionOf(bob)}`, bob);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(timers(), idle + 1, "its timer while it waits");
+    await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
+    assert.equal((await waiting).status, 200);
+    assert.equal(timers(), idle, "stopped once it's answered");
+  });
+
+  it("looks up where the player's games stand before the games themselves: a change landing between the two is in the games, and past the version, so asking again answers at once", async () => {
+    const { id } = await acceptedByBob();
+    // Just before the second of the two lookups, Bob's game moves on.
+    let lookups = 0;
+    base = await serve({
+      db: {
+        ...db,
+        query: async <R extends Row>(text: string, params?: unknown[]) => {
+          if (/max\(g\.change\)|SELECT g\.\*, me\.seat/.test(text)) {
+            if (++lookups === 2) {
+              await db.query(
+                `UPDATE games SET turn_count = turn_count + 1,
+                   change = nextval('game_changes') WHERE id = $1`,
+                [id],
+              );
+            }
+          }
+          return db.query<R>(text, params);
+        },
+      },
+    });
+    const { body } = await call("/games", ada);
+    assert.equal(body.games[0].turnCount, 1, "the change is in the games");
+    const again = await call(`/games?after=${body.version}`, ada);
+    assert.equal(again.status, 200, "and past the version");
+    assert.ok(again.body.version > body.version);
   });
 
   it("takes a turn: the rack topped back up, the board kept for both players, and the other player's turn", async () => {

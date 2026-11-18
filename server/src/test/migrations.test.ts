@@ -147,6 +147,8 @@ describe("migrate", () => {
         ["outcome", "text", "YES", null],
         // The board as the last turn left it.
         ["board_state", "jsonb", "YES", null],
+        // When it last changed: one sequence for every game.
+        ["change", "bigint", "NO", "nextval('game_changes'::regclass)"],
       ]);
       assert.deepEqual(await columns("game_players"), [
         ["game_id", "text", "NO", null],
@@ -166,6 +168,16 @@ describe("migrate", () => {
       await db.query(
         "INSERT INTO games (id, board, creation_method) VALUES ('g1', 0, 'custom')",
       );
+      // Each game numbered on from the last, by the same sequence.
+      await db.query(
+        "INSERT INTO games (id, board, creation_method) VALUES ('g0', 0, 'custom')",
+      );
+      const changes = (
+        await db.query<{ change: string }>(
+          "SELECT change FROM games ORDER BY change",
+        )
+      ).rows.map((row) => Number(row.change));
+      assert.equal(changes[1], changes[0]! + 1);
       const seat = (game: string, seat: number, account: string) =>
         db.query(
           "INSERT INTO game_players (game_id, seat, account_id) VALUES ($1, $2, $3)",

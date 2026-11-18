@@ -2693,6 +2693,33 @@ is later than the original, which starts the next action at the done
 while the last one's reactions may still be playing: the user asked for
 each action to play in full (2026-11-16).
 
+### Pushes (iOS build, partly traced 2026-11-16)
+
+The original heard of its games changing through Apple's push
+notifications, handled by `-[itacticsAppDelegate handleNotification:foreground:]`
+(imp `0x2a6391`). It reads the push's game id and robot id (`strtoll`),
+then looks at the navigation controller's visible view controller:
+
+- **A board** (`CocosViewController`) showing the push's game (the
+  current game id at `0x7d6fb8`, with the flag at `0x7fe67c` bit 0
+  clear) calls `gotoGame` (`0x26130c`): the game opens again, so its last
+  turn plays back.
+- **The games list** (`GamesViewController`) only calls two functions on
+  a global object (`0x29f17c`, and `0x2a78e0` with 0, which `strdup`s a
+  string): it looks like it stores the push's game. How the list then
+  catches up isn't traced.
+- **The main menu** (`MainMenuViewController`) presses its own Games
+  button (`gamesButtonPressed`).
+
+The remake has no pushes. While a player's signed in, the app keeps one
+wait open on the games server (`GET /games?after=<version>`, see the
+README's "Games") and tells whatever's showing as their games change:
+the games list redraws with them; a board opens its game again once the
+opponent's turn is in, or gives way to the games list once the game's
+over; and a board on the opponent's turn asks again whether Next Game
+has somewhere to go. Not ported: the main menu opening the games list
+by itself when one of them changes.
+
 ### The unit bio (confirmed 2026-11-02)
 
 The card of a unit's name, class, stats and help text: `TooltipLayer`. Read

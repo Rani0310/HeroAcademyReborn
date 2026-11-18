@@ -556,6 +556,65 @@ test("createGamesScreen: a fetch still going isn't asked for again", async () =>
   screen.dispose!();
 });
 
+/** Each game row's opponent and its own team's symbol, in the list's order. */
+const shownRows = (findAll: (selector: string) => HTMLElement[]) =>
+  findAll(".games-game").map((row) => [
+    row.querySelector(".games-opponent")!.textContent,
+    row.querySelector(".games-symbol.local")!.getAttribute("src"),
+  ]);
+
+test("createGamesScreen: games it's shown (showGames) take the list's place with no fetch, each team's symbol the one it last loaded", async () => {
+  const { screen, fetches, findAll } = gamesScreen();
+  screen.onShow();
+  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  const cyrano = game({
+    id: "g-2",
+    players: [
+      { seat: 0, nickname: "Ada_99", team: "humans" },
+      { seat: 1, nickname: "Cyrano", team: null },
+    ],
+  });
+  screen.showGames([game(), cyrano]);
+  equal(fetches.length, 1);
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
+    ["Cyrano", "HeroAcademySteam/data/UI/HUM-Symbol-hd.png"],
+  ]);
+  screen.dispose!();
+});
+
+test("createGamesScreen: games it's shown while a fetch is out are as new as the fetch's, or newer - so the fetch brings only its symbols; the next fetch's games count again", async () => {
+  const { screen, fetches, findAll } = gamesScreen();
+  screen.onShow();
+  const cyrano = game({
+    id: "g-2",
+    players: [
+      { seat: 0, nickname: "Ada_99", team: "orcs" },
+      { seat: 1, nickname: "Cyrano", team: null },
+    ],
+  });
+  screen.showGames([game(), cyrano]);
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", UNKNOWN_SYMBOL],
+    ["Cyrano", UNKNOWN_SYMBOL],
+  ]);
+  fetches[0]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
+    ["Cyrano", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
+  ]);
+
+  screen.onShow();
+  fetches[1]!({ games: [game()], symbols: SYMBOLS });
+  await settle();
+  deepEqual(shownRows(findAll), [
+    ["Bob-the-Brave", "HeroAcademySteam/data/UI/OR-Symbol-hd.png"],
+  ]);
+  screen.dispose!();
+});
+
 test("createGamesScreen: games that couldn't be fetched say why, and leave the list as it was", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, fetches, find, sections } = gamesScreen();

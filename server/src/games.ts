@@ -117,6 +117,34 @@ export async function startGame(
   return { ok: true, game: (await findGame(db, creatorId, id))! };
 }
 
+/**
+ * Where `accountId`'s games stand: the highest change among them (see
+ * migration 7), or 0 with none. It only goes up, and goes up as any of
+ * them changes - a game started with them, accepted, declined, or a turn
+ * taken in it.
+ */
+export async function gamesVersion(
+  db: Queryable,
+  accountId: string,
+): Promise<number> {
+  const { rows } = await db.query<{ version: string | null }>(
+    `SELECT max(g.change) AS version
+     FROM games g JOIN game_players p ON p.game_id = g.id
+     WHERE p.account_id = $1`,
+    [accountId],
+  );
+  return Number(rows[0]!.version ?? 0);
+}
+
+/** The accounts playing in game `id`, for each to hear it's changed. */
+export async function playersOf(db: Queryable, id: string): Promise<string[]> {
+  const { rows } = await db.query<{ account_id: string }>(
+    `SELECT account_id FROM game_players WHERE game_id = $1 ORDER BY seat`,
+    [id],
+  );
+  return rows.map((row) => row.account_id);
+}
+
 /** Every game `accountId` is playing in, the latest turn (or newest game) first. */
 export function listGames(db: Database, accountId: string): Promise<Game[]> {
   return gamesOf(db, accountId, null);
@@ -257,6 +285,7 @@ export async function takeTurn(
     await tx.query(
       `UPDATE games SET current_turn_player = 1 - current_turn_player,
          turn_count = turn_count + 1, last_turn_at = now(),
+         change = nextval('game_changes'),
          board_state = jsonb_build_object(
            'seat', $2::int, 'board', $3::jsonb,
            'start', board_state->'board', 'actions', $4::jsonb)
@@ -298,10 +327,15 @@ export async function acceptGame(
   team: string,
   tiles: Tiles,
 ): Promise<AnswerResult> {
+  // The game changes with it (games.change).
   const { rows } = await db.query(
-    `UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
-     FROM games g
-     WHERE ${INVITED_STILL} RETURNING p.seat`,
+    `WITH accepted AS (
+       UPDATE game_players p SET team = $3, rack = $4::jsonb, deck = $5::jsonb
+       FROM games g
+       WHERE ${INVITED_STILL} RETURNING p.game_id
+     )
+     UPDATE games SET change = nextval('game_changes')
+     WHERE id IN (SELECT game_id FROM accepted) RETURNING id`,
     [
       id,
       accountId,
@@ -324,7 +358,8 @@ export async function declineGame(
   id: string,
 ): Promise<AnswerResult> {
   const { rows } = await db.query(
-    `UPDATE games SET is_complete = true, outcome = 'declined'
+    `UPDATE games SET is_complete = true, outcome = 'declined',
+       change = nextval('game_changes')
      WHERE id = $1 AND EXISTS (
        SELECT 1 FROM game_players p, games g WHERE ${INVITED_STILL}
      ) RETURNING id`,

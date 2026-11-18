@@ -34,9 +34,10 @@ import {
   lookUpPlayer,
   openOnlineGame,
   sendOnlineTurn,
-  waitForTurn,
   startOnlineGame,
+  waitForGames,
   type Answer,
+  type OnlineGame,
   type OpenedGame,
 } from "./online.js";
 import {
@@ -58,11 +59,12 @@ import { listenForPresses, playPressSound } from "./sound.js";
 export const BEGIN_BATTLE_SOUND = "sound/UI_Front_End_Begin_Battle.mp3";
 
 /**
- * How long a board waiting for its opponent's turn leaves it before asking
- * the server again, after a wait that failed (the server out of reach,
- * say). Ours: the original heard of a turn through Apple's pushes.
+ * How long the watch on the player's games (watchGames) leaves it before
+ * asking the server again, after a wait that failed (the server out of
+ * reach, say). Ours: the original heard of its games through Apple's
+ * pushes.
  */
-export const TURN_WAIT_RETRY_MS = 5_000;
+export const GAMES_WAIT_RETRY_MS = 5_000;
 
 /**
  * Wires up index.html and shows the screen its address names, with
@@ -107,6 +109,7 @@ export function startApp(
     player = result.player;
     rememberPlayer(result.player);
     rememberTokens(result.tokens);
+    watchGames();
     return undefined;
   };
 
@@ -196,6 +199,7 @@ export function startApp(
     if (failure.signedOut) {
       player = null;
       forgetPlayer();
+      stopWatchingGames();
     }
   };
 
@@ -218,73 +222,85 @@ export function startApp(
     );
 
   /**
-   * While game `id`'s board is up on the opponent's turn: waits on the
-   * server for theirs - a turn past `after` - and once it's in, opens the
-   * game again in the board's place, with no slide, so the turn plays
-   * back: what the original's board does when a push says the game it
-   * shows has had a turn (iOS handleNotification:foreground:, 0x2a6391,
-   * calling gotoGame). A wait that ran out asks again at once; one that
-   * failed, TURN_WAIT_RETRY_MS later; signed out, it stops, and the player
-   * is forgotten. Answers a function that stops waiting.
+   * The player's games, as the server last gave them to watchGames: null
+   * until it has, or once they've signed out.
    */
-  const watchForTurn = (id: string, after: number): (() => void) => {
-    const stop = new AbortController();
-    const watch = async () => {
+  let latestGames: OnlineGame[] | null = null;
+  /** The screens up that show the player's games, each told as they change. */
+  const gamesListeners = new Set<(games: OnlineGame[]) => void>();
+  /** The watch on the player's games (watchGames), while it runs. */
+  let watching: AbortController | null = null;
+
+  /**
+   * While a player's signed in, keeps their games as the server has them -
+   * waited on the server for, each time any of them changes (started,
+   * accepted, declined, a turn taken), from before the first - and tells
+   * the screens showing them. Ours, for the original's pushes (iOS
+   * handleNotification:foreground:, 0x2a6391), whose board opens its game
+   * again for a push about it (re/README.md "Pushes"). A wait that ran out
+   * asks again at once; one that failed, GAMES_WAIT_RETRY_MS later; signed
+   * out, it stops (signOutIf).
+   */
+  const watchGames = () => {
+    // Started signed out only: at the start, or signing in.
+    const stop = (watching = new AbortController());
+    void (async () => {
+      let version = 0;
       for (;;) {
-        const answer = await waitForTurn(
+        const answer = await waitForGames(
           browserSignInDeps(),
-          id,
-          after,
+          version,
           stop.signal,
         );
         if (stop.signal.aborted) return;
-        if (answer.ok && answer.value) {
-          opened.set(id, answer.value);
-          void stack.replace({ screen: "game", id });
-          return;
+        if (answer.ok) {
+          if (answer.value) {
+            ({ version, games: latestGames } = answer.value);
+            for (const listener of [...gamesListeners]) listener(latestGames);
+          }
+          continue;
         }
-        if (!answer.ok) {
-          signOutIf(answer);
-          if (answer.signedOut) return;
-          await pause(TURN_WAIT_RETRY_MS);
-          if (stop.signal.aborted) return;
-        }
+        signOutIf(answer);
+        if (answer.signedOut) return;
+        await pause(GAMES_WAIT_RETRY_MS);
+        if (stop.signal.aborted) return;
       }
-    };
-    void watch();
-    return () => stop.abort();
+    })();
+  };
+
+  /** Stops watching the player's games (watchGames), and forgets them. */
+  const stopWatchingGames = () => {
+    watching?.abort();
+    watching = null;
+    latestGames = null;
   };
 
   /**
-   * Next Game, from a board on the opponent's turn: the player's first game
-   * on their own turn, as the original takes the first in its list
-   * (0x419cf0), from the server's list of their games - an invitation to
-   * answer among them; the board's own isn't, being on the opponent's - or
-   * null if there's none, or no list to be had. Going there fetches it
+   * Next Game, from game `id`'s board on the opponent's turn: the player's
+   * first other game on their own turn, as the original takes the first
+   * in its list (0x419cf0), from the games watchGames last had - an
+   * invitation to answer among them - or null if there's none (or none
+   * had yet: the board asks again as they come in). Going there fetches it
    * behind "Loading Game..." and opens it in the board's place, as the
    * original swaps its board's game (0x47f490); one that can't be fetched,
    * or is over by then, leaves the board as it is.
    */
-  const nextGame = async (): Promise<(() => void) | null> => {
-    const answer = await listOnlineGames(browserSignInDeps());
-    if (!answer.ok) {
-      signOutIf(answer);
-      return null;
-    }
-    const next = answer.value.find(
-      (game) => !game.complete && game.turn === game.you,
-    );
-    if (!next) return null;
-    return () =>
-      void (async () => {
-        const game = await fetchGame(next.id);
-        if (typeof game === "string") return;
-        const to = openRoute(game);
-        if (typeof to === "string") return;
-        opened.set(next.id, game);
-        void stack.replace(to);
-      })();
-  };
+  const nextGameFrom =
+    (id: string) => async (): Promise<(() => void) | null> => {
+      const next = latestGames?.find(
+        (game) => game.id !== id && !game.complete && game.turn === game.you,
+      );
+      if (!next) return null;
+      return () =>
+        void (async () => {
+          const game = await fetchGame(next.id);
+          if (typeof game === "string") return;
+          const to = openRoute(game);
+          if (typeof to === "string") return;
+          opened.set(next.id, game);
+          void stack.replace(to);
+        })();
+    };
 
   /** What a board's own buttons do: back, and Next Challenge's swap. */
   const boardActions = {
@@ -292,8 +308,12 @@ export function startApp(
     replaceWith: (next: Route) => void stack.replace(next),
   };
 
-  const createGames = (signedIn: Player) =>
-    createGamesScreen(
+  /**
+   * The games list for `signedIn`, shown the player's games as they change
+   * (watchGames) while it's on top.
+   */
+  const createGames = (signedIn: Player) => {
+    const screen = createGamesScreen(
       template("games-template"),
       signedIn,
       {
@@ -343,6 +363,17 @@ export function startApp(
       },
       playPressSound,
     );
+    const { onShow } = screen;
+    // A screen always comes off the top (onHide) before it's let go.
+    return {
+      ...screen,
+      onShow: () => {
+        gamesListeners.add(screen.showGames);
+        onShow();
+      },
+      onHide: () => gamesListeners.delete(screen.showGames),
+    };
+  };
 
   const create = async (route: Route): Promise<Screen> => {
     switch (route.screen) {
@@ -358,6 +389,7 @@ export function startApp(
             logOut: () => {
               player = null;
               forgetPlayer();
+              stopWatchingGames();
             },
           },
           playPressSound,
@@ -378,12 +410,6 @@ export function startApp(
         // games list in its place.
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
-        // On the opponent's turn the board waits for theirs (watchForTurn):
-        // from the start, if it opens on it, or from the turn it sends.
-        let stopWatching = () => {};
-        const watchFrom = (turnCount: number) => {
-          stopWatching = watchForTurn(route.id, turnCount);
-        };
         const board = await hud.during(
           createBoardScreen(
             template("board-template"),
@@ -400,7 +426,7 @@ export function startApp(
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
               yourTurn: game.game.turn === game.game.you,
-              nextGame,
+              nextGame: nextGameFrom(route.id),
               // Submit, behind "Submitting..." as the original's is: the
               // rack topped back up, or what went wrong.
               submit: (turn) =>
@@ -410,10 +436,7 @@ export function startApp(
                     "Submitting...",
                   )
                   .then((answer) => {
-                    if (answer.ok) {
-                      watchFrom(answer.value.game.turnCount);
-                      return answer.value.tiles;
-                    }
+                    if (answer.ok) return answer.value.tiles;
                     signOutIf(answer);
                     return answer.message;
                   }),
@@ -422,12 +445,34 @@ export function startApp(
             startBoard,
           ),
         );
-        if (game.game.turn !== game.game.you) watchFrom(game.game.turnCount);
+        // As the player's games change (watchGames): once the opponent has
+        // taken their turn, or the game's over, the board opens again - the
+        // turn played back, or the games list in its place - as the
+        // original opens its game again when a push for it comes in;
+        // otherwise its Next Game may have somewhere to go.
+        const reopen = (games: OnlineGame[]) => {
+          const listed = games.find((one) => one.id === route.id);
+          const moved =
+            listed !== undefined &&
+            (listed.complete ||
+              (listed.turn === listed.you &&
+                listed.turnCount > game.game.turnCount));
+          if (moved) {
+            gamesListeners.delete(changed);
+            void stack.replace({ screen: "game", id: route.id });
+          }
+          return moved;
+        };
+        const changed = (games: OnlineGame[]) => {
+          if (!reopen(games)) board.gamesChanged?.();
+        };
+        // Games that came in while it was fetched and built count too.
+        if (!(latestGames && reopen(latestGames))) gamesListeners.add(changed);
         const { dispose } = board;
         return {
           ...board,
           dispose: () => {
-            stopWatching();
+            gamesListeners.delete(changed);
             dispose?.();
           },
         };
@@ -538,6 +583,8 @@ export function startApp(
     "popstate",
     (event) => void stack.popState(event.state),
   );
+  // Signed in from before, the player's games are watched from the start.
+  if (player) watchGames();
   const first = routeFromSearch(location.search);
   // Signed out, your games' address opens the home screen, whose Play
   // signs in: the sign-in window can only open for a press.

@@ -236,6 +236,18 @@ const NAME_SIZE = 44;
 const NAME_MIN_SIZE = 12;
 const NAME_FONT = `${NAME_SIZE}px "Blambot Heavy"`;
 
+/** The games screen: a screen that can be shown the player's games as they change. */
+export interface GamesScreen extends Screen {
+  /** Fetches the games afresh (GamesActions.loadGames) and shows them. */
+  onShow(): void;
+  /**
+   * Shows `games` in place of the list's, with no fetch: they've changed
+   * (app.ts's watchGames). Each team's symbol is the one the screen last
+   * loaded.
+   */
+  showGames(games: OnlineGame[]): void;
+}
+
 /** Builds the games screen for `player` from index.html's #games-template. */
 export function createGamesScreen(
   template: HTMLTemplateElement,
@@ -243,7 +255,7 @@ export function createGamesScreen(
   actions: GamesActions,
   pressSound: (name: string) => void,
   options: GamesOptions = {},
-): Screen {
+): GamesScreen {
   const now = options.now ?? Date.now;
   const element = template.content.firstElementChild!.cloneNode(
     true,
@@ -276,7 +288,11 @@ export function createGamesScreen(
     }
   };
 
-  const render = ({ games, symbols }: GamesList) => {
+  // What the list shows: the games told to it later keep its symbols.
+  let shown: GamesList = { games: [], symbols: new Map() };
+  const render = (next: GamesList) => {
+    shown = next;
+    const { games, symbols } = next;
     const symbol = (team: string | null) =>
       (team === null ? undefined : symbols.get(team)) ?? UNKNOWN_SYMBOL;
     list.replaceChildren(
@@ -287,18 +303,25 @@ export function createGamesScreen(
     void document.fonts.load(NAME_FONT).then(fitNames);
   };
   // What the list shows until the games come in: a new player's.
-  render({ games: [], symbols: new Map() });
+  render(shown);
 
   let fetching = false;
   let disposed = false;
+  /**
+   * Games told to the list (showGames) since its fetch went out: as new
+   * as the fetched ones or newer - anything newer than them is told too -
+   * so only the fetch's symbols are taken.
+   */
+  let told = false;
   const refresh = () => {
     if (fetching) return;
     fetching = true;
+    told = false;
     void actions.loadGames().then((answer) => {
       fetching = false;
       if (disposed) return;
       if (typeof answer === "string") toast.show(answer);
-      else render(answer);
+      else render(told ? { ...answer, games: shown.games } : answer);
     });
   };
 
@@ -336,6 +359,10 @@ export function createGamesScreen(
   return {
     element,
     onShow: refresh,
+    showGames: (games) => {
+      told = true;
+      render({ ...shown, games });
+    },
     dispose: () => {
       disposed = true;
       toast.dispose();
