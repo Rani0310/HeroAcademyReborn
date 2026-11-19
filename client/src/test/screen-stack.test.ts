@@ -274,6 +274,18 @@ test("backTo: a screen that isn't on the stack is made afresh and slid in as a p
   equal(history.calls.at(-1), "replace index.html?screen=challenges");
 });
 
+test("backTo: made afresh, it replaces the covered screens under the top too - none is left on the page", async () => {
+  const { disposed, history, slides, stack, shown } = setup();
+  await stack.start(BOARD);
+  await stack.push(NEXT);
+  await stack.backTo(MENU);
+  deepEqual(slides.at(-1), "pop puzzle002->menu");
+  deepEqual(shown(), ["menu"]);
+  deepEqual(disposed, ["puzzle001", "puzzle002"]);
+  deepEqual(history.state, { depth: 1, route: MENU });
+  deepEqual(stack.route, MENU);
+});
+
 test("popState: the browser's forward slides the screen back in, without a new history entry", async () => {
   const { history, slides, stack, shown } = setup();
   await stack.start(HOME);

@@ -1488,10 +1488,7 @@ test("startApp: a board on the opponent's turn opens again in its place once the
     equal(games.at(-1), replayed);
     equal(replayed.changes, 1);
     equal(waiting.changes, 1, "the old board isn't told any more");
-    equal(
-      server.requests.filter((r) => r.url === "/games/g-1").length,
-      2,
-    );
+    equal(server.requests.filter((r) => r.url === "/games/g-1").length, 2);
   } finally {
     server.restore();
   }
@@ -1673,6 +1670,44 @@ test("startApp: a finished game's Rematch, from your games, opens the team picke
     await settle();
     await settle();
     ok(!loadingShown());
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(location.search, "?screen=games");
+    equal(game.stops, 1);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a Rematch! from a finished game's board opened by its address leaves no board behind - it's stopped, and your games are all that's on the page", async () => {
+  mock.method(Math, "random", () => 0);
+  const fetchG1 = fetchesOfG1({
+    game: wonBy(1),
+    tiles: ADAS_TILES,
+    board: LAST_TURN,
+  });
+  const server = fakeGamesServer((method, url) =>
+    method === "POST" && url === "/games"
+      ? Response.json({ game: BOBS_GAME }, { status: 201 })
+      : url === "/games"
+        ? Response.json({ games: [wonBy(1)], version: 1 })
+        : fetchG1(method, url),
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    const game = games.at(-1)!;
+    game.load();
+    await settle();
+    game.options.rematch!();
+    await settle();
+    deepEqual(frame(), [
+      "board (covered)",
+      'new-game "Invite Bob-the-Brave to play again"',
+    ]);
+    (top().querySelector(".select-team-create") as HTMLElement).click();
+    await settle();
+    await settle();
     deepEqual(frame(), [`games "Ada_99's Games"`]);
     equal(location.search, "?screen=games");
     equal(game.stops, 1);

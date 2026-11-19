@@ -219,7 +219,9 @@ export class ScreenStack {
 
   /**
    * Replaces the whole stack with `route`'s screen, made afresh and slid in
-   * as a pop, in the top screen's history entry.
+   * as a pop, in the top screen's history entry. Every screen it replaces
+   * leaves the page - the covered ones under the top too, or they'd stay
+   * on it, still running (a board's victory theme playing on).
    */
   async #popToFresh(route: Route): Promise<void> {
     const top = this.#top;
@@ -229,9 +231,13 @@ export class ScreenStack {
     screen.onShow?.();
     await this.#animate(top.screen.element, screen.element, "pop");
     screen.onShown?.();
-    this.#drop(top);
+    for (const entry of this.#entries) this.#drop(entry);
     this.#entries = [{ depth: top.depth, route, screen }];
-    this.#history.replaceState({ depth: top.depth, route }, "", routeUrl(route));
+    this.#history.replaceState(
+      { depth: top.depth, route },
+      "",
+      routeUrl(route),
+    );
   }
 
   /**
