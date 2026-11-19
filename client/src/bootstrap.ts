@@ -213,11 +213,11 @@ export interface GameOptions {
   rng?: Rng;
   /**
    * An online game's Submit: sends a turn the player has confirmed (behind
-   * the app's "Submitting..."), answering with their rack topped back up,
-   * or what to tell them if it couldn't be sent. Without it, the board has
-   * no Submit.
+   * the app's "Submitting..."), answering with their rack topped back up
+   * and, if the turn ended the game, how it went for them - or what to
+   * tell them if it couldn't be sent. Without it, the board has no Submit.
    */
-  submit?: (turn: Turn) => Promise<Tiles | string>;
+  submit?: (turn: Turn) => Promise<TurnSent | string>;
   /**
    * An online game's: whether it's the player's turn (the default). On the
    * opponent's, the board only looks, its Submit greyed.
@@ -250,6 +250,12 @@ export interface GameOptions {
    * screen (GameController.prepareReplay), then as the turn left it.
    */
   lastTurn?: LastTurn | null;
+  /**
+   * An online game that's over: how it went for the player, which its
+   * board shows (GameController.endMatch) once its last turn has played
+   * back. Its board opens on nobody's turn: `yourTurn` false.
+   */
+  ending?: MatchEnding;
   /** The challenge tests' window on the board - see GameController's BoardObserver. */
   observer?: BoardObserver;
   /**
@@ -259,6 +265,17 @@ export interface GameOptions {
    * loads, and its back button loads the page's data-back.
    */
   screen?: BoardScreen;
+}
+
+/** How an online match ended for the player at the board. */
+export type MatchEnding = "victory" | "defeat";
+
+/** What an online game's Submit answers with once its turn's been taken - see GameOptions.submit. */
+export interface TurnSent {
+  /** The player's rack, topped back up, and what's left of their deck. */
+  tiles: Tiles;
+  /** How the game went for the player if the turn ended it; null if it goes on. */
+  ending: MatchEnding | null;
 }
 
 /**
@@ -458,7 +475,7 @@ export async function startGame(
    * Cancel, with no warning. Submit ends the turn and sends it; Cancel
    * just closes it.
    */
-  const confirmSubmit = (send: (turn: Turn) => Promise<Tiles | string>) => {
+  const confirmSubmit = (send: (turn: Turn) => Promise<TurnSent | string>) => {
     const victory = game.wins(
       options.opponentHolding ?? true,
       options.turnNumber ?? 1,
@@ -478,7 +495,9 @@ export async function startGame(
           void send(game.endTurnToSend()).then((sent) => {
             if (typeof sent === "string") ask(sent);
             else {
-              game.turnSent(sent);
+              game.turnSent(sent.tiles);
+              // A turn that won (or lost) the game: its ending, at once.
+              if (sent.ending) game.endMatch(sent.ending);
               askForNextGame();
             }
           });
@@ -705,6 +724,7 @@ export async function startGame(
   if (options.tiles) game.dealTiles(options.tiles.rack, options.tiles.deck);
   else if (matchBoard !== undefined) game.dealOpeningHand();
   if (options.lastTurn) game.prepareReplay(options.lastTurn);
+  if (options.ending) game.endMatch(options.ending);
   if (options.yourTurn === false) askForNextGame();
   loading?.done();
   ui.log(`Loaded ${challengeId}.`);

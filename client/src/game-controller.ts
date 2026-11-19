@@ -797,6 +797,19 @@ const GAME_OVER_EFFECT_PUPPETS: Record<"victory" | "defeat", string[]> = {
   defeat: ["Effects/Defeated01", "Effects/DefeatedTextProgrammatic"],
 };
 
+/**
+ * The celebration an online match plays as it ends (GameController's
+ * endMatch): the original's picks for a match (0x481f30, the same six
+ * names in the iOS build from 0xd96be) - a won match's own burst, with
+ * the challenge one's speed lines, stars and shockwave and none of its
+ * lift, and the banner that types out VICTORY_EFFECT_MESSAGE ("You are
+ * victorious"); a lost one's the same as a lost challenge's.
+ */
+const MATCH_OVER_EFFECT_PUPPETS: Record<"victory" | "defeat", string[]> = {
+  victory: ["Effects/Victory01", "Effects/VictoryTextProgrammatic"],
+  defeat: GAME_OVER_EFFECT_PUPPETS.defeat,
+};
+
 const REVIVE_BACK_ENTITY = "reviveBackEffect";
 const REVIVE_FRONT_ENTITY = "reviveFrontEffect";
 
@@ -1891,6 +1904,12 @@ export class GameController {
    * and it's the opponent's. Null on any other board, which has none.
    */
   #submit: "ready" | "waiting" | null;
+  /**
+   * How an online match ended for this player, once endMatch has said:
+   * held while a turn's still being played back, and the board's ending
+   * (gameOver) once it's played. Null until then, and on any other board.
+   */
+  #matchEnding: "victory" | "defeat" | null = null;
   /** Whether Submit is being held right now - bootstrap.ts sets this from the pointer. */
   #submitPressed = false;
   /** Submit's art: plain, held, greyed, and the glow over it - loaded by start() on a board that has the button. */
@@ -2333,7 +2352,10 @@ export class GameController {
       ...([this.#civ, this.#enemyCiv].some((civ) => civ?.name === ORCS)
         ? [ORC_STOMP_EFFECT]
         : []),
-      ...Object.values(GAME_OVER_EFFECT_PUPPETS).flat(),
+      // An online game's board ends as a match, any other as a challenge.
+      ...Object.values(
+        this.#submit ? MATCH_OVER_EFFECT_PUPPETS : GAME_OVER_EFFECT_PUPPETS,
+      ).flat(),
       ...this.#trainPuppetPaths(),
       ...(this.game.premiumTiles.some((t) =>
         isTeleporterSquare(this.game, t.x, t.y),
@@ -4839,12 +4861,16 @@ export class GameController {
     this.#stopGameOverLoops();
     this.#celebrations.clear();
     // The one moment this challenge is beaten - marked here, on the edge,
-    // rather than every frame the celebration is up.
-    if (outcome === "victory") markCompleted(this.challengeId);
+    // rather than every frame the celebration is up. A match's ending
+    // (endMatch) beats no challenge, and has its own puppets.
+    const match = this.#matchEnding !== null;
+    if (outcome === "victory" && !match) markCompleted(this.challengeId);
     this.#announcedGameOver = outcome;
     this.onGameOver?.(outcome);
     void Promise.all(
-      GAME_OVER_EFFECT_PUPPETS[outcome].map((path) =>
+      (match ? MATCH_OVER_EFFECT_PUPPETS : GAME_OVER_EFFECT_PUPPETS)[
+        outcome
+      ].map((path) =>
         this.#loadCastEffectPuppet(path, /* direct */ true),
       ),
     ).then((puppets) => {
@@ -5307,6 +5333,8 @@ export class GameController {
     this.#replay = null;
     this.#fastForwardPressed = false;
     this.loadBoard(end);
+    // A finished game's ending waited for this (endMatch).
+    if (this.#matchEnding) this.game.gameOver = this.#matchEnding;
   }
 
   /**
@@ -5433,6 +5461,22 @@ export class GameController {
   }
 
   /**
+   * An online match is over, `outcome` for this player as the server
+   * decided it, and its board celebrates: the original's FUN_00482260,
+   * which starts as the answer to a winning turn comes back (0x47e030) and
+   * as the playing back of a finished game's last turn ends (0x4841ca). It
+   * is a challenge's ending (#syncGameOverEffects) with the match's own
+   * puppets (MATCH_OVER_EFFECT_PUPPETS): the board's music stops, the
+   * winner's units cheer and the loser's slump, and nothing on the board
+   * acts again. A turn being played back plays to its end first - or
+   * until it's fast-forwarded (#endReplay).
+   */
+  endMatch(outcome: "victory" | "defeat"): void {
+    this.#matchEnding = outcome;
+    if (!this.#replay) this.game.gameOver = outcome;
+  }
+
+  /**
    * Which Submit art this frame shows, and its glow: greyed until it can be
    * pressed (submitEnabled - and so once the turn's sent); otherwise held
    * while pressed, and - once the player's out of AP - with the glow over
@@ -5446,12 +5490,11 @@ export class GameController {
     const glowing = this.submitEnabled && this.game.ap === 0;
     if (!glowing) this.#submitGlowStartMs = null;
     else this.#submitGlowStartMs ??= nowMs;
-    const image =
-      !this.submitEnabled
-        ? (disabled ?? normal)
-        : this.#submitPressed
-          ? (pressed ?? normal)
-          : normal;
+    const image = !this.submitEnabled
+      ? (disabled ?? normal)
+      : this.#submitPressed
+        ? (pressed ?? normal)
+        : normal;
     return {
       image,
       overlay:
@@ -6435,9 +6478,14 @@ export class GameController {
    * front of the board's (Game's, priority 3) and the back button's (a
    * Button, priority 0). bootstrap.ts starts no press while it's true, and
    * the desktop's unit bio stays down (see mouseOverUnitBio).
+   *
+   * Never a match's (endMatch): a won match brings up no card (its
+   * celebration, FUN_00482260, only adds puppets), so its board, waiting
+   * on nobody's turn, stays as touchable as the opponent's turn leaves it,
+   * back button and all.
    */
   get boardLocked(): boolean {
-    return this.game.gameOver === "victory";
+    return this.game.gameOver === "victory" && this.#matchEnding === null;
   }
 
   /** @returns whether there's a move/attack to undo - never once the challenge is won, which can't be taken back (the wheel hides its undo arrow) */

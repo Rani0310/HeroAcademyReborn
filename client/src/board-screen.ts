@@ -34,6 +34,7 @@ export type BoardGame = Pick<
   | "turnNumber"
   | "opponentHolding"
   | "lastTurn"
+  | "ending"
   | "nextGame"
 >;
 

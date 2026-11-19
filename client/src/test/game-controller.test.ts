@@ -2398,6 +2398,10 @@ beforeEach(() => {
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
       }
+      // A won match's burst: the same, in a picture of its own.
+      if (url.endsWith("/Effects/Victory01.Puppet")) {
+        return CELEBRATION_XML.replace("test/body.png", "test/match.png");
+      }
       const font = /\/(\w+flyout|BigNotify)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
@@ -10207,6 +10211,101 @@ test("the next action waits while a body's still going down: a walk onto one wai
   deepEqual(at(unit("archer")), [2, 3]);
   advance(20);
   deepEqual(at(unit("archer")), [1, 3]);
+});
+
+// --- an online match's ending ------------------------------------------------
+
+/** The units' art, and the won match's burst's. */
+const MATCH_ART = { ...PUPPET_ART, "test/match.png": { w: 10, h: 10 } };
+
+test("an online board loads a match's celebration before play starts, and a challenge's board a challenge's", async () => {
+  const fetched = recordFetches();
+  const loaded = (path: string) =>
+    fetched.some((url) => url.endsWith(`/${path}.Puppet`));
+  await board(STANDARD, {}, {}, [], {}, [], { submit: "ready" });
+  ok(loaded("Effects/Victory01"), "a won match's burst");
+  ok(loaded("Effects/VictoryTextProgrammatic"), "and banner");
+  ok(loaded("Effects/Defeated01"), "a lost one's");
+  equal(loaded("Effects/VictoryChallenge01"), false, "not a challenge's");
+  fetched.length = 0;
+  await board();
+  ok(loaded("Effects/VictoryChallenge01"));
+  equal(loaded("Effects/Victory01"), false);
+});
+
+test("a match won (endMatch): its own burst goes up with its theme and the board's music stops, the winner's units cheer and the loser's slump - and it beats no challenge, nor locks the board", async () => {
+  const { game, frames, unit, clip, advance } = await board(
+    WINNABLE,
+    {},
+    {},
+    [],
+    MATCH_ART,
+    ["knight", "archer", "orc"],
+    { submit: "waiting", player: 1 },
+  );
+  game.endMatch("victory");
+  equal(game.game.gameOver, "victory");
+  advance(10);
+  // Its puppets are filled in once their load settles.
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(10);
+  equal(pictureOf(frames.at(-1)!.gameOverEffects[0]!.pose), "match-hd.png");
+  ok(heard(THEME));
+  ok(stopped.some(isFile(FIELD)));
+  // The away side (the player's) won.
+  equal(clip(unit("orc")), "Cheer");
+  equal(clip(unit("knight")), "Defeated");
+  equal(isCompleted("test"), false);
+  equal(game.boardLocked, false);
+});
+
+test("a match lost: the defeat's burst, and it's the other side cheering", async () => {
+  const { game, frames, unit, clip, advance } = await board(
+    WINNABLE,
+    {},
+    {},
+    [],
+    MATCH_ART,
+    ["knight", "archer", "orc"],
+    { submit: "waiting", player: 1 },
+  );
+  game.endMatch("defeat");
+  advance(10);
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(10);
+  equal(pictureOf(frames.at(-1)!.gameOverEffects[0]!.pose), "body-hd.png");
+  equal(clip(unit("knight")), "Cheer");
+  equal(clip(unit("orc")), "Defeated");
+});
+
+test("a finished game's ending waits for its last turn to play back, then goes up - at once if it's fast-forwarded", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance } = await awayBoard(
+    STANDARD,
+    {},
+    ["knight", "archer"],
+    MATCH_ART,
+  );
+  game.prepareReplay(turn);
+  game.endMatch("defeat");
+  equal(game.game.gameOver, null, "not set up to play");
+  game.startReplay();
+  advance(310);
+  equal(game.game.gameOver, null, "nor playing");
+  advance(310);
+  equal(game.replaying, false);
+  equal(game.game.gameOver, "defeat", "but once it's played");
+  // Started on the next frame, filled in once its puppets' load settles.
+  advance(10);
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(advance(10).gameOverEffects.length, 1);
+
+  const skipped = await awayBoard();
+  skipped.game.prepareReplay(turn);
+  skipped.game.endMatch("victory");
+  skipped.game.startReplay();
+  skipped.game.skipReplay();
+  equal(skipped.game.game.gameOver, "victory");
 });
 
 // --- big-attack banners ------------------------------------------------------

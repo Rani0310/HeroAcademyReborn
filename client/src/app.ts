@@ -23,6 +23,7 @@ import {
   createGamesScreen,
   FAILED_TO_LOAD_GAME,
   FAILED_TO_RETRIEVE,
+  matchEnding,
   openRoute,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
@@ -414,6 +415,12 @@ export function startApp(
         // games list in its place.
         const game = await gameFor(route);
         if (!game) return createGames(signedIn);
+        // Whether the board knows its game's over: opened finished, or
+        // ended by its own Submit - whose answer can come after the watch
+        // has heard (the server tells it once the turn's taken), so a turn
+        // still being sent holds the watch's word on it.
+        let over = game.game.complete;
+        let sending = false;
         const board = await hud.during(
           createBoardScreen(
             template("board-template"),
@@ -429,7 +436,11 @@ export function startApp(
                 undefined,
               tiles: game.tiles!,
               lastTurn: game.board as unknown as LastTurn | null,
-              yourTurn: game.game.turn === game.game.you,
+              // A finished game is nobody's turn (the original's turn
+              // check, 0x45a780, asks for the player's status 1, and a
+              // finished game's is 2): its last turn, then its ending.
+              yourTurn: !over && game.game.turn === game.game.you,
+              ending: matchEnding(game.game) ?? undefined,
               // For whether a turn wins ("Submit Victory!"): the one
               // being played, and the server's word on the opponent's
               // tiles.
@@ -437,18 +448,28 @@ export function startApp(
               opponentHolding: game.opponentHolding,
               nextGame: nextGameFrom(route.id),
               // Submit, behind "Submitting..." as the original's is: the
-              // rack topped back up, or what went wrong.
-              submit: (turn) =>
-                hud
+              // rack topped back up and, for a turn that ended the game,
+              // how it went - or what went wrong.
+              submit: (turn) => {
+                sending = true;
+                return hud
                   .during(
                     sendOnlineTurn(browserSignInDeps(), route.id, turn),
                     "Submitting...",
                   )
                   .then((answer) => {
-                    if (answer.ok) return answer.value.tiles;
+                    sending = false;
+                    if (answer.ok) {
+                      over = answer.value.game.complete;
+                      return {
+                        tiles: answer.value.tiles,
+                        ending: matchEnding(answer.value.game),
+                      };
+                    }
                     signOutIf(answer);
                     return answer.message;
-                  }),
+                  });
+              },
             },
             boardActions,
             startBoard,
@@ -456,14 +477,15 @@ export function startApp(
         );
         // As the player's games change (watchGames): once the opponent has
         // taken their turn, or the game's over, the board opens again - the
-        // turn played back, or the games list in its place - as the
-        // original opens its game again when a push for it comes in;
-        // otherwise its Next Game may have somewhere to go.
+        // turn played back, then (won) its ending or (declined) the games
+        // list in its place - as the original opens its game again when a
+        // push for it comes in; otherwise its Next Game may have somewhere
+        // to go.
         const reopen = (games: OnlineGame[]) => {
           const listed = games.find((one) => one.id === route.id);
           const moved =
             listed !== undefined &&
-            (listed.complete ||
+            ((listed.complete && !over && !sending) ||
               (listed.turn === listed.you &&
                 listed.turnCount > game.game.turnCount));
           if (moved) {

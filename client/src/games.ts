@@ -31,7 +31,7 @@ export const NOT_BUILT = new Map([
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
   ["store", "The store isn't built yet."],
-  ["finished", "Looking back at a finished game isn't built yet."],
+  ["finished", "Looking back at a declined game isn't built yet."],
 ]);
 
 /** The original's failedToFetchGame alert: the game couldn't be fetched. */
@@ -42,16 +42,29 @@ export const FAILED_TO_LOAD_GAME =
  * Where an opened game goes, as the original's gotoGame sends it: an
  * invitation the player hasn't answered (no team picked yet) to the team
  * picker to accept it (gotoAcceptScreen), and a game still going to its
- * board - to play on their turn, to look at on the opponent's - or what
- * stops it: a finished game, which isn't built.
+ * board - to play on their turn, to look at on the opponent's - as is a
+ * won one, its last turn played back and then its ending (matchEnding);
+ * or what stops it: a declined game, which isn't built.
  */
 export function openRoute({
   game,
   tiles,
 }: Pick<OpenedGame, "game" | "tiles">): Route | string {
-  if (game.complete) return NOT_BUILT.get("finished")!;
+  if (game.complete && game.outcome !== "won") {
+    return NOT_BUILT.get("finished")!;
+  }
   if (tiles === null) return { screen: "invitation", id: game.id };
   return { screen: "game", id: game.id };
+}
+
+/**
+ * How `game` ended for the player asking - won or lost, as the original
+ * reads it off the server's game (0x459db0: its end reason for the local
+ * player, 2 for "you defeated") - or null for a game that wasn't won.
+ */
+export function matchEnding(game: OnlineGame): "victory" | "defeat" | null {
+  if (game.outcome !== "won") return null;
+  return game.winner === game.you ? "victory" : "defeat";
 }
 
 /**

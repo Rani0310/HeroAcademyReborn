@@ -289,7 +289,9 @@ screen. The board is a screen of the stack too - see below.
   alone, so the tile stays private; an undo takes its action back off),
   for the opponent's game to play back; the topped-up rack comes out of
   the door, and Submit
-  greys out with the board only to look at. Out of AP, Submit's glow
+  greys out with the board only to look at - and when the server says the
+  turn won the game, the board celebrates there and then (see "Winning
+  and losing"). Out of AP, Submit's glow
   pulses, as the original's does. On the opponent's turn (once a turn's
   sent, or opened on theirs), if another of the player's games is on
   theirs, Next Game stands in Submit's place instead (the original's
@@ -311,7 +313,12 @@ screen. The board is a screen of the stack too - see below.
   the line under it counting the other games with that player. A won
   game says "you defeated" to its winner and "you were defeated by" to
   the other player; a declined one, "your invitation was declined by" or
-  "you declined to compete with". A finished game, Customize Your Team (the store) and the other
+  "you declined to compete with". A won game opens its board on nobody's
+  turn (the original's turn check, `0x45a780`, wants the player's status
+  1, and a finished game's is 2): its last turn played back, then its
+  ending, the player's victory or defeat; a board up on the opponent's
+  turn when they win it opens again the same way. A declined game,
+  Customize Your Team (the store) and the other
   buttons show a "not built yet" toast. Not
   built yet: the original keeps a section's tab in sight as the list
   scrolls, and says how a game given up ended (until the server records
@@ -611,8 +618,7 @@ server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:
 Postgres's LISTEN/NOTIFY would be the way to share them.
 
-Not yet: matchmaking, the end of a game on the board (the celebration,
-and opening a finished game), Rematch, Resign, and a cap on how
+Not yet: matchmaking, Rematch, Resign, and a cap on how
 many games a player can have going (the original had one, but its number
 was set by its server, which is gone).
 
@@ -1024,6 +1030,25 @@ PlaySound tag on its Play clip), so it arrives on that beat instead of
 landing on the animation as it starts. A loss gets no card: in the
 shipped puzzles losing is a scripted concede rather than a dead end, and
 the board's back button is always in the corner.
+
+An online match ends with the same celebration from its own puppets
+(the original's `0x481f30`, the same names in the iOS build): a won
+match's burst is `Effects/Victory01` - the challenge burst plus its speed
+lines, stars and shockwave, with none of its lift - under the banner that
+types out "You are victorious" (`VictoryTextProgrammatic`); a lost one's
+is a lost challenge's. It starts where the original's `FUN_00482260`
+does: as the answer to the winning turn comes back (`0x47e030`), and, for
+a finished game's board, as its last turn finishes playing back or is
+fast-forwarded (`0x4841ca`) - both told by the server, which decided who
+won (`GameController.endMatch`). The winner's units cheer and the
+loser's slump, the board's music stops, and nothing on the board acts
+again, but there's no card: the board's back button and Next Game still
+answer, as nothing in the original's match celebration covers them, and
+no challenge is marked complete. Not built yet: the "You were awarded
+1 taunt!" line it puts up after a long enough game (taunts), Rematch
+(the button a finished game's board shows, `0x481210`), and the dock's
+units joining in (the original's celebration poses the local player's
+rack too; the remake's, a challenge's included, only the board's).
 
 Two more details worth knowing:
 

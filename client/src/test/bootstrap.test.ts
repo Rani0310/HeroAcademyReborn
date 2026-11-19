@@ -2,7 +2,7 @@ import { test, before, after, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 
 import { startGame } from "../bootstrap.js";
-import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { GameOptions, RunningGame, TurnSent } from "../bootstrap.js";
 import type { GameController } from "../game-controller.js";
 import type { DomUI } from "../dom-ui.js";
 import type { PuzzleData } from "../types.js";
@@ -209,6 +209,11 @@ class FakeController {
   turnSent(tiles: unknown) {
     this.sent.push(`sent, then ${JSON.stringify(tiles)}`);
     this.submitState = "waiting";
+  }
+  /** Told in both lists: a Submit's answer ends it (sent), as does a finished game's opening (lifecycle). */
+  endMatch(outcome: string) {
+    this.sent.push(`ended in ${outcome}`);
+    this.lifecycle.push(`ended in ${outcome}`);
   }
   async start() {
     this.started = true;
@@ -590,6 +595,32 @@ test("an online game's board: played from the player's own side against the oppo
   fresh.running.stop();
 });
 
+test("a finished online game's board: its ending told once its last turn's set up to play back (which it waits for)", async () => {
+  const lastTurn = {
+    seat: 1,
+    start: null,
+    actions: [{ kind: "swap" as const, slot: 0 }],
+    board: { units: [], ap: 3 } as never,
+  };
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    lastTurn,
+    yourTurn: false,
+    ending: "defeat",
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(game.lifecycle, [
+    "start",
+    'deal {"rack":["axe"],"deck":[]}',
+    `replay ${JSON.stringify(lastTurn)}`,
+    "ended in defeat",
+  ]);
+  running.stop();
+});
+
 test("a match on a board the file doesn't have: fails to load, saying which", async () => {
   await rejects(
     start({ matchBoard: 7, civName: "orcs" }),
@@ -874,7 +905,10 @@ test("on the player's own turn, a next game is asked about once their turn's sen
       matchBoard: 1,
       civName: "orcs",
       tiles: { rack: ["axe"], deck: [] },
-      submit: async () => ({ rack: ["axe"], deck: [] }),
+      submit: async () => ({
+        tiles: { rack: ["axe"], deck: [] },
+        ending: null,
+      }),
       nextGame: async () => {
         asks++;
         return answers.shift()!;
@@ -900,7 +934,11 @@ test("on the player's own turn, a next game is asked about once their turn's sen
       yourTurn: false,
       submit: async () => "never",
       nextGame: () => new Promise((resolve) => (answer = resolve)),
-      screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+      screen: {
+        element: boardScreen(),
+        leave: () => {},
+        replaceWith: () => {},
+      },
     });
     late.running.stop();
     answer(() => {});
@@ -1004,7 +1042,7 @@ test("Submit with no AP left asks with no warning", async () => {
 test("Submit Turn ends the turn and sends it, with its sound; the rack that comes back goes on the board", async () => {
   const restore = withFonts();
   try {
-    let answer!: (tiles: { rack: string[]; deck: string[] } | string) => void;
+    let answer!: (sent: TurnSent | string) => void;
     const turns: unknown[] = [];
     const { running, game, input, shown, press } = await onlineBoard((turn) => {
       turns.push(turn);
@@ -1018,7 +1056,7 @@ test("Submit Turn ends the turn and sends it, with its sound; the rack that come
     equal(shown(), false);
     deepEqual(game.sent, ["turn ended"]);
     deepEqual(turns, [{ rack: ["axe"], returned: [], board: { ap: 2 } }]);
-    answer({ rack: ["axe", "witch"], deck: [] });
+    answer({ tiles: { rack: ["axe", "witch"], deck: [] }, ending: null });
     await settle();
     deepEqual(game.sent, [
       "turn ended",
@@ -1038,7 +1076,7 @@ test("Submit on a turn that wins the game asks to confirm with Submit Victory! a
       await onlineBoard(
         async (turn) => {
           turns.push(turn);
-          return { rack: ["axe"], deck: [] };
+          return { tiles: { rack: ["axe"], deck: [] }, ending: "victory" };
         },
         { turnNumber: 7, opponentHolding: false },
       );
@@ -1053,9 +1091,12 @@ test("Submit on a turn that wins the game asks to confirm with Submit Victory! a
     press("submit");
     deepEqual(played, ["HeroAcademySteam/data/sound/Game_Submit_Round.mp3"]);
     await settle();
+    // The server's word that it won: the board's ending, once the rack's
+    // come back.
     deepEqual(game.sent, [
       "turn ended",
       'sent, then {"rack":["axe"],"deck":[]}',
+      "ended in victory",
     ]);
     equal(turns.length, 1);
     running.stop();
@@ -1076,9 +1117,9 @@ test("Submit on a turn that wins the game asks to confirm with Submit Victory! a
 test("a turn that can't be sent asks again, saying why", async () => {
   const restore = withFonts();
   try {
-    const answers: (string | { rack: string[]; deck: string[] })[] = [
+    const answers: (string | TurnSent)[] = [
       "Failed to connect to the server.\nPlease try again later.",
-      { rack: ["axe"], deck: [] },
+      { tiles: { rack: ["axe"], deck: [] }, ending: null },
     ];
     const { running, game, input, shown, message, press } = await onlineBoard(
       async () => answers.shift()!,

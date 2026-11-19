@@ -1015,6 +1015,7 @@ test("startApp: a game's row fetches the game behind Loading Game..., then opens
       tiles: ADAS_TILES,
       lastTurn: null,
       yourTurn: true,
+      ending: undefined,
       turnNumber: 1,
       opponentHolding: false,
     });
@@ -1088,7 +1089,8 @@ test("startApp: a game's Submit sends the turn to the games server behind Submit
     });
     const tiles = { rack: ["axe", "witch", "spear"], deck: [] };
     answer(Response.json({ game: { ...BOBS_GAME, turn: 1 }, tiles }));
-    deepEqual(await sent, tiles);
+    // The game goes on: no ending.
+    deepEqual(await sent, { tiles, ending: null });
     await settle();
     ok(!loadingShown());
 
@@ -1159,7 +1161,7 @@ test("startApp: a game that can't be opened says why on your games: the server f
           tiles: ADAS_TILES,
           board: null,
         }),
-      "Looking back at a finished game isn't built yet.",
+      "Looking back at a declined game isn't built yet.",
       true,
     ],
     [
@@ -1241,6 +1243,7 @@ test("startApp: a game's address fetches the game and opens its board, fielding 
       tiles: ADAS_TILES,
       lastTurn: LAST_TURN,
       yourTurn: true,
+      ending: undefined,
       turnNumber: 5,
       opponentHolding: true,
     });
@@ -1551,6 +1554,145 @@ test("startApp: once a board's game is over - turned down, say - the games list 
       deepEqual(frame(), [`games "Ada_99's Games"`], String(loads));
     } finally {
       console.error = logError;
+      server.restore();
+    }
+  }
+  clearStorage();
+  setSearch("");
+});
+
+/** Bob's game from Ada's side, won - by `winner` - on Bob's second turn. */
+const wonBy = (winner: number) => ({
+  ...WAITING_ON_BOB,
+  turn: 1,
+  turnCount: 2,
+  complete: true,
+  outcome: "won",
+  winner,
+});
+
+test("startApp: a won game opens its board on nobody's turn, its last turn played back, then its ending - the player's victory or defeat - and the watch's word that it's over doesn't open it again", async () => {
+  for (const [winner, ending] of [
+    [1, "victory"],
+    [0, "defeat"],
+  ] as const) {
+    const watch = heldWaits();
+    const won = wonBy(winner);
+    const server = fakeGamesServer(
+      fetchesOfG1({ game: won, tiles: ADAS_TILES, board: LAST_TURN }),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const game = games.at(-1)!;
+      deepEqual(
+        [game.options.yourTurn, game.options.ending, game.options.lastTurn],
+        [false, ending, LAST_TURN],
+      );
+      game.load();
+      await settle();
+      watch.send([won], 1);
+      await settle();
+      equal(games.at(-1), game, ending);
+      deepEqual(frame(), ["board"]);
+    } finally {
+      server.restore();
+    }
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a Submit that wins answers with the player's victory, and the board stays up for it - the watch's word that the game's over, before the answer or after, doesn't open it again", async () => {
+  const watch = heldWaits();
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer(
+    (method, url) =>
+      url === "/games/g-1"
+        ? Response.json({
+            game: BOBS_TURN_TAKEN.game,
+            tiles: ADAS_TILES,
+            board: LAST_TURN,
+          })
+        : new Promise((resolve) => (answer = resolve)),
+    watch.wait,
+  );
+  try {
+    await startSignedIn("?screen=game&id=g-1", ADA);
+    await settle();
+    const game = games.at(-1)!;
+    equal(game.options.yourTurn, true);
+    game.load();
+    await settle();
+    const sent = game.options.submit!({
+      rack: ["axe", null, null],
+      returned: [],
+      board: { ap: 0 },
+      actions: [],
+    });
+    await settle();
+    // Told before the answer's in, as it can be.
+    const won = { ...wonBy(1), turn: 0, turnCount: 3 };
+    watch.send([won], 1);
+    await settle();
+    equal(games.at(-1), game, "not while it's sending");
+    answer(Response.json({ game: won, tiles: ADAS_TILES }));
+    deepEqual(await sent, { tiles: ADAS_TILES, ending: "victory" });
+    watch.send([won], 2);
+    await settle();
+    equal(games.at(-1), game, "nor once it's sent");
+    deepEqual(frame(), ["board"]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a board on the opponent's turn whose game they win opens again: the winning turn played back, then the player's defeat - opened on their turn, or come to it by the player's own Submit", async () => {
+  for (const submits of [false, true]) {
+    const watch = heldWaits();
+    const g1 = fetchesOfG1(
+      submits
+        ? { game: BOBS_TURN_TAKEN.game, tiles: ADAS_TILES, board: LAST_TURN }
+        : { game: WAITING_ON_BOB, tiles: ADAS_TILES, board: null },
+      { game: wonBy(0), tiles: ADAS_TILES, board: LAST_TURN },
+    );
+    const server = fakeGamesServer(
+      (method, url) =>
+        url === "/games/g-1/turn"
+          ? Response.json({
+              game: { ...WAITING_ON_BOB, turnCount: 3 },
+              tiles: ADAS_TILES,
+            })
+          : g1(method, url),
+      watch.wait,
+    );
+    try {
+      await startSignedIn("?screen=game&id=g-1", ADA);
+      await settle();
+      const waiting = games.at(-1)!;
+      waiting.load();
+      await settle();
+      if (submits) {
+        const sent = await waiting.options.submit!({
+          rack: ["axe", null, null],
+          returned: [],
+          board: { ap: 0 },
+          actions: [],
+        });
+        deepEqual(sent, { tiles: ADAS_TILES, ending: null });
+      }
+      watch.send([wonBy(0)], 1);
+      await settle();
+      const lost = games.at(-1)!;
+      notEqual(lost, waiting, String(submits));
+      deepEqual(
+        [lost.options.yourTurn, lost.options.ending, lost.options.lastTurn],
+        [false, "defeat", LAST_TURN],
+      );
+    } finally {
       server.restore();
     }
   }

@@ -8,6 +8,7 @@ import {
   FAILED_TO_RETRIEVE,
   lastMoveText,
   listRows,
+  matchEnding,
   NOT_BUILT,
   openRoute,
   rowArt,
@@ -832,7 +833,7 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
     [...NOT_BUILT.values()],
     [
       ...expected.map(([, message]) => message),
-      "Looking back at a finished game isn't built yet.",
+      "Looking back at a declined game isn't built yet.",
     ],
   );
   screen.dispose!();
@@ -891,7 +892,7 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
   equal(find(".toast").textContent, "");
 });
 
-test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team; an invitation they haven't answered, to the team picker; a finished game, nowhere yet", () => {
+test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team, as does a won game; an invitation they haven't answered, to the team picker; a declined game, nowhere yet", () => {
   const tiles = { rack: ["axe"], deck: [] };
   for (const turn of [0, 1]) {
     deepEqual(openRoute({ game: game({ id: "g-5", turn }), tiles }), {
@@ -906,7 +907,17 @@ test("openRoute: a game still going goes to its board - to play on the player's 
       { screen: "invitation", id: "g-6" },
     );
   }
-  const finished = "Looking back at a finished game isn't built yet.";
+  // Won, by either side: its board, to see how.
+  for (const winner of [0, 1]) {
+    deepEqual(
+      openRoute({
+        game: game({ id: "g-7", complete: true, outcome: "won", winner }),
+        tiles,
+      }),
+      { screen: "game", id: "g-7" },
+    );
+  }
+  const finished = "Looking back at a declined game isn't built yet.";
   equal(openRoute({ game: game({ complete: true }), tiles }), finished);
   // A declined invitation is finished, not still to answer.
   equal(
@@ -917,6 +928,20 @@ test("openRoute: a game still going goes to its board - to play on the player's 
     finished,
   );
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
+});
+
+test("matchEnding: a won game is the player's victory if they're its winner, their defeat if not; any other game has no ending", () => {
+  for (const you of [0, 1]) {
+    const won = (winner: number) =>
+      matchEnding(game({ you, complete: true, outcome: "won", winner }));
+    equal(won(you), "victory");
+    equal(won(1 - you), "defeat");
+  }
+  equal(matchEnding(game({})), null);
+  equal(
+    matchEnding(game({ complete: true, outcome: "declined", winner: null })),
+    null,
+  );
 });
 
 test('createGamesScreen: the header\'s Create Game, "Create Your First Game" and "Start a Game!"\'s Create Game all open Create Game, with the press sound', () => {

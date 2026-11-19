@@ -2802,7 +2802,51 @@ match's is this check's.
   status (`+0x1c`) at 2 (`0x47e030`, setting `+0xa84` bit 3); as a replay
   ends (`0x4841ca`) on a game that's over (`+0xa68`, or the server's game
   `+0xa0`); and when a Resign goes through (`0x47f170`: `+0xa68` = 1, the
-  HUD refreshed, a defeat; a failure says "Failed to resign.").
+  HUD refreshed, a defeat; a failure says "Failed to resign."). Traced
+  2026-11-18:
+  - **Won** (`0x459db0`) is the server's word, not the board's: the
+    server game's record for the local player has end reason (`+0x20`)
+    2, "you defeated". (For 5 it compares player names; not read
+    further.)
+  - **What it does.** It stops the background music (behind the setting
+    at `0x59f25c`). It makes the puppets if there are none yet
+    (`0x481f30(won, challenge, tutorial)`, where "challenge" is
+    `Game+0xa8c` and `+0xa88` both at least 0). A won tutorial gets
+    `Effects/TutorialEnd01` with `TutorialEndTextProgrammatic`. A won
+    challenge gets `VictoryChallenge01` with
+    `VictoryTextProgrammaticChallenge`. A won match gets `Victory01` with
+    `VictoryTextProgrammatic`. Any loss gets `Defeated01` with
+    `DefeatedTextProgrammatic`. The iOS build has the same six names in
+    the same order (`0xd96be`-`0xd9a30`).
+  - **Where they go.** The burst sits at half the window's size, the
+    banner is its child at z 10, and the burst goes on the scene at
+    z 1000. Neither takes touches: the puppet builder (`0x49a710`, and
+    its `0x498a80` and `0x498e80`) registers no touch delegate. Both are
+    made visible and play their Play (anim 0x1e) from the start.
+  - **Taunts.** From a long enough match (turn counter `+0xa80` at least
+    the setting at `0x59f310`), outside a challenge, it awards taunts: 2
+    for a win and 1 for a loss, or the settings at `0x59f308` and
+    `0x59f30c`. It shows "You were awarded 1 taunt!" or "You were
+    awarded %d taunts!" (a `BigNotify.fnt` label or a TTF one, scaling in
+    elastically as it fades in) on the burst at z 11000.
+  - **The units.** Every unit on the board (`game+0x9c`) and in the local
+    player's rack (`+0x1c`) is posed, except one knocked out (9), gone
+    (10) or with type flag `+0x199` bit 4. The winner's seat (won ? the
+    local player : the other) cheers (anim 0x29), and the rest get a
+    Defeated variant (`0x449220`, 0x2a).
+  - **The 5s call.** With `+0xa84` bit 8 it runs a 5s `CCCallFunc` to
+    `0x482b20`, which is a bare `ret`.
+- **A finished game is nobody's turn.** The turn check (`0x45a780`) in a
+  match asks `0x40ec90`, which wants the local player's server status 1;
+  a finished game's is 2. So the HUD (`0x481210`) greys Submit, or shows
+  Next Game when another game is on the player's turn, and shows Rematch
+  (`+0x144`) once the status is neither 0 nor 1, or `+0xa68` is set. The
+  end of every turn (`0x45a030` -> `0x45a880`) sets `+0xa68` once
+  there's a winner, and a replay's end (`0x48414c`) hides the AP wheel
+  while `+0xa68` is set. Not traced: whether that flag is set for a
+  finished game opened later. Game vtable `+0x24`, which the replay's
+  end (`0x457e00`) calls while it's clear, is undo (`0x4577f0`), not
+  the end of a turn.
 - `FUN_0045a880`, which the end of a turn calls with the winner, builds an
   analytics record ("P0 health", "P1 health", "Winner", "Tiles
   remaining"). Not ported.
@@ -2814,9 +2858,14 @@ both players' racks and decks as it keeps them, and ends the game won
 (rather than taking an end reason from the client); a side's pool there
 is its crystals (`<VictoryUnit/>`), which is the same on every shipped
 board. The board asks it before sending (`GameController.wins`), told by
-the server only whether the opponent still holds a unit. Not ported: the
-shared-chest guard (every game deals split chests), the celebration and
-Resign (rounds of their own).
+the server only whether the opponent still holds a unit. The celebration
+is `GameController.endMatch` (the match's puppets in
+`MATCH_OVER_EFFECT_PUPPETS`, the rest a challenge's ending), told by
+the server's answer to the winning turn, or by a finished game's
+`outcome` and `winner` as its replay ends; such a game opens on
+nobody's turn. Not ported: the shared-chest guard (every game deals
+split chests), the taunt award, posing the rack's units, hiding the
+wheel, Rematch and Resign.
 
 ### The unit bio (confirmed 2026-11-02)
 
