@@ -142,6 +142,20 @@ test("routeFromSearch/routeUrl: an invitation to answer, by its game's id; witho
   deepEqual(routeFromSearch("?screen=invitation"), { screen: "home" });
 });
 
+test("routeFromSearch/routeUrl: a rematch's team picker, by the finished game's id and its opponent, which reads back; without either, home; its back goes to that game's board", () => {
+  const route = { screen: "rematch", id: "g 1", opponent: "Bob the Brave" } as const;
+  equal(
+    routeUrl(route),
+    "index.html?screen=rematch&id=g%201&opponent=Bob%20the%20Brave",
+  );
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]), route);
+  deepEqual(routeFromSearch("?screen=rematch&id=g1"), { screen: "home" });
+  deepEqual(routeFromSearch("?screen=rematch&opponent=Bob"), {
+    screen: "home",
+  });
+  deepEqual(parentRoute(route), { screen: "game", id: "g 1" });
+});
+
 test("parentRoute: a match goes home", () => {
   deepEqual(parentRoute({ screen: "match", board: 0, team: "humans" }), {
     screen: "home",

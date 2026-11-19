@@ -82,6 +82,7 @@ import type {
   DoorDraw,
   SubmitButtonDraw,
   NextGameButtonDraw,
+  RematchButtonDraw,
   ReplayDraw,
   GameOverEffectDraw,
   TileFlightDraw,
@@ -1441,6 +1442,33 @@ export function submitGlowAlpha(ms: number): number {
   return 1 - (1 - SUBMIT_GLOW_LOW) * fade;
 }
 
+/** How long Rematch's glow waits before it shows: 3 s (the 3.0 at 0x52c218, 0x481539; 0xd939c). */
+export const REMATCH_GLOW_DELAY_SECONDS = 3;
+/** How long it then takes to fade in, from nothing to full: 1 s (0x48151e; 0xd93e2). */
+export const REMATCH_GLOW_FADE_IN_SECONDS = 1;
+/** How long each half of its pulse takes after that: 0.8 s (the 0.8 at 0x52c274, 0x4814e4; 0xd94a0). */
+export const REMATCH_GLOW_HALF_SECONDS = 0.8;
+/** How faint the pulse fades to: 127 of 255 (0x481506; 0xd9404). */
+export const REMATCH_GLOW_LOW = 127 / 255;
+
+/**
+ * The glow's opacity `ms` after Rematch came up: nothing for 3 s, up to
+ * full over the next second, then down to half and back, 0.8 s each way,
+ * round and round (0x4814b0: from opacity 0, Sequence(Delay(3), Show,
+ * FadeTo(1, 255), Repeat(Sequence(FadeTo(0.8, 127), FadeTo(0.8, 255)),
+ * 100000)) - a repeat that outlasts any game).
+ */
+export function rematchGlowAlpha(ms: number): number {
+  const delay = REMATCH_GLOW_DELAY_SECONDS * 1000;
+  const fadeIn = REMATCH_GLOW_FADE_IN_SECONDS * 1000;
+  if (ms < delay) return 0;
+  if (ms < delay + fadeIn) return (ms - delay) / fadeIn;
+  const half = REMATCH_GLOW_HALF_SECONDS * 1000;
+  const t = ((ms - delay - fadeIn) % (2 * half)) / half;
+  const fade = t <= 1 ? t : 2 - t;
+  return 1 - (1 - REMATCH_GLOW_LOW) * fade;
+}
+
 /**
  * Owns the running game: state, rendering, and the puzzle script engine.
  * Every player-visible action (clicking a tile, hitting undo) is one
@@ -1934,6 +1962,16 @@ export class GameController {
     normal: HTMLImageElement | null;
     pressed: HTMLImageElement | null;
   } = { normal: null, pressed: null };
+  /** Whether Rematch is being held right now - bootstrap.ts sets this from the pointer. */
+  #rematchPressed = false;
+  /** Rematch's art, plain and held, and its glow (UI/RematchButton.png, made at 0x47a83e and 0xd1656; RematchButton01Overlay.png, 0x47a913) - loaded with Submit's. */
+  #rematchImages: {
+    normal: HTMLImageElement | null;
+    pressed: HTMLImageElement | null;
+    overlay: HTMLImageElement | null;
+  } = { normal: null, pressed: null, overlay: null };
+  /** When Rematch came up, for its glow (rematchGlowAlpha), or null until it has. */
+  #rematchShownMs: number | null = null;
   /** The chest as the server dealt it, so a turn can say which tiles went back in through the door. */
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
@@ -2594,7 +2632,7 @@ export class GameController {
     this.#backButtonImages = { normal, pressed };
   }
 
-  /** Loads Submit's art, and Next Game's in its place - see #submitImages and #nextGameImages - on a board that has the button. A missing piece warns; with no plain art there's no button. */
+  /** Loads Submit's art, Next Game's in its place and Rematch's - see #submitImages, #nextGameImages and #rematchImages - on a board that has the button. A missing piece warns; with no plain art there's no button. */
   async #loadSubmitButtonArt(): Promise<void> {
     if (!this.#submit) return;
     const load = async (file: string) => {
@@ -2602,17 +2640,34 @@ export class GameController {
       if (!img) console.warn(`Submit-button art not found: "${file}"`);
       return img;
     };
-    const [normal, pressed, disabled, overlay, next, nextPressed] =
-      await Promise.all([
-        load("UI_SubmitButton.png"),
-        load("UI_SubmitButton_Pressed.png"),
-        load("UI_SubmitButtonDis.png"),
-        load("UI_SubmitButtonOverlay.png"),
-        load("UI/NextGameButton.png"),
-        load("UI/NextGameButton_Pressed.png"),
-      ]);
+    const [
+      normal,
+      pressed,
+      disabled,
+      overlay,
+      next,
+      nextPressed,
+      rematch,
+      rematchPressed,
+      rematchOverlay,
+    ] = await Promise.all([
+      load("UI_SubmitButton.png"),
+      load("UI_SubmitButton_Pressed.png"),
+      load("UI_SubmitButtonDis.png"),
+      load("UI_SubmitButtonOverlay.png"),
+      load("UI/NextGameButton.png"),
+      load("UI/NextGameButton_Pressed.png"),
+      load("UI/RematchButton.png"),
+      load("UI/RematchButton_Pressed.png"),
+      load("RematchButton01Overlay.png"),
+    ]);
     this.#submitImages = { normal, pressed, disabled, overlay };
     this.#nextGameImages = { normal: next, pressed: nextPressed };
+    this.#rematchImages = {
+      normal: rematch,
+      pressed: rematchPressed,
+      overlay: rematchOverlay,
+    };
   }
 
   /**
@@ -4268,6 +4323,7 @@ export class GameController {
       backButton: this.#backButtonDraw(),
       submitButton: replaying ? null : this.#submitButtonDraw(nowMs),
       nextGameButton: replaying ? null : this.#nextGameButtonDraw(),
+      rematchButton: this.#rematchButtonDraw(nowMs),
       replay: this.#replayDraw(),
       arrow: this.#arrowDraw(),
       gameOverEffects: this.#gameOverEffectDraws(),
@@ -4870,9 +4926,7 @@ export class GameController {
     void Promise.all(
       (match ? MATCH_OVER_EFFECT_PUPPETS : GAME_OVER_EFFECT_PUPPETS)[
         outcome
-      ].map((path) =>
-        this.#loadCastEffectPuppet(path, /* direct */ true),
-      ),
+      ].map((path) => this.#loadCastEffectPuppet(path, /* direct */ true)),
     ).then((puppets) => {
       // An undo (or a second ending, impossible today) could have landed
       // while these were loading - only fill in the ending still running.
@@ -5116,6 +5170,26 @@ export class GameController {
   /** Holds Next Game down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
   setNextGamePressed(pressed: boolean): void {
     this.#nextGamePressed = pressed;
+  }
+
+  /**
+   * Whether Rematch (the original's GameScene button at +0x144) is up -
+   * bootstrap.ts takes a press on it then: on an online board, once the
+   * game's over and the board shows it (endMatch), as the original shows
+   * it once there's a winner or the player's game is finished (0x481210,
+   * 0xd9014). A replay puts it away until it's done (0x483ea0).
+   */
+  get rematchShown(): boolean {
+    return (
+      this.#submit !== null &&
+      this.#matchEnding !== null &&
+      this.#replay === null
+    );
+  }
+
+  /** Holds Rematch down or lets it go - bootstrap.ts, from the pointer. Only swaps its art. */
+  setRematchPressed(pressed: boolean): void {
+    this.#rematchPressed = pressed;
   }
 
   /**
@@ -5518,6 +5592,31 @@ export class GameController {
     return {
       image: this.#nextGamePressed ? (pressed ?? normal) : normal,
       label: lookupString("Next\nGame"),
+    };
+  }
+
+  /**
+   * Rematch for this frame - held while pressed - with its label, the
+   * string table's "Rematch" (0x521490, 0xd15ca), and its glow
+   * (rematchGlowAlpha) timed from when it came up; null while it's down
+   * (rematchShown) or its art didn't load.
+   */
+  #rematchButtonDraw(nowMs: number): RematchButtonDraw | null {
+    const { normal, pressed, overlay } = this.#rematchImages;
+    if (!this.rematchShown || !normal) return null;
+    // Once up, it stays up: the ending's never taken back, and nothing
+    // plays the turn back again after it (the in-game menu's Replay isn't
+    // built), so the glow starts the once.
+    this.#rematchShownMs ??= nowMs;
+    return {
+      image: this.#rematchPressed ? (pressed ?? normal) : normal,
+      label: lookupString("Rematch"),
+      overlay: overlay
+        ? {
+            image: overlay,
+            alpha: rematchGlowAlpha(nowMs - this.#rematchShownMs),
+          }
+        : null,
     };
   }
 

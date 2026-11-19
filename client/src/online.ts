@@ -209,12 +209,16 @@ export function activeGamesWith(games: OnlineGame[], opponent: string): number {
 
 /**
  * Starts a game against `opponent` with the player fielding `team` (a
- * civs.xml name): the original's Create! (createGameWorker).
+ * civs.xml name): the original's Create! (createGameWorker). With
+ * `rematchOf`, it's a rematch of that finished game with them, and the
+ * server's told so, as the original's rematch request tells it
+ * (createGameRematch: wasRematch and rematchGameID).
  */
 export function startOnlineGame(
   deps: ServerDeps,
   opponent: string,
   team: string,
+  rematchOf?: string,
 ): Promise<Answer<OnlineGame>> {
   return call(
     deps,
@@ -222,7 +226,7 @@ export function startOnlineGame(
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ opponent, team }),
+      body: JSON.stringify({ opponent, team, rematchOf }),
     },
     (body) => (body as { game: OnlineGame }).game,
   );

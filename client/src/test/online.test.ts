@@ -321,6 +321,23 @@ test("startOnlineGame: posts the opponent and the team as JSON, and answers with
   });
 });
 
+test("startOnlineGame: a rematch says which finished game it's a rematch of", async () => {
+  rememberTokens(TOKENS);
+  const { deps, requests } = server(() =>
+    Response.json({ game: GAME }, { status: 201 }),
+  );
+  deepEqual(await startOnlineGame(deps, "Bob-the-Brave", "orcs", "g-1"), {
+    ok: true,
+    value: GAME,
+  });
+  equal(requests[0]!.url, `${SERVER}/games`);
+  deepEqual(JSON.parse(requests[0]!.init.body as string), {
+    opponent: "Bob-the-Brave",
+    team: "orcs",
+    rematchOf: "g-1",
+  });
+});
+
 test("startOnlineGame: a refusal is the server's own words for it", async () => {
   rememberTokens(TOKENS);
   const { deps } = server(() =>

@@ -156,6 +156,9 @@ class FakeController {
     // In Submit's place.
     pixelOnNextGameButton: (x: number, y: number) =>
       x >= 600 && x < 800 && y >= 600,
+    // Over Submit's.
+    pixelOnRematchButton: (x: number, y: number) =>
+      x >= 600 && x < 800 && y >= 500 && y < 600,
     // Where the wheel is: a replay puts the wheel away for it.
     pixelOnFastForward: (x: number, y: number) => x >= 800 && y >= 600,
     pixelToHandSlot: (x: number, y: number) =>
@@ -194,6 +197,11 @@ class FakeController {
   }
   setNextGamePressed(pressed: boolean) {
     this.calls.push(`next game ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether Rematch is up - set by a test. */
+  rematchShown = false;
+  setRematchPressed(pressed: boolean) {
+    this.calls.push(`rematch ${pressed ? "pressed" : "released"}`);
   }
   /** Whether the board has the player winning (GameController.wins) - set by a test - and what each ask of it was given. */
   winning = false;
@@ -863,6 +871,87 @@ test("an online board opened on the opponent's turn asks whether there's a next 
   deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
   equal(goes, 1);
   running.stop();
+});
+
+test("once the game's over, Rematch is up over Submit: pressed and let go on it, it sounds and asks for a rematch; before then, a press there does nothing", async () => {
+  let asked = 0;
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    ending: "victory",
+    submit: async () => "never",
+    rematch: () => asked++,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  game.calls.length = 0;
+  input.down(700, 550);
+  input.up(700, 550);
+  deepEqual(game.calls, [], "not up yet");
+  // Nobody's turn: Submit's waiting, so nothing on the board answers.
+  deepEqual(game.touches, []);
+  game.rematchShown = true;
+  played.length = 0;
+  input.down(700, 550);
+  ok(input.captured());
+  deepEqual(game.calls, ["rematch pressed"]);
+  equal(asked, 0, "not on the press");
+  input.up(700, 550);
+  ok(!input.captured());
+  deepEqual(game.calls, ["rematch pressed", "rematch released"]);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  equal(asked, 1);
+  deepEqual(game.touches, [], "nothing to the board");
+  running.stop();
+});
+
+test("Rematch slid off before it's let go, or the press taken away, asks nothing; on a board with nothing to ask, it only sounds", async () => {
+  let asked = 0;
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    rematch: () => asked++,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  game.rematchShown = true;
+  game.calls.length = 0;
+  input.down(700, 550);
+  input.move(710, 560);
+  deepEqual(game.calls, ["rematch pressed"], "still on it");
+  input.move(300, 300);
+  input.up(300, 300);
+  input.down(700, 550);
+  input.cancel(700, 550);
+  deepEqual(game.calls, [
+    "rematch pressed",
+    "rematch released",
+    "rematch pressed",
+    "rematch released",
+  ]);
+  equal(asked, 0);
+  running.stop();
+
+  const bare = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  bare.game.rematchShown = true;
+  played.length = 0;
+  bare.input.down(700, 550);
+  bare.input.up(700, 550);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  bare.running.stop();
 });
 
 test("Next Game slid off before it's let go, or the press taken away, goes nowhere", async () => {

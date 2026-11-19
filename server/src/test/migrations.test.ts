@@ -151,6 +151,8 @@ describe("migrate", () => {
         ["change", "bigint", "NO", "nextval('game_changes'::regclass)"],
         // The seat that won it.
         ["winner", "integer", "YES", null],
+        // The finished game it's a rematch of.
+        ["rematch_of", "text", "YES", null],
       ]);
       assert.deepEqual(await columns("game_players"), [
         ["game_id", "text", "NO", null],
@@ -212,6 +214,20 @@ describe("migrate", () => {
         /games_won_check/,
       );
       await db.query("UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'");
+      // A rematch of a real game only, and of none once that one's gone.
+      await assert.rejects(
+        db.query("UPDATE games SET rematch_of = 'g2' WHERE id = 'g0'"),
+        /games_rematch_of_fkey/,
+      );
+      await db.query(
+        "INSERT INTO games (id, board, creation_method) VALUES ('g3', 0, 'custom')",
+      );
+      await db.query("UPDATE games SET rematch_of = 'g3' WHERE id = 'g0'");
+      await db.query("DELETE FROM games WHERE id = 'g3'");
+      assert.deepEqual(
+        (await db.query("SELECT rematch_of FROM games WHERE id = 'g0'")).rows,
+        [{ rematch_of: null }],
+      );
       await assert.rejects(seat("g1", 0, "a1"), /game_players_pkey/);
       await assert.rejects(seat("g2", 1, "a1"), /game_players_game_id_fkey/);
       await assert.rejects(

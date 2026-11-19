@@ -2865,7 +2865,92 @@ the server's answer to the winning turn, or by a finished game's
 `outcome` and `winner` as its replay ends; such a game opens on
 nobody's turn. Not ported: the shared-chest guard (every game deals
 split chests), the taunt award, posing the rack's units, hiding the
-wheel, Rematch and Resign.
+wheel, and Resign. Rematch is below.
+
+### Rematch (both builds, traced 2026-11-18)
+
+- **The button.** GameScene's setup makes it on every game's board
+  (Steam `0x47a7f8`, iOS `0xd15ae`): the same Button class as Next Game
+  (Steam `0x428ad0`, iOS `0xfa614`), with `UI/RematchButton.png` plain
+  and `UI/RematchButton_Pressed.png` held, the label "Rematch"
+  (`0x521490`; iOS `0xd15ca`, through the string table) in the HeaderFont
+  at 32 points, in (210, 220, 210) (`0x47a884`; iOS `0xd16c2`), and label
+  insets of 1 point each side and 4 top and bottom (`0x47a7ba`, the 1.0
+  and the 4.0 at `0x52c490`; iOS `0xd15f4`) - Next Game's are 4 and 7. It
+  sits at (winWidth - 41, 65) points, over Submit's (winWidth - 41, 25)
+  (the 41.0 at `0x52c6b8` and the 65.0 at `0x52c6b4`; iOS `0xd1578` and
+  `0xd15a4`), on the scene at z 1001 (`0x47a8d3`; iOS `0xd1704`), above
+  the celebration's burst at z 1000. Its press sound is
+  `Generic_Push_Button.mp3` (`0x47a874`; iOS `0xd16b2`). It starts hidden
+  and disabled. Next Game (iOS `0xd1988`) is at z 1001 too, so it's over
+  the burst as well; Submit is at z 1 (Steam `0x47a4ac`).
+- **The glow.** `RematchButton01Overlay.png` (256x90 at -hd, in `data/`
+  itself, not `data/UI/`), a plain sprite at Rematch's position on z 1002
+  (`0x47a913`; iOS `0xd174e`), hidden.
+- **When it shows.** The HUD update (Steam `0x481210`, iOS `0xd9014`),
+  when it isn't the player's turn to act: Rematch shows unless the game
+  is a local one (`+0xa84` bit 4), once there's a winner (`+0xa68`) or the
+  player's own status is neither 0 nor 1 - a finished game's - and is
+  enabled as it does. A replay hides it, and its glow, until it ends
+  (`0x483ea0`).
+- **The glow's timing.** Each HUD update with Rematch up stops the glow's
+  actions, sets it to opacity 0, and runs `Sequence(DelayTime(3), Show,
+  FadeTo(1, 255), Repeat(Sequence(FadeTo(0.8, 127), FadeTo(0.8, 255)),
+  100000))` (`0x4814b0`-`0x48155e`, the 3.0 at `0x52c218` and the 0.8 at
+  `0x52c274`; iOS `0xd9396`-`0xd9476`, the 0.8 at `0xd94a0`): nothing for
+  3s, a second's fade in, then a pulse to half and back every 1.6s. With
+  Rematch down it's hidden. The HUD update runs on the board's set-game
+  (`0x47d7a5`), the send's answer (`0x47e082`), the wheel and
+  fast-forward (`0x47ebb5`), a Resign (`0x47f1f7`), the end of a replay
+  (`0x484131`), the script's UI show and hide (`0x48535e`), a challenge's
+  result (`0x4a077a`) and `0x481c9b` - so on a finished board, once
+  after the winning turn's answer, or once its replay's over.
+- **The press** (Steam `0x47f450`, iOS `0xd4ff4`): with a game, and not
+  at the cap on games going (Steam `0x4b4b80`, iOS `0x2627bc`: "Too Many
+  Games", "You may only have %d active games at a time.  Finish off some
+  of your opponents first!"), it opens the rematch screen for the game's
+  id. iOS `gotoRematchScreen` (`0x25ed04`) pushes a SelectTeamViewController
+  with `mGameID` and `mType` 5 onto the navigation controller, over the
+  board; Steam calls the menus' `showTeamSelect('0', '<opponent>',
+  false)` (`0x4b2200`), whose rematch flag only changes what's sent.
+- **The picker, type 5** (`viewDidLoad`, `0x2bfc2e`-`0x2c0012`): Create!
+  reads "Rematch!", Cancel stays, the NavBar title is "Rematch", and the
+  heading "Invite %@ to play again" names the opponent from the game
+  record (with their avatar). The games line is a new game's (types 1-3
+  blank it, `0x2c0b38`; type 4 counts the others). Create! puts up
+  "Creating" and runs createGameWorker (the `tbh` at `0x2bcc56`: types 0,
+  3 and 5 alike); Cancel is backButtonPressed (`0x2bcfc0`; only type 4
+  declines), which pops back to the board.
+- **The request** (iOS `createGameRematch`, `0x2600f4`, from
+  createGameWorker's type 5 at `0x2bd2e0`): the game's opponent and the
+  team picked, sent as any new game is (`0x2f8c14`: `invAccount`,
+  `civName`, ...) with `wasRematch` 1 and `rematchGameID` the old game's
+  id (`0x2f8f6e`, `0x2f8f96`; a custom game sends 0 and 0, `0x25fa70`).
+  Its answers are a new game's (gameCreated, failedRequest, notLoggedIn,
+  invalidPlayer, duplicatePlayer, tooManyGames); gameCreated goes back to
+  the games list, where the new game is. Neither field comes back in a
+  game record.
+- **Elsewhere.** The in-game menu (iOS `0x1947cc`, Steam `0x4a78f8`) has a
+  Rematch too. iOS's GameCompleteAlertViewController (`0x28d24c`) - shown
+  by gotoGame (`0x29cb1c`) for a declined game that never got past its
+  first turn (player status 4, turn count under 2), and by
+  processStatusChangeNotifications (`0x29d460`) - says "Declined", "%@
+  declined your invitation.", "Congratulations" / "%@ resigned!", "You
+  beat %@!", "You lost" / "%@ defeated you.", and has its own Rematch
+  (rematchButtonPressed `0x28e870`, "Failed to create rematch" / "Try
+  again later"), View and Dismiss.
+
+Ported: the button, its place over the celebration, its glow and its
+press (`GameController.rematchShown` and `#rematchButtonDraw`, render.ts's
+`#drawRematchButton`), shown once the board shows the game's ending -
+after the winning turn's answer, or once a finished game's replay is
+done. The picker's rematch form is select-team.ts's `rematch`, at its own
+address (`screen=rematch`, with the game's id and the opponent's
+nickname, as a new game's carries the nickname); its back is the game's
+board. The request is `POST /games` with `rematchOf`, which the server
+checks is a finished game between the same two players, and keeps
+(`rematch_of`). Not ported: the cap on games going, the in-game menu's
+Rematch, and the game-complete alert.
 
 ### The unit bio (confirmed 2026-11-02)
 

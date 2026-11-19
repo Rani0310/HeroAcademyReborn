@@ -114,6 +114,10 @@ class ServingTest(unittest.TestCase):
             "/HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
             "/HeroAcademySteam/data/UI/Random-Emblem-hd.png",
             "/HeroAcademySteam/data/UI/TF2a-Emblem-hd.png",
+            # Rematch on a finished game's board, held, and its glow.
+            "/HeroAcademySteam/data/UI/RematchButton-hd.png",
+            "/HeroAcademySteam/data/UI/RematchButton_Pressed-hd.png",
+            "/HeroAcademySteam/data/RematchButton01Overlay-hd.png",
             # A match's address, and the boards it's played on.
             "/index.html?screen=match&board=0&team=humans",
             "/HeroAcademySteam/data/gameboards.xml",

@@ -96,6 +96,13 @@ export interface SelectTeamOptions {
    * counting the others.
    */
   invitation?: boolean;
+  /**
+   * Whether it's a rematch with `opponent` (the original's type 5) rather
+   * than a new game: titled "Rematch", headed "Invite <opponent> to play
+   * again", with Rematch! and Cancel; the games line as a new game's. Not
+   * with `invitation`.
+   */
+  rematch?: boolean;
   /** civs.xml's teams, in its order. */
   teams: Team[];
   /** How many games the player already has going with the opponent, once known (null if it can't be). */
@@ -153,6 +160,12 @@ export function createSelectTeamScreen(
       `${opponent} has invited you to play`;
     find(".select-team-create").textContent = "Accept!";
     find(".select-team-cancel").textContent = "Decline";
+  } else if (options.rematch) {
+    // Type 5: Create! reads Rematch!, and Cancel stays.
+    find(".select-team-title").textContent = "Rematch";
+    find(".select-team-heading").textContent =
+      `Invite ${opponent} to play again`;
+    find(".select-team-create").textContent = "Rematch!";
   } else {
     find(".select-team-heading").textContent = `Start game with ${opponent}`;
   }

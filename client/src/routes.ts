@@ -17,6 +17,12 @@ export type Route =
   | { screen: "game"; id: string }
   /** The team picker answering the invitation to game `id` (the original's gotoAcceptScreen). */
   | { screen: "invitation"; id: string }
+  /**
+   * The team picker for a rematch of the finished game `id` against
+   * `opponent`, from its board's Rematch (the original's
+   * gotoRematchScreen).
+   */
+  | { screen: "rematch"; id: string; opponent: string }
   /** Settings, behind the home screen's gear: the account, and the game's options. */
   | { screen: "settings" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
@@ -52,6 +58,9 @@ export function routeFromSearch(search: string): Route {
   const id = params.get("id");
   if ((screen === "game" || screen === "invitation") && id !== null) {
     return { screen, id };
+  }
+  if (screen === "rematch" && id !== null && opponent !== null) {
+    return { screen, id, opponent };
   }
   if (screen === "settings") return { screen: "settings" };
   if (screen === "challenges") {
@@ -89,6 +98,9 @@ export function routeUrl(route: Route): string {
   if (route.screen === "game" || route.screen === "invitation") {
     return `index.html?screen=${route.screen}&id=${encodeURIComponent(route.id)}`;
   }
+  if (route.screen === "rematch") {
+    return `index.html?screen=rematch&id=${encodeURIComponent(route.id)}&opponent=${encodeURIComponent(route.opponent)}`;
+  }
   if (route.screen === "settings") return "index.html?screen=settings";
   if (route.screen === "match") {
     return `index.html?screen=match&board=${route.board}&team=${encodeURIComponent(route.team)}`;
@@ -106,10 +118,13 @@ export function routeUrl(route: Route): string {
  * division it's in, a division up to the list of divisions, that list (and
  * the games and settings screens, and a match) to the home screen, and the
  * home screen has none. Create Game, a game's board and an invitation go
- * back to the games, and the team picker to Create Game.
+ * back to the games, the team picker to Create Game, and a rematch's to
+ * the board of the game it's a rematch of (the original pushes it over
+ * that board, and its Cancel pops back to it).
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
+  if (route.screen === "rematch") return { screen: "game", id: route.id };
   if (
     route.screen === "create-game" ||
     route.screen === "game" ||

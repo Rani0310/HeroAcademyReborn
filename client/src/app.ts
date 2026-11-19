@@ -44,6 +44,7 @@ import {
 import {
   createSelectTeamScreen,
   type SelectTeamActions,
+  type SelectTeamOptions,
 } from "./select-team.js";
 import { loadCivs } from "./data-loader.js";
 import { lookupString } from "./strings.js";
@@ -170,18 +171,18 @@ export function startApp(
 
   /**
    * The team picker against `opponent` (civs.xml's teams, named from the
-   * string table): a new game's, or an invitation's.
+   * string table): a new game's, an invitation's or a rematch's.
    */
   const createPicker = async (
     opponent: string,
     actions: Omit<SelectTeamActions, "back">,
-    invitation = false,
+    kind: Pick<SelectTeamOptions, "invitation" | "rematch"> = {},
   ) =>
     createSelectTeamScreen(
       template("select-team-template"),
       {
         opponent,
-        invitation,
+        ...kind,
         teams: [...(await loadCivs(PATHS.civs)).values()].map((civ) => ({
           name: civ.name,
           displayName: lookupString(`Civ_${civ.name}_DisplayName`),
@@ -447,6 +448,17 @@ export function startApp(
               turnNumber: game.game.turnCount + 1,
               opponentHolding: game.opponentHolding,
               nextGame: nextGameFrom(route.id),
+              // Rematch, once the game's over: the team picker for a new
+              // game with the same opponent, over the board (the
+              // original's gotoRematchScreen).
+              rematch: () =>
+                void stack.push({
+                  screen: "rematch",
+                  id: route.id,
+                  opponent: game.game.players.find(
+                    (p) => p.seat !== game.game.you,
+                  )!.nickname,
+                }),
               // Submit, behind "Submitting..." as the original's is: the
               // rack topped back up and, for a turn that ended the game,
               // how it went - or what went wrong.
@@ -530,9 +542,34 @@ export function startApp(
                 "Declining",
               ),
           },
-          true,
+          { invitation: true },
         );
       }
+      case "rematch":
+        // As for a new game, the opponent named in the address - the
+        // server checks it's a finished game with them.
+        await menu;
+        return player
+          ? createPicker(
+              route.opponent,
+              {
+                // As the original's createGameRematch: a new game with them,
+                // its create request saying which game it's a rematch of;
+                // then, as gameCreated does, back to the games list.
+                create: (team) =>
+                  thenGamesList(
+                    startOnlineGame(
+                      browserSignInDeps(),
+                      route.opponent,
+                      team,
+                      route.id,
+                    ),
+                    "Creating",
+                  ),
+              },
+              { rematch: true },
+            )
+          : createHome();
       case "create-game":
         // Signed out, as for the games: the home screen in its place.
         return player

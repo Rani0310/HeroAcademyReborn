@@ -36,6 +36,7 @@ export type BoardGame = Pick<
   | "lastTurn"
   | "ending"
   | "nextGame"
+  | "rematch"
 >;
 
 /**

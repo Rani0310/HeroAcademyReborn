@@ -283,11 +283,61 @@ describe("the games API", () => {
     });
   });
 
+  it("starts a rematch of a finished game, against the same opponent, keeping which game it's of", async () => {
+    const first = (await start(ada, { opponent: "Bob-the-Brave", team: "orcs" }))
+      .body.game;
+    await db.query(
+      "UPDATE games SET is_complete = true, outcome = 'won', winner = 0 WHERE id = $1",
+      [first.id],
+    );
+    const { status, body } = await start(bob, {
+      opponent: "Ada_99",
+      team: "humans",
+      rematchOf: first.id,
+    });
+    assert.equal(status, 201);
+    assert.deepEqual(body.game.players, [
+      { seat: 0, nickname: "Bob-the-Brave", team: "humans" },
+      { seat: 1, nickname: "Ada_99", team: null },
+    ]);
+    const { rows } = await db.query(
+      "SELECT rematch_of FROM games WHERE id = $1",
+      [body.game.id],
+    );
+    assert.deepEqual(rows, [{ rematch_of: first.id }]);
+    // And Ada hears of it, as of any game started with her.
+    assert.deepEqual(
+      (await call("/games", ada)).body.games.map((g: { id: string }) => g.id),
+      [body.game.id, first.id],
+    );
+  });
+
+  it("refuses a rematch of a game that isn't a finished one with that opponent, starting nothing", async () => {
+    const going = (await start(ada, { opponent: "Bob-the-Brave", team: "orcs" }))
+      .body.game;
+    const refused = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "orcs",
+      rematchOf: going.id,
+    });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(refused.body, {
+      error: "not-a-rematch",
+      message: "That isn't a finished game of yours with that player.",
+    });
+    assert.equal((await call("/games", ada)).body.games.length, 1);
+  });
+
   it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {
     const cases: [unknown, number, string][] = [
       [{ opponent: "Bob-the-Brave", team: "pirates" }, 400, "no-such-team"],
       [{ opponent: "Bob-the-Brave" }, 400, "bad-request"],
       [{ opponent: 7, team: "humans" }, 400, "bad-request"],
+      [
+        { opponent: "Bob-the-Brave", team: "humans", rematchOf: 7 },
+        400,
+        "bad-request",
+      ],
       ["null", 400, "bad-request"],
       ["{not json", 400, "bad-request"],
       ["x".repeat(MAX_BODY_BYTES + 1), 413, "too-large"],

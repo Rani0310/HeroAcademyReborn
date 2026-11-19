@@ -317,7 +317,19 @@ screen. The board is a screen of the stack too - see below.
   turn (the original's turn check, `0x45a780`, wants the player's status
   1, and a finished game's is 2): its last turn played back, then its
   ending, the player's victory or defeat; a board up on the opponent's
-  turn when they win it opens again the same way. A declined game,
+  turn when they win it opens again the same way. Once a finished game's
+  board shows its ending, Rematch stands over Submit (the original's
+  `0x481210`): `UI/RematchButton.png` centred 41 points in and 65 up, with
+  "Rematch" over it as Next Game has its words (insets of 1 point each
+  side and 4 top and bottom), and over the celebration (z 1001 to its
+  1000); its glow, `RematchButton01Overlay.png`, shows nothing for 3s,
+  fades in over a second, then pulses down to half and back, 0.8s each
+  way. Let go on it, it sounds `Generic_Push_Button` and puts the team
+  picker over the board in its rematch form (the original's
+  `gotoRematchScreen`, type 5): titled "Rematch", headed "Invite <name>
+  to play again", with Rematch! (behind "Creating", a new game with that
+  player, then back to the games) and Cancel (back to the board). A
+  declined game,
   Customize Your Team (the store) and the other
   buttons show a "not built yet" toast. Not
   built yet: the original keeps a section's tab in sight as the list
@@ -538,7 +550,7 @@ start a game against another player by nickname, and see their games:
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
 | `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`                                                                               |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them        |
 | `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
 | `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
 | `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
@@ -557,7 +569,13 @@ original's server set whose turn it was, and it's gone); the opponent's
 team is empty until they accept: only they can answer, once, while the
 game is going. Accepting deals their rack from their team's deck;
 declining ends the game with the outcome "declined", and a turn that
-wins it with the outcome "won" and its `winner`'s seat.
+wins it with the outcome "won" and its `winner`'s seat. A rematch is a
+new game like any other, the one asking in seat 0, that also keeps which
+game it's a rematch of (`rematch_of`, migration 9), as the original's
+create request says (`wasRematch`, `rematchGameID`): it has to be a
+finished game between the same two players, or it's refused
+(`not-a-rematch`; the original has no words for that, as its client
+only offers a rematch from such a game).
 The board is picked at random from all of `gameboards.xml`'s boards, as
 the original's game setup does (`FUN_00477630`). Refusals use the
 original's words: "Invalid player name.", "You can't start a game with
@@ -618,7 +636,7 @@ server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:
 Postgres's LISTEN/NOTIFY would be the way to share them.
 
-Not yet: matchmaking, Rematch, Resign, and a cap on how
+Not yet: matchmaking, Resign, and a cap on how
 many games a player can have going (the original had one, but its number
 was set by its server, which is gone).
 
@@ -1044,11 +1062,12 @@ won (`GameController.endMatch`). The winner's units cheer and the
 loser's slump, the board's music stops, and nothing on the board acts
 again, but there's no card: the board's back button and Next Game still
 answer, as nothing in the original's match celebration covers them, and
-no challenge is marked complete. Not built yet: the "You were awarded
-1 taunt!" line it puts up after a long enough game (taunts), Rematch
-(the button a finished game's board shows, `0x481210`), and the dock's
-units joining in (the original's celebration poses the local player's
-rack too; the remake's, a challenge's included, only the board's).
+no challenge is marked complete. Rematch comes up over Submit with it
+(see the online board above). Not built yet: the "You were awarded
+1 taunt!" line it puts up after a long enough game (taunts), and the
+dock's units joining in (the original's celebration poses the local
+player's rack too; the remake's, a challenge's included, only the
+board's).
 
 Two more details worth knowing:
 

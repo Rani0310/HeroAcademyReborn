@@ -203,6 +203,34 @@ test("an invitation: titled Invitation, headed with who invited, Accept! and Dec
   screen.dispose!();
 });
 
+test("a rematch: titled Rematch, headed to invite the opponent again, Rematch! and Cancel, the games counted as a new game's - whose Rematch! takes the team picked, and whose Cancel goes back", async () => {
+  const { screen, find, created, backed, flush } = picker({
+    rematch: true,
+    currentGames: Promise.resolve(1),
+  });
+  equal(find(".select-team-title").textContent, "Rematch");
+  // The one asking is home, blue, as for a new game.
+  ok(!screen.element.classList.contains("invitation"));
+  equal(
+    find(".select-team-heading").textContent,
+    "Invite Bob to play again",
+  );
+  equal(find(".select-team-subheading").textContent, "Select a Team!");
+  equal(find(".select-team-create").textContent, "Rematch!");
+  equal(find(".select-team-cancel").textContent, "Cancel");
+  await flush();
+  equal(
+    find(".select-team-current-games").textContent,
+    "You have one active game with Bob.",
+  );
+  find(".select-team-create").click();
+  await flush();
+  deepEqual(created, [TEAMS[0]!.name]);
+  find(".select-team-cancel").click();
+  equal(backed(), 1);
+  screen.dispose!();
+});
+
 test("an invitation's Accept! takes the team picked, as Create! does", async () => {
   const { screen, find, created, flush } = picker({ invitation: true });
   find(".select-team-create").click();

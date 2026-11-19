@@ -85,6 +85,10 @@ export const MIGRATIONS: readonly string[] = [
      ADD COLUMN winner integer CHECK (winner IN (0, 1)),
      ADD CONSTRAINT games_won_check
        CHECK ((outcome IS NOT DISTINCT FROM 'won') = (winner IS NOT NULL));`,
+  // 9: the finished game a new game is a rematch of, null for any other -
+  // the original's create request says so (wasRematch, rematchGameID).
+  `ALTER TABLE games ADD COLUMN rematch_of text
+     REFERENCES games (id) ON DELETE SET NULL;`,
 ];
 
 /**

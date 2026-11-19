@@ -1,7 +1,9 @@
 // The games API the game calls:
 //
 //   GET  /games               the signed-in player's games
-//   POST /games               start one: {"opponent": "<nickname>", "team": "<civ>"}
+//   POST /games               start one: {"opponent": "<nickname>", "team": "<civ>"},
+//                             and "rematchOf": "<id>" for a rematch of a
+//                             finished game with them
 //   GET  /games/<id>          one of their games, with their own tiles
 //   POST /games/<id>/accept   accept its invitation: {"team": "<civ>"}
 //   POST /games/<id>/decline  decline its invitation
@@ -328,7 +330,10 @@ export function createGamesApi({
         }
         return;
       }
-      const { opponent, team } = (body ?? {}) as Record<string, unknown>;
+      const { opponent, team, rematchOf } = (body ?? {}) as Record<
+        string,
+        unknown
+      >;
       if (route.kind === "accept") {
         if (typeof team !== "string") {
           refuse(400, "bad-request", "Accepting a game needs a team.");
@@ -348,7 +353,11 @@ export function createGamesApi({
         }
         return;
       }
-      if (typeof opponent !== "string" || typeof team !== "string") {
+      if (
+        typeof opponent !== "string" ||
+        typeof team !== "string" ||
+        (rematchOf !== undefined && typeof rematchOf !== "string")
+      ) {
         refuse(
           400,
           "bad-request",
@@ -367,14 +376,23 @@ export function createGamesApi({
         team,
         pickBoard(data.boards),
         dealOpening(data.decks.get(team)!, data.rackSize, random),
+        typeof rematchOf === "string" ? rematchOf : null,
       );
       if (result.ok) {
         send(201, { game: result.game });
         await tell(result.game.id);
       } else if (result.problem === "no-such-player") {
         refuse(404, "no-such-player", "Invalid player name.");
-      } else {
+      } else if (result.problem === "yourself") {
         refuse(409, "yourself", "You can't start a game with yourself.");
+      } else {
+        // The original has no words for this: its client only offers a
+        // rematch of a finished game, against that game's opponent.
+        refuse(
+          409,
+          "not-a-rematch",
+          "That isn't a finished game of yours with that player.",
+        );
       }
     } catch (error) {
       // Something unexpected (the database went away): log it and say so.

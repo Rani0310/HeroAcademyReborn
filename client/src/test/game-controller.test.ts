@@ -24,6 +24,11 @@ import {
   submitGlowAlpha,
   SUBMIT_GLOW_HALF_SECONDS,
   SUBMIT_GLOW_LOW,
+  rematchGlowAlpha,
+  REMATCH_GLOW_DELAY_SECONDS,
+  REMATCH_GLOW_FADE_IN_SECONDS,
+  REMATCH_GLOW_HALF_SECONDS,
+  REMATCH_GLOW_LOW,
 } from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { PuppetPose } from "../puppet-loader.js";
@@ -9184,6 +9189,107 @@ test("Next Game: never on the player's own turn, nor while a turn plays back - a
   equal(nextGameLook(unheld.advance(0))!.image, "NextGameButton-hd.png");
 });
 
+/** Rematch's art, plain and held, and its glow, with Submit's. */
+const REMATCH_ART = {
+  ...SUBMIT_ART,
+  "UI/RematchButton.png": { w: 142, h: 50 },
+  "UI/RematchButton_Pressed.png": { w: 142, h: 50 },
+  "RematchButton01Overlay.png": { w: 256, h: 90 },
+};
+/** What Rematch shows in `frame`: its art's file, its word, and its glow. */
+const rematchLook = (frame: RenderState) =>
+  frame.rematchButton && {
+    image: srcOf(frame.rematchButton.image).split("/").at(-1),
+    label: frame.rematchButton.label,
+    glow: frame.rematchButton.overlay && {
+      image: srcOf(frame.rematchButton.overlay.image).split("/").at(-1),
+      alpha: frame.rematchButton.overlay.alpha,
+    },
+  };
+
+test("Rematch: on an online board once it shows the game's over - plain, held - with its word, over Submit, its glow timed from when it came up", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "waiting",
+  });
+  equal(game.rematchShown, false);
+  equal(advance(0).rematchButton, null);
+  advance(5000);
+  game.endMatch("defeat");
+  equal(game.rematchShown, true);
+  let frame = advance(0);
+  deepEqual(rematchLook(frame), {
+    image: "RematchButton-hd.png",
+    label: "[Rematch]",
+    glow: { image: "RematchButton01Overlay-hd.png", alpha: 0 },
+  });
+  ok(frame.submitButton, "Submit's still there, under it");
+  equal(rematchLook(advance(3500))!.glow!.alpha, rematchGlowAlpha(3500));
+  game.setRematchPressed(true);
+  equal(rematchLook(advance(0))!.image, "RematchButton_Pressed-hd.png");
+  game.setRematchPressed(false);
+  frame = advance(1300);
+  equal(rematchLook(frame)!.image, "RematchButton-hd.png");
+  equal(rematchLook(frame)!.glow!.alpha, rematchGlowAlpha(4800));
+});
+
+test("Rematch: never on a challenge's board, nor before the game's over, nor while its last turn plays back - its glow starting once that's done; with no art there's no button, and without its held art or glow it goes without", async () => {
+  const challenge = await board(STANDARD, {}, {}, [], REMATCH_ART);
+  challenge.game.endMatch("victory");
+  equal(challenge.game.rematchShown, false);
+  equal(challenge.advance(0).rematchButton, null);
+
+  const mine = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "ready",
+  });
+  equal(mine.advance(0).rematchButton, null);
+  // The winning turn sent: its answer ends the match.
+  mine.game.endTurnToSend();
+  mine.game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(mine.game.rematchShown, false);
+  mine.game.endMatch("victory");
+  ok(rematchLook(mine.advance(0)));
+
+  const turn = await homeTurn(twoWalks);
+  const replay = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "waiting",
+    player: 1,
+  });
+  replay.game.prepareReplay(turn);
+  replay.game.endMatch("defeat");
+  equal(replay.game.rematchShown, false);
+  equal(replay.advance(0).rematchButton, null);
+  replay.advance(2000);
+  replay.game.skipReplay();
+  equal(replay.game.rematchShown, true);
+  equal(rematchLook(replay.advance(0))!.glow!.alpha, 0);
+  equal(rematchLook(replay.advance(3500))!.glow!.alpha, rematchGlowAlpha(3500));
+
+  const bare = await board(STANDARD, {}, {}, [], SUBMIT_ART, [], {
+    submit: "waiting",
+  });
+  bare.game.endMatch("defeat");
+  equal(bare.advance(0).rematchButton, null);
+  ok(warned('Submit-button art not found: "UI/RematchButton.png"'));
+  ok(warned('Submit-button art not found: "RematchButton01Overlay.png"'));
+
+  const plain = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { ...SUBMIT_ART, "UI/RematchButton.png": { w: 142, h: 50 } },
+    [],
+    { submit: "waiting" },
+  );
+  plain.game.endMatch("victory");
+  plain.game.setRematchPressed(true);
+  deepEqual(rematchLook(plain.advance(0)), {
+    image: "RematchButton-hd.png",
+    label: "[Rematch]",
+    glow: null,
+  });
+});
+
 test("Submit: on the player's turn, greyed until the turn's done something - then ready, held while pressed - greyed again once it's all undone, and once the turn's sent; a board without it has none", async () => {
   const { game, frames, advance, look } = await submitBoard();
   equal(game.submitState, "ready");
@@ -9747,6 +9853,24 @@ test("submitGlowAlpha: full, down to half over half a second, back up over the n
   equal(submitGlowAlpha(750), 1 - (1 - 127 / 255) / 2);
   equal(submitGlowAlpha(1000), 1);
   equal(submitGlowAlpha(1500), 127 / 255);
+});
+
+test("rematchGlowAlpha: nothing for 3s, up to full over the next second, then down to half over 0.8s, back up over the next 0.8s, and round again", () => {
+  equal(REMATCH_GLOW_DELAY_SECONDS, 3);
+  equal(REMATCH_GLOW_FADE_IN_SECONDS, 1);
+  equal(REMATCH_GLOW_HALF_SECONDS, 0.8);
+  equal(REMATCH_GLOW_LOW, 127 / 255);
+  equal(rematchGlowAlpha(0), 0);
+  equal(rematchGlowAlpha(2999), 0);
+  equal(rematchGlowAlpha(3000), 0);
+  equal(rematchGlowAlpha(3250), 0.25);
+  equal(rematchGlowAlpha(3500), 0.5);
+  equal(rematchGlowAlpha(4000), 1);
+  equal(rematchGlowAlpha(4400), 1 - (1 - 127 / 255) / 2);
+  equal(rematchGlowAlpha(4800), 127 / 255);
+  equal(rematchGlowAlpha(5200), 1 - (1 - 127 / 255) / 2);
+  equal(rematchGlowAlpha(5600), 1);
+  equal(rematchGlowAlpha(6400), 127 / 255);
 });
 
 // --- an online game's replay ------------------------------------------------

@@ -256,6 +256,13 @@ export interface GameOptions {
    * back. Its board opens on nobody's turn: `yourTurn` false.
    */
   ending?: MatchEnding;
+  /**
+   * An online game's Rematch: once the game's over (GameController.
+   * rematchShown), pressing it asks for a new game with the same opponent
+   * - the original's gotoRematchScreen, which pushes the team picker over
+   * the board.
+   */
+  rematch?: () => void;
   /** The challenge tests' window on the board - see GameController's BoardObserver. */
   observer?: BoardObserver;
   /**
@@ -450,6 +457,8 @@ export async function startGame(
   let fastForwardPress = false;
   // And for Next Game, with what it goes to once there's one to go to.
   let nextGamePress = false;
+  // And Rematch, once the game's over.
+  let rematchPress = false;
   let openNextGame: (() => void) | null = null;
   // Once the board's stopped, a late answer about the next game does nothing.
   let stopped = false;
@@ -558,6 +567,12 @@ export async function startGame(
       }
       return;
     }
+    if (game.rematchShown && game.renderer.pixelOnRematchButton(x, y)) {
+      canvas.setPointerCapture(event.pointerId);
+      rematchPress = true;
+      game.setRematchPressed(true);
+      return;
+    }
     if (game.nextGameShown && game.renderer.pixelOnNextGameButton(x, y)) {
       canvas.setPointerCapture(event.pointerId);
       nextGamePress = true;
@@ -629,6 +644,10 @@ export async function startGame(
       nextGamePress = false;
       game.setNextGamePressed(false);
     }
+    if (rematchPress && !game.renderer.pixelOnRematchButton(x, y)) {
+      rematchPress = false;
+      game.setRematchPressed(false);
+    }
     if (wheelPress && !game.renderer.pixelOnApWheel(x, y)) {
       clearTimeout(wheelPress.timer);
       wheelPress.done = true;
@@ -682,6 +701,16 @@ export async function startGame(
       if (event.type !== "pointerup") return;
       playSound(PUSH_BUTTON_SOUND);
       openNextGame!();
+      return;
+    }
+    if (rematchPress) {
+      rematchPress = false;
+      game.setRematchPressed(false);
+      canvas.releasePointerCapture(event.pointerId);
+      if (event.type !== "pointerup") return;
+      // Its press sound (0x47a874, 0xd16b2), as Next Game's.
+      playSound(PUSH_BUTTON_SOUND);
+      options.rematch?.();
       return;
     }
     if (wheelPress) {

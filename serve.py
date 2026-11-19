@@ -184,6 +184,10 @@ ALLOWED_STEAM_DATA_FILES = {
     # and held.
     "HeroAcademySteam/data/UI/NextGameButton-hd.png",
     "HeroAcademySteam/data/UI/NextGameButton_Pressed-hd.png",
+    # Rematch, over Submit on a finished online game's board (render.ts),
+    # and held. Its glow, RematchButton01Overlay-hd.png, is in data/ itself.
+    "HeroAcademySteam/data/UI/RematchButton-hd.png",
+    "HeroAcademySteam/data/UI/RematchButton_Pressed-hd.png",
     # The team picker (index.html's .select-team-*): its bars, the gradient
     # over its emblems and the frame round the middle one, the Team Page
     # and Buy buttons (BuyButton, pressed, and bought), the red Cancel

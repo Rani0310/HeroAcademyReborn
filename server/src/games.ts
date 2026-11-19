@@ -77,7 +77,7 @@ export type Outcome = "declined" | "won";
 
 export type StartResult =
   | { ok: true; game: Game }
-  | { ok: false; problem: "no-such-player" | "yourself" };
+  | { ok: false; problem: "no-such-player" | "yourself" | "not-a-rematch" };
 
 /**
  * Starts a game on `board` between `creatorId`, playing `team` with
@@ -87,6 +87,10 @@ export type StartResult =
  * the user's call (2026-11-16). The original's server set whose turn it
  * was, and it's gone; the Steam build opening the creator's board as soon
  * as the game exists hints the creator went first there.
+ *
+ * With `rematchOf`, it's a rematch of that game, as the original's create
+ * request can say (wasRematch, rematchGameID), and that's kept: it has to
+ * be a finished game between these same two players.
  */
 export async function startGame(
   db: Database,
@@ -95,17 +99,28 @@ export async function startGame(
   team: string,
   board: number,
   tiles: Tiles,
+  rematchOf: string | null = null,
 ): Promise<StartResult> {
   const invited = await findAccountByNickname(db, opponent);
   if (!invited) return { ok: false, problem: "no-such-player" };
   if (invited.id === creatorId) return { ok: false, problem: "yourself" };
+  if (rematchOf !== null) {
+    const { rows } = await db.query(
+      `SELECT 1 FROM games g
+       JOIN game_players me ON me.game_id = g.id AND me.account_id = $2
+       JOIN game_players them ON them.game_id = g.id AND them.seat <> me.seat
+       WHERE g.id = $1 AND g.is_complete AND them.account_id = $3`,
+      [rematchOf, creatorId, invited.id],
+    );
+    if (rows.length === 0) return { ok: false, problem: "not-a-rematch" };
+  }
 
   const id = randomUUID();
   await db.transaction(async (tx) => {
     await tx.query(
-      `INSERT INTO games (id, board, creation_method, current_turn_player)
-       VALUES ($1, $2, 'custom', 1)`,
-      [id, board],
+      `INSERT INTO games (id, board, creation_method, current_turn_player, rematch_of)
+       VALUES ($1, $2, 'custom', 1, $3)`,
+      [id, board, rematchOf],
     );
     await tx.query(
       `INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
