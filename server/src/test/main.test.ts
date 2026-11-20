@@ -11,7 +11,7 @@ import {
 import assert from "node:assert/strict";
 import { openDatabase } from "../database.js";
 import { main, type RunningServer } from "../main.js";
-import { MIGRATIONS } from "../migrations.js";
+import { MIGRATIONS, migrate } from "../migrations.js";
 import {
   eventually,
   startTestDatabase,
@@ -82,6 +82,43 @@ describe("main", () => {
     ]);
   });
 
+  it("tidies the games up as it starts, before anyone asks: a game whose time ran out while it was down is over", async (t) => {
+    const db = openDatabase(database.url);
+    await migrate(db);
+    await db.query(
+      `INSERT INTO accounts (id, email, nickname, password_hash) VALUES
+         ('m-a', 'm-a@example.com', 'Maker', 'x'),
+         ('m-b', 'm-b@example.com', 'Asked', 'x')`,
+    );
+    // An invitation made eight days ago and never answered.
+    await db.query(
+      `INSERT INTO games (id, board, creation_method, current_turn_player, created_at)
+       VALUES ('m-old', 0, 'custom', 1, now() - interval '8 days')`,
+    );
+    await db.query(
+      `INSERT INTO game_players (game_id, seat, account_id) VALUES
+         ('m-old', 0, 'm-a'), ('m-old', 1, 'm-b')`,
+    );
+    t.after(async () => {
+      await db.query("DELETE FROM game_players WHERE game_id = 'm-old'");
+      await db.query("DELETE FROM games WHERE id = 'm-old'");
+      await db.query("DELETE FROM accounts WHERE id IN ('m-a', 'm-b')");
+      await db.close();
+    });
+    await start(t);
+    const outcome = async () =>
+      (
+        await db.query<{ outcome: string | null }>(
+          "SELECT outcome FROM games WHERE id = 'm-old'",
+        )
+      ).rows[0]!.outcome;
+    const deadline = Date.now() + 2000;
+    while ((await outcome()) !== "timed-out") {
+      assert.ok(Date.now() < deadline, "timed out as it starts");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  });
+
   it("listens on PORT", async (t) => {
     const probe = await start(t);
     const free = probe.port;
@@ -101,6 +138,18 @@ describe("main", () => {
       await running.close();
       assert.equal(await listening(running.port), false);
       await eventually(() => database.connections() === 0);
+    });
+
+    it("lets the games' sweep still going finish before disconnecting", async (t) => {
+      const errors = mock.method(console, "error", () => {});
+      // Closed at once: the sweep it starts with is still going.
+      const running = await start(t);
+      await running.close();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(
+        errors.mock.calls.map((call) => call.arguments),
+        [],
+      );
     });
 
     it("can be called again safely", async (t) => {

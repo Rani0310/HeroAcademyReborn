@@ -32,6 +32,7 @@ export const NOT_BUILT = new Map([
   ["avatar", "Changing your avatar isn't built yet."],
   ["store", "The store isn't built yet."],
   ["finished", "Looking back at a declined game isn't built yet."],
+  ["timed-out", "Looking back at a timed-out game isn't built yet."],
 ]);
 
 /** The original's failedToFetchGame alert: the game couldn't be fetched. */
@@ -44,14 +45,16 @@ export const FAILED_TO_LOAD_GAME =
  * picker to accept it (gotoAcceptScreen), and a game still going to its
  * board - to play on their turn, to look at on the opponent's - as is a
  * won one, its last turn played back and then its ending (matchEnding);
- * or what stops it: a declined game, which isn't built.
+ * or what stops it: a declined or a timed-out game, which aren't built.
  */
 export function openRoute({
   game,
   tiles,
 }: Pick<OpenedGame, "game" | "tiles">): Route | string {
   if (game.complete && game.outcome !== "won") {
-    return NOT_BUILT.get("finished")!;
+    return NOT_BUILT.get(
+      game.outcome === "timed-out" ? "timed-out" : "finished",
+    )!;
   }
   if (tiles === null) return { screen: "invitation", id: game.id };
   return { screen: "game", id: game.id };
@@ -167,13 +170,17 @@ export function rowArt(
 /**
  * The line over the opponent's name. A finished game says how it ended,
  * in the original's words for its end reasons: won (2, "you defeated") or
- * lost (3, "you were defeated by"), and a declined invitation. One given
- * up (4, "you gave up against") the server doesn't record yet, so any
- * other ending has the original's words for one it doesn't know.
+ * lost (3, "you were defeated by"), and a declined invitation. A game
+ * timed out is given up (4, "you gave up against") by the player who let
+ * their turn run out, and won by the other. Any other ending has the
+ * original's words for one it doesn't know.
  */
 export function statusText(game: OnlineGame): string {
   if (game.outcome === "won") {
     return game.winner === game.you ? "you defeated" : "you were defeated by";
+  }
+  if (game.outcome === "timed-out") {
+    return game.winner === game.you ? "you defeated" : "you gave up against";
   }
   if (game.outcome === "declined") {
     // Only the invited player, seat 1, can decline.

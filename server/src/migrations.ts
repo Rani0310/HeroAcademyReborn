@@ -89,6 +89,24 @@ export const MIGRATIONS: readonly string[] = [
   // the original's create request says so (wasRematch, rematchGameID).
   `ALTER TABLE games ADD COLUMN rematch_of text
      REFERENCES games (id) ON DELETE SET NULL;`,
+  // 10: a game can end timed out - the player whose turn it was let it go
+  // longer than games.ts's TURN_TIME_LIMIT, and lost it: the other seat is
+  // its winner, as for a game won. And when a game ended (ended_at), set
+  // exactly when it's over, for it to be deleted a while after
+  // (FINISHED_KEPT_FOR). Games already over count from their last turn,
+  // or from when they were made if they never had one.
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN ('declined', 'won', 'timed-out')),
+     DROP CONSTRAINT games_won_check,
+     ADD CONSTRAINT games_won_check
+       CHECK (coalesce(outcome IN ('won', 'timed-out'), false)
+              = (winner IS NOT NULL)),
+     ADD COLUMN ended_at timestamptz;
+   UPDATE games SET ended_at = coalesce(last_turn_at, created_at)
+     WHERE is_complete;
+   ALTER TABLE games ADD CONSTRAINT games_ended_check
+     CHECK (is_complete = (ended_at IS NOT NULL));`,
 ];
 
 /**

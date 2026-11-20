@@ -11,7 +11,10 @@ import {
   listGames,
   openGame,
   startGame,
+  sweepGames,
   takeTurn,
+  FINISHED_KEPT_FOR,
+  TURN_TIME_LIMIT,
   type Game,
   type Tiles,
   type TurnData,
@@ -193,7 +196,7 @@ describe("games", () => {
     it("starts a rematch of a finished game between the same two players, keeping which game it's of - asked by either of them, however it ended", async () => {
       const won = await started(ada, "Bob-the-Brave");
       await db.query(
-        "UPDATE games SET is_complete = true, outcome = 'won', winner = 0 WHERE id = $1",
+        "UPDATE games SET is_complete = true, ended_at = now(), outcome = 'won', winner = 0 WHERE id = $1",
         [won.id],
       );
       const declined = await started(cy, "Ada_99");
@@ -239,7 +242,7 @@ describe("games", () => {
       const going = await started(ada, "Bob-the-Brave");
       const over = await started(ada, "Bob-the-Brave");
       await db.query(
-        "UPDATE games SET is_complete = true, outcome = 'won', winner = 1 WHERE id = $1",
+        "UPDATE games SET is_complete = true, ended_at = now(), outcome = 'won', winner = 1 WHERE id = $1",
         [over.id],
       );
       const cases: [Account, string, string][] = [
@@ -571,9 +574,10 @@ describe("games", () => {
       });
       // A game that's ended, even on a turn the player still has tiles for.
       const ended = await accepted();
-      await db.query("UPDATE games SET is_complete = true WHERE id = $1", [
-        ended.id,
-      ]);
+      await db.query(
+        "UPDATE games SET is_complete = true, ended_at = now() WHERE id = $1",
+        [ended.id],
+      );
       assert.deepEqual(await take(bob, ended.id), {
         ok: false,
         problem: "not-your-turn",
@@ -846,6 +850,271 @@ describe("games", () => {
       );
       assert.ok(result.ok);
       assert.equal(result.game.complete, false);
+    });
+  });
+
+  describe("timing out and deleting (sweepGames)", () => {
+    const BOBS: Tiles = {
+      rack: ["orc", "axe", null],
+      deck: ["witch", "spear"],
+    };
+    /** Each side's crystal, Ada's knight and Bob's axe: both sides still in. */
+    const BOTH_IN = [
+      unit(1, 0, "MediumCrystal", 2, 0),
+      unit(3, 1, "MediumCrystal", 6, 0),
+      unit(5, 0, "knight", 3, 2),
+      unit(6, 1, "axe", 5, 2),
+    ];
+
+    /** Ada's game with Bob, which Bob has accepted: his turn first. */
+    async function accepted(): Promise<Game> {
+      const game = await started(ada, "Bob-the-Brave");
+      assert.ok((await acceptGame(db, bob.id, game.id, "orcs", BOBS)).ok);
+      return game;
+    }
+    /** Bob takes his turn in `game`, leaving the board with `units`. */
+    const bobsTurn = (game: Game, units = BOTH_IN) =>
+      takeTurn(
+        db,
+        bob.id,
+        game.id,
+        { rack: BOBS.rack, returned: [], board: { units, ap: 0 }, actions: [] },
+        DATA,
+        () => 0,
+      );
+    /** Sets game `id`'s times back: each column given to that long before now. */
+    const backdate = (
+      id: string,
+      times: Partial<
+        Record<"created_at" | "last_turn_at" | "ended_at", string>
+      >,
+    ) =>
+      db.query(
+        `UPDATE games SET ${Object.keys(times)
+          .map((column, at) => `${column} = now() - $${at + 2}::interval`)
+          .join(", ")} WHERE id = $1`,
+        [id, ...Object.values(times)],
+      );
+    /** What only the table holds of game `id`: its change and when it ended (null while it's going). */
+    const stored = async (id: string) =>
+      (
+        await db.query<{ change: string; ended_at: Date | null }>(
+          "SELECT change, ended_at FROM games WHERE id = $1",
+          [id],
+        )
+      ).rows[0];
+    /** Whether `at` is within a minute of now. */
+    const justNow = (at: Date | null | undefined) =>
+      at instanceof Date && Math.abs(at.getTime() - Date.now()) < 60_000;
+
+    it("gives a player a week to take their turn, and keeps a finished game a month", () => {
+      assert.equal(TURN_TIME_LIMIT, "7 days");
+      assert.equal(FINISHED_KEPT_FOR, "30 days");
+    });
+
+    it("times out a game whose turn has gone untaken for a week since the last one: it's over, lost by the player whose turn it was, for both of them - and says it timed it out", async () => {
+      const game = await accepted();
+      assert.ok((await bobsTurn(game)).ok);
+      // Ada's turn, a week and a minute since Bob's.
+      await backdate(game.id, {
+        created_at: "8 days",
+        last_turn_at: "7 days 1 minute",
+      });
+      const before = Number((await stored(game.id))!.change);
+
+      assert.deepEqual(await sweepGames(db), [game.id]);
+      const adas = (await findGame(db, ada.id, game.id))!;
+      assert.deepEqual(
+        {
+          complete: adas.complete,
+          outcome: adas.outcome,
+          winner: adas.winner,
+          turn: adas.turn,
+          turnCount: adas.turnCount,
+        },
+        {
+          complete: true,
+          outcome: "timed-out",
+          winner: 1,
+          turn: 0,
+          turnCount: 1,
+        },
+      );
+      assert.deepEqual(await findGame(db, bob.id, game.id), {
+        ...adas,
+        you: 1,
+      });
+      const after = (await stored(game.id))!;
+      assert.ok(justNow(after.ended_at), "ended just now");
+      assert.ok(
+        Number(after.change) > before,
+        "a change, for its players' lists",
+      );
+      // It's over: Ada can't take that turn now.
+      assert.deepEqual(
+        await takeTurn(
+          db,
+          ada.id,
+          game.id,
+          {
+            rack: TILES.rack,
+            returned: [],
+            board: { units: BOTH_IN, ap: 0 },
+            actions: [],
+          },
+          DATA,
+          () => 0,
+        ),
+        { ok: false, problem: "not-your-turn" },
+      );
+      // And a sweep after finds nothing more to do with it.
+      assert.deepEqual(await sweepGames(db), []);
+      assert.deepEqual(await stored(game.id), after);
+    });
+
+    it("counts the week from the last turn, not from when the game was made: a game a month old with a turn just taken goes on, as does one a minute short of a week", async () => {
+      const recent = await accepted();
+      assert.ok((await bobsTurn(recent)).ok);
+      await backdate(recent.id, {
+        created_at: "30 days",
+        last_turn_at: "1 hour",
+      });
+      const nearly = await accepted();
+      assert.ok((await bobsTurn(nearly)).ok);
+      await backdate(nearly.id, {
+        created_at: "8 days",
+        last_turn_at: "6 days 23 hours 59 minutes",
+      });
+      const was = [await stored(recent.id), await stored(nearly.id)];
+
+      assert.deepEqual(await sweepGames(db), []);
+      for (const game of [recent, nearly]) {
+        assert.equal((await findGame(db, ada.id, game.id))!.complete, false);
+      }
+      assert.deepEqual([await stored(recent.id), await stored(nearly.id)], was);
+    });
+
+    it("counts an untaken first turn from when the game was made: an invitation left unanswered for a week times out, lost by the invited player, who can't answer it after", async () => {
+      const unanswered = await started(ada, "Bob-the-Brave");
+      await backdate(unanswered.id, { created_at: "7 days 1 minute" });
+      const unplayed = await accepted();
+      await backdate(unplayed.id, { created_at: "7 days 1 minute" });
+      const fresh = await started(ada, "Bob-the-Brave");
+      await backdate(fresh.id, { created_at: "6 days 23 hours 59 minutes" });
+
+      assert.deepEqual(
+        new Set(await sweepGames(db)),
+        new Set([unanswered.id, unplayed.id]),
+      );
+      for (const game of [unanswered, unplayed]) {
+        const now = (await findGame(db, ada.id, game.id))!;
+        assert.deepEqual(
+          [now.complete, now.outcome, now.winner],
+          [true, "timed-out", 0],
+        );
+      }
+      assert.equal((await findGame(db, ada.id, fresh.id))!.complete, false);
+      assert.deepEqual(
+        await acceptGame(db, bob.id, unanswered.id, "orcs", BOBS),
+        { ok: false, problem: "not-invited" },
+      );
+      assert.deepEqual(await declineGame(db, bob.id, unanswered.id), {
+        ok: false,
+        problem: "not-invited",
+      });
+      // Bob's unplayed turn can't be taken either.
+      assert.deepEqual(await bobsTurn(unplayed), {
+        ok: false,
+        problem: "not-your-turn",
+      });
+    });
+
+    it("leaves a game that's already over as it ended, however long ago: declined, won or timed out", async () => {
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      const won = await accepted();
+      const winning = await bobsTurn(
+        won,
+        BOTH_IN.filter((one) => one.id !== 1),
+      );
+      assert.ok(winning.ok && winning.game.outcome === "won");
+      const timedOut = await started(ada, "Bob-the-Brave");
+      await backdate(timedOut.id, { created_at: "8 days" });
+      assert.deepEqual(await sweepGames(db), [timedOut.id]);
+      const ids = [declined.id, won.id, timedOut.id];
+      for (const id of ids) {
+        await backdate(id, { created_at: "20 days", last_turn_at: "20 days" });
+      }
+      const was = await Promise.all(ids.map((id) => findGame(db, ada.id, id)));
+      const kept = await Promise.all(ids.map(stored));
+
+      assert.deepEqual(await sweepGames(db), []);
+      assert.deepEqual(
+        await Promise.all(ids.map((id) => findGame(db, ada.id, id))),
+        was,
+      );
+      assert.deepEqual(await Promise.all(ids.map(stored)), kept);
+      assert.deepEqual(
+        was.map((game) => [game!.outcome, game!.winner]),
+        [
+          ["declined", null],
+          ["won", 1],
+          ["timed-out", 0],
+        ],
+      );
+    });
+
+    it("deletes a game a month after it ended, its players with it; one that ended less long ago stays, as does one going, however old", async () => {
+      const old = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, old.id)).ok);
+      await backdate(old.id, { ended_at: "30 days 1 minute" });
+      const newer = await started(ada, "Cyrano");
+      assert.ok((await declineGame(db, cy.id, newer.id)).ok);
+      await backdate(newer.id, { ended_at: "29 days 23 hours 59 minutes" });
+      const going = await accepted();
+      assert.ok((await bobsTurn(going)).ok);
+      await backdate(going.id, {
+        created_at: "60 days",
+        last_turn_at: "1 day",
+      });
+      // Made two months ago and timed out by this sweep: it ended now, so
+      // it has its month still.
+      const stale = await started(ada, "Bob-the-Brave");
+      await backdate(stale.id, { created_at: "60 days" });
+
+      assert.deepEqual(await sweepGames(db), [stale.id]);
+      for (const who of [ada, bob]) {
+        assert.equal(await findGame(db, who.id, old.id), undefined);
+      }
+      const { rows } = await db.query(
+        "SELECT seat FROM game_players WHERE game_id = $1",
+        [old.id],
+      );
+      assert.deepEqual(rows, []);
+      assert.deepEqual(
+        (await listGames(db, ada.id)).map((game) => game.id).sort(),
+        [newer.id, going.id, stale.id].sort(),
+      );
+      assert.equal((await listGames(db, cy.id)).length, 1);
+    });
+
+    it("notes when a game ends, as it ends: declined, or won by a turn - and not for a turn that doesn't win it", async () => {
+      const declined = await started(ada, "Bob-the-Brave");
+      assert.ok((await declineGame(db, bob.id, declined.id)).ok);
+      assert.ok(justNow((await stored(declined.id))!.ended_at));
+      const going = await accepted();
+      assert.ok((await bobsTurn(going)).ok);
+      assert.equal((await stored(going.id))!.ended_at, null);
+      const won = await accepted();
+      assert.ok(
+        (
+          await bobsTurn(
+            won,
+            BOTH_IN.filter((one) => one.id !== 1),
+          )
+        ).ok,
+      );
+      assert.ok(justNow((await stored(won.id))!.ended_at));
     });
   });
 

@@ -55,10 +55,12 @@ export interface OnlineGame {
   complete: boolean;
   /**
    * How a finished game ended: "declined" when the invited player turned
-   * it down, "won" when a turn won it; null while it's going.
+   * it down, "won" when a turn won it, "timed-out" when the player whose
+   * turn it was didn't take it in time (the server gives a week); null
+   * while it's going.
    */
-  outcome: "declined" | "won" | null;
-  /** The seat that won it, once it's won; null otherwise. */
+  outcome: "declined" | "won" | "timed-out" | null;
+  /** The seat that won it, once it's won or timed out (the other seat's); null otherwise. */
   winner: number | null;
   /** The asking player's own seat. */
   you: number;

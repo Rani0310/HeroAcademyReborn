@@ -262,7 +262,7 @@ test("rowArt: by shape, whether it's the player's turn (NA- otherwise) and wheth
 
 // --- What a game's row says ----------------------------------------------
 
-test("statusText: ready to attack on the player's turn, impatiently awaiting otherwise, a won game and a declined invitation as the original says them to each side, and its words for an ending it doesn't know", () => {
+test("statusText: ready to attack on the player's turn, impatiently awaiting otherwise, a won game, a timed-out one and a declined invitation as the original says them to each side, and its words for an ending it doesn't know", () => {
   equal(statusText(game()), "ready to attack");
   equal(statusText(game({ turn: 1 })), "impatiently awaiting");
   const declined = { complete: true, outcome: "declined" } as const;
@@ -285,6 +285,15 @@ test("statusText: ready to attack on the player's turn, impatiently awaiting oth
       statusText(game({ ...won, winner: 0, you: 1 })),
       "you were defeated by",
     );
+  }
+  // Timed out: the one who let their turn run out (whose turn it was)
+  // gave up against the other, who defeated them.
+  for (const you of [0, 1]) {
+    const lost = 1 - you;
+    const timedOut = (winner: number) =>
+      game({ complete: true, outcome: "timed-out", winner, turn: 1 - winner, you });
+    equal(statusText(timedOut(you)), "you defeated");
+    equal(statusText(timedOut(lost)), "you gave up against");
   }
   equal(statusText(game({ complete: true })), "not sure what happened with");
 });
@@ -834,6 +843,7 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
     [
       ...expected.map(([, message]) => message),
       "Looking back at a declined game isn't built yet.",
+      "Looking back at a timed-out game isn't built yet.",
     ],
   );
   screen.dispose!();
@@ -892,7 +902,7 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
   equal(find(".toast").textContent, "");
 });
 
-test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team, as does a won game; an invitation they haven't answered, to the team picker; a declined game, nowhere yet", () => {
+test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team, as does a won game; an invitation they haven't answered, to the team picker; a declined or timed-out game, nowhere yet", () => {
   const tiles = { rack: ["axe"], deck: [] };
   for (const turn of [0, 1]) {
     deepEqual(openRoute({ game: game({ id: "g-5", turn }), tiles }), {
@@ -927,6 +937,20 @@ test("openRoute: a game still going goes to its board - to play on the player's 
     }),
     finished,
   );
+  // Timed out, lost or won, the invitation answered or not: not yet.
+  for (const [you, winner, tilesNow] of [
+    [0, 1, tiles],
+    [1, 1, tiles],
+    [1, 0, null],
+  ] as const) {
+    equal(
+      openRoute({
+        game: game({ you, complete: true, outcome: "timed-out", winner }),
+        tiles: tilesNow,
+      }),
+      "Looking back at a timed-out game isn't built yet.",
+    );
+  }
   equal(FAILED_TO_LOAD_GAME, "Failed to load game. Please try again later.");
 });
 

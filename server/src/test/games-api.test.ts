@@ -11,6 +11,7 @@ import {
   mock,
 } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -25,6 +26,8 @@ import {
   MAX_BODY_BYTES,
   MAX_TURN_BYTES,
   GAMES_WAIT_MS,
+  startGameSweeps,
+  SWEEP_EVERY_MS,
   type GamesApiOptions,
 } from "../games-api.js";
 import { migrate } from "../migrations.js";
@@ -41,7 +44,15 @@ const DATA = {
   rackSize: 3,
   boards: 7,
   useVictoryHealthPool: true,
-  keepsPlayerInGame: new Set(["knight", "archer", "wizard", "cleric", "axe", "witch", "spear"]),
+  keepsPlayerInGame: new Set([
+    "knight",
+    "archer",
+    "wizard",
+    "cleric",
+    "axe",
+    "witch",
+    "spear",
+  ]),
   victoryUnits: new Set(["MediumCrystal"]),
 };
 
@@ -55,7 +66,10 @@ const unit = (player: number, typeName: string, x: number, y: number) => ({
   y,
 });
 /** Each side's crystal: a board both sides are still in. */
-const CRYSTALS = [unit(0, "MediumCrystal", 2, 0), unit(1, "MediumCrystal", 6, 0)];
+const CRYSTALS = [
+  unit(0, "MediumCrystal", 2, 0),
+  unit(1, "MediumCrystal", 6, 0),
+];
 
 describe("the games API", () => {
   let database: TestDatabase;
@@ -78,6 +92,7 @@ describe("the games API", () => {
       db,
       origins: [GAME_SITE],
       data: DATA,
+      changes: new EventEmitter().setMaxListeners(0),
       pickBoard: (count) => {
         picks.push(count);
         return 4;
@@ -284,10 +299,11 @@ describe("the games API", () => {
   });
 
   it("starts a rematch of a finished game, against the same opponent, keeping which game it's of", async () => {
-    const first = (await start(ada, { opponent: "Bob-the-Brave", team: "orcs" }))
-      .body.game;
+    const first = (
+      await start(ada, { opponent: "Bob-the-Brave", team: "orcs" })
+    ).body.game;
     await db.query(
-      "UPDATE games SET is_complete = true, outcome = 'won', winner = 0 WHERE id = $1",
+      "UPDATE games SET is_complete = true, ended_at = now(), outcome = 'won', winner = 0 WHERE id = $1",
       [first.id],
     );
     const { status, body } = await start(bob, {
@@ -313,8 +329,9 @@ describe("the games API", () => {
   });
 
   it("refuses a rematch of a game that isn't a finished one with that opponent, starting nothing", async () => {
-    const going = (await start(ada, { opponent: "Bob-the-Brave", team: "orcs" }))
-      .body.game;
+    const going = (
+      await start(ada, { opponent: "Bob-the-Brave", team: "orcs" })
+    ).body.game;
     const refused = await start(ada, {
       opponent: "Bob-the-Brave",
       team: "orcs",
@@ -730,7 +747,10 @@ describe("the games API", () => {
     assert.ok(Date.now() - invited < 1000, "as soon as it's made");
     assert.equal(answered.status, 200);
     assert.equal(answered.headers.get("cache-control"), "no-store");
-    assert.equal(answered.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.equal(
+      answered.headers.get("access-control-allow-origin"),
+      GAME_SITE,
+    );
     assert.deepEqual(answered.body.games[0], { ...body.game, you: 1 });
     assert.ok(answered.body.version > offered);
 
@@ -789,7 +809,10 @@ describe("the games API", () => {
     assert.ok(held >= 290 && held < 1500, "held for the wait, and no longer");
     assert.equal(answered.status, 204);
     assert.equal(answered.headers.get("cache-control"), "no-store");
-    assert.equal(answered.headers.get("access-control-allow-origin"), GAME_SITE);
+    assert.equal(
+      answered.headers.get("access-control-allow-origin"),
+      GAME_SITE,
+    );
   });
 
   it("a wait past a point that isn't one is refused; a player who stops waiting leaves nothing listening, and one answered at once doesn't either", async () => {
@@ -829,6 +852,175 @@ describe("the games API", () => {
     await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
     assert.equal((await call("/games?after=0", ada)).status, 200);
     assert.equal(changes.listenerCount(ada.id), 0);
+  });
+
+  describe("sweeping the games (startGameSweeps)", () => {
+    /** Sets game `id` back to having been made `ago` (an interval) before now. */
+    const madeAgo = (id: string, ago: string) =>
+      db.query(
+        "UPDATE games SET created_at = now() - $2::interval WHERE id = $1",
+        [id, ago],
+      );
+    /** Whether game `id` is over. */
+    const over = async (id: string) =>
+      (
+        await db.query<{ is_complete: boolean }>(
+          "SELECT is_complete FROM games WHERE id = $1",
+          [id],
+        )
+      ).rows[0]!.is_complete;
+    /** Waits until `check` passes, asking every 10ms for up to 2s. */
+    const until = async (check: () => boolean | Promise<boolean>) => {
+      const deadline = Date.now() + 2000;
+      while (!(await check())) {
+        if (Date.now() > deadline) throw new Error("Timed out waiting");
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    };
+    const pause = (ms: number) =>
+      new Promise((resolve) => setTimeout(resolve, ms));
+    /**
+     * The database, counting the sweeps that reach it (by their time-out),
+     * each held up by `onSweep` - given which sweep it is, from 1 - before
+     * it goes ahead, or failed if that fails.
+     */
+    const watched = (onSweep: (sweep: number) => Promise<void>) => {
+      const seen = { sweeps: 0 };
+      const watching: Database = {
+        ...db,
+        query: async <R extends Row>(text: string, params?: unknown[]) => {
+          if (text.includes("outcome = 'timed-out'")) {
+            await onSweep(++seen.sweeps);
+          }
+          return db.query<R>(text, params);
+        },
+      };
+      return { seen, db: watching };
+    };
+
+    it("sweeps at once, telling both players of each game it times out: their waits answer as soon as it's done, with the game over - and then every hour", async () => {
+      const changes = new EventEmitter();
+      base = await serve({ changes, waitMs: 3000 });
+      const { body } = await start(ada, {
+        opponent: "Bob-the-Brave",
+        team: "humans",
+      });
+      await madeAgo(body.game.id, "8 days");
+      const waits = [ada, bob].map(async (who) =>
+        call(`/games?after=${await versionOf(who)}`, who),
+      );
+      await pause(50);
+      const swept = Date.now();
+      const stop = startGameSweeps({ db, changes });
+      try {
+        const answered = await Promise.all(waits);
+        assert.ok(Date.now() - swept < 1000, "as soon as it's swept");
+        answered.forEach((one, you) => {
+          assert.equal(one.status, 200);
+          const game = one.body.games.find(
+            (game: { id: string }) => game.id === body.game.id,
+          );
+          assert.deepEqual(
+            [game.complete, game.outcome, game.winner, game.you],
+            [true, "timed-out", 0, you],
+          );
+        });
+      } finally {
+        await stop();
+      }
+      assert.equal(SWEEP_EVERY_MS, 60 * 60 * 1000);
+    });
+
+    it("sweeps again every so often, one sweep at a time: the next waits for the one still going", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const { seen, db: slow } = watched((sweep) =>
+        sweep === 1 ? held : Promise.resolve(),
+      );
+      const stop = startGameSweeps({
+        db: slow,
+        changes: new EventEmitter(),
+        everyMs: 40,
+      });
+      try {
+        await pause(150);
+        assert.equal(seen.sweeps, 1, "none alongside the one held up");
+        release();
+        await until(() => seen.sweeps >= 4);
+      } finally {
+        await stop();
+      }
+    });
+
+    it("logs a sweep that fails, and the next goes ahead", async () => {
+      const logged = mock.method(console, "error", () => {});
+      const failure = new Error("The database went away");
+      const { db: failing } = watched((sweep) =>
+        sweep === 1 ? Promise.reject(failure) : Promise.resolve(),
+      );
+      const { body } = await start(ada, {
+        opponent: "Bob-the-Brave",
+        team: "humans",
+      });
+      await madeAgo(body.game.id, "8 days");
+      const stop = startGameSweeps({
+        db: failing,
+        changes: new EventEmitter(),
+        everyMs: 40,
+      });
+      try {
+        await until(() => over(body.game.id));
+      } finally {
+        await stop();
+      }
+      assert.deepEqual(
+        logged.mock.calls.map((call) => call.arguments),
+        [["Games sweep failed:", failure]],
+      );
+    });
+
+    it("stops: once the sweep still going is done - the database can be closed after - and then no more", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const { seen, db: slow } = watched(() => held);
+      const stop = startGameSweeps({
+        db: slow,
+        changes: new EventEmitter(),
+        everyMs: 40,
+      });
+      await until(() => seen.sweeps === 1);
+      let stopped = false;
+      const stopping = stop().then(() => (stopped = true));
+      await pause(100);
+      assert.equal(stopped, false, "not while it's still sweeping");
+      release();
+      await stopping;
+      const swept = seen.sweeps;
+      await pause(150);
+      assert.equal(seen.sweeps, swept, "none after");
+    });
+
+    it("keeps nothing going by itself: a process done with everything else ends, sweeps and all", async () => {
+      const script = `
+        import { EventEmitter } from "node:events";
+        import { startGameSweeps } from ${JSON.stringify(
+          new URL("../games-api.js", import.meta.url).href,
+        )};
+        const none = async () => ({ rows: [] });
+        startGameSweeps({
+          db: { query: none, transaction: (work) => work({ query: none }) },
+          changes: new EventEmitter(),
+        });`;
+      const child = spawn(
+        process.execPath,
+        ["--input-type=module", "--eval", script],
+        { stdio: "ignore" },
+      );
+      const kill = setTimeout(() => child.kill(), 10_000);
+      const [code] = await once(child, "exit");
+      clearTimeout(kill);
+      assert.equal(code, 0, "it ended by itself");
+    });
   });
 
   it("a wait answered by a change leaves no timer running", async () => {
@@ -1002,7 +1194,10 @@ describe("the games API", () => {
       [true, "won", 1],
     );
     const told = (await adas).body.games.find((game: any) => game.id === id);
-    assert.deepEqual([told.complete, told.outcome, told.winner], [true, "won", 1]);
+    assert.deepEqual(
+      [told.complete, told.outcome, told.winner],
+      [true, "won", 1],
+    );
     // Over: no more turns.
     const again = await sendTurn(id, ada, nothing([null, null, null]));
     assert.equal(again.status, 409);

@@ -153,6 +153,8 @@ describe("migrate", () => {
         ["winner", "integer", "YES", null],
         // The finished game it's a rematch of.
         ["rematch_of", "text", "YES", null],
+        // When it ended.
+        ["ended_at", "timestamp with time zone", "YES", null],
       ]);
       assert.deepEqual(await columns("game_players"), [
         ["game_id", "text", "NO", null],
@@ -205,15 +207,49 @@ describe("migrate", () => {
         /games_won_check/,
       );
       await assert.rejects(
-        db.query("UPDATE games SET outcome = 'won', winner = 2 WHERE id = 'g1'"),
+        db.query(
+          "UPDATE games SET outcome = 'won', winner = 2 WHERE id = 'g1'",
+        ),
         /games_winner_check/,
       );
-      await db.query("UPDATE games SET outcome = 'won', winner = 1 WHERE id = 'g1'");
+      await db.query(
+        "UPDATE games SET outcome = 'won', winner = 1 WHERE id = 'g1'",
+      );
       await assert.rejects(
         db.query("UPDATE games SET outcome = NULL WHERE id = 'g1'"),
         /games_won_check/,
       );
-      await db.query("UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'");
+      await db.query(
+        "UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'",
+      );
+      // Timed out, lost by one seat: the other its winner, as for a game
+      // won - and a winner then too.
+      await assert.rejects(
+        db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'"),
+        /games_won_check/,
+      );
+      await db.query(
+        "UPDATE games SET outcome = 'timed-out', winner = 0 WHERE id = 'g1'",
+      );
+      await assert.rejects(
+        db.query("UPDATE games SET outcome = 'declined' WHERE id = 'g1'"),
+        /games_won_check/,
+      );
+      await db.query(
+        "UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'",
+      );
+      // Over exactly when it has an end, and the other way round.
+      await assert.rejects(
+        db.query("UPDATE games SET is_complete = true WHERE id = 'g1'"),
+        /games_ended_check/,
+      );
+      await assert.rejects(
+        db.query("UPDATE games SET ended_at = now() WHERE id = 'g1'"),
+        /games_ended_check/,
+      );
+      await db.query(
+        "UPDATE games SET is_complete = true, ended_at = now() WHERE id = 'g1'",
+      );
       // A rematch of a real game only, and of none once that one's gone.
       await assert.rejects(
         db.query("UPDATE games SET rematch_of = 'g2' WHERE id = 'g0'"),
@@ -240,6 +276,33 @@ describe("migrate", () => {
       assert.deepEqual(
         rows.map((row) => row.indexname),
         ["game_players_account_id", "game_players_pkey"],
+      );
+    });
+
+    it("note when the games already over ended (step 10): at their last turn, or when they were made if they never had one - and leave the ones going unended", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 9));
+      await db.query(
+        `INSERT INTO games (id, board, creation_method, created_at,
+           last_turn_at, is_complete, outcome, winner)
+         VALUES
+           ('played', 0, 'custom', '2026-01-01T00:00:00Z',
+             '2026-01-05T00:00:00Z', true, 'won', 1),
+           ('unplayed', 0, 'custom', '2026-02-01T00:00:00Z',
+             NULL, true, 'declined', NULL),
+           ('going', 0, 'custom', '2026-03-01T00:00:00Z',
+             '2026-03-02T00:00:00Z', false, NULL, NULL)`,
+      );
+      assert.deepEqual(await migrate(db, MIGRATIONS.slice(0, 10)), [10]);
+      const { rows } = await db.query<{ id: string; ended_at: Date | null }>(
+        "SELECT id, ended_at FROM games ORDER BY id",
+      );
+      assert.deepEqual(
+        rows.map((row) => [row.id, row.ended_at?.toISOString() ?? null]),
+        [
+          ["going", null],
+          ["played", "2026-01-05T00:00:00.000Z"],
+          ["unplayed", "2026-02-01T00:00:00.000Z"],
+        ],
       );
     });
   });

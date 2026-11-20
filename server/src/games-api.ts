@@ -18,11 +18,11 @@
 // worded as the original's own alerts where it had one. Only the game's own
 // sites may call it from a browser.
 import { randomInt } from "node:crypto";
-import { EventEmitter } from "node:events";
+import type { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type Provider from "oidc-provider";
 import { findAccountByNickname } from "./accounts.js";
-import type { Database } from "./database.js";
+import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
 import type { Rng } from "@heroacademy/rules";
 import {
@@ -34,6 +34,7 @@ import {
   playersOf,
   openGame,
   startGame,
+  sweepGames,
   takeTurn,
   type AnswerResult,
   type Turn,
@@ -75,10 +76,11 @@ export interface GamesApiOptions {
   waitMs?: number;
   /**
    * Where a change to a game says so, by each of its players' accounts, to
-   * their requests waiting on their games. This server's own by default:
-   * requests to another copy of it wouldn't hear.
+   * their requests waiting on their games: the same one the sweeps tell
+   * (startGameSweeps), so a game timing out reaches them too. This
+   * server's own: requests to another copy of it wouldn't hear.
    */
-  changes?: EventEmitter;
+  changes: EventEmitter;
 }
 
 /** Whether `url` is the API's: /games, or something under /games/ or /players/. */
@@ -128,7 +130,7 @@ export function createGamesApi({
   pickBoard = randomInt,
   random = () => randomInt(2 ** 32) / 2 ** 32,
   waitMs = GAMES_WAIT_MS,
-  changes = new EventEmitter().setMaxListeners(0),
+  changes,
 }: GamesApiOptions): (
   request: IncomingMessage,
   response: ServerResponse,
@@ -158,10 +160,7 @@ export function createGamesApi({
       message: string,
       headers?: Record<string, string>,
     ) => send(status, { error, message }, headers);
-    /** Tells everyone playing in game `id` it's changed - their waits on their games. */
-    const tell = async (id: string) => {
-      for (const account of await playersOf(db, id)) changes.emit(account);
-    };
+    const tell = (id: string) => tellPlayers(db, changes, id);
     /** An invitation to game `id` answered: the game as it now stands (and its players told), or why it couldn't be. */
     const answer = async (result: AnswerResult, id: string) => {
       if (result.ok) {
@@ -401,6 +400,65 @@ export function createGamesApi({
       console.error("Games request failed:", error);
       refuse(500, "server-error", "Something went wrong on the server.");
     }
+  };
+}
+
+/** Tells everyone playing in game `id` it's changed - their waits on their games. */
+async function tellPlayers(
+  db: Queryable,
+  changes: EventEmitter,
+  id: string,
+): Promise<void> {
+  for (const account of await playersOf(db, id)) changes.emit(account);
+}
+
+/**
+ * How often startGameSweeps tidies the games up: hourly, so a game times
+ * out within the hour after its time runs out.
+ */
+export const SWEEP_EVERY_MS = 60 * 60 * 1000;
+
+export interface GameSweepsOptions {
+  db: Database;
+  /** Where a timed-out game's players are told: the games API's own `changes`. */
+  changes: EventEmitter;
+  /** How often - SWEEP_EVERY_MS by default. */
+  everyMs?: number;
+}
+
+/**
+ * Tidies the games up (games.ts's sweepGames) now, then every `everyMs`,
+ * telling the players of each game it times out - their waits on their
+ * games - so a list or board they have open hears of it at once. One
+ * sweep at a time, each after the last. A sweep that fails (the database
+ * went away) is logged, and the next goes ahead as usual. Its timer
+ * doesn't keep the process going by itself.
+ *
+ * Answers a stop: no more sweeps, resolving once the one running, if any,
+ * is done - so the database can be closed after it.
+ */
+export function startGameSweeps({
+  db,
+  changes,
+  everyMs = SWEEP_EVERY_MS,
+}: GameSweepsOptions): () => Promise<void> {
+  let running = Promise.resolve();
+  const sweep = () => {
+    running = running.then(async () => {
+      try {
+        for (const id of await sweepGames(db)) {
+          await tellPlayers(db, changes, id);
+        }
+      } catch (error) {
+        console.error("Games sweep failed:", error);
+      }
+    });
+  };
+  sweep();
+  const timer = setInterval(sweep, everyMs).unref();
+  return () => {
+    clearInterval(timer);
+    return running;
   };
 }
 

@@ -37,10 +37,11 @@ export interface Game {
   complete: boolean;
   /**
    * How a finished game ended: "declined" when the invited player turned
-   * it down, "won" when a turn won it; null while it's going.
+   * it down, "won" when a turn won it, "timed-out" when the player whose
+   * turn it was didn't take it in time (sweepGames); null while it's going.
    */
   outcome: Outcome | null;
-  /** The seat that won it, once it's won; null otherwise. */
+  /** The seat that won it, once it's won or timed out (the other seat's); null otherwise. */
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
@@ -73,7 +74,7 @@ export function dealOpening(
 }
 
 /** How a game ended. */
-export type Outcome = "declined" | "won";
+export type Outcome = "declined" | "won" | "timed-out";
 
 export type StartResult =
   | { ok: true; game: Game }
@@ -140,9 +141,10 @@ export async function startGame(
 
 /**
  * Where `accountId`'s games stand: the highest change among them (see
- * migration 7), or 0 with none. It only goes up, and goes up as any of
- * them changes - a game started with them, accepted, declined, or a turn
- * taken in it.
+ * migration 7), or 0 with none. It goes up as any of them changes - a game
+ * started with them, accepted, declined, a turn taken in it, or timed out.
+ * It only goes down when a long-finished game is deleted (sweepGames),
+ * which no one waiting needs to hear of.
  */
 export async function gamesVersion(
   db: Queryable,
@@ -345,10 +347,10 @@ export async function takeTurn(
     const { rows: theirs } = await tx.query<{
       rack: Rack | null;
       deck: string[] | null;
-    }>(
-      "SELECT rack, deck FROM game_players WHERE game_id = $1 AND seat = $2",
-      [id, 1 - mine.seat],
-    );
+    }>("SELECT rack, deck FROM game_players WHERE game_id = $1 AND seat = $2", [
+      id,
+      1 - mine.seat,
+    ]);
     const held = [false, false] as [boolean, boolean];
     held[mine.seat] = holding(
       { rack: filled.hand, deck: filled.deck },
@@ -378,7 +380,8 @@ export async function takeTurn(
            'start', board_state->'board', 'actions', $4::jsonb),
          is_complete = $5::int IS NOT NULL,
          outcome = CASE WHEN $5::int IS NULL THEN NULL ELSE 'won' END,
-         winner = $5::int
+         winner = $5::int,
+         ended_at = CASE WHEN $5::int IS NULL THEN NULL ELSE now() END
        WHERE id = $1`,
       [
         id,
@@ -455,7 +458,7 @@ export async function declineGame(
 ): Promise<AnswerResult> {
   const { rows } = await db.query(
     `UPDATE games SET is_complete = true, outcome = 'declined',
-       change = nextval('game_changes')
+       ended_at = now(), change = nextval('game_changes')
      WHERE id = $1 AND EXISTS (
        SELECT 1 FROM game_players p, games g WHERE ${INVITED_STILL}
      ) RETURNING id`,
@@ -471,6 +474,61 @@ export async function declineGame(
  */
 const INVITED_STILL = `p.game_id = g.id AND g.id = $1 AND p.account_id = $2
   AND p.team IS NULL AND NOT g.is_complete`;
+
+/**
+ * How long a player has to take their turn before the game times out and
+ * they lose it - an invitation counting as the invited player's turn, as
+ * they move first. The user's call (2026-11-17): the original's server set
+ * its own, and it's gone; Fan Academy gives a week too.
+ */
+export const TURN_TIME_LIMIT = "7 days";
+
+/** How long a finished game is kept, from when it ended, before sweepGames deletes it: the user's call (2026-11-17). */
+export const FINISHED_KEPT_FOR = "30 days";
+
+/**
+ * Tidies the games up, as games-api.ts's startGameSweeps does every so
+ * often. A game whose turn has gone untaken for TURN_TIME_LIMIT - counted
+ * from its last turn, or from when it was made before the first, so an
+ * invitation left unanswered times out too - ends, timed out, lost by the
+ * player whose turn it was. And a game that ended FINISHED_KEPT_FOR ago is
+ * deleted, its players with it. The times are the database's own.
+ *
+ * Answers the games it timed out, for their players to be told. Deleted
+ * games aren't told of: they're long over, and a list fetches its games
+ * afresh each time it's shown.
+ *
+ * A turn being taken as it runs can't be timed out from under it: takeTurn
+ * holds the game's row (FOR UPDATE), so the time-out waits, then looks
+ * again at the game as the turn left it. A turn sent after it finds the
+ * game over and is refused, as any turn in a finished game is.
+ */
+export async function sweepGames(db: Database): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    `UPDATE games SET is_complete = true, outcome = 'timed-out',
+       winner = 1 - current_turn_player, ended_at = now(),
+       change = nextval('game_changes')
+     WHERE NOT is_complete
+       AND coalesce(last_turn_at, created_at) < now() - $1::interval
+     RETURNING id`,
+    [TURN_TIME_LIMIT],
+  );
+  // A player's games can stand lower once one's gone (gamesVersion is the
+  // highest of theirs), which is no matter: the next change to any of them
+  // is still numbered past where they stood before.
+  const over = `SELECT id FROM games
+    WHERE is_complete AND ended_at < now() - $1::interval`;
+  await db.transaction(async (tx) => {
+    // Its players first, as they belong to it.
+    await tx.query(`DELETE FROM game_players WHERE game_id IN (${over})`, [
+      FINISHED_KEPT_FOR,
+    ]);
+    await tx.query(`DELETE FROM games WHERE id IN (${over})`, [
+      FINISHED_KEPT_FOR,
+    ]);
+  });
+  return rows.map((row) => row.id);
+}
 
 /** The game after an answer (`took`: whether it was one that could be given), or why it couldn't be. */
 async function answered(

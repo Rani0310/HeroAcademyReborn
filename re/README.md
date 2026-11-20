@@ -2969,6 +2969,35 @@ plays no more of its celebration's sounds even if it comes back on top
 (`GameController.silenceGameOver`, called from the board screen's
 `onHide`).
 
+### Game timeouts and deleting games (iOS build, looked at 2026-11-17)
+
+- **No time limit on the client.** Neither build counts how long a turn
+  has waited. There's no "timed out" string, and no day counter: the
+  "%ld days left" in the iOS binary is Chartboost's. If games ran out of
+  time, that happened on Robot's server, which is gone, so how long it
+  gave is unknown.
+- **Swipe to delete.** The iOS games list lets a row be swiped away, behind
+  the `AllowSwipeDelete` setting. `tableView:canEditRowAtIndexPath:`
+  (imp `0x29e781`) answers yes only for a game cell (`getCellInfoForSection:
+  andRow:`, `mType` 0). `tableView:commitEditingStyle:forRowAtIndexPath:`
+  (`0x29e4b5`) calls `deleteGame:` (`0x29da5d`) on a delete, which shows
+  "Deleting Game..." and runs `deleteGameWorker` (`0x29dce5`). The worker
+  calls `0x2ff210` on the game manager (`[0x7fe688]`) with the game's id
+  and (2, 4), then with (3, -1) if that fails, then refreshes the list
+  (`failedToFetchGame` on failure). The two numbers look like a player
+  status and an end reason (4 is "you gave up against"), so deleting a
+  game still going would give it up, but `0x2ff210` isn't read yet. Its
+  sound is `sound/Game_Delete.mp3`. Not ported.
+- **What the remake does instead** (the user's choices, 2026-11-17): a
+  player has 7 days to take their turn, counted from the last turn, or from
+  when the game was made before the first, so an unanswered invitation
+  counts too. When the time runs out, the game ends `timed-out`. The player
+  whose turn it was gives it up ("you gave up against") and the other wins
+  it ("you defeated"). A finished game is deleted 30 days after it ended.
+  The server checks every hour and when it starts (`sweepGames` in
+  server/src/games.ts, `startGameSweeps` in games-api.ts). Opening a
+  timed-out game isn't built yet.
+
 ### The unit bio (confirmed 2026-11-02)
 
 The card of a unit's name, class, stats and help text: `TooltipLayer`. Read
