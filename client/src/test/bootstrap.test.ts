@@ -253,6 +253,10 @@ class FakeController {
   dispose() {
     this.disposed++;
   }
+  silenced = 0;
+  silenceGameOver() {
+    this.silenced++;
+  }
   /** The unit bio: whether a card's up to take presses, whether the next press is a double tap, and all the mouse has reported. */
   bioOpen = false;
   doubleTap = false;
@@ -681,6 +685,15 @@ test("stopping: the frame loop draws every frame until then, and the game is tol
   const after = game.renders;
   await new Promise((resolve) => setTimeout(resolve, 60));
   equal(game.renders, after);
+});
+
+test("hidden: a board left for another screen has its game silence its celebration, still running", async () => {
+  const { running, game } = await started({ puzzleId: "challenge100" });
+  equal(game.silenced, 0);
+  running.hidden();
+  equal(game.silenced, 1);
+  equal(game.disposed, 0);
+  running.stop();
 });
 
 // --- The back button ----------------------------------------------------

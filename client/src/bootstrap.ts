@@ -170,6 +170,8 @@ export interface RunningGame {
   stop(): void;
   /** The board's on screen, slid all the way in: an online game's last turn starts playing back (GameController.startReplay). */
   shown(): void;
+  /** The board's being left for another screen, covered or going: its win/lose theme stops for good (GameController.silenceGameOver). */
+  hidden(): void;
   /**
    * The player's games have changed (one came onto their turn, say): a
    * board on the opponent's turn with no Next Game up asks again whether
@@ -778,6 +780,9 @@ export async function startGame(
     },
     shown() {
       game.startReplay();
+    },
+    hidden() {
+      game.silenceGameOver();
     },
     gamesChanged() {
       if (game.submitState === "waiting" && !game.nextGameShown) {

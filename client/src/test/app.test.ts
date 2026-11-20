@@ -136,14 +136,16 @@ const PAGE = `
 
 /**
  * Every game a board screen started, through startBoard below: what it was
- * asked for, a way to finish its load, how many times it has been stopped,
- * and how many times told the player's games have changed.
+ * asked for, a way to finish its load, how many times it has been stopped
+ * and left for another screen, and how many times told the player's games
+ * have changed.
  */
 const games: {
   options: GameOptions;
   load(): void;
   fail(): void;
   stops: number;
+  hides: number;
   changes: number;
 }[] = [];
 
@@ -153,10 +155,12 @@ const startBoard: StartGame = (options) =>
     const game = {
       options,
       stops: 0,
+      hides: 0,
       changes: 0,
       load: () =>
         resolve({
           stop: () => game.stops++,
+          hidden: () => game.hides++,
           gamesChanged: () => game.changes++,
         } as unknown as RunningGame),
       fail: () => reject(new Error("no board")),
@@ -1626,6 +1630,7 @@ test("startApp: a finished game's Rematch, from your games, opens the team picke
     game.load();
     await settle();
     const asked = server.requests.length;
+    equal(game.hides, 0);
     game.options.rematch!();
     await settle();
     deepEqual(frame(), [
@@ -1633,6 +1638,8 @@ test("startApp: a finished game's Rematch, from your games, opens the team picke
       "board (covered)",
       'new-game "Invite Bob-the-Brave to play again"',
     ]);
+    // Left for the picker: its win/lose theme stops.
+    equal(game.hides, 1);
     equal(location.search, "?screen=rematch&id=g-1&opponent=Bob-the-Brave");
     equal(top().querySelector(".select-team-title")!.textContent, "Rematch");
     equal(top().querySelector(".select-team-create")!.textContent, "Rematch!");

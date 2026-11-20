@@ -6274,6 +6274,50 @@ test("a win shows its celebration and starts its looping theme, which stops when
   ok(themeStopped());
 });
 
+test("a board left for another screen silences its celebration for good: a theme playing stops there and then, and one still to come never starts", async () => {
+  const theme = (urls: string[]) =>
+    urls.filter((url) => url.endsWith(`/${THEME}`)).length;
+  /** A won board, `silence`d before its win if asked; its theme playing once its celebration's up. */
+  const win = async (silence: boolean) => {
+    const won = await board(
+      WINNABLE,
+      {},
+      { script: WIN_ON_KO },
+      [],
+      PUPPET_ART,
+    );
+    if (silence) won.game.silenceGameOver();
+    won.game.handleTileClick(2, 2);
+    won.game.handleTileClick(3, 2);
+    won.advance(800);
+    await new Promise((resolve) => setImmediate(resolve));
+    won.advance(10);
+    equal(won.frames.at(-1)!.gameOverEffects.length, 1, "celebrating");
+    return won;
+  };
+
+  played.length = 0;
+  stopped.length = 0;
+  const { game, advance } = await win(false);
+  equal(theme(played), 1);
+  equal(theme(stopped), 0);
+  game.silenceGameOver();
+  equal(theme(stopped), 1);
+  // Not back while the celebration stays up, and not stopped twice once
+  // the board goes.
+  advance(3000);
+  equal(theme(played), 1);
+  game.dispose();
+  equal(theme(stopped), 1);
+
+  // Left before its theme's cue: it never plays.
+  played.length = 0;
+  const early = await win(true);
+  early.advance(3000);
+  equal(theme(played), 0);
+  early.game.dispose();
+});
+
 test("a celebration settles into its looping Idle once its Play has run", async () => {
   const { game, advance } = await board(
     WINNABLE,
@@ -9122,9 +9166,17 @@ const nextGameLook = (frame: RenderState) =>
   };
 
 test("Next Game: on the opponent's turn it stands in Submit's place - plain, held - with its words; taken away, the greyed Submit's back", async () => {
-  const { game, advance } = await board(STANDARD, {}, {}, [], NEXT_GAME_ART, [], {
-    submit: "waiting",
-  });
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    NEXT_GAME_ART,
+    [],
+    {
+      submit: "waiting",
+    },
+  );
   equal(game.nextGameShown, false);
   equal(advance(0).nextGameButton, null);
   game.setNextGame(true);

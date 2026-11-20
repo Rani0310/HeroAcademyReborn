@@ -2939,6 +2939,18 @@ wheel, and Resign. Rematch is below.
   beat %@!", "You lost" / "%@ defeated you.", and has its own Rematch
   (rematchButtonPressed `0x28e870`, "Failed to create rematch" / "Try
   again later"), View and Dismiss.
+- **The win/lose theme under the picker** (iOS, traced 2026-11-19). The
+  picker covering the board runs the board's `viewDidDisappear:`, which
+  ends in `unloadAllSounds` (`0x19d6dc` → `0x1e65d8`: `[[SimpleAudioEngine
+  sharedEngine] unloadAllSounds]`, imp `0x1e9224`), whose only call is
+  the sound engine's `releaseAllBuffers` (imp `0x1df850`). That runs
+  `unloadBuffer:nonPlayingOnly:` over every buffer with nonPlayingOnly
+  YES (`0x1df8a6`), so a sound still playing is left alone. The theme is
+  one of those sounds (the celebration puppet's looping PlaySound tag), so
+  it plays on under the picker, and stops only when the board goes with
+  its puppet (a looping tag's sound is kept on the puppet to stop when
+  it goes - see "Hit reactions and big attacks"). Not confirmed on a
+  device.
 
 Ported: the button, its place over the celebration, its glow and its
 press (`GameController.rematchShown` and `#rematchButtonDraw`, render.ts's
@@ -2950,7 +2962,12 @@ nickname, as a new game's carries the nickname); its back is the game's
 board. The request is `POST /games` with `rematchOf`, which the server
 checks is a finished game between the same two players, and keeps
 (`rematch_of`). Not ported: the cap on games going, the in-game menu's
-Rematch, and the game-complete alert.
+Rematch, and the game-complete alert. Different on purpose (the user's
+choice, 2026-11-19): a board left for another screen, whether covered by
+the picker or going back, stops its win/lose theme there and then, and
+plays no more of its celebration's sounds even if it comes back on top
+(`GameController.silenceGameOver`, called from the board screen's
+`onHide`).
 
 ### The unit bio (confirmed 2026-11-02)
 

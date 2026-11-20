@@ -59,11 +59,17 @@ export async function createBoardScreen(
     true,
   ) as HTMLElement;
   try {
-    const { stop, shown, gamesChanged } = await start({
+    const { stop, shown, hidden, gamesChanged } = await start({
       ...game,
       screen: { element, ...actions },
     });
-    return { element, dispose: stop, onShown: shown, gamesChanged };
+    return {
+      element,
+      dispose: stop,
+      onShown: shown,
+      onHide: hidden,
+      gamesChanged,
+    };
   } catch (error) {
     console.error(error);
     new DomUI(element).showDialog(

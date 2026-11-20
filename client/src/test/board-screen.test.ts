@@ -30,12 +30,14 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   const started: GameOptions[] = [];
   let stops = 0;
   let shows = 0;
+  let hides = 0;
   let changes = 0;
   const start: StartGame = async (options) => {
     started.push(options);
     return {
       stop: () => stops++,
       shown: () => shows++,
+      hidden: () => hides++,
       gamesChanged: () => changes++,
     } as unknown as RunningGame;
   };
@@ -63,6 +65,12 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   equal(shows, 0);
   screen.onShown!();
   equal(shows, 1);
+
+  // Covered by another screen, or going, its game is told: the win/lose
+  // theme stops then.
+  equal(hides, 0);
+  screen.onHide!();
+  equal(hides, 1);
 
   // Told the player's games have changed, so is its game.
   screen.gamesChanged!();

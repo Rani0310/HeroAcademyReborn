@@ -1916,6 +1916,8 @@ export class GameController {
   #gameOverSoundT = new Map<number, number>();
   /** The celebration's looping sounds (the win/lose theme) still playing - stopped when the celebration is taken down, see #stopGameOverLoops. */
   #gameOverLoops: SoundHandle[] = [];
+  /** Set once the board's been left for another screen: its celebration plays no more sounds - see silenceGameOver. */
+  #gameOverSilenced = false;
   /** The board's background music while it's playing, and the ponder loop while it's playing - see #syncBoardMusic. */
   #fieldLoop: SoundHandle | null = null;
   #ponderLoop: SoundHandle | null = null;
@@ -5008,10 +5010,27 @@ export class GameController {
       this.#gameOverSoundT.get(i),
       localT,
     )) {
+      if (this.#gameOverSilenced) continue;
       const sound = playSound(tag.filename, { loop: tag.loop });
       if (sound && tag.loop) this.#gameOverLoops.push(sound);
     }
     this.#gameOverSoundT.set(i, localT);
+  }
+
+  /**
+   * The board's been left for another screen - Rematch's team picker
+   * covering it, or going back off it: the win/lose theme stops there and
+   * then, and the celebration's sounds still to come (the sting at 2.5s)
+   * never play, not even if the board comes back on top. The user's
+   * choice (2026-11-19): the original leaves its theme playing under the
+   * picker - the board's viewDidDisappear: ends in unloadAllSounds, whose
+   * releaseAllBuffers unloads only sounds not playing (unloadBuffer:
+   * nonPlayingOnly: YES, 0x1df8a6) - and stops it only when the board
+   * goes, with its celebration puppet.
+   */
+  silenceGameOver(): void {
+    this.#gameOverSilenced = true;
+    this.#stopGameOverLoops();
   }
 
   /**

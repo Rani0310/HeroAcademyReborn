@@ -328,7 +328,11 @@ screen. The board is a screen of the stack too - see below.
   picker over the board in its rematch form (the original's
   `gotoRematchScreen`, type 5): titled "Rematch", headed "Invite <name>
   to play again", with Rematch! (behind "Creating", a new game with that
-  player, then back to the games) and Cancel (back to the board). A
+  player, then back to the games) and Cancel (back to the board). Once
+  the board is left, whether for the picker or by going back, its
+  victory or defeat theme stops, and it stays off even when Cancel
+  brings the board back. The original plays the theme on under the
+  picker; this is a deliberate change. A
   declined game,
   Customize Your Team (the store) and the other
   buttons show a "not built yet" toast. Not
@@ -550,7 +554,7 @@ start a game against another player by nickname, and see their games:
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
 | `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
-| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them        |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them         |
 | `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
 | `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
 | `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
