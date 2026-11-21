@@ -2991,9 +2991,19 @@ plays no more of its celebration's sounds even if it comes back on top
 - **What the remake does instead** (the user's choices, 2026-11-17): a
   player has 7 days to take their turn, counted from the last turn, or from
   when the game was made before the first, so an unanswered invitation
-  counts too. When the time runs out, the game ends `timed-out`. The player
-  whose turn it was gives it up ("you gave up against") and the other wins
-  it ("you defeated"). A finished game is deleted 30 days after it ended.
+  counts too. When the time runs out, the game ends `timed-out`. If a turn
+  was ever taken, the player whose turn it was gives it up ("you gave up
+  against") and the other wins it ("you defeated"). If no turn was taken,
+  no one wins (the user's rule, 2026-11-20), and both rows read "timed out
+  with", words of our own since the original has no such ending. A
+  finished game is deleted 30 days after it ended.
+- **The row's time line** (`0x29b770`-`0x29ba3c`) comes only from the
+  server's `last_turn_datetime` (game record `+0xc`, parsed at
+  `0x2eec18`): "Completed: %@" when the game is over (a status of 2),
+  "Last move: %@" when it isn't, and "Last move: none yet" whenever there's
+  no last turn, finished or not. The remake does the same, so a game that
+  ended with no turns still says "none yet" (the user's choice,
+  2026-11-20).
   The server checks every hour and when it starts (`sweepGames` in
   server/src/games.ts, `startGameSweeps` in games-api.ts). Opening a
   timed-out game isn't built yet.

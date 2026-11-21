@@ -222,21 +222,29 @@ describe("migrate", () => {
       await db.query(
         "UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'",
       );
-      // Timed out, lost by one seat: the other its winner, as for a game
-      // won - and a winner then too.
+      // Timed out before any turn: no winner.
       await assert.rejects(
-        db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'"),
+        db.query(
+          "UPDATE games SET outcome = 'timed-out', winner = 0 WHERE id = 'g1'",
+        ),
+        /games_won_check/,
+      );
+      await db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'");
+      // Timed out after one: lost by one seat, the other its winner, as for
+      // a game won - and a winner then too.
+      await assert.rejects(
+        db.query("UPDATE games SET turn_count = 1 WHERE id = 'g1'"),
         /games_won_check/,
       );
       await db.query(
-        "UPDATE games SET outcome = 'timed-out', winner = 0 WHERE id = 'g1'",
+        "UPDATE games SET turn_count = 1, winner = 0 WHERE id = 'g1'",
       );
       await assert.rejects(
         db.query("UPDATE games SET outcome = 'declined' WHERE id = 'g1'"),
         /games_won_check/,
       );
       await db.query(
-        "UPDATE games SET outcome = NULL, winner = NULL WHERE id = 'g1'",
+        "UPDATE games SET outcome = NULL, winner = NULL, turn_count = 0 WHERE id = 'g1'",
       );
       // Over exactly when it has an end, and the other way round.
       await assert.rejects(
@@ -276,6 +284,30 @@ describe("migrate", () => {
       assert.deepEqual(
         rows.map((row) => row.indexname),
         ["game_players_account_id", "game_players_pkey"],
+      );
+    });
+
+    it("take the winner from games timed out with no turn taken (step 11): no one won those; one timed out after a turn keeps its winner", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 10));
+      await db.query(
+        `INSERT INTO games (id, board, creation_method, turn_count,
+           is_complete, ended_at, outcome, winner)
+         VALUES
+           ('unplayed', 0, 'custom', 0, true, now(), 'timed-out', 0),
+           ('played', 0, 'custom', 2, true, now(), 'timed-out', 1),
+           ('won', 0, 'custom', 1, true, now(), 'won', 1)`,
+      );
+      assert.deepEqual(await migrate(db, MIGRATIONS.slice(0, 11)), [11]);
+      const { rows } = await db.query<{ id: string; winner: number | null }>(
+        "SELECT id, winner FROM games ORDER BY id",
+      );
+      assert.deepEqual(
+        rows.map((row) => [row.id, row.winner]),
+        [
+          ["played", 1],
+          ["unplayed", null],
+          ["won", 1],
+        ],
       );
     });
 

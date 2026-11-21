@@ -994,7 +994,7 @@ describe("games", () => {
       assert.deepEqual([await stored(recent.id), await stored(nearly.id)], was);
     });
 
-    it("counts an untaken first turn from when the game was made: an invitation left unanswered for a week times out, lost by the invited player, who can't answer it after", async () => {
+    it("counts an untaken first turn from when the game was made: an invitation left unanswered for a week times out, as does a game accepted but never played - with no winner, as no turn was taken - and can't be answered or played after", async () => {
       const unanswered = await started(ada, "Bob-the-Brave");
       await backdate(unanswered.id, { created_at: "7 days 1 minute" });
       const unplayed = await accepted();
@@ -1007,11 +1007,13 @@ describe("games", () => {
         new Set([unanswered.id, unplayed.id]),
       );
       for (const game of [unanswered, unplayed]) {
-        const now = (await findGame(db, ada.id, game.id))!;
-        assert.deepEqual(
-          [now.complete, now.outcome, now.winner],
-          [true, "timed-out", 0],
-        );
+        for (const who of [ada, bob]) {
+          const now = (await findGame(db, who.id, game.id))!;
+          assert.deepEqual(
+            [now.complete, now.outcome, now.winner, now.turnCount],
+            [true, "timed-out", null, 0],
+          );
+        }
       }
       assert.equal((await findGame(db, ada.id, fresh.id))!.complete, false);
       assert.deepEqual(
@@ -1059,7 +1061,7 @@ describe("games", () => {
         [
           ["declined", null],
           ["won", 1],
-          ["timed-out", 0],
+          ["timed-out", null],
         ],
       );
     });

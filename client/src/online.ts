@@ -60,7 +60,11 @@ export interface OnlineGame {
    * while it's going.
    */
   outcome: "declined" | "won" | "timed-out" | null;
-  /** The seat that won it, once it's won or timed out (the other seat's); null otherwise. */
+  /**
+   * The seat that won it, once it's won, or timed out after a turn was
+   * taken (the other seat's); null otherwise - a game timed out before
+   * anyone took a turn has none.
+   */
   winner: number | null;
   /** The asking player's own seat. */
   you: number;

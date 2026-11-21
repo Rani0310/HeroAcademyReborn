@@ -107,6 +107,16 @@ export const MIGRATIONS: readonly string[] = [
      WHERE is_complete;
    ALTER TABLE games ADD CONSTRAINT games_ended_check
      CHECK (is_complete = (ended_at IS NOT NULL));`,
+  // 11: a game that timed out before anyone took a turn has no winner (the
+  // user's rule, 2026-11-20); one that timed out after still has, as step
+  // 10 says. Any already timed out with no turns lose the winner step 10
+  // gave them.
+  `ALTER TABLE games DROP CONSTRAINT games_won_check;
+   UPDATE games SET winner = NULL
+     WHERE outcome = 'timed-out' AND turn_count = 0;
+   ALTER TABLE games ADD CONSTRAINT games_won_check
+     CHECK ((winner IS NOT NULL) = coalesce(outcome = 'won'
+            OR (outcome = 'timed-out' AND turn_count > 0), false));`,
 ];
 
 /**

@@ -172,14 +172,17 @@ export function rowArt(
  * in the original's words for its end reasons: won (2, "you defeated") or
  * lost (3, "you were defeated by"), and a declined invitation. A game
  * timed out is given up (4, "you gave up against") by the player who let
- * their turn run out, and won by the other. Any other ending has the
- * original's words for one it doesn't know.
+ * their turn run out, and won by the other - unless no turn was ever
+ * taken, when no one won it: "timed out with" for both, words of our own
+ * (the user's, 2026-11-20; the original had no such ending). Any other
+ * ending has the original's words for one it doesn't know.
  */
 export function statusText(game: OnlineGame): string {
   if (game.outcome === "won") {
     return game.winner === game.you ? "you defeated" : "you were defeated by";
   }
   if (game.outcome === "timed-out") {
+    if (game.winner === null) return "timed out with";
     return game.winner === game.you ? "you defeated" : "you gave up against";
   }
   if (game.outcome === "declined") {

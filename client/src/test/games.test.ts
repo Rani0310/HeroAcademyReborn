@@ -294,6 +294,13 @@ test("statusText: ready to attack on the player's turn, impatiently awaiting oth
       game({ complete: true, outcome: "timed-out", winner, turn: 1 - winner, you });
     equal(statusText(timedOut(you)), "you defeated");
     equal(statusText(timedOut(lost)), "you gave up against");
+    // Timed out before anyone took a turn: no one won it.
+    equal(
+      statusText(
+        game({ complete: true, outcome: "timed-out", winner: null, turnCount: 0, you }),
+      ),
+      "timed out with",
+    );
   }
   equal(statusText(game({ complete: true })), "not sure what happened with");
 });

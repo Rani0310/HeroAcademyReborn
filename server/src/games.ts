@@ -41,7 +41,11 @@ export interface Game {
    * turn it was didn't take it in time (sweepGames); null while it's going.
    */
   outcome: Outcome | null;
-  /** The seat that won it, once it's won or timed out (the other seat's); null otherwise. */
+  /**
+   * The seat that won it, once it's won, or timed out after a turn was
+   * taken (the other seat's); null otherwise - a game timed out before
+   * anyone took a turn has none.
+   */
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
@@ -476,9 +480,10 @@ const INVITED_STILL = `p.game_id = g.id AND g.id = $1 AND p.account_id = $2
   AND p.team IS NULL AND NOT g.is_complete`;
 
 /**
- * How long a player has to take their turn before the game times out and
- * they lose it - an invitation counting as the invited player's turn, as
- * they move first. The user's call (2026-11-17): the original's server set
+ * How long a player has to take their turn before the game times out - an
+ * invitation counting as the invited player's turn, as they move first -
+ * and they lose it, or no one does if no turn was ever taken
+ * (sweepGames). The user's call (2026-11-17): the original's server set
  * its own, and it's gone; Fan Academy gives a week too.
  */
 export const TURN_TIME_LIMIT = "7 days";
@@ -490,9 +495,10 @@ export const FINISHED_KEPT_FOR = "30 days";
  * Tidies the games up, as games-api.ts's startGameSweeps does every so
  * often. A game whose turn has gone untaken for TURN_TIME_LIMIT - counted
  * from its last turn, or from when it was made before the first, so an
- * invitation left unanswered times out too - ends, timed out, lost by the
- * player whose turn it was. And a game that ended FINISHED_KEPT_FOR ago is
- * deleted, its players with it. The times are the database's own.
+ * invitation left unanswered times out too - ends, timed out: lost by the
+ * player whose turn it was, if a turn was ever taken; with no winner if not
+ * (the user's rule, 2026-11-20). And a game that ended FINISHED_KEPT_FOR
+ * ago is deleted, its players with it. The times are the database's own.
  *
  * Answers the games it timed out, for their players to be told. Deleted
  * games aren't told of: they're long over, and a list fetches its games
@@ -506,7 +512,9 @@ export const FINISHED_KEPT_FOR = "30 days";
 export async function sweepGames(db: Database): Promise<string[]> {
   const { rows } = await db.query<{ id: string }>(
     `UPDATE games SET is_complete = true, outcome = 'timed-out',
-       winner = 1 - current_turn_player, ended_at = now(),
+       winner = CASE WHEN turn_count = 0 THEN NULL
+         ELSE 1 - current_turn_player END,
+       ended_at = now(),
        change = nextval('game_changes')
      WHERE NOT is_complete
        AND coalesce(last_turn_at, created_at) < now() - $1::interval

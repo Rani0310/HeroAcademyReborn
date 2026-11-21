@@ -922,7 +922,8 @@ describe("the games API", () => {
           );
           assert.deepEqual(
             [game.complete, game.outcome, game.winner, game.you],
-            [true, "timed-out", 0, you],
+            // An invitation never answered: no turn, so no winner.
+            [true, "timed-out", null, you],
           );
         });
       } finally {
