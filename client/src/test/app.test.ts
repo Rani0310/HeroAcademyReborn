@@ -10,7 +10,7 @@ import {
 } from "./test-utils.js";
 import { markCompleted } from "../progress.js";
 import { PLAYER_KEY, SIGN_IN_CHANNEL } from "../account.js";
-import { ACCOUNTS_SERVER } from "../config.js";
+import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
 
@@ -295,10 +295,11 @@ function fakeSignIn(options: { blocked?: boolean } = {}) {
   };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url === `${ACCOUNTS_SERVER}/token`) {
+    // The test page is at https://localhost/, so sign-in uses the local server.
+    if (url === `${LOCAL_ACCOUNTS_SERVER}/token`) {
       return Response.json({ access_token: "at-1" });
     }
-    if (url === `${ACCOUNTS_SERVER}/me`) {
+    if (url === `${LOCAL_ACCOUNTS_SERVER}/me`) {
       return Response.json({ sub: "id-1", nickname: "Ada_99" });
     }
     return realFetch(input, init);

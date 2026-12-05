@@ -5,7 +5,7 @@
 // and closes. The game then trades the one-time code for tokens and asks
 // who the player is. Nothing in the game waits on this: it only ever starts
 // from a press of Connect!, so playing offline is never affected.
-import { ACCOUNTS_SERVER, SIGN_IN_RETURN_PAGE } from "./config.js";
+import { accountsServer, SIGN_IN_RETURN_PAGE } from "./config.js";
 
 /** The game's name with the sign-in server (its GAME_CLIENT_ID). */
 export const CLIENT_ID = "hero-academy";
@@ -130,7 +130,7 @@ export function browserSignInDeps(): SignInDeps {
       window.open("", "hero-academy-sign-in", "popup,width=480,height=720"),
     listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
     fetch: (input, init) => fetch(input, init),
-    server: ACCOUNTS_SERVER,
+    server: accountsServer(location.hostname),
     returnAddress: new URL(SIGN_IN_RETURN_PAGE, location.href).href,
   };
 }
