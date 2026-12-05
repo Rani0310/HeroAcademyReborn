@@ -7,7 +7,7 @@
     "clean": "rm -rf dist",
     "build": "npm run clean && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node --env-file-if-exists=.env --input-type=module --eval \"import { main } from './dist/main.js'; await main(process.env);\"",
+    "start": "exec node --env-file-if-exists=.env --input-type=module --eval \"import { main } from './dist/main.js'; await main(process.env);\"",
     "keys": "node --input-type=module --eval \"import { printKeys } from './dist/keys.js'; printKeys();\"",
     "db": "pglite-server --db=.data --port=5433 --max-connections=20",
     "test": "npm run clean && tsc -p tsconfig.json && node --test \"dist/**/*.test.js\"",
