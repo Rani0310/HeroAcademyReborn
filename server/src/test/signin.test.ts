@@ -1,0 +1,722 @@
+// Signing in from start to finish over HTTP, as the game and a browser
+// will: the game's request, the sign-in pages, the code coming back, and
+// the code traded for signed tokens.
+import { after, before, describe, it, mock } from "node:test";
+import assert from "node:assert/strict";
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  verify,
+  type webcrypto,
+} from "node:crypto";
+import { request as httpRequest } from "node:http";
+import { createAccount, type Account } from "../accounts.js";
+import { openDatabase, type Database } from "../database.js";
+import { MAX_FORM_BYTES } from "../interactions.js";
+import { escapeHtml } from "../pages.js";
+import { main, type RunningServer } from "../main.js";
+import { GAME_CLIENT_ID } from "../provider.js";
+import {
+  Browser,
+  eventually,
+  startTestDatabase,
+  testEnv,
+  TEST_ISSUER,
+  TEST_REDIRECT_URI,
+  type TestDatabase,
+} from "./test-utils.js";
+
+const ADA = {
+  email: "ada@example.com",
+  nickname: "Ada_99",
+  password: "correct horse",
+  confirmPassword: "correct horse",
+};
+const WRONG = "That email and password don't match an account.";
+
+describe("signing in", () => {
+  let database: TestDatabase;
+  let db: Database;
+  let running: RunningServer;
+  let base: string;
+  let ada: Account;
+
+  before(async () => {
+    mock.method(console, "log", () => {});
+    database = await startTestDatabase();
+    running = await main(testEnv(database.url));
+    base = `http://127.0.0.1:${running.port}`;
+    db = openDatabase(database.url);
+    const created = await createAccount(db, ADA);
+    assert.ok(created.ok);
+    ada = created.account;
+  });
+
+  after(async () => {
+    await db.close();
+    await running.close();
+    await database.stop();
+    mock.restoreAll();
+  });
+
+  /** Starts the game's sign-in in `browser`, as the game does. */
+  async function connect(
+    browser: Browser,
+    options: { email?: string; scope?: string; prompt?: string } = {},
+  ) {
+    const verifier = randomBytes(32).toString("base64url");
+    const query = new URLSearchParams({
+      client_id: GAME_CLIENT_ID,
+      redirect_uri: TEST_REDIRECT_URI,
+      response_type: "code",
+      scope: options.scope ?? "openid profile",
+      state: "s1",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+      ...(options.email === undefined ? {} : { login_hint: options.email }),
+      ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
+    });
+    return { verifier, response: await browser.go(`/auth?${query}`) };
+  }
+
+  /** Starts a sign-in and opens its sign-in page. */
+  async function signInPage(
+    browser: Browser,
+    options: { email?: string } = {},
+  ) {
+    const { verifier, response } = await connect(browser, options);
+    assert.equal(response.status, 303);
+    const address = response.headers.get("location")!;
+    assert.match(address, /^\/interaction\/[\w-]+$/);
+    const page = await browser.go(address);
+    return { verifier, address, page };
+  }
+
+  /** Trades the code the game was sent back with for its tokens, as the game will. */
+  async function tokensFor(leftFor: URL | undefined, verifier: string) {
+    assert.ok(leftFor, "sent back to the game");
+    assert.equal(`${leftFor.origin}${leftFor.pathname}`, TEST_REDIRECT_URI);
+    assert.equal(leftFor.searchParams.get("state"), "s1");
+    const response = await fetch(`${base}/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: leftFor.searchParams.get("code")!,
+        redirect_uri: TEST_REDIRECT_URI,
+        client_id: GAME_CLIENT_ID,
+        code_verifier: verifier,
+      }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()) as {
+      id_token: string;
+      access_token: string;
+    };
+  }
+
+  /** An ID token's claims, once its signature checks out against the published keys. */
+  async function verifiedClaims(
+    idToken: string,
+  ): Promise<Record<string, unknown>> {
+    const [header, payload, signature] = idToken.split(".");
+    const { kid, alg } = JSON.parse(
+      Buffer.from(header, "base64url").toString(),
+    );
+    assert.equal(alg, "RS256");
+    const { keys } = (await (await fetch(`${base}/jwks`)).json()) as {
+      keys: { kid: string }[];
+    };
+    const key = createPublicKey({
+      key: keys.find((jwk) => jwk.kid === kid)! as webcrypto.JsonWebKey,
+      format: "jwk",
+    });
+    assert.ok(
+      verify(
+        "RSA-SHA256",
+        Buffer.from(`${header}.${payload}`),
+        key,
+        Buffer.from(signature, "base64url"),
+      ),
+      "signed with the server's published key",
+    );
+    return JSON.parse(Buffer.from(payload, "base64url").toString());
+  }
+
+  /** What the game can learn about the player with its access token. */
+  async function userinfo(
+    accessToken: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await fetch(`${base}/me`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  it("opens the sign-in page, with the email filled in when the sign-in starts with one (login_hint)", async () => {
+    const { page } = await signInPage(new Browser(base), {
+      email: "ada@example.com",
+    });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("x-frame-options"), "DENY");
+    assert.match(
+      page.headers.get("content-security-policy")!,
+      /frame-ancestors 'none'/,
+    );
+    const html = await page.text();
+    assert.match(html, /<title>Sign in to Hero Academy<\/title>/);
+    assert.match(
+      html,
+      /name="email" type="email" autocomplete="username" required value="ada@example.com"/,
+    );
+  });
+
+  it("serves the game art its pages use", async () => {
+    const response = await fetch(`${base}/art/HeaderBar-hd.png`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    assert.equal((await fetch(`${base}/art/nope.png`)).status, 404);
+  });
+
+  it("escapes whatever the sign-in request put in the email", async () => {
+    const { page } = await signInPage(new Browser(base), {
+      email: `"><script>alert(1)</script>`,
+    });
+    const html = await page.text();
+    assert.doesNotMatch(html, /<script/);
+    assert.match(
+      html,
+      /value="&quot;&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;"/,
+    );
+  });
+
+  it("signs a player in, and the game gets a code it trades for signed tokens naming them", async () => {
+    const browser = new Browser(base);
+    const { verifier, address } = await signInPage(browser);
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    assert.equal(submitted.status, 303);
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+
+    const claims = await verifiedClaims(tokens.id_token);
+    assert.equal(claims.iss, TEST_ISSUER);
+    assert.equal(claims.aud, GAME_CLIENT_ID);
+    assert.equal(claims.sub, ada.id);
+    // "openid profile": the nickname, but not the email.
+    assert.deepEqual(await userinfo(tokens.access_token), {
+      sub: ada.id,
+      nickname: "Ada_99",
+    });
+  });
+
+  it("lets the game learn the email, marked unverified, when it asks", async () => {
+    const browser = new Browser(base);
+    const { verifier, response } = await connect(browser, {
+      scope: "openid profile email",
+    });
+    const address = response.headers.get("location")!;
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    assert.deepEqual(await userinfo(tokens.access_token), {
+      sub: ada.id,
+      nickname: "Ada_99",
+      email: ADA.email,
+      email_verified: false,
+    });
+  });
+
+  it("signs up a new player and signs them in as the new account", async () => {
+    const browser = new Browser(base);
+    const { verifier, address } = await signInPage(browser, {
+      email: "new@example.com",
+    });
+    const form = await browser.go(`${address}/sign-up`);
+    assert.equal(form.status, 200);
+    assert.match(
+      await form.text(),
+      /name="email" type="email" autocomplete="username" required value="new@example.com"/,
+    );
+
+    const submitted = await browser.post(`${address}/sign-up`, {
+      email: "new@example.com",
+      nickname: "Newbie",
+      password: "brand new horse",
+      "confirm-password": "brand new horse",
+    });
+    assert.equal(submitted.status, 303);
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    const { rows } = await db.query<{ id: string }>(
+      "SELECT id FROM accounts WHERE email = 'new@example.com'",
+    );
+    assert.equal((await verifiedClaims(tokens.id_token)).sub, rows[0].id);
+    assert.equal((await userinfo(tokens.access_token)).nickname, "Newbie");
+  });
+
+  it("answers a wrong password and an unknown email alike, and lets the player try again", async () => {
+    const browser = new Browser(base);
+    const { verifier, address } = await signInPage(browser);
+    for (const attempt of [
+      { email: ADA.email, password: "wrong horse" },
+      { email: "nobody@example.com", password: ADA.password },
+    ]) {
+      const page = await browser.post(`${address}/sign-in`, attempt);
+      assert.equal(page.status, 401);
+      const html = await page.text();
+      assert.ok(html.includes(escapeHtml(WRONG)));
+      assert.ok(html.includes(`value="${attempt.email}"`), "keeps the email");
+      assert.ok(!html.includes(attempt.password), "never echoes the password");
+    }
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    await tokensFor((await browser.follow(submitted)).leftFor, verifier);
+  });
+
+  it("shows sign-up problems on the page, keeping the email and nickname but not the password", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const page = await browser.post(`${address}/sign-up`, {
+      email: "someone@example.com",
+      nickname: "ada_99",
+      password: "secret horse",
+      "confirm-password": "secret horse",
+    });
+    assert.equal(page.status, 400);
+    const html = await page.text();
+    assert.ok(html.includes("That nickname is already taken."));
+    assert.ok(html.includes('value="someone@example.com"'));
+    assert.ok(html.includes('value="ada_99"'));
+    assert.ok(!html.includes("secret horse"));
+  });
+
+  it("makes no account when the two passwords don't match, and says so", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const page = await browser.post(`${address}/sign-up`, {
+      email: "typo@example.com",
+      nickname: "Typo_99",
+      password: "brand new horse",
+      "confirm-password": "brand new hose",
+    });
+    assert.equal(page.status, 400);
+    const html = await page.text();
+    assert.ok(html.includes(escapeHtml("The two passwords don't match.")));
+    assert.ok(!html.includes("brand new ho"), "never echoes either password");
+    const { rows } = await db.query(
+      "SELECT id FROM accounts WHERE email = 'typo@example.com'",
+    );
+    assert.equal(rows.length, 0);
+  });
+
+  it("sends a player already signed in on this browser straight back to the game", async () => {
+    const browser = new Browser(base);
+    const first = await signInPage(browser);
+    const submitted = await browser.post(`${first.address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    await tokensFor((await browser.follow(submitted)).leftFor, first.verifier);
+
+    const again = await connect(browser);
+    const { leftFor, page } = await browser.follow(again.response);
+    assert.equal(page, undefined, "no page shown");
+    assert.equal(
+      (
+        await verifiedClaims(
+          (await tokensFor(leftFor, again.verifier)).id_token,
+        )
+      ).sub,
+      ada.id,
+    );
+  });
+
+  it("asks for the password again when the game says to (prompt=login), even signed in on this browser", async () => {
+    // The game always does, so signing in after logging out of the game
+    // can't quietly sign back in as whoever the sign-in server still
+    // remembers.
+    const browser = new Browser(base);
+    const first = await signInPage(browser);
+    const submitted = await browser.post(`${first.address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    await tokensFor((await browser.follow(submitted)).leftFor, first.verifier);
+
+    const again = await connect(browser, { prompt: "login" });
+    const { page } = await browser.follow(again.response);
+    assert.ok(page, "a page is shown");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<title>Sign in to Hero Academy<\/title>/);
+  });
+
+  it("starts at the sign-up page when the game asks to (prompt=create), and signing up finishes the sign-in", async () => {
+    const browser = new Browser(base);
+    const { verifier, response } = await connect(browser, {
+      prompt: "create",
+    });
+    const address = response.headers.get("location")!;
+    const page = await browser.go(address);
+    assert.equal(page.status, 200);
+    assert.match(
+      await page.text(),
+      /<title>Create your Hero Academy account<\/title>/,
+    );
+
+    const submitted = await browser.post(`${address}/sign-up`, {
+      email: "created@example.com",
+      nickname: "Created_1",
+      password: "brand new horse",
+      "confirm-password": "brand new horse",
+    });
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    assert.equal((await userinfo(tokens.access_token)).nickname, "Created_1");
+  });
+
+  it("lets a player sent to sign up sign in instead, with the account they have", async () => {
+    const browser = new Browser(base);
+    const { verifier, response } = await connect(browser, {
+      prompt: "create",
+    });
+    const address = response.headers.get("location")!;
+    // The sign-up page's "Sign in" link.
+    const page = await browser.go(`${address}/sign-in`);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<title>Sign in to Hero Academy<\/title>/);
+
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    // Back to the game, not round to the sign-up page again.
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    assert.equal((await verifiedClaims(tokens.id_token)).sub, ada.id);
+  });
+
+  it("gives the game more than it had before without asking the player", async () => {
+    const browser = new Browser(base);
+    const first = await signInPage(browser);
+    const submitted = await browser.post(`${first.address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    await tokensFor((await browser.follow(submitted)).leftFor, first.verifier);
+
+    const more = await connect(browser, { scope: "openid profile email" });
+    const { leftFor, page } = await browser.follow(more.response);
+    assert.equal(page, undefined, "no page shown");
+    // Added to what the game had, not swapped for it.
+    assert.deepEqual(
+      await userinfo((await tokensFor(leftFor, more.verifier)).access_token),
+      {
+        sub: ada.id,
+        nickname: "Ada_99",
+        email: ADA.email,
+        email_verified: false,
+      },
+    );
+  });
+
+  it("keeps sign-ins, sessions, grants and tokens for the lifetimes chosen", async () => {
+    const HOUR = 60 * 60;
+    const DAY = 24 * HOUR;
+    /** Seconds from now until a cookie this browser was just sent expires. */
+    const cookieLife = (response: Response, name: string) => {
+      const cookie = response.headers
+        .getSetCookie()
+        .find((c) => c.startsWith(`${name}=`))!;
+      const expires = /expires=([^;]+)/i.exec(cookie)![1];
+      return (new Date(expires).getTime() - Date.now()) / 1000;
+    };
+    const near = (actual: number, expected: number) =>
+      assert.ok(Math.abs(actual - expected) < 5, `${actual} vs ${expected}`);
+
+    const browser = new Browser(base);
+    const { verifier, response } = await connect(browser);
+    near(cookieLife(response, "_interaction"), HOUR);
+
+    const submitted = await browser.post(
+      `${response.headers.get("location")}/sign-in`,
+      {
+        email: ADA.email,
+        password: ADA.password,
+      },
+    );
+    const resumed = await browser.go(submitted.headers.get("location")!);
+    near(cookieLife(resumed, "_session"), 14 * DAY);
+    const { leftFor } = await browser.follow(resumed);
+    const tokens = await tokensFor(leftFor, verifier);
+
+    const claims = await verifiedClaims(tokens.id_token);
+    assert.equal((claims.exp as number) - (claims.iat as number), HOUR);
+    assert.equal(
+      (tokens as unknown as { expires_in: number }).expires_in,
+      HOUR,
+    );
+    const { rows } = await db.query<{ life: number }>(
+      `SELECT extract(epoch FROM expires_at - now()) AS life FROM oidc_payloads
+       WHERE model = 'Grant' AND payload->>'accountId' = $1 ORDER BY expires_at DESC LIMIT 1`,
+      [ada.id],
+    );
+    // Stored for the clock tolerance past the grant's own expiry.
+    near(Number(rows[0].life), 14 * DAY + 15);
+  });
+
+  it("sends the player back to the game, refused, when they cancel", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const { leftFor } = await browser.follow(
+      await browser.post(`${address}/cancel`, {}),
+    );
+    assert.ok(leftFor);
+    assert.equal(`${leftFor.origin}${leftFor.pathname}`, TEST_REDIRECT_URI);
+    assert.equal(leftFor.searchParams.get("error"), "access_denied");
+    assert.equal(
+      leftFor.searchParams.get("error_description"),
+      "The player cancelled signing in.",
+    );
+    assert.equal(leftFor.searchParams.get("state"), "s1");
+    assert.equal(leftFor.searchParams.get("code"), null);
+  });
+
+  it("says a sign-in has expired when this browser isn't in the middle of it", async () => {
+    const stranger = await new Browser(base).go("/interaction/abc123");
+    assert.equal(stranger.status, 400);
+    assert.match(await stranger.text(), /This sign-in has expired/);
+
+    // A browser in the middle of one sign-in, at another's address.
+    const browser = new Browser(base);
+    await signInPage(browser);
+    const elsewhere = await browser.go("/interaction/abc123");
+    assert.equal(elsewhere.status, 400);
+    assert.match(await elsewhere.text(), /This sign-in has expired/);
+  });
+
+  it("answers each address only the way its page or form uses it", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    for (const [method, path] of [
+      ["POST", address],
+      ["DELETE", `${address}/sign-in`],
+      ["GET", `${address}/cancel`],
+      ["PUT", `${address}/sign-up`],
+    ]) {
+      assert.equal(
+        (await browser.go(path, { method })).status,
+        405,
+        `${method} ${path}`,
+      );
+    }
+  });
+
+  it("has nothing at other addresses under /interaction/", async () => {
+    for (const path of [
+      "/interaction/",
+      "/interaction/a/b/c",
+      "/interaction/a/forgot",
+    ]) {
+      assert.equal((await new Browser(base).go(path)).status, 404, path);
+    }
+  });
+
+  it("treats a form posted without its fields as left blank", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+
+    const signInAttempt = await browser.post(`${address}/sign-in`, {});
+    assert.equal(signInAttempt.status, 401);
+    assert.ok((await signInAttempt.text()).includes(escapeHtml(WRONG)));
+
+    const signUpAttempt = await browser.post(`${address}/sign-up`, {});
+    assert.equal(signUpAttempt.status, 400);
+    const html = await signUpAttempt.text();
+    for (const problem of ["look like an email", "4 to 16", "at least 8"]) {
+      assert.ok(html.includes(problem), problem);
+    }
+  });
+
+  it(`refuses a form over ${MAX_FORM_BYTES / 1024} KB`, async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const page = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: "x".repeat(MAX_FORM_BYTES),
+    });
+    assert.equal(page.status, 413);
+  });
+
+  it("logs an upload cut off midway, and carries on", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const logged = mock.method(console, "error", () => {});
+    const upload = httpRequest(`${base}${address}/sign-in`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": "1000",
+        cookie: `_interaction=${browser.cookie("_interaction")}; _interaction.sig=${browser.cookie("_interaction.sig")}`,
+      },
+    });
+    upload.on("error", () => {});
+    upload.write("email=ada");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    upload.destroy();
+    await eventually(() =>
+      logged.mock.calls.some(
+        (call) => call.arguments[0] === "Sign-in page failed:",
+      ),
+    );
+    logged.mock.restore();
+    assert.equal((await fetch(`${base}/health`)).status, 200);
+  });
+
+  it("shows an error page, and logs it, when the database fails mid-sign-in", async (t) => {
+    const failing = await startTestDatabase();
+    const server = await main(testEnv(failing.url));
+    t.after(() => server.close());
+    const browser = new Browser(`http://127.0.0.1:${server.port}`);
+    const { address } = await signInPage(browser);
+    // (Stopping the database also logs its dropped idle connections.)
+    const logged = mock.method(console, "error", () => {});
+    t.after(() => logged.mock.restore());
+    await failing.stop();
+    const page = await browser.go(address);
+    assert.equal(page.status, 500);
+    assert.match(await page.text(), /Something went wrong/);
+    assert.ok(
+      logged.mock.calls.some(
+        (call) => call.arguments[0] === "Sign-in page failed:",
+      ),
+    );
+  });
+
+  it("shows its own page for the provider's errors", async () => {
+    const page = await new Browser(base).go(
+      `/auth?client_id=someone-else&response_type=code&scope=openid`,
+      { headers: { accept: "text/html" } },
+    );
+    assert.equal(page.status, 400);
+    assert.equal(page.headers.get("x-frame-options"), "DENY");
+    const html = await page.text();
+    assert.match(html, /<h1>Couldn&#39;t sign in<\/h1>/);
+    assert.match(
+      html,
+      /Please go back to the game and try again\. \(invalid_client\)/,
+    );
+  });
+
+  describe("from a browser (CORS)", () => {
+    const GAME_SITE = new URL(TEST_REDIRECT_URI).origin;
+
+    /** A fresh code, traded at /token by a page on `origin`. */
+    async function tradeFrom(origin: string) {
+      const browser = new Browser(base);
+      const { verifier, address } = await signInPage(browser);
+      const submitted = await browser.post(`${address}/sign-in`, {
+        email: ADA.email,
+        password: ADA.password,
+      });
+      const { leftFor } = await browser.follow(submitted);
+      return fetch(`${base}/token`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin,
+        },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          code: leftFor!.searchParams.get("code")!,
+          redirect_uri: TEST_REDIRECT_URI,
+          client_id: GAME_CLIENT_ID,
+          code_verifier: verifier,
+        }),
+      });
+    }
+
+    it("lets the game's own pages trade a code and read the player's details", async () => {
+      const traded = await tradeFrom(GAME_SITE);
+      assert.equal(traded.status, 200);
+      assert.equal(
+        traded.headers.get("access-control-allow-origin"),
+        GAME_SITE,
+      );
+      const { access_token } = (await traded.json()) as {
+        access_token: string;
+      };
+      const me = await fetch(`${base}/me`, {
+        headers: { authorization: `Bearer ${access_token}`, origin: GAME_SITE },
+      });
+      assert.equal(me.status, 200);
+      assert.equal(me.headers.get("access-control-allow-origin"), GAME_SITE);
+    });
+
+    it("refuses any other site, and a page that reports no site at all", async () => {
+      for (const origin of [
+        "https://evil.example.com",
+        "http://localhost:9999",
+        "null",
+      ]) {
+        const traded = await tradeFrom(origin);
+        assert.equal(traded.status, 400, origin);
+        assert.equal(
+          traded.headers.get("access-control-allow-origin"),
+          null,
+          origin,
+        );
+        assert.match(
+          ((await traded.json()) as { error_description: string })
+            .error_description,
+          /not allowed/,
+        );
+      }
+    });
+  });
+
+  it("won't trade a code for tokens without the PKCE verifier", async () => {
+    const browser = new Browser(base);
+    const { address } = await signInPage(browser);
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    const { leftFor } = await browser.follow(submitted);
+    const response = await fetch(`${base}/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: leftFor!.searchParams.get("code")!,
+        redirect_uri: TEST_REDIRECT_URI,
+        client_id: GAME_CLIENT_ID,
+        code_verifier: randomBytes(32).toString("base64url"),
+      }),
+    });
+    assert.equal(response.status, 400);
+    assert.equal(
+      ((await response.json()) as { error: string }).error,
+      "invalid_grant",
+    );
+  });
+});

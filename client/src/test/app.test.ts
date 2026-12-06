@@ -9,6 +9,8 @@ import {
   utf16leBytes,
 } from "./test-utils.js";
 import { markCompleted } from "../progress.js";
+import { PLAYER_KEY, SIGN_IN_CHANNEL } from "../account.js";
+import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
 import type { GameOptions, RunningGame } from "../bootstrap.js";
 import type { StartGame } from "../board-screen.js";
 
@@ -48,7 +50,27 @@ const PAGE = `
   <template id="home-template">
     <div class="screen home-screen">
       <img class="cast" alt="">
+      <button data-action="play">Play</button>
       <button data-action="challenges">Challenges</button>
+      <button class="home-settings" data-action="settings"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="settings-template">
+    <div class="screen settings-screen">
+      <div class="settings-title"></div>
+      <button class="settings-back"></button>
+      <button data-action="create-account" data-when="signed-out"></button>
+      <button data-action="login" data-when="signed-out"></button>
+      <button data-action="log-out" data-when="signed-in"></button>
+      <div class="toast"></div>
+    </div>
+  </template>
+  <template id="games-template">
+    <div class="screen games-screen">
+      <div class="games-title"></div>
+      <button class="games-back"></button>
+      <button data-action="news"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -111,8 +133,14 @@ const frame = () =>
       ? "home"
       : screen.classList.contains("board-screen")
         ? "board"
-        : "menu";
-    const title = screen.querySelector(".topbar-title")?.textContent;
+        : screen.classList.contains("games-screen")
+          ? "games"
+          : screen.classList.contains("settings-screen")
+            ? "settings"
+            : "menu";
+    const title = screen.querySelector(
+      ".topbar-title, .games-title, .settings-title",
+    )?.textContent;
     const covered = screen.classList.contains("covered") ? " (covered)" : "";
     return `${kind}${title ? ` "${title}"` : ""}${covered}`;
   });
@@ -248,6 +276,225 @@ test("startApp: opens on the home screen, and slides through the menus and back"
   await settle();
   deepEqual(frame(), ["home (covered)", 'menu "Challenges"']);
   equal(location.search, "?screen=challenges");
+});
+
+/**
+ * Stands in for the sign-in window, the sign-in server and signed-in.html:
+ * the window opens (unless `blocked`), and `finish` sends the code back on
+ * the channel as signed-in.html does, with the server answering the token
+ * and player-details requests for Ada_99. Call `restore` when done.
+ */
+function fakeSignIn(options: { blocked?: boolean } = {}) {
+  const realOpen = window.open;
+  const realFetch = globalThis.fetch;
+  const opened = { location: { href: "" }, closed: false };
+  let opens = 0;
+  window.open = () => {
+    opens++;
+    return options.blocked ? null : (opened as unknown as Window);
+  };
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    // The test page is at https://localhost/, so sign-in uses the local server.
+    if (url === `${LOCAL_ACCOUNTS_SERVER}/token`) {
+      return Response.json({ access_token: "at-1" });
+    }
+    if (url === `${LOCAL_ACCOUNTS_SERVER}/me`) {
+      return Response.json({ sub: "id-1", nickname: "Ada_99" });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch;
+  const request = () => new URL(opened.location.href).searchParams;
+  return {
+    opens: () => opens,
+    request,
+    async finish() {
+      while (opened.location.href === "") await settle();
+      const signedInPage = new BroadcastChannel(SIGN_IN_CHANNEL);
+      signedInPage.postMessage({
+        state: request().get("state"),
+        code: "code-1",
+        error: null,
+      });
+      signedInPage.close();
+    },
+    restore() {
+      window.open = realOpen;
+      globalThis.fetch = realFetch;
+    },
+  };
+}
+
+/** Starts the app at `search`, with `player` (or nobody) signed in on this browser. */
+async function startSignedIn(
+  search: string,
+  player: { id: string; nickname: string } | null,
+) {
+  const { startApp } = await import("../app.js");
+  clearStorage();
+  if (player) localStorage.setItem(PLAYER_KEY, JSON.stringify(player));
+  setBody(PAGE);
+  setSearch(search);
+  window.history.replaceState(null, "", location.href);
+  const stack = startApp(startBoard);
+  await settle();
+  return stack;
+}
+
+test("startApp: Play, signed in, opens your games; back from them goes home", async () => {
+  await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  equal(location.search, "?screen=games");
+
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home"]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Play, signed out, brings up the sign-in window straight away, then opens your games", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    equal(signIn.opens(), 1, "the window opens in the press itself");
+    await signIn.finish();
+    equal(signIn.request().get("prompt"), "login", "on signing in");
+    while (!top().classList.contains("games-screen")) await settle();
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  deepEqual(JSON.parse(localStorage.getItem(PLAYER_KEY)!), {
+    id: "id-1",
+    nickname: "Ada_99",
+  });
+
+  // Remembered: back home, Play goes straight to the games.
+  (top().querySelector(".games-back") as HTMLElement).click();
+  await settle();
+  const again = fakeSignIn();
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  again.restore();
+  equal(again.opens(), 0);
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: Play, signed out, says so on the home screen when the sign-in window is blocked, and the next press tries again", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  deepEqual(frame(), ["home"]);
+  equal(
+    top().querySelector(".toast")!.textContent,
+    "Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.",
+  );
+
+  const again = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  again.restore();
+  equal(again.opens(), 1, "a sign-in that's over doesn't hold up the next");
+  setSearch("");
+});
+
+test("startApp: pressing again while the sign-in window is open opens no second one", async () => {
+  await startSignedIn("", null);
+  const signIn = fakeSignIn();
+  try {
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    (top().querySelector("[data-action=play]") as HTMLElement).click();
+    equal(signIn.opens(), 1);
+    await signIn.finish();
+    while (!top().classList.contains("games-screen")) await settle();
+  } finally {
+    signIn.restore();
+  }
+  deepEqual(frame(), ["home (covered)", `games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: your games' address, signed out, opens the home screen instead, whose Play signs in", async () => {
+  await startSignedIn("?screen=games", null);
+  deepEqual(frame(), ["home"]);
+  equal(location.search, "");
+
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  deepEqual(frame(), [`games "Ada_99's Games"`]);
+  clearStorage();
+  setSearch("");
+});
+
+test("startApp: a games entry in the history, with nobody remembered, shows the home screen in its place", async () => {
+  // As after signing in on a browser that wouldn't store it, then
+  // reloading and going back and forward.
+  const stack = await startSignedIn("", null);
+  await stack.popState({ depth: 1, route: { screen: "games" } });
+  await settle();
+  deepEqual(frame(), ["home (covered)", "home"]);
+  setSearch("");
+});
+
+test("startApp: the gear opens settings, whose Login and Create Account open the sign-in server's page on signing in and signing up, then show you signed in", async () => {
+  for (const [action, prompt] of [
+    ["login", "login"],
+    ["create-account", "create"],
+  ]) {
+    await startSignedIn("", null);
+    (top().querySelector("[data-action=settings]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+    equal(location.search, "?screen=settings");
+
+    const signIn = fakeSignIn();
+    try {
+      (top().querySelector(`[data-action=${action}]`) as HTMLElement).click();
+      equal(signIn.opens(), 1, action);
+      await signIn.finish();
+      equal(signIn.request().get("prompt"), prompt, action);
+      while (
+        top().querySelector(".settings-title")!.textContent === "Settings"
+      ) {
+        await settle();
+      }
+    } finally {
+      signIn.restore();
+    }
+    deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+    clearStorage();
+    setSearch("");
+  }
+});
+
+test("startApp: Log Out in settings signs this browser out, so Play brings up the sign-in window again", async () => {
+  await startSignedIn("", { id: "id-1", nickname: "Ada_99" });
+  (top().querySelector("[data-action=settings]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", `settings "Ada_99's Settings"`]);
+
+  (top().querySelector("[data-action=log-out]") as HTMLElement).click();
+  await settle();
+  deepEqual(frame(), ["home (covered)", 'settings "Settings"']);
+  equal(localStorage.getItem(PLAYER_KEY), null);
+
+  (top().querySelector(".settings-back") as HTMLElement).click();
+  await settle();
+  const signIn = fakeSignIn({ blocked: true });
+  (top().querySelector("[data-action=play]") as HTMLElement).click();
+  await settle();
+  signIn.restore();
+  equal(signIn.opens(), 1);
+  deepEqual(frame(), ["home"]);
+  setSearch("");
 });
 
 test("startApp: pressing quickly through the menus, each press sounds, cutting off the one before", async () => {

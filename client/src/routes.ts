@@ -7,6 +7,10 @@ import { DEFAULT_PUZZLE } from "./config.js";
 /** A screen of the app, and what it shows. */
 export type Route =
   | { screen: "home" }
+  /** The signed-in player's games: where Play leads once they're signed in. */
+  | { screen: "games" }
+  /** Settings, behind the home screen's gear: the account, and the game's options. */
+  | { screen: "settings" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
   | { screen: "challenges"; pack: string | null }
   /**
@@ -21,6 +25,8 @@ export type Route =
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search);
   const screen = params.get("screen");
+  if (screen === "games") return { screen: "games" };
+  if (screen === "settings") return { screen: "settings" };
   if (screen === "challenges") {
     return { screen: "challenges", pack: params.get("pack") };
   }
@@ -39,6 +45,8 @@ export function routeFromSearch(search: string): Route {
 /** The address of `route`'s screen. */
 export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
+  if (route.screen === "games") return "index.html?screen=games";
+  if (route.screen === "settings") return "index.html?screen=settings";
   const pack =
     route.pack === null ? "" : `&pack=${encodeURIComponent(route.pack)}`;
   if (route.screen === "board") {
@@ -49,11 +57,15 @@ export function routeUrl(route: Route): string {
 
 /**
  * The screen `route`'s back button leads to: a board goes back to the
- * division it's in, a division up to the list of divisions, that list to
- * the home screen, and the home screen has none.
+ * division it's in, a division up to the list of divisions, that list (and
+ * the games and settings screens) to the home screen, and the home screen
+ * has none.
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
+  if (route.screen === "games" || route.screen === "settings") {
+    return { screen: "home" };
+  }
   if (route.screen === "board") {
     return { screen: "challenges", pack: route.pack };
   }

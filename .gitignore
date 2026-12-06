@@ -1,6 +1,10 @@
 .DS_Store
 node_modules/
 dist/
+
+# The sign-in server's local settings (keys!) and dev database
+.env
+.data/
 __pycache__/
 
 # python3 serve.py --export site - what Cloudflare Pages builds and uploads

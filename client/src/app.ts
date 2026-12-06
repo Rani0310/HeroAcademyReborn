@@ -7,6 +7,17 @@ import type { Screen } from "./screen-stack.js";
 import { routeFromSearch } from "./routes.js";
 import type { Route } from "./routes.js";
 import { createHomeScreen, menuMusic } from "./home.js";
+import {
+  browserSignInDeps,
+  forgetPlayer,
+  signInFailedMessage,
+  type SignInStart,
+  rememberedPlayer,
+  rememberPlayer,
+  signIn,
+} from "./account.js";
+import { createGamesScreen } from "./games.js";
+import { createSettingsScreen } from "./settings.js";
 import { createChallengesScreen, loadChallengesMenu } from "./challenges.js";
 import { createBoardScreen } from "./board-screen.js";
 import type { StartGame } from "./board-screen.js";
@@ -28,19 +39,78 @@ export function startApp(startBoard: StartGame): ScreenStack {
   // presses that open a board come long before its sounds have loaded.
   listenForPresses();
   const hud = loadingHud(mustGetElement("loading-hud"));
+  // Who's signed in, kept here too: a browser that won't store it still
+  // gets to its games after signing in, until the page closes.
+  let player = rememberedPlayer();
+  let signingIn = false;
+
+  /**
+   * Signs in on the sign-in server's page, straight from the press (Play,
+   * or settings' Login and Create Account), and remembers who it was.
+   * Answers with what to tell the player if it didn't work out - and does
+   * nothing while a sign-in's window is already open.
+   */
+  const signInHere = async (
+    start: SignInStart,
+  ): Promise<string | undefined> => {
+    if (signingIn) return undefined;
+    signingIn = true;
+    const result = await signIn(browserSignInDeps(), start);
+    signingIn = false;
+    if (!result.ok) return signInFailedMessage(result.reason);
+    player = result.player;
+    rememberPlayer(result.player);
+    return undefined;
+  };
+
+  const createHome = () =>
+    createHomeScreen(
+      template("home-template"),
+      {
+        // Signed out, signing in comes first.
+        play: async () => {
+          const problem = player ? undefined : await signInHere("sign-in");
+          if (player) void stack.push({ screen: "games" });
+          return problem;
+        },
+        openChallenges: () =>
+          void stack.push({ screen: "challenges", pack: null }),
+        openSettings: () => void stack.push({ screen: "settings" }),
+      },
+      music,
+      playPressSound,
+    );
 
   const create = async (route: Route): Promise<Screen> => {
     switch (route.screen) {
       case "home":
-        return createHomeScreen(
-          template("home-template"),
+        return createHome();
+      case "settings":
+        return createSettingsScreen(
+          template("settings-template"),
           {
-            openChallenges: () =>
-              void stack.push({ screen: "challenges", pack: null }),
+            back: () => void stack.back(),
+            player: () => player,
+            signIn: signInHere,
+            logOut: () => {
+              player = null;
+              forgetPlayer();
+            },
           },
-          music,
           playPressSound,
         );
+      case "games":
+        // Signed out, a games entry in the history (from a page that
+        // couldn't remember who signed in) shows the home screen in its
+        // place, where Play signs in.
+        return player
+          ? createGamesScreen(
+              template("games-template"),
+              player,
+              { back: () => void stack.back() },
+              playPressSound,
+            )
+          : createHome();
       case "challenges":
         return createChallengesScreen(
           template("challenges-template"),
@@ -83,6 +153,11 @@ export function startApp(startBoard: StartGame): ScreenStack {
     "popstate",
     (event) => void stack.popState(event.state),
   );
-  void stack.start(routeFromSearch(location.search));
+  const first = routeFromSearch(location.search);
+  // Signed out, your games' address opens the home screen, whose Play
+  // signs in: the sign-in window can only open for a press.
+  void stack.start(
+    first.screen === "games" && !player ? { screen: "home" } : first,
+  );
   return stack;
 }

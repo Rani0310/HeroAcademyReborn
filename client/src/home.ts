@@ -28,14 +28,21 @@ const TEAM_BACKGROUNDS = [
 
 /** The buttons that don't lead anywhere yet, and what they say instead. */
 const NOT_BUILT = new Map([
-  ["play", "Play (live matches) isn't built yet - try Challenges!"],
   ["customize", "Customize isn't built yet."],
   ["training", "Training isn't built yet."],
 ]);
 
 /** What the home screen's buttons lead to. */
 export interface HomeActions {
+  /**
+   * "Play!": the player's games, signing in first if they aren't signed in.
+   * Answers with anything the player should be told (a sign-in that didn't
+   * work out).
+   */
+  play(): Promise<string | undefined>;
   openChallenges(): void;
+  /** The gear: settings. */
+  openSettings(): void;
 }
 
 /** The title theme, started and stopped with the home screen. */
@@ -48,9 +55,10 @@ export interface MenuMusic {
  * Builds the home screen from `template` (index.html's #home-template), over
  * a team's splash art picked at random - afresh each time it's shown. Every
  * button plays the menu's press sound through `pressSound` (app.ts hands in
- * sound.ts's playPressSound); "Challenges" opens the challenge menu, and
- * the rest say they aren't built yet. The title theme plays while it's the
- * screen showing, and only then.
+ * sound.ts's playPressSound); "Play!" leads to the player's games (or to
+ * sign-in first), the gear to settings, "Challenges"
+ * opens the challenge menu, and the rest say they aren't built yet. The
+ * title theme plays while it's the screen showing, and only then.
  */
 export function createHomeScreen(
   template: HTMLTemplateElement,
@@ -78,8 +86,18 @@ export function createHomeScreen(
     const action = button.dataset.action as string;
     button.addEventListener("click", () => {
       pressSound(SELECT_SOUND);
+      if (action === "play") {
+        void actions.play().then((message) => {
+          if (message !== undefined) toast.show(message);
+        });
+        return;
+      }
       if (action === "challenges") {
         actions.openChallenges();
+        return;
+      }
+      if (action === "settings") {
+        actions.openSettings();
         return;
       }
       const message = NOT_BUILT.get(action);

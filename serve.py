@@ -54,8 +54,8 @@ REPO_ROOT = Path(__file__).resolve().parent
 # every other bit of iOS-exclusive home/challenge-select chrome turned out
 # to exist byte-identically on the Steam side too (just one level deeper,
 # under UI/ - see ALLOWED_STEAM_DATA_FILES below), so it moved there with
-# the rest of the game data. BlambotFXProHeavyLowerCapsBB.ttf is the one
-# file with no Steam copy anywhere in the extraction.
+# the rest of the game data. The fonts stay here: BlambotFXProHeavyLowerCapsBB
+# for the menus, and BlambotFXProLightBB for the games list's small print.
 ALLOWED_DATA_FILES = {
     "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
     # The player banners' names (index.html's @font-face; the font
@@ -132,6 +132,22 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/UI/TooltipIcon_MagicRes-hd.png",
     "HeroAcademySteam/data/UI/TooltipIcon_Range-hd.png",
     "HeroAcademySteam/data/UI/TooltipIcon_Movement-hd.png",
+    # The settings screen's buttons, and their pressed glow (index.html's
+    # .settings-button).
+    "HeroAcademySteam/data/UI/Button-215-hd.png",
+    "HeroAcademySteam/data/UI/Button-215-Glow-hd.png",
+    # The games and settings screens' side rails (index.html's .games-rail
+    # and .settings-rail). Their header is HeaderBar-hd.png, above.
+    "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
+    # The games list (index.html's .games-list): its rows, their pressed
+    # glows and dividers, the section's tab, and the knight avatar every
+    # player has for now, with its team-colour companion.
+    "HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-Glow-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-Divider-hd.png",
+    "HeroAcademySteam/data/UI/Button-GamesList-Glow-hd.png",
+    "HeroAcademySteam/data/UI/GamesListTab-hd.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).
@@ -248,6 +264,8 @@ ALLOWED_TOP_LEVEL_FILES = {
     # Cloudflare Pages' not-found page (see --export) - without it Pages
     # answers every missing file with index.html and a 200.
     "404.html",
+    # Where the sign-in server sends a player back to (client/src/signed-in.ts).
+    "signed-in.html",
 }
 
 # Puzzle XML files actually present, one dir up from

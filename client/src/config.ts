@@ -77,3 +77,25 @@ export function activePuzzleId(): string {
 // the dark elf side as player 0 - see re/README.md for the DSL this
 // comes from).
 export const HUMAN_PLAYER = 0;
+
+// The sign-in server (server/ in this repo), and the page it sends players
+// back to, next to index.html. Each server only accepts return addresses
+// listed in its GAME_REDIRECT_URIS.
+export const LOCAL_ACCOUNTS_SERVER = "http://localhost:8430";
+export const LIVE_ACCOUNTS_SERVER = "https://heroacademy-server.onrender.com";
+export const SIGN_IN_RETURN_PAGE = "signed-in.html";
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The sign-in server for a game served from `hostname` (the page's own
+ * `location.hostname`): the one running on this machine (`npm start -w
+ * server`) for a game opened from this machine, the live one otherwise.
+ * Only ever the page's own host decides, never anything a link can put in
+ * the address, so no link can send a player's sign-in somewhere else.
+ */
+export function accountsServer(hostname: string): string {
+  return LOCAL_HOSTS.has(hostname)
+    ? LOCAL_ACCOUNTS_SERVER
+    : LIVE_ACCOUNTS_SERVER;
+}

@@ -3,6 +3,7 @@ import { deepEqual, doesNotMatch, equal, match, ok } from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 
 /** The repo's root, where the pages are (this file runs from client/dist/test/). */
 const ROOT = new URL("../../../", import.meta.url);
@@ -46,6 +47,7 @@ const PAGES = [
     entry: "deck-sandbox",
     start: "startDeckSandbox",
   },
+  { page: "signed-in.html", entry: "signed-in", start: "relaySignIn" },
 ];
 
 for (const { page, entry, start } of PAGES) {
@@ -132,14 +134,91 @@ test("index.html declares the player banners' two fonts, by the names render.ts 
       /src:\s*url\("([^"]+)"\)/.exec(body!)![1]!,
     ]),
   );
-  for (const family of ["BlambotFXProLightBB", "BlambotFXProHeavyLowerCapsBB"]) {
+  for (const family of [
+    "BlambotFXProLightBB",
+    "BlambotFXProHeavyLowerCapsBB",
+  ]) {
     const file = faces.get(family) ?? "";
     ok(file, `${family} is declared`);
     ok(served(file), `${file} is served`);
   }
 });
 
-test("the Legal link is a small inactive home menu button in the bottom-left corner, on art serve.py serves", () => {
+/**
+ * Where a button's plate is in its art (a repo path): the box round every
+ * pixel that's mostly opaque and not its shadow's black, edges inclusive.
+ * Reads the PNG itself - 8-bit RGBA, not interlaced, as the button art is.
+ */
+function plate(file: string) {
+  const png = readFileSync(decodeURIComponent(new URL(file, ROOT).pathname));
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  deepEqual([png[24], png[25], png[28]], [8, 6, 0], `${file}'s format`);
+  const chunks: Uint8Array[] = [];
+  for (let at = 8; at < png.length; at += 12 + view.getUint32(at)) {
+    if (String.fromCharCode(...png.subarray(at + 4, at + 8)) === "IDAT") {
+      chunks.push(png.subarray(at + 8, at + 8 + view.getUint32(at)));
+    }
+  }
+  const joined = new Uint8Array(
+    chunks.reduce((n, chunk) => n + chunk.length, 0),
+  );
+  chunks.reduce(
+    (offset, chunk) => (joined.set(chunk, offset), offset + chunk.length),
+    0,
+  );
+  const data = inflateSync(joined);
+
+  // Undo each row's filter (PNG spec 9.2) into plain RGBA.
+  const stride = width * 4;
+  const pixels = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const filter = data[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const a = x >= 4 ? pixels[y * stride + x - 4] : 0;
+      const b = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+      const c = x >= 4 && y > 0 ? pixels[(y - 1) * stride + x - 4] : 0;
+      const [pa, pb, pc] = [b - c, a - c, a + b - 2 * c].map(Math.abs);
+      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      const predictor = [0, a, b, (a + b) >> 1, paeth][filter];
+      pixels[y * stride + x] = data[y * (stride + 1) + 1 + x] + predictor;
+    }
+  }
+
+  const box = { left: width, top: height, right: -1, bottom: -1 };
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b, alpha] = pixels.subarray(y * stride + x * 4);
+      if (alpha > 128 && Math.max(r, g, b) > 16) {
+        box.left = Math.min(box.left, x);
+        box.top = Math.min(box.top, y);
+        box.right = Math.max(box.right, x);
+        box.bottom = Math.max(box.bottom, y);
+      }
+    }
+  }
+  return box;
+}
+
+test("plate finds a button's plate in its art, leaving out the shadow round it", () => {
+  // The gear has a soft black shadow all round; the menu buttons' art only
+  // below, with clear pixels at the ends.
+  deepEqual(plate("HeroAcademySteam/data/UI_SettingsButton-hd.png"), {
+    left: 37,
+    top: 43,
+    right: 98,
+    bottom: 104,
+  });
+  deepEqual(plate("HeroAcademySteam/data/UI/Button-178-MainMenu-hd.png"), {
+    left: 12,
+    top: 11,
+    right: 344,
+    bottom: 74,
+  });
+});
+
+test("the Legal link is a small inactive home menu button beside the gear, as tall and level with it, on art serve.py serves", () => {
   const css = indexCss();
   const LEGAL = ".home-screen .legal-link";
   const LEGAL_HOVER = ".home-screen .legal-link:hover::after";
@@ -172,30 +251,48 @@ test("the Legal link is a small inactive home menu button in the bottom-left cor
     }
   }
 
-  // ...and their art at the menu's scale (307 wide of the art's 356): its
-  // ends whole as the borders - 20 of the art's pixels, the original
-  // MainMenuButton's 10pt title insets - with only the shading between them
-  // narrowed, and the hover lighting the borders too.
+  // ...and their art, at the scale that makes its plate as tall as the
+  // gear's: its ends whole as the borders - 20 of the art's pixels, the
+  // original MainMenuButton's 10pt title insets - with only the shading
+  // between them narrowed, and the hover lighting the borders too.
+  const file = (rule: string) =>
+    theirs(rule, "background-image").match(/^url\("(.+)"\)$/)![1]!;
   const art = theirs(".menu-button.inactive", "background-image");
-  const [, menuWidth] = theirs(".home-screen .menu", "width").match(
-    /^calc\((\d+) \* var\(--u\)\)$/,
+  const ours = plate(file(".menu-button.inactive"));
+  const gear = plate(file(".home-settings"));
+  const [, artHeight] = theirs(".menu-button", "aspect-ratio").match(
+    /^\d+ \/ (\d+)$/,
   )!;
-  const [, artWidth, artHeight] = theirs(".menu-button", "aspect-ratio").match(
-    /^(\d+) \/ (\d+)$/,
-  )!;
-  const scale = `${menuWidth} / ${artWidth}`;
+  const scale = `${gear.bottom - gear.top + 1} / ${ours.bottom - ours.top + 1}`;
   equal(css(LEGAL, "height"), `calc(${artHeight} * ${scale} * var(--u))`);
   equal(css(LEGAL, "border-image"), `${art} 0 20 fill stretch`);
   equal(css(LEGAL, "border-width"), `0 calc(20 * ${scale} * var(--u))`);
   equal(css(LEGAL_HOVER, "inset"), `0 calc(-20 * ${scale} * var(--u))`);
-  ok(served(art.match(/^url\("(.+)"\)$/)![1]));
+  ok(served(file(".menu-button.inactive")));
 
   // A little room either side of "Legal" - the user's pick from mockups.
   equal(css(LEGAL, "padding"), "0 calc(24 * var(--u))");
 
-  // The logo's margins, mirrored into the bottom-left corner.
-  equal(css(LEGAL, "left"), theirs(".home-screen .logo", "right"));
-  equal(css(LEGAL, "bottom"), theirs(".home-screen .logo", "top"));
+  // Its plate level with the gear's, and one slot along the gear's row -
+  // the original's 68x75-point buttons there are 44 points apart (centres
+  // 28, 72 and 116), doubled on the iPad - as far into it as the gear's.
+  const inner = (value: string) =>
+    value.match(/^calc\((.+) \* var\(--u\)\)$/)![1]!;
+  const gearLeft = inner(theirs(".home-settings", "left"));
+  const gearTop = inner(theirs(".home-settings", "top"));
+  equal(
+    css(LEGAL, "left"),
+    `calc((${gearLeft} + 44 * 2 + ${gear.left} - ${ours.left} * ${scale}) * var(--u))`,
+  );
+  equal(
+    css(LEGAL, "top"),
+    `calc((${gearTop} + ${gear.top} - ${ours.top} * ${scale}) * var(--u))`,
+  );
+
+  // Above the gear, whose art's clear edges reach over its left end.
+  ok(
+    Number(css(LEGAL, "z-index")) > Number(theirs(".home-settings", "z-index")),
+  );
 });
 
 test("legal.html links back to the game, above the notice and below it", () => {

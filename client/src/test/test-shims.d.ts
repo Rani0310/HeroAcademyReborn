@@ -100,6 +100,11 @@ declare module "node:crypto" {
   };
 }
 
+// pages.test.ts unpacks the home buttons' PNG art to find their plates.
+declare module "node:zlib" {
+  export function inflateSync(data: Uint8Array): Uint8Array;
+}
+
 // Node global used by tests to yield a real event-loop turn while
 // mock.timers fakes setTimeout.
 declare function setImmediate(callback: (...args: unknown[]) => void): unknown;

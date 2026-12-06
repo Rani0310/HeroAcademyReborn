@@ -15,6 +15,7 @@ const TEMPLATE = `
         <button data-action="challenges">C</button>
         <button data-action="customize">U</button>
         <button data-action="training">T</button>
+        <button class="home-settings" data-action="settings"></button>
         <button data-action="bogus">B</button>
         <button>unwired</button>
       </nav>
@@ -29,15 +30,24 @@ afterEach(() => {
   mock.timers.reset();
 });
 
-/** A home screen, the times Challenges was pressed, the press sounds it asked for, and its theme's starts and stops. */
-function home() {
+/** A home screen, its opened destinations, the press sounds it asked for, and its theme's starts and stops. */
+function home(playAnswer?: string) {
   setBody(TEMPLATE);
   const played: string[] = [];
+  let plays = 0;
+  let settings = 0;
   let opened = 0;
   const music: string[] = [];
   const screen = createHomeScreen(
     document.getElementById("home-template") as HTMLTemplateElement,
-    { openChallenges: () => opened++ },
+    {
+      play: () => {
+        plays++;
+        return Promise.resolve(playAnswer);
+      },
+      openChallenges: () => opened++,
+      openSettings: () => settings++,
+    },
     { start: () => music.push("start"), stop: () => music.push("stop") },
     (name) => played.push(name),
   );
@@ -47,7 +57,15 @@ function home() {
         `[data-action="${action}"]`,
       ) as HTMLButtonElement
     ).click();
-  return { screen, played, music, opened: () => opened, click };
+  return {
+    screen,
+    played,
+    music,
+    playPressed: () => plays,
+    settingsOpened: () => settings,
+    opened: () => opened,
+    click,
+  };
 }
 
 test("createHomeScreen: a team's splash art, picked at random afresh each time it's shown", () => {
@@ -74,28 +92,58 @@ test("createHomeScreen: Challenges opens the challenge menu, with the menu's pre
   deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
 });
 
+test("createHomeScreen: Play asks the app to play (your games, or sign-in first), with the menu's press sound", () => {
+  const { played, playPressed, click } = home();
+  click("play");
+  equal(playPressed(), 1);
+  deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
+});
+
+test("createHomeScreen: Play shows whatever the app says about it - a sign-in that didn't work out", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const { screen, click } = home("Sign-in cancelled.");
+  click("play");
+  await new Promise((resolve) => setImmediate(resolve));
+  const toast = screen.element.querySelector(".toast")!;
+  equal(toast.textContent, "Sign-in cancelled.");
+  equal(toast.classList.contains("visible"), true);
+  mock.timers.reset();
+});
+
+test("createHomeScreen: Play with nothing to say shows nothing", async () => {
+  const { screen, click } = home();
+  click("play");
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(
+    screen.element.querySelector(".toast")!.classList.contains("visible"),
+    false,
+  );
+});
+
+test("createHomeScreen: the gear opens settings, with the menu's press sound", () => {
+  const { played, settingsOpened, playPressed, click } = home();
+  click("settings");
+  equal(settingsOpened(), 1);
+  equal(playPressed(), 0);
+  deepEqual(played, ["sound/UI_Front_End_Select.mp3"]);
+});
+
 test("createHomeScreen: the buttons with nothing behind them yet say so, and the message fades", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   const { screen, played, opened, click } = home();
   const toast = screen.element.querySelector(".toast")!;
-  click("play");
-  equal(
-    toast.textContent,
-    "Play (live matches) isn't built yet - try Challenges!",
-  );
-  ok(toast.classList.contains("visible"));
   click("customize");
   equal(toast.textContent, "Customize isn't built yet.");
   click("training");
   equal(toast.textContent, "Training isn't built yet.");
   click("bogus"); // no message of its own: the last one stays
   equal(toast.textContent, "Training isn't built yet.");
-  equal(played.length, 4); // every press still sounds
+  equal(played.length, 3); // every press still sounds
   // A button that isn't one of the menu's does nothing at all.
   (
     screen.element.querySelector("button:not([data-action])") as HTMLElement
   ).click();
-  equal(played.length, 4);
+  equal(played.length, 3);
   equal(opened(), 0);
 
   mock.timers.tick(TOAST_MS);
