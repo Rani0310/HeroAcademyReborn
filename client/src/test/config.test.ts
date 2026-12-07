@@ -5,6 +5,9 @@ import {
   PATHS,
   DEFAULT_PUZZLE,
   HUMAN_PLAYER,
+  LIVE_ACCOUNTS_SERVER,
+  LOCAL_ACCOUNTS_SERVER,
+  accountsServer,
   activePuzzleId,
 } from "../config.js";
 import { setSearch } from "./test-utils.js";
@@ -42,6 +45,31 @@ test("PATHS: data files resolve under the extracted app bundle root", () => {
 test("constants match the challenge000 setup", () => {
   equal(DEFAULT_PUZZLE, "challenge000");
   equal(HUMAN_PLAYER, 0);
+});
+
+test("the sign-in servers: npm start -w server's port here, Render's live one", () => {
+  equal(LOCAL_ACCOUNTS_SERVER, "http://localhost:8430");
+  equal(LIVE_ACCOUNTS_SERVER, "https://heroacademy-server.onrender.com");
+});
+
+test("accountsServer: a game opened from this machine signs in locally", () => {
+  for (const hostname of ["localhost", "127.0.0.1", "[::1]"]) {
+    equal(accountsServer(hostname), LOCAL_ACCOUNTS_SERVER, hostname);
+  }
+});
+
+test("accountsServer: a game opened from anywhere else signs in on the live server", () => {
+  for (const hostname of [
+    "heroacademyreborn.pages.dev",
+    "heroacademy.onrender.com",
+    "localhost.example.com",
+    "mylocalhost",
+    "127.0.0.2",
+    "192.168.1.20",
+    "",
+  ]) {
+    equal(accountsServer(hostname), LIVE_ACCOUNTS_SERVER, hostname);
+  }
 });
 
 test("activePuzzleId: reads ?id= from the URL", () => {

@@ -21,7 +21,7 @@ import {
   type SignInReply,
   type SignInResult,
 } from "../account.js";
-import { ACCOUNTS_SERVER } from "../config.js";
+import { LIVE_ACCOUNTS_SERVER, LOCAL_ACCOUNTS_SERVER } from "../config.js";
 import { breakStorage, clearStorage, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://auth.example.com";
@@ -30,7 +30,11 @@ const PLAYER = { sub: "id-1", nickname: "Ada_99" };
 /** The stand-in clock's time: every sign-in and renewal happens now. */
 const NOW = 1_700_000_000_000;
 /** What signing in leaves the game holding, from the stand-in server's /token. */
-const SIGNED_IN = { access: "at-1", refresh: "rt-1", expiresAt: NOW + 3600_000 };
+const SIGNED_IN = {
+  access: "at-1",
+  refresh: "rt-1",
+  expiresAt: NOW + 3600_000,
+};
 
 // Every sign-in checks its window on a timer: a real one would keep the
 // test process alive after a test that leaves a sign-in unfinished.
@@ -335,13 +339,43 @@ test("browserSignInDeps uses the browser's window, a BroadcastChannel, fetch, an
   equal(await (await deps.fetch("https://example.com/x")).text(), "fetched");
   restore();
 
-  equal(deps.server, ACCOUNTS_SERVER);
+  // The test page is at https://localhost/.
+  equal(deps.server, LOCAL_ACCOUNTS_SERVER);
   equal(deps.returnAddress, new URL("signed-in.html", location.href).href);
   mock.method(Date, "now", () => 1234);
   equal(deps.now(), 1234);
 });
 
-test("rememberPlayer and rememberedPlayer: this browser remembers who's signed in", () => {
+test("browserSignInDeps: the page's own host picks the server; the live site comes back to its own signed-in.html", () => {
+  const testPage = globalThis.location;
+  const livePage = (url: string) =>
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      writable: true,
+      value: new URL(url),
+    });
+  try {
+    livePage("https://heroacademyreborn.pages.dev/index.html?screen=games");
+    const deps = browserSignInDeps();
+    equal(deps.server, LIVE_ACCOUNTS_SERVER);
+    // must match GAME_REDIRECT_URIS on the live server
+    equal(
+      deps.returnAddress,
+      "https://heroacademyreborn.pages.dev/signed-in.html",
+    );
+    // serve.py's page, port and all, is still this machine
+    livePage("http://localhost:8000/index.html");
+    equal(browserSignInDeps().server, LOCAL_ACCOUNTS_SERVER);
+  } finally {
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      writable: true,
+      value: testPage,
+    });
+  }
+});
+
+test("rememberPlayer and rememberedPlayer: this browser remembers who's signed in (who, not tokens)", () => {
   clearStorage();
   equal(rememberedPlayer(), null);
   rememberPlayer({ id: "id-1", nickname: "Ada_99" });

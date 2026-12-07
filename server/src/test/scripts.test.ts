@@ -31,7 +31,17 @@ function runScript(
   return spawn("npm", ["run", name, "--silent", "--", ...extraArgs], {
     cwd: PACKAGE_DIR,
     env: { ...process.env, ...env },
+    // Its own process group, so stop() can end npm's children with it.
+    detached: true,
   });
+}
+
+/** Everything a script has printed so far, both streams, for failure messages. */
+function collectOutput(child: ChildProcess): () => string {
+  let output = "";
+  child.stdout?.on("data", (chunk: Buffer) => (output += chunk));
+  child.stderr?.on("data", (chunk: Buffer) => (output += chunk));
+  return () => output;
 }
 
 /** A port nothing is listening on right now. */
@@ -45,15 +55,24 @@ async function freePort(): Promise<number> {
 }
 
 /**
- * Stops a script's process if it's still running. Tests register this as
- * soon as they start one, so a failed assertion can't leave it running
- * (and the test file hanging).
+ * Stops a script's process if it's still running, then kills anything npm
+ * started that outlived it. Tests register this as soon as they start one,
+ * so a failed assertion can't leave a process running: one still holding
+ * the output pipe or a database connection keeps the test file from ever
+ * finishing, and the run then hangs without printing why it failed.
  */
 async function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, "exit");
-  child.kill("SIGTERM");
-  await exited;
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = once(child, "exit");
+    child.kill("SIGTERM");
+    await exited;
+  }
+  try {
+    process.kill(-child.pid!, "SIGKILL");
+  } catch (error) {
+    // ESRCH: nothing left in the group.
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
 }
 
 describe("npm run db", () => {
@@ -69,13 +88,14 @@ describe("npm run db", () => {
       await stop(database);
       await rm(parent, { recursive: true, force: true });
     });
-    let output = "";
+    const output = collectOutput(database);
     await new Promise<void>((resolve, reject) => {
-      database.stdout.on("data", (chunk: Buffer) => {
-        output += chunk;
-        if (output.includes("listening")) resolve();
+      database.stdout.on("data", () => {
+        if (output().includes("listening")) resolve();
       });
-      database.on("exit", () => reject(new Error(`exited early:\n${output}`)));
+      database.on("exit", () =>
+        reject(new Error(`exited early:\n${output()}`)),
+      );
     });
 
     // pg opens a connection per query running at the same moment; the
@@ -109,25 +129,24 @@ describe("npm start", () => {
   it("serves, and shuts down cleanly on SIGTERM", async (t) => {
     const server = runScript("start", testEnv(database.url));
     t.after(() => stop(server));
-    let output = "";
+    const output = collectOutput(server);
     const port = await new Promise<string>((resolve, reject) => {
-      server.stdout.on("data", (chunk: Buffer) => {
-        output += chunk;
-        const found = output.match(/listening on port (\d+)/);
+      server.stdout.on("data", () => {
+        const found = output().match(/listening on port (\d+)/);
         if (found) resolve(found[1]);
       });
-      server.on("exit", () => reject(new Error(`exited early:\n${output}`)));
+      server.on("exit", () => reject(new Error(`exited early:\n${output()}`)));
     });
-    assert.match(output, new RegExp(`as ${TEST_ISSUER}`));
+    assert.match(output(), new RegExp(`as ${TEST_ISSUER}`));
 
     const health = await fetch(`http://127.0.0.1:${port}/health`);
-    assert.deepEqual(await health.json(), { ok: true });
+    assert.deepEqual(await health.json(), { ok: true }, output());
 
-    const exited = new Promise<number | null>((resolve) =>
-      server.on("exit", resolve),
+    const exited = new Promise<[number | null, string | null]>((resolve) =>
+      server.on("exit", (code, signal) => resolve([code, signal])),
     );
     server.kill("SIGTERM");
-    assert.equal(await exited, 0);
+    assert.deepEqual(await exited, [0, null], output());
   });
 });
 

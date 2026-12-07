@@ -203,7 +203,7 @@ export function browserSignInDeps(): SignInDeps {
       window.open("", "hero-academy-sign-in", "popup,width=480,height=720"),
     listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
     fetch: (input, init) => fetch(input, init),
-    server: ACCOUNTS_SERVER,
+    server: accountsServer(location.hostname),
     returnAddress: new URL(SIGN_IN_RETURN_PAGE, location.href).href,
     now: () => Date.now(),
   };

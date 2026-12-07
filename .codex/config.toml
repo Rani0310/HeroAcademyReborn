@@ -1,9 +1,0 @@
-# Require approval when Codex needs to go beyond its sandbox.
-approval_policy = "on-request"
-
-# Allow edits in the workspace, but not unrestricted filesystem access.
-sandbox_mode = "workspace-write"
-
-# Keep network access disabled in the workspace sandbox.
-[sandbox_workspace_write]
-network_access = false
