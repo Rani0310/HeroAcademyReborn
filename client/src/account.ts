@@ -10,7 +10,7 @@
 // token for each request to the server (good for an hour), and a refresh
 // token that trades for a fresh pair when it runs out (good for 14 days,
 // and only once each) - see accessToken.
-import { ACCOUNTS_SERVER, SIGN_IN_RETURN_PAGE } from "./config.js";
+import { accountsServer, SIGN_IN_RETURN_PAGE } from "./config.js";
 
 /** The game's name with the sign-in server (its GAME_CLIENT_ID). */
 export const CLIENT_ID = "hero-academy";

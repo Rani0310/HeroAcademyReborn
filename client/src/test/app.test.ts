@@ -33,7 +33,7 @@ const ROUTES = {
       <civ name="orcs" ID="3"><largeEmblemImage>UI/OR-Emblem-hd.png</largeEmblemImage><emblemImage>UI/OR-Symbol-hd.png</emblemImage></civ>
     </civs>`,
   // The games server, for a player with no games yet.
-  [`${ACCOUNTS_SERVER}/games`]: JSON.stringify({ games: [] }),
+  [`${LOCAL_ACCOUNTS_SERVER}/games`]: JSON.stringify({ games: [] }),
   // The menus' press sounds, each served as its own address - what the
   // fake AudioContext below "decodes" it to.
   ...Object.fromEntries(
@@ -596,7 +596,7 @@ test("startApp: Create Game opens from your games; Go looks the nickname up on t
     );
     deepEqual(asked, [
       {
-        url: `${ACCOUNTS_SERVER}/players/bob-the-brave`,
+        url: `${LOCAL_ACCOUNTS_SERVER}/players/bob-the-brave`,
         authorization: "Bearer at-1",
       },
     ]);
@@ -725,9 +725,9 @@ function fakeGamesServer(
   const waits: { after: number; signal: AbortSignal }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (!url.startsWith(ACCOUNTS_SERVER)) return realFetch(input, init);
+    if (!url.startsWith(LOCAL_ACCOUNTS_SERVER)) return realFetch(input, init);
     const method = init?.method ?? "GET";
-    const path = url.slice(ACCOUNTS_SERVER.length);
+    const path = url.slice(LOCAL_ACCOUNTS_SERVER.length);
     const after = /^\/games\?after=(\d+)$/.exec(path);
     if (after) waits.push({ after: Number(after[1]), signal: init!.signal! });
     else {
