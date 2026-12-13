@@ -107,6 +107,20 @@ class ServingTest(unittest.TestCase):
             "/HeroAcademySteam/data/database.xml",
             "/HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "/Payload/itactics.app/Puzzles/challengesCategories.xml",
+            # The knight avatar's team-colour mask, and the team picker's art.
+            "/HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+            "/HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
+            "/HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+            "/HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
+            "/HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+            "/HeroAcademySteam/data/UI/TF2a-Emblem-hd.png",
+            # Rematch on a finished game's board, held, and its glow.
+            "/HeroAcademySteam/data/UI/RematchButton-hd.png",
+            "/HeroAcademySteam/data/UI/RematchButton_Pressed-hd.png",
+            "/HeroAcademySteam/data/RematchButton01Overlay-hd.png",
+            # A match's address, and the boards it's played on.
+            "/index.html?screen=match&board=0&team=humans",
+            "/HeroAcademySteam/data/gameboards.xml",
             # The player banners' art and their names' font.
             "/HeroAcademySteam/data/UI/PlayerBanner-hd.png",
             "/HeroAcademySteam/data/UI/PlayerBanner_Color-hd.png",
@@ -216,6 +230,7 @@ class ExportTest(unittest.TestCase):
             "rules/dist/index.js",
             "assets/dist/index.js",
             "HeroAcademySteam/data/database.xml",
+            "HeroAcademySteam/data/gameboards.xml",
             "HeroAcademySteam/data/Civ/Human/Fighter/Death01.PuppetAnim",
             "Payload/itactics.app/BlambotFXProHeavyLowerCapsBB.ttf",
             "Payload/itactics.app/BlambotFXProLightBB.ttf",

@@ -14,6 +14,7 @@
     "test:coverage": "npm run clean && tsc -p tsconfig.json && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"dist/**\" --test-coverage-exclude=\"**/*.test.js\" --test-coverage-exclude=\"**/test-utils.js\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \"dist/**/*.test.js\""
   },
   "dependencies": {
+    "@heroacademy/rules": "*",
     "oidc-provider": "9.12.2",
     "pg": "8.23.1"
   },

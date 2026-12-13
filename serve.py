@@ -84,6 +84,9 @@ ALLOWED_STEAM_DATA_FILES = {
     "HeroAcademySteam/data/civs.xml",
     "HeroAcademySteam/data/settings.xml",
     "HeroAcademySteam/data/PlayerColors.xml",
+    # The boards a two-player match is played on - see data-loader.ts's
+    # loadGameBoards.
+    "HeroAcademySteam/data/gameboards.xml",
     # The named sound sets a PlaySound tag can ask for - see sound.ts.
     "HeroAcademySteam/data/sound/SoundSets.xml",
     "HeroAcademySteam/data/UI/HeroAcademyLogo.png",
@@ -139,15 +142,72 @@ ALLOWED_STEAM_DATA_FILES = {
     # The games and settings screens' side rails (index.html's .games-rail
     # and .settings-rail). Their header is HeaderBar-hd.png, above.
     "HeroAcademySteam/data/UI/HeaderSiderBar-hd.png",
-    # The games list (index.html's .games-list): its rows, their pressed
-    # glows and dividers, the section's tab, and the knight avatar every
-    # player has for now, with its team-colour companion.
+    # The games list (index.html's .games-list): its rows' art for each
+    # shape and section, their pressed glows and dividers, the sections'
+    # tabs, the teams' symbols (civs.xml's emblemImage, and the one for a
+    # player who hasn't picked), and the knight avatar every player has for
+    # now, with its team-colour companion.
+    "HeroAcademySteam/data/UI/GamesList-TopBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-TopBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-TopBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-TopBarNoGames-hd.png",
     "HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-TopListBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-TopListBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-TopListBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-MidBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-MidBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-MidBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-MidBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-BotBar-hd.png",
     "HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-BotBar-hd.png",
+    "HeroAcademySteam/data/UI/GamesList-NA-BotBarNoGames-hd.png",
     "HeroAcademySteam/data/UI/GamesList-Glow-hd.png",
     "HeroAcademySteam/data/UI/GamesList-Divider-hd.png",
     "HeroAcademySteam/data/UI/Button-GamesList-Glow-hd.png",
     "HeroAcademySteam/data/UI/GamesListTab-hd.png",
+    "HeroAcademySteam/data/UI/GamesListTab-1Row-hd.png",
+    "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/HUM-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/DE-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/DW-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/OR-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/TF2a-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/SH-Symbol-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+    # Submit's confirmation on an online game's board (index.html's
+    # #submit-confirm): the fade behind it. Its buttons' art is the end
+    # card's, above.
+    "HeroAcademySteam/data/UI/FullScreenFade-hd.png",
+    # Next Game, in Submit's place on an online game's board (render.ts),
+    # and held.
+    "HeroAcademySteam/data/UI/NextGameButton-hd.png",
+    "HeroAcademySteam/data/UI/NextGameButton_Pressed-hd.png",
+    # Rematch, over Submit on a finished online game's board (render.ts),
+    # and held. Its glow, RematchButton01Overlay-hd.png, is in data/ itself.
+    "HeroAcademySteam/data/UI/RematchButton-hd.png",
+    "HeroAcademySteam/data/UI/RematchButton_Pressed-hd.png",
+    # The team picker (index.html's .select-team-*): its bars, the gradient
+    # over its emblems and the frame round the middle one, the Team Page
+    # and Buy buttons (BuyButton, pressed, and bought), the red Cancel
+    # button, Random's emblem, and each team's (civs.xml's largeEmblemImage).
+    "HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelectMiddleBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Gradient-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Highlight-hd.png",
+    "HeroAcademySteam/data/UI/BuyButton-hd.png",
+    "HeroAcademySteam/data/UI/BuyButtonPressed-hd.png",
+    "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/Hum-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/DE-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/DW-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/OR-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/TF2a-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/SH-Emblem-hd.png",
     # The gauntlet cursor every screen's CSS uses. Not shipped as a file -
     # pulled out of HeroAcademy.exe's resources into data/Extracted/, the
     # one folder of derived files (see its README.md).

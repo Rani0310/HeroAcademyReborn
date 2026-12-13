@@ -8,6 +8,7 @@ test("index: re-exports the rules engine's public functions", () => {
   const names = [
     "inBounds",
     "createUnit",
+    "continueUnitIds",
     "unitAt",
     "enemyUnitsOf",
     "cloneState",
@@ -37,6 +38,7 @@ test("index: re-exports the rules engine's public functions", () => {
     "stompAt",
     "stompUnder",
     "bloodrageFor",
+    "winnerOf",
     "soulsGained",
     "generateMoves",
     "applyMove",

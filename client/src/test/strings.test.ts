@@ -24,6 +24,9 @@ Line two.";
 
 /* An escaped newline, like a few of the tutorial lines have. */
 "Tutorial_1_01" = "First.\\nSecond.";
+
+/* An escaped newline in a key too, as Next Game's label has. */
+"Next\\nGame" = "Next\\nGame";
 `;
 
 test("parseStrings: key -> value pairs, skipping comments, spanning newlines", () => {
@@ -34,6 +37,7 @@ test("parseStrings: key -> value pairs, skipping comments, spanning newlines", (
       ["Meet Team Fortress", "Meet Team Fortress 2"],
       ["Civ_orcs_LongDescription", "Line one.\nLine two."],
       ["Tutorial_1_01", "First.\nSecond."],
+      ["Next\nGame", "Next\nGame"],
     ],
   );
 });

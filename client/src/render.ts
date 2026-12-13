@@ -306,6 +306,78 @@ const DOOR_COUNT_COLOR = "#191919";
 // its 1x size), not in the canvas's own buffer pixels the way the dock and
 // the wheel are - #backButtonRect() converts.
 const DESIGN_SCREEN_WIDTH = 1024;
+
+/**
+ * Submit's centre, in cocos points in from the screen's right edge and up
+ * from its bottom: GameScene puts it at (winWidth - 41, 25) - the 41.0 at
+ * 0x52c6b8 and the 25.0 at 0x52c5c0 (0x47a289), the same in the iOS build
+ * (0xd05be). Doubled into -hd pixels like the wheel's, its art drawn at its
+ * own size.
+ */
+const SUBMIT_CENTER_POINTS = { fromRight: 41, fromBottom: 25 };
+/**
+ * The part of Submit's 256x180 art a press lands on: its plate, the box
+ * round every pixel of UI_SubmitButton-hd.png more than half opaque. The
+ * whole art would reach over the dock's last slot.
+ */
+const SUBMIT_PLATE = { left: 63, top: 45, right: 194, bottom: 136 };
+
+/**
+ * Next Game stands in Submit's place, at its centre (the same
+ * (winWidth - 41, 25), 0x47a9ed), its plate the box round every pixel of
+ * UI/NextGameButton-hd.png more than half opaque, as Submit's.
+ */
+const NEXT_GAME_PLATE = { left: 5, top: 4, right: 136, bottom: 95 };
+/**
+ * Its label (the button's CCLabelTTF, FUN_00428ad0 at 0x428d8d): the
+ * HeaderFont setting (`0x59ee9c`, read at 0x4050f9 - en.lproj/Localized.cfg
+ * sets it to BlambotFXProHeavyLowerCapsBB), size 32 points down to 8, in
+ * colour (210, 220, 210) (0x47aa57), centred in the art less insets of 4
+ * points each side and 7 top and bottom (0x47a993): 63x36 points on the
+ * 71x50-point plate. Fitted as iOS fits a label (unit-bio.ts's
+ * fitBioFontSize), its lines and all: Steam's renderer fits by width
+ * alone, which leaves the two lines taller than the box.
+ */
+const NEXT_GAME_FONT = "BlambotFXProHeavyLowerCapsBB";
+const NEXT_GAME_FONT_POINTS = 32;
+const NEXT_GAME_MIN_FONT_POINTS = 8;
+const NEXT_GAME_LABEL_INSET_POINTS = { x: 4, y: 7 };
+const NEXT_GAME_LABEL_COLOR = "rgb(210, 220, 210)";
+
+/**
+ * Rematch's centre, in cocos points in from the screen's right edge and up
+ * from its bottom: (winWidth - 41, 65), over Submit's - the 41.0 at
+ * 0x52c6b8 and the 65.0 at 0x52c6b4 (0x47a7fd), the same in the iOS build
+ * (0xd1578: -41.0, and 65.0 at 0xd15a4).
+ */
+const REMATCH_CENTER_POINTS = { fromRight: 41, fromBottom: 65 };
+/** The part of Rematch's 142x50 art a press lands on: the box round every pixel of UI/RematchButton-hd.png more than half opaque, as Submit's. */
+const REMATCH_PLATE = { left: 5, top: 2, right: 136, bottom: 47 };
+/**
+ * Its label is Next Game's - the same button, with the same font, size and
+ * colour (0x47a7f0, 0x47a884; 0xd162c, 0xd16c2) - but in less of a margin:
+ * 1 point each side and 4 top and bottom (0x47a7ba; 0xd15f4), 69x17 points
+ * on the 71x25-point art.
+ */
+const REMATCH_LABEL_INSET_POINTS = { x: 1, y: 4 };
+
+/**
+ * The replay's film strip (Replay_ReplayBar.png) and fast-forward button
+ * (UI_FFButton.png), centred where GameScene puts them, in cocos points
+ * from the screen's bottom left: (245, 25), the 245.0 at 0x52c69c and the
+ * 25.0 at 0x52c5c0 (0x47bb79), and (76, 26), the 76.0 at 0x52c698 and the
+ * 26.0 at 0x52c244 (0x47bbf4) - the AP wheel's spot, which the replay puts
+ * away. Doubled into -hd pixels like the wheel's, the art drawn at its own
+ * size.
+ */
+const REPLAY_BAR_CENTER_POINTS = { x: 245, y: 25 };
+const FAST_FORWARD_CENTER_POINTS = { x: 76, y: 26 };
+/**
+ * The part of fast-forward's 136x150 art a press lands on: its plate, the
+ * box round every pixel of UI_FFButton-hd.png more than half opaque, as
+ * Submit's (SUBMIT_PLATE) - the same kind of button (FUN_00428ad0).
+ */
+const FAST_FORWARD_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };
 const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 
 // The script-driven hint arrow (TutorialArrow01.png - a white arrow with a
@@ -374,6 +446,40 @@ export interface GameOverEffectDraw {
 export interface BackButtonDraw {
   /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
   image: HTMLImageElement;
+}
+
+/** A turn being played back on an online game's board - see game-controller.ts's #replayDraw. Either art is null when it didn't load, and isn't drawn. */
+export interface ReplayDraw {
+  /** The film strip over where the dock was, Replay_ReplayBar.png. */
+  bar: HTMLImageElement | null;
+  /** Fast-forward, UI_FFButton.png - its _Pressed twin while it's held. */
+  fastForward: HTMLImageElement | null;
+}
+
+/** Next Game, in Submit's place on an online game's board - see game-controller.ts's #nextGameButtonDraw. */
+export interface NextGameButtonDraw {
+  /** UI/NextGameButton.png, its _Pressed twin while it's held. */
+  image: HTMLImageElement;
+  /** Its words, one line to a line break. */
+  label: string;
+}
+
+/** Rematch, over Submit on a finished online game's board - see game-controller.ts's #rematchButtonDraw. */
+export interface RematchButtonDraw {
+  /** UI/RematchButton.png, its _Pressed twin while it's held. */
+  image: HTMLImageElement;
+  /** Its word. */
+  label: string;
+  /** RematchButton01Overlay.png at `alpha`, centred over it; null when its art didn't load. */
+  overlay: { image: HTMLImageElement; alpha: number } | null;
+}
+
+/** Submit, on an online game's board - see game-controller.ts's #submitButtonDraw. */
+export interface SubmitButtonDraw {
+  /** UI_SubmitButton.png, its _Pressed twin while it's held, or UI_SubmitButtonDis.png once the turn's sent. */
+  image: HTMLImageElement;
+  /** UI_SubmitButtonOverlay.png at `alpha`, while it glows; null otherwise. */
+  overlay: { image: HTMLImageElement; alpha: number } | null;
 }
 
 /** A tile in flight from the door to its dock slot - see game-controller.ts's #tileFlights. */
@@ -1059,6 +1165,14 @@ export interface RenderState {
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
   /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
   backButton: BackButtonDraw | null;
+  /** Submit, bottom right - null on a board with none (anything but an online game's), or when its art didn't load. */
+  submitButton?: SubmitButtonDraw | null;
+  /** Next Game, in Submit's place - null when it isn't up (and on any board but an online game's). */
+  nextGameButton?: NextGameButtonDraw | null;
+  /** Rematch, over Submit - null when it isn't up (and on any board but an online game's). */
+  rematchButton?: RematchButtonDraw | null;
+  /** A turn being played back - null when none is (and on any board but an online game's). */
+  replay?: ReplayDraw | null;
   /** The player banners across the top - null when their art failed to load or the puzzle hides them. */
   playerBanner: PlayerBannerDraw | null;
   /** The unit bio cards up this frame: none, one, or a desktop card fading out as the next comes up. */
@@ -1100,6 +1214,14 @@ export class Renderer {
   #apWheelBackground: HTMLImageElement | null = null;
   /** Whether a door was actually drawn on the last frame - pixelOnDoor() only hit-tests one that's on screen. */
   #doorDrawn = false;
+  /** Submit's art last drawn, cached by #drawSubmitButton each frame so pixelOnSubmitButton() can hit-test it. Null when there's no button. */
+  #submitButtonImage: HTMLImageElement | null = null;
+  /** Next Game's art last drawn, cached by #drawNextGameButton each frame so pixelOnNextGameButton() can hit-test it. Null when there's no button. */
+  #nextGameButtonImage: HTMLImageElement | null = null;
+  /** Rematch's art last drawn, cached by #drawRematchButton each frame so pixelOnRematchButton() can hit-test it. Null when there's no button. */
+  #rematchButtonImage: HTMLImageElement | null = null;
+  /** Fast-forward's art last drawn, cached by #drawReplay each frame so pixelOnFastForward() can hit-test it. Null when there's no button. */
+  #fastForwardImage: HTMLImageElement | null = null;
   /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
   #backButtonImage: HTMLImageElement | null = null;
 
@@ -1350,11 +1472,17 @@ export class Renderer {
     this.#drawDoor(state);
     this.#drawTileFlights(state);
     this.#drawApWheel(state);
+    this.#drawSubmitButton(state);
+    this.#drawNextGameButton(state);
+    this.#drawReplay(state);
     this.#drawHandDrag(state);
     this.#drawResetFlash(state);
     // Over the board and its chrome: the celebration is the whole screen's
     // now, and the arrow is pointing *at* that chrome.
     this.#drawGameOverEffects(state);
+    // Rematch is over the celebration: at z 1001, its glow at 1002, and
+    // the burst at 1000 (0x47a8d3, 0x47a91e; 0xd1704, 0xd1768).
+    this.#drawRematchButton(state);
     this.#drawArrow(state);
     // Over the flash too: it covers the whole screen, and a button that
     // blinks out mid-undo would read as having been dismissed.
@@ -2147,6 +2275,233 @@ export class Renderer {
     if (!button) return;
     const { x, y, width, height } = this.#backButtonRect();
     this.ctx.drawImage(button.image, x, y, width, height);
+  }
+
+  /** Submit's art's top-left corner this frame, from its centre (see SUBMIT_CENTER_POINTS). */
+  #submitButtonCorner(image: HTMLImageElement): GridPos {
+    return {
+      x:
+        this.canvas.width -
+        SUBMIT_CENTER_POINTS.fromRight * HD_PX_PER_POINT -
+        image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        SUBMIT_CENTER_POINTS.fromBottom * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws Submit, and its glow over it - see SubmitButtonDraw. */
+  #drawSubmitButton(state: RenderState): void {
+    const button = state.submitButton ?? null;
+    this.#submitButtonImage = button?.image ?? null;
+    if (!button) return;
+    const { x, y } = this.#submitButtonCorner(button.image);
+    this.ctx.drawImage(button.image, x, y);
+    if (button.overlay) {
+      this.ctx.save();
+      this.ctx.globalAlpha = button.overlay.alpha;
+      this.ctx.drawImage(button.overlay.image, x, y);
+      this.ctx.restore();
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Submit's plate (SUBMIT_PLATE), so
+   * bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnSubmitButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#submitButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#submitButtonCorner(image);
+    return (
+      pixelX >= x + SUBMIT_PLATE.left &&
+      pixelX <= x + SUBMIT_PLATE.right &&
+      pixelY >= y + SUBMIT_PLATE.top &&
+      pixelY <= y + SUBMIT_PLATE.bottom
+    );
+  }
+
+  /** Draws Next Game in Submit's place, its label fitted over it - see NEXT_GAME_FONT. */
+  #drawNextGameButton(state: RenderState): void {
+    const button = state.nextGameButton ?? null;
+    this.#nextGameButtonImage = button?.image ?? null;
+    if (!button) return;
+    const { x, y } = this.#submitButtonCorner(button.image);
+    this.ctx.drawImage(button.image, x, y);
+    this.#drawButtonLabel(
+      button.image,
+      { x, y },
+      button.label,
+      NEXT_GAME_LABEL_INSET_POINTS,
+    );
+  }
+
+  /**
+   * Fits `label` - its lines and all - over a button's art `image`, with
+   * its top-left corner at `corner`, less `inset` points each side and top
+   * and bottom: the button's CCLabelTTF, as NEXT_GAME_FONT says.
+   */
+  #drawButtonLabel(
+    image: HTMLImageElement,
+    corner: GridPos,
+    label: string,
+    inset: { x: number; y: number },
+  ): void {
+    const { ctx } = this;
+    const { x, y } = corner;
+    const box = {
+      w: image.naturalWidth - 2 * inset.x * HD_PX_PER_POINT,
+      h: image.naturalHeight - 2 * inset.y * HD_PX_PER_POINT,
+    };
+    const font = (size: number) => `${size}px "${NEXT_GAME_FONT}", sans-serif`;
+    const size = fitBioFontSize(
+      label,
+      NEXT_GAME_FONT_POINTS * HD_PX_PER_POINT,
+      NEXT_GAME_MIN_FONT_POINTS * HD_PX_PER_POINT,
+      box,
+      (s) => {
+        ctx.font = font(s);
+        const metrics = ctx.measureText(label);
+        return {
+          widthOf: (line) => ctx.measureText(line).width,
+          ascent: metrics.fontBoundingBoxAscent,
+          descent: metrics.fontBoundingBoxDescent,
+        };
+      },
+    );
+    ctx.save();
+    ctx.font = font(size);
+    ctx.fillStyle = NEXT_GAME_LABEL_COLOR;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    const metrics = ctx.measureText(label);
+    const ascent = metrics.fontBoundingBoxAscent;
+    const lineHeight = ascent + metrics.fontBoundingBoxDescent;
+    const lines = label.split("\n");
+    // Its lines together, centred on the plate's centre.
+    const top = y + image.naturalHeight / 2 - (lines.length * lineHeight) / 2;
+    lines.forEach((line, i) => {
+      ctx.fillText(line, x + image.naturalWidth / 2, top + i * lineHeight + ascent);
+    });
+    ctx.restore();
+  }
+
+  /** `image`'s top-left corner centred on Rematch's spot (REMATCH_CENTER_POINTS), in canvas pixels. */
+  #rematchButtonCorner(image: HTMLImageElement): GridPos {
+    return {
+      x:
+        this.canvas.width -
+        REMATCH_CENTER_POINTS.fromRight * HD_PX_PER_POINT -
+        image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        REMATCH_CENTER_POINTS.fromBottom * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws Rematch over Submit, its label fitted over it, then its glow centred on it. */
+  #drawRematchButton(state: RenderState): void {
+    const button = state.rematchButton ?? null;
+    this.#rematchButtonImage = button?.image ?? null;
+    if (!button) return;
+    const corner = this.#rematchButtonCorner(button.image);
+    this.ctx.drawImage(button.image, corner.x, corner.y);
+    this.#drawButtonLabel(
+      button.image,
+      corner,
+      button.label,
+      REMATCH_LABEL_INSET_POINTS,
+    );
+    if (button.overlay) {
+      const glow = this.#rematchButtonCorner(button.overlay.image);
+      this.ctx.save();
+      this.ctx.globalAlpha = button.overlay.alpha;
+      this.ctx.drawImage(button.overlay.image, glow.x, glow.y);
+      this.ctx.restore();
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Rematch's plate (REMATCH_PLATE), so
+   * bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnRematchButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#rematchButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#rematchButtonCorner(image);
+    return (
+      pixelX >= x + REMATCH_PLATE.left &&
+      pixelX <= x + REMATCH_PLATE.right &&
+      pixelY >= y + REMATCH_PLATE.top &&
+      pixelY <= y + REMATCH_PLATE.bottom
+    );
+  }
+
+  /**
+   * Whether a canvas-pixel point is on Next Game's plate (NEXT_GAME_PLATE),
+   * so bootstrap.ts can route the press there. Always false with no button
+   * drawn.
+   */
+  pixelOnNextGameButton(pixelX: number, pixelY: number): boolean {
+    const image = this.#nextGameButtonImage;
+    if (!image) return false;
+    const { x, y } = this.#submitButtonCorner(image);
+    return (
+      pixelX >= x + NEXT_GAME_PLATE.left &&
+      pixelX <= x + NEXT_GAME_PLATE.right &&
+      pixelY >= y + NEXT_GAME_PLATE.top &&
+      pixelY <= y + NEXT_GAME_PLATE.bottom
+    );
+  }
+
+  /** `image`'s top-left corner with its centre at `center`, in cocos points from the screen's bottom left (doubled into -hd pixels). */
+  #cornerAtPoints(
+    image: HTMLImageElement,
+    center: { x: number; y: number },
+  ): GridPos {
+    return {
+      x: center.x * HD_PX_PER_POINT - image.naturalWidth / 2,
+      y:
+        this.canvas.height -
+        center.y * HD_PX_PER_POINT -
+        image.naturalHeight / 2,
+    };
+  }
+
+  /** Draws a replay's film strip, and fast-forward over it - see ReplayDraw. */
+  #drawReplay(state: RenderState): void {
+    const replay = state.replay ?? null;
+    this.#fastForwardImage = replay?.fastForward ?? null;
+    if (!replay) return;
+    for (const [image, center] of [
+      [replay.bar, REPLAY_BAR_CENTER_POINTS],
+      [replay.fastForward, FAST_FORWARD_CENTER_POINTS],
+    ] as const) {
+      if (!image) continue;
+      const { x, y } = this.#cornerAtPoints(image, center);
+      this.ctx.drawImage(image, x, y);
+    }
+  }
+
+  /**
+   * Whether a canvas-pixel point is on fast-forward's plate
+   * (FAST_FORWARD_PLATE), so bootstrap.ts can route the press there.
+   * Always false with no button drawn.
+   */
+  pixelOnFastForward(pixelX: number, pixelY: number): boolean {
+    const image = this.#fastForwardImage;
+    if (!image) return false;
+    const { x, y } = this.#cornerAtPoints(image, FAST_FORWARD_CENTER_POINTS);
+    return (
+      pixelX >= x + FAST_FORWARD_PLATE.left &&
+      pixelX <= x + FAST_FORWARD_PLATE.right &&
+      pixelY >= y + FAST_FORWARD_PLATE.top &&
+      pixelY <= y + FAST_FORWARD_PLATE.bottom
+    );
   }
 
   /** The wheel's activation flash, over everything - the original stretches this 16px white square 100x across the whole screen. */

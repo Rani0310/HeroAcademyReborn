@@ -34,6 +34,21 @@ export function backHref(): string {
   );
 }
 
+/** Submit's confirmation, as the board asks for it - see DomUI's showSubmitConfirm. */
+export interface SubmitConfirm {
+  message: string;
+  submitLabel: string;
+  cancelLabel: string;
+  submit(): void;
+  cancel(): void;
+}
+
+/** The confirmation's message at full size, in -hd pixels: 36 points (0x1726be). */
+export const SUBMIT_MESSAGE_SIZE = 72;
+/** The smallest it shrinks to: 16 points (0x1726b6). */
+export const SUBMIT_MESSAGE_MIN_SIZE = 32;
+const SUBMIT_MESSAGE_FONT = `${SUBMIT_MESSAGE_SIZE}px "Blambot Heavy"`;
+
 /**
  * The DOM-backed implementation of {@link PuzzleUI}.
  *
@@ -96,6 +111,48 @@ export class DomUI implements PuzzleUI {
   hideEndingChoices(): void {
     this.endingChoices.classList.remove("visible");
     this.endingChoices.replaceChildren();
+  }
+
+  /**
+   * Shows Submit's confirmation (index.html's #submit-confirm, which only
+   * an online game's board has): `message` in red over Submit Turn and
+   * Cancel, each running its own. The message - the unspent-AP warning,
+   * or why the last try failed - shrinks to fit its box as the original's
+   * label does, from 36 points down to 16, measured once the font is in.
+   */
+  showSubmitConfirm(confirm: SubmitConfirm): void {
+    const box = mustGetElement("submit-confirm", this.#root);
+    const find = (selector: string) =>
+      box.querySelector<HTMLElement>(selector)!;
+    const label = find(".submit-confirm-message");
+    const text = find(".submit-confirm-text");
+    text.textContent = confirm.message;
+    const submit = find(".submit-confirm-submit");
+    submit.textContent = confirm.submitLabel;
+    submit.onclick = () => confirm.submit();
+    const cancel = find(".submit-confirm-cancel");
+    cancel.textContent = confirm.cancelLabel;
+    cancel.onclick = () => confirm.cancel();
+    box.classList.add("visible");
+    text.style.removeProperty("--message-size");
+    void document.fonts.load(SUBMIT_MESSAGE_FONT).then(() => {
+      const scale =
+        label.getBoundingClientRect().width /
+        text.getBoundingClientRect().width;
+      if (scale < 1) {
+        text.style.setProperty(
+          "--message-size",
+          String(
+            Math.max(SUBMIT_MESSAGE_SIZE * scale, SUBMIT_MESSAGE_MIN_SIZE),
+          ),
+        );
+      }
+    });
+  }
+
+  /** Takes Submit's confirmation away. */
+  hideSubmitConfirm(): void {
+    mustGetElement("submit-confirm", this.#root).classList.remove("visible");
   }
 
   /**

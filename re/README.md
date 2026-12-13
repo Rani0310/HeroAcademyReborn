@@ -2619,6 +2619,395 @@ Not ported: the same lock after a loss. The original's loss card (with
 "Retry") locks the board the same way, but the remake has no loss card
 yet, and locking without one would leave no way off the board.
 
+### The replay (confirmed 2026-11-16, Steam build)
+
+A turn is a list of actions, played the same way live and in a replay.
+`Game` (0xb08 bytes, ctor `0x4552d0`, vtable `0x52082c`, the current one
+at `[0x59edb8]`, the board scene at `[0x59edbc]`) keeps the turn's
+actions in a vector at `+0x50`. A live action (`0x456ce0`) resolves
+(`FUN_0042bb40`), is appended there (`0x456d70`), sets flag bit 2 of
+`+0xa84` ("acted this turn") and runs the stepper (`0x457720`). The
+stepper hands the next unfinished action to the visuals (`0x42d720`);
+`Game`'s update (vtable +0x10, `0x456c50`) ticks each action and steps
+again when one finishes. Nothing waits between actions: the next starts
+when the last one's visuals end. That vector is what goes to the server
+(the boost-serialized `ServerTurn`/`ServerGameCommand`, with
+`CandidateAction`s and their `ActionResultInfo`s; the `RNG` is
+serialized too).
+
+`+0xa84` flags: bit 0 replaying (vtable +0x38, `0x455140`); bit 2 acted
+this turn (vtable +0x3c, `0x455150`); bit 3 set from a load parameter
+(`0x4b3a06`); bit 4 makes "is it my turn" always yes (`0x45a780`), a
+local game's.
+
+- **When it plays.** Opening a game's board (the scene's set-game,
+  `0x47d7xx`) rewinds it to the start of the recorded turn (vtable
+  +0x2c, `0x457a90`: each action, newest first, set to state 2 and
+  undone) and sets the scene's `+0x271`. As the scene comes in
+  (`0x47c600`), with `+0x271` set and bit 4 clear, it starts the replay
+  (vtable +0x28, `0x457920`); if there was nothing recorded, the turn
+  just starts (`0x459740`). So every opening of a game's board plays its
+  last recorded turn.
+- **Starting** (`0x457920`): not while one is playing; drops any action
+  under way; if `+0x50` has actions, the scene goes into replay mode
+  (`0x483ea0`), the board rewinds (vtable +0x2c), bit 0 is set and the
+  stepper runs.
+- **Replay mode** (`0x483ea0`, `setVisible` is vtable +0x78): hides
+  Submit (`+0x140`), Rematch (`+0x144`) and its overlay (`+0x220`), Next
+  Game (`+0x148`), the AP wheel (`+0x14c`) and `+0x280`; locks the local
+  player's rack and the door (`+0x60 = 1`, `0x452240(0)`); shows the film
+  strip, `Replay_ReplayBar.png` (`+0x224`, at (245, 25) points, made at
+  `0x47bb61`), and the fast-forward button, `UI_FFButton.png` /
+  `UI_FFButton_Pressed.png` (`+0x228`, at (76, 26) points - the AP
+  wheel's spot, (75, 26) - press sound `Generic_Push_Button.mp3`), unless
+  `Game+0xa68` is set.
+- **Fast-forward** (the button's handler `0x47ec10` -> `0x47e930`, shared
+  with the AP wheel's tap): while replaying, it skips (vtable +0x30,
+  `0x457dd0`: the scene stops what's playing, `0x4846d0`, then the replay
+  ends); otherwise the same tap is the wheel's reset of the turn
+  ("ResetTurn", "Actions Remaining").
+- **Ending** (vtable +0x34, `0x457e00`): clears bit 0, starts the turn
+  (`0x459740`), and the scene leaves replay mode (`0x484040`).
+- **The in-game menu** (`0x4a78f8`): Replay, Resign, Delete, Rematch and
+  the sound toggle. Replay reads "Replay (Resets Actions)" once the player
+  has acted this turn (bit 2) and plain "Replay" otherwise; it closes the
+  menu and starts the replay (`0x4a8370` -> `0x47e890`).
+- **Stats.** "Replay", "SkipReplay" and "ResetTurn" are Steam user stats
+  (`0x4b3d10`: `SteamUserStats()` read, plus one, stored); the iOS build
+  has the same names. Not ported.
+- **Unused art.** `Replay_Aura` and `Replay_Pause` are in the data but
+  neither binary names them.
+
+The remake records its own actions instead of the original's
+(`TurnAction` in `client/src/game-controller.ts`): the unit an action
+used named by the square it stood on, a deploy by its slot, tile and
+square, a swap through the door by its slot alone. The server keeps
+the last turn's actions with the board it began as. The board plays
+them back (`prepareReplay` as it loads, `startReplay` once its screen
+has slid all the way in, the original's set-game and enter-transition)
+through the same code the player's own actions take, each starting once
+all the last one set off has played out (`#settled`): its own done
+(`#actionEndsMs`, the original's "done" call) and everything it set off -
+clips, falls, damage and heal numbers, health bars, effects, smoke. That
+is later than the original, which starts the next action at the done
+while the last one's reactions may still be playing: the user asked for
+each action to play in full (2026-11-16).
+
+### Pushes (iOS build, traced 2026-11-16 and 2026-11-17)
+
+The original heard of its games changing through Apple's push
+notifications, handled by `-[itacticsAppDelegate handleNotification:foreground:]`
+(imp `0x2a6391`). It reads the push's game id and robot id (`strtoll`),
+then looks at the navigation controller's visible view controller:
+
+- **A board** (`CocosViewController`) showing the push's game (the
+  current game id at `0x7d6fb8`, with the flag at `0x7fe67c` bit 0
+  clear) calls `gotoGame` (`0x26130c`): the game opens again, so its last
+  turn plays back.
+- **The games list** (`GamesViewController`) stores the push's game id
+  in a global (`0x7eaefc`, its 64-bit `+0xc/+0x10`, set by `0x29f17c`)
+  and leaves it there; the list's own timer picks it up (below).
+- **The main menu** (`MainMenuViewController`) presses its own Games
+  button (`gamesButtonPressed`).
+
+**The games list's timer.** `viewDidAppear:` starts a repeating 5-second
+`NSTimer` (`0x2995d8`: `scheduledTimerWithTimeInterval:5.0 ...
+selector:checkForPushNotification repeats:YES`, kept in
+`mPushNotificationTimer`), and `viewDidDisappear:` invalidates it.
+`checkForPushNotification` (`0x2998f5`):
+
+1. If `mWasScrolled` (ivar `0xbc`, set to 1 by every
+   `scrollViewDidScroll:`) is 1, it clears it and does nothing else.
+2. Otherwise, if the stored game id is above 0, it clears it and calls
+   `refreshButtonPressed` on the main thread, which calls
+   `getGamesFromServer`: the list fetched afresh.
+
+So a game changing shows up on the games list at the next tick, up to 5s
+after the push, and never straight after the player has scrolled it.
+
+**The list's other fetches** (all `getGamesFromServer`):
+
+- every `viewWillAppear:` (`0x299314`), unconditionally;
+- pull-to-refresh: `GamesListTableView` (`startPossiblePullRefresh`,
+  `showPossiblePullRefreshRelease`, `stopPossiblePullRefresh`, `refresh:`)
+  shows "Pull to refresh...", then "Release to refresh...", then
+  "Loading..." with a spinner, and calls its delegate's
+  `pullToRefreshTriggered` (`0x29d391`). Its look and thresholds aren't
+  traced yet;
+- `enterForeground:` (`0x29eba9`), if the list is on screen, no progress
+  HUD is up (`mProgressHUD`, `0xb4`), and `mLastUpdateTime` (`0xb8`) is at
+  least 5s ago.
+
+There's no refresh button on the list: `UI_RefreshButton-hd.png` is used
+by `ChatViewController` and `WebViewController`.
+
+The remake has no pushes. While a player's signed in, the app keeps one
+wait open on the games server (`GET /games?after=<version>`, see the
+README's "Games") and tells whatever's showing as their games change:
+the games list keeps them for its next look, on the original's timer and
+with its scroll skip (`games.ts`, `TOLD_GAMES_TICK_MS`), and shows them
+with no fetch; a board opens its game again once the opponent's turn is
+in, or gives way to the games list once the game's over; and a board on
+the opponent's turn asks again whether Next Game has somewhere to go. Not
+ported: the main menu opening the games list by itself when one of them
+changes, pull-to-refresh, and the fetch on coming back to the app.
+
+### Winning a match (Steam build, traced 2026-11-17)
+
+How a two-player game decides who's won, from the Steam exe, with the
+Submit popup checked in the iOS build too. A challenge's ending is its
+script's (`<victory/>` and `<defeat/>`, see "The board after a win"); a
+match's is this check's.
+
+- **The check** (`FUN_0045ba00(game, &reason)`): only with
+  `useVictoryHealthPool` on (`0x5a0958`; off, it answers -1, nobody, at
+  once). For each player, a pool's current HP at or below 0 means they've
+  lost: the winner is the other player (`player+0xc == 0 ? 1 : 0`), reason
+  1. Both at 0 at once, the loop's last player (seat 1) is the last to set
+  it, so seat 0 wins. With no pool lost, it asks the units check; a winner
+  from that is reason 2. Otherwise -1.
+- **A pool's HP** (`FUN_004882e0`) adds up the current HP (`+0x38`) of
+  each entity in the player's pool list (`+0x28`..`+0x2c`) that's still in
+  the game's entity table; its max (`FUN_00488330`) adds up their max HP
+  (`FUN_0044dbf0`). Neither looks at knocked-out state. So a side whose
+  crystals are all gone has a pool of 0.
+- **The units check** (`FUN_0045a7d0`): no winner while the turn counter
+  (`Game+0xa80`: 1 at setup, `0x4553c2`, and one more as each turn ends,
+  `0x45a0ef`) is at most 1 - or at most 2 once the turn's been ended
+  (`+0xa84` bit 1, set by the end of a turn, `0x45a030`). Either way, no
+  one wins on units during, or straight after, the game's first turn.
+  With a shared chest (`0x5a09e7`, `splitTileChest`, off) holding tiles
+  (`Game+0x98`, its count at vfunc `+0x64`), nobody can. Otherwise it
+  counts the players who still have units (`FUN_004881b0`): exactly one,
+  and they've won; none or both, nobody has.
+- **Still having units** (`FUN_004881b0`): a unit that keeps its player in
+  (type flag `+0x198` bit 0, `<KeepsPlayerInGame/>`), neither knocked out
+  (state 9) nor gone (10), in the player's rack (`+0x1c`), on the board
+  (`game+0x9c`), or - with split chests - in their own chest (`+0x3c`).
+  The rack and board go through `FUN_00454880`, the banner's counter.
+- **Submit** (`FUN_0047daf0`): in a match (not `+0xa84` bit 4), a winner
+  that's the local player (`0x47db84`) brings up `0x439650` (a 0x130-byte
+  popup, not the 0x138-byte submit popup `0x4ac6e0`) with "Submit
+  Victory!", `Game_Submit_Round` and `Game_Cancel_Submission`, confirming
+  to the same send as Submit Turn (`0x47dc90`). In the iOS build that's
+  `0xd452c` -> `0x172de0`, which passes everything straight to the base
+  popup `0x171f90`: the large `Button-290` labelled "Submit Victory!" and
+  Cancel, with none of the submit popup's message line.
+- **Telling the server** (`0x47de5c`, after the end of the turn): the end
+  reason sent is none for no winner, 2 when the winner is the local
+  player, 3 otherwise - the games list's "you defeated" and "you were
+  defeated by".
+- **The celebration** (`FUN_00482260(won, 0)`, won from `0x459db0`)
+  starts once the server's answer to the send has the local player's
+  status (`+0x1c`) at 2 (`0x47e030`, setting `+0xa84` bit 3); as a replay
+  ends (`0x4841ca`) on a game that's over (`+0xa68`, or the server's game
+  `+0xa0`); and when a Resign goes through (`0x47f170`: `+0xa68` = 1, the
+  HUD refreshed, a defeat; a failure says "Failed to resign."). Traced
+  2026-11-18:
+  - **Won** (`0x459db0`) is the server's word, not the board's: the
+    server game's record for the local player has end reason (`+0x20`)
+    2, "you defeated". (For 5 it compares player names; not read
+    further.)
+  - **What it does.** It stops the background music (behind the setting
+    at `0x59f25c`). It makes the puppets if there are none yet
+    (`0x481f30(won, challenge, tutorial)`, where "challenge" is
+    `Game+0xa8c` and `+0xa88` both at least 0). A won tutorial gets
+    `Effects/TutorialEnd01` with `TutorialEndTextProgrammatic`. A won
+    challenge gets `VictoryChallenge01` with
+    `VictoryTextProgrammaticChallenge`. A won match gets `Victory01` with
+    `VictoryTextProgrammatic`. Any loss gets `Defeated01` with
+    `DefeatedTextProgrammatic`. The iOS build has the same six names in
+    the same order (`0xd96be`-`0xd9a30`).
+  - **Where they go.** The burst sits at half the window's size, the
+    banner is its child at z 10, and the burst goes on the scene at
+    z 1000. Neither takes touches: the puppet builder (`0x49a710`, and
+    its `0x498a80` and `0x498e80`) registers no touch delegate. Both are
+    made visible and play their Play (anim 0x1e) from the start.
+  - **Taunts.** From a long enough match (turn counter `+0xa80` at least
+    the setting at `0x59f310`), outside a challenge, it awards taunts: 2
+    for a win and 1 for a loss, or the settings at `0x59f308` and
+    `0x59f30c`. It shows "You were awarded 1 taunt!" or "You were
+    awarded %d taunts!" (a `BigNotify.fnt` label or a TTF one, scaling in
+    elastically as it fades in) on the burst at z 11000.
+  - **The units.** Every unit on the board (`game+0x9c`) and in the local
+    player's rack (`+0x1c`) is posed, except one knocked out (9), gone
+    (10) or with type flag `+0x199` bit 4. The winner's seat (won ? the
+    local player : the other) cheers (anim 0x29), and the rest get a
+    Defeated variant (`0x449220`, 0x2a).
+  - **The 5s call.** With `+0xa84` bit 8 it runs a 5s `CCCallFunc` to
+    `0x482b20`, which is a bare `ret`.
+- **A finished game is nobody's turn.** The turn check (`0x45a780`) in a
+  match asks `0x40ec90`, which wants the local player's server status 1;
+  a finished game's is 2. So the HUD (`0x481210`) greys Submit, or shows
+  Next Game when another game is on the player's turn, and shows Rematch
+  (`+0x144`) once the status is neither 0 nor 1, or `+0xa68` is set. The
+  end of every turn (`0x45a030` -> `0x45a880`) sets `+0xa68` once
+  there's a winner, and a replay's end (`0x48414c`) hides the AP wheel
+  while `+0xa68` is set. Not traced: whether that flag is set for a
+  finished game opened later. Game vtable `+0x24`, which the replay's
+  end (`0x457e00`) calls while it's clear, is undo (`0x4577f0`), not
+  the end of a turn.
+- `FUN_0045a880`, which the end of a turn calls with the winner, builds an
+  analytics record ("P0 health", "P1 health", "Winner", "Tiles
+  remaining"). Not ported.
+
+Ported in `rules/src/winner.ts` (`winnerOf`): the check, the pool, the
+units check and the turn guard. The remake's server asks it of every turn
+sent (`server/src/games.ts`, `takeTurn`), from the board's units and
+both players' racks and decks as it keeps them, and ends the game won
+(rather than taking an end reason from the client); a side's pool there
+is its crystals (`<VictoryUnit/>`), which is the same on every shipped
+board. The board asks it before sending (`GameController.wins`), told by
+the server only whether the opponent still holds a unit. The celebration
+is `GameController.endMatch` (the match's puppets in
+`MATCH_OVER_EFFECT_PUPPETS`, the rest a challenge's ending), told by
+the server's answer to the winning turn, or by a finished game's
+`outcome` and `winner` as its replay ends; such a game opens on
+nobody's turn. Not ported: the shared-chest guard (every game deals
+split chests), the taunt award, posing the rack's units, hiding the
+wheel, and Resign. Rematch is below.
+
+### Rematch (both builds, traced 2026-11-18)
+
+- **The button.** GameScene's setup makes it on every game's board
+  (Steam `0x47a7f8`, iOS `0xd15ae`): the same Button class as Next Game
+  (Steam `0x428ad0`, iOS `0xfa614`), with `UI/RematchButton.png` plain
+  and `UI/RematchButton_Pressed.png` held, the label "Rematch"
+  (`0x521490`; iOS `0xd15ca`, through the string table) in the HeaderFont
+  at 32 points, in (210, 220, 210) (`0x47a884`; iOS `0xd16c2`), and label
+  insets of 1 point each side and 4 top and bottom (`0x47a7ba`, the 1.0
+  and the 4.0 at `0x52c490`; iOS `0xd15f4`) - Next Game's are 4 and 7. It
+  sits at (winWidth - 41, 65) points, over Submit's (winWidth - 41, 25)
+  (the 41.0 at `0x52c6b8` and the 65.0 at `0x52c6b4`; iOS `0xd1578` and
+  `0xd15a4`), on the scene at z 1001 (`0x47a8d3`; iOS `0xd1704`), above
+  the celebration's burst at z 1000. Its press sound is
+  `Generic_Push_Button.mp3` (`0x47a874`; iOS `0xd16b2`). It starts hidden
+  and disabled. Next Game (iOS `0xd1988`) is at z 1001 too, so it's over
+  the burst as well; Submit is at z 1 (Steam `0x47a4ac`).
+- **The glow.** `RematchButton01Overlay.png` (256x90 at -hd, in `data/`
+  itself, not `data/UI/`), a plain sprite at Rematch's position on z 1002
+  (`0x47a913`; iOS `0xd174e`), hidden.
+- **When it shows.** The HUD update (Steam `0x481210`, iOS `0xd9014`),
+  when it isn't the player's turn to act: Rematch shows unless the game
+  is a local one (`+0xa84` bit 4), once there's a winner (`+0xa68`) or the
+  player's own status is neither 0 nor 1 - a finished game's - and is
+  enabled as it does. A replay hides it, and its glow, until it ends
+  (`0x483ea0`).
+- **The glow's timing.** Each HUD update with Rematch up stops the glow's
+  actions, sets it to opacity 0, and runs `Sequence(DelayTime(3), Show,
+  FadeTo(1, 255), Repeat(Sequence(FadeTo(0.8, 127), FadeTo(0.8, 255)),
+  100000))` (`0x4814b0`-`0x48155e`, the 3.0 at `0x52c218` and the 0.8 at
+  `0x52c274`; iOS `0xd9396`-`0xd9476`, the 0.8 at `0xd94a0`): nothing for
+  3s, a second's fade in, then a pulse to half and back every 1.6s. With
+  Rematch down it's hidden. The HUD update runs on the board's set-game
+  (`0x47d7a5`), the send's answer (`0x47e082`), the wheel and
+  fast-forward (`0x47ebb5`), a Resign (`0x47f1f7`), the end of a replay
+  (`0x484131`), the script's UI show and hide (`0x48535e`), a challenge's
+  result (`0x4a077a`) and `0x481c9b` - so on a finished board, once
+  after the winning turn's answer, or once its replay's over.
+- **The press** (Steam `0x47f450`, iOS `0xd4ff4`): with a game, and not
+  at the cap on games going (Steam `0x4b4b80`, iOS `0x2627bc`: "Too Many
+  Games", "You may only have %d active games at a time.  Finish off some
+  of your opponents first!"), it opens the rematch screen for the game's
+  id. iOS `gotoRematchScreen` (`0x25ed04`) pushes a SelectTeamViewController
+  with `mGameID` and `mType` 5 onto the navigation controller, over the
+  board; Steam calls the menus' `showTeamSelect('0', '<opponent>',
+  false)` (`0x4b2200`), whose rematch flag only changes what's sent.
+- **The picker, type 5** (`viewDidLoad`, `0x2bfc2e`-`0x2c0012`): Create!
+  reads "Rematch!", Cancel stays, the NavBar title is "Rematch", and the
+  heading "Invite %@ to play again" names the opponent from the game
+  record (with their avatar). The games line is a new game's (types 1-3
+  blank it, `0x2c0b38`; type 4 counts the others). Create! puts up
+  "Creating" and runs createGameWorker (the `tbh` at `0x2bcc56`: types 0,
+  3 and 5 alike); Cancel is backButtonPressed (`0x2bcfc0`; only type 4
+  declines), which pops back to the board.
+- **The request** (iOS `createGameRematch`, `0x2600f4`, from
+  createGameWorker's type 5 at `0x2bd2e0`): the game's opponent and the
+  team picked, sent as any new game is (`0x2f8c14`: `invAccount`,
+  `civName`, ...) with `wasRematch` 1 and `rematchGameID` the old game's
+  id (`0x2f8f6e`, `0x2f8f96`; a custom game sends 0 and 0, `0x25fa70`).
+  Its answers are a new game's (gameCreated, failedRequest, notLoggedIn,
+  invalidPlayer, duplicatePlayer, tooManyGames); gameCreated goes back to
+  the games list, where the new game is. Neither field comes back in a
+  game record.
+- **Elsewhere.** The in-game menu (iOS `0x1947cc`, Steam `0x4a78f8`) has a
+  Rematch too. iOS's GameCompleteAlertViewController (`0x28d24c`) - shown
+  by gotoGame (`0x29cb1c`) for a declined game that never got past its
+  first turn (player status 4, turn count under 2), and by
+  processStatusChangeNotifications (`0x29d460`) - says "Declined", "%@
+  declined your invitation.", "Congratulations" / "%@ resigned!", "You
+  beat %@!", "You lost" / "%@ defeated you.", and has its own Rematch
+  (rematchButtonPressed `0x28e870`, "Failed to create rematch" / "Try
+  again later"), View and Dismiss.
+- **The win/lose theme under the picker** (iOS, traced 2026-11-19). The
+  picker covering the board runs the board's `viewDidDisappear:`, which
+  ends in `unloadAllSounds` (`0x19d6dc` → `0x1e65d8`: `[[SimpleAudioEngine
+  sharedEngine] unloadAllSounds]`, imp `0x1e9224`), whose only call is
+  the sound engine's `releaseAllBuffers` (imp `0x1df850`). That runs
+  `unloadBuffer:nonPlayingOnly:` over every buffer with nonPlayingOnly
+  YES (`0x1df8a6`), so a sound still playing is left alone. The theme is
+  one of those sounds (the celebration puppet's looping PlaySound tag), so
+  it plays on under the picker, and stops only when the board goes with
+  its puppet (a looping tag's sound is kept on the puppet to stop when
+  it goes - see "Hit reactions and big attacks"). Not confirmed on a
+  device.
+
+Ported: the button, its place over the celebration, its glow and its
+press (`GameController.rematchShown` and `#rematchButtonDraw`, render.ts's
+`#drawRematchButton`), shown once the board shows the game's ending -
+after the winning turn's answer, or once a finished game's replay is
+done. The picker's rematch form is select-team.ts's `rematch`, at its own
+address (`screen=rematch`, with the game's id and the opponent's
+nickname, as a new game's carries the nickname); its back is the game's
+board. The request is `POST /games` with `rematchOf`, which the server
+checks is a finished game between the same two players, and keeps
+(`rematch_of`). Not ported: the cap on games going, the in-game menu's
+Rematch, and the game-complete alert. Different on purpose (the user's
+choice, 2026-11-19): a board left for another screen, whether covered by
+the picker or going back, stops its win/lose theme there and then, and
+plays no more of its celebration's sounds even if it comes back on top
+(`GameController.silenceGameOver`, called from the board screen's
+`onHide`).
+
+### Game timeouts and deleting games (iOS build, looked at 2026-11-17)
+
+- **No time limit on the client.** Neither build counts how long a turn
+  has waited. There's no "timed out" string, and no day counter: the
+  "%ld days left" in the iOS binary is Chartboost's. If games ran out of
+  time, that happened on Robot's server, which is gone, so how long it
+  gave is unknown.
+- **Swipe to delete.** The iOS games list lets a row be swiped away, behind
+  the `AllowSwipeDelete` setting. `tableView:canEditRowAtIndexPath:`
+  (imp `0x29e781`) answers yes only for a game cell (`getCellInfoForSection:
+  andRow:`, `mType` 0). `tableView:commitEditingStyle:forRowAtIndexPath:`
+  (`0x29e4b5`) calls `deleteGame:` (`0x29da5d`) on a delete, which shows
+  "Deleting Game..." and runs `deleteGameWorker` (`0x29dce5`). The worker
+  calls `0x2ff210` on the game manager (`[0x7fe688]`) with the game's id
+  and (2, 4), then with (3, -1) if that fails, then refreshes the list
+  (`failedToFetchGame` on failure). The two numbers look like a player
+  status and an end reason (4 is "you gave up against"), so deleting a
+  game still going would give it up, but `0x2ff210` isn't read yet. Its
+  sound is `sound/Game_Delete.mp3`. Not ported.
+- **What the remake does instead** (the user's choices, 2026-11-17): a
+  player has 7 days to take their turn, counted from the last turn, or from
+  when the game was made before the first, so an unanswered invitation
+  counts too. When the time runs out, the game ends `timed-out`. If a turn
+  was ever taken, the player whose turn it was gives it up ("you gave up
+  against") and the other wins it ("you defeated"). If no turn was taken,
+  no one wins (the user's rule, 2026-11-20), and both rows read "timed out
+  with", words of our own since the original has no such ending. A
+  finished game is deleted 30 days after it ended.
+- **The row's time line** (`0x29b770`-`0x29ba3c`) comes only from the
+  server's `last_turn_datetime` (game record `+0xc`, parsed at
+  `0x2eec18`): "Completed: %@" when the game is over (a status of 2),
+  "Last move: %@" when it isn't, and "Last move: none yet" whenever there's
+  no last turn, finished or not. The remake does the same, so a game that
+  ended with no turns still says "none yet" (the user's choice,
+  2026-11-20).
+  The server checks every hour and when it starts (`sweepGames` in
+  server/src/games.ts, `startGameSweeps` in games-api.ts). Opening a
+  timed-out game isn't built yet.
+
 ### The unit bio (confirmed 2026-11-02)
 
 The card of a unit's name, class, stats and help text: `TooltipLayer`. Read

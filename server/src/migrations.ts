@@ -35,6 +35,88 @@ export const MIGRATIONS: readonly string[] = [
    );
    CREATE UNIQUE INDEX accounts_email ON accounts (lower(email));
    CREATE UNIQUE INDEX accounts_nickname ON accounts (lower(nickname));`,
+
+  // 3: games between two players, after the original's game records
+  // (creation_method, current_turn_player, turn_count, last_turn_datetime,
+  // is_complete) and their players (one per seat, with their civ_name).
+  // Seat 0 started the game and moves first; seat 1's team is chosen when
+  // they accept, so it starts out empty.
+  `CREATE TABLE games (
+     id text PRIMARY KEY,
+     board integer NOT NULL,
+     creation_method text NOT NULL,
+     created_at timestamptz NOT NULL DEFAULT now(),
+     current_turn_player integer NOT NULL DEFAULT 0,
+     turn_count integer NOT NULL DEFAULT 0,
+     last_turn_at timestamptz,
+     is_complete boolean NOT NULL DEFAULT false
+   );
+   CREATE TABLE game_players (
+     game_id text NOT NULL REFERENCES games (id),
+     seat integer NOT NULL CHECK (seat IN (0, 1)),
+     account_id text NOT NULL REFERENCES accounts (id),
+     team text,
+     PRIMARY KEY (game_id, seat)
+   );
+   CREATE INDEX game_players_account_id ON game_players (account_id);`,
+  // 4: each player's tiles, kept here so only they see them: their rack (a
+  // JSON array, null in an empty slot) and what's left of their deck. Both
+  // null until they've picked a team.
+  `ALTER TABLE game_players ADD COLUMN rack jsonb, ADD COLUMN deck jsonb;`,
+  // 5: how a finished game ended, null while it's going: 'declined' when
+  // the invited player turned it down.
+  `ALTER TABLE games ADD COLUMN outcome text CHECK (outcome IN ('declined'));`,
+  // 6: the board as the last turn left it, and whose turn that was:
+  // {"seat": 0 or 1, "board": the client's own description of it}. Null
+  // before the first turn.
+  `ALTER TABLE games ADD COLUMN board_state jsonb;`,
+  // 7: when a game last changed - started, accepted, declined, a turn
+  // taken - as a number that only goes up, from one sequence for every
+  // game: a player's games stand at the highest of theirs, so a wait for
+  // their list can tell when it's moved on.
+  `CREATE SEQUENCE game_changes;
+   ALTER TABLE games ADD COLUMN change bigint NOT NULL
+     DEFAULT nextval('game_changes');`,
+  // 8: a game can end won, by the seat in winner - set when it is, and
+  // only then.
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN ('declined', 'won')),
+     ADD COLUMN winner integer CHECK (winner IN (0, 1)),
+     ADD CONSTRAINT games_won_check
+       CHECK ((outcome IS NOT DISTINCT FROM 'won') = (winner IS NOT NULL));`,
+  // 9: the finished game a new game is a rematch of, null for any other -
+  // the original's create request says so (wasRematch, rematchGameID).
+  `ALTER TABLE games ADD COLUMN rematch_of text
+     REFERENCES games (id) ON DELETE SET NULL;`,
+  // 10: a game can end timed out - the player whose turn it was let it go
+  // longer than games.ts's TURN_TIME_LIMIT, and lost it: the other seat is
+  // its winner, as for a game won. And when a game ended (ended_at), set
+  // exactly when it's over, for it to be deleted a while after
+  // (FINISHED_KEPT_FOR). Games already over count from their last turn,
+  // or from when they were made if they never had one.
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN ('declined', 'won', 'timed-out')),
+     DROP CONSTRAINT games_won_check,
+     ADD CONSTRAINT games_won_check
+       CHECK (coalesce(outcome IN ('won', 'timed-out'), false)
+              = (winner IS NOT NULL)),
+     ADD COLUMN ended_at timestamptz;
+   UPDATE games SET ended_at = coalesce(last_turn_at, created_at)
+     WHERE is_complete;
+   ALTER TABLE games ADD CONSTRAINT games_ended_check
+     CHECK (is_complete = (ended_at IS NOT NULL));`,
+  // 11: a game that timed out before anyone took a turn has no winner (the
+  // user's rule, 2026-11-20); one that timed out after still has, as step
+  // 10 says. Any already timed out with no turns lose the winner step 10
+  // gave them.
+  `ALTER TABLE games DROP CONSTRAINT games_won_check;
+   UPDATE games SET winner = NULL
+     WHERE outcome = 'timed-out' AND turn_count = 0;
+   ALTER TABLE games ADD CONSTRAINT games_won_check
+     CHECK ((winner IS NOT NULL) = coalesce(outcome = 'won'
+            OR (outcome = 'timed-out' AND turn_count > 0), false));`,
 ];
 
 /**

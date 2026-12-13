@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 
+import { rowArt, UNKNOWN_SYMBOL } from "../games.js";
+
 /** The repo's root, where the pages are (this file runs from client/dist/test/). */
 const ROOT = new URL("../../../", import.meta.url);
 
@@ -140,6 +142,122 @@ test("index.html declares the player banners' two fonts, by the names render.ts 
   ]) {
     const file = faces.get(family) ?? "";
     ok(file, `${family} is declared`);
+    ok(served(file), `${file} is served`);
+  }
+});
+
+test("every font index.html's styles ask for is one it declares, or the system's own", () => {
+  const css = [...parseRoot("index.html").querySelectorAll("style")]
+    .map((sheet) => sheet.textContent)
+    .join("\n");
+  const declared = new Set(
+    [...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*"([^"]+)"/g)].map(
+      ([, family]) => family!,
+    ),
+  );
+  // A name asked for but never declared silently falls back to the next
+  // in the list - how the games list's labels came to be in sans-serif.
+  const wanted = [
+    ...css
+      .replace(/@font-face\s*\{[^}]*\}/g, "")
+      .matchAll(/font-family:\s*([^;]+);/g),
+  ].flatMap(([, list]) =>
+    [...list!.matchAll(/"([^"]+)"/g)].map(([, family]) => family!),
+  );
+  ok(wanted.length > 0);
+  deepEqual(
+    wanted.filter((family) => !declared.has(family)),
+    [],
+  );
+});
+
+test("the team picker's art, and every team's emblem civs.xml names, are files serve.py serves", () => {
+  const civs = readRoot("HeroAcademySteam/data/civs.xml");
+  const emblems = [...civs.matchAll(/<largeEmblemImage>([^<]+)</g)].map(
+    ([, path]) => `HeroAcademySteam/data/${path!}`,
+  );
+  equal(emblems.length, 6);
+  for (const file of [
+    ...emblems,
+    "HeroAcademySteam/data/UI/Random-Emblem-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelectMiddleBar-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Gradient-hd.png",
+    "HeroAcademySteam/data/UI/TeamSelect_Highlight-hd.png",
+    "HeroAcademySteam/data/UI/BuyButton-hd.png",
+    "HeroAcademySteam/data/UI/BuyButtonPressed-hd.png",
+    "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
+  ]) {
+    ok(served(file), `${file} is served`);
+  }
+});
+
+test("every games-list row art games.ts can pick has its rule in index.html's styles, and it and the rest of the list's art are files serve.py serves", () => {
+  const css = [...parseRoot("index.html").querySelectorAll("style")]
+    .map((sheet) => sheet.textContent)
+    .join("\n");
+  const arts = new Set<string>();
+  for (const shape of ["single", "top", "mid", "bottom"] as const) {
+    for (const yourTurn of [true, false]) {
+      for (const kind of [
+        "game",
+        "first-game",
+        "start-game",
+        "customize",
+      ] as const) {
+        arts.add(rowArt(shape, yourTurn, kind));
+      }
+    }
+  }
+  equal(arts.size, 16);
+  for (const art of arts) {
+    const file = `HeroAcademySteam/data/UI/GamesList-${art}-hd.png`;
+    match(
+      css,
+      new RegExp(
+        `\\.games-cell\\[data-art="${art}"\\] \\{\\s*background-image: url\\("${file}"\\);`,
+      ),
+      art,
+    );
+    ok(readRoot(file), file);
+    ok(served(file), `${file} is served`);
+  }
+  const civs = readRoot("HeroAcademySteam/data/civs.xml");
+  const symbols = [...civs.matchAll(/<emblemImage>([^<]+)</g)].map(
+    ([, path]) => `HeroAcademySteam/data/${path!}`,
+  );
+  equal(symbols.length, 6);
+  for (const file of [
+    ...symbols,
+    UNKNOWN_SYMBOL,
+    "HeroAcademySteam/data/UI/GamesListTab-1Row-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/Avatar_Customize-hd.jpg",
+    "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
+  ]) {
+    ok(served(file), `${file} is served`);
+  }
+});
+
+test("Submit's art, its confirmation's fade and buttons, and its sounds are files serve.py serves", () => {
+  for (const file of [
+    "HeroAcademySteam/data/UI_SubmitButton-hd.png",
+    "HeroAcademySteam/data/UI_SubmitButton_Pressed-hd.png",
+    "HeroAcademySteam/data/UI_SubmitButtonDis-hd.png",
+    "HeroAcademySteam/data/UI_SubmitButtonOverlay-hd.png",
+    "HeroAcademySteam/data/UI/FullScreenFade-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-hd.png",
+    "HeroAcademySteam/data/UI/Button-290-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-hd.png",
+    "HeroAcademySteam/data/UI/Button-186-Glow-hd.png",
+    "HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3",
+    "HeroAcademySteam/data/sound/Game_Submit_Round.mp3",
+    "HeroAcademySteam/data/sound/Game_Cancel_Submission.mp3",
+  ]) {
+    ok(readRoot(file) !== undefined, file);
     ok(served(file), `${file} is served`);
   }
 });

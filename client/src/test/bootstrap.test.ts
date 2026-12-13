@@ -1,10 +1,11 @@
 import { test, before, after, beforeEach, afterEach, mock } from "node:test";
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 
 import { startGame } from "../bootstrap.js";
-import type { GameOptions, RunningGame } from "../bootstrap.js";
+import type { GameOptions, RunningGame, TurnSent } from "../bootstrap.js";
 import type { GameController } from "../game-controller.js";
 import type { DomUI } from "../dom-ui.js";
+import type { PuzzleData } from "../types.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
 import { PATHS } from "../config.js";
 import { contextFor } from "./test-setup.js";
@@ -19,7 +20,12 @@ const RIG_PAGE = `
     <div id="dialog-box"><div id="dialog-text"></div></div>
   </div>
   <div id="ending-choices"></div>
-  <template id="ending-choice-template"><button></button></template>`;
+  <template id="ending-choice-template"><button></button></template>
+  <div id="submit-confirm">
+    <div class="submit-confirm-message"><span class="submit-confirm-text"></span></div>
+    <button class="submit-confirm-submit"></button>
+    <button class="submit-confirm-cancel"></button>
+  </div>`;
 
 /** The app's board screen, shaped like index.html's #board-template. */
 function boardScreen(): HTMLElement {
@@ -50,6 +56,10 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
         `"Next Challenge" = "Next Challenge";`,
         `"Next Tutorial" = "Next Tutorial";`,
         `"Back" = "Back";`,
+        `"Submit Turn" = "Submit Turn";`,
+        `"Submit Victory!" = "Submit Victory!";`,
+        `"Cancel" = "Cancel";`,
+        `"You have unspent action points!" = "You have unspent action points!";`,
         `"Continue" = "Continue";`,
       ].join("\n"),
     ),
@@ -65,6 +75,16 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
     <puzzle filename="puzzle002"/>
   </category>`,
   "api/textures": JSON.stringify({ sdOnly: [], colorMasks: [] }),
+  // Two boards: a match on the second plays it.
+  [PATHS.gameboards]: `<gameboards>
+    <board><Art>GameBoard03.pvr</Art></board>
+    <board>
+      <Art gridOffsetX="-2.0">GameBoard02.pvr</Art>
+      <deployZone><tile x="0" y="4"/></deployZone>
+      <premiumTiles><premiumTile type="Power" x="2" y="2"/></premiumTiles>
+      <preplace name="Crystal" x="7" y="2" player="1" victoryHealthPool="true"/>
+    </board>
+  </gameboards>`,
 };
 const PUZZLE = "<puzzle><board/><script/></puzzle>";
 
@@ -112,7 +132,17 @@ class FakeController {
   readonly anchorPoints: Map<string, { x: number; y: number }>;
   readonly ui: DomUI;
   readonly challengeId: string;
-  readonly options: { civName?: string; rng?: unknown; observer?: unknown };
+  readonly puzzle: PuzzleData;
+  readonly options: {
+    civName?: string;
+    rng?: unknown;
+    observer?: unknown;
+    submit?: "ready" | "waiting";
+    player?: number;
+    opponentCivName?: string;
+  };
+  /** start(), dealOpeningHand() and dealTiles(), in the order they were called. */
+  readonly lifecycle: string[] = [];
   onGameOver: ((outcome: "victory" | "defeat" | null) => void) | null = null;
   boardLocked = false;
   started = false;
@@ -121,6 +151,16 @@ class FakeController {
   renderer = {
     pixelOnBackButton: (x: number, y: number) => x < 100 && y < 100,
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
+    pixelOnSubmitButton: (x: number, y: number) =>
+      x >= 600 && x < 800 && y >= 600,
+    // In Submit's place.
+    pixelOnNextGameButton: (x: number, y: number) =>
+      x >= 600 && x < 800 && y >= 600,
+    // Over Submit's.
+    pixelOnRematchButton: (x: number, y: number) =>
+      x >= 600 && x < 800 && y >= 500 && y < 600,
+    // Where the wheel is: a replay puts the wheel away for it.
+    pixelOnFastForward: (x: number, y: number) => x >= 800 && y >= 600,
     pixelToHandSlot: (x: number, y: number) =>
       y >= 600 && x < 600 ? Math.floor(x / 100) : null,
     pixelToTile: (x: number, y: number) => ({
@@ -132,23 +172,90 @@ class FakeController {
   constructor(...args: unknown[]) {
     this.canvas = args[0] as HTMLCanvasElement;
     this.anchorPoints = args[5] as Map<string, { x: number; y: number }>;
+    this.puzzle = args[6] as PuzzleData;
     this.ui = args[7] as DomUI;
     this.challengeId = args[8] as string;
-    this.options = args[15] as {
-      civName?: string;
-      rng?: unknown;
-      observer?: unknown;
-    };
+    this.options = args[15] as FakeController["options"];
+    this.submitState = this.options.submit ?? null;
     FakeController.built.push(this);
+  }
+  /** Submit, as the board shows it, and the AP its confirmation reads. */
+  submitState: "ready" | "waiting" | null;
+  /** Whether Submit's lit - a test greys it. */
+  submitEnabled = true;
+  game = { ap: 2 };
+  /** The turns ended to send, and the racks taken back after. */
+  readonly sent: string[] = [];
+  setSubmitPressed(pressed: boolean) {
+    this.calls.push(`submit ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether Next Game is up, as setNextGame left it. */
+  nextGameShown = false;
+  setNextGame(shown: boolean) {
+    this.calls.push(`next game ${shown ? "up" : "down"}`);
+    this.nextGameShown = shown;
+  }
+  setNextGamePressed(pressed: boolean) {
+    this.calls.push(`next game ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether Rematch is up - set by a test. */
+  rematchShown = false;
+  setRematchPressed(pressed: boolean) {
+    this.calls.push(`rematch ${pressed ? "pressed" : "released"}`);
+  }
+  /** Whether the board has the player winning (GameController.wins) - set by a test - and what each ask of it was given. */
+  winning = false;
+  readonly winsAsked: [boolean, number][] = [];
+  wins(opponentHolding: boolean, turn: number) {
+    this.winsAsked.push([opponentHolding, turn]);
+    return this.winning;
+  }
+  endTurnToSend() {
+    this.sent.push("turn ended");
+    return { rack: ["axe"], returned: [], board: { ap: this.game.ap } };
+  }
+  turnSent(tiles: unknown) {
+    this.sent.push(`sent, then ${JSON.stringify(tiles)}`);
+    this.submitState = "waiting";
+  }
+  /** Told in both lists: a Submit's answer ends it (sent), as does a finished game's opening (lifecycle). */
+  endMatch(outcome: string) {
+    this.sent.push(`ended in ${outcome}`);
+    this.lifecycle.push(`ended in ${outcome}`);
   }
   async start() {
     this.started = true;
+    this.lifecycle.push("start");
+  }
+  dealOpeningHand() {
+    this.lifecycle.push("deal");
+  }
+  dealTiles(rack: unknown, deck: unknown) {
+    this.lifecycle.push(`deal ${JSON.stringify({ rack, deck })}`);
+  }
+  /** Whether a last turn is playing back - set by a test. */
+  replaying = false;
+  prepareReplay(turn: unknown) {
+    this.lifecycle.push(`replay ${JSON.stringify(turn)}`);
+  }
+  startReplay() {
+    this.lifecycle.push("replay started");
+  }
+  skipReplay() {
+    this.calls.push("replay skipped");
+  }
+  setFastForwardPressed(pressed: boolean) {
+    this.calls.push(`fast-forward ${pressed ? "pressed" : "released"}`);
   }
   render() {
     this.renders++;
   }
   dispose() {
     this.disposed++;
+  }
+  silenced = 0;
+  silenceGameOver() {
+    this.silenced++;
   }
   /** The unit bio: whether a card's up to take presses, whether the next press is a double tap, and all the mouse has reported. */
   bioOpen = false;
@@ -397,7 +504,141 @@ test("a dev rig: the page's own board and dialog, its ?id= puzzle, behind the St
   equal(game.ui.overlay, document.getElementById("dialog-overlay"));
   equal(game.options.civName, "dwarves");
   equal(game.options.observer, observer);
+  // A puzzle's tiles are its own: nothing is dealt.
+  deepEqual(game.lifecycle, ["start"]);
   stop();
+});
+
+test("a match: plays gameboards.xml's board, fielding its team, which is dealt its opening rack once the board's set up", async () => {
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+
+  // The board itself, with none of a puzzle's script, tiles or teams.
+  deepEqual(game.puzzle, {
+    boardArt: { file: "GameBoard02", gridOffsetX: -2, gridOffsetY: 0 },
+    deployZone: [{ x: 0, y: 4, player: 0 }],
+    premiumTiles: [{ type: "Power", x: 2, y: 2 }],
+    preplace: [
+      {
+        name: "Crystal",
+        x: 7,
+        y: 2,
+        player: 1,
+        healthFraction: 1,
+        knockedOut: false,
+        enraged: false,
+        victoryHealthPool: true,
+        equip: [],
+      },
+    ],
+    includeTeams: [],
+    hand: [],
+    script: { onStart: [] },
+  });
+  equal(game.options.civName, "orcs");
+  deepEqual(game.lifecycle, ["start", "deal"]);
+  // Not a challenge: named for its board, with no puzzle file and no card
+  // (nothing looks up where a win would lead).
+  equal(game.challengeId, "gameboards.xml board 1");
+  ok(!fetched.some((url) => url.startsWith("HeroAcademySteam/data/Puzzles/")));
+  ok(!fetched.includes(PATHS.challengeCategories));
+  equal(game.onGameOver, null);
+
+  running.stop();
+  equal(game.disposed, 1);
+});
+
+test("an online game's match: starts with the tiles its server dealt, rather than dealing its own", async () => {
+  const tiles = { rack: ["axe", null, "witch"], deck: ["spear"] };
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(game.lifecycle, ["start", `deal ${JSON.stringify(tiles)}`]);
+  running.stop();
+});
+
+test("an online game's board: played from the player's own side against the opponent's civ, its last turn set up to play back once the tiles are dealt, and played once the board's on screen - and on the opponent's turn, waiting", async () => {
+  const lastTurn = {
+    seat: 0,
+    start: null,
+    actions: [{ kind: "swap" as const, slot: 0 }],
+    board: { units: [], ap: 3 } as never,
+  };
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    opponentCivName: "humans",
+    player: 1,
+    tiles: { rack: ["axe"], deck: [] },
+    lastTurn,
+    yourTurn: false,
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(
+    [game.options.player, game.options.opponentCivName, game.options.submit],
+    [1, "humans", "waiting"],
+  );
+  deepEqual(game.lifecycle, [
+    "start",
+    'deal {"rack":["axe"],"deck":[]}',
+    `replay ${JSON.stringify(lastTurn)}`,
+  ]);
+  running.shown();
+  equal(game.lifecycle.at(-1), "replay started");
+  running.stop();
+
+  // No turn yet (the game's first): nothing to play back.
+  const fresh = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    lastTurn: null,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(fresh.game.lifecycle, ["start", 'deal {"rack":["axe"],"deck":[]}']);
+  equal(fresh.game.options.submit, undefined, "and no Submit without one");
+  fresh.running.stop();
+});
+
+test("a finished online game's board: its ending told once its last turn's set up to play back (which it waits for)", async () => {
+  const lastTurn = {
+    seat: 1,
+    start: null,
+    actions: [{ kind: "swap" as const, slot: 0 }],
+    board: { units: [], ap: 3 } as never,
+  };
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    lastTurn,
+    yourTurn: false,
+    ending: "defeat",
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  deepEqual(game.lifecycle, [
+    "start",
+    'deal {"rack":["axe"],"deck":[]}',
+    `replay ${JSON.stringify(lastTurn)}`,
+    "ended in defeat",
+  ]);
+  running.stop();
+});
+
+test("a match on a board the file doesn't have: fails to load, saying which", async () => {
+  await rejects(
+    start({ matchBoard: 7, civName: "orcs" }),
+    new Error("gameboards.xml has no board 7"),
+  );
+  deepEqual(FakeController.built, []);
 });
 
 test("a dev rig: a loading screen that arrives after the board doesn't draw over it", async () => {
@@ -446,6 +687,15 @@ test("stopping: the frame loop draws every frame until then, and the game is tol
   equal(game.renders, after);
 });
 
+test("hidden: a board left for another screen has its game silence its celebration, still running", async () => {
+  const { running, game } = await started({ puzzleId: "challenge100" });
+  equal(game.silenced, 0);
+  running.hidden();
+  equal(game.silenced, 1);
+  equal(game.disposed, 0);
+  running.stop();
+});
+
 // --- The back button ----------------------------------------------------
 
 test("the back button: presses with its sound, and on release the app's board leaves", async () => {
@@ -469,6 +719,604 @@ test("the back button: presses with its sound, and on release the app's board le
   input.up(40, 40);
   ok(!input.captured());
   deepEqual(game.calls, ["back pressed", "back released"]);
+  equal(leaves, 1);
+  running.stop();
+});
+
+// --- Submit, on an online game's board -----------------------------------
+
+/** document.fonts, stood in for while a test needs it: every font is in at once. */
+function withFonts(): () => void {
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { load: async () => [] },
+  });
+  return () => {
+    delete (document as Partial<Document> & { fonts?: unknown }).fonts;
+  };
+}
+
+/** An online game's board, its Submit sending each turn through `send`, with `over` its other options. */
+async function onlineBoard(
+  send: GameOptions["submit"],
+  over: Partial<GameOptions> = {},
+) {
+  const element = boardScreen();
+  const b = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    submit: send,
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+    ...over,
+  });
+  const confirm = element.querySelector<HTMLElement>("#submit-confirm")!;
+  const find = (selector: string) =>
+    confirm.querySelector<HTMLElement>(selector)!;
+  return {
+    ...b,
+    confirm,
+    shown: () => confirm.classList.contains("visible"),
+    message: () => find(".submit-confirm-text").textContent,
+    labels: () => [
+      find(".submit-confirm-submit").textContent,
+      find(".submit-confirm-cancel").textContent,
+    ],
+    press: (which: "submit" | "cancel") =>
+      find(`.submit-confirm-${which}`).click(),
+  };
+}
+
+test("Submit: an online game's board has it, and only that; pressed and let go, it sounds and asks to confirm, warning of AP left", async () => {
+  const restore = withFonts();
+  try {
+    const plain = await started({ puzzleId: "challenge100" });
+    equal(plain.game.submitState, null);
+    plain.running.stop();
+
+    const { running, game, input, shown, message, labels } = await onlineBoard(
+      async () => "never",
+    );
+    equal(game.options.submit, "ready");
+    equal(game.submitState, "ready");
+    played.length = 0;
+    input.down(700, 650);
+    ok(input.captured());
+    deepEqual(game.calls, ["submit pressed"]);
+    equal(shown(), false, "not until it's let go");
+    input.up(700, 650);
+    ok(!input.captured());
+    deepEqual(game.calls, ["submit pressed", "submit released"]);
+    deepEqual(played, [
+      "HeroAcademySteam/data/sound/UI_Front_End_Begin_Battle.mp3",
+    ]);
+    ok(shown());
+    equal(message(), "You have unspent action points!");
+    deepEqual(labels(), ["Submit Turn", "Cancel"]);
+    deepEqual(game.sent, [], "nothing sent yet");
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("during a replay only fast-forward answers a press (and back): held, then let go on it, it sounds and skips the rest", async () => {
+  const { running, game, input } = await onlineBoard(async () => "never");
+  game.replaying = true;
+  played.length = 0;
+  input.down(850, 650);
+  ok(input.captured());
+  deepEqual(game.calls, ["fast-forward pressed"]);
+  input.up(850, 650);
+  ok(!input.captured());
+  deepEqual(game.calls, [
+    "fast-forward pressed",
+    "fast-forward released",
+    "replay skipped",
+  ]);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  // Nothing else on the board does a thing: Submit, the dock, a tile.
+  game.calls.length = 0;
+  for (const [x, y] of [
+    [700, 650],
+    [150, 650],
+    [350, 250],
+  ]) {
+    input.down(x!, y!);
+    input.up(x!, y!);
+  }
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  // Back still leaves.
+  input.down(50, 50);
+  input.up(50, 50);
+  deepEqual(game.calls, ["back pressed", "back released"]);
+  running.stop();
+});
+
+test("fast-forward slid off before it's let go, or the press taken away, skips nothing", async () => {
+  const { running, game, input } = await onlineBoard(async () => "never");
+  game.replaying = true;
+  input.down(850, 650);
+  input.move(860, 660);
+  deepEqual(game.calls, ["fast-forward pressed"], "still on it");
+  input.move(500, 650);
+  input.up(500, 650);
+  input.down(850, 650);
+  input.cancel(850, 650);
+  deepEqual(game.calls, [
+    "fast-forward pressed",
+    "fast-forward released",
+    "fast-forward pressed",
+    "fast-forward released",
+  ]);
+  ok(!input.captured());
+  running.stop();
+});
+
+test("an online board opened on the opponent's turn asks whether there's a next game: with one, Next Game goes up in Submit's place, and pressed and let go on it, it sounds and goes there", async () => {
+  let goes = 0;
+  const asked: string[] = [];
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    nextGame: async () => {
+      asked.push("asked");
+      return () => goes++;
+    },
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  deepEqual(asked, ["asked"]);
+  deepEqual(game.calls, ["next game up"]);
+  game.calls.length = 0;
+  played.length = 0;
+  input.down(700, 650);
+  ok(input.captured());
+  deepEqual(game.calls, ["next game pressed"]);
+  equal(goes, 0, "not on the press");
+  input.up(700, 650);
+  ok(!input.captured());
+  deepEqual(game.calls, ["next game pressed", "next game released"]);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  equal(goes, 1);
+  running.stop();
+});
+
+test("once the game's over, Rematch is up over Submit: pressed and let go on it, it sounds and asks for a rematch; before then, a press there does nothing", async () => {
+  let asked = 0;
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    ending: "victory",
+    submit: async () => "never",
+    rematch: () => asked++,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  game.calls.length = 0;
+  input.down(700, 550);
+  input.up(700, 550);
+  deepEqual(game.calls, [], "not up yet");
+  // Nobody's turn: Submit's waiting, so nothing on the board answers.
+  deepEqual(game.touches, []);
+  game.rematchShown = true;
+  played.length = 0;
+  input.down(700, 550);
+  ok(input.captured());
+  deepEqual(game.calls, ["rematch pressed"]);
+  equal(asked, 0, "not on the press");
+  input.up(700, 550);
+  ok(!input.captured());
+  deepEqual(game.calls, ["rematch pressed", "rematch released"]);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  equal(asked, 1);
+  deepEqual(game.touches, [], "nothing to the board");
+  running.stop();
+});
+
+test("Rematch slid off before it's let go, or the press taken away, asks nothing; on a board with nothing to ask, it only sounds", async () => {
+  let asked = 0;
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    rematch: () => asked++,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  game.rematchShown = true;
+  game.calls.length = 0;
+  input.down(700, 550);
+  input.move(710, 560);
+  deepEqual(game.calls, ["rematch pressed"], "still on it");
+  input.move(300, 300);
+  input.up(300, 300);
+  input.down(700, 550);
+  input.cancel(700, 550);
+  deepEqual(game.calls, [
+    "rematch pressed",
+    "rematch released",
+    "rematch pressed",
+    "rematch released",
+  ]);
+  equal(asked, 0);
+  running.stop();
+
+  const bare = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  bare.game.rematchShown = true;
+  played.length = 0;
+  bare.input.down(700, 550);
+  bare.input.up(700, 550);
+  deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+  bare.running.stop();
+});
+
+test("Next Game slid off before it's let go, or the press taken away, goes nowhere", async () => {
+  let goes = 0;
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    nextGame: async () => () => goes++,
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  game.calls.length = 0;
+  input.down(700, 650);
+  input.move(710, 660);
+  deepEqual(game.calls, ["next game pressed"], "still on it");
+  input.move(300, 300);
+  input.up(300, 300);
+  input.down(700, 650);
+  input.cancel(700, 650);
+  deepEqual(game.calls, [
+    "next game pressed",
+    "next game released",
+    "next game pressed",
+    "next game released",
+  ]);
+  equal(goes, 0);
+  running.stop();
+});
+
+test("on the player's own turn, a next game is asked about once their turn's sent; with none to go to - or an answer after the board's gone - nothing goes up", async () => {
+  const restore = withFonts();
+  try {
+    let answers: ((() => void) | null)[] = [null];
+    let asks = 0;
+    const element = boardScreen();
+    const { running, game, input } = await started({
+      matchBoard: 1,
+      civName: "orcs",
+      tiles: { rack: ["axe"], deck: [] },
+      submit: async () => ({
+        tiles: { rack: ["axe"], deck: [] },
+        ending: null,
+      }),
+      nextGame: async () => {
+        asks++;
+        return answers.shift()!;
+      },
+      screen: { element, leave: () => {}, replaceWith: () => {} },
+    });
+    await settle();
+    equal(asks, 0, "her turn: not asked");
+    input.down(700, 650);
+    input.up(700, 650);
+    element.querySelector<HTMLElement>(".submit-confirm-submit")!.click();
+    await settle();
+    equal(asks, 1, "asked once it's sent");
+    ok(!game.calls.includes("next game up"), "none to go to");
+    running.stop();
+
+    // Answered after the board's stopped: nothing.
+    let answer!: (open: () => void) => void;
+    const late = await started({
+      matchBoard: 1,
+      civName: "orcs",
+      tiles: { rack: ["axe"], deck: [] },
+      yourTurn: false,
+      submit: async () => "never",
+      nextGame: () => new Promise((resolve) => (answer = resolve)),
+      screen: {
+        element: boardScreen(),
+        leave: () => {},
+        replaceWith: () => {},
+      },
+    });
+    late.running.stop();
+    answer(() => {});
+    await settle();
+    ok(!late.game.calls.includes("next game up"));
+    answers = [];
+  } finally {
+    restore();
+  }
+});
+
+test("told the player's games have changed, a board on the opponent's turn with no Next Game up asks again whether there's one; not with Next Game up, nor on the player's own turn", async () => {
+  const answers: ((() => void) | null)[] = [null, () => {}];
+  let asks = 0;
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    nextGame: async () => {
+      asks++;
+      return answers.shift()!;
+    },
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  equal(asks, 1);
+  equal(game.nextGameShown, false, "none to go to yet");
+  running.gamesChanged();
+  await settle();
+  equal(asks, 2);
+  equal(game.nextGameShown, true);
+  running.gamesChanged();
+  await settle();
+  equal(asks, 2, "Next Game's up already");
+  running.stop();
+
+  let mine = 0;
+  const own = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    submit: async () => "never",
+    nextGame: async () => {
+      mine++;
+      return () => {};
+    },
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  own.running.gamesChanged();
+  await settle();
+  equal(mine, 0);
+  own.running.stop();
+});
+
+test("a board with no Next Game to ask about (a challenge's) asks nothing on the opponent's turn either", async () => {
+  const { running, game } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    tiles: { rack: ["axe"], deck: [] },
+    yourTurn: false,
+    submit: async () => "never",
+    screen: { element: boardScreen(), leave: () => {}, replaceWith: () => {} },
+  });
+  await settle();
+  deepEqual(game.calls, []);
+  running.stop();
+});
+
+test("Submit greyed on the player's turn (nothing done yet) takes a press and does nothing - not even to the board behind it", async () => {
+  const { running, game, input, shown } = await onlineBoard(
+    async () => "never",
+  );
+  game.submitEnabled = false;
+  input.down(700, 650);
+  input.up(700, 650);
+  ok(!input.captured());
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  equal(shown(), false);
+  running.stop();
+});
+
+test("Submit with no AP left asks with no warning", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, input, message } = await onlineBoard(
+      async () => "never",
+    );
+    game.game.ap = 0;
+    input.down(700, 650);
+    input.up(700, 650);
+    equal(message(), "");
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit Turn ends the turn and sends it, with its sound; the rack that comes back goes on the board", async () => {
+  const restore = withFonts();
+  try {
+    let answer!: (sent: TurnSent | string) => void;
+    const turns: unknown[] = [];
+    const { running, game, input, shown, press } = await onlineBoard((turn) => {
+      turns.push(turn);
+      return new Promise((resolve) => (answer = resolve));
+    });
+    input.down(700, 650);
+    input.up(700, 650);
+    played.length = 0;
+    press("submit");
+    deepEqual(played, ["HeroAcademySteam/data/sound/Game_Submit_Round.mp3"]);
+    equal(shown(), false);
+    deepEqual(game.sent, ["turn ended"]);
+    deepEqual(turns, [{ rack: ["axe"], returned: [], board: { ap: 2 } }]);
+    answer({ tiles: { rack: ["axe", "witch"], deck: [] }, ending: null });
+    await settle();
+    deepEqual(game.sent, [
+      "turn ended",
+      'sent, then {"rack":["axe","witch"],"deck":[]}',
+    ]);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit on a turn that wins the game asks to confirm with Submit Victory! and Cancel, warning of nothing (the base popup) - the board asked with the turn's number and the server's word on the opponent's tiles - and sends it as Submit Turn does", async () => {
+  const restore = withFonts();
+  try {
+    const turns: unknown[] = [];
+    const { running, game, input, shown, message, labels, press } =
+      await onlineBoard(
+        async (turn) => {
+          turns.push(turn);
+          return { tiles: { rack: ["axe"], deck: [] }, ending: "victory" };
+        },
+        { turnNumber: 7, opponentHolding: false },
+      );
+    game.winning = true;
+    input.down(700, 650);
+    input.up(700, 650);
+    ok(shown());
+    deepEqual(game.winsAsked, [[false, 7]]);
+    equal(message(), "", "AP left or not");
+    deepEqual(labels(), ["Submit Victory!", "Cancel"]);
+    played.length = 0;
+    press("submit");
+    deepEqual(played, ["HeroAcademySteam/data/sound/Game_Submit_Round.mp3"]);
+    await settle();
+    // The server's word that it won: the board's ending, once the rack's
+    // come back.
+    deepEqual(game.sent, [
+      "turn ended",
+      'sent, then {"rack":["axe"],"deck":[]}',
+      "ended in victory",
+    ]);
+    equal(turns.length, 1);
+    running.stop();
+
+    // Not said: the first turn, and the opponent holding units - so only
+    // crystals could win it.
+    const plain = await onlineBoard(async () => "never");
+    plain.input.down(700, 650);
+    plain.input.up(700, 650);
+    deepEqual(plain.game.winsAsked, [[true, 1]]);
+    deepEqual(plain.labels(), ["Submit Turn", "Cancel"]);
+    plain.running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("a turn that can't be sent asks again, saying why", async () => {
+  const restore = withFonts();
+  try {
+    const answers: (string | TurnSent)[] = [
+      "Failed to connect to the server.\nPlease try again later.",
+      { tiles: { rack: ["axe"], deck: [] }, ending: null },
+    ];
+    const { running, game, input, shown, message, press } = await onlineBoard(
+      async () => answers.shift()!,
+    );
+    input.down(700, 650);
+    input.up(700, 650);
+    press("submit");
+    await settle();
+    ok(shown());
+    equal(
+      message(),
+      "Failed to connect to the server.\nPlease try again later.",
+    );
+    press("submit");
+    await settle();
+    equal(shown(), false);
+    deepEqual(game.sent, [
+      "turn ended",
+      "turn ended",
+      'sent, then {"rack":["axe"],"deck":[]}',
+    ]);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Cancel takes the confirmation away with its sound, sending nothing", async () => {
+  const restore = withFonts();
+  try {
+    const { running, game, input, shown, press } = await onlineBoard(
+      async () => "never",
+    );
+    input.down(700, 650);
+    input.up(700, 650);
+    played.length = 0;
+    press("cancel");
+    deepEqual(played, [
+      "HeroAcademySteam/data/sound/Game_Cancel_Submission.mp3",
+    ]);
+    equal(shown(), false);
+    deepEqual(game.sent, []);
+    running.stop();
+  } finally {
+    restore();
+  }
+});
+
+test("Submit: sliding off it, or a cancelled press, lets it go without asking", async () => {
+  const { running, game, input, shown } = await onlineBoard(
+    async () => "never",
+  );
+  input.down(700, 650);
+  input.move(750, 700); // still on it
+  input.move(300, 300); // off it
+  input.up(300, 300);
+  input.down(700, 650);
+  input.cancel(700, 650);
+  deepEqual(game.calls, [
+    "submit pressed",
+    "submit released",
+    "submit pressed",
+    "submit released",
+  ]);
+  equal(shown(), false);
+  deepEqual(
+    played.filter((file) => file.includes("Begin_Battle")),
+    [],
+  );
+  running.stop();
+});
+
+test("once the turn's sent, the board only looks: Submit, the wheel, the dock and the board take no presses - but back still leaves", async () => {
+  let leaves = 0;
+  const element = boardScreen();
+  const { running, game, input } = await started({
+    matchBoard: 1,
+    civName: "orcs",
+    submit: async () => "never",
+    screen: { element, leave: () => leaves++, replaceWith: () => {} },
+  });
+  game.submitState = "waiting";
+  for (const [x, y] of [
+    [700, 650],
+    [850, 650],
+    [150, 650],
+    [350, 250],
+  ] as const) {
+    input.down(x, y);
+    input.up(x, y);
+  }
+  deepEqual(game.calls, []);
+  deepEqual(game.touches, []);
+  input.down(40, 40);
+  input.up(40, 40);
   equal(leaves, 1);
   running.stop();
 });

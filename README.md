@@ -219,14 +219,159 @@ screen. The board is a screen of the stack too - see below.
   home screen instead (the sign-in window can only open for a press).
 - The games screen (`games.ts`) - the original's GamesViewController at
   its iPad layout, read out of the iOS binary: "<nickname>'s Games" in the
-  header, and the games list as a player with no games yet sees it - the
-  "Your turn" tab with their avatar, "Create Your First Game" and "Start a
-  Game!". Until avatars and colours can be picked, every player is the
-  Council knight in the home side's Blue. Its buttons show a "not built
-  yet" toast; games themselves need a game server. The one addition is a small
+  header, and the games list. Each time the screen comes up it fetches the
+  player's games from the games server behind "Retrieving Games", as the
+  original does, and lays them out in its three sections, each with its
+  tab: "Your turn" (those games, then "Create Your First Game" for a player
+  with none, "Start a Game!", and "Customize Your Team" for a player with
+  some), "Waiting" and "Completed". A game's row is drawn as the
+  original's: both teams' symbols (civs.xml's emblemImage, or the "?" for
+  a player who hasn't picked yet) with "VS", the opponent's name (shrunk
+  to fit if it's long) and avatar, "ready to attack" or "impatiently
+  awaiting", when the last move was in the original's words ("About an
+  hour ago", "3 days ago") and when the game was made. Each row's art
+  depends on its place in its section and whether it's the player's turn.
+  Until avatars and colours can be picked, every player is the Council
+  knight in their side's colour: the game's creator is home, in Blue, and
+  the invited player away, in Red (the original keeps a home and an away
+  colour, `LocalPlayerHomeColor` and `LocalPlayerAwayColor`). Create Game (in
+  the header, and "Create Your First Game" and the Create Game in "Start a
+  Game!") opens Create Game, below. Tapping a game fetches it behind
+  "Loading Game..." and opens its board with the original's battle cry
+  (`gotoGame`): the game's board, the player's team, and the tiles the
+  server dealt them (`?screen=game&id=<id>`, whose back goes to the
+  games). Its last turn plays back first, whoever took it, as the
+  original's does every time a game's board opens (re/README.md "The
+  replay"): the board goes back to how the turn began, the dock, the
+  door, the wheel and Submit make way for the film strip (245 points in,
+  25 up) and fast-forward (76 in, 26 up, where the wheel was), and once
+  the board's all the way on screen the turn's actions play one after
+  another, with everything they show and sound, each starting once all
+  the last one set off has played out (its clips, falls, numbers, health
+  bars, effects and smoke - a little later than the original, which
+  moves on as the acting unit finishes: the user's call, so nothing's
+  cut short); then the board goes down as the turn left it, the dock and
+  the rest back. Fast-forward skips what's left; nothing else on
+  the board answers a press meanwhile but back. A turn that did nothing
+  has nothing to play: its board just goes down. While a player's signed
+  in, the game watches all their games on the server (one wait at a
+  time, asked again as each answers), where the original heard of them
+  through Apple's pushes (`handleNotification:foreground:`). Whatever
+  screen they're on hears of each change: the games list shows the games
+  as they now stand at its next look, every 5s (the original's
+  `checkForPushNotification` timer), skipping a look straight after the
+  list was scrolled; a board whose opponent has taken
+  their turn opens its game again in its place, with no slide, behind
+  "Loading Game...", to play it back (the original's board calls
+  `gotoGame` for a push about its own game), and one whose game is over
+  (an invitation turned down, say) gives way to the games list. A wait
+  that fails asks again 5s later; signing out stops it. As in the
+  original, the board never turns round: home's units are on the left in Blue, away's on the
+  right in Red, and only "You" moves, onto the player's own banner; the
+  away player plays side 1, deploying on the right. On the player's turn
+  they get a fresh turn's AP; on the opponent's, the board shows the AP
+  the opponent had left, Submit is greyed, and the board is only to look
+  at. Its Submit, bottom right where the original's sits
+  (41 points in, 25 up), is greyed on the player's turn until the turn has
+  done something that still stands - undone back to nothing, it's greyed
+  again - as the original's is (`0x481210`, its "acted this turn" flag);
+  lit, it plays its battle cry and asks to confirm ("Submit
+  Turn" or Cancel, with "You have unspent action points!" when there are;
+  a turn that wins the game asks "Submit Victory!" or Cancel with no
+  warning, the original's bare base popup, the board telling from its own
+  units, the player's rack and chest, and the server's word on whether the
+  opponent still holds a unit - rules' `winnerOf`):
+  confirmed, the turn ends (charges grow back, the turn's combo debuffs
+  come off, nothing left to undo) and goes to the server behind
+  "Submitting...", with what it did in order (each deploy by its slot,
+  tile and square, each move, attack, heal or ally ability by the squares
+  its unit stood on and aimed at, each swap through the door by its slot
+  alone, so the tile stays private; an undo takes its action back off),
+  for the opponent's game to play back; the topped-up rack comes out of
+  the door, and Submit
+  greys out with the board only to look at - and when the server says the
+  turn won the game, the board celebrates there and then (see "Winning
+  and losing"). Out of AP, Submit's glow
+  pulses, as the original's does. On the opponent's turn (once a turn's
+  sent, or opened on theirs), if another of the player's games is on
+  theirs, Next Game stands in Submit's place instead (the original's
+  `0x481210`, counting games with `0x419ee0`): `UI/NextGameButton.png`
+  with "Next\nGame" over it in the HeaderFont, size 32 shrinking to 8 to
+  fit the plate less its insets, in (210, 220, 210). Let go on it, it
+  sounds `Generic_Push_Button` and opens the player's first game on their
+  own turn, in their games as last heard from the server (`0x419cf0`; an
+  invitation to answer counts), behind "Loading Game...", in the board's
+  place. A game that comes round to the player while the board's up puts
+  Next Game up there and then. A send that fails asks again, saying
+  why. Not built yet: the confirmation's "Submit With Taunt" (taunts),
+  its grow-in, and the in-game menu's Replay to watch the last turn
+  again. An invitation the player hasn't answered opens the
+  team picker in its invitation form instead (the original's
+  `gotoAcceptScreen`): titled "Invitation", headed "<name> has invited you
+  to play", with Accept! (behind "Accepting") and Decline (behind
+  "Declining", with no question asked), both going back to the games, and
+  the line under it counting the other games with that player. A won
+  game says "you defeated" to its winner and "you were defeated by" to
+  the other player; a declined one, "your invitation was declined by" or
+  "you declined to compete with". A won game opens its board on nobody's
+  turn (the original's turn check, `0x45a780`, wants the player's status
+  1, and a finished game's is 2): its last turn played back, then its
+  ending, the player's victory or defeat; a board up on the opponent's
+  turn when they win it opens again the same way. Once a finished game's
+  board shows its ending, Rematch stands over Submit (the original's
+  `0x481210`): `UI/RematchButton.png` centred 41 points in and 65 up, with
+  "Rematch" over it as Next Game has its words (insets of 1 point each
+  side and 4 top and bottom), and over the celebration (z 1001 to its
+  1000); its glow, `RematchButton01Overlay.png`, shows nothing for 3s,
+  fades in over a second, then pulses down to half and back, 0.8s each
+  way. Let go on it, it sounds `Generic_Push_Button` and puts the team
+  picker over the board in its rematch form (the original's
+  `gotoRematchScreen`, type 5): titled "Rematch", headed "Invite <name>
+  to play again", with Rematch! (behind "Creating", a new game with that
+  player, then back to the games) and Cancel (back to the board). Once
+  the board is left, whether for the picker or by going back, its
+  victory or defeat theme stops, and it stays off even when Cancel
+  brings the board back. The original plays the theme on under the
+  picker; this is a deliberate change. A
+  declined game,
+  Customize Your Team (the store) and the other
+  buttons show a "not built yet" toast. Not
+  built yet: the original keeps a section's tab in sight as the list
+  scrolls, and says how a game given up ended (until the server records
+  that, such a game says "not sure what happened with", the original's
+  words for an ending it doesn't know). The one addition is a small
   "Legal" link in the bottom-right corner (the logo's margins, mirrored),
   which opens `legal.html`, the project's legal notice: a plain page of
   its own with a link back, which loads none of the original's files.
+- Create Game (`create-game.ts`) - the original's
+  SelectGameTypeViewController at its iPad layout: its nib's rows ("By
+  Username:" with a field, "Search:" Random Opponent, "Friends:" Facebook,
+  each with its picture), placed as the iPad's hackyIpadScale places them,
+  under a NavBar titled "Create a Game". As in the original, typing a
+  nickname and pressing Go (or Enter) puts up "Validating Nickname..." while
+  the games server is asked whether there's such a player, and says why not
+  if there isn't ("Invalid player name.", "You can't start a game with
+  yourself.", or that the server couldn't be reached), or opens the team
+  picker for that player, below. Random Opponent and Facebook say they
+  aren't built yet; the original's fourth row, Pass and Play, is hidden in
+  its nib and left out.
+- The team picker (`select-team.ts`) - the original's
+  SelectTeamViewController at its iPad layout (its nib, hackyIpadScale's
+  shifted fit, then viewDidLoad's moves down): "Start game with
+  <nickname>", both players' avatars, and a strip of the teams' emblems
+  (civs.xml's largeEmblemImage) to drag sideways, one page each, with
+  Random in the middle of the list and the strip starting on it. As it
+  moves, each emblem is scaled by how far it is from the middle (1.4 there,
+  0.8 from 90 pixels away, updateInfo:'s curve), "Selection:" names the
+  picked team (the string table's Civ_<team>_DisplayName), Team Page goes
+  dim for Random, and a tap on an emblem brings it to the middle. The Buy
+  button shows the bought tick, as every team is owned here. The line under
+  it counts the player's unfinished games with that opponent. Create!
+  puts up "Creating" while the server starts the game - with a team picked
+  at random for Random - then goes back to the games screen, as the
+  original's gameCreated does. Cancel goes back to Create Game. How the
+  strip settles on a page, and how fast a flick has to be to move on one,
+  are UIKit's own scroll view in the original, so those are a stand-in.
 - The challenge menu, in two levels. The first lists the eight divisions
   (Tutorial, Meet the Council, the four other teams, Meet the Shaolin, and
   the Challenge Collection) with a beaten/total tally on each; picking one
@@ -277,6 +422,17 @@ screen. The board is a screen of the stack too - see below.
   goes to the list, not to the challenge just beaten.
   `challenge.html` only forwards old `?id=` links here, with no division,
   so their back button goes to the list of divisions.
+
+  A two-player match's board is the same screen, at
+  `index.html?screen=match&board=<n>&team=<civ>`: `board` is one of the
+  seven boards in `gameboards.xml` (0-6, in the file's order; 0 when left
+  out) and `team` a `civs.xml` name (`humans`, `darkelves`, `dwarves`,
+  `orcs`, `tf2a` or `shaolin`; `humans` when left out). It sets up both
+  sides' crystals, the premium squares and both deploy zones, and deals
+  the team's opening rack from its deck. So far only the first player's
+  first turn can be played: the other team, End Turn handing over and a
+  winner are the next rounds, and nothing in the menus leads here yet.
+  Its back button goes home.
 
   The screen is nothing but the board, letterboxed in the same 1024x768
   box as the menus (see "One screen"): no title, no
@@ -389,21 +545,123 @@ Not yet: limits on repeated wrong passwords, email verification (emails
 show as unverified), password reset and 2FA. oidc-provider's development login (which signs anyone in as
 anyone) is switched off.
 
-| File              | Owns                                                                                    |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| `config.ts`       | Reads and checks every setting from environment variables                               |
-| `database.ts`     | The Postgres connection pool and transactions                                           |
-| `migrations.ts`   | The database's tables, as numbered steps that each run once                             |
-| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)             |
-| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes                 |
-| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up                        |
-| `passwords.ts`    | Argon2id password hashing                                                               |
-| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider            |
-| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look      |
-| `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                   |
-| `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, everything else to the provider |
-| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                            |
-| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                           |
+### Games
+
+The same server keeps the online games. So far a signed-in player can
+start a game against another player by nickname, and see their games:
+
+| Request                    | Does                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /games`               | The player's games, the latest turn (or newest game) first, and how far along: `{"games", "version"}`                                             |
+| `GET /games?after=<n>`     | The same, once any of them has changed past version `n`: held open till then, or 204 after 25s                                                    |
+| `POST /games`              | Starts one: `{"opponent": "<nickname>", "team": "<civs.xml name>"}`, and `"rematchOf": "<id>"` for a rematch of a finished game with them         |
+| `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
+| `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
+| `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
+| `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
+| `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
+
+Every request carries the access token the game got from signing in
+(`Authorization: Bearer <token>`), and that alone says who the player
+is: nothing in a request can name another player's games. Only the
+game's own sites (those in `GAME_REDIRECT_URIS`) may call it from a
+browser. A game (`games.ts`) is modelled on the original's game records
+(`creation_method`, `current_turn_player`, `turn_count`, `is_complete`,
+and a team per player): the creator takes seat 0 and the invited player
+seat 1, and the invited player moves first (the user's call: the
+original's server set whose turn it was, and it's gone); the opponent's
+team is empty until they accept: only they can answer, once, while the
+game is going. Accepting deals their rack from their team's deck;
+declining ends the game with the outcome "declined", and a turn that
+wins it with the outcome "won" and its `winner`'s seat. A rematch is a
+new game like any other, the one asking in seat 0, that also keeps which
+game it's a rematch of (`rematch_of`, migration 9), as the original's
+create request says (`wasRematch`, `rematchGameID`): it has to be a
+finished game between the same two players, or it's refused
+(`not-a-rematch`; the original has no words for that, as its client
+only offers a rematch from such a game).
+The board is picked at random from all of `gameboards.xml`'s boards, as
+the original's game setup does (`FUN_00477630`). Refusals use the
+original's words: "Invalid player name.", "You can't start a game with
+yourself.", "Not logged in.". The team names, each team's deck (its
+`<tileAllocation>`), the rack size (`settings.xml`'s `<tileRackWidth>`),
+whether a side's crystals are one pool (its `<useVictoryHealthPool>`),
+the number of boards, and which units keep a side in the game and which
+are crystals (`database.xml`'s `<KeepsPlayerInGame/>` and
+`<VictoryUnit/>`) are read from the repo's data files (`game-data.ts`),
+not copied into the server.
+
+The server deals the tiles, so a player never gets their opponent's: a
+new game's creator is dealt an opening rack from their team's deck at
+random (the rules package's own `refillHand`, with the system's secure
+random source), and the rack and what's left of the deck are kept with
+their seat. Only `GET /games/<id>` hands them out, and only to that
+player (`tiles` is null for a player who hasn't picked a team yet).
+
+A turn (`POST /games/<id>/turn`, on the player's own turn only) carries
+the rack as the turn left it, the tiles put back through the door, the
+board as the client describes it, and what the turn did, in order (each
+action an object, as the client describes it). The tiles put back must
+have been in the rack (each no more often than it held it); they go back
+in the deck, the rack is topped back up from it at random as the end of
+a turn does, and it's the other player's turn. The last turn is kept
+for both players (`GET /games/<id>` hands it out as `board`): the seat
+that took it, the board as it left it, the board as it began (the turn
+before's, or null on the game's first turn, which began on the fresh
+board), and its actions, so the other player's game can play it back as
+the original's replay does. The server doesn't play the turn itself, so
+it takes the board and the actions as the client describes them (the
+board must list its units: each one's seat, type, HP and whether it's
+knocked out); only the tiles are its own.
+
+Who's won is the server's to say, not the client's. After every turn it
+asks the rules package's `winnerOf` - the original's winner check
+(re/README.md "Winning a match") - of the board as the turn left it and
+both players' racks and decks as it keeps them: a side whose crystals
+(the `<VictoryUnit/>` types; every board places each side's into its
+pool, and no deck deals one) are down to 0 HP has lost; from the game's
+second turn, so has a side with no unit that keeps it in standing on
+the board and none in its rack or deck. When someone has won, the game's
+over, with the outcome "won" and the winner's seat (migration 8). The
+game asks the same of the board before sending a turn, to confirm it
+with "Submit Victory!", told by `GET /games/<id>` only whether the
+opponent holds such a unit (`opponentHolding`), never what.
+
+Every change to a game (started, accepted, declined, a turn taken)
+gives it the next number from one sequence (`game_changes`), and a
+player's version is the highest among their games (0 with none). The
+game asks for `GET /games?after=` the version it last had (0 to begin
+with), which the server holds open: it answers as soon as one of the
+player's games changes (at once if one already has), or with 204 and
+nothing after `GAMES_WAIT_MS` (25s, under the half-minute a proxy leaves
+a quiet request alone), for the game to ask again. A change wakes the
+requests waiting on either player through an event emitter in this
+server's own memory (the `changes` option), so a second copy of the
+server behind the same address wouldn't hear the first's changes:
+Postgres's LISTEN/NOTIFY would be the way to share them.
+
+Not yet: matchmaking, Resign, and a cap on how
+many games a player can have going (the original had one, but its number
+was set by its server, which is gone).
+
+| File              | Owns                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `config.ts`       | Reads and checks every setting from environment variables                                  |
+| `database.ts`     | The Postgres connection pool and transactions                                              |
+| `migrations.ts`   | The database's tables, as numbered steps that each run once                                |
+| `adapter.ts`      | Where oidc-provider keeps sessions, codes and tokens (Postgres, not memory)                |
+| `provider.ts`     | The oidc-provider settings: the game's client, keys, cookies, lifetimes                    |
+| `accounts.ts`     | Players' accounts: the sign-up rules, signing in, looking one up                           |
+| `passwords.ts`    | Argon2id password hashing                                                                  |
+| `interactions.ts` | The sign-in steps: the pages, the forms, and handing results to the provider               |
+| `pages.ts`        | The sign-in, sign-up and message pages (plain HTML, no script), in the game's look         |
+| `art.ts`          | `/art/<name>`: the few game files those pages use, read from the repo                      |
+| `games.ts`        | Games: starting one against a nickname, a player's own games, dealing and their tiles      |
+| `games-api.ts`    | `/games`: the games API, its sign-in check and which sites may call it                     |
+| `game-data.ts`    | The teams, their decks, the rack size and board count, read from the repo's data files     |
+| `app.ts`          | The HTTP server: `/health`, `/art/`, the sign-in pages, `/games`, the rest to the provider |
+| `main.ts`         | Startup and shutdown (`npm start` calls `main(process.env)`)                               |
+| `keys.ts`         | `npm run keys`: fresh signing and cookie keys                                              |
 
 ### Running it locally
 
@@ -453,8 +711,12 @@ server sends the window back to
 code at `/token` with the PKCE verifier, and asks `/me` for the nickname.
 Only the game's own site can call those two from a browser (CORS: the
 sites in `GAME_REDIRECT_URIS`). The game remembers who signed in (their id
-and nickname, in `localStorage`) until Log Out; nothing in the game needs
-the tokens yet, so they aren't kept.
+and nickname, in `localStorage`) until Log Out, and keeps the tokens for
+the games server: the access token, good for an hour, and a refresh token
+that trades for a fresh pair a minute before that runs out (`accessToken`),
+so the player stays signed in for 14 days without the password. Each
+refresh token works once; one used twice ends that sign-in, so a stolen,
+already-used one is no good. Log Out forgets both.
 
 ### Settings
 
@@ -790,6 +1052,26 @@ PlaySound tag on its Play clip), so it arrives on that beat instead of
 landing on the animation as it starts. A loss gets no card: in the
 shipped puzzles losing is a scripted concede rather than a dead end, and
 the board's back button is always in the corner.
+
+An online match ends with the same celebration from its own puppets
+(the original's `0x481f30`, the same names in the iOS build): a won
+match's burst is `Effects/Victory01` - the challenge burst plus its speed
+lines, stars and shockwave, with none of its lift - under the banner that
+types out "You are victorious" (`VictoryTextProgrammatic`); a lost one's
+is a lost challenge's. It starts where the original's `FUN_00482260`
+does: as the answer to the winning turn comes back (`0x47e030`), and, for
+a finished game's board, as its last turn finishes playing back or is
+fast-forwarded (`0x4841ca`) - both told by the server, which decided who
+won (`GameController.endMatch`). The winner's units cheer and the
+loser's slump, the board's music stops, and nothing on the board acts
+again, but there's no card: the board's back button and Next Game still
+answer, as nothing in the original's match celebration covers them, and
+no challenge is marked complete. Rematch comes up over Submit with it
+(see the online board above). Not built yet: the "You were awarded
+1 taunt!" line it puts up after a long enough game (taunts), and the
+dock's units joining in (the original's celebration poses the local
+player's rack too; the remake's, a challenge's included, only the
+board's).
 
 Two more details worth knowing:
 

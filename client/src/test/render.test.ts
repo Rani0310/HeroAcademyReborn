@@ -2274,6 +2274,217 @@ test("draw: the back button sits in the top-left corner at the menus' size", () 
   deepEqual(drawsOf(calls, back), [[15.625, 12.5, 106.25, 117.1875]]);
 });
 
+test("draw: Submit sits 41 points in from the right edge and 25 up from the bottom, at its art's own size, its glow over it at its opacity", () => {
+  const { draw } = setup();
+  const submit = image("submit", 256, 180);
+  const glow = image("glow", 256, 180);
+  // Centred on (1600 - 82, 1000 - 50).
+  let calls = draw({ submitButton: { image: submit, overlay: null } });
+  deepEqual(drawsOf(calls, submit), [[1390, 860]]);
+  calls = draw({
+    submitButton: { image: submit, overlay: { image: glow, alpha: 0.7 } },
+  });
+  const at = drawIndex(calls, glow);
+  ok(at > drawIndex(calls, submit), "over the button");
+  deepEqual(calls[at - 1], { method: "set:globalAlpha", args: [0.7] });
+  deepEqual(calls[at]!.args, [glow, 1390, 860]);
+  // No button, nothing drawn.
+  calls = draw({ submitButton: null });
+  deepEqual(drawsOf(calls, submit), []);
+});
+
+test("pixelOnSubmitButton: its plate only - not the art's empty edges - and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  equal(renderer.pixelOnSubmitButton(1518, 950), false, "nothing drawn yet");
+  draw({ submitButton: { image: image("submit", 256, 180), overlay: null } });
+  // The plate is (63, 45) to (194, 136) of the art at (1390, 860).
+  equal(renderer.pixelOnSubmitButton(1518, 950), true);
+  equal(renderer.pixelOnSubmitButton(1453, 905), true, "top-left corner");
+  equal(renderer.pixelOnSubmitButton(1584, 996), true, "bottom-right corner");
+  equal(renderer.pixelOnSubmitButton(1452, 950), false);
+  equal(renderer.pixelOnSubmitButton(1585, 950), false);
+  equal(renderer.pixelOnSubmitButton(1518, 904), false);
+  equal(renderer.pixelOnSubmitButton(1518, 997), false);
+  equal(renderer.pixelOnSubmitButton(1400, 870), false, "the art's edge");
+  draw();
+  equal(renderer.pixelOnSubmitButton(1518, 950), false);
+});
+
+test("draw: a replay's film strip sits centred 245 points in and 25 up, fast-forward over it 76 in and 26 up, each at its art's own size - and a piece that didn't load isn't drawn", () => {
+  const { draw } = setup();
+  const bar = image("bar", 734, 102);
+  const fastForward = image("ff", 136, 150);
+  // Centred on (490, 1000 - 50) and (152, 1000 - 52).
+  let calls = draw({ replay: { bar, fastForward } });
+  deepEqual(drawsOf(calls, bar), [[123, 899]]);
+  deepEqual(drawsOf(calls, fastForward), [[84, 873]]);
+  ok(drawIndex(calls, fastForward) > drawIndex(calls, bar), "over the strip");
+  calls = draw({ replay: { bar: null, fastForward } });
+  deepEqual(drawsOf(calls, fastForward), [[84, 873]]);
+  calls = draw({ replay: { bar, fastForward: null } });
+  deepEqual(drawsOf(calls, bar), [[123, 899]]);
+  // No replay, nothing drawn.
+  calls = draw({ replay: null });
+  deepEqual([drawsOf(calls, bar), drawsOf(calls, fastForward)], [[], []]);
+});
+
+test("pixelOnFastForward: its plate only - not the art's empty edges - and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  const fastForward = image("ff", 136, 150);
+  equal(renderer.pixelOnFastForward(152, 948), false, "nothing drawn yet");
+  draw({ replay: { bar: null, fastForward } });
+  // The plate is (36, 42) to (100, 106) of the art at (84, 873).
+  equal(renderer.pixelOnFastForward(152, 948), true);
+  equal(renderer.pixelOnFastForward(120, 915), true, "top-left corner");
+  equal(renderer.pixelOnFastForward(184, 979), true, "bottom-right corner");
+  equal(renderer.pixelOnFastForward(119, 948), false);
+  equal(renderer.pixelOnFastForward(185, 948), false);
+  equal(renderer.pixelOnFastForward(152, 914), false);
+  equal(renderer.pixelOnFastForward(152, 980), false);
+  equal(renderer.pixelOnFastForward(90, 880), false, "the art's edge");
+  draw({ replay: { bar: image("bar", 734, 102), fastForward: null } });
+  equal(renderer.pixelOnFastForward(152, 948), false, "a strip, no button");
+  draw();
+  equal(renderer.pixelOnFastForward(152, 948), false);
+});
+
+test("draw: Next Game stands in Submit's place, at its own art's size, its two lines centred over it in the header font and their colour", () => {
+  const { draw } = setup();
+  const next = image("next", 142, 100);
+  const calls = draw({
+    nextGameButton: { image: next, label: "Next\nGame" },
+  });
+  // Centred on (1600 - 82, 1000 - 50), as Submit is.
+  deepEqual(drawsOf(calls, next), [[1447, 900]]);
+  // Two 20-pixel lines (16 up, 4 down) round the plate's middle, 950.
+  const [first, second] = [textDraw(calls, "Next"), textDraw(calls, "Game")];
+  deepEqual(
+    [first.at, second.at],
+    [
+      [1518, 946],
+      [1518, 966],
+    ],
+  );
+  equal(first.font, '64px "BlambotFXProHeavyLowerCapsBB", sans-serif');
+  deepEqual(
+    [first.fill, first.align, first.baseline],
+    ["rgb(210, 220, 210)", "center", "alphabetic"],
+  );
+  ok(drawIndex(calls, next) < calls.findIndex((c) => c.args[0] === "Next"));
+});
+
+test("draw: Next Game's label comes down from 32 points until both lines fit inside the plate less 4 points each side and 7 top and bottom - but no further than 8", () => {
+  const { draw, ctx } = setup();
+  const next = image("next", 142, 100);
+  // A line as tall as the font's size: two fit the 72-pixel box at 36.
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 0.5,
+  };
+  let calls = draw({ nextGameButton: { image: next, label: "Next\nGame" } });
+  equal(
+    textDraw(calls, "Game").font,
+    '36px "BlambotFXProHeavyLowerCapsBB", sans-serif',
+  );
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 7.5,
+    descent: 2.5,
+    letter: 0.5,
+  };
+  calls = draw({ nextGameButton: { image: next, label: "Next\nGame" } });
+  equal(
+    textDraw(calls, "Game").font,
+    '16px "BlambotFXProHeavyLowerCapsBB", sans-serif',
+  );
+});
+
+test("pixelOnNextGameButton: its plate only, and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  equal(renderer.pixelOnNextGameButton(1518, 950), false, "nothing drawn yet");
+  draw({
+    nextGameButton: { image: image("next", 142, 100), label: "Next\nGame" },
+  });
+  // The plate is (5, 4) to (136, 95) of the art at (1447, 900).
+  equal(renderer.pixelOnNextGameButton(1518, 950), true);
+  equal(renderer.pixelOnNextGameButton(1452, 904), true, "top-left corner");
+  equal(renderer.pixelOnNextGameButton(1583, 995), true, "bottom-right corner");
+  equal(renderer.pixelOnNextGameButton(1451, 950), false);
+  equal(renderer.pixelOnNextGameButton(1584, 950), false);
+  equal(renderer.pixelOnNextGameButton(1518, 903), false);
+  equal(renderer.pixelOnNextGameButton(1518, 996), false);
+  draw();
+  equal(renderer.pixelOnNextGameButton(1518, 950), false);
+});
+
+test("draw: Rematch sits centred 41 points in and 65 up, over Submit's spot, at its own art's size, its word fitted over it inside 1 point each side and 4 top and bottom, then its glow centred on it at its opacity", () => {
+  const { draw, ctx } = setup();
+  const rematch = image("rematch", 142, 50);
+  const glow = image("glow", 256, 90);
+  // A line as tall as the font's size, each letter half as wide: "Rematch"
+  // fits the 138x34-pixel box at 33, its ascent and descent each rounded
+  // up (25 + 9) - at 34 they'd come to 35.
+  (ctx as unknown as Record<string, unknown>).fontMetricsPerPixel = {
+    ascent: 0.75,
+    descent: 0.25,
+    letter: 0.5,
+  };
+  let calls = draw({
+    rematchButton: {
+      image: rematch,
+      label: "Rematch",
+      overlay: { image: glow, alpha: 0.25 },
+    },
+  });
+  // Centred on (1600 - 82, 1000 - 130).
+  deepEqual(drawsOf(calls, rematch), [[1447, 845]]);
+  deepEqual(drawsOf(calls, glow), [[1390, 825]]);
+  const word = textDraw(calls, "Rematch");
+  equal(word.font, '33px "BlambotFXProHeavyLowerCapsBB", sans-serif');
+  // Its 33-pixel line round the art's middle, 870: 24.75 up from the
+  // baseline, 8.25 down.
+  deepEqual(word.at, [1518, 878.25]);
+  deepEqual(
+    [word.fill, word.align, word.baseline],
+    ["rgb(210, 220, 210)", "center", "alphabetic"],
+  );
+  const wordAt = calls.findIndex((c) => c.args[0] === "Rematch");
+  ok(drawIndex(calls, rematch) < wordAt);
+  ok(wordAt < drawIndex(calls, glow), "the glow over its word");
+  const glowAt = drawIndex(calls, glow);
+  deepEqual(calls[glowAt - 1], { method: "set:globalAlpha", args: [0.25] });
+  // With no glow, just the button.
+  calls = draw({
+    rematchButton: { image: rematch, label: "Rematch", overlay: null },
+  });
+  deepEqual(drawsOf(calls, rematch), [[1447, 845]]);
+  deepEqual(drawsOf(calls, glow), []);
+  calls = draw({ rematchButton: null });
+  deepEqual(drawsOf(calls, rematch), []);
+});
+
+test("pixelOnRematchButton: its plate only, and only while it's drawn", () => {
+  const { renderer, draw } = setup();
+  equal(renderer.pixelOnRematchButton(1518, 870), false, "nothing drawn yet");
+  draw({
+    rematchButton: {
+      image: image("rematch", 142, 50),
+      label: "Rematch",
+      overlay: null,
+    },
+  });
+  // The plate is (5, 2) to (136, 47) of the art at (1447, 845).
+  equal(renderer.pixelOnRematchButton(1518, 870), true);
+  equal(renderer.pixelOnRematchButton(1452, 847), true, "top-left corner");
+  equal(renderer.pixelOnRematchButton(1583, 892), true, "bottom-right corner");
+  equal(renderer.pixelOnRematchButton(1451, 870), false);
+  equal(renderer.pixelOnRematchButton(1584, 870), false);
+  equal(renderer.pixelOnRematchButton(1518, 846), false);
+  equal(renderer.pixelOnRematchButton(1518, 893), false);
+  draw();
+  equal(renderer.pixelOnRematchButton(1518, 870), false);
+});
+
 test("pixelOnBackButton: the button's box, only while it's drawn", () => {
   const { renderer, draw } = setup();
   equal(renderer.pixelOnBackButton(50, 50), false, "no button drawn yet");
@@ -2432,6 +2643,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
     dragged: img("dragged"),
     flash: img("flash"),
     victory: img("victory"),
+    rematch: img("rematch"),
     arrow: img("arrow"),
     back: img("back"),
     bio: img("bio"),
@@ -2555,6 +2767,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
     handDrag: { pose: pose(layers.dragged), x: 300, y: 500 },
     resetFlash: { image: layers.flash, opacity: 0.5 },
     gameOverEffects: [{ pose: pose(layers.victory), corner: { x: 0, y: 0 } }],
+    rematchButton: { image: layers.rematch, label: "Rematch", overlay: null },
     arrow: {
       image: layers.arrow,
       target: { kind: "tile", x: 0, y: 0 },

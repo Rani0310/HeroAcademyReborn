@@ -29,15 +29,23 @@ afterEach(() => mock.restoreAll());
 test("a board that loads: its game starts in the screen, and stops once it leaves the stack", async () => {
   const started: GameOptions[] = [];
   let stops = 0;
+  let shows = 0;
+  let hides = 0;
+  let changes = 0;
   const start: StartGame = async (options) => {
     started.push(options);
-    return { stop: () => stops++ } as unknown as RunningGame;
+    return {
+      stop: () => stops++,
+      shown: () => shows++,
+      hidden: () => hides++,
+      gamesChanged: () => changes++,
+    } as unknown as RunningGame;
   };
   let leaves = 0;
   const replacedWith: Route[] = [];
   const screen = await createBoardScreen(
     template(),
-    "challenge082",
+    { puzzleId: "challenge082" },
     {
       leave: () => leaves++,
       replaceWith: (route) => replacedWith.push(route),
@@ -53,6 +61,21 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   ok(screen.element.querySelector("canvas#board"));
   equal(document.querySelector("canvas#board"), null);
 
+  // All the way on screen, its game is told: a last turn plays back then.
+  equal(shows, 0);
+  screen.onShown!();
+  equal(shows, 1);
+
+  // Covered by another screen, or going, its game is told: the win/lose
+  // theme stops then.
+  equal(hides, 0);
+  screen.onHide!();
+  equal(hides, 1);
+
+  // Told the player's games have changed, so is its game.
+  screen.gamesChanged!();
+  equal(changes, 1);
+
   started[0].screen!.leave();
   equal(leaves, 1);
   const next: Route = { screen: "board", pack: null, puzzle: "challenge083" };
@@ -64,6 +87,24 @@ test("a board that loads: its game starts in the screen, and stops once it leave
   equal(stops, 1);
 });
 
+test("a match's board: its game board and team are what its game starts with", async () => {
+  const started: GameOptions[] = [];
+  const screen = await createBoardScreen(
+    template(),
+    { matchBoard: 4, civName: "orcs" },
+    { leave: () => {}, replaceWith: () => {} },
+    async (options) => {
+      started.push(options);
+      return { stop: () => {} } as unknown as RunningGame;
+    },
+  );
+
+  equal(started.length, 1);
+  const { screen: inScreen, ...game } = started[0];
+  deepEqual(game, { matchBoard: 4, civName: "orcs" });
+  equal(inScreen!.element, screen.element);
+});
+
 test("a board that won't load: says why in its dialog box, and a tap there leaves", async () => {
   const errors: unknown[] = [];
   mock.method(console, "error", (error: unknown) => errors.push(error));
@@ -71,7 +112,7 @@ test("a board that won't load: says why in its dialog box, and a tap there leave
   let leaves = 0;
   const screen = await createBoardScreen(
     template(),
-    "challenge999",
+    { puzzleId: "challenge999" },
     { leave: () => leaves++, replaceWith: () => {} },
     async () => {
       throw failure;

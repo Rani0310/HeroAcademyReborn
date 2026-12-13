@@ -1,10 +1,16 @@
 // The server's HTTP front door: a health check for Render, the game art
-// the sign-in pages use, the sign-in pages, and everything else to the
-// sign-in server.
-import { createServer, type Server, type ServerResponse } from "node:http";
+// the sign-in pages use, the sign-in pages, the games API, and everything
+// else to the sign-in server.
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http";
 import type Provider from "oidc-provider";
 import type { Database } from "./database.js";
 import { ART_PATH, createArt } from "./art.js";
+import { isApiRequest } from "./games-api.js";
 import { createInteractions } from "./interactions.js";
 import { messagePage, PAGE_HEADERS } from "./pages.js";
 
@@ -15,7 +21,12 @@ import { messagePage, PAGE_HEADERS } from "./pages.js";
 export const HEALTH_PATH = "/health";
 const INTERACTIONS = "/interaction/";
 
-export function createApp(provider: Provider, db: Database): Server {
+export function createApp(
+  provider: Provider,
+  db: Database,
+  /** The games API (games-api.ts), for /games, /players/ and what's under them. */
+  games: (request: IncomingMessage, response: ServerResponse) => Promise<void>,
+): Server {
   const signIn = provider.callback();
   const interactions = createInteractions(provider, db);
   const art = createArt();
@@ -26,6 +37,10 @@ export function createApp(provider: Provider, db: Database): Server {
     }
     if (request.url!.startsWith(ART_PATH)) {
       void art(request.url!, response);
+      return;
+    }
+    if (isApiRequest(request.url!)) {
+      void games(request, response);
       return;
     }
     if (request.url!.startsWith(INTERACTIONS)) {

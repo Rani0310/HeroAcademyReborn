@@ -1,7 +1,15 @@
 import { test } from "node:test";
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 
-import { parentRoute, routeFromSearch, routeUrl } from "../routes.js";
+import {
+  DEFAULT_MATCH_TEAM,
+  parentRoute,
+  routeFromSearch,
+  routeUrl,
+} from "../routes.js";
+import type { Route } from "../routes.js";
+
+type Match = Extract<Route, { screen: "match" }>;
 
 test("routeFromSearch: your games, settings, the challenge menu, a division of it, a board, or else home", () => {
   deepEqual(routeFromSearch("?screen=games"), { screen: "games" });
@@ -71,6 +79,87 @@ test("routeUrl: a board's address, which routeFromSearch reads back", () => {
     routeUrl({ screen: "board", pack: null, puzzle: "sandbox humans" }),
     "index.html?screen=board&id=sandbox%20humans",
   );
+});
+
+test("routeFromSearch: a match - its board and team, the first board and civs.xml's first team when left out", () => {
+  deepEqual(routeFromSearch("?screen=match&board=5&team=tf2a"), {
+    screen: "match",
+    board: 5,
+    team: "tf2a",
+  });
+  deepEqual(routeFromSearch("?screen=match"), {
+    screen: "match",
+    board: 0,
+    team: "humans",
+  });
+  equal(DEFAULT_MATCH_TEAM, "humans");
+  // Not a board number: left for the board screen to refuse.
+  ok(Number.isNaN((routeFromSearch("?screen=match&board=x") as Match).board));
+});
+
+test("routeUrl: a match's address, which routeFromSearch reads back", () => {
+  const match = { screen: "match", board: 3, team: "dark elves" } as const;
+  equal(routeUrl(match), "index.html?screen=match&board=3&team=dark%20elves");
+  deepEqual(routeFromSearch(routeUrl(match).split("index.html")[1]), match);
+});
+
+test("routeFromSearch and routeUrl: Create Game's address, which reads back; its back goes to your games", () => {
+  deepEqual(routeFromSearch("?screen=create-game"), { screen: "create-game" });
+  equal(routeUrl({ screen: "create-game" }), "index.html?screen=create-game");
+  deepEqual(parentRoute({ screen: "create-game" }), { screen: "games" });
+});
+
+test("routeFromSearch and routeUrl: the team picker's address, for its opponent, which reads back; its back goes to Create Game", () => {
+  const route = { screen: "new-game", opponent: "Bob the Brave" } as const;
+  equal(
+    routeUrl(route),
+    "index.html?screen=new-game&opponent=Bob%20the%20Brave",
+  );
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]!), route);
+  // Without an opponent, it's no screen at all.
+  deepEqual(routeFromSearch("?screen=new-game"), { screen: "home" });
+  deepEqual(parentRoute(route), { screen: "create-game" });
+});
+
+test("routeFromSearch/routeUrl: one of the player's games, by its id; without one, home", () => {
+  const route = { screen: "game", id: "g 1/2" } as const;
+  equal(routeUrl(route), "index.html?screen=game&id=g%201%2F2");
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]), route);
+  deepEqual(routeFromSearch("?screen=game"), { screen: "home" });
+});
+
+test("parentRoute: a game's board, and an invitation, go back to the games", () => {
+  deepEqual(parentRoute({ screen: "game", id: "g-1" }), { screen: "games" });
+  deepEqual(parentRoute({ screen: "invitation", id: "g-1" }), {
+    screen: "games",
+  });
+});
+
+test("routeFromSearch/routeUrl: an invitation to answer, by its game's id; without one, home", () => {
+  const route = { screen: "invitation", id: "g 1" } as const;
+  equal(routeUrl(route), "index.html?screen=invitation&id=g%201");
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]), route);
+  deepEqual(routeFromSearch("?screen=invitation"), { screen: "home" });
+});
+
+test("routeFromSearch/routeUrl: a rematch's team picker, by the finished game's id and its opponent, which reads back; without either, home; its back goes to that game's board", () => {
+  const route = { screen: "rematch", id: "g 1", opponent: "Bob the Brave" } as const;
+  equal(
+    routeUrl(route),
+    "index.html?screen=rematch&id=g%201&opponent=Bob%20the%20Brave",
+  );
+  deepEqual(routeFromSearch(routeUrl(route).split("index.html")[1]), route);
+  deepEqual(routeFromSearch("?screen=rematch&id=g1"), { screen: "home" });
+  deepEqual(routeFromSearch("?screen=rematch&opponent=Bob"), {
+    screen: "home",
+  });
+  deepEqual(parentRoute(route), { screen: "game", id: "g 1" });
+});
+
+test("parentRoute: a match goes home", () => {
+  deepEqual(parentRoute({ screen: "match", board: 0, team: "humans" }), {
+    screen: "home",
+  });
 });
 
 test("parentRoute: a board goes back to its division, or to the divisions when it has none", () => {

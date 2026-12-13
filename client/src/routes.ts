@@ -9,6 +9,20 @@ export type Route =
   | { screen: "home" }
   /** The signed-in player's games: where Play leads once they're signed in. */
   | { screen: "games" }
+  /** Create Game: how to find an opponent (the original's SelectGameTypeViewController). */
+  | { screen: "create-game" }
+  /** The team picker for a new game against `opponent` (the original's SelectTeamViewController). */
+  | { screen: "new-game"; opponent: string }
+  /** One of the player's games on the games server, its board opened (the original's gotoGame). */
+  | { screen: "game"; id: string }
+  /** The team picker answering the invitation to game `id` (the original's gotoAcceptScreen). */
+  | { screen: "invitation"; id: string }
+  /**
+   * The team picker for a rematch of the finished game `id` against
+   * `opponent`, from its board's Rematch (the original's
+   * gotoRematchScreen).
+   */
+  | { screen: "rematch"; id: string; opponent: string }
   /** Settings, behind the home screen's gear: the account, and the game's options. */
   | { screen: "settings" }
   /** The challenge menu: the divisions, or with `pack`, one division's challenges. */
@@ -19,13 +33,35 @@ export type Route =
    * (an old challenge.html link, a dev rig's puzzle), whose back goes to
    * the list of divisions instead.
    */
-  | { screen: "board"; pack: string | null; puzzle: string };
+  | { screen: "board"; pack: string | null; puzzle: string }
+  /**
+   * A two-player match on gameboards.xml's board `board` (0-based, in the
+   * file's order), the player fielding the civs.xml team named `team`.
+   * Only reached by its address for now: the Create Game screens that
+   * lead to it aren't built yet.
+   */
+  | { screen: "match"; board: number; team: string };
+
+/** The team a match's address fields when it names none: civs.xml's first. */
+export const DEFAULT_MATCH_TEAM = "humans";
 
 /** The screen `search` (a `location.search`) addresses. Anything unrecognised is the home screen. */
 export function routeFromSearch(search: string): Route {
   const params = new URLSearchParams(search);
   const screen = params.get("screen");
   if (screen === "games") return { screen: "games" };
+  if (screen === "create-game") return { screen: "create-game" };
+  const opponent = params.get("opponent");
+  if (screen === "new-game" && opponent !== null) {
+    return { screen: "new-game", opponent };
+  }
+  const id = params.get("id");
+  if ((screen === "game" || screen === "invitation") && id !== null) {
+    return { screen, id };
+  }
+  if (screen === "rematch" && id !== null && opponent !== null) {
+    return { screen, id, opponent };
+  }
   if (screen === "settings") return { screen: "settings" };
   if (screen === "challenges") {
     return { screen: "challenges", pack: params.get("pack") };
@@ -39,6 +75,15 @@ export function routeFromSearch(search: string): Route {
       puzzle: params.get("id") ?? DEFAULT_PUZZLE,
     };
   }
+  if (screen === "match") {
+    // A board number that isn't one shows up as the board screen's "Failed
+    // to load" message, rather than quietly playing some other board.
+    return {
+      screen: "match",
+      board: Number(params.get("board") ?? 0),
+      team: params.get("team") ?? DEFAULT_MATCH_TEAM,
+    };
+  }
   return { screen: "home" };
 }
 
@@ -46,7 +91,20 @@ export function routeFromSearch(search: string): Route {
 export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
   if (route.screen === "games") return "index.html?screen=games";
+  if (route.screen === "create-game") return "index.html?screen=create-game";
+  if (route.screen === "new-game") {
+    return `index.html?screen=new-game&opponent=${encodeURIComponent(route.opponent)}`;
+  }
+  if (route.screen === "game" || route.screen === "invitation") {
+    return `index.html?screen=${route.screen}&id=${encodeURIComponent(route.id)}`;
+  }
+  if (route.screen === "rematch") {
+    return `index.html?screen=rematch&id=${encodeURIComponent(route.id)}&opponent=${encodeURIComponent(route.opponent)}`;
+  }
   if (route.screen === "settings") return "index.html?screen=settings";
+  if (route.screen === "match") {
+    return `index.html?screen=match&board=${route.board}&team=${encodeURIComponent(route.team)}`;
+  }
   const pack =
     route.pack === null ? "" : `&pack=${encodeURIComponent(route.pack)}`;
   if (route.screen === "board") {
@@ -58,12 +116,28 @@ export function routeUrl(route: Route): string {
 /**
  * The screen `route`'s back button leads to: a board goes back to the
  * division it's in, a division up to the list of divisions, that list (and
- * the games and settings screens) to the home screen, and the home screen
- * has none.
+ * the games and settings screens, and a match) to the home screen, and the
+ * home screen has none. Create Game, a game's board and an invitation go
+ * back to the games, the team picker to Create Game, and a rematch's to
+ * the board of the game it's a rematch of (the original pushes it over
+ * that board, and its Cancel pops back to it).
  */
 export function parentRoute(route: Route): Route | null {
   if (route.screen === "home") return null;
-  if (route.screen === "games" || route.screen === "settings") {
+  if (route.screen === "rematch") return { screen: "game", id: route.id };
+  if (
+    route.screen === "create-game" ||
+    route.screen === "game" ||
+    route.screen === "invitation"
+  ) {
+    return { screen: "games" };
+  }
+  if (route.screen === "new-game") return { screen: "create-game" };
+  if (
+    route.screen === "games" ||
+    route.screen === "settings" ||
+    route.screen === "match"
+  ) {
     return { screen: "home" };
   }
   if (route.screen === "board") {

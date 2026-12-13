@@ -679,9 +679,13 @@
          the top. Everything inside it is in iPhone points doubled, as the
          original's own rect helpers double them on the iPad.
 
-         What a player with no games sees (GamesViewModel refresh): one
-         section, "Your turn", holding "Create Your First Game" and "Start
-         a Game!", with the section's tab beside them. */
+         The list has three sections (GamesViewModel refresh:): "Your turn"
+         (the player's games to play, then "Create Your First Game" for a
+         player with no games, "Start a Game!", and "Customize Your Team"
+         for a player with games), "Waiting" and "Completed", each with its
+         tab. A section with nothing in it isn't there. Sections have no
+         headers (heightForHeaderInSection: 0), and the list's contents
+         start 8 points down (viewDidLoad's inset, its ::before here). */
       .games-list {
         position: absolute;
         left: calc(52 * var(--u));
@@ -692,26 +696,42 @@
         overflow-y: auto;
         scrollbar-width: none;
       }
+      .games-list::before {
+        content: "";
+        display: block;
+        height: calc(16 * var(--u));
+      }
       .games-section {
         position: relative;
-        padding-top: calc(16 * var(--u));
       }
 
       /* Each row is as tall as the original's heightForRowAtIndexPath says
-         for its place in the section (top 69 points, bottom 76); its art,
-         a point taller, overlaps the row below. */
+         for its place in the section (one alone 105 points, top 69, middle
+         70, bottom 76); its art, a point taller, overlaps the row below.
+         Everything in a row is drawn from its yOffset (--y): -1 for a top
+         row or one alone, otherwise 0. */
       .games-row {
         position: relative;
+        --y: 0;
+      }
+      .games-row.single {
+        height: calc(210 * var(--u));
+        --y: -1;
       }
       .games-row.top {
         height: calc(138 * var(--u));
+        --y: -1;
+      }
+      .games-row.mid {
+        height: calc(140 * var(--u));
       }
       .games-row.bottom {
         height: calc(152 * var(--u));
       }
 
       /* A row's content view: 355 points wide, 93 points in (the tab's
-         side), its art filling it at the art's own size. */
+         side), its art filling it at the art's own size - 106 points tall
+         alone, 70 on top, 71 in the middle, 77 at the bottom. */
       .games-cell {
         position: absolute;
         left: calc(186 * var(--u));
@@ -724,22 +744,80 @@
         font: inherit;
         color: inherit;
       }
-      .games-first-game {
-        height: calc(140 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png");
+      .games-row.single .games-cell {
+        height: calc(212 * var(--u));
       }
-      .games-start-game {
+      .games-row.top .games-cell {
+        height: calc(140 * var(--u));
+      }
+      .games-row.mid .games-cell {
+        height: calc(142 * var(--u));
+      }
+      .games-row.bottom .games-cell {
         height: calc(154 * var(--u));
-        background-image: url("HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png");
       }
 
-      /* A pressed row glows: GamesList-Glow-hd.png at (2, yOffset - 2),
-         its yOffset being -1 for a top row. */
-      .games-first-game:active::after {
+      /* Its art (setCellInfoType:playersTurn:), by its shape, whether it's
+         in the player's-turn section (NA- for the others), and whether it's
+         "Start a Game!" (NoGames); "Create Your First Game" has its own. */
+      .games-cell[data-art="TopBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-TopBar-hd.png");
+      }
+      .games-cell[data-art="TopBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-TopBarNoGames-hd.png");
+      }
+      .games-cell[data-art="NA-TopBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-TopBar-hd.png");
+      }
+      .games-cell[data-art="NA-TopBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-TopBarNoGames-hd.png");
+      }
+      .games-cell[data-art="FirstGame"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-FirstGame-hd.png");
+      }
+      .games-cell[data-art="TopListBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-TopListBar-hd.png");
+      }
+      .games-cell[data-art="TopListBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-TopListBarNoGames-hd.png");
+      }
+      .games-cell[data-art="NA-TopListBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-TopListBar-hd.png");
+      }
+      .games-cell[data-art="MidBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-MidBar-hd.png");
+      }
+      .games-cell[data-art="MidBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-MidBarNoGames-hd.png");
+      }
+      .games-cell[data-art="NA-MidBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-MidBar-hd.png");
+      }
+      .games-cell[data-art="NA-MidBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-MidBarNoGames-hd.png");
+      }
+      .games-cell[data-art="BotBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-BotBar-hd.png");
+      }
+      .games-cell[data-art="BotBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-BotBarNoGames-hd.png");
+      }
+      .games-cell[data-art="NA-BotBar"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-BotBar-hd.png");
+      }
+      .games-cell[data-art="NA-BotBarNoGames"] {
+        background-image: url("HeroAcademySteam/data/UI/GamesList-NA-BotBarNoGames-hd.png");
+      }
+
+      /* A pressed row glows, over everything in it: GamesList-Glow-hd.png
+         at (2, yOffset - 2). "Start a Game!" is pressed by its buttons. */
+      .games-first-game:active::after,
+      .games-customize:active::after,
+      .games-game:active::after {
         content: "";
         position: absolute;
         left: calc(4 * var(--u));
-        top: calc(-6 * var(--u));
+        top: calc((var(--y) - 2) * 2 * var(--u));
         width: calc(700 * var(--u));
         height: calc(148 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/GamesList-Glow-hd.png");
@@ -748,11 +826,14 @@
 
       /* A row's title (GameListCellContentView drawRect): white Blambot at
          22 points with a black (1, 1) shadow, centred in a 155-point box at
-         93 points in, 21 points down, moved per kind of row. The original
-         shrinks a title too long for its box; both of these fit (the
-         longer, "Create Your First Game", is 309.5 of its 310). */
+         93 points in, 21 points down from yOffset - 1, moved per kind of
+         row. The original shrinks a title too long for its box; these fit
+         (the longest, "Create Your First Game", is 309.5 of its 310), and
+         games.ts shrinks an opponent's name that doesn't. */
       .games-cell-title {
         position: absolute;
+        left: calc(93 * 2 * var(--u));
+        top: calc((var(--y) - 1 + 21) * 2 * var(--u));
         width: calc(310 * var(--u));
         height: calc(44 * var(--u));
         line-height: calc(44 * var(--u));
@@ -763,16 +844,129 @@
         color: #fff;
         text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
       }
-      /* "Create Your First Game": 6 right and 5 down, in a top row (yOffset
-         -1). */
+      /* "Create Your First Game": 6 right and 6 down. */
       .games-first-game .games-cell-title {
         left: calc((93 + 6) * 2 * var(--u));
-        top: calc((-1 + 5 + 21) * 2 * var(--u));
+        top: calc((var(--y) + 5 + 21) * 2 * var(--u));
       }
-      /* "Start a Game!": 17 up, near the top of its row. */
+      /* "Start a Game!": 16 up, near the top of its row. */
       .games-start-game .games-cell-title {
+        top: calc((var(--y) - 17 + 21) * 2 * var(--u));
+      }
+
+      /* A game's row: the player's team symbol and the opponent's, 39
+         points at (13, 12) and (247, 12) - civs.xml's emblemImage, or the
+         unknown one for a player who hasn't picked yet; "VS" between, in
+         the heavy lettering at 20 points; the opponent's name as the
+         title; over it what's going on, and under it when the last move
+         was (left) and when the game was made (right), in the light
+         lettering at 14 points, all 25% grey. */
+      .games-symbol {
+        position: absolute;
+        top: calc((var(--y) + 12) * 2 * var(--u));
+        width: calc(78 * var(--u));
+        height: calc(78 * var(--u));
+      }
+      .games-symbol.local {
+        left: calc(13 * 2 * var(--u));
+      }
+      .games-symbol.remote {
+        left: calc(247 * 2 * var(--u));
+      }
+      .games-opponent {
+        font-size: calc(var(--name-size, 44) * var(--u));
+      }
+      .games-vs,
+      .games-status,
+      .games-last-move,
+      .games-created {
+        position: absolute;
+        white-space: nowrap;
+        color: rgb(64, 64, 64);
+      }
+      .games-vs {
+        left: calc(54 * 2 * var(--u));
+        top: calc((var(--y) + 23) * 2 * var(--u));
+        width: calc(44 * var(--u));
+        height: calc(36 * var(--u));
+        line-height: calc(40 * var(--u));
+        text-align: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(40 * var(--u));
+      }
+      .games-status,
+      .games-last-move,
+      .games-created {
+        height: calc(24 * var(--u));
+        line-height: calc(28 * var(--u));
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(28 * var(--u));
+      }
+      .games-status {
         left: calc(93 * 2 * var(--u));
-        top: calc((-17 + 21) * 2 * var(--u));
+        top: calc((var(--y) + 6) * 2 * var(--u));
+        width: calc(310 * var(--u));
+        text-align: center;
+      }
+      .games-last-move {
+        left: calc(11 * 2 * var(--u));
+        top: calc((var(--y) + 50) * 2 * var(--u));
+        width: calc(326 * var(--u));
+        text-align: left;
+      }
+      .games-created {
+        left: calc(176 * 2 * var(--u));
+        top: calc((var(--y) + 50) * 2 * var(--u));
+        width: calc(224 * var(--u));
+        text-align: right;
+      }
+
+      /* The opponent's avatar, 50 points at (291, 11), facing the player's
+         (drawn mirrored): for now everyone's knight, in the opponent's
+         side's colour - the home side's Blue for the player who made the
+         game, the away side's Red for the one who accepted - drawn as the
+         tab's avatar is (.games-avatar). */
+      .games-opponent-avatar {
+        position: absolute;
+        left: calc(291 * 2 * var(--u));
+        top: calc((var(--y) + 11) * 2 * var(--u));
+        width: calc(100 * var(--u));
+        height: calc(100 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-size: 100% 100%;
+        transform: scaleX(-1);
+      }
+      .games-opponent-avatar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
+            100% 100%,
+          var(--team-colour);
+        background-blend-mode: multiply;
+        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
+          0 0 / 100% 100%;
+        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
+          0 / 100% 100%;
+      }
+      .games-opponent-avatar.home {
+        --team-colour: rgb(45, 130, 200);
+      }
+      .games-opponent-avatar.away {
+        --team-colour: rgb(234, 50, 50);
+      }
+
+      /* "Customize Your Team"'s picture, where a game's avatar goes, the
+         200-pixel art shrunk to its box as an avatar is. */
+      .games-customize-picture {
+        position: absolute;
+        left: calc(291 * 2 * var(--u));
+        top: calc((var(--y) + 11) * 2 * var(--u));
+        width: calc(100 * var(--u));
+        height: calc(100 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Avatars/Avatar_Customize-hd.jpg");
+        background-size: 100% 100%;
       }
 
       /* "Start a Game!"'s three ways in, each an icon and a two-line label,
@@ -782,7 +976,7 @@
          25% grey. */
       .games-divider {
         position: absolute;
-        top: calc(30 * 2 * var(--u));
+        top: calc((var(--y) + 30) * 2 * var(--u));
         width: calc(8 * var(--u));
         height: calc(62 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/GamesList-Divider-hd.png");
@@ -796,7 +990,7 @@
       }
       .games-start-icon {
         position: absolute;
-        top: calc(29 * 2 * var(--u));
+        top: calc((var(--y) + 29) * 2 * var(--u));
         width: calc(68 * var(--u));
         height: calc(68 * var(--u));
         background-size: 100% 100%;
@@ -809,7 +1003,7 @@
          centred in its box. */
       .games-start-icon.create {
         left: calc((126 * 2 + 0.5) * var(--u));
-        top: calc((29 * 2 + 0.5) * var(--u));
+        top: calc(((var(--y) + 29) * 2 + 0.5) * var(--u));
         width: calc(67 * var(--u));
         height: calc(67 * var(--u));
         background-image: url("HeroAcademySteam/data/UI_CreateGameButtonTrim-hd.png");
@@ -820,10 +1014,10 @@
       }
       .games-start-label {
         position: absolute;
-        top: calc(33 * 2 * var(--u));
+        top: calc((var(--y) + 33) * 2 * var(--u));
         width: calc(104 * var(--u));
         height: calc(56 * var(--u));
-        font-family: "Blambot Light", sans-serif;
+        font-family: "BlambotFXProLightBB", sans-serif;
         font-size: calc(28 * var(--u));
         line-height: calc(28 * var(--u));
         text-align: left;
@@ -844,7 +1038,7 @@
          (Button-GamesList-Glow-hd.png). */
       .games-start-button {
         position: absolute;
-        top: calc(21 * 2 * var(--u));
+        top: calc((var(--y) + 21) * 2 * var(--u));
         width: calc(220 * var(--u));
         height: calc(100 * var(--u));
         border: none;
@@ -867,15 +1061,21 @@
 
       /* The section's tab (GamesListTableView reloadData): GamesListTab-hd
          at 7 points in, 20 below the section's top (10 when the section has
-         one row, whose tab is GamesListTab-1Row-hd), over the rows. */
+         one row, whose tab is GamesListTab-1Row-hd), over the rows. The
+         original keeps a tab in sight as its section scrolls by
+         (updateTabPositioning); here it scrolls with its section. */
       .games-tab {
         position: absolute;
         left: calc(7 * 2 * var(--u));
-        top: calc((16 + 20 * 2) * var(--u));
+        top: calc(20 * 2 * var(--u));
         width: calc(182 * var(--u));
         height: calc(212 * var(--u));
         background-image: url("HeroAcademySteam/data/UI/GamesListTab-hd.png");
         background-size: 100% 100%;
+      }
+      .games-tab.one-row {
+        top: calc(10 * 2 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/GamesListTab-1Row-hd.png");
       }
 
       /* The player's avatar, a 67-point button at (10, 10) in the tab:
@@ -923,7 +1123,7 @@
         line-height: calc(32 * var(--u));
         text-align: center;
         white-space: nowrap;
-        font-family: "Blambot Light", sans-serif;
+        font-family: "BlambotFXProLightBB", sans-serif;
         font-size: calc(32 * var(--u));
         color: #000;
       }
@@ -1094,6 +1294,572 @@
         --t: 271;
       }
 
+      /* --- Create Game ------------------------------------------------- */
+
+      /* The original's SelectGameTypeViewController, as its iPad build lays
+         it out: the settings screen's background, rails and NavBar, titled
+         "Create a Game", over its nib's rows. Every one of the nib's views
+         keeps its size and has all four margins flexible (mask 45), so
+         hackyIpadScale grows each margin in proportion to it: a view --l
+         points from the left of the nib's 480 and --t down its 320, --w by
+         --h in size, ends up (l + 32l / (480 - w)) x 2 pixels across and
+         (t + 64t / (320 - h)) x 2 down, at twice its size. */
+      .create-game-screen {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
+      }
+      .create-game-screen .nib {
+        position: absolute;
+        z-index: 1;
+        box-sizing: border-box;
+        left: calc((var(--l) + 32 * var(--l) / (480 - var(--w))) * 2 * var(--u));
+        top: calc((var(--t) + 64 * var(--t) / (320 - var(--h))) * 2 * var(--u));
+        width: calc(var(--w) * 2 * var(--u));
+        height: calc(var(--h) * 2 * var(--u));
+        margin: 0;
+      }
+
+      /* The header, rails and back and news buttons, as on the settings
+         screen (.settings-navbar and the rest). */
+      .create-game-navbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: calc(1024 * var(--u));
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .create-game-title {
+        position: absolute;
+        left: calc((1024 - 568) / 2 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(568 * var(--u));
+        height: calc(50 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+      }
+      .create-game-icon {
+        position: absolute;
+        top: calc((-38 + 42) * var(--u));
+        width: calc(65 * var(--u));
+        height: calc(65 * var(--u));
+        margin-left: calc(36 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+      }
+      .create-game-icon::before {
+        content: "";
+        position: absolute;
+        left: calc(-36 * var(--u));
+        top: calc(-42 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        pointer-events: none;
+      }
+      .create-game-back {
+        left: calc(-4 * var(--u));
+      }
+      .create-game-back::before {
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      .create-game-back:active::before {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      .create-game-news {
+        left: calc((-4 + 85) * var(--u));
+      }
+      .create-game-news::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
+      }
+      .create-game-news:active::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
+      }
+      .create-game-rail {
+        position: absolute;
+        z-index: 1;
+        top: calc(74 * var(--u));
+        width: calc(32 * var(--u));
+        height: calc(694 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
+        background-position: right top;
+        background-size: calc(64 * var(--u)) calc(694 * var(--u));
+        background-repeat: no-repeat;
+      }
+      .create-game-rail.right {
+        left: calc((1024 - 32) * var(--u));
+        transform: scaleX(-1);
+      }
+
+      /* The rows' names: the nib's 110x21 labels, centred, 0.8 grey, in
+         the detailsFont (BlambotFXProLightBB) at height 18, doubled on the
+         iPad (viewDidLoad's fontForHeightWithName). */
+      .create-game-label {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(36 * var(--u));
+        line-height: 1;
+        color: rgb(203, 203, 203);
+        white-space: nowrap;
+      }
+
+      /* The nickname field: UIKit's rounded-rect text field (the nib's
+         border style 3), black text centred in the detailsFont at height 22,
+         doubled. viewDidLoad makes it 38 points high about its own centre,
+         after hackyIpadScale has doubled it, so it ends up 76 pixels high
+         and 7 higher than the nib's 62. UIKit draws its border and fill;
+         there's no art for it. */
+      .create-game-field {
+        top: calc(
+          ((var(--t) + 64 * var(--t) / (320 - var(--h))) * 2 + var(--h) - 38) *
+            var(--u)
+        ) !important;
+        height: calc(76 * var(--u)) !important;
+        padding: 0 calc(8 * var(--u));
+        border: calc(1 * var(--u)) solid rgb(204, 204, 204);
+        border-radius: calc(5 * var(--u));
+        background-color: #fff;
+        color: #000;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(44 * var(--u));
+        text-align: center;
+        outline: none;
+      }
+
+      /* MediumButton (-[MediumButton setup]): Button-186-hd.png, its own
+         size (382x80), lit by Button-186-Glow-hd.png while pressed. Its
+         title is white, in the headerFont (BlambotFXProHeavyLowerCapsBB) at
+         height 22, doubled, inside 10-point side insets, with a solid
+         0.2-grey shadow 1 point down and right (doubled on the iPad). */
+      .create-game-button {
+        padding: 0 calc(10 * var(--u));
+        border: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+        background-size: 100% 100%;
+        color: #fff;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(44 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 rgb(51, 51, 51);
+      }
+      .create-game-button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
+      }
+
+      /* Each row's picture: the nib's 50x50 image views (scale to fill),
+         doubled. */
+      .create-game-picture {
+        object-fit: fill;
+      }
+
+      /* --- The team picker --------------------------------------------- */
+
+      /* The original's SelectTeamViewController at its iPad layout. Its nib
+         is a 568x320 view with a 480x320 panel in the middle (flexible side
+         margins, flexible height), and the panel's views keep their top
+         left corners (mask 36). hackyIpadScale:withShift: first fits the
+         root to 512x384 - the panel ends up 16 points in - then doubles
+         everything, so a view at nib point (x, y) in the panel lands at
+         (32 + 2x, 2y) pixels. On the iPad viewDidLoad then moves views down
+         (moveVertically:, in pixels): the avatars and headings 30, the
+         strip and the status bar 55, the current-games line 80, Cancel and
+         Create! 100. Each one below gives its nib frame in the panel. */
+      .select-team-screen {
+        background-image: url("HeroAcademySteam/data/UI/UIBackground-hd.jpg");
+        background-size: 100% 100%;
+      }
+      .select-team-screen > :is(
+          .select-team-avatar,
+          .select-team-heading,
+          .select-team-subheading,
+          .select-team-scroll,
+          .select-team-status,
+          .select-team-current-games,
+          .select-team-button
+        ) {
+        position: absolute;
+        z-index: 1;
+        box-sizing: border-box;
+        margin: 0;
+      }
+
+      /* The header, rails and back and news buttons, as on Create Game
+         (.create-game-navbar and the rest). */
+      .select-team-navbar {
+        position: absolute;
+        z-index: 2;
+        top: 0;
+        left: 0;
+        width: calc(1024 * var(--u));
+        height: calc(98 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .select-team-title {
+        position: absolute;
+        left: calc((1024 - 568) / 2 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(568 * var(--u));
+        height: calc(50 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(38 * var(--u));
+        letter-spacing: 0.03em;
+        color: #333;
+        white-space: nowrap;
+      }
+      .select-team-icon {
+        position: absolute;
+        top: calc((-38 + 42) * var(--u));
+        width: calc(65 * var(--u));
+        height: calc(65 * var(--u));
+        margin-left: calc(36 * var(--u));
+        border: none;
+        padding: 0;
+        background-color: transparent;
+      }
+      .select-team-icon::before {
+        content: "";
+        position: absolute;
+        left: calc(-36 * var(--u));
+        top: calc(-42 * var(--u));
+        width: calc(136 * var(--u));
+        height: calc(150 * var(--u));
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        pointer-events: none;
+      }
+      .select-team-back {
+        left: calc(-4 * var(--u));
+      }
+      .select-team-back::before {
+        background-image: url("HeroAcademySteam/data/UI_BackButton-hd.png");
+      }
+      .select-team-back:active::before {
+        background-image: url("HeroAcademySteam/data/UI_BackButton_Pressed-hd.png");
+      }
+      .select-team-news {
+        left: calc((-4 + 85) * var(--u));
+      }
+      .select-team-news::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton-hd.png");
+      }
+      .select-team-news:active::before {
+        background-image: url("HeroAcademySteam/data/UI_NewsButton_Pressed-hd.png");
+      }
+      .select-team-rail {
+        position: absolute;
+        z-index: 1;
+        top: calc(74 * var(--u));
+        width: calc(32 * var(--u));
+        height: calc(694 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/HeaderSiderBar-hd.png");
+        background-position: right top;
+        background-size: calc(64 * var(--u)) calc(694 * var(--u));
+        background-repeat: no-repeat;
+      }
+      .select-team-rail.right {
+        left: calc((1024 - 32) * var(--u));
+        transform: scaleX(-1);
+      }
+
+      /* The two players' avatars, 50x50 at (24, 41) and (408, 41): the
+         knight every player is for now, in the home side's Blue on the left
+         and the away side's Red on the right (the original colours them
+         blue and red when the players' own colours aren't known), drawn as
+         the games list's avatar is (.games-avatar). */
+      .select-team-avatar {
+        top: calc((41 * 2 + 30) * var(--u));
+        width: calc(100 * var(--u));
+        height: calc(100 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg");
+        background-size: 100% 100%;
+      }
+      .select-team-avatar.left {
+        left: calc((32 + 24 * 2) * var(--u));
+        --team-colour: rgb(45, 130, 200);
+      }
+      .select-team-avatar.right {
+        left: calc((32 + 408 * 2) * var(--u));
+        --team-colour: rgb(234, 50, 50);
+      }
+      /* Answering an invitation, the player is the away side, red, and the
+         one who invited them home, blue. */
+      .select-team-screen.invitation .select-team-avatar.left {
+        --team-colour: rgb(234, 50, 50);
+      }
+      .select-team-screen.invitation .select-team-avatar.right {
+        --team-colour: rgb(45, 130, 200);
+      }
+      .select-team-avatar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0 0 /
+            100% 100%,
+          var(--team-colour);
+        background-blend-mode: multiply;
+        -webkit-mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png")
+          0 0 / 100% 100%;
+        mask: url("HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png") 0
+          0 / 100% 100%;
+      }
+
+      /* "Start game with <nickname>": 330x31 at (76, 44), white, centred, in
+         the headerFont at height 30, doubled. "Select a Team!": 385x22 at
+         (48, 80), white with the nib's black shadow 1 point down and right,
+         in the detailsFont at height 18, doubled. */
+      .select-team-heading,
+      .select-team-subheading {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        color: #fff;
+        white-space: nowrap;
+      }
+      .select-team-heading {
+        left: calc((32 + 76 * 2) * var(--u));
+        top: calc((44 * 2 + 30) * var(--u));
+        width: calc(660 * var(--u));
+        height: calc(62 * var(--u));
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(60 * var(--u));
+      }
+      .select-team-subheading {
+        left: calc((32 + 48 * 2) * var(--u));
+        top: calc((80 * 2 + 30) * var(--u));
+        width: calc(770 * var(--u));
+        height: calc(44 * var(--u));
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(36 * var(--u));
+        text-shadow: calc(1 * var(--u)) calc(1 * var(--u)) 0 #000;
+      }
+
+      /* The strip: a 454x150 box at (12, 105) that clips what's in it, on
+         TeamSelectDarkBar-hd.png. In it, the scroll view's own page is 85
+         points square at (185, 0), with the emblems' pages running off to
+         either side of it (it doesn't clip); over them, the 455x85
+         TeamSelect_Gradient overlay that takes the drags, and over that
+         the 133x90 TeamSelect_Highlight frame at (161, -2). Each page's
+         emblem is 75 points square, 5 in (select-team.ts scales it). */
+      .select-team-scroll {
+        left: calc((32 + 12 * 2) * var(--u));
+        top: calc((105 * 2 + 55) * var(--u));
+        width: calc(908 * var(--u));
+        height: calc(300 * var(--u));
+        overflow: hidden;
+        background-image: url("HeroAcademySteam/data/UI/TeamSelectDarkBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .select-team-strip {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: calc(910 * var(--u));
+        height: calc(170 * var(--u));
+        /* A drag moves the strip, nothing else: no scrolling the page, and
+           no browser selection of the emblems a mouse drags across. */
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .select-team-strip::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: url("HeroAcademySteam/data/UI/TeamSelect_Gradient-hd.png");
+        background-size: 100% 100%;
+        pointer-events: none;
+      }
+      .select-team-track {
+        position: absolute;
+        top: 0;
+        height: 100%;
+      }
+      .select-team-page {
+        position: absolute;
+        top: 0;
+        width: calc(170 * var(--u));
+        height: calc(170 * var(--u));
+      }
+      .select-team-emblem {
+        position: absolute;
+        left: calc(10 * var(--u));
+        top: calc(10 * var(--u));
+        width: calc(150 * var(--u));
+        height: calc(150 * var(--u));
+        pointer-events: none;
+        -webkit-user-drag: none;
+      }
+      .select-team-highlight {
+        position: absolute;
+        left: calc(161 * 2 * var(--u));
+        top: calc(-2 * 2 * var(--u));
+        width: calc(266 * var(--u));
+        height: calc(180 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/TeamSelect_Highlight-hd.png");
+        background-size: 100% 100%;
+        pointer-events: none;
+      }
+
+      /* The status bar: a 454x75 box at (12, 190) on TeamSelectMiddleBar.
+         "Selection:" (204x18 at (126, 6)) in the detailsFont at height 18,
+         and the team (204x34 at (126, 24)) in the headerFont at height 34,
+         both white with a black shadow 1 point down and right, doubled. */
+      .select-team-status {
+        left: calc((32 + 12 * 2) * var(--u));
+        top: calc((190 * 2 + 55) * var(--u));
+        width: calc(908 * var(--u));
+        height: calc(150 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/TeamSelectMiddleBar-hd.png");
+        background-size: 100% 100%;
+      }
+      .select-team-selection,
+      .select-team-name {
+        position: absolute;
+        left: calc(126 * 2 * var(--u));
+        width: calc(408 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        color: #fff;
+        white-space: nowrap;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
+      }
+      .select-team-selection {
+        top: calc(6 * 2 * var(--u));
+        height: calc(36 * var(--u));
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(36 * var(--u));
+      }
+      .select-team-name {
+        top: calc(24 * 2 * var(--u));
+        height: calc(68 * var(--u));
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(68 * var(--u));
+      }
+
+      /* BuyButton (-[BuyButton setup]): 128x90 at (-10, -12) and (338, -12)
+         in the status bar, on BuyButton-hd.png, BuyButtonPressed-hd.png
+         while pressed, and BoughtSymbol-hd.png once bought (disabled). Its
+         label, made the full button (setBuyLabelFullButton:), is 58x40 at
+         (36, 26), two lines, white and centred in the headerFont at height
+         18 with a black shadow, all doubled. Team Page goes half-transparent
+         and dead for Random (updateInfo:). */
+      .select-team-buy-button {
+        position: absolute;
+        top: calc(-12 * 2 * var(--u));
+        width: calc(256 * var(--u));
+        height: calc(180 * var(--u));
+        padding: 0;
+        border: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/BuyButton-hd.png");
+        background-size: 100% 100%;
+      }
+      .select-team-buy-button:active {
+        background-image: url("HeroAcademySteam/data/UI/BuyButtonPressed-hd.png");
+      }
+      .select-team-team-page {
+        left: calc(-10 * 2 * var(--u));
+      }
+      .select-team-team-page:disabled {
+        opacity: 0.5;
+        background-image: url("HeroAcademySteam/data/UI/BuyButton-hd.png");
+      }
+      .select-team-bought {
+        left: calc(338 * 2 * var(--u));
+      }
+      .select-team-bought:disabled {
+        background-image: url("HeroAcademySteam/data/UI/BoughtSymbol-hd.png");
+      }
+      .select-team-buy-label {
+        position: absolute;
+        left: calc(36 * 2 * var(--u));
+        top: calc(26 * 2 * var(--u));
+        width: calc(116 * var(--u));
+        height: calc(80 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(36 * var(--u));
+        line-height: 1;
+        color: #fff;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 #000;
+      }
+
+      /* "You have no active games with <nickname>." and the rest: 385x16 at
+         (48, 256), two-thirds grey, centred, in the detailsFont at height
+         14, doubled. */
+      .select-team-current-games {
+        left: calc((32 + 48 * 2) * var(--u));
+        top: calc((256 * 2 + 80) * var(--u));
+        width: calc(770 * var(--u));
+        height: calc(32 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        font-family: "BlambotFXProLightBB", sans-serif;
+        font-size: calc(28 * var(--u));
+        color: rgb(170, 170, 170);
+        white-space: nowrap;
+      }
+
+      /* Cancel and Create!: MediumButtons (.create-game-button), 191x40 at
+         (20, 275) and (269, 275); Cancel on Button-Cancel-186-hd.png, lit by
+         its own glow. */
+      .select-team-button {
+        top: calc((275 * 2 + 100) * var(--u));
+        width: calc(382 * var(--u));
+        height: calc(80 * var(--u));
+        padding: 0 calc(10 * var(--u));
+        border: none;
+        background-color: transparent;
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+        background-size: 100% 100%;
+        color: #fff;
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(44 * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        text-shadow: calc(2 * var(--u)) calc(2 * var(--u)) 0 rgb(51, 51, 51);
+      }
+      .select-team-button:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
+      }
+      .select-team-cancel {
+        left: calc((32 + 20 * 2) * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-Cancel-186-hd.png");
+      }
+      .select-team-cancel:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png");
+      }
+      .select-team-create {
+        left: calc((32 + 269 * 2) * var(--u));
+      }
+
       /* --- The board --------------------------------------------------- */
 
       /* The board fills the screen. Its drawing buffer stays 960x720 - the
@@ -1249,6 +2015,90 @@
         background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
       }
       #ending-choices button.small:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
+      }
+
+      /* Submit's confirmation, on an online game's board (the original's
+         submit popup on its base popup, 0x171f90/0x1aa4e8), laid out as
+         the iPad app's: screen-sized, over UI/FullScreenFade stretched
+         across it; the message in a 320x42-point box centred 110 points
+         above the middle, red (255, 50, 50), in the game's default font at
+         36 points, shrinking to fit (dom-ui.ts) down to 16; "Submit Turn"
+         on a Button-290 centred 40 points above the middle, and Cancel on
+         a Button-186 40 below, labelled as the end card's are (32 and 26
+         points, rgb(250, 250, 250), 6 points in each side). In the -hd
+         art's own pixels, the box is 640x84 at (192, 122), the large
+         button 580x114 at (222, 247), the small one 382x80 at (321, 424).
+         The original grows the popup in as it opens; this shows it at
+         once. Its "Submit With Taunt" button isn't here: taunts aren't
+         built. */
+      #submit-confirm {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        display: none;
+        background-image: url("HeroAcademySteam/data/UI/FullScreenFade-hd.png");
+        background-size: 100% 100%;
+      }
+      #submit-confirm.visible {
+        display: block;
+      }
+      .submit-confirm-message {
+        position: absolute;
+        left: calc(192 * var(--u));
+        top: calc(122 * var(--u));
+        width: calc(640 * var(--u));
+        height: calc(84 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .submit-confirm-text {
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(var(--message-size, 72) * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(255, 50, 50);
+      }
+      #submit-confirm button {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        padding: 0 calc(12 * var(--u));
+        border: none;
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        font-family: "Blambot Heavy", sans-serif;
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(250, 250, 250);
+      }
+      .submit-confirm-submit {
+        left: calc(222 * var(--u));
+        top: calc(247 * var(--u));
+        width: calc(580 * var(--u));
+        height: calc(114 * var(--u));
+        font-size: calc(64 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-290-hd.png");
+      }
+      .submit-confirm-cancel {
+        left: calc(321 * var(--u));
+        top: calc(424 * var(--u));
+        width: calc(382 * var(--u));
+        height: calc(80 * var(--u));
+        font-size: calc(52 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+      }
+      .submit-confirm-submit:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
+      }
+      .submit-confirm-cancel:active {
         background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
       }
 
@@ -1531,58 +2381,144 @@
       </div>
     </template>
 
+    <!-- Create Game: the original's SelectGameTypeViewController. Each
+         view's --l/--t/--w/--h are its nib frame's left, top, width and
+         height in points (see .create-game-screen .nib). Its fourth row,
+         "Handoff:" Pass and Play, is hidden in the nib and left out. -->
+    <template id="create-game-template">
+      <div class="screen create-game-screen">
+        <div class="create-game-rail"></div>
+        <div class="create-game-rail right"></div>
+        <div class="create-game-navbar">
+          <div class="create-game-title">Create a Game</div>
+          <button
+            class="create-game-icon create-game-back"
+            aria-label="Back"
+          ></button>
+          <button
+            class="create-game-icon create-game-news"
+            data-action="news"
+            aria-label="News"
+          ></button>
+        </div>
+        <form class="create-game-by-username">
+          <label
+            class="nib create-game-label"
+            for="create-game-opponent"
+            style="--l: 30; --t: 75; --w: 110; --h: 21"
+            >By Username:</label
+          >
+          <input
+            id="create-game-opponent"
+            class="nib create-game-field"
+            name="opponent"
+            type="text"
+            enterkeyhint="go"
+            autocomplete="off"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck="false"
+            style="--l: 145; --t: 70; --w: 191; --h: 31"
+          />
+        </form>
+        <img
+          class="nib create-game-picture"
+          src="HeroAcademySteam/data/UI/Avatars/Avatar_Invite-hd.jpg"
+          alt=""
+          style="--l: 372; --t: 61; --w: 50; --h: 50"
+        />
+        <div
+          class="nib create-game-label"
+          style="--l: 30; --t: 156; --w: 110; --h: 21"
+        >
+          Search:
+        </div>
+        <button
+          class="nib create-game-button"
+          data-action="random"
+          style="--l: 145; --t: 147; --w: 191; --h: 40"
+        >
+          Random Opponent
+        </button>
+        <img
+          class="nib create-game-picture"
+          src="HeroAcademySteam/data/UI/Avatars/Avatar_Search-hd.jpg"
+          alt=""
+          style="--l: 372; --t: 142; --w: 50; --h: 50"
+        />
+        <div
+          class="nib create-game-label"
+          style="--l: 30; --t: 237; --w: 110; --h: 21"
+        >
+          Friends:
+        </div>
+        <button
+          class="nib create-game-button"
+          data-action="facebook"
+          style="--l: 145; --t: 228; --w: 191; --h: 40"
+        >
+          Facebook
+        </button>
+        <img
+          class="nib create-game-picture"
+          src="HeroAcademySteam/data/UI/Avatars/Avatar_Social-hd.jpg"
+          alt=""
+          style="--l: 372; --t: 223; --w: 50; --h: 50"
+        />
+        <div class="toast" role="status" aria-live="polite"></div>
+      </div>
+    </template>
+
+    <!-- The team picker: the original's SelectTeamViewController (see
+         .select-team-screen). The strip's pages are added by select-team.ts. -->
+    <template id="select-team-template">
+      <div class="screen select-team-screen">
+        <div class="select-team-rail"></div>
+        <div class="select-team-rail right"></div>
+        <div class="select-team-navbar">
+          <div class="select-team-title">New Game</div>
+          <button
+            class="select-team-icon select-team-back"
+            aria-label="Back"
+          ></button>
+          <button
+            class="select-team-icon select-team-news"
+            aria-label="News"
+          ></button>
+        </div>
+        <div class="select-team-avatar left"></div>
+        <div class="select-team-avatar right"></div>
+        <div class="select-team-heading"></div>
+        <div class="select-team-subheading">Select a Team!</div>
+        <div class="select-team-scroll">
+          <div class="select-team-strip">
+            <div class="select-team-track"></div>
+          </div>
+          <div class="select-team-highlight"></div>
+        </div>
+        <div class="select-team-status">
+          <div class="select-team-selection">Selection:</div>
+          <div class="select-team-name">Random</div>
+          <button class="select-team-buy-button select-team-team-page">
+            <span class="select-team-buy-label">Team Page</span>
+          </button>
+          <button
+            class="select-team-buy-button select-team-bought"
+            disabled
+            aria-label="Bought"
+          ></button>
+        </div>
+        <div class="select-team-current-games"></div>
+        <button class="select-team-button select-team-cancel">Cancel</button>
+        <button class="select-team-button select-team-create">Create!</button>
+        <div class="toast" role="status" aria-live="polite"></div>
+      </div>
+    </template>
+
     <template id="games-template">
       <div class="screen games-screen">
-        <div class="games-list">
-          <div class="games-section">
-            <div class="games-row top">
-              <button
-                class="games-cell games-first-game"
-                data-action="create-game"
-              >
-                <span class="games-cell-title">Create Your First Game</span>
-              </button>
-            </div>
-            <div class="games-row bottom">
-              <div class="games-cell games-start-game">
-                <span class="games-cell-title">Start a Game!</span>
-                <span class="games-divider first"></span>
-                <span class="games-divider second"></span>
-                <span class="games-start-icon facebook"></span>
-                <span class="games-start-icon create"></span>
-                <span class="games-start-icon twitter"></span>
-                <span class="games-start-label facebook"
-                  >Challenge Friends</span
-                >
-                <span class="games-start-label create">Create Game</span>
-                <span class="games-start-label twitter">Invite Followers</span>
-              </div>
-              <button
-                class="games-start-button facebook"
-                data-action="challenge-friends"
-                aria-label="Challenge Friends"
-              ></button>
-              <button
-                class="games-start-button create"
-                data-action="create-game"
-                aria-label="Create Game"
-              ></button>
-              <button
-                class="games-start-button twitter"
-                data-action="invite-followers"
-                aria-label="Invite Followers"
-              ></button>
-            </div>
-            <div class="games-tab">
-              <button
-                class="games-avatar"
-                data-action="avatar"
-                aria-label="Your avatar"
-              ></button>
-              <span class="games-tab-label">Your turn</span>
-            </div>
-          </div>
-        </div>
+        <!-- Filled in by games.ts. -->
+        <div class="games-list"></div>
         <div class="games-rail"></div>
         <div class="games-rail right"></div>
         <div class="games-navbar">
@@ -1645,6 +2581,13 @@
           </div>
         </div>
         <div id="ending-choices"></div>
+        <div id="submit-confirm">
+          <div class="submit-confirm-message">
+            <span class="submit-confirm-text"></span>
+          </div>
+          <button class="submit-confirm-submit"></button>
+          <button class="submit-confirm-cancel"></button>
+        </div>
         <template id="ending-choice-template">
           <button></button>
         </template>

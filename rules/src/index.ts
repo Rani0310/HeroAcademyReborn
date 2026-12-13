@@ -25,6 +25,7 @@ export type {
 export {
   inBounds,
   createUnit,
+  continueUnitIds,
   unitAt,
   enemyUnitsOf,
   cloneState,
@@ -94,6 +95,8 @@ export {
   applyAllyAbilityResult,
 } from "./ally-ability.js";
 export { stompAt, stompUnder, bloodrageFor, apForStomp } from "./stomp.js";
+export type { WonBy, Win, Standing, StandingUnit } from "./winner.js";
+export { winnerOf } from "./winner.js";
 export {
   SOUL_LEECH_MAX_CONSUMES,
   SOUL_LEECH_MAX_HP,

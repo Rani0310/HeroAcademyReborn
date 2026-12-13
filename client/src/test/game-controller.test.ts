@@ -15,7 +15,21 @@ import type {
   Unit,
   UnitStats,
 } from "@heroacademy/rules";
-import { GameController } from "../game-controller.js";
+import {
+  GameController,
+  type LastTurn,
+  type SavedBoard,
+  type TurnAction,
+  returnedTiles,
+  submitGlowAlpha,
+  SUBMIT_GLOW_HALF_SECONDS,
+  SUBMIT_GLOW_LOW,
+  rematchGlowAlpha,
+  REMATCH_GLOW_DELAY_SECONDS,
+  REMATCH_GLOW_FADE_IN_SECONDS,
+  REMATCH_GLOW_HALF_SECONDS,
+  REMATCH_GLOW_LOW,
+} from "../game-controller.js";
 import type { FlyoutDraw, RenderState } from "../render.js";
 import type { PuppetPose } from "../puppet-loader.js";
 import { sampleTileFlight } from "../tile-flight.js";
@@ -1842,6 +1856,8 @@ const ORCS: CivInfo = {
   name: "orcs",
   id: 3,
   actionsPerTurn: 5,
+  emblem: "",
+  symbol: "",
   deck: ["warrior"],
 };
 // Every other type hangs from the default anchor, the middle of its box.
@@ -2387,6 +2403,10 @@ beforeEach(() => {
       if (url.endsWith("/Effects/VictoryChallenge01.Puppet")) {
         return CELEBRATION_XML;
       }
+      // A won match's burst: the same, in a picture of its own.
+      if (url.endsWith("/Effects/Victory01.Puppet")) {
+        return CELEBRATION_XML.replace("test/body.png", "test/match.png");
+      }
       const font = /\/(\w+flyout|BigNotify)-hd\.fnt$/.exec(url)?.[1];
       if (font) return fntFor(font);
       if (url.endsWith("/proj/grenade.Puppet")) return GRENADE_XML;
@@ -2450,7 +2470,13 @@ async function board(
   /** Unit types drawn with the test puppet (TEST_PUPPET_XML). Pass PUPPET_ART in `art` too, or its sprite has no texture. */
   puppets: string[] = [],
   /** The constructor's own options, over the board's defaults (rng: always the first choice). */
-  options: { civName?: string; rng?: () => number } = {},
+  options: {
+    civName?: string;
+    rng?: () => number;
+    submit?: "ready" | "waiting";
+    player?: number;
+    opponentCivName?: string;
+  } = {},
 ) {
   let now = 1000;
   mock.method(performance, "now", () => now);
@@ -4986,6 +5012,8 @@ const COUNCIL: CivInfo = {
   name: "humans",
   id: 0,
   actionsPerTurn: 5,
+  emblem: "",
+  symbol: "",
   deck: ["knight", "archer", "sword", "potion", "inferno", "armor", "orc"],
 };
 
@@ -5008,11 +5036,27 @@ test("dealing an opening hand fills the rack from the civ's whole deck and start
   ok(log.includes("Dealt 6: knight, archer, sword, potion, inferno, armor"));
 });
 
+test("the away player's own civ is recognised from side 1's units, not the home side's, and deals from its deck", async () => {
+  const { game } = await board(
+    [placed("knight", 2, 2), placed("warrior", 6, 2, 1)],
+    {},
+    {},
+    [COUNCIL, ORCS],
+    {},
+    [],
+    { player: 1 },
+  );
+  game.dealOpeningHand();
+  equal(game.rack[0], "warrior");
+});
+
 test("a board told which civ it's fielding deals from that civ's deck, not the one it would recognise", async () => {
   const elves: CivInfo = {
     name: "elves",
     id: 1,
     actionsPerTurn: 5,
+    emblem: "",
+    symbol: "",
     deck: ["orc", "orc", "orc", "orc", "orc", "orc", "potion"],
   };
   let { game } = await board(STANDARD, {}, {}, [COUNCIL, elves], {}, [], {
@@ -5043,6 +5087,23 @@ test("with no random source given, the deal is drawn with Math.random", async ()
   });
   game.dealOpeningHand();
   deepEqual(game.chest, ["knight"], "the last tile left, each time");
+});
+
+test("tiles dealt somewhere else - an online game's server - go in the dock and the chest as they come, a fresh start with no undo", async () => {
+  const { game, log } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  const rack = ["orc", null, "potion", "sword", null, "armor"];
+  const deck = ["knight", "inferno"];
+  game.dealTiles(rack, deck);
+  deepEqual(game.rack, rack);
+  deepEqual(game.chest, deck);
+  // Its own copies: changing the dock doesn't change what was handed in.
+  notEqual(game.rack, rack);
+  notEqual(game.chest, deck);
+  equal(game.canUndo(), false);
+  equal(game.selectedUnit, null);
+  ok(log.includes("Dealt orc, potion, sword, armor"));
 });
 
 test("with no civ to deal from, dealing does nothing", async () => {
@@ -5624,7 +5685,11 @@ test("the respawn token is free, and sends a knocked-out ally back to the dock, 
   game.game.ap = 0;
   play(game, 0, 2, 2);
   equal(game.game.units.includes(body), false, "off the board");
-  deepEqual(game.rack.slice(0, 2), ["trooper", "knight"], "in the token's slot");
+  deepEqual(
+    game.rack.slice(0, 2),
+    ["trooper", "knight"],
+    "in the token's slot",
+  );
   equal(game.game.ap, 0, "free");
   deepEqual(
     [body.buffs, body.hp, body.knockedOut],
@@ -5634,6 +5699,17 @@ test("the respawn token is free, and sends a knocked-out ally back to the dock, 
   ok(log.includes("respawnToken is played at (2,2). AP: 0"));
   ok(log.includes("trooper respawns into the dock."));
   ok(!log.some((line) => line.includes("explodes")));
+});
+
+test("a respawned unit waiting in the dock goes with the board sent, slot and all", async () => {
+  const { game, body } = await respawnBoard();
+  play(game, 0, 2, 2);
+  const { board: sent, rack } = game.endTurnToSend();
+  deepEqual(rack.slice(0, 2), ["trooper", "knight"]);
+  deepEqual(sent.dockUnits, {
+    0: [[0, JSON.parse(JSON.stringify(body))]],
+    1: [],
+  });
 });
 
 test("a respawned tile plays its Revived clip in the dock as it lands, sound and all, then rests", async () => {
@@ -5646,7 +5722,12 @@ test("a respawned tile plays its Revived clip in the dock as it lands, sound and
 });
 
 test("a respawned tile gets the revive's splashes behind and in front of it, and the +AP over it, on its dock slot, at once", async () => {
-  const { game, advance } = await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
+  const { game, advance } = await respawnBoard(
+    undefined,
+    true,
+    [],
+    REVIVE_SPLASHES,
+  );
   play(game, 0, 2, 2);
   await settle();
   const fx = dockEffectsIn(advance(0));
@@ -5658,7 +5739,11 @@ test("a respawned tile gets the revive's splashes behind and in front of it, and
       ["front", 0],
     ],
   );
-  deepEqual(fx[1]!.offsetUnits, fx[0]!.offsetUnits, "the splashes share a spot");
+  deepEqual(
+    fx[1]!.offsetUnits,
+    fx[0]!.offsetUnits,
+    "the splashes share a spot",
+  );
   deepEqual(fx[2]!.dock, fx[0]!.dock, "all from the tile's own point");
 });
 
@@ -5675,10 +5760,13 @@ test("a respawned knight's splashes stand where a revive's do on the board: (anc
   const [back, front] = dockEffectsIn(advance(0));
   // As on the board: (0.35 - 0.5) x 100 = 15 left, then the splash's own
   // CornerOffset (-50, 0).
-  deepEqual([back!.offsetUnits, front!.offsetUnits], [
-    { x: 35, y: 0 },
-    { x: 35, y: 0 },
-  ]);
+  deepEqual(
+    [back!.offsetUnits, front!.offsetUnits],
+    [
+      { x: 35, y: 0 },
+      { x: 35, y: 0 },
+    ],
+  );
 });
 
 test("a respawn with no splash art still shows the +AP; a tile with no art shows nothing", async () => {
@@ -5701,7 +5789,10 @@ test("a respawn power's revive splashes load with the board", async () => {
   const fetched = recordFetches();
   await respawnBoard(undefined, true, [], REVIVE_SPLASHES);
   for (const entity of REVIVE_SPLASHES) {
-    ok(fetched.some((url) => url.endsWith(`/test/${entity}.Puppet`)), entity);
+    ok(
+      fetched.some((url) => url.endsWith(`/test/${entity}.Puppet`)),
+      entity,
+    );
   }
 });
 
@@ -5728,7 +5819,10 @@ test("a respawned unit deployed again comes back as itself: its bonus max HP, on
 });
 
 test("a respawned unit goes into the dock's lowest free slot, and undo takes it all back, the tile that was there resting again", async () => {
-  const { game, advance, body } = await respawnBoard(["trooper", "respawnToken"]);
+  const { game, advance, body } = await respawnBoard([
+    "trooper",
+    "respawnToken",
+  ]);
   play(game, 0, 0, 0); // a fresh trooper: slot 0 empties
   play(game, 1, 2, 2);
   deepEqual(game.rack.slice(0, 2), ["trooper", null], "the lowest slot free");
@@ -5758,7 +5852,15 @@ test("an undone deploy of a respawned unit puts it back in the dock as itself", 
 
 test("a respawned tile swapped into the chest comes back out a fresh one: the chest only holds names", async () => {
   const { game, body } = await respawnBoard(
-    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    [
+      "respawnToken",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+    ],
     false,
   );
   body.maxHp = 1100;
@@ -5776,7 +5878,15 @@ test("a respawned tile swapped into the chest comes back out a fresh one: the ch
 
 test("a respawned unit's tile, once played, leaves nothing behind in its slot", async () => {
   const { game, body } = await respawnBoard(
-    ["respawnToken", "knight", "knight", "knight", "knight", "knight", "knight"],
+    [
+      "respawnToken",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+      "knight",
+    ],
     false,
   );
   body.maxHp = 1100;
@@ -6164,6 +6274,50 @@ test("a win shows its celebration and starts its looping theme, which stops when
   ok(themeStopped());
 });
 
+test("a board left for another screen silences its celebration for good: a theme playing stops there and then, and one still to come never starts", async () => {
+  const theme = (urls: string[]) =>
+    urls.filter((url) => url.endsWith(`/${THEME}`)).length;
+  /** A won board, `silence`d before its win if asked; its theme playing once its celebration's up. */
+  const win = async (silence: boolean) => {
+    const won = await board(
+      WINNABLE,
+      {},
+      { script: WIN_ON_KO },
+      [],
+      PUPPET_ART,
+    );
+    if (silence) won.game.silenceGameOver();
+    won.game.handleTileClick(2, 2);
+    won.game.handleTileClick(3, 2);
+    won.advance(800);
+    await new Promise((resolve) => setImmediate(resolve));
+    won.advance(10);
+    equal(won.frames.at(-1)!.gameOverEffects.length, 1, "celebrating");
+    return won;
+  };
+
+  played.length = 0;
+  stopped.length = 0;
+  const { game, advance } = await win(false);
+  equal(theme(played), 1);
+  equal(theme(stopped), 0);
+  game.silenceGameOver();
+  equal(theme(stopped), 1);
+  // Not back while the celebration stays up, and not stopped twice once
+  // the board goes.
+  advance(3000);
+  equal(theme(played), 1);
+  game.dispose();
+  equal(theme(stopped), 1);
+
+  // Left before its theme's cue: it never plays.
+  played.length = 0;
+  const early = await win(true);
+  early.advance(3000);
+  equal(theme(played), 0);
+  early.game.dispose();
+});
+
 test("a celebration settles into its looping Idle once its Play has run", async () => {
   const { game, advance } = await board(
     WINNABLE,
@@ -6335,10 +6489,7 @@ test("a hit's damage floats up over the defender in the damage font, 0.12s after
 
 test("spikes hurt the attacker on its own record: its bar with the hit's, its number 0.2s after, and no flinch", async () => {
   const { game, frames, unit, clips, advance, log } = await board(
-    [
-      placed("knight", 2, 2),
-      placed("orc", 3, 2, 1, { equip: ["spikePlate"] }),
-    ],
+    [placed("knight", 2, 2), placed("orc", 3, 2, 1, { equip: ["spikePlate"] })],
     {},
     {},
     [],
@@ -8972,6 +9123,1365 @@ test("with no pressed art a held button keeps its normal look, and with no art t
 
   ({ game, advance } = await board());
   equal(advance(0).backButton, null);
+});
+
+// --- Submit, on an online game's board ----------------------------------------
+
+const SUBMIT_ART = {
+  "UI_SubmitButton.png": { w: 256, h: 180 },
+  "UI_SubmitButton_Pressed.png": { w: 256, h: 180 },
+  "UI_SubmitButtonDis.png": { w: 256, h: 180 },
+  "UI_SubmitButtonOverlay.png": { w: 256, h: 180 },
+};
+
+/** A board with Submit and its art, and Submit's look each frame. */
+async function submitBoard(
+  art: Record<string, { w: number; h: number }> = SUBMIT_ART,
+) {
+  const b = await board(STANDARD, {}, {}, [], art, [], { submit: "ready" });
+  const look = (frame: RenderState) => {
+    const button = frame.submitButton!;
+    return {
+      image: srcOf(button.image).split("/").at(-1),
+      overlay: button.overlay && {
+        image: srcOf(button.overlay.image).split("/").at(-1),
+        alpha: button.overlay.alpha,
+      },
+    };
+  };
+  return { ...b, look };
+}
+
+/** Next Game's art, plain and held, with Submit's. */
+const NEXT_GAME_ART = {
+  ...SUBMIT_ART,
+  "UI/NextGameButton.png": { w: 142, h: 100 },
+  "UI/NextGameButton_Pressed.png": { w: 142, h: 100 },
+};
+/** What Next Game shows in `frame`: its art's file, and its words. */
+const nextGameLook = (frame: RenderState) =>
+  frame.nextGameButton && {
+    image: srcOf(frame.nextGameButton.image).split("/").at(-1),
+    label: frame.nextGameButton.label,
+  };
+
+test("Next Game: on the opponent's turn it stands in Submit's place - plain, held - with its words; taken away, the greyed Submit's back", async () => {
+  const { game, advance } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    NEXT_GAME_ART,
+    [],
+    {
+      submit: "waiting",
+    },
+  );
+  equal(game.nextGameShown, false);
+  equal(advance(0).nextGameButton, null);
+  game.setNextGame(true);
+  equal(game.nextGameShown, true);
+  let frame = advance(0);
+  deepEqual(nextGameLook(frame), {
+    image: "NextGameButton-hd.png",
+    label: "[Next\nGame]",
+  });
+  equal(frame.submitButton, null, "in Submit's place");
+  game.setNextGamePressed(true);
+  equal(nextGameLook(advance(0))!.image, "NextGameButton_Pressed-hd.png");
+  game.setNextGamePressed(false);
+  equal(nextGameLook(advance(0))!.image, "NextGameButton-hd.png");
+  game.setNextGame(false);
+  frame = advance(0);
+  equal(frame.nextGameButton, null);
+  ok(srcOf(frame.submitButton!.image).endsWith("/UI_SubmitButtonDis-hd.png"));
+});
+
+test("Next Game: never on the player's own turn, nor while a turn plays back - and with no art, there's no button", async () => {
+  const mine = await board(STANDARD, {}, {}, [], NEXT_GAME_ART, [], {
+    submit: "ready",
+  });
+  mine.game.setNextGame(true);
+  equal(mine.game.nextGameShown, false);
+  equal(mine.advance(0).nextGameButton, null);
+  ok(mine.advance(0).submitButton, "Submit, as ever");
+  // Sent: now it shows.
+  mine.game.endTurnToSend();
+  mine.game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  ok(mine.advance(0).nextGameButton);
+
+  const turn = await homeTurn(twoWalks);
+  const replay = await board(STANDARD, {}, {}, [], NEXT_GAME_ART, [], {
+    submit: "waiting",
+    player: 1,
+  });
+  replay.game.setNextGame(true);
+  replay.game.prepareReplay(turn);
+  equal(replay.advance(0).nextGameButton, null);
+
+  const bare = await board(STANDARD, {}, {}, [], SUBMIT_ART, [], {
+    submit: "waiting",
+  });
+  bare.game.setNextGame(true);
+  equal(bare.advance(0).nextGameButton, null);
+  ok(warned('Submit-button art not found: "UI/NextGameButton.png"'));
+
+  // No held art: held, it stays as it is.
+  const unheld = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { ...SUBMIT_ART, "UI/NextGameButton.png": { w: 142, h: 100 } },
+    [],
+    { submit: "waiting" },
+  );
+  unheld.game.setNextGame(true);
+  unheld.game.setNextGamePressed(true);
+  equal(nextGameLook(unheld.advance(0))!.image, "NextGameButton-hd.png");
+});
+
+/** Rematch's art, plain and held, and its glow, with Submit's. */
+const REMATCH_ART = {
+  ...SUBMIT_ART,
+  "UI/RematchButton.png": { w: 142, h: 50 },
+  "UI/RematchButton_Pressed.png": { w: 142, h: 50 },
+  "RematchButton01Overlay.png": { w: 256, h: 90 },
+};
+/** What Rematch shows in `frame`: its art's file, its word, and its glow. */
+const rematchLook = (frame: RenderState) =>
+  frame.rematchButton && {
+    image: srcOf(frame.rematchButton.image).split("/").at(-1),
+    label: frame.rematchButton.label,
+    glow: frame.rematchButton.overlay && {
+      image: srcOf(frame.rematchButton.overlay.image).split("/").at(-1),
+      alpha: frame.rematchButton.overlay.alpha,
+    },
+  };
+
+test("Rematch: on an online board once it shows the game's over - plain, held - with its word, over Submit, its glow timed from when it came up", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "waiting",
+  });
+  equal(game.rematchShown, false);
+  equal(advance(0).rematchButton, null);
+  advance(5000);
+  game.endMatch("defeat");
+  equal(game.rematchShown, true);
+  let frame = advance(0);
+  deepEqual(rematchLook(frame), {
+    image: "RematchButton-hd.png",
+    label: "[Rematch]",
+    glow: { image: "RematchButton01Overlay-hd.png", alpha: 0 },
+  });
+  ok(frame.submitButton, "Submit's still there, under it");
+  equal(rematchLook(advance(3500))!.glow!.alpha, rematchGlowAlpha(3500));
+  game.setRematchPressed(true);
+  equal(rematchLook(advance(0))!.image, "RematchButton_Pressed-hd.png");
+  game.setRematchPressed(false);
+  frame = advance(1300);
+  equal(rematchLook(frame)!.image, "RematchButton-hd.png");
+  equal(rematchLook(frame)!.glow!.alpha, rematchGlowAlpha(4800));
+});
+
+test("Rematch: never on a challenge's board, nor before the game's over, nor while its last turn plays back - its glow starting once that's done; with no art there's no button, and without its held art or glow it goes without", async () => {
+  const challenge = await board(STANDARD, {}, {}, [], REMATCH_ART);
+  challenge.game.endMatch("victory");
+  equal(challenge.game.rematchShown, false);
+  equal(challenge.advance(0).rematchButton, null);
+
+  const mine = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "ready",
+  });
+  equal(mine.advance(0).rematchButton, null);
+  // The winning turn sent: its answer ends the match.
+  mine.game.endTurnToSend();
+  mine.game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(mine.game.rematchShown, false);
+  mine.game.endMatch("victory");
+  ok(rematchLook(mine.advance(0)));
+
+  const turn = await homeTurn(twoWalks);
+  const replay = await board(STANDARD, {}, {}, [], REMATCH_ART, [], {
+    submit: "waiting",
+    player: 1,
+  });
+  replay.game.prepareReplay(turn);
+  replay.game.endMatch("defeat");
+  equal(replay.game.rematchShown, false);
+  equal(replay.advance(0).rematchButton, null);
+  replay.advance(2000);
+  replay.game.skipReplay();
+  equal(replay.game.rematchShown, true);
+  equal(rematchLook(replay.advance(0))!.glow!.alpha, 0);
+  equal(rematchLook(replay.advance(3500))!.glow!.alpha, rematchGlowAlpha(3500));
+
+  const bare = await board(STANDARD, {}, {}, [], SUBMIT_ART, [], {
+    submit: "waiting",
+  });
+  bare.game.endMatch("defeat");
+  equal(bare.advance(0).rematchButton, null);
+  ok(warned('Submit-button art not found: "UI/RematchButton.png"'));
+  ok(warned('Submit-button art not found: "RematchButton01Overlay.png"'));
+
+  const plain = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { ...SUBMIT_ART, "UI/RematchButton.png": { w: 142, h: 50 } },
+    [],
+    { submit: "waiting" },
+  );
+  plain.game.endMatch("victory");
+  plain.game.setRematchPressed(true);
+  deepEqual(rematchLook(plain.advance(0)), {
+    image: "RematchButton-hd.png",
+    label: "[Rematch]",
+    glow: null,
+  });
+});
+
+test("Submit: on the player's turn, greyed until the turn's done something - then ready, held while pressed - greyed again once it's all undone, and once the turn's sent; a board without it has none", async () => {
+  const { game, frames, advance, look } = await submitBoard();
+  equal(game.submitState, "ready");
+  equal(game.submitEnabled, false);
+  equal(look(frames.at(-1)!).image, "UI_SubmitButtonDis-hd.png");
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  equal(game.submitEnabled, true);
+  deepEqual(look(advance(0)), {
+    image: "UI_SubmitButton-hd.png",
+    overlay: null,
+  });
+  // Undone, it's greyed again; a swap through the door does something too.
+  game.undo();
+  equal(game.submitEnabled, false);
+  equal(look(advance(0)).image, "UI_SubmitButtonDis-hd.png");
+  game.dealTiles(["knight", null, null, null, null, null], ["orc"]);
+  game.swapHandTile(0);
+  equal(game.submitEnabled, true);
+  game.setSubmitPressed(true);
+  equal(look(advance(0)).image, "UI_SubmitButton_Pressed-hd.png");
+  game.setSubmitPressed(false);
+  equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
+  game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(game.submitState, "waiting");
+  equal(game.submitEnabled, false);
+  equal(look(advance(0)).image, "UI_SubmitButtonDis-hd.png");
+
+  const plain = await board(STANDARD, {}, {}, [], SUBMIT_ART);
+  equal(plain.game.submitState, null);
+  equal(plain.game.submitEnabled, false);
+  equal(plain.advance(0).submitButton, null);
+});
+
+test("Submit glows once the player's out of AP, pulsing down to half and back every second - but not while it's greyed, nor once the turn's sent", async () => {
+  const { game, advance, look } = await submitBoard();
+  // Out of AP with nothing done: greyed, so no glow.
+  game.game.ap = 0;
+  equal(look(advance(0)).overlay, null);
+  game.game.ap = 5;
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  game.game.ap = 0;
+  deepEqual(look(advance(0)).overlay, {
+    image: "UI_SubmitButtonOverlay-hd.png",
+    alpha: 1,
+  });
+  equal(look(advance(250)).overlay!.alpha, submitGlowAlpha(250));
+  equal(look(advance(250)).overlay!.alpha, SUBMIT_GLOW_LOW);
+  equal(look(advance(500)).overlay!.alpha, 1);
+  // AP back (an undo), the glow's off - and starts afresh next time.
+  game.game.ap = 1;
+  equal(look(advance(300)).overlay, null);
+  game.game.ap = 0;
+  equal(look(advance(300)).overlay!.alpha, 1);
+  game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(look(advance(0)).overlay, null);
+});
+
+test("Submit with missing art: held or greyed it keeps its plain look, it doesn't glow, and with no plain art there's no button - each missing piece warning", async () => {
+  let { game, advance, look } = await submitBoard({
+    "UI_SubmitButton.png": { w: 256, h: 180 },
+  });
+  // Greyed with no greyed art.
+  equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
+  // Lit, out of AP and held, with no glow or held art.
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  game.game.ap = 0;
+  game.setSubmitPressed(true);
+  deepEqual(look(advance(0)), {
+    image: "UI_SubmitButton-hd.png",
+    overlay: null,
+  });
+  game.turnSent({ rack: [null, null, null, null, null, null], deck: [] });
+  equal(look(advance(0)).image, "UI_SubmitButton-hd.png");
+  for (const file of [
+    "UI_SubmitButton_Pressed.png",
+    "UI_SubmitButtonDis.png",
+    "UI_SubmitButtonOverlay.png",
+  ]) {
+    ok(warned(`Submit-button art not found: "${file}"`), file);
+  }
+  ({ game, advance } = await submitBoard({}));
+  equal(game.submitState, "ready");
+  equal(advance(0).submitButton, null);
+});
+
+/**
+ * A board for who's won: each side's crystal in its pool (x 0 and 8 on the
+ * top row), one more of the away side's that isn't (8, 4), home's knight
+ * and away's orc - the player's tiles a sword and a potion, none of which
+ * keeps them in.
+ */
+async function winBoard(
+  over: Partial<GameSettings> = {},
+  options: { player?: number } = {},
+) {
+  const b = await board(
+    [
+      placed("crystal", 0, 0, 0, { victoryHealthPool: true }),
+      placed("crystal", 8, 0, 1, { victoryHealthPool: true }),
+      placed("crystal", 8, 4, 1),
+      placed("knight", 2, 2),
+      placed("orc", 3, 2, 1),
+    ],
+    over,
+    {},
+    [],
+    {},
+    [],
+    options,
+  );
+  b.game.dealTiles(["sword", null, null, null, null, null], ["potion"]);
+  const at = (x: number, y: number) =>
+    b.game.game.units.find((u) => u.x === x && u.y === y)!;
+  return {
+    ...b,
+    /** Takes the unit at (x, y) off the board. */
+    gone: (x: number, y: number) => {
+      b.game.game.units = b.game.game.units.filter((u) => u !== at(x, y));
+    },
+    /** Knocks out the unit at (x, y). */
+    knockOut: (x: number, y: number) => {
+      Object.assign(at(x, y), { hp: 0, knockedOut: true });
+    },
+  };
+}
+
+test("wins: nobody's won with both sides' crystals and units on the board", async () => {
+  const { game } = await winBoard();
+  equal(game.wins(false, 5), false);
+});
+
+test("wins: the opponent's pool gone - the crystal the board put in it, not one it didn't - the player's won, from the first turn; the player's own gone, they haven't", async () => {
+  const away = await winBoard();
+  away.gone(8, 0);
+  equal(away.game.wins(true, 1), true);
+  const home = await winBoard();
+  home.gone(0, 0);
+  equal(home.game.wins(false, 5), false);
+});
+
+test("wins: from the second turn, the opponent with nothing standing (knocked out doesn't count) and nothing held, by the server's word, has lost", async () => {
+  const { game, knockOut } = await winBoard();
+  knockOut(3, 2);
+  equal(game.wins(false, 2), true);
+  equal(game.wins(true, 2), false, "holding units still");
+  equal(game.wins(false, 1), false, "the first turn");
+});
+
+test("wins: the player's own rack and chest keep them in - with nothing standing or held on either side, nobody's won", async () => {
+  const { game, knockOut } = await winBoard();
+  knockOut(3, 2);
+  knockOut(2, 2);
+  equal(game.wins(false, 2), false);
+  game.dealTiles(["sword", null, null, null, null, null], ["knight"]);
+  equal(game.wins(false, 2), true, "a knight in the chest");
+  game.dealTiles(["sword", "archer", null, null, null, null], []);
+  equal(game.wins(false, 2), true, "an archer in the rack");
+});
+
+test("wins: played from the away side, it's the home side's crystals and units that count against the player, and the away player's own tiles that keep them in", async () => {
+  const crystals = await winBoard({}, { player: 1 });
+  crystals.gone(0, 0);
+  equal(crystals.game.wins(true, 1), true);
+  const units = await winBoard({}, { player: 1 });
+  units.knockOut(2, 2);
+  units.knockOut(3, 2);
+  equal(units.game.wins(false, 2), false, "nobody left either side");
+  units.game.dealTiles(["orc", null, null, null, null, null], []);
+  equal(units.game.wins(false, 2), true);
+});
+
+test("wins: with useVictoryHealthPool off, nobody ever does", async () => {
+  const { game, gone, knockOut } = await winBoard({
+    useVictoryHealthPool: false,
+  });
+  gone(8, 0);
+  knockOut(3, 2);
+  equal(game.wins(false, 2), false);
+});
+
+test("ending a turn to send it: the rack as it stands, the tiles put back through the door, and the board, with nothing left to undo", async () => {
+  const { game, unit } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.dealTiles(
+    ["knight", "archer", "sword", "potion", "knight", null],
+    ["orc", "inferno", "knight"],
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 1);
+  game.swapHandTile(4);
+  game.swapHandTile(0);
+  game.handleTileClick(1, 1);
+  const turn = game.endTurnToSend();
+  deepEqual(turn.rack, [null, "archer", "sword", "potion", null, null]);
+  // Each as often as it went back: one knight was already in the chest.
+  deepEqual(turn.returned, ["knight", "knight"]);
+  equal(game.canUndo(), false);
+  equal(game.selectedUnit, null);
+  const knight = unit("knight");
+  deepEqual(turn.board, {
+    units: JSON.parse(JSON.stringify(game.game.units)),
+    ap: game.game.ap,
+    koCount: 0,
+    koCountByType: {},
+    stompCount: 0,
+    gameOver: null,
+    victoryPool: [],
+    dockUnits: { 0: [], 1: [] },
+  });
+  // Its own copy: the board can change on without changing what was sent.
+  knight.hp = 1;
+  notEqual((turn.board.units as { hp: number }[])[0]!.hp, 1);
+  notEqual(turn.rack, game.rack);
+});
+
+test("a turn sends what it did, in order, each unit named by the square it stood on: a deploy (slot, tile and square), an attack, a move, and a swap by its slot alone", async () => {
+  const { game } = await board(STANDARD, {}, { deployZone: ZONE }, [COUNCIL]);
+  game.dealTiles(["sword", "knight", "archer", null, null, null], ["orc"]);
+  play(game, 1, 0, 1);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.swapHandTile(2);
+  equal(game.game.ap, 1, "all four done");
+  const { actions } = game.endTurnToSend();
+  const done = [
+    { kind: "deploy", slot: 1, tile: "knight", at: [0, 1] },
+    { kind: "attack", from: [2, 2], at: [3, 2] },
+    { kind: "move", from: [2, 3], to: [1, 3] },
+    { kind: "swap", slot: 2 },
+  ];
+  deepEqual(actions, done);
+  // Sent again (a send that failed, tried again), it's the same turn.
+  deepEqual(game.endTurnToSend().actions, done);
+  // Its own copy: what the board does next doesn't change what was sent.
+  game.handleTileClick(1, 3);
+  game.handleTileClick(1, 4);
+  deepEqual(actions, done);
+});
+
+test("a tile played onto a unit or the board goes with the turn by the square it was played on: gear, a power on a unit, and a spell anywhere", async () => {
+  const deployed = async (game: GameController, x: number, y: number) => {
+    play(game, 0, x, y);
+    return game.endTurnToSend().actions;
+  };
+  const armed = await board(STANDARD, {}, { hand: ["sword"] });
+  deepEqual(await deployed(armed.game, 2, 2), [
+    { kind: "deploy", slot: 0, tile: "sword", at: [2, 2] },
+  ]);
+  const respawn = await respawnBoard();
+  deepEqual(await deployed(respawn.game, 2, 2), [
+    { kind: "deploy", slot: 0, tile: "respawnToken", at: [2, 2] },
+  ]);
+  const cast = await board(STANDARD, {}, { hand: ["inferno"] });
+  deepEqual(await deployed(cast.game, 3, 2), [
+    { kind: "deploy", slot: 0, tile: "inferno", at: [3, 2] },
+  ]);
+});
+
+test("a heal and an ally ability go with the turn too, healer and caster named by their squares", async () => {
+  const clinic = await board(CLINIC);
+  clinic.game.handleTileClick(2, 2);
+  clinic.game.handleTileClick(2, 3);
+  deepEqual(clinic.game.endTurnToSend().actions, [
+    { kind: "heal", from: [2, 2], at: [2, 3] },
+  ]);
+  const dojo = await board(DOJO);
+  dojo.game.handleTileClick(0, 0);
+  dojo.game.handleTileClick(5, 4);
+  deepEqual(dojo.game.endTurnToSend().actions, [
+    { kind: "allyAbility", from: [0, 0], at: [5, 4] },
+  ]);
+});
+
+test("an undo takes its action back off the turn, an action refused adds nothing, and a board loaded starts with nothing done", async () => {
+  const { game } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.dealTiles(["knight", null, null, null, null, null], []);
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.undo();
+  // Nothing in the chest to swap with.
+  equal(game.swapHandTile(0), false);
+  deepEqual(game.endTurnToSend().actions, [
+    { kind: "move", from: [2, 2], to: [1, 2] },
+  ]);
+  const saved = await savedBoard();
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+  game.loadBoard(saved);
+  deepEqual(game.endTurnToSend().actions, []);
+});
+
+test("ending a turn to send it grows a Barbed Crystal's thorns back, takes the turn's combo debuffs off, and starts a unit's attack run afresh", async () => {
+  const barbed = await barbedBoard();
+  barbed.game.handleTileClick(1, 2);
+  barbed.game.handleTileClick(3, 2);
+  barbed.advance(1100);
+  barbed.game.endTurnToSend();
+  barbed.advance(0);
+  equal(barbed.thorny(), true);
+
+  const combo = await comboBoard();
+  combo.strikeFrom(1, 2);
+  combo.advance(3000);
+  combo.strikeFrom(2, 3);
+  combo.game.endTurnToSend();
+  deepEqual(combo.ogre.buffs, []);
+
+  const spin = await spinBoard();
+  spin.shoot();
+  spin.game.endTurnToSend();
+  deepEqual(spin.shoot(), [100, false]);
+});
+
+test("the turn sent: the server's topped-up rack comes out of the door into the empty slots, the chest is what it dealt, and nothing's put back next time", async () => {
+  const { game, advance } = await board(STANDARD, {}, {}, [COUNCIL]);
+  game.dealTiles(["knight", null, "sword", null, null, null], ["orc"]);
+  game.turnSent({
+    rack: ["knight", "potion", "sword", "inferno", "orc", null],
+    deck: ["archer"],
+  });
+  deepEqual(game.rack, ["knight", "potion", "sword", "inferno", "orc", null]);
+  deepEqual(game.chest, ["archer"]);
+  equal(game.flyingTiles, 3);
+  deepEqual(
+    advance(0).tileFlights.map((flight) => flight.slot),
+    [1, 3, 4],
+  );
+  deepEqual(game.endTurnToSend().returned, []);
+});
+
+// --- an online game's sides and saved boards --------------------------------
+
+test("the away player plays side 1, on the right: their units are the ones they select, and it's their AP", async () => {
+  const { game, unit } = await board(STANDARD, {}, {}, [], {}, [], {
+    player: 1,
+  });
+  equal(game.game.activePlayer, 1);
+  game.handleTileClick(2, 2);
+  equal(game.selectedUnit, null, "the home side's knight isn't theirs");
+  game.handleTileClick(3, 2);
+  equal(game.selectedUnit, unit("orc"));
+});
+
+test("the away player deploys into the right-hand zone, the unit on their side", async () => {
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+    [],
+    {},
+    [],
+    { player: 1 },
+  );
+  game.handleHandClick(0);
+  deepEqual(keys(game.deployTargets), keys(["8,0", "8,1", "8,2"]));
+  game.handleTileClick(8, 1);
+  const deployed = game.game.units.find((u) => u.x === 8 && u.y === 1)!;
+  deepEqual([deployed.typeName, deployed.player], ["knight", 1]);
+});
+
+test("the banners: You goes on the away player's own side, the right", async () => {
+  const { frames } = await board(
+    WITH_CRYSTAL,
+    {},
+    {},
+    [],
+    PLAYER_BANNER_ART,
+    [],
+    {
+      player: 1,
+    },
+  );
+  deepEqual(
+    sidesOf(frames.at(-1)!).map((s) => s.name),
+    ["[Opponent]", "[You]"],
+  );
+});
+
+test("on the opponent's turn the board shows their side's turn, Submit waiting", async () => {
+  const { game } = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "waiting",
+  });
+  equal(game.submitState, "waiting");
+  equal(game.game.activePlayer, 1);
+  const away = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "waiting",
+    player: 1,
+  });
+  equal(away.game.game.activePlayer, 0);
+});
+
+test("an online game names the opponent's civ outright: a body of theirs bursts with the orcs' own effect though nothing on the board says orcs - and with a civ civs.xml doesn't know, with nothing", async () => {
+  const burst = async (opponentCivName: string) => {
+    const { game, advance } = await board(
+      [placed("knight", 2, 2), placed("knight", 3, 2, 1, { knockedOut: true })],
+      {},
+      {},
+      [ORCS],
+      RAGE_ART,
+      ["knight", "warrior"],
+      { opponentCivName },
+    );
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+    advance(310);
+    await settle();
+    return advance(0).castEffects.some((e) => e.x === 3 && e.y === 2);
+  };
+  equal(await burst("orcs"), true);
+  equal(await burst("goblins"), false);
+});
+
+test("the away player's opponent is the home side: with no civ named, it's recognised from side 0's units, so a home body they stomp bursts with the orcs' effect", async () => {
+  const { game, advance } = await board(
+    [
+      placed("warrior", 0, 0),
+      placed("knight", 3, 2, 0, { knockedOut: true }),
+      placed("knight", 2, 2, 1),
+    ],
+    {},
+    {},
+    [ORCS],
+    RAGE_ART,
+    ["knight", "warrior"],
+    { player: 1 },
+  );
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  advance(310);
+  await settle();
+  ok(advance(0).castEffects.some((e) => e.x === 3 && e.y === 2));
+});
+
+test("an online opponent's whole deck is loaded before play starts - the board their last turn left can hold any of it - but a challenge's enemy plays nothing, so only its units on the board are", async () => {
+  const orcs: CivInfo = { ...ORCS, deck: ["warrior", "shaman"] };
+  const shamanLoaded = async (options: { opponentCivName?: string }) => {
+    const fetched = recordFetches();
+    await board(
+      [...STANDARD, placed("warrior", 6, 2, 1)],
+      {},
+      {},
+      [orcs],
+      {},
+      ["warrior", "shaman"],
+      options,
+    );
+    return fetched.some((url) => url.endsWith("/test/shaman.Puppet"));
+  };
+  equal(await shamanLoaded({ opponentCivName: "orcs" }), true);
+  equal(await shamanLoaded({}), false, "the warrior says orcs all the same");
+});
+
+/** A board saved by the home player's game at the end of a turn: the knight walked, and a crystal is in the away side's pool. */
+async function savedBoard(): Promise<SavedBoard> {
+  const { game } = await board(WITH_CRYSTAL, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  return game.endTurnToSend().board as unknown as SavedBoard;
+}
+
+test("loading a saved board: its units, counts and victory pools, a fresh turn's AP on the player's own turn, and nothing to undo", async () => {
+  const saved = await savedBoard();
+  equal(saved.ap, 4);
+  equal(saved.victoryPool.length, 1);
+  const { game, frames } = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    PLAYER_BANNER_ART,
+    [],
+    {
+      submit: "ready",
+      player: 1,
+    },
+  );
+  game.loadBoard(saved);
+  deepEqual(game.game.units, saved.units);
+  equal(game.game.ap, 5);
+  equal(game.game.activePlayer, 1);
+  equal(game.canUndo(), false);
+  // The crystal counts in the away side's pool, as it did on the board it came from.
+  const sent = game.endTurnToSend().board as unknown as SavedBoard;
+  deepEqual(sent.victoryPool, saved.victoryPool);
+  deepEqual(
+    [sent.koCount, sent.stompCount, sent.koCountByType, sent.gameOver],
+    [saved.koCount, saved.stompCount, saved.koCountByType, saved.gameOver],
+  );
+  ok(frames.length > 0);
+});
+
+test("loading a saved board on the opponent's turn shows the AP they had left", async () => {
+  const saved = { ...(await savedBoard()), ap: 2 };
+  const { game } = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "waiting",
+  });
+  game.loadBoard(saved);
+  equal(game.game.ap, 2);
+  equal(game.game.activePlayer, 1);
+});
+
+test("a unit deployed onto a loaded board numbers past every loaded one", async () => {
+  const saved = await savedBoard();
+  const high = { ...saved.units[0]!, id: 100_000, x: 6, y: 4 };
+  const { game } = await board(
+    STANDARD,
+    {},
+    { hand: ["knight"], deployZone: ZONE },
+    [],
+    {},
+    [],
+    { submit: "ready" },
+  );
+  game.loadBoard({ ...saved, units: [...saved.units, high] });
+  game.handleHandClick(0);
+  game.handleTileClick(0, 0);
+  const deployed = game.game.units.find((u) => u.x === 0 && u.y === 0)!;
+  ok(deployed.id > 100_000);
+});
+
+test("loading a saved board: the player's own waiting dock units go back in their dock, and the opponent's are sent back untouched", async () => {
+  const saved = await savedBoard();
+  const mine = { ...saved.units[0]!, id: 9001 };
+  const theirs = { ...saved.units[0]!, id: 9002, player: 0 };
+  const { game } = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "ready",
+    player: 1,
+  });
+  game.loadBoard({ ...saved, dockUnits: { 0: [[3, theirs]], 1: [[2, mine]] } });
+  deepEqual(game.endTurnToSend().board.dockUnits, {
+    0: [[3, theirs]],
+    1: [[2, mine]],
+  });
+  // A board with no side's dock units listed has none.
+  const bare = await board(STANDARD, {}, {}, [], {}, [], { submit: "ready" });
+  bare.game.loadBoard({ ...saved, dockUnits: {} });
+  deepEqual(bare.game.endTurnToSend().board.dockUnits, { 0: [], 1: [] });
+});
+
+test("returnedTiles: what the chest holds beyond what was dealt, each as often", () => {
+  deepEqual(returnedTiles([], []), []);
+  deepEqual(returnedTiles(["a", "b"], ["b", "a"]), []);
+  deepEqual(returnedTiles(["a"], ["a", "a", "c"]), ["a", "c"]);
+  deepEqual(returnedTiles(["a", "a"], ["c", "a"]), ["c"]);
+});
+
+test("submitGlowAlpha: full, down to half over half a second, back up over the next, and round again", () => {
+  equal(SUBMIT_GLOW_HALF_SECONDS, 0.5);
+  equal(SUBMIT_GLOW_LOW, 127 / 255);
+  equal(submitGlowAlpha(0), 1);
+  equal(submitGlowAlpha(250), 1 - (1 - 127 / 255) / 2);
+  equal(submitGlowAlpha(500), 127 / 255);
+  equal(submitGlowAlpha(750), 1 - (1 - 127 / 255) / 2);
+  equal(submitGlowAlpha(1000), 1);
+  equal(submitGlowAlpha(1500), 127 / 255);
+});
+
+test("rematchGlowAlpha: nothing for 3s, up to full over the next second, then down to half over 0.8s, back up over the next 0.8s, and round again", () => {
+  equal(REMATCH_GLOW_DELAY_SECONDS, 3);
+  equal(REMATCH_GLOW_FADE_IN_SECONDS, 1);
+  equal(REMATCH_GLOW_HALF_SECONDS, 0.8);
+  equal(REMATCH_GLOW_LOW, 127 / 255);
+  equal(rematchGlowAlpha(0), 0);
+  equal(rematchGlowAlpha(2999), 0);
+  equal(rematchGlowAlpha(3000), 0);
+  equal(rematchGlowAlpha(3250), 0.25);
+  equal(rematchGlowAlpha(3500), 0.5);
+  equal(rematchGlowAlpha(4000), 1);
+  equal(rematchGlowAlpha(4400), 1 - (1 - 127 / 255) / 2);
+  equal(rematchGlowAlpha(4800), 127 / 255);
+  equal(rematchGlowAlpha(5200), 1 - (1 - 127 / 255) / 2);
+  equal(rematchGlowAlpha(5600), 1);
+  equal(rematchGlowAlpha(6400), 127 / 255);
+});
+
+// --- an online game's replay ------------------------------------------------
+
+/** The replay's film strip and fast-forward, as they'd load. */
+const REPLAY_ART = {
+  "Replay_ReplayBar.png": { w: 734, h: 102 },
+  "UI_FFButton.png": { w: 136, h: 150 },
+  "UI_FFButton_Pressed.png": { w: 136, h: 150 },
+};
+
+/**
+ * The home player's turn on `preplace`, as their game sends it, as the
+ * game's first (begun on the fresh board): `play` does what it does.
+ */
+async function homeTurn(
+  play: (game: GameController) => void,
+  preplace: PreplacedUnit[] = STANDARD,
+  puzzleOver: Partial<PuzzleData> = {},
+): Promise<LastTurn> {
+  const { game } = await board(preplace, {}, puzzleOver, [], {}, [], {
+    submit: "ready",
+  });
+  play(game);
+  const { board: end, actions } = game.endTurnToSend();
+  return {
+    seat: 0,
+    start: null,
+    actions: actions as TurnAction[],
+    board: end as unknown as SavedBoard,
+  };
+}
+
+/** The away player's board on `preplace`, their turn next, with its dock, door, wheel, Submit and replay art, and their own rack dealt. */
+async function awayBoard(
+  preplace: PreplacedUnit[] = STANDARD,
+  puzzleOver: Partial<PuzzleData> = {},
+  puppets: string[] = [],
+  art: Record<string, { w: number; h: number }> = {},
+) {
+  const b = await board(
+    preplace,
+    {},
+    puzzleOver,
+    [],
+    {
+      ...REPLAY_ART,
+      ...SUBMIT_ART,
+      ...WHEEL_ART,
+      ...DOOR_ART,
+      "TileRack.png": { w: 600, h: 150 },
+      ...art,
+    },
+    puppets,
+    { submit: "ready", player: 1 },
+  );
+  b.game.dealTiles(["orc", null, null, null, null, null], ["orc"]);
+  return b;
+}
+
+/** Home walks the knight a square, then the archer. */
+const twoWalks = (game: GameController) => {
+  game.handleTileClick(2, 2);
+  game.handleTileClick(1, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+};
+
+/** `units` as a turn sends them. */
+const asSent = (units: Unit[]) => JSON.parse(JSON.stringify(units));
+
+test("set up to play back, the board goes back to how the turn began, its player's to act on a fresh turn's AP, and the dock, its tiles, the door, the wheel and Submit make way for the film strip and fast-forward - with nothing played till it's started", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance, unit } = await awayBoard();
+  const before = advance(0);
+  ok(before.tileRackImage && before.door && before.apWheel, "all there");
+  ok(before.submitButton);
+  equal(before.replay, null, "and no film strip");
+  equal(game.replaying, false);
+
+  game.prepareReplay(turn);
+  equal(game.replaying, true);
+  deepEqual([game.game.activePlayer, game.game.ap], [0, 5]);
+  let frame = advance(0);
+  deepEqual(
+    [frame.tileRackImage, frame.door, frame.apWheel, frame.submitButton],
+    [null, null, null, null],
+  );
+  ok(srcOf(frame.replay!.bar).endsWith("/Replay_ReplayBar-hd.png"));
+  ok(srcOf(frame.replay!.fastForward).endsWith("/UI_FFButton-hd.png"));
+  frame = advance(1000);
+  deepEqual(at(unit("knight")), [2, 2], "where it began, still");
+  ok(frame.replay);
+});
+
+test("started, the turn plays one action after another, each as the last one's over, then the board goes down as the turn left it, with the player's own rack and dock back", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance, unit } = await awayBoard(
+    STANDARD,
+    {},
+    ["knight", "archer"],
+    PUPPET_ART,
+  );
+  game.prepareReplay(turn);
+  game.startReplay();
+  // Started again, it doesn't start over.
+  game.startReplay();
+  deepEqual(at(unit("knight")), [1, 2], "the first, at once");
+  deepEqual(at(unit("archer")), [2, 3]);
+  advance(290);
+  deepEqual(at(unit("archer")), [2, 3], "the knight's still walking");
+  advance(20);
+  deepEqual(at(unit("archer")), [1, 3], "then the archer");
+  equal(game.replaying, true);
+  advance(310);
+  equal(game.replaying, false, "over after the last");
+  deepEqual(asSent(game.game.units), turn.board.units);
+  deepEqual([game.game.activePlayer, game.game.ap], [1, 5], "their turn");
+  deepEqual(game.rack, ["orc", null, null, null, null, null]);
+  const frame = advance(0);
+  ok(frame.tileRackImage && frame.submitButton);
+  equal(frame.replay, null);
+});
+
+test("the replay's art: a piece that won't load warns and isn't drawn - fast-forward held with no pressed art stays as it is - and a board with no Submit loads none", async () => {
+  await board();
+  equal(warned("Replay art not found"), false, "no Submit, none tried");
+  const turn = await homeTurn(twoWalks);
+  const bare = await board(STANDARD, {}, {}, [], {}, [], {
+    submit: "ready",
+    player: 1,
+  });
+  for (const file of [
+    "Replay_ReplayBar.png",
+    "UI_FFButton.png",
+    "UI_FFButton_Pressed.png",
+  ]) {
+    ok(warned(`Replay art not found: "${file}"`), file);
+  }
+  bare.game.prepareReplay(turn);
+  deepEqual(bare.advance(0).replay, { bar: null, fastForward: null });
+
+  const unpressed = await board(
+    STANDARD,
+    {},
+    {},
+    [],
+    { "UI_FFButton.png": { w: 136, h: 150 } },
+    [],
+    { submit: "ready", player: 1 },
+  );
+  unpressed.game.prepareReplay(turn);
+  unpressed.game.setFastForwardPressed(true);
+  ok(
+    srcOf(unpressed.advance(0).replay!.fastForward).endsWith(
+      "/UI_FFButton-hd.png",
+    ),
+  );
+});
+
+test("a board that isn't playing a turn back has nothing to start, skip, or show", async () => {
+  const { game, advance } = await awayBoard();
+  game.startReplay();
+  game.skipReplay();
+  game.setFastForwardPressed(true);
+  equal(game.replaying, false);
+  equal(advance(0).replay, null);
+});
+
+test("fast-forward, held, shows pressed; let go, the rest of the turn isn't played: the board goes straight to how it left it", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance, unit } = await awayBoard(
+    STANDARD,
+    {},
+    ["knight", "archer"],
+    PUPPET_ART,
+  );
+  game.prepareReplay(turn);
+  game.startReplay();
+  game.setFastForwardPressed(true);
+  ok(
+    srcOf(advance(0).replay!.fastForward).endsWith(
+      "/UI_FFButton_Pressed-hd.png",
+    ),
+  );
+  game.skipReplay();
+  equal(game.replaying, false);
+  deepEqual(at(unit("archer")), [1, 3], "there at once, not walked");
+  deepEqual(asSent(game.game.units), turn.board.units);
+  // The next turn played back starts with it up.
+  game.prepareReplay(turn);
+  ok(srcOf(advance(0).replay!.fastForward).endsWith("/UI_FFButton-hd.png"));
+});
+
+test("a turn that did nothing has nothing to play back: its board just goes down", async () => {
+  const turn = await homeTurn(() => {});
+  const { game } = await awayBoard();
+  game.prepareReplay(turn);
+  equal(game.replaying, false);
+  deepEqual([game.game.activePlayer, game.game.ap], [1, 5]);
+  deepEqual(asSent(game.game.units), turn.board.units);
+});
+
+test("the turn's own tiles are played as its player's: a unit from their slot onto their side, gear onto their unit, a spell on the board - each waiting for the last, and the player's own rack and chest left alone", async () => {
+  const turn = await homeTurn(
+    (game) => {
+      play(game, 1, 0, 1);
+      play(game, 0, 2, 2);
+      play(game, 2, 3, 2);
+    },
+    STANDARD,
+    { hand: ["sword", "knight", "inferno"], deployZone: ZONE },
+  );
+  const { game, advance, unit } = await awayBoard(STANDARD, {
+    deployZone: ZONE,
+  });
+  const knightAt = (x: number, y: number) =>
+    game.game.units.find((u) => u.x === x && u.y === y)!;
+  game.prepareReplay(turn);
+  game.startReplay();
+  deepEqual([knightAt(0, 1).typeName, knightAt(0, 1).player], ["knight", 0]);
+  // Their own still, all the while - their banner counts them.
+  deepEqual(
+    [game.rack, game.chest],
+    [["orc", null, null, null, null, null], ["orc"]],
+  );
+  advance(0);
+  deepEqual(buffNames(knightAt(2, 2)), ["sword"]);
+  equal(unit("orc").hp, 1000, "the gear's still going on");
+  advance(500);
+  equal(unit("orc").hp, 1000, "still");
+  advance(5000);
+  ok(unit("orc").hp < 1000, "the spell");
+  equal(game.replaying, true);
+  advance(5000);
+  equal(game.replaying, false);
+  deepEqual(game.rack, ["orc", null, null, null, null, null]);
+});
+
+test("a unit of theirs waiting in their dock comes back out of it as theirs, as it left", async () => {
+  const saved = await savedBoard();
+  const respawned = { ...saved.units[0]!, id: 9001, hp: 777, player: 0 };
+  const { game } = await awayBoard(WITH_CRYSTAL, { deployZone: ZONE });
+  game.prepareReplay({
+    seat: 0,
+    start: { ...saved, dockUnits: { 0: [[1, respawned]], 1: [] } },
+    actions: [{ kind: "deploy", slot: 1, tile: "knight", at: [0, 1] }],
+    board: saved,
+  });
+  equal(game.game.ap, 5, "a fresh turn's, not the 4 the board was left on");
+  game.startReplay();
+  const back = game.game.units.find((u) => u.x === 0 && u.y === 1)!;
+  deepEqual([back.player, back.hp], [0, 777]);
+});
+
+test("a replayed attack, heal or ally ability finds its target on the square it aimed at, as a tap would", async () => {
+  const attack = await homeTurn((game) => {
+    game.handleTileClick(2, 2);
+    game.handleTileClick(3, 2);
+  });
+  const fight = await awayBoard();
+  fight.game.prepareReplay(attack);
+  fight.game.startReplay();
+  ok(fight.unit("orc").hp < 1000, "the orc is hit");
+
+  const heal = await homeTurn((game) => {
+    game.handleTileClick(2, 2);
+    game.handleTileClick(2, 3);
+  }, CLINIC);
+  const clinic = await awayBoard(CLINIC);
+  const hurt = clinic.unit("archer").hp;
+  clinic.game.prepareReplay(heal);
+  clinic.game.startReplay();
+  ok(clinic.unit("archer").hp > hurt, "the archer is healed");
+
+  const swap = await homeTurn((game) => {
+    game.handleTileClick(0, 0);
+    game.handleTileClick(5, 4);
+  }, DOJO);
+  const dojo = await awayBoard(DOJO);
+  dojo.game.prepareReplay(swap);
+  dojo.game.startReplay();
+  deepEqual(at(dojo.unit("ninja")), [5, 4], "the ninja swaps in");
+});
+
+test("an action that doesn't fit the board warns and is skipped, and the rest still plays: a swap through the door shows nothing, only spends its AP", async () => {
+  const turn = await homeTurn((game) => {
+    game.handleTileClick(2, 3);
+    game.handleTileClick(1, 3);
+  });
+  const { game, advance, unit } = await awayBoard();
+  const misfits: TurnAction[] = [
+    { kind: "move", from: [6, 4], to: [6, 3] },
+    { kind: "attack", from: [2, 2], at: [0, 0] },
+    { kind: "deploy", slot: 0, tile: "knight", at: [4, 4] },
+  ];
+  game.prepareReplay({
+    ...turn,
+    actions: [...misfits, { kind: "swap", slot: 0 }, ...turn.actions],
+  });
+  game.startReplay();
+  advance(0);
+  advance(0);
+  deepEqual(
+    warnings.mock.calls
+      .map((call) => call.arguments)
+      .filter(([text]) => text === "A replayed action doesn't fit the board:"),
+    misfits.map((misfit) => [
+      "A replayed action doesn't fit the board:",
+      misfit,
+    ]),
+  );
+  advance(0);
+  equal(game.game.ap, 4, "the swap's AP, and nothing else");
+  advance(0);
+  deepEqual(at(unit("archer")), [1, 3], "then the walk");
+  equal(game.replaying, true);
+  advance(0);
+  equal(game.replaying, false);
+});
+
+/**
+ * Plays `turn` back on `b` for 5s in 50ms frames, and answers the first
+ * frame its next action had started by (`started` says) and the last
+ * frame `showing` was true of.
+ */
+async function pacing(
+  b: Awaited<ReturnType<typeof awayBoard>>,
+  turn: LastTurn,
+  showing: (frame: RenderState) => boolean,
+  started: () => boolean,
+) {
+  b.game.prepareReplay(turn);
+  b.game.startReplay();
+  await settle();
+  let start = -1;
+  let last = -1;
+  for (let i = 0; i < 100; i++) {
+    const frame = b.advance(50);
+    if (start < 0 && started()) start = i;
+    if (showing(frame)) last = i;
+  }
+  return { start, last };
+}
+
+/** Home's turn on STANDARD: the knight hits the orc, then the archer walks a square. */
+const hitThenWalk = (game: GameController) => {
+  game.handleTileClick(2, 2);
+  game.handleTileClick(3, 2);
+  game.handleTileClick(2, 3);
+  game.handleTileClick(1, 3);
+};
+
+test("the next action waits for the whole of the last: a spell on nothing at all, for the cast's own 2s", async () => {
+  const turn = await homeTurn(
+    (game) => {
+      play(game, 0, 8, 4);
+      game.handleTileClick(2, 3);
+      game.handleTileClick(1, 3);
+    },
+    STANDARD,
+    { hand: ["inferno"] },
+  );
+  const { game, advance, unit } = await awayBoard();
+  game.prepareReplay(turn);
+  game.startReplay();
+  advance(1990);
+  deepEqual(at(unit("archer")), [2, 3]);
+  advance(10);
+  deepEqual(at(unit("archer")), [1, 3]);
+});
+
+test("the next action waits for the whole of the last: a hit's health bar, up until it's gone", async () => {
+  const turn = await homeTurn(hitThenWalk);
+  const b = await awayBoard();
+  const orc = b.unit("orc").id;
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => (frame.healthBarOpacity.get(orc) ?? 0) > 0,
+    () => b.game.game.units.some((u) => u.typeName === "archer" && u.x === 1),
+  );
+  ok(last > 0, "the bar shows");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's gone");
+});
+
+test("the next action waits for the whole of the last: a hit's damage number, floating till it's gone", async () => {
+  const turn = await homeTurn(hitThenWalk);
+  const b = await awayBoard(STANDARD, {}, [], FLYOUT_ART);
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => frame.flyouts.length > 0,
+    () => b.game.game.units.some((u) => u.typeName === "archer" && u.x === 1),
+  );
+  ok(last > 0, "the number floats");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's gone");
+});
+
+test("the next action waits for the whole of the last: a free deploy's +AP effect, playing till it's done", async () => {
+  const freeDeploy = { hand: ["scout"], deployZone: ZONE };
+  const turn = await homeTurn(
+    (game) => {
+      play(game, 0, 0, 2);
+      game.handleTileClick(2, 2);
+      game.handleTileClick(1, 2);
+    },
+    WITH_ARCHER_IN_ZONE,
+    freeDeploy,
+  );
+  const b = await awayBoard(WITH_ARCHER_IN_ZONE, freeDeploy);
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => frame.castEffects.length > 0,
+    () => b.game.game.units.some((u) => u.typeName === "knight" && u.x === 1),
+  );
+  ok(last > 0, "the effect plays");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's done");
+});
+
+test("the next action waits for the whole of the last: a ninja's swap, till its smoke's blown away", async () => {
+  const turn = await homeTurn((game) => {
+    game.handleTileClick(0, 0);
+    game.handleTileClick(5, 4);
+    game.handleTileClick(0, 0);
+    game.handleTileClick(1, 0);
+  }, DOJO);
+  const b = await awayBoard(DOJO, {}, [], SMOKE_ART);
+  const { start, last } = await pacing(
+    b,
+    turn,
+    (frame) => frame.smokePuffs.length > 0,
+    () => b.game.game.units.some((u) => u.typeName === "knight" && u.x === 1),
+  );
+  ok(last > 0, "the smoke goes up");
+  ok(start > last, "the walk waits for it");
+  ok(start <= last + 2, "and goes as it's gone");
+});
+
+test("the next action waits while a body's still going down: a walk onto one waits out the stomped body's fade", async () => {
+  const turn = await homeTurn(
+    (game) => {
+      game.handleTileClick(2, 2);
+      game.handleTileClick(1, 2);
+      game.handleTileClick(2, 3);
+      game.handleTileClick(1, 3);
+    },
+    [...STANDARD, placed("orc", 1, 2, 1, { knockedOut: true })],
+  );
+  const { game, advance, unit } = await awayBoard([
+    ...STANDARD,
+    placed("orc", 1, 2, 1, { knockedOut: true }),
+  ]);
+  game.prepareReplay(turn);
+  game.startReplay();
+  // 0.3s on the walk, then 0.5s of fading.
+  advance(790);
+  deepEqual(at(unit("archer")), [2, 3]);
+  advance(20);
+  deepEqual(at(unit("archer")), [1, 3]);
+});
+
+// --- an online match's ending ------------------------------------------------
+
+/** The units' art, and the won match's burst's. */
+const MATCH_ART = { ...PUPPET_ART, "test/match.png": { w: 10, h: 10 } };
+
+test("an online board loads a match's celebration before play starts, and a challenge's board a challenge's", async () => {
+  const fetched = recordFetches();
+  const loaded = (path: string) =>
+    fetched.some((url) => url.endsWith(`/${path}.Puppet`));
+  await board(STANDARD, {}, {}, [], {}, [], { submit: "ready" });
+  ok(loaded("Effects/Victory01"), "a won match's burst");
+  ok(loaded("Effects/VictoryTextProgrammatic"), "and banner");
+  ok(loaded("Effects/Defeated01"), "a lost one's");
+  equal(loaded("Effects/VictoryChallenge01"), false, "not a challenge's");
+  fetched.length = 0;
+  await board();
+  ok(loaded("Effects/VictoryChallenge01"));
+  equal(loaded("Effects/Victory01"), false);
+});
+
+test("a match won (endMatch): its own burst goes up with its theme and the board's music stops, the winner's units cheer and the loser's slump - and it beats no challenge, nor locks the board", async () => {
+  const { game, frames, unit, clip, advance } = await board(
+    WINNABLE,
+    {},
+    {},
+    [],
+    MATCH_ART,
+    ["knight", "archer", "orc"],
+    { submit: "waiting", player: 1 },
+  );
+  game.endMatch("victory");
+  equal(game.game.gameOver, "victory");
+  advance(10);
+  // Its puppets are filled in once their load settles.
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(10);
+  equal(pictureOf(frames.at(-1)!.gameOverEffects[0]!.pose), "match-hd.png");
+  ok(heard(THEME));
+  ok(stopped.some(isFile(FIELD)));
+  // The away side (the player's) won.
+  equal(clip(unit("orc")), "Cheer");
+  equal(clip(unit("knight")), "Defeated");
+  equal(isCompleted("test"), false);
+  equal(game.boardLocked, false);
+});
+
+test("a match lost: the defeat's burst, and it's the other side cheering", async () => {
+  const { game, frames, unit, clip, advance } = await board(
+    WINNABLE,
+    {},
+    {},
+    [],
+    MATCH_ART,
+    ["knight", "archer", "orc"],
+    { submit: "waiting", player: 1 },
+  );
+  game.endMatch("defeat");
+  advance(10);
+  await new Promise((resolve) => setImmediate(resolve));
+  advance(10);
+  equal(pictureOf(frames.at(-1)!.gameOverEffects[0]!.pose), "body-hd.png");
+  equal(clip(unit("knight")), "Cheer");
+  equal(clip(unit("orc")), "Defeated");
+});
+
+test("a finished game's ending waits for its last turn to play back, then goes up - at once if it's fast-forwarded", async () => {
+  const turn = await homeTurn(twoWalks);
+  const { game, advance } = await awayBoard(
+    STANDARD,
+    {},
+    ["knight", "archer"],
+    MATCH_ART,
+  );
+  game.prepareReplay(turn);
+  game.endMatch("defeat");
+  equal(game.game.gameOver, null, "not set up to play");
+  game.startReplay();
+  advance(310);
+  equal(game.game.gameOver, null, "nor playing");
+  advance(310);
+  equal(game.replaying, false);
+  equal(game.game.gameOver, "defeat", "but once it's played");
+  // Started on the next frame, filled in once its puppets' load settles.
+  advance(10);
+  await new Promise((resolve) => setImmediate(resolve));
+  equal(advance(10).gameOverEffects.length, 1);
+
+  const skipped = await awayBoard();
+  skipped.game.prepareReplay(turn);
+  skipped.game.endMatch("victory");
+  skipped.game.startReplay();
+  skipped.game.skipReplay();
+  equal(skipped.game.game.gameOver, "victory");
 });
 
 // --- big-attack banners ------------------------------------------------------
@@ -11806,7 +13316,14 @@ test("a rack tile whose rest and pick-up clips have no length holds their openin
 });
 
 test("a door whose Idle has no length holds its opening frame", async () => {
-  const tf2: CivInfo = { name: "tf2a", id: 9, actionsPerTurn: 5, deck: [] };
+  const tf2: CivInfo = {
+    name: "tf2a",
+    id: 9,
+    actionsPerTurn: 5,
+    emblem: "",
+    symbol: "",
+    deck: [],
+  };
   const { advance } = await board(
     STANDARD,
     {},
@@ -13811,6 +15328,41 @@ test("an icon wears the colours of the side carrying it", async () => {
     const maskOf = (u: Unit) => frame.helperIcons.get(u.id)![0]!.pose[1]!.image;
     ok(maskOf(b.unit("knight")));
     notEqual(maskOf(b.unit("knight")), maskOf(b.unit("orc")));
+  } finally {
+    await colours("<PlayerColors><home/><away/></PlayerColors>");
+  }
+});
+
+test("the away player's rack tiles wear the away side's colours, the same as their units on the board", async () => {
+  const colours = async (xml: string) => {
+    const ours = globalThis.fetch;
+    mockFetch(() => xml);
+    try {
+      await loadPlayerColors("colors.xml");
+    } finally {
+      globalThis.fetch = ours;
+    }
+  };
+  await colours(`<PlayerColors>
+    <home><color name="Blue" red="45" green="130" blue="200"/></home>
+    <away><color name="Red" red="234" green="50" blue="50"/></away>
+  </PlayerColors>`);
+  try {
+    const b = await board(
+      [placed("knight", 2, 2), placed("knight", 6, 2, 1)],
+      {},
+      { hand: ["knight"] },
+      [],
+      { ...PUPPET_ART, "test/body_Color.png": { w: 10, h: 10 } },
+      ["knight"],
+      { player: 1 },
+    );
+    const frame = b.advance(0);
+    const [home, away] = b.game.game.units;
+    const maskOf = (pose: PuppetPose | undefined) => pose![1]!.image;
+    ok(maskOf(frame.handPoses.get(0)));
+    equal(maskOf(frame.handPoses.get(0)), maskOf(frame.poses.get(away!.id)));
+    notEqual(maskOf(frame.handPoses.get(0)), maskOf(frame.poses.get(home!.id)));
   } finally {
     await colours("<PlayerColors><home/><away/></PlayerColors>");
   }

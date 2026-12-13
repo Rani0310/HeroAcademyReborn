@@ -40,10 +40,15 @@ test("a reply relayed from signed-in.html reaches the game's waiting sign-in ove
       listen: () => new BroadcastChannel(SIGN_IN_CHANNEL),
       fetch: (async (url: string) =>
         url.endsWith("/token")
-          ? Response.json({ access_token: "at-1" })
+          ? Response.json({
+              access_token: "at-1",
+              refresh_token: "rt-1",
+              expires_in: 3600,
+            })
           : Response.json({ sub: "id-1", nickname: "Ada_99" })) as typeof fetch,
       server: "https://auth.example.com",
       returnAddress: "https://play.example.com/signed-in.html",
+      now: () => 0,
     },
     "sign-in",
   );
@@ -62,6 +67,7 @@ test("a reply relayed from signed-in.html reaches the game's waiting sign-in ove
   deepEqual(await pending, {
     ok: true,
     player: { id: "id-1", nickname: "Ada_99" },
+    tokens: { access: "at-1", refresh: "rt-1", expiresAt: 3600_000 },
   });
 });
 

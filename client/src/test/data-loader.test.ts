@@ -1,5 +1,6 @@
 import { test, afterEach } from "node:test";
 import { equal, deepEqual, ok, rejects } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   loadDatabase,
@@ -16,6 +17,7 @@ import {
   loadProjectiles,
   loadSettings,
   loadPuzzle,
+  loadGameBoards,
   loadChallengeCategories,
   DEFAULT_REVIVE_MULTIPLIER,
 } from "../data-loader.js";
@@ -925,11 +927,13 @@ test("loadPremiumTileInfo: type lowercased -> overlay + activation sound, skips 
 
 // --- civs.xml --------------------------------------------------------------
 
-test("loadCivs: per-faction info, deck allocation, and an actionsPerTurn fallback", async () => {
+test("loadCivs: per-faction info, its emblem and symbol, deck allocation, and an actionsPerTurn fallback", async () => {
   restore = mockFetch({
     "c.xml": `<civs>
       <civ name="humans" ID="0">
         <actionsPerTurn>5</actionsPerTurn>
+        <largeEmblemImage>UI/Hum-Emblem-hd.png</largeEmblemImage>
+        <emblemImage>UI/HUM-Symbol-hd.png</emblemImage>
         <tileAllocation>
           <tile name="knight">2</tile>
           <tile name="ninja">1</tile>
@@ -943,13 +947,18 @@ test("loadCivs: per-faction info, deck allocation, and an actionsPerTurn fallbac
     name: "humans",
     id: 0,
     actionsPerTurn: 5,
+    emblem: "UI/Hum-Emblem-hd.png",
+    symbol: "UI/HUM-Symbol-hd.png",
     deck: ["knight", "knight", "ninja"],
   });
-  // No <tileAllocation> at all -> an empty deck, not a failure.
+  // No <tileAllocation> at all -> an empty deck, not a failure; no emblem
+  // or symbol, none.
   deepEqual(civs.get("orcs"), {
     name: "orcs",
     id: 1,
     actionsPerTurn: 5,
+    emblem: "",
+    symbol: "",
     deck: [],
   });
 });
@@ -1252,6 +1261,117 @@ test("loadPuzzle: a board with no <Art> at all yields null boardArt", async () =
   });
   const p = await loadPuzzle("p.xml");
   equal(p.boardArt, null);
+});
+
+// --- gameboards.xml: the boards a match is played on ----------------------
+
+test("loadGameBoards: every <board> in the file's order, each read as a puzzle's board is", async () => {
+  restore = mockFetch({
+    "gameboards.xml": `<gameboards>
+      <board>
+        <Art gridOffsetX="-3.0" gridOffsetY="1.0">GameBoard03.pvr</Art>
+        <deployZone><tile x="0" y="1"/><tile x="0" y="3"/></deployZone>
+        <premiumTiles>
+          <premiumTile type="Power" x="2" y="3"/>
+          <!-- <premiumTile type="Speed" x="3" y="0"/> -->
+          <premiumTile type="SendTrain" x="1" y="3" linkTarget="3"/>
+        </premiumTiles>
+        <preplace name="MediumCrystal" x="2" y="0" player ="0" victoryHealthPool="true"/>
+        <preplace name="MediumCrystal" x="6" y="4" player ="1" victoryHealthPool="true"/>
+      </board>
+      <board>
+        <Art>DwarfGameBoard.pvr</Art>
+      </board>
+    </gameboards>`,
+  });
+
+  const crystal = {
+    name: "MediumCrystal",
+    healthFraction: 1,
+    knockedOut: false,
+    enraged: false,
+    victoryHealthPool: true,
+    equip: [],
+  };
+  deepEqual(await loadGameBoards("gameboards.xml"), [
+    {
+      boardArt: { file: "GameBoard03", gridOffsetX: -3, gridOffsetY: 1 },
+      // The file lists the first player's zone only - GameController
+      // mirrors it for the other side.
+      deployZone: [
+        { x: 0, y: 1, player: 0 },
+        { x: 0, y: 3, player: 0 },
+      ],
+      // A commented-out square stays out.
+      premiumTiles: [
+        { type: "Power", x: 2, y: 3 },
+        { type: "SendTrain", x: 1, y: 3, linkTarget: 3 },
+      ],
+      preplace: [
+        { ...crystal, x: 2, y: 0, player: 0 },
+        { ...crystal, x: 6, y: 4, player: 1 },
+      ],
+    },
+    {
+      boardArt: { file: "DwarfGameBoard", gridOffsetX: 0, gridOffsetY: 0 },
+      deployZone: [],
+      premiumTiles: [],
+      preplace: [],
+    },
+  ]);
+});
+
+test("loadGameBoards: the shipped file's seven boards, each with both sides' crystals and a deploy zone", async () => {
+  const file = "HeroAcademySteam/data/gameboards.xml";
+  restore = mockFetch({
+    [file]: readFileSync(
+      decodeURIComponent(new URL(`../../../${file}`, import.meta.url).pathname),
+      "utf8",
+    ),
+  });
+
+  const boards = await loadGameBoards(file);
+  deepEqual(
+    boards.map((board) => board.boardArt?.file),
+    [
+      "GameBoard03",
+      "GameBoard02",
+      "GameBoard",
+      "DwarfGameBoard",
+      "OrcGameBoard",
+      "GameBoard_TF2",
+      "GameBoard_Shaolin",
+    ],
+  );
+  for (const [index, board] of boards.entries()) {
+    // Every unit on a match board is a crystal in its side's victory pool,
+    // and both sides have the same number.
+    const side = (player: number) =>
+      board.preplace.filter((p) => p.player === player);
+    ok(
+      board.preplace.every((p) => /Crystal$/.test(p.name)),
+      `board ${index}`,
+    );
+    ok(
+      board.preplace.every((p) => p.victoryHealthPool),
+      `board ${index}`,
+    );
+    ok(side(0).length > 0, `board ${index}`);
+    equal(side(0).length, side(1).length, `board ${index}`);
+    equal(board.deployZone.length, 2, `board ${index}`);
+  }
+  // The Dwarf board's Speed and VictoryDamageSubtract squares are
+  // commented out in the file.
+  deepEqual(
+    boards[3]!.premiumTiles.map((tile) => tile.type),
+    [
+      "Power",
+      "VictoryDamageAdd",
+      "VictoryDamageAdd",
+      "Teleporter",
+      "Teleporter",
+    ],
+  );
 });
 
 // --- challengesCategories.xml: the challenge menu's divisions -------------

@@ -14,6 +14,10 @@ export interface CivInfo {
   name: string;
   id: number;
   actionsPerTurn: number;
+  /** Its `<largeEmblemImage>`, under data/ ("UI/Hum-Emblem-hd.png"): the team picker's emblem. Empty if it has none. */
+  emblem: string;
+  /** Its `<emblemImage>`, under data/ ("UI/HUM-Symbol-hd.png"): the small symbol a games list row shows for a player's team. Empty if it has none. */
+  symbol: string;
   /**
    * Every tile this civ's deck holds, expanded from its `<tileAllocation>`
    * (3 knights, 3 archers, ... 28 in all for the humans) - one entry per
@@ -395,6 +399,16 @@ export interface PuzzleData {
   deployZone: { x: number; y: number; player: number }[];
   script: PuzzleScript;
 }
+
+/**
+ * One of gameboards.xml's boards, which a two-player match is played on:
+ * the same `<board>` a puzzle file has, read by the same parser (see
+ * data-loader.ts's loadGameBoards).
+ */
+export type GameBoard = Pick<
+  PuzzleData,
+  "boardArt" | "preplace" | "premiumTiles" | "deployZone"
+>;
 
 /**
  * One pack of challenges from challengesCategories.xml - the "Meet the

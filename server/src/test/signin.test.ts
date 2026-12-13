@@ -113,6 +113,8 @@ describe("signing in", () => {
     return (await response.json()) as {
       id_token: string;
       access_token: string;
+      refresh_token: string;
+      expires_in: number;
     };
   }
 
@@ -214,6 +216,57 @@ describe("signing in", () => {
       sub: ada.id,
       nickname: "Ada_99",
     });
+  });
+
+  it("gives the game an access token that opens the player's games, from the game's own site", async () => {
+    const browser = new Browser(base);
+    const { verifier, address } = await signInPage(browser);
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    const tokens = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    const response = await fetch(`${base}/games`, {
+      headers: {
+        authorization: `Bearer ${tokens.access_token}`,
+        origin: new URL(TEST_REDIRECT_URI).origin,
+      },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get("access-control-allow-origin"),
+      new URL(TEST_REDIRECT_URI).origin,
+    );
+    assert.deepEqual(await response.json(), { games: [], version: 0 });
+
+    // And starts one, against another player, with one of civs.xml's
+    // teams, on one of gameboards.xml's seven boards.
+    const opponent = await createAccount(db, {
+      email: "grace@example.com",
+      nickname: "Grace_H",
+      password: "correct horse",
+      confirmPassword: "correct horse",
+    });
+    assert.ok(opponent.ok);
+    const started = await fetch(`${base}/games`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+      body: JSON.stringify({ opponent: "Grace_H", team: "shaolin" }),
+    });
+    assert.equal(started.status, 201);
+    const { game } = (await started.json()) as {
+      game: { board: number; players: unknown[] };
+    };
+    assert.ok(
+      Number.isInteger(game.board) && game.board >= 0 && game.board < 7,
+    );
+    assert.deepEqual(game.players, [
+      { seat: 0, nickname: "Ada_99", team: "shaolin" },
+      { seat: 1, nickname: "Grace_H", team: null },
+    ]);
   });
 
   it("lets the game learn the email, marked unverified, when it asks", async () => {
@@ -482,6 +535,69 @@ describe("signing in", () => {
     );
     // Stored for the clock tolerance past the grant's own expiry.
     near(Number(rows[0].life), 14 * DAY + 15);
+    const refresh = await db.query<{ life: number }>(
+      `SELECT extract(epoch FROM expires_at - now()) AS life FROM oidc_payloads
+       WHERE model = 'RefreshToken' AND id = $1`,
+      [tokens.refresh_token],
+    );
+    near(Number(refresh.rows[0].life), 14 * DAY + 15);
+  });
+
+  it("keeps the game signed in: a refresh token trades for a fresh pair, each one only once", async () => {
+    const browser = new Browser(base);
+    const { verifier, address } = await signInPage(browser);
+    const submitted = await browser.post(`${address}/sign-in`, {
+      email: ADA.email,
+      password: ADA.password,
+    });
+    const first = await tokensFor(
+      (await browser.follow(submitted)).leftFor,
+      verifier,
+    );
+    assert.equal(typeof first.refresh_token, "string");
+
+    /** Trades `refreshToken` at /token from the game's site, as the game does. */
+    const renew = (refreshToken: string) =>
+      fetch(`${base}/token`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          origin: new URL(TEST_REDIRECT_URI).origin,
+        },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id: GAME_CLIENT_ID,
+        }),
+      });
+    const renewed = await renew(first.refresh_token);
+    assert.equal(renewed.status, 200);
+    assert.equal(
+      renewed.headers.get("access-control-allow-origin"),
+      new URL(TEST_REDIRECT_URI).origin,
+    );
+    const second = (await renewed.json()) as {
+      access_token: string;
+      refresh_token: string;
+      expires_in: number;
+    };
+    assert.equal(second.expires_in, 60 * 60);
+    assert.notEqual(second.access_token, first.access_token);
+    assert.notEqual(second.refresh_token, first.refresh_token);
+    assert.deepEqual(await userinfo(second.access_token), {
+      sub: ada.id,
+      nickname: "Ada_99",
+    });
+
+    // The old one's spent. Using it again, as someone who stole it would,
+    // ends the whole sign-in: the new one stops working too.
+    const replayed = await renew(first.refresh_token);
+    assert.equal(replayed.status, 400);
+    assert.equal(
+      ((await replayed.json()) as { error: string }).error,
+      "invalid_grant",
+    );
+    assert.equal((await renew(second.refresh_token)).status, 400);
   });
 
   it("sends the player back to the game, refused, when they cancel", async () => {
