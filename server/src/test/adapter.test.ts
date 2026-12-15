@@ -1,8 +1,12 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AdapterPayload } from "oidc-provider";
-import { GRANTABLE_MODELS, postgresAdapter } from "../adapter.js";
-import { openDatabase, type Database } from "../database.js";
+import {
+  GRANTABLE_MODELS,
+  postgresAdapter,
+  REMEMBERED_MODEL,
+} from "../adapter.js";
+import { openDatabase, type Database, type Row } from "../database.js";
 import { migrate } from "../migrations.js";
 import { startTestDatabase, type TestDatabase } from "./test-utils.js";
 
@@ -196,6 +200,151 @@ describe("postgresAdapter", () => {
     }
     assert.ok(await adapter("Interaction").find("i1"));
     assert.ok(await adapter("Grant").find("g1"));
+  });
+
+  describe("remembering access tokens (so a game left open asks the database nothing)", () => {
+    /**
+     * A fresh adapter (remembering nothing yet) on `db`, counting what's
+     * asked of it; `before` runs ahead of each query, and a query `fails`
+     * picks out is refused.
+     */
+    const counted = ({
+      before = async () => {},
+      fails = () => false,
+    }: {
+      before?: (text: string, params?: unknown[]) => Promise<void>;
+      fails?: (text: string) => boolean;
+    } = {}) => {
+      const seen = { queries: 0 };
+      const counting: Database = {
+        ...db,
+        query: async <R extends Row>(text: string, params?: unknown[]) => {
+          seen.queries++;
+          if (fails(text)) throw new Error("The database went away");
+          const result = await db.query<R>(text, params);
+          await before(text, params);
+          return result;
+        },
+      };
+      return { seen, adapter: postgresAdapter(counting, TOLERANCE) };
+    };
+
+    it("remembers the access tokens it finds: found again from memory, as a copy - but not other kinds, nor a token it didn't find", async () => {
+      const { seen, adapter } = counted();
+      const payload: AdapterPayload = { kind: "AccessToken", grantId: "g1" };
+      await adapter(REMEMBERED_MODEL).upsert("t1", payload, 60);
+      await adapter("Session").upsert("s1", { uid: "u1" }, 60);
+      seen.queries = 0;
+      assert.deepEqual(await adapter(REMEMBERED_MODEL).find("t1"), payload);
+      const remembered = await adapter(REMEMBERED_MODEL).find("t1");
+      assert.deepEqual(remembered, payload);
+      remembered!.grantId = "changed by whoever found it";
+      assert.deepEqual(await adapter(REMEMBERED_MODEL).find("t1"), payload);
+      assert.equal(seen.queries, 1, "looked up once");
+      assert.equal(adapter.remembered(), 1);
+
+      await adapter("Session").find("s1");
+      await adapter("Session").find("s1");
+      await adapter(REMEMBERED_MODEL).find("nope");
+      await adapter(REMEMBERED_MODEL).find("nope");
+      assert.equal(seen.queries, 5);
+      assert.equal(adapter.remembered(), 1);
+      assert.equal(REMEMBERED_MODEL, "AccessToken");
+    });
+
+    it("forgets a token stored again, consumed or destroyed, and every token of a grant revoked through any kind's adapter - and only those", async () => {
+      const { seen, adapter } = counted();
+      const tokens = adapter(REMEMBERED_MODEL);
+      for (const [id, grantId] of [
+        ["t1", "g1"],
+        ["t2", "g2"],
+        ["t3", "g2"],
+        ["t4", "g4"],
+      ]) {
+        await tokens.upsert(id!, { grantId }, 60);
+        await tokens.find(id!);
+      }
+      await tokens.upsert("t1", { grantId: "g1", scope: "new" }, 60);
+      assert.equal((await tokens.find("t1"))?.scope, "new");
+      await tokens.consume("t1");
+      assert.equal(typeof (await tokens.find("t1"))?.consumed, "number");
+      await tokens.destroy("t1");
+      assert.equal(await tokens.find("t1"), undefined);
+      await adapter("RefreshToken").revokeByGrantId("g2");
+      assert.equal(await tokens.find("t2"), undefined);
+      assert.equal(await tokens.find("t3"), undefined);
+      // The rest stay remembered, whatever else is written.
+      await adapter("Session").upsert("t4", { uid: "u4" }, 60);
+      await adapter("Session").destroy("t4");
+      seen.queries = 0;
+      assert.deepEqual(await tokens.find("t4"), { grantId: "g4" });
+      assert.equal(seen.queries, 0);
+    });
+
+    it("forgets a token even when changing it fails: the change may have gone through", async () => {
+      let failing = false;
+      const { seen, adapter } = counted({ fails: () => failing });
+      const tokens = adapter(REMEMBERED_MODEL);
+      await tokens.upsert("t1", { grantId: "g1" }, 60);
+      for (const change of [
+        () => tokens.upsert("t1", { grantId: "g1" }, 60),
+        () => tokens.consume("t1"),
+        () => tokens.destroy("t1"),
+        () => tokens.revokeByGrantId("g1"),
+      ]) {
+        await tokens.find("t1");
+        failing = true;
+        await assert.rejects(change(), /went away/);
+        failing = false;
+        const asked = seen.queries;
+        await tokens.find("t1");
+        assert.equal(seen.queries, asked + 1, String(change));
+      }
+    });
+
+    it("doesn't remember what a change replaced while it was looking", async () => {
+      let racing = true;
+      const { adapter } = counted({
+        before: async (text) => {
+          if (racing && text.startsWith("SELECT")) {
+            racing = false;
+            await adapter(REMEMBERED_MODEL).upsert("t1", { scope: "new" }, 60);
+          }
+        },
+      });
+      const tokens = adapter(REMEMBERED_MODEL);
+      await tokens.upsert("t1", { scope: "old" }, 60);
+      assert.equal((await tokens.find("t1"))?.scope, "old", "as it was found");
+      assert.equal((await tokens.find("t1"))?.scope, "new");
+    });
+
+    it("runs a remembered token out when the database's copy runs out (never, for one stored to last), letting go of those run out as another's remembered", async () => {
+      const { seen, adapter } = counted();
+      const tokens = adapter(REMEMBERED_MODEL);
+      // Two that run out (tolerance and all) in a moment, one in a minute,
+      // and one never.
+      const moment = 0.2 - TOLERANCE;
+      await tokens.upsert("soon", {}, moment);
+      await tokens.upsert("also-soon", {}, moment);
+      await tokens.upsert("later", {}, 60);
+      await tokens.upsert("forever", {});
+      for (const id of ["soon", "also-soon", "forever"]) await tokens.find(id);
+      assert.equal(adapter.remembered(), 3);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      seen.queries = 0;
+      assert.equal(await tokens.find("soon"), undefined, "run out");
+      assert.equal(seen.queries, 1, "looked up, not taken from memory");
+      assert.equal(adapter.remembered(), 2);
+      await tokens.find("later");
+      assert.equal(
+        adapter.remembered(),
+        2,
+        "also-soon let go, later remembered",
+      );
+      seen.queries = 0;
+      assert.deepEqual(await tokens.find("forever"), {});
+      assert.equal(seen.queries, 0, "never runs out");
+    });
   });
 
   it("lists the same token kinds as oidc-provider's own MemoryAdapter", () => {

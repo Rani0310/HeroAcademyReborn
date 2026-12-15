@@ -55,6 +55,22 @@ export const MAX_TILE_NAME = 64;
  */
 export const GAMES_WAIT_MS = 25_000;
 
+/**
+ * Where each player's games stand (gamesVersion), as last looked up, by the
+ * `changes` their changes are told on (the API and the sweeps share one):
+ * so a game left open, asking again every GAMES_WAIT_MS, asks the database
+ * nothing until something changes - Neon's free plan counts every hour the
+ * database is up. Each change told forgets its players' (tellPlayers).
+ */
+const knownVersions = new WeakMap<EventEmitter, Map<string, number>>();
+
+/** The versions known by `changes`. */
+function versionsKnownBy(changes: EventEmitter): Map<string, number> {
+  let known = knownVersions.get(changes);
+  if (!known) knownVersions.set(changes, (known = new Map()));
+  return known;
+}
+
 export interface GamesApiOptions {
   provider: Provider;
   db: Database;
@@ -78,7 +94,8 @@ export interface GamesApiOptions {
    * Where a change to a game says so, by each of its players' accounts, to
    * their requests waiting on their games: the same one the sweeps tell
    * (startGameSweeps), so a game timing out reaches them too. This
-   * server's own: requests to another copy of it wouldn't hear.
+   * server's own: requests to another copy of it wouldn't hear, nor would
+   * it know their games had moved on (knownVersions).
    */
   changes: EventEmitter;
 }
@@ -161,6 +178,7 @@ export function createGamesApi({
       headers?: Record<string, string>,
     ) => send(status, { error, message }, headers);
     const tell = (id: string) => tellPlayers(db, changes, id);
+    const known = versionsKnownBy(changes);
     /** An invitation to game `id` answered: the game as it now stands (and its players told), or why it couldn't be. */
     const answer = async (result: AnswerResult, id: string) => {
       if (result.ok) {
@@ -255,30 +273,43 @@ export function createGamesApi({
           refuse(400, "bad-request", "That isn't a point to wait past.");
           return;
         }
-        // Listening before looking, so a change in between isn't missed;
-        // and an answer sent now ends the wait with it (waitForChange).
-        const wait =
-          after === null
-            ? null
-            : waitForChange(changes, accountId, waitMs, response);
         // Where they stand first: the games can only be newer.
         const games = async () => {
           const version = await gamesVersion(db, accountId);
           return { games: await listGames(db, accountId), version };
         };
-        const now = await games();
-        if (after === null || now.version > Number(after)) {
-          send(200, now);
+        if (after === null) {
+          send(200, await games());
           return;
         }
-        // The player gave up waiting: nothing to say.
-        if (!(await wait!.done)) return;
-        const later = await games();
-        if (later.version > Number(after)) send(200, later);
-        else {
-          response.writeHead(204, { "cache-control": "no-store", ...cors });
-          response.end();
+        const past = Number(after);
+        // Listening before looking, so a change in between isn't missed;
+        // and an answer sent now ends the wait with it (waitForChange).
+        const wait = waitForChange(changes, accountId, waitMs, response);
+        // Known to be no further on, nothing to look up: just wait.
+        const standing = known.get(accountId);
+        if (standing === undefined || standing > past) {
+          const now = await games();
+          if (now.version > past) {
+            send(200, now);
+            return;
+          }
+          // Not if a change was told while looking: it may not be in it.
+          if (!wait.told) known.set(accountId, now.version);
         }
+        const ended = await wait.done;
+        // The player gave up waiting: nothing to say.
+        if (ended === "gone") return;
+        if (ended === "changed") {
+          const later = await games();
+          if (later.version > past) {
+            send(200, later);
+            return;
+          }
+        }
+        // Nothing told in all that time: nothing's changed.
+        response.writeHead(204, { "cache-control": "no-store", ...cors });
+        response.end();
         return;
       }
 
@@ -403,13 +434,29 @@ export function createGamesApi({
   };
 }
 
-/** Tells everyone playing in game `id` it's changed - their waits on their games. */
+/**
+ * Tells everyone playing in game `id` it's changed - their waits on their
+ * games - forgetting where their games stood. If who they are can't be
+ * looked up, where everyone's stood is forgotten instead: their next wait
+ * looks again rather than wait on a change it was never told of.
+ */
 async function tellPlayers(
   db: Queryable,
   changes: EventEmitter,
   id: string,
 ): Promise<void> {
-  for (const account of await playersOf(db, id)) changes.emit(account);
+  const known = versionsKnownBy(changes);
+  let players: string[];
+  try {
+    players = await playersOf(db, id);
+  } catch (error) {
+    known.clear();
+    throw error;
+  }
+  for (const account of players) {
+    known.delete(account);
+    changes.emit(account);
+  }
 }
 
 /**
@@ -464,31 +511,42 @@ export function startGameSweeps({
 
 /**
  * Waits for a change to `accountId`'s games to be told on `changes`, or
- * `ms` to pass: `done` resolves true then, or false if `response` closes
- * first - the player stopped waiting, or it was answered some other way (a
- * response closes once it's sent).
+ * `ms` to pass: `done` resolves "changed" or "timed-out" then, or "gone"
+ * if `response` closes first - the player stopped waiting, or it was
+ * answered some other way (a response closes once it's sent). `told` says,
+ * as soon as it's so, that a change was told.
  */
 function waitForChange(
   changes: EventEmitter,
   accountId: string,
   ms: number,
   response: ServerResponse,
-): { done: Promise<boolean> } {
-  let finish!: (stillThere: boolean) => void;
-  const done = new Promise<boolean>((resolve) => (finish = resolve));
-  const end = (stillThere: boolean) => {
+): { done: Promise<WaitEnd>; readonly told: boolean } {
+  let finish!: (how: WaitEnd) => void;
+  const done = new Promise<WaitEnd>((resolve) => (finish = resolve));
+  let told = false;
+  const end = (how: WaitEnd) => {
+    told = how === "changed";
     clearTimeout(timer);
     changes.off(accountId, woken);
     response.off("close", gone);
-    finish(stillThere);
+    finish(how);
   };
-  const woken = () => end(true);
-  const gone = () => end(false);
-  const timer = setTimeout(woken, ms);
+  const woken = () => end("changed");
+  const gone = () => end("gone");
+  const timer = setTimeout(() => end("timed-out"), ms);
   changes.on(accountId, woken);
   response.on("close", gone);
-  return { done };
+  return {
+    done,
+    get told() {
+      return told;
+    },
+  };
 }
+
+/** How a wait for a change ended. */
+type WaitEnd = "changed" | "timed-out" | "gone";
 
 /**
  * The account an `Authorization: Bearer <token>` header's access token was
