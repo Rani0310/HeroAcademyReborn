@@ -425,11 +425,14 @@ export function createGamesApi({
         );
       }
     } catch (error) {
-      // Something unexpected (the database went away): log it and say so.
-      // Every answer above is sent as its handler's last act, so nothing
-      // has been sent yet.
+      // Something unexpected (the database went away): log it and say so -
+      // unless it was telling the players, which comes after the answer.
+      // Nothing more can be sent then: trying would throw, out of reach of
+      // anything that catches it, and take the whole server down.
       console.error("Games request failed:", error);
-      refuse(500, "server-error", "Something went wrong on the server.");
+      if (!response.headersSent) {
+        refuse(500, "server-error", "Something went wrong on the server.");
+      }
     }
   };
 }

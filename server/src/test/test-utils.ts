@@ -20,7 +20,7 @@ export interface TestDatabase {
 export async function startTestDatabase(): Promise<TestDatabase> {
   const pglite = await PGlite.create();
   const server = new PGLiteSocketServer({
-    db: pglite,
+    db: oneQueryAtATime(pglite),
     port: 0,
     maxConnections: 50,
   });
@@ -33,6 +33,46 @@ export async function startTestDatabase(): Promise<TestDatabase> {
       await pglite.close();
     },
   };
+}
+
+/** The extended query protocol's messages before its Sync: Parse, Bind, Describe, Execute, Close, Flush. */
+const MID_QUERY = new Set([..."PBDECH"].map((type) => type.charCodeAt(0)));
+
+/**
+ * `pglite`, served so one connection's query can't be cut into by
+ * another's. PGlite is a single database session that every connection to
+ * the socket server shares - its one unnamed prepared statement included
+ * - and the server queues each protocol message on its own, keeping one
+ * connection's messages together only while a transaction is open. So
+ * any query with parameters (Parse, Bind, ..., Sync) could have another
+ * connection's Parse land between its own Parse and Bind, and fail with
+ * "bind message supplies 7 parameters, but prepared statement "" requires
+ * 2" - seen once in the suite, and every time when big queries race. This
+ * says PGlite is in a transaction from a query's first message until its
+ * Sync as well, which the queue already answers by taking only that
+ * connection's messages meanwhile.
+ */
+function oneQueryAtATime(pglite: PGlite): PGlite {
+  let midQuery = false;
+  return new Proxy(pglite, {
+    get(target, key) {
+      if (key === "isInTransaction") {
+        return () => midQuery || target.isInTransaction();
+      }
+      if (key === "execProtocolRawStream") {
+        return (
+          message: Uint8Array,
+          options: Parameters<PGlite["execProtocolRawStream"]>[1],
+        ) => {
+          midQuery = MID_QUERY.has(message[0]!);
+          return target.execProtocolRawStream(message, options);
+        };
+      }
+      // Everything else as PGlite's own, bound to it (it has private fields).
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
 }
 
 /** Keys made once per test file: RSA key generation is slow. */

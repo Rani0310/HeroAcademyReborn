@@ -1425,6 +1425,46 @@ describe("the games API", () => {
     ]);
   });
 
+  it("only logs something going wrong in telling the players, which comes after the answer: nothing more is sent, nothing escapes, and the server stays up", async () => {
+    const failure = new Error("the database went away");
+    let failing = true;
+    base = await serve({
+      db: {
+        ...db,
+        query: async <R extends Row>(text: string, params?: unknown[]) => {
+          if (failing && text.includes("SELECT account_id")) throw failure;
+          return db.query<R>(text, params);
+        },
+      },
+    });
+    const logged = mock.method(console, "error", () => {});
+    // What would otherwise take the whole server down.
+    const escaped: unknown[] = [];
+    const escape = (reason: unknown) => escaped.push(reason);
+    process.on("unhandledRejection", escape);
+    try {
+      const { status } = await start(ada, {
+        opponent: "Bob-the-Brave",
+        team: "humans",
+      });
+      assert.equal(status, 201, "answered before the telling");
+      const deadline = Date.now() + 2000;
+      while (logged.mock.callCount() === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.deepEqual(
+        logged.mock.calls.map((call) => call.arguments),
+        [["Games request failed:", failure]],
+      );
+      assert.deepEqual(escaped, []);
+      failing = false;
+      assert.equal((await call("/games", ada)).status, 200, "still up");
+    } finally {
+      process.off("unhandledRejection", escape);
+    }
+  });
+
   it("deals a new game's rack with the randomness given, from the creator's team's deck", async () => {
     // Always the first tile left in the deck.
     const firstBase = await serve({ random: () => 0 });
