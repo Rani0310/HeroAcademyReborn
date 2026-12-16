@@ -567,14 +567,21 @@ type GameRow = {
 
 type PlayerRow = GamePlayer & { game_id: string };
 
-/** `accountId`'s games: all of them, or just `id`. */
+/**
+ * `accountId`'s games: all of them, or just `id`. Never their boards
+ * (board_state): each is tens of kilobytes, the list asks for every game
+ * at each change, and the database's free plan counts every byte it sends
+ * - openGame reads the one board it needs.
+ */
 async function gamesOf(
   db: Queryable,
   accountId: string,
   id: string | null,
 ): Promise<Game[]> {
   const { rows: games } = await db.query<GameRow>(
-    `SELECT g.*, me.seat AS you
+    `SELECT g.id, g.board, g.creation_method, g.created_at,
+            g.current_turn_player, g.turn_count, g.last_turn_at,
+            g.is_complete, g.outcome, g.winner, me.seat AS you
      FROM games g JOIN game_players me ON me.game_id = g.id
      WHERE me.account_id = $1 AND ($2::text IS NULL OR g.id = $2)
      ORDER BY coalesce(g.last_turn_at, g.created_at) DESC, g.id`,

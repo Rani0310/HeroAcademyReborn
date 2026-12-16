@@ -116,17 +116,21 @@ describe("the games API", () => {
     return created.account;
   }
 
-  /** An access token for `account`, as signing in to the game gives one. */
-  async function tokenFor(account: Account, exp?: number): Promise<string> {
-    const client = await provider.Client.find(GAME_CLIENT_ID);
+  /** An access token for `account`, as signing in to the game (`by` this provider) gives one. */
+  async function tokenFor(
+    account: Account,
+    exp?: number,
+    by: Provider = provider,
+  ): Promise<string> {
+    const client = await by.Client.find(GAME_CLIENT_ID);
     // What signing in leaves behind: the player's grant to the game, and
     // a token under it.
-    const grant = new provider.Grant({
+    const grant = new by.Grant({
       accountId: account.id,
       clientId: GAME_CLIENT_ID,
     });
     grant.addOIDCScope("openid profile");
-    const token = new provider.AccessToken({
+    const token = new by.AccessToken({
       accountId: account.id,
       client: client!,
       grantId: await grant.save(),
@@ -854,6 +858,117 @@ describe("the games API", () => {
     assert.equal(changes.listenerCount(ada.id), 0);
   });
 
+  describe("a game left open, waiting (the database's hours)", () => {
+    /** `db`, counting what's asked of it, and failing whatever `fails` picks out. */
+    const counted = (fails: (text: string) => boolean = () => false) => {
+      const seen = { queries: 0 };
+      const counting: Database = {
+        ...db,
+        query: async <R extends Row>(text: string, params?: unknown[]) => {
+          seen.queries++;
+          if (fails(text)) throw new Error("The database went away");
+          return db.query<R>(text, params);
+        },
+      };
+      return { seen, db: counting };
+    };
+    /** A wait past `after` with `token`, as the game sends it. */
+    const waitWith = async (token: string, after: number) => {
+      const response = await fetch(`${base}/games?after=${after}`, {
+        headers: { origin: GAME_SITE, authorization: `Bearer ${token}` },
+      });
+      const text = await response.text();
+      return {
+        status: response.status,
+        body: text === "" ? undefined : JSON.parse(text),
+      };
+    };
+
+    it("asks the database nothing, not even about the player's token, once it knows where their games stand - until a change to them is told, which it looks up once", async () => {
+      const { seen, db: counting } = counted();
+      // A server of its own, top to bottom, so every lookup is counted.
+      const own = createProvider(readConfig(testEnv(database.url)), counting);
+      base = await serve({ provider: own, db: counting, waitMs: 200 });
+      const token = await tokenFor(ada, undefined, own);
+      assert.equal((await waitWith(token, 0)).status, 204, "Ada has no games");
+      const looked = seen.queries;
+      assert.equal((await waitWith(token, 0)).status, 204);
+      assert.equal(seen.queries, looked, "the second wait asked nothing");
+
+      // Bob invites her while she waits: told, so looked up.
+      const waiting = waitWith(token, 0);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await start(bob, { opponent: "Ada_99", team: "humans" });
+      const told = await waiting;
+      assert.equal(told.status, 200);
+      assert.equal(told.body.games.length, 1);
+      // Waiting on from there: looked up once, then nothing again.
+      assert.equal((await waitWith(token, told.body.version)).status, 204);
+      const again = seen.queries;
+      assert.equal((await waitWith(token, told.body.version)).status, 204);
+      assert.equal(seen.queries, again);
+
+      // Between her waits, Bob invites her again: her next wait looks, and
+      // answers at once.
+      await start(bob, { opponent: "Ada_99", team: "orcs" });
+      // Told once its answer's sent: let the telling finish first.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const between = await waitWith(token, told.body.version);
+      assert.equal(between.status, 200, "looked, not left to time out");
+      assert.equal(between.body.games.length, 2);
+    });
+
+    it("doesn't take where the games stood for where they stand when a change is told while it looks: a wait from before the change still answers at once", async () => {
+      let racing = true;
+      base = await serve({
+        waitMs: 3000,
+        db: {
+          ...db,
+          query: async <R extends Row>(text: string, params?: unknown[]) => {
+            const result = await db.query<R>(text, params);
+            // Just after Ada's wait has seen where her games stand, Bob
+            // invites her.
+            if (racing && /max\(g\.change\)/.test(text)) {
+              racing = false;
+              await start(bob, { opponent: "Ada_99", team: "humans" });
+            }
+            return result;
+          },
+        },
+      });
+      const token = await tokenFor(ada);
+      assert.equal((await waitWith(token, 0)).status, 200);
+      const started = Date.now();
+      const behind = await waitWith(token, 0);
+      assert.equal(behind.status, 200);
+      assert.ok(Date.now() - started < 1000, "at once");
+    });
+
+    it("forgets where everyone's games stood if a change's players can't be looked up, so their next waits look again", async () => {
+      const changes = new EventEmitter();
+      base = await serve({ changes, waitMs: 200 });
+      const { body } = await start(ada, {
+        opponent: "Bob-the-Brave",
+        team: "humans",
+      });
+      await db.query(
+        "UPDATE games SET created_at = now() - interval '8 days' WHERE id = $1",
+        [body.game.id],
+      );
+      const token = await tokenFor(ada);
+      const before = await versionOf(ada);
+      assert.equal((await waitWith(token, before)).status, 204);
+      // The sweep times the game out, but can't say who's playing it.
+      const failed = mock.method(console, "error", () => {});
+      const failing = counted((text) => text.includes("SELECT account_id"));
+      await startGameSweeps({ db: failing.db, changes })();
+      assert.equal(failed.mock.callCount(), 1);
+      const after = await waitWith(token, before);
+      assert.equal(after.status, 200, "looked again, and it's moved on");
+      assert.equal(after.body.games[0].outcome, "timed-out");
+    });
+  });
+
   describe("sweeping the games (startGameSweeps)", () => {
     /** Sets game `id` back to having been made `ago` (an interval) before now. */
     const madeAgo = (id: string, ago: string) =>
@@ -1046,7 +1161,7 @@ describe("the games API", () => {
       db: {
         ...db,
         query: async <R extends Row>(text: string, params?: unknown[]) => {
-          if (/max\(g\.change\)|SELECT g\.\*, me\.seat/.test(text)) {
+          if (/max\(g\.change\)|me\.seat AS you/.test(text)) {
             if (++lookups === 2) {
               await db.query(
                 `UPDATE games SET turn_count = turn_count + 1,
@@ -1308,6 +1423,46 @@ describe("the games API", () => {
       "Games request failed:",
       failure,
     ]);
+  });
+
+  it("only logs something going wrong in telling the players, which comes after the answer: nothing more is sent, nothing escapes, and the server stays up", async () => {
+    const failure = new Error("the database went away");
+    let failing = true;
+    base = await serve({
+      db: {
+        ...db,
+        query: async <R extends Row>(text: string, params?: unknown[]) => {
+          if (failing && text.includes("SELECT account_id")) throw failure;
+          return db.query<R>(text, params);
+        },
+      },
+    });
+    const logged = mock.method(console, "error", () => {});
+    // What would otherwise take the whole server down.
+    const escaped: unknown[] = [];
+    const escape = (reason: unknown) => escaped.push(reason);
+    process.on("unhandledRejection", escape);
+    try {
+      const { status } = await start(ada, {
+        opponent: "Bob-the-Brave",
+        team: "humans",
+      });
+      assert.equal(status, 201, "answered before the telling");
+      const deadline = Date.now() + 2000;
+      while (logged.mock.callCount() === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert.deepEqual(
+        logged.mock.calls.map((call) => call.arguments),
+        [["Games request failed:", failure]],
+      );
+      assert.deepEqual(escaped, []);
+      failing = false;
+      assert.equal((await call("/games", ada)).status, 200, "still up");
+    } finally {
+      process.off("unhandledRejection", escape);
+    }
   });
 
   it("deals a new game's rack with the randomness given, from the creator's team's deck", async () => {
