@@ -310,7 +310,37 @@ describe("games", () => {
       await started(ada, "Bob-the-Brave");
       assert.deepEqual(await listGames(db, cy.id), []);
     });
+
+    it("leaves each game's board in the database", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      await db.query(
+        `UPDATE games SET board_state = '{"seat": 0, "board": {"units": []}}' WHERE id = $1`,
+        [game.id],
+      );
+      const { counted, rows } = rowsSeen(db);
+      assert.equal((await listGames(counted, ada.id)).length, 1);
+      assert.ok(rows.length > 0);
+      assert.ok(rows.every((row) => !("board_state" in row)));
+    });
   });
+
+  /** `db`, recording every row its queries give back. */
+  function rowsSeen(db: Database): {
+    counted: Database;
+    rows: Record<string, unknown>[];
+  } {
+    const rows: Record<string, unknown>[] = [];
+    const counted: Database = {
+      query: async (text, params) => {
+        const result = await db.query(text, params);
+        rows.push(...result.rows);
+        return result as never;
+      },
+      transaction: (work) => db.transaction(work),
+      close: () => db.close(),
+    };
+    return { counted, rows };
+  }
 
   describe("findGame", () => {
     it("finds a game for either of its players, as that player sees it", async () => {
@@ -320,6 +350,18 @@ describe("games", () => {
         ...game,
         you: 1,
       });
+    });
+
+    it("leaves the game's board in the database", async () => {
+      const game = await started(ada, "Bob-the-Brave");
+      await db.query(
+        `UPDATE games SET board_state = '{"seat": 0, "board": {"units": []}}' WHERE id = $1`,
+        [game.id],
+      );
+      const { counted, rows } = rowsSeen(db);
+      assert.ok(await findGame(counted, ada.id, game.id));
+      assert.ok(rows.length > 0);
+      assert.ok(rows.every((row) => !("board_state" in row)));
     });
 
     it("finds nothing for someone not in the game, or for an id that isn't a game", async () => {

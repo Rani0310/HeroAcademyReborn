@@ -1161,7 +1161,7 @@ describe("the games API", () => {
       db: {
         ...db,
         query: async <R extends Row>(text: string, params?: unknown[]) => {
-          if (/max\(g\.change\)|SELECT g\.\*, me\.seat/.test(text)) {
+          if (/max\(g\.change\)|me\.seat AS you/.test(text)) {
             if (++lookups === 2) {
               await db.query(
                 `UPDATE games SET turn_count = turn_count + 1,
