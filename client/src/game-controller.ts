@@ -44,6 +44,7 @@ import {
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
+  expireBodies,
   dropEndOfTurnBuffs,
   noteAction,
   winnerOf,
@@ -1795,8 +1796,9 @@ export class GameController {
    * Units already gone from rules state (`game.units`) that render() keeps
    * drawing: solid until `fadeStartMs`, then playing their Death clip while
    * fading out over DEATH_FADE_SECONDS. That covers a stomped body, whose
-   * stomper lands at `fadeStartMs` (see #stomp), and a `<DiesOnKnockOut/>`
-   * unit, hit at `fadeStartMs` (see #playEventReactions). `lying` says
+   * stomper lands at `fadeStartMs` (see #stomp), a `<DiesOnKnockOut/>`
+   * unit, hit at `fadeStartMs` (see #playEventReactions), and a body whose
+   * time ran out as its side's turn ended (see #expireBodies). `lying` says
    * which pose to hold until then: a body lies there, a unit about to die
    * is still standing.
    */
@@ -5213,13 +5215,15 @@ export class GameController {
 
   /**
    * Ends the player's turn to send it, as the original's end of a turn does
-   * (0x45a030, behind Submit's confirmation): their units' charges grow
+   * (0x45a030, behind Submit's confirmation): their bodies whose time is
+   * up leave the board (#expireBodies), their units' charges grow
    * back (rules' refillCharges), the turn's combo debuffs come off (rules'
    * dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
    * turn: the rack as it stands, the tiles that went back into the chest
    * through the door, the board, and what the turn did (#turnActions).
    */
   endTurnToSend(): Turn {
+    this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
     dropEndOfTurnBuffs(this.game);
     noteAction(this.game, null);
@@ -6350,7 +6354,8 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP, tops
+   * Ends the turn: tops the rack back up from the chest, refreshes AP,
+   * takes the side's bodies whose time is up off (#expireBodies), tops
    * the side's units back up to full charges (rules' refillCharges - a
    * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
    * debuffs off (rules' dropEndOfTurnBuffs) and drops the undo history (a
@@ -6372,6 +6377,7 @@ export class GameController {
     this.#deck = filled.deck;
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
+    this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
     dropEndOfTurnBuffs(this.game);
     // A new turn starts a new list of actions.
@@ -6389,6 +6395,20 @@ export class GameController {
     this.#snapPoolBars();
     this.#refresh();
     return filled.drawn.map((d) => d.tile);
+  }
+
+  /**
+   * Takes the bodies of the side whose turn is ending off the board once
+   * they've lain out their time (rules' expireBodies), each playing its
+   * Death clip while it fades out, from where it lies, as the original's
+   * turn end plays it (anim type 0x15, 0x45a2af) - as a stomped body goes,
+   * minus the stomp.
+   */
+  #expireBodies(): void {
+    for (const unit of expireBodies(this.game, this.game.activePlayer)) {
+      this.#fadingBodies.push({ unit, fadeStartMs: this.#animMs, lying: true });
+      this.#playAnim(unit, "Death");
+    }
   }
 
   /**

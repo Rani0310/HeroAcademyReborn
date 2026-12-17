@@ -125,4 +125,5 @@ export {
   applyMove,
   applyMoveVerbose,
   refillCharges,
+  expireBodies,
 } from "./moves.js";

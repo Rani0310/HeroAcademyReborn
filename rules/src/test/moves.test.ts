@@ -6,6 +6,7 @@ import {
   applyMove,
   applyMoveVerbose,
   refillCharges,
+  expireBodies,
 } from "../moves.js";
 import type { Move } from "../moves.js";
 import {
@@ -385,9 +386,7 @@ test("applyMove: the Shaolin's combo debuffs last the turn, and are gone once it
 test("applyMoveVerbose: a move uses up its mover's onMove buffs - the sandvich - and says so; a knockback doesn't", () => {
   const sandvich = buffSpec({
     name: "tf2-sandwich",
-    effects: [
-      { kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 },
-    ],
+    effects: [{ kind: "modifyStat", stat: "moveRange", mode: "add", value: 2 }],
     consume: "onMove",
   });
   const other = buffSpec({ name: "armor" });
@@ -409,7 +408,10 @@ test("applyMoveVerbose: a move uses up its mover's onMove buffs - the sandvich -
     y: 0,
   });
   const moved = after.units[0]!;
-  deepEqual(moved.buffs.map((b) => b.spec.name), ["armor"]);
+  deepEqual(
+    moved.buffs.map((b) => b.spec.name),
+    ["armor"],
+  );
   deepEqual(events, [
     { type: "buffConsumed", unitId: heavy.id, buffName: "tf2-sandwich" },
   ]);
@@ -439,7 +441,10 @@ test("applyMoveVerbose: a move uses up its mover's onMove buffs - the sandvich -
     { kind: "attack", unitId: soldier.id, targetId: target.id },
   ).units.find((u) => u.id === target.id)!;
   equal(knocked.x, 5, "pushed a square");
-  deepEqual(knocked.buffs.map((b) => b.spec.name), ["tf2-sandwich"]);
+  deepEqual(
+    knocked.buffs.map((b) => b.spec.name),
+    ["tf2-sandwich"],
+  );
 });
 
 test("applyMoveVerbose: an attack's events end with what its victims' spikes did to the attacker", () => {
@@ -477,6 +482,81 @@ test("refillCharges: only the given side's standing units, each back to its own 
     state.units.map((u) => u.charge),
     [1, 2, 0, 0],
   );
+});
+
+test("applyMove: a body lies there through its side's next turn to be revived, and goes as that turn ends", () => {
+  const attacker = createUnit("a", unitStats({ power: 500 }), 0, 1, 1);
+  const victim = createUnit("v", unitStats({ hitpoints: 100 }), 1, 2, 1);
+  let state = gameState([attacker, victim], { ap: 1 });
+
+  state = applyMove(state, {
+    kind: "attack",
+    unitId: attacker.id,
+    targetId: victim.id,
+  });
+  equal(state.activePlayer, 1, "the attack ended the knocker's turn");
+  deepEqual(
+    state.units.map((u) => [u.id, u.knockedOut]),
+    [
+      [attacker.id, false],
+      [victim.id, true],
+    ],
+    "the knocker's turn end leaves the other side's body be",
+  );
+
+  state = applyMove(state, { kind: "endTurn" });
+  deepEqual(
+    state.units.map((u) => u.id),
+    [attacker.id],
+    "its own side let the turn go by",
+  );
+  equal(state.stompCount, 0, "no stomp");
+});
+
+test("applyMove: a unit knocked out again starts its count again", () => {
+  const settings = gameSettings({ knockoutDeathThreshold: 2 });
+  const attacker = createUnit("a", unitStats({ power: 500 }), 0, 1, 1);
+  const victim = createUnit("v", unitStats({ hitpoints: 100 }), 1, 2, 1);
+  victim.koTurns = 1; // revived after lying out one of its turns
+  const state = applyMove(gameState([attacker, victim], { settings }), {
+    kind: "attack",
+    unitId: attacker.id,
+    targetId: victim.id,
+  });
+  deepEqual([state.units[1]!.knockedOut, state.units[1]!.koTurns], [true, 0]);
+});
+
+test("expireBodies: counts only the given side's bodies, and takes off the ones that reach the threshold", () => {
+  const settings = gameSettings({ knockoutDeathThreshold: 2 });
+  const fresh = createUnit("fresh", unitStats(), 0, 1, 1);
+  const lain = createUnit("lain", unitStats(), 0, 2, 1);
+  const standing = createUnit("standing", unitStats(), 0, 3, 1);
+  const enemy = createUnit("enemy", unitStats(), 1, 4, 1);
+  for (const u of [fresh, lain, enemy]) u.knockedOut = true;
+  lain.koTurns = 1;
+  const state = gameState([fresh, lain, standing, enemy], { settings });
+
+  deepEqual(expireBodies(state, 0), [lain]);
+  deepEqual(
+    state.units.map((u) => [u.typeName, u.koTurns]),
+    [
+      ["fresh", 1],
+      ["standing", 0],
+      ["enemy", 0],
+    ],
+  );
+  deepEqual(expireBodies(state, 0), [fresh]);
+  deepEqual(expireBodies(state, 0), [], "nothing left to take");
+});
+
+test("expireBodies: a body from a board saved before units carried the count counts from 0", () => {
+  const body = createUnit("body", unitStats(), 1, 2, 2);
+  body.knockedOut = true;
+  delete (body as Partial<typeof body>).koTurns;
+  const state = gameState([body]);
+
+  deepEqual(expireBodies(state, 1), [body]);
+  equal(body.koTurns, 1);
 });
 
 test("applyMove: a TF2 unit walking onto an enemy body earns back the point the walk cost", () => {

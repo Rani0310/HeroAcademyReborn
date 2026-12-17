@@ -5600,6 +5600,65 @@ test("a knocked-out unit falls when the hit lands and then lies still, the whole
 const opacityIn = (frame: RenderState, unit: { id: number }) =>
   frame.unitOpacity.get(unit.id) ?? 1;
 
+test("ending the turn takes the side's own bodies off, each playing its Death as it fades out; the other side's lie on", async () => {
+  const { game, unit, clip, advance } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("target", 4, 2, 0, { knockedOut: true }),
+      placed("orc", 6, 2, 1, { knockedOut: true }),
+      placed("orc", 7, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    PUPPET_ART,
+    ["target"],
+  );
+  const mine = unit("target");
+  const theirs = game.game.units[2]!;
+  game.endTurn();
+  equal(game.game.units.includes(mine), false, "gone from the game");
+  ok(game.game.units.includes(theirs), "theirs waits for their turn's end");
+  const frame = advance(10);
+  equal(clip(mine), "Death");
+  ok(
+    frame.units.some((u) => u.id === mine.id),
+    "still drawn",
+  );
+  near(opacityIn(advance(240), mine), 0.5, "halfway through its 0.5s fade");
+  equal(
+    advance(260).units.some((u) => u.id === mine.id),
+    false,
+    "and gone from the board",
+  );
+});
+
+test("a turn sent leaves out the sender's bodies whose time ran out, and keeps the other side's", async () => {
+  const { game } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("archer", 3, 3, 0, { knockedOut: true }),
+      placed("orc", 6, 2, 1, { knockedOut: true }),
+      placed("orc", 7, 2, 1),
+    ],
+    {},
+    {},
+    [],
+    {},
+    [],
+    { submit: "ready" },
+  );
+  const sent = game.endTurnToSend().board as unknown as SavedBoard;
+  deepEqual(
+    sent.units.map((u) => [u.typeName, u.player, u.knockedOut]),
+    [
+      ["knight", 0, false],
+      ["orc", 1, true],
+      ["orc", 1, false],
+    ],
+  );
+});
+
 test("several knockouts in one action slow the board once, from the last one's hit", async () => {
   const { game, advance } = await board([
     placed("wizard", 0, 2),

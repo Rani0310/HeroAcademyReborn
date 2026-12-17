@@ -46,6 +46,13 @@ export interface Unit {
   maxHp: number;
   hp: number;
   knockedOut: boolean;
+  /**
+   * How many of its side's turns have ended with it lying knocked out -
+   * the original's entity `+0x40`, which its KO routine zeroes as it
+   * knocks the unit out (FUN_00448ee0, 0x449092) and its turn end counts
+   * up (FUN_0045a160, 0x45a219). See moves.ts expireBodies.
+   */
+  koTurns: number;
   buffs: ActiveBuff[];
   /**
    * Bodies this unit has consumed so far (a `<SoulLeech/>` wraith), at most
@@ -166,6 +173,7 @@ export function createUnit(
     maxHp: stats.hitpoints,
     hp: stats.hitpoints,
     knockedOut: false,
+    koTurns: 0,
     buffs: [],
     soulsConsumed: 0,
     charge: stats.maxCharge,
