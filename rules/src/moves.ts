@@ -183,13 +183,19 @@ export function applyMoveVerbose(
  * turns while in knocked out state before a unit dies for good"), plays
  * its Death (anim type 0x15, 0x45a2af) and puts it on the board's list of
  * the gone. So with the shipped 1, a body lasts its side's one turn to be
- * revived, and goes as that turn ends. Crystals too: the loop doesn't
- * spare them. It's no stomp, so `stompCount` stays as it is.
+ * revived, and goes as that turn ends. It's no stomp, so `stompCount`
+ * stays as it is.
+ *
+ * A destroyed crystal (`<VictoryUnit/>`) stays where it is, by the user's
+ * word from the real game (2026-12-16). The loop above has no crystal test
+ * of its own, but whether a destroyed crystal is in the state it counts
+ * (9) was never checked.
  */
 export function expireBodies(state: GameState, player: number): Unit[] {
   const expired: Unit[] = [];
   for (const unit of state.units) {
     if (unit.player !== player || !unit.knockedOut) continue;
+    if (unit.stats.victoryUnit) continue;
     // A board saved before units carried the count has none: as good as 0.
     unit.koTurns = (unit.koTurns ?? 0) + 1;
     if (unit.koTurns >= state.settings.knockoutDeathThreshold) {

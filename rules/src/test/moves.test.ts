@@ -532,9 +532,12 @@ test("expireBodies: counts only the given side's bodies, and takes off the ones 
   const lain = createUnit("lain", unitStats(), 0, 2, 1);
   const standing = createUnit("standing", unitStats(), 0, 3, 1);
   const enemy = createUnit("enemy", unitStats(), 1, 4, 1);
-  for (const u of [fresh, lain, enemy]) u.knockedOut = true;
+  const crystal = createUnit("crystal", unitStats({ victoryUnit: true }), 0, 5, 1);
+  for (const u of [fresh, lain, enemy, crystal]) u.knockedOut = true;
   lain.koTurns = 1;
-  const state = gameState([fresh, lain, standing, enemy], { settings });
+  const state = gameState([fresh, lain, standing, enemy, crystal], {
+    settings,
+  });
 
   deepEqual(expireBodies(state, 0), [lain]);
   deepEqual(
@@ -543,10 +546,12 @@ test("expireBodies: counts only the given side's bodies, and takes off the ones 
       ["fresh", 1],
       ["standing", 0],
       ["enemy", 0],
+      ["crystal", 0],
     ],
   );
   deepEqual(expireBodies(state, 0), [fresh]);
   deepEqual(expireBodies(state, 0), [], "nothing left to take");
+  ok(state.units.includes(crystal), "a destroyed crystal stays");
 });
 
 test("expireBodies: a body from a board saved before units carried the count counts from 0", () => {
