@@ -696,6 +696,8 @@ test("loadPowerups: gear/buff/power entities reduced to deploy target + effect, 
   deepEqual(weapon.buff?.effects, [
     { kind: "modifyStat", stat: "power", mode: "multiply", value: 1.5 },
   ]);
+  // The very buff loadBuffs made of it, not a copy.
+  equal(weapon.buff, buffs.get("weapon"));
 
   const inferno = powerups.get("inferno")!;
   equal(inferno.helperIcon, null);

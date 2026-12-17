@@ -19,6 +19,7 @@ import {
   GameController,
   type LastTurn,
   type SavedBoard,
+  type SavedUnit,
   type TurnAction,
   returnedTiles,
   submitGlowAlpha,
@@ -938,6 +939,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // What the linker's link leaves on its ally (see DATABASE).
   ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
+  // The warrior's Bloodrage (see DATABASE): every buff is an entity too.
+  ["bloodrageBuff", item({ kind: "buff", buff: RAGE })],
   ["shield", item({ kind: "buff", buff: SHIELDS })],
   [
     "risingCharm",
@@ -5707,7 +5710,7 @@ test("a respawned unit waiting in the dock goes with the board sent, slot and al
   const { board: sent, rack } = game.endTurnToSend();
   deepEqual(rack.slice(0, 2), ["trooper", "knight"]);
   deepEqual(sent.dockUnits, {
-    0: [[0, JSON.parse(JSON.stringify(body))]],
+    0: [[0, asSent([body])[0]]],
     1: [],
   });
 });
@@ -9543,8 +9546,12 @@ test("ending a turn to send it: the rack as it stands, the tiles put back throug
   equal(game.canUndo(), false);
   equal(game.selectedUnit, null);
   const knight = unit("knight");
+  // Each unit without its type's stats: whoever loads the board looks them up.
+  const sentUnits = (turn.board as unknown as SavedBoard).units;
+  ok(sentUnits.length > 0);
+  ok(sentUnits.every((sent) => !("stats" in sent)));
   deepEqual(turn.board, {
-    units: JSON.parse(JSON.stringify(game.game.units)),
+    units: asSent(game.game.units),
     ap: game.game.ap,
     koCount: 0,
     koCountByType: {},
@@ -9827,7 +9834,9 @@ test("loading a saved board: its units, counts and victory pools, a fresh turn's
     },
   );
   game.loadBoard(saved);
-  deepEqual(game.game.units, saved.units);
+  deepEqual(asSent(game.game.units), saved.units);
+  // Each unit's stats are its type's again, looked up in the database.
+  ok(game.game.units.every((u) => u.stats === DATABASE.get(u.typeName)));
   equal(game.game.ap, 5);
   equal(game.game.activePlayer, 1);
   equal(game.canUndo(), false);
@@ -9839,6 +9848,56 @@ test("loading a saved board: its units, counts and victory pools, a fresh turn's
     [saved.koCount, saved.stompCount, saved.koCountByType, saved.gameOver],
   );
   ok(frames.length > 0);
+});
+
+test("a link holds on a board loaded from a saved one: the ally's ubercharge is the linker's own again, so an action that doesn't end it leaves it be", async () => {
+  const home = await board(INFIRMARY, {}, {}, [], {}, [], { submit: "ready" });
+  home.game.handleTileClick(2, 2);
+  home.game.handleTileClick(2, 3);
+  const saved = home.game.endTurnToSend().board as unknown as SavedBoard;
+  // Sent by name, not as the whole buff.
+  deepEqual(saved.units.find((u) => u.typeName === "recruit")!.buffs, [
+    { name: "uber", sourceUnitId: home.unit("linker").id },
+  ]);
+  const { game, unit, log } = await board(INFIRMARY, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  game.loadBoard(saved);
+  equal(unit("linker").linkedTo, unit("recruit").id);
+  // The recruit walks two squares: still in the linker's reach.
+  game.handleTileClick(2, 3);
+  game.handleTileClick(4, 3);
+  equal(unit("recruit").x, 4);
+  equal(unit("linker").linkedTo, unit("recruit").id);
+  deepEqual(buffNames(unit("recruit")), ["uber"]);
+  ok(!log.includes("linker's link to recruit ends."));
+});
+
+test("a unit enraged on a board loaded from a saved one keeps its angry look: its Bloodrage is its type's own again", async () => {
+  const home = await board(
+    [placed("warrior", 2, 2, 0, { enraged: true })],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+    { submit: "ready" },
+  );
+  const saved = home.game.endTurnToSend().board as unknown as SavedBoard;
+  const { game, frames, advance } = await board(
+    [placed("warrior", 2, 2)],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+    { submit: "ready" },
+  );
+  game.loadBoard(saved);
+  advance(0);
+  const [warrior] = game.game.units;
+  equal(warrior!.buffs[0]!.spec, RAGE);
+  equal(rageLook(frames.at(-1)!, warrior!), "angry");
 });
 
 test("loading a saved board on the opponent's turn shows the AP they had left", async () => {
@@ -9991,8 +10050,20 @@ const twoWalks = (game: GameController) => {
   game.handleTileClick(1, 3);
 };
 
-/** `units` as a turn sends them. */
-const asSent = (units: Unit[]) => JSON.parse(JSON.stringify(units));
+/** `units` as a turn sends them: copies, without their stats, their buffs by name (SavedUnit). */
+function asSent(units: Unit[]): SavedUnit[] {
+  return JSON.parse(
+    JSON.stringify(
+      units.map(({ stats: _stats, buffs, ...unit }) => ({
+        ...unit,
+        buffs: buffs.map(({ spec, sourceUnitId }) => ({
+          name: spec.name,
+          sourceUnitId,
+        })),
+      })),
+    ),
+  ) as SavedUnit[];
+}
 
 test("set up to play back, the board goes back to how the turn began, its player's to act on a fresh turn's AP, and the dock, its tiles, the door, the wheel and Submit make way for the film strip and fast-forward - with nothing played till it's started", async () => {
   const turn = await homeTurn(twoWalks);
@@ -10176,6 +10247,7 @@ test("a unit of theirs waiting in their dock comes back out of it as theirs, as 
   game.startReplay();
   const back = game.game.units.find((u) => u.x === 0 && u.y === 1)!;
   deepEqual([back.player, back.hp], [0, 777]);
+  equal(back.stats, DATABASE.get(back.typeName), "its type's stats, looked up");
 });
 
 test("a replayed attack, heal or ally ability finds its target on the square it aimed at, as a tap would", async () => {
