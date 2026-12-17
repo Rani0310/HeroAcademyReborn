@@ -5423,13 +5423,17 @@ export class GameController {
   /**
    * The replay's over: the board goes down as the turn left it (loadBoard)
    * - the original starts the turn there (0x457e00), and puts the dock, the
-   * door, the wheel and Submit back (0x484040).
+   * door, the wheel and Submit back (0x484040). The bodies the turn's end
+   * took off (#expiredBy) play their Death as they fade out, as they did
+   * on the sender's board (#expireBodies).
    */
   #endReplay(): void {
     const { end } = this.#replay!;
     this.#replay = null;
     this.#fastForwardPressed = false;
+    const expired = this.#expiredBy(end);
     this.loadBoard(end);
+    this.#fadeExpired(expired);
     // A finished game's ending waited for this (endMatch).
     if (this.#matchEnding) this.game.gameOver = this.#matchEnding;
   }
@@ -6405,10 +6409,29 @@ export class GameController {
    * minus the stomp.
    */
   #expireBodies(): void {
-    for (const unit of expireBodies(this.game, this.game.activePlayer)) {
+    this.#fadeExpired(expireBodies(this.game, this.game.activePlayer));
+  }
+
+  /** Each of `bodies`, already off the board, plays its Death clip from where it lies while it fades out (#fadingBodies). */
+  #fadeExpired(bodies: readonly Unit[]): void {
+    for (const unit of bodies) {
       this.#fadingBodies.push({ unit, fadeStartMs: this.#animMs, lying: true });
       this.#playAnim(unit, "Death");
     }
+  }
+
+  /**
+   * The bodies the turn being played back took off as it ended, for its
+   * end to fade out (#endReplay): those of its player that the turn's end
+   * would take off the board as the replay leaves it (rules'
+   * expireBodies, on a copy), and that `end`, the board the turn sent,
+   * no longer has.
+   */
+  #expiredBy(end: SavedBoard): Unit[] {
+    const kept = new Set(end.units.map((u) => u.id));
+    return expireBodies(cloneState(this.game), this.game.activePlayer).filter(
+      (u) => !kept.has(u.id),
+    );
   }
 
   /**

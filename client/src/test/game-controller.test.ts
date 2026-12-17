@@ -10176,6 +10176,113 @@ test("fast-forward, held, shows pressed; let go, the rest of the turn isn't play
   ok(srcOf(advance(0).replay!.fastForward).endsWith("/UI_FFButton-hd.png"));
 });
 
+/** STANDARD, with a body of each side's lying out. */
+const WITH_BODIES = [
+  ...STANDARD,
+  placed("target", 4, 4, 0, { knockedOut: true }),
+  placed("target", 6, 0, 1, { knockedOut: true }),
+];
+
+/**
+ * Home's turn on WITH_BODIES - twoWalks - with the board it began from, as
+ * the server keeps it, so the board played back and the board sent share
+ * their units' ids, as they do in a real game.
+ */
+async function bodiesTurn(): Promise<LastTurn> {
+  const { game } = await board(WITH_BODIES, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  const start: SavedBoard = {
+    units: asSent(game.game.units),
+    ap: game.game.ap,
+    koCount: game.game.koCount,
+    koCountByType: { ...game.game.koCountByType },
+    stompCount: 0,
+    gameOver: null,
+    victoryPool: [],
+    dockUnits: { 0: [], 1: [] },
+  };
+  twoWalks(game);
+  const { board: end, actions } = game.endTurnToSend();
+  return {
+    seat: 0,
+    start,
+    actions: actions as TurnAction[],
+    board: end as unknown as SavedBoard,
+  };
+}
+
+test("played back to its end, the bodies the sender's turn end took off play their Death as they fade out; the watcher's own lie on", async () => {
+  const turn = await bodiesTurn();
+  const { game, advance, clip } = await awayBoard(
+    WITH_BODIES,
+    {},
+    ["target"],
+    PUPPET_ART,
+  );
+  game.prepareReplay(turn);
+  const [theirs, mine] = game.game.units.filter((u) => u.typeName === "target");
+  game.startReplay();
+  for (let i = 0; i < 100 && game.replaying; i++) advance(100);
+  equal(game.replaying, false);
+  equal(
+    game.game.units.some((u) => u.id === theirs!.id),
+    false,
+    "gone from the game",
+  );
+  ok(
+    game.game.units.some((u) => u.id === mine!.id),
+    "the watcher's lies on",
+  );
+  const frame = advance(10);
+  equal(clip(theirs!), "Death");
+  ok(
+    frame.units.some((u) => u.id === theirs!.id),
+    "still drawn",
+  );
+  const fading = opacityIn(advance(240), theirs!);
+  ok(fading > 0 && fading < 1, "fading");
+  equal(
+    advance(500).units.some((u) => u.id === theirs!.id),
+    false,
+    "and gone from the board",
+  );
+});
+
+test("fast-forwarded, the bodies the sender's turn end took off still fade out from where they lie", async () => {
+  const turn = await bodiesTurn();
+  const { game, advance } = await awayBoard(WITH_BODIES);
+  game.prepareReplay(turn);
+  const theirs = game.game.units.find(
+    (u) => u.typeName === "target" && u.player === 0,
+  )!;
+  game.startReplay();
+  game.skipReplay();
+  equal(game.game.units.includes(theirs), false);
+  ok(
+    advance(10).units.some((u) => u.id === theirs.id),
+    "still drawn",
+  );
+  ok(opacityIn(advance(240), theirs) < 1, "fading");
+});
+
+test("a body still on the board the turn sent - a client from before bodies went - just lies on after the replay", async () => {
+  const turn = await bodiesTurn();
+  const { game, advance } = await awayBoard(WITH_BODIES);
+  game.prepareReplay(turn);
+  const body = game.game.units.find(
+    (u) => u.typeName === "target" && u.player === 0,
+  )!;
+  turn.board.units.push(asSent([body])[0]);
+  game.startReplay();
+  game.skipReplay();
+  ok(
+    game.game.units.some((u) => u.id === body.id),
+    "on the board",
+  );
+  equal(opacityIn(advance(250), body), 1, "and solid");
+});
+
 test("a turn that did nothing has nothing to play back: its board just goes down", async () => {
   const turn = await homeTurn(() => {});
   const { game } = await awayBoard();
