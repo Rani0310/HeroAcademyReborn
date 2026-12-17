@@ -1366,7 +1366,7 @@ export interface BoardObserver {
  * keep the sides they're on (0 home, on the left; 1 away, on the right).
  */
 export interface SavedBoard {
-  units: Unit[];
+  units: SavedUnit[];
   ap: number;
   koCount: number;
   koCountByType: Record<string, number>;
@@ -1375,8 +1375,18 @@ export interface SavedBoard {
   /** The ids of the units in each side's victory pool (#victoryPoolUnitIds). */
   victoryPool: number[];
   /** Each side's units waiting in its dock, by slot (#dockUnits), by side. */
-  dockUnits: Record<number, [number, Unit][]>;
+  dockUnits: Record<number, [number, SavedUnit][]>;
 }
+
+/**
+ * A unit as a saved board keeps it: all but its type's stats, which are
+ * database.xml's for its typeName and never change in play (a powerup's
+ * effect is in its buffs, its HP and max HP), and which are most of what a
+ * unit weighs - the server keeps every game's board, and the database's
+ * free plan counts every byte sent to and from it. The board's put down
+ * with them looked up again (#putBoard).
+ */
+export type SavedUnit = Omit<Unit, "stats">;
 
 /** A board square, [x, y]. */
 export type Square = [number, number];
@@ -5287,12 +5297,19 @@ export class GameController {
 
   /**
    * The board as it stands, as a turn sends it (endTurnToSend): its own
-   * copy, so the board can change on without changing it.
+   * copy, so the board can change on without changing it - its units
+   * without their stats (SavedUnit).
    */
   #savedBoard(): SavedBoard {
+    const saved = ({ stats: _stats, ...unit }: Unit): SavedUnit => unit;
+    const docked = (units: Iterable<[number, Unit]>) =>
+      [...units].map(([slot, unit]): [number, SavedUnit] => [
+        slot,
+        saved(unit),
+      ]);
     return JSON.parse(
       JSON.stringify({
-        units: this.game.units,
+        units: this.game.units.map(saved),
         ap: this.game.ap,
         koCount: this.game.koCount,
         koCountByType: this.game.koCountByType,
@@ -5300,8 +5317,8 @@ export class GameController {
         gameOver: this.game.gameOver,
         victoryPool: [...this.#victoryPoolUnitIds],
         dockUnits: {
-          [this.#me]: [...this.#dockUnits],
-          [1 - this.#me]: this.#opponentDockUnits,
+          [this.#me]: docked(this.#dockUnits),
+          [1 - this.#me]: docked(this.#opponentDockUnits),
         },
       } satisfies SavedBoard),
     ) as SavedBoard;
@@ -5311,7 +5328,8 @@ export class GameController {
    * Puts `board` down (see loadBoard) for `activePlayer` to act on with
    * `ap`, side `dockSide`'s units waiting in the dock. Units made from now
    * on number past its own (rules' continueUnitIds), and there's nothing
-   * to undo.
+   * to undo. Each unit gets its type's stats back from database.xml
+   * (SavedUnit).
    */
   #putBoard(
     board: SavedBoard,
@@ -5319,13 +5337,23 @@ export class GameController {
     ap: number,
     dockSide: number,
   ): void {
-    continueUnitIds(board.units);
+    const unit = (saved: SavedUnit): Unit => ({
+      ...saved,
+      stats: this.#database.get(saved.typeName)!,
+    });
+    const docked = (side: number) =>
+      (board.dockUnits[side] ?? []).map(([slot, saved]): [number, Unit] => [
+        slot,
+        unit(saved),
+      ]);
+    const units = board.units.map(unit);
+    continueUnitIds(units);
     this.#victoryPoolUnitIds = new Set(board.victoryPool);
-    this.#opponentDockUnits = board.dockUnits[1 - this.#me] ?? [];
+    this.#opponentDockUnits = docked(1 - this.#me);
     this.#restore({
       state: {
         ...this.game,
-        units: board.units,
+        units,
         ap,
         koCount: board.koCount,
         koCountByType: board.koCountByType,
@@ -5336,7 +5364,7 @@ export class GameController {
       },
       hand: this.#hand,
       deck: this.#deck,
-      dockUnits: new Map(board.dockUnits[dockSide] ?? []),
+      dockUnits: new Map(docked(dockSide)),
       triggerCounts: this.engine.saveCounts(),
       turnActions: [],
     });
