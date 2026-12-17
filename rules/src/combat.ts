@@ -1914,6 +1914,10 @@ function applyHits(
     }
     if (hit.knockedOut && !unit.knockedOut) {
       unit.knockedOut = true;
+      // Its count to leaving the board starts again (see moves.ts
+      // expireBodies): a unit revived and knocked out again lies there
+      // its full time again.
+      unit.koTurns = 0;
       state.koCount++;
       state.koCountByType[unit.typeName] =
         (state.koCountByType[unit.typeName] ?? 0) + 1;

@@ -1,4 +1,4 @@
-import type { GameState } from "./state.js";
+import type { GameState, Unit } from "./state.js";
 import { cloneState, noteAction } from "./state.js";
 import { computeMoveRange, computeAttackTargets } from "./queries.js";
 import type { GameEvent } from "./combat.js";
@@ -160,6 +160,7 @@ export function applyMoveVerbose(
   }
 
   if (next.ap <= 0) {
+    expireBodies(next, next.activePlayer);
     refillCharges(next, next.activePlayer);
     dropEndOfTurnBuffs(next);
     next.activePlayer = next.activePlayer === 0 ? 1 : 0;
@@ -169,6 +170,42 @@ export function applyMoveVerbose(
   }
 
   return { state: next, events };
+}
+
+/**
+ * Takes `player`'s knocked-out units off the board for good once they've
+ * lain out through `settings.knockoutDeathThreshold` of their own side's
+ * turn ends, mutating `state`, and returns them for the caller's visuals.
+ * The original's turn end does this first (FUN_0045a160, run by
+ * FUN_0045a030 at 0x45a054 for the player whose turn it was): it counts
+ * each of that player's bodies' turns (entity `+0x40`, 0x45a219) and,
+ * once that reaches settings.xml's threshold (`0x5a08dc`, 1: "number of
+ * turns while in knocked out state before a unit dies for good"), plays
+ * its Death (anim type 0x15, 0x45a2af) and puts it on the board's list of
+ * the gone. So with the shipped 1, a body lasts its side's one turn to be
+ * revived, and goes as that turn ends. It's no stomp, so `stompCount`
+ * stays as it is.
+ *
+ * A destroyed crystal (`<VictoryUnit/>`) stays where it is, by the user's
+ * word from the real game (2026-12-16). The loop above has no crystal test
+ * of its own, but whether a destroyed crystal is in the state it counts
+ * (9) was never checked.
+ */
+export function expireBodies(state: GameState, player: number): Unit[] {
+  const expired: Unit[] = [];
+  for (const unit of state.units) {
+    if (unit.player !== player || !unit.knockedOut) continue;
+    if (unit.stats.victoryUnit) continue;
+    // A board saved before units carried the count has none: as good as 0.
+    unit.koTurns = (unit.koTurns ?? 0) + 1;
+    if (unit.koTurns >= state.settings.knockoutDeathThreshold) {
+      expired.push(unit);
+    }
+  }
+  if (expired.length > 0) {
+    state.units = state.units.filter((u) => !expired.includes(u));
+  }
+  return expired;
 }
 
 /**

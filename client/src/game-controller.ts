@@ -44,6 +44,7 @@ import {
   resolveItemHeal,
   assaultSquareCount,
   refillCharges,
+  expireBodies,
   dropEndOfTurnBuffs,
   noteAction,
   winnerOf,
@@ -1816,8 +1817,9 @@ export class GameController {
    * Units already gone from rules state (`game.units`) that render() keeps
    * drawing: solid until `fadeStartMs`, then playing their Death clip while
    * fading out over DEATH_FADE_SECONDS. That covers a stomped body, whose
-   * stomper lands at `fadeStartMs` (see #stomp), and a `<DiesOnKnockOut/>`
-   * unit, hit at `fadeStartMs` (see #playEventReactions). `lying` says
+   * stomper lands at `fadeStartMs` (see #stomp), a `<DiesOnKnockOut/>`
+   * unit, hit at `fadeStartMs` (see #playEventReactions), and a body whose
+   * time ran out as its side's turn ended (see #expireBodies). `lying` says
    * which pose to hold until then: a body lies there, a unit about to die
    * is still standing.
    */
@@ -5234,13 +5236,15 @@ export class GameController {
 
   /**
    * Ends the player's turn to send it, as the original's end of a turn does
-   * (0x45a030, behind Submit's confirmation): their units' charges grow
+   * (0x45a030, behind Submit's confirmation): their bodies whose time is
+   * up leave the board (#expireBodies), their units' charges grow
    * back (rules' refillCharges), the turn's combo debuffs come off (rules'
    * dropEndOfTurnBuffs), and there's nothing left to undo. Answers with the
    * turn: the rack as it stands, the tiles that went back into the chest
    * through the door, the board, and what the turn did (#turnActions).
    */
   endTurnToSend(): Turn {
+    this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
     dropEndOfTurnBuffs(this.game);
     noteAction(this.game, null);
@@ -5468,13 +5472,17 @@ export class GameController {
   /**
    * The replay's over: the board goes down as the turn left it (loadBoard)
    * - the original starts the turn there (0x457e00), and puts the dock, the
-   * door, the wheel and Submit back (0x484040).
+   * door, the wheel and Submit back (0x484040). The bodies the turn's end
+   * took off (#expiredBy) play their Death as they fade out, as they did
+   * on the sender's board (#expireBodies).
    */
   #endReplay(): void {
     const { end } = this.#replay!;
     this.#replay = null;
     this.#fastForwardPressed = false;
+    const expired = this.#expiredBy(end);
     this.loadBoard(end);
+    this.#fadeExpired(expired);
     // A finished game's ending waited for this (endMatch).
     if (this.#matchEnding) this.game.gameOver = this.#matchEnding;
   }
@@ -6399,7 +6407,8 @@ export class GameController {
   }
 
   /**
-   * Ends the turn: tops the rack back up from the chest, refreshes AP, tops
+   * Ends the turn: tops the rack back up from the chest, refreshes AP,
+   * takes the side's bodies whose time is up off (#expireBodies), tops
    * the side's units back up to full charges (rules' refillCharges - a
    * Barbed Crystal grows its thorns back), takes the turn's Shaolin combo
    * debuffs off (rules' dropEndOfTurnBuffs) and drops the undo history (a
@@ -6421,6 +6430,7 @@ export class GameController {
     this.#deck = filled.deck;
     this.#hand = filled.hand;
     this.game.ap = this.game.settings.actionPointsPerTurn;
+    this.#expireBodies();
     refillCharges(this.game, this.game.activePlayer);
     dropEndOfTurnBuffs(this.game);
     // A new turn starts a new list of actions.
@@ -6438,6 +6448,39 @@ export class GameController {
     this.#snapPoolBars();
     this.#refresh();
     return filled.drawn.map((d) => d.tile);
+  }
+
+  /**
+   * Takes the bodies of the side whose turn is ending off the board once
+   * they've lain out their time (rules' expireBodies), each playing its
+   * Death clip while it fades out, from where it lies, as the original's
+   * turn end plays it (anim type 0x15, 0x45a2af) - as a stomped body goes,
+   * minus the stomp.
+   */
+  #expireBodies(): void {
+    this.#fadeExpired(expireBodies(this.game, this.game.activePlayer));
+  }
+
+  /** Each of `bodies`, already off the board, plays its Death clip from where it lies while it fades out (#fadingBodies). */
+  #fadeExpired(bodies: readonly Unit[]): void {
+    for (const unit of bodies) {
+      this.#fadingBodies.push({ unit, fadeStartMs: this.#animMs, lying: true });
+      this.#playAnim(unit, "Death");
+    }
+  }
+
+  /**
+   * The bodies the turn being played back took off as it ended, for its
+   * end to fade out (#endReplay): those of its player that the turn's end
+   * would take off the board as the replay leaves it (rules'
+   * expireBodies, on a copy), and that `end`, the board the turn sent,
+   * no longer has.
+   */
+  #expiredBy(end: SavedBoard): Unit[] {
+    const kept = new Set(end.units.map((u) => u.id));
+    return expireBodies(cloneState(this.game), this.game.activePlayer).filter(
+      (u) => !kept.has(u.id),
+    );
   }
 
   /**
