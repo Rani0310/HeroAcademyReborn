@@ -1383,10 +1383,21 @@ export interface SavedBoard {
  * database.xml's for its typeName and never change in play (a powerup's
  * effect is in its buffs, its HP and max HP), and which are most of what a
  * unit weighs - the server keeps every game's board, and the database's
- * free plan counts every byte sent to and from it. The board's put down
- * with them looked up again (#putBoard).
+ * free plan counts every byte sent to and from it. Its buffs are kept by
+ * name (SavedBuff). The board's put down with both looked up again
+ * (#putBoard).
  */
-export type SavedUnit = Omit<Unit, "stats">;
+export type SavedUnit = Omit<Unit, "stats" | "buffs"> & { buffs: SavedBuff[] };
+
+/**
+ * A buff as a saved board keeps it: the name of its database.xml entity,
+ * not the whole of it. Put back down, it's that entity's one buff again
+ * (#powerups), the very one a link or Bloodrage is checked against.
+ */
+export interface SavedBuff {
+  name: string;
+  sourceUnitId: number;
+}
 
 /** A board square, [x, y]. */
 export type Square = [number, number];
@@ -5298,10 +5309,16 @@ export class GameController {
   /**
    * The board as it stands, as a turn sends it (endTurnToSend): its own
    * copy, so the board can change on without changing it - its units
-   * without their stats (SavedUnit).
+   * without their stats, and their buffs by name (SavedUnit).
    */
   #savedBoard(): SavedBoard {
-    const saved = ({ stats: _stats, ...unit }: Unit): SavedUnit => unit;
+    const saved = ({ stats: _stats, buffs, ...unit }: Unit): SavedUnit => ({
+      ...unit,
+      buffs: buffs.map(({ spec, sourceUnitId }) => ({
+        name: spec.name,
+        sourceUnitId,
+      })),
+    });
     const docked = (units: Iterable<[number, Unit]>) =>
       [...units].map(([slot, unit]): [number, SavedUnit] => [
         slot,
@@ -5328,8 +5345,8 @@ export class GameController {
    * Puts `board` down (see loadBoard) for `activePlayer` to act on with
    * `ap`, side `dockSide`'s units waiting in the dock. Units made from now
    * on number past its own (rules' continueUnitIds), and there's nothing
-   * to undo. Each unit gets its type's stats back from database.xml
-   * (SavedUnit).
+   * to undo. Each unit gets its type's stats back from database.xml, and
+   * each of its buffs its entity's own (SavedUnit).
    */
   #putBoard(
     board: SavedBoard,
@@ -5340,6 +5357,10 @@ export class GameController {
     const unit = (saved: SavedUnit): Unit => ({
       ...saved,
       stats: this.#database.get(saved.typeName)!,
+      buffs: saved.buffs.map(({ name, sourceUnitId }) => ({
+        spec: this.#powerups.get(name)!.buff!,
+        sourceUnitId,
+      })),
     });
     const docked = (side: number) =>
       (board.dockUnits[side] ?? []).map(([slot, saved]): [number, Unit] => [

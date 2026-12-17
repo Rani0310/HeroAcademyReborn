@@ -939,6 +939,8 @@ const POWERUPS = new Map<string, PowerupInfo>([
   ],
   // What the linker's link leaves on its ally (see DATABASE).
   ["uber", item({ kind: "buff", buff: UBER, equipAnim: "UpgradeScroll" })],
+  // The warrior's Bloodrage (see DATABASE): every buff is an entity too.
+  ["bloodrageBuff", item({ kind: "buff", buff: RAGE })],
   ["shield", item({ kind: "buff", buff: SHIELDS })],
   [
     "risingCharm",
@@ -9848,6 +9850,56 @@ test("loading a saved board: its units, counts and victory pools, a fresh turn's
   ok(frames.length > 0);
 });
 
+test("a link holds on a board loaded from a saved one: the ally's ubercharge is the linker's own again, so an action that doesn't end it leaves it be", async () => {
+  const home = await board(INFIRMARY, {}, {}, [], {}, [], { submit: "ready" });
+  home.game.handleTileClick(2, 2);
+  home.game.handleTileClick(2, 3);
+  const saved = home.game.endTurnToSend().board as unknown as SavedBoard;
+  // Sent by name, not as the whole buff.
+  deepEqual(saved.units.find((u) => u.typeName === "recruit")!.buffs, [
+    { name: "uber", sourceUnitId: home.unit("linker").id },
+  ]);
+  const { game, unit, log } = await board(INFIRMARY, {}, {}, [], {}, [], {
+    submit: "ready",
+  });
+  game.loadBoard(saved);
+  equal(unit("linker").linkedTo, unit("recruit").id);
+  // The recruit walks two squares: still in the linker's reach.
+  game.handleTileClick(2, 3);
+  game.handleTileClick(4, 3);
+  equal(unit("recruit").x, 4);
+  equal(unit("linker").linkedTo, unit("recruit").id);
+  deepEqual(buffNames(unit("recruit")), ["uber"]);
+  ok(!log.includes("linker's link to recruit ends."));
+});
+
+test("a unit enraged on a board loaded from a saved one keeps its angry look: its Bloodrage is its type's own again", async () => {
+  const home = await board(
+    [placed("warrior", 2, 2, 0, { enraged: true })],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+    { submit: "ready" },
+  );
+  const saved = home.game.endTurnToSend().board as unknown as SavedBoard;
+  const { game, frames, advance } = await board(
+    [placed("warrior", 2, 2)],
+    {},
+    {},
+    [],
+    RAGE_ART,
+    ["warrior"],
+    { submit: "ready" },
+  );
+  game.loadBoard(saved);
+  advance(0);
+  const [warrior] = game.game.units;
+  equal(warrior!.buffs[0]!.spec, RAGE);
+  equal(rageLook(frames.at(-1)!, warrior!), "angry");
+});
+
 test("loading a saved board on the opponent's turn shows the AP they had left", async () => {
   const saved = { ...(await savedBoard()), ap: 2 };
   const { game } = await board(STANDARD, {}, {}, [], {}, [], {
@@ -9998,10 +10050,18 @@ const twoWalks = (game: GameController) => {
   game.handleTileClick(1, 3);
 };
 
-/** `units` as a turn sends them: copies, without their stats (SavedUnit). */
+/** `units` as a turn sends them: copies, without their stats, their buffs by name (SavedUnit). */
 function asSent(units: Unit[]): SavedUnit[] {
   return JSON.parse(
-    JSON.stringify(units.map(({ stats: _stats, ...unit }) => unit)),
+    JSON.stringify(
+      units.map(({ stats: _stats, buffs, ...unit }) => ({
+        ...unit,
+        buffs: buffs.map(({ spec, sourceUnitId }) => ({
+          name: spec.name,
+          sourceUnitId,
+        })),
+      })),
+    ),
   ) as SavedUnit[];
 }
 

@@ -117,6 +117,75 @@ export const MIGRATIONS: readonly string[] = [
    ALTER TABLE games ADD CONSTRAINT games_won_check
      CHECK ((winner IS NOT NULL) = coalesce(outcome = 'won'
             OR (outcome = 'timed-out' AND turn_count > 0), false));`,
+  // 12: the boards kept (step 6) into the client's SavedUnit: each unit
+  // without its type's stats, and each of its buffs by name -
+  // {"name", "sourceUnitId"} for {"spec": the whole buff, "sourceUnitId"} -
+  // on the board and waiting in either side's dock, in the board as the
+  // last turn left it and as it began. The client reads only that, so
+  // without this a board kept before couldn't be opened. All else stays
+  // as it was, and so does anything not shaped as the client describes
+  // it (the server checks only a board's units), rather than stop the
+  // server starting. The helpers are this connection's own (pg_temp),
+  // dropped once done.
+  `CREATE FUNCTION pg_temp.saved_buff(buff jsonb) RETURNS jsonb
+     LANGUAGE sql IMMUTABLE AS $$
+       SELECT CASE WHEN jsonb_typeof(buff -> 'spec' -> 'name') = 'string'
+                   THEN (buff - 'spec')
+                        || jsonb_build_object('name', buff -> 'spec' -> 'name')
+                   ELSE buff END $$;
+   CREATE FUNCTION pg_temp.saved_unit(unit jsonb) RETURNS jsonb
+     LANGUAGE sql IMMUTABLE AS $$
+       SELECT CASE WHEN jsonb_typeof(unit) = 'object' THEN
+         (unit - 'stats')
+         || CASE WHEN jsonb_typeof(unit -> 'buffs') = 'array' THEN
+              jsonb_build_object('buffs',
+                (SELECT coalesce(jsonb_agg(pg_temp.saved_buff(buff) ORDER BY n),
+                                 '[]')
+                 FROM jsonb_array_elements(unit -> 'buffs')
+                      WITH ORDINALITY AS b (buff, n)))
+            ELSE '{}' END
+       ELSE unit END $$;
+   CREATE FUNCTION pg_temp.saved_units(units jsonb) RETURNS jsonb
+     LANGUAGE sql IMMUTABLE AS $$
+       SELECT CASE WHEN jsonb_typeof(units) = 'array' THEN
+         (SELECT coalesce(jsonb_agg(pg_temp.saved_unit(unit) ORDER BY n), '[]')
+          FROM jsonb_array_elements(units) WITH ORDINALITY AS u (unit, n))
+       ELSE units END $$;
+   CREATE FUNCTION pg_temp.saved_docked(docked jsonb) RETURNS jsonb
+     LANGUAGE sql IMMUTABLE AS $$
+       SELECT CASE WHEN jsonb_typeof(docked) = 'array' THEN
+         (SELECT coalesce(jsonb_agg(
+            CASE WHEN jsonb_typeof(entry) = 'array'
+                      AND jsonb_array_length(entry) = 2
+                 THEN jsonb_build_array(entry -> 0, pg_temp.saved_unit(entry -> 1))
+                 ELSE entry END ORDER BY n), '[]')
+          FROM jsonb_array_elements(docked) WITH ORDINALITY AS d (entry, n))
+       ELSE docked END $$;
+   CREATE FUNCTION pg_temp.saved_board(board jsonb) RETURNS jsonb
+     LANGUAGE sql IMMUTABLE AS $$
+       SELECT CASE WHEN jsonb_typeof(board) = 'object' THEN
+         board
+         || CASE WHEN board ? 'units' THEN jsonb_build_object(
+              'units', pg_temp.saved_units(board -> 'units'))
+            ELSE '{}' END
+         || CASE WHEN jsonb_typeof(board -> 'dockUnits') = 'object' THEN
+              jsonb_build_object('dockUnits',
+                (SELECT coalesce(jsonb_object_agg(
+                   side, pg_temp.saved_docked(docked)), '{}')
+                 FROM jsonb_each(board -> 'dockUnits') AS s (side, docked)))
+            ELSE '{}' END
+       ELSE board END $$;
+   UPDATE games SET board_state = board_state
+     || CASE WHEN board_state ? 'board' THEN jsonb_build_object(
+          'board', pg_temp.saved_board(board_state -> 'board'))
+        ELSE '{}' END
+     || CASE WHEN board_state ? 'start' THEN jsonb_build_object(
+          'start', pg_temp.saved_board(board_state -> 'start'))
+        ELSE '{}' END
+     WHERE jsonb_typeof(board_state) = 'object';
+   DROP FUNCTION pg_temp.saved_board(jsonb), pg_temp.saved_docked(jsonb),
+     pg_temp.saved_units(jsonb), pg_temp.saved_unit(jsonb),
+     pg_temp.saved_buff(jsonb);`,
 ];
 
 /**

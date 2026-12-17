@@ -234,7 +234,7 @@ export async function loadBuffs(url: string): Promise<Map<string, BuffSpec>> {
   return byName;
 }
 
-/** The `<BuffInfo>` half of a `buff`/`gear` entity - shared by `loadBuffs` (for `<AttachProto>`/`AttachHealProto` resolution) and `loadPowerups` (for dock equip items). */
+/** The `<BuffInfo>` half of a `buff`/`gear` entity, for `loadBuffs` - whose one of each `loadPowerups` gives its dock items too. */
 function parseBuffSpec(entityEl: Element, name: string): BuffSpec {
   const info = entityEl.querySelector(":scope > BuffInfo");
   return {
@@ -627,7 +627,10 @@ export async function loadPowerups(
         entityEl
           .querySelector(":scope > CanRevive")
           ?.hasAttribute("RespawnRevive") ?? false,
-      buff: type === "power" ? null : parseBuffSpec(entityEl, name),
+      // The very one loadBuffs made of this entity: a buff is the same
+      // object wherever it came from (a unit's attack, the dock), so a
+      // saved board's buffs, kept by name, are looked up as themselves.
+      buff: type === "power" ? null : buffs.get(name)!,
       power: childInt(entityEl, "Power", 0),
       aoeRadius: childInt(entityEl, "AOERadius", 0),
       bonusRange: parseBonusRange(entityEl),

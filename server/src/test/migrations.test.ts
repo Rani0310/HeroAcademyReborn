@@ -287,6 +287,162 @@ describe("migrate", () => {
       );
     });
 
+    it("turn every game's boards into the client's saved units (step 12): no stats, buffs by name - on the board and in either dock, as the last turn left it and as it began - all else as it was, and anything not shaped as a board left alone", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 11));
+      const stats = {
+        name: "knight",
+        hitpoints: 800,
+        attacks: [{ power: 200 }],
+      };
+      const sword = { name: "sword", aura: "", effects: [{ value: 1.5 }] };
+      const uber = { name: "uber", aura: "Uber", effects: [] };
+      /** A unit as the client saves it now, with whatever else it says. */
+      const unit = (id: number, more: Record<string, unknown> = {}) => ({
+        id,
+        typeName: "knight",
+        player: 0,
+        hp: 700,
+        buffs: [
+          { name: "sword", sourceUnitId: id },
+          { name: "uber", sourceUnitId: 1 },
+        ],
+        linkedTo: null,
+        ...more,
+      });
+      /** The same unit as a board kept it before. */
+      const kept = (id: number, more: Record<string, unknown> = {}) => ({
+        ...unit(id, more),
+        stats,
+        buffs: [
+          { spec: sword, sourceUnitId: id },
+          { spec: uber, sourceUnitId: 1 },
+        ],
+      });
+      const shape = (
+        of: (id: number, more?: Record<string, unknown>) => object,
+        first: number,
+      ) => ({
+        units: [of(first), of(first + 1, { player: 1 }), of(first + 2)],
+        ap: 3,
+        koCount: 1,
+        koCountByType: { knight: 1 },
+        gameOver: null,
+        victoryPool: [first],
+        dockUnits: { 0: [[2, of(first + 3)]], 1: [] },
+      });
+      const actions = [{ kind: "move", from: [1, 1], to: [2, 1] }];
+      const states: [string, unknown][] = [
+        [
+          "played",
+          { seat: 1, board: shape(kept, 10), start: shape(kept, 20), actions },
+        ],
+        [
+          "first",
+          { seat: 0, board: shape(kept, 30), start: null, actions: [] },
+        ],
+        // Kept since: as it is.
+        ["since", { seat: 0, board: shape(unit, 50), start: null, actions }],
+        ["fresh", null],
+        // Not as the client describes a board: left as it is.
+        [
+          "odd",
+          {
+            seat: 0,
+            board: {
+              units: [
+                "none",
+                { id: 1, buffs: "none" },
+                {
+                  id: 2,
+                  buffs: [
+                    "none",
+                    { sourceUnitId: 3 },
+                    { spec: "sword", sourceUnitId: 3 },
+                    { spec: { aura: "" }, sourceUnitId: 3 },
+                  ],
+                },
+              ],
+              dockUnits: { 0: "none", 1: [7, [1], [3, kept(40)]] },
+              note: { stats },
+            },
+            start: [kept(41)],
+            actions: [{ stats }],
+          },
+        ],
+        ["bare", { seat: 0, board: { ap: 1 } }],
+        ["scalar", 5],
+      ];
+      for (const [id, state] of states) {
+        await db.query(
+          `INSERT INTO games (id, board, creation_method, board_state)
+           VALUES ($1, 0, 'custom', $2::jsonb)`,
+          [id, JSON.stringify(state)],
+        );
+      }
+      const { rows: before } = await db.query<{ id: string; change: string }>(
+        "SELECT id, change FROM games ORDER BY id",
+      );
+
+      assert.deepEqual(await migrate(db, MIGRATIONS.slice(0, 12)), [12]);
+      const { rows } = await db.query<{ id: string; board_state: unknown }>(
+        "SELECT id, board_state FROM games",
+      );
+      const now = new Map(rows.map((row) => [row.id, row.board_state]));
+      assert.deepEqual(now.get("played"), {
+        seat: 1,
+        board: shape(unit, 10),
+        start: shape(unit, 20),
+        actions,
+      });
+      assert.deepEqual(now.get("first"), {
+        seat: 0,
+        board: shape(unit, 30),
+        start: null,
+        actions: [],
+      });
+      assert.deepEqual(now.get("since"), {
+        seat: 0,
+        board: shape(unit, 50),
+        start: null,
+        actions,
+      });
+      assert.equal(now.get("fresh"), null);
+      assert.deepEqual(now.get("odd"), {
+        seat: 0,
+        board: {
+          units: [
+            "none",
+            { id: 1, buffs: "none" },
+            {
+              id: 2,
+              buffs: [
+                "none",
+                { sourceUnitId: 3 },
+                { spec: "sword", sourceUnitId: 3 },
+                { spec: { aura: "" }, sourceUnitId: 3 },
+              ],
+            },
+          ],
+          dockUnits: { 0: "none", 1: [7, [1], [3, unit(40)]] },
+          note: { stats },
+        },
+        start: [kept(41)],
+        actions: [{ stats }],
+      });
+      assert.deepEqual(now.get("bare"), { seat: 0, board: { ap: 1 } });
+      assert.equal(now.get("scalar"), 5);
+      // Nothing the players need hear of: no game's changed.
+      const { rows: after } = await db.query<{ id: string; change: string }>(
+        "SELECT id, change FROM games ORDER BY id",
+      );
+      assert.deepEqual(after, before);
+      // Its helpers went with it.
+      const { rows: helpers } = await db.query(
+        "SELECT proname FROM pg_proc WHERE proname LIKE 'saved\\_%'",
+      );
+      assert.deepEqual(helpers, []);
+    });
+
     it("take the winner from games timed out with no turn taken (step 11): no one won those; one timed out after a turn keeps its winner", async () => {
       await migrate(db, MIGRATIONS.slice(0, 10));
       await db.query(
