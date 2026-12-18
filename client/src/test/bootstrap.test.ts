@@ -9,7 +9,7 @@ import type { PuzzleData } from "../types.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
 import { PATHS } from "../config.js";
 import { contextFor } from "./test-setup.js";
-import { mockFetch, setBody, setSearch, utf16leBytes } from "./test-utils.js";
+import { mockFetch, setBody, setSearch } from "./test-utils.js";
 
 // --- The page -----------------------------------------------------------
 
@@ -42,7 +42,7 @@ function boardScreen(): HTMLElement {
 // menu's own shape (see ending.test.ts): challenge100 has a challenge
 // after it, challenge108 doesn't, and puzzle001 is a tutorial with one
 // after it.
-const FILES: Record<string, string | { bytes: Uint8Array }> = {
+const FILES: Record<string, string | { body: string }> = {
   [PATHS.database]: `<database>
     <entity name="crystal"><AnchorPoint x="0.5" y="0.22"/></entity>
   </database>`,
@@ -51,18 +51,16 @@ const FILES: Record<string, string | { bytes: Uint8Array }> = {
   [PATHS.playerColors]: "<PlayerColors><home/><away/></PlayerColors>",
   [PATHS.soundSets]: "<SoundSets/>",
   [PATHS.strings]: {
-    bytes: utf16leBytes(
-      [
-        `"Next Challenge" = "Next Challenge";`,
-        `"Next Tutorial" = "Next Tutorial";`,
-        `"Back" = "Back";`,
-        `"Submit Turn" = "Submit Turn";`,
-        `"Submit Victory!" = "Submit Victory!";`,
-        `"Cancel" = "Cancel";`,
-        `"You have unspent action points!" = "You have unspent action points!";`,
-        `"Continue" = "Continue";`,
-      ].join("\n"),
-    ),
+    body: [
+      `"Next Challenge" = "Next Challenge";`,
+      `"Next Tutorial" = "Next Tutorial";`,
+      `"Back" = "Back";`,
+      `"Submit Turn" = "Submit Turn";`,
+      `"Submit Victory!" = "Submit Victory!";`,
+      `"Cancel" = "Cancel";`,
+      `"You have unspent action points!" = "You have unspent action points!";`,
+      `"Continue" = "Continue";`,
+    ].join("\n"),
   },
   [PATHS.challengeCategories]: `<category name="Challenges">
     <category name="Meet Team Fortress">

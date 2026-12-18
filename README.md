@@ -936,7 +936,10 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   start-up, so challenge goal/defeat dialogs, the challenge-menu division
   names and every puzzle's display name are the game's own copy. Only the
   iOS build ships this as a compiled binary plist; the Steam one is plain
-  UTF-16LE text, which is why that copy is the canonical one here.
+  text, which is why that copy is the canonical one here. It shipped as
+  UTF-16LE (what Apple's genstrings writes); every language's copy in the
+  repo is converted to UTF-8, text unchanged, so git can show changes to
+  them.
 - **Art**: real per-unit `.Puppet` sprites, with `Idle`/`Select`/`Move`/
   `Attack`/`Damaged`/`KnockedOut`/`KnockedOutIdle` wired to their matching
   actions/states. The full `Defeated`/`Defeated2..5` vocabulary (distinct

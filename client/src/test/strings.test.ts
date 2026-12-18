@@ -1,8 +1,9 @@
 import { test, afterEach } from "node:test";
-import { equal, deepEqual, rejects } from "node:assert/strict";
+import { equal, deepEqual, ok, rejects } from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { loadStrings, lookupString, parseStrings } from "../strings.js";
-import { mockFetch, utf16leBytes } from "./test-utils.js";
+import { mockFetch } from "./test-utils.js";
 import "../types.js"; // type-only module; imported so coverage accounts for it
 
 let restore: (() => void) | undefined;
@@ -42,18 +43,60 @@ test("parseStrings: key -> value pairs, skipping comments, spanning newlines", (
   );
 });
 
-test("loadStrings: decodes the UTF-16LE file (BOM and all) into the lookup table", async () => {
-  restore = mockFetch({ "loc.strings": { bytes: utf16leBytes(STRINGS) } });
+test("loadStrings: reads the file as UTF-8 text into the lookup table", async () => {
+  restore = mockFetch({
+    "loc.strings": {
+      body: `${STRINGS}"%d friends playing!" = "¡%d amigos jugando!";\n`,
+    },
+  });
   await loadStrings("loc.strings");
 
   equal(lookupString("Meet Team Fortress"), "Meet Team Fortress 2");
   equal(lookupString("Civ_orcs_LongDescription"), "Line one.\nLine two.");
+  equal(lookupString("%d friends playing!"), "¡%d amigos jugando!");
+});
+
+test("the game's own .strings files are all UTF-8, with no byte-order mark - as loadStrings reads them - each a full table", () => {
+  // Shipped as UTF-16LE (genstrings' output), converted in the repo so git
+  // can show changes to them; one left unconverted would read as garbage.
+  const root = decodeURIComponent(
+    new URL("../../../HeroAcademySteam/itactics/", import.meta.url).pathname,
+  );
+  const tables = readdirSync(root)
+    .filter((folder) => folder.endsWith(".lproj"))
+    .flatMap((folder) =>
+      readdirSync(`${root}${folder}`)
+        .filter((file) => file.endsWith(".strings"))
+        .map((file) => `${folder}/${file}`),
+    );
+  // Every language's Localizable.strings, and the two small extras.
+  deepEqual(tables.sort(), [
+    "de.lproj/Localizable.strings",
+    "en.lproj/InfoPlist.strings",
+    "en.lproj/Localizable.strings",
+    "es.lproj/Localizable.strings",
+    "es.lproj/test.strings",
+    "fr.lproj/Localizable.strings",
+    "ja.lproj/Localizable.strings",
+    "ko.lproj/Localizable.strings",
+    "ru.lproj/Localizable.strings",
+  ]);
+  const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  for (const table of tables) {
+    const bytes = readFileSync(`${root}${table}`);
+    ok(bytes[0] !== 0xff || bytes[1] !== 0xfe, `${table} is still UTF-16`);
+    const text = utf8.decode(bytes);
+    ok(!text.startsWith("\ufeff"), `${table} starts with a byte-order mark`);
+    if (table.endsWith("/Localizable.strings")) {
+      ok(parseStrings(text).size > 900, `${table} isn't a full table`);
+    }
+  }
 });
 
 test("loadStrings: replaces the previous table rather than merging into it", async () => {
   restore = mockFetch({
-    "loc.strings": { bytes: utf16leBytes(STRINGS) },
-    "other.strings": { bytes: utf16leBytes(`"Only_Key" = "Only value";`) },
+    "loc.strings": { body: STRINGS },
+    "other.strings": { body: `"Only_Key" = "Only value";` },
   });
   await loadStrings("loc.strings");
   await loadStrings("other.strings");

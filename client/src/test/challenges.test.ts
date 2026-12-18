@@ -1,12 +1,7 @@
 import { test, afterEach, mock } from "node:test";
 import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 
-import {
-  setBody,
-  clearStorage,
-  mockFetch,
-  utf16leBytes,
-} from "./test-utils.js";
+import { setBody, clearStorage, mockFetch } from "./test-utils.js";
 import { markCompleted } from "../progress.js";
 import { createChallengesScreen, loadChallengesMenu } from "../challenges.js";
 import type { Route } from "../routes.js";
@@ -53,7 +48,7 @@ const STRINGS = `"Super Challenges" = "Challenges";
 const ROUTES = {
   [CATEGORIES_URL]: CATEGORIES,
   [TUTORIALS_URL]: TUTORIALS,
-  [STRINGS_URL]: { bytes: utf16leBytes(STRINGS) },
+  [STRINGS_URL]: { body: STRINGS },
 };
 
 // Shaped like index.html's #challenges-template.

@@ -217,7 +217,8 @@ ALLOWED_STEAM_DATA_FILES = {
 # The localized text (strings.ts) - every UI label, puzzle display name and
 # in-challenge dialog line. Outside data/ with the Steam executable rather
 # than with the game data, so it needs its own entry. The Steam build ships
-# it as plain UTF-16LE text; the iOS copy is a compiled binary plist.
+# it as plain text (UTF-16LE, converted to UTF-8 in the repo); the iOS copy
+# is a compiled binary plist.
 ALLOWED_STRINGS_FILE = "HeroAcademySteam/itactics/en.lproj/Localizable.strings"
 
 ALLOWED_STEAM_PUZZLE_PATTERN = re.compile(
@@ -344,8 +345,8 @@ DISPLAY_NAME_PATTERN = re.compile(
 
 def puzzle_display_names() -> dict:
     try:
-        # UTF-16LE with a byte-order mark, which "utf-16" reads and drops.
-        text = DISPLAY_NAMES_FILE.read_text(encoding="utf-16")
+        # UTF-8: shipped as UTF-16LE, converted in the repo.
+        text = DISPLAY_NAMES_FILE.read_text(encoding="utf-8")
     except OSError:
         return {}
     return {m["id"]: m["name"] for m in DISPLAY_NAME_PATTERN.finditer(text)}
