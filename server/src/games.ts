@@ -3,7 +3,13 @@
 // sign-in (games-api.ts), never from anything a request says, so no one
 // can see a game they aren't in.
 import { randomUUID } from "node:crypto";
-import { refillHand, winnerOf, type Rack, type Rng } from "@heroacademy/rules";
+import {
+  MAX_ACTIVE_GAMES,
+  refillHand,
+  winnerOf,
+  type Rack,
+  type Rng,
+} from "@heroacademy/rules";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
@@ -82,7 +88,15 @@ export type Outcome = "declined" | "won" | "timed-out";
 
 export type StartResult =
   | { ok: true; game: Game }
-  | { ok: false; problem: "no-such-player" | "yourself" | "not-a-rematch" };
+  | {
+      ok: false;
+      problem:
+        | "no-such-player"
+        | "yourself"
+        | "not-a-rematch"
+        | "too-many-games"
+        | "opponent-too-many-games";
+    };
 
 /**
  * Starts a game on `board` between `creatorId`, playing `team` with
@@ -96,6 +110,12 @@ export type StartResult =
  * With `rematchOf`, it's a rematch of that game, as the original's create
  * request can say (wasRematch, rematchGameID), and that's kept: it has to
  * be a finished game between these same two players.
+ *
+ * A creator with rules' MAX_ACTIVE_GAMES going already - games not over
+ * yet, in either seat, invitations included (activeGameCount) - can't
+ * start one: the original's tooManyGames answer. Nor can anyone invite a
+ * player with that many going: the user's rule (2026-12-17), which the
+ * original didn't have.
  */
 export async function startGame(
   db: Database,
@@ -121,7 +141,21 @@ export async function startGame(
   }
 
   const id = randomUUID();
-  await db.transaction(async (tx) => {
+  const refused = await db.transaction(async (tx) => {
+    // Both players' account rows, held to the end, so each one's new games
+    // are counted one at a time: two asked for at once can't both find
+    // room for one. Taken in one order (by id), so two players inviting
+    // each other at once don't each hold one and wait for the other.
+    await tx.query(
+      "SELECT 1 FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
+      [creatorId, invited.id],
+    );
+    if ((await activeGameCount(tx, creatorId)) >= MAX_ACTIVE_GAMES) {
+      return "too-many-games" as const;
+    }
+    if ((await activeGameCount(tx, invited.id)) >= MAX_ACTIVE_GAMES) {
+      return "opponent-too-many-games" as const;
+    }
     await tx.query(
       `INSERT INTO games (id, board, creation_method, current_turn_player, rematch_of)
        VALUES ($1, $2, 'custom', 1, $3)`,
@@ -139,8 +173,27 @@ export async function startGame(
         JSON.stringify(tiles.deck),
       ],
     );
+    return null;
   });
+  if (refused) return { ok: false, problem: refused };
   return { ok: true, game: (await findGame(db, creatorId, id))! };
+}
+
+/**
+ * How many games `accountId` has going: not over yet, in either seat,
+ * invitations included - what rules' MAX_ACTIVE_GAMES caps, as the
+ * original counted (iOS 0x2f8a04: both turns' lists, finished ones not).
+ */
+export async function activeGameCount(
+  db: Queryable,
+  accountId: string,
+): Promise<number> {
+  const { rows } = await db.query<{ count: string }>(
+    `SELECT count(*) FROM games g JOIN game_players p ON p.game_id = g.id
+     WHERE p.account_id = $1 AND NOT g.is_complete`,
+    [accountId],
+  );
+  return Number(rows[0]!.count);
 }
 
 /**

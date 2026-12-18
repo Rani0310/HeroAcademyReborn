@@ -127,3 +127,4 @@ export {
   refillCharges,
   expireBodies,
 } from "./moves.js";
+export { MAX_ACTIVE_GAMES } from "./active-games.js";

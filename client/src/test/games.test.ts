@@ -1,5 +1,6 @@
 import { test, before, after, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   createdText,
@@ -23,7 +24,10 @@ import {
   type Shape,
 } from "../games.js";
 import type { OnlineGame } from "../online.js";
-import { setBody } from "./test-utils.js";
+import { loadStrings } from "../strings.js";
+import { mockFetch, setBody } from "./test-utils.js";
+
+const ROOT = new URL("../../../", import.meta.url);
 
 const TEMPLATE = `
   <template id="games-template">
@@ -291,13 +295,25 @@ test("statusText: ready to attack on the player's turn, impatiently awaiting oth
   for (const you of [0, 1]) {
     const lost = 1 - you;
     const timedOut = (winner: number) =>
-      game({ complete: true, outcome: "timed-out", winner, turn: 1 - winner, you });
+      game({
+        complete: true,
+        outcome: "timed-out",
+        winner,
+        turn: 1 - winner,
+        you,
+      });
     equal(statusText(timedOut(you)), "you defeated");
     equal(statusText(timedOut(lost)), "you gave up against");
     // Timed out before anyone took a turn: no one won it.
     equal(
       statusText(
-        game({ complete: true, outcome: "timed-out", winner: null, turnCount: 0, you }),
+        game({
+          complete: true,
+          outcome: "timed-out",
+          winner: null,
+          turnCount: 0,
+          you,
+        }),
       ),
       "timed out with",
     );
@@ -986,6 +1002,51 @@ test('createGamesScreen: the header\'s Create Game, "Create Your First Game" and
     equal(created(), i + 1, selector);
   }
   equal(find(".toast").textContent, "");
+  deepEqual(sounds, Array(3).fill("sound/Generic_Push_Button.mp3"));
+  screen.dispose!();
+});
+
+test("createGamesScreen: with 50 games going on the list - either side's turn - Create Game says there are too many in its place, in the original's words out of its string table, with the press sound; finished ones don't count", async () => {
+  // The game's own table, read off the disk, so its key is seen to be
+  // there.
+  const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
+  const restore = mockFetch({
+    [table]: {
+      body: readFileSync(
+        decodeURIComponent(new URL(table, ROOT).pathname),
+        "utf8",
+      ),
+    },
+  });
+  await loadStrings(table);
+  restore();
+  const { screen, sounds, created, fetches, find } = gamesScreen();
+  const games = (going: number) => [
+    ...Array.from({ length: going }, (_, i) =>
+      game({ id: `going-${i}`, turn: i % 2 }),
+    ),
+    game({ id: "over", complete: true, outcome: "won", winner: 0 }),
+  ];
+  screen.onShow!();
+  fetches[0]!({ games: games(49), symbols: SYMBOLS });
+  await settle();
+  find(".games-create").click();
+  equal(created(), 1);
+  equal(find(".toast").textContent, "");
+
+  screen.onShow!();
+  fetches[1]!({ games: games(50), symbols: SYMBOLS });
+  await settle();
+  for (const selector of [".games-create", ".games-start-button.create"]) {
+    find(selector).click();
+    equal(created(), 1, selector);
+    equal(
+      find(".toast").textContent,
+      "You may only have 50 active games at a time.  Finish off some of your opponents first!",
+      selector,
+    );
+    ok(find(".toast").classList.contains("visible"), selector);
+  }
   deepEqual(sounds, Array(3).fill("sound/Generic_Push_Button.mp3"));
   screen.dispose!();
 });

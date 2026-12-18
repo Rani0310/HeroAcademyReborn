@@ -1,5 +1,6 @@
 import { test, afterEach } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
 import {
@@ -17,7 +18,9 @@ import {
   type OnlineGame,
   type ServerDeps,
 } from "../online.js";
-import { clearStorage } from "./test-utils.js";
+import { TOO_MANY_GAMES_KEY } from "../games.js";
+import { loadStrings } from "../strings.js";
+import { clearStorage, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://api.example.com";
 const NOW = 1_700_000_000_000;
@@ -349,6 +352,68 @@ test("startOnlineGame: a refusal is the server's own words for it", async () => 
   deepEqual(await startOnlineGame(deps, "Bob", "pirates"), {
     ok: false,
     message: "There's no team by that name.",
+    signedOut: false,
+  });
+});
+
+test("startOnlineGame: too many games going is the game's own words for it, out of the string table with the cap in them - not the server's", async () => {
+  const restore = mockFetch({
+    "loc.strings": {
+      body: `"${TOO_MANY_GAMES_KEY}" = "Only %d games at once!";\n`,
+    },
+  });
+  await loadStrings("loc.strings");
+  restore();
+  rememberTokens(TOKENS);
+  const { deps } = server(() =>
+    Response.json(
+      { error: "too-many-games", message: "The server's own words." },
+      { status: 409 },
+    ),
+  );
+  deepEqual(await startOnlineGame(deps, "Bob", "humans"), {
+    ok: false,
+    message: "Only 50 games at once!",
+    signedOut: false,
+  });
+});
+
+test("lookUpPlayer, startOnlineGame: an opponent with too many games going is the game's own words for it, out of its string table with the name asked for in them - not the server's; a request about no opponent keeps the server's words", async () => {
+  // The game's own table, read off the disk, so the line is seen to be
+  // there.
+  const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
+  const restore = mockFetch({
+    [table]: {
+      body: readFileSync(
+        decodeURIComponent(
+          new URL(`../../../${table}`, import.meta.url).pathname,
+        ),
+        "utf8",
+      ),
+    },
+  });
+  await loadStrings(table);
+  restore();
+  rememberTokens(TOKENS);
+  const refusal = () =>
+    Response.json(
+      { error: "opponent-too-many-games", message: "The server's own words." },
+      { status: 409 },
+    );
+  const { deps } = server(refusal, refusal, refusal);
+  const words = (name: string) => ({
+    ok: false,
+    message: `${name} is fighting on too many fronts!  Wait for them to finish off a few opponents first.`,
+    signedOut: false,
+  });
+  deepEqual(await lookUpPlayer(deps, "bob-the-brave"), words("bob-the-brave"));
+  deepEqual(
+    await startOnlineGame(deps, "Bob-the-Brave", "humans"),
+    words("Bob-the-Brave"),
+  );
+  deepEqual(await acceptOnlineGame(deps, "g-1", "humans"), {
+    ok: false,
+    message: "The server's own words.",
     signedOut: false,
   });
 });

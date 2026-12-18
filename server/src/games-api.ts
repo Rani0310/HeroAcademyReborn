@@ -15,8 +15,11 @@
 // Every request carries the access token the game got from signing in
 // (Authorization: Bearer <token>), and that alone says who the player is.
 // Answers are JSON; a refusal is {"error": "<code>", "message": "..."},
-// worded as the original's own alerts where it had one. Only the game's own
-// sites may call it from a browser.
+// worded as the original's own alerts where it had one - except where the
+// game words a code itself, from the original's string table, so it
+// follows the game's language (so far, too-many-games and
+// opponent-too-many-games). Only the game's
+// own sites may call it from a browser.
 import { randomInt } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -24,9 +27,10 @@ import type Provider from "oidc-provider";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
-import type { Rng } from "@heroacademy/rules";
+import { MAX_ACTIVE_GAMES, type Rng } from "@heroacademy/rules";
 import {
   acceptGame,
+  activeGameCount,
   dealOpening,
   declineGame,
   listGames,
@@ -177,6 +181,16 @@ export function createGamesApi({
       message: string,
       headers?: Record<string, string>,
     ) => send(status, { error, message }, headers);
+    // The player asked to play already has the most games going: the
+    // user's rule (2026-12-17), which the original didn't have. The game
+    // words it itself, from the string table by this code, with the name
+    // it asked for; the message is only for logs.
+    const opponentTooManyGames = (nickname: string) =>
+      refuse(
+        409,
+        "opponent-too-many-games",
+        `${nickname} already has ${MAX_ACTIVE_GAMES} games going, the most a player can have.`,
+      );
     const tell = (id: string) => tellPlayers(db, changes, id);
     const known = versionsKnownBy(changes);
     /** An invitation to game `id` answered: the game as it now stands (and its players told), or why it couldn't be. */
@@ -254,6 +268,8 @@ export function createGamesApi({
         if (!player) refuse(404, "no-such-player", "Invalid player name.");
         else if (player.id === accountId) {
           refuse(409, "yourself", "You can't start a game with yourself.");
+        } else if ((await activeGameCount(db, player.id)) >= MAX_ACTIVE_GAMES) {
+          opponentTooManyGames(route.nickname);
         } else send(200, { player: { nickname: player.nickname } });
         return;
       }
@@ -415,6 +431,17 @@ export function createGamesApi({
         refuse(404, "no-such-player", "Invalid player name.");
       } else if (result.problem === "yourself") {
         refuse(409, "yourself", "You can't start a game with yourself.");
+      } else if (result.problem === "too-many-games") {
+        // The original's tooManyGames answer (iOS 0x2bdc61). The game words
+        // it itself, from the original's string table by this code, so it
+        // follows the game's language; the message is only for logs.
+        refuse(
+          409,
+          "too-many-games",
+          `Already ${MAX_ACTIVE_GAMES} games going, the most a player can have.`,
+        );
+      } else if (result.problem === "opponent-too-many-games") {
+        opponentTooManyGames(opponent);
       } else {
         // The original has no words for this: its client only offers a
         // rematch of a finished game, against that game's opponent.

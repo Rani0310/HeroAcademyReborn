@@ -1,9 +1,12 @@
 // The games server (server/src/games-api.ts) as the game calls it: every
 // request carries the signed-in player's access token (account.ts), and
 // every way one can go wrong comes back as what the original's own alert
-// said for it.
+// said for it: the server's words for a refusal, or the game's own (out of
+// the string table, so they follow its language) where it words the
+// refusal's code itself.
 import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
+import { opponentTooManyGamesText, tooManyGamesText } from "./games.js";
 
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
 export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
@@ -27,7 +30,8 @@ export const FAILED_TO_CONNECT =
  * Looks up the player called `nickname` before a game is started with
  * them, as the original's Create Game does (Game/getUserRecordByNickname):
  * their nickname as they spell it, or why not ("Invalid player name.",
- * "You can't start a game with yourself.").
+ * "You can't start a game with yourself.", or that they've the most games
+ * going).
  */
 export function lookUpPlayer(
   deps: ServerDeps,
@@ -38,6 +42,7 @@ export function lookUpPlayer(
     `/players/${encodeURIComponent(nickname)}`,
     {},
     (body) => (body as { player: { nickname: string } }).player.nickname,
+    nickname,
   );
 }
 
@@ -235,6 +240,7 @@ export function startOnlineGame(
       body: JSON.stringify({ opponent, team, rematchOf }),
     },
     (body) => (body as { game: OnlineGame }).game,
+    opponent,
   );
 }
 
@@ -273,12 +279,17 @@ export function declineOnlineGame(
   );
 }
 
-/** One request to the server, with the token, its answer read by `read`. */
+/**
+ * One request to the server, with the token, its answer read by `read`.
+ * `opponent` is the player a request about one asked for, by the name it
+ * used, for the words of a refusal that names them.
+ */
 async function call<T>(
   deps: ServerDeps,
   path: string,
   init: RequestInit,
   read: (body: unknown) => T,
+  opponent?: string,
 ): Promise<Answer<T>> {
   const token = await accessToken(deps);
   if (!token.ok) {
@@ -302,11 +313,23 @@ async function call<T>(
   if (response.status === 204) return { ok: true, value: read(null) };
   if (response.ok) return { ok: true, value: read(await response.json()) };
   if (response.status === 401) return signedOut();
-  // A refusal carries the server's words for it; anything else (a server
-  // error, or a page that isn't the API's) is the server failing.
+  // A refusal carries the server's words for it, or a code the game words
+  // itself; anything else (a server error, or a page that isn't the API's)
+  // is the server failing.
   const body = (await response.json().catch(() => null)) as {
+    error?: unknown;
     message?: unknown;
   } | null;
+  if (body?.error === "too-many-games") {
+    return { ok: false, message: tooManyGamesText(), signedOut: false };
+  }
+  if (body?.error === "opponent-too-many-games" && opponent !== undefined) {
+    return {
+      ok: false,
+      message: opponentTooManyGamesText(opponent),
+      signedOut: false,
+    };
+  }
   return {
     ok: false,
     message:
