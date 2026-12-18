@@ -315,15 +315,54 @@ describe("games", () => {
       assert.equal((await listGames(db, ada.id)).length, 51);
     });
 
-    it("counts only the games of the player starting one: one with 50 going can still be invited", async () => {
-      for (let i = 0; i < MAX_ACTIVE_GAMES; i++) await started(ada, "Cyrano");
-      const invite = await startGame(db, bob.id, "Ada_99", "humans", 0, TILES);
-      assert.ok(invite.ok);
+    it("won't have a player with 50 games going invited: counted in either seat, invitations included; one of theirs ending makes room", async () => {
+      // Ada starts 30 with Cyrano, and Dorothy invites her to 20 more.
+      const dorothy = await player("Dorothy");
+      const first = await started(ada, "Cyrano");
+      for (let i = 1; i < 30; i++) await started(ada, "Cyrano");
+      for (let i = 0; i < 20; i++) await started(dorothy, "Ada_99");
+      const refused = { ok: false, problem: "opponent-too-many-games" };
+      assert.deepEqual(
+        await startGame(db, bob.id, "ada_99", "humans", 0, TILES),
+        refused,
+      );
+      // Nor can those already playing her start another with her.
+      assert.deepEqual(
+        await startGame(db, cy.id, "Ada_99", "humans", 0, TILES),
+        refused,
+      );
+      assert.equal((await listGames(db, ada.id)).length, 50);
+      assert.equal((await listGames(db, bob.id)).length, 0);
+
+      // One of hers ends: she can be invited once more, and then can't.
+      await db.query(
+        "UPDATE games SET is_complete = true, ended_at = now(), outcome = 'won', winner = 0 WHERE id = $1",
+        [first.id],
+      );
+      assert.ok((await startGame(db, bob.id, "Ada_99", "humans", 0, TILES)).ok);
+      assert.deepEqual(
+        await startGame(db, bob.id, "Ada_99", "humans", 0, TILES),
+        refused,
+      );
       assert.equal((await listGames(db, ada.id)).length, 51);
     });
 
-    it("counts a creator's games one at a time: their account's row is held first, inside the game's transaction", async () => {
-      // Two games asked for at once must not both find the 50th place.
+    it("tells a creator with 50 games going of their own count first, whoever they invite", async () => {
+      for (let i = 0; i < MAX_ACTIVE_GAMES; i++) await started(ada, "Cyrano");
+      // Both have 50: Ada hears it's her.
+      assert.deepEqual(
+        await startGame(db, ada.id, "Cyrano", "humans", 0, TILES),
+        { ok: false, problem: "too-many-games" },
+      );
+      assert.deepEqual(
+        await startGame(db, cy.id, "Ada_99", "humans", 0, TILES),
+        { ok: false, problem: "too-many-games" },
+      );
+    });
+
+    it("counts each player's games one at a time: both players' account rows are held first, in id order, inside the game's transaction", async () => {
+      // Two games asked for at once must not both find the 50th place,
+      // for the creator or for the player invited.
       // PGlite is a single Postgres session, so it can't show one waiting
       // for the other; this pins that the row's held, before the count.
       const seen: string[] = [];
@@ -353,9 +392,11 @@ describe("games", () => {
       );
       assert.match(
         seen[0]!,
-        /^SELECT 1 FROM accounts WHERE id = \$1 FOR UPDATE$/,
+        /^SELECT 1 FROM accounts WHERE id IN \(\$1, \$2\) ORDER BY id FOR UPDATE$/,
       );
       assert.match(seen[1]!, /^SELECT count\(\*\) FROM games/);
+      assert.match(seen[2]!, /^SELECT count\(\*\) FROM games/);
+      assert.match(seen[3]!, /^INSERT INTO games/);
     });
   });
 

@@ -6,7 +6,7 @@
 // refusal's code itself.
 import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
-import { tooManyGamesText } from "./games.js";
+import { opponentTooManyGamesText, tooManyGamesText } from "./games.js";
 
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
 export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
@@ -30,7 +30,8 @@ export const FAILED_TO_CONNECT =
  * Looks up the player called `nickname` before a game is started with
  * them, as the original's Create Game does (Game/getUserRecordByNickname):
  * their nickname as they spell it, or why not ("Invalid player name.",
- * "You can't start a game with yourself.").
+ * "You can't start a game with yourself.", or that they've the most games
+ * going).
  */
 export function lookUpPlayer(
   deps: ServerDeps,
@@ -41,6 +42,7 @@ export function lookUpPlayer(
     `/players/${encodeURIComponent(nickname)}`,
     {},
     (body) => (body as { player: { nickname: string } }).player.nickname,
+    nickname,
   );
 }
 
@@ -238,6 +240,7 @@ export function startOnlineGame(
       body: JSON.stringify({ opponent, team, rematchOf }),
     },
     (body) => (body as { game: OnlineGame }).game,
+    opponent,
   );
 }
 
@@ -276,12 +279,17 @@ export function declineOnlineGame(
   );
 }
 
-/** One request to the server, with the token, its answer read by `read`. */
+/**
+ * One request to the server, with the token, its answer read by `read`.
+ * `opponent` is the player a request about one asked for, by the name it
+ * used, for the words of a refusal that names them.
+ */
 async function call<T>(
   deps: ServerDeps,
   path: string,
   init: RequestInit,
   read: (body: unknown) => T,
+  opponent?: string,
 ): Promise<Answer<T>> {
   const token = await accessToken(deps);
   if (!token.ok) {
@@ -314,6 +322,13 @@ async function call<T>(
   } | null;
   if (body?.error === "too-many-games") {
     return { ok: false, message: tooManyGamesText(), signedOut: false };
+  }
+  if (body?.error === "opponent-too-many-games" && opponent !== undefined) {
+    return {
+      ok: false,
+      message: opponentTooManyGamesText(opponent),
+      signedOut: false,
+    };
   }
   return {
     ok: false,

@@ -102,6 +102,24 @@ export function tooManyGamesText(): string {
   );
 }
 
+/**
+ * The string table's key for an invitation refused because the opponent
+ * has the most games going: the user's rule and words (2026-12-17), added
+ * to the game's table, as the original had none.
+ */
+export const OPPONENT_TOO_MANY_GAMES_KEY =
+  "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first.";
+
+/**
+ * What the player's told when the player called `opponent` has the most
+ * games going already (the server's opponent-too-many-games refusal,
+ * online.ts): out of the string table, so it follows the game's
+ * language, their name in its %@.
+ */
+export function opponentTooManyGamesText(opponent: string): string {
+  return lookupString(OPPONENT_TOO_MANY_GAMES_KEY).replace("%@", opponent);
+}
+
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
 export const UNKNOWN_SYMBOL = "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png";
 
