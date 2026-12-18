@@ -15,8 +15,10 @@
 // Every request carries the access token the game got from signing in
 // (Authorization: Bearer <token>), and that alone says who the player is.
 // Answers are JSON; a refusal is {"error": "<code>", "message": "..."},
-// worded as the original's own alerts where it had one. Only the game's own
-// sites may call it from a browser.
+// worded as the original's own alerts where it had one - except where the
+// game words a code itself, from the original's string table, so it
+// follows the game's language (so far, too-many-games). Only the game's
+// own sites may call it from a browser.
 import { randomInt } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -24,7 +26,7 @@ import type Provider from "oidc-provider";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
-import type { Rng } from "@heroacademy/rules";
+import { MAX_ACTIVE_GAMES, type Rng } from "@heroacademy/rules";
 import {
   acceptGame,
   dealOpening,
@@ -415,6 +417,15 @@ export function createGamesApi({
         refuse(404, "no-such-player", "Invalid player name.");
       } else if (result.problem === "yourself") {
         refuse(409, "yourself", "You can't start a game with yourself.");
+      } else if (result.problem === "too-many-games") {
+        // The original's tooManyGames answer (iOS 0x2bdc61). The game words
+        // it itself, from the original's string table by this code, so it
+        // follows the game's language; the message is only for logs.
+        refuse(
+          409,
+          "too-many-games",
+          `Already ${MAX_ACTIVE_GAMES} games going, the most a player can have.`,
+        );
       } else {
         // The original has no words for this: its client only offers a
         // rematch of a finished game, against that game's opponent.

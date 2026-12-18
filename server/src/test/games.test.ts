@@ -1,8 +1,8 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createAccount, type Account } from "../accounts.js";
-import { openDatabase, type Database } from "../database.js";
-import { makeRng } from "@heroacademy/rules";
+import { openDatabase, type Database, type Queryable } from "../database.js";
+import { makeRng, MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import {
   acceptGame,
   dealOpening,
@@ -268,6 +268,94 @@ describe("games", () => {
         await startGame(db, ada.id, "Ada_99", "humans", 0, TILES, over.id),
         { ok: false, problem: "yourself" },
       );
+    });
+
+    it("lets a player have 50 games going, no more: counted in either seat, invitations included; a game ending makes room", async () => {
+      assert.equal(MAX_ACTIVE_GAMES, 50);
+      // Ada starts 30 with Bob, and Cyrano invites her to 20 more: the
+      // 50th starts like any other.
+      const first = await started(ada, "Bob-the-Brave");
+      for (let i = 1; i < 30; i++) await started(ada, "Bob-the-Brave");
+      for (let i = 0; i < 20; i++) await started(cy, "Ada_99");
+      const tooMany = { ok: false, problem: "too-many-games" };
+      assert.deepEqual(
+        await startGame(db, ada.id, "Cyrano", "humans", 0, TILES),
+        tooMany,
+      );
+      assert.equal((await listGames(db, ada.id)).length, 50);
+
+      // One ends: there's room for one more - a rematch of it as well as
+      // any - and then there isn't.
+      await db.query(
+        "UPDATE games SET is_complete = true, ended_at = now(), outcome = 'won', winner = 0 WHERE id = $1",
+        [first.id],
+      );
+      const again = await startGame(
+        db,
+        ada.id,
+        "Bob-the-Brave",
+        "humans",
+        0,
+        TILES,
+        first.id,
+      );
+      assert.ok(again.ok);
+      assert.deepEqual(
+        await startGame(
+          db,
+          ada.id,
+          "Bob-the-Brave",
+          "humans",
+          0,
+          TILES,
+          first.id,
+        ),
+        tooMany,
+      );
+      assert.equal((await listGames(db, ada.id)).length, 51);
+    });
+
+    it("counts only the games of the player starting one: one with 50 going can still be invited", async () => {
+      for (let i = 0; i < MAX_ACTIVE_GAMES; i++) await started(ada, "Cyrano");
+      const invite = await startGame(db, bob.id, "Ada_99", "humans", 0, TILES);
+      assert.ok(invite.ok);
+      assert.equal((await listGames(db, ada.id)).length, 51);
+    });
+
+    it("counts a creator's games one at a time: their account's row is held first, inside the game's transaction", async () => {
+      // Two games asked for at once must not both find the 50th place.
+      // PGlite is a single Postgres session, so it can't show one waiting
+      // for the other; this pins that the row's held, before the count.
+      const seen: string[] = [];
+      const recording: Database = {
+        ...db,
+        transaction: (work) =>
+          db.transaction((tx) =>
+            work({
+              query: (text, params) => {
+                seen.push(text);
+                return tx.query(text, params);
+              },
+            } as Queryable),
+          ),
+      };
+      assert.ok(
+        (
+          await startGame(
+            recording,
+            ada.id,
+            "Bob-the-Brave",
+            "humans",
+            0,
+            TILES,
+          )
+        ).ok,
+      );
+      assert.match(
+        seen[0]!,
+        /^SELECT 1 FROM accounts WHERE id = \$1 FOR UPDATE$/,
+      );
+      assert.match(seen[1]!, /^SELECT count\(\*\) FROM games/);
     });
   });
 

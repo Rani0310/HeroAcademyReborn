@@ -12,10 +12,12 @@
 // drawn as GameListCellContentView's drawRect: draws them. Games that
 // change while it's up are shown at its next look for them, every
 // TOLD_GAMES_TICK_MS - not one straight after the list was scrolled.
+import { MAX_ACTIVE_GAMES } from "@heroacademy/rules";
 import type { Player } from "./account.js";
 import type { OnlineGame, OpenedGame } from "./online.js";
 import type { Route } from "./routes.js";
 import type { Screen } from "./screen-stack.js";
+import { lookupString } from "./strings.js";
 import { toaster } from "./toast.js";
 
 const SOUNDS = {
@@ -82,6 +84,23 @@ export const TOLD_GAMES_TICK_MS = 5_000;
 /** The original's failedToGetGames alert: the games couldn't be fetched. */
 export const FAILED_TO_RETRIEVE =
   "Failed to retrieve games. Please try again later.";
+
+/** The string table's key for the original's "Too Many Games" alert (iOS 0x2627bc). */
+export const TOO_MANY_GAMES_KEY =
+  "You may only have %d active games at a time.  Finish off some of your opponents first!";
+
+/**
+ * What the player's told with the most games going already (rules'
+ * MAX_ACTIVE_GAMES): the original's alert, out of the string table so it
+ * follows the game's language, the cap in its %d. Both the games list's
+ * own check and the server's too-many-games refusal (online.ts) say it.
+ */
+export function tooManyGamesText(): string {
+  return lookupString(TOO_MANY_GAMES_KEY).replace(
+    "%d",
+    String(MAX_ACTIVE_GAMES),
+  );
+}
 
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
 export const UNKNOWN_SYMBOL = "HeroAcademySteam/data/UI/Unknown-Symbol-hd.png";
@@ -419,8 +438,16 @@ export function createGamesScreen(
     if (action === "open-game") open(button.dataset.game!);
     else {
       pressSound(SOUNDS.press);
-      if (action === "create-game") actions.createGame();
-      else toast.show(NOT_BUILT.get(action)!);
+      if (action !== "create-game") toast.show(NOT_BUILT.get(action)!);
+      // As the original's createGameButtonPressed (0x29deee): with the
+      // most games going already (rules' MAX_ACTIVE_GAMES: not over yet,
+      // either side's turn), by the list it has, its alert (0x2627bc) in
+      // Create Game's place.
+      else if (
+        shown.games.filter((game) => !game.complete).length >= MAX_ACTIVE_GAMES
+      ) {
+        toast.show(tooManyGamesText());
+      } else actions.createGame();
     }
   });
 

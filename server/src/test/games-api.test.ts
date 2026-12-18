@@ -349,6 +349,25 @@ describe("the games API", () => {
     assert.equal((await call("/games", ada)).body.games.length, 1);
   });
 
+  it("refuses a player with 50 games going another, by its code (the game words it), starting nothing", async () => {
+    for (let i = 0; i < 50; i++) {
+      assert.equal(
+        (await start(ada, { opponent: "Bob-the-Brave", team: "orcs" })).status,
+        201,
+      );
+    }
+    const refused = await start(ada, {
+      opponent: "Bob-the-Brave",
+      team: "orcs",
+    });
+    assert.equal(refused.status, 409);
+    assert.deepEqual(refused.body, {
+      error: "too-many-games",
+      message: "Already 50 games going, the most a player can have.",
+    });
+    assert.equal((await call("/games", ada)).body.games.length, 50);
+  });
+
   it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {
     const cases: [unknown, number, string][] = [
       [{ opponent: "Bob-the-Brave", team: "pirates" }, 400, "no-such-team"],

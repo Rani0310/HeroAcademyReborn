@@ -1,9 +1,12 @@
 // The games server (server/src/games-api.ts) as the game calls it: every
 // request carries the signed-in player's access token (account.ts), and
 // every way one can go wrong comes back as what the original's own alert
-// said for it.
+// said for it: the server's words for a refusal, or the game's own (out of
+// the string table, so they follow its language) where it words the
+// refusal's code itself.
 import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
+import { tooManyGamesText } from "./games.js";
 
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
 export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
@@ -302,11 +305,16 @@ async function call<T>(
   if (response.status === 204) return { ok: true, value: read(null) };
   if (response.ok) return { ok: true, value: read(await response.json()) };
   if (response.status === 401) return signedOut();
-  // A refusal carries the server's words for it; anything else (a server
-  // error, or a page that isn't the API's) is the server failing.
+  // A refusal carries the server's words for it, or a code the game words
+  // itself; anything else (a server error, or a page that isn't the API's)
+  // is the server failing.
   const body = (await response.json().catch(() => null)) as {
+    error?: unknown;
     message?: unknown;
   } | null;
+  if (body?.error === "too-many-games") {
+    return { ok: false, message: tooManyGamesText(), signedOut: false };
+  }
   return {
     ok: false,
     message:

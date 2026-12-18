@@ -3,7 +3,13 @@
 // sign-in (games-api.ts), never from anything a request says, so no one
 // can see a game they aren't in.
 import { randomUUID } from "node:crypto";
-import { refillHand, winnerOf, type Rack, type Rng } from "@heroacademy/rules";
+import {
+  MAX_ACTIVE_GAMES,
+  refillHand,
+  winnerOf,
+  type Rack,
+  type Rng,
+} from "@heroacademy/rules";
 import { findAccountByNickname } from "./accounts.js";
 import type { Database, Queryable } from "./database.js";
 import type { GameData } from "./game-data.js";
@@ -82,7 +88,11 @@ export type Outcome = "declined" | "won" | "timed-out";
 
 export type StartResult =
   | { ok: true; game: Game }
-  | { ok: false; problem: "no-such-player" | "yourself" | "not-a-rematch" };
+  | {
+      ok: false;
+      problem:
+        "no-such-player" | "yourself" | "not-a-rematch" | "too-many-games";
+    };
 
 /**
  * Starts a game on `board` between `creatorId`, playing `team` with
@@ -96,6 +106,10 @@ export type StartResult =
  * With `rematchOf`, it's a rematch of that game, as the original's create
  * request can say (wasRematch, rematchGameID), and that's kept: it has to
  * be a finished game between these same two players.
+ *
+ * A creator with rules' MAX_ACTIVE_GAMES going already - games not over
+ * yet, in either seat, invitations included - can't start one: the
+ * original's tooManyGames answer.
  */
 export async function startGame(
   db: Database,
@@ -121,7 +135,19 @@ export async function startGame(
   }
 
   const id = randomUUID();
-  await db.transaction(async (tx) => {
+  const started = await db.transaction(async (tx) => {
+    // The creator's account row, held to the end, so their new games are
+    // counted one at a time: two asked for at once can't both find room
+    // for one.
+    await tx.query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE", [
+      creatorId,
+    ]);
+    const { rows: going } = await tx.query<{ count: string }>(
+      `SELECT count(*) FROM games g JOIN game_players p ON p.game_id = g.id
+       WHERE p.account_id = $1 AND NOT g.is_complete`,
+      [creatorId],
+    );
+    if (Number(going[0]!.count) >= MAX_ACTIVE_GAMES) return false;
     await tx.query(
       `INSERT INTO games (id, board, creation_method, current_turn_player, rematch_of)
        VALUES ($1, $2, 'custom', 1, $3)`,
@@ -139,7 +165,9 @@ export async function startGame(
         JSON.stringify(tiles.deck),
       ],
     );
+    return true;
   });
+  if (!started) return { ok: false, problem: "too-many-games" };
   return { ok: true, game: (await findGame(db, creatorId, id))! };
 }
 
