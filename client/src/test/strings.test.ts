@@ -2,6 +2,7 @@ import { test, afterEach } from "node:test";
 import { equal, deepEqual, ok, rejects } from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 
+import { OPPONENT_TOO_MANY_GAMES_KEY } from "../games.js";
 import { loadStrings, lookupString, parseStrings } from "../strings.js";
 import { mockFetch } from "./test-utils.js";
 import "../types.js"; // type-only module; imported so coverage accounts for it
@@ -91,6 +92,43 @@ test("the game's own .strings files are all UTF-8, with no byte-order mark - as 
       ok(parseStrings(text).size > 900, `${table} isn't a full table`);
     }
   }
+});
+
+test("every language's table has the lines the remake added to the game's own, each keeping the key's placeholders", () => {
+  const root = decodeURIComponent(
+    new URL("../../../HeroAcademySteam/itactics/", import.meta.url).pathname,
+  );
+  const added = [OPPONENT_TOO_MANY_GAMES_KEY];
+  const languages = readdirSync(root).filter((folder) =>
+    folder.endsWith(".lproj"),
+  );
+  deepEqual(languages.sort(), [
+    "de.lproj",
+    "en.lproj",
+    "es.lproj",
+    "fr.lproj",
+    "ja.lproj",
+    "ko.lproj",
+    "ru.lproj",
+  ]);
+  const placeholders = (text: string) => text.match(/%[@d]/g)?.sort() ?? [];
+  for (const language of languages) {
+    const table = parseStrings(
+      readFileSync(`${root}${language}/Localizable.strings`, "utf8"),
+    );
+    for (const key of added) {
+      const value = table.get(key);
+      ok(value !== undefined, `${language} hasn't "${key}"`);
+      deepEqual(placeholders(value!), placeholders(key), `${language}: ${key}`);
+    }
+  }
+  // English says it as the key does.
+  equal(
+    parseStrings(
+      readFileSync(`${root}en.lproj/Localizable.strings`, "utf8"),
+    ).get(OPPONENT_TOO_MANY_GAMES_KEY),
+    OPPONENT_TOO_MANY_GAMES_KEY,
+  );
 });
 
 test("loadStrings: replaces the previous table rather than merging into it", async () => {
