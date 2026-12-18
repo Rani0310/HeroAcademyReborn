@@ -6,9 +6,8 @@ type FetchReply =
   | string
   | {
       body?: string;
-      /** Raw bytes for `response.arrayBuffer()`, for the non-UTF-8 files
-       * (Localizable.strings is UTF-16LE - see strings.ts). Defaults to
-       * `body` encoded as UTF-8. */
+      /** Raw bytes for `response.arrayBuffer()`. Defaults to `body`
+       * encoded as UTF-8. */
       bytes?: Uint8Array;
       status?: number;
       ok?: boolean;
@@ -61,18 +60,6 @@ const STATUS_TEXT: Record<number, string> = {
   404: "Not Found",
   500: "Internal Server Error",
 };
-
-/** Encodes `text` the way the game's .strings files are stored: UTF-16LE, BOM first. */
-export function utf16leBytes(text: string): Uint8Array {
-  const withBom = `\ufeff${text}`;
-  const bytes = new Uint8Array(withBom.length * 2);
-  for (let i = 0; i < withBom.length; i++) {
-    const code = withBom.charCodeAt(i);
-    bytes[i * 2] = code & 0xff;
-    bytes[i * 2 + 1] = code >> 8;
-  }
-  return bytes;
-}
 
 /** Parses an XML string into a Document the way xml-utils.fetchXML would. */
 export function xmlDoc(xml: string): Document {

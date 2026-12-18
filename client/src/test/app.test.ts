@@ -1,13 +1,7 @@
 import { test, before, after, mock } from "node:test";
 import { deepEqual, equal, notEqual, ok } from "node:assert/strict";
 
-import {
-  clearStorage,
-  mockFetch,
-  setBody,
-  setSearch,
-  utf16leBytes,
-} from "./test-utils.js";
+import { clearStorage, mockFetch, setBody, setSearch } from "./test-utils.js";
 import { markCompleted } from "../progress.js";
 import { PLAYER_KEY, SIGN_IN_CHANNEL, TOKENS_KEY } from "../account.js";
 import { LOCAL_ACCOUNTS_SERVER } from "../config.js";
@@ -23,9 +17,7 @@ const ROUTES = {
       <puzzle filename="puzzle001"/>
     </category>`,
   "HeroAcademySteam/itactics/en.lproj/Localizable.strings": {
-    bytes: utf16leBytes(
-      `"Super Challenges" = "Challenges";\n"Civ_humans_DisplayName" = "Council";\n"Civ_orcs_DisplayName" = "The Tribe";\n`,
-    ),
+    body: `"Super Challenges" = "Challenges";\n"Civ_humans_DisplayName" = "Council";\n"Civ_orcs_DisplayName" = "The Tribe";\n`,
   },
   // Two teams, for the team picker and the games list.
   "HeroAcademySteam/data/civs.xml": `<civs>

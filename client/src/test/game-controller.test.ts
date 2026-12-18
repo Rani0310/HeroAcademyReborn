@@ -48,12 +48,7 @@ import type {
   ScriptNode,
   UnitSounds,
 } from "../types.js";
-import {
-  clearStorage,
-  mockFetch,
-  mockImages,
-  utf16leBytes,
-} from "./test-utils.js";
+import { clearStorage, mockFetch, mockImages } from "./test-utils.js";
 import { loadStrings } from "../strings.js";
 import { loadPlayerColors, setPlayerColorName } from "../player-colors.js";
 import type { UnitBioContent } from "../unit-bio.js";
@@ -10751,7 +10746,7 @@ async function withStrings(
   const load = async (text: string) => {
     // mockFetch's own undo would put back the real fetch, not this file's.
     const ours = globalThis.fetch;
-    mockFetch(() => ({ bytes: utf16leBytes(text) }));
+    mockFetch(() => ({ body: text }));
     try {
       await loadStrings("test.strings");
     } finally {

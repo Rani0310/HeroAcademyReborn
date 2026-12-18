@@ -3,7 +3,7 @@ import { equal, ok, rejects } from "node:assert/strict";
 
 import { loadingHud } from "../loading-hud.js";
 import { loadStrings } from "../strings.js";
-import { mockFetch, setBody, utf16leBytes } from "./test-utils.js";
+import { mockFetch, setBody } from "./test-utils.js";
 
 const STRINGS_URL = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
 
@@ -32,9 +32,7 @@ before(async () => {
   // A table that says it differently, so the label is seen to come from it.
   const restore = mockFetch({
     [STRINGS_URL]: {
-      bytes: utf16leBytes(
-        `"Loading Game..." = "Loading The Game...";\n"Validating Nickname..." = "Checking The Name...";\n`,
-      ),
+      body: `"Loading Game..." = "Loading The Game...";\n"Validating Nickname..." = "Checking The Name...";\n`,
     },
   });
   await loadStrings(STRINGS_URL);
@@ -75,7 +73,7 @@ test("during: up while the work runs, labelled from the string table; down once 
   ok(!hudElement().classList.contains("visible"));
 });
 
-test("during: another label, from the string table too - Create Game's \"Validating Nickname...\"", async () => {
+test('during: another label, from the string table too - Create Game\'s "Validating Nickname..."', async () => {
   const hud = loadingHud(hudElement());
   let finish!: () => void;
   const shown = hud.during(

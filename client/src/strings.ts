@@ -3,10 +3,12 @@
 // names, the challenge goal/defeat dialog lines). Nothing is copied into
 // this repo - same rule as every other data file, see config.ts.
 //
-// The Steam build ships it as a plain UTF-16LE .strings file; the iOS
-// build's copy of the same file is a compiled binary plist, unreadable as
-// text, so Steam is the canonical one here (as it is for the rest of the
-// game data).
+// The Steam build ships it as a plain-text .strings file; the iOS build's
+// copy of the same file is a compiled binary plist, unreadable as text, so
+// Steam is the canonical one here (as it is for the rest of the game
+// data). It shipped as UTF-16LE (Apple's genstrings writes that); the
+// repo's copies are converted to UTF-8, text unchanged, so git can show
+// changes to them.
 
 const strings = new Map<string, string>();
 
@@ -32,10 +34,6 @@ export function parseStrings(text: string): Map<string, string> {
  * Loads the string table {@link lookupString} reads from. Called once
  * during page start-up (bootstrap.ts for the board pages, challenges.ts
  * for the challenge menu) before anything asks for a string.
- *
- * Fetched as bytes rather than `response.text()`: the file is UTF-16LE and
- * `text()` always decodes as UTF-8, which would turn every character into
- * mojibake. The leading byte-order mark is consumed by the decoder.
  */
 export async function loadStrings(url: string): Promise<void> {
   const response = await fetch(url);
@@ -44,8 +42,7 @@ export async function loadStrings(url: string): Promise<void> {
       `Failed to fetch ${url}: ${response.status} ${response.statusText}`,
     );
   }
-  const utf16 = new TextDecoder("utf-16le");
-  const text = utf16.decode(await response.arrayBuffer());
+  const text = await response.text();
   strings.clear();
   for (const [key, value] of parseStrings(text)) strings.set(key, value);
 }

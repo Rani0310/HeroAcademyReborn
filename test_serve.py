@@ -328,6 +328,13 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(os.listdir(tmp), ["old.txt"])
 
 
+class DisplayNamesTest(unittest.TestCase):
+    def test_reads_each_puzzles_name_from_the_games_own_string_table(self):
+        names = serve.puzzle_display_names()
+        self.assertEqual(names["challenge042"], "Clear a Path")
+        self.assertEqual(names["puzzle001"], "Deploying")
+
+
 class CommandLineTest(unittest.TestCase):
     def run_serve(self, *args):
         return subprocess.run(
