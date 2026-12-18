@@ -19,7 +19,7 @@ import {
 } from "../online.js";
 import { TOO_MANY_GAMES_KEY } from "../games.js";
 import { loadStrings } from "../strings.js";
-import { clearStorage, mockFetch, utf16leBytes } from "./test-utils.js";
+import { clearStorage, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://api.example.com";
 const NOW = 1_700_000_000_000;
@@ -358,9 +358,7 @@ test("startOnlineGame: a refusal is the server's own words for it", async () => 
 test("startOnlineGame: too many games going is the game's own words for it, out of the string table with the cap in them - not the server's", async () => {
   const restore = mockFetch({
     "loc.strings": {
-      bytes: utf16leBytes(
-        `"${TOO_MANY_GAMES_KEY}" = "Only %d games at once!";\n`,
-      ),
+      body: `"${TOO_MANY_GAMES_KEY}" = "Only %d games at once!";\n`,
     },
   });
   await loadStrings("loc.strings");

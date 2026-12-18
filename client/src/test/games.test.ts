@@ -1012,8 +1012,9 @@ test("createGamesScreen: with 50 games going on the list - either side's turn - 
   const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
   const restore = mockFetch({
     [table]: {
-      bytes: new Uint8Array(
-        readFileSync(decodeURIComponent(new URL(table, ROOT).pathname)),
+      body: readFileSync(
+        decodeURIComponent(new URL(table, ROOT).pathname),
+        "utf8",
       ),
     },
   });
