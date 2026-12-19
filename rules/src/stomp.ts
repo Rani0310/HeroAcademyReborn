@@ -16,6 +16,11 @@ import { attachBuff } from "./buffs.js";
 // at a body, which is how a wraith consumes one (see soul-leech.ts).
 // See re/README.md "Stomping".
 //
+// FUN_0044f810 never asks whether its unit is down already. The one
+// standing unit anything can land on is a `<CanBeDeployedTo/>` phantom,
+// under a unit being deployed (FUN_00445610 at 0x4456f8): it's stomped
+// where it stands.
+//
 // The same routine hands out the orcs' Bloodrage: when the other side
 // stomps a body, each of its standing teammates whose type has
 // `<Bloodrage>` gets a `bloodrageBuff` (see bloodrageFor, and re/README.md
@@ -24,17 +29,29 @@ import { attachBuff } from "./buffs.js";
 // re/README.md "The TF2 stomp's action point").
 
 /**
- * Stomps whatever lies knocked out on (x, y): takes it off the board for
- * good (it can't be revived after this) and counts it in `stompCount`. Call
- * it as a unit lands on the tile, or as an attack aimed at a body lands.
- * Returns the stomped units, normally none or one, so the caller can play
- * their visuals.
+ * Stomps whatever lies knocked out on (x, y) - and, with `standingToo`, a
+ * standing `canBeDeployedTo` unit: takes it off the board for good (it
+ * can't be revived after this) and counts it in `stompCount`. Call it as an
+ * attack aimed at a body lands, or through stompUnder as a unit lands on
+ * the tile. Returns the stomped units, normally none or one, so the caller
+ * can play their visuals. One that was standing comes back marked knocked
+ * out, as the original's is in its gone-for-good state, but it's no
+ * knockout: its HP never changed, so `koCount` doesn't count it.
  */
-export function stompAt(state: GameState, x: number, y: number): Unit[] {
+export function stompAt(
+  state: GameState,
+  x: number,
+  y: number,
+  standingToo = false,
+): Unit[] {
   const stomped = state.units.filter(
-    (u) => u.knockedOut && u.x === x && u.y === y,
+    (u) =>
+      (u.knockedOut || (standingToo && u.stats.canBeDeployedTo)) &&
+      u.x === x &&
+      u.y === y,
   );
   if (stomped.length === 0) return stomped;
+  for (const unit of stomped) unit.knockedOut = true;
   state.units = state.units.filter((u) => !stomped.includes(u));
   state.stompCount += stomped.length;
   return stomped;
@@ -99,7 +116,8 @@ export function apForStomp(
 
 /**
  * Everything `stomper` landing on (x, y) - by moving or being deployed
- * there - does to what lies there: stompAt, then the Bloodrage it sets off
+ * there - does to what's there (a body, or a phantom standing under a
+ * deploy): stompAt, then the Bloodrage it sets off
  * (bloodrageFor), attached at once, and the action points it earns
  * (apForStomp), added to `state.ap`. Returns all three, for the caller's
  * events and visuals.
@@ -110,7 +128,7 @@ export function stompUnder(
   x: number,
   y: number,
 ): { stomped: Unit[]; enraged: BuffAttachment[]; ap: number } {
-  const stomped = stompAt(state, x, y);
+  const stomped = stompAt(state, x, y, true);
   const enraged = bloodrageFor(state, stomped, stomper);
   for (const { unitId, spec, sourceUnitId } of enraged) {
     attachBuff(

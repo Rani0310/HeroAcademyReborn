@@ -4259,8 +4259,10 @@ export class GameController {
     };
     // A readied tile - tapped, or lifted for a drag, which readies it too -
     // that can rise out of a body marks each one it could land on with the
-    // ability reticle (FUN_00477d10 at 0x477f4d). That's the DeployZone
-    // case: a GameBoard unit (the bamboo) only lights the tile.
+    // ability reticle (FUN_00477d10 at 0x477f4d) - and a phantom standing
+    // in its way, since that marks any unit on a tile it can go on. That's
+    // the DeployZone case: a GameBoard unit (the bamboo) only lights the
+    // tile.
     const readied =
       this.#selectedHandIndex === null
         ? null
@@ -4281,9 +4283,7 @@ export class GameController {
       ),
       lungeTargets: this.attackTargets.filter(lunges),
       bodyDeployTargets: ontoBodies
-        ? this.game.units.filter(
-            (u) => u.knockedOut && this.deployTargets.has(`${u.x},${u.y}`),
-          )
+        ? this.game.units.filter((u) => this.deployTargets.has(`${u.x},${u.y}`))
         : [],
       blockedTargets: this.blockedTargets,
       healTargets: this.healTargets,

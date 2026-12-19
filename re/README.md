@@ -2038,8 +2038,18 @@ The bamboo is the only unit deployed this way. Ported as
 `unitDeployTiles` (`client/src/deploy-targets.ts`) and `GameController`'s
 `bodyDeployTargets`.
 
-Not ported: `<CanBeDeployedTo/>` (type `+0x199 & 0x40`, `0x4456f8`, only
-the phantom), which lets any unit be deployed onto a standing one.
+**Onto a phantom** (traced 2026-12-18). `<CanBeDeployedTo/>` (type
+`+0x199 & 0x40`, `0x4456f8`, only the phantom) lets any unit be deployed
+onto a standing one, with no check of its side. The usual rule for the
+tile still follows: your own deploy zone, or anywhere outside both zones
+for a bamboo. The Deploy case then stomps it like a body (`FUN_0044f810`,
+which never checks the state): a stomp, not a knockout, as its HP never
+changes, and no action point for TF2, as it `DiesOnKnockOut`
+(`0x44fbc9`). A wraith landing on one plays Birth, which goes by the stomp
+flag (`0x42d958`), and a readied wraith rings one on its own deploy tile,
+as the ring loop takes any unit on a tile that passes. Ported as
+`UnitStats.canBeDeployedTo`, read by `unitDeployTiles` and `stompUnder`
+(`rules/src/stomp.ts`).
 
 ### Wraith consume (confirmed 2026-09-29)
 

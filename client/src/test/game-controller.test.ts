@@ -91,6 +91,7 @@ function stats(over: Partial<UnitStats> = {}): UnitStats {
     raiseDead: null,
     deploysOntoBodies: false,
     deploysOnBoard: false,
+    canBeDeployedTo: false,
     cantTeleportWith: false,
     inanimate: false,
     victoryUnit: false,
@@ -210,6 +211,7 @@ const PHANTOM = stats({
   name: "phantom",
   hitpoints: 100,
   diesOnKnockOut: true,
+  canBeDeployedTo: true,
 });
 
 /** A healer whose heal links it to an ally at full health instead, leaving UBER on it while the link lasts - the TF2 medic. */
@@ -4072,6 +4074,56 @@ test("readying a bamboo lights every free tile outside the deploy zones, a body'
   game.handleHandClick(0); // put back
   game.beginHandDrag(0, ...tileCentre(4, 4));
   deepEqual(frames.at(-1)!.bodyDeployTargets, []);
+});
+
+test("a phantom standing on a deploy tile doesn't block it: a unit deployed there stomps it, for no action point back, and it fades out", async () => {
+  const { game, log, frames, unit } = await board(
+    [placed("knight", 2, 2), placed("phantom", 0, 1, 1)],
+    {},
+    { hand: ["stomper"], deployZone: ZONE },
+  );
+  const phantom = unit("phantom");
+  const ap = game.game.ap;
+  game.handleHandClick(0);
+  ok(game.deployTargets.has("0,1"));
+  deepEqual(frames.at(-1)!.bodyDeployTargets, [], "no reticle on it");
+  game.handleTileClick(0, 1);
+  deepEqual(
+    game.game.units.filter((u) => u.x === 0 && u.y === 1),
+    [unit("stomper")],
+  );
+  equal(game.game.stompCount, 1);
+  equal(game.game.koCount, 0, "stomped, not knocked out");
+  equal(game.game.ap, ap - 1);
+  ok(log.includes("phantom is stomped!"));
+  ok(heard("sound/KO_Player_Stomp.mp3"), "the stomp's thud");
+  ok(frames.at(-1)!.units.includes(phantom), "still drawn while it fades");
+  equal(phantom.knockedOut, true, "down, not in anyone's way");
+
+  game.undo();
+  deepEqual(
+    [unit("phantom").x, unit("phantom").y, unit("phantom").knockedOut],
+    [0, 1, false],
+    "undo stands it back up",
+  );
+});
+
+test("readying a wraith marks a phantom on its own deploy tile with the ability reticle, and not one anywhere else", async () => {
+  const { game, frames } = await board(
+    [
+      placed("knight", 2, 2),
+      placed("phantom", 0, 1, 1),
+      placed("phantom", 4, 2, 1),
+    ],
+    {},
+    { hand: ["wraith"], deployZone: ZONE },
+  );
+  game.handleHandClick(0);
+  equal(game.deployTargets.has("4,2"), false);
+  deepEqual(
+    frames.at(-1)!.bodyDeployTargets.map((u) => [u.x, u.y]),
+    [[0, 1]],
+  );
 });
 
 test("a plain unit can land on a body in its own zone, with no reticle on it", async () => {

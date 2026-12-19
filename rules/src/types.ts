@@ -626,6 +626,13 @@ export interface UnitStats {
    */
   deploysOnBoard: boolean;
   /**
+   * `<CanBeDeployedTo/>` (EntityTypeInfo `+0x199 & 0x40`, only the
+   * phantom): standing, it doesn't keep its tile from a unit deployed
+   * there, either side's, which stomps it as it lands - see stomp.ts's
+   * stompUnder and the client's deploy-targets.ts.
+   */
+  canBeDeployedTo: boolean;
+  /**
    * `<RaiseDead>` (the necromancer): it can aim its attack at a
    * knocked-out body, ally or enemy, and raise a unit for its own side
    * where the body lay - see combat.ts's resolveAttack and re/README.md

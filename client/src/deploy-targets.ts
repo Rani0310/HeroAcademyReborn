@@ -81,15 +81,17 @@ function canEquip(
 /**
  * Every board tile ("x,y") a unit tile can be deployed on by `player`, by
  * the original's tile check FUN_00445610: a tile of `player`'s own deploy
- * zone with no one standing on it (a body lying there is stomped). With
+ * zone with no one standing on it (a body lying there is stomped). A
+ * standing `canBeDeployedTo` unit - a phantom, either side's - doesn't
+ * count: it's stomped too (0x4456f8). With
  * `ontoBodies` - the wraith's `<DeployToEntityState>KnockedOut` - also any
  * tile on the board where a knocked-out body lies, as long as the body
  * isn't a crystal's and the tile isn't in the other side's deploy zone:
  * that case returns at 0x4456e2 without looking at the zone at all. With
  * `onBoard` - the bamboo's `<DeployInfo DisallowDeployZone="">GameBoard`,
  * the only unit deployed that way - the zone tiles give way to every
- * tile on the board nobody's standing on and that's in neither side's
- * deploy zone (0x445848-0x445895).
+ * tile on the board nobody's standing on (but a phantom) and that's in
+ * neither side's deploy zone (0x445848-0x445895).
  */
 export function unitDeployTiles(
   game: GameState,
@@ -100,7 +102,10 @@ export function unitDeployTiles(
 ): Set<string> {
   const tiles = new Set<string>();
   const standing = (x: number, y: number) =>
-    game.units.some((u) => !u.knockedOut && u.x === x && u.y === y);
+    game.units.some(
+      (u) =>
+        !u.knockedOut && !u.stats.canBeDeployedTo && u.x === x && u.y === y,
+    );
   if (onBoard) {
     for (let x = 0; x < game.board.width; x++) {
       for (let y = 0; y < game.board.height; y++) {

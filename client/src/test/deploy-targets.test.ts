@@ -306,6 +306,27 @@ test("unitDeployTiles: the free tiles of your own deploy zone, a body's included
   );
 });
 
+test("unitDeployTiles: a standing phantom, either side's, doesn't block a tile - but opens none that isn't yours to deploy on", () => {
+  const phantom = (player: number, x: number, y: number) =>
+    createUnit("phantom", stats({ canBeDeployedTo: true }), player, x, y);
+  const state = game([
+    phantom(1, 0, 1),
+    phantom(0, 0, 3),
+    phantom(0, 8, 1),
+    phantom(1, 4, 2),
+  ]);
+  // The wraith too: a phantom is no body for it to rise out of.
+  for (const ontoBodies of [false, true]) {
+    deepEqual([...unitDeployTiles(state, 0, ZONE, ontoBodies)].sort(), [
+      "0,1",
+      "0,3",
+    ]);
+  }
+  const onBoard = unitDeployTiles(state, 0, ZONE, true, true);
+  ok(onBoard.has("4,2"), "a bamboo lands on one in the open");
+  ok(!onBoard.has("0,1"), "but not in a zone");
+});
+
 test("unitDeployTiles: a board-wide unit goes on any free tile in neither zone, and on bodies - its own zone's included, the enemy's not", () => {
   const ally = createUnit("archer", stats(), 0, 4, 2);
   const enemy = createUnit("knight", stats(), 1, 6, 0);
