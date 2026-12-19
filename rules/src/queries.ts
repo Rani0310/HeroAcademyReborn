@@ -1,7 +1,13 @@
 import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import type { Hit } from "./combat.js";
-import { inBounds, unitAt, enemyUnitsOf, maxHpOf } from "./state.js";
+import {
+  inBounds,
+  unitAt,
+  enemyUnitsOf,
+  maxHpOf,
+  inOtherSidesZone,
+} from "./state.js";
 import { effectiveStat, applyStatEffects } from "./buffs.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
@@ -61,7 +67,9 @@ export function isTeleporterSquare(
  * original's move check (FUN_00445430) takes a move that's within range,
  * or one from a Teleporter (premium type 7) to another by a unit whose
  * move range is above 0 (0x4454bf-0x4454e8). Either way the square must be
- * free or hold a body to stomp.
+ * free or hold a body to stomp, and not in the other side's deploy zone
+ * (see inOtherSidesZone). A square there can still be passed through: the
+ * original only checks where the unit ends up.
  * @returns "x,y" keys
  */
 export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
@@ -89,13 +97,24 @@ export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
 
       stepsToReach.set(key, steps + 1);
       queue.push(next);
-      if (!unitAt(state, next.x, next.y)) reachable.add(key); // can pass through but not stop on an occupied tile
+      // Can pass through, but not stop on, an occupied tile or one in the
+      // other side's deploy zone.
+      if (
+        !unitAt(state, next.x, next.y) &&
+        !inOtherSidesZone(state, unit, next.x, next.y)
+      ) {
+        reachable.add(key);
+      }
     }
   }
   if (range > 0 && isTeleporterSquare(state, unit.x, unit.y)) {
     // Its own square isn't free: it's standing on it.
     for (const { x, y } of state.premiumTiles) {
-      if (isTeleporterSquare(state, x, y) && !unitAt(state, x, y)) {
+      if (
+        isTeleporterSquare(state, x, y) &&
+        !unitAt(state, x, y) &&
+        !inOtherSidesZone(state, unit, x, y)
+      ) {
         reachable.add(`${x},${y}`);
       }
     }
@@ -172,16 +191,41 @@ export function hasLineOfSight(
 }
 
 /**
+ * Whether `unit` is a raiser that can't raise `body` for where it lies: in
+ * its other side's deploy zone, where only a `canBeDeployedTo` unit may be
+ * stood up - see computeAttackTargets.
+ */
+function raiseBarred(state: GameState, unit: Unit, body: Unit): boolean {
+  const { raiseDead } = unit.stats;
+  if (!raiseDead) return false;
+  const raised = raiseDead.raises?.stats ?? body.stats;
+  return (
+    !raised.canBeDeployedTo && inOtherSidesZone(state, unit, body.x, body.y)
+  );
+}
+
+/**
  * Every unit `unit` could attack right now: within its reach (see
  * inAttackReach) and not blocked by another enemy (see hasLineOfSight). That's every standing enemy, plus, for a
  * `<SoulLeech/>` wraith, a `<RaiseDead>` necromancer or a corpse-exploding
  * witch, every knocked-out body of either side that isn't a crystal's -
  * the original's targeting check FUN_00444aa0 lets a raiser through at
  * 0x444b6c, a wraith at 0x444b97 and a witch at 0x444ba5, and turns a
- * crystal away at 0x444c2e. The bodies come last, so a caller matching
- * targets by tile prefers a standing unit. Nothing at all while its attack
- * costs more charges than it holds (0x444af4): a Barbed Crystal that has
- * thrown its thorns this turn.
+ * crystal away at 0x444c2e. A raiser can't aim at one in its other side's
+ * deploy zone, not even beside it, unless what it would raise
+ * `canBeDeployedTo` (0x444c53-0x444c9d): the necromancer's phantom stands
+ * up there, but a Shaolin shadow, which raises the body's own type, has no
+ * target. Any other unit can aim only at an enemy body
+ * beside it that lies in its other side's deploy zone, where it can't step
+ * to stomp it (see inOtherSidesZone): the attack stomps it instead
+ * (0x444bc4-0x444c05 - FUN_0044e840 wants the other side, FUN_0044e6e0 a
+ * Manhattan distance of 1 or less, and the board's slot `0xd8` the zone of
+ * `1 - player`). That path has no crystal test. The bodies come last, so
+ * a caller matching targets by tile prefers a standing unit. Nothing at
+ * all while its attack costs more charges than it holds (0x444af4): a
+ * Barbed Crystal that has thrown its thorns this turn. Not ported:
+ * FUN_0044e840 also takes a teammate whose type is `<AttackableByAll/>`
+ * (the bamboo), a flag the rules don't model.
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
   if (unit.stats.attack.chargeCost > unit.charge) return [];
@@ -189,8 +233,19 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
     unit.stats.soulLeech ||
     unit.stats.raiseDead ||
     unit.stats.attack.corpseExplosion > 0
-      ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
-      : [];
+      ? state.units.filter(
+          (u) =>
+            u.knockedOut &&
+            !u.stats.victoryUnit &&
+            !raiseBarred(state, unit, u),
+        )
+      : state.units.filter(
+          (u) =>
+            u.knockedOut &&
+            u.player !== unit.player &&
+            manhattanDistance(unit, u) <= 1 &&
+            inOtherSidesZone(state, unit, u.x, u.y),
+        );
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
     // Beyond his reach, a chieftain can still lunge at it (0x444e94).
     if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {

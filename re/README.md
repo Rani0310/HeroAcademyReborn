@@ -1993,9 +1993,28 @@ mirror. The move check asks about `1 - player` (`0x445506`): **no unit can
 move onto the other side's deploy zone**, teleport or walk. 50 shipped
 puzzles list a zone, so on each the player's units can't step onto its
 mirror (column 8 for a column-0 zone). The attack-target check
-(`FUN_00444aa0`, `0x444be4` and `0x444c81`) asks the same about a
-knocked-out or gone target, gated by type flags, which isn't followed up
-here. Not ported: the remake's `computeMoveRange` still allows those moves.
+(`FUN_00444aa0`) asks the same about a knocked-out target, in two places
+(traced 2026-12-18):
+
+- **An ordinary attacker** (`0x444bc4`-`0x444c05`) may aim at a body on
+  the other side (`FUN_0044e840`), in state 9, no more than one square off
+  (`FUN_0044e6e0`, Manhattan), if it lies in the other side's deploy zone.
+  It can't walk there to stomp the body, so its attack does it, through
+  the resolver's usual stomp (`0x4465fa`). Ported in
+  `computeAttackTargets` (`rules/src/queries.ts`).
+- **A raiser** (`0x444c53`-`0x444c9d`) may aim at a body there only if the
+  type it raises has `<CanBeDeployedTo/>` (`+0x199 & 0x40`, only the
+  phantom). So a necromancer can, and a Shaolin shadow, which raises the
+  body's own type, can't. It returns no target there (`0x444c9d`), so the
+  shadow can't stomp one from beside it either. A wraith or a witch raises
+  nothing (the type lookup gives null, `0x444c51`) and isn't barred. Ported
+  in `computeAttackTargets` too (`raiseBarred`).
+
+The move ban was ported 2026-12-18: `GameState.deployZone` holds both sides' zones
+(the client mirrors side 0's, `sides.ts` `withMirroredOpponentZone`), and
+`inOtherSidesZone` (`rules/src/state.ts`) keeps `computeMoveRange` off the
+other side's zone, walk or teleport, and stops a standing unit's push
+before it (see "What a push may enter").
 
 ### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
 
@@ -2022,8 +2041,18 @@ The bamboo is the only unit deployed this way. Ported as
 `unitDeployTiles` (`client/src/deploy-targets.ts`) and `GameController`'s
 `bodyDeployTargets`.
 
-Not ported: `<CanBeDeployedTo/>` (type `+0x199 & 0x40`, `0x4456f8`, only
-the phantom), which lets any unit be deployed onto a standing one.
+**Onto a phantom** (traced 2026-12-18). `<CanBeDeployedTo/>` (type
+`+0x199 & 0x40`, `0x4456f8`, only the phantom) lets any unit be deployed
+onto a standing one, with no check of its side. The usual rule for the
+tile still follows: your own deploy zone, or anywhere outside both zones
+for a bamboo. The Deploy case then stomps it like a body (`FUN_0044f810`,
+which never checks the state): a stomp, not a knockout, as its HP never
+changes, and no action point for TF2, as it `DiesOnKnockOut`
+(`0x44fbc9`). A wraith landing on one plays Birth, which goes by the stomp
+flag (`0x42d958`), and a readied wraith rings one on its own deploy tile,
+as the ring loop takes any unit on a tile that passes. Ported as
+`UnitStats.canBeDeployedTo`, read by `unitDeployTiles` and `stompUnder`
+(`rules/src/stomp.ts`).
 
 ### Wraith consume (confirmed 2026-09-29)
 
@@ -4956,8 +4985,11 @@ about each square, stopping before the first it refuses (`0x450c5b`).
 
 Not ported. The remake lets a push pass over and land on a body: the
 attack shove's `resolveShove` uses `unitAt`, which skips bodies, and
-`sweepAside`'s blocker test skips them too. It doesn't apply the
-deploy-zone ban to pushes either. Pain Train's typhoon lines come out the
+`sweepAside`'s blocker test skips them too. The deploy-zone ban is
+ported (2026-12-18): `resolveShove`, `magnetPull` and `sweepAside` stop a
+unit still standing before the other side's zone, and push a body (one
+the hit knocked out first, state 9 at `0x449099` before the knockback
+at `0x4473a4`) in without it. Pain Train's typhoon lines come out the
 same either way, because the farthest unit moves first. The bodies at 3,3
 and 5,3 slide clear before the engineer reaches them.
 

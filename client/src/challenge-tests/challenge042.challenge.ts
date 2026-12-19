@@ -7,11 +7,14 @@
 //
 // Every win ends with the warrior executing the crystal (re/README.md "The
 // warrior's execute": a crystal is Wounded at 25% or less) from a square
-// beside it - 6,2, once knight@6,2 has been pulled out of it, or 8,2, the
-// long way round. The chieftain does the pulling (re/README.md "The
-// chieftain's spin"): from 5,0, any blow of his draws knight@6,2 a square
-// diagonally toward him, to 5,1. He gets there by lunging (re/README.md
-// "The chieftain's lunge") or walking.
+// beside it - 6,2, once knight@6,2 has been pulled out of it. The warrior
+// can't walk round to 8,2 instead: the only way there in time stops on
+// 8,1, which mirrors the deploy square at 0,1, so it's in the other side's
+// deploy zone, where no unit may step (re/README.md "The board's 0xd8
+// check"). The chieftain does the pulling (re/README.md "The chieftain's
+// spin"): from 5,0, any blow of his draws knight@6,2 a square diagonally
+// toward him, to 5,1. He gets there by lunging (re/README.md "The
+// chieftain's lunge") or walking.
 
 import { describe, it } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
@@ -397,42 +400,6 @@ describe("challenge042 Clear a Path", () => {
             deepEqual(
               await board.act(`${WARRIOR} moves to 6,2`),
               warriorTo("6,2", 1, 0),
-            );
-            deepEqual(
-              await board.act(`${WARRIOR} attacks Crystal@7,2`),
-              breaksCrystal(0, false),
-            );
-            await endsInWin(board, false);
-          },
-          CRYSTAL_CANT_CHEER,
-        ));
-    }
-
-    // No pulling: the warrior walks round the knights - through them, never
-    // stopping on one - to 8,2, behind the crystal. Its first step can be
-    // to any of three squares: one line, but each shows a step the others
-    // don't.
-    for (const first of ["5,2", "4,1", "5,1"]) {
-      it(`the warrior walks round by ${first}, 6,1 and 8,1 to 8,2 and executes the crystal`, () =>
-        withBoard(
-          "challenge042",
-          async (board) => {
-            await board.tapNote();
-            deepEqual(
-              await board.act(`${WARRIOR} moves to ${first}`),
-              warriorTo(first, 4, 0),
-            );
-            deepEqual(
-              await board.act(`${WARRIOR} moves to 6,1`),
-              warriorTo("6,1", 3, 0, first),
-            );
-            deepEqual(
-              await board.act(`${WARRIOR} moves to 8,1`),
-              warriorTo("8,1", 2, 0, "6,1"),
-            );
-            deepEqual(
-              await board.act(`${WARRIOR} moves to 8,2`),
-              warriorTo("8,2", 1, 0, "8,1"),
             );
             deepEqual(
               await board.act(`${WARRIOR} attacks Crystal@7,2`),

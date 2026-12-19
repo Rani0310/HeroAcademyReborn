@@ -1,6 +1,13 @@
 import type { GridPos, BuffSpec, ChainSpec, BonusRange } from "./types.js";
 import type { GameState, Unit, ActiveBuff } from "./state.js";
-import { inBounds, unitAt, roundToFive, createUnit, maxHpOf } from "./state.js";
+import {
+  inBounds,
+  unitAt,
+  roundToFive,
+  createUnit,
+  maxHpOf,
+  inOtherSidesZone,
+} from "./state.js";
 import {
   blockerOf,
   mitigate,
@@ -336,12 +343,18 @@ export interface AreaCastResult {
  * Callers only ever pass a non-zero `distance` (they gate on
  * `spec.knockback !== 0`); a zero would fall through the loop untouched
  * and return the unit's own tile anyway.
+ *
+ * A unit still `standing` after the hit also stops before the other side's
+ * deploy zone (see inOtherSidesZone); one the hit knocked out is a body by
+ * the time it's pushed (the damage call's KO at 0x449099 comes before the
+ * knockback at 0x4473a4), and a body may go there.
  */
 function resolveShove(
   state: GameState,
   origin: GridPos,
   unit: Unit,
   distance: number,
+  standing: boolean,
 ): GridPos {
   const sign = distance > 0 ? 1 : -1;
   const step = {
@@ -356,6 +369,7 @@ function resolveShove(
     if (!inBounds(state.board, next.x, next.y)) break;
     const blocker = unitAt(state, next.x, next.y);
     if (blocker && blocker.id !== unit.id) break;
+    if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
     pos = next;
   }
   return pos;
@@ -1081,6 +1095,7 @@ function resolveHits(
         origin,
         unit,
         ownShove ? knockback : Math.max(1, Math.abs(knockback)),
+        !knockedOut,
       );
       const key = `${to.x},${to.y}`;
       if ((to.x !== unit.x || to.y !== unit.y) && !shoveClaimed.has(key)) {
@@ -1118,7 +1133,9 @@ function resolveHits(
  * same order chainArc's ties follow), each landing before the next, so the
  * first to a square takes it; a unit beside him has nowhere to go. A
  * `<NotKnockbackable/>` unit (a crystal) never moves, and one the hits
- * killed outright is gone. Standing units block, as for any shove. It
+ * killed outright is gone. Standing units block, as for any shove, and a
+ * unit still standing stops before the other side's deploy zone (see
+ * inOtherSidesZone); a body doesn't. It
  * reads the board as his hits left it: an `<AutoKnockback/>` unit his blow
  * knocked back a square is gathered, and pulled, from there.
  */
@@ -1159,6 +1176,7 @@ function magnetPull(
     if (unit.stats.notKnockbackable) continue;
     if (knockedOut.has(unit.id) && unit.stats.diesOnKnockOut) continue;
     const from = posOf(unit);
+    const standing = !unit.knockedOut && !knockedOut.has(unit.id);
     const step = {
       x: Math.sign(from.x - attacker.x) * toward,
       y: Math.sign(from.y - attacker.y) * toward,
@@ -1168,6 +1186,7 @@ function magnetPull(
       const next = { x: pos.x + step.x, y: pos.y + step.y };
       if (!inBounds(state.board, next.x, next.y)) break;
       if (blocked(next.x, next.y, unit)) break;
+      if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
       pos = next;
     }
     if (pos.x !== from.x || pos.y !== from.y) {
@@ -1520,7 +1539,9 @@ function raiseFrom(attacker: Unit, body: Unit): Unit | null {
  *   never moves; one the cast killed outright or stomped (`gone`) is off
  *   the board, so it neither moves nor blocks (the sweep skips a unit no
  *   longer on the board), and a unit it knocked out is a body, which is
- *   pushed. That a body doesn't block
+ *   pushed. A unit still standing also stops before the other side's
+ *   deploy zone (see inOtherSidesZone); a body doesn't. That a body
+ *   doesn't block
  *   follows the remake's rule for an attack's shove (unitAt); the
  *   original's move check (vtable 0x8c) isn't traced.
  *
@@ -1562,11 +1583,13 @@ function sweepAside(
               : unit.player === 0
                 ? -1
                 : 1;
+    const standing = !unit.knockedOut && !down.has(unit.id);
     let pos = { x: unit.x, y: unit.y };
     for (let i = 0; i < distance; i++) {
       const next = { x: pos.x + step, y: pos.y };
       if (!inBounds(state.board, next.x, next.y)) break;
       if (blocked(next.x, next.y, unit)) break;
+      if (standing && inOtherSidesZone(state, unit, next.x, next.y)) break;
       pos = next;
     }
     if (pos.x !== unit.x) moved.set(unit.id, pos);

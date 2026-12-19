@@ -38,6 +38,42 @@ test("stompAt: nothing knocked out on the tile - no change", () => {
   equal(state.stompCount, 0);
 });
 
+test("stompUnder: a standing phantom is stomped by whoever lands on it, either side's, and earns no action point; an attack's stomp leaves it be", () => {
+  for (const player of [0, 1]) {
+    const phantom = createUnit(
+      "phantom",
+      unitStats({ canBeDeployedTo: true, diesOnKnockOut: true }),
+      player,
+      2,
+      2,
+    );
+    const state = gameState([phantom]);
+    deepEqual(stompAt(state, 2, 2), [], "only a landing");
+    equal(phantom.knockedOut, false);
+
+    const stomper = createUnit("s", unitStats({ apForStomp: true }), 0, 2, 2);
+    const ap = state.ap;
+    deepEqual(stompUnder(state, stomper, 2, 2), {
+      stomped: [phantom],
+      enraged: [],
+      ap: 0,
+    });
+    deepEqual(state.units, []);
+    equal(phantom.knockedOut, true);
+    equal(state.stompCount, 1);
+    equal(state.koCount, 0, "its HP never went");
+    equal(state.ap, ap);
+  }
+});
+
+test("stompUnder: a standing unit of any other kind stays", () => {
+  const knight = createUnit("knight", unitStats(), 1, 2, 2);
+  const state = gameState([knight]);
+  const stomper = createUnit("s", unitStats(), 0, 2, 2);
+  deepEqual(stompUnder(state, stomper, 2, 2).stomped, []);
+  deepEqual(state.units, [knight]);
+});
+
 test("cloneState: carries stompCount", () => {
   equal(cloneState(gameState([], { stompCount: 3 })).stompCount, 3);
 });
