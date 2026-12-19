@@ -705,6 +705,44 @@ test("knockback: a lethal hit still knocks the (now KO'd) unit back", () => {
   deepEqual(result.hits[0].knockbackTo, { x: 4, y: 2 });
 });
 
+test("knockback: a unit left standing stops before the other side's deploy zone, but one the hit knocks out is pushed into it as a body", () => {
+  const attacker = createUnit(
+    "a",
+    unitStats({ power: 100, attack: { knockback: 2 } }),
+    0,
+    2,
+    2,
+  );
+  // The target's other side is player 0: its zone is where it can't go.
+  const deployZone = [{ x: 5, y: 2, player: 0 }];
+  const standing = createUnit("s", unitStats({ hitpoints: 800 }), 1, 3, 2);
+  const shoved = resolveAttack(
+    gameState([attacker, standing], { deployZone }),
+    attacker.id,
+    standing.id,
+  );
+  deepEqual(shoved.hits[0].knockbackTo, { x: 4, y: 2 }, "one square, not two");
+
+  const nextTo = createUnit("a2", attacker.stats, 0, 3, 2);
+  const beside = createUnit("b", unitStats({ hitpoints: 800 }), 1, 4, 2);
+  const held = resolveAttack(
+    gameState([nextTo, beside], { deployZone }),
+    nextTo.id,
+    beside.id,
+  );
+  equal(held.hits[0].knockbackTo, undefined, "nowhere to go");
+  ok(!held.events.some((e) => e.type === "knockback"));
+
+  const weak = createUnit("w", unitStats({ hitpoints: 100 }), 1, 3, 2);
+  const felled = resolveAttack(
+    gameState([attacker, weak], { deployZone }),
+    attacker.id,
+    weak.id,
+  );
+  ok(felled.hits[0].knockedOut);
+  deepEqual(felled.hits[0].knockbackTo, { x: 5, y: 2 }, "a body may go there");
+});
+
 test("knockback: a hit that takes no HP moves nobody - not even an <AutoKnockback/> unit", () => {
   const strike = (autoKnockback: boolean) => {
     const attacker = createUnit(
@@ -2513,8 +2551,11 @@ test("resolveAreaCast: a respawn takes every unit of the caster's side in its bl
 
   // With AOEFriendlyFire, the other side's come back to their own dock too.
   deepEqual(
-    respawnAt(state, { radius: 1, room: 6, aoeFriendlyFire: true })
-      .respawned.map((r) => r.unitId),
+    respawnAt(state, {
+      radius: 1,
+      room: 6,
+      aoeFriendlyFire: true,
+    }).respawned.map((r) => r.unitId),
     [down.id, hurt.id, enemy.id, enemyBody.id],
   );
 });
@@ -2557,10 +2598,7 @@ test("resolveAreaCast: with no dock slot free, a respawned unit stays where it l
   );
   applyAreaCastResult(state, result);
   deepEqual(state.units, [second]);
-  deepEqual(
-    [second.buffs, second.hp, second.knockedOut],
-    [[], 800, true],
-  );
+  deepEqual([second.buffs, second.hp, second.knockedOut], [[], 800, true]);
 });
 
 test("resolveAreaCast: a respawned unit's ConsumesAllOthers buff takes its side's others with it, on its side's turn", () => {
@@ -2751,6 +2789,32 @@ test("resolveAreaCast: a unit the cast kills outright is gone - it neither moves
   ok(result.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
 });
 
+test("resolveAreaCast: a cast's push stops a unit left standing before the other side's deploy zone, but pushes one it knocks out into it", () => {
+  const standing = createUnit("s", unitStats({ hitpoints: 1000 }), 1, 5, 1);
+  const weakling = createUnit("w", unitStats({ hitpoints: 100 }), 1, 5, 3);
+  const result = resolveAreaCast(
+    gameState([standing, weakling], {
+      deployZone: [
+        { x: 7, y: 1, player: 0 },
+        { x: 7, y: 3, player: 0 },
+      ],
+    }),
+    { x: 2, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 100,
+      damageType: "Magic",
+      aoeRadius: 10,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 2,
+      attachOnHit: [],
+    },
+  );
+  ok(result.hits.find((h) => h.unitId === weakling.id)!.knockedOut);
+  deepEqual(landings(result, [standing, weakling]), ["6,1", "7,3"]);
+});
+
 test("resolveAreaCast: a body already lying in the blast is pushed with the units it hits; the caster's own and a stomped one stay", () => {
   // Hero Soldier (challenge509): the soldier's rocket left the witch's body
   // on 4,2, and the typhoon goes on column 3.
@@ -2789,25 +2853,26 @@ test("resolveAreaCast: a body already lying in the blast is pushed with the unit
     ],
   );
   applyAreaCastResult(state, result);
-  deepEqual(
-    [witch.x, witch.y, witch.hp, witch.knockedOut],
-    [6, 2, 0, true],
-  );
+  deepEqual([witch.x, witch.y, witch.hp, witch.knockedOut], [6, 2, 0, true]);
   deepEqual([ours.x, ours.y], [5, 3]);
 
   // A cast that stomps the bodies in its blast takes them off instead.
   const vaporized = body(4, 2);
-  const vapor = resolveAreaCast(gameState([vaporized]), { x: 3, y: 2 }, {
-    casterPlayer: 0,
-    power: 0,
-    damageType: "Magic",
-    aoeRadius: 10,
-    aoeUsesGridDistance: false,
-    aoeFriendlyFire: false,
-    knockback: 2,
-    attachOnHit: [],
-    vaporize: true,
-  });
+  const vapor = resolveAreaCast(
+    gameState([vaporized]),
+    { x: 3, y: 2 },
+    {
+      casterPlayer: 0,
+      power: 0,
+      damageType: "Magic",
+      aoeRadius: 10,
+      aoeUsesGridDistance: false,
+      aoeFriendlyFire: false,
+      knockback: 2,
+      attachOnHit: [],
+      vaporize: true,
+    },
+  );
   deepEqual(vapor.stomped, [vaporized.id]);
   deepEqual(vapor.pushedBodies, []);
 });
@@ -4168,6 +4233,27 @@ test("magnet pull: a unit the spin knocked out lies in the way of nobody, and on
   deepEqual(
     result.pulled.map((p) => [p.unitId, p.to.x, p.to.y]),
     [[behind.id, 5, 2]],
+  );
+});
+
+test("magnet pull: a unit left standing isn't pulled onto the other side's deploy zone, but a body is", () => {
+  const chief = spinner(4, 2);
+  const target = createUnit("t", unitStats(), 1, 4, 3);
+  const standing = createUnit("s", unitStats(), 1, 6, 2);
+  const fallen = body(1, 6, 0);
+  const result = resolveAttack(
+    gameState([chief, target, standing, fallen], {
+      deployZone: [
+        { x: 5, y: 2, player: 0 },
+        { x: 5, y: 1, player: 0 },
+      ],
+    }),
+    chief.id,
+    target.id,
+  );
+  deepEqual(
+    result.pulled.map((p) => [p.unitId, p.to.x, p.to.y]),
+    [[fallen.id, 5, 1]],
   );
 });
 

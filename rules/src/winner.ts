@@ -19,7 +19,10 @@ export interface Win {
 }
 
 /** A unit, as far as the check needs one. */
-export type StandingUnit = Pick<Unit, "player" | "typeName" | "hp" | "knockedOut">;
+export type StandingUnit = Pick<
+  Unit,
+  "player" | "typeName" | "hp" | "knockedOut"
+>;
 
 /** What the check looks at. */
 export interface Standing<U extends StandingUnit = StandingUnit> {

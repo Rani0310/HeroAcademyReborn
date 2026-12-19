@@ -202,6 +202,7 @@ export function gameState(
     settings,
     premiumTiles: [],
     trainHazard: null,
+    deployZone: [],
     units,
     activePlayer: 0,
     ap: settings.actionPointsPerTurn,

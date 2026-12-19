@@ -532,7 +532,13 @@ test("expireBodies: counts only the given side's bodies, and takes off the ones 
   const lain = createUnit("lain", unitStats(), 0, 2, 1);
   const standing = createUnit("standing", unitStats(), 0, 3, 1);
   const enemy = createUnit("enemy", unitStats(), 1, 4, 1);
-  const crystal = createUnit("crystal", unitStats({ victoryUnit: true }), 0, 5, 1);
+  const crystal = createUnit(
+    "crystal",
+    unitStats({ victoryUnit: true }),
+    0,
+    5,
+    1,
+  );
   for (const u of [fresh, lain, enemy, crystal]) u.knockedOut = true;
   lain.koTurns = 1;
   const state = gameState([fresh, lain, standing, enemy, crystal], {

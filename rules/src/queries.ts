@@ -1,7 +1,13 @@
 import type { GridPos } from "./types.js";
 import type { GameState, Unit } from "./state.js";
 import type { Hit } from "./combat.js";
-import { inBounds, unitAt, enemyUnitsOf, maxHpOf } from "./state.js";
+import {
+  inBounds,
+  unitAt,
+  enemyUnitsOf,
+  maxHpOf,
+  inOtherSidesZone,
+} from "./state.js";
 import { effectiveStat, applyStatEffects } from "./buffs.js";
 
 // Movement/targeting rules ported from the decompiled original engine -
@@ -61,7 +67,9 @@ export function isTeleporterSquare(
  * original's move check (FUN_00445430) takes a move that's within range,
  * or one from a Teleporter (premium type 7) to another by a unit whose
  * move range is above 0 (0x4454bf-0x4454e8). Either way the square must be
- * free or hold a body to stomp.
+ * free or hold a body to stomp, and not in the other side's deploy zone
+ * (see inOtherSidesZone). A square there can still be passed through: the
+ * original only checks where the unit ends up.
  * @returns "x,y" keys
  */
 export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
@@ -89,13 +97,24 @@ export function computeMoveRange(state: GameState, unit: Unit): Set<string> {
 
       stepsToReach.set(key, steps + 1);
       queue.push(next);
-      if (!unitAt(state, next.x, next.y)) reachable.add(key); // can pass through but not stop on an occupied tile
+      // Can pass through, but not stop on, an occupied tile or one in the
+      // other side's deploy zone.
+      if (
+        !unitAt(state, next.x, next.y) &&
+        !inOtherSidesZone(state, unit, next.x, next.y)
+      ) {
+        reachable.add(key);
+      }
     }
   }
   if (range > 0 && isTeleporterSquare(state, unit.x, unit.y)) {
     // Its own square isn't free: it's standing on it.
     for (const { x, y } of state.premiumTiles) {
-      if (isTeleporterSquare(state, x, y) && !unitAt(state, x, y)) {
+      if (
+        isTeleporterSquare(state, x, y) &&
+        !unitAt(state, x, y) &&
+        !inOtherSidesZone(state, unit, x, y)
+      ) {
         reachable.add(`${x},${y}`);
       }
     }

@@ -1995,7 +1995,11 @@ puzzles list a zone, so on each the player's units can't step onto its
 mirror (column 8 for a column-0 zone). The attack-target check
 (`FUN_00444aa0`, `0x444be4` and `0x444c81`) asks the same about a
 knocked-out or gone target, gated by type flags, which isn't followed up
-here. Not ported: the remake's `computeMoveRange` still allows those moves.
+here. Ported 2026-12-18: `GameState.deployZone` holds both sides' zones
+(the client mirrors side 0's, `sides.ts` `withMirroredOpponentZone`), and
+`inOtherSidesZone` (`rules/src/state.ts`) keeps `computeMoveRange` off the
+other side's zone, walk or teleport, and stops a standing unit's push
+before it (see "What a push may enter").
 
 ### Where a bamboo goes, and which bodies get a deploy ring (confirmed 2026-11-08)
 
@@ -4956,8 +4960,11 @@ about each square, stopping before the first it refuses (`0x450c5b`).
 
 Not ported. The remake lets a push pass over and land on a body: the
 attack shove's `resolveShove` uses `unitAt`, which skips bodies, and
-`sweepAside`'s blocker test skips them too. It doesn't apply the
-deploy-zone ban to pushes either. Pain Train's typhoon lines come out the
+`sweepAside`'s blocker test skips them too. The deploy-zone ban is
+ported (2026-12-18): `resolveShove`, `magnetPull` and `sweepAside` stop a
+unit still standing before the other side's zone, and push a body (one
+the hit knocked out first, state 9 at `0x449099` before the knockback
+at `0x4473a4`) in without it. Pain Train's typhoon lines come out the
 same either way, because the farthest unit moves first. The bodies at 3,3
 and 5,3 slide clear before the engineer reaches them.
 

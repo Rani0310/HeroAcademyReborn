@@ -2167,6 +2167,10 @@ export class GameController {
       settings,
       premiumTiles: puzzle.premiumTiles,
       trainHazard: database.get(TRAIN_HAZARD) ?? null,
+      deployZone: withMirroredOpponentZone(
+        puzzle.deployZone,
+        settings.boardWidth,
+      ),
       units: [],
       activePlayer: this.#me,
       ap: settings.actionPointsPerTurn,
@@ -2197,10 +2201,7 @@ export class GameController {
     this.#powerups = powerups;
     this.#unitSounds = unitSounds;
     this.#projectileSpecs = projectiles;
-    this.#deployZone = withMirroredOpponentZone(
-      puzzle.deployZone,
-      settings.boardWidth,
-    );
+    this.#deployZone = this.game.deployZone;
     this.#premiumTiles = puzzle.premiumTiles;
     this.#premiumTileInfo = premiumTileInfo;
     this.#apGems = initialGems(settings.actionPointsPerTurn, this.game.ap);

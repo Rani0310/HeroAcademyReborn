@@ -255,6 +255,46 @@ test("computeMoveRange: can pass through an occupied tile but not stop on it", (
   ok(reach.has("4,2"), "but can pass through it to the tile beyond");
 });
 
+/** Deploy-zone squares for `player` at these tiles. */
+const zone = (player: number, ...tiles: [number, number][]) =>
+  tiles.map(([x, y]) => ({ x, y, player }));
+
+test("computeMoveRange: never onto the other side's deploy zone, not even to stomp a body there - but over it, and onto its own side's", () => {
+  const mover = createUnit("m", unitStats({ moveRange: 2 }), 0, 2, 2);
+  const fallen = createUnit("f", unitStats(), 1, 2, 3);
+  fallen.knockedOut = true;
+  const state = gameState([mover, fallen], {
+    deployZone: [...zone(1, [3, 2], [2, 3]), ...zone(0, [1, 2])],
+  });
+  const reach = computeMoveRange(state, mover);
+
+  ok(!reach.has("3,2"), "the other side's square");
+  ok(reach.has("4,2"), "the square past it");
+  ok(!reach.has("2,3"), "the other side's square, with a body on it");
+  ok(reach.has("1,2"), "its own side's square");
+
+  // The same squares the other way round for the other side.
+  const theirs = createUnit("t", unitStats({ moveRange: 1 }), 1, 1, 1);
+  const theirReach = computeMoveRange(
+    gameState([theirs], { deployZone: state.deployZone }),
+    theirs,
+  );
+  ok(!theirReach.has("1,2"), "their other side's square");
+});
+
+test("computeMoveRange: no Teleporter jump onto the other side's deploy zone", () => {
+  const unit = createUnit("u", unitStats({ moveRange: 1 }), 0, 0, 0);
+  const reach = computeMoveRange(
+    gameState([unit], {
+      premiumTiles: teleporters([0, 0], [8, 4], [8, 0]),
+      deployZone: zone(1, [8, 4]),
+    }),
+    unit,
+  );
+  ok(!reach.has("8,4"), "in their zone");
+  ok(reach.has("8,0"), "outside it");
+});
+
 test("hasLineOfSight: an enemy in between blocks, an ally doesn't", () => {
   const shooter = createUnit("s", unitStats(), 0, 1, 2);
   const blocker = createUnit("b", unitStats(), 1, 3, 2);

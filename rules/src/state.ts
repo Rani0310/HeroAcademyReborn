@@ -24,6 +24,19 @@ export interface PremiumTile {
   linkTarget?: number;
 }
 
+/**
+ * One square of a side's deploy zone, from a board's
+ * `<deployZone><tile x="" y=""/></deployZone>`. The board lists side 0's;
+ * the original works side 1's out by mirroring each x (`width - x - 1`,
+ * the board's slot `0xd8`, FUN_00478990 at 0x4789ba), and the client hands
+ * the rules both (see client sides.ts withMirroredOpponentZone).
+ */
+export interface DeployTile {
+  x: number;
+  y: number;
+  player: number;
+}
+
 export function inBounds(board: Board, x: number, y: number): boolean {
   return x >= 0 && x < board.width && y >= 0 && y < board.height;
 }
@@ -96,6 +109,12 @@ export interface GameState {
    * square sends anything. Shared reference data, like `premiumTiles`.
    */
   trainHazard: UnitStats | null;
+  /**
+   * Both sides' deploy zones (see DeployTile). Empty for a board with none.
+   * Board layout, like `premiumTiles`. A unit may never step onto the other
+   * side's zone - see inOtherSidesZone.
+   */
+  deployZone: DeployTile[];
   units: Unit[];
   activePlayer: number;
   /** AP remaining for activePlayer this turn. */
@@ -243,6 +262,25 @@ export function unitAt(state: GameState, x: number, y: number): Unit | null {
   );
 }
 
+/**
+ * Whether (x, y) is in the deploy zone of `unit`'s other side, where no
+ * standing unit may go: the original's move check FUN_00445430 asks the
+ * board's slot `0xd8` about `1 - player` (0x445506) and refuses the square
+ * if it's there. That check covers a walk, a Teleporter jump and every
+ * push of a standing unit (the push check FUN_00478810 runs it for states
+ * 2-5); a knocked-out body is pushed without it.
+ */
+export function inOtherSidesZone(
+  state: GameState,
+  unit: Pick<Unit, "player">,
+  x: number,
+  y: number,
+): boolean {
+  return state.deployZone.some(
+    (t) => t.player !== unit.player && t.x === x && t.y === y,
+  );
+}
+
 export function enemyUnitsOf(state: GameState, player: number): Unit[] {
   return state.units.filter((u) => !u.knockedOut && u.player !== player);
 }
@@ -259,6 +297,7 @@ export function cloneState(state: GameState): GameState {
     // Shared refs: board layout, never mutated after setup.
     premiumTiles: state.premiumTiles,
     trainHazard: state.trainHazard,
+    deployZone: state.deployZone,
     // The buffs array is copied (attack resolution adds/removes entries),
     // but each ActiveBuff and its `spec` are shared - specs are immutable
     // reference data.
