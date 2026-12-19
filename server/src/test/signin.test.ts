@@ -10,13 +10,19 @@ import {
   verify,
   type webcrypto,
 } from "node:crypto";
+import { EventEmitter, once } from "node:events";
 import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createAccount, type Account } from "../accounts.js";
+import { createApp } from "../app.js";
+import { readConfig } from "../config.js";
 import { openDatabase, type Database } from "../database.js";
+import { readGameData } from "../game-data.js";
+import { createGamesApi } from "../games-api.js";
 import { MAX_FORM_BYTES } from "../interactions.js";
 import { escapeHtml } from "../pages.js";
 import { main, type RunningServer } from "../main.js";
-import { GAME_CLIENT_ID } from "../provider.js";
+import { createProvider, GAME_CLIENT_ID } from "../provider.js";
 import {
   Browser,
   eventually,
@@ -524,10 +530,7 @@ describe("signing in", () => {
 
     const claims = await verifiedClaims(tokens.id_token);
     assert.equal((claims.exp as number) - (claims.iat as number), HOUR);
-    assert.equal(
-      (tokens as unknown as { expires_in: number }).expires_in,
-      HOUR,
-    );
+    assert.equal((tokens as unknown as { expires_in: number }).expires_in, DAY);
     const { rows } = await db.query<{ life: number }>(
       `SELECT extract(epoch FROM expires_at - now()) AS life FROM oidc_payloads
        WHERE model = 'Grant' AND payload->>'accountId' = $1 ORDER BY expires_at DESC LIMIT 1`,
@@ -541,6 +544,80 @@ describe("signing in", () => {
       [tokens.refresh_token],
     );
     near(Number(refresh.rows[0].life), 14 * DAY + 15);
+  });
+
+  it("lets the database sleep while a signed-in game's left open: once it knows the player's token and where their games stand, each wait asks it nothing - with a token renewed from the first, too", async () => {
+    // A server of its own, top to bottom, with every lookup counted, and
+    // waits that are quickly over.
+    let queries = 0;
+    const counting: Database = {
+      ...db,
+      query: (text, params) => {
+        queries++;
+        return db.query(text, params);
+      },
+    };
+    const config = readConfig(testEnv(database.url));
+    const provider = createProvider(config, counting);
+    const games = createGamesApi({
+      provider,
+      db: counting,
+      origins: [],
+      data: await readGameData(),
+      changes: new EventEmitter().setMaxListeners(0),
+      waitMs: 50,
+    });
+    const server = createApp(provider, counting, games).listen(0);
+    await once(server, "listening");
+    const signedInTo = base;
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      // Signed in as a player is, for a token just like theirs.
+      const idle = await createAccount(db, {
+        email: "idle@example.com",
+        nickname: "Idle_Ida",
+        password: "correct horse",
+        confirmPassword: "correct horse",
+      });
+      assert.ok(idle.ok);
+      const browser = new Browser(base);
+      const { verifier, address } = await signInPage(browser);
+      const submitted = await browser.post(`${address}/sign-in`, {
+        email: "idle@example.com",
+        password: "correct horse",
+      });
+      const first = await tokensFor(
+        (await browser.follow(submitted)).leftFor,
+        verifier,
+      );
+      const renewed = await fetch(`${base}/token`, {
+        method: "POST",
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: first.refresh_token,
+          client_id: GAME_CLIENT_ID,
+        }),
+      });
+      assert.equal(renewed.status, 200);
+      const second = (await renewed.json()) as { access_token: string };
+
+      for (const token of [first.access_token, second.access_token]) {
+        const wait = async () =>
+          (
+            await fetch(`${base}/games?after=0`, {
+              headers: { authorization: `Bearer ${token}` },
+            })
+          ).status;
+        assert.equal(await wait(), 204);
+        const looked = queries;
+        assert.equal(await wait(), 204);
+        assert.equal(queries, looked, "the second wait asked nothing");
+      }
+    } finally {
+      base = signedInTo;
+      server.close();
+      await once(server, "close");
+    }
   });
 
   it("keeps the game signed in: a refresh token trades for a fresh pair, each one only once", async () => {
@@ -581,7 +658,7 @@ describe("signing in", () => {
       refresh_token: string;
       expires_in: number;
     };
-    assert.equal(second.expires_in, 60 * 60);
+    assert.equal(second.expires_in, 24 * 60 * 60);
     assert.notEqual(second.access_token, first.access_token);
     assert.notEqual(second.refresh_token, first.refresh_token);
     assert.deepEqual(await userinfo(second.access_token), {

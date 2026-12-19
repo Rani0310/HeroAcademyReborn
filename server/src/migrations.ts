@@ -186,6 +186,11 @@ export const MIGRATIONS: readonly string[] = [
    DROP FUNCTION pg_temp.saved_board(jsonb), pg_temp.saved_docked(jsonb),
      pg_temp.saved_units(jsonb), pg_temp.saved_unit(jsonb),
      pg_temp.saved_buff(jsonb);`,
+  // 13: the tokens kept no longer tied to the browser session they came
+  // from, as new ones aren't (provider.ts's expiresWithSession): a token
+  // renewed from a tied one would be tied too.
+  `UPDATE oidc_payloads SET payload = payload - 'expiresWithSession'
+     WHERE payload ? 'expiresWithSession';`,
 ];
 
 /**

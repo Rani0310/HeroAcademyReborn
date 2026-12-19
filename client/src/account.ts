@@ -7,7 +7,7 @@
 // from a press of Connect!, so playing offline is never affected.
 //
 // The tokens are kept, for the games the player plays online: an access
-// token for each request to the server (good for an hour), and a refresh
+// token for each request to the server (good for a day), and a refresh
 // token that trades for a fresh pair when it runs out (good for 14 days,
 // and only once each) - see accessToken.
 import { accountsServer, SIGN_IN_RETURN_PAGE } from "./config.js";

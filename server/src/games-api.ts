@@ -463,10 +463,11 @@ async function tellPlayers(
 }
 
 /**
- * How often startGameSweeps tidies the games up: hourly, so a game times
- * out within the hour after its time runs out.
+ * How often startGameSweeps tidies the games up: every 6 hours, so a game
+ * times out within 6 hours of its time running out. Not more often, as
+ * each sweep wakes the database.
  */
-export const SWEEP_EVERY_MS = 60 * 60 * 1000;
+export const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 
 export interface GameSweepsOptions {
   db: Database;
