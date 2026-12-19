@@ -1993,9 +1993,21 @@ mirror. The move check asks about `1 - player` (`0x445506`): **no unit can
 move onto the other side's deploy zone**, teleport or walk. 50 shipped
 puzzles list a zone, so on each the player's units can't step onto its
 mirror (column 8 for a column-0 zone). The attack-target check
-(`FUN_00444aa0`, `0x444be4` and `0x444c81`) asks the same about a
-knocked-out or gone target, gated by type flags, which isn't followed up
-here. Ported 2026-12-18: `GameState.deployZone` holds both sides' zones
+(`FUN_00444aa0`) asks the same about a knocked-out target, in two places
+(traced 2026-12-18):
+
+- **An ordinary attacker** (`0x444bc4`-`0x444c05`) may aim at a body on
+  the other side (`FUN_0044e840`), in state 9, no more than one square off
+  (`FUN_0044e6e0`, Manhattan), if it lies in the other side's deploy zone.
+  It can't walk there to stomp the body, so its attack does it, through
+  the resolver's usual stomp (`0x4465fa`). Ported in
+  `computeAttackTargets` (`rules/src/queries.ts`).
+- **A raiser** (`0x444c53`-`0x444c9d`) may aim at a body there only if the
+  type it raises has `<CanBeDeployedTo/>` (`+0x199 & 0x40`, only the
+  phantom). So a necromancer can, and a Shaolin shadow, which raises the
+  body's own type, can't. Not ported: the remake lets both.
+
+The move ban was ported 2026-12-18: `GameState.deployZone` holds both sides' zones
 (the client mirrors side 0's, `sides.ts` `withMirroredOpponentZone`), and
 `inOtherSidesZone` (`rules/src/state.ts`) keeps `computeMoveRange` off the
 other side's zone, walk or teleport, and stops a standing unit's push
