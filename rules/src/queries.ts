@@ -197,10 +197,17 @@ export function hasLineOfSight(
  * witch, every knocked-out body of either side that isn't a crystal's -
  * the original's targeting check FUN_00444aa0 lets a raiser through at
  * 0x444b6c, a wraith at 0x444b97 and a witch at 0x444ba5, and turns a
- * crystal away at 0x444c2e. The bodies come last, so a caller matching
- * targets by tile prefers a standing unit. Nothing at all while its attack
- * costs more charges than it holds (0x444af4): a Barbed Crystal that has
- * thrown its thorns this turn.
+ * crystal away at 0x444c2e. Any other unit can aim only at an enemy body
+ * beside it that lies in its other side's deploy zone, where it can't step
+ * to stomp it (see inOtherSidesZone): the attack stomps it instead
+ * (0x444bc4-0x444c05 - FUN_0044e840 wants the other side, FUN_0044e6e0 a
+ * Manhattan distance of 1 or less, and the board's slot `0xd8` the zone of
+ * `1 - player`). That path has no crystal test. The bodies come last, so
+ * a caller matching targets by tile prefers a standing unit. Nothing at
+ * all while its attack costs more charges than it holds (0x444af4): a
+ * Barbed Crystal that has thrown its thorns this turn. Not ported:
+ * FUN_0044e840 also takes a teammate whose type is `<AttackableByAll/>`
+ * (the bamboo), a flag the rules don't model.
  */
 export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
   if (unit.stats.attack.chargeCost > unit.charge) return [];
@@ -209,7 +216,13 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
     unit.stats.raiseDead ||
     unit.stats.attack.corpseExplosion > 0
       ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
-      : [];
+      : state.units.filter(
+          (u) =>
+            u.knockedOut &&
+            u.player !== unit.player &&
+            manhattanDistance(unit, u) <= 1 &&
+            inOtherSidesZone(state, unit, u.x, u.y),
+        );
   return [...enemyUnitsOf(state, unit.player), ...bodies].filter((target) => {
     // Beyond his reach, a chieftain can still lunge at it (0x444e94).
     if (!inAttackReach(unit, target) && !lungeLanding(state, unit, target)) {

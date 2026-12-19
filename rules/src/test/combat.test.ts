@@ -3651,6 +3651,39 @@ function body(player: number, x: number, y: number, stats = unitStats()) {
   return unit;
 }
 
+test("computeAttackTargets: any unit can aim at an enemy body beside it in its other side's deploy zone - not one outside it, farther off, its own side's, or one in its own zone", () => {
+  // Reach enough for the far body, so only the rule turns it away.
+  const knight = createUnit("knight", unitStats({ maxRange: 3 }), 0, 3, 2);
+  const inZone = body(1, 4, 2);
+  const outside = body(1, 3, 1);
+  const ownSide = body(0, 3, 3);
+  const far = body(1, 5, 2);
+  const inOwnZone = body(1, 2, 2);
+  const state = gameState([knight, inZone, outside, ownSide, far, inOwnZone], {
+    deployZone: [
+      { x: 4, y: 2, player: 1 },
+      { x: 3, y: 3, player: 1 },
+      { x: 5, y: 2, player: 1 },
+      { x: 2, y: 2, player: 0 },
+    ],
+  });
+  deepEqual(computeAttackTargets(state, knight), [inZone]);
+});
+
+test("resolveAttack: an ordinary unit's attack on a body stomps it, and hits nobody", () => {
+  const knight = createUnit("knight", unitStats({ power: 200 }), 0, 3, 2);
+  const fallen = body(1, 4, 2);
+  const state = gameState([knight, fallen], {
+    deployZone: [{ x: 4, y: 2, player: 1 }],
+  });
+  const result = resolveAttack(state, knight.id, fallen.id);
+  deepEqual(result.events, [{ type: "stomp", unitId: fallen.id }]);
+  deepEqual(result.hits, []);
+  applyAttackResult(state, result);
+  deepEqual(state.units, [knight]);
+  equal(state.stompCount, 1);
+});
+
 test("computeAttackTargets: a raiser can aim at a knocked-out body in reach, either side's, not a crystal's", () => {
   const necro = necromancer(2, 2);
   const enemy = createUnit("enemy", unitStats(), 1, 4, 2);
