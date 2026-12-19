@@ -49,7 +49,7 @@ export function providerConfiguration(
         token_endpoint_auth_method: "none",
         redirect_uris: config.redirectUris,
         // Refresh tokens let the game stay signed in past an access
-        // token's hour without asking for the password again.
+        // token's day without asking for the password again.
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
       },
@@ -70,6 +70,13 @@ export function providerConfiguration(
     async issueRefreshToken(_ctx, client) {
       return client.grantTypeAllowed("refresh_token");
     },
+    // The game's tokens last their own lifetimes, not just as long as the
+    // sign-in server's session in the browser they came from
+    // (oidc-provider's default without offline_access). Tied to it, every
+    // check of a token looks that session up as well - so a game left open,
+    // asking every 25s, kept the database awake round the clock (2026-12-18;
+    // adapter.ts remembers the tokens, not the sessions).
+    expiresWithSession: () => false,
     // Only the game's own pages (the sites its return addresses are on)
     // may call the token and player-info endpoints from a browser. (The
     // game's client only takes http(s) return addresses, so none is on the
@@ -100,8 +107,9 @@ export function providerConfiguration(
         }
       );
     },
-    // Lifetimes in seconds. These are oidc-provider's defaults, set here so
-    // they're a decision rather than a warning at startup.
+    // Lifetimes in seconds. These are oidc-provider's defaults (but for
+    // AccessToken), set here so they're a decision rather than a warning at
+    // startup.
     ttl: {
       /** How long a player has to finish signing in. */
       Interaction: HOUR,
@@ -109,7 +117,11 @@ export function providerConfiguration(
       Session: 14 * DAY,
       /** How long the game keeps what it was allowed without asking again. */
       Grant: 14 * DAY,
-      AccessToken: HOUR,
+      /**
+       * A day, not the default hour: every game left open renews its token
+       * as it runs out, and each renewal wakes the database.
+       */
+      AccessToken: DAY,
       IdToken: HOUR,
       /** How long the game can stay signed in without the password: as long as its grant. */
       RefreshToken: 14 * DAY,

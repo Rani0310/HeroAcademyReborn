@@ -443,6 +443,50 @@ describe("migrate", () => {
       assert.deepEqual(helpers, []);
     });
 
+    it("untie the tokens kept from the browser they were signed in with (step 13), whatever their kind, leaving all else as it was", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 12));
+      const tied = { expiresWithSession: true, sessionUid: "u1", scope: "x" };
+      const untied = { sessionUid: "u1", scope: "x" };
+      const session = { uid: "u1", accountId: "ada" };
+      for (const [model, [id, payload]] of [
+        ["AccessToken", ["a", tied]],
+        ["RefreshToken", ["b", tied]],
+        ["AuthorizationCode", ["c", tied]],
+        ["AccessToken", ["d", untied]],
+        ["Session", ["e", session]],
+      ] as const) {
+        await db.query(
+          `INSERT INTO oidc_payloads (model, id, payload, grant_id, expires_at)
+           VALUES ($1, $2, $3::jsonb, 'g1', '2030-01-01T00:00:00Z')`,
+          [model, id, JSON.stringify(payload)],
+        );
+      }
+      assert.deepEqual(await migrate(db, MIGRATIONS.slice(0, 13)), [13]);
+      const { rows } = await db.query<{
+        id: string;
+        payload: unknown;
+        grant_id: string;
+        expires_at: Date;
+      }>(
+        "SELECT id, payload, grant_id, expires_at FROM oidc_payloads ORDER BY id",
+      );
+      assert.deepEqual(
+        rows,
+        Object.entries({
+          a: untied,
+          b: untied,
+          c: untied,
+          d: untied,
+          e: session,
+        }).map(([id, payload]) => ({
+          id,
+          payload,
+          grant_id: "g1",
+          expires_at: new Date("2030-01-01T00:00:00Z"),
+        })),
+      );
+    });
+
     it("take the winner from games timed out with no turn taken (step 11): no one won those; one timed out after a turn keeps its winner", async () => {
       await migrate(db, MIGRATIONS.slice(0, 10));
       await db.query(

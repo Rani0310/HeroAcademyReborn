@@ -1057,7 +1057,7 @@ describe("the games API", () => {
       return { seen, db: watching };
     };
 
-    it("sweeps at once, telling both players of each game it times out: their waits answer as soon as it's done, with the game over - and then every hour", async () => {
+    it("sweeps at once, telling both players of each game it times out: their waits answer as soon as it's done, with the game over - and then every 6 hours", async () => {
       const changes = new EventEmitter();
       base = await serve({ changes, waitMs: 3000 });
       const { body } = await start(ada, {
@@ -1088,7 +1088,7 @@ describe("the games API", () => {
       } finally {
         await stop();
       }
-      assert.equal(SWEEP_EVERY_MS, 60 * 60 * 1000);
+      assert.equal(SWEEP_EVERY_MS, 6 * 60 * 60 * 1000);
     });
 
     it("sweeps again every so often, one sweep at a time: the next waits for the one still going", async () => {

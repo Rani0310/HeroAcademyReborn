@@ -712,7 +712,7 @@ code at `/token` with the PKCE verifier, and asks `/me` for the nickname.
 Only the game's own site can call those two from a browser (CORS: the
 sites in `GAME_REDIRECT_URIS`). The game remembers who signed in (their id
 and nickname, in `localStorage`) until Log Out, and keeps the tokens for
-the games server: the access token, good for an hour, and a refresh token
+the games server: the access token, good for a day, and a refresh token
 that trades for a fresh pair a minute before that runs out (`accessToken`),
 so the player stays signed in for 14 days without the password. Each
 refresh token works once; one used twice ends that sign-in, so a stolen,

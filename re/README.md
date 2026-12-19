@@ -3004,7 +3004,7 @@ plays no more of its celebration's sounds even if it comes back on top
   no last turn, finished or not. The remake does the same, so a game that
   ended with no turns still says "none yet" (the user's choice,
   2026-11-20).
-  The server checks every hour and when it starts (`sweepGames` in
+  The server checks every 6 hours and when it starts (`sweepGames` in
   server/src/games.ts, `startGameSweeps` in games-api.ts). Opening a
   timed-out game isn't built yet.
 
