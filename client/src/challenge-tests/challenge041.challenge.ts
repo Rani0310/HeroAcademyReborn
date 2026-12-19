@@ -296,17 +296,19 @@ describe("challenge041 Think Carefully", () => {
   it("runs out of action points: a note points at the wheel, which takes moves back", () =>
     withBoard("challenge041", async (board) => {
       await board.tapNote();
-      // Clear of the Power square, which would ring as a unit lands.
+      // Clear of the Power square, which would ring as a unit lands, and
+      // of 8,1 and 8,3, the other side's deploy zone, where no unit may
+      // step (re/README.md "The board's 0xd8 check").
       await runsOutOfActionPoints(
         board,
         [
           [CHIEFTAIN, "0,3"],
           [CHIEFTAIN, "0,2"],
           [AXE, "4,0"],
-          [WARRIOR, "8,3"],
-          [WARRIOR, "8,4"],
+          [WARRIOR, "7,3"],
+          [WARRIOR, "7,4"],
         ],
-        "7,3",
+        "7,2",
       );
     }));
 

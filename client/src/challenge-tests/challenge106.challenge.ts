@@ -9,8 +9,10 @@
 // body - 5,2 is in the deploy zone, and stomping the body wins the deploy's
 // action point back (re/README.md "The TF2 stomp's action point") - and
 // from behind the knight he backstabs it (re/README.md "The TF2 spy's
-// backstab"). From 3,2 the pyro's flames burn the knight too, and one stab
-// is enough; from 5,0 or 5,4 they only reach the archer, and it takes two.
+// backstab"). The pyro's flames only reach the archer, from 5,0 or 5,4,
+// so it takes two stabs. From 3,2, beside the knight, they would burn the
+// knight too, but 3,2 mirrors 5,2, so it's in the other side's deploy zone,
+// where no unit may step (re/README.md "The board's 0xd8 check").
 
 import { describe, it } from "node:test";
 import { deepEqual, equal } from "node:assert/strict";
@@ -56,46 +58,6 @@ function deploysPyro(at: string, ap: number): Step {
       "sound/ORC_Warrior_Deploy.mp3",
     ],
   });
-}
-
-/**
- * The pyro, from 3,2, burns along row 2 as far as it reaches - two
- * squares, 4,2 and 5,2 - whichever of them it aims at: the knight and the
- * archer both take its full 300 Power (pierceMultiplier 1, and no falloff
- * with distance). It's magic, and the knight's Resist square takes 20%
- * off: 240. The archer has no Resist: 300, half of what it starts with,
- * so the second flame knocks it out. The knight stays above half health,
- * at rest in Idle. The number of the unit aimed at comes up first.
- */
-function flames(aimedAt: string, ap: number, second: boolean): Step {
-  const knight = `240 over ${KNIGHT}`;
-  const archer = `300 over ${ARCHER}`;
-  return {
-    ...step(ap, {
-      units: second
-        ? {
-            [KNIGHT]: { hp: [760, 520] },
-            [ARCHER]: { hp: [300, 0], knockedOut: true },
-          }
-        : { [KNIGHT]: { hp: [1000, 760] }, [ARCHER]: { hp: [600, 300] } },
-      clips: {
-        "tf2a-pyro@2,2": ["IdleActive", "Attack", "IdleFull"],
-        [KNIGHT]: ["DamagedMagic", "Idle"],
-        [ARCHER]: second
-          ? ["KnockedOut", "KnockedOutIdle"]
-          : ["DamagedMagic", "IdleWeak"],
-      },
-      sounds: [
-        SELECT,
-        PONDER,
-        FLAME,
-        DAMAGE,
-        ...(second ? [KO_PUNCH, "sound/Civ_Death_Archer_Element.mp3"] : []),
-      ],
-      flyouts: aimedAt === KNIGHT ? [knight, archer] : [archer, knight],
-    }),
-    koCount: second ? [0, 1] : [0, 0],
-  };
 }
 
 /** The pyro, from `at` in column 5, burns down it at the archer two squares off: only it, for 300 each time. */
@@ -210,13 +172,44 @@ async function endsInWin(board: Board, pyro: string): Promise<void> {
   );
 }
 
-/** The pyro deployed at 2,2 and walked to 3,2, beside the knight. */
-async function pyroWalksUp(board: Board): Promise<void> {
-  deepEqual(await board.act("tf2a-pyro at 2,2"), deploysPyro("2,2", 4));
-  deepEqual(
-    await board.act("tf2a-pyro@2,2 moves to 3,2"),
-    moved("tf2a-pyro@2,2", "3,2", 3),
-  );
+/**
+ * The pyro deployed at `at` in column 5 burns the archer out from along
+ * its column, and the spy, deployed onto its body, backstabs the knight
+ * twice.
+ */
+function burnsFromColumn(at: string): (board: Board) => Promise<void> {
+  const pyro = `tf2a-pyro@${at}`;
+  return async (board) => {
+    await board.tapNote();
+    deepEqual(await board.act(`tf2a-pyro at ${at}`), deploysPyro(at, 4));
+    deepEqual(
+      await board.act(`${pyro} attacks ${ARCHER}`),
+      burnsArcher(at, 3, false),
+    );
+    deepEqual(
+      await board.act(`${pyro} attacks ${ARCHER}`),
+      burnsArcher(at, 2, true),
+    );
+    deepEqual(await board.act("tf2a-spy at 5,2"), spyLands(2));
+    // 640 off the knight's full 1000 leaves it below half health.
+    deepEqual(await board.act(`${SPY} attacks ${KNIGHT}`), {
+      ...step(1, {
+        units: { [KNIGHT]: { hp: [1000, 360] } },
+        clips: {
+          [SPY]: ["IdleActive", "Ability", "IdleFull"],
+          [KNIGHT]: ["DamagedUpgrade", "IdleWeak"],
+        },
+        sounds: [SELECT, PONDER, STAB, DAMAGE],
+        flyouts: [`640 over ${KNIGHT}`],
+      }),
+      koCount: [1, 1],
+    });
+    deepEqual(
+      await board.act(`${SPY} attacks ${KNIGHT}`),
+      stabFinishes(360, pyro),
+    );
+    await endsInWin(board, pyro);
+  };
 }
 
 describe("challenge106 Stabbing Time", () => {
@@ -326,100 +319,12 @@ describe("challenge106 Stabbing Time", () => {
       TF2_SOUNDS_MISSING,
     ));
 
-  it("wins: the pyro, from 3,2, burns through the knight and out the archer behind it, and the spy, deployed onto its body, backstabs the knight", () =>
-    withBoard(
-      "challenge106",
-      async (board) => {
-        await board.tapNote();
-        await pyroWalksUp(board);
-        deepEqual(
-          await board.act(`tf2a-pyro@2,2 attacks ${KNIGHT}`),
-          flames(KNIGHT, 2, false),
-        );
-        deepEqual(
-          await board.act(`tf2a-pyro@2,2 attacks ${KNIGHT}`),
-          flames(KNIGHT, 1, true),
-        );
-        deepEqual(await board.act("tf2a-spy at 5,2"), spyLands(1));
-        // 640 is more than the knight's 520 left.
-        deepEqual(
-          await board.act(`${SPY} attacks ${KNIGHT}`),
-          stabFinishes(520, "tf2a-pyro@2,2"),
-        );
-        await endsInWin(board, "tf2a-pyro@2,2");
-      },
-      TF2_SOUNDS_MISSING,
-    ));
+  it("wins: the pyro, deployed at 5,0, burns the archer out from along its column, and the spy, deployed onto its body, backstabs the knight twice", () =>
+    withBoard("challenge106", burnsFromColumn("5,0"), TF2_SOUNDS_MISSING));
 
   // Every other way to win the search found (see the top of expected.ts).
   describe("other ways to win", () => {
-    // From 3,2 the pyro can aim either flame at the archer instead, to the
-    // same effect; this one aims both.
-    it("the pyro, from 3,2, aims both flames at the archer, and the spy, deployed onto its body, backstabs the knight", () =>
-      withBoard(
-        "challenge106",
-        async (board) => {
-          await board.tapNote();
-          await pyroWalksUp(board);
-          deepEqual(
-            await board.act(`tf2a-pyro@2,2 attacks ${ARCHER}`),
-            flames(ARCHER, 2, false),
-          );
-          deepEqual(
-            await board.act(`tf2a-pyro@2,2 attacks ${ARCHER}`),
-            flames(ARCHER, 1, true),
-          );
-          deepEqual(await board.act("tf2a-spy at 5,2"), spyLands(1));
-          deepEqual(
-            await board.act(`${SPY} attacks ${KNIGHT}`),
-            stabFinishes(520, "tf2a-pyro@2,2"),
-          );
-          await endsInWin(board, "tf2a-pyro@2,2");
-        },
-        TF2_SOUNDS_MISSING,
-      ));
-
-    for (const at of ["5,0", "5,4"]) {
-      const pyro = `tf2a-pyro@${at}`;
-      it(`the pyro, deployed at ${at}, burns the archer out from along its column, and the spy, deployed onto its body, backstabs the knight twice`, () =>
-        withBoard(
-          "challenge106",
-          async (board) => {
-            await board.tapNote();
-            deepEqual(
-              await board.act(`tf2a-pyro at ${at}`),
-              deploysPyro(at, 4),
-            );
-            deepEqual(
-              await board.act(`${pyro} attacks ${ARCHER}`),
-              burnsArcher(at, 3, false),
-            );
-            deepEqual(
-              await board.act(`${pyro} attacks ${ARCHER}`),
-              burnsArcher(at, 2, true),
-            );
-            deepEqual(await board.act("tf2a-spy at 5,2"), spyLands(2));
-            // 640 off the knight's full 1000 leaves it below half health.
-            deepEqual(await board.act(`${SPY} attacks ${KNIGHT}`), {
-              ...step(1, {
-                units: { [KNIGHT]: { hp: [1000, 360] } },
-                clips: {
-                  [SPY]: ["IdleActive", "Ability", "IdleFull"],
-                  [KNIGHT]: ["DamagedUpgrade", "IdleWeak"],
-                },
-                sounds: [SELECT, PONDER, STAB, DAMAGE],
-                flyouts: [`640 over ${KNIGHT}`],
-              }),
-              koCount: [1, 1],
-            });
-            deepEqual(
-              await board.act(`${SPY} attacks ${KNIGHT}`),
-              stabFinishes(360, pyro),
-            );
-            await endsInWin(board, pyro);
-          },
-          TF2_SOUNDS_MISSING,
-        ));
-    }
+    it("the pyro, deployed at 5,4, burns the archer out from along its column, and the spy, deployed onto its body, backstabs the knight twice", () =>
+      withBoard("challenge106", burnsFromColumn("5,4"), TF2_SOUNDS_MISSING));
   });
 });

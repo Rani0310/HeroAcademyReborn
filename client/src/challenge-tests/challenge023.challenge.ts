@@ -72,12 +72,15 @@ function deploysGrenadier(ap: number): Step {
   });
 }
 
-/** The grenadier on to `to`, three tiles or two from the crystal: the Power square at 4,2 rings as it lands, 5,2 is plain. */
-function grenadierTo(to: string, ap: number): Step {
-  const walk = moved("grenadier@3,2", to, ap);
-  return to === "4,2"
-    ? { ...walk, sounds: [...walk.sounds, LANDS_ON_POWER] }
-    : walk;
+/**
+ * The grenadier on to the Power square at 4,2, three tiles from the
+ * crystal, which rings as it lands. It can't go on to 5,2, two from it:
+ * 5,2 mirrors the deploy square at 3,2, so it's in the other side's deploy
+ * zone, where no unit may step (re/README.md "The board's 0xd8 check").
+ */
+function grenadierOnPower(ap: number): Step {
+  const walk = moved("grenadier@3,2", "4,2", ap);
+  return { ...walk, sounds: [...walk.sounds, LANDS_ON_POWER] };
 }
 
 /**
@@ -269,7 +272,7 @@ describe("challenge023 Surprise Attack", () => {
         deepEqual(await board.act("grenadier at 3,2"), deploysGrenadier(2));
         deepEqual(
           await board.act("grenadier@3,2 moves to 4,2"),
-          grenadierTo("4,2", 1),
+          grenadierOnPower(1),
         );
         // 200 Power, +120 for the Power square (100 x its PremiumBonus of
         // 1.2), and 420 from each engineer: 1160, more than the crystal's
@@ -285,45 +288,38 @@ describe("challenge023 Surprise Attack", () => {
 
   // Every other way to win the search found (see the top of expected.ts).
   describe("other ways to win", () => {
-    // One engineer on its square is 420 short: the grenadier lobs twice.
+    // One engineer on its square is 420 short: the grenadier lobs twice,
+    // from the Power square, 320 + 420 = 740 each, more than the crystal
+    // can take two of.
     for (const engineer of ["engineer@3,3", "engineer@2,0"]) {
-      for (const to of ["4,2", "5,2"]) {
-        // From the Power square 320 + 420 = 740; from 5,2 its plain 200 +
-        // 420 = 620. Either way the crystal can't take two.
-        const hit = to === "4,2" ? 740 : 620;
-        const splash = to === "4,2" ? 160 : 100;
-        it(`only ${engineer} onto its square, and the grenadier lobs twice from ${to}`, () =>
-          withBoard(
-            "challenge023",
-            async (board) => {
-              await board.tapNote();
-              deepEqual(
-                await board.act("grenadier at 3,2"),
-                deploysGrenadier(4),
-              );
-              deepEqual(
-                await board.act(
-                  `${engineer} moves to ${ASSAULT_SQUARES[engineer]}`,
-                ),
-                ontoAssaultSquare(engineer, ASSAULT_SQUARES[engineer]!, 3),
-              );
-              deepEqual(
-                await board.act(`grenadier@3,2 moves to ${to}`),
-                grenadierTo(to, 2),
-              );
-              deepEqual(
-                await board.act("grenadier@3,2 attacks Crystal@7,2"),
-                lob(1125, hit, splash, [400, 800], 1),
-              );
-              deepEqual(
-                await board.act("grenadier@3,2 attacks Crystal@7,2"),
-                breaksCrystal(1125 - hit, splash, [400 - splash, 800 - splash]),
-              );
-              await endsInWin(board, true);
-            },
-            CRYSTAL_CANT_CHEER,
-          ));
-      }
+      it(`only ${engineer} onto its square, and the grenadier lobs twice from 4,2`, () =>
+        withBoard(
+          "challenge023",
+          async (board) => {
+            await board.tapNote();
+            deepEqual(await board.act("grenadier at 3,2"), deploysGrenadier(4));
+            deepEqual(
+              await board.act(
+                `${engineer} moves to ${ASSAULT_SQUARES[engineer]}`,
+              ),
+              ontoAssaultSquare(engineer, ASSAULT_SQUARES[engineer]!, 3),
+            );
+            deepEqual(
+              await board.act("grenadier@3,2 moves to 4,2"),
+              grenadierOnPower(2),
+            );
+            deepEqual(
+              await board.act("grenadier@3,2 attacks Crystal@7,2"),
+              lob(1125, 740, 160, [400, 800], 1),
+            );
+            deepEqual(
+              await board.act("grenadier@3,2 attacks Crystal@7,2"),
+              breaksCrystal(1125 - 740, 160, [400 - 160, 800 - 160]),
+            );
+            await endsInWin(board, true);
+          },
+          CRYSTAL_CANT_CHEER,
+        ));
     }
 
     it("no grenadier: engineer@3,3 walks round to 7,3 and hits the crystal twice, with engineer@2,0 on its square", () =>
