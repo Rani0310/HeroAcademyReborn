@@ -3628,7 +3628,12 @@ test("chain: a healOnly chain (shaman) doesn't arc when attacking", () => {
 
 /** The shipped phantom: 100 HP, and gone for good when knocked out. */
 const phantomStats = () =>
-  unitStats({ name: "phantom", hitpoints: 100, diesOnKnockOut: true });
+  unitStats({
+    name: "phantom",
+    hitpoints: 100,
+    diesOnKnockOut: true,
+    canBeDeployedTo: true,
+  });
 
 /** A necromancer that raises `raises` (a phantom by default), three tiles' reach. */
 function necromancer(x: number, y: number, raises = phantomStats()) {
@@ -3668,6 +3673,55 @@ test("computeAttackTargets: any unit can aim at an enemy body beside it in its o
     ],
   });
   deepEqual(computeAttackTargets(state, knight), [inZone]);
+});
+
+test("computeAttackTargets: in its other side's deploy zone, a necromancer can aim at a body to raise a phantom, but a shadow, raising the body's own type, can't, even beside it - a phantom's body aside", () => {
+  const beside = body(1, 4, 2);
+  const ownSide = body(0, 3, 3);
+  const phantom = body(1, 3, 1, phantomStats());
+  const inTheOpen = body(1, 1, 2);
+  const inOwnZone = body(1, 2, 2);
+  const deployZone = [
+    { x: 4, y: 2, player: 1 },
+    { x: 3, y: 3, player: 1 },
+    { x: 3, y: 1, player: 1 },
+    { x: 2, y: 2, player: 0 },
+  ];
+  const bodies = [beside, ownSide, phantom, inTheOpen, inOwnZone];
+  const necro = necromancer(3, 2);
+  deepEqual(
+    computeAttackTargets(gameState([necro, ...bodies], { deployZone }), necro),
+    bodies,
+  );
+  const shadow = createUnit(
+    "sh-shadow",
+    unitStats({ maxRange: 3, raiseDead: { raises: null } }),
+    0,
+    3,
+    2,
+  );
+  deepEqual(
+    computeAttackTargets(
+      gameState([shadow, ...bodies], { deployZone }),
+      shadow,
+    ),
+    [phantom, inTheOpen, inOwnZone],
+  );
+});
+
+test("computeAttackTargets: a wraith and a witch can aim at a body in their other side's deploy zone", () => {
+  const fallen = body(1, 4, 2);
+  const deployZone = [{ x: 4, y: 2, player: 1 }];
+  for (const over of [
+    { soulLeech: true },
+    { attack: { corpseExplosion: 0.5 } },
+  ]) {
+    const unit = createUnit("u", unitStats({ maxRange: 2, ...over }), 0, 2, 2);
+    deepEqual(
+      computeAttackTargets(gameState([unit, fallen], { deployZone }), unit),
+      [fallen],
+    );
+  }
 });
 
 test("resolveAttack: an ordinary unit's attack on a body stomps it, and hits nobody", () => {

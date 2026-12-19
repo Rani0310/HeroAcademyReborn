@@ -191,13 +191,31 @@ export function hasLineOfSight(
 }
 
 /**
+ * Whether `unit` is a raiser that can't raise `body` for where it lies: in
+ * its other side's deploy zone, where only a `canBeDeployedTo` unit may be
+ * stood up - see computeAttackTargets.
+ */
+function raiseBarred(state: GameState, unit: Unit, body: Unit): boolean {
+  const { raiseDead } = unit.stats;
+  if (!raiseDead) return false;
+  const raised = raiseDead.raises?.stats ?? body.stats;
+  return (
+    !raised.canBeDeployedTo && inOtherSidesZone(state, unit, body.x, body.y)
+  );
+}
+
+/**
  * Every unit `unit` could attack right now: within its reach (see
  * inAttackReach) and not blocked by another enemy (see hasLineOfSight). That's every standing enemy, plus, for a
  * `<SoulLeech/>` wraith, a `<RaiseDead>` necromancer or a corpse-exploding
  * witch, every knocked-out body of either side that isn't a crystal's -
  * the original's targeting check FUN_00444aa0 lets a raiser through at
  * 0x444b6c, a wraith at 0x444b97 and a witch at 0x444ba5, and turns a
- * crystal away at 0x444c2e. Any other unit can aim only at an enemy body
+ * crystal away at 0x444c2e. A raiser can't aim at one in its other side's
+ * deploy zone, not even beside it, unless what it would raise
+ * `canBeDeployedTo` (0x444c53-0x444c9d): the necromancer's phantom stands
+ * up there, but a Shaolin shadow, which raises the body's own type, has no
+ * target. Any other unit can aim only at an enemy body
  * beside it that lies in its other side's deploy zone, where it can't step
  * to stomp it (see inOtherSidesZone): the attack stomps it instead
  * (0x444bc4-0x444c05 - FUN_0044e840 wants the other side, FUN_0044e6e0 a
@@ -215,7 +233,12 @@ export function computeAttackTargets(state: GameState, unit: Unit): Unit[] {
     unit.stats.soulLeech ||
     unit.stats.raiseDead ||
     unit.stats.attack.corpseExplosion > 0
-      ? state.units.filter((u) => u.knockedOut && !u.stats.victoryUnit)
+      ? state.units.filter(
+          (u) =>
+            u.knockedOut &&
+            !u.stats.victoryUnit &&
+            !raiseBarred(state, unit, u),
+        )
       : state.units.filter(
           (u) =>
             u.knockedOut &&

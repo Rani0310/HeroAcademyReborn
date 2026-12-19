@@ -2005,7 +2005,10 @@ mirror (column 8 for a column-0 zone). The attack-target check
 - **A raiser** (`0x444c53`-`0x444c9d`) may aim at a body there only if the
   type it raises has `<CanBeDeployedTo/>` (`+0x199 & 0x40`, only the
   phantom). So a necromancer can, and a Shaolin shadow, which raises the
-  body's own type, can't. Not ported: the remake lets both.
+  body's own type, can't. It returns no target there (`0x444c9d`), so the
+  shadow can't stomp one from beside it either. A wraith or a witch raises
+  nothing (the type lookup gives null, `0x444c51`) and isn't barred. Ported
+  in `computeAttackTargets` too (`raiseBarred`).
 
 The move ban was ported 2026-12-18: `GameState.deployZone` holds both sides' zones
 (the client mirrors side 0's, `sides.ts` `withMirroredOpponentZone`), and
