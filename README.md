@@ -89,9 +89,9 @@ Two things worth knowing:
   nothing happens.
 - There is no browser back button in that mode, so navigation has to be
   in-page. Every screen has its own: the menus draw theirs in the header
-  bar, and the board draws one in the field's top-left corner - the same
-  `UI_BackButton` art at the same size and in the same place, drawn on
-  the canvas with the rest of the in-game chrome (see `render.ts`). Where it goes is `<body data-back="...">` on
+  bar, and the board draws one in its top-left corner - the same
+  `UI_BackButton` art at the same size, where the iPad app has it, drawn
+  on the canvas with the rest of the in-game chrome (see `render.ts`). Where it goes is `<body data-back="...">` on
   the page, read by `dom-ui.ts`'s `backHref()`. Keep it that way for
   any new screen, or it becomes a dead end that can only be escaped by
   force-quitting.

@@ -43,6 +43,8 @@ import type { Route } from "./routes.js";
 import type { Rng } from "@heroacademy/rules";
 import type { GameBoard, PuzzleData } from "./types.js";
 import type { Tiles, Turn } from "./online.js";
+import type { HudButton } from "./render.js";
+import { toaster } from "./toast.js";
 
 /**
  * How long after a win the end-of-challenge buttons appear. The
@@ -78,10 +80,17 @@ export const SUBMIT_SOUNDS = {
   cancel: "sound/Game_Cancel_Submission.mp3",
 };
 /**
- * Fast-forward's press and Next Game's, each played as it's let go like
- * Submit's: their buttons' Generic_Push_Button.mp3 (0x47bc7f, 0x47aa47).
+ * Fast-forward's press, Next Game's and the top buttons' but Back's, each
+ * played as it's let go like Submit's: their buttons'
+ * Generic_Push_Button.mp3 (0x47bc7f, 0x47aa47).
  */
 export const PUSH_BUTTON_SOUND = "sound/Generic_Push_Button.mp3";
+/** What the buttons along the top with nothing behind them yet say. */
+export const HUD_NOT_BUILT: Record<Exclude<HudButton, "back">, string> = {
+  settings: "In-game settings aren't built yet.",
+  help: "Help isn't built yet.",
+  chat: "Chat isn't built yet.",
+};
 /** A PointerEvent's `buttons` bit for the right mouse button. */
 const RIGHT_BUTTON = 2;
 
@@ -368,19 +377,16 @@ export async function startGame(
     // ("Game_Damage_Opponent", "Damage_Crystal", ...); nothing plays before
     // game.start() below.
     loadSoundSets(PATHS.soundSets),
-    // Decoded with the board so the back button's and the end card's
+    // Decoded with the board so the top buttons' and the end card's
     // presses are heard the moment they're pressed, rather than once they
     // have loaded. GameController.start() preloads the board's own sounds;
     // these are the buttons this file wires up.
     preloadSounds([
       BACK_BUTTON_SOUND,
+      PUSH_BUTTON_SOUND,
       ...Object.values(ENDING_CHOICE_SOUNDS),
       ...(options.submit
-        ? [
-            SUBMIT_PRESS_SOUND,
-            ...Object.values(SUBMIT_SOUNDS),
-            PUSH_BUTTON_SOUND,
-          ]
+        ? [SUBMIT_PRESS_SOUND, ...Object.values(SUBMIT_SOUNDS)]
         : []),
     ]),
     Promise.all(ENDING_CARD_ART.map(loadTexture)),
@@ -455,10 +461,13 @@ export async function startGame(
     done: boolean;
   } | null = null;
 
-  // Whether the press in progress began on the field's back button. Like
-  // any button, it only fires if the pointer is still on it at release,
-  // and sliding off cancels it (and un-presses the art).
-  let backPress = false;
+  // Which of the buttons along the top the press in progress began on, if
+  // any. Like any button, it only fires if the pointer is still on it at
+  // release, and sliding off cancels it (and un-presses the art).
+  let hudPress: HudButton | null = null;
+  // A dev rig's page has no message to show.
+  const toastElement = root.querySelector<HTMLElement>(".toast");
+  const toast = toastElement && toaster(toastElement);
   let submitPress = false;
   // The same for fast-forward, during a replay.
   let fastForwardPress = false;
@@ -543,7 +552,7 @@ export async function startGame(
     // An open bio takes every press, ahead of anything else on the screen.
     if (game.dismissUnitBio()) return;
     // Once the challenge is won, the end card takes every touch: nothing
-    // on the board, the dock, the wheel or the back button answers one, and
+    // on the board, the dock, the wheel or the top buttons answers one, and
     // the right button shows no bio.
     if (game.boardLocked) return;
     // Only the left button is a touch. Keep the right's release coming,
@@ -553,15 +562,16 @@ export async function startGame(
       return;
     }
     const { x, y } = toCanvasPixels(event);
-    if (game.renderer.pixelOnBackButton(x, y)) {
+    const hudButton = game.renderer.pixelToHudButton(x, y);
+    if (hudButton) {
       canvas.setPointerCapture(event.pointerId);
-      backPress = true;
-      game.setBackButtonPressed(true);
-      // On the press rather than the release: leaving a dev rig unloads
-      // the page mid-clip, so this is the only point the sound gets any
-      // room to play there (home.ts, which can afford to wait, waits it
-      // out instead).
-      playSound(BACK_BUTTON_SOUND);
+      hudPress = hudButton;
+      game.setHudButtonPressed(hudButton);
+      // Back's on the press rather than the release: leaving a dev rig
+      // unloads the page mid-clip, so this is the only point the sound
+      // gets any room to play there (home.ts, which can afford to wait,
+      // waits it out instead).
+      if (hudButton === "back") playSound(BACK_BUTTON_SOUND);
       return;
     }
     // While a turn plays back, the board only looks: fast-forward is all
@@ -635,9 +645,9 @@ export async function startGame(
   canvas.addEventListener("pointermove", (event) => {
     reportMouse(event);
     const { x, y } = toCanvasPixels(event);
-    if (backPress && !game.renderer.pixelOnBackButton(x, y)) {
-      backPress = false;
-      game.setBackButtonPressed(false);
+    if (hudPress && game.renderer.pixelToHudButton(x, y) !== hudPress) {
+      hudPress = null;
+      game.setHudButtonPressed(null);
     }
     if (submitPress && !game.renderer.pixelOnSubmitButton(x, y)) {
       submitPress = false;
@@ -671,16 +681,22 @@ export async function startGame(
 
   const endPress = (event: PointerEvent) => {
     reportMouse(event);
-    if (backPress) {
-      backPress = false;
-      game.setBackButtonPressed(false);
+    if (hudPress) {
+      const button = hudPress;
+      hudPress = null;
+      game.setHudButtonPressed(null);
       if (canvas.hasPointerCapture(event.pointerId)) {
         canvas.releasePointerCapture(event.pointerId);
       }
       // A cancelled press (the pointer was taken away mid-hold) un-presses
       // the art but goes nowhere.
       if (event.type !== "pointerup") return;
-      leave();
+      if (button === "back") {
+        leave();
+        return;
+      }
+      playSound(PUSH_BUTTON_SOUND);
+      toast?.show(HUD_NOT_BUILT[button]);
       return;
     }
     if (submitPress) {
@@ -781,6 +797,7 @@ export async function startGame(
       stopped = true;
       cancelAnimationFrame(frame);
       cancelEnding();
+      toast?.dispose();
       game.dispose();
     },
     shown() {

@@ -159,7 +159,7 @@ const AP_GEM_STEP_DEG = -72;
 // layout from the Steam binary (0x47b004-0x47b345 for the art, 0x47fa99-
 // 0x47fce7 for the labels and bars), the same in the iOS one. Cocos points
 // from the screen's middle (x, + right) and its top edge (y, + down),
-// doubled into -hd pixels like the wheel's. Left side first, then right.
+// doubled into the -hd pixels of the iPad's screen (DESIGN_SCREEN_WIDTH). Left side first, then right.
 /** Both ribbons' middles, each anchored at the screen's middle by its inner end. */
 const BANNER_Y_POINTS = 20;
 /** The VS badge's centre, on the screen's middle. */
@@ -300,17 +300,12 @@ const DOOR_HIT_BOX = { left: -95, right: -15, top: -155, bottom: -10 };
 const DOOR_COUNT_FONT_PX = 19 * HD_PX_PER_POINT;
 const DOOR_COUNT_COLOR = "#191919";
 
-// The field's own back button, top-left: the one piece of screen chrome
-// this canvas draws that isn't part of the game itself. The original has
-// no in-game back button to copy a position off (the puzzles' <hideUI>
-// vocabulary names a SettingsButton/SubmitButton but nothing like this),
-// so it is the menus' button, in the menus' corner, at the menus' size -
-// the board is a screen in the same 1024x768 box as index.html's menus,
-// so "the same size" is a real, checkable thing across them. These
-// numbers are therefore in that 1024x768 design space
-// (see index.html's .icon-button: 68x75 at 10,8, the -hd art drawn at
-// its 1x size), not in the canvas's own buffer pixels the way the dock and
-// the wheel are - #backButtonRect() converts.
+// The strip across the top of the screen - the player banners and the four
+// buttons either side of them - is laid out on the iPad's screen, 512
+// points wide: 1024 -hd pixels, the same 1024x768 box index.html lays the
+// menus out in. The board's own canvas is a little narrower (960), so the
+// strip is scaled to it whole, which keeps the buttons the size they are on
+// the menus, and leaves the ribbons just the room they have on an iPad.
 const DESIGN_SCREEN_WIDTH = 1024;
 
 /**
@@ -384,7 +379,28 @@ const FAST_FORWARD_CENTER_POINTS = { x: 76, y: 26 };
  * Submit's (SUBMIT_PLATE) - the same kind of button (FUN_00428ad0).
  */
 const FAST_FORWARD_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };
-const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
+
+/** The buttons along the top of the board: two either side of the player banners. */
+export type HudButton = "back" | "settings" | "help" | "chat";
+/**
+ * Their centres, in cocos points from the top left of the iPad's 512-point
+ * screen: the iOS build puts Back 22 in from the left and Settings 64, Help
+ * 65 in from the right and Chat 23, all 18 down (0xd0ea2, 0xd0968, 0xd0bb4,
+ * 0xd10e6). Steam has no Back, Help or Chat.
+ */
+const HUD_BUTTON_CENTER_POINTS: Record<HudButton, { x: number; y: number }> = {
+  back: { x: 22, y: 18 },
+  settings: { x: 64, y: 18 },
+  help: { x: 512 - 65, y: 18 },
+  chat: { x: 512 - 23, y: 18 },
+};
+/**
+ * The part of each one's 136x150 art a press lands on: its plate, the box
+ * round every pixel of the art more than half opaque, as Submit's - and as
+ * index.html's .games-button. The whole art would reach over the next
+ * button's plate.
+ */
+const HUD_BUTTON_PLATE = { left: 36, top: 42, right: 100, bottom: 106 };
 
 // The script-driven hint arrow (TutorialArrow01.png - a white arrow with a
 // black outline, matching the tutorial bubbles the same puzzles put their
@@ -394,7 +410,7 @@ const BACK_BUTTON_DESIGN = { x: 10, y: 8, width: 68, height: 75 };
 // rather than on top of it. Both this and the bob below are built to look
 // right - the original's own offsets for these aren't recovered.
 const ARROW_TARGET_GAP = 20;
-/** Its size in the shared 1024x768 design space (see BACK_BUTTON_DESIGN) - the -hd art is 128x128, drawn at the 64x64 its plain counterpart is, same as every other piece of screen chrome here. */
+/** Its size in the shared 1024x768 design space (see DESIGN_SCREEN_WIDTH) - the -hd art is 128x128, drawn at the 64x64 its plain counterpart is, same as every other piece of screen chrome here. */
 const ARROW_DESIGN_SIZE = 64;
 /** How far the arrow drifts toward and away from its target, in canvas pixels, and how many of those round trips it makes a second. */
 const ARROW_BOB_DISTANCE = 7;
@@ -448,9 +464,10 @@ export interface GameOverEffectDraw {
   corner: { x: number; y: number };
 }
 
-/** The field's back button, already resolved to this frame's art - see game-controller.ts's #backButtonDraw(). */
-export interface BackButtonDraw {
-  /** UI_BackButton.png, or its _Pressed twin while it's held. Also its click area. */
+/** One of the buttons along the top of the board, already resolved to this frame's art - see game-controller.ts's #hudButtonDraws(). */
+export interface HudButtonDraw {
+  button: HudButton;
+  /** Its art, e.g. UI_BackButton.png, or the _Pressed twin while it's held. */
   image: HTMLImageElement;
 }
 
@@ -1171,8 +1188,8 @@ export interface RenderState {
   apWheel: ApWheelDraw | null;
   /** The full-screen white flash (ResetFlash.png) the wheel fires on activation, at this frame's opacity - null when not flashing or the art failed to load. */
   resetFlash: { image: HTMLImageElement; opacity: number } | null;
-  /** The back button in the field's top-left corner - null if its art failed to load, in which case it's neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
-  backButton: BackButtonDraw | null;
+  /** The buttons along the top of the board. One whose art failed to load isn't in it, and is neither drawn nor clickable (there is no stand-in shape, same as every other missing asset here). */
+  hudButtons: HudButtonDraw[];
   /** Submit, bottom right - null on a board with none (anything but an online game's), or when its art didn't load. */
   submitButton?: SubmitButtonDraw | null;
   /** Next Game, in Submit's place - null when it isn't up (and on any board but an online game's). */
@@ -1230,8 +1247,8 @@ export class Renderer {
   #rematchButtonImage: HTMLImageElement | null = null;
   /** Fast-forward's art last drawn, cached by #drawReplay each frame so pixelOnFastForward() can hit-test it. Null when there's no button. */
   #fastForwardImage: HTMLImageElement | null = null;
-  /** The back-button art last drawn, cached by #drawBackButton each frame so pixelOnBackButton() can hit-test it. Null when there's no button (art not loaded). */
-  #backButtonImage: HTMLImageElement | null = null;
+  /** The top buttons last drawn, cached by #drawHudButtons each frame so pixelToHudButton() can hit-test them. */
+  #hudButtons: HudButtonDraw[] = [];
 
   constructor(canvas: HTMLCanvasElement, board: Board) {
     const ctx = canvas.getContext("2d");
@@ -1494,7 +1511,7 @@ export class Renderer {
     this.#drawArrow(state);
     // Over the flash too: it covers the whole screen, and a button that
     // blinks out mid-undo would read as having been dismissed.
-    this.#drawBackButton(state);
+    this.#drawHudButtons(state);
     // On top of the whole scene: z 10000 for the touch's card (0x4afc78),
     // 40000 for the desktop's (0x48592a).
     for (const bio of state.unitBios) this.#drawUnitBio(bio);
@@ -2009,8 +2026,11 @@ export class Renderer {
     const banners = state.playerBanner;
     if (!banners) return;
     const { ctx } = this;
-    const mid = this.canvas.width / 2;
+    const mid = DESIGN_SCREEN_WIDTH / 2;
     const px = (points: number) => points * HD_PX_PER_POINT;
+    const u = this.#designScale();
+    ctx.save();
+    ctx.scale(u, u);
 
     // Each ribbon is anchored at the middle by its inner end. The left one
     // is mirrored (setFlipX), so its curl is at the far left; its colour,
@@ -2052,7 +2072,7 @@ export class Renderer {
 
     // The names, each in its box from the outer edge, shrinking to fit.
     ctx.save();
-    this.#setLabelShadow(BANNER_NAME_SHADOW);
+    this.#setLabelShadow(BANNER_NAME_SHADOW, u);
     ctx.fillStyle = "#ffffff";
     ctx.textBaseline = "middle";
     banners.sides.forEach((side, i) => {
@@ -2120,7 +2140,7 @@ export class Renderer {
     if (banners.numberOpacity > 0) {
       ctx.save();
       ctx.globalAlpha = banners.numberOpacity;
-      this.#setLabelShadow(BANNER_NUMBER_SHADOW);
+      this.#setLabelShadow(BANNER_NUMBER_SHADOW, u);
       ctx.fillStyle = BANNER_NUMBER_COLOR;
       ctx.font = `${px(BANNER_NUMBER_FONT_POINTS)}px "${BANNER_NUMBER_FONT}", sans-serif`;
       ctx.textBaseline = "middle";
@@ -2131,20 +2151,28 @@ export class Renderer {
       });
       ctx.restore();
     }
+    ctx.restore();
   }
 
-  /** Sets a banner label's drop shadow - see BANNER_NAME_SHADOW. */
-  #setLabelShadow(shadow: {
-    x: number;
-    y: number;
-    alpha: number;
-    blur: number;
-  }): void {
+  /** How many canvas pixels one pixel of the 1024-wide design screen takes - see DESIGN_SCREEN_WIDTH. */
+  #designScale(): number {
+    return this.canvas.width / DESIGN_SCREEN_WIDTH;
+  }
+
+  /**
+   * Sets a label's drop shadow - see BANNER_NAME_SHADOW. A canvas's shadow
+   * takes no notice of its scale, so a label drawn under one passes it.
+   */
+  #setLabelShadow(
+    shadow: { x: number; y: number; alpha: number; blur: number },
+    scale = 1,
+  ): void {
     const { ctx } = this;
+    const pxPerPoint = HD_PX_PER_POINT * scale;
     ctx.shadowColor = `rgba(0, 0, 0, ${shadow.alpha})`;
-    ctx.shadowOffsetX = shadow.x * HD_PX_PER_POINT;
-    ctx.shadowOffsetY = shadow.y * HD_PX_PER_POINT;
-    ctx.shadowBlur = shadow.blur * HD_PX_PER_POINT;
+    ctx.shadowOffsetX = shadow.x * pxPerPoint;
+    ctx.shadowOffsetY = shadow.y * pxPerPoint;
+    ctx.shadowBlur = shadow.blur * pxPerPoint;
   }
 
   /** Draws the wheel, then the undo arrow, then each gem wedge, then its effects on top - the original's child z-order (arrow 2, gems 3, the stomp's gem 10). */
@@ -2195,17 +2223,26 @@ export class Renderer {
   }
 
   /**
-   * Whether a canvas-pixel point (same space as pixelToTile's args) is on
-   * the back button, so bootstrap.ts can route the press there instead of
-   * the board. Bounding box of the art, like the wheel's own hit test.
-   * Always false with no button drawn.
+   * The button along the top of the board a canvas-pixel point (same space
+   * as pixelToTile's args) is on, so bootstrap.ts can route the press there
+   * instead of the board - or null for none. Only a button that's drawn
+   * takes one, on its plate (HUD_BUTTON_PLATE).
    */
-  pixelOnBackButton(pixelX: number, pixelY: number): boolean {
-    if (!this.#backButtonImage) return false;
-    const { x, y, width, height } = this.#backButtonRect();
-    return (
-      pixelX >= x && pixelX <= x + width && pixelY >= y && pixelY <= y + height
-    );
+  pixelToHudButton(pixelX: number, pixelY: number): HudButton | null {
+    const u = this.#designScale();
+    const plate = HUD_BUTTON_PLATE;
+    const hit = this.#hudButtons.find((draw) => {
+      const corner = this.#hudButtonCorner(draw);
+      const x = pixelX / u - corner.x;
+      const y = pixelY / u - corner.y;
+      return (
+        x >= plate.left &&
+        x <= plate.right &&
+        y >= plate.top &&
+        y <= plate.bottom
+      );
+    });
+    return hit?.button ?? null;
   }
 
   /**
@@ -2231,7 +2268,7 @@ export class Renderer {
       ARROW_BOB_DISTANCE *
       (1 - Math.cos((arrow.animMs / 1000) * ARROW_BOB_HZ * 2 * Math.PI)) *
       0.5;
-    const size = (ARROW_DESIGN_SIZE * this.canvas.width) / DESIGN_SCREEN_WIDTH;
+    const size = ARROW_DESIGN_SIZE * this.#designScale();
     const distance = ARROW_TARGET_GAP + bob + size / 2;
 
     const { ctx } = this;
@@ -2281,24 +2318,25 @@ export class Renderer {
     }
   }
 
-  /** The back button's canvas-pixel box - BACK_BUTTON_DESIGN scaled from the 1024-wide design screen into this canvas's buffer. */
-  #backButtonRect(): { x: number; y: number; width: number; height: number } {
-    const u = this.canvas.width / DESIGN_SCREEN_WIDTH;
+  /** A top button's art's top-left corner on the design screen, from its centre (see HUD_BUTTON_CENTER_POINTS). */
+  #hudButtonCorner({ button, image }: HudButtonDraw): GridPos {
+    const center = HUD_BUTTON_CENTER_POINTS[button];
     return {
-      x: BACK_BUTTON_DESIGN.x * u,
-      y: BACK_BUTTON_DESIGN.y * u,
-      width: BACK_BUTTON_DESIGN.width * u,
-      height: BACK_BUTTON_DESIGN.height * u,
+      x: center.x * HD_PX_PER_POINT - image.naturalWidth / 2,
+      y: center.y * HD_PX_PER_POINT - image.naturalHeight / 2,
     };
   }
 
-  /** Draws the back button in the top-left corner - see BACK_BUTTON_DESIGN. */
-  #drawBackButton(state: RenderState): void {
-    const button = state.backButton;
-    this.#backButtonImage = button?.image ?? null;
-    if (!button) return;
-    const { x, y, width, height } = this.#backButtonRect();
-    this.ctx.drawImage(button.image, x, y, width, height);
+  /** Draws the buttons along the top of the board, each at its art's own size on the design screen. */
+  #drawHudButtons(state: RenderState): void {
+    const u = this.#designScale();
+    this.#hudButtons = state.hudButtons;
+    for (const draw of state.hudButtons) {
+      const { image } = draw;
+      const { x, y } = this.#hudButtonCorner(draw);
+      const [w, h] = [image.naturalWidth * u, image.naturalHeight * u];
+      this.ctx.drawImage(image, x * u, y * u, w, h);
+    }
   }
 
   /** Submit's art's top-left corner this frame, from its centre (see SUBMIT_CENTER_POINTS). */

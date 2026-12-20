@@ -9156,32 +9156,67 @@ test("the arrow goes when the script hides it - here, once the player has made a
   equal(frames.at(-1)!.arrow, null);
 });
 
-// --- the back button ---------------------------------------------------------
+// --- the buttons along the top ------------------------------------------------
 
-const BACK_ART = {
-  "UI_BackButton.png": { w: 68, h: 75 },
-  "UI_BackButton_Pressed.png": { w: 68, h: 75 },
-};
+const HUD_ART = Object.fromEntries(
+  ["Back", "Settings", "Help", "Chat"].flatMap((name) => [
+    [`UI_${name}Button.png`, { w: 136, h: 150 }],
+    [`UI_${name}Button_Pressed.png`, { w: 136, h: 150 }],
+  ]),
+);
+/** The top buttons a frame shows, each with its art's file. */
+const topButtons = (frame: RenderState) =>
+  frame.hudButtons.map(
+    ({ button, image }) => `${button}: ${srcOf(image).split("/").at(-1)}`,
+  );
 
-test("the back button shows its pressed art while it's held, and its normal art again after", async () => {
-  const { game, frames, advance } = await board(STANDARD, {}, {}, [], BACK_ART);
-  const look = (frame: RenderState) => srcOf(frame.backButton!.image);
-  ok(look(frames.at(-1)!).endsWith("/UI_BackButton-hd.png"));
-  game.setBackButtonPressed(true);
-  ok(look(advance(0)).endsWith("/UI_BackButton_Pressed-hd.png"));
-  game.setBackButtonPressed(false);
-  ok(look(advance(0)).endsWith("/UI_BackButton-hd.png"));
+test("every board has Back, Settings, Help and Chat, each showing its pressed art only while it's held", async () => {
+  const { game, frames, advance } = await board(STANDARD, {}, {}, [], HUD_ART);
+  const plain = [
+    "back: UI_BackButton-hd.png",
+    "settings: UI_SettingsButton-hd.png",
+    "help: UI_HelpButton-hd.png",
+    "chat: UI_ChatButton-hd.png",
+  ];
+  deepEqual(topButtons(frames.at(-1)!), plain);
+  for (const [i, button] of (
+    ["back", "settings", "help", "chat"] as const
+  ).entries()) {
+    game.setHudButtonPressed(button);
+    deepEqual(
+      topButtons(advance(0)),
+      plain.map((look, j) =>
+        i === j ? look.replace("-hd", "_Pressed-hd") : look,
+      ),
+    );
+    game.setHudButtonPressed(null);
+    deepEqual(topButtons(advance(0)), plain);
+  }
 });
 
-test("with no pressed art a held button keeps its normal look, and with no art there's no button", async () => {
+test("a puzzle that hides SettingsButton has no Settings, and keeps the rest", async () => {
+  const { frames } = await board(
+    STANDARD,
+    {},
+    { script: { onStart: [node("hideUI", { name: "SettingsButton" })] } },
+    [],
+    HUD_ART,
+  );
+  deepEqual(
+    frames.at(-1)!.hudButtons.map((b) => b.button),
+    ["back", "help", "chat"],
+  );
+});
+
+test("with no pressed art a held button keeps its normal look, and one with no art isn't there", async () => {
   let { game, advance } = await board(STANDARD, {}, {}, [], {
-    "UI_BackButton.png": { w: 68, h: 75 },
+    "UI_BackButton.png": { w: 136, h: 150 },
   });
-  game.setBackButtonPressed(true);
-  ok(srcOf(advance(0).backButton!.image).endsWith("/UI_BackButton-hd.png"));
+  game.setHudButtonPressed("back");
+  deepEqual(topButtons(advance(0)), ["back: UI_BackButton-hd.png"]);
 
   ({ game, advance } = await board());
-  equal(advance(0).backButton, null);
+  deepEqual(advance(0).hudButtons, []);
 });
 
 // --- Submit, on an online game's board ----------------------------------------
@@ -12453,7 +12488,8 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
     'Move-highlight art not found: "MovementGrid"',
     'AP wheel art not found: "ActionPoints_MetalBG.png"',
     'Hint-arrow art not found: "TutorialArrow01"',
-    'Back-button art not found: "UI_BackButton.png"',
+    'Button art not found: "UI_BackButton.png"',
+    'Button art not found: "UI_ChatButton_Pressed.png"',
     'Tile-rack art not found: "TileRack.png"',
     'Deploy-zone art not found: "DeployZone01"',
     'Premium-tile art not found: "PremiumTile_Power.png"',

@@ -1,13 +1,14 @@
 import { test, before, after, beforeEach, afterEach, mock } from "node:test";
 import { deepEqual, equal, ok, rejects } from "node:assert/strict";
 
-import { startGame } from "../bootstrap.js";
+import { HUD_NOT_BUILT, startGame } from "../bootstrap.js";
 import type { GameOptions, RunningGame, TurnSent } from "../bootstrap.js";
 import type { GameController } from "../game-controller.js";
 import type { DomUI } from "../dom-ui.js";
 import type { PuzzleData } from "../types.js";
 import { AP_WHEEL_LONG_PRESS_MS } from "../ap-wheel.js";
 import { PATHS } from "../config.js";
+import { TOAST_MS } from "../toast.js";
 import { contextFor } from "./test-setup.js";
 import { mockFetch, setBody, setSearch } from "./test-utils.js";
 
@@ -27,11 +28,11 @@ const RIG_PAGE = `
     <button class="submit-confirm-cancel"></button>
   </div>`;
 
-/** The app's board screen, shaped like index.html's #board-template. */
+/** The app's board screen, shaped like index.html's #board-template: the same, with a place for messages. */
 function boardScreen(): HTMLElement {
   const element = document.createElement("div");
   element.className = "screen board-screen";
-  element.innerHTML = RIG_PAGE;
+  element.innerHTML = `${RIG_PAGE}<div class="toast"></div>`;
   return element;
 }
 
@@ -119,7 +120,8 @@ class FakeAudioContext {
 /**
  * Stands in for GameController: records how it was built and everything
  * bootstrap.ts asks of it. Its renderer puts the back button in the top
- * left corner of the canvas, the action-point wheel bottom right, the
+ * left corner of the canvas, the other top buttons in the top right one
+ * (100 pixels each), the action-point wheel bottom right, the
  * dock's slots along the bottom left (100 pixels each), and every other
  * point on a 100-pixel tile.
  */
@@ -149,7 +151,13 @@ class FakeController {
   renders = 0;
   disposed = 0;
   renderer = {
-    pixelOnBackButton: (x: number, y: number) => x < 100 && y < 100,
+    pixelToHudButton: (x: number, y: number) => {
+      if (y >= 100) return null;
+      if (x < 100) return "back";
+      return (["settings", "help", "chat"] as const)[
+        Math.floor((x - 660) / 100)
+      ];
+    },
     pixelOnApWheel: (x: number, y: number) => x >= 800 && y >= 600,
     pixelOnSubmitButton: (x: number, y: number) =>
       x >= 600 && x < 800 && y >= 600,
@@ -280,8 +288,8 @@ class FakeController {
   touchEnded(tap: boolean) {
     this.touches.push(tap ? "tap" : "let go");
   }
-  setBackButtonPressed(pressed: boolean) {
-    this.calls.push(`back ${pressed ? "pressed" : "released"}`);
+  setHudButtonPressed(button: string | null) {
+    this.calls.push(button ? `${button} pressed` : "button released");
   }
   activateApWheel(held: boolean) {
     this.calls.push(held ? "wheel held" : "wheel tapped");
@@ -724,7 +732,7 @@ test("the back button: presses with its sound, and on release the app's board le
   equal(leaves, 0); // not until it's let go
   input.up(40, 40);
   ok(!input.captured());
-  deepEqual(game.calls, ["back pressed", "back released"]);
+  deepEqual(game.calls, ["back pressed", "button released"]);
   equal(leaves, 1);
   running.stop();
 });
@@ -836,7 +844,7 @@ test("during a replay only fast-forward answers a press (and back): held, then l
   // Back still leaves.
   input.down(50, 50);
   input.up(50, 50);
-  deepEqual(game.calls, ["back pressed", "back released"]);
+  deepEqual(game.calls, ["back pressed", "button released"]);
   running.stop();
 });
 
@@ -1356,7 +1364,7 @@ test("the back button: sliding off it lets it go without leaving", async () => {
   input.move(60, 60); // still on it
   input.move(300, 300); // off it
   input.up(300, 300);
-  deepEqual(game.calls, ["back pressed", "back released"]);
+  deepEqual(game.calls, ["back pressed", "button released"]);
   equal(leaves, 0);
   running.stop();
 });
@@ -1378,11 +1386,115 @@ test("the back button: a cancelled press, or one whose capture is gone, goes now
   input.cancel(40, 40);
   deepEqual(game.calls, [
     "back pressed",
-    "back released",
+    "button released",
     "back pressed",
-    "back released",
+    "button released",
   ]);
   equal(leaves, 0);
+  running.stop();
+});
+
+// --- Settings, Help and Chat --------------------------------------------
+
+/** Where the stand-in renderer has each. */
+const UNBUILT = [
+  ["settings", 700, "In-game settings aren't built yet."],
+  ["help", 800, "Help isn't built yet."],
+  ["chat", 900, "Chat isn't built yet."],
+] as const;
+
+test("settings, help and chat: each presses, and on release sounds and says it isn't built yet - the board stays", async () => {
+  let leaves = 0;
+  const element = boardScreen();
+  const { running, game, input } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => leaves++, replaceWith: () => {} },
+  });
+  const toast = element.querySelector(".toast")!;
+  for (const [button, x, message] of UNBUILT) {
+    game.calls.length = 0;
+    played.length = 0;
+    input.down(x, 50);
+    ok(input.captured());
+    deepEqual(played, [], "not until it's let go");
+    input.up(x, 50);
+    ok(!input.captured());
+    deepEqual(game.calls, [`${button} pressed`, "button released"]);
+    // Decoded with the board, so heard at once.
+    deepEqual(played, ["HeroAcademySteam/data/sound/Generic_Push_Button.mp3"]);
+    equal(toast.textContent, message);
+    equal(HUD_NOT_BUILT[button], message);
+    ok(toast.classList.contains("visible"));
+  }
+  deepEqual(game.touches, [], "no touch reaches the board");
+  equal(leaves, 0);
+  running.stop();
+});
+
+test("settings, help and chat: sliding off onto the next one, or a cancelled press, does nothing", async () => {
+  const element = boardScreen();
+  const { running, game, input } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  input.down(800, 50);
+  input.move(810, 60); // still on it
+  input.move(900, 50); // onto Chat
+  input.up(900, 50);
+  input.down(800, 50);
+  input.cancel(800, 50);
+  deepEqual(game.calls, [
+    "help pressed",
+    "button released",
+    "help pressed",
+    "button released",
+  ]);
+  equal(element.querySelector(".toast")!.textContent, "");
+  deepEqual(played, []);
+  running.stop();
+});
+
+test("settings, help and chat: they answer while a turn plays back, as Back does", async () => {
+  const element = boardScreen();
+  const { running, game, input } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  game.replaying = true;
+  input.down(900, 50);
+  input.up(900, 50);
+  equal(element.querySelector(".toast")!.textContent, "Chat isn't built yet.");
+  running.stop();
+});
+
+test("a board that stops takes its message's pending fade with it", async () => {
+  const element = boardScreen();
+  const { running, input } = await started({
+    puzzleId: "challenge100",
+    screen: { element, leave: () => {}, replaceWith: () => {} },
+  });
+  mock.timers.enable({ apis: ["setTimeout"] });
+  input.down(900, 50);
+  input.up(900, 50);
+  running.stop();
+  mock.timers.tick(TOAST_MS);
+  ok(element.querySelector(".toast")!.classList.contains("visible"));
+});
+
+test("on a dev rig, whose page has no place for messages, the unbuilt buttons still press", async () => {
+  const { running, game, input } = await started({ puzzleId: "challenge100" });
+  // An error in a listener is the window's to hear about, not the press's.
+  const errors: string[] = [];
+  const heard = (event: ErrorEvent) => {
+    event.preventDefault();
+    errors.push(event.message);
+  };
+  window.addEventListener("error", heard);
+  input.down(700, 50);
+  input.up(700, 50);
+  window.removeEventListener("error", heard);
+  deepEqual(errors, []);
+  deepEqual(game.calls, ["settings pressed", "button released"]);
   running.stop();
 });
 
@@ -1491,6 +1603,7 @@ test("once the board is locked by a win, no press starts anything: not the back 
     [850, 650], // the wheel
     [450, 250], // the board
     [250, 650], // the dock
+    [700, 50], // Settings
     [50, 50], // the back button
   ] as const) {
     input.down(x, y);

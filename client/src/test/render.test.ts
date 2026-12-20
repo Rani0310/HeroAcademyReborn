@@ -6,6 +6,7 @@ import { measureBitmapText } from "@heroacademy/assets";
 import type { BitmapFont } from "@heroacademy/assets";
 import { Renderer } from "../render.js";
 import type {
+  HudButtonDraw,
   AuraDraw,
   PlayerBannerDraw,
   PlayerBannerSide,
@@ -141,7 +142,7 @@ function state(over: Partial<RenderState> = {}): RenderState {
     tileFlights: [],
     apWheel: null,
     resetFlash: null,
-    backButton: null,
+    hudButtons: [],
     playerBanner: null,
     unitBios: [],
     arrow: null,
@@ -2266,12 +2267,29 @@ test("draw: the wheel's reset flash covers the whole screen at its opacity", () 
   deepEqual(drawsOf(calls, flash), []);
 });
 
-test("draw: the back button sits in the top-left corner at the menus' size", () => {
-  const { draw } = setup();
-  const back = image("back");
-  const calls = draw({ backButton: { image: back } });
-  // The menus' 68x75 button at (10, 8) on a 1024-wide screen, scaled to 1600.
-  deepEqual(drawsOf(calls, back), [[15.625, 12.5, 106.25, 117.1875]]);
+/** The four buttons along the top, each with its own art at its real size. */
+const HUD_ART = {
+  back: image("back", 136, 150),
+  settings: image("settings", 136, 150),
+  help: image("help", 136, 150),
+  chat: image("chat", 136, 150),
+};
+const HUD_BUTTONS: HudButtonDraw[] = (
+  ["back", "settings", "help", "chat"] as const
+).map((button) => ({ button, image: HUD_ART[button] }));
+
+test("draw: the top buttons sit where the iPad's 1024-wide screen has them, each at its art's own size there", () => {
+  const { draw } = setup({ width: 960, height: 720 });
+  const calls = draw({ hudButtons: HUD_BUTTONS });
+  // Centred 22 and 64 points in from the left and 65 and 23 from the right
+  // of 512, all 18 down: the art's corner is 68 left of and 75 over that.
+  // Then all of it is scaled from 1024 wide to the canvas's 960.
+  deepEqual(
+    Object.values(HUD_ART).map((art) => drawsOf(calls, art)),
+    [-24, 60, 826, 910].map((x) => [
+      [x * 0.9375, -39 * 0.9375, 136 * 0.9375, 150 * 0.9375],
+    ]),
+  );
 });
 
 test("draw: Submit sits 41 points in from the right edge and 25 up from the bottom, at its art's own size, its glow over it at its opacity", () => {
@@ -2485,23 +2503,32 @@ test("pixelOnRematchButton: its plate only, and only while it's drawn", () => {
   equal(renderer.pixelOnRematchButton(1518, 870), false);
 });
 
-test("pixelOnBackButton: the button's box, only while it's drawn", () => {
-  const { renderer, draw } = setup();
-  equal(renderer.pixelOnBackButton(50, 50), false, "no button drawn yet");
-  draw({ backButton: { image: image("back") } });
-  equal(renderer.pixelOnBackButton(50, 50), true);
-  equal(renderer.pixelOnBackButton(15.625, 12.5), true, "top-left corner");
-  equal(
-    renderer.pixelOnBackButton(121.875, 129.6875),
-    true,
-    "bottom-right corner",
-  );
-  equal(renderer.pixelOnBackButton(15.6, 50), false);
-  equal(renderer.pixelOnBackButton(50, 12.4), false);
-  equal(renderer.pixelOnBackButton(121.9, 50), false);
-  equal(renderer.pixelOnBackButton(50, 129.7), false);
-  draw();
-  equal(renderer.pixelOnBackButton(50, 50), false);
+test("pixelToHudButton: each top button's plate only - not its art's empty edges, which reach over the next one - and only while it's drawn", () => {
+  const { renderer, draw } = setup({ width: 960, height: 720 });
+  /** The button under a point of the 1024-wide screen. */
+  const at = (x: number, y: number) =>
+    renderer.pixelToHudButton(x * 0.9375, y * 0.9375);
+  equal(at(44, 36), null, "nothing drawn yet");
+  draw({ hudButtons: HUD_BUTTONS });
+  // Each plate is (36, 42) to (100, 106) of its art.
+  for (const [button, left] of [
+    ["back", 12],
+    ["settings", 96],
+    ["help", 862],
+    ["chat", 946],
+  ] as const) {
+    equal(at(left + 32, 36), button);
+    equal(at(left, 3), button, "top-left corner");
+    equal(at(left + 64, 67), button, "bottom-right corner");
+    equal(at(left - 1, 36), null);
+    equal(at(left + 65, 36), null);
+    equal(at(left + 32, 2), null);
+    equal(at(left + 32, 68), null);
+  }
+  // One that's hidden gives way to what's behind it; the rest still answer.
+  draw({ hudButtons: HUD_BUTTONS.filter((b) => b.button !== "settings") });
+  equal(at(128, 36), null);
+  equal(at(44, 36), "back");
 });
 
 test("draw: a dragged hand tile follows the pointer at the size of the tile under it", () => {
@@ -2616,7 +2643,7 @@ test("draw: the victory celebration is centred on the screen by its corner point
   equal(calls.filter((c) => c.method === "drawImage").length, 2);
 });
 
-test("draw: every layer is painted in order, from the board up to the back button", () => {
+test("draw: every layer is painted in order, from the board up to the top buttons", () => {
   const { draw } = setup();
   const img = (name: string, w = 100, h = 100) => image(name, w, h);
   const layers = {
@@ -2774,7 +2801,7 @@ test("draw: every layer is painted in order, from the board up to the back butto
       orientation: "Right",
       animMs: 0,
     },
-    backButton: { image: layers.back },
+    hudButtons: [{ button: "back", image: layers.back }],
     unitBios: [bioDraw({ art: { ...BIO_ART, background: layers.bio } })],
   });
   const order = Object.values(layers).map((layer) => drawIndex(calls, layer));
@@ -3349,12 +3376,12 @@ const BAR = {
   debuff: image("barDebuff", 78, 11),
 };
 
-/** The banners drawn on the board's own 960x720 canvas: its middle is x 480, and a point is 2 pixels. */
+/** The banners drawn on a canvas as wide as the screen they're laid out on: its middle is x 512, and a point is 2 pixels. */
 function drawBanners(
   over: Partial<PlayerBannerDraw> = {},
   stateOver: Partial<RenderState> = {},
 ): Call[] {
-  const { draw } = setup({ width: 960, height: 720 });
+  const { draw } = setup({ width: 1024, height: 768 });
   return draw({
     playerBanner: {
       banner: RIBBON,
@@ -3432,13 +3459,13 @@ test("player banners: both ribbons meet in the middle 20pt down, the left one mi
       .map((c) => [c.method, ...c.args]);
   };
   deepEqual(block(ribbons[0]!), [
-    ["translate", 480, 1],
+    ["translate", 512, 1],
     ["scale", -1, 1],
     ["drawImage", RIBBON, 0, 0],
     ["drawImage", blue, 0, 0],
   ]);
   deepEqual(block(ribbons[1]!), [
-    ["translate", 480, 1],
+    ["translate", 512, 1],
     ["drawImage", RIBBON, 0, 0],
     ["drawImage", red, 0, 0],
   ]);
@@ -3455,7 +3482,7 @@ test("player banners: a side with no colour is just the grey ribbon", () => {
 
 test("player banners: the VS badge is centred 16pt down, over both ribbons", () => {
   const calls = drawBanners();
-  deepEqual(drawsOf(calls, VS), [[480 - 50.5, 32 - 34.5]]);
+  deepEqual(drawsOf(calls, VS), [[512 - 50.5, 32 - 34.5]]);
   ok(drawIndex(calls, VS) > lastDrawIndex(calls, RIBBON));
 });
 
@@ -3477,12 +3504,12 @@ test("player banners: each avatar is three eighths of its size, 25pt down outsid
   });
   deepEqual(blocks, [
     [
-      ["translate", 480 - 262, 50],
+      ["translate", 512 - 262, 50],
       ["drawImage", picture, -48, -48, 96, 96],
       ["drawImage", blue, -48, -48, 96, 96],
     ],
     [
-      ["translate", 480 + 264, 50],
+      ["translate", 512 + 264, 50],
       ["scale", -1, 1],
       ["drawImage", picture, -48, -48, 96, 96],
     ],
@@ -3505,8 +3532,8 @@ test("player banners: the names sit 20pt down in their boxes, from the outer edg
   const them = textDraw(calls, "Opponent");
   // The left box starts 105pt left of the middle; the right one ends 106pt
   // right of it.
-  deepEqual([you.at, you.align], [[270, 40], "left"]);
-  deepEqual([them.at, them.align], [[692, 40], "right"]);
+  deepEqual([you.at, you.align], [[302, 40], "left"]);
+  deepEqual([them.at, them.align], [[724, 40], "right"]);
   for (const name of [you, them]) {
     equal(name.font, '32px "BlambotFXProLightBB", sans-serif');
     equal(name.baseline, "middle");
@@ -3545,12 +3572,12 @@ test("player banners: each bar hangs 4pt down from its outer corner, the left fi
   // The left bar starts 107pt left of the middle; the right ends 108pt
   // right of it.
   deepEqual(drawsOf(calls, BAR.background), [
-    [266, 8],
-    [542, 8],
+    [298, 8],
+    [574, 8],
   ]);
   deepEqual(drawsOf(calls, BAR.main), [
-    [0, 0, 77, 18, 266, 8, 77, 18],
-    [115.5, 0, 38.5, 18, 657.5, 8, 38.5, 18],
+    [0, 0, 77, 18, 298, 8, 77, 18],
+    [115.5, 0, 38.5, 18, 689.5, 8, 38.5, 18],
   ]);
 });
 
@@ -3561,7 +3588,7 @@ test("player banners: the trail shows behind the fill only while it's ahead of i
       bannerSide({ fill: 0.5, trail: 0.5 }),
     ],
   });
-  deepEqual(drawsOf(calls, BAR.effect), [[0, 0, 115.5, 18, 266, 8, 115.5, 18]]);
+  deepEqual(drawsOf(calls, BAR.effect), [[0, 0, 115.5, 18, 298, 8, 115.5, 18]]);
   ok(drawIndex(calls, BAR.effect) < drawIndex(calls, BAR.main));
   ok(drawIndex(calls, BAR.background) < drawIndex(calls, BAR.effect));
 });
@@ -3570,7 +3597,7 @@ test("player banners: the right bar's trail runs in from the right too", () => {
   const calls = drawBanners({
     sides: [bannerSide(), bannerSide({ fill: 0.25, trail: 0.5 })],
   });
-  deepEqual(drawsOf(calls, BAR.effect), [[77, 0, 77, 18, 619, 8, 77, 18]]);
+  deepEqual(drawsOf(calls, BAR.effect), [[77, 0, 77, 18, 651, 8, 77, 18]]);
 });
 
 test("player banners: the red low warning shows under the trail at its own opacity, and not at all at 0", () => {
@@ -3580,7 +3607,7 @@ test("player banners: the red low warning shows under the trail at its own opaci
       bannerSide(),
     ],
   });
-  deepEqual(drawsOf(calls, BAR.lowWarning), [[266, 8]]);
+  deepEqual(drawsOf(calls, BAR.lowWarning), [[298, 8]]);
   const at = drawIndex(calls, BAR.lowWarning);
   equal(setBefore(calls, at, "globalAlpha"), 0.3);
   ok(drawIndex(calls, BAR.background) < at);
@@ -3635,8 +3662,8 @@ test("player banners: the numbers sit 8pt down, out from either side of the badg
   const ours = textDraw(calls, "75%");
   const theirs = textDraw(calls, "3");
   // The left one ends 25pt left of the middle, the right starts 28pt right.
-  deepEqual([ours.at, ours.align], [[430, 16], "right"]);
-  deepEqual([theirs.at, theirs.align], [[536, 16], "left"]);
+  deepEqual([ours.at, ours.align], [[462, 16], "right"]);
+  deepEqual([theirs.at, theirs.align], [[568, 16], "left"]);
   for (const n of [ours, theirs]) {
     equal(n.font, '44px "BlambotFXProHeavyLowerCapsBB", sans-serif');
     equal(n.fill, "rgb(240, 240, 240)");
@@ -3651,7 +3678,7 @@ test("player banners: the numbers sit 8pt down, out from either side of the badg
 });
 
 test("player banners: none at all without them", () => {
-  const { draw } = setup({ width: 960, height: 720 });
+  const { draw } = setup({ width: 1024, height: 768 });
   const calls = draw({ healthBarImages: BAR });
   equal(drawsOf(calls, BAR.main).length, 0);
   ok(!calls.some((c) => c.method === "fillText"));
@@ -3668,4 +3695,47 @@ test("player banners: under the units, which stand on the same scene above them"
     },
   );
   ok(drawIndex(calls, RIBBON) < drawIndex(calls, sprite));
+});
+
+test("player banners: on the board's 960-wide canvas the whole strip is drawn to scale, its shadows with it", () => {
+  const { draw } = setup({ width: 960, height: 720 });
+  const calls = draw({
+    playerBanner: {
+      banner: RIBBON,
+      vsBadge: VS,
+      numberOpacity: 1,
+      sides: [bannerSide(), bannerSide({ name: "Opponent", number: "3" })],
+    },
+    healthBarImages: BAR,
+    hudButtons: HUD_BUTTONS,
+  });
+  // Scaled once, before any of it, and put back once it's all drawn.
+  const scaled = calls.findIndex(
+    (c) => c.method === "scale" && c.args[0] === 0.9375,
+  );
+  ok(scaled >= 0 && scaled < drawIndex(calls, RIBBON));
+  deepEqual(calls[scaled]!.args, [0.9375, 0.9375]);
+  let depth = 0;
+  let end = scaled;
+  while (depth >= 0) {
+    end++;
+    if (calls[end]!.method === "save") depth++;
+    if (calls[end]!.method === "restore") depth--;
+  }
+  const lastNumber = calls.findIndex(
+    (c) => c.method === "fillText" && c.args[0] === "3",
+  );
+  ok(end > lastNumber);
+  ok(end < drawIndex(calls, HUD_ART.back));
+  // The same places as on the 1024-wide screen.
+  const you = textDraw(calls, "You");
+  deepEqual(you.at, [302, 40]);
+  // A canvas's shadow doesn't follow its scale.
+  deepEqual(you.shadow, ["rgba(0, 0, 0, 0.75)", 1.875, 1.875, 2.8125]);
+  deepEqual(textDraw(calls, "3").shadow, [
+    "rgba(0, 0, 0, 0.75)",
+    0.9 * 1.875,
+    1.7 * 1.875,
+    0.9375,
+  ]);
 });

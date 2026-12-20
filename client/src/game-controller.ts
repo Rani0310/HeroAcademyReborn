@@ -79,7 +79,8 @@ import type {
   ApWheelEffectDraw,
   ArrowDraw,
   ArrowTarget,
-  BackButtonDraw,
+  HudButton,
+  HudButtonDraw,
   DoorDraw,
   SubmitButtonDraw,
   NextGameButtonDraw,
@@ -362,6 +363,14 @@ function healthCategory(hp: number, maxHp: number): string {
   if (percent >= 100) return "HealthFull";
   return percent > 50 ? "HealthMiddle" : "HealthWeak";
 }
+
+/** The buttons along the top of the board, left to right, and their art - see #loadHudButtonArt(). */
+const HUD_BUTTON_ART: readonly (readonly [HudButton, string])[] = [
+  ["back", "UI_BackButton"],
+  ["settings", "UI_SettingsButton"],
+  ["help", "UI_HelpButton"],
+  ["chat", "UI_ChatButton"],
+];
 
 /** The category a puppet wears while its unit holds a charge, by the name the original looks up (0x51ed4c) - see #poseCategories. */
 const CHARGE_CATEGORY = "Charge";
@@ -1949,13 +1958,14 @@ export class GameController {
   /** The board's background music while it's playing, and the ponder loop while it's playing - see #syncBoardMusic. */
   #fieldLoop: SoundHandle | null = null;
   #ponderLoop: SoundHandle | null = null;
-  /** The back button's two textures (normal / held), loaded by start() - see #loadBackButtonArt(). Null if the art failed to load, in which case no button is drawn or hit-tested. */
-  #backButtonImages: {
+  /** The art of the buttons along the top of the board (normal / held), loaded by start() - see #loadHudButtonArt(). Null for art that failed to load: with no normal art, that button isn't drawn or hit-tested. */
+  #hudButtonImages: {
+    button: HudButton;
     normal: HTMLImageElement | null;
     pressed: HTMLImageElement | null;
-  } = { normal: null, pressed: null };
-  /** Whether the back button is being held right now - bootstrap.ts sets this from the pointer, and it only swaps which of #backButtonImages is drawn. */
-  #backButtonPressed = false;
+  }[] = [];
+  /** Which of them is being held right now, if any - bootstrap.ts sets this from the pointer, and it only swaps which of its #hudButtonImages is drawn. */
+  #hudButtonPressed: HudButton | null = null;
   /**
    * Submit, on an online game's board (the original's GameScene button at
    * +0x140): "ready" on the player's turn, "waiting" once it's been sent
@@ -2315,7 +2325,7 @@ export class GameController {
       this.#loadTileRack(),
       this.#loadDoor(),
       this.#loadApWheelArt(),
-      this.#loadBackButtonArt(),
+      this.#loadHudButtonArt(),
       this.#loadSubmitButtonArt(),
       this.#loadReplayArt(),
       this.#loadArrowArt(),
@@ -2657,18 +2667,22 @@ export class GameController {
       console.warn('Hint-arrow art not found: "TutorialArrow01"');
   }
 
-  /** Loads the back button's normal and held art - see #backButtonImages. A missing piece warns; with no normal art there's simply no button. */
-  async #loadBackButtonArt(): Promise<void> {
+  /** Loads the normal and held art of each button along the top - see #hudButtonImages. A missing piece warns; with no normal art there's simply no button. */
+  async #loadHudButtonArt(): Promise<void> {
     const load = async (file: string) => {
       const img = await loadTexture(file);
-      if (!img) console.warn(`Back-button art not found: "${file}"`);
+      if (!img) console.warn(`Button art not found: "${file}"`);
       return img;
     };
-    const [normal, pressed] = await Promise.all([
-      load("UI_BackButton.png"),
-      load("UI_BackButton_Pressed.png"),
-    ]);
-    this.#backButtonImages = { normal, pressed };
+    const images = await Promise.all(
+      HUD_BUTTON_ART.map(([, art]) =>
+        Promise.all([load(`${art}.png`), load(`${art}_Pressed.png`)]),
+      ),
+    );
+    this.#hudButtonImages = HUD_BUTTON_ART.map(([button], i) => {
+      const [normal, pressed] = images[i]!;
+      return { button, normal, pressed };
+    });
   }
 
   /** Loads Submit's art, Next Game's in its place and Rematch's - see #submitImages, #nextGameImages and #rematchImages - on a board that has the button. A missing piece warns; with no plain art there's no button. */
@@ -4381,7 +4395,7 @@ export class GameController {
       unitBios: this.#unitBioDraws(),
       tileFlights: this.#tileFlightDraws(),
       apWheel: replaying ? null : this.#apWheelDraw(nowMs),
-      backButton: this.#backButtonDraw(),
+      hudButtons: this.#hudButtonDraws(),
       submitButton: replaying ? null : this.#submitButtonDraw(nowMs),
       nextGameButton: replaying ? null : this.#nextGameButtonDraw(),
       rematchButton: this.#rematchButtonDraw(nowMs),
@@ -4934,16 +4948,25 @@ export class GameController {
   }
 
   /**
-   * Which back-button texture this frame shows: the held one while the
-   * pointer is down on it (bootstrap.ts), the plain one otherwise. Null
-   * when the art didn't load - the button is then neither drawn nor
-   * clickable. The held art falls back to the plain one rather than
-   * leaving the button blank mid-press if only that half is missing.
+   * The buttons along the top this frame, each with the texture it shows:
+   * the held one while the pointer is down on it (bootstrap.ts), the plain
+   * one otherwise. A button whose art didn't load is left out - neither
+   * drawn nor clickable. The held art falls back to the plain one rather
+   * than leaving the button blank mid-press if only that half is missing.
+   * Most puzzles hide Settings (`<hideUI name="SettingsButton"/>`); no
+   * script names the others.
    */
-  #backButtonDraw(): BackButtonDraw | null {
-    const { normal, pressed } = this.#backButtonImages;
-    if (!normal) return null;
-    return { image: this.#backButtonPressed ? (pressed ?? normal) : normal };
+  #hudButtonDraws(): HudButtonDraw[] {
+    const draws: HudButtonDraw[] = [];
+    for (const { button, normal, pressed } of this.#hudButtonImages) {
+      if (!normal) continue;
+      if (button === "settings" && this.engine.hiddenUi.has("SettingsButton")) {
+        continue;
+      }
+      const held = this.#hudButtonPressed === button;
+      draws.push({ button, image: held ? (pressed ?? normal) : normal });
+    }
+    return draws;
   }
 
   /**
@@ -5161,8 +5184,9 @@ export class GameController {
   /**
    * The puzzle script's hint arrow for this frame, or null when there
    * isn't one to draw. A target this build doesn't place gets no arrow at
-   * all rather than one pointing at nothing: the script can name the
-   * submit and help buttons, neither of which this prototype has.
+   * all rather than one pointing at nothing: the script can also name the
+   * submit button, which a challenge doesn't have, and the help button,
+   * whose help isn't built yet.
    */
   #arrowDraw(): ArrowDraw | null {
     const hint = this.engine.arrow;
@@ -5211,9 +5235,9 @@ export class GameController {
     return pick.name;
   }
 
-  /** Holds/releases the back button, which only changes which art it draws - bootstrap.ts owns what a completed press actually does. */
-  setBackButtonPressed(pressed: boolean): void {
-    this.#backButtonPressed = pressed;
+  /** Holds one of the buttons along the top, or with null lets it go, which only changes which art it draws - bootstrap.ts owns what a completed press actually does. */
+  setHudButtonPressed(button: HudButton | null): void {
+    this.#hudButtonPressed = button;
   }
 
   /** Submit's state - see #submit. */
