@@ -231,6 +231,32 @@ test("a rematch: titled Rematch, headed to invite the opponent again, Rematch! a
   screen.dispose!();
 });
 
+test("a random opponent: titled New Game, headed Find a random opponent, Search! and Cancel, and no games line - whose Search! takes the team picked, and whose Cancel goes back", async () => {
+  const { screen, find, flush, created, backed, declined } = picker({
+    opponent: null,
+    currentGames: Promise.resolve(3),
+  });
+  equal(find(".select-team-title").textContent, "New Game");
+  equal(find(".select-team-heading").textContent, "Find a random opponent");
+  equal(find(".select-team-create").textContent, "Search!");
+  equal(find(".select-team-cancel").textContent, "Cancel");
+  // Which gives them the unknown avatar (index.html).
+  ok(screen.element.classList.contains("random-opponent"));
+  await flush();
+  equal(find(".select-team-current-games").textContent, "");
+  find(".select-team-create").click();
+  deepEqual(created, ["humans"]);
+  find(".select-team-cancel").click();
+  equal(backed(), 1);
+  equal(declined(), 0);
+  screen.dispose!();
+
+  // Against anyone named, their avatar's the usual one.
+  const named = picker();
+  equal(named.screen.element.classList.contains("random-opponent"), false);
+  named.screen.dispose!();
+});
+
 test("an invitation's Accept! takes the team picked, as Create! does", async () => {
   const { screen, find, created, flush } = picker({ invitation: true });
   find(".select-team-create").click();

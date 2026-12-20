@@ -1617,3 +1617,8 @@
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "%@ воюет на слишком многих фронтах! Подождите, пока не будут повержены несколько соперников.";
+"Stop looking for an opponent?" = "Прекратить поиск соперника?";
+"Cancel Game" = "Отменить игру";
+"Keep Waiting" = "Ждать дальше";
+"Canceling" = "Отменяется";
+"Too late to cancel: an opponent has already joined!" = "Отменить уже нельзя: соперник присоединился!";

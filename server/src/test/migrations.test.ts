@@ -230,6 +230,8 @@ describe("migrate", () => {
         /games_won_check/,
       );
       await db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'");
+      await db.query("UPDATE games SET outcome = 'cancelled' WHERE id = 'g1'");
+      await db.query("UPDATE games SET outcome = 'timed-out' WHERE id = 'g1'");
       // Timed out after one: lost by one seat, the other its winner, as for
       // a game won - and a winner then too.
       await assert.rejects(
@@ -441,6 +443,79 @@ describe("migrate", () => {
         "SELECT proname FROM pg_proc WHERE proname LIKE 'saved\\_%'",
       );
       assert.deepEqual(helpers, []);
+    });
+
+    it("build the matchmaking queue (step 14): each player waiting, once, with their team and tiles", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 14));
+      const { rows: columns } = await db.query(
+        `SELECT column_name, data_type, is_nullable, column_default
+         FROM information_schema.columns
+         WHERE table_name = 'matchmaking_queue' ORDER BY ordinal_position`,
+      );
+      assert.deepEqual(columns.map(Object.values), [
+        ["account_id", "text", "NO", null],
+        ["team", "text", "NO", null],
+        ["rack", "jsonb", "NO", null],
+        ["deck", "jsonb", "NO", null],
+        ["queued_at", "timestamp with time zone", "NO", "now()"],
+      ]);
+      const wait = (account: string) =>
+        db.query(
+          `INSERT INTO matchmaking_queue (account_id, team, rack, deck)
+           VALUES ($1, 'humans', '[]', '[]')`,
+          [account],
+        );
+      await assert.rejects(wait("nobody"), /foreign key/);
+      await db.query(
+        `INSERT INTO accounts (id, email, nickname, password_hash)
+         VALUES ('ada', 'ada@example.com', 'Ada', 'x')`,
+      );
+      await wait("ada");
+      await assert.rejects(wait("ada"), /duplicate key/);
+    });
+
+    it("turn waiting for a random opponent into a game with no one in seat 1 yet (step 15), whoever was waiting still waiting, since they first asked, and the queue gone", async () => {
+      await migrate(db, MIGRATIONS.slice(0, 14));
+      for (const id of ["ada", "bob"]) {
+        await db.query(
+          `INSERT INTO accounts (id, email, nickname, password_hash)
+           VALUES ($1, $1 || '@example.com', $1, 'x')`,
+          [id],
+        );
+        await db.query(
+          `INSERT INTO matchmaking_queue (account_id, team, rack, deck, queued_at)
+           VALUES ($1, 'team-' || $1, $2, '["wizard"]', '2026-12-19T12:00:00Z')`,
+          [id, JSON.stringify([id, null])],
+        );
+      }
+      await migrate(db);
+      const { rows } = await db.query(
+        `SELECT p.account_id, p.seat, p.team, p.rack, p.deck, g.board,
+                g.creation_method, g.current_turn_player, g.turn_count,
+                g.is_complete, g.created_at
+         FROM games g JOIN game_players p ON p.game_id = g.id
+         ORDER BY p.account_id`,
+      );
+      assert.deepEqual(
+        rows,
+        ["ada", "bob"].map((id) => ({
+          account_id: id,
+          seat: 0,
+          team: `team-${id}`,
+          rack: [id, null],
+          deck: ["wizard"],
+          board: 0,
+          creation_method: "matchmade",
+          current_turn_player: 1,
+          turn_count: 0,
+          is_complete: false,
+          created_at: new Date("2026-12-19T12:00:00Z"),
+        })),
+      );
+      await assert.rejects(
+        db.query("SELECT * FROM matchmaking_queue"),
+        /does not exist/,
+      );
     });
 
     it("untie the tokens kept from the browser they were signed in with (step 13), whatever their kind, leaving all else as it was", async () => {

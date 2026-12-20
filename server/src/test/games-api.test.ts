@@ -393,6 +393,127 @@ describe("the games API", () => {
     assert.equal((await call("/games", bob)).body.games.length, 50);
   });
 
+  const find = (account: Account | null, body: unknown) =>
+    call("/matchmaking", account, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("finds a random opponent: the first to ask waits, for as many as they ask for, hearing of each at once; the next is matched with one, both hearing of the game at once, with a board picked and a rack dealt each from their own team's deck", async () => {
+    const soon = () => new Promise((resolve) => setTimeout(resolve, 50));
+    const heard = call("/games?after=0", ada);
+    await soon();
+    let asked = Date.now();
+    const queued = await find(ada, { team: "humans" });
+    assert.equal(queued.status, 201);
+    assert.equal(queued.body.status, "queued");
+    const waiting = queued.body.game;
+    assert.equal(waiting.board, 4);
+    assert.equal(picks.at(-1), 7);
+    assert.deepEqual(waiting.players, [
+      { seat: 0, nickname: "Ada_99", team: "humans" },
+    ]);
+    assert.deepEqual((await heard).body.games, [waiting]);
+    assert.ok(Date.now() - asked < 1000, "as soon as it's waiting");
+    const again = await find(ada, { team: "humans" });
+    assert.equal(again.status, 201);
+    assert.equal(again.body.status, "queued");
+    const { games, version } = (await call("/games?after=0", ada)).body;
+    assert.deepEqual(
+      games.map((one: { id: string }) => one.id).sort(),
+      [waiting.id, again.body.game.id].sort(),
+    );
+
+    const adas = call(`/games?after=${version}`, ada);
+    const bobs = call("/games?after=0", bob);
+    await soon();
+    asked = Date.now();
+    const matched = await find(bob, { team: "orcs" });
+    assert.equal(matched.status, 201);
+    const { status, game } = matched.body;
+    assert.equal(status, "matched");
+    assert.equal(game.method, "matchmade");
+    assert.equal(game.id, waiting.id);
+    assert.equal(game.board, 4);
+    assert.equal(game.you, 1);
+    assert.equal(game.turn, 1);
+    assert.deepEqual(game.players, [
+      { seat: 0, nickname: "Ada_99", team: "humans" },
+      { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
+    ]);
+    assert.deepEqual((await adas).body.games, [
+      { ...game, you: 0 },
+      again.body.game,
+    ]);
+    assert.deepEqual((await bobs).body.games, [game]);
+    assert.ok(Date.now() - asked < 1000, "as soon as they're matched");
+    for (const [account, team] of [
+      [ada, "humans"],
+      [bob, "orcs"],
+    ] as const) {
+      const { tiles } = (await call(`/games/${game.id}`, account)).body;
+      assert.equal(tiles.rack.length, 3);
+      assert.deepEqual(
+        [...tiles.rack, ...tiles.deck].sort(),
+        [...DATA.decks.get(team)!].sort(),
+      );
+    }
+  });
+
+  it("cancels a game still waiting for a random opponent, their other lists hearing of it at once; not one that's found them, nor anyone else's", async () => {
+    const { game } = (await find(ada, { team: "humans" })).body;
+    const cancel = (account: Account | null, id = game.id) =>
+      call(`/games/${id}/cancel`, account, { method: "POST" });
+    assert.equal((await cancel(null)).status, 401);
+    const bobs = await cancel(bob);
+    assert.equal(bobs.status, 404);
+    assert.equal(bobs.body.error, "no-such-game");
+
+    const { version } = (await call("/games?after=0", ada)).body;
+    const heard = call(`/games?after=${version}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = Date.now();
+    const cancelled = await cancel(ada);
+    assert.equal(cancelled.status, 204);
+    assert.equal(cancelled.headers.get("cache-control"), "no-store");
+    assert.deepEqual((await heard).body.games, []);
+    assert.ok(Date.now() - asked < 1000, "as soon as it's cancelled");
+    assert.equal((await cancel(ada)).status, 404);
+    assert.equal((await call(`/games/${game.id}`, ada)).status, 404);
+
+    const next = (await find(ada, { team: "humans" })).body.game;
+    assert.equal((await find(bob, { team: "orcs" })).body.game.id, next.id);
+    for (const account of [ada, bob]) {
+      const late = await cancel(account, next.id);
+      assert.equal(late.status, 409);
+      assert.equal(late.body.error, "not-waiting");
+    }
+    assert.equal((await call("/games", ada)).body.games[0].complete, false);
+  });
+
+  it("refuses to find an opponent without one of civs.xml's teams, for a player with 50 games going (by its code: the game words it), or for no one signed in, starting nothing", async () => {
+    for (const [body, error] of [
+      [{}, "bad-request"],
+      [{ team: 3 }, "bad-request"],
+      [null, "bad-request"],
+      [{ team: "pirates" }, "no-such-team"],
+    ] as const) {
+      const refused = await find(ada, body);
+      assert.equal(refused.status, 400, JSON.stringify(body));
+      assert.equal(refused.body.error, error, JSON.stringify(body));
+    }
+    assert.equal((await find(null, { team: "humans" })).status, 401);
+    assert.deepEqual((await call("/games", ada)).body.games, []);
+    for (let i = 0; i < 50; i++) {
+      await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
+    }
+    const tooMany = await find(ada, { team: "humans" });
+    assert.equal(tooMany.status, 409);
+    assert.equal(tooMany.body.error, "too-many-games");
+    assert.equal((await call("/games", ada)).body.games.length, 50);
+  });
+
   it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {
     const cases: [unknown, number, string][] = [
       [{ opponent: "Bob-the-Brave", team: "pirates" }, 400, "no-such-team"],
@@ -534,7 +655,9 @@ describe("the games API", () => {
       ["/games/some-game", "POST", "GET"],
       ["/games/some-game/accept", "GET", "POST"],
       ["/games/some-game/decline", "PUT", "POST"],
+      ["/games/some-game/cancel", "GET", "POST"],
       ["/games/some-game/turn", "GET", "POST"],
+      ["/matchmaking", "GET", "POST"],
     ]) {
       const response = await call(path, ada, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
@@ -1571,13 +1694,15 @@ describe("the games API", () => {
 });
 
 describe("isApiRequest", () => {
-  it("is /games, what's under it and under /players/, with or without a query", () => {
+  it("is /games, /matchmaking, and what's under /games/ and /players/, with or without a query", () => {
     for (const url of [
       "/games",
       "/games?x=1",
       "/games/",
       "/games/abc",
       "/games/a/b",
+      "/matchmaking",
+      "/matchmaking?x=1",
       "/players/",
       "/players/Ada_99",
       "/players/Ada_99?x=1",
@@ -1587,6 +1712,8 @@ describe("isApiRequest", () => {
     for (const url of [
       "/gamesx",
       "/game",
+      "/matchmaking/",
+      "/matchmakingx",
       "/players",
       "/playersx/Ada",
       "/",

@@ -1619,3 +1619,8 @@
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "%@ 님은 너무 많은 전선에서 싸우고 있습니다!  그 플레이어가 상대 몇 명을 해치울 때까지 기다려 주세요.";
+"Stop looking for an opponent?" = "상대 찾기를 그만할까요?";
+"Cancel Game" = "게임 취소";
+"Keep Waiting" = "계속 기다리기";
+"Canceling" = "취소하는 중";
+"Too late to cancel: an opponent has already joined!" = "취소할 수 없습니다. 이미 상대가 참가했습니다!";

@@ -37,6 +37,7 @@ function createGame(
   const asked: string[] = [];
   const teams: string[] = [];
   let backed = 0;
+  let randoms = 0;
   const screen = createCreateGameScreen(
     document.getElementById("create-game-template") as HTMLTemplateElement,
     {
@@ -48,6 +49,7 @@ function createGame(
       pickTeam: (opponent) => {
         teams.push(opponent);
       },
+      findRandom: () => randoms++,
     },
     (sound) => sounds.push(sound),
   );
@@ -67,6 +69,7 @@ function createGame(
     asked,
     teams,
     backed: () => backed,
+    randoms: () => randoms,
     find,
     field,
     go,
@@ -147,20 +150,19 @@ test("Create Game: Back goes back with the back sound; News isn't built yet, wit
   screen.dispose!();
 });
 
-test("Create Game: Random Opponent and Facebook aren't built yet, and make no sound, as the original's give them none", () => {
-  const { screen, sounds, find, toast } = createGame();
+test("Create Game: Random Opponent opens the team picker for one, asking nothing first; Facebook isn't built yet; neither makes a sound, as the original gives them none", () => {
+  const { screen, sounds, asked, teams, randoms, find, toast } = createGame();
   find('[data-action="random"]').click();
-  equal(toast(), "Random opponents aren't built yet.");
+  equal(randoms(), 1);
+  deepEqual([asked, teams], [[], []]);
+  equal(toast(), "");
   find('[data-action="facebook"]').click();
   equal(toast(), "Challenging Facebook friends isn't built yet.");
+  equal(randoms(), 1);
   deepEqual(sounds, []);
   deepEqual(
     [...NOT_BUILT.values()],
-    [
-      "News isn't built yet.",
-      "Random opponents aren't built yet.",
-      "Challenging Facebook friends isn't built yet.",
-    ],
+    ["News isn't built yet.", "Challenging Facebook friends isn't built yet."],
   );
   screen.dispose!();
 });

@@ -191,6 +191,35 @@ export const MIGRATIONS: readonly string[] = [
   // renewed from a tied one would be tied too.
   `UPDATE oidc_payloads SET payload = payload - 'expiresWithSession'
      WHERE payload ? 'expiresWithSession';`,
+  // 14: the players waiting for a random opponent (games.ts's
+  // findOpponent): once each, with the team they picked and the tiles
+  // dealt from it, as their seat in the game will have them.
+  `CREATE TABLE matchmaking_queue (
+     account_id text PRIMARY KEY REFERENCES accounts (id),
+     team text NOT NULL,
+     rack jsonb NOT NULL,
+     deck jsonb NOT NULL,
+     queued_at timestamptz NOT NULL DEFAULT now()
+   );`,
+  // 15: waiting for a random opponent is a game with no one in seat 1 yet
+  // (games.ts's findOpponent), so a player can have any number of them,
+  // among their games. Whoever was waiting in step 14's table goes on
+  // waiting, on the first board.
+  `WITH waits AS (
+     SELECT gen_random_uuid()::text AS id, * FROM matchmaking_queue
+   ), made AS (
+     INSERT INTO games (id, board, creation_method, current_turn_player,
+                        created_at)
+     SELECT id, 0, 'matchmade', 1, queued_at FROM waits
+   )
+   INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
+   SELECT id, 0, account_id, team, rack, deck FROM waits;
+   DROP TABLE matchmaking_queue;`,
+  // 16: a game can end cancelled, by the player waiting in it for a random
+  // opponent (games.ts's cancelGame).
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN ('declined', 'won', 'timed-out', 'cancelled'));`,
 ];
 
 /**

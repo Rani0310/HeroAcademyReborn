@@ -352,8 +352,8 @@ screen. The board is a screen of the stack too - see below.
   the games server is asked whether there's such a player, and says why not
   if there isn't ("Invalid player name.", "You can't start a game with
   yourself.", or that the server couldn't be reached), or opens the team
-  picker for that player, below. Random Opponent and Facebook say they
-  aren't built yet; the original's fourth row, Pass and Play, is hidden in
+  picker for that player, below. Random Opponent opens the same picker
+  for whoever turns up. Facebook says it isn't built yet; the original's fourth row, Pass and Play, is hidden in
   its nib and left out.
 - The team picker (`select-team.ts`) - the original's
   SelectTeamViewController at its iPad layout (its nib, hackyIpadScale's
@@ -369,7 +369,20 @@ screen. The board is a screen of the stack too - see below.
   it counts the player's unfinished games with that opponent. Create!
   puts up "Creating" while the server starts the game - with a team picked
   at random for Random - then goes back to the games screen, as the
-  original's gameCreated does. Cancel goes back to Create Game. How the
+  original's gameCreated does. Cancel goes back to Create Game. For a
+  random opponent it's headed "Find a random opponent", with the
+  original's unknown avatar, no games line, and Search! for Create!: that
+  puts up "Searching", then goes back to the games screen - straight on to
+  the new game's board if another player was waiting, or with the new game
+  waiting among the others if not (the original's alert for that is left
+  out, the user's call).
+  The games screen's Quick Game opens that picker too, as the original's
+  does, and Cancel then goes back to the games. A player can wait for any
+  number of opponents at once (the user's call: the original allowed one),
+  each wait a row under "Waiting" against a "Random Opponent", with the
+  original's unknown avatar and symbol, until someone turns up. Tapped, it asks "Stop looking for an opponent?",
+  with Cancel Game and Keep Waiting: ours, as the original couldn't stop
+  waiting, in its art and laid out as its Submit confirmation. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
 - The challenge menu, in two levels. The first lists the eight divisions
@@ -548,7 +561,8 @@ anyone) is switched off.
 ### Games
 
 The same server keeps the online games. So far a signed-in player can
-start a game against another player by nickname, and see their games:
+start a game against another player by nickname or against a random one,
+and see their games:
 
 | Request                    | Does                                                                                                                                              |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -558,7 +572,9 @@ start a game against another player by nickname, and see their games:
 | `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
 | `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
 | `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
+| `POST /games/<id>/cancel`  | Stops waiting in it for a random opponent: 204, the game gone                                                                                     |
 | `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
+| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`               |
 | `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
 
 Every request carries the access token the game got from signing in
@@ -580,6 +596,26 @@ create request says (`wasRematch`, `rematchGameID`): it has to be a
 finished game between the same two players, or it's refused
 (`not-a-rematch`; the original has no words for that, as its client
 only offers a rematch from such a game).
+
+Random opponents (`findOpponent`) are the original's Match/matchmake. A
+player who asks joins the game that's been waiting longest for an
+opponent; with none waiting, a new game waits for the next to ask. Such a
+game (its `creation_method` "matchmade") has the player waiting in seat 0,
+with their team picked and their tiles dealt, and no one in seat 1 yet, so
+it's in their games like any other, with one entry in its `players`. The
+one who joins takes seat 1 and moves first, as an invited player does; both
+have their teams, so there's nothing to accept. A player can have any
+number waiting, and never joins their own (migration 15; the original's
+server allowed one, `AlreadyQueued`). Each counts towards the most games a
+player can have going, so there's always room for the match when it comes.
+A game waiting never times out, and its first turn has its whole week from
+when the opponent joined. The player can stop waiting (`cancelGame`; the
+original had no way to): the game ends "cancelled" (migration 16), leaves
+their games, and is deleted with the other finished ones in time. Once
+someone's joined it's too late (`not-waiting`). A lock lets one player at a
+time look for an opponent or cancel, or two asking at once could both be
+left waiting, or a game be cancelled as someone joins it.
+
 The board is picked at random from all of `gameboards.xml`'s boards, as
 the original's game setup does (`FUN_00477630`). Refusals use the
 original's words: "Invalid player name.", "You can't start a game with
@@ -640,9 +676,7 @@ server's own memory (the `changes` option), so a second copy of the
 server behind the same address wouldn't hear the first's changes:
 Postgres's LISTEN/NOTIFY would be the way to share them.
 
-Not yet: matchmaking, Resign, and a cap on how
-many games a player can have going (the original had one, but its number
-was set by its server, which is gone).
+Not yet: Resign.
 
 | File              | Owns                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------ |

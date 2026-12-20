@@ -1623,3 +1623,8 @@ Avec une grande variété de personnages et un armement de pointe polyvalent, ce
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "%@ se bat sur trop de fronts ! Attendez que quelques adversaires soient achevés.";
+"Stop looking for an opponent?" = "Arrêter de chercher un adversaire ?";
+"Cancel Game" = "Annuler la partie";
+"Keep Waiting" = "Continuez à attendre";
+"Canceling" = "Annulation en cours";
+"Too late to cancel: an opponent has already joined!" = "Trop tard pour annuler : un adversaire a déjà rejoint la partie !";

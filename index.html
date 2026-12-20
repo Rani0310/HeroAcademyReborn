@@ -956,6 +956,90 @@
       .games-opponent-avatar.away {
         --team-colour: rgb(234, 50, 50);
       }
+      /* Waiting for a random opponent, who they'll be isn't known: the
+         original's picture for that, in its own colours. */
+      .games-opponent-avatar.unknown {
+        background-image: url("HeroAcademySteam/data/UI/Avatars/UnknownAvatar-hd.jpg");
+      }
+      .games-opponent-avatar.unknown::after {
+        content: none;
+      }
+
+      /* Whether to cancel a game waiting for a random opponent, which its
+         row asks: ours, as the original had no way to, in the original's
+         art and laid out as its Submit confirmation is on the board
+         (#submit-confirm has where each number comes from). But for what's
+         behind it: that one's fade is too light for the message to be read
+         over the list, so this dims it as far as the original's loading
+         indicator does (#loading-hud): 75% black. */
+      .games-cancel {
+        position: absolute;
+        z-index: 3;
+        inset: 0;
+        display: none;
+        background-color: rgba(0, 0, 0, 0.75);
+      }
+      .games-cancel.visible {
+        display: block;
+      }
+      .games-cancel-message {
+        position: absolute;
+        left: calc(192 * var(--u));
+        top: calc(122 * var(--u));
+        width: calc(640 * var(--u));
+        height: calc(84 * var(--u));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .games-cancel-text {
+        font-family: "Blambot Heavy", sans-serif;
+        font-size: calc(var(--message-size, 72) * var(--u));
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(255, 50, 50);
+      }
+      .games-cancel button {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        padding: 0 calc(12 * var(--u));
+        border: none;
+        outline: none;
+        -webkit-appearance: none;
+        appearance: none;
+        background-color: transparent;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        font-family: "Blambot Heavy", sans-serif;
+        line-height: 1;
+        white-space: nowrap;
+        color: rgb(250, 250, 250);
+      }
+      .games-cancel-game {
+        left: calc(222 * var(--u));
+        top: calc(247 * var(--u));
+        width: calc(580 * var(--u));
+        height: calc(114 * var(--u));
+        font-size: calc(64 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-290-hd.png");
+      }
+      .games-cancel-keep {
+        left: calc(321 * var(--u));
+        top: calc(424 * var(--u));
+        width: calc(382 * var(--u));
+        height: calc(80 * var(--u));
+        font-size: calc(52 * var(--u));
+        background-image: url("HeroAcademySteam/data/UI/Button-186-hd.png");
+      }
+      .games-cancel-game:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-290-Glow-hd.png");
+      }
+      .games-cancel-keep:active {
+        background-image: url("HeroAcademySteam/data/UI/Button-186-Glow-hd.png");
+      }
 
       /* "Customize Your Team"'s picture, where a game's avatar goes, the
          200-pixel art shrunk to its box as an avatar is. */
@@ -1583,7 +1667,9 @@
          knight every player is for now, in the home side's Blue on the left
          and the away side's Red on the right (the original colours them
          blue and red when the players' own colours aren't known), drawn as
-         the games list's avatar is (.games-avatar). */
+         the games list's avatar is (.games-avatar). The opponent's is
+         mirrored, whoever they are, so the two face each other (viewDidLoad
+         scales it by -1, 1: iOS 0x2c0042). */
       .select-team-avatar {
         top: calc((41 * 2 + 30) * var(--u));
         width: calc(100 * var(--u));
@@ -1597,6 +1683,7 @@
       }
       .select-team-avatar.right {
         left: calc((32 + 408 * 2) * var(--u));
+        transform: scaleX(-1);
         --team-colour: rgb(234, 50, 50);
       }
       /* Answering an invitation, the player is the away side, red, and the
@@ -1606,6 +1693,14 @@
       }
       .select-team-screen.invitation .select-team-avatar.right {
         --team-colour: rgb(45, 130, 200);
+      }
+      /* Finding a random opponent, who they'll be isn't known: the
+         original's picture for that, in its own colours. */
+      .select-team-screen.random-opponent .select-team-avatar.right {
+        background-image: url("HeroAcademySteam/data/UI/Avatars/UnknownAvatar-hd.jpg");
+      }
+      .select-team-screen.random-opponent .select-team-avatar.right::after {
+        content: none;
       }
       .select-team-avatar::after {
         content: "";
@@ -2540,6 +2635,14 @@
             data-action="quick-game"
             aria-label="Quick Game"
           ></button>
+        </div>
+        <!-- Shown, and its text filled in, by games.ts. -->
+        <div class="games-cancel">
+          <div class="games-cancel-message">
+            <span class="games-cancel-text"></span>
+          </div>
+          <button class="games-cancel-game" data-action="cancel-game"></button>
+          <button class="games-cancel-keep" data-action="keep-waiting"></button>
         </div>
         <div class="toast" role="status" aria-live="polite"></div>
       </div>

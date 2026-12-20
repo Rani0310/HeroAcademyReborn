@@ -28,7 +28,6 @@ const SOUNDS = {
 /** What the buttons with nothing behind them yet say. */
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
-  ["quick-game", "Quick games aren't built yet."],
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
@@ -41,13 +40,21 @@ export const NOT_BUILT = new Map([
 export const FAILED_TO_LOAD_GAME =
   "Failed to load game. Please try again later.";
 
+/** The other player in `game`, or undefined while it's waiting for a random one. */
+export function opponentIn(
+  game: OnlineGame,
+): OnlineGame["players"][number] | undefined {
+  return game.players.find((player) => player.seat !== game.you);
+}
+
 /**
  * Where an opened game goes, as the original's gotoGame sends it: an
  * invitation the player hasn't answered (no team picked yet) to the team
  * picker to accept it (gotoAcceptScreen), and a game still going to its
  * board - to play on their turn, to look at on the opponent's - as is a
  * won one, its last turn played back and then its ending (matchEnding);
- * or what stops it: a declined or a timed-out game, which aren't built.
+ * or what stops it: a declined or a timed-out game, which aren't built, or
+ * one still waiting for a random opponent, with no one to play yet.
  */
 export function openRoute({
   game,
@@ -58,6 +65,7 @@ export function openRoute({
       game.outcome === "timed-out" ? "timed-out" : "finished",
     )!;
   }
+  if (opponentIn(game) === undefined) return stillWaitingText();
   if (tiles === null) return { screen: "invitation", id: game.id };
   return { screen: "game", id: game.id };
 }
@@ -118,6 +126,32 @@ export const OPPONENT_TOO_MANY_GAMES_KEY =
  */
 export function opponentTooManyGamesText(opponent: string): string {
   return lookupString(OPPONENT_TOO_MANY_GAMES_KEY).replace("%@", opponent);
+}
+
+/**
+ * What stops a game that's still waiting for a random opponent being
+ * opened (openRoute): the original's words for asking for one again while
+ * waiting (matchmakeAlreadyQueued, iOS 0x2be588), which a player can do
+ * here. Out of the string table, as tooManyGamesText is.
+ */
+export function stillWaitingText(): string {
+  return lookupString("You are already waiting for a random opponent.");
+}
+
+/**
+ * What the player's told when someone joined a game just before they could
+ * cancel it (the server's not-waiting refusal, online.ts): words of our
+ * own, added to the game's string table, as the original couldn't cancel.
+ */
+export function opponentJoinedText(): string {
+  return lookupString("Too late to cancel: an opponent has already joined!");
+}
+
+/** The original's matchmakeFailed alert (0x2be71c): the server couldn't be asked for an opponent. */
+export function failedToQueueText(): string {
+  return lookupString(
+    "Failed to queue you for matchmaking.  Please try again later.",
+  );
 }
 
 /** A team symbol for a player with no team yet, or one civs.xml doesn't know. */
@@ -290,6 +324,11 @@ export interface GamesActions {
    * createGameButtonPressed).
    */
   createGame(): void;
+  /**
+   * Opens the team picker for a random opponent: the header's Quick Game
+   * (the original's quickGameButtonPressed).
+   */
+  quickGame(): void;
   /** Fetches the player's games: the list, or what to tell the player if it couldn't. */
   loadGames(): Promise<GamesList | string>;
   /**
@@ -298,6 +337,11 @@ export interface GamesActions {
    * can't.
    */
   openGame(id: string): Promise<string | undefined>;
+  /**
+   * Cancels the game `id`, still waiting for a random opponent. Answers
+   * with what to tell the player if it can't.
+   */
+  cancelGame(id: string): Promise<string | undefined>;
 }
 
 export interface GamesOptions {
@@ -311,10 +355,17 @@ const NAME_SIZE = 44;
 const NAME_MIN_SIZE = 12;
 const NAME_FONT = `${NAME_SIZE}px "Blambot Heavy"`;
 
+/** The cancel panel's message at full size, and the smallest it shrinks to: the board's Submit message's (dom-ui.ts), whose layout it has. */
+const CANCEL_MESSAGE_SIZE = 72;
+const CANCEL_MESSAGE_MIN_SIZE = 32;
+const CANCEL_MESSAGE_FONT = `${CANCEL_MESSAGE_SIZE}px "Blambot Heavy"`;
+
 /** The games screen: a screen that can be shown the player's games as they change. */
 export interface GamesScreen extends Screen {
   /** Fetches the games afresh (GamesActions.loadGames) and shows them. */
   onShow(): void;
+  /** Starts looking for games told to it (TOLD_GAMES_TICK_MS). */
+  onShown(): void;
   /** Stops looking for games told to it (TOLD_GAMES_TICK_MS). */
   onHide(): void;
   /**
@@ -353,15 +404,7 @@ export function createGamesScreen(
    */
   const fitNames = () => {
     for (const name of list.querySelectorAll<HTMLElement>(".games-opponent")) {
-      const text = name.firstElementChild as HTMLElement;
-      const scale =
-        name.getBoundingClientRect().width / text.getBoundingClientRect().width;
-      if (scale < 1) {
-        name.style.setProperty(
-          "--name-size",
-          String(Math.max(NAME_SIZE * scale, NAME_MIN_SIZE)),
-        );
-      }
+      fitText(name, "--name-size", NAME_SIZE, NAME_MIN_SIZE);
     }
   };
 
@@ -445,6 +488,48 @@ export function createGamesScreen(
     });
   };
 
+  /** The buttons that start a game. */
+  const starts = new Map([
+    ["create-game", () => actions.createGame()],
+    ["quick-game", () => actions.quickGame()],
+  ]);
+  /**
+   * The panel asking whether to cancel a game still waiting for a random
+   * opponent, opened by its row. Ours, as the original had no way to: laid
+   * out as the board's Submit confirmation is, in words added to the
+   * game's string table.
+   */
+  const cancelPanel = find(".games-cancel");
+  /** The game it's asking about. */
+  let canceling = "";
+  const askToCancel = (id: string) => {
+    canceling = id;
+    find(".games-cancel-text").textContent = lookupString(
+      "Stop looking for an opponent?",
+    );
+    find(".games-cancel-game").textContent = lookupString("Cancel Game");
+    find(".games-cancel-keep").textContent = lookupString("Keep Waiting");
+    cancelPanel.classList.add("visible");
+    void document.fonts.load(CANCEL_MESSAGE_FONT).then(() => {
+      fitText(
+        find(".games-cancel-message"),
+        "--message-size",
+        CANCEL_MESSAGE_SIZE,
+        CANCEL_MESSAGE_MIN_SIZE,
+      );
+    });
+  };
+  const hideCancel = () => cancelPanel.classList.remove("visible");
+  const cancel = () => {
+    hideCancel();
+    void actions.cancelGame(canceling).then((problem) => {
+      if (disposed) return;
+      // Gone, so the list's fetched without it.
+      if (problem === undefined) refresh();
+      else toast.show(problem);
+    });
+  };
+
   // The header's buttons and the list's, which come and go with the list.
   element.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>(
@@ -454,18 +539,22 @@ export function createGamesScreen(
     const action = button.dataset.action as string;
     // A game's row makes no sound of its own (loadGameButtonPressed).
     if (action === "open-game") open(button.dataset.game!);
+    else if (action === "ask-to-cancel") askToCancel(button.dataset.game!);
     else {
       pressSound(SOUNDS.press);
-      if (action !== "create-game") toast.show(NOT_BUILT.get(action)!);
-      // As the original's createGameButtonPressed (0x29deee): with the
-      // most games going already (rules' MAX_ACTIVE_GAMES: not over yet,
+      if (action === "cancel-game") return cancel();
+      if (action === "keep-waiting") return hideCancel();
+      const start = starts.get(action);
+      if (!start) toast.show(NOT_BUILT.get(action)!);
+      // As the original's createGameButtonPressed (0x29deee) and
+      // quickGameButtonPressed (0x29e330): with the most games going already (rules' MAX_ACTIVE_GAMES: not over yet,
       // either side's turn), by the list it has, its alert (0x2627bc) in
-      // Create Game's place.
+      // their place.
       else if (
         shown.games.filter((game) => !game.complete).length >= MAX_ACTIVE_GAMES
       ) {
         toast.show(tooManyGamesText());
-      } else actions.createGame();
+      } else start();
     }
   });
 
@@ -475,7 +564,10 @@ export function createGamesScreen(
     onShown: () => {
       looking = setInterval(look, TOLD_GAMES_TICK_MS);
     },
-    onHide: () => clearInterval(looking),
+    onHide: () => {
+      clearInterval(looking);
+      hideCancel();
+    },
     showGames: (games) => {
       told = true;
       waiting = games;
@@ -485,6 +577,25 @@ export function createGamesScreen(
       toast.dispose();
     },
   };
+}
+
+/**
+ * Shrinks the text in `box` (its one child) to fit its width, as the
+ * original's labels do: from `size` down to `min`, set on the box as
+ * `property`. One that fits is left at full size.
+ */
+function fitText(
+  box: HTMLElement,
+  property: string,
+  size: number,
+  min: number,
+): void {
+  const scale =
+    box.getBoundingClientRect().width /
+    box.firstElementChild!.getBoundingClientRect().width;
+  if (scale < 1) {
+    box.style.setProperty(property, String(Math.max(size * scale, min)));
+  }
 }
 
 /** A new element of `tag` with `className`, and `text` in it if given. */
@@ -584,17 +695,29 @@ function rowContents(
     case "game": {
       const { game } = row;
       const you = game.players.find((p) => p.seat === game.you)!;
-      const opponent = game.players.find((p) => p.seat !== game.you)!;
-      const cell = actionButton("games-cell games-game", "open-game");
+      // No one yet, waiting for a random opponent: the original's name for
+      // one, its picture for a player it doesn't know, and no team.
+      const opponent = opponentIn(game);
+      // There's no board to open yet: only the waiting to stop.
+      const cell = actionButton(
+        "games-cell games-game",
+        opponent ? "open-game" : "ask-to-cancel",
+      );
       cell.dataset.game = game.id;
       const name = make("span", "games-cell-title games-opponent");
-      name.append(make("span", "games-opponent-text", opponent.nickname));
+      name.append(
+        make(
+          "span",
+          "games-opponent-text",
+          opponent?.nickname ?? "Random Opponent",
+        ),
+      );
       const local = make("img", "games-symbol local") as HTMLImageElement;
       local.alt = "";
       local.src = symbol(you.team);
       const remote = make("img", "games-symbol remote") as HTMLImageElement;
       remote.alt = "";
-      remote.src = symbol(opponent.team);
+      remote.src = symbol(opponent?.team ?? null);
       // In drawRect:'s order: what's drawn later is over what's drawn first.
       cell.append(
         name,
@@ -603,7 +726,7 @@ function rowContents(
         // In the opponent's own colour: home's blue, away's red.
         make(
           "span",
-          `games-opponent-avatar ${opponent.seat === 0 ? "home" : "away"}`,
+          `games-opponent-avatar ${!opponent ? "unknown" : opponent.seat === 0 ? "home" : "away"}`,
         ),
         make("span", "games-status", statusText(game)),
         make("span", "games-last-move", lastMoveText(game, now)),
