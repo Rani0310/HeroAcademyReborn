@@ -185,7 +185,7 @@ export async function startGame(
 
 /**
  * An arbitrary number, like migrations.ts's MIGRATION_LOCK: whoever holds
- * this lock is the only one finding an opponent.
+ * this lock is the only one finding an opponent, or giving up on one.
  */
 const MATCHMAKING_LOCK = 8_430_002;
 
@@ -268,6 +268,40 @@ export async function findOpponent(
       status: joined === undefined ? "queued" : "matched",
       game: (await findGame(tx, accountId, id))!,
     };
+  });
+}
+
+export type CancelResult =
+  { ok: true } | { ok: false; problem: "no-such-game" | "not-waiting" };
+
+/**
+ * Cancels game `id`, which `accountId` is waiting in for a random opponent
+ * (findOpponent): ours, as the original had no way to stop waiting. It's
+ * over, and no longer among their games (gamesOf) - kept till sweepGames
+ * deletes it, so that it's a change like any other for their lists to hear
+ * of. Once someone's joined it, it can't be.
+ *
+ * Under MATCHMAKING_LOCK, so no one can be joining it meanwhile.
+ */
+export async function cancelGame(
+  db: Database,
+  accountId: string,
+  id: string,
+): Promise<CancelResult> {
+  return db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [MATCHMAKING_LOCK]);
+    const { rows } = await tx.query(
+      `UPDATE games g SET is_complete = true, outcome = 'cancelled',
+         ended_at = now(), change = nextval('game_changes')
+       WHERE g.id = $1 AND NOT g.is_complete AND NOT ${HAS_OPPONENT}
+         AND EXISTS (SELECT 1 FROM game_players
+                     WHERE game_id = g.id AND account_id = $2)
+       RETURNING g.id`,
+      [id, accountId],
+    );
+    if (rows.length > 0) return { ok: true };
+    const game = await findGame(tx, accountId, id);
+    return { ok: false, problem: game ? "not-waiting" : "no-such-game" };
   });
 }
 
@@ -723,7 +757,8 @@ type GameRow = {
 type PlayerRow = GamePlayer & { game_id: string };
 
 /**
- * `accountId`'s games: all of them, or just `id`. Never their boards
+ * `accountId`'s games: all of them, or just `id`, but for any they
+ * cancelled (cancelGame). Never their boards
  * (board_state): each is tens of kilobytes, the list asks for every game
  * at each change, and the database's free plan counts every byte it sends
  * - openGame reads the one board it needs.
@@ -739,6 +774,7 @@ async function gamesOf(
             g.is_complete, g.outcome, g.winner, me.seat AS you
      FROM games g JOIN game_players me ON me.game_id = g.id
      WHERE me.account_id = $1 AND ($2::text IS NULL OR g.id = $2)
+       AND g.outcome IS DISTINCT FROM 'cancelled'
      ORDER BY coalesce(g.last_turn_at, g.created_at) DESC, g.id`,
     [accountId, id],
   );

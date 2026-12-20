@@ -8,6 +8,7 @@ import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
 import {
   failedToQueueText,
+  opponentJoinedText,
   opponentTooManyGamesText,
   tooManyGamesText,
 } from "./games.js";
@@ -319,6 +320,23 @@ export function declineOnlineGame(
 }
 
 /**
+ * Stops waiting in game `id` for a random opponent: ours, as the original
+ * couldn't. It's gone from the player's games - unless someone's joined it
+ * in time.
+ */
+export function cancelOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<unknown>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" },
+    (body) => body,
+  );
+}
+
+/**
  * One request to the server, with the token, its answer read by `read`.
  * `opponent` is the player a request about one asked for, by the name it
  * used, for the words of a refusal that names them.
@@ -361,6 +379,9 @@ async function call<T>(
   } | null;
   if (body?.error === "too-many-games") {
     return { ok: false, message: tooManyGamesText(), signedOut: false };
+  }
+  if (body?.error === "not-waiting") {
+    return { ok: false, message: opponentJoinedText(), signedOut: false };
   }
   if (body?.error === "opponent-too-many-games" && opponent !== undefined) {
     return {

@@ -1617,3 +1617,8 @@ Con una gran variedad de héroes y un arsenal avanzado y flexible, podrán enfre
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "¡%@ está luchando en demasiados frentes! Espera a que acabe con algunos de sus rivales.";
+"Stop looking for an opponent?" = "¿Dejar de buscar rival?";
+"Cancel Game" = "Cancelar partida";
+"Keep Waiting" = "Seguir esperando";
+"Canceling" = "Cancelando";
+"Too late to cancel: an opponent has already joined!" = "Demasiado tarde para cancelar: ¡ya se ha unido un rival!";

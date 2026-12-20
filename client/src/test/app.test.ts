@@ -77,6 +77,11 @@ const PAGE = `
       <button data-action="news"></button>
       <button class="games-create" data-action="create-game"></button>
       <button class="games-quick" data-action="quick-game"></button>
+      <div class="games-cancel">
+        <div class="games-cancel-message"><span class="games-cancel-text"></span></div>
+        <button class="games-cancel-game" data-action="cancel-game"></button>
+        <button class="games-cancel-keep" data-action="keep-waiting"></button>
+      </div>
       <div class="toast"></div>
     </div>
   </template>
@@ -964,18 +969,9 @@ test("startApp: Random Opponent opens the team picker for one, asking the server
   setSearch("");
 });
 
-test("startApp: Quick Game opens the random opponent's team picker straight over your games, where Cancel goes back; tapping a game waiting for one says you are", async () => {
+test("startApp: Quick Game opens the random opponent's team picker straight over your games, where Cancel goes back", async () => {
   await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
-  const server = fakeGamesServer((_method, url) =>
-    url === "/games"
-      ? Response.json({ games: [WAITING_GAME] })
-      : Response.json({
-          game: WAITING_GAME,
-          tiles: { rack: ["knight"], deck: [] },
-          board: null,
-          opponentHolding: false,
-        }),
-  );
+  const server = fakeGamesServer(() => Response.json({ games: [] }));
   try {
     (top().querySelector("[data-action=quick-game]") as HTMLElement).click();
     await settle();
@@ -989,15 +985,56 @@ test("startApp: Quick Game opens the random opponent's team picker straight over
     await settle();
     await settle();
     deepEqual(frame(), [`games "Ada_99's Games"`]);
+  } finally {
+    server.restore();
+  }
+  clearStorage();
+  setSearch("");
+});
 
+test("startApp: cancelling a game waiting for a random opponent asks the server behind Canceling, then shows your games without it; refused, says why - told you're signed out, it forgets you", async () => {
+  let games: unknown[] = [WAITING_GAME];
+  let answer!: (response: Response) => void;
+  const server = fakeGamesServer((_method, url) =>
+    url === "/games"
+      ? Response.json({ games })
+      : new Promise((resolve) => (answer = resolve)),
+  );
+  const toast = () => top().querySelector(".toast")!.textContent;
+  const cancel = async (response: Response) => {
     (top().querySelector(".games-game") as HTMLElement).click();
+    (top().querySelector(".games-cancel-game") as HTMLElement).click();
     await settle();
-    equal(server.requests.at(-1)!.url, `/games/${WAITING_GAME.id}`);
-    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    ok(loadingShown());
     equal(
-      top().querySelector(".toast")!.textContent,
-      "[You are already waiting for a random opponent.]",
+      document.querySelector("#loading-hud .loading-text")!.textContent,
+      "[Canceling]",
     );
+    const { method, url } = server.requests.at(-1)!;
+    equal(`${method} ${url}`, `POST /games/${WAITING_GAME.id}/cancel`);
+    answer(response);
+    await settle();
+    await settle();
+    ok(!loadingShown());
+  };
+  try {
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    await cancel(Response.json({ error: "not-waiting" }, { status: 409 }));
+    equal(toast(), "[Too late to cancel: an opponent has already joined!]");
+    equal(top().querySelectorAll(".games-game").length, 1);
+    await cancel(new Response("", { status: 401 }));
+    equal(toast(), "Not logged in.");
+    equal(localStorage.getItem(PLAYER_KEY), null);
+    clearStorage();
+
+    await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+    await settle();
+    games = [];
+    await cancel(new Response(null, { status: 204 }));
+    equal(server.requests.at(-1)!.url, "/games");
+    equal(top().querySelectorAll(".games-game").length, 0);
+    equal(toast(), "");
   } finally {
     server.restore();
   }

@@ -1,10 +1,11 @@
 import { test, afterEach } from "node:test";
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
 import {
   acceptOnlineGame,
+  cancelOnlineGame,
   activeGamesWith,
   declineOnlineGame,
   FAILED_TO_CONNECT,
@@ -20,7 +21,7 @@ import {
   type ServerDeps,
 } from "../online.js";
 import { TOO_MANY_GAMES_KEY } from "../games.js";
-import { loadStrings } from "../strings.js";
+import { loadStrings, lookupString } from "../strings.js";
 import { clearStorage, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://api.example.com";
@@ -277,6 +278,58 @@ test("declineOnlineGame: posts to the game's decline address (id escaped), and a
     message: "That game isn't an invitation you can answer.",
     signedOut: false,
   });
+});
+
+test("cancelOnlineGame: posts to the game's cancel address (id escaped), answered with nothing; once someone's joined it, says so in the string table's words, which every language has", async () => {
+  const languages = ["de", "en", "es", "fr", "ja", "ko", "ru"];
+  const said = new Set<string>();
+  for (const language of languages) {
+    const table = `HeroAcademySteam/itactics/${language}.lproj/Localizable.strings`;
+    const restore = mockFetch({
+      [table]: {
+        body: readFileSync(
+          decodeURIComponent(
+            new URL(`../../../${table}`, import.meta.url).pathname,
+          ),
+          "utf8",
+        ),
+      },
+    });
+    await loadStrings(table);
+    restore();
+    for (const key of [
+      "Stop looking for an opponent?",
+      "Cancel Game",
+      "Keep Waiting",
+      "Canceling",
+    ]) {
+      ok(!lookupString(key).startsWith("["), `${language}: ${key}`);
+    }
+    rememberTokens(TOKENS);
+    const { deps, requests } = server(
+      () => new Response(null, { status: 204 }),
+      () =>
+        Response.json(
+          { error: "not-waiting", message: "The server's own words." },
+          { status: 409 },
+        ),
+    );
+    deepEqual(await cancelOnlineGame(deps, "g 1"), { ok: true, value: null });
+    equal(requests[0]!.url, `${SERVER}/games/g%201/cancel`);
+    equal(requests[0]!.init.method, "POST");
+    const late = await cancelOnlineGame(deps, "g 1");
+    if (late.ok) throw new Error("it was cancelled");
+    equal(late.signedOut, false);
+    ok(!late.message.startsWith("["), language);
+    if (language === "en") {
+      equal(
+        late.message,
+        "Too late to cancel: an opponent has already joined!",
+      );
+    }
+    said.add(late.message);
+  }
+  equal(said.size, languages.length);
 });
 
 test("sendOnlineTurn: posts the turn as JSON to the game's turn address (id escaped), and answers with the game and the rack topped back up", async () => {

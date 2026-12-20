@@ -129,13 +129,22 @@ export function opponentTooManyGamesText(opponent: string): string {
 }
 
 /**
- * What the player's told on opening a game that's still waiting for a
- * random opponent: the original's words for asking for one again while
+ * What stops a game that's still waiting for a random opponent being
+ * opened (openRoute): the original's words for asking for one again while
  * waiting (matchmakeAlreadyQueued, iOS 0x2be588), which a player can do
  * here. Out of the string table, as tooManyGamesText is.
  */
 export function stillWaitingText(): string {
   return lookupString("You are already waiting for a random opponent.");
+}
+
+/**
+ * What the player's told when someone joined a game just before they could
+ * cancel it (the server's not-waiting refusal, online.ts): words of our
+ * own, added to the game's string table, as the original couldn't cancel.
+ */
+export function opponentJoinedText(): string {
+  return lookupString("Too late to cancel: an opponent has already joined!");
 }
 
 /** The original's matchmakeFailed alert (0x2be71c): the server couldn't be asked for an opponent. */
@@ -328,6 +337,11 @@ export interface GamesActions {
    * can't.
    */
   openGame(id: string): Promise<string | undefined>;
+  /**
+   * Cancels the game `id`, still waiting for a random opponent. Answers
+   * with what to tell the player if it can't.
+   */
+  cancelGame(id: string): Promise<string | undefined>;
 }
 
 export interface GamesOptions {
@@ -340,6 +354,11 @@ const NAME_SIZE = 44;
 /** The smallest the name shrinks to: the original's minimum of 6 points. */
 const NAME_MIN_SIZE = 12;
 const NAME_FONT = `${NAME_SIZE}px "Blambot Heavy"`;
+
+/** The cancel panel's message at full size, and the smallest it shrinks to: the board's Submit message's (dom-ui.ts), whose layout it has. */
+const CANCEL_MESSAGE_SIZE = 72;
+const CANCEL_MESSAGE_MIN_SIZE = 32;
+const CANCEL_MESSAGE_FONT = `${CANCEL_MESSAGE_SIZE}px "Blambot Heavy"`;
 
 /** The games screen: a screen that can be shown the player's games as they change. */
 export interface GamesScreen extends Screen {
@@ -385,15 +404,7 @@ export function createGamesScreen(
    */
   const fitNames = () => {
     for (const name of list.querySelectorAll<HTMLElement>(".games-opponent")) {
-      const text = name.firstElementChild as HTMLElement;
-      const scale =
-        name.getBoundingClientRect().width / text.getBoundingClientRect().width;
-      if (scale < 1) {
-        name.style.setProperty(
-          "--name-size",
-          String(Math.max(NAME_SIZE * scale, NAME_MIN_SIZE)),
-        );
-      }
+      fitText(name, "--name-size", NAME_SIZE, NAME_MIN_SIZE);
     }
   };
 
@@ -482,6 +493,43 @@ export function createGamesScreen(
     ["create-game", () => actions.createGame()],
     ["quick-game", () => actions.quickGame()],
   ]);
+  /**
+   * The panel asking whether to cancel a game still waiting for a random
+   * opponent, opened by its row. Ours, as the original had no way to: laid
+   * out as the board's Submit confirmation is, in words added to the
+   * game's string table.
+   */
+  const cancelPanel = find(".games-cancel");
+  /** The game it's asking about. */
+  let canceling = "";
+  const askToCancel = (id: string) => {
+    canceling = id;
+    find(".games-cancel-text").textContent = lookupString(
+      "Stop looking for an opponent?",
+    );
+    find(".games-cancel-game").textContent = lookupString("Cancel Game");
+    find(".games-cancel-keep").textContent = lookupString("Keep Waiting");
+    cancelPanel.classList.add("visible");
+    void document.fonts.load(CANCEL_MESSAGE_FONT).then(() => {
+      fitText(
+        find(".games-cancel-message"),
+        "--message-size",
+        CANCEL_MESSAGE_SIZE,
+        CANCEL_MESSAGE_MIN_SIZE,
+      );
+    });
+  };
+  const hideCancel = () => cancelPanel.classList.remove("visible");
+  const cancel = () => {
+    hideCancel();
+    void actions.cancelGame(canceling).then((problem) => {
+      if (disposed) return;
+      // Gone, so the list's fetched without it.
+      if (problem === undefined) refresh();
+      else toast.show(problem);
+    });
+  };
+
   // The header's buttons and the list's, which come and go with the list.
   element.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>(
@@ -491,8 +539,11 @@ export function createGamesScreen(
     const action = button.dataset.action as string;
     // A game's row makes no sound of its own (loadGameButtonPressed).
     if (action === "open-game") open(button.dataset.game!);
+    else if (action === "ask-to-cancel") askToCancel(button.dataset.game!);
     else {
       pressSound(SOUNDS.press);
+      if (action === "cancel-game") return cancel();
+      if (action === "keep-waiting") return hideCancel();
       const start = starts.get(action);
       if (!start) toast.show(NOT_BUILT.get(action)!);
       // As the original's createGameButtonPressed (0x29deee) and
@@ -513,7 +564,10 @@ export function createGamesScreen(
     onShown: () => {
       looking = setInterval(look, TOLD_GAMES_TICK_MS);
     },
-    onHide: () => clearInterval(looking),
+    onHide: () => {
+      clearInterval(looking);
+      hideCancel();
+    },
     showGames: (games) => {
       told = true;
       waiting = games;
@@ -523,6 +577,25 @@ export function createGamesScreen(
       toast.dispose();
     },
   };
+}
+
+/**
+ * Shrinks the text in `box` (its one child) to fit its width, as the
+ * original's labels do: from `size` down to `min`, set on the box as
+ * `property`. One that fits is left at full size.
+ */
+function fitText(
+  box: HTMLElement,
+  property: string,
+  size: number,
+  min: number,
+): void {
+  const scale =
+    box.getBoundingClientRect().width /
+    box.firstElementChild!.getBoundingClientRect().width;
+  if (scale < 1) {
+    box.style.setProperty(property, String(Math.max(size * scale, min)));
+  }
 }
 
 /** A new element of `tag` with `className`, and `text` in it if given. */
@@ -625,7 +698,11 @@ function rowContents(
       // No one yet, waiting for a random opponent: the original's name for
       // one, its picture for a player it doesn't know, and no team.
       const opponent = opponentIn(game);
-      const cell = actionButton("games-cell games-game", "open-game");
+      // There's no board to open yet: only the waiting to stop.
+      const cell = actionButton(
+        "games-cell games-game",
+        opponent ? "open-game" : "ask-to-cancel",
+      );
       cell.dataset.game = game.id;
       const name = make("span", "games-cell-title games-opponent");
       name.append(

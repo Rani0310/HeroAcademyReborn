@@ -29,6 +29,7 @@ import {
 import { createCreateGameScreen } from "./create-game.js";
 import {
   acceptOnlineGame,
+  cancelOnlineGame,
   activeGamesWith,
   declineOnlineGame,
   findRandomOpponent,
@@ -356,6 +357,15 @@ export function startApp(
         back: () => void stack.back(),
         createGame: () => void stack.push({ screen: "create-game" }),
         quickGame: () => void stack.push({ screen: "random-opponent" }),
+        cancelGame: async (id) => {
+          const answer = await hud.during(
+            cancelOnlineGame(browserSignInDeps(), id),
+            "Canceling",
+          );
+          if (answer.ok) return undefined;
+          signOutIf(answer);
+          return answer.message;
+        },
         loadGames: async () => {
           // The indicator's label comes out of the string table, which
           // loads with the menu.

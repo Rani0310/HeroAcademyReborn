@@ -1622,3 +1622,8 @@ With a wide variety of heroes and flexible advanced weaponry, they have an answe
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first.";
+"Stop looking for an opponent?" = "Stop looking for an opponent?";
+"Cancel Game" = "Cancel Game";
+"Keep Waiting" = "Keep Waiting";
+"Canceling" = "Canceling";
+"Too late to cancel: an opponent has already joined!" = "Too late to cancel: an opponent has already joined!";

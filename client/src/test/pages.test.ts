@@ -221,6 +221,26 @@ test("a games-list row waiting for a random opponent has the original's unknown 
   equal(css(`${unknown}::after`, "content"), "none");
 });
 
+test("the games list's cancel panel is hidden until it's asked for, then covers the whole screen, dimming the list enough to read over", () => {
+  const css = indexCss();
+  equal(css(".games-cancel", "display"), "none");
+  equal(css(".games-cancel.visible", "display"), "block");
+  equal(css(".games-cancel", "inset"), "0px");
+  equal(css(".games-cancel", "background-color"), "rgba(0, 0, 0, 0.75)");
+  const template =
+    parseRoot("index.html").querySelector<HTMLTemplateElement>(
+      "#games-template",
+    )!;
+  for (const [selector, action] of [
+    [".games-cancel .games-cancel-game", "cancel-game"],
+    [".games-cancel .games-cancel-keep", "keep-waiting"],
+  ] as const) {
+    const button = template.content.querySelector<HTMLElement>(selector)!;
+    equal(button.dataset.action, action);
+  }
+  ok(template.content.querySelector(".games-cancel-message > *"));
+});
+
 test("every games-list row art games.ts can pick has its rule in index.html's styles, and it and the rest of the list's art are files serve.py serves", () => {
   const css = [...parseRoot("index.html").querySelectorAll("style")]
     .map((sheet) => sheet.textContent)

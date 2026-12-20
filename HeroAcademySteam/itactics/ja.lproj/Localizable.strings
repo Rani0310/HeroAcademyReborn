@@ -1618,3 +1618,8 @@
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "%@ は戦線を広げすぎています!そのプレイヤーがいくつかの敵を倒し終えるまでお待ちください。";
+"Stop looking for an opponent?" = "対戦相手を探すのをやめますか?";
+"Cancel Game" = "ゲームをキャンセル";
+"Keep Waiting" = "待ち続ける";
+"Canceling" = "キャンセル中";
+"Too late to cancel: an opponent has already joined!" = "キャンセルできません。すでに対戦相手が参加しています!";

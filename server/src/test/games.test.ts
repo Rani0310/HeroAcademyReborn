@@ -8,6 +8,8 @@ import {
   dealOpening,
   declineGame,
   findGame,
+  activeGameCount,
+  cancelGame,
   findOpponent,
   gamesVersion,
   listGames,
@@ -563,6 +565,79 @@ describe("games", () => {
       assert.equal((await find(cy)).status, "matched");
       assert.equal((await listGames(db, ada.id)).length, MAX_ACTIVE_GAMES);
       assert.deepEqual(await ask(ada), tooMany);
+    });
+
+    it("stops a player waiting in a game they cancel: it's gone from their games, which have moved on, no one joins it, and there's room for another", async () => {
+      for (let i = 0; i < MAX_ACTIVE_GAMES - 2; i++) {
+        await started(ada, "Bob-the-Brave");
+      }
+      const kept = await find(ada);
+      const { id } = (await find(ada)).game;
+      await backdate(id, "1 hour");
+      const before = await gamesVersion(db, ada.id);
+      assert.deepEqual(await cancelGame(db, ada.id, id), { ok: true });
+      assert.ok((await gamesVersion(db, ada.id)) > before);
+      assert.equal(await findGame(db, ada.id, id), undefined);
+      assert.equal(await openGame(db, ada.id, id, KEEPS), undefined);
+      const left = await listGames(db, ada.id);
+      assert.equal(left.length, MAX_ACTIVE_GAMES - 1);
+      assert.ok(left.some((game) => game.id === kept.game.id));
+      assert.equal(await activeGameCount(db, ada.id), MAX_ACTIVE_GAMES - 1);
+      assert.equal((await find(cy)).game.id, kept.game.id);
+      assert.equal((await find(ada)).status, "queued");
+
+      // It's deleted in time, as any game that's over is.
+      await db.query(
+        "UPDATE games SET ended_at = now() - interval '31 days' WHERE id = $1",
+        [id],
+      );
+      await sweepGames(db);
+      const { rows } = await db.query("SELECT 1 FROM games WHERE id = $1", [
+        id,
+      ]);
+      assert.deepEqual(rows, []);
+    });
+
+    it("cancels only a game the player's waiting in: not anyone else's, one cancelled already, one that's found its opponent, or an invitation", async () => {
+      const noSuchGame = { ok: false, problem: "no-such-game" };
+      const notWaiting = { ok: false, problem: "not-waiting" };
+      const { id } = (await find(ada)).game;
+      assert.deepEqual(await cancelGame(db, bob.id, id), noSuchGame);
+      assert.deepEqual(await cancelGame(db, ada.id, "not-a-game"), noSuchGame);
+      assert.equal((await find(bob)).game.id, id);
+      const invitation = await started(ada, "Bob-the-Brave");
+      for (const game of [id, invitation.id]) {
+        for (const account of [ada, bob]) {
+          assert.deepEqual(await cancelGame(db, account.id, game), notWaiting);
+        }
+        assert.equal((await findGame(db, ada.id, game))!.complete, false);
+      }
+      const second = (await find(ada)).game;
+      assert.deepEqual(await cancelGame(db, ada.id, second.id), { ok: true });
+      assert.deepEqual(await cancelGame(db, ada.id, second.id), noSuchGame);
+    });
+
+    it("cancels under the lock finding an opponent takes, so no one's joining the game meanwhile", async () => {
+      const { id } = (await find(ada)).game;
+      const seen: { text: string; params?: unknown[] }[] = [];
+      const recording: Database = {
+        ...db,
+        transaction: (work) =>
+          db.transaction((tx) =>
+            work({
+              query: (text, params) => {
+                seen.push({ text, params });
+                return tx.query(text, params);
+              },
+            } as Queryable),
+          ),
+      };
+      assert.deepEqual(await cancelGame(recording, ada.id, id), { ok: true });
+      assert.deepEqual(seen[0], {
+        text: "SELECT pg_advisory_xact_lock($1)",
+        params: [8_430_002],
+      });
+      assert.match(seen[1]!.text, /^UPDATE games g SET is_complete = true/);
     });
 
     it("finds opponents one at a time: its lock is taken first, then the player's account row is held, before the count and the look for who's waiting", async () => {

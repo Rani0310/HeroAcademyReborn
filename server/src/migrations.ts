@@ -215,6 +215,11 @@ export const MIGRATIONS: readonly string[] = [
    INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
    SELECT id, 0, account_id, team, rack, deck FROM waits;
    DROP TABLE matchmaking_queue;`,
+  // 16: a game can end cancelled, by the player waiting in it for a random
+  // opponent (games.ts's cancelGame).
+  `ALTER TABLE games DROP CONSTRAINT games_outcome_check,
+     ADD CONSTRAINT games_outcome_check
+       CHECK (outcome IN ('declined', 'won', 'timed-out', 'cancelled'));`,
 ];
 
 /**

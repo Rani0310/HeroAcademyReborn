@@ -380,8 +380,9 @@ screen. The board is a screen of the stack too - see below.
   does, and Cancel then goes back to the games. A player can wait for any
   number of opponents at once (the user's call: the original allowed one),
   each wait a row under "Waiting" against a "Random Opponent", with the
-  original's unknown avatar and symbol, until someone turns up; tapped, it
-  says "You are already waiting for a random opponent.". How the
+  original's unknown avatar and symbol, until someone turns up. Tapped, it asks "Stop looking for an opponent?",
+  with Cancel Game and Keep Waiting: ours, as the original couldn't stop
+  waiting, in its art and laid out as its Submit confirmation. How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
 - The challenge menu, in two levels. The first lists the eight divisions
@@ -571,6 +572,7 @@ and see their games:
 | `GET /games/<id>`          | One of the player's games, their own tiles, the last turn, and whether the opponent holds a unit: `{"game", "tiles", "board", "opponentHolding"}` |
 | `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
 | `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
+| `POST /games/<id>/cancel`  | Stops waiting in it for a random opponent: 204, the game gone                                                                                     |
 | `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
 | `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`               |
 | `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
@@ -607,9 +609,12 @@ number waiting, and never joins their own (migration 15; the original's
 server allowed one, `AlreadyQueued`). Each counts towards the most games a
 player can have going, so there's always room for the match when it comes.
 A game waiting never times out, and its first turn has its whole week from
-when the opponent joined. There's no way to stop waiting, as in the
-original. A lock lets one player at a time look for an opponent, or two
-asking at once could both be left waiting.
+when the opponent joined. The player can stop waiting (`cancelGame`; the
+original had no way to): the game ends "cancelled" (migration 16), leaves
+their games, and is deleted with the other finished ones in time. Once
+someone's joined it's too late (`not-waiting`). A lock lets one player at a
+time look for an opponent or cancel, or two asking at once could both be
+left waiting, or a game be cancelled as someone joins it.
 
 The board is picked at random from all of `gameboards.xml`'s boards, as
 the original's game setup does (`FUN_00477630`). Refusals use the

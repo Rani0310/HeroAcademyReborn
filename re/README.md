@@ -3096,7 +3096,8 @@ Ported: create-game.ts, select-team.ts's null `opponent`, app.ts's
 `findOpponent` in server/src/games.ts, which matches the longest wait
 with the next to ask, who moves first (as an invited player does). Ours,
 not the original's, by the user's call (2026-12-19): any number of waits at
-once, each a row of the games list.
+once, each a row of the games list, and cancelling one (2026-12-20), which
+neither client has a request or a button for.
 
 ### Game timeouts and deleting games (iOS build, looked at 2026-11-17)
 

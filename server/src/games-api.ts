@@ -7,6 +7,7 @@
 //   GET  /games/<id>          one of their games, with their own tiles
 //   POST /games/<id>/accept   accept its invitation: {"team": "<civ>"}
 //   POST /games/<id>/decline  decline its invitation
+//   POST /games/<id>/cancel   stop waiting in it for a random opponent
 //   POST /games/<id>/turn     take a turn: {"rack", "returned", "board"}
 //   POST /matchmaking         find a random opponent: {"team": "<civ>"}; a
 //                             game with whoever's waiting for one, or a
@@ -37,6 +38,7 @@ import {
   activeGameCount,
   dealOpening,
   declineGame,
+  cancelGame,
   findOpponent,
   listGames,
   gamesVersion,
@@ -126,7 +128,7 @@ type ApiRoute =
   | { kind: "games" }
   | { kind: "matchmaking" }
   | { kind: "game"; id: string }
-  | { kind: "accept" | "decline" | "turn"; id: string }
+  | { kind: "accept" | "decline" | "cancel" | "turn"; id: string }
   | { kind: "player"; nickname: string };
 
 /** `path`, one isApiRequest let through, as what it asks for. */
@@ -136,9 +138,14 @@ function apiRoute(path: string): ApiRoute | null {
   const [, top, item, answer, ...rest] = path.split("/");
   if (item === "" || rest.length > 0) return null;
   if (top === "games") {
-    // A game, or answering its invitation.
+    // A game, or something to do in it.
     if (answer === undefined) return { kind: "game", id: item };
-    if (answer === "accept" || answer === "decline" || answer === "turn") {
+    if (
+      answer === "accept" ||
+      answer === "decline" ||
+      answer === "cancel" ||
+      answer === "turn"
+    ) {
       return { kind: answer, id: item };
     }
     return null;
@@ -293,6 +300,20 @@ export function createGamesApi({
       }
       if (route.kind === "decline") {
         await answer(await declineGame(db, accountId, route.id), route.id);
+        return;
+      }
+      if (route.kind === "cancel") {
+        const result = await cancelGame(db, accountId, route.id);
+        if (result.ok) {
+          response.writeHead(204, { "cache-control": "no-store", ...cors });
+          response.end();
+          await tell(route.id);
+        } else if (result.problem === "no-such-game") {
+          refuse(404, "no-such-game", "That game isn't one of yours.");
+        } else {
+          // The game words it itself, by this code.
+          refuse(409, "not-waiting", "That game has its opponent already.");
+        }
         return;
       }
       if (request.method === "GET") {

@@ -461,6 +461,37 @@ describe("the games API", () => {
     }
   });
 
+  it("cancels a game still waiting for a random opponent, their other lists hearing of it at once; not one that's found them, nor anyone else's", async () => {
+    const { game } = (await find(ada, { team: "humans" })).body;
+    const cancel = (account: Account | null, id = game.id) =>
+      call(`/games/${id}/cancel`, account, { method: "POST" });
+    assert.equal((await cancel(null)).status, 401);
+    const bobs = await cancel(bob);
+    assert.equal(bobs.status, 404);
+    assert.equal(bobs.body.error, "no-such-game");
+
+    const { version } = (await call("/games?after=0", ada)).body;
+    const heard = call(`/games?after=${version}`, ada);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const asked = Date.now();
+    const cancelled = await cancel(ada);
+    assert.equal(cancelled.status, 204);
+    assert.equal(cancelled.headers.get("cache-control"), "no-store");
+    assert.deepEqual((await heard).body.games, []);
+    assert.ok(Date.now() - asked < 1000, "as soon as it's cancelled");
+    assert.equal((await cancel(ada)).status, 404);
+    assert.equal((await call(`/games/${game.id}`, ada)).status, 404);
+
+    const next = (await find(ada, { team: "humans" })).body.game;
+    assert.equal((await find(bob, { team: "orcs" })).body.game.id, next.id);
+    for (const account of [ada, bob]) {
+      const late = await cancel(account, next.id);
+      assert.equal(late.status, 409);
+      assert.equal(late.body.error, "not-waiting");
+    }
+    assert.equal((await call("/games", ada)).body.games[0].complete, false);
+  });
+
   it("refuses to find an opponent without one of civs.xml's teams, for a player with 50 games going (by its code: the game words it), or for no one signed in, starting nothing", async () => {
     for (const [body, error] of [
       [{}, "bad-request"],
@@ -624,6 +655,7 @@ describe("the games API", () => {
       ["/games/some-game", "POST", "GET"],
       ["/games/some-game/accept", "GET", "POST"],
       ["/games/some-game/decline", "PUT", "POST"],
+      ["/games/some-game/cancel", "GET", "POST"],
       ["/games/some-game/turn", "GET", "POST"],
       ["/matchmaking", "GET", "POST"],
     ]) {

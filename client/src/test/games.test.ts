@@ -1,5 +1,5 @@
 import { test, before, after, afterEach, mock } from "node:test";
-import { deepEqual, equal, ok } from "node:assert/strict";
+import { deepEqual, equal, match, ok } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
@@ -42,6 +42,11 @@ const TEMPLATE = `
         <button class="games-button games-news" data-action="news"></button>
         <button class="games-button games-create" data-action="create-game"></button>
         <button class="games-button games-quick" data-action="quick-game"></button>
+      </div>
+      <div class="games-cancel">
+        <div class="games-cancel-message"><span class="games-cancel-text"></span></div>
+        <button class="games-cancel-game" data-action="cancel-game"></button>
+        <button class="games-cancel-keep" data-action="keep-waiting"></button>
       </div>
       <div class="toast"></div>
     </div>
@@ -117,10 +122,14 @@ function gamesScreen() {
   const fetches: ((answer: GamesList | string) => void)[] = [];
   /** Each game asked to be opened, and how to answer it. */
   const opens: { id: string; answer: (problem?: string) => void }[] = [];
+  /** Each game asked to be cancelled, and how to answer it. */
+  const cancels: { id: string; answer: (problem?: string) => void }[] = [];
   const screen = createGamesScreen(
     document.getElementById("games-template") as HTMLTemplateElement,
     { id: "id-1", nickname: "Ada_99" },
     {
+      cancelGame: (id) =>
+        new Promise((resolve) => cancels.push({ id, answer: resolve })),
       back: () => backed++,
       createGame: () => created++,
       quickGame: () => quick++,
@@ -152,6 +161,7 @@ function gamesScreen() {
     sounds,
     fetches,
     opens,
+    cancels,
     backed: () => backed,
     created: () => created,
     quick: () => quick,
@@ -963,7 +973,7 @@ test("openRoute, opponentIn: a game still waiting for a random opponent has none
 
 test("createGamesScreen: each game waiting for a random opponent has its row under Waiting - no name, team or colour of anyone's - till the opponent's found", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
-  const { screen, fetches, opens, find, findAll } = gamesScreen();
+  const { screen, fetches, find, findAll } = gamesScreen();
   const players = [{ seat: 0, nickname: "Ada_99", team: "orcs" }];
   const waiting = (id: string) =>
     game({ id, method: "matchmade", turn: 1, players });
@@ -990,9 +1000,6 @@ test("createGamesScreen: each game waiting for a random opponent has its row und
     ok(row.querySelector(".games-opponent-avatar.unknown"));
     ok(!row.querySelector(".home, .away"));
   }
-  rows[1]!.click();
-  equal(opens[0]!.id, "g-2");
-
   // Bob turns up for the second.
   const bob = { seat: 1, nickname: "Bob-the-Brave", team: "humans" };
   const matched = { ...waiting("g-2"), players: [...players, bob] };
@@ -1004,6 +1011,120 @@ test("createGamesScreen: each game waiting for a random opponent has its row und
   );
   ok(find(".games-opponent-avatar.away"));
   screen.onHide!();
+  screen.dispose!();
+});
+
+/** Ada's game `id`, still waiting for a random opponent. */
+const waitingGame = (id: string) =>
+  game({
+    id,
+    method: "matchmade",
+    turn: 1,
+    players: game().players.slice(0, 1),
+  });
+
+test("createGamesScreen: tapping a game waiting for a random opponent asks whether to cancel it, opening nothing; Keep Waiting leaves it, Cancel Game cancels that one and fetches the games without it", async () => {
+  const { screen, sounds, fetches, opens, cancels, find, findAll } =
+    gamesScreen();
+  const asking = () => find(".games-cancel").classList.contains("visible");
+  screen.onShow();
+  fetches[0]!({
+    games: [waitingGame("g-1"), waitingGame("g-2")],
+    symbols: SYMBOLS,
+  });
+  await settle();
+  ok(!asking());
+  findAll(".games-game")[0]!.click();
+  ok(asking());
+  // This page's string table has no entries for them, or others' (above).
+  match(
+    find(".games-cancel-text").textContent!,
+    /Stop looking for an opponent/,
+  );
+  match(find(".games-cancel-game").textContent!, /Cancel Game/);
+  match(find(".games-cancel-keep").textContent!, /Keep Waiting/);
+  deepEqual(sounds, []);
+  find(".games-cancel-keep").click();
+  ok(!asking());
+  equal(cancels.length, 0);
+
+  findAll(".games-game")[1]!.click();
+  find(".games-cancel-game").click();
+  ok(!asking());
+  deepEqual(
+    cancels.map(({ id }) => id),
+    ["g-2"],
+  );
+  equal(opens.length, 0);
+  deepEqual(sounds, Array(2).fill("sound/Generic_Push_Button.mp3"));
+  equal(fetches.length, 1);
+  cancels[0]!.answer();
+  await settle();
+  equal(fetches.length, 2);
+  fetches[1]!({ games: [waitingGame("g-1")], symbols: SYMBOLS });
+  await settle();
+  deepEqual(
+    findAll(".games-game").map((row) => row.dataset.game),
+    ["g-1"],
+  );
+  equal(find(".toast").textContent, "");
+  screen.dispose!();
+});
+
+test("createGamesScreen: a game that can't be cancelled says why, and stays; nothing's said or fetched once the screen's gone", async () => {
+  const { screen, fetches, cancels, find, findAll } = gamesScreen();
+  screen.onShow();
+  fetches[0]!({ games: [waitingGame("g-1")], symbols: SYMBOLS });
+  await settle();
+  const cancel = () => {
+    find(".games-game").click();
+    find(".games-cancel-game").click();
+  };
+  cancel();
+  cancels[0]!.answer("Too late.");
+  await settle();
+  equal(find(".toast").textContent, "Too late.");
+  equal(findAll(".games-game").length, 1);
+  equal(fetches.length, 1);
+
+  cancel();
+  screen.dispose!();
+  cancels[1]!.answer();
+  await settle();
+  equal(fetches.length, 1);
+});
+
+test("createGamesScreen: the cancel panel's message shrinks to fit its box once the font is in, down to 16 points; leaving the screen puts the panel away", async () => {
+  let letter = 20;
+  mock.method(
+    HTMLElement.prototype,
+    "getBoundingClientRect",
+    function (this: HTMLElement) {
+      const width = this.classList.contains("games-cancel-message")
+        ? 290
+        : (this.textContent?.length ?? 0) * letter;
+      return { width } as DOMRect;
+    },
+  );
+  const { screen, fetches, find } = gamesScreen();
+  screen.onShow();
+  fetches[0]!({ games: [waitingGame("g-1")], symbols: SYMBOLS });
+  await settle();
+  const size = async () => {
+    find(".games-game").click();
+    await settle();
+    return find(".games-cancel-message").style.getPropertyValue(
+      "--message-size",
+    );
+  };
+  const shrunk = await size();
+  const { length } = find(".games-cancel-text").textContent!;
+  equal(shrunk, String(72 * (290 / (length * 20))));
+  equal(fontLoads.at(-1), '72px "Blambot Heavy"');
+  letter = 200;
+  equal(await size(), "32");
+  screen.onHide();
+  ok(!find(".games-cancel").classList.contains("visible"));
   screen.dispose!();
 });
 
@@ -1167,6 +1288,7 @@ test("createGamesScreen: how long ago things were is reckoned from the clock, by
       quickGame: () => {},
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
       openGame: async () => undefined,
+      cancelGame: async () => undefined,
     },
     () => {},
   );
