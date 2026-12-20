@@ -1617,7 +1617,7 @@ Dank ihrer Vielzahl an Helden und einem flexiblen und fortschrittlichen Waffenar
 
 /* Remake strings: not in the original game */
 "%@ is fighting on too many fronts!  Wait for them to finish off a few opponents first." = "%@ kämpft an zu vielen Fronten! Warte, bis ein paar Gegner erledigt sind.";
-"Stop looking for an opponent?" = "Suche nach einem Gegner abbrechen?";
+"Stop looking for an opponent?" = "Aufhören, nach einem Gegner zu suchen?";
 "Cancel Game" = "Spiel abbrechen";
 "Keep Waiting" = "Weiter warten";
 "Canceling" = "Wird abgebrochen ...";
