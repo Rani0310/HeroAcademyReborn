@@ -89,9 +89,9 @@ Two things worth knowing:
   nothing happens.
 - There is no browser back button in that mode, so navigation has to be
   in-page. Every screen has its own: the menus draw theirs in the header
-  bar, and the board draws one in the field's top-left corner - the same
-  `UI_BackButton` art at the same size and in the same place, drawn on
-  the canvas with the rest of the in-game chrome (see `render.ts`). Where it goes is `<body data-back="...">` on
+  bar, and the board draws one in its top-left corner - the same
+  `UI_BackButton` art at the same size, where the iPad app has it, drawn
+  on the canvas with the rest of the in-game chrome (see `render.ts`). Where it goes is `<body data-back="...">` on
   the page, read by `dom-ui.ts`'s `backHref()`. Keep it that way for
   any new screen, or it becomes a dead end that can only be escaped by
   force-quitting.
@@ -842,11 +842,12 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   banner and the arrow over the action-point wheel - see "Winning and
   losing" below.
 - The player banners across the top: each side's ribbon in its team
-  colour, "You" and "Opponent", a bar for the side's crystals (their
-  combined health, moving with each crystal's own bar and pulsing red
-  below a quarter), and, while the board is touched, each side's
-  percentage - or, for a side with no crystals, how many units it has
-  left. See `re/README.md` "The player banners".
+  colour, its player's nickname in an online game ("You" and "Opponent"
+  in a challenge) and their avatar (every player's the knight for now; a
+  challenge has none), a bar for the side's crystals (their combined health,
+  moving with each crystal's own bar and pulsing red below a quarter),
+  and, while the board is touched, each side's percentage - or, for a
+  side with no crystals, how many units it has left. See `re/README.md` "The player banners".
 - Touching the board shows every unit's health bar with the banners'
   numbers, and a tap on one of your own units or rack tiles leaves them
   up until the next touch ends, as in the original. See `re/README.md`

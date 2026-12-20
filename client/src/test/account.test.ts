@@ -64,9 +64,15 @@ async function sha256(text: string): Promise<number[]> {
   ];
 }
 
-/** Waits until `check` passes, letting real I/O (crypto.subtle) finish. */
+/**
+ * Waits until `check` passes, letting real I/O (crypto.subtle) finish. It
+ * gives up by the clock, not after so many turns of the event loop: a
+ * thousand turns can pass in a few ms, before a busy machine (GitHub's)
+ * has got round to the hash.
+ */
 async function until(check: () => boolean): Promise<void> {
-  for (let i = 0; i < 1000 && !check(); i++) {
+  const giveUpAt = performance.now() + 10_000;
+  while (!check() && performance.now() < giveUpAt) {
     await new Promise((resolve) => setImmediate(resolve));
   }
   ok(check(), "timed out");

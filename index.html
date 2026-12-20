@@ -1875,7 +1875,8 @@
          those buffer pixels, with bootstrap.ts rescaling pointer positions
          into them (the canvas is almost never shown at its native size).
          Everything the player sees during a game is drawn in there: the
-         board art, the tile rack, the action-point wheel, the back button. */
+         board art, the tile rack, the action-point wheel, the buttons along
+         the top. */
       #board {
         display: block;
         width: 100%;
@@ -2576,7 +2577,7 @@
       </div>
     </template>
 
-    <!-- The board draws its own chrome, back button included (see
+    <!-- The board draws its own chrome, its buttons included (see
          client/src/render.ts), so this is just the canvas and what goes
          over it: the puzzle script's notes, and the card a win brings up -
          filled in by client/src/dom-ui.ts. -->
@@ -2596,6 +2597,7 @@
           <button class="submit-confirm-submit"></button>
           <button class="submit-confirm-cancel"></button>
         </div>
+        <div class="toast" role="status" aria-live="polite"></div>
         <template id="ending-choice-template">
           <button></button>
         </template>

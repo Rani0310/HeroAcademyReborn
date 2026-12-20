@@ -2476,6 +2476,9 @@ async function board(
     submit?: "ready" | "waiting";
     player?: number;
     opponentCivName?: string;
+    playerName?: string;
+    opponentName?: string;
+    challenge?: boolean;
   } = {},
 ) {
   let now = 1000;
@@ -2483,7 +2486,7 @@ async function board(
   restore.push(
     mockImages((url) => {
       const file = Object.keys(art).find((name) =>
-        url.endsWith(`/${name.replace(/\.png$/, "-hd.png")}`),
+        url.endsWith(`/${name.replace(/\.(png|jpg)$/, "-hd.$1")}`),
       );
       return file === undefined ? undefined : art[file];
     }),
@@ -9206,32 +9209,69 @@ test("the arrow goes when the script hides it - here, once the player has made a
   equal(frames.at(-1)!.arrow, null);
 });
 
-// --- the back button ---------------------------------------------------------
+// --- the buttons along the top ------------------------------------------------
 
-const BACK_ART = {
-  "UI_BackButton.png": { w: 68, h: 75 },
-  "UI_BackButton_Pressed.png": { w: 68, h: 75 },
-};
+const HUD_ART = Object.fromEntries(
+  ["Back", "Settings", "Help", "Chat"].flatMap((name) => [
+    [`UI_${name}Button.png`, { w: 136, h: 150 }],
+    [`UI_${name}Button_Pressed.png`, { w: 136, h: 150 }],
+  ]),
+);
+/** The top buttons a frame shows, each with its art's file. */
+const topButtons = (frame: RenderState) =>
+  frame.hudButtons.map(
+    ({ button, image }) => `${button}: ${srcOf(image).split("/").at(-1)}`,
+  );
 
-test("the back button shows its pressed art while it's held, and its normal art again after", async () => {
-  const { game, frames, advance } = await board(STANDARD, {}, {}, [], BACK_ART);
-  const look = (frame: RenderState) => srcOf(frame.backButton!.image);
-  ok(look(frames.at(-1)!).endsWith("/UI_BackButton-hd.png"));
-  game.setBackButtonPressed(true);
-  ok(look(advance(0)).endsWith("/UI_BackButton_Pressed-hd.png"));
-  game.setBackButtonPressed(false);
-  ok(look(advance(0)).endsWith("/UI_BackButton-hd.png"));
+test("a board has Back, Settings, Help and Chat, each showing its pressed art only while it's held", async () => {
+  const { game, frames, advance } = await board(STANDARD, {}, {}, [], HUD_ART);
+  const plain = [
+    "back: UI_BackButton-hd.png",
+    "settings: UI_SettingsButton-hd.png",
+    "help: UI_HelpButton-hd.png",
+    "chat: UI_ChatButton-hd.png",
+  ];
+  deepEqual(topButtons(frames.at(-1)!), plain);
+  for (const [i, button] of (
+    ["back", "settings", "help", "chat"] as const
+  ).entries()) {
+    game.setHudButtonPressed(button);
+    deepEqual(
+      topButtons(advance(0)),
+      plain.map((look, j) =>
+        i === j ? look.replace("-hd", "_Pressed-hd") : look,
+      ),
+    );
+    game.setHudButtonPressed(null);
+    deepEqual(topButtons(advance(0)), plain);
+  }
 });
 
-test("with no pressed art a held button keeps its normal look, and with no art there's no button", async () => {
+test("a challenge has no Chat, and has Settings even where its script hides it", async () => {
+  const { frames } = await board(
+    STANDARD,
+    {},
+    { script: { onStart: [node("hideUI", { name: "SettingsButton" })] } },
+    [],
+    HUD_ART,
+    [],
+    { challenge: true },
+  );
+  deepEqual(
+    frames.at(-1)!.hudButtons.map((b) => b.button),
+    ["back", "settings", "help"],
+  );
+});
+
+test("with no pressed art a held button keeps its normal look, and one with no art isn't there", async () => {
   let { game, advance } = await board(STANDARD, {}, {}, [], {
-    "UI_BackButton.png": { w: 68, h: 75 },
+    "UI_BackButton.png": { w: 136, h: 150 },
   });
-  game.setBackButtonPressed(true);
-  ok(srcOf(advance(0).backButton!.image).endsWith("/UI_BackButton-hd.png"));
+  game.setHudButtonPressed("back");
+  deepEqual(topButtons(advance(0)), ["back: UI_BackButton-hd.png"]);
 
   ({ game, advance } = await board());
-  equal(advance(0).backButton, null);
+  deepEqual(advance(0).hudButtons, []);
 });
 
 // --- Submit, on an online game's board ----------------------------------------
@@ -12503,7 +12543,8 @@ test("when the board's art isn't there, each piece warns that it wasn't found, a
     'Move-highlight art not found: "MovementGrid"',
     'AP wheel art not found: "ActionPoints_MetalBG.png"',
     'Hint-arrow art not found: "TutorialArrow01"',
-    'Back-button art not found: "UI_BackButton.png"',
+    'Button art not found: "UI_BackButton.png"',
+    'Button art not found: "UI_ChatButton_Pressed.png"',
     'Tile-rack art not found: "TileRack.png"',
     'Deploy-zone art not found: "DeployZone01"',
     'Premium-tile art not found: "PremiumTile_Power.png"',
@@ -14167,8 +14208,8 @@ test("a switch's _Color mask shows over its picture, untinted: the board builds 
 
 /** The banners' own art, which does load here. */
 const PLAYER_BANNER_ART = {
-  "UI/PlayerBanner.png": { w: 318, h: 78 },
-  "UI/PlayerBanner_Color.png": { w: 318, h: 78 },
+  "UI/PlayerBanner-iPad.png": { w: 350, h: 78 },
+  "UI/PlayerBanner_Color-iPad.png": { w: 350, h: 78 },
   "VsBadge.png": { w: 101, h: 69 },
 };
 
@@ -14182,8 +14223,9 @@ async function bannerBoard(
   preplace: PreplacedUnit[] = WITH_CRYSTAL,
   over: Partial<GameSettings> = {},
   puzzleOver: Partial<PuzzleData> = {},
+  options: Parameters<typeof board>[6] = {},
 ) {
-  return board(preplace, over, puzzleOver, [], PLAYER_BANNER_ART);
+  return board(preplace, over, puzzleOver, [], PLAYER_BANNER_ART, [], options);
 }
 
 /** Both sides of the banners in `frame` - left (the human's), then right. */
@@ -14205,7 +14247,73 @@ test("the banners: the human's side is You, the other Opponent, in the strings t
       ["Du", "Gegner"],
     );
     ok(banner.vsBadge, "the badge loaded");
-    equal(banner.banner.naturalWidth, 318);
+    equal(banner.banner.naturalWidth, 350);
+  });
+});
+
+test("an online game's banners name the two players, each on their own side, home or away", async () => {
+  const names = async (player: number) => {
+    const { frames } = await bannerBoard(
+      WITH_CRYSTAL,
+      {},
+      {},
+      { player, playerName: "Ada_99", opponentName: "Bob-the-Brave" },
+    );
+    return sidesOf(frames.at(-1)!).map((s) => s.name);
+  };
+  deepEqual(await names(0), ["Ada_99", "Bob-the-Brave"]);
+  deepEqual(await names(1), ["Bob-the-Brave", "Ada_99"]);
+});
+
+/** The avatar's art, as the banners load it. */
+const AVATAR = "UI/Avatars/Knight_v0.jpg";
+const AVATAR_COLOR = "UI/Avatars/Knight_v0_Color.png";
+
+/** The banners' avatars on an online game's board - or, with no `submit`, a challenge's - with `art` there to load. */
+async function avatarsWith(art: string[], submit?: "ready" | "waiting") {
+  const loaded = Object.fromEntries(
+    art.map((name) => [name, { w: 256, h: 256 }]),
+  );
+  const { frames } = await board(
+    WITH_CRYSTAL,
+    {},
+    {},
+    [],
+    { ...PLAYER_BANNER_ART, ...loaded },
+    [],
+    { submit },
+  );
+  return sidesOf(frames.at(-1)!).map((s) => s.avatar);
+}
+
+test("an online game's banners show both players' avatars, each tinted in its player's colour, whoever's turn it is", async () => {
+  await withTeamColours(async () => {
+    for (const submit of ["ready", "waiting"] as const) {
+      const [home, away] = await avatarsWith([AVATAR, AVATAR_COLOR], submit);
+      equal(home!.picture.naturalWidth, 256);
+      equal(away!.picture, home!.picture);
+      ok(home!.tint && away!.tint, "both tinted");
+      ok(home!.tint !== away!.tint, "in their own colours");
+    }
+  });
+});
+
+test("a challenge's banners have no avatars, though the art's there", async () => {
+  deepEqual(await avatarsWith([AVATAR, AVATAR_COLOR]), [null, null]);
+});
+
+test("an avatar whose colour mask won't load shows untinted; with no picture there's none, only its warning", async () => {
+  await withTeamColours(async () => {
+    /** The avatar warnings so far. */
+    const warned = () =>
+      warnings.mock.calls
+        .map((call) => String(call.arguments[0]))
+        .filter((message) => message.startsWith("Avatar art"));
+    const [home] = await avatarsWith([AVATAR], "ready");
+    equal(home!.tint, null);
+    deepEqual(warned(), ['Avatar art not found: "color"']);
+    deepEqual(await avatarsWith([AVATAR_COLOR], "ready"), [null, null]);
+    deepEqual(warned().slice(1), ['Avatar art not found: "picture"']);
   });
 });
 
@@ -14229,7 +14337,8 @@ test("a puzzle that hides the player banner has none", async () => {
   equal(frames.at(-1)!.playerBanner, null);
 });
 
-test("each banner is tinted in its player's colour, and follows a new pick", async () => {
+/** Runs `run` with both sides' palettes loaded: Blue (and Cyan) for home, Red for away. */
+async function withTeamColours(run: () => Promise<void>) {
   const colours = async (xml: string) => {
     const ours = globalThis.fetch;
     mockFetch(() => xml);
@@ -14244,6 +14353,14 @@ test("each banner is tinted in its player's colour, and follows a new pick", asy
     <away><color name="Red" red="234" green="50" blue="50"/></away>
   </PlayerColors>`);
   try {
+    await run();
+  } finally {
+    await colours("<PlayerColors><home/><away/></PlayerColors>");
+  }
+}
+
+test("each banner is tinted in its player's colour, and follows a new pick", async () => {
+  await withTeamColours(async () => {
     const { frames, advance } = await bannerBoard();
     const [home, away] = sidesOf(frames.at(-1)!);
     ok(home.tint && away.tint, "both sides tinted");
@@ -14252,9 +14369,7 @@ test("each banner is tinted in its player's colour, and follows a new pick", asy
     setPlayerColorName(0, "Cyan");
     const [cyan] = sidesOf(advance(0));
     ok(cyan.tint && cyan.tint !== home.tint, "a new pick, a new tint");
-  } finally {
-    await colours("<PlayerColors><home/><away/></PlayerColors>");
-  }
+  });
 });
 
 test("a banner with no colour to tint it in is the grey ribbon alone", async () => {
