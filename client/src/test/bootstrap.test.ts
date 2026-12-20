@@ -142,6 +142,7 @@ class FakeController {
     opponentCivName?: string;
     playerName?: string;
     opponentName?: string;
+    challenge?: boolean;
   };
   /** start(), dealOpeningHand() and dealTiles(), in the order they were called. */
   readonly lifecycle: string[] = [];
@@ -1395,6 +1396,13 @@ test("the back button: a cancelled press, or one whose capture is gone, goes now
 });
 
 // --- Settings, Help and Chat --------------------------------------------
+
+test("a puzzle's board is told it's a challenge, and a match's that it isn't", async () => {
+  const puzzle = await started({ puzzleId: "challenge100" });
+  equal(puzzle.game.options.challenge, true);
+  const match = await started({ matchBoard: 1, civName: "orcs" });
+  equal(match.game.options.challenge, false);
+});
 
 /** Where the stand-in renderer has each. */
 const UNBUILT = [

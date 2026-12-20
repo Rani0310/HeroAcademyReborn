@@ -422,6 +422,7 @@ export async function startGame(
       opponentCivName: options.opponentCivName,
       playerName: options.playerName,
       opponentName: options.opponentName,
+      challenge: matchBoard === undefined,
     },
   );
 

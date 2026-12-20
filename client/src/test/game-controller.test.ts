@@ -2476,6 +2476,7 @@ async function board(
     opponentCivName?: string;
     playerName?: string;
     opponentName?: string;
+    challenge?: boolean;
   } = {},
 ) {
   let now = 1000;
@@ -9170,7 +9171,7 @@ const topButtons = (frame: RenderState) =>
     ({ button, image }) => `${button}: ${srcOf(image).split("/").at(-1)}`,
   );
 
-test("every board has Back, Settings, Help and Chat, each showing its pressed art only while it's held", async () => {
+test("a board has Back, Settings, Help and Chat, each showing its pressed art only while it's held", async () => {
   const { game, frames, advance } = await board(STANDARD, {}, {}, [], HUD_ART);
   const plain = [
     "back: UI_BackButton-hd.png",
@@ -9194,17 +9195,19 @@ test("every board has Back, Settings, Help and Chat, each showing its pressed ar
   }
 });
 
-test("a puzzle that hides SettingsButton has no Settings, and keeps the rest", async () => {
+test("a challenge has no Chat, and has Settings even where its script hides it", async () => {
   const { frames } = await board(
     STANDARD,
     {},
     { script: { onStart: [node("hideUI", { name: "SettingsButton" })] } },
     [],
     HUD_ART,
+    [],
+    { challenge: true },
   );
   deepEqual(
     frames.at(-1)!.hudButtons.map((b) => b.button),
-    ["back", "help", "chat"],
+    ["back", "settings", "help"],
   );
 });
 

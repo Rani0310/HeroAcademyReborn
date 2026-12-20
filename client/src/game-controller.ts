@@ -1964,6 +1964,8 @@ export class GameController {
     normal: HTMLImageElement | null;
     pressed: HTMLImageElement | null;
   }[] = [];
+  /** Whether this board is a challenge - see the constructor's options. */
+  readonly #challenge: boolean;
   /** Which of them is being held right now, if any - bootstrap.ts sets this from the pointer, and it only swaps which of its #hudButtonImages is drawn. */
   #hudButtonPressed: HudButton | null = null;
   /**
@@ -2180,11 +2182,14 @@ export class GameController {
       /** The two players' nicknames, for the banners (an online game's). Without them they read "You" and "Opponent". */
       playerName?: string;
       opponentName?: string;
+      /** Whether this board is a challenge (or a tutorial), with nobody on the other side to chat to - see #hudButtonDraws. */
+      challenge?: boolean;
     } = {},
   ) {
     this.#me = options.player ?? HUMAN_PLAYER;
     this.#playerName = options.playerName;
     this.#opponentName = options.opponentName;
+    this.#challenge = options.challenge ?? false;
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
       settings,
@@ -4953,16 +4958,16 @@ export class GameController {
    * one otherwise. A button whose art didn't load is left out - neither
    * drawn nor clickable. The held art falls back to the plain one rather
    * than leaving the button blank mid-press if only that half is missing.
-   * Most puzzles hide Settings (`<hideUI name="SettingsButton"/>`); no
-   * script names the others.
+   * A challenge has no Chat, there being nobody to talk to, and always has
+   * Settings, though most of their scripts hide it
+   * (`<hideUI name="SettingsButton"/>`). Both are the other way round in
+   * the original (the user's choice, 2026-12-19).
    */
   #hudButtonDraws(): HudButtonDraw[] {
     const draws: HudButtonDraw[] = [];
     for (const { button, normal, pressed } of this.#hudButtonImages) {
       if (!normal) continue;
-      if (button === "settings" && this.engine.hiddenUi.has("SettingsButton")) {
-        continue;
-      }
+      if (button === "chat" && this.#challenge) continue;
       const held = this.#hudButtonPressed === button;
       draws.push({ button, image: held ? (pressed ?? normal) : normal });
     }

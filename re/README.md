@@ -2335,8 +2335,11 @@ the user's screenshot of each.
   messages to your opponent and read their replies!". Chat carries a
   `UI/NotificationBadge.png` at its corner.
 - **Steam** has only Settings, and a cancel button.
-- **In the remake** only Back does anything; the others say they aren't built
-  yet. `puzzle002`'s arrow at Help isn't drawn until it does.
+- **In the remake** a challenge shows Settings whatever its script says, and
+  no Chat, there being nobody to talk to (the user's choice, 2026-12-19);
+  every other board has all four. Only Back does anything; the others say
+  they aren't built yet. `puzzle002`'s arrow at Help isn't drawn until it
+  does.
 
 ### The player banners (confirmed 2026-10-31)
 
