@@ -189,11 +189,56 @@ test("the team picker's art, and every team's emblem civs.xml names, are files s
     "HeroAcademySteam/data/UI/BoughtSymbol-hd.png",
     "HeroAcademySteam/data/UI/Button-Cancel-186-hd.png",
     "HeroAcademySteam/data/UI/Button-Cancel-186-Glow-hd.png",
+    "HeroAcademySteam/data/UI/Avatars/UnknownAvatar-hd.jpg",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0-hd.jpg",
     "HeroAcademySteam/data/UI/Avatars/Knight_v0_Color-hd.png",
   ]) {
     ok(served(file), `${file} is served`);
   }
+});
+
+test("the team picker's two avatars face each other, as the original's do: the opponent's is mirrored, a random one's too, and the player's isn't", () => {
+  const css = indexCss();
+  equal(css(".select-team-avatar.right", "transform"), "scaleX(-1)");
+  const random =
+    ".select-team-screen.random-opponent .select-team-avatar.right";
+  equal(css(random, "transform"), "");
+  equal(css(".select-team-avatar", "transform"), "");
+  equal(css(".select-team-avatar.left", "transform"), "");
+});
+
+test("the team picker shows a random opponent as the original's unknown avatar, as it's drawn: not coloured as a player's is", () => {
+  const css = indexCss();
+  const right = ".select-team-screen.random-opponent .select-team-avatar.right";
+  match(css(right, "background-image"), /Avatars\/UnknownAvatar-hd\.jpg/);
+  equal(css(`${right}::after`, "content"), "none");
+});
+
+test("a games-list row waiting for a random opponent has the original's unknown avatar, as it's drawn: not coloured as a player's is", () => {
+  const css = indexCss();
+  const unknown = ".games-opponent-avatar.unknown";
+  match(css(unknown, "background-image"), /Avatars\/UnknownAvatar-hd\.jpg/);
+  equal(css(`${unknown}::after`, "content"), "none");
+});
+
+test("the games list's cancel panel is hidden until it's asked for, then covers the whole screen, dimming the list enough to read over", () => {
+  const css = indexCss();
+  equal(css(".games-cancel", "display"), "none");
+  equal(css(".games-cancel.visible", "display"), "block");
+  equal(css(".games-cancel", "inset"), "0px");
+  equal(css(".games-cancel", "background-color"), "rgba(0, 0, 0, 0.75)");
+  const template =
+    parseRoot("index.html").querySelector<HTMLTemplateElement>(
+      "#games-template",
+    )!;
+  for (const [selector, action] of [
+    [".games-cancel .games-cancel-game", "cancel-game"],
+    [".games-cancel .games-cancel-keep", "keep-waiting"],
+  ] as const) {
+    const button = template.content.querySelector<HTMLElement>(selector)!;
+    equal(button.dataset.action, action);
+  }
+  ok(template.content.querySelector(".games-cancel-message > *"));
 });
 
 test("every games-list row art games.ts can pick has its rule in index.html's styles, and it and the rest of the list's art are files serve.py serves", () => {

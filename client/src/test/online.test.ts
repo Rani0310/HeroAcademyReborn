@@ -1,13 +1,15 @@
 import { test, afterEach } from "node:test";
-import { deepEqual, equal } from "node:assert/strict";
+import { deepEqual, equal, ok } from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { rememberTokens, RENEW_EARLY_MS } from "../account.js";
 import {
   acceptOnlineGame,
+  cancelOnlineGame,
   activeGamesWith,
   declineOnlineGame,
   FAILED_TO_CONNECT,
+  findRandomOpponent,
   listOnlineGames,
   lookUpPlayer,
   NOT_LOGGED_IN,
@@ -19,7 +21,7 @@ import {
   type ServerDeps,
 } from "../online.js";
 import { TOO_MANY_GAMES_KEY } from "../games.js";
-import { loadStrings } from "../strings.js";
+import { loadStrings, lookupString } from "../strings.js";
 import { clearStorage, mockFetch } from "./test-utils.js";
 
 const SERVER = "https://api.example.com";
@@ -278,6 +280,58 @@ test("declineOnlineGame: posts to the game's decline address (id escaped), and a
   });
 });
 
+test("cancelOnlineGame: posts to the game's cancel address (id escaped), answered with nothing; once someone's joined it, says so in the string table's words, which every language has", async () => {
+  const languages = ["de", "en", "es", "fr", "ja", "ko", "ru"];
+  const said = new Set<string>();
+  for (const language of languages) {
+    const table = `HeroAcademySteam/itactics/${language}.lproj/Localizable.strings`;
+    const restore = mockFetch({
+      [table]: {
+        body: readFileSync(
+          decodeURIComponent(
+            new URL(`../../../${table}`, import.meta.url).pathname,
+          ),
+          "utf8",
+        ),
+      },
+    });
+    await loadStrings(table);
+    restore();
+    for (const key of [
+      "Stop looking for an opponent?",
+      "Cancel Game",
+      "Keep Waiting",
+      "Canceling",
+    ]) {
+      ok(!lookupString(key).startsWith("["), `${language}: ${key}`);
+    }
+    rememberTokens(TOKENS);
+    const { deps, requests } = server(
+      () => new Response(null, { status: 204 }),
+      () =>
+        Response.json(
+          { error: "not-waiting", message: "The server's own words." },
+          { status: 409 },
+        ),
+    );
+    deepEqual(await cancelOnlineGame(deps, "g 1"), { ok: true, value: null });
+    equal(requests[0]!.url, `${SERVER}/games/g%201/cancel`);
+    equal(requests[0]!.init.method, "POST");
+    const late = await cancelOnlineGame(deps, "g 1");
+    if (late.ok) throw new Error("it was cancelled");
+    equal(late.signedOut, false);
+    ok(!late.message.startsWith("["), language);
+    if (language === "en") {
+      equal(
+        late.message,
+        "Too late to cancel: an opponent has already joined!",
+      );
+    }
+    said.add(late.message);
+  }
+  equal(said.size, languages.length);
+});
+
 test("sendOnlineTurn: posts the turn as JSON to the game's turn address (id escaped), and answers with the game and the rack topped back up", async () => {
   rememberTokens(TOKENS);
   const tiles = { rack: ["axe", "witch"], deck: ["spear"] };
@@ -416,6 +470,58 @@ test("lookUpPlayer, startOnlineGame: an opponent with too many games going is th
     message: "The server's own words.",
     signedOut: false,
   });
+});
+
+test("findRandomOpponent: posts the team as JSON, and answers with the game matched, or the one that's waiting", async () => {
+  const answers = [
+    { status: "matched", game: { id: "g-1" } },
+    { status: "queued", game: { id: "g-2" } },
+  ];
+  for (const body of answers) {
+    rememberTokens(TOKENS);
+    const { deps, requests } = server(() => Response.json(body));
+    deepEqual(await findRandomOpponent(deps, "orcs"), {
+      ok: true,
+      value: body,
+    });
+    equal(requests.length, 1);
+    equal(requests[0].url, `${SERVER}/matchmaking`);
+    equal(requests[0].init.method, "POST");
+    deepEqual(requests[0].init.headers, {
+      "content-type": "application/json",
+      authorization: "Bearer at-1",
+    });
+    deepEqual(JSON.parse(String(requests[0].init.body)), { team: "orcs" });
+  }
+});
+
+test("findRandomOpponent: a server out of reach, or failing, has the original's words for it, out of the string table; a refusal keeps its own, and so does not being signed in", async () => {
+  const restore = mockFetch({
+    "loc.strings": {
+      body: `"${TOO_MANY_GAMES_KEY}" = "Only %d games at once!";\n"Failed to queue you for matchmaking.  Please try again later." = "No luck.";\n`,
+    },
+  });
+  await loadStrings("loc.strings");
+  restore();
+  const cases: [() => Response | Promise<Response>, string, boolean][] = [
+    [() => Promise.reject(new TypeError("Failed to fetch")), "No luck.", false],
+    [() => new Response("down", { status: 503 }), "No luck.", false],
+    [
+      () => Response.json({ error: "too-many-games" }, { status: 409 }),
+      "Only 50 games at once!",
+      false,
+    ],
+    [() => new Response("", { status: 401 }), NOT_LOGGED_IN, true],
+  ];
+  for (const [answer, message, signedOut] of cases) {
+    rememberTokens(TOKENS);
+    const { deps } = server(answer);
+    deepEqual(await findRandomOpponent(deps, "orcs"), {
+      ok: false,
+      message,
+      signedOut,
+    });
+  }
 });
 
 test("activeGamesWith: the unfinished games against that opponent, whatever the case of their name", () => {

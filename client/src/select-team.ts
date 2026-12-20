@@ -88,7 +88,13 @@ export const SETTLE_MS = 300;
 export const FLICK_SPEED = 0.5;
 
 export interface SelectTeamOptions {
-  opponent: string;
+  /**
+   * Who the game's against, or null to find a random opponent (the
+   * original's type 1): headed "Find a random opponent", with Search! and
+   * Cancel, the opponent's avatar unknown and no games line. A named one
+   * with `invitation` or `rematch`.
+   */
+  opponent: string | null;
   /**
    * Whether this is `opponent`'s invitation to answer (the original's type
    * 4) rather than a new game: titled "Invitation", headed "<opponent> has
@@ -105,7 +111,7 @@ export interface SelectTeamOptions {
   rematch?: boolean;
   /** civs.xml's teams, in its order. */
   teams: Team[];
-  /** How many games the player already has going with the opponent, once known (null if it can't be). */
+  /** How many games the player already has going with the opponent, once known (null if it can't be, or for a random one). */
   currentGames: Promise<number | null>;
   /** Where Random's pick comes from: Math.random by default. */
   random?: () => number;
@@ -118,9 +124,9 @@ export interface SelectTeamOptions {
 export interface SelectTeamActions {
   back(): void;
   /**
-   * Create! (or, for an invitation, Accept!): starts the game with `team`
-   * (a civs.xml name). The app shows the "Creating" (or "Accepting")
-   * indicator meanwhile, and leaves for the games list once it's done; it
+   * Create! (or, for an invitation, Accept!, and for a random opponent,
+   * Search!): starts the game with `team` (a civs.xml name). The app shows
+   * the "Creating" (or "Accepting", or "Searching") indicator meanwhile, and leaves for the games list once it's done; it
    * answers with what to tell the player if it wasn't.
    */
   create(team: string): Promise<string | undefined>;
@@ -166,13 +172,18 @@ export function createSelectTeamScreen(
     find(".select-team-heading").textContent =
       `Invite ${opponent} to play again`;
     find(".select-team-create").textContent = "Rematch!";
+  } else if (opponent === null) {
+    // Type 1: titled as any new game, and their avatar unknown (index.html).
+    element.classList.add("random-opponent");
+    find(".select-team-heading").textContent = "Find a random opponent";
+    find(".select-team-create").textContent = "Search!";
   } else {
     find(".select-team-heading").textContent = `Start game with ${opponent}`;
   }
   const currentGames = find(".select-team-current-games");
   void options.currentGames.then((count) => {
     currentGames.textContent =
-      count === null
+      count === null || opponent === null
         ? ""
         : (invitation ? otherGamesText : currentGamesText)(count, opponent);
   });

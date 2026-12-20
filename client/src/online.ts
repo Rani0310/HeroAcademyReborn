@@ -6,7 +6,12 @@
 // refusal's code itself.
 import type { Rack } from "@heroacademy/rules";
 import { accessToken, type SignInDeps } from "./account.js";
-import { opponentTooManyGamesText, tooManyGamesText } from "./games.js";
+import {
+  failedToQueueText,
+  opponentJoinedText,
+  opponentTooManyGamesText,
+  tooManyGamesText,
+} from "./games.js";
 
 /** What talking to the server needs: fetch, its address, and the time (for renewing the token). */
 export type ServerDeps = Pick<SignInDeps, "fetch" | "server" | "now">;
@@ -51,7 +56,8 @@ export interface OnlineGame {
   id: string;
   /** Which of gameboards.xml's boards it's on. */
   board: number;
-  method: "custom";
+  /** "custom" for a game against a named opponent, "matchmade" for a random one. */
+  method: "custom" | "matchmade";
   createdAt: string;
   /** The seat whose turn it is. */
   turn: number;
@@ -73,6 +79,7 @@ export interface OnlineGame {
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
+  /** Both players - or only the player asking, while the game's waiting for a random opponent. */
   players: { seat: number; nickname: string; team: string | null }[];
 }
 
@@ -245,6 +252,39 @@ export function startOnlineGame(
 }
 
 /**
+ * How asking for a random opponent went: matched with one, in a game
+ * that's now going; or waiting for one, in a game with no opponent yet.
+ */
+export interface OpponentSearch {
+  status: "matched" | "queued";
+  game: OnlineGame;
+}
+
+/**
+ * Asks for a random opponent, the player fielding `team` (a civs.xml
+ * name): the original's Search! (matchmakeWorker). The server being out of
+ * reach, or failing, has its own words here (matchmakeFailed).
+ */
+export async function findRandomOpponent(
+  deps: ServerDeps,
+  team: string,
+): Promise<Answer<OpponentSearch>> {
+  const answer = await call(
+    deps,
+    "/matchmaking",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ team }),
+    },
+    (body) => body as OpponentSearch,
+  );
+  return !answer.ok && answer.message === FAILED_TO_CONNECT
+    ? { ...answer, message: failedToQueueText() }
+    : answer;
+}
+
+/**
  * Accepts the invitation to game `id`, playing `team` (a civs.xml name):
  * the original's Accept! (acceptGameWorker). The server deals the
  * player's rack from that team's deck.
@@ -276,6 +316,23 @@ export function declineOnlineGame(
     `/games/${encodeURIComponent(id)}/decline`,
     { method: "POST" },
     (body) => (body as { game: OnlineGame }).game,
+  );
+}
+
+/**
+ * Stops waiting in game `id` for a random opponent: ours, as the original
+ * couldn't. It's gone from the player's games - unless someone's joined it
+ * in time.
+ */
+export function cancelOnlineGame(
+  deps: ServerDeps,
+  id: string,
+): Promise<Answer<unknown>> {
+  return call(
+    deps,
+    `/games/${encodeURIComponent(id)}/cancel`,
+    { method: "POST" },
+    (body) => body,
   );
 }
 
@@ -322,6 +379,9 @@ async function call<T>(
   } | null;
   if (body?.error === "too-many-games") {
     return { ok: false, message: tooManyGamesText(), signedOut: false };
+  }
+  if (body?.error === "not-waiting") {
+    return { ok: false, message: opponentJoinedText(), signedOut: false };
   }
   if (body?.error === "opponent-too-many-games" && opponent !== undefined) {
     return {

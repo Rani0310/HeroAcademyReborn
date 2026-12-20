@@ -13,6 +13,8 @@ export type Route =
   | { screen: "create-game" }
   /** The team picker for a new game against `opponent` (the original's SelectTeamViewController). */
   | { screen: "new-game"; opponent: string }
+  /** The team picker for a game against a random opponent (the same screen, its type 1). */
+  | { screen: "random-opponent" }
   /** One of the player's games on the games server, its board opened (the original's gotoGame). */
   | { screen: "game"; id: string }
   /** The team picker answering the invitation to game `id` (the original's gotoAcceptScreen). */
@@ -51,6 +53,7 @@ export function routeFromSearch(search: string): Route {
   const screen = params.get("screen");
   if (screen === "games") return { screen: "games" };
   if (screen === "create-game") return { screen: "create-game" };
+  if (screen === "random-opponent") return { screen: "random-opponent" };
   const opponent = params.get("opponent");
   if (screen === "new-game" && opponent !== null) {
     return { screen: "new-game", opponent };
@@ -92,6 +95,9 @@ export function routeUrl(route: Route): string {
   if (route.screen === "home") return "index.html";
   if (route.screen === "games") return "index.html?screen=games";
   if (route.screen === "create-game") return "index.html?screen=create-game";
+  if (route.screen === "random-opponent") {
+    return "index.html?screen=random-opponent";
+  }
   if (route.screen === "new-game") {
     return `index.html?screen=new-game&opponent=${encodeURIComponent(route.opponent)}`;
   }
@@ -118,8 +124,8 @@ export function routeUrl(route: Route): string {
  * division it's in, a division up to the list of divisions, that list (and
  * the games and settings screens, and a match) to the home screen, and the
  * home screen has none. Create Game, a game's board and an invitation go
- * back to the games, the team picker to Create Game, and a rematch's to
- * the board of the game it's a rematch of (the original pushes it over
+ * back to the games, the team picker (for a named opponent or a random
+ * one) to Create Game, and a rematch's to the board of the game it's a rematch of (the original pushes it over
  * that board, and its Cancel pops back to it).
  */
 export function parentRoute(route: Route): Route | null {
@@ -132,7 +138,9 @@ export function parentRoute(route: Route): Route | null {
   ) {
     return { screen: "games" };
   }
-  if (route.screen === "new-game") return { screen: "create-game" };
+  if (route.screen === "new-game" || route.screen === "random-opponent") {
+    return { screen: "create-game" };
+  }
   if (
     route.screen === "games" ||
     route.screen === "settings" ||

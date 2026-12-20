@@ -7,7 +7,12 @@
 //   GET  /games/<id>          one of their games, with their own tiles
 //   POST /games/<id>/accept   accept its invitation: {"team": "<civ>"}
 //   POST /games/<id>/decline  decline its invitation
+//   POST /games/<id>/cancel   stop waiting in it for a random opponent
 //   POST /games/<id>/turn     take a turn: {"rack", "returned", "board"}
+//   POST /matchmaking         find a random opponent: {"team": "<civ>"}; a
+//                             game with whoever's waiting for one, or a
+//                             wait for the next to ask (the original's
+//                             Match/matchmake)
 //   GET  /players/<nickname>  look a player up before starting a game with
 //                             them, as the original's Create Game does
 //                             (Game/getUserRecordByNickname)
@@ -33,6 +38,8 @@ import {
   activeGameCount,
   dealOpening,
   declineGame,
+  cancelGame,
+  findOpponent,
   listGames,
   gamesVersion,
   playersOf,
@@ -46,6 +53,7 @@ import {
 
 export const GAMES_PATH = "/games";
 export const PLAYERS_PATH = "/players";
+export const MATCHMAKING_PATH = "/matchmaking";
 /** The most a request body may be: a new game's is a few dozen bytes. */
 export const MAX_BODY_BYTES = 16 * 1024;
 /** The most a turn's body may be: it carries the whole board, a few kilobytes. */
@@ -104,11 +112,12 @@ export interface GamesApiOptions {
   changes: EventEmitter;
 }
 
-/** Whether `url` is the API's: /games, or something under /games/ or /players/. */
+/** Whether `url` is the API's: /games, /matchmaking, or something under /games/ or /players/. */
 export function isApiRequest(url: string): boolean {
   const path = new URL(url, "http://localhost").pathname;
   return (
     path === GAMES_PATH ||
+    path === MATCHMAKING_PATH ||
     path.startsWith(`${GAMES_PATH}/`) ||
     path.startsWith(`${PLAYERS_PATH}/`)
   );
@@ -117,19 +126,26 @@ export function isApiRequest(url: string): boolean {
 /** What an API address asks for, or null for one under the API's paths that's nothing. */
 type ApiRoute =
   | { kind: "games" }
+  | { kind: "matchmaking" }
   | { kind: "game"; id: string }
-  | { kind: "accept" | "decline" | "turn"; id: string }
+  | { kind: "accept" | "decline" | "cancel" | "turn"; id: string }
   | { kind: "player"; nickname: string };
 
 /** `path`, one isApiRequest let through, as what it asks for. */
 function apiRoute(path: string): ApiRoute | null {
   if (path === GAMES_PATH) return { kind: "games" };
+  if (path === MATCHMAKING_PATH) return { kind: "matchmaking" };
   const [, top, item, answer, ...rest] = path.split("/");
   if (item === "" || rest.length > 0) return null;
   if (top === "games") {
-    // A game, or answering its invitation.
+    // A game, or something to do in it.
     if (answer === undefined) return { kind: "game", id: item };
-    if (answer === "accept" || answer === "decline" || answer === "turn") {
+    if (
+      answer === "accept" ||
+      answer === "decline" ||
+      answer === "cancel" ||
+      answer === "turn"
+    ) {
       return { kind: answer, id: item };
     }
     return null;
@@ -190,6 +206,15 @@ export function createGamesApi({
         409,
         "opponent-too-many-games",
         `${nickname} already has ${MAX_ACTIVE_GAMES} games going, the most a player can have.`,
+      );
+    // The original's tooManyGames answer (iOS 0x2bdc61). The game words it
+    // itself, from the original's string table by this code, so it follows
+    // the game's language; the message is only for logs.
+    const tooManyGames = () =>
+      refuse(
+        409,
+        "too-many-games",
+        `Already ${MAX_ACTIVE_GAMES} games going, the most a player can have.`,
       );
     const tell = (id: string) => tellPlayers(db, changes, id);
     const known = versionsKnownBy(changes);
@@ -277,6 +302,20 @@ export function createGamesApi({
         await answer(await declineGame(db, accountId, route.id), route.id);
         return;
       }
+      if (route.kind === "cancel") {
+        const result = await cancelGame(db, accountId, route.id);
+        if (result.ok) {
+          response.writeHead(204, { "cache-control": "no-store", ...cors });
+          response.end();
+          await tell(route.id);
+        } else if (result.problem === "no-such-game") {
+          refuse(404, "no-such-game", "That game isn't one of yours.");
+        } else {
+          // The game words it itself, by this code.
+          refuse(409, "not-waiting", "That game has its opponent already.");
+        }
+        return;
+      }
       if (request.method === "GET") {
         // The player's games and where they stand (gamesVersion) - or, with
         // `after`, once they've moved past that: at once if they have, as
@@ -329,7 +368,8 @@ export function createGamesApi({
         return;
       }
 
-      // Starting a game, accepting one's invitation, or taking a turn.
+      // Starting a game, finding a random opponent, accepting an
+      // invitation, or taking a turn.
       let body: unknown;
       try {
         body = JSON.parse(
@@ -399,6 +439,28 @@ export function createGamesApi({
         }
         return;
       }
+      if (route.kind === "matchmaking") {
+        if (typeof team !== "string") {
+          refuse(400, "bad-request", "Finding an opponent needs a team.");
+          return;
+        }
+        if (!data.teams.includes(team)) {
+          refuse(400, "no-such-team", "There's no team by that name.");
+          return;
+        }
+        const found = await findOpponent(
+          db,
+          accountId,
+          team,
+          pickBoard(data.boards),
+          dealOpening(data.decks.get(team)!, data.rackSize, random),
+        );
+        if (found.ok) {
+          send(201, { status: found.status, game: found.game });
+          await tell(found.game.id);
+        } else tooManyGames();
+        return;
+      }
       if (
         typeof opponent !== "string" ||
         typeof team !== "string" ||
@@ -432,14 +494,7 @@ export function createGamesApi({
       } else if (result.problem === "yourself") {
         refuse(409, "yourself", "You can't start a game with yourself.");
       } else if (result.problem === "too-many-games") {
-        // The original's tooManyGames answer (iOS 0x2bdc61). The game words
-        // it itself, from the original's string table by this code, so it
-        // follows the game's language; the message is only for logs.
-        refuse(
-          409,
-          "too-many-games",
-          `Already ${MAX_ACTIVE_GAMES} games going, the most a player can have.`,
-        );
+        tooManyGames();
       } else if (result.problem === "opponent-too-many-games") {
         opponentTooManyGames(opponent);
       } else {
