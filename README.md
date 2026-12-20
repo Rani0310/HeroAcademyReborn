@@ -822,11 +822,11 @@ against a jsdom environment set up by `src/test/test-setup.ts`.
   banner and the arrow over the action-point wheel - see "Winning and
   losing" below.
 - The player banners across the top: each side's ribbon in its team
-  colour, "You" and "Opponent", a bar for the side's crystals (their
-  combined health, moving with each crystal's own bar and pulsing red
-  below a quarter), and, while the board is touched, each side's
-  percentage - or, for a side with no crystals, how many units it has
-  left. See `re/README.md` "The player banners".
+  colour, its player's nickname in an online game ("You" and "Opponent"
+  in a challenge), a bar for the side's crystals (their combined health,
+  moving with each crystal's own bar and pulsing red below a quarter),
+  and, while the board is touched, each side's percentage - or, for a
+  side with no crystals, how many units it has left. See `re/README.md` "The player banners".
 - Touching the board shows every unit's health bar with the banners'
   numbers, and a tap on one of your own units or rack tiles leaves them
   up until the next touch ends, as in the original. See `re/README.md`

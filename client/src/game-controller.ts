@@ -2001,6 +2001,9 @@ export class GameController {
   #dealtDeck: string[] = [];
   /** The side the person at this board plays (see the constructor's options.player). */
   readonly #me: number;
+  /** The players' nicknames, on an online game's board (see the constructor's options.playerName). */
+  readonly #playerName: string | undefined;
+  readonly #opponentName: string | undefined;
   /**
    * The opponent's units waiting in their dock (see #dockUnits), by slot,
    * as a board loaded from their game left them: kept to send back
@@ -2159,9 +2162,14 @@ export class GameController {
       player?: number;
       /** The other side's civ, when it's known outright (an online game's) rather than recognised from the board. */
       opponentCivName?: string;
+      /** The two players' nicknames, for the banners (an online game's). Without them they read "You" and "Opponent". */
+      playerName?: string;
+      opponentName?: string;
     } = {},
   ) {
     this.#me = options.player ?? HUMAN_PLAYER;
+    this.#playerName = options.playerName;
+    this.#opponentName = options.opponentName;
     this.game = {
       board: { width: settings.boardWidth, height: settings.boardHeight },
       settings,
@@ -4379,9 +4387,12 @@ export class GameController {
       const lowSince = this.#poolLowWarnings.get(player);
       return {
         tint: color && colour ? tintedMask(color, colour) : null,
-        // A challenge's two sides (0x47d324): the human, and whoever
-        // they're up against.
-        name: lookupString(player === this.#me ? "You" : "Opponent"),
+        // The players' nicknames, or a challenge's two sides (0x47d324):
+        // the human, and whoever they're up against.
+        name:
+          player === this.#me
+            ? (this.#playerName ?? lookupString("You"))
+            : (this.#opponentName ?? lookupString("Opponent")),
         number: bannerNumber(
           this.#victoryPool(player),
           this.game.settings.useVictoryHealthPool,

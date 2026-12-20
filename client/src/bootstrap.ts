@@ -229,6 +229,9 @@ export interface GameOptions {
   player?: number;
   /** The other side's civ, for an online game (see GameController). */
   opponentCivName?: string;
+  /** The two players' nicknames, for an online game's banners (see GameController). */
+  playerName?: string;
+  opponentName?: string;
   /**
    * An online game's: which of its turns this is, from 1 (the first by
    * default), and whether the opponent still holds a unit that keeps them
@@ -411,6 +414,8 @@ export async function startGame(
             : "ready",
       player: options.player,
       opponentCivName: options.opponentCivName,
+      playerName: options.playerName,
+      opponentName: options.opponentName,
     },
   );
 

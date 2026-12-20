@@ -138,6 +138,8 @@ class FakeController {
     submit?: "ready" | "waiting";
     player?: number;
     opponentCivName?: string;
+    playerName?: string;
+    opponentName?: string;
   };
   /** start(), dealOpeningHand() and dealTiles(), in the order they were called. */
   readonly lifecycle: string[] = [];
@@ -572,6 +574,8 @@ test("an online game's board: played from the player's own side against the oppo
     matchBoard: 1,
     civName: "orcs",
     opponentCivName: "humans",
+    playerName: "Ada_99",
+    opponentName: "Bob-the-Brave",
     player: 1,
     tiles: { rack: ["axe"], deck: [] },
     lastTurn,
@@ -582,6 +586,10 @@ test("an online game's board: played from the player's own side against the oppo
   deepEqual(
     [game.options.player, game.options.opponentCivName, game.options.submit],
     [1, "humans", "waiting"],
+  );
+  deepEqual(
+    [game.options.playerName, game.options.opponentName],
+    ["Ada_99", "Bob-the-Brave"],
   );
   deepEqual(game.lifecycle, [
     "start",

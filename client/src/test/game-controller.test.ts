@@ -2474,6 +2474,8 @@ async function board(
     submit?: "ready" | "waiting";
     player?: number;
     opponentCivName?: string;
+    playerName?: string;
+    opponentName?: string;
   } = {},
 ) {
   let now = 1000;
@@ -14130,8 +14132,9 @@ async function bannerBoard(
   preplace: PreplacedUnit[] = WITH_CRYSTAL,
   over: Partial<GameSettings> = {},
   puzzleOver: Partial<PuzzleData> = {},
+  options: Parameters<typeof board>[6] = {},
 ) {
-  return board(preplace, over, puzzleOver, [], PLAYER_BANNER_ART);
+  return board(preplace, over, puzzleOver, [], PLAYER_BANNER_ART, [], options);
 }
 
 /** Both sides of the banners in `frame` - left (the human's), then right. */
@@ -14155,6 +14158,20 @@ test("the banners: the human's side is You, the other Opponent, in the strings t
     ok(banner.vsBadge, "the badge loaded");
     equal(banner.banner.naturalWidth, 318);
   });
+});
+
+test("an online game's banners name the two players, each on their own side, home or away", async () => {
+  const names = async (player: number) => {
+    const { frames } = await bannerBoard(
+      WITH_CRYSTAL,
+      {},
+      {},
+      { player, playerName: "Ada_99", opponentName: "Bob-the-Brave" },
+    );
+    return sidesOf(frames.at(-1)!).map((s) => s.name);
+  };
+  deepEqual(await names(0), ["Ada_99", "Bob-the-Brave"]);
+  deepEqual(await names(1), ["Bob-the-Brave", "Ada_99"]);
 });
 
 test("a puzzle that hides the player banner has none", async () => {
