@@ -434,11 +434,10 @@ export function createGamesApi({
           pickBoard(data.boards),
           dealOpening(data.decks.get(team)!, data.rackSize, random),
         );
-        if (!found.ok) tooManyGames();
-        else if (found.status === "matched") {
+        if (found.ok) {
           send(201, { status: found.status, game: found.game });
           await tell(found.game.id);
-        } else send(200, { status: found.status });
+        } else tooManyGames();
         return;
       }
       if (

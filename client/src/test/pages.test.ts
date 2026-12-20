@@ -197,11 +197,28 @@ test("the team picker's art, and every team's emblem civs.xml names, are files s
   }
 });
 
+test("the team picker's two avatars face each other, as the original's do: the opponent's is mirrored, a random one's too, and the player's isn't", () => {
+  const css = indexCss();
+  equal(css(".select-team-avatar.right", "transform"), "scaleX(-1)");
+  const random =
+    ".select-team-screen.random-opponent .select-team-avatar.right";
+  equal(css(random, "transform"), "");
+  equal(css(".select-team-avatar", "transform"), "");
+  equal(css(".select-team-avatar.left", "transform"), "");
+});
+
 test("the team picker shows a random opponent as the original's unknown avatar, as it's drawn: not coloured as a player's is", () => {
   const css = indexCss();
   const right = ".select-team-screen.random-opponent .select-team-avatar.right";
   match(css(right, "background-image"), /Avatars\/UnknownAvatar-hd\.jpg/);
   equal(css(`${right}::after`, "content"), "none");
+});
+
+test("a games-list row waiting for a random opponent has the original's unknown avatar, as it's drawn: not coloured as a player's is", () => {
+  const css = indexCss();
+  const unknown = ".games-opponent-avatar.unknown";
+  match(css(unknown, "background-image"), /Avatars\/UnknownAvatar-hd\.jpg/);
+  equal(css(`${unknown}::after`, "content"), "none");
 });
 
 test("every games-list row art games.ts can pick has its rule in index.html's styles, and it and the rest of the list's art are files serve.py serves", () => {

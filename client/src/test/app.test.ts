@@ -76,6 +76,7 @@ const PAGE = `
       <button class="games-back"></button>
       <button data-action="news"></button>
       <button class="games-create" data-action="create-game"></button>
+      <button class="games-quick" data-action="quick-game"></button>
       <div class="toast"></div>
     </div>
   </template>
@@ -886,6 +887,14 @@ const MATCHED_GAME = {
   ],
 };
 
+/** Ada's game still waiting for a random opponent. */
+const WAITING_GAME = {
+  ...MATCHED_GAME,
+  id: "g-10",
+  you: 0,
+  players: [{ seat: 0, nickname: "Ada_99", team: "humans" }],
+};
+
 /** Signed in on your games, through Create Game and Random Opponent to the team picker; `found` answers Search!, and `one` a fetch of a game. */
 async function openRandomPicker(
   found: () => Response | Promise<Response>,
@@ -909,7 +918,7 @@ async function openRandomPicker(
 const pressSearch = () =>
   (top().querySelector(".select-team-create") as HTMLElement).click();
 
-test("startApp: Random Opponent opens the team picker for one, asking the server nothing; Search! asks for one behind Searching, and with no one waiting goes back to your games, which say you're waiting - once", async () => {
+test("startApp: Random Opponent opens the team picker for one, asking the server nothing; Search! asks for one behind Searching, and with no one waiting goes back to your games, the new one among them, and no more said", async () => {
   let answer!: (response: Response) => void;
   const server = await openRandomPicker(
     () => new Promise((resolve) => (answer = resolve)),
@@ -938,23 +947,16 @@ test("startApp: Random Opponent opens the team picker for one, asking the server
         (server.requests[0]!.body as { team: string }).team,
       ),
     );
-    answer(Response.json({ status: "queued" }));
+    answer(
+      Response.json({ status: "queued", game: WAITING_GAME }, { status: 201 }),
+    );
     await settle();
     await settle();
     ok(!loadingShown());
     deepEqual(frame(), [`games "Ada_99's Games"`]);
-    // This page's string table has no entry for it.
-    const toast = () => top().querySelector(".toast")!;
-    equal(toast().textContent, "[You are now waiting for an opponent.]");
+    equal(server.requests.at(-1)!.url, "/games");
     equal(top().querySelectorAll(".games-game").length, 1);
-
-    // Off to Create Game and back: it isn't said again.
-    toast().textContent = "";
-    (top().querySelector("[data-action=create-game]") as HTMLElement).click();
-    await settle();
-    (top().querySelector(".create-game-back") as HTMLElement).click();
-    await settle();
-    equal(toast().textContent, "");
+    equal(top().querySelector(".toast")!.textContent, "");
   } finally {
     server.restore();
   }
@@ -962,22 +964,43 @@ test("startApp: Random Opponent opens the team picker for one, asking the server
   setSearch("");
 });
 
-test("startApp: Search! while already waiting says so on your games", async () => {
-  const server = await openRandomPicker(() =>
-    Response.json({ status: "already-queued" }),
+test("startApp: Quick Game opens the random opponent's team picker straight over your games, where Cancel goes back; tapping a game waiting for one says you are", async () => {
+  await startSignedIn("?screen=games", { id: "id-1", nickname: "Ada_99" });
+  const server = fakeGamesServer((_method, url) =>
+    url === "/games"
+      ? Response.json({ games: [WAITING_GAME] })
+      : Response.json({
+          game: WAITING_GAME,
+          tiles: { rack: ["knight"], deck: [] },
+          board: null,
+          opponentHolding: false,
+        }),
   );
   try {
-    pressSearch();
+    (top().querySelector("[data-action=quick-game]") as HTMLElement).click();
+    await settle();
+    deepEqual(frame(), [
+      `games "Ada_99's Games" (covered)`,
+      'new-game "Find a random opponent"',
+    ]);
+    equal(location.search, "?screen=random-opponent");
+    deepEqual(server.requests, []);
+    (top().querySelector(".select-team-cancel") as HTMLElement).click();
     await settle();
     await settle();
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+
+    (top().querySelector(".games-game") as HTMLElement).click();
+    await settle();
+    equal(server.requests.at(-1)!.url, `/games/${WAITING_GAME.id}`);
+    deepEqual(frame(), [`games "Ada_99's Games"`]);
+    equal(
+      top().querySelector(".toast")!.textContent,
+      "[You are already waiting for a random opponent.]",
+    );
   } finally {
     server.restore();
   }
-  deepEqual(frame(), [`games "Ada_99's Games"`]);
-  equal(
-    top().querySelector(".toast")!.textContent,
-    "[You are already waiting for a random opponent.]",
-  );
   clearStorage();
   setSearch("");
 });

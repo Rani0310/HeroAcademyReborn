@@ -956,6 +956,14 @@
       .games-opponent-avatar.away {
         --team-colour: rgb(234, 50, 50);
       }
+      /* Waiting for a random opponent, who they'll be isn't known: the
+         original's picture for that, in its own colours. */
+      .games-opponent-avatar.unknown {
+        background-image: url("HeroAcademySteam/data/UI/Avatars/UnknownAvatar-hd.jpg");
+      }
+      .games-opponent-avatar.unknown::after {
+        content: none;
+      }
 
       /* "Customize Your Team"'s picture, where a game's avatar goes, the
          200-pixel art shrunk to its box as an avatar is. */
@@ -1583,7 +1591,9 @@
          knight every player is for now, in the home side's Blue on the left
          and the away side's Red on the right (the original colours them
          blue and red when the players' own colours aren't known), drawn as
-         the games list's avatar is (.games-avatar). */
+         the games list's avatar is (.games-avatar). The opponent's is
+         mirrored, whoever they are, so the two face each other (viewDidLoad
+         scales it by -1, 1: iOS 0x2c0042). */
       .select-team-avatar {
         top: calc((41 * 2 + 30) * var(--u));
         width: calc(100 * var(--u));
@@ -1597,6 +1607,7 @@
       }
       .select-team-avatar.right {
         left: calc((32 + 408 * 2) * var(--u));
+        transform: scaleX(-1);
         --team-colour: rgb(234, 50, 50);
       }
       /* Answering an invitation, the player is the away side, red, and the

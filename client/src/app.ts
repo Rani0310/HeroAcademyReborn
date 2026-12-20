@@ -25,7 +25,6 @@ import {
   FAILED_TO_RETRIEVE,
   matchEnding,
   openRoute,
-  queuedText,
 } from "./games.js";
 import { createCreateGameScreen } from "./create-game.js";
 import {
@@ -171,8 +170,6 @@ export function startApp(
       return answer.message;
     });
 
-  /** What the games list is to tell the player once it's back up: they're waiting for an opponent. */
-  let notice: string | undefined;
   /** The game the games list is to open once it's back up: one they've just been matched in. */
   let matched: string | null = null;
 
@@ -180,9 +177,9 @@ export function startApp(
    * Search!: finds a random opponent behind "Searching", for the player's
    * `team`, then goes back to the games list - which, as the original
    * does, opens the game if there was one waiting (matchmadeGameCreated),
-   * or says they're now waiting (matchmakeQueued, matchmakeAlreadyQueued:
-   * alerts in the original, over the picker until they're dismissed). Or
-   * answers with what went wrong.
+   * or has the one that's now waiting among the others, which says it all:
+   * the original's alert for it (matchmakeQueued) is left out, the user's
+   * call (2026-12-20). Or answers with what went wrong.
    */
   const searchForOpponent = async (
     team: string,
@@ -197,7 +194,6 @@ export function startApp(
     }
     const search = answer.value;
     if (search.status === "matched") matched = search.game.id;
-    else notice = queuedText(search.status === "already-queued");
     void stack.backTo({ screen: "games" });
     return undefined;
   };
@@ -359,6 +355,7 @@ export function startApp(
       {
         back: () => void stack.back(),
         createGame: () => void stack.push({ screen: "create-game" }),
+        quickGame: () => void stack.push({ screen: "random-opponent" }),
         loadGames: async () => {
           // The indicator's label comes out of the string table, which
           // loads with the menu.
@@ -376,10 +373,7 @@ export function startApp(
             if (answer.signedOut) return answer.message;
           }
           if (!answer.ok || !civs) return FAILED_TO_RETRIEVE;
-          const said = notice;
-          notice = undefined;
           return {
-            notice: said,
             games: answer.value,
             symbols: new Map(
               [...civs.values()].map((civ) => [

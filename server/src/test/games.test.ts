@@ -9,6 +9,7 @@ import {
   declineGame,
   findGame,
   findOpponent,
+  gamesVersion,
   listGames,
   openGame,
   startGame,
@@ -54,7 +55,6 @@ describe("games", () => {
   beforeEach(async () => {
     await db.query("DELETE FROM game_players");
     await db.query("DELETE FROM games");
-    await db.query("DELETE FROM matchmaking_queue");
   });
 
   after(async () => {
@@ -404,23 +404,27 @@ describe("games", () => {
 
   describe("findOpponent", () => {
     const BOBS: Tiles = { rack: ["orc", "axe", null], deck: ["witch"] };
-    const queue = async () =>
-      (await db.query("SELECT account_id, team FROM matchmaking_queue")).rows;
+    const find = async (account: Account, team = "humans", tiles = TILES) => {
+      const found = await findOpponent(db, account.id, team, 1, tiles);
+      assert.ok(found.ok);
+      return found;
+    };
+    /** Sets game `id` back to have been made `ago`. */
+    const backdate = (id: string, ago: string) =>
+      db.query(
+        "UPDATE games SET created_at = now() - $2::interval WHERE id = $1",
+        [id, ago],
+      );
 
-    it("has the first to ask wait, and starts a game between them and the next: the one who waited in seat 0, the other in seat 1 with the first turn, each with the team they picked and the tiles dealt them - and no one waiting any more", async () => {
-      assert.deepEqual(await findOpponent(db, ada.id, "humans", 1, TILES), {
-        ok: true,
-        status: "queued",
-      });
-      assert.deepEqual(await queue(), [{ account_id: ada.id, team: "humans" }]);
-      assert.deepEqual(await listGames(db, ada.id), []);
-
-      const found = await findOpponent(db, bob.id, "orcs", 5, BOBS);
-      assert.ok(found.ok && found.status === "matched");
-      const { id, createdAt, ...game } = found.game;
+    it("has the first to ask wait, in a game of their list with no opponent yet, and puts the next in it: the one who waited in seat 0, the other in seat 1 with the first turn, each with the team they picked and the tiles dealt them, on the board it waited on", async () => {
+      const queued = await findOpponent(db, ada.id, "humans", 1, TILES);
+      assert.ok(queued.ok);
+      assert.equal(queued.status, "queued");
+      const { id, createdAt, ...waiting } = queued.game;
       assert.ok(Math.abs(createdAt.getTime() - Date.now()) < 60_000);
-      assert.deepEqual(game, {
-        board: 5,
+      const adasSeat = { seat: 0, nickname: "Ada_99", team: "humans" };
+      const game = {
+        board: 1,
         method: "matchmade",
         turn: 1,
         turnCount: 0,
@@ -428,32 +432,47 @@ describe("games", () => {
         complete: false,
         outcome: null,
         winner: null,
+        you: 0,
+        players: [adasSeat],
+      };
+      assert.deepEqual(waiting, game);
+      assert.deepEqual(await listGames(db, ada.id), [queued.game]);
+      assert.deepEqual(await openGame(db, ada.id, id, KEEPS), {
+        game: queued.game,
+        tiles: TILES,
+        board: null,
+        opponentHolding: false,
+      });
+      const before = await gamesVersion(db, ada.id);
+
+      const found = await findOpponent(db, bob.id, "orcs", 5, BOBS);
+      assert.ok(found.ok);
+      assert.equal(found.status, "matched");
+      const { createdAt: _, ...matched } = found.game;
+      assert.deepEqual(matched, {
+        ...game,
+        id,
         you: 1,
         players: [
-          { seat: 0, nickname: "Ada_99", team: "humans" },
+          adasSeat,
           { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
         ],
       });
+      assert.deepEqual(await listGames(db, ada.id), [
+        { ...found.game, you: 0 },
+      ]);
+      assert.ok((await gamesVersion(db, ada.id)) > before);
       assert.deepEqual((await openGame(db, ada.id, id, KEEPS))!.tiles, TILES);
       assert.deepEqual((await openGame(db, bob.id, id, KEEPS))!.tiles, BOBS);
-      assert.deepEqual(await queue(), []);
 
       // The next to ask waits for someone new.
-      assert.deepEqual(await findOpponent(db, cy.id, "orcs", 0, BOBS), {
-        ok: true,
-        status: "queued",
-      });
+      const next = await find(cy);
+      assert.equal(next.status, "queued");
+      assert.notEqual(next.game.id, id);
     });
 
-    it("starts a game that's played like any other: the player matched takes the first turn, and there's no invitation to answer", async () => {
-      await findOpponent(db, ada.id, "humans", 1, TILES);
-      const found = await findOpponent(db, bob.id, "orcs", 5, BOBS);
-      assert.ok(found.ok && found.status === "matched");
-      const { id } = found.game;
-      assert.deepEqual(await declineGame(db, bob.id, id), {
-        ok: false,
-        problem: "not-invited",
-      });
+    it("starts a game that's played like any other: the player matched takes the first turn, and there's no invitation to answer; till then it's no one's turn to take", async () => {
+      const { id } = (await find(ada)).game;
       const turn = {
         rack: BOBS.rack,
         returned: [],
@@ -465,33 +484,70 @@ describe("games", () => {
         },
         actions: [],
       };
-      const early = await takeTurn(db, ada.id, id, turn, DATA, makeRng(1));
-      assert.deepEqual(early, { ok: false, problem: "not-your-turn" });
+      const adasTurn = () => takeTurn(db, ada.id, id, turn, DATA, makeRng(1));
+      const notYours = { ok: false, problem: "not-your-turn" };
+      const notInvited = { ok: false, problem: "not-invited" };
+      assert.deepEqual(await adasTurn(), notYours);
+      assert.deepEqual(await declineGame(db, ada.id, id), notInvited);
+      assert.equal((await find(bob, "orcs", BOBS)).game.id, id);
+      assert.deepEqual(await declineGame(db, bob.id, id), notInvited);
+      assert.deepEqual(await adasTurn(), notYours);
       const taken = await takeTurn(db, bob.id, id, turn, DATA, makeRng(1));
       assert.ok(taken.ok);
       assert.equal(taken.game.turn, 0);
       assert.equal(taken.game.complete, false);
     });
 
-    it("never matches a player with themselves: asking again while waiting, they go on waiting with the team they first picked", async () => {
-      await findOpponent(db, ada.id, "humans", 1, TILES);
-      assert.deepEqual(await findOpponent(db, ada.id, "orcs", 1, BOBS), {
-        ok: true,
-        status: "already-queued",
-      });
-      assert.deepEqual(await queue(), [{ account_id: ada.id, team: "humans" }]);
-      assert.deepEqual(await listGames(db, ada.id), []);
+    it("lets a player wait for any number at once, never matched with themselves, each with its own team; the next to ask join the one that's waited longest, one each, and join none of their own", async () => {
+      const first = await find(ada, "humans");
+      const second = await find(ada, "orcs");
+      const third = await find(ada, "humans");
+      for (const { status } of [first, second, third]) {
+        assert.equal(status, "queued");
+      }
+      assert.equal((await listGames(db, ada.id)).length, 3);
+      await backdate(first.game.id, "1 hour");
+      await backdate(second.game.id, "3 hours");
+      await backdate(third.game.id, "2 hours");
+
+      const bobs = await find(bob, "orcs");
+      assert.equal(bobs.status, "matched");
+      assert.equal(bobs.game.id, second.game.id);
+      assert.equal(bobs.game.players[0]!.team, "orcs");
+      // Cyrano's own wait, the longest of all, isn't one he can join.
+      const cys = await find(cy);
+      assert.equal(cys.game.id, third.game.id);
+      assert.equal((await find(cy)).game.id, first.game.id);
+      const waiting = await find(cy);
+      assert.equal(waiting.status, "queued");
+      await backdate(waiting.game.id, "9 hours");
+      const other = await find(cy);
+      assert.equal(other.status, "queued");
+      assert.equal((await find(bob)).game.id, waiting.game.id);
+      assert.equal((await find(ada)).game.id, other.game.id);
     });
 
-    it("counts waiting as a game going: a player with 50 can't ask, matched or not; one with 49 can, and then has no room for another, theirs or anyone's, until the match comes", async () => {
+    it("joins no game that isn't waiting for one: not an invitation, nor one that's over", async () => {
+      await started(ada, "Bob-the-Brave");
+      const over = await find(ada);
+      await db.query(
+        "UPDATE games SET is_complete = true, ended_at = now() WHERE id = $1",
+        [over.game.id],
+      );
+      assert.equal((await find(cy)).status, "queued");
+    });
+
+    it("counts each one waiting as a game going: a player with 50 can't ask, even to be matched, nor start another or be invited; their match still comes", async () => {
       const tooMany = { ok: false, problem: "too-many-games" };
-      for (let i = 0; i < MAX_ACTIVE_GAMES - 1; i++) {
+      for (let i = 0; i < MAX_ACTIVE_GAMES - 2; i++) {
         await started(ada, "Bob-the-Brave");
       }
-      assert.deepEqual(await findOpponent(db, ada.id, "humans", 1, TILES), {
-        ok: true,
-        status: "queued",
-      });
+      await find(ada);
+      const last = await find(ada);
+      assert.equal(last.status, "queued");
+      const ask = (account: Account) =>
+        findOpponent(db, account.id, "humans", 1, TILES);
+      assert.deepEqual(await ask(ada), tooMany);
       assert.deepEqual(
         await startGame(db, ada.id, "Cyrano", "humans", 0, TILES),
         tooMany,
@@ -500,29 +556,19 @@ describe("games", () => {
         await startGame(db, cy.id, "Ada_99", "humans", 0, TILES),
         { ok: false, problem: "opponent-too-many-games" },
       );
-      // Cyrano's match is Ada's 50th; with it she can't ask again, and nor
-      // can Bob be matched, once he's 50 too.
-      const found = await findOpponent(db, cy.id, "orcs", 0, BOBS);
-      assert.ok(found.ok && found.status === "matched");
-      assert.equal((await listGames(db, ada.id)).length, MAX_ACTIVE_GAMES);
-      assert.deepEqual(
-        await findOpponent(db, ada.id, "humans", 1, TILES),
-        tooMany,
-      );
+      // Bob, with 50 too, isn't matched with either of them.
       await started(bob, "Cyrano");
-      await findOpponent(db, cy.id, "orcs", 0, BOBS);
-      assert.deepEqual(
-        await findOpponent(db, bob.id, "humans", 1, TILES),
-        tooMany,
-      );
-      assert.deepEqual(await queue(), [{ account_id: cy.id, team: "orcs" }]);
+      await started(bob, "Cyrano");
+      assert.deepEqual(await ask(bob), tooMany);
+      assert.equal((await find(cy)).status, "matched");
+      assert.equal((await listGames(db, ada.id)).length, MAX_ACTIVE_GAMES);
+      assert.deepEqual(await ask(ada), tooMany);
     });
 
-    it("finds opponents one at a time: its lock is taken before it looks for who's waiting, then both players' account rows are held, in id order, before the count", async () => {
+    it("finds opponents one at a time: its lock is taken first, then the player's account row is held, before the count and the look for who's waiting", async () => {
       // Two asking at once must not both find no one waiting. PGlite is a
       // single Postgres session, so it can't show one waiting for the
       // other; this pins that the locks are taken, and when.
-      await findOpponent(db, ada.id, "humans", 1, TILES);
       const seen: { text: string; params?: unknown[] }[] = [];
       const recording: Database = {
         ...db,
@@ -541,12 +587,12 @@ describe("games", () => {
         text: "SELECT pg_advisory_xact_lock($1)",
         params: [8_430_002],
       });
-      assert.match(seen[1]!.text, /FROM matchmaking_queue$/);
-      assert.deepEqual(seen[2], {
-        text: "SELECT 1 FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
-        params: [bob.id, ada.id],
+      assert.deepEqual(seen[1], {
+        text: "SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE",
+        params: [bob.id],
       });
-      assert.match(seen[3]!.text, /^SELECT count\(\*\)/);
+      assert.match(seen[2]!.text, /^SELECT count\(\*\)/);
+      assert.match(seen[3]!.text, /^UPDATE games SET created_at/);
     });
   });
 
@@ -1231,6 +1277,25 @@ describe("games", () => {
     it("gives a player a week to take their turn, and keeps a finished game a month", () => {
       assert.equal(TURN_TIME_LIMIT, "7 days");
       assert.equal(FINISHED_KEPT_FOR, "30 days");
+    });
+
+    it("leaves a game waiting for a random opponent waiting, however long it's been; matched, its first turn has the whole week from then", async () => {
+      const ask = async (account: Account) => {
+        const found = await findOpponent(db, account.id, "humans", 1, TILES);
+        assert.ok(found.ok);
+        return found.game;
+      };
+      const { id } = await ask(ada);
+      await backdate(id, { created_at: "60 days" });
+      assert.deepEqual(await sweepGames(db), []);
+      assert.equal((await findGame(db, ada.id, id))!.complete, false);
+
+      const matched = await ask(bob);
+      assert.equal(matched.id, id);
+      assert.ok(justNow(matched.createdAt));
+      assert.deepEqual(await sweepGames(db), []);
+      await backdate(id, { created_at: "7 days 1 minute" });
+      assert.deepEqual(await sweepGames(db), [id]);
     });
 
     it("times out a game whose turn has gone untaken for a week since the last one: it's over, lost by the player whose turn it was, for both of them - and says it timed it out", async () => {

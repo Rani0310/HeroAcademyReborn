@@ -201,6 +201,20 @@ export const MIGRATIONS: readonly string[] = [
      deck jsonb NOT NULL,
      queued_at timestamptz NOT NULL DEFAULT now()
    );`,
+  // 15: waiting for a random opponent is a game with no one in seat 1 yet
+  // (games.ts's findOpponent), so a player can have any number of them,
+  // among their games. Whoever was waiting in step 14's table goes on
+  // waiting, on the first board.
+  `WITH waits AS (
+     SELECT gen_random_uuid()::text AS id, * FROM matchmaking_queue
+   ), made AS (
+     INSERT INTO games (id, board, creation_method, current_turn_player,
+                        created_at)
+     SELECT id, 0, 'matchmade', 1, queued_at FROM waits
+   )
+   INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
+   SELECT id, 0, account_id, team, rack, deck FROM waits;
+   DROP TABLE matchmaking_queue;`,
 ];
 
 /**

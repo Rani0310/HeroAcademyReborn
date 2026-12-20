@@ -13,12 +13,13 @@ import {
   matchEnding,
   NOT_BUILT,
   openRoute,
-  queuedText,
+  opponentIn,
   rowArt,
   SECTION_LABELS,
   sectionOf,
   shapeOf,
   statusText,
+  stillWaitingText,
   timeAgo,
   TOLD_GAMES_TICK_MS,
   UNKNOWN_SYMBOL,
@@ -112,6 +113,7 @@ function gamesScreen() {
   const sounds: string[] = [];
   let backed = 0;
   let created = 0;
+  let quick = 0;
   const fetches: ((answer: GamesList | string) => void)[] = [];
   /** Each game asked to be opened, and how to answer it. */
   const opens: { id: string; answer: (problem?: string) => void }[] = [];
@@ -121,6 +123,7 @@ function gamesScreen() {
     {
       back: () => backed++,
       createGame: () => created++,
+      quickGame: () => quick++,
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
       openGame: (id) =>
         new Promise((resolve) => opens.push({ id, answer: resolve })),
@@ -151,6 +154,7 @@ function gamesScreen() {
     opens,
     backed: () => backed,
     created: () => created,
+    quick: () => quick,
     find,
     findAll,
     sections,
@@ -799,25 +803,7 @@ test("createGamesScreen: games that couldn't be fetched say why, and leave the l
   screen.dispose!();
 });
 
-test("createGamesScreen: a notice that comes with the games is said once they're up; games with none say nothing", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
-  const { screen, fetches, find, findAll } = gamesScreen();
-  screen.onShow();
-  fetches[0]!({ games: [], symbols: SYMBOLS });
-  await Promise.resolve();
-  await Promise.resolve();
-  equal(find(".toast").textContent, "");
-  screen.onShow();
-  fetches[1]!({ games: [game()], symbols: SYMBOLS, notice: "Well met." });
-  await Promise.resolve();
-  await Promise.resolve();
-  equal(find(".toast").textContent, "Well met.");
-  ok(find(".toast").classList.contains("visible"));
-  equal(findAll(".games-game").length, 1);
-  screen.dispose!();
-});
-
-test("queuedText, failedToQueueText: the original's alerts, out of its own string table", async () => {
+test("stillWaitingText, failedToQueueText: the original's alerts, out of its own string table", async () => {
   const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
   const restore = mockFetch({
     [table]: {
@@ -829,8 +815,7 @@ test("queuedText, failedToQueueText: the original's alerts, out of its own strin
   });
   await loadStrings(table);
   restore();
-  equal(queuedText(false), "You are now waiting for an opponent.");
-  equal(queuedText(true), "You are already waiting for a random opponent.");
+  equal(stillWaitingText(), "You are already waiting for a random opponent.");
   equal(
     failedToQueueText(),
     "Failed to queue you for matchmaking.  Please try again later.",
@@ -868,7 +853,6 @@ test("createGamesScreen: the header's and the list's other buttons say they aren
   await Promise.resolve();
   const expected = [
     [".games-news", "News isn't built yet."],
-    [".games-quick", "Quick games aren't built yet."],
     [
       ".games-start-button.facebook",
       "Challenging Facebook friends isn't built yet.",
@@ -965,6 +949,64 @@ test("createGamesScreen: what stops a game opening, said after the screen is gon
   equal(find(".toast").textContent, "");
 });
 
+test("openRoute, opponentIn: a game still waiting for a random opponent has none, and opens nowhere: the original's words for waiting already", () => {
+  const players = [{ seat: 0, nickname: "Ada_99", team: "orcs" }];
+  const waiting = game({ method: "matchmade", turn: 1, players });
+  equal(opponentIn(waiting), undefined);
+  equal(
+    openRoute({ game: waiting, tiles: { rack: ["axe"], deck: [] } }),
+    stillWaitingText(),
+  );
+  equal(opponentIn(game())!.nickname, "Bob-the-Brave");
+  equal(opponentIn(game({ you: 1 }))!.nickname, "Ada_99");
+});
+
+test("createGamesScreen: each game waiting for a random opponent has its row under Waiting - no name, team or colour of anyone's - till the opponent's found", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  const { screen, fetches, opens, find, findAll } = gamesScreen();
+  const players = [{ seat: 0, nickname: "Ada_99", team: "orcs" }];
+  const waiting = (id: string) =>
+    game({ id, method: "matchmade", turn: 1, players });
+  screen.onShow!();
+  screen.onShown!();
+  fetches[0]!({ games: [waiting("g-1"), waiting("g-2")], symbols: SYMBOLS });
+  await settle();
+  const section = findAll(".games-section")[1]!;
+  equal(section.querySelector(".games-tab-label")!.textContent, "Waiting");
+  const rows = [...section.querySelectorAll<HTMLElement>(".games-game")];
+  deepEqual(
+    rows.map((row) => row.dataset.game),
+    ["g-1", "g-2"],
+  );
+  for (const row of rows) {
+    const text = (selector: string) => row.querySelector(selector)!.textContent;
+    const src = (selector: string) =>
+      row.querySelector(selector)!.getAttribute("src");
+    equal(text(".games-status"), "impatiently awaiting");
+    equal(text(".games-opponent"), "Random Opponent");
+    equal(text(".games-last-move"), "Last move: none yet");
+    equal(src(".games-symbol.local"), SYMBOLS.get("orcs"));
+    equal(src(".games-symbol.remote"), UNKNOWN_SYMBOL);
+    ok(row.querySelector(".games-opponent-avatar.unknown"));
+    ok(!row.querySelector(".home, .away"));
+  }
+  rows[1]!.click();
+  equal(opens[0]!.id, "g-2");
+
+  // Bob turns up for the second.
+  const bob = { seat: 1, nickname: "Bob-the-Brave", team: "humans" };
+  const matched = { ...waiting("g-2"), players: [...players, bob] };
+  screen.showGames([matched, waiting("g-1")]);
+  mock.timers.tick(TOLD_GAMES_TICK_MS);
+  deepEqual(
+    findAll(".games-opponent").map((name) => name.textContent),
+    ["Bob-the-Brave", "Random Opponent"],
+  );
+  ok(find(".games-opponent-avatar.away"));
+  screen.onHide!();
+  screen.dispose!();
+});
+
 test("openRoute: a game still going goes to its board - to play on the player's turn, to look at on the opponent's - once they've a team, as does a won game; an invitation they haven't answered, to the team picker; a declined or timed-out game, nowhere yet", () => {
   const tiles = { rack: ["axe"], deck: [] };
   for (const turn of [0, 1]) {
@@ -1046,7 +1088,7 @@ test('createGamesScreen: the header\'s Create Game, "Create Your First Game" and
   screen.dispose!();
 });
 
-test("createGamesScreen: with 50 games going on the list - either side's turn - Create Game says there are too many in its place, in the original's words out of its string table, with the press sound; finished ones don't count", async () => {
+test("createGamesScreen: with 50 games going on the list - either side's turn, or waiting for a random opponent - Create Game and Quick Game say there are too many in their place, in the original's words out of its string table, with the press sound; finished ones don't count", async () => {
   // The game's own table, read off the disk, so its key is seen to be
   // there.
   const table = "HeroAcademySteam/itactics/en.lproj/Localizable.strings";
@@ -1060,10 +1102,14 @@ test("createGamesScreen: with 50 games going on the list - either side's turn - 
   });
   await loadStrings(table);
   restore();
-  const { screen, sounds, created, fetches, find } = gamesScreen();
+  const { screen, sounds, created, quick, fetches, find } = gamesScreen();
   const games = (going: number) => [
     ...Array.from({ length: going }, (_, i) =>
-      game({ id: `going-${i}`, turn: i % 2 }),
+      game({
+        id: `going-${i}`,
+        turn: i % 2,
+        players: game().players.slice(0, i === 1 ? 1 : 2),
+      }),
     ),
     game({ id: "over", complete: true, outcome: "won", winner: 0 }),
   ];
@@ -1072,14 +1118,23 @@ test("createGamesScreen: with 50 games going on the list - either side's turn - 
   await settle();
   find(".games-create").click();
   equal(created(), 1);
+  equal(quick(), 0);
+  find(".games-quick").click();
+  equal(created(), 1);
+  equal(quick(), 1);
   equal(find(".toast").textContent, "");
 
   screen.onShow!();
   fetches[1]!({ games: games(50), symbols: SYMBOLS });
   await settle();
-  for (const selector of [".games-create", ".games-start-button.create"]) {
+  for (const selector of [
+    ".games-create",
+    ".games-start-button.create",
+    ".games-quick",
+  ]) {
     find(selector).click();
     equal(created(), 1, selector);
+    equal(quick(), 1, selector);
     equal(
       find(".toast").textContent,
       "You may only have 50 active games at a time.  Finish off some of your opponents first!",
@@ -1087,7 +1142,7 @@ test("createGamesScreen: with 50 games going on the list - either side's turn - 
     );
     ok(find(".toast").classList.contains("visible"), selector);
   }
-  deepEqual(sounds, Array(3).fill("sound/Generic_Push_Button.mp3"));
+  deepEqual(sounds, Array(5).fill("sound/Generic_Push_Button.mp3"));
   screen.dispose!();
 });
 
@@ -1109,6 +1164,7 @@ test("createGamesScreen: how long ago things were is reckoned from the clock, by
     {
       back: () => {},
       createGame: () => {},
+      quickGame: () => {},
       loadGames: () => new Promise((resolve) => fetches.push(resolve)),
       openGame: async () => undefined,
     },

@@ -419,11 +419,10 @@ test("lookUpPlayer, startOnlineGame: an opponent with too many games going is th
   });
 });
 
-test("findRandomOpponent: posts the team as JSON, and answers with the game matched, or that the player's waiting", async () => {
+test("findRandomOpponent: posts the team as JSON, and answers with the game matched, or the one that's waiting", async () => {
   const answers = [
     { status: "matched", game: { id: "g-1" } },
-    { status: "queued" },
-    { status: "already-queued" },
+    { status: "queued", game: { id: "g-2" } },
   ];
   for (const body of answers) {
     rememberTokens(TOKENS);

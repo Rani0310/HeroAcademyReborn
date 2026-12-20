@@ -78,6 +78,7 @@ export interface OnlineGame {
   winner: number | null;
   /** The asking player's own seat. */
   you: number;
+  /** Both players - or only the player asking, while the game's waiting for a random opponent. */
   players: { seat: number; nickname: string; team: string | null }[];
 }
 
@@ -251,11 +252,12 @@ export function startOnlineGame(
 
 /**
  * How asking for a random opponent went: matched with one, in a game
- * that's already going; or waiting for one, from now or from before.
+ * that's now going; or waiting for one, in a game with no opponent yet.
  */
-export type OpponentSearch =
-  | { status: "matched"; game: OnlineGame }
-  | { status: "queued" | "already-queued" };
+export interface OpponentSearch {
+  status: "matched" | "queued";
+  game: OnlineGame;
+}
 
 /**
  * Asks for a random opponent, the player fielding `team` (a civs.xml

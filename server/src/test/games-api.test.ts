@@ -182,7 +182,6 @@ describe("the games API", () => {
     picks = [];
     await db.query("DELETE FROM game_players");
     await db.query("DELETE FROM games");
-    await db.query("DELETE FROM matchmaking_queue");
   });
 
   afterEach(() => mock.restoreAll());
@@ -401,32 +400,52 @@ describe("the games API", () => {
       body: JSON.stringify(body),
     });
 
-  it("finds a random opponent: the first to ask waits, and goes on waiting; the next is matched with them, both hearing of the game at once, with a board picked and a rack dealt each from their own team's deck", async () => {
+  it("finds a random opponent: the first to ask waits, for as many as they ask for, hearing of each at once; the next is matched with one, both hearing of the game at once, with a board picked and a rack dealt each from their own team's deck", async () => {
+    const soon = () => new Promise((resolve) => setTimeout(resolve, 50));
+    const heard = call("/games?after=0", ada);
+    await soon();
+    let asked = Date.now();
     const queued = await find(ada, { team: "humans" });
-    assert.equal(queued.status, 200);
-    assert.deepEqual(queued.body, { status: "queued" });
+    assert.equal(queued.status, 201);
+    assert.equal(queued.body.status, "queued");
+    const waiting = queued.body.game;
+    assert.equal(waiting.board, 4);
+    assert.equal(picks.at(-1), 7);
+    assert.deepEqual(waiting.players, [
+      { seat: 0, nickname: "Ada_99", team: "humans" },
+    ]);
+    assert.deepEqual((await heard).body.games, [waiting]);
+    assert.ok(Date.now() - asked < 1000, "as soon as it's waiting");
     const again = await find(ada, { team: "humans" });
-    assert.equal(again.status, 200);
-    assert.deepEqual(again.body, { status: "already-queued" });
+    assert.equal(again.status, 201);
+    assert.equal(again.body.status, "queued");
+    const { games, version } = (await call("/games?after=0", ada)).body;
+    assert.deepEqual(
+      games.map((one: { id: string }) => one.id).sort(),
+      [waiting.id, again.body.game.id].sort(),
+    );
 
-    const adas = call("/games?after=0", ada);
+    const adas = call(`/games?after=${version}`, ada);
     const bobs = call("/games?after=0", bob);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const asked = Date.now();
+    await soon();
+    asked = Date.now();
     const matched = await find(bob, { team: "orcs" });
     assert.equal(matched.status, 201);
     const { status, game } = matched.body;
     assert.equal(status, "matched");
     assert.equal(game.method, "matchmade");
+    assert.equal(game.id, waiting.id);
     assert.equal(game.board, 4);
-    assert.equal(picks.at(-1), 7);
     assert.equal(game.you, 1);
     assert.equal(game.turn, 1);
     assert.deepEqual(game.players, [
       { seat: 0, nickname: "Ada_99", team: "humans" },
       { seat: 1, nickname: "Bob-the-Brave", team: "orcs" },
     ]);
-    assert.deepEqual((await adas).body.games, [{ ...game, you: 0 }]);
+    assert.deepEqual((await adas).body.games, [
+      { ...game, you: 0 },
+      again.body.game,
+    ]);
     assert.deepEqual((await bobs).body.games, [game]);
     assert.ok(Date.now() - asked < 1000, "as soon as they're matched");
     for (const [account, team] of [
@@ -442,7 +461,7 @@ describe("the games API", () => {
     }
   });
 
-  it("refuses to find an opponent without one of civs.xml's teams, for a player with 50 games going (by its code: the game words it), or for no one signed in, queueing nobody", async () => {
+  it("refuses to find an opponent without one of civs.xml's teams, for a player with 50 games going (by its code: the game words it), or for no one signed in, starting nothing", async () => {
     for (const [body, error] of [
       [{}, "bad-request"],
       [{ team: 3 }, "bad-request"],
@@ -454,16 +473,14 @@ describe("the games API", () => {
       assert.equal(refused.body.error, error, JSON.stringify(body));
     }
     assert.equal((await find(null, { team: "humans" })).status, 401);
+    assert.deepEqual((await call("/games", ada)).body.games, []);
     for (let i = 0; i < 50; i++) {
       await start(ada, { opponent: "Bob-the-Brave", team: "humans" });
     }
     const tooMany = await find(ada, { team: "humans" });
     assert.equal(tooMany.status, 409);
     assert.equal(tooMany.body.error, "too-many-games");
-    assert.deepEqual(
-      (await db.query("SELECT * FROM matchmaking_queue")).rows,
-      [],
-    );
+    assert.equal((await call("/games", ada)).body.games.length, 50);
   });
 
   it("refuses a team that isn't one of civs.xml's, and requests that aren't a new game, starting nothing", async () => {

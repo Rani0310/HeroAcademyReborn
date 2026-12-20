@@ -57,7 +57,8 @@ export interface Game {
   you: number;
   /**
    * Seat 0 started the game, or was waiting for an opponent; seat 1 was
-   * invited, or was matched with them, and moves first.
+   * invited, or was matched with them, and moves first. Only seat 0's is
+   * here while the game's still waiting for a random opponent.
    */
   players: GamePlayer[];
 }
@@ -189,30 +190,30 @@ export async function startGame(
 const MATCHMAKING_LOCK = 8_430_002;
 
 export type FindResult =
-  | { ok: true; status: "matched"; game: Game }
-  | { ok: true; status: "queued" | "already-queued" }
+  | { ok: true; status: "matched" | "queued"; game: Game }
   | { ok: false; problem: "too-many-games" };
 
 /**
  * Finds `accountId` a random opponent, playing `team` with `tiles` dealt
- * from it: the original's Match/matchmake, with its answers. If another
- * player is waiting for one, a game between the two starts on `board`;
- * otherwise this player waits ("queued"), until someone else asks. One
- * already waiting goes on waiting, with the team they first picked
- * ("already-queued").
+ * from it: the original's Match/matchmake. If another player is waiting for
+ * one, this player joins the game that's waited longest ("matched");
+ * otherwise a new one waits on `board` ("queued"), until someone else asks.
  *
- * The player who waited takes seat 0 and the one who found them seat 1,
- * with the first turn, as an invited player has (startGame): they're the
- * one here to take it. Both have their teams, so there's no invitation to
- * accept.
+ * A game waiting has the player waiting in seat 0 and no one in seat 1
+ * yet, so it's among their games like any other. Whoever joins it takes
+ * seat 1 and the first turn, as an invited player has (startGame): they're
+ * the one here to take it. Both have their teams, so there's no invitation
+ * to accept. The game counts as made when they join, so the first turn has
+ * its whole time (sweepGames).
+ *
+ * A player can have any number waiting, and is never matched with
+ * themselves: the user's call (2026-12-19), where the original's server
+ * refused a second (AlreadyQueued). Each is a game going (activeGameCount),
+ * so MAX_ACTIVE_GAMES still caps them, and one waiting always has room for
+ * the match when it comes.
  *
  * One player at a time (MATCHMAKING_LOCK), or two asking at once could
- * each find no one waiting, and both be left waiting. So there's never
- * more than one: the next to ask is matched with them.
- *
- * Waiting counts as a game going (activeGameCount), so a player with
- * MAX_ACTIVE_GAMES can't ask, and one waiting always has room for the game
- * when it comes.
+ * each find no one waiting, and both be left waiting.
  */
 export async function findOpponent(
   db: Database,
@@ -223,68 +224,72 @@ export async function findOpponent(
 ): Promise<FindResult> {
   return db.transaction(async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock($1)", [MATCHMAKING_LOCK]);
-    const { rows } = await tx.query<{ account_id: string }>(
-      "SELECT account_id FROM matchmaking_queue",
-    );
-    const waiting = rows[0]?.account_id;
-    if (waiting === accountId) return { ok: true, status: "already-queued" };
-    // Held as startGame holds them, and in its order.
-    await tx.query(
-      "SELECT 1 FROM accounts WHERE id IN ($1, $2) ORDER BY id FOR UPDATE",
-      [accountId, waiting ?? accountId],
-    );
+    // Held as startGame holds it, for the count. The player waiting needs
+    // no holding: the game's among theirs already.
+    await tx.query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE", [
+      accountId,
+    ]);
     if ((await activeGameCount(tx, accountId)) >= MAX_ACTIVE_GAMES) {
       return { ok: false, problem: "too-many-games" };
     }
-    const rack = JSON.stringify(tiles.rack);
-    const deck = JSON.stringify(tiles.deck);
-    if (waiting === undefined) {
-      await tx.query(
-        `INSERT INTO matchmaking_queue (account_id, team, rack, deck)
-         VALUES ($1, $2, $3::jsonb, $4::jsonb)`,
-        [accountId, team, rack, deck],
-      );
-      return { ok: true, status: "queued" };
-    }
-    const id = randomUUID();
-    await tx.query(
-      `INSERT INTO games (id, board, creation_method, current_turn_player)
-       VALUES ($1, $2, 'matchmade', 1)`,
-      [id, board],
+    const { rows } = await tx.query<{ id: string }>(
+      `UPDATE games SET created_at = now(), change = nextval('game_changes')
+       WHERE id = (
+         SELECT g.id FROM games g JOIN game_players p ON p.game_id = g.id
+         WHERE NOT g.is_complete AND NOT ${HAS_OPPONENT}
+           AND p.account_id <> $1
+         ORDER BY g.created_at, g.id LIMIT 1
+       ) RETURNING id`,
+      [accountId],
     );
+    const joined = rows[0]?.id;
+    const id = joined ?? randomUUID();
+    if (joined === undefined) {
+      await tx.query(
+        `INSERT INTO games (id, board, creation_method, current_turn_player)
+         VALUES ($1, $2, 'matchmade', 1)`,
+        [id, board],
+      );
+    }
     await tx.query(
-      `WITH waited AS (
-         DELETE FROM matchmaking_queue WHERE account_id = $2
-         RETURNING account_id, team, rack, deck
-       )
-       INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
-       SELECT $1, 0, account_id, team, rack, deck FROM waited
-       UNION ALL
-       SELECT $1, 1, $3, $4, $5::jsonb, $6::jsonb`,
-      [id, waiting, accountId, team, rack, deck],
+      `INSERT INTO game_players (game_id, seat, account_id, team, rack, deck)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb)`,
+      [
+        id,
+        joined === undefined ? 0 : 1,
+        accountId,
+        team,
+        JSON.stringify(tiles.rack),
+        JSON.stringify(tiles.deck),
+      ],
     );
     return {
       ok: true,
-      status: "matched",
+      status: joined === undefined ? "queued" : "matched",
       game: (await findGame(tx, accountId, id))!,
     };
   });
 }
 
 /**
+ * Whether the game `g` has both its players: one waiting for a random
+ * opponent (findOpponent) has no one in seat 1 yet.
+ */
+const HAS_OPPONENT = `EXISTS (
+  SELECT 1 FROM game_players WHERE game_id = g.id AND seat = 1)`;
+
+/**
  * How many games `accountId` has going: not over yet, in either seat,
  * invitations included - what rules' MAX_ACTIVE_GAMES caps, as the
- * original counted (iOS 0x2f8a04: both turns' lists, finished ones not).
- * Waiting for a random opponent (findOpponent) counts as one too: the
- * game it'll become.
+ * original counted (iOS 0x2f8a04: both turns' lists, finished ones not) -
+ * and those waiting for a random opponent (findOpponent).
  */
 export async function activeGameCount(
   db: Queryable,
   accountId: string,
 ): Promise<number> {
   const { rows } = await db.query<{ count: string }>(
-    `SELECT count(*) + (SELECT count(*) FROM matchmaking_queue
-                        WHERE account_id = $1) AS count
+    `SELECT count(*) AS count
      FROM games g JOIN game_players p ON p.game_id = g.id
      WHERE p.account_id = $1 AND NOT g.is_complete`,
     [accountId],
@@ -390,7 +395,7 @@ export async function openGame(
     [id],
   );
   const mine = rows.find((row) => row.seat === game.you)!;
-  const theirs = rows.find((row) => row.seat !== game.you)!;
+  const theirs = rows.find((row) => row.seat !== game.you);
   // The rack and the deck are dealt together, so both are there or neither.
   const { rack, deck, board_state } = mine;
   return {
@@ -402,14 +407,14 @@ export async function openGame(
 }
 
 /**
- * Whether `tiles` - a rack and a deck, none yet before a team's picked -
- * hold a unit of one of `keepsPlayerInGame`'s types.
+ * Whether `tiles` - a rack and a deck, none yet before a team's picked, and
+ * undefined for an opponent still to be found - hold a unit of one of `keepsPlayerInGame`'s types.
  */
 function holding(
-  tiles: { rack: Rack | null; deck: string[] | null },
+  tiles: { rack: Rack | null; deck: string[] | null } | undefined,
   keepsPlayerInGame: ReadonlySet<string>,
 ): boolean {
-  return [...(tiles.rack ?? []), ...(tiles.deck ?? [])].some(
+  return [...(tiles?.rack ?? []), ...(tiles?.deck ?? [])].some(
     (tile) => tile !== null && keepsPlayerInGame.has(tile),
   );
 }
@@ -646,7 +651,8 @@ export const FINISHED_KEPT_FOR = "30 days";
  * from its last turn, or from when it was made before the first, so an
  * invitation left unanswered times out too - ends, timed out: lost by the
  * player whose turn it was, if a turn was ever taken; with no winner if not
- * (the user's rule, 2026-11-20). And a game that ended FINISHED_KEPT_FOR
+ * (the user's rule, 2026-11-20). One still waiting for a random opponent
+ * (findOpponent) is nobody's turn, and waits on. And a game that ended FINISHED_KEPT_FOR
  * ago is deleted, its players with it. The times are the database's own.
  *
  * Answers the games it timed out, for their players to be told. Deleted
@@ -660,12 +666,12 @@ export const FINISHED_KEPT_FOR = "30 days";
  */
 export async function sweepGames(db: Database): Promise<string[]> {
   const { rows } = await db.query<{ id: string }>(
-    `UPDATE games SET is_complete = true, outcome = 'timed-out',
+    `UPDATE games g SET is_complete = true, outcome = 'timed-out',
        winner = CASE WHEN turn_count = 0 THEN NULL
          ELSE 1 - current_turn_player END,
        ended_at = now(),
        change = nextval('game_changes')
-     WHERE NOT is_complete
+     WHERE NOT is_complete AND ${HAS_OPPONENT}
        AND coalesce(last_turn_at, created_at) < now() - $1::interval
      RETURNING id`,
     [TURN_TIME_LIMIT],

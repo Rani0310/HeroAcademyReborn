@@ -373,9 +373,15 @@ screen. The board is a screen of the stack too - see below.
   random opponent it's headed "Find a random opponent", with the
   original's unknown avatar, no games line, and Search! for Create!: that
   puts up "Searching", then goes back to the games screen - straight on to
-  the new game's board if another player was waiting, or saying "You are
-  now waiting for an opponent." if not (the original's alerts, as
-  toasts). How the
+  the new game's board if another player was waiting, or with the new game
+  waiting among the others if not (the original's alert for that is left
+  out, the user's call).
+  The games screen's Quick Game opens that picker too, as the original's
+  does, and Cancel then goes back to the games. A player can wait for any
+  number of opponents at once (the user's call: the original allowed one),
+  each wait a row under "Waiting" against a "Random Opponent", with the
+  original's unknown avatar and symbol, until someone turns up; tapped, it
+  says "You are already waiting for a random opponent.". How the
   strip settles on a page, and how fast a flick has to be to move on one,
   are UIKit's own scroll view in the original, so those are a stand-in.
 - The challenge menu, in two levels. The first lists the eight divisions
@@ -566,7 +572,7 @@ and see their games:
 | `POST /games/<id>/accept`  | Accepts its invitation: `{"team": "<civs.xml name>"}`, dealing their rack                                                                         |
 | `POST /games/<id>/decline` | Declines its invitation: the game ends, declined                                                                                                  |
 | `POST /games/<id>/turn`    | Takes a turn: `{"rack", "returned", "board", "actions"}`, topping the rack back up; one that wins ends the game                                   |
-| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status"}`: `"matched"` (with the `"game"`), `"queued"` or `"already-queued"` |
+| `POST /matchmaking`        | Finds a random opponent: `{"team": "<civs.xml name>"}`, answering `{"status", "game"}`: `"matched"` or `"queued"`, and the `"game"`               |
 | `GET /players/<nickname>`  | Looks a player up before a game with them, as the original's Create Game does                                                                     |
 
 Every request carries the access token the game got from signing in
@@ -589,17 +595,20 @@ finished game between the same two players, or it's refused
 (`not-a-rematch`; the original has no words for that, as its client
 only offers a rematch from such a game).
 
-Random opponents (`findOpponent`) work as the original's Match/matchmake
-answered: the first player to ask waits (`matchmaking_queue`, migration
-14, with the team they picked and the tiles dealt from it), and the next
-to ask is put in a game with them there and then, so there's never more
-than one waiting. Its `creation_method` is "matchmade". The one who
-waited takes seat 0 and the one who found them seat 1, moving first as an
-invited player does; both have their teams, so there's nothing to accept.
-Asking again while waiting changes nothing, and as in the original
-there's no way to stop waiting. Waiting counts as a game going towards
-the most a player can have, so there's always room for the game when it
-comes. A lock lets one player at a time look for an opponent, or two
+Random opponents (`findOpponent`) are the original's Match/matchmake. A
+player who asks joins the game that's been waiting longest for an
+opponent; with none waiting, a new game waits for the next to ask. Such a
+game (its `creation_method` "matchmade") has the player waiting in seat 0,
+with their team picked and their tiles dealt, and no one in seat 1 yet, so
+it's in their games like any other, with one entry in its `players`. The
+one who joins takes seat 1 and moves first, as an invited player does; both
+have their teams, so there's nothing to accept. A player can have any
+number waiting, and never joins their own (migration 15; the original's
+server allowed one, `AlreadyQueued`). Each counts towards the most games a
+player can have going, so there's always room for the match when it comes.
+A game waiting never times out, and its first turn has its whole week from
+when the opponent joined. There's no way to stop waiting, as in the
+original. A lock lets one player at a time look for an opponent, or two
 asking at once could both be left waiting.
 
 The board is picked at random from all of `gameboards.xml`'s boards, as

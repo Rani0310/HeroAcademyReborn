@@ -28,7 +28,6 @@ const SOUNDS = {
 /** What the buttons with nothing behind them yet say. */
 export const NOT_BUILT = new Map([
   ["news", "News isn't built yet."],
-  ["quick-game", "Quick games aren't built yet."],
   ["challenge-friends", "Challenging Facebook friends isn't built yet."],
   ["invite-followers", "Inviting Twitter followers isn't built yet."],
   ["avatar", "Changing your avatar isn't built yet."],
@@ -41,13 +40,21 @@ export const NOT_BUILT = new Map([
 export const FAILED_TO_LOAD_GAME =
   "Failed to load game. Please try again later.";
 
+/** The other player in `game`, or undefined while it's waiting for a random one. */
+export function opponentIn(
+  game: OnlineGame,
+): OnlineGame["players"][number] | undefined {
+  return game.players.find((player) => player.seat !== game.you);
+}
+
 /**
  * Where an opened game goes, as the original's gotoGame sends it: an
  * invitation the player hasn't answered (no team picked yet) to the team
  * picker to accept it (gotoAcceptScreen), and a game still going to its
  * board - to play on their turn, to look at on the opponent's - as is a
  * won one, its last turn played back and then its ending (matchEnding);
- * or what stops it: a declined or a timed-out game, which aren't built.
+ * or what stops it: a declined or a timed-out game, which aren't built, or
+ * one still waiting for a random opponent, with no one to play yet.
  */
 export function openRoute({
   game,
@@ -58,6 +65,7 @@ export function openRoute({
       game.outcome === "timed-out" ? "timed-out" : "finished",
     )!;
   }
+  if (opponentIn(game) === undefined) return stillWaitingText();
   if (tiles === null) return { screen: "invitation", id: game.id };
   return { screen: "game", id: game.id };
 }
@@ -121,17 +129,13 @@ export function opponentTooManyGamesText(opponent: string): string {
 }
 
 /**
- * What the player's told when there's no one to match them with yet: the
- * original's "Queued" alert (matchmakeQueued, iOS 0x2be3f4), or the one
- * for a player who was waiting already (matchmakeAlreadyQueued,
- * 0x2be588). Out of the string table, as tooManyGamesText is.
+ * What the player's told on opening a game that's still waiting for a
+ * random opponent: the original's words for asking for one again while
+ * waiting (matchmakeAlreadyQueued, iOS 0x2be588), which a player can do
+ * here. Out of the string table, as tooManyGamesText is.
  */
-export function queuedText(already: boolean): string {
-  return lookupString(
-    already
-      ? "You are already waiting for a random opponent."
-      : "You are now waiting for an opponent.",
-  );
+export function stillWaitingText(): string {
+  return lookupString("You are already waiting for a random opponent.");
 }
 
 /** The original's matchmakeFailed alert (0x2be71c): the server couldn't be asked for an opponent. */
@@ -300,8 +304,6 @@ export interface GamesList {
   games: OnlineGame[];
   /** Each team's symbol (civs.xml's emblemImage, under data/), by its civs.xml name. */
   symbols: ReadonlyMap<string, string>;
-  /** Something to tell the player once the list is up. */
-  notice?: string;
 }
 
 /** What the games screen can ask the app to do. */
@@ -313,6 +315,11 @@ export interface GamesActions {
    * createGameButtonPressed).
    */
   createGame(): void;
+  /**
+   * Opens the team picker for a random opponent: the header's Quick Game
+   * (the original's quickGameButtonPressed).
+   */
+  quickGame(): void;
   /** Fetches the player's games: the list, or what to tell the player if it couldn't. */
   loadGames(): Promise<GamesList | string>;
   /**
@@ -452,7 +459,6 @@ export function createGamesScreen(
       // newest, or before it, and are no newer than its.
       render(told ? { ...answer, games: waiting ?? shown.games } : answer);
       waiting = null;
-      if (answer.notice !== undefined) toast.show(answer.notice);
     });
   };
 
@@ -471,6 +477,11 @@ export function createGamesScreen(
     });
   };
 
+  /** The buttons that start a game. */
+  const starts = new Map([
+    ["create-game", () => actions.createGame()],
+    ["quick-game", () => actions.quickGame()],
+  ]);
   // The header's buttons and the list's, which come and go with the list.
   element.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>(
@@ -482,16 +493,17 @@ export function createGamesScreen(
     if (action === "open-game") open(button.dataset.game!);
     else {
       pressSound(SOUNDS.press);
-      if (action !== "create-game") toast.show(NOT_BUILT.get(action)!);
-      // As the original's createGameButtonPressed (0x29deee): with the
-      // most games going already (rules' MAX_ACTIVE_GAMES: not over yet,
+      const start = starts.get(action);
+      if (!start) toast.show(NOT_BUILT.get(action)!);
+      // As the original's createGameButtonPressed (0x29deee) and
+      // quickGameButtonPressed (0x29e330): with the most games going already (rules' MAX_ACTIVE_GAMES: not over yet,
       // either side's turn), by the list it has, its alert (0x2627bc) in
-      // Create Game's place.
+      // their place.
       else if (
         shown.games.filter((game) => !game.complete).length >= MAX_ACTIVE_GAMES
       ) {
         toast.show(tooManyGamesText());
-      } else actions.createGame();
+      } else start();
     }
   });
 
@@ -610,17 +622,25 @@ function rowContents(
     case "game": {
       const { game } = row;
       const you = game.players.find((p) => p.seat === game.you)!;
-      const opponent = game.players.find((p) => p.seat !== game.you)!;
+      // No one yet, waiting for a random opponent: the original's name for
+      // one, its picture for a player it doesn't know, and no team.
+      const opponent = opponentIn(game);
       const cell = actionButton("games-cell games-game", "open-game");
       cell.dataset.game = game.id;
       const name = make("span", "games-cell-title games-opponent");
-      name.append(make("span", "games-opponent-text", opponent.nickname));
+      name.append(
+        make(
+          "span",
+          "games-opponent-text",
+          opponent?.nickname ?? "Random Opponent",
+        ),
+      );
       const local = make("img", "games-symbol local") as HTMLImageElement;
       local.alt = "";
       local.src = symbol(you.team);
       const remote = make("img", "games-symbol remote") as HTMLImageElement;
       remote.alt = "";
-      remote.src = symbol(opponent.team);
+      remote.src = symbol(opponent?.team ?? null);
       // In drawRect:'s order: what's drawn later is over what's drawn first.
       cell.append(
         name,
@@ -629,7 +649,7 @@ function rowContents(
         // In the opponent's own colour: home's blue, away's red.
         make(
           "span",
-          `games-opponent-avatar ${opponent.seat === 0 ? "home" : "away"}`,
+          `games-opponent-avatar ${!opponent ? "unknown" : opponent.seat === 0 ? "home" : "away"}`,
         ),
         make("span", "games-status", statusText(game)),
         make("span", "games-last-move", lastMoveText(game, now)),
